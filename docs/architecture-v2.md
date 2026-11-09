@@ -57,7 +57,9 @@
 
 ## 3 总体结构
 
-![新架构总览：模块与功能](architecture-v2/overview.svg)
+![当前六进程架构：服务、队列与存储](architecture-v2/system.svg)
+
+可编辑源文件：[Excalidraw 架构图](architecture-v2/system.excalidraw)。本图按第 18 节的当前实现绘制；各模块功能见[功能展开图](architecture-v2/overview.svg)。
 
 图中 edge 到五个服务的箭头，是后台和公开接口的转发。
 
