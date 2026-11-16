@@ -13,8 +13,8 @@ import (
 const (
 	// maxAttempts 是一条投递最多被读取的次数，超过后进死信。
 	maxAttempts = 10
-	// pollInterval 是没有到期投递时再看一次的间隔。
-	pollInterval = 400 * time.Millisecond
+	// 仅在没有到期投递时等待，有积压就连续领取。
+	idlePollInterval = 2 * time.Second
 )
 
 // EventKey 是订阅登记里的事件标识：名称@版本。
@@ -177,45 +177,40 @@ func (s *eventStream) Next(ctx context.Context) (platform.EventEnvelope, error) 
 		select {
 		case <-ctx.Done():
 			return platform.EventEnvelope{}, ctx.Err()
-		case <-time.After(pollInterval):
+		case <-time.After(idlePollInterval):
 		}
 	}
 }
 
-const deadLetterSQL = `UPDATE queue.deliveries SET state = 'dead-letter', last_error = 'attempts exceeded', updated_at = now()
-WHERE consumer = $1 AND state = 'queued' AND visible_at <= now() AND attempts >= $2`
-
-// claimSQL 按事件顺序取最早到期的一条；租约 45 秒起、每读一次翻倍、最长 5 分钟，同时就是失败后的退避。
-const claimSQL = `UPDATE queue.deliveries d
-SET attempts = d.attempts + 1, visible_at = now() + make_interval(secs => LEAST(300, 45 * power(2, d.attempts))), updated_at = now()
-FROM (
+// claimSQL 一次完成死信整理、领取和加载；死信和可领取投递的条件互斥。
+// 租约 45 秒起、每读一次翻倍、最长 5 分钟，同时就是失败后的退避。
+const claimSQL = `WITH dead_letters AS (
+	UPDATE queue.deliveries SET state = 'dead-letter', last_error = 'attempts exceeded', updated_at = now()
+	WHERE consumer = $1 AND state = 'queued' AND visible_at <= now() AND attempts >= $2
+), due AS (
 	SELECT x.event_id FROM queue.deliveries x JOIN queue.events e ON e.event_id = x.event_id
-	WHERE x.consumer = $1 AND x.state = 'queued' AND x.visible_at <= now()
+	WHERE x.consumer = $1 AND x.state = 'queued' AND x.visible_at <= now() AND x.attempts < $2
 	ORDER BY e.seq LIMIT 1 FOR UPDATE OF x SKIP LOCKED
-) due
-WHERE d.event_id = due.event_id AND d.consumer = $1
-RETURNING d.event_id`
-
-const loadEventSQL = `SELECT event_type, event_version, producer, subject_id, revision, occurred_at, data_epoch, site_id, payload FROM queue.events WHERE event_id = $1`
+), claimed AS (
+	UPDATE queue.deliveries d
+	SET attempts = d.attempts + 1, visible_at = now() + make_interval(secs => LEAST(300, 45 * power(2, d.attempts))), updated_at = now()
+	FROM due WHERE d.event_id = due.event_id AND d.consumer = $1
+	RETURNING d.event_id
+)
+SELECT e.event_id, e.event_type, e.event_version, e.producer, e.subject_id, e.revision, e.occurred_at, e.data_epoch, e.site_id, e.payload
+FROM claimed c JOIN queue.events e ON e.event_id = c.event_id`
 
 func (q *Queue) claimEvent(ctx context.Context, consumer string) (platform.EventEnvelope, bool, error) {
-	if _, err := q.db.ExecContext(ctx, deadLetterSQL, consumer, maxAttempts); err != nil {
-		return platform.EventEnvelope{}, false, platform.NewError(platform.CodeDependencyUnavailable, true, "整理死信失败")
-	}
-	var eventID string
-	err := q.db.QueryRowContext(ctx, claimSQL, consumer).Scan(&eventID)
+	var envelope platform.EventEnvelope
+	var payload []byte
+	err := q.db.QueryRowContext(ctx, claimSQL, consumer, maxAttempts).Scan(&envelope.EventID, &envelope.EventType,
+		&envelope.EventVersion, &envelope.Producer, &envelope.SubjectID, &envelope.Revision,
+		&envelope.OccurredAt, &envelope.DataEpoch, &envelope.SiteID, &payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return platform.EventEnvelope{}, false, nil
 	}
 	if err != nil {
 		return platform.EventEnvelope{}, false, platform.NewError(platform.CodeDependencyUnavailable, true, "读取事件失败")
-	}
-	envelope := platform.EventEnvelope{EventID: eventID}
-	var payload []byte
-	err = q.db.QueryRowContext(ctx, loadEventSQL, eventID).Scan(&envelope.EventType, &envelope.EventVersion, &envelope.Producer,
-		&envelope.SubjectID, &envelope.Revision, &envelope.OccurredAt, &envelope.DataEpoch, &envelope.SiteID, &payload)
-	if err != nil {
-		return platform.EventEnvelope{}, false, platform.NewError(platform.CodeDependencyUnavailable, true, "读取事件内容失败")
 	}
 	envelope.Payload = payload
 	return envelope, true, nil

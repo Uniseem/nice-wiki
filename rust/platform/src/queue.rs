@@ -19,16 +19,25 @@ pub struct Event {
 }
 
 const MAX_ATTEMPTS: i32 = 10;
+// 仅在没有到期投递时等待，有积压就连续领取。
+const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(2);
 
-const CLAIM: &str = "UPDATE queue.deliveries d
-SET attempts = d.attempts + 1, visible_at = now() + make_interval(secs => LEAST(300, 45 * power(2, d.attempts))), updated_at = now()
-FROM (
+// 与 Go 队列使用相同的领取语义，死信和可领取投递的条件互斥。
+const CLAIM: &str = "WITH dead_letters AS (
+    UPDATE queue.deliveries SET state = 'dead-letter', last_error = 'attempts exceeded', updated_at = now()
+    WHERE consumer = $1 AND state = 'queued' AND visible_at <= now() AND attempts >= $2
+), due AS (
     SELECT x.event_id FROM queue.deliveries x JOIN queue.events e ON e.event_id = x.event_id
-    WHERE x.consumer = $1 AND x.state = 'queued' AND x.visible_at <= now()
+    WHERE x.consumer = $1 AND x.state = 'queued' AND x.visible_at <= now() AND x.attempts < $2
     ORDER BY e.seq LIMIT 1 FOR UPDATE OF x SKIP LOCKED
-) due
-WHERE d.event_id = due.event_id AND d.consumer = $1
-RETURNING d.event_id";
+), claimed AS (
+    UPDATE queue.deliveries d
+    SET attempts = d.attempts + 1, visible_at = now() + make_interval(secs => LEAST(300, 45 * power(2, d.attempts))), updated_at = now()
+    FROM due WHERE d.event_id = due.event_id AND d.consumer = $1
+    RETURNING d.event_id
+)
+SELECT e.event_id, e.event_type, e.event_version, e.subject_id, e.revision, e.data_epoch, e.site_id, e.payload
+FROM claimed c JOIN queue.events e ON e.event_id = c.event_id";
 
 pub struct Consumer {
     pool: Pool,
@@ -60,27 +69,16 @@ impl Consumer {
 
     pub async fn claim(&self) -> anyhow::Result<Option<Event>> {
         let client = self.pool.get().await?;
-        client
-            .execute(
-                "UPDATE queue.deliveries SET state = 'dead-letter', last_error = 'attempts exceeded', updated_at = now()
-                 WHERE consumer = $1 AND state = 'queued' AND visible_at <= now() AND attempts >= $2",
-                &[&self.name, &MAX_ATTEMPTS],
-            )
-            .await?;
-        let Some(row) = client.query_opt(CLAIM, &[&self.name]).await? else { return Ok(None) };
-        let event_id: String = row.get(0);
-        let row = client
-            .query_one("SELECT event_type, event_version, subject_id, revision, data_epoch, site_id, payload FROM queue.events WHERE event_id = $1", &[&event_id])
-            .await?;
+        let Some(row) = client.query_opt(CLAIM, &[&self.name, &MAX_ATTEMPTS]).await? else { return Ok(None) };
         Ok(Some(Event {
-            event_id,
-            event_type: row.get(0),
-            event_version: row.get(1),
-            subject_id: row.get(2),
-            revision: row.get(3),
-            data_epoch: row.get(4),
-            site_id: row.get(5),
-            payload: row.get(6),
+            event_id: row.get(0),
+            event_type: row.get(1),
+            event_version: row.get(2),
+            subject_id: row.get(3),
+            revision: row.get(4),
+            data_epoch: row.get(5),
+            site_id: row.get(6),
+            payload: row.get(7),
         }))
     }
 
@@ -114,7 +112,7 @@ impl Consumer {
                         Err(error) => eprintln!("{} 处理事件 {kind} 失败，稍后重试：{error:#}", self.name),
                     }
                 }
-                Ok(None) => tokio::time::sleep(Duration::from_millis(400)).await,
+                Ok(None) => tokio::time::sleep(IDLE_POLL_INTERVAL).await,
                 Err(error) => {
                     eprintln!("{} 读取事件失败：{error:#}", self.name);
                     tokio::time::sleep(Duration::from_secs(2)).await;

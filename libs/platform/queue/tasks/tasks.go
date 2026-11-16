@@ -108,14 +108,25 @@ type work struct {
 	now time.Time
 }
 
-func (s *Store) begin(ctx context.Context, op platform.OperationContext) (*work, error) {
+func (s *Store) checkEpoch(ctx context.Context, op platform.OperationContext) error {
 	view, err := s.runtime(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if view.DataEpoch != op.DataEpoch {
-		return nil, epochMismatch()
+		return epochMismatch()
 	}
+	return nil
+}
+
+func (s *Store) begin(ctx context.Context, op platform.OperationContext) (*work, error) {
+	if err := s.checkEpoch(ctx, op); err != nil {
+		return nil, err
+	}
+	return s.beginWrite(ctx)
+}
+
+func (s *Store) beginWrite(ctx context.Context) (*work, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, dbError(err)
@@ -211,12 +222,29 @@ func (w *work) enqueueState(jobID, owner, epoch, state string, revision int64) e
 		EventVersion: 1, Producer: "jobs", SubjectID: jobID, Revision: revision, OccurredAt: w.now.Format(time.RFC3339Nano), DataEpoch: epoch, Payload: payload})
 }
 
-// claim 原子领取本 owner 的到期任务；同一操作键复用原批次，不延长原租约。
+// claim 原子领取本 owner 的到期任务；已领取任务的操作键复用原批次，不延长原租约。
 func (s *Store) claim(ctx context.Context, op platform.OperationContext, workerID string, limit int, jobTypes []string) (claimResult, error) {
 	if limit == 0 {
 		limit = claimBatchLimit
 	}
-	w, err := s.begin(ctx, op)
+	if err := s.checkEpoch(ctx, op); err != nil {
+		return claimResult{}, err
+	}
+	result := claimResult{Jobs: []claimedJob{}, FencingTokens: []int64{}}
+	filter, args := claimFilter(op, jobTypes, time.Now().UTC())
+	// 同一快照检查旧回执和到期任务。空轮询直接返回，省去 jobs 的写锁和回执写入。
+	var needsWrite bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM lease_operations
+		WHERE owner=? AND data_epoch=? AND operation_kind='claim' AND operation_id=?)
+		OR EXISTS (SELECT 1 FROM jobs WHERE `+filter+`)`,
+		append([]any{op.CallerService, op.DataEpoch, op.OperationID}, args...)...).Scan(&needsWrite)
+	if err != nil {
+		return claimResult{}, dbError(err)
+	}
+	if !needsWrite {
+		return result, nil
+	}
+	w, err := s.beginWrite(ctx)
 	if err != nil {
 		return claimResult{}, err
 	}
@@ -244,7 +272,6 @@ func (s *Store) claim(ctx context.Context, op platform.OperationContext, workerI
 		return claimResult{}, err
 	}
 	limit = min(limit, claimBatchLimit, max(0, ownerClaimLimit-active))
-	result := claimResult{Jobs: []claimedJob{}, FencingTokens: []int64{}}
 	if limit > 0 {
 		jobs, err := w.claimCandidates(ctx, op, jobTypes)
 		if err != nil {
@@ -278,6 +305,9 @@ func (s *Store) claim(ctx context.Context, op platform.OperationContext, workerI
 			result.FencingTokens = append(result.FencingTokens, job.claimed.FencingToken)
 		}
 	}
+	if len(result.Jobs) == 0 {
+		return result, nil
+	}
 	if err := w.saveReceipt(ctx, op, "claim", request, result); err != nil {
 		return claimResult{}, err
 	}
@@ -294,18 +324,23 @@ type claimCandidate struct {
 	createdAt time.Time
 }
 
-func (w *work) claimCandidates(ctx context.Context, op platform.OperationContext, jobTypes []string) ([]claimCandidate, error) {
-	query := `SELECT job_id,operation_id,root_operation_id,type,immutable_input_ref,attempt,fencing_counter,
- revision,not_before,created_at FROM jobs WHERE owner=? AND data_epoch=? AND state='queued' AND root_operation_id<>'' AND cancel_requested=0
+func claimFilter(op platform.OperationContext, jobTypes []string, now time.Time) (string, []any) {
+	filter := `owner=? AND data_epoch=? AND state='queued' AND root_operation_id<>'' AND cancel_requested=0
  AND julianday(not_before)<=julianday(?)`
-	args := []any{op.CallerService, op.DataEpoch, w.now.Format(time.RFC3339Nano)}
+	args := []any{op.CallerService, op.DataEpoch, now.Format(time.RFC3339Nano)}
 	if len(jobTypes) > 0 {
-		query += " AND type IN (" + strings.TrimSuffix(strings.Repeat("?,", len(jobTypes)), ",") + ")"
+		filter += " AND type IN (" + strings.TrimSuffix(strings.Repeat("?,", len(jobTypes)), ",") + ")"
 		for _, jobType := range jobTypes {
 			args = append(args, jobType)
 		}
 	}
-	rows, err := w.tx.QueryContext(ctx, query, args...)
+	return filter, args
+}
+
+func (w *work) claimCandidates(ctx context.Context, op platform.OperationContext, jobTypes []string) ([]claimCandidate, error) {
+	filter, args := claimFilter(op, jobTypes, w.now)
+	rows, err := w.tx.QueryContext(ctx, `SELECT job_id,operation_id,root_operation_id,type,immutable_input_ref,attempt,fencing_counter,
+ revision,not_before,created_at FROM jobs WHERE `+filter, args...)
 	if err != nil {
 		return nil, dbError(err)
 	}
