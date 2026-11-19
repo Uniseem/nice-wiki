@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { languageURL, type Language } from "@/lib/languages";
 import type { CSSProperties } from "react";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -8,7 +9,7 @@ import { ReadingOutline } from "./reading-outline";
 type WikiLink = (slug: string) => string;
 const pageLink: WikiLink = (slug) => "/wiki/" + encodeURIComponent(slug);
 
-export function MarkdownView({ text, wikiLink, article }: { text: string; wikiLink?: WikiLink; article?: boolean }) {
+export function MarkdownView({ text, wikiLink, article, locale }: { text: string; wikiLink?: WikiLink; article?: boolean; locale?: Language }) {
   return <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml
     urlTransform={(url, key) => {
       if (key === "src") return url.startsWith("/api/attachments/") ? url : "";
@@ -16,20 +17,21 @@ export function MarkdownView({ text, wikiLink, article }: { text: string; wikiLi
       if (target) {
         try { return wikiLink(decodeURIComponent(target[1])); } catch { return ""; }
       }
+      if (locale && key === "href" && /^\/(?:wiki|ask|citation)(?:[/?#]|$)/.test(url)) return languageURL(url, locale);
       return defaultUrlTransform(url);
     }}
     components={{ h1: article ? ({ children }) => <h2>{children}</h2> : undefined,
       img: ({ alt, src }) => src ? <img src={src} alt={alt || ""} loading="lazy" /> : alt || null }}>{text}</Markdown></div>;
 }
 
-function Blocks({ blocks, pages, wikiLink }: { blocks: Block[]; pages: WikiPage[]; wikiLink?: WikiLink }) {
+function Blocks({ blocks, pages, wikiLink, locale }: { blocks: Block[]; pages: WikiPage[]; wikiLink?: WikiLink; locale?: Language }) {
   return <>{blocks.map((block, index) => {
     switch (block.kind) {
       case "markdown":
-        return <MarkdownView text={block.text} key={index} wikiLink={wikiLink} article />;
+        return <MarkdownView text={block.text} key={index} wikiLink={wikiLink} locale={locale} article />;
       case "callout":
         return <aside className="callout" key={index}>{block.title && <strong>{block.title}</strong>}
-          <MarkdownView text={block.text} wikiLink={wikiLink} article /></aside>;
+          <MarkdownView text={block.text} wikiLink={wikiLink} locale={locale} article /></aside>;
       case "steps":
         return <section key={index}>{block.title && <h2>{block.title}</h2>}
           <ol className="steps">{block.items.map((text, item) => <li key={item}>{text}</li>)}</ol></section>;
@@ -38,7 +40,7 @@ function Blocks({ blocks, pages, wikiLink }: { blocks: Block[]; pages: WikiPage[
           <div className="cards">{block.items.flatMap((item) => {
             const page = pages.find((page) => page.id === item.page || page.slug === item.page);
             return page ? [<article className="panel" key={page.id + item.label}>
-              <Link href={(wikiLink ?? pageLink)(page.slug)}>{item.label}</Link>{item.description && <p>{item.description}</p>}
+              <Link href={wikiLink ? wikiLink(page.slug) : locale ? languageURL(pageLink(page.slug), locale) : pageLink(page.slug)}>{item.label}</Link>{item.description && <p>{item.description}</p>}
             </article>] : [];
           })}</div></section>;
       case "table":
@@ -51,23 +53,23 @@ function Blocks({ blocks, pages, wikiLink }: { blocks: Block[]; pages: WikiPage[
   })}</>;
 }
 
-export function WikiPageView({ site, page, wikiLink, id }: { site: Snapshot; page: WikiPage; wikiLink?: WikiLink; id?: string }) {
+export function WikiPageView({ site, page, wikiLink, id, locale }: { site: Snapshot; page: WikiPage; wikiLink?: WikiLink; id?: string; locale?: Language }) {
   return <article className="wiki-article" id={id}>
     <h1>{page.title}</h1>
-    {page.body && <MarkdownView text={page.body} wikiLink={wikiLink} article />}
-    <Blocks blocks={page.layout} pages={site.pages} wikiLink={wikiLink} />
+    {page.body && <MarkdownView text={page.body} wikiLink={wikiLink} locale={locale} article />}
+    <Blocks blocks={page.layout} pages={site.pages} wikiLink={wikiLink} locale={locale} />
     {page.citations.length > 0 && <section className="wiki-references"><h2>资料依据</h2><ul>
-      {page.citations.map((id, index) => <li key={id}><Link href={"/citation/" + id}>原文 {index + 1}</Link></li>)}
+      {page.citations.map((id, index) => <li key={id}><Link href={locale ? languageURL("/citation/" + id, locale) : "/citation/" + id}>原文 {index + 1}</Link></li>)}
     </ul></section>}
   </article>;
 }
 
-export function WikiView({ site, page, wikiLink, homeLink = "/wiki" }: {
-  site: Snapshot; page?: WikiPage; wikiLink?: WikiLink; homeLink?: string;
+export function WikiView({ site, page, wikiLink, homeLink = "/wiki", locale, translationPending }: {
+  site: Snapshot; page?: WikiPage; wikiLink?: WikiLink; homeLink?: string; locale?: Language; translationPending?: "pending" | "failed";
 }) {
   const width = { narrow: "38rem", standard: "50rem", wide: "66rem" }[site.config.theme.width];
   const activeId = page?.id;
-  const linkTo = wikiLink ?? pageLink;
+  const linkTo = wikiLink ?? ((slug: string) => locale ? languageURL(pageLink(slug), locale) : pageLink(slug));
   const nav = site.config.navigation.flatMap((item, index) => {
     const page = site.pages.find((page) => page.id === item.page);
     return page ? [<li key={page.id + index}><Link href={linkTo(page.slug)} aria-current={page.id === activeId ? "page" : undefined}>{item.label}</Link>
@@ -85,13 +87,15 @@ export function WikiView({ site, page, wikiLink, homeLink = "/wiki" }: {
     style={{ "--accent": site.config.theme.accent, "--wiki-width": width } as CSSProperties}>
     {items.length > 0 && <aside className="wiki-nav"><details open>
       <summary>文档目录</summary>
-      <nav aria-label="站点导航"><Link href={homeLink} aria-current={page ? undefined : "page"}>Wiki 首页</Link><ul>{items}</ul></nav>
+      <nav aria-label="站点导航"><Link href={locale ? languageURL(homeLink, locale) : homeLink} aria-current={page ? undefined : "page"}>Wiki 首页</Link><ul>{items}</ul></nav>
     </details></aside>}
     {page && <ReadingOutline key={revision} articleId="wiki-document" />}
-    <div className="wiki-content">
-    {page ? <WikiPageView key={revision} site={site} page={page} wikiLink={wikiLink} id="wiki-document" /> : <article className="wiki-article">
+    <div className="wiki-content" lang={translationPending ? "zh-Hans" : locale}>
+    {translationPending && <p className="translation-pending" role="status">{translationPending === "failed" ?
+      "译文暂不可用，当前显示原文。 · Translation unavailable" : "译文准备中，当前显示原文。 · Translation pending"}</p>}
+    {page ? <WikiPageView key={revision} site={site} page={page} wikiLink={wikiLink} id="wiki-document" locale={locale} /> : <article className="wiki-article">
       <h1>{site.config.title}</h1>
-      <Blocks blocks={site.config.homepage} pages={site.pages} wikiLink={wikiLink} />
+      <Blocks blocks={site.config.homepage} pages={site.pages} wikiLink={wikiLink} locale={locale} />
       {!site.config.homepage.length && (site.pages.length ? <ul className="wiki-index">
         {site.pages.map((item) => <li key={item.id}><Link href={linkTo(item.slug)}>{item.title}</Link></li>)}
       </ul> : <p className="muted">站点目前没有可浏览的页面。</p>)}

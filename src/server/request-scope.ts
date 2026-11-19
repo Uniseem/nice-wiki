@@ -1,4 +1,5 @@
 import { hasSession, sessionToken } from "./auth";
+import { conversationAllowed, requestGuest } from "./agents/conversations";
 import { publicAsk, publicReading } from "./config";
 import { db } from "./db";
 import { AppError } from "./http";
@@ -10,7 +11,9 @@ export function authorizeRun(request: Request, id: string) {
   const job = readJob(id);
   if (!job) throw new AppError(404, "任务不存在");
   if (hasSession(sessionToken(request))) return { job, owner: true };
-  if (!publicAsk || job.kind !== "ask" || JSON.parse(job.input).owner !== false) throw new AppError(404, "任务不存在");
+  const input = JSON.parse(job.input);
+  if (!publicAsk || job.kind !== "ask" || input.owner !== false ||
+    (input.guest && !conversationAllowed(input.conversationId, false, requestGuest(request)))) throw new AppError(404, "任务不存在");
   if (job.status === "succeeded" && !citationsAllowed(runEvidence(job.id), false)) throw new AppError(404, "问答结果已不可访问");
   return { job, owner: false };
 }

@@ -12,10 +12,12 @@ import uuid
 
 base = os.environ.get("NICE_WIKI_SMOKE_URL", "http://127.0.0.1:3123").rstrip("/")
 cookie = ""
+guest_cookie = ""
 
 
 def request(path, data=None, *, method=None, authenticated=True, expected=200, decode=True, extra_headers=None):
-    headers = {"Cookie": cookie} if authenticated and cookie else {}
+    selected = cookie if authenticated else guest_cookie
+    headers = {"Cookie": selected} if selected else {}
     headers["Origin"] = base
     headers.update(extra_headers or {})
     if isinstance(data, tuple):
@@ -197,12 +199,20 @@ if __name__ == "__main__":
     request("/api/citations/" + refs[0], authenticated=False)
     guest_path = None
     if os.environ.get("NICE_WIKI_SMOKE_PUBLIC_ASK") == "1":
-        guest = request("/api/ask", {"question": "What is the PDF recovery code?", "sourceIds": [source["id"]]},
-                        expected=202, authenticated=False)
+        code, headers, guest = request("/api/ask", {"question": "What is the PDF recovery code?", "sourceIds": [source["id"]]},
+                                      expected=None, authenticated=False)
+        assert code == 202 and "HttpOnly" in headers["Set-Cookie"]
+        guest_cookie = headers["Set-Cookie"].split(";")[0]
         assert "7391" in wait_job(guest["jobId"], False)["answer"]
         guest_path = "/api/runs/" + guest["jobId"]
+        request(guest_path, authenticated=False, expected=404, extra_headers={"Cookie": ""})
         stream = request(guest_path + "/events", authenticated=False, decode=False)
-        assert b'"type":"succeeded"' in stream and b'"type":"answer"' not in stream
+        assert b'"type":"succeeded"' in stream and b'"type":"tool_result"' in stream and b'"type":"answer"' not in stream
+        followup = request("/api/ask", {"question": "What number did you just give me? Reply with that number.",
+                                       "conversationId": guest["conversationId"], "sourceIds": [source["id"]]},
+                           expected=202, authenticated=False)
+        assert followup["conversationId"] == guest["conversationId"] and "7391" in wait_job(followup["jobId"], False)["answer"]
+        assert b"What number did you just give me?" in request("/ask?conversation=" + guest["conversationId"], authenticated=False, decode=False)
     request(source_path, {"visibility": "owner"}, method="PATCH")
     request("/api/citations/" + refs[0], authenticated=False, expected=404)
     if guest_path:

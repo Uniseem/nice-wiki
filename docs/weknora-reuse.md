@@ -40,3 +40,7 @@
 | 引用 | `ProtocolPrompt`、`ExpandText`、`StreamDecoder.Feed/Flush` | 移植本轮证据句柄、拆帧解码和持久引用。由 nice-wiki 校验访问范围及资料版本。[引用协议](https://github.com/Tencent/WeKnora/blob/53ce747/internal/modelcontext/citations.go) · [流式解码](https://github.com/Tencent/WeKnora/blob/53ce747/internal/modelcontext/stream.go#L238) |
 | Agent 循环 | `executeLoop`、`runReActIteration` | 参考上游工具调用与结果回填语义，由 TypeScript AI SDK 执行多步工具调用，任务和权限交给本地应用。[执行循环](https://github.com/Tencent/WeKnora/blob/53ce747/internal/agent/engine.go#L705) |
 | Wiki 改写与恢复 | `wiki_write_page.go`、`wiki_replace_text.go`、`RevertPageToVersion` | 参考整页写入、精确替换和以新版本恢复。跨页、首页、导航和主题作为本项目的站点变更单统一发布。[页面写入](https://github.com/Tencent/WeKnora/blob/53ce747/internal/agent/tools/wiki_write_page.go#L92) · [精确替换](https://github.com/Tencent/WeKnora/blob/53ce747/internal/agent/tools/wiki_replace_text.go#L75) · [版本恢复](https://github.com/Tencent/WeKnora/blob/53ce747/internal/application/service/wiki_page.go#L418) |
+
+## 问答工具时间线
+
+沿用上游提交 `53ce747b5ca4c5b1b8e001a3d93769fd331eada8` 的 `frontend/src/composables/useChatStreamHandler.ts` 和 `frontend/src/views/chat/components/AgentStreamDisplay.vue` 中以调用 ID 合并 `tool_call` 与 `tool_result`、待完成状态和展开结果的做法。React 对应实现位于 `src/components/agent-steps.ts` 和 `src/components/ask.tsx`，接入本地持久化 SSE。访客工具条目随已授权的答案交付。

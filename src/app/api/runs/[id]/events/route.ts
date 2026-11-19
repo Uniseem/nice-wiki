@@ -34,8 +34,10 @@ export const GET = route(async (request, context: { params: Promise<{ id: string
             if (!owner && entry.type === "succeeded") authorizeRun(request, id);
             cursor = Number(entry.id);
             if (!owner && entry.type === "answer") continue;
+            const data = JSON.parse(String(entry.payload));
+            if (!owner && entry.type === "tool_result") delete data.items;
             controller.enqueue(encoder.encode("id: " + cursor + "\ndata: " +
-              JSON.stringify({ type: entry.type, data: JSON.parse(String(entry.payload)) }) + "\n\n"));
+              JSON.stringify({ type: entry.type, data }) + "\n\n"));
             lastWrite = Date.now();
           }
           if ((["failed", "succeeded", "cancelled"].includes(job.status) && events.length < 80) ||

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { db, transaction } from "../db";
 import { AppError } from "../http";
 import { ftsQuery, indexedText } from "../retrieval/rank";
+import { queueTranslations } from "./translation-store";
 import { changeSchema, siteConfigSchema, storedPageSchema, type Block, type Change, type Snapshot, type WikiPage } from "./schema";
 
 type Draft = {
@@ -104,7 +105,8 @@ export function citationsAllowed(ids: string[], owner: boolean, current?: Snapsh
 }
 
 export function runEvidence(jobId: string) {
-  return db().prepare("SELECT id FROM citations WHERE job_id=?").all(jobId).map((row) => String(row.id));
+  return db().prepare("SELECT id FROM citations WHERE job_id=? UNION SELECT citation_id FROM ask_dependencies WHERE job_id=?")
+    .all(jobId, jobId).map((row) => String(row.id));
 }
 
 function nextId(seed: string, index: number) {
@@ -248,6 +250,34 @@ export function getDraft(id: string) {
   return { ...draft, change: changeSchema.parse(JSON.parse(draft.ops)) };
 }
 
+function writePublishedSnapshot(snapshot: Snapshot, parent: string) {
+  const version = randomUUID();
+  db().prepare("INSERT INTO site_versions VALUES(?,?,?,?)").run(version, parent, JSON.stringify(snapshot.config), Date.now());
+  for (const item of snapshot.pages) {
+    db().prepare("INSERT OR IGNORE INTO pages VALUES(?)").run(item.id);
+    const revision = item.revisionId ?? randomUUID();
+    if (!item.revisionId) {
+      const { id: _id, revisionId: _revisionId, ...data } = item;
+      db().prepare("INSERT INTO page_revisions VALUES(?,?,?)").run(revision, item.id, JSON.stringify(data));
+    }
+    db().prepare("INSERT INTO site_version_pages VALUES(?,?,?,?)").run(version, item.id, revision, item.slug);
+    db().prepare("INSERT INTO wiki_fts VALUES(?,?,?)").run(version, item.id, indexedText(item.title + "\n" + item.body + "\n" +
+      item.layout.flatMap((block) => "text" in block ? [block.text] : []).join("\n")));
+  }
+  db().prepare("UPDATE site_state SET published_version_id=? WHERE id=1").run(version);
+  queueTranslations();
+  return version;
+}
+
+export function bootstrapPublishedArchive(change: Change, writeAssets: () => void) {
+  return transaction(() => {
+    const base = loadSite();
+    if (base.id !== "initial" || base.pages.length) throw new AppError(409, "仅可向未发布内容的实例迁移旧站");
+    writeAssets();
+    return writePublishedSnapshot(applyChange(base, change, "published-archive"), base.id);
+  });
+}
+
 export function publishDraft(id: string, hash: string) {
   return transaction(() => {
     const draft = getDraft(id);
@@ -256,20 +286,7 @@ export function publishDraft(id: string, hash: string) {
     if (publishedVersion() !== draft.base_id) throw new AppError(409, "基线已变化，请让 Agent 基于当前版本重新生成");
     const snapshot = applyDraft(loadSite(draft.base_id), draft.change, draft.job_id);
     validateEvidence(snapshot, draft.change);
-    const version = randomUUID();
-    db().prepare("INSERT INTO site_versions VALUES(?,?,?,?)").run(version, draft.base_id, JSON.stringify(snapshot.config), Date.now());
-    for (const item of snapshot.pages) {
-      db().prepare("INSERT OR IGNORE INTO pages VALUES(?)").run(item.id);
-      const revision = item.revisionId ?? randomUUID();
-      if (!item.revisionId) {
-        const { id: _id, revisionId: _revisionId, ...data } = item;
-        db().prepare("INSERT INTO page_revisions VALUES(?,?,?)").run(revision, item.id, JSON.stringify(data));
-      }
-      db().prepare("INSERT INTO site_version_pages VALUES(?,?,?,?)").run(version, item.id, revision, item.slug);
-      db().prepare("INSERT INTO wiki_fts VALUES(?,?,?)").run(version, item.id, indexedText(item.title + "\n" + item.body + "\n" +
-        item.layout.flatMap((block) => "text" in block ? [block.text] : []).join("\n")));
-    }
-    db().prepare("UPDATE site_state SET published_version_id=? WHERE id=1").run(version);
+    const version = writePublishedSnapshot(snapshot, draft.base_id);
     db().prepare("UPDATE change_sets SET published_id=? WHERE id=?").run(version, id);
     return version;
   });

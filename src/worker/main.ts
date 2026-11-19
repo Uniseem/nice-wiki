@@ -5,11 +5,12 @@ import { AppError, safeMessage } from "../server/http";
 import { claimJob, failJob, renewJob, type Job } from "../server/jobs";
 import { ingest } from "../server/knowledge/ingest";
 import { buildGraph } from "../server/retrieval/graph";
+import { runTranslation } from "../server/wiki/translate";
 
 const shutdown = new AbortController();
 for (const name of ["SIGINT", "SIGTERM"] as const) process.on(name, () => shutdown.abort());
 
-const handlers = { ingest, graph: buildGraph, ask: runAsk, command: runCommand } satisfies Record<Job["kind"], unknown>;
+const handlers = { ingest, graph: buildGraph, ask: runAsk, command: runCommand, translate: runTranslation } satisfies Record<Job["kind"], unknown>;
 
 async function execute(job: Job) {
   const abort = new AbortController();
@@ -38,14 +39,18 @@ async function execute(job: Job) {
 
 db();
 console.log("nice-wiki Worker 已启动");
-while (!shutdown.signal.aborted) {
-  try {
-    const job = claimJob();
-    if (job) await execute(job);
-    else await wait(280, undefined, { signal: shutdown.signal });
-  } catch (error) {
-    if (shutdown.signal.aborted) break;
-    console.error("任务队列暂不可用", error instanceof Error ? error.name : "Unknown");
-    await wait(1000);
+async function work(translation: boolean) {
+  while (!shutdown.signal.aborted) {
+    try {
+      const job = claimJob(translation);
+      if (job) await execute(job);
+      else await wait(280, undefined, { signal: shutdown.signal });
+    } catch (error) {
+      if (shutdown.signal.aborted) break;
+      console.error("任务队列暂不可用", error instanceof Error ? error.name : "Unknown");
+      await wait(1000);
+    }
   }
 }
+
+await Promise.all([work(false), work(true), work(true)]);

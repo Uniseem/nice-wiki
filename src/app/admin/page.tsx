@@ -2,11 +2,13 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { SignIn, SignOut } from "@/components/sign-in";
 import { AdminWorkspace } from "@/components/admin-workspace";
+import { LanguageSettings } from "@/components/language-settings";
 import { hasSession, isInitialized, sessionCookie, setupTokenRequired } from "@/server/auth";
 import { modelKey } from "@/server/config";
 import { commandRuns } from "@/server/jobs";
 import { listSources } from "@/server/knowledge/sources";
 import { readableSiteTitle, recentVersions } from "@/server/wiki/site";
+import { enabledLanguages, translationStatus } from "@/server/wiki/translation-store";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +26,7 @@ export default async function Admin() {
         <span>{readableSiteTitle(true)}<small>后台管理</small></span>
       </Link>
       <nav className="workspace-nav" aria-label="后台导航"><a href="#maintain">维护 Wiki</a><a href="#import">导入资料</a>
-        <a href="#sources">资料</a><a href="#activity">维护记录</a></nav>
+        <a href="#sources">资料</a><a href="#activity">维护记录</a><a href="#languages">文档语言</a></nav>
       <div className="workspace-account"><SignOut /></div>
     </aside>
     <div className="workspace-main">
@@ -34,6 +36,7 @@ export default async function Admin() {
           versions={<details className="version-history"><summary>站点版本</summary><ul>{recentVersions().map((item) =>
             <li key={String(item.id)}><code>{String(item.id)}</code> · {item.created
               ? new Date(Number(item.created)).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "初始站点"}</li>)}</ul></details>} />
+        <LanguageSettings initial={{ languages: enabledLanguages().slice(1), status: translationStatus() }} />
       </div>
     </div>
   </div>;

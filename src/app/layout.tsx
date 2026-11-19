@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AskBackdrop } from "@/components/ask-backdrop";
 import "./globals.css";
 
 export const metadata: Metadata = { title: "nice-wiki", description: "个人知识库" };
@@ -9,6 +10,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN">
       <body>
+        <AskBackdrop />
         <a className="skip-link" href="#content">跳到内容</a>
         <header className="top"><div className="top-inner">
           <div className="brand-group"><Link className="brand" href="/" aria-label="nice-wiki 首页">

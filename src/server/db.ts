@@ -148,10 +148,19 @@ export function db() {
       if (version === 1 && !connection.prepare("PRAGMA table_info(conversation)").all().some((column) => column.name === "owner")) {
         connection.exec("ALTER TABLE conversation ADD COLUMN owner INTEGER NOT NULL DEFAULT 1");
       }
-      if (version > 3) throw new Error("数据库版本高于本应用");
+      if (version > 4) throw new Error("数据库版本高于本应用");
       if (version < 3) {
         backfillEvidence(connection);
         connection.exec("PRAGMA user_version=3");
+      }
+      if (version < 4) {
+        connection.exec(`ALTER TABLE conversation ADD COLUMN guest_key TEXT;
+          CREATE INDEX conversation_guest ON conversation(guest_key,created);
+          CREATE TABLE ask_dependencies (job_id TEXT NOT NULL REFERENCES jobs(id), citation_id TEXT NOT NULL REFERENCES citations(id), PRIMARY KEY(job_id,citation_id));
+          CREATE TABLE translation_languages (locale TEXT PRIMARY KEY);
+          CREATE TABLE translations (revision TEXT NOT NULL, locale TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(revision,locale));
+          CREATE TABLE translation_parts (revision TEXT NOT NULL, locale TEXT NOT NULL, part TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(revision,locale,part));
+          PRAGMA user_version=4`);
       }
     });
     database = connection;

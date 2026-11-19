@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { generateText, stepCountIs, streamText, tool } from "ai";
 import { z } from "zod";
 import { db } from "../db";
@@ -8,65 +9,90 @@ import { graphSearch, readAround, searchSources, type Scope } from "../retrieval
 import { changeSchema, type Change, type Snapshot } from "../wiki/schema";
 import { applyChange, citationsAllowed, findPage, loadSite, readableSite, runEvidence, saveDraft, searchWiki } from "../wiki/site";
 import { citationPrompt, Citations } from "./citations";
+import { readSteps } from "./conversations";
+import { toolLabels } from "../../components/agent-steps";
+import { languageCode, languageName, originalLanguage } from "../../lib/languages";
 
 export const askSchema = z.object({
   question: z.string().trim().min(1).max(5000), mode: z.enum(["quick", "deep"]).default("quick"),
-  conversationId: z.string().uuid().optional(), sourceIds: z.array(z.string().uuid()).max(30).optional(),
+  conversationId: z.string().uuid().optional(), locale: languageCode.optional(), sourceIds: z.array(z.string().uuid()).max(30).optional(),
 });
 export const commandSchema = z.object({
   instruction: z.string().trim().min(1).max(12000), sourceIds: z.array(z.string().uuid()).max(30).optional(),
 });
 
+async function trace<T>(job: Job, tool: string, execute: () => T | Promise<T>) {
+  const id = randomUUID();
+  const text = toolLabels[tool];
+  if (job.kind !== "ask") {
+    jobEvent(job, "progress", { text });
+    return execute();
+  }
+  const started = Date.now();
+  jobEvent(job, "tool_call", { id, tool, text, status: "running" });
+  try {
+    const output = await execute();
+    const failed = output && typeof output === "object" && "error" in output;
+    const labels = (Array.isArray(output) ? output : [output]).flatMap((item) => item && typeof item.title === "string" ? [item.title] : []);
+    jobEvent(job, "tool_result", { id, tool, status: failed ? "failed" : "done",
+      count: Array.isArray(output) ? output.length : undefined, elapsed: Date.now() - started,
+      items: [...new Set(labels)].slice(0, 10) });
+    return output;
+  } catch (error) {
+    jobEvent(job, "tool_result", { id, tool, status: "failed", elapsed: Date.now() - started });
+    throw error;
+  }
+}
+
 function readTools(job: Job, scope: Scope, site: Snapshot, citations: Citations, signal: AbortSignal) {
   return {
     search_sources: tool({ description: "按关键词、语义和图谱检索原始资料，每条命中返回可引用的句柄。",
       inputSchema: z.object({ query: z.string().trim().min(1).max(700) }),
-      execute: async ({ query }) => {
-        jobEvent(job, "progress", { text: "搜索原始资料" });
-        const evidence = await searchSources(query, scope, signal);
-        return evidence.map((item) => citations.source(item));
-      },
+      execute: ({ query }) => trace(job, "search_sources", async () => (await searchSources(query, scope, signal))
+        .map((item) => citations.source(item))),
     }),
     read_source: tool({ description: "使用本轮搜索的 chunk://N 句柄读取前后相邻片段。",
       inputSchema: z.object({ handle: z.string(), radius: z.number().int().min(0).max(2).optional() }),
-      execute: ({ handle, radius }) => {
-        jobEvent(job, "progress", { text: "回读原始资料" });
+      execute: ({ handle, radius }) => trace(job, "read_source", () => {
         const id = citations.chunkId(handle);
         return id ? readAround(id, scope, radius).map((item) => citations.source(item)) : { error: "先搜索以取得句柄" };
-      },
+      }),
     }),
     query_graph: tool({ description: "按实体名称读取一跳有向关系及逐字原文证据，可重复查询邻居。",
       inputSchema: z.object({ entity: z.string().trim().min(1).max(200) }),
-      execute: ({ entity }) => {
-        jobEvent(job, "progress", { text: "查询知识图谱" });
-        return graphSearch(entity, scope).map(({ source, target, relation, quote, evidence }) => ({
-          source, target, relation, quote, evidence: citations.source(evidence),
-        }));
-      },
+      execute: ({ entity }) => trace(job, "query_graph", () => graphSearch(entity, scope)
+        .map(({ source, target, relation, quote, evidence }) => ({ source, target, relation, quote, evidence: citations.source(evidence) }))),
     }),
     search_wiki: tool({ description: "搜索当前站点可访问的 Wiki 页面。",
       inputSchema: z.object({ query: z.string().trim().min(1).max(700) }),
-      execute: ({ query }) => searchWiki(query, site).map((page) => ({
+      execute: ({ query }) => trace(job, "search_wiki", () => searchWiki(query, site).map((page) => ({
         handle: citations.pageHandle(page, site.id), slug: page.slug, title: page.title,
-      })),
+      }))),
     }),
     read_page: tool({ description: "按 slug 或页面 ID 读取本轮站点版本中的页面和呈现。",
       inputSchema: z.object({ page: z.string().max(200) }),
-      execute: ({ page }) => {
+      execute: ({ page }) => trace(job, "read_page", () => {
         const item = findPage(site, page);
         return item ? citations.page(item, site.id) : { error: "页面不存在或不可访问" };
-      },
+      }),
     }),
   };
 }
 
-function history(conversationId: string, jobId: string) {
-  return db().prepare("SELECT m.role,m.body FROM messages m JOIN messages first ON first.job_id=m.job_id AND first.role='user' " +
+function history(conversationId: string, jobId: string, owner: boolean) {
+  const rows = db().prepare("SELECT m.role,m.body,m.job_id FROM messages m JOIN messages first ON first.job_id=m.job_id AND first.role='user' " +
     "JOIN jobs j ON j.id=m.job_id WHERE m.conversation_id=? AND j.status='succeeded' AND " +
     "first.id<(SELECT id FROM messages WHERE job_id=? AND role='user') ORDER BY first.id DESC,m.id DESC LIMIT 12")
-    .all(conversationId, jobId).reverse().map(({ role, body }) => ({
-      role: role === "assistant" ? "assistant" as const : "user" as const, content: String(body).slice(0, 4000),
-    }));
+    .all(conversationId, jobId).reverse();
+  const allowed = new Map<string, string[]>();
+  for (const id of new Set(rows.map((row) => String(row.job_id)))) {
+    const evidence = owner ? [] : runEvidence(id);
+    if (citationsAllowed(evidence, owner)) allowed.set(id, evidence);
+  }
+  const messages = rows.filter((row) => allowed.has(String(row.job_id))).map(({ role, body }) => ({
+    role: role === "assistant" ? "assistant" as const : "user" as const, content: String(body).slice(0, 4000),
+  }));
+  return { messages, evidence: [...new Set([...allowed.values()].flat())] };
 }
 
 export async function runAsk(job: Job, signal: AbortSignal) {
@@ -75,53 +101,77 @@ export async function runAsk(job: Job, signal: AbortSignal) {
   const conversationId = input.conversationId!;
   const owner = raw.owner === true;
   const scope = { owner, sourceIds: input.sourceIds };
-  const messages = history(conversationId, job.id);
+  const { messages, evidence: inherited } = history(conversationId, job.id, owner);
   const citations = new Citations(job.id);
   const site = readableSite(owner);
+  const overview = site.pages.find((page) => /^(welcome|about|overview|introduction)$/i.test(page.slug)) ??
+    site.pages.find((page) => /^(欢迎|关于本站|简介|站点介绍)/.test(page.title));
+  const siteQuestion = /这(是|个|里)|本站|网站|站点|此站|this (site|wiki|website|place)|what is this|about this|diese (webseite|website)|este sitio|このサイト/i.test(input.question);
+  const intro = overview && siteQuestion ? await trace(job, "read_page", () => citations.page(overview, site.id)) : undefined;
+  const system = "你是当前 Wiki 站点的只读助手。用户说本站、这个网站或这里，默认指当前 Wiki。网站用途先依据欢迎页、" +
+    "可见文档及当前站点上下文回答。若知识库为空，仍可说明这是一个用于阅读文档和 Agent 问答的 Wiki，具体业务用途待文档确认。" +
+    "普通打招呼可自然回应。对业务事实用证据回答。不要要求读者提供本站网址。" +
+    (input.locale ? "以用户提问的语言回答，语言无法判断时使用 " + languageName(input.locale) + "。" : "") + citationPrompt;
+  const siteContext = { title: site.config.title, publishedPages: site.pages.length, overview: intro };
+  if (!owner) inherited.push(...site.config.homepageCitations);
   let answer = "";
   if (input.mode === "quick") {
-    jobEvent(job, "progress", { text: "召回关键词、向量和图谱证据" });
     let query = input.question;
-    if (messages.length) {
-      try {
-        const rewritten = await generateJSON('将追问结合对话改写为独立检索词。只输出 {"query":"检索词"}。',
-          JSON.stringify({ messages, question: query }), z.object({ query: z.string().min(1).max(700) }), signal, 240);
-        query = rewritten.query;
-      } catch {
-        signal.throwIfAborted();
-      }
+    if (messages.length || (input.locale && input.locale !== originalLanguage)) {
+      query = await trace(job, "rewrite_query", async () => {
+        try {
+          const rewritten = await generateJSON('将最后一条提问按对话改写为独立的中文检索词，保留适用的英文产品名。只输出 {"query":"检索词"}。',
+            JSON.stringify({ messages, question: query }), z.object({ query: z.string().min(1).max(700) }), signal, 240);
+          return rewritten.query;
+        } catch {
+          signal.throwIfAborted();
+          return query;
+        }
+      });
     }
-    const evidence = await searchSources(query, scope, signal);
-    const published = searchWiki(query, site).slice(0, 3);
-    const prompt = JSON.stringify({ question: input.question, history: messages,
-      sources: evidence.map((item) => citations.source(item, true)), wiki: published.map((page) => citations.page(page, site.id)) });
-    const stream = streamText({ model: chatModel(), system: "你是 nice-wiki 的知识问答助手。" + citationPrompt,
-      prompt, maxOutputTokens: 1500, abortSignal: signal, maxRetries: 1 });
-    let previous = Date.now();
-    for await (const chunk of stream.textStream) {
-      answer += chunk;
-      if (owner && Date.now() - previous >= 130) {
-        jobEvent(job, "answer", { text: citations.format(answer, true) });
-        previous = Date.now();
+    const evidence = await trace(job, "search_sources", () => searchSources(query, scope, signal));
+    const published = await trace(job, "search_wiki", () => searchWiki(query, site).slice(0, 5));
+    const wiki = published.map((page) => citations.page(page, site.id));
+    const prompt = JSON.stringify({ question: input.question, site: siteContext, history: messages,
+      sources: evidence.map((item) => citations.source(item, true)), wiki });
+    answer = await trace(job, "compose_answer", async () => {
+      const stream = streamText({ model: chatModel(), system, prompt, maxOutputTokens: 1800, abortSignal: signal, maxRetries: 1 });
+      let text = "";
+      let previous = 0;
+      for await (const chunk of stream.textStream) {
+        text += chunk;
+        if (owner && Date.now() - previous >= 130) {
+          jobEvent(job, "answer", { text: citations.format(text, true) });
+          previous = Date.now();
+        }
       }
-    }
-    if (!answer.trim()) throw new AppError(502, "模型未返回答案");
+      return text;
+    });
   } else {
-    const result = await generateText({ model: chatModel(), system: "你是只读知识查询 Agent。复杂问题先查资料，" +
-      "遇到有向关系可用 query_graph，再回读原文核对。" + citationPrompt,
-    messages: [...messages, { role: "user", content: input.question }], tools: readTools(job, scope, site, citations, signal),
-    stopWhen: stepCountIs(9), maxOutputTokens: 1800, abortSignal: signal, maxRetries: 1,
+    const tools = readTools(job, scope, site, citations, signal);
+    const result = await generateText({ model: chatModel(), system: system +
+      "复杂问题先用工具查资料，有向关系可用 query_graph，再回读核对。站点上下文：" + JSON.stringify(siteContext),
+      messages: [...messages, { role: "user", content: input.question }], tools,
+      stopWhen: stepCountIs(9), maxOutputTokens: 2200, abortSignal: signal, maxRetries: 1,
     });
     answer = result.text;
-    if (!answer.trim()) throw new AppError(502, "深度问答已达步骤上限，未生成答案");
+    if (!answer.trim()) answer = await trace(job, "compose_answer", async () => (await generateText({
+      model: chatModel(), system: system + "本轮工具已结束。用已收集到的工具结果写出答案，明确资料缺口。",
+      messages: [...messages, { role: "user", content: input.question }, ...result.response.messages],
+      maxOutputTokens: 1800, abortSignal: signal, maxRetries: 1,
+    })).text);
   }
+  if (!answer.trim()) throw new AppError(502, "模型未返回答案");
   const formatted = citations.answer(answer);
   completeJob(job, () => {
     citations.persist();
-    if (!owner && !citationsAllowed(runEvidence(job.id), false)) throw new AppError(409, "资料访问范围已变化，请重新提问");
+    if (!owner) {
+      for (const ref of new Set(inherited)) db().prepare("INSERT INTO ask_dependencies VALUES(?,?)").run(job.id, ref);
+      if (!citationsAllowed(runEvidence(job.id), false)) throw new AppError(409, "资料访问范围已变化，请重新提问");
+    }
     db().prepare("INSERT OR IGNORE INTO messages (conversation_id,job_id,role,body) VALUES (?,?,'assistant',?)")
       .run(conversationId, job.id, formatted);
-    return { answer: formatted, conversationId };
+    return { answer: formatted, conversationId, steps: readSteps(job.id, "succeeded") };
   });
 }
 

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { db, transaction } from "./db";
 import { AppError } from "./http";
 
-export type JobKind = "ingest" | "graph" | "ask" | "command";
+export type JobKind = "ingest" | "graph" | "ask" | "command" | "translate";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type Job = {
   id: string;
@@ -48,19 +48,19 @@ export function commandRuns(): CommandRun[] {
     .map((row) => ({ ...row }) as CommandRun);
 }
 
-export function claimJob() {
+export function claimJob(translation = false) {
   return transaction(() => {
     const now = Date.now();
     const exhausted = db().prepare(`UPDATE jobs SET status='failed',error='任务已超过恢复次数',lease=NULL,expires=NULL
-      WHERE status='running' AND expires<=? AND attempts>=? RETURNING id,kind,input`).all(now, attemptLimit);
+      WHERE (kind='translate')=? AND status='running' AND expires<=? AND attempts>=? RETURNING id,kind,input`).all(Number(translation), now, attemptLimit);
     for (const job of exhausted) {
       setSourceFailure(job as Pick<Job, "kind" | "input">, "任务已超过恢复次数");
       event(String(job.id), "failed", { error: "任务已超过恢复次数" });
     }
-    const selected = db().prepare(`SELECT id FROM jobs WHERE (status='queued' AND available<=?) OR
-      (status='running' AND expires<=? AND attempts<?)
+    const selected = db().prepare(`SELECT id FROM jobs WHERE (kind='translate')=? AND ((status='queued' AND available<=?) OR
+      (status='running' AND expires<=? AND attempts<?))
       ORDER BY CASE kind WHEN 'ask' THEN 0 WHEN 'command' THEN 1 WHEN 'ingest' THEN 2 ELSE 3 END,created LIMIT 1`)
-      .get(now, now, attemptLimit);
+      .get(Number(translation), now, now, attemptLimit);
     if (!selected) return;
     const job = db().prepare(`UPDATE jobs SET status='running',attempts=attempts+1,lease=?,expires=?
       WHERE id=? RETURNING *`).get(randomUUID(), now + leaseDuration, selected.id!) as Job;
@@ -116,8 +116,9 @@ export function failJob(job: Job, error: string, retry: boolean) {
   transaction(() => {
     assertLease(job);
     const shouldRetry = retry && job.attempts < attemptLimit;
+    const backoff = job.kind === "translate" ? 10_000 * 3 ** (job.attempts - 1) : 1500 * job.attempts;
     db().prepare("UPDATE jobs SET status=?,error=?,available=?,lease=NULL,expires=NULL WHERE id=?")
-      .run(shouldRetry ? "queued" : "failed", error, Date.now() + 1500 * job.attempts, job.id);
+      .run(shouldRetry ? "queued" : "failed", error, Date.now() + backoff, job.id);
     if (!shouldRetry) setSourceFailure(job, error);
     event(job.id, shouldRetry ? "retrying" : "failed", { error });
   });
