@@ -150,8 +150,11 @@ if __name__ == "__main__":
                               "sourceIds": [source["id"]], "mode": "quick"}, expected=202)
     answer = wait_job(qa["jobId"])["answer"]
     assert "7391" in answer, answer
-    conversation_path = "/?conversation=" + qa["conversationId"]
+    home = request("/", decode=False)
+    assert '拥抱未来'.encode() in home and '坚守传统'.encode() in home
+    conversation_path = "/ask?conversation=" + qa["conversationId"]
     assert b"What is the recovery code" in request(conversation_path, decode=False)
+    assert b"What is the recovery code" in request(conversation_path.replace("/ask?", "/?"), decode=False)
     assert b"What is the recovery code" not in request(conversation_path, authenticated=False, decode=False)
     refs = re.findall(r"/citation/([a-f0-9-]+)", answer)
     evidence = [request("/api/citations/" + item)["evidence"] for item in refs]
@@ -182,6 +185,7 @@ if __name__ == "__main__":
     assert b"7391" in request(path.removeprefix("/api") + "?page=recovery-log", decode=False)
     request(stale_path + "/publish", {"hash": stale["hash"]}, expected=409)
     assert b"7391" in request("/wiki/recovery-log", decode=False)
+    assert all(b'name="question"' not in request(path, decode=False) for path in ("/wiki", "/wiki/recovery-log"))
     request("/wiki/recovery-log", authenticated=False, expected=404, decode=False)
 
     rollback_path, rollback = wiki_change("用 restore_site_version 恢复到 ID 为 initial 的初始站点。")

@@ -6,26 +6,35 @@ import { hasSession, isInitialized, sessionCookie, setupTokenRequired } from "@/
 import { modelKey } from "@/server/config";
 import { commandRuns } from "@/server/jobs";
 import { listSources } from "@/server/knowledge/sources";
-import { recentVersions } from "@/server/wiki/site";
+import { readableSiteTitle, recentVersions } from "@/server/wiki/site";
 
 export const dynamic = "force-dynamic";
 
 export default async function Admin() {
   const jar = await cookies();
   if (!hasSession(jar.get(sessionCookie)?.value)) {
-    return <SignIn setup={!isInitialized()} tokenRequired={setupTokenRequired()} />;
+    return <div className="auth-screen">
+      <Link className="brand" href="/"><img src="/icon.svg" alt="" width={40} height={40} /><span>nice-wiki</span></Link>
+      <SignIn setup={!isInitialized()} tokenRequired={setupTokenRequired()} />
+    </div>;
   }
-  return <>
-    <header className="workspace-header">
-      <div className="section-heading"><h1>管理后台</h1><div className="row">
-        <Link className="button secondary" href="/">查看已发布站点</Link><SignOut />
-      </div></div>
+  return <div className="admin-frame">
+    <aside className="workspace-sidebar">
+      <Link className="brand" href="/admin"><img src="/icon.svg" alt="" width={32} height={32} />
+        <span>{readableSiteTitle(true)}<small>后台管理</small></span>
+      </Link>
       <nav className="workspace-nav" aria-label="后台导航"><a href="#maintain">维护 Wiki</a><a href="#import">导入资料</a>
         <a href="#sources">资料</a><a href="#activity">维护记录</a></nav>
-    </header>
-    <AdminWorkspace initialSources={listSources()} recentRuns={commandRuns()} modelReady={Boolean(modelKey())}
-      versions={<details className="version-history"><summary>站点版本</summary><ul>{recentVersions().map((item) =>
-        <li key={String(item.id)}><code>{String(item.id)}</code> · {item.created
-          ? new Date(Number(item.created)).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "初始站点"}</li>)}</ul></details>} />
-  </>;
+      <div className="workspace-account"><SignOut /></div>
+    </aside>
+    <div className="workspace-main">
+      <header className="workspace-header"><h1>管理后台</h1><Link className="button secondary" href="/wiki">查看已发布站点</Link></header>
+      <div className="workspace-body">
+        <AdminWorkspace initialSources={listSources()} recentRuns={commandRuns()} modelReady={Boolean(modelKey())}
+          versions={<details className="version-history"><summary>站点版本</summary><ul>{recentVersions().map((item) =>
+            <li key={String(item.id)}><code>{String(item.id)}</code> · {item.created
+              ? new Date(Number(item.created)).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "初始站点"}</li>)}</ul></details>} />
+      </div>
+    </div>
+  </div>;
 }

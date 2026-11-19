@@ -12,12 +12,17 @@ export function publishedVersion() {
   return String(db().prepare("SELECT published_version_id FROM site_state WHERE id=1").get()!.published_version_id);
 }
 
-export function loadSite(id = publishedVersion()): Snapshot {
+function loadConfig(id: string) {
   const row = db().prepare("SELECT config FROM site_versions WHERE id=?").get(id);
   if (!row) throw new AppError(404, "站点版本不存在");
+  return siteConfigSchema.parse(JSON.parse(String(row.config)));
+}
+
+export function loadSite(id = publishedVersion()): Snapshot {
+  const config = loadConfig(id);
   const pages = db().prepare("SELECT p.page_id,p.revision_id,r.data FROM site_version_pages p " +
     "JOIN page_revisions r ON r.id=p.revision_id WHERE p.version_id=? ORDER BY p.slug").all(id);
-  return { id, config: siteConfigSchema.parse(JSON.parse(String(row.config))), pages: pages.map((page) => ({
+  return { id, config, pages: pages.map((page) => ({
     ...storedPageSchema.parse(JSON.parse(String(page.data))), id: String(page.page_id), revisionId: String(page.revision_id),
   })) };
 }
@@ -30,11 +35,20 @@ function pageEvidence(page: Pick<WikiPage, "citations" | "evidence">) {
   return [...page.citations, ...page.evidence];
 }
 
+function publicHomepage(config: Snapshot["config"]) {
+  return config.homepageVisibility === "public" && citationsAllowed(config.homepageCitations, false);
+}
+
+export function readableSiteTitle(owner: boolean) {
+  const config = loadConfig(publishedVersion());
+  return owner || publicHomepage(config) ? config.title : "nice-wiki";
+}
+
 export function readableSite(owner: boolean, id = publishedVersion()) {
   const site = loadSite(id);
   if (owner) return site;
   const config = site.config;
-  if (config.homepageVisibility !== "public" || !citationsAllowed(config.homepageCitations, false)) {
+  if (!publicHomepage(config)) {
     Object.assign(config, { title: "nice-wiki", homepage: [], homepageCitations: [] });
   }
   if (!citationsAllowed(config.navigationEvidence, false)) config.navigation = [];

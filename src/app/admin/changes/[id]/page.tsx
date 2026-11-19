@@ -29,7 +29,7 @@ export default async function Preview({ params, searchParams }: {
   return <>
     <section className="panel preview-header"><Link href="/admin">返回后台</Link><h1>{draft.change.summary}</h1>
       <p className="muted">基线 <code>{draft.base_id}</code></p>
-      {draft.published_id ? <p>已发布 · <Link href="/">查看站点</Link></p> :
+      {draft.published_id ? <p>已发布 · <Link href="/wiki">查看站点</Link></p> :
         <Publish id={id} hash={draft.preview_hash} stale={draft.base_id !== publishedVersion()} />}
       <details><summary>结构化变更</summary><pre>{JSON.stringify(draft.change.ops, null, 2)}</pre></details>
     </section>

@@ -81,9 +81,9 @@ export function Ask({ owner, initial, recent = [] }: {
     }
   }
 
-  return <section id="ask" className="panel ask">
+  return <section id="ask" className="ask" data-empty={!turns.length}>
     <div className="section-heading">
-      <h2>知识问答</h2>
+      <h1>知识问答</h1>
       {(owner ? conversation : turns.length > 0) && <button type="button" className="secondary"
         disabled={sending} onClick={() => { selectConversation(""); setTurns([]); setAnswer(""); setStatus(""); setError(""); }}>新对话</button>}
     </div>
@@ -91,7 +91,7 @@ export function Ask({ owner, initial, recent = [] }: {
       <summary>最近对话</summary>
       <ul>{conversations.map((entry) => <li key={entry.id}>{entry.id === conversation
         ? <span aria-current="true">{entry.question}</span>
-        : <Link href={"/?conversation=" + entry.id + "#ask"}>{entry.question}</Link>}</li>)}</ul>
+        : <Link href={"/ask?conversation=" + entry.id}>{entry.question}</Link>}</li>)}</ul>
     </details>}
     {turns.length > 0 && <ol className="chat-list">{turns.map((turn) => <li key={turn.id} className="answer">
       <p className="question">{turn.question}</p>
@@ -103,9 +103,9 @@ export function Ask({ owner, initial, recent = [] }: {
         {answer && <MarkdownView text={answer} />}
       </div>}
     </li>)}</ol>}
-    <form className="stack" onSubmit={ask}>
-      <label>提问<textarea name="question" rows={3} required maxLength={5000}
-        placeholder="例如：这份文档规定了哪几个步骤？" /></label>
+    <form className="stack ask-composer" onSubmit={ask}>
+      <textarea aria-label="提问" name="question" rows={1} required maxLength={5000}
+        placeholder="例如：这份文档规定了哪几个步骤？" />
       <div className="row"><select name="mode" aria-label="问答模式" defaultValue="quick">
         <option value="quick">快速问答</option><option value="deep">深度问答</option>
       </select><button disabled={sending || Boolean(active)}>{sending ? "正在提交…" : "提问"}</button>

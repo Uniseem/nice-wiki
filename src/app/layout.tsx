@@ -10,8 +10,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="zh-CN">
       <body>
         <a className="skip-link" href="#content">跳到内容</a>
-        <header className="top"><div className="top-inner"><Link className="brand" href="/">nice-wiki</Link>
-          <nav aria-label="主导航"><Link href="/">知识站</Link><Link href="/admin">后台</Link></nav></div></header>
+        <header className="top"><div className="top-inner">
+          <div className="brand-group"><Link className="brand" href="/" aria-label="nice-wiki 首页">
+            <img src="/icon.svg" alt="" width={32} height={32} /><span>nice-wiki</span>
+          </Link><Link className="home-link" href="/">首页</Link></div>
+          <nav aria-label="主导航"><Link href="/admin">后台</Link></nav>
+        </div></header>
         <main className="shell" id="content" tabIndex={-1}>{children}</main>
       </body>
     </html>

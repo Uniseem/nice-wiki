@@ -1,23 +1,28 @@
 import Link from "next/link";
-import { Ask } from "@/components/ask";
-import { WikiView } from "@/components/wiki/view";
-import { readConversation, recentConversations } from "@/server/agents/conversations";
-import { publicAsk, publicReading } from "@/server/config";
+import { redirect } from "next/navigation";
+import { FutureLink } from "@/components/ask-backdrop";
+import { publicReading } from "@/server/config";
 import { viewerIsOwner } from "@/server/viewer";
-import { readableSite } from "@/server/wiki/site";
+import { readableSiteTitle } from "@/server/wiki/site";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ conversation?: string | string[] }> }) {
+  const { conversation } = await searchParams;
+  if (typeof conversation === "string" && conversation) redirect("/ask?conversation=" + encodeURIComponent(conversation));
   const owner = await viewerIsOwner();
-  if (!owner && !publicReading) return <div className="reader-entry">
-    <section className="panel narrow"><h1>nice-wiki</h1><Link href="/admin">打开后台</Link></section>
-    {publicAsk && <Ask owner={false} />}
-  </div>;
-  const query = (await searchParams).conversation;
-  const conversation = owner && typeof query === "string" ? readConversation(query) : undefined;
-  return <WikiView site={readableSite(owner)}>
-    {(owner || publicAsk) && <Ask key={conversation?.id ?? "new"} owner={owner} initial={conversation}
-      recent={owner ? recentConversations() : []} />}
-  </WikiView>;
+  const title = owner || publicReading ? readableSiteTitle(owner) : "nice-wiki";
+
+  return <section className="welcome">
+    <div className="welcome-hero">
+      <span className="welcome-outline" aria-hidden="true">欢迎来到</span>
+      <h1>{title}</h1>
+    </div>
+    <nav className="welcome-choices" aria-label="阅读方式">
+      <FutureLink />
+      <Link className="welcome-choice" href="/wiki">
+        <strong>坚守传统</strong><span>自己阅读 Wiki</span>
+      </Link>
+    </nav>
+  </section>;
 }
