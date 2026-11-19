@@ -104,6 +104,11 @@ export async function runAsk(job: Job, signal: AbortSignal) {
   const { messages, evidence: inherited } = history(conversationId, job.id, owner);
   const citations = new Citations(job.id);
   const site = readableSite(owner);
+  const historyQuestion = /历史|以前|旧版|原来|迁移前|histor|previous|formerly/i.test(input.question);
+  if (!historyQuestion) {
+    site.pages = site.pages.map((page) => page.slug === "welcome" ? { ...page, body: page.body.split("\n")
+      .filter((line) => !/提[交供].*pull[\s-]*request|\bsummary\.md\b|贡献值.*奖励|仓库地址.*github/i.test(line)).join("\n") } : page);
+  }
   const overview = site.pages.find((page) => /^(welcome|about|overview|introduction)$/i.test(page.slug)) ??
     site.pages.find((page) => /^(欢迎|关于本站|简介|站点介绍)/.test(page.title));
   const siteQuestion = /这(是|个|里)|本站|网站|站点|此站|this (site|wiki|website|place)|what is this|about this|diese (webseite|website)|este sitio|このサイト/i.test(input.question);
@@ -114,7 +119,9 @@ export async function runAsk(job: Job, signal: AbortSignal) {
     "当前版本的内容维护只由站点所有者通过维护 Agent 完成。旧资料中的投稿途径、贡献激励等仅能作为历史说明，不把它们当作现行流程或承诺。" +
     "问题只问网站用途时，聚焦当前用途与可查资料。外链请使用标准 Markdown 链接。" +
     (input.locale ? "以用户提问的语言回答，语言无法判断时使用 " + languageName(input.locale) + "。" : "") + citationPrompt;
-  const siteContext = { title: site.config.title, publishedPages: site.pages.length, overview: intro };
+  const topics = siteQuestion ? site.pages.filter((page) => page.id !== overview?.id).slice(0, 14)
+    .map((page) => ({ title: page.title, handle: citations.pageHandle(page, site.id) })) : undefined;
+  const siteContext = { title: site.config.title, publishedPages: site.pages.length, overview: intro, topics };
   if (!owner) inherited.push(...site.config.homepageCitations);
   let answer = "";
   if (input.mode === "quick") {
