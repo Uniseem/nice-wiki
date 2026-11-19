@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { postJSON, requestJSON } from "./api";
 
 export function SignIn({ setup, tokenRequired }: { setup: boolean; tokenRequired: boolean }) {
   const router = useRouter();
@@ -14,12 +15,7 @@ export function SignIn({ setup, tokenRequired }: { setup: boolean; tokenRequired
     setPending(true);
     try {
       const fields = Object.fromEntries(new FormData(event.currentTarget));
-      const result = await fetch(setup ? "/api/setup" : "/api/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(fields),
-      });
-      if (!result.ok) throw new Error((await result.json()).error);
+      await postJSON(setup ? "/api/setup" : "/api/session", fields);
       router.refresh();
     } catch (error) {
       setError(error instanceof Error ? error.message : "请求失败");
@@ -34,7 +30,8 @@ export function SignIn({ setup, tokenRequired }: { setup: boolean; tokenRequired
       <form className="stack" onSubmit={submit}>
         {setup && tokenRequired && <label>安装凭证<input name="token" type="password" required /></label>}
         <label>密码<input name="password" type="password" minLength={setup ? 8 : undefined} maxLength={256}
-          autoComplete={setup ? "new-password" : "current-password"} required /></label>
+          autoComplete={setup ? "new-password" : "current-password"} aria-describedby={setup ? "password-hint" : undefined} required />
+          {setup && <span id="password-hint" className="muted">至少 8 个字符</span>}</label>
         {error && <p className="error" role="alert">{error}</p>}
         <button disabled={pending}>{pending ? "处理中…" : setup ? "初始化" : "登录"}</button>
       </form>
@@ -44,7 +41,21 @@ export function SignIn({ setup, tokenRequired }: { setup: boolean; tokenRequired
 
 export function SignOut() {
   const router = useRouter();
-  return <button type="button" className="secondary" onClick={async () => {
-    if ((await fetch("/api/session", { method: "DELETE" })).ok) router.refresh();
-  }}>退出登录</button>;
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  return <>
+    <button type="button" className="secondary" disabled={pending} onClick={async () => {
+      setPending(true);
+      setError("");
+      try {
+        await requestJSON("/api/session", { method: "DELETE" });
+        router.refresh();
+      } catch (error) {
+        setError(error instanceof Error ? error.message : "退出失败");
+      } finally {
+        setPending(false);
+      }
+    }}>退出登录</button>
+    {error && <span className="error" role="alert">{error}</span>}
+  </>;
 }

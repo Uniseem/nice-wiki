@@ -53,11 +53,11 @@ pnpm start
 使用隔离数据目录运行一条端到端测试。测试会对合成资料调用已配置的 OpenRouter 模型。需要两个终端。
 
 ```sh
-NICE_WIKI_DATA_DIR="$(mktemp -d)" PORT=3123 NICE_WIKI_PUBLIC_READING=1 pnpm start
+NICE_WIKI_DATA_DIR="$(mktemp -d)" PORT=3123 NICE_WIKI_PUBLIC_READING=1 NICE_WIKI_PUBLIC_ASK=1 pnpm start
 ```
 
 ```sh
-.venv/bin/python scripts/smoke.py
+NICE_WIKI_SMOKE_PUBLIC_ASK=1 .venv/bin/python scripts/smoke.py
 PYTHONPATH=vendor/weknora:vendor/weknora/test .venv/bin/python -m unittest \
   test_pdf_router.PDFRouterIntegrationTest.test_image_only_pdf_routes_to_scanned \
   test_excel_parser.ExcelSourceBlocksTest

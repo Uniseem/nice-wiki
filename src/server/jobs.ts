@@ -16,6 +16,11 @@ export type Job = {
   created: number;
 };
 
+export type CommandRun = {
+  id: string; instruction: string; status: JobStatus; error: string | null; created: number;
+  summary: string | null; publishedId: string | null;
+};
+
 const leaseDuration = 45_000;
 const attemptLimit = 3;
 
@@ -33,6 +38,14 @@ export function createJob(kind: JobKind, input: unknown, key?: string) {
 
 export function readJob(id: string) {
   return db().prepare("SELECT * FROM jobs WHERE id=?").get(id) as Job | undefined;
+}
+
+export function commandRuns(): CommandRun[] {
+  return db().prepare("SELECT j.id,j.status,j.error,j.created,json_extract(j.input,'$.instruction') AS instruction," +
+    "json_extract(c.ops,'$.summary') AS summary,c.published_id AS publishedId FROM jobs j " +
+    "LEFT JOIN change_sets c ON c.job_id=j.id WHERE j.kind='command' " +
+    "ORDER BY (j.status IN ('queued','running')) DESC,j.created DESC LIMIT 25").all()
+    .map((row) => ({ ...row }) as CommandRun);
 }
 
 export function claimJob() {

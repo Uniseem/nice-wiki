@@ -14,9 +14,10 @@ base = os.environ.get("NICE_WIKI_SMOKE_URL", "http://127.0.0.1:3123").rstrip("/"
 cookie = ""
 
 
-def request(path, data=None, *, method=None, authenticated=True, expected=200, decode=True):
+def request(path, data=None, *, method=None, authenticated=True, expected=200, decode=True, extra_headers=None):
     headers = {"Cookie": cookie} if authenticated and cookie else {}
     headers["Origin"] = base
+    headers.update(extra_headers or {})
     if isinstance(data, tuple):
         boundary = uuid.uuid4().hex
         name, content = data
@@ -40,9 +41,9 @@ def request(path, data=None, *, method=None, authenticated=True, expected=200, d
         return json.loads(payload) if decode else payload
 
 
-def wait_job(job_id):
+def wait_job(job_id, authenticated=True):
     for _ in range(450):
-        job = request("/api/runs/" + job_id)
+        job = request("/api/runs/" + job_id, authenticated=authenticated)
         if job["status"] == "succeeded":
             return job["result"]
         assert job["status"] not in {"failed", "cancelled"}, job
@@ -58,11 +59,11 @@ def upload(name, data, expected_body=True):
     return source, result
 
 
-def wiki_change(instruction, source_ids=None):
+def wiki_change(instruction, source_ids=None, headers=None):
     body = {"instruction": instruction}
     if source_ids:
         body["sourceIds"] = source_ids
-    job = request("/api/admin/commands", body, expected=202)
+    job = request("/api/admin/commands", body, expected=202, extra_headers=headers)
     draft = wait_job(job["jobId"])
     path = "/api/admin/changes/" + draft["changeId"]
     return path, request(path + "/preview")
@@ -149,6 +150,9 @@ if __name__ == "__main__":
                               "sourceIds": [source["id"]], "mode": "quick"}, expected=202)
     answer = wait_job(qa["jobId"])["answer"]
     assert "7391" in answer, answer
+    conversation_path = "/?conversation=" + qa["conversationId"]
+    assert b"What is the recovery code" in request(conversation_path, decode=False)
+    assert b"What is the recovery code" not in request(conversation_path, authenticated=False, decode=False)
     refs = re.findall(r"/citation/([a-f0-9-]+)", answer)
     evidence = [request("/api/citations/" + item)["evidence"] for item in refs]
     assert any("7391" in entry["body"] and any(location.get("page") == 2 for location in entry["locators"])
@@ -162,13 +166,20 @@ if __name__ == "__main__":
     events = request("/api/runs/" + deep["jobId"] + "/events", decode=False).decode()
     assert "查询知识图谱" in events and '"type":"succeeded"' in events
 
-    path, draft = wiki_change("读取 atlas.pdf，创建页面“恢复记录”，slug 为 recovery-log，写出验证码并在 citations 引用原始资料，"
-                              "在首页增加含该页链接的卡片。页面私有。", [source["id"]])
+    instruction = ("读取 atlas.pdf，创建页面“恢复记录”，slug 为 recovery-log，写出验证码并在 citations 引用原始资料，"
+                   "在首页增加含该页链接的卡片。页面私有。")
+    replay_headers = {"Idempotency-Key": uuid.uuid4().hex}
+    path, draft = wiki_change(instruction, [source["id"]], replay_headers)
     assert "7391" in draft["preview"]["pages"][0]["body"] and draft["preview"]["pages"][0]["citations"]
     assert draft["preview"]["config"]["homepage"]
     stale_path, stale = wiki_change("把主题强调色改成 #604080，其他内容保留。")
     version = request(path + "/publish", {"hash": draft["hash"]})["version"]
     assert request(path + "/publish", {"hash": draft["hash"]})["version"] == version
+    replay = request("/api/admin/commands", {"instruction": instruction, "sourceIds": [source["id"]]},
+                     expected=202, extra_headers=replay_headers)
+    assert replay == {"jobId": path.split("/")[-1], "baseId": draft["base"]["id"]}
+    request("/api/admin/commands", {"instruction": instruction + " 修改"}, expected=409, extra_headers=replay_headers)
+    assert b"7391" in request(path.removeprefix("/api") + "?page=recovery-log", decode=False)
     request(stale_path + "/publish", {"hash": stale["hash"]}, expected=409)
     assert b"7391" in request("/wiki/recovery-log", decode=False)
     request("/wiki/recovery-log", authenticated=False, expected=404, decode=False)
@@ -180,8 +191,19 @@ if __name__ == "__main__":
     source_path = "/api/admin/sources/" + source["id"]
     request(source_path, {"visibility": "public"}, method="PATCH")
     request("/api/citations/" + refs[0], authenticated=False)
+    guest_path = None
+    if os.environ.get("NICE_WIKI_SMOKE_PUBLIC_ASK") == "1":
+        guest = request("/api/ask", {"question": "What is the PDF recovery code?", "sourceIds": [source["id"]]},
+                        expected=202, authenticated=False)
+        assert "7391" in wait_job(guest["jobId"], False)["answer"]
+        guest_path = "/api/runs/" + guest["jobId"]
+        stream = request(guest_path + "/events", authenticated=False, decode=False)
+        assert b'"type":"succeeded"' in stream and b'"type":"answer"' not in stream
     request(source_path, {"visibility": "owner"}, method="PATCH")
     request("/api/citations/" + refs[0], authenticated=False, expected=404)
+    if guest_path:
+        for endpoint in (guest_path, guest_path + "/events"):
+            request(endpoint, authenticated=False, expected=404)
     updated = request(source_path, {}, expected=202)
     assert wait_job(updated["jobId"])["chunks"] > 0 and updated["revisionId"] != source["revisionId"]
     request("/api/citations/" + refs[0])

@@ -234,10 +234,6 @@ export function getDraft(id: string) {
   return { ...draft, change: changeSchema.parse(JSON.parse(draft.ops)) };
 }
 
-export function drafts() {
-  return db().prepare("SELECT id,base_id,published_id,created,json_extract(ops,'$.summary') AS summary FROM change_sets ORDER BY created DESC LIMIT 25").all();
-}
-
 export function publishDraft(id: string, hash: string) {
   return transaction(() => {
     const draft = getDraft(id);

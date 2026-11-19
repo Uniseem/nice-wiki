@@ -1,7 +1,13 @@
+export class RequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function requestJSON<T = Record<string, unknown>>(url: string, init?: RequestInit): Promise<T> {
   const result = await fetch(url, { cache: "no-store", ...init });
   const data = await result.json().catch(() => ({}));
-  if (!result.ok) throw new Error(data.error || "请求失败（" + result.status + "）");
+  if (!result.ok) throw new RequestError(data.error || "请求失败（" + result.status + "）", result.status);
   return data as T;
 }
 

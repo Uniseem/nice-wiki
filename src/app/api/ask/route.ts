@@ -12,8 +12,10 @@ export const POST = route(async (request) => {
   const input = await jsonInput(request, askSchema);
   const conversationId = (owner ? input.conversationId : undefined) ?? randomUUID();
   const jobId = transaction(() => {
-    if (input.conversationId && owner && !db().prepare("SELECT 1 FROM conversation WHERE id=? AND owner=1").get(input.conversationId)) {
-      throw new AppError(404, "会话不存在");
+    if (input.conversationId && owner) {
+      if (!db().prepare("SELECT 1 FROM conversation WHERE id=? AND owner=1").get(conversationId)) throw new AppError(404, "会话不存在");
+      if (db().prepare("SELECT 1 FROM messages m JOIN jobs j ON j.id=m.job_id WHERE m.conversation_id=? " +
+        "AND j.status IN ('queued','running') LIMIT 1").get(conversationId)) throw new AppError(409, "此对话已有问题正在处理");
     }
     if (!owner && Number(db().prepare("SELECT count(*) AS n FROM jobs WHERE kind='ask' AND created>? AND json_extract(input,'$.owner')=0")
       .get(Date.now() - 60_000)!.n) >= 8) throw new AppError(429, "访客问答繁忙，请稍后重试");
