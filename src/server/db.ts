@@ -66,7 +66,7 @@ const schema = `
   );
   CREATE INDEX events_job ON run_events(job_id,id);
   CREATE TABLE conversation (
-    id TEXT PRIMARY KEY, created INTEGER NOT NULL
+    id TEXT PRIMARY KEY, created INTEGER NOT NULL, owner INTEGER NOT NULL DEFAULT 1
   );
   CREATE TABLE messages (
     id INTEGER PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversation(id),

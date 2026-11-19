@@ -24,3 +24,14 @@ pre { overflow: auto; background: #eff3f6; padding: .8rem; }
 table { border-collapse: collapse; }
 th, td { padding: .45rem .65rem; border: 1px solid #d9e0e7; text-align: left; }
 img { max-width: 100%; }
+.source, .answer { border-top: 1px solid #d9e0e7; padding: .7rem 0; }
+.wiki { margin: auto; }
+.wiki a { color: var(--accent, #205888); }
+.wiki-compact article { line-height: 1.35; }
+.wiki-nav ul { list-style: none; display: flex; gap: .9rem; flex-wrap: wrap; padding: 0; }
+.wiki-nav ul ul { display: block; padding-left: .6rem; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; }
+.cards .panel { margin: 0; }
+.callout { border-inline-start: .24rem solid var(--accent, #254f72); background: #fff; padding: .8rem 1rem; }
+.table-wrap, .markdown { overflow-wrap: anywhere; overflow-x: auto; }
+.steps li { margin-block: .55rem; }
