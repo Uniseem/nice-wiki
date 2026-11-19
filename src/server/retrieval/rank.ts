@@ -1,5 +1,6 @@
 export function textTokens(text: string): string[] {
-  const matches = text.normalize("NFKC").toLowerCase().match(/\p{Script=Han}+|[\p{L}\p{N}][\p{L}\p{N}_+#.-]*/gu) ?? [];
+  const matches = text.normalize("NFKC").toLowerCase()
+    .match(/\p{Script=Han}+|(?:(?!\p{Script=Han})[\p{L}\p{N}])(?:(?!\p{Script=Han})[\p{L}\p{N}_+#.-])*/gu) ?? [];
   const tokens: string[] = [];
   for (const token of matches) {
     const runes = Array.from(token);

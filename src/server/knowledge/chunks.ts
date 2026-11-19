@@ -74,6 +74,14 @@ export function splitSource(body: string, sourceBlocks: SourceBlock[]) {
   const blocks = sourceBlocks.filter((block) => block.start < block.end).sort((a, b) => a.start - b.start);
   const parents: Chunk[] = [];
   const children: ChildChunk[] = [];
+  const pageBoundaries: number[] = [];
+  let previousPage = "";
+  for (const block of blocks) {
+    if (block.locator.type !== "pdf" || !block.locator.page) continue;
+    const page = String(block.locator.member ?? "") + ":" + block.locator.page;
+    if (previousPage && previousPage !== page) pageBoundaries.push(block.start);
+    previousPage = page;
+  }
 
   function chunk(start: number, end: number, heading: string, ordinal: number): Chunk {
     const locators: Locator[] = [];
@@ -87,7 +95,8 @@ export function splitSource(body: string, sourceBlocks: SourceBlock[]) {
   }
 
   for (const section of sectionRanges(points)) {
-    const ranges = cut(points, section.start, section.end, parentSize, 0);
+    const boundaries = [section.start, ...new Set(pageBoundaries.filter((at) => at > section.start && at < section.end)), section.end];
+    const ranges = boundaries.slice(1).flatMap((end, index) => cut(points, boundaries[index], end, parentSize, 0));
     for (const [start, end] of ranges) {
       const parent = chunk(start, end, section.heading, parents.length);
       if (!parent.body.trim()) continue;

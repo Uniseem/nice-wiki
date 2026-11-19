@@ -33,7 +33,10 @@ export function publicPage(page: WikiPage) {
 export function readableSite(owner: boolean, id = publishedVersion()) {
   const site = loadSite(id);
   if (owner) return site;
-  return { ...site, pages: site.pages.filter(publicPage) };
+  const showHomepage = site.config.homepageVisibility === "public" &&
+    site.config.homepageCitations.every((citation) => citationAllowed(citation, false));
+  return { ...site, config: showHomepage ? site.config : { ...site.config, title: "nice-wiki", homepage: [] },
+    pages: site.pages.filter(publicPage) };
 }
 
 export function recentVersions() {
@@ -51,7 +54,8 @@ export function searchWiki(query: string, site: Snapshot) {
     }).slice(0, 10);
 }
 
-export function citationAllowed(id: string, owner: boolean) {
+export function citationAllowed(id: string, owner: boolean, visited: ReadonlySet<string> = new Set()): boolean {
+  if (visited.has(id) || visited.size >= 12) return false;
   const row = db().prepare("SELECT i.chunk_id,i.page_id,r.data,s.visibility,s.removed FROM citations i " +
     "LEFT JOIN chunks c ON c.id=i.chunk_id LEFT JOIN source_revisions v ON v.id=c.revision_id LEFT JOIN sources s ON s.id=v.source_id " +
     "LEFT JOIN site_version_pages p ON p.version_id=i.version_id AND p.page_id=i.page_id " +
@@ -59,8 +63,12 @@ export function citationAllowed(id: string, owner: boolean) {
   if (!row) return false;
   if (row.chunk_id != null) return row.removed === 0 && (owner || row.visibility === "public");
   if (row.data == null) return false;
-  return owner || (pageSchema.parse(JSON.parse(String(row.data))).visibility === "public" &&
-    findPage(loadSite(), String(row.page_id))?.visibility === "public");
+  if (owner) return true;
+  const historical = pageSchema.parse(JSON.parse(String(row.data)));
+  const current = findPage(loadSite(), String(row.page_id));
+  const next = new Set([...visited, id]);
+  return historical.visibility === "public" && current?.visibility === "public" &&
+    [...new Set([...historical.citations, ...current.citations])].every((reference) => citationAllowed(reference, false, next));
 }
 
 function nextId(seed: string, index: number) {
@@ -121,6 +129,8 @@ export function applyChange(base: Snapshot, change: Change, seed: string) {
       case "set_homepage":
         site.config.homepage = operation.blocks;
         if (operation.title) site.config.title = operation.title;
+        if (operation.visibility) site.config.homepageVisibility = operation.visibility;
+        site.config.homepageCitations = operation.citations ?? [];
         break;
       case "set_navigation":
         site.config.navigation = operation.items;
@@ -163,6 +173,9 @@ export function applyChange(base: Snapshot, change: Change, seed: string) {
 }
 
 function validateEvidence(site: Snapshot) {
+  if (site.config.homepageVisibility === "public" && site.config.homepageCitations.some((id) => !citationAllowed(id, false))) {
+    throw new AppError(422, "公开首页引用了不可公开的资料");
+  }
   for (const page of site.pages) {
     if (page.revisionId) continue;
     for (const id of page.citations) {
@@ -172,7 +185,18 @@ function validateEvidence(site: Snapshot) {
 }
 
 export function saveDraft(jobId: string, baseId: string, change: Change) {
+  const usedSources = db().prepare("SELECT id FROM citations WHERE job_id=?").all(jobId).map((row) => String(row.id));
+  for (const operation of change.ops) {
+    if (operation.type === "set_homepage") {
+      operation.citations = [...new Set([...(operation.citations ?? []), ...usedSources])];
+      if (operation.citations.length > 120) throw new AppError(422, "首页引用数量超过上限");
+    }
+  }
   const preview = applyChange(loadSite(baseId), change, jobId);
+  if (preview.pages.some((page) => !page.revisionId && page.visibility === "public") &&
+    usedSources.some((reference) => !citationAllowed(reference, false))) {
+    throw new AppError(422, "公开页面的生成使用了私有资料，请限定公开资料重新起草");
+  }
   validateEvidence(preview);
   const ops = JSON.stringify(change);
   const hash = createHash("sha256").update(baseId + "\n" + ops).digest("hex");

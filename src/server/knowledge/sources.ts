@@ -11,6 +11,11 @@ export type SourceRevision = {
   id: string; source_id: string; filename: string; mime: string;
   locator_url: string | null; blob_hash: string | null; status: string;
 };
+export type SourceSummary = {
+  id: string; title: string; visibility: Visibility; status: string; detail: string | null;
+  filename: string; active_revision: string | null; pending_revision: string;
+  graph_status: string; job_id: string;
+};
 
 export function blobPath(hash: string) {
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("无效的文件哈希");
@@ -71,7 +76,8 @@ export function getRevision(id: string) {
 export function listSources() {
   return db().prepare("SELECT s.id,s.title,s.visibility,s.active_revision,s.pending_revision,r.status,r.detail,r.graph_status,r.filename," +
     "(SELECT j.id FROM jobs j WHERE json_extract(j.input,'$.revisionId')=r.id AND j.kind='ingest' ORDER BY j.created DESC LIMIT 1) AS job_id " +
-    "FROM sources s JOIN source_revisions r ON r.id=COALESCE(s.pending_revision,s.active_revision) WHERE s.removed=0 ORDER BY s.created DESC").all();
+    "FROM sources s JOIN source_revisions r ON r.id=COALESCE(s.pending_revision,s.active_revision) WHERE s.removed=0 ORDER BY s.created DESC")
+    .all().map((row) => ({ ...row }) as SourceSummary);
 }
 
 export function updateSource(id: string, visibility: Visibility | undefined, removed: boolean) {

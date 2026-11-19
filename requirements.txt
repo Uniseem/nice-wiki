@@ -18,6 +18,7 @@ docx2txt==0.9
 ebooklib==0.21
 et-xmlfile==2.0.0
 flatbuffers==25.12.19
+greenlet==3.5.6
 htmldate==1.11.0
 idna==3.20
 imageio-ffmpeg==0.8.1
@@ -32,12 +33,14 @@ numpy==2.5.5
 omegaconf==2.4.0
 onnxruntime==1.32.0
 opencv-python-headless==5.1.0.95
+opendataloader-pdf==2.5.23
 openpyxl==3.1.5
 packaging==26.3
 pandas==2.3.3
 pdfminer-six==20260107
 pdfplumber==0.11.10
 pillow==13.0.0
+playwright==1.65.2
 protobuf==7.36.2
 pyclipper==1.4.0
 pycparser==3.12

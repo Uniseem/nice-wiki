@@ -27,13 +27,14 @@ export default async function CitationPage({ params }: { params: Promise<{ id: s
   }
   if (citation.type === "wiki") return <WikiPageView page={citation.page} site={readableSite(owner, citation.versionId)} />;
   const evidence = citation.evidence;
-  const positions = [...new Set(evidence.locators.map(describe).filter(Boolean))];
-  const firstPage = evidence.locators.find((item) => typeof item.page === "number")?.page;
+  const positions = new Map(evidence.locators.map((locator) => [describe(locator), locator]).filter(([text]) => Boolean(text)) as [string, Locator][]);
+  const attachment = "/api/attachments/" + evidence.revisionId;
   return <article className="panel">
     <h1>{evidence.title}</h1>
     {evidence.heading && <h2>{evidence.heading}</h2>}
-    {!!positions.length && <ul>{positions.map((position) => <li key={position}>{position}</li>)}</ul>}
-    <Link href={"/api/attachments/" + evidence.revisionId + (firstPage ? "#page=" + firstPage : "")}>打开原文件</Link>
+    {!!positions.size && <ul>{[...positions].map(([position, locator]) => <li key={position}>
+      {locator.page && !locator.member ? <Link href={attachment + "#page=" + locator.page}>{position}</Link> : position}</li>)}</ul>}
+    <Link href={attachment}>打开原文件</Link>
     <MarkdownView text={evidence.body} />
   </article>;
 }

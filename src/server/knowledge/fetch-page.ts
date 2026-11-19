@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { BlockList } from "node:net";
+import { BlockList, isIP } from "node:net";
 import { AppError } from "../http";
 
 const excluded = new BlockList();
@@ -15,6 +15,26 @@ for (const [address, prefix] of [
 ] as const) excluded.addSubnet(address, prefix, "ipv6");
 const globalV6 = new BlockList();
 globalV6.addSubnet("2000::", 3, "ipv6");
+const synthetic = new BlockList();
+synthetic.addSubnet("198.18.0.0", 15, "ipv4");
+
+async function resolvePageHost(hostname: string, signal: AbortSignal) {
+  const addresses = await lookup(hostname, { all: true });
+  if (process.env.NICE_WIKI_DOH_ON_FAKE_IP === "0" || isIP(hostname) || !addresses.length ||
+    !addresses.every(({ address, family }) => family === 4 && synthetic.check(address))) return addresses;
+  for (const [type, record, family] of [["A", 1, 4], ["AAAA", 28, 6]] as const) {
+    const endpoint = new URL("https://1.1.1.1/dns-query");
+    endpoint.search = new URLSearchParams({ name: hostname, type }).toString();
+    const response = await fetch(endpoint, { headers: { accept: "application/dns-json" }, redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]) });
+    if (!response.ok) break;
+    const { Answer } = await response.json();
+    const resolved = (Array.isArray(Answer) ? Answer : []).flatMap((row) =>
+      row.type === record && typeof row.data === "string" && isIP(row.data) === family ? [{ address: row.data as string, family }] : []);
+    if (resolved.length) return resolved;
+  }
+  return addresses;
+}
 
 export async function fetchPage(raw: string, signal: AbortSignal) {
   let current = new URL(raw);
@@ -22,7 +42,7 @@ export async function fetchPage(raw: string, signal: AbortSignal) {
     if (!["https:", "http:"].includes(current.protocol) || current.username || current.password ||
       (current.port && !["80", "443"].includes(current.port))) throw new AppError(400, "网址必须是公开的 HTTP 地址");
     const hostname = current.hostname.replace(/^\[|\]$/g, "");
-    const addresses = await lookup(hostname, { all: true });
+    const addresses = await resolvePageHost(hostname, signal);
     if (!addresses.length || addresses.some(({ address, family }) => family === 4
       ? excluded.check(address)
       : excluded.check(address, "ipv6") || !globalV6.check(address, "ipv6"))) {

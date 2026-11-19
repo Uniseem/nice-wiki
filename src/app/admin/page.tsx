@@ -16,8 +16,7 @@ export default async function Admin() {
   }
   return <>
     <section className="panel row"><h1>管理后台</h1><Link href="/">查看已发布站点</Link><SignOut /></section>
-    <AdminWorkspace initialSources={listSources() as unknown as React.ComponentProps<typeof AdminWorkspace>["initialSources"]}
-      modelReady={Boolean(modelKey())} />
+    <AdminWorkspace initialSources={listSources()} modelReady={Boolean(modelKey())} />
     <section className="panel">
       <h2>变更记录</h2>
       {!drafts().length && <p className="muted">当前没有变更。</p>}

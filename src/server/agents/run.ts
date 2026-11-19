@@ -112,26 +112,13 @@ export async function runAsk(job: Job, signal: AbortSignal) {
     answer = result.text;
     if (!answer.trim()) throw new AppError(502, "深度问答已达步骤上限，未生成答案");
   }
-  const formatted = citations.format(answer);
+  const formatted = citations.answer(answer);
   completeJob(job, () => {
     citations.persist();
     db().prepare("INSERT OR IGNORE INTO messages (conversation_id,job_id,role,body) VALUES (?,?,'assistant',?)")
       .run(conversationId, job.id, formatted);
     return { answer: formatted, conversationId };
   });
-}
-
-function resolveCitations(change: Change, citations: Citations): unknown {
-  return { ...change, ops: change.ops.map((operation) => {
-    if (operation.type === "create_page") return { ...operation, page: {
-      ...operation.page, citations: operation.page.citations.map((id) => id.includes("://") ? citations.id(id) : id),
-    } };
-    if (operation.type === "update_page" && operation.changes.citations) {
-      return { ...operation, changes: { ...operation.changes,
-        citations: operation.changes.citations.map((id) => id.includes("://") ? citations.id(id) : id) } };
-    }
-    return operation;
-  }) };
 }
 
 const incomingChange = z.object({ summary: z.string(), ops: z.array(z.record(z.string(), z.unknown())) });
@@ -167,8 +154,7 @@ export async function runCommand(job: Job, signal: AbortSignal) {
       inputSchema: z.object({ changesJson: z.string().min(10).max(150_000) }),
       execute: ({ changesJson }) => {
         try {
-          const change = resolveIncoming(incomingChange.parse(JSON.parse(changesJson)), citations);
-          const draft = changeSchema.parse(resolveCitations(change, citations));
+          const draft = resolveIncoming(incomingChange.parse(JSON.parse(changesJson)), citations);
           applyChange(site, draft, job.id);
           proposed = draft;
           jobEvent(job, "progress", { text: "已生成可预览的变更" });

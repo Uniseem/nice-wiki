@@ -54,6 +54,8 @@ def detect(name, data):
     if b"%PDF-" in data[:1024]:
         return "pdf"
     if data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        if "EncryptedPackage".encode("utf-16-le") in data:
+            raise InputStatus("locked", "Office 文件需要先解锁")
         return {"docx": "doc", "xlsx": "xls", "pptx": "ppt"}.get(ext, ext)
     if data.startswith(b"PK\x03\x04"):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -258,6 +260,13 @@ class ParserRun:
 
     def render_asset(self, doc, ref, content, member):
         types = doc.metadata.get("image_source_types", {})
+        if isinstance(types, str):
+            try:
+                types = json.loads(types)
+            except ValueError:
+                types = {}
+        if not isinstance(types, dict):
+            types = {}
         scanned = types.get(ref) == "scanned_pdf" or (
             doc.metadata.get("image_source_type") == "scanned_pdf" and "page_" in ref)
         match = re.search(r"(?:page[_-]?|p)(\d+)", Path(ref).name, re.I) if scanned else None
@@ -340,7 +349,27 @@ def main():
     os.chdir(out)
     run = ParserRun(out)
     try:
-        doc = run.parse(request["name"], Path(request["path"]).read_bytes(), engine=request.get("engine"))
+        data = Path(request["path"]).read_bytes()
+        doc = None
+        if request.get("engine") == "web-rendered" and request.get("url"):
+            try:
+                import asyncio
+                from public_dns import configure
+                from docreader.parser.web_parser import StdWebParser, extract_markdown_from_html
+
+                configure()
+                rendered = asyncio.run(StdWebParser(title=request["name"]).scrape(request["url"]))
+                if not rendered.html:
+                    raise ValueError("无网页内容")
+                content = extract_markdown_from_html(rendered.html) or rendered.visible_text
+                if not content.strip():
+                    raise ValueError("无网页正文")
+                (out / "rendered.html").write_text(rendered.html, encoding="utf8")
+                doc = text_document(content, {"type": "web"})
+            except Exception:
+                run.warnings.append("增强网页解析不可用，已尝试静态快照")
+        if doc is None:
+            doc = run.parse(request["name"], data, engine=request.get("engine"))
         if len(doc.content) > MAX_TEXT:
             doc.content = doc.content[:MAX_TEXT]
             run.warnings.append("正文超过长度上限，已保留前段内容")

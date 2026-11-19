@@ -69,6 +69,14 @@ export class Citations {
     for (const item of this.entries.values()) db().prepare("INSERT INTO citations VALUES(?,?,?,?,?)")
       .run(item.id, this.jobId, item.chunk, item.site, item.page);
   }
+
+  answer(raw: string) {
+    const formatted = this.format(raw);
+    if (!this.entries.size || formatted.includes("](/citation/")) return formatted;
+    const links = [...this.entries.values()].slice(0, 5)
+      .map((item, index) => "[资料 " + (index + 1) + "](/citation/" + item.id + ")");
+    return formatted + "\n\n本轮查阅：" + links.join(" · ");
+  }
 }
 
 export const citationPrompt = "溯源规则：仅使用本轮检索或回读得到的证据。每处具体事实就近写 " +

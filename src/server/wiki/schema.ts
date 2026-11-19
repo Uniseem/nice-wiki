@@ -24,6 +24,8 @@ export const themeSchema = z.object({
 export const siteConfigSchema = z.object({
   title: label.default("nice-wiki"),
   homepage: layout,
+  homepageVisibility: visibility.default("owner"),
+  homepageCitations: z.array(z.string().uuid()).max(120).default([]),
   navigation,
   theme: themeSchema,
 });
@@ -39,7 +41,8 @@ const operations = z.discriminatedUnion("type", [
   z.object({ type: z.literal("replace_text"), page: reference, find: z.string().min(1).max(10000), replacement: text }),
   z.object({ type: z.literal("archive_page"), page: reference }),
   z.object({ type: z.literal("set_page_layout"), page: reference, blocks: layout }),
-  z.object({ type: z.literal("set_homepage"), blocks: layout, title: label.optional() }),
+  z.object({ type: z.literal("set_homepage"), blocks: layout, title: label.optional(),
+    visibility: visibility.optional(), citations: z.array(z.string().uuid()).max(120).optional() }),
   z.object({ type: z.literal("set_navigation"), items: navigation }),
   z.object({ type: z.literal("set_theme"), theme: themeSchema.partial() }),
   z.object({ type: z.literal("restore_site_version"), versionId: reference }),

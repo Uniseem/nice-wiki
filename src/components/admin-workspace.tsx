@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import type { SourceSummary } from "@/server/knowledge/sources";
 import { endState, postJSON, requestJSON, type RunState } from "./api";
 import { useRun } from "./run-progress";
 
-type Source = { id: string; title: string; visibility: "owner" | "public"; status: string; detail: string | null;
-  filename: string; active_revision: string | null; pending_revision: string; graph_status: string; job_id: string };
+type Source = SourceSummary;
 type ImportResult = { id: string; revisionId: string; jobId: string };
 
 const statusText: Record<string, string> = { queued: "等待处理", running: "正在处理", ready: "可用", partial: "部分可用",
@@ -160,7 +160,8 @@ export function AdminWorkspace({ initialSources, modelReady }: { initialSources:
           {sources.map((item) => <option value={item.id} key={item.id}>{item.title}（新版本）</option>)}
         </select></label>}
         <div className="row"><label>可见性<select name="visibility"><option value="owner">仅所有者</option><option value="public">可公开</option></select></label>
-          <label>PDF 解析器<select name="engine"><option value="builtin">内置</option><option value="markitdown">MarkItDown</option><option value="layout">增强版面</option></select></label></div>
+          <label>解析方式<select name="engine"><option value="builtin">内置</option><option value="markitdown">PDF · MarkItDown</option>
+            <option value="layout">PDF · 增强版面</option><option value="web-rendered">网页 · 渲染后导入</option></select></label></div>
         <button disabled={uploading}>{uploading ? "正在导入…" : "导入"}</button>
       </form>
     </section>

@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { dataDirectory, modelKey, python, root } from "../config";
-import { db } from "../db";
+import { db, transaction } from "../db";
 import { AppError } from "../http";
-import { completeJob, createJob, jobEvent, type Job } from "../jobs";
+import { assertLease, completeJob, createJob, jobEvent, type Job } from "../jobs";
 import { embedTexts, embeddingModelId, transcribe, vectorBytes } from "../models";
 import { indexedText } from "../retrieval/rank";
 import { splitSource, type Chunk, type Locator } from "./chunks";
@@ -26,14 +26,17 @@ const parsedSchema = z.object({
   warnings: z.array(z.string()),
 });
 
-async function runParser(directory: string, path: string, name: string, engine: string | undefined, signal: AbortSignal) {
+async function runParser(directory: string, path: string, name: string, engine: string | undefined,
+  signal: AbortSignal, url?: string) {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12 * 60_000)]);
   await new Promise<void>((resolve, reject) => {
     const home = process.env.HOME || tmpdir();
-    const pass = ["DOCREADER_LIBREOFFICE_PATH", "DOCREADER_ODL_HYBRID", "DOCREADER_ODL_HYBRID_URL", "DOCREADER_XLSX_PERCENT_AS_TEXT"];
+    const pass = ["DOCREADER_LIBREOFFICE_PATH", "DOCREADER_ODL_HYBRID", "DOCREADER_ODL_HYBRID_URL",
+      "DOCREADER_XLSX_PERCENT_AS_TEXT", "NICE_WIKI_DOH_ON_FAKE_IP"];
     const env = Object.fromEntries(pass.flatMap((key) => process.env[key] ? [[key, process.env[key]]] : []));
     const child = spawn(python, [join(root, "scripts", "parse_document.py")], { cwd: directory,
       env: { ...env, NODE_ENV: process.env.NODE_ENV, PATH: process.env.PATH, HOME: home, TMPDIR: directory, PYTHONUTF8: "1", OMP_NUM_THREADS: "2",
+        PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH || join(root, ".local", "playwright"),
         DOCREADER_PDF_RENDER_PARALLELISM: "2", DOCREADER_XLSX_PERCENT_AS_TEXT: env.DOCREADER_XLSX_PERCENT_AS_TEXT || "true" },
       detached: process.platform !== "win32", stdio: ["pipe", "ignore", "ignore"],
     });
@@ -53,7 +56,7 @@ async function runParser(directory: string, path: string, name: string, engine: 
       if (code === 0 && !deadline.aborted) resolve();
       else reject(new AppError(422, deadline.aborted ? "解析已停止或超时" : "本地解析器无法运行，请检查 Python 依赖"));
     });
-    child.stdin.end(JSON.stringify({ directory, path, name, engine }));
+    child.stdin.end(JSON.stringify({ directory, path, name, engine, url }));
   });
   return parsedSchema.parse(JSON.parse(await readFile(join(directory, "result.json"), "utf8")));
 }
@@ -68,6 +71,10 @@ export async function ingest(job: Job, signal: AbortSignal) {
   const input = z.object({ revisionId: z.string(), engine: z.string().optional() }).parse(JSON.parse(job.input));
   const revision = getRevision(input.revisionId);
   if (!revision) throw new AppError(404, "资料版本不存在");
+  transaction(() => {
+    assertLease(job);
+    db().prepare("UPDATE source_revisions SET status='running',detail=NULL WHERE id=?").run(revision.id);
+  });
   const directory = await mkdtemp(join(dataDirectory, "parse-"));
   try {
     jobEvent(job, "progress", { text: "读取原始资料" });
@@ -82,10 +89,15 @@ export async function ingest(job: Job, signal: AbortSignal) {
       resolvedURL = page.url;
       fetched = await storeBlob(page.body);
     }
-    const hash = revision.blob_hash || fetched?.hash;
+    let hash = revision.blob_hash || fetched?.hash;
     if (!hash) throw new AppError(422, "缺少原始资料");
     jobEvent(job, "progress", { text: "解析格式、识别扫描页并保留原文位置" });
-    const parsed = await runParser(directory, blobPath(hash), filename, input.engine, signal);
+    const parsed = await runParser(directory, blobPath(hash), filename, input.engine, signal, resolvedURL ?? undefined);
+    const rendered = await readFile(join(directory, "rendered.html")).catch(() => undefined);
+    if (rendered) {
+      fetched = await storeBlob(rendered);
+      hash = fetched.hash;
+    }
     const assets: { item: z.infer<typeof assetSchema>; blob: Awaited<ReturnType<typeof storeBlob>> }[] = [];
     let points = Array.from(parsed.content).length;
     for (const item of parsed.assets) {

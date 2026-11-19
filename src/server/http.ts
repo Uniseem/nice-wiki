@@ -14,7 +14,10 @@ export function safeMessage(error: unknown) {
 
 export function checkOrigin(request: Request) {
   const origin = request.headers.get("origin");
-  const allowed = configuredOrigin ? new URL(configuredOrigin).origin : new URL(request.url).origin;
+  const url = new URL(request.url);
+  const host = request.headers.get("host");
+  const allowed = configuredOrigin ? new URL(configuredOrigin).origin :
+    host ? url.protocol + "//" + host.toLowerCase() : url.origin;
   if ((origin && origin !== allowed) || request.headers.get("sec-fetch-site") === "cross-site") {
     throw new AppError(403, "请求来源无效");
   }

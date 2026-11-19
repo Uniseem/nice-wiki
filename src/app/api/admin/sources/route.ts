@@ -20,12 +20,13 @@ export const POST = route(async (request) => {
   const text = z.string().max(2_000_000).parse(form.get("text") || "");
   const url = z.string().trim().max(4096).parse(form.get("url") || "");
   const sourceId = z.string().uuid().optional().parse(form.get("sourceId") || undefined);
-  const engine = z.enum(["builtin", "layout", "markitdown"]).optional().parse(form.get("engine") || undefined);
+  const engine = z.enum(["builtin", "layout", "markitdown", "web-rendered"]).optional().parse(form.get("engine") || undefined);
   const visibility = z.enum(["owner", "public"]).default("owner").parse(form.get("visibility") || undefined);
   if (Number(Boolean(file)) + Number(Boolean(text.trim())) + Number(Boolean(url)) !== 1) {
     throw new AppError(400, "每次导入请选择一个文件，或填写文本、网址");
   }
   if (url && !z.url({ protocol: /^https?$/ }).safeParse(url).success) throw new AppError(400, "请输入有效的 HTTP 网址");
+  if (engine === "web-rendered" && !url) throw new AppError(400, "渲染后导入只适用于网址");
   const result = await importSource({
     title: title || file?.name || (url ? new URL(url).hostname : "粘贴资料"),
     filename: file?.name || (url ? "snapshot.html" : "资料.md"),

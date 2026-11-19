@@ -81,7 +81,7 @@ export function completeJob(job: Job, write: () => unknown) {
   transaction(() => {
     assertLease(job);
     const result = write();
-    db().prepare("UPDATE jobs SET status='succeeded',result=?,lease=NULL,expires=NULL WHERE id=?")
+    db().prepare("UPDATE jobs SET status='succeeded',result=?,error=NULL,lease=NULL,expires=NULL WHERE id=?")
       .run(JSON.stringify(result ?? null), job.id);
     event(job.id, "succeeded", result ?? {});
   });

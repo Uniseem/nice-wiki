@@ -112,8 +112,12 @@ export function db() {
     connection.enableLoadExtension(false);
     transactionOn(connection, () => {
       const version = Number(connection.prepare("PRAGMA user_version").get()!.user_version);
-      if (version === 0) connection.exec(schema + "PRAGMA user_version=1;");
-      if (version > 1) throw new Error("数据库版本高于本应用");
+      if (version === 0) connection.exec(schema);
+      if (version === 1 && !connection.prepare("PRAGMA table_info(conversation)").all().some((column) => column.name === "owner")) {
+        connection.exec("ALTER TABLE conversation ADD COLUMN owner INTEGER NOT NULL DEFAULT 1");
+      }
+      if (version > 2) throw new Error("数据库版本高于本应用");
+      if (version < 2) connection.exec("PRAGMA user_version=2");
     });
     database = connection;
     return connection;
