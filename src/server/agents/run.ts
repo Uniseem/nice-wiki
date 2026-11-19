@@ -111,6 +111,8 @@ export async function runAsk(job: Job, signal: AbortSignal) {
   const system = "你是当前 Wiki 站点的只读助手。用户说本站、这个网站或这里，默认指当前 Wiki。网站用途先依据欢迎页、" +
     "可见文档及当前站点上下文回答。若知识库为空，仍可说明这是一个用于阅读文档和 Agent 问答的 Wiki，具体业务用途待文档确认。" +
     "普通打招呼可自然回应。对业务事实用证据回答。不要要求读者提供本站网址。" +
+    "当前版本的内容维护只由站点所有者通过维护 Agent 完成。旧资料中的投稿途径、贡献激励等仅能作为历史说明，不把它们当作现行流程或承诺。" +
+    "问题只问网站用途时，聚焦当前用途与可查资料。外链请使用标准 Markdown 链接。" +
     (input.locale ? "以用户提问的语言回答，语言无法判断时使用 " + languageName(input.locale) + "。" : "") + citationPrompt;
   const siteContext = { title: site.config.title, publishedPages: site.pages.length, overview: intro };
   if (!owner) inherited.push(...site.config.homepageCitations);

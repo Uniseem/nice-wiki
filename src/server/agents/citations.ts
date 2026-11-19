@@ -60,9 +60,10 @@ export class Citations {
         else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = "";
         return line;
       }
-      return fence ? line : line.replace(/(\x60+)(.*?)\1|<ref\s+id=["']([^"']+)["']\s*\/>/g,
-        (match, inline, _text, handle) => {
+      return fence ? line : line.replace(/(\x60+)(.*?)\1|<ref\s+id=["']([^"']+)["']\s*\/>|(?:[（(])?\b((?:page|chunk):\/\/\d+)(?:[）)])?/g,
+        (match, inline, _text, markup, bare) => {
           if (inline) return match;
+          const handle = markup || bare;
           const item = this.entries.get(handle);
           return item ? " [依据 " + handle.split("//")[1] + "](/citation/" + item.id + ")" : "";
         });
