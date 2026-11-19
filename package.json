@@ -1,0 +1,36 @@
+{
+  "name": "nice-wiki",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": "24.22.3" },
+  "scripts": {
+    "dev": "node scripts/run.mjs dev",
+    "start": "node scripts/run.mjs start",
+    "build": "next build",
+    "typecheck": "tsc --noEmit",
+    "worker": "tsx src/worker/main.ts",
+    "doctor": "tsx scripts/doctor.ts",
+    "backup": "tsx scripts/backup.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.93",
+    "@node-rs/argon2": "2.2.2",
+    "ai": "7.0.177",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "sqlite-vec": "0.1.9",
+    "tsx": "4.23.15",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "5.9.3"
+  }
+}
