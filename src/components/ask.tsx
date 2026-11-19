@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { AnswerSource } from "@/lib/answer-sources";
 import { languageURL, type Language } from "@/lib/languages";
 import type { ConversationEntry, ConversationTurn, ConversationView } from "@/server/agents/conversations";
 import { finishSteps, mergeStep, toolLabels, type AgentStep } from "./agent-steps";
-import { MarkdownView } from "./wiki/view";
+import { AskAnswer } from "./ask-answer";
 import { endState, postJSON, requestJSON } from "./api";
 import { progressText, useRun } from "./run-progress";
 
@@ -27,46 +28,47 @@ function Activity({ steps, live }: { steps: AgentStep[]; live: boolean }) {
   </details>;
 }
 
-export function Ask({ owner, locale, siteTitle, guide, initial, recent = [] }: {
-  owner: boolean; locale: Language; siteTitle: string; guide?: string; initial?: ConversationView; recent?: ConversationEntry[];
+export function Ask({ owner, locale, guide, initial, recent = [] }: {
+  owner: boolean; locale: Language; guide?: string; initial?: ConversationView; recent?: ConversationEntry[];
 }) {
   const [conversation, setConversation] = useState(initial?.id ?? "");
   const [conversations, setConversations] = useState(recent);
   const [turns, setTurns] = useState<ConversationTurn[]>(initial?.turns ?? []);
-  const [answer, setAnswer] = useState("");
+  const [answer, setAnswer] = useState<{ text: string; sources?: AnswerSource[] }>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const follow = useRef(true);
   const end = useRef<HTMLDivElement>(null);
   const active = turns.findLast((turn) => !endState(turn.status));
   const jobId = active?.id ?? "";
 
   useEffect(() => {
-    const bottom = end.current?.getBoundingClientRect().bottom;
-    if (bottom != null && bottom <= window.innerHeight + 280) end.current?.scrollIntoView({ block: "nearest" });
+    if (turns.length && follow.current) end.current?.scrollIntoView({ block: "nearest" });
   }, [answer, turns]);
 
   useRun(jobId, ({ type, data }) => {
     const progress = progressText(type, data);
     if (progress) setStatus(progress);
     if (type === "running" || type === "retrying") {
-      setAnswer("");
+      setAnswer(undefined);
       setTurns((items) => items.map((turn) => turn.id === jobId ? { ...turn, steps: [] } : turn));
     }
     if (type === "tool_call" || type === "tool_result") {
       const step = data as unknown as AgentStep;
       setTurns((items) => items.map((turn) => turn.id === jobId ? { ...turn, steps: mergeStep(turn.steps ?? [], step) } : turn));
     }
-    if (type === "answer") setAnswer(String(data.text ?? ""));
+    if (type === "answer") setAnswer({ text: String(data.text ?? ""), sources: data.sources as AnswerSource[] | undefined });
     if (type === "succeeded" || type === "failed" || type === "cancelled") {
       setTurns((items) => items.map((turn) => turn.id === jobId ? { ...turn, status: type,
         answer: type === "succeeded" ? String(data.answer ?? "") : null,
+        sources: type === "succeeded" ? data.sources as AnswerSource[] | undefined : undefined,
         error: type === "failed" ? String(data.error ?? "问答失败") : null,
         steps: Array.isArray(data.steps) && type === "succeeded" ? data.steps as AgentStep[] :
           finishSteps(turn.steps ?? [], type === "succeeded" ? "done" : type === "failed" ? "failed" : "cancelled") } : turn));
-      setAnswer("");
+      setAnswer(undefined);
       setStatus("");
     }
   });
@@ -100,6 +102,7 @@ export function Ask({ owner, locale, siteTitle, guide, initial, recent = [] }: {
       });
       selectConversation(result.conversationId);
       setStatus("等待处理");
+      follow.current = true;
       setTurns((items) => [...items, { id: result.jobId, question, answer: null, status: "queued", error: null }]);
       if (inputRef.current) inputRef.current.value = "";
     } catch (error) {
@@ -119,44 +122,53 @@ export function Ask({ owner, locale, siteTitle, guide, initial, recent = [] }: {
   }
 
   const empty = !turns.length;
+  const stop = Boolean(owner && active);
   return <section id="ask" className="ask" lang={locale} data-empty={empty}>
-    <header className="ask-heading">
-      <div>{empty ? <h1>向 {siteTitle} 提问</h1> : <h1>{siteTitle} · 知识问答</h1>}
-        {empty && <p>问一个关于本站或文档的问题，Agent 会查阅资料并附上来源。</p>}</div>
-      {!empty && <button type="button" className="secondary" disabled={sending} onClick={() => {
-        selectConversation(""); setTurns([]); setAnswer(""); setStatus(""); setError(""); inputRef.current?.focus();
-      }}>新对话</button>}
-    </header>
-    {conversations.length > 0 && <details className="conversation-history">
-      <summary>最近对话</summary>
-      <ul>{conversations.map((entry) => <li key={entry.id}>{entry.id === conversation
-        ? <span aria-current="true">{entry.question}</span>
-        : <Link href={languageURL("/ask?conversation=" + entry.id, locale)}>{entry.question}</Link>}</li>)}</ul>
-    </details>}
-    {!empty && <ol className="chat-list">{turns.map((turn) => <li key={turn.id} className="answer">
-      <p className="question">{turn.question}</p>
-      <Activity steps={turn.steps ?? []} live={turn.id === jobId} />
-      {turn.answer && <div className="answer-text"><MarkdownView text={turn.answer} locale={locale} /></div>}
-      {turn.error && <p className="error" role="alert">{turn.error}</p>}
-      {turn.status === "cancelled" && <p className="muted">已取消</p>}
-      {turn.id === jobId && <div>
-        {!turn.steps?.length && <p className="run-status" role="status"><span className="agent-loader" aria-hidden="true">✦</span> {status || "正在恢复任务"}</p>}
-        {answer && <div className="answer-text streaming"><MarkdownView text={answer} locale={locale} /></div>}
-      </div>}
-    </li>)}</ol>}
+    <div className="ask-thread" onScroll={({ currentTarget }) => {
+      follow.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 72;
+    }}>
+      <header className="ask-heading">
+        <h1 className={empty ? undefined : "ask-title-hidden"}>{empty ? "从一个问题开始" : "知识问答"}</h1>
+        {empty && <p>问一个关于本站或文档的问题，Agent 会查阅资料并附上来源。</p>}
+      </header>
+      {conversations.length > 0 && <details className="conversation-history">
+        <summary>最近对话</summary>
+        <ul>{conversations.map((entry) => <li key={entry.id}>{entry.id === conversation
+          ? <span aria-current="true">{entry.question}</span>
+          : <Link href={languageURL("/ask?conversation=" + entry.id, locale)}>{entry.question}</Link>}</li>)}</ul>
+      </details>}
+      {!empty && <ol className="chat-list">{turns.map((turn) => <li key={turn.id} className="answer">
+        <p className="question">{turn.question}</p>
+        <Activity steps={turn.steps ?? []} live={turn.id === jobId} />
+        {turn.answer && <AskAnswer text={turn.answer} locale={locale} sources={turn.sources} />}
+        {turn.error && <p className="error" role="alert">{turn.error}</p>}
+        {turn.status === "cancelled" && <p className="muted">已取消</p>}
+        {turn.id === jobId && <div>
+          {!turn.steps?.length && <p className="run-status" role="status"><span className="agent-loader" aria-hidden="true">✦</span> {status || "正在恢复任务"}</p>}
+          {answer?.text && <AskAnswer text={answer.text} locale={locale} sources={answer.sources} streaming />}
+        </div>}
+      </li>)}</ol>}
+      <div ref={end} />
+    </div>
     <div className="ask-dock">
-      <form className="stack ask-composer" onSubmit={ask}>
+      <form className="ask-composer" onSubmit={ask}>
+        {!empty && <button type="button" className="ask-reset" aria-label="新对话" title="新对话" disabled={sending || Boolean(active)} onClick={() => {
+          selectConversation(""); setTurns([]); setAnswer(undefined); setStatus(""); setError(""); inputRef.current?.focus();
+        }}><span aria-hidden="true" /></button>}
         <textarea ref={inputRef} aria-label="提问" name="question" rows={1} required maxLength={5000}
-          placeholder="向本站知识库提问"
+          placeholder="问问本站文档…"
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
             if (!active && !sendingRef.current && event.currentTarget.value.trim()) event.currentTarget.form?.requestSubmit();
           }} />
-        <div className="row"><select name="mode" aria-label="问答模式" defaultValue="quick">
-          <option value="quick">快速问答</option><option value="deep">深度问答</option>
-        </select><button className="send-question" aria-label="发送提问" title="发送提问" disabled={sending || Boolean(active)}>↑</button>
-          {owner && active && <button type="button" className="secondary" onClick={() => void cancel()}>停止</button>}
+        <div className="ask-actions">
+          <div className="ask-mode"><select name="mode" aria-label="问答模式" defaultValue="quick">
+            <option value="quick">快速问答</option><option value="deep">深度问答</option>
+          </select></div>
+          <button type={stop ? "button" : "submit"} className="send-question" aria-label={stop ? "停止" : "发送提问"}
+            title={stop ? "停止" : "发送提问"} data-stop={stop || undefined} disabled={!stop && (sending || Boolean(active))}
+            onClick={stop ? () => void cancel() : undefined}><span aria-hidden="true" /></button>
         </div>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
@@ -169,6 +181,5 @@ export function Ask({ owner, locale, siteTitle, guide, initial, recent = [] }: {
       }}>这个网站是做什么的？</button>
       <Link href={guide}>阅读本站指南</Link>
     </div>}
-    <div ref={end} />
   </section>;
 }

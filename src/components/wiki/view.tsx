@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { languageURL, type Language } from "@/lib/languages";
-import type { CSSProperties } from "react";
+import type { ComponentProps, CSSProperties } from "react";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Block, Snapshot, WikiPage } from "@/server/wiki/schema";
@@ -9,8 +9,12 @@ import { ReadingOutline } from "./reading-outline";
 type WikiLink = (slug: string) => string;
 const pageLink: WikiLink = (slug) => "/wiki/" + encodeURIComponent(slug);
 
-export function MarkdownView({ text, wikiLink, article, locale }: { text: string; wikiLink?: WikiLink; article?: boolean; locale?: Language }) {
-  return <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml
+type MarkdownOptions = Pick<ComponentProps<typeof Markdown>, "components" | "remarkPlugins">;
+
+export function MarkdownView({ text, wikiLink, article, locale, options }: {
+  text: string; wikiLink?: WikiLink; article?: boolean; locale?: Language; options?: MarkdownOptions;
+}) {
+  return <div className="markdown"><Markdown remarkPlugins={[remarkGfm, ...(options?.remarkPlugins ?? [])]} skipHtml
     urlTransform={(url, key) => {
       if (key === "src") return url.startsWith("/api/attachments/") ? url : "";
       const target = wikiLink && key === "href" && /^\/wiki\/([^#?]+)(?:[?#].*)?$/.exec(url);
@@ -21,7 +25,7 @@ export function MarkdownView({ text, wikiLink, article, locale }: { text: string
       return defaultUrlTransform(url);
     }}
     components={{ h1: article ? ({ children }) => <h2>{children}</h2> : undefined,
-      img: ({ alt, src }) => src ? <img src={src} alt={alt || ""} loading="lazy" /> : alt || null }}>{text}</Markdown></div>;
+      img: ({ alt, src }) => src ? <img src={src} alt={alt || ""} loading="lazy" /> : alt || null, ...options?.components }}>{text}</Markdown></div>;
 }
 
 function Blocks({ blocks, pages, wikiLink, locale }: { blocks: Block[]; pages: WikiPage[]; wikiLink?: WikiLink; locale?: Language }) {

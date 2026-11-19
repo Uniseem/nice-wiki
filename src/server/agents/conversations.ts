@@ -3,6 +3,8 @@ import { db } from "../db";
 import type { JobStatus } from "../jobs";
 import { citationsAllowed, runEvidence } from "../wiki/site";
 import { finishSteps, mergeStep, type AgentStep } from "../../components/agent-steps";
+import type { AnswerSource } from "../../lib/answer-sources";
+import { readAnswerSources } from "./citations";
 
 export const guestChatCookie = "nice_wiki_guest";
 export const guestChatAge = 14 * 24 * 3600;
@@ -10,7 +12,7 @@ export const validGuest = (token?: string) => token && /^[A-Za-z0-9_-]{43}$/.tes
 export const guestKey = (token?: string) => validGuest(token) ? secureHash(token!) : null;
 export const requestGuest = (request: Request) => request.headers.get("cookie")?.match(/(?:^|;\s*)nice_wiki_guest=([A-Za-z0-9_-]+)/)?.[1];
 
-export type ConversationTurn = { id: string; question: string; answer: string | null; status: JobStatus; error: string | null; steps?: AgentStep[] };
+export type ConversationTurn = { id: string; question: string; answer: string | null; status: JobStatus; error: string | null; steps?: AgentStep[]; sources?: AnswerSource[] };
 export type ConversationEntry = { id: string; question: string };
 export type ConversationView = { id: string; turns: ConversationTurn[] };
 
@@ -56,7 +58,8 @@ export function readConversation(id: string, owner = true, token?: string): Conv
       if (!owner && turn.status === "succeeded" && !citationsAllowed(runEvidence(turn.id), false)) {
         return { ...turn, status: "failed" as const, answer: null, error: "原问答的资料访问范围已变化" };
       }
-      return { ...turn, steps: readSteps(turn.id, turn.status, owner || turn.status === "succeeded") };
+      return { ...turn, steps: readSteps(turn.id, turn.status, owner || turn.status === "succeeded"),
+        sources: turn.answer ? readAnswerSources(turn.id, turn.answer) : undefined };
     });
   return { id, turns };
 }

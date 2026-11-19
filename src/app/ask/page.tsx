@@ -27,6 +27,6 @@ export default async function AskPage({ searchParams }: { searchParams: Promise<
   return <div id="ask-page" className="ask-page">
     <LanguageMenu languages={languages} locale={locale} path={initial ? "/ask?conversation=" + initial.id : "/ask"} />
     <Ask key={initial?.id ?? "new"} owner={owner} locale={locale} initial={initial} recent={recentConversations(owner, guest)}
-      siteTitle={site.config.title} guide={intro ? languageURL("/wiki/" + encodeURIComponent(intro.slug), locale) : undefined} />
+      guide={intro ? languageURL("/wiki/" + encodeURIComponent(intro.slug), locale) : undefined} />
   </div>;
 }

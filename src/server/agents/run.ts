@@ -150,7 +150,8 @@ export async function runAsk(job: Job, signal: AbortSignal) {
       for await (const chunk of stream.textStream) {
         text += chunk;
         if (owner && Date.now() - previous >= 130) {
-          jobEvent(job, "answer", { text: citations.format(text, true) });
+          const formatted = citations.format(text, true);
+          jobEvent(job, "answer", { text: formatted, sources: citations.answerSources(formatted) });
           previous = Date.now();
         }
       }
@@ -180,7 +181,7 @@ export async function runAsk(job: Job, signal: AbortSignal) {
     }
     db().prepare("INSERT OR IGNORE INTO messages (conversation_id,job_id,role,body) VALUES (?,?,'assistant',?)")
       .run(conversationId, job.id, formatted);
-    return { answer: formatted, conversationId, steps: readSteps(job.id, "succeeded") };
+    return { answer: formatted, sources: citations.answerSources(formatted), conversationId, steps: readSteps(job.id, "succeeded") };
   });
 }
 

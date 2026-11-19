@@ -3,8 +3,20 @@ import { db } from "../db";
 import type { Evidence } from "../retrieval/search";
 import type { WikiPage } from "../wiki/schema";
 import { AppError } from "../http";
+import { citedSources, type AnswerSource } from "../../lib/answer-sources";
 
-type Citation = { id: string; chunk: number | null; site: string | null; page: string | null; title: string };
+type Citation = AnswerSource & { chunk: number | null; site: string | null; page: string | null };
+
+export function readAnswerSources(jobId: string, answer: string) {
+  const rows = db().prepare("SELECT i.id,COALESCE(r.title,json_extract(p.data,'$.title')) AS title," +
+    "CASE WHEN i.chunk_id IS NULL THEN 'page:' || i.page_id ELSE 'source:' || r.id END AS document " +
+    "FROM citations i LEFT JOIN chunks c ON c.id=i.chunk_id " +
+    "LEFT JOIN source_revisions v ON v.id=c.revision_id LEFT JOIN sources r ON r.id=v.source_id " +
+    "LEFT JOIN site_version_pages sp ON sp.version_id=i.version_id AND sp.page_id=i.page_id " +
+    "LEFT JOIN page_revisions p ON p.id=sp.revision_id WHERE i.job_id=?").all(jobId);
+  return citedSources(answer, rows.flatMap(({ id, document, title }) =>
+    typeof document === "string" && typeof title === "string" ? [{ id: String(id), document, title }] : []));
+}
 
 export class Citations {
   private readonly entries = new Map<string, Citation>();
@@ -24,13 +36,13 @@ export class Citations {
 
   source(item: Evidence, expand = false) {
     return { handle: this.register("chunk:" + item.id, { chunk: item.id, page: null, site: null,
-      title: item.title }, "chunk"), title: item.title, heading: item.heading,
+      title: item.title, document: "source:" + item.sourceId }, "chunk"), title: item.title, heading: item.heading,
     content: item.body, ...(expand && item.context ? { context: item.context } : {}), location: item.locators.slice(0, 6) };
   }
 
   pageHandle(item: WikiPage, version: string) {
     return this.register("page:" + version + ":" + item.id,
-      { chunk: null, page: item.id, site: version, title: item.title }, "page");
+      { chunk: null, page: item.id, site: version, title: item.title, document: "page:" + item.id }, "page");
   }
 
   page(item: WikiPage, version: string) {
@@ -73,6 +85,10 @@ export class Citations {
   persist() {
     for (const item of this.entries.values()) db().prepare("INSERT INTO citations VALUES(?,?,?,?,?)")
       .run(item.id, this.jobId, item.chunk, item.site, item.page);
+  }
+
+  answerSources(answer: string) {
+    return citedSources(answer, Array.from(this.entries.values(), ({ id, document, title }) => ({ id, document, title })));
   }
 
   answer(raw: string) {
