@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
-  "engines": { "node": "24.22.3" },
+  "engines": {
+    "node": "24.22.3"
+  },
   "scripts": {
     "dev": "node scripts/run.mjs dev",
     "start": "node scripts/run.mjs start",
@@ -25,8 +27,10 @@
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
     "sqlite-vec": "0.1.9",
     "tsx": "4.23.15",
+    "unified": "11.0.5",
     "zod": "4.6.7"
   },
   "devDependencies": {

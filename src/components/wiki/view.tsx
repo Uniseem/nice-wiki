@@ -64,8 +64,9 @@ export function WikiPageView({ site, page, wikiLink, id, locale }: { site: Snaps
   </article>;
 }
 
-export function WikiView({ site, page, wikiLink, homeLink = "/wiki", locale, translationPending }: {
+export function WikiView({ site, page, wikiLink, homeLink = "/wiki", locale, translationPending, canonicalHeadings }: {
   site: Snapshot; page?: WikiPage; wikiLink?: WikiLink; homeLink?: string; locale?: Language; translationPending?: "pending" | "failed";
+  canonicalHeadings?: string[];
 }) {
   const width = { narrow: "38rem", standard: "50rem", wide: "66rem" }[site.config.theme.width];
   const activeId = page?.id;
@@ -89,7 +90,7 @@ export function WikiView({ site, page, wikiLink, homeLink = "/wiki", locale, tra
       <summary>文档目录</summary>
       <nav aria-label="站点导航"><Link href={locale ? languageURL(homeLink, locale) : homeLink} aria-current={page ? undefined : "page"}>Wiki 首页</Link><ul>{items}</ul></nav>
     </details></aside>}
-    {page && <ReadingOutline key={revision} articleId="wiki-document" />}
+    {page && <ReadingOutline key={revision} articleId="wiki-document" canonical={canonicalHeadings} />}
     <div className="wiki-content" lang={translationPending ? "zh-Hans" : locale}>
     {translationPending && <p className="translation-pending" role="status">{translationPending === "failed" ?
       "译文暂不可用，当前显示原文。 · Translation unavailable" : "译文准备中，当前显示原文。 · Translation pending"}</p>}
