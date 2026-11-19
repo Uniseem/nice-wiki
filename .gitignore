@@ -1,0 +1,12 @@
+/openrouter-key.txt
+/.local/
+/.data/
+/.venv/
+/.next/
+/dist/
+/node_modules/
+/.env*
+!/.env.example
+*.tsbuildinfo
+__pycache__/
+.pytest_cache/
