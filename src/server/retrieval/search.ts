@@ -9,11 +9,11 @@ import { cleanPassage, diversify, ftsQuery, fuseRanks, textTokens } from "./rank
 export type Scope = { owner: boolean; sourceIds?: string[] };
 type ChunkRow = {
   id: number; body: string; heading: string; locator: string; parent_id: number | null;
-  ordinal: number; revision_id: string; source_id: string; title: string;
+  ordinal: number; revision_id: string; source_id: string; title: string; start: number; end: number;
 };
 export type Evidence = {
   id: number; body: string; context: string; heading: string; locators: Locator[];
-  revisionId: string; sourceId: string; title: string;
+  revisionId: string; sourceId: string; title: string; start: number; end: number;
 };
 
 const joins = " FROM chunks c JOIN source_revisions r ON r.id=c.revision_id JOIN sources s ON s.id=r.source_id ";
@@ -36,7 +36,8 @@ function conditions(scope: Scope, current = true) {
 
 function evidence(row: ChunkRow, context = ""): Evidence {
   return { id: row.id, body: row.body, context, heading: row.heading,
-    locators: JSON.parse(row.locator), revisionId: row.revision_id, sourceId: row.source_id, title: row.title };
+    locators: JSON.parse(row.locator), revisionId: row.revision_id, sourceId: row.source_id, title: row.title,
+    start: row.start, end: row.end };
 }
 
 export function getEvidence(id: number, scope: Scope, historical = false) {

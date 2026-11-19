@@ -9,7 +9,7 @@ export const GET = route(async (request, context: { params: Promise<{ revision: 
   if (!owner && !publicAsk && !publicReading) throw new AppError(404, "附件不可访问");
   const row = rawFile((await context.params).revision, owner);
   const data = await readFile(blobPath(row.blob_hash!));
-  const pdf = row.filename.toLowerCase().endsWith(".pdf") && data.subarray(0, 1024).includes("%PDF-");
+  const pdf = data.subarray(0, 1024).includes("%PDF-");
   const safeName = encodeURIComponent(row.filename);
   return new Response(new Uint8Array(data), { headers: {
     "Content-Type": pdf ? "application/pdf" : "application/octet-stream",

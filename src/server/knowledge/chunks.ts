@@ -31,12 +31,14 @@ function sectionRanges(points: string[]) {
       if (fence && run[0] === fence.char && run.length >= fence.width && !delimiter[2].trim()) fence = undefined;
       else if (!fence) fence = { char: run[0], width: run.length };
     } else if (!fence) {
-      const match = /^ {0,3}(#{1,6})\s+(.+?)\s*#*$/.exec(line);
+      const match = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(line);
       if (match) {
         if (offset > start) sections.push({ start, end: offset, heading });
         const depth = match[1].length;
         while (stack.length && stack.at(-1)!.depth >= depth) stack.pop();
-        stack.push({ depth, title: match[2] });
+        let titleEnd = match[2].length;
+        while (titleEnd > 1 && match[2][titleEnd - 1] === "#") titleEnd--;
+        stack.push({ depth, title: match[2].slice(0, titleEnd).trim() });
         heading = stack.map((item) => item.title).join(" / ");
         start = offset;
       }
@@ -55,7 +57,8 @@ function cut(points: string[], start: number, end: number, size: number, shared:
     if (limit < end) {
       const floor = at + Math.floor(size * 0.6);
       for (const boundary of ["\n", "。", "！", "？", ".", ";", " "]) {
-        const candidate = points.lastIndexOf(boundary, limit - 1);
+        let candidate = limit - 1;
+        while (candidate >= floor && points[candidate] !== boundary) candidate--;
         if (candidate >= floor) {
           stop = candidate + 1;
           break;
@@ -79,13 +82,16 @@ export function splitSource(body: string, sourceBlocks: SourceBlock[]) {
   for (const block of blocks) {
     if (block.locator.type !== "pdf" || !block.locator.page) continue;
     const page = String(block.locator.member ?? "") + ":" + block.locator.page;
-    if (previousPage && previousPage !== page) pageBoundaries.push(block.start);
+    if (previousPage && previousPage !== page && pageBoundaries.at(-1) !== block.start) pageBoundaries.push(block.start);
     previousPage = page;
   }
 
+  let firstBlock = 0;
   function chunk(start: number, end: number, heading: string, ordinal: number): Chunk {
     const locators: Locator[] = [];
-    for (const block of blocks) {
+    while (firstBlock < blocks.length && blocks[firstBlock].end <= start) firstBlock++;
+    for (let index = firstBlock; index < blocks.length; index++) {
+      const block = blocks[index];
       if (block.start >= end) break;
       if (block.end > start) locators.push(block.locator);
       if (locators.length >= 24) break;
@@ -94,8 +100,14 @@ export function splitSource(body: string, sourceBlocks: SourceBlock[]) {
       locators: locators.length ? locators : [{ type: "text", start, end }] };
   }
 
+  let boundaryIndex = 0;
   for (const section of sectionRanges(points)) {
-    const boundaries = [section.start, ...new Set(pageBoundaries.filter((at) => at > section.start && at < section.end)), section.end];
+    const boundaries = [section.start];
+    while (boundaryIndex < pageBoundaries.length && pageBoundaries[boundaryIndex] < section.end) {
+      const at = pageBoundaries[boundaryIndex++];
+      if (at > section.start) boundaries.push(at);
+    }
+    boundaries.push(section.end);
     const ranges = boundaries.slice(1).flatMap((end, index) => cut(points, boundaries[index], end, parentSize, 0));
     for (const [start, end] of ranges) {
       const parent = chunk(start, end, section.heading, parents.length);

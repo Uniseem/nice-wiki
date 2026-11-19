@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 function describe(locator: Locator) {
   return [locator.member, locator.page ? "第 " + locator.page + " 页" : "",
     locator.slide ? "第 " + locator.slide + " 张幻灯片" : "", locator.block ? "段落 " + locator.block : "",
-    locator.sheet ? String(locator.sheet) + (locator.row_start ? " · 第 " + locator.row_start + " 行" : "") : "",
+    locator.sheet ? String(locator.sheet) + (locator.row_start ? " · 第 " + locator.row_start +
+      (locator.row_end && locator.row_end !== locator.row_start ? "–" + locator.row_end : "") + " 行" : "") : "",
     locator.start_ms !== undefined ? (Number(locator.start_ms) / 1000) + " 秒起" : "",
   ].filter(Boolean).join(" · ");
 }
@@ -34,6 +35,7 @@ export default async function CitationPage({ params }: { params: Promise<{ id: s
     {evidence.heading && <h2>{evidence.heading}</h2>}
     {!!positions.size && <ul>{[...positions].map(([position, locator]) => <li key={position}>
       {locator.page && !locator.member ? <Link href={attachment + "#page=" + locator.page}>{position}</Link> : position}</li>)}</ul>}
+    {!positions.size && <p className="muted">解析正文第 {evidence.start + 1}–{evidence.end} 个字符</p>}
     <Link href={attachment}>打开原文件</Link>
     <MarkdownView text={evidence.body} />
   </article>;

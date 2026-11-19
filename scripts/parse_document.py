@@ -1,4 +1,5 @@
 import base64
+import gzip
 import importlib
 import io
 import json
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+from bisect import bisect_left, bisect_right
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vendor" / "weknora"))
@@ -101,6 +103,57 @@ def text_document(content, locator=None):
     }])
 
 
+def located_text(segments):
+    doc = text_document("")
+    parts = []
+    offset = 0
+    doc.source_blocks.clear()
+    for text, locator in segments:
+        if not text.strip():
+            continue
+        if parts:
+            offset += 2
+        parts.append(text)
+        doc.source_blocks.append({"start": offset, "end": offset + len(text), "locator": locator})
+        offset += len(text)
+        if offset > MAX_TEXT:
+            break
+    doc.content = "\n\n".join(parts)
+    return doc
+
+
+def merge_pdf_ocr(doc, scans):
+    if not scans:
+        return
+    pages = {}
+    for block in doc.source_blocks:
+        locator = block["locator"]
+        page = locator.get("page")
+        if locator.get("type") == "pdf" and page in scans:
+            pages[page] = max(block["end"], pages.get(page, 0))
+    anchors = sorted((pages.get(page, len(doc.content)), page) for page in scans)
+    parts, additions, offsets, deltas = [], [], [], [0]
+    start = 0
+    for at, page in anchors:
+        parts.append(doc.content[start:at])
+        relative = at + deltas[-1]
+        for text, locator in scans[page]:
+            if not text.strip():
+                continue
+            parts.append("\n\n" + text)
+            additions.append({"start": relative + 2, "end": relative + 2 + len(text), "locator": locator})
+            relative += 2 + len(text)
+        start = at
+        offsets.append(at)
+        deltas.append(relative - at)
+    parts.append(doc.content[start:])
+    for block in doc.source_blocks:
+        block["start"] += deltas[bisect_right(offsets, block["start"])]
+        block["end"] += deltas[bisect_left(offsets, block["end"])]
+    doc.content = "".join(parts)
+    doc.source_blocks = sorted(doc.source_blocks + additions, key=lambda block: block["start"])
+
+
 def office_blocks(doc, data, kind):
     if doc.source_blocks or kind not in {"docx", "pptx"}:
         return
@@ -143,6 +196,8 @@ class ParserRun:
         self.assets = []
         self.warnings = []
         self.total = 0
+        self.archive_bytes = 0
+        self.archive_count = 0
         self.ocr = None
 
     def save_asset(self, ref, content, member, page=None):
@@ -189,13 +244,6 @@ class ParserRun:
             self.warnings.append((member or "图片") + (" 第" + str(page) + "页" if page else "") + "的 OCR 失败")
             return []
 
-    def append(self, doc, body, locator):
-        if not body.strip():
-            return
-        start = len(doc.content) + 2
-        doc.content += "\n\n" + body
-        doc.source_blocks.append({"start": start, "end": start + len(body), "locator": locator})
-
     def parse(self, name, data, depth=0, member=None, engine=None):
         kind = detect(name, data)
         if kind in {"zip", "tar", "gz", "tgz"}:
@@ -204,10 +252,8 @@ class ParserRun:
             return self.media(name, data, member)
         if kind in IMAGES:
             source = self.save_asset(name, data, member)
-            doc = text_document("")
-            for text, locator in self.recognize(source, None, member):
-                self.append(doc, text, locator)
-            return doc
+            return located_text(self.recognize(source, None, member))
+        page_count = None
         if kind == "pdf":
             from pypdf import PdfReader
 
@@ -215,7 +261,8 @@ class ParserRun:
                 reader = PdfReader(io.BytesIO(data), strict=False)
                 if reader.is_encrypted and not reader.decrypt(""):
                     raise InputStatus("locked", "PDF 需要先解锁")
-                if len(reader.pages) > 1000:
+                page_count = len(reader.pages)
+                if page_count > 1000:
                     raise InputStatus("unsupported", "PDF 页数超出处理上限")
             except InputStatus:
                 raise
@@ -228,11 +275,9 @@ class ParserRun:
         if kind in {"csv", "tsv"}:
             import csv
 
-            doc = text_document("")
-            for index, row in enumerate(csv.reader(io.StringIO(decode_text(data)),
-                                                   delimiter="\t" if kind == "tsv" else ","), 1):
-                self.append(doc, " | ".join(row), {"type": "sheet", "sheet": name, "row_start": index, "row_end": index})
-            return doc
+            rows = csv.reader(io.StringIO(decode_text(data)), delimiter="\t" if kind == "tsv" else ",")
+            return located_text((" | ".join(row), {"type": "sheet", "sheet": name, "row_start": index, "row_end": index})
+                                for index, row in enumerate(rows, 1))
         if kind not in PARSERS:
             text = decode_text(data)
             if kind in TEXT or text and sum(not c.isprintable() and c not in "\n\r\t" for c in text[:8192]) < 4:
@@ -245,20 +290,28 @@ class ParserRun:
         if kind == "pdf" and engine == "markitdown":
             module, class_name = "markitdown_parser", "MarkitdownParser"
         parser = getattr(importlib.import_module("docreader.parser." + module), class_name)(file_name=name, file_type=kind)
+        scans = {}
         if hasattr(parser, "parse_stream"):
             with parser.parse_stream(data) as result:
                 doc = result.document
-                self.document_assets(doc, member)
+                self.document_assets(doc, member, scans)
                 for resource in result.images:
-                    self.render_asset(doc, resource.ref_path, resource.image_data, member)
+                    self.render_asset(doc, resource.ref_path, resource.image_data, member, scans)
         else:
             doc = parser.parse(data)
-            self.document_assets(doc, member)
+            self.document_assets(doc, member, scans)
+        if kind == "pdf":
+            if doc.content and not doc.source_blocks and page_count == 1:
+                doc.source_blocks = [{"start": 0, "end": len(doc.content),
+                                      "locator": {"type": "pdf", "page": 1, "mapping": "exact"}}]
+            merge_pdf_ocr(doc, scans)
+            if scans and not any(scans.values()) and len(scans) == page_count:
+                return text_document("")
         if kind in {"docx", "pptx"}:
             office_blocks(doc, data, kind)
         return doc
 
-    def render_asset(self, doc, ref, content, member):
+    def render_asset(self, doc, ref, content, member, scans):
         types = doc.metadata.get("image_source_types", {})
         if isinstance(types, str):
             try:
@@ -269,16 +322,21 @@ class ParserRun:
             types = {}
         scanned = types.get(ref) == "scanned_pdf" or (
             doc.metadata.get("image_source_type") == "scanned_pdf" and "page_" in ref)
-        match = re.search(r"(?:page[_-]?|p)(\d+)", Path(ref).name, re.I) if scanned else None
+        match = re.search(r"(?:page[_-]?|p)(\d+)(?=\.[^.]+$)", Path(ref).name, re.I) if scanned else None
         page = int(match.group(1)) if match else None
         path = self.save_asset(ref, content, member, page)
-        if scanned:
-            for text, locator in self.recognize(path, page, member):
-                self.append(doc, text, locator)
+        if page is not None:
+            scans.setdefault(page, []).extend(self.recognize(path, page, member))
 
-    def document_assets(self, doc, member):
+    def document_assets(self, doc, member, scans):
         for ref, value in doc.images.items():
-            self.render_asset(doc, ref, base64.b64decode(value), member)
+            self.render_asset(doc, ref, base64.b64decode(value), member, scans)
+
+    def account_member(self, size):
+        if self.archive_count >= 1500 or self.archive_bytes + size > MAX_OUTPUT:
+            raise InputStatus("unsupported", "压缩内容超出处理上限")
+        self.archive_count += 1
+        self.archive_bytes += size
 
     def archive(self, name, data, kind, depth, parent):
         if depth >= 2:
@@ -289,19 +347,30 @@ class ParserRun:
                 validate_entries(archive.infolist())
                 for item in archive.infolist():
                     if not item.is_dir():
+                        self.account_member(item.file_size)
                         self.member(result, item.filename, archive.read(item), depth, parent)
+                    if len(result.content) > MAX_TEXT:
+                        break
+            return result
+        try:
+            archive = tarfile.open(fileobj=io.BytesIO(data), mode="r|*")
+        except tarfile.ReadError:
+            if kind != "gz":
+                raise
+            with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+                contents = stream.read(MAX_OUTPUT - self.archive_bytes + 1)
+            self.account_member(len(contents))
+            self.member(result, Path(name).stem, contents, depth, parent)
         else:
-            count, size = 0, 0
-            with tarfile.open(fileobj=io.BytesIO(data), mode="r|*") as archive:
+            with archive:
                 for item in archive:
                     if not item.isfile():
                         continue
-                    count += 1
-                    size += item.size
-                    if count > 1500 or size > MAX_OUTPUT:
-                        raise InputStatus("unsupported", "压缩内容超出处理上限")
+                    self.account_member(item.size)
                     with archive.extractfile(item) as stream:
                         self.member(result, item.name, stream.read(), depth, parent)
+                    if len(result.content) > MAX_TEXT:
+                        break
         return result
 
     def member(self, result, name, data, depth, parent):
