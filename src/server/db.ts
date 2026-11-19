@@ -102,6 +102,38 @@ const schema = `
   INSERT INTO site_state VALUES(1,'initial');
 `;
 
+function backfillEvidence(connection: DatabaseSync) {
+  connection.exec("CREATE INDEX citations_job ON citations(job_id); CREATE INDEX messages_conversation ON messages(conversation_id,id)");
+  const versions = connection.prepare("SELECT v.id,v.parent_id,v.config,c.job_id,c.ops FROM site_versions v " +
+    "LEFT JOIN change_sets c ON c.published_id=v.id ORDER BY v.rowid").all();
+  const list = connection.prepare("SELECT id FROM citations WHERE job_id=?");
+  const pages = connection.prepare("SELECT p.revision_id,r.data,b.data AS previous FROM site_version_pages p " +
+    "JOIN page_revisions r ON r.id=p.revision_id LEFT JOIN site_version_pages bp ON bp.version_id=? AND bp.page_id=p.page_id " +
+    "LEFT JOIN page_revisions b ON b.id=bp.revision_id WHERE p.version_id=? AND (bp.revision_id IS NULL OR p.revision_id<>bp.revision_id)");
+  const writePage = connection.prepare("UPDATE page_revisions SET data=? WHERE id=?");
+  const writeConfig = connection.prepare("UPDATE site_versions SET config=? WHERE id=?");
+  const navigation = new Map<unknown, string[]>();
+  for (const version of versions) {
+    if (!version.job_id) continue;
+    const config = JSON.parse(String(version.config));
+    const ops = JSON.parse(String(version.ops)).ops as { type: string; versionId?: string }[];
+    const evidence = list.all(version.job_id).map((row) => String(row.id));
+    const restore = ops.find((op) => op.type === "restore_site_version");
+    const navEvidence = navigation.get(restore?.versionId ?? version.parent_id) ?? [];
+    config.navigationEvidence = ops.some((op) => op.type === "set_navigation") ? evidence : navEvidence;
+    navigation.set(version.id, config.navigationEvidence);
+    writeConfig.run(JSON.stringify(config), version.id);
+    if (restore) continue;
+    for (const page of pages.all(version.parent_id, version.id)) {
+      const data = JSON.parse(String(page.data));
+      if (data.evidence) continue;
+      const previous = page.previous ? JSON.parse(String(page.previous)).evidence ?? [] : [];
+      data.evidence = [...new Set([...previous, ...evidence])];
+      writePage.run(JSON.stringify(data), page.revision_id);
+    }
+  }
+}
+
 export function db() {
   if (database) return database;
   mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
@@ -116,8 +148,11 @@ export function db() {
       if (version === 1 && !connection.prepare("PRAGMA table_info(conversation)").all().some((column) => column.name === "owner")) {
         connection.exec("ALTER TABLE conversation ADD COLUMN owner INTEGER NOT NULL DEFAULT 1");
       }
-      if (version > 2) throw new Error("数据库版本高于本应用");
-      if (version < 2) connection.exec("PRAGMA user_version=2");
+      if (version > 3) throw new Error("数据库版本高于本应用");
+      if (version < 3) {
+        backfillEvidence(connection);
+        connection.exec("PRAGMA user_version=3");
+      }
     });
     database = connection;
     return connection;

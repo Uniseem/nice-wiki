@@ -1,6 +1,5 @@
 import { db } from "@/server/db";
 import { route } from "@/server/http";
-import { readJob } from "@/server/jobs";
 import { authorizeRun } from "@/server/request-scope";
 
 export const dynamic = "force-dynamic";
@@ -29,16 +28,17 @@ export const GET = route(async (request, context: { params: Promise<{ id: string
       function push() {
         if (closed) return;
         try {
-          authorizeRun(request, id);
+          const { job, owner } = authorizeRun(request, id);
           const events = db().prepare("SELECT id,type,payload FROM run_events WHERE job_id=? AND id>? ORDER BY id LIMIT 80").all(id, cursor);
           for (const entry of events) {
+            if (!owner && entry.type === "succeeded") authorizeRun(request, id);
             cursor = Number(entry.id);
+            if (!owner && entry.type === "answer") continue;
             controller.enqueue(encoder.encode("id: " + cursor + "\ndata: " +
               JSON.stringify({ type: entry.type, data: JSON.parse(String(entry.payload)) }) + "\n\n"));
             lastWrite = Date.now();
           }
-          const status = readJob(id)?.status;
-          if ((status && ["failed", "succeeded", "cancelled"].includes(status) && events.length < 80) ||
+          if ((["failed", "succeeded", "cancelled"].includes(job.status) && events.length < 80) ||
             request.signal.aborted || Date.now() - started > 600_000) return end();
           if (Date.now() - lastWrite > 12_000) {
             lastWrite = Date.now();
@@ -58,5 +58,5 @@ export const GET = route(async (request, context: { params: Promise<{ id: string
     },
   });
   return new Response(stream, { headers: { "Content-Type": "text/event-stream; charset=utf-8",
-    "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" } });
+    "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" } });
 });

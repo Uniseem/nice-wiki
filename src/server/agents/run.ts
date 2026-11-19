@@ -6,7 +6,7 @@ import { completeJob, jobEvent, type Job } from "../jobs";
 import { chatModel, generateJSON } from "../models";
 import { graphSearch, readAround, searchSources, type Scope } from "../retrieval/search";
 import { changeSchema, type Change, type Snapshot } from "../wiki/schema";
-import { applyChange, findPage, loadSite, readableSite, saveDraft, searchWiki } from "../wiki/site";
+import { applyChange, citationsAllowed, findPage, loadSite, readableSite, runEvidence, saveDraft, searchWiki } from "../wiki/site";
 import { citationPrompt, Citations } from "./citations";
 
 export const askSchema = z.object({
@@ -46,7 +46,9 @@ function readTools(job: Job, scope: Scope, site: Snapshot, citations: Citations,
     }),
     search_wiki: tool({ description: "搜索当前站点可访问的 Wiki 页面。",
       inputSchema: z.object({ query: z.string().trim().min(1).max(700) }),
-      execute: ({ query }) => searchWiki(query, site).map((page) => ({ slug: page.slug, title: page.title })),
+      execute: ({ query }) => searchWiki(query, site).map((page) => ({
+        handle: citations.pageHandle(page, site.id), slug: page.slug, title: page.title,
+      })),
     }),
     read_page: tool({ description: "按 slug 或页面 ID 读取本轮站点版本中的页面和呈现。",
       inputSchema: z.object({ page: z.string().max(200) }),
@@ -97,7 +99,7 @@ export async function runAsk(job: Job, signal: AbortSignal) {
     let previous = Date.now();
     for await (const chunk of stream.textStream) {
       answer += chunk;
-      if (Date.now() - previous >= 130) {
+      if (owner && Date.now() - previous >= 130) {
         jobEvent(job, "answer", { text: citations.format(answer, true) });
         previous = Date.now();
       }
@@ -115,6 +117,7 @@ export async function runAsk(job: Job, signal: AbortSignal) {
   const formatted = citations.answer(answer);
   completeJob(job, () => {
     citations.persist();
+    if (!owner && !citationsAllowed(runEvidence(job.id), false)) throw new AppError(409, "资料访问范围已变化，请重新提问");
     db().prepare("INSERT OR IGNORE INTO messages (conversation_id,job_id,role,body) VALUES (?,?,'assistant',?)")
       .run(conversationId, job.id, formatted);
     return { answer: formatted, conversationId };
@@ -129,7 +132,8 @@ function resolveIncoming(input: z.infer<typeof incomingChange>, citations: Citat
   };
   return changeSchema.parse({ ...input, ops: input.ops.map((operation) => operation.type === "create_page"
     ? { ...operation, page: map(operation.page) } : operation.type === "update_page"
-      ? { ...operation, changes: map(operation.changes) } : operation) });
+      ? { ...operation, changes: map(operation.changes) } : operation.type === "set_homepage"
+        ? map(operation) : operation) });
 }
 
 export async function runCommand(job: Job, signal: AbortSignal) {

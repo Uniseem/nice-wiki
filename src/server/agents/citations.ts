@@ -28,9 +28,13 @@ export class Citations {
     content: item.body, ...(expand && item.context ? { context: item.context } : {}), location: item.locators.slice(0, 6) };
   }
 
+  pageHandle(item: WikiPage, version: string) {
+    return this.register("page:" + version + ":" + item.id,
+      { chunk: null, page: item.id, site: version, title: item.title }, "page");
+  }
+
   page(item: WikiPage, version: string) {
-    return { handle: this.register("page:" + version + ":" + item.id,
-      { chunk: null, page: item.id, site: version, title: item.title }, "page"),
+    return { handle: this.pageHandle(item, version),
     title: item.title, slug: item.slug, body: item.body.slice(0, 8000), layout: item.layout, citations: item.citations };
   }
 

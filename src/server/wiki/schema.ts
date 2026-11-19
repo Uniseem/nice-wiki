@@ -27,6 +27,7 @@ export const siteConfigSchema = z.object({
   homepageVisibility: visibility.default("owner"),
   homepageCitations: z.array(z.string().uuid()).max(120).default([]),
   navigation,
+  navigationEvidence: z.array(z.string().uuid()).default([]),
   theme: themeSchema,
 });
 export const pageSchema = z.object({
@@ -50,7 +51,8 @@ const operations = z.discriminatedUnion("type", [
 
 export const changeSchema = z.object({ summary: z.string().trim().min(1).max(500), ops: z.array(operations).min(1).max(50) });
 export type Change = z.infer<typeof changeSchema>;
-export type WikiPage = z.infer<typeof pageSchema> & { id: string; revisionId: string | null };
+export const storedPageSchema = pageSchema.extend({ evidence: z.array(z.string().uuid()).default([]) });
+export type WikiPage = z.infer<typeof storedPageSchema> & { id: string; revisionId: string | null };
 export type SiteConfig = z.infer<typeof siteConfigSchema>;
 export type Block = z.infer<typeof blockSchema>;
 export type Snapshot = { id: string; config: SiteConfig; pages: WikiPage[] };

@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { Publish } from "@/components/publish";
 import { WikiPageView, WikiView } from "@/components/wiki/view";
 import { viewerIsOwner } from "@/server/viewer";
-import { applyChange, getDraft, loadSite, publishedVersion } from "@/server/wiki/site";
+import { applyDraft, getDraft, loadSite, publishedVersion } from "@/server/wiki/site";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +17,7 @@ export default async function Preview({ params }: { params: Promise<{ id: string
     notFound();
   }
   const base = loadSite(draft.base_id);
-  const preview = applyChange(base, draft.change, draft.job_id);
+  const preview = applyDraft(base, draft.change, draft.job_id);
   const changed = preview.pages.filter((page) => base.pages.find((entry) => entry.id === page.id)?.revisionId !== page.revisionId);
   return <>
     <section className="panel"><Link href="/admin">返回后台</Link><h1>{draft.change.summary}</h1>

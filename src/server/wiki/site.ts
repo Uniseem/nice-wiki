@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { db, transaction } from "../db";
 import { AppError } from "../http";
 import { ftsQuery, indexedText } from "../retrieval/rank";
-import { changeSchema, pageSchema, siteConfigSchema, type Block, type Change, type Snapshot, type WikiPage } from "./schema";
+import { changeSchema, siteConfigSchema, storedPageSchema, type Block, type Change, type Snapshot, type WikiPage } from "./schema";
 
 type Draft = {
   id: string; job_id: string; base_id: string; ops: string; preview_hash: string; published_id: string | null;
@@ -18,7 +18,7 @@ export function loadSite(id = publishedVersion()): Snapshot {
   const pages = db().prepare("SELECT p.page_id,p.revision_id,r.data FROM site_version_pages p " +
     "JOIN page_revisions r ON r.id=p.revision_id WHERE p.version_id=? ORDER BY p.slug").all(id);
   return { id, config: siteConfigSchema.parse(JSON.parse(String(row.config))), pages: pages.map((page) => ({
-    ...pageSchema.parse(JSON.parse(String(page.data))), id: String(page.page_id), revisionId: String(page.revision_id),
+    ...storedPageSchema.parse(JSON.parse(String(page.data))), id: String(page.page_id), revisionId: String(page.revision_id),
   })) };
 }
 
@@ -26,17 +26,21 @@ export function findPage(snapshot: Snapshot, target: string) {
   return snapshot.pages.find((page) => page.id === target || page.slug === target);
 }
 
-export function publicPage(page: WikiPage) {
-  return page.visibility === "public" && page.citations.every((id) => citationAllowed(id, false));
+function pageEvidence(page: Pick<WikiPage, "citations" | "evidence">) {
+  return [...page.citations, ...page.evidence];
 }
 
 export function readableSite(owner: boolean, id = publishedVersion()) {
   const site = loadSite(id);
   if (owner) return site;
-  const showHomepage = site.config.homepageVisibility === "public" &&
-    site.config.homepageCitations.every((citation) => citationAllowed(citation, false));
-  return { ...site, config: showHomepage ? site.config : { ...site.config, title: "nice-wiki", homepage: [] },
-    pages: site.pages.filter(publicPage) };
+  const config = site.config;
+  if (config.homepageVisibility !== "public" || !citationsAllowed(config.homepageCitations, false)) {
+    Object.assign(config, { title: "nice-wiki", homepage: [], homepageCitations: [] });
+  }
+  if (!citationsAllowed(config.navigationEvidence, false)) config.navigation = [];
+  config.navigationEvidence = [];
+  site.pages = site.pages.filter((page) => page.visibility === "public" && citationsAllowed(pageEvidence(page), false));
+  return site;
 }
 
 export function recentVersions() {
@@ -54,21 +58,39 @@ export function searchWiki(query: string, site: Snapshot) {
     }).slice(0, 10);
 }
 
-export function citationAllowed(id: string, owner: boolean, visited: ReadonlySet<string> = new Set()): boolean {
-  if (visited.has(id) || visited.size >= 12) return false;
-  const row = db().prepare("SELECT i.chunk_id,i.page_id,r.data,s.visibility,s.removed FROM citations i " +
+export function citationsAllowed(ids: string[], owner: boolean, current?: Snapshot): boolean {
+  if (!ids.length) return true;
+  const lookup = db().prepare("SELECT i.chunk_id,r.data,s.visibility,s.removed,i.page_id,cr.data AS current_data FROM citations i " +
     "LEFT JOIN chunks c ON c.id=i.chunk_id LEFT JOIN source_revisions v ON v.id=c.revision_id LEFT JOIN sources s ON s.id=v.source_id " +
     "LEFT JOIN site_version_pages p ON p.version_id=i.version_id AND p.page_id=i.page_id " +
-    "LEFT JOIN page_revisions r ON r.id=p.revision_id WHERE i.id=?").get(id);
-  if (!row) return false;
-  if (row.chunk_id != null) return row.removed === 0 && (owner || row.visibility === "public");
-  if (row.data == null) return false;
-  if (owner) return true;
-  const historical = pageSchema.parse(JSON.parse(String(row.data)));
-  const current = findPage(loadSite(), String(row.page_id));
-  const next = new Set([...visited, id]);
-  return historical.visibility === "public" && current?.visibility === "public" &&
-    [...new Set([...historical.citations, ...current.citations])].every((reference) => citationAllowed(reference, false, next));
+    "LEFT JOIN page_revisions r ON r.id=p.revision_id " +
+    "LEFT JOIN site_version_pages cp ON cp.version_id=(SELECT published_version_id FROM site_state WHERE id=1) AND cp.page_id=i.page_id " +
+    "LEFT JOIN page_revisions cr ON cr.id=cp.revision_id WHERE i.id=?");
+  const visited = new Set<string>();
+  const pending = [...ids];
+  while (pending.length) {
+    const id = pending.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const row = lookup.get(id);
+    if (!row) return false;
+    if (row.chunk_id != null) {
+      if (row.removed !== 0 || (!owner && row.visibility !== "public")) return false;
+      continue;
+    }
+    if (row.data == null) return false;
+    if (owner) continue;
+    const historical = storedPageSchema.parse(JSON.parse(String(row.data)));
+    const live = current ? current.pages.find((page) => page.id === row.page_id) :
+      row.current_data == null ? undefined : storedPageSchema.parse(JSON.parse(String(row.current_data)));
+    if (historical.visibility !== "public" || live?.visibility !== "public") return false;
+    pending.push(...pageEvidence(historical), ...pageEvidence(live));
+  }
+  return true;
+}
+
+export function runEvidence(jobId: string) {
+  return db().prepare("SELECT id FROM citations WHERE job_id=?").all(jobId).map((row) => String(row.id));
 }
 
 function nextId(seed: string, index: number) {
@@ -89,7 +111,7 @@ function checkBlocks(blocks: Block[]) {
   }
 }
 
-export function applyChange(base: Snapshot, change: Change, seed: string) {
+export function applyChange(base: Snapshot, change: Change, seed: string, evidence: string[] = []) {
   let site = structuredClone(base);
   function page(target: string) {
     const value = findPage(site, target);
@@ -103,11 +125,15 @@ export function applyChange(base: Snapshot, change: Change, seed: string) {
   for (const [index, operation] of change.ops.entries()) {
     switch (operation.type) {
       case "create_page":
-        site.pages.push({ ...operation.page, id: nextId(seed, index), revisionId: null });
+        site.pages.push({ ...operation.page, evidence: [], id: nextId(seed, index), revisionId: null });
         break;
-      case "update_page":
-        Object.assign(page(operation.page), operation.changes, { revisionId: null });
+      case "update_page": {
+        const target = page(operation.page);
+        const { title, body, layout, citations } = operation.changes;
+        if (title !== undefined && body !== undefined && layout !== undefined && citations !== undefined) target.evidence = [];
+        Object.assign(target, operation.changes, { revisionId: null });
         break;
+      }
       case "replace_text": {
         const target = page(operation.page);
         const offset = target.body.indexOf(operation.find);
@@ -130,10 +156,11 @@ export function applyChange(base: Snapshot, change: Change, seed: string) {
         site.config.homepage = operation.blocks;
         if (operation.title) site.config.title = operation.title;
         if (operation.visibility) site.config.homepageVisibility = operation.visibility;
-        site.config.homepageCitations = operation.citations ?? [];
+        site.config.homepageCitations = [...new Set([...(operation.citations ?? []), ...evidence])];
         break;
       case "set_navigation":
         site.config.navigation = operation.items;
+        site.config.navigationEvidence = evidence;
         break;
       case "set_theme":
         site.config.theme = { ...site.config.theme, ...operation.theme };
@@ -145,7 +172,8 @@ export function applyChange(base: Snapshot, change: Change, seed: string) {
   }
   const slugs = new Set<string>();
   for (const item of site.pages) {
-    pageSchema.parse(item);
+    if (!item.revisionId) item.evidence = [...new Set([...item.evidence, ...evidence])];
+    storedPageSchema.parse(item);
     if (slugs.has(item.slug.toLowerCase())) throw new AppError(422, "页面地址重复：" + item.slug);
     slugs.add(item.slug.toLowerCase());
     checkBlocks(item.layout);
@@ -172,36 +200,32 @@ export function applyChange(base: Snapshot, change: Change, seed: string) {
   return site;
 }
 
-function validateEvidence(site: Snapshot) {
-  if (site.config.homepageVisibility === "public" && site.config.homepageCitations.some((id) => !citationAllowed(id, false))) {
+function validateEvidence(site: Snapshot, change: Change) {
+  if (change.ops.some((op) => op.type === "set_homepage") && site.config.homepageVisibility === "public" &&
+    !citationsAllowed(site.config.homepageCitations, false, site)) {
     throw new AppError(422, "公开首页引用了不可公开的资料");
   }
   for (const page of site.pages) {
     if (page.revisionId) continue;
-    for (const id of page.citations) {
-      if (!citationAllowed(id, page.visibility === "owner")) throw new AppError(422, "页面引用无效或访问范围不足");
+    const owner = page.visibility === "owner";
+    if (!citationsAllowed(owner ? page.citations : pageEvidence(page), owner, site)) {
+      throw new AppError(422, "页面引用无效或访问范围不足，请限定可用资料重新起草");
     }
   }
 }
 
 export function saveDraft(jobId: string, baseId: string, change: Change) {
-  const usedSources = db().prepare("SELECT id FROM citations WHERE job_id=?").all(jobId).map((row) => String(row.id));
-  for (const operation of change.ops) {
-    if (operation.type === "set_homepage") {
-      operation.citations = [...new Set([...(operation.citations ?? []), ...usedSources])];
-      if (operation.citations.length > 120) throw new AppError(422, "首页引用数量超过上限");
-    }
-  }
-  const preview = applyChange(loadSite(baseId), change, jobId);
-  if (preview.pages.some((page) => !page.revisionId && page.visibility === "public") &&
-    usedSources.some((reference) => !citationAllowed(reference, false))) {
-    throw new AppError(422, "公开页面的生成使用了私有资料，请限定公开资料重新起草");
-  }
-  validateEvidence(preview);
+  const preview = applyDraft(loadSite(baseId), change, jobId);
+  if (preview.config.homepageCitations.length > 120) throw new AppError(422, "首页引用数量超过上限");
+  validateEvidence(preview, change);
   const ops = JSON.stringify(change);
   const hash = createHash("sha256").update(baseId + "\n" + ops).digest("hex");
   db().prepare("INSERT INTO change_sets VALUES(?,?,?,?,?,NULL,?)").run(jobId, jobId, baseId, ops, hash, Date.now());
   return { changeId: jobId, hash, summary: change.summary };
+}
+
+export function applyDraft(base: Snapshot, change: Change, jobId: string) {
+  return applyChange(base, change, jobId, runEvidence(jobId));
 }
 
 export function getDraft(id: string) {
@@ -220,8 +244,8 @@ export function publishDraft(id: string, hash: string) {
     if (hash !== draft.preview_hash) throw new AppError(409, "预览已失效，请重新打开");
     if (draft.published_id) return draft.published_id;
     if (publishedVersion() !== draft.base_id) throw new AppError(409, "基线已变化，请让 Agent 基于当前版本重新生成");
-    const snapshot = applyChange(loadSite(draft.base_id), draft.change, draft.job_id);
-    validateEvidence(snapshot);
+    const snapshot = applyDraft(loadSite(draft.base_id), draft.change, draft.job_id);
+    validateEvidence(snapshot, draft.change);
     const version = randomUUID();
     db().prepare("INSERT INTO site_versions VALUES(?,?,?,?)").run(version, draft.base_id, JSON.stringify(snapshot.config), Date.now());
     for (const item of snapshot.pages) {
