@@ -229,9 +229,10 @@ export async function runCommand(job: Job, signal: AbortSignal) {
         const chunks = db().prepare("SELECT id FROM chunks WHERE revision_id=? AND tier='child' AND end>? ORDER BY ordinal LIMIT 1")
           .get(revision.id, offset);
         const evidence = chunks && getEvidence(Number(chunks.id), scope);
+        if (!evidence) return { error: "该位置没有可引用的原文片段" };
         return { title: String(source.title), text: text.slice(offset, offset + limit),
           nextOffset: text.length > offset + limit ? offset + limit : null,
-          handle: evidence ? citations.source(evidence).handle : undefined };
+          handle: citations.source(evidence).handle };
       }),
     }),
     read_site: tool({ description: "读取当前导航、首页、主题和页面清单，含最近发布的版本。",
@@ -282,7 +283,7 @@ export async function runCommand(job: Job, signal: AbortSignal) {
   };
   await generateText({ model: chatModel(), system: system + "每个操作示例：" + JSON.stringify(format) +
     '。submit_changes 的 changesJson 是 JSON 字符串 {"summary":"变更摘要","ops":[...]}。',
-  prompt: input.instruction, tools, stopWhen: stepCountIs(12), maxOutputTokens: 5000,
+  prompt: input.instruction, tools, stopWhen: stepCountIs(Math.max(12, (input.sourceIds?.length ?? 0) + 5)), maxOutputTokens: 5000,
   abortSignal: signal, maxRetries: 1,
   });
   if (!proposed) throw new AppError(422, "Agent 未生成可预览的变更，请补充指令");
