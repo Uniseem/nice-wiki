@@ -213,24 +213,30 @@ export async function runCommand(job: Job, signal: AbortSignal) {
   const scope = { owner: true, sourceIds: input.sourceIds };
   const citations = new Citations(job.id);
   const requiredPages = z.array(slugSchema).max(30).parse(raw.requiredPages ?? []);
+  const requiredSources = z.record(slugSchema, z.uuid()).parse(raw.requiredSources ?? {});
   let proposed: Change | undefined;
   function outstanding(change: Change) {
     if (!requiredPages.length) return [];
-    const updated = new Set(change.ops.flatMap((op) => op.type === "update_page" && op.changes.citations?.length ?
+    const updated = new Set(change.ops.flatMap((op) => op.type === "update_page" && op.changes.citations?.length &&
+      (op.changes.body !== undefined || op.changes.layout?.length) ?
       [findPage(site, op.page)?.slug] : []));
     const missing = requiredPages.filter((slug) => !updated.has(slug));
     if (!change.ops.some((op) => op.type === "set_homepage")) missing.push("Wiki 首页");
-    if (!change.ops.some((op) => op.type === "set_navigation")) missing.push("文档导航");
+    const navigation = change.ops.findLast((op) => op.type === "set_navigation");
+    const linked = new Set(navigation?.items.flatMap((item) => [item, ...(item.children ?? [])])
+      .map((item) => findPage(site, item.page)?.slug));
+    if (requiredPages.some((slug) => !linked.has(slug))) missing.push("文档导航");
     return missing;
   }
-  const read = readTools(job, scope, site, citations, signal);
+  const read = requiredPages.length ? {} : readTools(job, scope, site, citations, signal);
   const tools = {
     ...read,
     read_selected_text: tool({ description: "按所有者选中的资料 ID 读取一篇 Markdown 或纯文本文档和可引用句柄。",
       inputSchema: z.object({ sourceId: z.uuid(), offset: z.number().int().min(0).default(0) }),
       execute: ({ sourceId, offset }) => trace(job, "read_source", async () => {
         if (!input.sourceIds?.includes(sourceId)) return { error: "请使用本次选择的资料 ID" };
-        const source = db().prepare("SELECT id,title,active_revision FROM sources WHERE id=? AND removed=0 AND active_revision=pending_revision").get(sourceId);
+        const source = db().prepare("SELECT title,active_revision FROM sources WHERE id=? AND removed=0 " +
+          "AND (? OR visibility='public') AND active_revision=pending_revision").get(sourceId, Number(!requiredPages.length));
         if (!source) return { error: "资料没有可用的文本修订" };
         const revision = rawFile(String(source.active_revision), true);
         if (!/^text\/(markdown|plain)(;|$)/i.test(revision.mime)) return { error: "此格式请使用 search_sources 和 read_source" };
@@ -257,6 +263,21 @@ export async function runCommand(job: Job, signal: AbortSignal) {
       execute: ({ changesJson }) => {
         try {
           const addition = resolveIncoming(incomingChange.parse(JSON.parse(changesJson)), citations);
+          if (requiredPages.length) {
+            for (const op of addition.ops) {
+              if (op.type === "update_page") {
+                const page = findPage(site, op.page);
+                if (!page || !requiredPages.includes(page.slug) || (op.changes.slug && op.changes.slug !== page.slug) ||
+                  (op.changes.visibility && op.changes.visibility !== page.visibility)) throw new AppError(422, "重建须保留原页面地址和可见性");
+                if (op.changes.citations?.some((id) => !citations.hasOriginal(id, requiredSources[page.slug]))) {
+                  throw new AppError(422, "请引用该篇文档本轮回读返回的 chunk://N 句柄");
+                }
+              } else if (op.type === "set_homepage") {
+                if (op.visibility && op.visibility !== site.config.homepageVisibility) throw new AppError(422, "重建须保留首页可见性");
+                if (op.citations?.some((id) => !citations.hasOriginal(id))) throw new AppError(422, "首页只能引用本轮原文句柄");
+              } else if (op.type !== "set_navigation") throw new AppError(422, "重建仅可更新清单内文档、首页与导航");
+            }
+          }
           const draft = requiredPages.length && proposed ? changeSchema.parse({ summary: "依据原文生成 Wiki 文档、首页与导航",
             ops: [...new Map([...proposed.ops, ...addition.ops].map((op) => [JSON.stringify(op), op])).values()] }) : addition;
           applyChange(site, draft, job.id);
