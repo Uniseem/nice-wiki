@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
-import { LanguageMenu } from "@/components/language-menu";
-import { WikiView } from "@/components/wiki/view";
+import { TraditionalWiki } from "@/components/wiki/view";
 import { publicReading } from "@/server/config";
 import { viewerIsOwner } from "@/server/viewer";
 import { localize, pageLocale, type PageQuery } from "@/server/wiki/locale";
@@ -21,8 +20,6 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const { site, missing } = localize(original, locale, owner);
   const page = findPage(site, slug);
   if (!page) notFound();
-  return <>
-    <LanguageMenu languages={languages} locale={locale} path={path} />
-    <WikiView site={site} page={page} locale={locale} translationPending={missing.get(page.id)} canonicalHeadings={sourceHeadings(canonical)} />
-  </>;
+  return <TraditionalWiki site={site} page={page} path={path} locale={locale} languages={languages}
+    translationPending={missing.get(page.id)} canonicalHeadings={sourceHeadings(canonical)} />;
 }

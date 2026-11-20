@@ -1,7 +1,6 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { FutureLink } from "@/components/ask-backdrop";
-import { LanguageMenu } from "@/components/language-menu";
+import { WelcomeLink } from "@/components/ask-backdrop";
+import { PublicHeader } from "@/components/public-header";
 import { languageURL } from "@/lib/languages";
 import { publicReading } from "@/server/config";
 import { viewerIsOwner } from "@/server/viewer";
@@ -21,17 +20,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<Pag
   const owner = await viewerIsOwner();
   const title = owner || publicReading ? localize(readableSite(owner), locale, owner).site.config.title : "nice-wiki";
 
-  return <section className="welcome">
-    <LanguageMenu languages={languages} locale={locale} path="/" />
-    <div className="welcome-hero">
+  return <><PublicHeader title={title} languages={languages} locale={locale} path="/" />
+    <section className="welcome" lang={locale}>
       <span className="welcome-outline" aria-hidden="true">欢迎来到</span>
       <h1>{title}</h1>
-    </div>
-    <nav className="welcome-choices" aria-label="阅读方式">
-      <FutureLink href={languageURL("/ask", locale)} />
-      <Link className="welcome-choice" href={languageURL("/wiki", locale)}>
-        <strong>坚守传统</strong><span>自己阅读 Wiki</span>
-      </Link>
-    </nav>
-  </section>;
+      <nav className="welcome-choices" aria-label="阅读方式">
+        <WelcomeLink choice="agent" href={languageURL("/ask", locale)} />
+        <WelcomeLink choice="docs" href={languageURL("/wiki", locale)} />
+      </nav>
+    </section>
+  </>;
 }

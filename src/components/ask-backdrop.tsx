@@ -9,24 +9,28 @@ import type { FieldMessage } from "./letter-field/field.worker";
 const launchEvent = "nice-wiki:ask-launch";
 type Entry = { x: number; y: number; t0: number };
 
-export function FutureLink({ href = "/ask" }: { href?: string }) {
+export function WelcomeLink({ href, choice }: { href: string; choice: "agent" | "docs" }) {
   const router = useRouter();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [entering, setEntering] = useState(false);
+  const agent = choice === "agent";
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  return <Link className="welcome-choice" href={href} data-entering={entering || undefined} onClick={(event) => {
+  return <Link className="welcome-choice" href={href} data-choice={choice} data-entering={entering ? choice : undefined} onClick={(event) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
       matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     event.preventDefault();
-    if (timer.current) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const detail = { x: event.detail ? event.clientX : box.left + box.width / 2,
-      y: event.detail ? event.clientY : box.top + box.height / 2, t0: clock() };
+    if (timer.current || event.currentTarget.closest(".welcome-choices")?.querySelector("[data-entering]")) return;
     setEntering(true);
-    window.dispatchEvent(new CustomEvent(launchEvent, { detail }));
-    timer.current = setTimeout(() => router.push(href), 480);
-  }}><strong>拥抱未来</strong><span>使用 Agent 阅读 Wiki</span></Link>;
+    if (agent) {
+      const box = event.currentTarget.getBoundingClientRect();
+      const detail = { x: event.detail ? event.clientX : box.left + box.width / 2,
+        y: event.detail ? event.clientY : box.top + box.height / 2, t0: clock() };
+      window.dispatchEvent(new CustomEvent(launchEvent, { detail }));
+    }
+    timer.current = setTimeout(() => router.push(href), agent ? 520 : 320);
+  }}><strong>{agent ? "拥抱未来" : "坚守传统"}<i className="welcome-arrow" aria-hidden="true"><span className="reader-chevron" /></i></strong>
+    <span>{agent ? "使用 Agent 阅读 wiki" : "自己阅读 wiki"}</span></Link>;
 }
 
 export function AskBackdrop() {

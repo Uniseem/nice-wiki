@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { LanguageMenu } from "@/components/language-menu";
-import { WikiView } from "@/components/wiki/view";
+import { TraditionalWiki } from "@/components/wiki/view";
 import { publicReading } from "@/server/config";
 import { viewerIsOwner } from "@/server/viewer";
 import { localize, pageLocale, type PageQuery } from "@/server/wiki/locale";
@@ -15,8 +14,5 @@ export default async function WikiHome({ searchParams }: { searchParams: Promise
   </section>;
   const { locale, languages } = await pageLocale("/wiki", await searchParams);
   const { site, homePending } = localize(readableSite(owner), locale, owner);
-  return <>
-    <LanguageMenu languages={languages} locale={locale} path="/wiki" />
-    <WikiView site={site} locale={locale} translationPending={homePending} />
-  </>;
+  return <TraditionalWiki site={site} locale={locale} languages={languages} path="/wiki" translationPending={homePending} />;
 }

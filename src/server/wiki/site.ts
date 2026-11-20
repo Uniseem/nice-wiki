@@ -66,11 +66,14 @@ export function searchWiki(query: string, site: Snapshot) {
   const match = ftsQuery(query);
   if (!match) return [];
   const allowed = new Map(site.pages.map((page) => [page.id, page]));
-  return db().prepare("SELECT page_id FROM wiki_fts WHERE wiki_fts MATCH ? AND version_id=? ORDER BY bm25(wiki_fts),page_id LIMIT 30")
-    .all(match, site.id).flatMap((row) => {
-      const page = allowed.get(String(row.page_id));
-      return page ? [page] : [];
-    }).slice(0, 10);
+  const pages: WikiPage[] = [];
+  for (const row of db().prepare("SELECT page_id FROM wiki_fts WHERE wiki_fts MATCH ? AND version_id=? ORDER BY bm25(wiki_fts),page_id")
+    .iterate(match, site.id)) {
+    const page = allowed.get(String(row.page_id));
+    if (page) pages.push(page);
+    if (pages.length === 10) break;
+  }
+  return pages;
 }
 
 export function citationsAllowed(ids: string[], owner: boolean, current?: Snapshot): boolean {

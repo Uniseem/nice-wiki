@@ -3,9 +3,25 @@ import { db } from "../db";
 import type { Evidence } from "../retrieval/search";
 import type { WikiPage } from "../wiki/schema";
 import { AppError } from "../http";
+import { textTokens } from "../retrieval/rank";
 import { citedSources, type AnswerSource } from "../../lib/answer-sources";
 
 type Citation = AnswerSource & { chunk: number | null; site: string | null; page: string | null };
+
+function relevantBody(body: string, query?: string) {
+  const limit = 8000;
+  if (body.length <= limit || !query) return body.slice(0, limit);
+  const terms = new Set(textTokens(query));
+  let best = body.slice(0, limit);
+  let score = 0;
+  for (let offset = 0; offset < body.length; offset += limit / 2) {
+    const window = body.slice(offset, offset + limit);
+    const hits = new Set(textTokens(window).filter((term) => terms.has(term)));
+    const rank = [...hits].reduce((sum, term) => sum + term.length, 0);
+    if (rank > score) { best = window; score = rank; }
+  }
+  return best;
+}
 
 export function readAnswerSources(jobId: string, answer: string) {
   const rows = db().prepare("SELECT i.id,COALESCE(r.title,json_extract(p.data,'$.title')) AS title," +
@@ -45,9 +61,9 @@ export class Citations {
       { chunk: null, page: item.id, site: version, title: item.title, document: "page:" + item.id }, "page");
   }
 
-  page(item: WikiPage, version: string) {
+  page(item: WikiPage, version: string, query?: string) {
     return { handle: this.pageHandle(item, version),
-    title: item.title, slug: item.slug, body: item.body.slice(0, 8000), layout: item.layout, citations: item.citations };
+    title: item.title, slug: item.slug, body: relevantBody(item.body, query), layout: item.layout, citations: item.citations };
   }
 
   chunkId(handle: string) {
