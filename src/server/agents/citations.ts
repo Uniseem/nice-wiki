@@ -107,11 +107,6 @@ export class Citations {
     return citedSources(answer, Array.from(this.entries.values(), ({ id, document, title }) => ({ id, document, title })));
   }
 
-  hasOriginal(id: string, source?: string) {
-    return [...this.entries.values()].some((entry) => entry.id === id && entry.chunk !== null &&
-      (!source || entry.document === "source:" + source));
-  }
-
   answer(raw: string) {
     const formatted = this.format(raw);
     if (!this.entries.size || formatted.includes("](/citation/")) return formatted;
