@@ -34,6 +34,10 @@ export function mountAnnotations(root: HTMLElement, animate = false) {
   const draw = () => {
     frame = 0;
     const origin = layer.getBoundingClientRect();
+    if (!origin.width || !origin.height) return;
+    // 色盘入场时会缩放。把视口坐标换回图层坐标，笔触就能随弹层一起移动。
+    const scaleX = origin.width / layer.clientWidth;
+    const scaleY = origin.height / layer.clientHeight;
     const fragments: Fragment[] = [];
     for (const span of root.querySelectorAll<HTMLElement>('span[data-mark]')) {
       const brush = span.dataset.mark;
@@ -44,16 +48,18 @@ export function mountAnnotations(root: HTMLElement, animate = false) {
       painted.add(span);
       for (const rect of span.getClientRects()) {
         if (rect.width < 1 || rect.height < 1) continue;
-        const middle = (rect.top + rect.bottom) / 2;
+        const left = (rect.left - origin.left) / scaleX;
+        const right = (rect.right - origin.left) / scaleX;
+        const middle = ((rect.top + rect.bottom) / 2 - origin.top) / scaleY;
         const previous = fragments.at(-1);
         // 加粗、链接等行内样式可能把同一笔拆成相邻元素。
         if (previous && previous.brush === brush && previous.color === color && Math.abs(previous.middle - middle) < 2 &&
-          Math.abs(previous.size - size) < 1 && (Math.abs(previous.right - rect.left) < 1 || Math.abs(previous.left - rect.right) < 1)) {
-          previous.left = Math.min(previous.left, rect.left);
-          previous.right = Math.max(previous.right, rect.right);
+          Math.abs(previous.size - size) < 1 && (Math.abs(previous.right - left) < 1 || Math.abs(previous.left - right) < 1)) {
+          previous.left = Math.min(previous.left, left);
+          previous.right = Math.max(previous.right, right);
           previous.fresh ||= fresh;
         } else {
-          fragments.push({ brush, color, left: rect.left, right: rect.right, middle, size, fresh });
+          fragments.push({ brush, color, left, right, middle, size, fresh });
         }
       }
     }
@@ -66,7 +72,7 @@ export function mountAnnotations(root: HTMLElement, animate = false) {
       const extraLeft = leftRatio * width + leftEm * size;
       const extraRight = rightRatio * width + rightEm * size;
       const shape = svgNode('svg', {
-        x: left - origin.left - padding * size - extraLeft, y: middle - origin.top + top * size,
+        x: left - padding * size - extraLeft, y: middle + top * size,
         width: width + extraLeft + extraRight, height: (bottom - top) * size,
         viewBox: `0 0 ${brush.view}`, preserveAspectRatio: 'none', overflow: 'visible', color: brushColor(brush, color),
         'data-brush': name,
