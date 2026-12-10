@@ -1,9 +1,10 @@
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { PageDialog } from '@ui';
 import { Button } from '@astryxdesign/core/Button';
+import { Text } from '@astryxdesign/core/Text';
 // OpenRouter 一键配置：只填一个密钥，供应方、模型、档位、任务分配和公开问答一次配好。
 import { Form } from '@heroui/react';
-import { api, ApiError, newKey, notify, TextInput, useAction, t } from '@ui';
+import { api, ApiError, newKey, TextInput, useAction, t } from '@ui';
 import { guardDefaults } from '@modules/traffic-guard/web/src';
 import { useState } from 'react';
 
@@ -11,6 +12,7 @@ import { useState } from 'react';
 export const tasks: [string, string, string][] = [
   ['qa.inspect', 'fast', t('检索核查')], ['qa.translate-question', 'accurate', t('提问翻译')], ['qa.answer', 'accurate', t('最终回答')],
   ['qa.compact', 'fast', t('对话增量压缩')],
+  ['knowledge.summary', 'fast', t('索引模型')],
   ['knowledge.describe', 'fast', t('文字附件/视频公开元信息描述')],
   ['knowledge.describe-visual', 'vision', t('图片、画板、视频封面视觉描述')], ['knowledge.extract-attachment', 'vision', t('非文本附件内容提取')],
   ['localization.document', 'accurate', t('块级文档翻译')], ['localization.ui', 'accurate', t('站点/界面文字翻译')], ['localization.terms', 'accurate', t('首次文档术语抽取')],
@@ -40,7 +42,7 @@ const put = (path: string, body: Record<string, unknown>, method: 'PUT' | 'POST'
 };
 const missing = (problem: unknown) => problem instanceof ApiError && problem.status === 404;
 
-async function configure(secret: string, step: (label: string) => void): Promise<TestResult[]> {
+async function configure(secret: string, step: (label: string) => void): Promise<void> {
   const c = await api<Catalog>('/v1/admin/catalog');
   step(t('保存密钥'));
   const existing = c.providers.find((provider) => provider.providerId === providerId);
@@ -55,7 +57,7 @@ async function configure(secret: string, step: (label: string) => void): Promise
       },
     });
   }
-  if (existing?.credentialConfigured) await put(`/v1/admin/providers/${providerId}/credentials/rotate`, { providerId, newSecret: secret, expectedVersion: existing.credentialVersion }, 'POST');
+  if (existing && existing.credentialVersion > 0) await put(`/v1/admin/providers/${providerId}/credentials/rotate`, { providerId, newSecret: secret, expectedVersion: existing.credentialVersion }, 'POST');
   else await put(`/v1/admin/providers/${providerId}/credentials`, { providerId, secret, expectedVersion: 0 }, 'POST');
 
   step(t('添加模型'));
@@ -104,68 +106,30 @@ async function configure(secret: string, step: (label: string) => void): Promise
   const qa = await api<{ policy: Record<string, unknown>; version: number }>('/v1/admin/policy');
   await put('/v1/admin/policy', { expectedVersion: qa.version, policy: { ...qa.policy, enabled: true } });
 
-  // 每个模型真实调用一次（极小的请求），把供应方的回应直接摆出来：密钥、余额、模型名、服务器出网有问题当场就能看到。
-  step(t('测试连接'));
-  const results: TestResult[] = [];
-  for (const preset of presetModels) results.push(await probe(ids[preset.modelId], preset.providerModelVersion));
-  return results;
-}
-
-type TestResult = { name: string; ok: boolean; detail: string };
-type ProbeSummary = { invocation: { invocationId: string; state: string }; latencyMs?: number; httpStatus?: number; failureCode?: string; providerMessage?: string };
-const finished = ['succeeded', 'failed', 'cancelled', 'charge_unknown', 'reconciled'];
-
-async function probe(modelId: string, name: string): Promise<TestResult> {
-  const idempotencyKey = newKey();
-  const created = await api<{ invocation: { invocationId: string } }>(`/v1/providers/${providerId}:probe`, { method: 'POST', idempotencyKey, body: { providerId, modelId, idempotencyKey } });
-  for (let waited = 0; waited < 40_000; waited += 1500) {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    const c = await api<{ providers: { providerId: string; lastProbe?: ProbeSummary }[] }>('/v1/admin/catalog');
-    const last = c.providers.find((item) => item.providerId === providerId)?.lastProbe;
-    if (last?.invocation.invocationId !== created.invocation.invocationId || !finished.includes(last.invocation.state)) continue;
-    if (last.invocation.state === 'succeeded') return { name, ok: true, detail: t('正常，{0} 毫秒', last.latencyMs ?? 0) };
-    if (!last.httpStatus) return { name, ok: false, detail: last.providerMessage || last.failureCode || last.invocation.state };
-    return { name, ok: false, detail: `HTTP ${last.httpStatus}${last.providerMessage ? `：${last.providerMessage}` : ''}` };
-  }
-  return { name, ok: false, detail: t('等了 40 秒还没有结果') };
 }
 
 export function OpenRouterSetupDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [secret, setSecret] = useState('');
   const [current, setCurrent] = useState('');
-  const [results, setResults] = useState<TestResult[] | null>(null);
   const { busy, run } = useAction();
   const submit = async () => {
-    const tested = await run(() => configure(secret.trim(), setCurrent));
+    const configured = await run(async () => {
+      await configure(secret.trim(), setCurrent);
+      return true;
+    }, t('模型设置已保存'));
     setCurrent('');
-    if (!tested) return;
-    setResults(tested);
-    if (tested.every((item) => item.ok)) notify.success(t('AI 已全部配置好，翻译和索引会自动开始'));
+    if (configured) onDone();
   };
   return (
-    <PageDialog title={t('OpenRouter 一键配置')} onClose={() => { if (!busy) (results ? onDone : onClose)(); }} isForm>
+    <PageDialog title={t('OpenRouter 一键配置')} onClose={() => { if (!busy) onClose(); }} isForm>
       <Form onSubmit={(event) => { event.preventDefault(); if (!busy && secret.trim()) void submit(); }}>
         <VStack gap={4}>
-        <p className="text-sm leading-6 text-muted">{t('填入 OpenRouter API 密钥，配置翻译和公开问答。')}</p>
-        <TextInput isRequired autoComplete="off" label={t('OpenRouter API 密钥')} type="password" value={secret} onChange={setSecret} />
-        {current && <p className="text-sm text-muted">{t('正在{0}…', current)}</p>}
-        {results && (
-          <ul className="flex flex-col gap-2 rounded-xl border border-border p-3 text-sm">
-            {results.map((item) => (
-              <li key={item.name} className="flex flex-col gap-0.5">
-                <span className="font-mono text-xs text-muted">{item.name}</span>
-                <span className={item.ok ? 'text-success' : 'text-danger'}>{item.ok ? '✓ ' : '✗ '}{item.detail}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+          <Text color="secondary">{t('填入 OpenRouter API 密钥，配置翻译和公开问答。')}</Text>
+          <TextInput isRequired autoComplete="off" label={t('OpenRouter API 密钥')} type="password" value={secret} onChange={setSecret} isDisabled={busy} />
+          {current && <Text color="secondary">{t('正在{0}…', current)}</Text>}
           <HStack hAlign="end" gap={2}>
-          {results ? <Button label={t('关闭')} variant="primary" onClick={onDone} /> : (
-            <>
-              <Button label={t('取消')} isDisabled={busy} variant="ghost" onClick={onClose} />
-              <Button label={t('开始配置')} isDisabled={!secret.trim()} type="submit" variant="primary" isLoading={busy} />
-            </>
-          )}
+            <Button label={t('取消')} variant="ghost" isDisabled={busy} onClick={onClose} />
+            <Button label={t('接入')} variant="primary" type="submit" isLoading={busy} />
           </HStack>
         </VStack>
       </Form>

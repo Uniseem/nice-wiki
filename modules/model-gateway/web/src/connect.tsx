@@ -1,12 +1,15 @@
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { PageDialog } from '@ui';
 import { Button } from '@astryxdesign/core/Button';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Token } from '@astryxdesign/core/Token';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { List, ListItem } from '@astryxdesign/core/List';
 // 供应方接入与模型获取，参照 opencode（MIT，https://github.com/anomalyco/opencode）的做法：
 // 先从 models.dev 目录里选供应方、只填密钥；再从供应方拉取账号可用的模型勾选添加。未复制其源码。
-import { ArrowLeft, Magnifier } from '@gravity-ui/icons';
-import { Checkbox, Form, Input, ScrollShadow, Spinner } from '@heroui/react';
-import { api, ErrorBlock, FormGrid, newKey, Notice, NumberInput, SelectInput, TextInput, useAction, useLoad, t } from '@ui';
+import { ArrowLeft } from '@gravity-ui/icons';
+import { Form, ScrollShadow } from '@heroui/react';
+import { api, ErrorBlock, FormGrid, LoadingBlock, newKey, Notice, NumberInput, SelectInput, TextInput, useAction, useLoad, t } from '@ui';
 import { useMemo, useState, type ReactNode } from 'react';
 
 export type CatalogProvider = { catalogId: string; name: string; baseUrl: string; adapter: string; keyNames: string[]; modelCount: number; popular: number };
@@ -31,6 +34,15 @@ const tokenizers = [
   { value: 'none;tiktoken-go@v0.7.0;o200k_base', label: 'o200k_base' },
 ];
 const idChars = /[^A-Za-z0-9._:-]+/g;
+export function makeModelId(providerId: string, remoteId: string, taken: Set<string>): string {
+  const base = remoteId.replace(idChars, '-').replace(/^-+|-+$/g, '') || 'model';
+  const short = base.slice(0, 128);
+  if (!taken.has(short)) return short;
+  const named = `${providerId.slice(0, 48)}.${base.slice(0, 70)}`;
+  let id = named;
+  for (let n = 2; taken.has(id); n++) id = `${named}-${n}`;
+  return id;
+}
 const fmtTokens = (value?: number) => !value ? '' : value >= 1_000_000 ? `${+(value / 1_000_000).toFixed(1)}M` : value >= 1000 ? `${Math.round(value / 1000)}K` : String(value);
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
 
@@ -48,15 +60,10 @@ function Shell({ title, onClose, children, footer, onSubmit }: { title: string; 
 }
 
 function SearchField({ value, onChange, placeholder }: { value: string; onChange: (value: string) => void; placeholder: string }) {
-  return (
-    <div className="relative">
-      <Input aria-label={placeholder} className="w-full ps-9" placeholder={placeholder} value={value} variant="secondary" onChange={(event) => onChange(event.target.value)} />
-      <Magnifier className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted" />
-    </div>
-  );
+  return <TextInput aria-label={placeholder} type="search" placeholder={placeholder} value={value} onChange={onChange} />;
 }
 
-// 第一步选目录里的供应方（或自定义），第二步确认地址并填密钥；保存后直接进入“添加模型”。
+// 先保存连接和密钥，再进入该供应方详情。
 export function ConnectProviderDialog({ existing, onClose, onConnected }: { existing: ExistingProvider[]; onClose: () => void; onConnected: (providerId: string) => void }) {
   const directory = useLoad((signal) => api<{ providers: CatalogProvider[] }>('/v1/admin/provider-catalog', { signal }).then((result) => result.providers), []);
   const [query, setQuery] = useState('');
@@ -84,21 +91,22 @@ export function ConnectProviderDialog({ existing, onClose, onConnected }: { exis
   }, [directory.data, query]);
 
   const submit = async () => {
+    if (!form.secret.trim()) return;
     const done = await run(async () => {
       let key = newKey();
       if (created !== form.providerId) await api(`/v1/admin/providers/${form.providerId}`, {
         method: 'PUT', idempotencyKey: key, body: {
           expectedVersion: 0, idempotencyKey: key, provider: {
-            providerId: form.providerId, version: 1, adapter: form.adapter, baseUrl: form.baseUrl.replace(/\/+$/, ''), enabled: true, credentialVersion: 0, connectTimeoutMs: 5000, requestTimeoutMs: 180000,
-            displayName: form.displayName || form.providerId, extraHeaderNames: [], extraHeaderSecretRefs: [], concurrencyLimit: 4, streamIdleTimeoutMs: 30000,
+            providerId: form.providerId, version: 1, adapter: form.adapter, baseUrl: form.baseUrl.trim().replace(/\/+$/, ''), enabled: true, credentialVersion: 0, connectTimeoutMs: 5000, requestTimeoutMs: 180000,
+            displayName: form.displayName || form.providerId, extraHeaderNames: [], extraHeaderSecretRefs: [], concurrencyLimit: 32, streamIdleTimeoutMs: 30000,
           },
         },
       });
       setCreated(form.providerId);
       key = newKey();
-      await api(`/v1/admin/providers/${form.providerId}/credentials`, { method: 'POST', idempotencyKey: key, body: { providerId: form.providerId, secret: form.secret, expectedVersion: 0, idempotencyKey: key } });
+      await api(`/v1/admin/providers/${form.providerId}/credentials`, { method: 'POST', idempotencyKey: key, body: { providerId: form.providerId, secret: form.secret.trim(), expectedVersion: 0, idempotencyKey: key } });
       return true;
-    }, t('供应方已接入，接着选要用的模型'));
+    }, t('供应方已接入'));
     if (done) onConnected(form.providerId);
   };
 
@@ -106,16 +114,13 @@ export function ConnectProviderDialog({ existing, onClose, onConnected }: { exis
     return (
       <Shell footer={<Button label={t('取消')} variant="ghost" onClick={onClose} />} title={t('接入供应方')} onClose={onClose}>
         <SearchField placeholder={t('搜索供应方，如 百炼、DeepSeek、OpenRouter')} value={query} onChange={setQuery} />
-        {directory.error ? <ErrorBlock error={directory.error} onRetry={directory.reload} /> : !directory.data ? <div className="flex justify-center py-10"><Spinner /></div> : (
+        {directory.error ? <ErrorBlock error={directory.error} onRetry={directory.reload} /> : !directory.data ? <LoadingBlock lines={4} /> : (
           <ScrollShadow className="-mx-1 max-h-[55dvh] px-1">
             {list.popular.length > 0 && <Group items={list.popular} label={t('常用')} onPick={choose} />}
             <Group items={list.rest} label={query ? t('找到 {0} 个', list.rest.length) : t('全部')} onPick={choose} />
-            <button className="mt-2 w-full rounded-xl border border-dashed border-border px-4 py-3 text-start text-sm hover:bg-default" type="button" onClick={() => choose('custom')}>
-              <span className="block font-medium text-foreground">{t('自定义供应方')}</span>
-              <span className="block text-xs text-muted">{t('目录里没有的 OpenAI 兼容接口、自建网关或私有部署')}</span>
-            </button>
           </ScrollShadow>
         )}
+        <Button label={t('自定义供应方')} variant="secondary" onClick={() => choose('custom')} />
       </Shell>
     );
   }
@@ -123,9 +128,9 @@ export function ConnectProviderDialog({ existing, onClose, onConnected }: { exis
   const keyHint = picked !== 'custom' && picked.keyNames.length ? t('通常叫 {0}。', picked.keyNames.join(' / ')) : '';
   return (
     <Shell
-      footer={<><Button label={t('重新选择')} variant="ghost" onClick={() => setPicked(null)} icon={<ArrowLeft className="rtl:-scale-x-100" />} /><Button label={t('接入')} type="submit" variant="primary" isLoading={busy} /></>}
+      footer={<><Button label={t('重新选择')} variant="ghost" onClick={() => setPicked(null)} icon={<ArrowLeft className="rtl:-scale-x-100" />} isDisabled={busy || !!created} /><Button label={t('接入')} type="submit" variant="primary" isLoading={busy} /></>}
       title={picked === 'custom' ? t('自定义供应方') : t('接入 {0}', displayName(picked))}
-      onClose={onClose}
+      onClose={() => { if (!busy) onClose(); }}
       onSubmit={() => void submit()}
     >
       <FormGrid>
@@ -133,8 +138,8 @@ export function ConnectProviderDialog({ existing, onClose, onConnected }: { exis
         <TextInput label={t('显示名')} value={form.displayName} onChange={(displayName) => setForm({ ...form, displayName })} />
       </FormGrid>
       <SelectInput label={t('协议')} options={['openai_chat', 'anthropic_messages', 'gemini'].map((value) => ({ value, label: protocolLabels[value] }))} value={form.adapter} onChange={(adapter) => setForm({ ...form, adapter })} />
-      <TextInput isRequired description={t('接口根地址；从目录选的一般不用改。')} label={t('地址')} pattern="https://.+" type="url" value={form.baseUrl} onChange={(baseUrl) => setForm({ ...form, baseUrl })} />
-      <TextInput isRequired autoComplete="off" description={t('{0}只在提交时传输一次，保存后加密存放，界面不会再显示。', keyHint)} label={t('API 密钥')} type="password" value={form.secret} onChange={(secret) => setForm({ ...form, secret })} />
+      <TextInput isRequired description={t('接口根地址；从目录选的一般不用改。')} label={t('地址')} type="url" value={form.baseUrl} onChange={(baseUrl) => setForm({ ...form, baseUrl })} />
+      <TextInput isRequired autoComplete="off" description={keyHint || undefined} label={t('API 密钥')} type="password" value={form.secret} onChange={(secret) => setForm({ ...form, secret })} />
     </Shell>
   );
 }
@@ -142,37 +147,29 @@ export function ConnectProviderDialog({ existing, onClose, onConnected }: { exis
 function Group({ label, items, onPick }: { label: string; items: CatalogProvider[]; onPick: (item: CatalogProvider) => void }) {
   if (!items.length) return null;
   return (
-    <div className="mb-3">
-      <p className="mb-1.5 px-1 text-xs font-medium text-muted">{label}</p>
-      <ul className="flex flex-col gap-1">
+    <VStack gap={2} className="pb-3">
+      <Heading level={6}>{label}</Heading>
+      <List aria-label={label} density="compact">
         {items.map((item) => (
-          <li key={item.catalogId}>
-            <button className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-start hover:bg-default" type="button" onClick={() => onPick(item)}>
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-medium text-foreground">{displayName(item)}{chineseNames[item.catalogId] && <span className="ms-2 text-xs font-normal text-muted">{item.name}</span>}</span>
-                <span className="block truncate text-xs text-muted">{hostOf(item.baseUrl)}</span>
-              </span>
-              <span className="shrink-0 text-xs text-muted">{t('{0} 个模型', item.modelCount)}</span>
-            </button>
-          </li>
+          <ListItem key={item.catalogId} label={displayName(item)} description={hostOf(item.baseUrl)}
+            endContent={<Text color="secondary">{t('{0} 个模型', item.modelCount)}</Text>} onClick={() => onPick(item)} />
         ))}
-      </ul>
-    </div>
+      </List>
+    </VStack>
   );
 }
 
 type Choice = { capabilities: string[]; dimension: number; tokenizer: string };
 
 // 拉取供应方账号里可用的模型，勾选后批量添加；向量模型需要填维度。
-export function AddModelsDialog({ providers, models, initialProviderId, onClose, onSaved, onChanged, onManual }: {
-  providers: ExistingProvider[]; models: ExistingModel[]; initialProviderId?: string; onClose: () => void; onSaved: () => void; onChanged: () => void; onManual: () => void;
+export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged, onManual }: {
+  provider: ExistingProvider; models: ExistingModel[]; onClose: () => void; onSaved: () => void; onChanged: () => void; onManual: () => void;
 }) {
-  const usable = providers.filter((provider) => provider.credentialConfigured);
-  const [providerId, setProviderId] = useState(initialProviderId ?? usable[0]?.providerId ?? '');
-  const discovery = useLoad((signal) => providerId ? api<Discovery>(`/v1/admin/providers/${encodeURIComponent(providerId)}/available-models`, { signal }) : Promise.resolve(null), [providerId]);
+  const { providerId } = provider;
+  const discovery = useLoad((signal) => api<Discovery>(`/v1/admin/providers/${encodeURIComponent(providerId)}/available-models`, { signal }), [providerId]);
   const [query, setQuery] = useState('');
   const [showUnlisted, setShowUnlisted] = useState(false);
-  const [chosen, setChosen] = useState<Record<string, Choice>>({});
+  const [chosen, setChosen] = useState(() => new Map<string, Choice>());
   const { busy, run } = useAction();
 
   const added = new Set(models.filter((model) => model.providerId === providerId).map((model) => model.providerModelVersion));
@@ -180,7 +177,7 @@ export function AddModelsDialog({ providers, models, initialProviderId, onClose,
   const unlistedCount = discovery.data?.listed ? all.filter((model) => !model.listedByProvider).length : 0;
   const keyword = query.trim().toLowerCase();
   const visible = all.filter((model) => (showUnlisted || !discovery.data?.listed || model.listedByProvider) && (!keyword || `${model.name} ${model.providerModelId}`.toLowerCase().includes(keyword)));
-  const picked = Object.keys(chosen);
+  const picked = [...chosen.keys()].filter((id) => !added.has(id));
   // 上下文长度跟随供应方/目录给出的最大值：已添加的模型对不上时提示一键更新（向量模型的输出上限不动）。
   const outdated = models.filter((model) => model.providerId === providerId).flatMap((model) => {
     const found = all.find((item) => item.providerModelId === model.providerModelVersion);
@@ -197,9 +194,9 @@ export function AddModelsDialog({ providers, models, initialProviderId, onClose,
   }, t('已更新 {0} 个模型的上下文长度', outdated.length));
 
   const toggle = (model: AvailableModel, on: boolean) => setChosen((current) => {
-    const next = { ...current };
-    if (on) next[model.providerModelId] = { capabilities: model.capabilities.filter((cap) => cap !== 'reasoning'), dimension: 1024, tokenizer: tokenizers[0].value };
-    else delete next[model.providerModelId];
+    const next = new Map(current);
+    if (on) next.set(model.providerModelId, { capabilities: model.capabilities, dimension: 1024, tokenizer: tokenizers[0].value });
+    else next.delete(model.providerModelId);
     return next;
   });
 
@@ -208,13 +205,11 @@ export function AddModelsDialog({ providers, models, initialProviderId, onClose,
     const done = await run(async () => {
       const taken = new Set(models.map((model) => model.modelId));
       // 上次中途失败时已加上的模型跳过，不再重复提交。
-      for (const id of picked.filter((item) => !added.has(item))) {
+      for (const id of picked) {
         const model = all.find((item) => item.providerModelId === id)!;
-        const choice = chosen[id];
+        const choice = chosen.get(id)!;
         const embedding = choice.capabilities.includes('embedding');
-        // 模型 ID 默认就是模型名；和别的供应方重名时加上供应方前缀。
-        let modelId = id.replace(idChars, '-').replace(/^-+|-+$/g, '');
-        if (taken.has(modelId)) modelId = `${providerId}.${modelId}`;
+        const modelId = makeModelId(providerId, id, taken);
         taken.add(modelId);
         const key = newKey();
         await api(`/v1/admin/models/${encodeURIComponent(modelId)}`, {
@@ -235,67 +230,62 @@ export function AddModelsDialog({ providers, models, initialProviderId, onClose,
 
   return (
     <Shell
-      footer={<><Button label={t('手动添加')} variant="ghost" onClick={onManual} /><Button label={picked.length ? t('添加 {0} 个模型', picked.length) : t('添加')} isDisabled={!picked.length} type="submit" variant="primary" isLoading={busy} /></>}
-      title={t('添加模型')}
-      onClose={onClose}
+      footer={<><Button label={t('手动添加')} variant="ghost" isDisabled={busy} onClick={onManual} /><Button label={picked.length ? t('添加 {0} 个模型', picked.length) : t('添加')} isDisabled={!picked.length} type="submit" variant="primary" isLoading={busy} /></>}
+      title={t('同步模型')}
+      onClose={() => { if (!busy) onClose(); }}
       onSubmit={() => void submit()}
     >
-      {!usable.length ? <Notice status="warning">{t('先接入一个供应方并设置密钥。')}</Notice> : (
+      <Text color="secondary">{provider.displayName}</Text>
+      {outdated.length > 0 && (
+        <Notice status="accent" title={t('{0} 个已添加模型的上下文长度和最新数据不一致', outdated.length)}>
+          <HStack gap={2} align="center" wrap="wrap">
+            <Text>{outdated.map((item) => t('{0}：{1} → {2}', item.model.providerModelVersion, fmtTokens(item.model.maxInputTokens), fmtTokens(item.input))).join(t('；'))}</Text>
+            <Button label={t('全部更新')} size="sm" variant="secondary" onClick={() => void syncLimits()} isLoading={busy} />
+          </HStack>
+        </Notice>
+      )}
+      <SearchField placeholder={t('搜索模型')} value={query} onChange={setQuery} />
+      {discovery.error ? <ErrorBlock error={discovery.error} onRetry={discovery.reload} /> : !discovery.data ? <LoadingBlock lines={5} /> : (
         <>
-          <SelectInput label={t('供应方')} options={usable.map((provider) => ({ value: provider.providerId, label: provider.displayName }))} value={providerId} onChange={(value) => { setProviderId(value); setChosen({}); }} />
-          {outdated.length > 0 && (
-            <Notice status="accent" title={t('{0} 个已添加模型的上下文长度和最新数据不一致', outdated.length)}>
-              <span className="flex flex-wrap items-center gap-2">
-                {outdated.map((item) => t('{0}：{1} → {2}', item.model.providerModelVersion, fmtTokens(item.model.maxInputTokens), fmtTokens(item.input))).join(t('；'))}
-                <Button label={t('全部更新')} size="sm" variant="secondary" onClick={() => void syncLimits()} isLoading={busy} />
-              </span>
-            </Notice>
+          {discovery.data.listed ? (
+            <HStack gap={2} align="center" wrap="wrap">
+              <Text color="secondary">{t('以下是这个账号当前能用的模型{0}。', discovery.data.catalogId ? t('，名称、上下文和能力来自 models.dev 目录') : '')}</Text>
+              {unlistedCount > 0 && <Button variant="ghost" size="sm" label={showUnlisted ? t('只看账号可用的') : t('还有 {0} 个目录里有、账号列表里没有的', unlistedCount)} onClick={() => setShowUnlisted(!showUnlisted)} />}
+            </HStack>
+          ) : (
+            <Notice status="warning" title={t('没拿到供应方的模型列表')}>{t('{0}。下面是目录里这家供应方的模型，账号不一定都能用；也可以手动添加。', discovery.data.listProblem ?? t('供应方没有返回列表'))}</Notice>
           )}
-          <SearchField placeholder={t('搜索模型')} value={query} onChange={setQuery} />
-          {discovery.error ? <ErrorBlock error={discovery.error} onRetry={discovery.reload} /> : !discovery.data ? <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted"><Spinner size="sm" />{t('正在向供应方查询可用模型…')}</div> : (
-            <>
-              {discovery.data.listed
-                ? <p className="text-xs text-muted">{t('以下是这个账号当前能用的模型{0}。', discovery.data.catalogId ? t('，名称、上下文和能力来自 models.dev 目录') : '')}{unlistedCount > 0 && <button className="ms-1 text-accent underline-offset-2 hover:underline" type="button" onClick={() => setShowUnlisted(!showUnlisted)}>{showUnlisted ? t('只看账号可用的') : t('还有 {0} 个目录里有、账号列表里没有的', unlistedCount)}</button>}</p>
-                : <Notice status="warning" title={t('没拿到供应方的模型列表')}>{t('{0}。下面是目录里这家供应方的模型，账号不一定都能用；也可以手动添加。', discovery.data.listProblem ?? t('供应方没有返回列表'))}</Notice>}
-              <ScrollShadow className="-mx-1 max-h-[45dvh] px-1">
-                {!visible.length ? <p className="py-8 text-center text-sm text-muted">{t('没有匹配的模型。')}</p> : (
-                  <ul className="flex flex-col gap-1">
-                    {visible.map((model) => {
-                      const exists = added.has(model.providerModelId);
-                      const choice = chosen[model.providerModelId];
-                      return (
-                        <li key={model.providerModelId} className={`rounded-xl px-3 py-2 ${choice ? 'bg-accent-soft' : 'hover:bg-default'}`}>
-                          <Checkbox isDisabled={exists} isSelected={exists || !!choice} onChange={(on) => toggle(model, on)}>
-                            <Checkbox.Content className="flex min-w-0 flex-1 items-start gap-3">
-                              <Checkbox.Control className="mt-0.5"><Checkbox.Indicator /></Checkbox.Control>
-                              <span className="min-w-0 flex-1">
-                                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                  <span className="text-sm font-medium text-foreground">{model.name}</span>
-                                  {model.name !== model.providerModelId && <span className="font-mono text-xs text-muted">{model.providerModelId}</span>}
-                                </span>
-                                <span className="mt-1 flex flex-wrap items-center gap-1">
-                                  {model.capabilities.map((cap) => <Token label={capabilityLabels[cap] ?? cap} key={cap} />)}
-                                  {model.contextWindow ? <span className="text-xs text-muted">{t('上下文 {0}', fmtTokens(model.contextWindow))}</span> : null}
-                                  {exists && <Token label={t('已添加')} color="green" />}
-                                  {discovery.data!.listed && !model.listedByProvider && <Token label={t('账号列表里没有')} color="orange" />}
-                                </span>
-                              </span>
-                            </Checkbox.Content>
-                          </Checkbox>
-                          {choice?.capabilities.includes('embedding') && (
-                            <FormGrid className="mt-2 ps-8">
-                              <NumberInput description={t('向量维度，见供应方文档。')} label={t('维度')} minValue={1} value={choice.dimension} onChange={(dimension) => setChosen({ ...chosen, [model.providerModelId]: { ...choice, dimension } })} />
-                              <SelectInput description={t('知识库用它估算分块词元数。')} label={t('分词器')} options={tokenizers} value={choice.tokenizer} onChange={(tokenizer) => setChosen({ ...chosen, [model.providerModelId]: { ...choice, tokenizer } })} />
-                            </FormGrid>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </ScrollShadow>
-            </>
-          )}
+          <ScrollShadow className="-mx-1 max-h-[45dvh] px-1">
+            {!visible.length ? <Text as="p" color="secondary" justify="center">{t('没有匹配的模型。')}</Text> : (
+              <List aria-label={t('模型')} hasDividers>
+                {visible.map((model) => {
+                  const exists = added.has(model.providerModelId);
+                  const choice = chosen.get(model.providerModelId);
+                  return (
+                    <ListItem key={model.providerModelId}
+                      label={<CheckboxInput label={model.name} description={model.name === model.providerModelId ? undefined : model.providerModelId}
+                        isDisabled={exists || busy} value={exists || !!choice} onChange={(checked) => toggle(model, checked)} />}
+                      description={<VStack gap={2} className="ps-7">
+                        <HStack gap={1} align="center" wrap="wrap">
+                          {model.capabilities.map((cap) => <Token label={capabilityLabels[cap] ?? cap} key={cap} size="sm" />)}
+                          {model.contextWindow ? <Text type="supporting">{t('上下文 {0}', fmtTokens(model.contextWindow))}</Text> : null}
+                          {exists && <Token label={t('已添加')} color="green" size="sm" />}
+                          {discovery.data!.listed && !model.listedByProvider && <Token label={t('账号列表里没有')} color="orange" size="sm" />}
+                        </HStack>
+                        {choice?.capabilities.includes('embedding') && !exists && (
+                          <FormGrid>
+                            <NumberInput description={t('向量维度，见供应方文档。')} label={t('维度')} minValue={1} value={choice.dimension} isDisabled={busy}
+                              onChange={(dimension) => setChosen((previous) => new Map(previous).set(model.providerModelId, { ...choice, dimension }))} />
+                            <SelectInput label={t('分词器')} options={tokenizers} value={choice.tokenizer} isDisabled={busy}
+                              onChange={(tokenizer) => setChosen((previous) => new Map(previous).set(model.providerModelId, { ...choice, tokenizer }))} />
+                          </FormGrid>
+                        )}
+                      </VStack>} />
+                  );
+                })}
+              </List>
+            )}
+          </ScrollShadow>
         </>
       )}
     </Shell>

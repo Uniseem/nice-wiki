@@ -100,3 +100,7 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 ## Flowise 访客限流配置
 
 访客 Token 限流沿用 Flowise 3.1.4 的按网络统计窗口、开关和限流提示配置，接入 nice-wiki 的模型网关，用 Go 与 SQLite 计量模型 Token。来源为 [Flowise 限流设置](https://github.com/FlowiseAI/Flowise/blob/flowise%403.1.4/packages/ui/src/ui-component/extended/RateLimit.jsx) 和 [限流源码](https://github.com/FlowiseAI/Flowise/blob/flowise%403.1.4/packages/server/src/utils/rateLimit.ts)。Copyright (c) 2023-present FlowiseAI, Inc.，Apache-2.0，参见[上游许可](https://github.com/FlowiseAI/Flowise/blob/flowise%403.1.4/LICENSE.md)。
+
+## Cherry Studio 模型配置流程
+
+模型接入参考 Cherry Studio 社区版 v2.2.8 的供应方管理、模型同步和显式连接测试流程。界面使用 Astryx，使用本站模型网关保存配置和执行测试。上游以 AGPL-3.0 发布，资料见 [模型配置文档](https://cherryai.com/docs/en/pre-basic/settings/providers/) 和 [Cherry Studio v2.2.8](https://github.com/CherryHQ/cherry-studio/releases/tag/v2.2.8)。
