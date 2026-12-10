@@ -16,6 +16,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/modules/knowledge/internal/admin"
 	"nice-wiki/modules/knowledge/internal/build"
@@ -260,7 +261,7 @@ func Serve(ctx context.Context, app *Application) error {
 	if !app.serving.CompareAndSwap(false, true) {
 		return platform.NewError(platform.CodeConflict, false, "同应用重复监听")
 	}
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", app.server.Addr)
+	listener, err := privatehttp.Listen(ctx, app.server.Addr)
 	if err != nil {
 		return platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, false, "HTTP监听失败")
 	}

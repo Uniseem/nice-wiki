@@ -57,17 +57,51 @@ func OpenDatabase(ctx context.Context, dataRoot string, epoch Identifier) (*Stor
 		return nil, err
 	}
 	path := filepath.Join(root, "content.db")
-	_, statErr := os.Lstat(path)
-	newDatabase := errors.Is(statErr, os.ErrNotExist)
-	if statErr != nil && !newDatabase {
-		return nil, contentStorageError()
-	}
 	for _, name := range []string{"content.db", "content.db-wal", "content.db-shm"} {
 		if err := lifecycle.ValidatePrivatePath(filepath.Join(root, name), "regular-file", true); err != nil {
 			return nil, err
 		}
 	}
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		if err := initializeDatabase(ctx, path, epoch); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, contentStorageError()
+	}
+	return openDatabase(ctx, path, epoch, false)
+}
+
+// 首次迁移在临时库完成后再提交文件名。启动中断时，下一次仍能初始化。
+func initializeDatabase(ctx context.Context, path string, epoch Identifier) error {
+	root := filepath.Dir(path)
+	stage, err := os.MkdirTemp(root, ".content-init-")
+	if err != nil {
+		return contentStorageError()
+	}
+	defer os.RemoveAll(stage)
+	candidate := filepath.Join(stage, "content.db")
+	store, err := openDatabase(ctx, candidate, epoch, true)
+	if err != nil {
+		return err
+	}
+	if err := store.CloseDatabase(); err != nil {
+		return contentStorageError()
+	}
+	if err := os.Link(candidate, path); err != nil {
+		return contentStorageError()
+	}
+	if err := syncDirectory(root); err != nil {
+		return contentStorageError()
+	}
+	return nil
+}
+
+func openDatabase(ctx context.Context, path string, epoch Identifier, newDatabase bool) (*Store, error) {
+	root := filepath.Dir(path)
+	journal := "WAL"
 	if newDatabase {
+		journal = "DELETE"
 		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return nil, contentStorageError()
@@ -76,7 +110,7 @@ func OpenDatabase(ctx context.Context, dataRoot string, epoch Identifier) (*Stor
 			return nil, contentStorageError()
 		}
 	}
-	dsn := (&url.URL{Scheme: "file", Path: path}).String() + "?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(3000)&_pragma=synchronous(FULL)"
+	dsn := (&url.URL{Scheme: "file", Path: path}).String() + "?_pragma=journal_mode(" + journal + ")&_pragma=foreign_keys(ON)&_pragma=busy_timeout(3000)&_pragma=synchronous(FULL)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, contentStorageError()

@@ -14,6 +14,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/modules/localization/internal/gen"
 )
@@ -118,7 +119,7 @@ func Serve(ctx context.Context, app *Application) error {
 		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
 	}
 	_ = ctx
-	err := app.httpServer.ListenAndServe()
+	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

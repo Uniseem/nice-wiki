@@ -1,0 +1,201 @@
+// nice-wiki 把单站点的业务模块装配为一个可执行文件。
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/privatehttp"
+	"nice-wiki/modules/agent"
+	"nice-wiki/modules/analytics"
+	"nice-wiki/modules/content"
+	"nice-wiki/modules/data-protection"
+	"nice-wiki/modules/identity"
+	"nice-wiki/modules/jobs"
+	"nice-wiki/modules/knowledge"
+	"nice-wiki/modules/localization"
+	"nice-wiki/modules/media"
+	"nice-wiki/modules/memory"
+	"nice-wiki/modules/model-gateway"
+	"nice-wiki/modules/portal"
+	"nice-wiki/modules/public-site"
+	"nice-wiki/modules/qa"
+	"nice-wiki/modules/site-config"
+	"nice-wiki/modules/traffic-guard"
+)
+
+var bootstrapServices = []platform.ServiceSpec{siteconfig.Service(), identity.Service(), jobs.Service(), trafficguard.Service()}
+var siteServices = []platform.ServiceSpec{
+	media.Service(), localization.Service(), content.Service(), publicsite.Service(), modelgateway.Service(), knowledge.Service(),
+	memory.Service(), analytics.Service(), dataprotection.Service(), agent.Service(), qa.Service(), portal.Service(),
+}
+
+func main() {
+	if handled, err := knowledge.RunParserChild(); handled {
+		if err != nil {
+			os.Exit(lifecycle.ExitFailure)
+		}
+		return
+	}
+	code := start(os.Args[1:])
+	if code == lifecycle.ExitForRestore {
+		executable, err := os.Executable()
+		if err == nil {
+			err = syscall.Exec(executable, os.Args, os.Environ())
+		}
+		fmt.Fprintf(os.Stderr, "恢复后重启失败：%v\n", err)
+		code = lifecycle.ExitFailure
+	}
+	os.Exit(code)
+}
+
+func start(args []string) int {
+	flags := flag.NewFlagSet("nice-wiki", flag.ContinueOnError)
+	settings := settings{}
+	flags.StringVar(&settings.listen, "listen", "127.0.0.1:8080", "公开 HTTP 监听地址")
+	flags.StringVar(&settings.directory, "data-dir", "nice-wiki-data", "站点数据库、正文与密钥目录")
+	flags.StringVar(&settings.publicURL, "public-url", "", "访客使用的站点 URL，省略时使用本机监听地址")
+	flags.BoolVar(&settings.localHTTP, "allow-local-http", false, "允许回环 HTTP 供应方和开发 URL")
+	licenses := flags.Bool("licenses", false, "输出内嵌运行时许可")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return lifecycle.ExitOK
+		}
+		return lifecycle.ExitBadConfig
+	}
+	if flags.NArg() != 0 {
+		flags.Usage()
+		return lifecycle.ExitBadConfig
+	}
+	if *licenses {
+		if err := printLicenses(os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return lifecycle.ExitFailure
+		}
+		return lifecycle.ExitOK
+	}
+	if err := settings.normalize(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return lifecycle.ExitBadConfig
+	}
+	lock, err := lockDirectory(settings.directory)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return lifecycle.ExitFailure
+	}
+	defer lock.Close()
+
+	modules := make([]string, 0, len(bootstrapServices)+len(siteServices))
+	for _, spec := range append(append([]platform.ServiceSpec(nil), bootstrapServices...), siteServices...) {
+		modules = append(modules, spec.Module)
+	}
+	configs, err := settings.configure(modules)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return lifecycle.ExitFailure
+	}
+	network := privatehttp.Install(modules)
+	defer network.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	fmt.Fprintf(os.Stderr, "nice-wiki 启动，公开地址 %s\n", settings.publicURL)
+	return runModules(ctx, network, configs)
+}
+
+type settings struct {
+	listen, directory, publicURL string
+	localHTTP                    bool
+}
+
+func (s *settings) normalize() error {
+	host, _, err := net.SplitHostPort(s.listen)
+	if err != nil {
+		return errors.New("监听地址应包含主机和端口")
+	}
+	if s.publicURL == "" {
+		if host == "" || host == "0.0.0.0" || host == "::" {
+			return errors.New("请为对外监听指定公开站点 URL")
+		}
+		s.publicURL = "http://" + s.listen
+	}
+	allowLoopback := strings.HasPrefix(s.publicURL, "http://")
+	s.publicURL, err = lifecycle.NormalizePublicURL(s.publicURL, allowLoopback)
+	if err != nil {
+		return err
+	}
+	s.localHTTP = s.localHTTP || allowLoopback
+	root, err := filepath.Abs(s.directory)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return err
+	}
+	s.directory, err = filepath.EvalSymlinks(root)
+	return err
+}
+
+type moduleExit struct {
+	name string
+	code int
+}
+
+func runModules(parent context.Context, network *privatehttp.Network, configs map[string]platform.ServiceConfig) int {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	done := make(chan moduleExit, len(configs))
+	started := 0
+	launch := func(spec platform.ServiceSpec) {
+		started++
+		go func() {
+			done <- moduleExit{spec.Module, lifecycle.RunConfiguredService(ctx, spec, configs[spec.Module])}
+		}()
+	}
+	finish := func(first moduleExit) int {
+		cancel()
+		code := first.code
+		if first.name != "" {
+			fmt.Fprintf(os.Stderr, "模块 %s 退出，状态 %d\n", first.name, first.code)
+			started--
+		}
+		for range started {
+			exit := <-done
+			if exit.code != lifecycle.ExitOK && (code == lifecycle.ExitOK || exit.code == lifecycle.ExitForRestore) {
+				code = exit.code
+			}
+		}
+		return code
+	}
+	for _, spec := range bootstrapServices {
+		launch(spec)
+		select {
+		case <-network.Ready(spec.Module):
+		case first := <-done:
+			return finish(first)
+		case <-ctx.Done():
+			return finish(moduleExit{})
+		}
+	}
+	for _, spec := range siteServices {
+		launch(spec)
+	}
+	select {
+	case first := <-done:
+		return finish(first)
+	case <-ctx.Done():
+		return finish(moduleExit{})
+	}
+}
+
+func printLicenses(w io.Writer) error { return writeLicenses(w, bundle()) }

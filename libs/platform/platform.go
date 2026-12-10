@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"regexp"
 	"runtime/debug"
@@ -697,6 +698,9 @@ type InvokeModelOutcome struct {
 
 // ServiceConfig 通用服务配置；secret只保存引用路径。
 type ServiceConfig struct {
+	WebAssets         fs.FS             `json:"-"`
+	AgentExecutable   string            `json:"-"`
+	AgentWorker       string            `json:"-"`
 	ReportingTimeZone string            `json:"reportingTimeZone,omitempty"`
 	GitCredentialRefs map[string]string `json:"gitCredentialRefs,omitempty"`
 	AllowedGitHosts   []string          `json:"allowedGitHosts,omitempty"`

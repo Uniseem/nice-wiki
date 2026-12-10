@@ -5,15 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"nice-wiki/libs/platform/apivalidate"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/geoip"
 	"nice-wiki/libs/platform/lifecycle"
+	portalconfig "nice-wiki/modules/portal/config"
 	portal "nice-wiki/modules/portal/internal"
 	"nice-wiki/modules/portal/internal/gen"
 	"nice-wiki/modules/portal/internal/transport"
@@ -96,7 +97,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		}
 		application.SetCountries(countries)
 	}
-	application.MountWeb(webDirectory())
+	assets := config.WebAssets
+	if assets == nil {
+		assets = os.DirFS(webDirectory())
+	}
+	application.MountWeb(assets)
 	return application, nil
 }
 
@@ -152,24 +157,8 @@ type catalogFile struct {
 }
 
 func loadRouteRegistry() (portal.RouteRegistry, error) {
-	paths := []string{"config/routes.json"}
-	if executable, err := os.Executable(); err == nil {
-		base := filepath.Dir(executable)
-		paths = append(paths, filepath.Join(base, "config", "routes.json"), filepath.Join(base, "..", "config", "routes.json"))
-	}
-	var raw []byte
-	var readErr error
-	for _, path := range paths {
-		raw, readErr = os.ReadFile(path)
-		if readErr == nil {
-			break
-		}
-	}
-	if readErr != nil {
-		return portal.RouteRegistry{}, platform.NewError(platform.CodeDependencyUnavailable, true, "入口路由表不可读")
-	}
 	var file catalogFile
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder := json.NewDecoder(strings.NewReader(portalconfig.Routes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&file); err != nil || file.Version != 1 || len(file.Routes) == 0 {
 		return portal.RouteRegistry{}, platform.NewError(platform.CodeValidation, false, "入口路由表格式不合法")

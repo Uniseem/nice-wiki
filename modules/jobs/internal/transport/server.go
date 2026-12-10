@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/modules/jobs/internal/gen"
 )
@@ -180,7 +181,7 @@ func Serve(ctx context.Context, app *Application) error {
 	}
 	app.serveActive.Store(true)
 	defer app.serveActive.Store(false)
-	err := app.httpServer.ListenAndServe()
+	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

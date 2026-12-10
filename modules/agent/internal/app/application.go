@@ -9,6 +9,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/zcode"
 	"nice-wiki/modules/agent/internal/gen"
@@ -50,7 +51,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 	if err != nil {
 		return nil, err
 	}
-	worker := os.Getenv("NW_ZCODE_WORKER")
+	worker := config.AgentWorker
+	if worker == "" {
+		worker = os.Getenv("NW_ZCODE_WORKER")
+	}
 	if worker == "" {
 		worker = "/opt/agent/worker.mjs"
 	}
@@ -58,7 +62,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 	if err != nil {
 		return nil, platform.NewError(platform.CodeValidation, false, "Agent 运行文件位置无效")
 	}
-	a := &Application{manager: zcode.NewManager(worker, directory), authority: authority, epoch: view.DataEpoch}
+	a := &Application{manager: zcode.NewManager(config.AgentExecutable, worker, directory), authority: authority, epoch: view.DataEpoch}
 	spec, err := gen.GetSwagger()
 	if err != nil {
 		return nil, err
@@ -88,7 +92,7 @@ func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient,
 
 func (a *Application) Serve(ctx context.Context) error {
 	done := make(chan error, 1)
-	go func() { done <- a.server.ListenAndServe() }()
+	go func() { done <- privatehttp.ListenAndServe(a.server) }()
 	select {
 	case err := <-done:
 		if errors.Is(err, http.ErrServerClosed) {

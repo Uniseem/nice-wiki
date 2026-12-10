@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/privatehttp"
 )
 
 // 断言有效期与验证偏差上限。
@@ -384,7 +385,7 @@ func (t *signingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := SignOutboundRequest(r.Context(), r, t.issuer, t.audience, t.key); err != nil {
 		return nil, err
 	}
-	return t.next.RoundTrip(r)
+	return privatehttp.RoundTrip(r, t.audience, t.next)
 }
 
 // privateNetworkPeer 是唯一的可信代理链解析，原地址只在内存使用。

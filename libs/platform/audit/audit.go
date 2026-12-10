@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"nice-wiki/libs/platform"
@@ -50,10 +51,10 @@ type fact struct {
 	Body      json.RawMessage `json:"body"`
 }
 
-var current *emitter
+var emitters sync.Map
 
 // Install 在服务启动时装配并开始交付上次没送完的事实；没有 analytics 依赖或本服务就是 analytics 时不审计。
-func Install(config platform.ServiceConfig, key platform.SigningKey) {
+func Install(ctx context.Context, config platform.ServiceConfig, key platform.SigningKey) {
 	base := strings.TrimRight(config.Dependencies["analytics"], "/")
 	if base == "" || config.Module == "analytics" {
 		return
@@ -63,18 +64,26 @@ func Install(config platform.ServiceConfig, key platform.SigningKey) {
 		debug("审计待交付目录不可用：%v", err)
 		return
 	}
-	current = &emitter{module: config.Module, base: base, spool: spool, wake: make(chan struct{}, 1),
+	e := &emitter{module: config.Module, base: base, spool: spool, wake: make(chan struct{}, 1),
 		client: &http.Client{Transport: serviceauth.SigningTransport(config.Module, "analytics", key, nil)}}
-	current.wake <- struct{}{} // 先送上次进程没送完的
-	go current.deliver()
+	emitters.Store(config.Module, e)
+	e.wake <- struct{}{} // 先送上次进程没送完的
+	go func() {
+		defer emitters.CompareAndDelete(config.Module, e)
+		e.deliver(ctx)
+	}()
 }
 
 // Record 在成功的后台写操作之后调用：仅当前服务已装配、操作者是后台账号且动作在合同枚举内才记。
-func Record(op platform.OperationContext, method, operationID string, params map[string]string, status int) {
-	e := current
-	if e == nil || status < 200 || status >= 300 || method == http.MethodGet || method == http.MethodHead || op.Actor.Kind != "admin" {
+func Record(module string, op platform.OperationContext, method, operationID string, params map[string]string, status int) {
+	if status < 200 || status >= 300 || method == http.MethodGet || method == http.MethodHead || op.Actor.Kind != "admin" {
 		return
 	}
+	value, ok := emitters.Load(module)
+	if !ok {
+		return
+	}
+	e := value.(*emitter)
 	action := e.module + "." + operationID
 	if !knownActions[action] || readLike[action] {
 		return
@@ -126,18 +135,24 @@ func (e *emitter) store(item fact) error {
 }
 
 // deliver 有新事实就送；送不出去按退避间隔重试，直到目录清空。
-func (e *emitter) deliver() {
+func (e *emitter) deliver(ctx context.Context) {
 	wait := time.Duration(0)
 	for {
 		if wait > 0 {
 			select {
+			case <-ctx.Done():
+				return
 			case <-e.wake:
 			case <-time.After(wait):
 			}
 		} else {
-			<-e.wake
+			select {
+			case <-ctx.Done():
+				return
+			case <-e.wake:
+			}
 		}
-		if e.flush() {
+		if e.flush(ctx) {
 			wait = 0
 		} else if wait = max(retryFirst, wait*2); wait > retryCap {
 			wait = retryCap
@@ -146,7 +161,7 @@ func (e *emitter) deliver() {
 }
 
 // flush 按顺序交付目录里的事实，遇到暂时失败就停下，返回是否已全部送完。
-func (e *emitter) flush() bool {
+func (e *emitter) flush(ctx context.Context) bool {
 	entries, err := os.ReadDir(e.spool)
 	if err != nil {
 		debug("审计待交付目录不可读：%v", err)
@@ -168,7 +183,7 @@ func (e *emitter) flush() bool {
 			_ = os.Remove(path)
 			continue
 		}
-		if !e.send(item) {
+		if !e.send(ctx, item) {
 			return false
 		}
 		_ = os.Remove(path)
@@ -177,11 +192,11 @@ func (e *emitter) flush() bool {
 }
 
 // send 返回 false 表示暂时送不到、稍后重试；analytics 明确拒绝（如数据代次已换、动作不属于本服务）视为处理完毕。
-func (e *emitter) send(item fact) bool {
+func (e *emitter) send(parent context.Context, item fact) bool {
 	deadline := time.Now().UTC().Add(10 * time.Second)
 	self := platform.OperationContext{RequestID: platform.NewIdentifier(), OperationID: item.AuditID, RootOperationID: item.AuditID, CallerService: e.module, Deadline: deadline.Format(time.RFC3339Nano), DataEpoch: item.DataEpoch,
 		Actor: platform.AuthContext{Kind: "service", SubjectID: e.module, SiteID: item.SiteID, ExpiresAt: deadline.Format(time.RFC3339Nano), Grants: []string{}}}
-	ctx, cancel := context.WithDeadline(platform.WithPortalProof(context.Background(), ""), deadline)
+	ctx, cancel := context.WithDeadline(platform.WithPortalProof(parent, ""), deadline)
 	defer cancel()
 	ctx = platform.WithOperationContext(ctx, self)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.base+"/v1/audits", bytes.NewReader(item.Body))

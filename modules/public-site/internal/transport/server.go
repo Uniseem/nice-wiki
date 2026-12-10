@@ -17,6 +17,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	publicsite "nice-wiki/modules/public-site/internal"
 	"nice-wiki/modules/public-site/internal/gen"
@@ -87,7 +88,7 @@ func Serve(ctx context.Context, app *Application) error {
 		defer cancel()
 		_ = Shutdown(shutdownCtx, app)
 	}()
-	err := app.httpServer.ListenAndServe()
+	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

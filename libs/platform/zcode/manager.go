@@ -23,22 +23,25 @@ type execution struct {
 
 // Manager 承载同一 Node 进程里的独立原生运行时，不接触业务表或模型凭据。
 type Manager struct {
-	mu                sync.Mutex
-	writeMu           sync.Mutex
-	worker, directory string
-	command           *exec.Cmd
-	input             io.WriteCloser
-	encoder           *json.Encoder
-	runs              map[string]*execution
-	closed            bool
+	mu                      sync.Mutex
+	writeMu                 sync.Mutex
+	node, worker, directory string
+	command                 *exec.Cmd
+	input                   io.WriteCloser
+	encoder                 *json.Encoder
+	runs                    map[string]*execution
+	closed                  bool
 }
 
-func NewManager(worker, directory string) *Manager {
-	return &Manager{worker: worker, directory: directory, runs: map[string]*execution{}}
+func NewManager(node, worker, directory string) *Manager {
+	if node == "" {
+		node = "node"
+	}
+	return &Manager{node: node, worker: worker, directory: directory, runs: map[string]*execution{}}
 }
 
 func (m *Manager) Ready() error {
-	if _, err := exec.LookPath("node"); err != nil {
+	if _, err := exec.LookPath(m.node); err != nil {
 		return unavailable()
 	}
 	if _, err := os.Stat(m.worker); err != nil {
@@ -61,8 +64,9 @@ func (m *Manager) startProcess() error {
 	if err := m.Ready(); err != nil {
 		return err
 	}
-	command := exec.Command("node", m.worker)
+	command := exec.Command(m.node, m.worker)
 	command.Dir = m.directory
+	command.Env = []string{}
 	for _, name := range []string{"PATH", "SystemRoot", "TEMP", "TMP", "TZ", "NODE_OPTIONS", "NW_DEBUG"} {
 		if value, ok := os.LookupEnv(name); ok {
 			command.Env = append(command.Env, name+"="+value)

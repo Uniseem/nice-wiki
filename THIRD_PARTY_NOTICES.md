@@ -71,6 +71,10 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 
 问答服务的文章章节树移植了 [PageIndex 0.8.9 的 Markdown 章节建树函数](https://github.com/VectifyAI/PageIndex/blob/v0.8.9/pageindex/page_index_md.py)，以 Wiki 发布正文的字符偏移替代 Markdown 行号，供 Agent 逐层浏览并定位正文。Copyright (c) 2025 Vectify AI，MIT。见 [PageIndex 原始许可](docs/licenses/PageIndex-MIT.txt)。
 
+## Node.js 24.22.3
+
+单文件发布内嵌对应平台的 [Node.js 24.22.3 官方二进制](https://nodejs.org/dist/v24.22.3/)，用于运行 ZCode Worker。Copyright Node.js contributors，MIT。发行包中的 Node.js 许可及随附依赖的完整声明可通过 `nice-wiki --licenses` 读取。见 [Node.js 原始许可](https://github.com/nodejs/node/blob/v24.22.3/LICENSE)。
+
 ## Goldmark 1.8.7
 
 本地化服务使用 [Goldmark 1.8.7](https://github.com/yuin/goldmark/tree/v1.8.7) 的 CommonMark 与 GFM 语法树校验译文，检查嵌套结构和固定内容。Copyright (c) 2019 Yusuke Inuzuka，MIT。见 [Goldmark 原始许可](docs/licenses/Goldmark-MIT.txt)。

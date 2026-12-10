@@ -6,10 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +17,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/geoip"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	portal "nice-wiki/modules/portal/internal"
 	"nice-wiki/modules/portal/internal/gen"
@@ -41,7 +41,6 @@ type Application struct {
 	budgetKey          platform.SigningKey
 	countries          *geoip.Countries
 	loadSite           func(context.Context) (platform.Identifier, error)
-	webDir             string
 	validateBeaconBody func(json.RawMessage) error
 	config             platform.ServiceConfig
 	anchors            platform.TrustAnchors
@@ -127,14 +126,12 @@ func (a *Application) registerLocalRoutes(mux *http.ServeMux) error {
 	return nil
 }
 
-// MountWeb 提供后台静态页面：/admin/* 回退到后台单页应用的 index.html，/_admin/* 提供其脚本与样式，/_site/* 提供公开页的样式与交互岛。
-// 目录缺失时不挂载（后台页面不可用，接口代理照常工作）。
-func (a *Application) MountWeb(dir string) {
-	if info, err := os.Stat(filepath.Join(dir, "index.html")); err != nil || info.IsDir() {
+// MountWeb 从内嵌资源或开发目录提供后台外壳和前端静态文件。
+func (a *Application) MountWeb(assets fs.FS) {
+	if info, err := fs.Stat(assets, "index.html"); err != nil || info.IsDir() {
 		return
 	}
-	a.webDir = dir
-	files := http.StripPrefix("/_admin/", http.FileServer(http.Dir(dir)))
+	files := http.StripPrefix("/_admin/", http.FileServerFS(assets))
 	mux := a.httpServer.Handler.(*http.ServeMux)
 	mux.HandleFunc("GET /_admin/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
@@ -142,7 +139,8 @@ func (a *Application) MountWeb(dir string) {
 	})
 	// 公开页的样式表、交互岛脚本和 KaTeX：前端构建产出在 site/ 子目录。
 	// 公开页按 /_site/v/<版本>/site.js 引用（版本随发版变化），去掉版本段后是同一批文件，可以长期缓存。
-	site := http.FileServer(http.Dir(filepath.Join(dir, "site")))
+	siteAssets, _ := fs.Sub(assets, "site")
+	site := http.FileServerFS(siteAssets)
 	mux.HandleFunc("GET /_site/", func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/_site/")
 		w.Header().Set("Cache-Control", "no-cache")
@@ -161,7 +159,7 @@ func (a *Application) MountWeb(dir string) {
 	shell := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'")
-		http.ServeFile(w, r, filepath.Join(dir, "index.html"))
+		http.ServeFileFS(w, r, assets, "index.html")
 	}
 	mux.HandleFunc("GET /admin", shell)
 	mux.HandleFunc("GET /admin/{rest...}", shell)
@@ -258,7 +256,7 @@ func Serve(ctx context.Context, app *Application) error {
 	if !app.serveStarted.CompareAndSwap(false, true) {
 		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
 	}
-	err := app.httpServer.ListenAndServe()
+	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

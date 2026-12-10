@@ -1,6 +1,6 @@
 PYTHON ?= python3
 
-.PHONY: check privacy summary docs gen build test
+.PHONY: check privacy summary docs gen build single test
 
 check:
 	$(PYTHON) scripts/check_docs.py
@@ -27,7 +27,11 @@ build:
 		(cd $$m && GOFLAGS=-mod=readonly go build ./... && GOFLAGS=-mod=readonly go vet ./... \
 			&& out=$$(gofmt -l .) && test -z "$$out") || { echo "构建检查失败：$$m $$out"; exit 1; }; \
 	done
+	@GOFLAGS=-mod=readonly go build -o /dev/null ./cmd/nice-wiki && GOFLAGS=-mod=readonly go vet ./... && test -z "$$(gofmt -l cmd)"
 	@echo 'Go 模块 build/vet/gofmt 通过；不代表业务验收'
+
+single:
+	$(PYTHON) scripts/build_single.py $(if $(OUTPUT),--output "$(OUTPUT)")
 
 test:
 	@echo '未登记测试套件：ADR0006 默认不写测试；验证用 make build 与 make check'

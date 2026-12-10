@@ -30,27 +30,43 @@ const (
 // （其中先ApplyRestoreSwap）→运行Serve与WatchRuntime；收到信号或
 // 恢复切换时以30秒上限Shutdown；不能安全关闭返回1并保留journal。
 func RunService(spec platform.ServiceSpec) int {
-	if spec.BuildApplication == nil {
-		fmt.Fprint(os.Stderr, "装配回调缺失\n")
-		return ExitFailure
-	}
 	config, err := LoadServiceConfig(os.Args[1:], os.Environ())
 	if err != nil {
 		fmt.Fprint(os.Stderr, configErrFormat)
 		return ExitBadConfig
 	}
-	if _, key, err := LoadServiceIdentity(config); err == nil {
-		audit.Install(config, key)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return RunConfiguredService(ctx, spec, config)
+}
+
+// RunConfiguredService 使用装配器提供的配置和生命周期，保留各模块的迁移、后台任务及关闭顺序。
+func RunConfiguredService(parent context.Context, spec platform.ServiceSpec, config platform.ServiceConfig) int {
+	if spec.BuildApplication == nil || spec.Module != config.Module {
+		fmt.Fprint(os.Stderr, configErrFormat)
+		return ExitBadConfig
 	}
-	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stopSignals()
+	ctx, stop := context.WithCancel(parent)
+	defer stop()
+	auditContext, stopAudit := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopAudit()
+	if _, key, err := LoadServiceIdentity(config); err == nil {
+		audit.Install(auditContext, config, key)
+	}
 	application, err := spec.BuildApplication(ctx, config)
 	// 站点还没初始化时，依赖站点身份的服务先等着（每 3 秒重试），初始化一完成就能起来，不必靠进程守护反复重启。
 	for err != nil && errorCodeOf(err) == platform.CodeNotFound && strings.Contains(messageOf(err), "尚未完成初始化") && ctx.Err() == nil {
-		time.Sleep(3 * time.Second)
+		select {
+		case <-ctx.Done():
+			return ExitOK
+		case <-time.After(3 * time.Second):
+		}
 		application, err = spec.BuildApplication(ctx, config)
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return ExitOK
+		}
 		fmt.Fprintf(os.Stderr, "装配失败，errorCode=%s %s\n", errorCodeOf(err), messageOf(err))
 		return ExitFailure
 	}
@@ -82,7 +98,7 @@ func RunService(spec platform.ServiceSpec) int {
 	}
 	// 共享一个30秒关闭预算；后台仍可能写库时不先关闭业务句柄。
 	finish := func(code int) int {
-		stopSignals()
+		stop()
 		closeCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 		defer cancel()
 		if hasBackground {
@@ -152,6 +168,13 @@ func RunService(spec platform.ServiceSpec) int {
 		fmt.Fprint(os.Stderr, "收到停止信号，开始安全关闭\n")
 		return finish(ExitOK)
 	}
+}
+
+// Service 将模块的具体应用工厂接到统一生命周期。
+func Service[A platform.Application](module string, build func(context.Context, platform.ServiceConfig) (A, error), runtime func(platform.ServiceConfig) (platform.SiteConfigClient, error)) platform.ServiceSpec {
+	return platform.ServiceSpec{Module: module, RuntimeClient: runtime, BuildApplication: func(ctx context.Context, config platform.ServiceConfig) (platform.Application, error) {
+		return build(ctx, config)
+	}}
 }
 
 // shutdown 以30秒上限安全关闭；超时或失败由调用方决定退出码。

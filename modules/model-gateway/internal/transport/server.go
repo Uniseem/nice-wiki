@@ -13,6 +13,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/modules/model-gateway/internal/gen"
 )
@@ -96,7 +97,7 @@ func Serve(ctx context.Context, app *Application) error {
 	defer app.serveActive.Store(false)
 
 	serverErr := make(chan error, 1)
-	go func() { serverErr <- app.httpServer.ListenAndServe() }()
+	go func() { serverErr <- privatehttp.ListenAndServe(app.httpServer) }()
 	select {
 	case err := <-serverErr:
 		if errors.Is(err, http.ErrServerClosed) {

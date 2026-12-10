@@ -15,6 +15,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	content "nice-wiki/modules/content/internal"
 	"nice-wiki/modules/content/internal/gen"
@@ -115,7 +116,7 @@ func Serve(ctx context.Context, app *Application) error {
 		}
 	}()
 
-	err := app.httpServer.ListenAndServe()
+	err := privatehttp.ListenAndServe(app.httpServer)
 	close(shutdownDone)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
