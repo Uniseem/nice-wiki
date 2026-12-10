@@ -242,12 +242,13 @@ func runModules(parent context.Context, network *privatehttp.Network, configs ma
 			return finish(moduleExit{})
 		}
 	}
-	// 私有模块先就绪，入口再接收请求。
+	// 注册和初始化由入口承接。依赖站点身份的模块会在初始化后就绪。
 	for _, spec := range siteServices {
 		if spec.Module != "portal" {
 			launch(spec)
 		}
 	}
+	launch(portal.Service())
 	for _, spec := range siteServices {
 		if spec.Module == "portal" {
 			continue
@@ -260,7 +261,6 @@ func runModules(parent context.Context, network *privatehttp.Network, configs ma
 			return finish(moduleExit{})
 		}
 	}
-	launch(portal.Service())
 	select {
 	case first := <-done:
 		return finish(first)
