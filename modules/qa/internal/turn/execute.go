@@ -114,10 +114,6 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	if err != nil {
 		return err
 	}
-	conversation, err := history.LoadConversation(ctx, op, record.Turn.ConversationId, turnID)
-	if err != nil {
-		return err
-	}
 	progress.emit(ctx, "prepare", gen.AnswerStep{Key: gen.Understand, Status: gen.AnswerStepStatusDone, Title: "准备回答"})
 	step := func(key gen.AnswerStepKey, status gen.AnswerStepStatus, title, detail string, items []string) {
 		progress.stage(ctx, key, status, title, detail, items)
@@ -134,6 +130,7 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	var question, pageTitle string
 	var overview qaruntime.SiteOverview
 	var guide answer.AgentToolResult
+	var conversation history.Conversation
 	page := answer.RetrieveEvidenceResult{Citations: []gen.Citation{}, EvidenceText: "[]"}
 	prepare := []func(context.Context) error{
 		func(work context.Context) error {
@@ -151,7 +148,9 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 				guideBytes = min(guideBytes, max(4096, window/5))
 			}
 			guide, _ = answer.ReadAgentGuide(work, op, "", 0, guideBytes)
-			return nil
+			var err error
+			conversation, err = history.LoadConversation(work, op, record.Turn.ConversationId, turnID, guide.Version)
+			return err
 		},
 	}
 	if currentDocument != "" {
@@ -226,7 +225,7 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	}
 	step(gen.Answer, gen.AnswerStepStatusRunning, "整理引用", "", nil)
 	text, citations := answer.FinalizeCitations(generated.Text, generated.Citations)
-	if err := history.SaveAgentTurn(ctx, op, turnID, history.AgentTurn{Messages: generated.Messages, Citations: generated.Citations, State: json.RawMessage(generated.State)}); err != nil {
+	if err := history.SaveAgentTurn(ctx, op, turnID, history.AgentTurn{Messages: generated.Messages, Citations: generated.Citations, State: json.RawMessage(generated.State), GuideVersion: guide.Version}); err != nil {
 		return err
 	}
 	if err := saveAgentCounters(ctx, op, turnID, lease, generated.Rounds, generated.ToolCalls); err != nil {
@@ -366,11 +365,7 @@ func takeState(ctx context.Context, op OperationContext, turnID, lease, state st
 
 // answerPrompt 保留原始历史；接近模型默认窗口时由 ZCode 原生运行时压缩。
 func answerPrompt(ctx context.Context, op OperationContext, question string, resolved ResolveTurnContextResult, materials answer.Materials, conversation history.Conversation) (answer.BuildAnswerPromptResult, error) {
-	summary := conversation.Summary
-	if conversation.AgentState() != "" {
-		summary = ""
-	}
-	return answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: resolved.Memory, Materials: materials, Summary: summary, GatewayHistory: conversation.ForAgentGateway()})
+	return answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: resolved.Memory, Materials: materials, GatewayHistory: conversation.ForAgentGateway()})
 }
 
 // saveModelText 保留本轮问题快照；原生历史重放使用独立的agent_messages_json。

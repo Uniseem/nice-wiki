@@ -71,12 +71,28 @@ func TestWithdrawnAgentSourcesAreNotReplayed(t *testing.T) {
 	runtime := qaruntime.Runtime{DB: db, Content: gen.NewContentClient(server.URL, "qa", platform.SigningKey{KeyID: "test", PrivateKeyRef: keyPath}), Validators: map[string]func(json.RawMessage) error{"ContentValidatePublicationsResult": validator}}
 	ctx := qaruntime.WithRuntime(context.Background(), runtime)
 	ref := gen.PublishedRevisionRef{DocumentId: "doc", PublishedRevisionId: "published", Revision: 1, SchemaVersion: 1, ContentHash: platform.HashBytes([]byte("旧正文")), DataEpoch: "epoch"}
-	conversation := Conversation{Messages: []gen.Message{{MessageId: "q", Role: "user", Text: "问题原话"}}, ModelTexts: map[string]string{"q": "含旧正文的旧式材料"}, AgentTurns: map[string]AgentTurn{"q": {Messages: []platform.GatewayMessage{{Role: "user", Content: "问题原话"}, {Role: "assistant", ToolCalls: []platform.GatewayToolCall{{ID: "c1", Name: "read_document", Arguments: `{}`}}}, {Role: "tool", ToolCallID: "c1", Content: "旧正文"}}, Citations: []gen.Citation{{CitationId: "citation.old", Document: ref}}}}}
+	conversation := Conversation{
+		Messages: []gen.Message{
+			{MessageId: "q", TurnId: "turn", Role: "user", Text: "问题原话"},
+			{MessageId: "a", TurnId: "turn", Role: "assistant", Text: "引用旧正文的回答"},
+		},
+		ModelTexts: map[string]string{"q": "含旧正文的旧式材料"},
+		AgentTurns: map[string]AgentTurn{"q": {
+			GuideVersion: "guide-initial",
+			State:        json.RawMessage(`{"schemaVersion":1}`),
+			Messages: []platform.GatewayMessage{
+				{Role: "user", Content: "问题原话"},
+				{Role: "assistant", ToolCalls: []platform.GatewayToolCall{{ID: "c1", Name: "read_document", Arguments: `{}`}}},
+				{Role: "tool", ToolCallID: "c1", Content: "旧正文"},
+			},
+			Citations: []gen.Citation{{CitationId: "citation.old", Document: ref}},
+		}},
+	}
 	op := OperationContext{RequestID: "request", OperationID: "operation", RootOperationID: "root", DataEpoch: "epoch", Deadline: time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano), Actor: platform.AuthContext{SiteID: "site"}}
 	if err := conversation.validateAgentSources(ctx, op); err != nil {
 		t.Fatal(err)
 	}
-	if len(conversation.AgentCitations()) != 1 {
+	if len(conversation.AgentCitations()) != 1 || conversation.AgentState() == "" {
 		t.Fatal("当前发布材料未保留")
 	}
 	visible.Store(false)
@@ -90,5 +106,14 @@ func TestWithdrawnAgentSourcesAreNotReplayed(t *testing.T) {
 	}
 	if len(conversation.AgentCitations()) != 0 {
 		t.Fatal("撤回的引用仍然可用")
+	}
+	conversation.AgentTurns["q"] = AgentTurn{GuideVersion: "guide-initial", State: json.RawMessage(`{"schemaVersion":1}`)}
+	conversation.matchGuide("guide-initial")
+	if conversation.AgentState() == "" {
+		t.Fatal("相同目录的检查点丢失")
+	}
+	conversation.matchGuide("guide-changed")
+	if conversation.AgentState() != "" || len(conversation.ForGateway()) != 1 {
+		t.Fatal("目录变化后仍保留旧背景或回答")
 	}
 }

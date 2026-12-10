@@ -9,13 +9,20 @@ import (
 )
 
 type AgentTurn struct {
-	State     json.RawMessage           `json:"state,omitempty"`
-	Messages  []platform.GatewayMessage `json:"messages"`
-	Citations []gen.Citation            `json:"citations"`
+	State        json.RawMessage           `json:"state,omitempty"`
+	Messages     []platform.GatewayMessage `json:"messages"`
+	Citations    []gen.Citation            `json:"citations"`
+	GuideVersion string                    `json:"guideVersion,omitempty"`
 }
 
 // ForGateway 从独立的服务端记录重放原生工具消息，访客原话永远只作为user文本。
 func (c Conversation) ForGateway() []platform.GatewayMessage {
+	checked := map[string]bool{}
+	for _, message := range c.Messages {
+		if _, exists := c.AgentTurns[message.MessageId]; exists {
+			checked[message.TurnId] = true
+		}
+	}
 	result := []platform.GatewayMessage{}
 	for _, message := range c.Messages {
 		if agent, exists := c.AgentTurns[message.MessageId]; exists {
@@ -34,10 +41,22 @@ func (c Conversation) ForGateway() []platform.GatewayMessage {
 			}
 			continue
 		}
-		// 旧式model_text没有完整的资料来源身份，升级后只保留原问答，需要事实时重新查阅。
-		result = append(result, platform.GatewayMessage{Role: string(message.Role), Content: message.Text})
+		// 原问题可帮助理解追问；历史回答随对应的工具记录和发布版本一起保留。
+		if message.Role == "user" || checked[message.TurnId] {
+			result = append(result, platform.GatewayMessage{Role: string(message.Role), Content: message.Text})
+		}
 	}
 	return result
+}
+
+// matchGuide 丢弃含旧目录或概括的检查点和历史工具记录。旧版记录从保留的问题重新查阅。
+func (c *Conversation) matchGuide(version string) {
+	for id, turn := range c.AgentTurns {
+		if version == "" || turn.GuideVersion != version {
+			delete(c.AgentTurns, id)
+			delete(c.ModelTexts, id)
+		}
+	}
 }
 
 func (c Conversation) AgentCitations() []gen.Citation {

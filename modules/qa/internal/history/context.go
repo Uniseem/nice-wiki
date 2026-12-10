@@ -44,7 +44,7 @@ func (c Conversation) ForModel() []gen.Message {
 var citationMarker = regexp.MustCompile(`</?sup>|\[\[?[^\]\n]*\]?\]\(citation\.[0-9a-f]+\)|\[\[?citation\.[0-9a-f]+\]?\]|[(（]citation\.[0-9a-f]+[)）]|citation\.[0-9a-f]{8,64}`)
 
 // LoadConversation 读取会话摘要和摘要之后的全部消息；不按条数截断，是否放得下由回答前的窗口检查决定。
-func LoadConversation(ctx context.Context, op OperationContext, conversationID, turnID string) (Conversation, error) {
+func LoadConversation(ctx context.Context, op OperationContext, conversationID, turnID, guideVersion string) (Conversation, error) {
 	tx, err := qaruntime.BeginRead(ctx, op)
 	if err != nil {
 		return Conversation{}, err
@@ -99,6 +99,7 @@ func LoadConversation(ctx context.Context, op OperationContext, conversationID, 
 	}
 	english.Close()
 	tx.Close()
+	conversation.matchGuide(guideVersion)
 	if err := conversation.validateAgentSources(ctx, op); err != nil {
 		return Conversation{}, err
 	}

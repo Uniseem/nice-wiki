@@ -145,7 +145,13 @@ func documentStates(ctx context.Context, op OperationContext, filter string) ([]
 		if languages, err = queryStrings(ctx, tx, `SELECT language_tag FROM languages WHERE enabled=1 AND default_language=0 AND data_epoch=? ORDER BY language_tag`, op.DataEpoch); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT json_extract(publication_ref,'$.documentId'),json_extract(publication_ref,'$.publishedRevisionId'),target_language,state FROM translation_manifests WHERE data_epoch=?`, op.DataEpoch)
+		rows, err := tx.QueryContext(ctx, `
+			SELECT json_extract(m.publication_ref,'$.documentId'),
+			       json_extract(m.publication_ref,'$.publishedRevisionId'),
+			       m.target_language, m.state,
+			       EXISTS(SELECT 1 FROM translation_units u
+			              WHERE u.translation_id=m.translation_id AND u.data_epoch=m.data_epoch AND u.status='fallback')
+			FROM translation_manifests m WHERE m.data_epoch=?`, op.DataEpoch)
 		if err != nil {
 			return language.StorageError(err)
 		}
@@ -153,14 +159,19 @@ func documentStates(ctx context.Context, op OperationContext, filter string) ([]
 		rank := map[string]int{"retrying": 1, "translating": 2, "translated": 3}
 		for rows.Next() {
 			var document, revision, tag, state string
-			if err = rows.Scan(&document, &revision, &tag, &state); err != nil {
+			var needsRetry bool
+			if err = rows.Scan(&document, &revision, &tag, &state, &needsRetry); err != nil {
 				return language.StorageError(err)
 			}
 			status := ""
 			switch state {
 			case "ready", "review", "stale":
-				status = "translated"
-				completed[document+"\x00"+tag] = true
+				if needsRetry {
+					status = "retrying"
+				} else {
+					status = "translated"
+					completed[document+"\x00"+tag] = true
+				}
 			case "queued", "running":
 				status = "translating"
 			case "failed", "cancelled":

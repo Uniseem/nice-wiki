@@ -42,7 +42,7 @@ const (
 // running 保证同一时间只跑一次重算（定时和手动触发不叠加）。
 var running sync.Mutex
 
-// ReadSiteOverview 返回最近生成的全站概括；没生成过时为空字符串。
+// ReadSiteOverview 返回与当前公开目录一致的全站概括。
 func ReadSiteOverview(ctx context.Context, op OperationContext, input ReadSiteOverviewInput) (ReadSiteOverviewResult, error) {
 	if op.Actor.Kind != "service" || op.CallerService != "qa" {
 		return ReadSiteOverviewResult{}, platform.NewError(platform.CodeForbidden, false, "全站概括只给问答服务读取")
@@ -51,7 +51,7 @@ func ReadSiteOverview(ctx context.Context, op OperationContext, input ReadSiteOv
 	if err != nil {
 		return ReadSiteOverviewResult{}, err
 	}
-	text, english, updated, err := Read(ctx, op, runtime.DB)
+	text, english, updated, err := readCurrent(ctx, op, runtime)
 	if err != nil {
 		return ReadSiteOverviewResult{}, err
 	}
@@ -62,18 +62,32 @@ func ReadSiteOverview(ctx context.Context, op OperationContext, input ReadSiteOv
 	return result, nil
 }
 
-// Read 读本站当前代次的全站概括、它的英文版和生成时间。
-func Read(ctx context.Context, op OperationContext, db *sql.DB) (string, string, time.Time, error) {
-	var text, english, updated string
-	err := db.QueryRowContext(ctx, `SELECT overview,overview_en,updated_at FROM site_overview WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch).Scan(&text, &english, &updated)
+func readCurrent(ctx context.Context, op OperationContext, runtime indexer.Runtime) (string, string, time.Time, error) {
+	var text, english, updated, sourceHash string
+	err := runtime.DB.QueryRowContext(ctx, `SELECT overview,overview_en,updated_at,source_tree_hash FROM site_overview WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch).Scan(&text, &english, &updated, &sourceHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", time.Time{}, nil
 	}
 	if err != nil {
 		return "", "", time.Time{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "全站概括不可读")
 	}
+	if sourceHash == "" {
+		return "", "", time.Time{}, nil
+	}
+	nodes, err := card.PublishedTree(ctx, op, runtime)
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	if sourceHash != publicTreeHash(nodes) {
+		return "", "", time.Time{}, nil
+	}
 	at, _ := time.Parse(time.RFC3339Nano, updated)
 	return text, english, at, nil
+}
+
+func publicTreeHash(nodes []card.TreeNode) string {
+	raw, _ := json.Marshal(nodes)
+	return platform.HashBytes(raw)
 }
 
 // RefreshSiteOverview 让管理员立即重算：在后台进行，马上返回。
@@ -156,6 +170,7 @@ func Refresh(ctx context.Context, op OperationContext) error {
 	if err != nil {
 		return err
 	}
+	sourceHash := publicTreeHash(nodes)
 	children := map[string][]string{}
 	titles := map[string]string{}
 	var roots []string
@@ -260,7 +275,7 @@ func Refresh(ctx context.Context, op OperationContext) error {
 	_ = runtime.DB.QueryRowContext(ctx, `SELECT input_hash FROM site_overview WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch).Scan(&previousHash)
 	now := platform.Now()
 	if previousHash == hash {
-		_, err = runtime.DB.ExecContext(ctx, `UPDATE site_overview SET checked_at=? WHERE site_id=? AND data_epoch=?`, now, op.Actor.SiteID, op.DataEpoch)
+		_, err = runtime.DB.ExecContext(ctx, `UPDATE site_overview SET checked_at=?,source_tree_hash=? WHERE site_id=? AND data_epoch=?`, now, sourceHash, op.Actor.SiteID, op.DataEpoch)
 		return platform.NormalizeIOError(err, platform.CodeInternal, false, "全站概括保存失败")
 	}
 	overview, english := "", ""
@@ -274,8 +289,10 @@ func Refresh(ctx context.Context, op OperationContext) error {
 			english = overview
 		}
 	}
-	_, err = runtime.DB.ExecContext(ctx, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch) DO UPDATE SET input_hash=excluded.input_hash,overview=excluded.overview,overview_en=excluded.overview_en,updated_at=excluded.updated_at,checked_at=excluded.checked_at`,
-		op.Actor.SiteID, op.DataEpoch, hash, overview, english, now, now)
+	_, err = runtime.DB.ExecContext(ctx, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at,source_tree_hash)
+		VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch) DO UPDATE SET
+		input_hash=excluded.input_hash,overview=excluded.overview,overview_en=excluded.overview_en,updated_at=excluded.updated_at,checked_at=excluded.checked_at,source_tree_hash=excluded.source_tree_hash`,
+		op.Actor.SiteID, op.DataEpoch, hash, overview, english, now, now, sourceHash)
 	return platform.NormalizeIOError(err, platform.CodeInternal, false, "全站概括保存失败")
 }
 
