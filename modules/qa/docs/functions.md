@@ -3937,7 +3937,7 @@ func ModelText(outcome InvokeModelResult)(string,error)
 
 - 级别：约束
 - 文件：`modules/qa/internal/turn/execute.go`
-- 作用：主Agent直接查阅与回答，投影逐次活动，按需上报滥用信号，不查写答案缓存或调用前置判定模型
+- 作用：主Agent沿 PageIndex 章节树查阅与回答，投影逐次活动，按需上报滥用信号并支持可选精确缓存
 
 ```go
 func ExecuteTurn(ctx context.Context, op OperationContext, turnID, currentDocument string)
@@ -3960,7 +3960,7 @@ func ExecuteTurn(ctx context.Context, op OperationContext, turnID, currentDocume
 
 1. 校验原准入和轮次归属，续租并贯穿取消。
 2. 加载历史时复核公开来源版本，读取有效原生检查点及其后的消息；预读当前页和站点导航。
-3. 交由独立 ZCode AgentRuntime 使用模型默认窗口，自主以英文关键词进行嵌入混合检索并继续查阅相关正文；接近窗口上限时由原生机制压缩。
+3. 缓存开启时查找相同访客及上下文的首轮答案，校验原引用后直接完成；未命中则由 ZCode AgentRuntime 自主沿站点目录和 PageIndex 章节查阅正文，必要时作关键词检索；接近窗口上限时由原生机制压缩。
 4. 模型调用仍由问答服务经模型网关执行，工具继续在本域核对公开权限与发布版本；不应用旧固定上下文、轮数或工具次数限制。
 5. 保存本轮原始工具消息及最新原生检查点，校验最终引用并完成问答、释放准入；失败不重新派发原模型调用。
 

@@ -153,6 +153,28 @@ func TestSearchWindowKeepsWholeSources(t *testing.T) {
 	}
 }
 
+func TestPageIndexOutlinePreservesBranchesAndOffsets(t *testing.T) {
+	body := []byte(`{"type":"doc","content":[
+		{"type":"heading","attrs":{"blockId":"root","level":2},"content":[{"type":"text","text":"基本设置"}]},
+		{"type":"heading","attrs":{"blockId":"child","level":4},"content":[{"type":"text","text":"权限"}]},
+		{"type":"paragraph","attrs":{"blockId":"details"},"content":[{"type":"text","text":"需要管理员权限。"}]},
+		{"type":"heading","attrs":{"blockId":"other","level":2},"content":[{"type":"text","text":"进阶设置"}]}]}`)
+	document := qaruntime.PublishedDocument{Body: body}
+	input := AgentToolInput{MaximumBytes: 4096}
+	root, citations, err := buildAgentDocumentPage(document, agentDocumentArguments{OutlineOnly: true}, input)
+	if err != nil || len(root.Outline) != 2 || len(citations) != 0 {
+		t.Fatalf("根层章节或导航引用不正确：%+v，%v", root.Outline, err)
+	}
+	first, second := root.Outline[0], root.Outline[1]
+	if !first.HasChildren || first.EndOffset != second.Offset || second.EndOffset != root.Total {
+		t.Fatalf("章节范围没有在同级标题处结束：%+v", root.Outline)
+	}
+	child, _, err := buildAgentDocumentPage(document, agentDocumentArguments{OutlineOnly: true, BranchOffset: &first.Offset}, input)
+	if err != nil || len(child.Outline) != 1 || child.Outline[0].EndOffset != second.Offset || child.Outline[0].Preview != "需要管理员权限。" {
+		t.Fatalf("子章节或预览不正确：%+v，%v", child.Outline, err)
+	}
+}
+
 func TestOnlyCompleteAllowedMarkersCountAsCitations(t *testing.T) {
 	id := "citation." + strings.Repeat("a", 64)
 	unknown := "citation." + strings.Repeat("b", 64)

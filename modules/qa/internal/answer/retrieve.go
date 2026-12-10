@@ -15,7 +15,8 @@ type RetrieveEvidenceInput struct {
 	Embedding  *qaruntime.QueryEmbedding `json:"embedding,omitempty"`
 	Language   string                    `json:"language"`
 	// SkipRerank 为真时知识检索不调用重排模型（访客全文搜索），按关键词与向量融合后的排名选材。
-	SkipRerank bool `json:"skipRerank,omitempty"`
+	SkipRerank  bool `json:"skipRerank,omitempty"`
+	LexicalOnly bool `json:"-"`
 	// Select 是材料筛选：给出候选片段，返回要保留的片段 ID；nil 表示原样使用。
 	Select func([]EvidenceCandidate) []string `json:"-"`
 }
@@ -56,7 +57,7 @@ func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEv
 		return RetrieveEvidenceResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "知识证据权威未装配")
 	}
 	embedding := input.Embedding
-	if embedding == nil {
+	if embedding == nil && !input.LexicalOnly {
 		created, err := AcquireQueryEmbedding(ctx, op, AcquireQueryEmbeddingInput{CanonicalQuestion: input.Normalized, Space: input.Policy.RetrievalSpace})
 		if err != nil {
 			return RetrieveEvidenceResult{}, err
@@ -64,7 +65,10 @@ func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEv
 		embedding = &created.Embedding
 	}
 	search := func() ([]evidenceChunk, bool, string, error) {
-		request := map[string]any{"query": input.Normalized, "language": runtime.BaseLanguage, "space": input.Policy.RetrievalSpace, "maximumTokens": min(4096, input.Policy.MaximumContextTokens), "lexicalOnly": false, "embedding": embedding}
+		request := map[string]any{"query": input.Normalized, "language": runtime.BaseLanguage, "space": input.Policy.RetrievalSpace, "maximumTokens": min(4096, input.Policy.MaximumContextTokens), "lexicalOnly": input.LexicalOnly}
+		if embedding != nil {
+			request["embedding"] = embedding
+		}
 		if permit := runtime.Permit(); permit != nil {
 			request["admissionPermit"] = permit
 		}

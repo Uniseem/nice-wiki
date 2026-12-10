@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -84,6 +85,17 @@ func prepareVisitorQA(ctx context.Context, op OperationContext, runtime *ProxyRu
 		expires = deadline
 	}
 	auth := platform.AuthContext{Kind: "visitor", SubjectID: subject, SiteID: runtime.SiteID, ExpiresAt: platform.Timestamp(expires.Format(time.RFC3339Nano)), Grants: []string{}}
+	if os.Getenv("NW_QA_ANSWER_CACHE") == "1" && route.Definition.Owner == "qa" && route.Definition.UpstreamOperationID == "startTurn" {
+		// 匿名准入主体可能由同一网络共享；缓存另绑定经入口验签的浏览器标识。
+		visitorID, err := analyticsVisitor(runtime)
+		if err != nil {
+			return nil, InternalProof{}, op, err
+		}
+		auth.SessionID, err = serviceauth.PrivateOperationDigest(runtime.DelegationKey, "portal.qa-answer-cache.v1", []byte(runtime.SiteID+":"+visitorID))
+		if err != nil {
+			return nil, InternalProof{}, op, err
+		}
+	}
 	op.Actor = auth
 	proof, err := BuildInternalProof(WithPortalSigner(ctx, runtime.DelegationKey), op, BuildInternalProofInput{
 		Auth: auth, Route: route, RequestDigest: platform.HashBytes(body), ExpiresAt: auth.ExpiresAt,

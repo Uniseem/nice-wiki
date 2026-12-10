@@ -63,7 +63,7 @@ def reply_text(messages, last):
     return "（假回答）" + last[:200]
 
 def reply_agent(body):
-    """确定性的只读工具联调：浏览指南→读正文→按nextOffset续读→带引用回答。"""
+    """确定性的只读工具联调：浏览指南和章节树，读取正文后带引用回答。"""
     messages = body.get("messages", [])
     results = []
     for message in messages:
@@ -87,11 +87,19 @@ def reply_agent(body):
         elif "markdown" in last:
             ids = re.findall(r"文档ID：`([^`]+)`", last["markdown"])
             if ids:
-                name, arguments = "read_document", {"documentId": ids[0]}
+                name, arguments = "read_document", {"documentId": ids[0], "outlineOnly": True}
             elif last.get("nextGuideOffset") is not None:
                 arguments = {"guideOffset": last["nextGuideOffset"]}
             else:
                 return "（假回答）公开目录中没有正文。", []
+        elif "outline" in last:
+            name, arguments = "read_document", {"documentId": last["documentId"], "publishedRevisionId": last["publishedRevisionId"]}
+            if last["outline"]:
+                chapter = last["outline"][0]
+                if chapter.get("hasChildren"):
+                    arguments.update(outlineOnly=True, branchOffset=chapter["offset"])
+                else:
+                    arguments["offset"] = chapter["offset"]
         else:
             return "（假回答）工具未取得资料。", []
     return "", [{"id": "call-fake-" + uuid.uuid4().hex, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments, ensure_ascii=False)}}]

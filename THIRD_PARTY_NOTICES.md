@@ -66,3 +66,11 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 实际打包的运行依赖由 pnpm 锁定：diff 9.0.0（BSD-3-Clause）、ipaddr.js 1.9.1（MIT）、marked 16.4.2（MIT）、meriyah 7.4.0（ISC）、TypeScript 5.9.3（Apache-2.0）、unbash 4.0.1（ISC）、yaml 2.9.1（ISC）、zod-to-json-schema 3.25.2（ISC）、zod 3.25.76 与 4.6.5（MIT）。这些包通过 npm 工作区依赖打包，不复制修改源码。构建器使用 esbuild 0.25.12（MIT）。`pnpm build:agent` 按真实打包清单收集各包的完整 LICENSE、NOTICE 和 TypeScript 第三方声明，随 `agent-dist/licenses`、运行文件及镜像一起分发；不以此处的许可名称替代原文。
 
 上游另包含两处派生源码：`core/src/tool/handlers/generated/bash-command-registry.ts` 来自 Fig autocomplete 2.692.3 的生成数据（原始仓库 MIT、npm 元数据 ISC，Copyright (c) 2021 Hercules Labs Inc. (Fig)），保留 [Fig 原始 MIT](docs/licenses/Fig-autocomplete-MIT.txt)；`shared/src/zcode-protocol-v4/wire-codec.ts` 源于 Visual Studio Code IPC/common 工具（MIT，Copyright (c) Microsoft Corporation），保留 [VS Code 原始 MIT](docs/licenses/VSCode-MIT.txt)。原许可文本取自 ZCode 对应源码快照的第三方声明，亦随原生服务分发。
+
+## PageIndex 0.8.9
+
+问答服务的文章章节树移植了 [PageIndex 0.8.9 的 Markdown 章节建树函数](https://github.com/VectifyAI/PageIndex/blob/v0.8.9/pageindex/page_index_md.py)，以 Wiki 发布正文的字符偏移替代 Markdown 行号，供 Agent 逐层浏览并定位正文。Copyright (c) 2025 Vectify AI，MIT。见 [PageIndex 原始许可](docs/licenses/PageIndex-MIT.txt)。
+
+## Otter v2.4.0
+
+问答服务通过 Go 模块依赖使用 [Otter v2.4.0](https://github.com/maypok86/otter/tree/v2.4.0) 管理内存缓存的容量和过期时间。Copyright (c) 2025 Alexey Mayshev and contributors，Apache-2.0。见 [Otter 原始许可](docs/licenses/Otter-Apache-2.0.txt)。

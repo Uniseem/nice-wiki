@@ -79,6 +79,7 @@ func (p *turnProgress) tool(ctx context.Context, call platform.GatewayToolCall, 
 		Query          string `json:"query"`
 		RootDocumentID string `json:"rootDocumentId"`
 		Offset         int    `json:"offset"`
+		OutlineOnly    bool   `json:"outlineOnly"`
 	}
 	_ = json.Unmarshal([]byte(call.Arguments), &arguments)
 	switch call.Name {
@@ -97,9 +98,13 @@ func (p *turnProgress) tool(ctx context.Context, call platform.GatewayToolCall, 
 		}
 	case "read_document":
 		value.Title = "阅读文档"
-		value.Offset = &arguments.Offset
-		if arguments.Offset > 0 {
+		if arguments.OutlineOnly {
+			value.Title = "浏览文章章节"
+		} else if arguments.Offset > 0 {
+			value.Offset = &arguments.Offset
 			value.Title = "继续阅读"
+		} else {
+			value.Offset = &arguments.Offset
 		}
 	}
 	if result != nil {

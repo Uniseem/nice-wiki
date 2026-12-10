@@ -127,7 +127,7 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 		profile = routed
 	}
 	budget := materialBudget(ctx, op, resolved.Policy, task)
-	// 当前页先按窗口预读，模型可按nextOffset续读；标题给前置改写，把“这里”写明成具体文档。
+	// 预读当前页，模型可按 nextOffset 续读。
 	page := answer.RetrieveEvidenceResult{Citations: []gen.Citation{}, EvidenceText: "[]"}
 	if currentDocument != "" {
 		step(gen.Page, gen.AnswerStepStatusRunning, "阅读当前页面", "", nil)
@@ -139,10 +139,9 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 			step(gen.Page, gen.AnswerStepStatusSkipped, "阅读当前页面", "", nil)
 		}
 	}
-	// 主Agent直接结合对话和当前页处理原问题，不再经过前置改写或共享答案缓存。
 	overview, _ := qaruntime.ReadSiteOverview(ctx, op)
 	// 全站导航预载一次；模型随后自行选择搜索、分区指南和正文读取。
-	guide := ""
+	guide, guideVersion := "", ""
 	step(gen.Search, gen.AnswerStepStatusRunning, "阅读全站指南", "", nil)
 	guideBytes := 16000
 	if window, windowErr := qaruntime.ResolveTaskWindow(ctx, op, task); windowErr == nil && window > 0 {
@@ -150,13 +149,24 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	}
 	read, guideErr := answer.ReadAgentGuide(ctx, op, "", 0, guideBytes)
 	if guideErr == nil {
-		guide = read.Content
+		guide, guideVersion = read.Content, read.Version
 		step(gen.Search, gen.AnswerStepStatusDone, "阅读全站指南", "", []string{read.Title})
 	} else {
 		step(gen.Search, gen.AnswerStepStatusSkipped, "阅读全站指南", "", nil)
 	}
 	if _, err := takeState(ctx, op, turnID, lease, "generating"); err != nil {
 		return err
+	}
+	cacheKey := ""
+	if runtime.AnswerCache != nil && record.Operation.Actor.SessionID != "" && len(conversation.Messages) == 0 && conversation.SummaryUntil == 0 && guideVersion != "" && (currentDocument == "" || len(page.Citations) > 0) {
+		cacheKey = answerCacheKey(record, currentDocument, resolved.ContextHash, guideVersion, profile, overview.Text)
+		if source, ok := runtime.AnswerCache.GetIfPresent(cacheKey); ok {
+			hit, err := reuseCachedAnswer(ctx, op, record, source, lease)
+			if err != nil || hit {
+				return err
+			}
+			runtime.AnswerCache.Invalidate(cacheKey)
+		}
 	}
 	prompt, err := answerPrompt(ctx, op, record, resolved, answer.Materials{Overview: overview.Text, Page: page.EvidenceText, Evidence: "[]", Agent: true, Guide: guide}, conversation, task)
 	if err != nil {
@@ -205,12 +215,6 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	if err := saveAgentCounters(ctx, op, turnID, lease, generated.Rounds, generated.ToolCalls); err != nil {
 		return err
 	}
-	for _, citation := range citations {
-		c := citation
-		if _, err := stream.AppendAnswerEvent(ctx, op, stream.AppendAnswerEventInput{TurnID: turnID, LeaseID: lease, Event: gen.AnswerEvent{Event: gen.AnswerEventEvent("citation"), Citation: &c}}); err != nil {
-			return err
-		}
-	}
 	step(gen.Answer, gen.AnswerStepStatusDone, "整理引用", "", nil)
 	kind := "answered"
 	if len(citations) == 0 {
@@ -218,6 +222,9 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	}
 	if _, err = CompleteTurn(ctx, op, CompleteTurnInput{TurnID: turnID, Answer: text, Citations: citations, LeaseID: lease, AnswerKind: kind, TokenCount: len(text)/4 + 1}); err != nil {
 		return err
+	}
+	if cacheKey != "" && len(citations) > 0 {
+		runtime.AnswerCache.Set(cacheKey, turnID)
 	}
 	return nil
 }
