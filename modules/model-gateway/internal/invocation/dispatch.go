@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math/rand/v2"
 	"nice-wiki/libs/platform"
 	"nice-wiki/modules/model-gateway/internal/catalog"
 	"nice-wiki/modules/model-gateway/internal/concurrency"
@@ -51,7 +53,11 @@ func DispatchInvocation(ctx context.Context, op OperationContext, input Dispatch
 	if err := ValidateInputModel(record.Request, attempt.Model, string(attempt.Provider.Adapter)); err != nil {
 		return failure(err)
 	}
-	slot, err := concurrency.AcquireProviderSlot(ctx, op, concurrency.AcquireProviderSlotInput{ProviderID: attempt.Provider.ProviderId, InvocationID: input.InvocationID, LeaseSeconds: 30})
+	slotInput := concurrency.AcquireProviderSlotInput{ProviderID: attempt.Provider.ProviderId, InvocationID: input.InvocationID, LeaseSeconds: 30}
+	wait, stopWaiting := context.WithDeadline(ctx, record.Invocation.Deadline)
+	canWait := attempt.Provider.ConcurrencyLimit > 0 && (record.Probe != nil || record.Profile.Concurrency > 0)
+	slot, err := waitProviderSlot(wait, op, slotInput, canWait)
+	stopWaiting()
 	if err != nil {
 		return failure(err)
 	}
@@ -200,6 +206,23 @@ func DispatchInvocation(ctx context.Context, op OperationContext, input Dispatch
 		return DispatchInvocationResult{}, err
 	}
 	return DispatchInvocationResult{Invocation: current.Invocation, Outcome: outcome, FailureCode: code}, nil
+}
+
+func waitProviderSlot(ctx context.Context, op OperationContext, input concurrency.AcquireProviderSlotInput, canWait bool) (concurrency.AcquireProviderSlotResult, error) {
+	for {
+		slot, err := concurrency.AcquireProviderSlot(ctx, op, input)
+		var problem *platform.Error
+		if !canWait || !errors.As(err, &problem) || problem.Code != platform.CodeRateLimited {
+			return slot, err
+		}
+		timer := time.NewTimer(time.Duration(200+rand.IntN(300)) * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return slot, platform.NormalizeIOError(ctx.Err(), platform.CodeDeadlineExceeded, false, "等待模型并发槽位超时")
+		case <-timer.C:
+		}
+	}
 }
 func ReadAttemptEvidence(tx *gatewayruntime.ExecutionTransaction, id string) (provider.ProviderOutcome, error) {
 	var raw []byte

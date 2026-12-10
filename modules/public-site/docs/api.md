@@ -18,13 +18,13 @@
 | POST `/v1/preview/tokens` | `issuePreviewToken` | `public-site.IssuePreviewToken` | `content.preview` | `IssuePreviewTokenRequestBody` → 200 `IssuePreviewTokenResult` | 签发草稿预览授权 | `FORBIDDEN`、`NOT_FOUND` |
 | GET `/v1/preview/{token}` | `handlePreview` | `public-site.HandlePreview` | `content.preview` | `—` → 200 `string` | 预览 HTTP 入口 | `STALE_RESULT`、`FORBIDDEN`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/` | `handleRootRedirect` | `public-site.HandleRootRedirect` | `anonymous` | `—` → — | 根语言选择HTTP | `HTTP 302` |
-| GET `/{locale}/` | `handleHome` | `public-site.HandleHome` | `anonymous` | `—` → 200 `string` | 站点首页 | `VALIDATION`、`DEPENDENCY_UNAVAILABLE` |
+| GET `/{locale}/` | `handleHome` | `public-site.HandleHome` | `anonymous` | `—` → 200 `string` | 站点首页 | `HTTP 302`、`VALIDATION`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/{locale}/{slug}` | `handlePage` | `public-site.HandlePage` | `anonymous` | `—` → 200 `string` | 页面 HTTP 入口 | `VALIDATION`、`NOT_FOUND`、`DEPENDENCY_UNAVAILABLE`、`HTTP 304`、`HTTP 301`、`HTTP 410` |
 | GET `/{locale}/{slug}.md` | `handleMarkdown` | `public-site.HandleMarkdown` | `anonymous` | `—` → 200 `string` | 导出公开 Markdown | `NOT_FOUND`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/{locale}/navigation` | `handleNavigation` | `public-site.HandleNavigation` | `anonymous` | `—` → 200 `HandleNavigationResult` | 公开导航 HTTP | `DEPENDENCY_UNAVAILABLE`、`VALIDATION` |
 | GET `/{locale}/llms.txt` | `handleLLMsIndex` | `public-site.HandleLLMsIndex` | `anonymous` | `—` → 200 `string` | llms.txt HTTP | `VALIDATION`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/{locale}/llms-full.txt` | `handleLLMsFull` | `public-site.HandleLLMsFull` | `anonymous` | `—` → 200 `string` | 输出合并正文或分片索引 | `DEPENDENCY_UNAVAILABLE`、`VERSION_MISMATCH` |
-| GET `/{locale}/ask` | `handleAskShell` | `public-site.HandleAskShell` | `anonymous` | `—` → 200 `HandleAskShellResult` | 独立问答页面外壳 | `DEPENDENCY_UNAVAILABLE` |
+| GET `/{locale}/ask` | `handleAskShell` | `public-site.HandleAskShell` | `anonymous` | `—` → 200 `string` | 独立问答页面外壳 | `HTTP 302`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/{locale}/sitemap.xml` | `handleLanguageSitemap` | `public-site.HandleLanguageSitemap` | `anonymous` | `—` → 200 `string` | 每语言sitemap | `DEPENDENCY_UNAVAILABLE` |
 | POST `/v1/barriers` | `acquireBarrier` | `public-site.EnterBarrier` | `service` | `BarrierRequest` → 200 `BarrierStatus` | 公开渲染域进入安全屏障 | `DEADLINE_EXCEEDED` |
 | POST `/v1/barriers/{barrierId}:release` | `releaseBarrier` | `public-site.ReleaseBarrier` | `service` | `ReleaseBarrierRequestBody` → 200 `ReleaseBarrierResult` | 释放公开渲染维护 | `LOCKED` |

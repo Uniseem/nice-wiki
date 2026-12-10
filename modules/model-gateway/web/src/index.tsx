@@ -36,29 +36,113 @@ const tokenizers = [
 const tierCapability: Record<string, string> = { fast: 'chat', accurate: 'chat', vision: 'vision', embedding: 'embedding', rerank: 'rerank' };
 const idPattern = '[A-Za-z0-9._:-]+';
 
+const sharedTextProfiles = [
+  ['qa', 'accurate'], ['admin-probe', 'accurate'], ['background', 'accurate'], ['background', 'fast'],
+] as const;
+const modelGroups = [
+  { label: t('翻译模型'), detail: t('提问、文档和界面翻译'), ids: ['qa.translate-question', 'localization.document', 'localization.ui', 'localization.review'] },
+  { label: t('问答模型'), ids: ['qa.answer'] },
+  { label: t('索引模型'), detail: t('文档卡片、层级摘要和检索片段背景'), ids: ['knowledge.context', 'knowledge.summary'] },
+];
+const inherit = '@default';
+
+async function assignTask(catalog: Catalog, [taskId, tier]: [string, string, string], modelId?: string) {
+  const current = catalog.taskAssignments.find((item) => item.taskId === taskId);
+  if (current && current.overrideModelId === modelId) return;
+  const idempotencyKey = newKey();
+  await api(`/v1/task-assignments/${taskId}`, { method: 'PUT', idempotencyKey, body: {
+    expectedVersion: current?.version ?? 0, idempotencyKey,
+    assignment: { taskId, tier, version: (current?.version ?? 0) + 1, ...(modelId && { overrideModelId: modelId }) },
+  } });
+}
+
+function TextModelSettings({ catalog, loading, onChanged }: { catalog: Catalog; loading: boolean; onChanged: () => void }) {
+  const { busy, run } = useAction();
+  const options = catalog.models.filter((model) => model.enabled && model.capabilities.includes('chat') && catalog.providers.some((provider) => provider.providerId === model.providerId && provider.enabled && provider.credentialConfigured))
+    .map((model) => ({ value: model.modelId, label: model.providerModelVersion }));
+  if (!options.length) return null;
+  const profileSets = sharedTextProfiles.map(([costClass, tier]) => catalog.profiles.filter((profile) => profile.costClass === costClass && profile.tier === tier));
+  const primaryModels = new Set(profileSets.flatMap((profiles) => profiles.length ? profiles.map((profile) => profile.orderedModelIds[0]) : [undefined]));
+  const defaultModel = primaryModels.size === 1 ? [...primaryModels][0] ?? '' : '';
+  const save = (action: () => Promise<void>) => run(async () => {
+    try { await action(); }
+    finally { onChanged(); }
+  }, t('模型设置已保存'));
+
+  const setDefault = (modelId: string) => save(async () => {
+    for (const [index, [costClass, tier]] of sharedTextProfiles.entries()) {
+      const matching = profileSets[index];
+      for (const previous of matching.length ? matching : [undefined]) {
+        if (previous?.orderedModelIds[0] === modelId) continue;
+        const profileId = previous?.profileId ?? `${costClass}-${tier}`;
+        const expectedVersion = previous?.version ?? 0;
+        const idempotencyKey = newKey();
+        await api(`/v1/admin/profiles/${encodeURIComponent(profileId)}`, { method: 'PUT', idempotencyKey, body: {
+          expectedVersion, idempotencyKey, profile: {
+            profileId, costClass, tier, version: expectedVersion + 1, concurrency: previous?.concurrency ?? 16,
+            orderedModelIds: [modelId, ...(previous?.orderedModelIds.slice(1) ?? []).filter((id) => id !== modelId)],
+            maximumCost: previous?.maximumCost ?? { currency: 'USD', micros: 0 },
+            dailyLimitCost: previous?.dailyLimitCost ?? { currency: 'USD', micros: 0 },
+          },
+        } });
+      }
+    }
+    for (const task of tasks) {
+      if (modelGroups.some(({ ids }) => ids.includes(task[0])) && !catalog.taskAssignments.some((item) => item.taskId === task[0])) {
+        await assignTask(catalog, task);
+      }
+    }
+  });
+
+  return <section className="rounded-2xl border border-border bg-surface p-6">
+    <h2 className="text-lg font-semibold">{t('文本模型')}</h2>
+    <div className="mt-4 grid gap-5 sm:grid-cols-2">
+      <SelectInput className="sm:col-span-2" label={t('默认文本模型')} description={t('翻译、问答和索引默认共用这个模型。')} isDisabled={busy || loading} options={options} value={defaultModel} onChange={(value) => void setDefault(value)} />
+      {modelGroups.map(({ label, detail, ids }) => {
+        const overrides = new Set(ids.map((id) => catalog.taskAssignments.find((item) => item.taskId === id)?.overrideModelId ?? inherit));
+        const value = overrides.size === 1 ? [...overrides][0] : '';
+        return <SelectInput key={label} label={label} description={detail} isDisabled={busy || loading} value={value} options={[{ value: inherit, label: t('使用默认模型') }, ...options]}
+          onChange={(next) => void save(async () => {
+            for (const task of tasks.filter(([id]) => ids.includes(id))) await assignTask(catalog, task, next === inherit ? undefined : next);
+          })} />;
+      })}
+    </div>
+  </section>;
+}
+
 export default function ModelsPage() {
+  const [advanced, setAdvanced] = useState(false);
+  if (advanced) return <AdvancedModelsPage onBack={() => setAdvanced(false)} />;
+  return <ModelSettingsPage onAdvanced={() => setAdvanced(true)} />;
+}
+
+function ModelSettingsPage({ onAdvanced }: { onAdvanced: () => void }) {
   const catalog = useLoad((signal) => api<Catalog>('/v1/admin/catalog', { signal }), []);
-  const [configuring, setConfiguring] = useState(false);
+  const [dialog, setDialog] = useState<'quick' | 'models' | 'manual-model' | null>(null);
   if (catalog.error && !catalog.data) return <ErrorBlock error={catalog.error} onRetry={catalog.reload} />;
   if (!catalog.data) return <LoadingBlock lines={4} />;
   const provider = catalog.data.providers.find((item) => item.providerId === 'openrouter');
   const ready = !!provider?.enabled && provider.credentialConfigured;
   return <div className="flex flex-col gap-6">
-    <PageHeader title={t('模型接入')} description={t('使用 OpenRouter 一键配置问答、翻译和知识索引。')} />
+    <PageHeader title={t('模型接入')} description={t('使用 OpenRouter 一键配置问答、翻译和知识索引。')} actions={<Button variant="secondary" onPress={onAdvanced}>{t('高级设置')}</Button>} />
     <section className="rounded-2xl border border-border bg-surface p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">OpenRouter</h2><p className="mt-2 text-sm text-muted">{t('快速、准确和视觉使用 DeepSeek Flash，语义检索使用嵌入模型。')}</p></div><Chip color={ready ? 'success' : 'default'} variant="soft">{ready ? t('已配置') : t('未配置')}</Chip></div>
-      <div className="mt-6 flex flex-wrap items-center gap-3"><Button onPress={() => setConfiguring(true)}><Thunderbolt />{t('OpenRouter 一键配置')}</Button><a className="text-sm text-accent hover:underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">{t('获取 API 密钥')}</a></div>
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">OpenRouter</h2><p className="mt-2 text-sm text-muted">{t('首次配置使用 DeepSeek Flash 作为默认文本模型。')}</p></div><Chip color={ready ? 'success' : 'default'} variant="soft">{ready ? t('已配置') : t('未配置')}</Chip></div>
+      <div className="mt-6 flex flex-wrap items-center gap-3"><Button onPress={() => setDialog('quick')}><Thunderbolt />{t('OpenRouter 一键配置')}</Button>{catalog.data.providers.some((item) => item.credentialConfigured) && <Button variant="secondary" onPress={() => setDialog('models')}><Plus />{t('添加模型')}</Button>}<a className="text-sm text-accent hover:underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">{t('获取 API 密钥')}</a></div>
     </section>
-    {configuring && <OpenRouterSetupDialog onClose={() => setConfiguring(false)} onDone={() => { catalog.reload(); }} />}
+    <TextModelSettings catalog={catalog.data} loading={catalog.loading} onChanged={catalog.reload} />
+    {dialog === 'quick' && <OpenRouterSetupDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); catalog.reload(); }} />}
+    {dialog === 'models' && <AddModelsDialog providers={catalog.data.providers} models={catalog.data.models} onChanged={catalog.reload} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); }} onManual={() => setDialog('manual-model')} />}
+    {dialog === 'manual-model' && <ModelDialog providers={catalog.data.providers} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); }} />}
   </div>;
 }
 
-// 高级接入界面暂不开放；保留既有配置与历史调用所需的数据结构。
-function AdvancedModelsPage() {
+function AdvancedModelsPage({ onBack }: { onBack: () => void }) {
   const catalog = useLoad((signal) => api<Catalog>('/v1/admin/catalog', { signal }), []);
   const [tab, setTab] = useState('providers');
   const [dialog, setDialog] = useState<'quick' | 'provider' | 'models' | 'manual-model' | Profile | 'profile' | null>(null);
   const [modelsProvider, setModelsProvider] = useState<string | undefined>();
+  const [providerSettings, setProviderSettings] = useState<Provider | null>(null);
+  const [modelSettings, setModelSettings] = useState<Model | null>(null);
   const { busy, run } = useAction();
 
   const saveSecret = async (provider: Provider) => {
@@ -87,10 +171,7 @@ function AdvancedModelsPage() {
   }, model.enabled ? t('模型已停用，档位里不会再选它') : t('模型已启用'));
 
   const assign = (task: [string, string, string], modelId: string) => run(async () => {
-    const [taskId, tier] = task;
-    const existing = catalog.data!.taskAssignments.find((item) => item.taskId === taskId);
-    const idempotencyKey = newKey();
-    await api(`/v1/task-assignments/${taskId}`, { method: 'PUT', idempotencyKey, body: { expectedVersion: existing?.version ?? 0, idempotencyKey, assignment: { taskId, tier, version: (existing?.version ?? 0) + 1, ...(modelId ? { overrideModelId: modelId } : {}) } } });
+    await assignTask(catalog.data!, task, modelId || undefined);
     catalog.reload();
   }, t('任务分配已保存'));
 
@@ -102,9 +183,8 @@ function AdvancedModelsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title={t('模型接入')}
-        description={t('配置供应方、密钥、模型、档位和任务分配。这里只做配置，不调用模型。')}
-        actions={c && <Button onPress={() => setDialog('quick')}><Thunderbolt />{t('OpenRouter 一键配置')}</Button>}
+        title={t('高级设置')}
+        actions={<Button variant="secondary" onPress={onBack}>{t('文本模型')}</Button>}
       />
       {!c ? <LoadingBlock lines={6} /> : (
         <>
@@ -126,14 +206,16 @@ function AdvancedModelsPage() {
             </Tabs.ListContainer>
             <Tabs.Panel id="providers">
               <Section action={<Button variant="secondary" onPress={() => setDialog('provider')}><Plus />{t('接入供应方')}</Button>} hint={t('从 models.dev 目录里选供应方，只需填密钥；同一个供应方的对话和向量模型共用一个接入。')}>
-                <DataTable label={t('供应方')} columns={[t('名称'), t('协议'), t('地址'), t('密钥'), t('状态'), '']} empty={t('还没有供应方。先添加一个，再设置密钥。')} rows={c.providers.map((provider) => [
+                <DataTable label={t('供应方')} columns={[t('名称'), t('协议'), t('地址'), t('密钥'), t('并发'), t('状态'), '']} empty={t('还没有供应方。先添加一个，再设置密钥。')} rows={c.providers.map((provider) => [
                   provider.providerId,
                   <span><span className="block font-medium">{provider.displayName}</span><Mono>{provider.providerId}</Mono></span>,
                   protocolLabels[provider.adapter] ?? provider.adapter,
                   <span className="break-all text-sm text-muted">{provider.baseUrl}</span>,
                   provider.credentialConfigured ? <Chip color="success" size="sm" variant="soft">{t('已配置 · v{0}', provider.credentialVersion)}</Chip> : <Chip color="warning" size="sm" variant="soft">{t('未配置')}</Chip>,
+                  <span className="tabular-nums">{provider.concurrencyLimit}</span>,
                   <Chip color={provider.enabled ? 'success' : 'default'} size="sm" variant="soft">{provider.enabled ? t('启用') : t('停用')}</Chip>,
                   <span className="inline-flex gap-2">
+                    <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => setProviderSettings(provider)}>{t('编辑')}</Button>
                     <Button isDisabled={busy} size="sm" variant="secondary" onPress={() => saveSecret(provider)}><KeyIcon />{provider.credentialConfigured ? t('轮换') : t('设置密钥')}</Button>
                     {!provider.extraHeaderNames.length && <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => void toggleProvider(provider)}>{provider.enabled ? t('停用') : t('启用')}</Button>}
                   </span>,
@@ -149,18 +231,19 @@ function AdvancedModelsPage() {
                   <span className="flex flex-wrap gap-1">{model.capabilities.map((cap) => <Chip key={cap} size="sm" variant="soft">{capabilities.find((item) => item.value === cap)?.label ?? extraCapabilityLabels[cap] ?? cap}</Chip>)}</span>,
                   <span className="tabular-nums">{model.maxInputTokens.toLocaleString()} / {model.maxOutputTokens.toLocaleString()}</span>,
                   <Chip color={model.enabled ? 'success' : 'default'} size="sm" variant="soft">{model.enabled ? t('启用') : t('停用')}</Chip>,
-                  <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => void toggleModel(model)}>{model.enabled ? t('停用') : t('启用')}</Button>,
+                  <span className="inline-flex gap-2"><Button size="sm" variant="tertiary" onPress={() => setModelSettings(model)}>{t('编辑')}</Button><Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => void toggleModel(model)}>{model.enabled ? t('停用') : t('启用')}</Button></span>,
                 ])} />
               </Section>
             </Tabs.Panel>
             <Tabs.Panel id="profiles">
               <Section action={<Button isDisabled={!c.models.length} variant="secondary" onPress={() => setDialog('profile')}><Plus />{t('新建档位')}</Button>} hint={t('档位把模型按“快速/准确/视觉/向量/重排”分级并区分用途（访客问答或后台任务）；同一档位里排第一的模型为主，其余是备用。')}>
-                <DataTable label={t('档位')} columns={[t('档位'), t('用途'), t('级别'), t('模型（按顺序）'), '']} empty={t('还没有档位。可以点右上角一键生成。')} rows={c.profiles.map((profile) => [
+                <DataTable label={t('档位')} columns={[t('档位'), t('用途'), t('级别'), t('模型（按顺序）'), t('并发'), '']} empty={t('还没有档位。可以点右上角一键生成。')} rows={c.profiles.map((profile) => [
                   profile.profileId,
                   <Mono>{profile.profileId}</Mono>,
                   costClasses[profile.costClass] ?? profile.costClass,
                   <Chip size="sm" variant="soft">{tiers[profile.tier] ?? profile.tier}</Chip>,
                   <span className="text-sm">{profile.orderedModelIds.map(modelName).join(' → ')}</span>,
+                  <span className="tabular-nums">{profile.concurrency}</span>,
                   <Button size="sm" variant="tertiary" onPress={() => setDialog(profile)}>{t('编辑')}</Button>,
                 ])} />
               </Section>
@@ -185,6 +268,8 @@ function AdvancedModelsPage() {
         </>
       )}
       {dialog === 'quick' && <OpenRouterSetupDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); catalog.reload(); }} />}
+      {providerSettings && <ProviderSettingsDialog provider={providerSettings} onClose={() => setProviderSettings(null)} onSaved={() => { setProviderSettings(null); catalog.reload(); }} />}
+      {modelSettings && <ModelLimitsDialog model={modelSettings} onClose={() => setModelSettings(null)} onSaved={() => { setModelSettings(null); catalog.reload(); }} />}
       {dialog === 'provider' && c && <ConnectProviderDialog existing={c.providers} onClose={() => { setDialog(null); catalog.reload(); }} onConnected={(providerId) => { catalog.reload(); setModelsProvider(providerId); setDialog('models'); }} />}
       {dialog === 'models' && c && <AddModelsDialog initialProviderId={modelsProvider} models={c.models} providers={c.providers} onChanged={catalog.reload} onClose={() => setDialog(null)} onManual={() => setDialog('manual-model')} onSaved={() => { setDialog(null); catalog.reload(); setTab('models'); }} />}
       {dialog === 'manual-model' && c && <ModelDialog providers={c.providers} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); setTab('models'); }} />}
@@ -291,6 +376,60 @@ function ModelDialog({ providers, onClose, onSaved }: { providers: Provider[]; o
       )}
     </Dialog>
   );
+}
+
+function ProviderSettingsDialog({ provider, onClose, onSaved }: { provider: Provider; onClose: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState({
+    concurrencyLimit: provider.concurrencyLimit, connectTimeoutMs: provider.connectTimeoutMs,
+    requestTimeoutMs: provider.requestTimeoutMs, streamIdleTimeoutMs: provider.streamIdleTimeoutMs,
+  });
+  const { busy, run } = useAction();
+  const save = async () => {
+    const done = await run(async () => {
+      const { credentialConfigured: _configured, ...fields } = provider;
+      const idempotencyKey = newKey();
+      await api(`/v1/admin/providers/${encodeURIComponent(provider.providerId)}`, {
+        method: 'PUT', idempotencyKey, body: {
+          expectedVersion: provider.version, idempotencyKey, provider: {
+            ...fields, ...form, version: provider.version + 1, lastProbe: undefined, extraHeaderNames: [], extraHeaderSecretRefs: [],
+          },
+        },
+      });
+      return true;
+    }, t('模型设置已保存'));
+    if (done) onSaved();
+  };
+  return <Dialog busy={busy} submitLabel={t('保存')} title={provider.displayName} onClose={onClose} onSubmit={() => void save()}>
+    <FormGrid columns={2}>
+      <NumberInput label={t('并发')} minValue={0} value={form.concurrencyLimit} onChange={(concurrencyLimit) => setForm({ ...form, concurrencyLimit })} />
+      <NumberInput label={t('连接超时（毫秒）')} minValue={0} maxValue={10000} value={form.connectTimeoutMs} onChange={(connectTimeoutMs) => setForm({ ...form, connectTimeoutMs })} />
+      <NumberInput label={t('请求超时（毫秒）')} minValue={0} maxValue={180000} value={form.requestTimeoutMs} onChange={(requestTimeoutMs) => setForm({ ...form, requestTimeoutMs })} />
+      <NumberInput label={t('流式空闲超时（毫秒）')} minValue={0} value={form.streamIdleTimeoutMs} onChange={(streamIdleTimeoutMs) => setForm({ ...form, streamIdleTimeoutMs })} />
+    </FormGrid>
+  </Dialog>;
+}
+
+function ModelLimitsDialog({ model, onClose, onSaved }: { model: Model; onClose: () => void; onSaved: () => void }) {
+  const [maxInputTokens, setInput] = useState(model.maxInputTokens);
+  const [maxOutputTokens, setOutput] = useState(model.maxOutputTokens);
+  const { busy, run } = useAction();
+  const save = async () => {
+    const done = await run(async () => {
+      const idempotencyKey = newKey();
+      await api(`/v1/admin/models/${encodeURIComponent(model.modelId)}`, { method: 'PUT', idempotencyKey, body: {
+        expectedVersion: model.version, idempotencyKey,
+        model: { ...model, version: model.version + 1, maxInputTokens, maxOutputTokens, manualOverride: true },
+      } });
+      return true;
+    }, t('模型设置已保存'));
+    if (done) onSaved();
+  };
+  return <Dialog busy={busy} submitLabel={t('保存')} title={model.providerModelVersion} onClose={onClose} onSubmit={() => void save()}>
+    <FormGrid columns={2}>
+      <NumberInput label={t('上下文窗口（词元）')} minValue={1} value={maxInputTokens} onChange={setInput} />
+      <NumberInput label={t('最大输出（词元）')} minValue={0} value={maxOutputTokens} onChange={setOutput} />
+    </FormGrid>
+  </Dialog>;
 }
 
 function ProfileDialog({ models, profile, onClose, onSaved }: { models: Model[]; profile: Profile | null; onClose: () => void; onSaved: () => void }) {

@@ -15,7 +15,7 @@
 {{.ExtraHead}}
 <script type="module" src="{{asset "site.js"}}"></script>
 </head>
-<body class="flex min-h-dvh flex-col bg-background text-foreground antialiased" data-doc="{{.DocumentID}}" data-locale="{{.Locale}}" data-page="{{.Kind}}">
+<body class="flex min-h-dvh flex-col bg-background text-foreground antialiased" data-doc="{{.DocumentID}}" data-locale="{{.Locale}}" data-page="{{.Kind}}" data-ai-enabled="{{.AIEnabled}}">
 <a class="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-surface focus:px-4 focus:py-2 focus:shadow-overlay" href="#nw-main">{{.T "跳到正文"}}</a>
 {{.Announcement}}
 <header class="nw-site-header sticky top-0 z-40">
@@ -104,8 +104,7 @@
 
 {{define "ask"}}{{template "head" .}}
 <main class="nw-agent-main" id="nw-main" aria-label="{{.T "AI 问答"}}">
-  {{if .AIEnabled}}<div id="nw-ask" class="flex min-h-0 flex-1 flex-col"><noscript><p>{{.T "需要启用 JavaScript 才能使用 AI 问答。"}}</p></noscript></div>
-  {{else}}<p class="m-auto text-muted">{{.T "公开问答暂未开放。"}}</p>{{end}}
+  <div id="nw-ask" class="flex min-h-0 flex-1 flex-col"><noscript><p>{{.T "需要启用 JavaScript 才能使用 AI 问答。"}}</p></noscript></div>
 </main>
 {{template "foot" .}}{{end}}
 

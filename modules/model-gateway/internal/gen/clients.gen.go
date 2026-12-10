@@ -458,4 +458,7 @@ var AITaskCatalog = map[string]AITaskEntry{
 	"qa.inspect": {Owner: "knowledge", DefaultTier: "fast", RequiredCapabilities: []string{
 		"chat",
 	}},
+	"qa.translate-question": {Owner: "qa", DefaultTier: "accurate", RequiredCapabilities: []string{
+		"chat",
+	}},
 }

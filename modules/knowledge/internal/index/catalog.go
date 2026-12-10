@@ -18,11 +18,12 @@ type ModelDeclaration struct {
 	EmbeddingSpace     *gen.EmbeddingSpace `json:"embeddingSpace,omitempty"`
 }
 type ProfileDeclaration struct {
-	Version   int64    `json:"version"`
-	ProfileID string   `json:"profileId"`
-	CostClass string   `json:"costClass"`
-	Tier      string   `json:"tier"`
-	Models    []string `json:"orderedModelIds"`
+	Version     int64    `json:"version"`
+	ProfileID   string   `json:"profileId"`
+	CostClass   string   `json:"costClass"`
+	Tier        string   `json:"tier"`
+	Models      []string `json:"orderedModelIds"`
+	Concurrency int      `json:"concurrency"`
 }
 type ModelCatalog struct {
 	Models   []ModelDeclaration

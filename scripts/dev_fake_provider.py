@@ -34,10 +34,18 @@ def reply_text(messages, last):
             return "（假摘要）" + json.loads(last)["title"]
         except Exception:
             return ""
-    if "summary card" in system:
+    if "任务：翻译访客提问" in system:
+        question = json.loads(last)["question"]
+        if "语言代码 zh-Hans" in system:
+            question = {
+                "What does this page cover?": "这一页讲了什么？",
+                "And what about its limits?": "那它有哪些限制？",
+            }.get(question, question)
+        return json.dumps({"question": question}, ensure_ascii=False)
+    if "从下一条消息的文档资料提炼导航卡片" in system:
         try:
-            title = json.loads(last)["title"] or "Document"
-            return json.dumps({"title": "(EN) " + title, "summary": "(fake summary) Covers " + title + ".", "topics": [title], "questions": ["How do I use " + title + "?"]}, ensure_ascii=False)
+            title = json.loads(last)["title"]
+            return json.dumps({"title": title, "summary": title, "topics": [title], "questions": []}, ensure_ascii=False)
         except Exception:
             return "{}"
     if "into English for an internal classifier" in system:

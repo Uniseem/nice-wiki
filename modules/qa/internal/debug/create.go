@@ -131,7 +131,16 @@ func executeDebug(ctx context.Context, op OperationContext, record gen.DebugTurn
 	if err != nil {
 		return err
 	}
-	prompt, err := answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: input.Question, Memory: memory, Materials: answer.Materials{Evidence: "[]", Overview: overview.Text, Agent: true, Guide: guide.Content}, History: []gen.Message{}})
+	// 档位以模型接入里的任务分配为准（网关只接受与任务路线一致的档位），解析不到时才用请求里给的。
+	profile := input.ProfileId
+	if routed, err := qaruntime.ResolveTaskProfile(ctx, op, "qa.answer"); err == nil {
+		profile = platform.Identifier(routed)
+	}
+	question, err := answer.TranslateQuestion(ctx, op, input.Question)
+	if err != nil {
+		return err
+	}
+	prompt, err := answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: memory, Materials: answer.Materials{Evidence: "[]", Overview: overview.Text, Agent: true, Guide: guide.Content}, History: []gen.Message{}})
 	if err != nil {
 		return err
 	}
@@ -143,11 +152,6 @@ func executeDebug(ctx context.Context, op OperationContext, record gen.DebugTurn
 		return nil
 	}
 	ctx = qaruntime.WithRuntime(ctx, runtime)
-	// 档位以模型接入里的任务分配为准（网关只接受与任务路线一致的档位），解析不到时才用请求里给的。
-	profile := input.ProfileId
-	if routed, err := qaruntime.ResolveTaskProfile(ctx, op, "qa.answer"); err == nil {
-		profile = platform.Identifier(routed)
-	}
 	generated, err := answer.GenerateAgentAnswer(ctx, op, answer.AgentAnswerInput{
 		TurnID: record.Turn.TurnId, TaskID: "qa.answer", ProfileID: string(profile), Language: input.Language, Policy: policy, Prompt: prompt,
 		OnToolRound: func(context.Context, platform.ModelOutput) error {

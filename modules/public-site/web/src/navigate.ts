@@ -43,7 +43,10 @@ function target(link: HTMLAnchorElement): URL | null {
 // 新页面要和当前页同语言、同一版前端资源、同样是文档页，才能只换正文。
 function compatible(doc: Document): boolean {
   const sheet = (d: Document) => d.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')?.getAttribute('href');
-  return doc.body.dataset.page === 'doc' && doc.body.dataset.locale === document.body.dataset.locale && sheet(doc) === sheet(document) && !!doc.getElementById('nw-main') && !!doc.getElementById('nw-toc');
+  return doc.body.dataset.page === 'doc'
+    && doc.body.dataset.locale === document.body.dataset.locale
+    && doc.body.dataset.aiEnabled === document.body.dataset.aiEnabled
+    && sheet(doc) === sheet(document) && !!doc.getElementById('nw-main') && !!doc.getElementById('nw-toc');
 }
 
 const headSelector = 'meta[name="description"], link[rel="canonical"], link[rel="alternate"], meta[property^="og:"], meta[name^="twitter:"], script[type="application/ld+json"]';

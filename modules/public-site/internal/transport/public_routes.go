@@ -77,14 +77,18 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 		}),
 		"handleAskShell": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
-			page, err := publicsite.HandleAskShell(publicsite.WithLinkDirectory(r.Context(), directory), op, publicsite.HandleAskShellInput{Locale: r.PathValue("locale"), DataEpoch: string(op.DataEpoch)})
+			result, err := publicsite.HandleAskShell(publicsite.WithLinkDirectory(r.Context(), directory), op, publicsite.HandleAskShellInput{Locale: r.PathValue("locale"), DataEpoch: string(op.DataEpoch)})
 			if err != nil {
 				writePageProblem(w, r, err)
 				return
 			}
-			w.Header().Set("Content-Type", htmlType)
 			w.Header().Set("Cache-Control", "no-cache")
-			_, _ = w.Write([]byte(page))
+			if result.Location != "" {
+				http.Redirect(w, r, result.Location, result.Status)
+				return
+			}
+			w.Header().Set("Content-Type", htmlType)
+			_, _ = w.Write([]byte(result.HTML))
 		}),
 		"handlePage": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -404,7 +405,24 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 	return nil
 }
 
-// SendProviderRequest只执行一次已持久派发的请求，重定向禁止，错误正文不进入日志。
+var providerClients sync.Map
+
+func providerHTTPClient(connectTimeoutMs int) *http.Client {
+	if client, ok := providerClients.Load(connectTimeoutMs); ok {
+		return client.(*http.Client)
+	}
+	transport := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         (&net.Dialer{Timeout: time.Duration(connectTimeoutMs) * time.Millisecond, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second, ForceAttemptHTTP2: true,
+		MaxIdleConns: 256, MaxIdleConnsPerHost: 64, IdleConnTimeout: 90 * time.Second,
+	}
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	actual, _ := providerClients.LoadOrStore(connectTimeoutMs, client)
+	return actual.(*http.Client)
+}
+
+// SendProviderRequest 使用连接池执行已登记的派发，保留每次请求和流式读取的独立超时。
 func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult, provider gen.Provider, capability string, candidateIDs []string, emit func(string) error) (ProviderOutcome, error) {
 	outcome := ProviderOutcome{PricingComplete: true, AcceptanceProof: "unknown"}
 	work := ctx
@@ -420,11 +438,11 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 		return outcome, platform.NewError(platform.CodeIntegrityError, false, "固定供应方请求无法建立")
 	}
 	req.Header = request.Headers.Clone()
+	// 模型调用的重派由网关调度，连接池沿用本次请求的单份正文。
+	req.GetBody = nil
 	var sent atomic.Bool
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }}))
-	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: time.Duration(min(provider.ConnectTimeoutMs, 10000)) * time.Millisecond}).DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: time.Duration(min(provider.RequestTimeoutMs, 180000)) * time.Millisecond}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := providerHTTPClient(min(provider.ConnectTimeoutMs, 10000))
 	response, err := client.Do(req)
 	if err != nil {
 		if !sent.Load() {

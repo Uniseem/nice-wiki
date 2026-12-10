@@ -193,7 +193,7 @@ export interface paths {
         };
         /**
          * 站点首页
-         * @description 仅全屏首页hero
+         * @description 问答可用时展示双入口，否则打开当前语言的第一篇已发布文档；空站显示文档页空状态
          */
         get: operations["handleHome"];
         put?: never;
@@ -313,7 +313,7 @@ export interface paths {
         };
         /**
          * 独立问答页面外壳
-         * @description 独立问答页，与文档右下浮窗共用qa会话
+         * @description 独立问答页，与文档问答浮窗共用会话；问答不可用时跳转至当前语言的文档入口
          */
         get: operations["handleAskShell"];
         put?: never;
@@ -628,13 +628,6 @@ export interface components {
             tree: components["schemas"]["NavigationNode"][];
             /** @description etag；UTF-8；不得为 null */
             etag: string;
-        };
-        /** @description 独立问答页面外壳成功结果；失败不返回半成功结果 */
-        HandleAskShellResult: {
-            /** @description status 非负 int64；不用浮点数 */
-            status: number;
-            /** @description html；UTF-8；不得为 null */
-            html: string;
         };
         /** @description 真实SQL水位，所有未来重试/leased/quarantined活动outbox均计入。冻结收费queued job与稳定未知费用审计保留不是活动事件delivery。 */
         SnapshotWorkState: {
@@ -1768,7 +1761,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 仅全屏首页hero */
+            /** @description 双入口首页或空站文档页 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1776,6 +1769,14 @@ export interface operations {
                 content: {
                     "text/html": string;
                 };
+            };
+            /** @description 公开问答不可用时跳转至第一篇已发布文档 */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 公共错误；VALIDATION */
             400: {
@@ -2072,8 +2073,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HandleAskShellResult"];
+                    "text/html": string;
                 };
+            };
+            /** @description 公开问答不可用，跳转至当前语言的文档入口 */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 公共错误；DEPENDENCY_UNAVAILABLE */
             503: {

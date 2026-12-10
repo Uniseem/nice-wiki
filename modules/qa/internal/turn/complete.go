@@ -15,14 +15,12 @@ import (
 )
 
 type CompleteTurnInput struct {
-	TurnID      string         `json:"turnId"`
-	Answer      string         `json:"answer"`
-	Citations   []gen.Citation `json:"citations"`
-	LeaseID     string         `json:"leaseId"`
-	AnswerKind  string         `json:"answerKind"`
-	TokenCount  int            `json:"tokenCount"`
-	CacheHit    string         `json:"cacheHit,omitempty"`
-	cacheSource string
+	TurnID     string         `json:"turnId"`
+	Answer     string         `json:"answer"`
+	Citations  []gen.Citation `json:"citations"`
+	LeaseID    string         `json:"leaseId"`
+	AnswerKind string         `json:"answerKind"`
+	TokenCount int            `json:"tokenCount"`
 }
 type CompleteTurnResult struct {
 	Turn    gen.Turn    `json:"turn"`
@@ -75,15 +73,6 @@ func CompleteTurn(ctx context.Context, op OperationContext, input CompleteTurnIn
 	if conversation.VisitorSubject != current.SubjectID {
 		return CompleteTurnResult{}, platform.NewError(platform.CodeIntegrityError, false, "答案会话拥有者不一致")
 	}
-	if input.cacheSource != "" {
-		source, err := qaruntime.ReadTurn(tx, op, input.cacheSource, false)
-		if err != nil {
-			return CompleteTurnResult{}, err
-		}
-		if !canReuseAnswer(source, current) {
-			return CompleteTurnResult{}, platform.NewError(platform.CodeStaleResult, false, "原缓存记录已失效")
-		}
-	}
 	var ordinal int
 	if err := tx.Tx.QueryRowContext(tx.Context, `SELECT COALESCE(MAX(ordinal)+1,0) FROM messages WHERE conversation_id=?`, conversation.ConversationId).Scan(&ordinal); err != nil {
 		return CompleteTurnResult{}, qaruntime.StorageError(err)
@@ -97,20 +86,11 @@ func CompleteTurn(ctx context.Context, op OperationContext, input CompleteTurnIn
 	current.Turn.AnswerRevision = message.Revision
 	current.Citations = citations
 	current.AnswerKind = input.AnswerKind
-	if input.CacheHit != "" {
-		current.Turn.CacheHit = gen.TurnCacheHit(input.CacheHit)
-	}
 	hashInput := input
 	hashInput.LeaseID = ""
 	canonical, _ := platform.CanonicalJSON(hashInput)
 	current.CompletionHash = platform.HashBytes(canonical)
 	current.TerminalNS = time.Now().UnixNano()
-	if input.cacheSource != "" {
-		step := gen.AnswerStep{Key: gen.Cache, Status: gen.AnswerStepStatusDone, Title: "命中问答缓存"}
-		if err := stream.SaveEvent(tx, &current, gen.AnswerEvent{Event: "step", Step: &step}, "", nil); err != nil {
-			return CompleteTurnResult{}, err
-		}
-	}
 	for _, citation := range citations {
 		if err := stream.SaveEvent(tx, &current, gen.AnswerEvent{Event: "citation", Citation: &citation}, "", nil); err != nil {
 			return CompleteTurnResult{}, err

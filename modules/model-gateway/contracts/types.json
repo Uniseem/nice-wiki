@@ -4375,7 +4375,8 @@
           "enum": [
             "qa.preflight",
             "qa.inspect",
-            "qa.answer"
+            "qa.answer",
+            "qa.translate-question"
           ],
           "description": "首页QA可配置能力检查的固定调用范围，含QA链knowledge检索核查任务"
         },
@@ -4409,12 +4410,13 @@
             "enum": [
               "qa.preflight",
               "qa.inspect",
-              "qa.answer"
+              "qa.answer",
+              "qa.translate-question"
             ],
             "description": "首页QA可配置能力检查的固定调用范围，含QA链knowledge检索核查任务"
           },
           "minItems": 1,
-          "maxItems": 3,
+          "maxItems": 4,
           "uniqueItems": true
         }
       },
@@ -4433,7 +4435,7 @@
             "$ref": "#/$defs/TaskAvailability"
           },
           "minItems": 1,
-          "maxItems": 3
+          "maxItems": 4
         }
       },
       "required": [

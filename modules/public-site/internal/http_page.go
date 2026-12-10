@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -111,7 +112,7 @@ type homePage struct {
 	WikiURL string
 }
 
-// HandleHome 渲染固定一屏的欢迎页，提供 Agent 与第一篇已发布文档的入口。
+// HandleHome 在公开问答可用时渲染双入口，否则直接打开第一篇已发布文档。
 func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHomeInput) (HandleHomeResult, error) {
 	directory, err := directoryFrom(ctx)
 	if err != nil {
@@ -124,6 +125,10 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	nodes, err := navigationOrder(navigation.Tree)
 	if err != nil {
 		return HandleHomeResult{}, err
+	}
+	aiEnabled := qaAvailable(ctx, op)
+	if !aiEnabled && len(nodes) > 0 {
+		return HandleHomeResult{Status: http.StatusFound, Location: nodes[0].CanonicalPath}, nil
 	}
 	raw, err := directory.SiteConfig.ReadSiteConfig(ctx)
 	if err != nil {
@@ -155,11 +160,19 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	}
 	head += strings.Replace(meta.headTags(config.Config.Name, meta.Description, "", homeBase), "og:type\" content=\"article\"", "og:type\" content=\"website\"", 1)
 	footerHTML, sourceURL := loadFooter(ctx, op)
-	page := homePage{shell: newShell(ComposeHTMLInput{
+	input := ComposeHTMLInput{
 		Metadata: head, Locale: in.Locale, Announcement: loadAnnouncement(ctx, op), Languages: languageLinks(ctx, "/"+in.Locale+"/", in.Locale),
 		SiteName: meta.Name, LogoURL: meta.Logo.url(), ThemeColor: meta.ThemeColor, Theme: meta.Theme, Footer: footerHTML, SourceCodeURL: sourceURL,
-		UIStrings: loadUIStrings(ctx, in.Locale), AIEnabled: qaAvailable(ctx, op), AskURL: "/" + in.Locale + "/ask",
-	}, "home")}
+		UIStrings: loadUIStrings(ctx, in.Locale), AIEnabled: aiEnabled,
+	}
+	if !aiEnabled {
+		input.Title = uiText(in.Locale, input.UIStrings, "文档")
+		input.SafeHTML = "<p>" + html.EscapeString(uiText(in.Locale, input.UIStrings, "还没有已发布文档。")) + "</p>"
+		page, err := ComposeHTML(ctx, op, input)
+		return HandleHomeResult{Status: http.StatusOK, HTML: page.HTML}, err
+	}
+	input.AskURL = "/" + in.Locale + "/ask"
+	page := homePage{shell: newShell(input, "home")}
 	if len(nodes) > 0 {
 		page.WikiURL = nodes[0].CanonicalPath
 	}

@@ -1913,7 +1913,7 @@ export interface components {
              * @description 首页QA可配置能力检查的固定调用范围，含QA链knowledge检索核查任务
              * @enum {string}
              */
-            taskId: "qa.preflight" | "qa.inspect" | "qa.answer";
+            taskId: "qa.preflight" | "qa.inspect" | "qa.answer" | "qa.translate-question";
             available: boolean;
             /** @enum {string} */
             reason: "available" | "not_configured" | "unavailable";
@@ -1924,7 +1924,7 @@ export interface components {
         };
         /** @description 仅QA服务可读的固定任务集合 */
         ReadTaskAvailabilityInput: {
-            taskIds: ("qa.preflight" | "qa.inspect" | "qa.answer")[];
+            taskIds: ("qa.preflight" | "qa.inspect" | "qa.answer" | "qa.translate-question")[];
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         EstimateTokensResult: {

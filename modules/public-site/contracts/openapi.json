@@ -569,19 +569,25 @@
       "get": {
         "operationId": "handleHome",
         "summary": "站点首页",
-        "description": "仅全屏首页hero",
+        "description": "问答可用时展示双入口，否则打开当前语言的第一篇已发布文档；空站显示文档页空状态",
         "x-handler": "public-site.HandleHome",
         "x-permission": "anonymous",
         "x-data-epoch-required": true,
         "responses": {
           "200": {
-            "description": "仅全屏首页hero",
+            "description": "双入口首页或空站文档页",
             "content": {
               "text/html": {
                 "schema": {
                   "type": "string"
                 }
               }
+            }
+          },
+          "302": {
+            "description": "公开问答不可用时跳转至第一篇已发布文档",
+            "headers": {
+              "Location": {"schema": {"type": "string"}}
             }
           },
           "400": {
@@ -1021,7 +1027,7 @@
       "get": {
         "operationId": "handleAskShell",
         "summary": "独立问答页面外壳",
-        "description": "独立问答页，与文档右下浮窗共用qa会话",
+        "description": "独立问答页，与文档问答浮窗共用会话；问答不可用时跳转至当前语言的文档入口",
         "x-handler": "public-site.HandleAskShell",
         "x-permission": "anonymous",
         "x-data-epoch-required": true,
@@ -1029,11 +1035,17 @@
           "200": {
             "description": "独立问答页，与文档右下浮窗共用qa会话",
             "content": {
-              "application/json": {
+              "text/html": {
                 "schema": {
-                  "$ref": "./types.json#/$defs/HandleAskShellResult"
+                  "type": "string"
                 }
               }
+            }
+          },
+          "302": {
+            "description": "公开问答不可用，跳转至当前语言的文档入口",
+            "headers": {
+              "Location": {"schema": {"type": "string"}}
             }
           },
           "503": {

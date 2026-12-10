@@ -15,8 +15,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/maypok86/otter/v2"
-
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
@@ -47,7 +45,6 @@ type Runtime struct {
 	AnswerContextTokens    int
 	PreflightContextTokens int
 	AnswerMemoryHash       string
-	AnswerCache            *otter.Cache[string, string]
 	// permit 是本轮在用的准入许可；续租后换成新签的那份，放在共享指针里，各步骤用 Permit() 读最新值。
 	permit          *atomic.Pointer[platform.AdmissionPermit]
 	OnModelEvent    func(platform.StreamEvent) error
@@ -74,12 +71,6 @@ type runtimeKey struct{}
 
 // NewRuntime 固定所有使用的生产方响应校验器；未知响应不当作成功。
 func NewRuntime(runtime Runtime) (Runtime, error) {
-	if os.Getenv("NW_QA_ANSWER_CACHE") == "1" {
-		runtime.AnswerCache = otter.Must(&otter.Options[string, string]{
-			MaximumSize:      1024,
-			ExpiryCalculator: otter.ExpiryWriting[string, string](24 * time.Hour),
-		})
-	}
 	runtime.Validators = make(map[string]func(json.RawMessage) error)
 	for _, name := range []string{"KnowledgeReadDocumentChunksResult", "LocalizationReadTranslationResult", "QaEquivalenceDecision", "QaCacheReuseDecision", "ContentPublicationChanged", "ContentPublicationWithdrawn", "KnowledgeIndexRetired", "MemoryContextChanged", "JobsRequestCancelResult", "GuardQueueSessionAdmissionResult", "QaDebugTurn", "QaCompaction", "QaQuestionPlan", "QaPlannerDecision", "GuardReportQuestionSignalsResult", "PublicResolvePublishedLinkResult", "QaPolicy", "QaCacheEntry", "QaTurn", "QaCitations", "GuardValidatePermitResult", "GuardConsumeAdmissionResult", "GuardReleasePermitResult", "GuardRenewPermitResult", "SiteConfigReadSiteConfigResult", "ContentValidatePublicationsResult", "ContentReadPublishedRevisionResult", "ContentReadPublicTreeResult", "KnowledgeCreateQueryEmbeddingResult", "KnowledgeSearchResult", "KnowledgeReadSectionsResult", "KnowledgeReadDocumentIndexResult", "KnowledgeReadSiteOverviewResult", "MemoryResolveContextResult", "ModelTaskAvailabilityResult", "CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult", "LookupInvocationResult", "LocalizationCachedAnswerTranslationResult"} {
 		validator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), name)

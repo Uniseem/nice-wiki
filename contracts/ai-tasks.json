@@ -23,6 +23,17 @@
       "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
     },
     {
+      "id": "qa.translate-question",
+      "name": "提问翻译",
+      "owner": "qa",
+      "defaultTier": "accurate",
+      "defaultMemoryRoles": [],
+      "defaultMaxOutputTokens": 1500,
+      "outputLimitMeaning": "文本输出词元上限",
+      "targetLanguageRole": "站点初始化时选择的基准语言",
+      "source": "访客提问进入 Agent 前的翻译任务"
+    },
+    {
       "id": "qa.answer",
       "name": "最终回答",
       "owner": "qa",

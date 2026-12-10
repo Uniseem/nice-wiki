@@ -14,8 +14,7 @@ import (
 type CancelTranslationInput = gen.CancelTranslationInput
 type CancelTranslationResult = gen.CancelTranslationResult
 
-// CancelTranslation 管理员取消排队或进行中的译文：置为 cancelled，执行协程在下一批调用模型之前发现后停止，不再产生新的费用。
-// 已经发出的那一批调用的费用无法撤销。已完成/已取消的译文不能取消。
+// CancelTranslation 提交取消状态，再通知本进程正在执行的翻译批次。
 func CancelTranslation(ctx context.Context, op OperationContext, input CancelTranslationInput) (CancelTranslationResult, error) {
 	if err := language.RequireAdministrator(op); err != nil {
 		return CancelTranslationResult{}, err
@@ -47,6 +46,11 @@ func CancelTranslation(ctx context.Context, op OperationContext, input CancelTra
 		result = CancelTranslationResult{Translation: gen.Translation{TranslationId: input.TranslationId, Document: document, TargetLanguage: target, State: gen.TranslationState("cancelled"), Total: total, MemoryVersionHash: platform.HashBytes(nil)}}
 		return nil
 	})
+	if err == nil {
+		if stop, running := executing.Load(input.TranslationId); running {
+			stop.(context.CancelCauseFunc)(errTranslationCancelled)
+		}
+	}
 	return result, err
 }
 

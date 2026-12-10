@@ -4170,8 +4170,8 @@ func ReadPublicCapability(ctx context.Context, op OperationContext, input ReadPu
 **步骤**
 
 1. 只接受site-config/public-site固定纯服务caller，当前epoch一致；不接受用户自造费用/主体字段
-2. 调用model-gateway.readTaskAvailability精确固定qa.preflight/qa.inspect/qa.answer；严格检查无遗漏/重复/额外任务
-3. 三项均available才true；已知任一未配置false/not_configured，其他已配不可用false/unavailable；网关未知/超时/错误503，不把未知说成已知未配
+2. 调用 model-gateway.readTaskAvailability 读取 qa.translate-question 和 qa.answer，按顺序核对每项回执
+3. 公开问答开启且两项均 available 时返回 true；其余配置状态对应 not_configured 或 unavailable；网关超时返回 503
 4. 只返回available/reason且no-store，不返回模型配置、费用信息或原始输入，不调用模型、检索、guard准入或创建任务
 
 **错误**

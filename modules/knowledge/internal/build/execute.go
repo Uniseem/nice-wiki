@@ -59,7 +59,7 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 		}
 	}
 	ctx, err = modelruntime.WithModelLease(ctx, func(work context.Context) error {
-		if err := input.CheckLease(work); err != nil {
+		if err := input.CheckLease(ctx); err != nil {
 			return err
 		}
 		return CheckRebuildApproval(work, op, payload.BuildID, payload.Config)
@@ -164,19 +164,24 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 		}
 		fixed := []string{chunk.ContextInstruction, memory.Text}
 		batches := chunk.PlanContextBatches(content.Source, rawChunks, func(batch []gen.Chunk) int { return chunk.ContextRoom(window, fixed, batch) })
-		for _, planned := range batches {
-			if err = input.CheckLease(ctx); err != nil {
-				return JobExecutionResult{}, err
+		byBatch := make([][]gen.Chunk, len(batches))
+		err = platform.RunParallel(ctx, len(batches), route.Profile.Concurrency, func(work context.Context, index int) error {
+			if err := input.CheckLease(ctx); err != nil {
+				return err
 			}
+			planned := batches[index]
 			group := planned.Chunks
-			contextResult, err := chunk.EnrichChunkContext(ctx, op, chunk.EnrichChunkContextInput{BuildID: payload.BuildID, Chunks: group, DocumentText: content.Source, Context: planned.Context, Memory: memory, LeaseID: leaseID})
+			contextResult, err := chunk.EnrichChunkContext(work, op, chunk.EnrichChunkContextInput{BuildID: payload.BuildID, Chunks: group, DocumentText: content.Source, Context: planned.Context, Memory: memory, LeaseID: leaseID})
 			if err != nil {
-				return JobExecutionResult{}, err
+				return err
 			}
-			values, err := chunk.ApplyChunkContext(ctx, op, group, contextResult, model.ModelID, payload.Config.Space)
-			if err != nil {
-				return JobExecutionResult{}, err
-			}
+			byBatch[index], err = chunk.ApplyChunkContext(work, op, group, contextResult, model.ModelID, payload.Config.Space)
+			return err
+		})
+		if err != nil {
+			return JobExecutionResult{}, err
+		}
+		for _, values := range byBatch {
 			enriched = append(enriched, values...)
 		}
 		if err = FreezeBuildPlan(ctx, op, payload.BuildID, leaseID, "enriched_chunks", enriched); err != nil {
@@ -184,7 +189,7 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 		}
 	}
 	// 文档卡片只是问答路由的辅助：失败时保留旧卡片，索引照常上线，下次发布再补。
-	if err = card.RefreshCard(ctx, op, payload.BuildID, payload.Document, enriched); err != nil && os.Getenv("NW_DEBUG") != "" {
+	if err = card.RefreshCard(ctx, op, payload.BuildID, payload.Document, rawChunks); err != nil && os.Getenv("NW_DEBUG") != "" {
 		fmt.Fprintf(os.Stderr, "文档卡片未更新 document=%s err=%v\n", payload.Document.DocumentId, err)
 	}
 	for start := 0; start < len(enriched); start += 256 {
@@ -212,27 +217,27 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 			return JobExecutionResult{}, err
 		}
 	}
-	for _, ids := range plan.Batches {
-		complete, err := ReuseEmbeddingBatch(ctx, op, payload.BuildID, leaseID, ids, payload.Config.Space)
+	err = platform.RunParallel(ctx, len(plan.Batches), plan.Profile.Concurrency, func(work context.Context, index int) error {
+		ids := plan.Batches[index]
+		complete, err := ReuseEmbeddingBatch(work, op, payload.BuildID, leaseID, ids, payload.Config.Space)
+		if err != nil || complete {
+			return err
+		}
+		if err := input.CheckLease(ctx); err != nil {
+			return err
+		}
+		if err := CheckEmbeddingPlan(work, op, payload.BuildID, ids, payload.Config.Space, plan); err != nil {
+			return err
+		}
+		value, err := indexer.RequestEmbeddings(work, op, indexer.RequestEmbeddingsInput{BuildID: payload.BuildID, ChunkIDs: ids, Space: payload.Config.Space, LeaseID: leaseID})
 		if err != nil {
-			return JobExecutionResult{}, err
+			return err
 		}
-		if complete {
-			continue
-		}
-		if err = input.CheckLease(ctx); err != nil {
-			return JobExecutionResult{}, err
-		}
-		if err = CheckEmbeddingPlan(ctx, op, payload.BuildID, ids, payload.Config.Space, plan); err != nil {
-			return JobExecutionResult{}, err
-		}
-		value, err := indexer.RequestEmbeddings(ctx, op, indexer.RequestEmbeddingsInput{BuildID: payload.BuildID, ChunkIDs: ids, Space: payload.Config.Space, LeaseID: leaseID})
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
-		if _, err = indexer.StoreEmbeddings(ctx, op, indexer.StoreEmbeddingsInput{BuildID: payload.BuildID, ChunkIDs: ids, Vectors: value.Vectors, Space: value.Space, LeaseID: leaseID}); err != nil {
-			return JobExecutionResult{}, err
-		}
+		_, err = indexer.StoreEmbeddings(work, op, indexer.StoreEmbeddingsInput{BuildID: payload.BuildID, ChunkIDs: ids, Vectors: value.Vectors, Space: value.Space, LeaseID: leaseID})
+		return err
+	})
+	if err != nil {
+		return JobExecutionResult{}, err
 	}
 	if err = input.CheckLease(ctx); err != nil {
 		return JobExecutionResult{}, err

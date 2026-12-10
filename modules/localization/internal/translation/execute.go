@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -26,13 +25,15 @@ var executing sync.Map
 // ExecuteTranslation 把一份 queued 译文翻译完成：按批调用模型、逐条校验、写出权威译文对象并置 ready；失败置 failed。
 // 进程重启后接着翻 running 的译文也走这里：已完成的批次按幂等键由模型网关复用，不重复花钱。
 func ExecuteTranslation(ctx context.Context, op OperationContext, translationID string) {
-	if _, busy := executing.LoadOrStore(translationID, true); busy {
+	run, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if _, busy := executing.LoadOrStore(translationID, stop); busy {
 		return
 	}
 	defer executing.Delete(translationID)
-	work, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	work, cancel := context.WithTimeout(run, 15*time.Minute)
 	defer cancel()
-	if err := runTranslation(work, op, translationID); err != nil && errors.Is(err, errTranslationCancelled) {
+	if err := runTranslation(work, op, translationID); errors.Is(err, errTranslationCancelled) || errors.Is(context.Cause(work), errTranslationCancelled) {
 		return
 	} else if err != nil {
 		fmt.Fprintf(os.Stderr, "翻译失败 translation=%s err=%v\n", translationID, err)
@@ -112,12 +113,7 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 	for _, template := range split.Templates {
 		templates[template.UnitId] = template
 	}
-	dispatch := func(units []gen.TranslationUnit) ([]gen.TranslationUnit, error) {
-		if translationCancelled(ctx, op, translationID) {
-			return nil, errTranslationCancelled
-		}
-		return translateBatch(ctx, op, translationID, route, memory, source, templates, units)
-	}
+	var batches [][]gen.TranslationUnit
 	var batch []gen.TranslationUnit
 	size := 0
 	// 表格按行交给模型、译完再拼回的整表单元，及其各行的临时单元 ID（即行的 rowId）。
@@ -126,28 +122,20 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 		rows []string
 	}
 	var tables []tableParts
-	flush := func() error {
+	flush := func() {
 		if len(batch) == 0 {
-			return nil
+			return
 		}
-		done, err := dispatch(batch)
-		if err != nil {
-			return err
-		}
-		translated = append(translated, done...)
+		batches = append(batches, batch)
 		batch, size = nil, 0
-		return nil
 	}
 	// 每批控制在约 1500 字节原文：日文等语言的译文词元多，批太大时一次回复要写很久，容易超出请求超时。
-	enqueue := func(unit gen.TranslationUnit, text string) error {
+	enqueue := func(unit gen.TranslationUnit, text string) {
 		if size+len(text) > 1500 || len(batch) >= 12 {
-			if err := flush(); err != nil {
-				return err
-			}
+			flush()
 		}
 		batch = append(batch, unit)
 		size += len(text)
-		return nil
 	}
 	for i, unit := range split.Units {
 		text := *unit.SourceText
@@ -218,19 +206,48 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 					translated = append(translated, part)
 					continue
 				}
-				if err := enqueue(part, rowText); err != nil {
-					return err
-				}
+				enqueue(part, rowText)
 			}
 			tables = append(tables, parts)
 			continue
 		}
-		if err := enqueue(unit, text); err != nil {
-			return err
+		enqueue(unit, text)
+	}
+	flush()
+	// 标题、摘要和各正文批次共享档位槽位，结果按原文顺序组装。
+	var metadata []gen.TranslationUnit
+	for _, field := range []struct{ prefix, text string }{{"title.", source.Title}, {"description.", source.Description}} {
+		if text := field.text; strings.TrimSpace(text) != "" {
+			hash := platform.HashBytes([]byte(text))
+			metadata = append(metadata, gen.TranslationUnit{UnitId: field.prefix + hash[:16], SourceText: &text, SourceHash: hash, TargetLanguage: target})
 		}
 	}
-	if err := flush(); err != nil {
+	var metaResult []gen.TranslationUnit
+	count := len(batches)
+	if len(metadata) > 0 {
+		count++
+	}
+	results := make([][]gen.TranslationUnit, len(batches))
+	err = platform.RunParallel(ctx, count, route.Concurrency, func(work context.Context, index int) error {
+		if index == len(batches) {
+			done, err := translateBatch(work, op, translationID, route, memory, source, templates, metadata)
+			if err == nil {
+				metaResult = done
+			}
+			if errors.Is(err, errTranslationCancelled) {
+				return err
+			}
+			return nil
+		}
+		done, err := translateBatch(work, op, translationID, route, memory, source, templates, batches[index])
+		results[index] = done
 		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, result := range results {
+		translated = append(translated, result...)
 	}
 	// 拼回整表：各行都译出才算译完；任一行仍不通过就整表先显示原文，交给之后的自动补译。
 	if len(tables) > 0 {
@@ -263,28 +280,15 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 		}
 		translated = ordered
 	}
-	// 标题和搜索摘要合成一个小批次单独翻译；失败只是没有标题或摘要译文（公开页沿用原文），不影响正文译文交付。
 	title, description := "", ""
-	extra := []gen.TranslationUnit{}
-	for _, field := range []struct{ prefix, text string }{{"title.", source.Title}, {"description.", source.Description}} {
-		if text := field.text; strings.TrimSpace(text) != "" {
-			extra = append(extra, gen.TranslationUnit{UnitId: field.prefix + platform.HashBytes([]byte(text))[:16], SourceText: &text, SourceHash: platform.HashBytes([]byte(text))})
+	for _, unit := range metaResult {
+		if unit.Status == "fallback" {
+			continue
 		}
-	}
-	if len(extra) > 0 {
-		done, extraErr := dispatch(extra)
-		if errors.Is(extraErr, errTranslationCancelled) {
-			return extraErr
-		}
-		for _, unit := range done {
-			if extraErr != nil || unit.Status == "fallback" {
-				continue
-			}
-			if strings.HasPrefix(unit.UnitId, "title.") {
-				title = strings.TrimSpace(unit.TargetText)
-			} else {
-				description = strings.TrimSpace(unit.TargetText)
-			}
+		if strings.HasPrefix(unit.UnitId, "title.") {
+			title = strings.TrimSpace(unit.TargetText)
+		} else {
+			description = strings.TrimSpace(unit.TargetText)
 		}
 	}
 	return language.WriteData(ctx, op, func(tx *sql.Tx) error {
@@ -320,110 +324,153 @@ func protectedUnit(unit gen.TranslationUnit) bool {
 	return unit.Protected || unit.Origin == "human"
 }
 
-// translateBatch 翻译一批单元并逐个校验（模型须返回本批 unitId，编号标签不得改变）。
-// 个别单元没通过（例如模型把标签嵌套错了）时只重译这几个；仍不通过的先显示原文（fallback），不让整篇作废。
+// translateBatch 对格式问题发起一次定向纠正，按原顺序组装通过校验的单元。
 func translateBatch(ctx context.Context, op OperationContext, translationID string, route localizationruntime.PlanTaskRoute, memory platform.MemoryContext, source localizationruntime.PublishedSnapshot, templates map[string]UnitTemplate, batch []gen.TranslationUnit) ([]gen.TranslationUnit, error) {
-	done, failed, err := translateUnits(ctx, op, translationID, "", route, memory, source, templates, batch)
+	done, issues, err := translateUnits(ctx, op, translationID, route, memory, source, templates, batch, nil)
 	if err != nil {
-		return nil, err
-	}
-	if len(failed) > 0 {
-		retried, still, err := translateUnits(ctx, op, translationID, "retry", route, memory, source, templates, failed)
-		if err != nil {
+		var problem *platform.Error
+		if ctx.Err() != nil || !errors.As(err, &problem) || !problem.Retryable {
 			return nil, err
 		}
-		done = append(done, retried...)
-		// 仍不通过的先放原文（带原样标签，还原出来就是原文），标 fallback：公开页这一段显示原文并提示未译完。
-		for _, unit := range still {
-			unit.TargetText, unit.Origin, unit.Status = *unit.SourceText, "machine", "fallback"
-			unit.TargetHash = platform.HashBytes([]byte(unit.TargetText))
-			done = append(done, unit)
+	}
+	if len(issues) > 0 {
+		correction := make([]gen.TranslationUnit, 0, len(issues))
+		details := make(map[string]translationCorrection, len(issues))
+		for _, unit := range batch {
+			if issue, found := issues[unit.UnitId]; found {
+				correction = append(correction, unit)
+				details[unit.UnitId] = issue
+			}
+		}
+		if len(correction) > 0 {
+			retried, _, err := translateUnits(ctx, op, translationID, route, memory, source, templates, correction, details)
+			if err != nil && (errors.Is(err, errTranslationCancelled) || ctx.Err() != nil) {
+				return nil, err
+			}
+			done = append(done, retried...)
 		}
 	}
-	// 保持本批原有顺序。
-	order := make(map[string]int, len(batch))
-	for i, unit := range batch {
-		order[unit.UnitId] = i
+	byID := make(map[string]gen.TranslationUnit, len(done))
+	for _, unit := range done {
+		byID[unit.UnitId] = unit
 	}
-	sort.Slice(done, func(i, j int) bool { return order[done[i].UnitId] < order[done[j].UnitId] })
-	return done, nil
+	result := make([]gen.TranslationUnit, 0, len(batch))
+	for _, unit := range batch {
+		if translated, found := byID[unit.UnitId]; found {
+			result = append(result, translated)
+			continue
+		}
+		unit.TargetText, unit.Origin, unit.Status = *unit.SourceText, "machine", "fallback"
+		unit.TargetHash = platform.HashBytes([]byte(unit.TargetText))
+		result = append(result, unit)
+	}
+	return result, nil
 }
 
-// translateUnits 调一次模型翻译这些单元，返回通过校验的和没通过的。
-func translateUnits(ctx context.Context, op OperationContext, translationID, attempt string, route localizationruntime.PlanTaskRoute, memory platform.MemoryContext, source localizationruntime.PublishedSnapshot, templates map[string]UnitTemplate, batch []gen.TranslationUnit) ([]gen.TranslationUnit, []gen.TranslationUnit, error) {
-	prompt, err := BuildTranslationPrompt(ctx, op, BuildTranslationPromptInput{SourceUnits: batch, DocumentText: "", SectionTitle: source.Title, Memory: memory})
+// translateUnits 调用模型并收集每个单元的校验结果。
+func translateUnits(ctx context.Context, op OperationContext, translationID string, route localizationruntime.PlanTaskRoute, memory platform.MemoryContext, source localizationruntime.PublishedSnapshot, templates map[string]UnitTemplate, batch []gen.TranslationUnit, corrections map[string]translationCorrection) ([]gen.TranslationUnit, map[string]translationCorrection, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if translationCancelled(ctx, op, translationID) {
+		return nil, nil, errTranslationCancelled
+	}
+	prompt, err := BuildTranslationPrompt(ctx, op, BuildTranslationPromptInput{SourceUnits: batch, SectionTitle: source.Title, Memory: memory, Corrections: corrections})
 	if err != nil {
 		return nil, nil, err
 	}
-	// 幂等键按译文和本批单元定：进程重启后接着翻，同一批复用网关已有的结果；重译另起键。
-	ids := make([]string, len(batch))
-	for i, unit := range batch {
-		ids[i] = unit.UnitId
+	originalKey := translationID + ":" + strings.Join(prompt.UnitIds, ",")
+	if len(corrections) > 0 {
+		originalKey += ":correction:" + platform.HashBytes([]byte(prompt.Messages[len(prompt.Messages)-1].Content))
 	}
-	key := "translate." + platform.HashBytes([]byte(translationID+":"+attempt+":"+strings.Join(ids, ",")))
-	if attempt == "" {
-		key = "translate." + platform.HashBytes([]byte(translationID+":"+strings.Join(ids, ",")))
-	}
+	key := "translate." + platform.HashBytes([]byte(originalKey))
 	outcome, err := localizationruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{IDempotencyKey: key, Request: platform.CreateInvocationInput{TaskID: "localization.document", ProfileID: route.ProfileID, ExpectedRouteVersion: route.RouteVersion, Capability: platform.CapabilityChat, Messages: prompt.Messages, MaximumOutputTokens: 4000, IDempotencyKey: key}})
 	if err != nil {
 		return nil, nil, err
 	}
-	if outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil {
-		return nil, nil, platform.NewError(platform.CodeDependencyUnavailable, false, "模型翻译结果未完成")
+	if outcome.State != "completed" {
+		// 已结束的供应方调用由网关处理。公开页显示对应原文，补译轮次沿用既有退避计划。
+		return nil, nil, nil
 	}
+	issues := make(map[string]translationCorrection)
 	var reply struct {
 		Units []struct {
 			UnitID     string `json:"unitId"`
 			TargetText string `json:"targetText"`
 		} `json:"units"`
 	}
-	if json.Unmarshal([]byte(stripCodeFence(*outcome.CurrentSnapshot.Output.Text)), &reply) != nil {
-		// 整批回复不是约定的 JSON：全部算没通过，交给重译。
-		return nil, batch, nil
+	if outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil ||
+		json.Unmarshal([]byte(stripCodeFence(*outcome.CurrentSnapshot.Output.Text)), &reply) != nil {
+		for _, unit := range batch {
+			issues[unit.UnitId] = translationCorrection{Reason: "返回包含 units 数组的完整 JSON 对象"}
+		}
+		return nil, issues, nil
 	}
 	answers := make(map[string]string, len(reply.Units))
 	for _, item := range reply.Units {
+		if _, exists := answers[item.UnitID]; exists {
+			issues[item.UnitID] = translationCorrection{Reason: "每个 unitId 对应一条译文"}
+		}
 		answers[item.UnitID] = item.TargetText
 	}
-	var done, failed []gen.TranslationUnit
+	var done []gen.TranslationUnit
 	for _, unit := range batch {
+		if issues[unit.UnitId].Reason != "" {
+			continue
+		}
 		text, found := answers[unit.UnitId]
-		template, ok := templates[unit.UnitId]
-		if found && ok && !fitsTemplate(template, text) {
-			if repaired, fixed := RepairSlotText(template.Slots, text); fixed {
-				text = repaired
+		if !found {
+			issues[unit.UnitId] = translationCorrection{Reason: "补齐这个 unitId 的完整译文"}
+			continue
+		}
+		template, hasTemplate := templates[unit.UnitId]
+		if hasTemplate {
+			if _, err := ParseSlotValues(template.Slots, text); err != nil {
+				if repaired, fixed := RepairSlotText(template.Slots, text); fixed {
+					text = repaired
+				}
 			}
 		}
-		if !found || ok && !fitsTemplate(template, text) {
-			failed = append(failed, unit)
+		if err := validateTranslatedTemplate(template, *unit.SourceText, text); err != nil {
+			var problem *platform.Error
+			reason := "沿用原文结构"
+			if errors.As(err, &problem) {
+				reason = problem.Message
+			}
+			issues[unit.UnitId] = translationCorrection{Reason: reason, Candidate: text}
 			continue
 		}
 		checked, err := ValidateTranslationOutput(ctx, op, ValidateTranslationOutputInput{SourceUnits: []gen.TranslationUnit{unit}, TranslatedUnits: []gen.TranslationUnit{{UnitId: unit.UnitId, TargetText: text}}, SourceLanguage: source.SourceLanguage})
 		if err != nil {
-			// 表格按行译时，整行是代码、数字或专名的常原样返回；整表一起译时这样的行本来就被接受，这里同样接受。
-			if ok && template.ParentBlockId != unit.UnitId && text == *unit.SourceText {
+			// 只含代码、数字或专名的表格行可原样保留。
+			if hasTemplate && template.ParentBlockId != unit.UnitId && text == *unit.SourceText {
 				unit.TargetText, unit.TargetHash, unit.Origin, unit.Status = text, platform.HashBytes([]byte(text)), "machine", "normal"
 				done = append(done, unit)
 				continue
 			}
-			failed = append(failed, unit)
+			issues[unit.UnitId] = translationCorrection{Reason: "完整翻译可见文本，保留编号标签和固定值", Candidate: text}
 			continue
 		}
 		done = append(done, checked.Units...)
 	}
-	return done, failed, nil
+	return done, issues, nil
 }
 
-// fitsTemplate 检查译文能套回原文的标签结构，且原来有文字的文本节点译后不为空（空文本节点不符合正文合同，会让整篇译文写不出来）。
-func fitsTemplate(template UnitTemplate, text string) bool {
-	values, err := ParseSlotValues(template.Slots, text)
+func validateTranslatedTemplate(template UnitTemplate, source, target string) error {
+	if template.UnitId == "" {
+		return checkMarkdownStructure(source, target)
+	}
+	values, err := ParseSlotValues(template.Slots, target)
 	if err != nil {
-		return false
+		return err
 	}
 	originals, replaced := map[string]string{}, map[string]string{}
 	for i, slot := range template.Slots {
 		if len(slot.Path) == 0 {
 			continue
+		}
+		if err := checkMarkdownStructure(slot.Value, values[i]); err != nil {
+			return err
 		}
 		key := strings.Join(slot.Path, "\x00")
 		originals[key] += slot.Value
@@ -431,10 +478,10 @@ func fitsTemplate(template UnitTemplate, text string) bool {
 	}
 	for key, original := range originals {
 		if original != "" && replaced[key] == "" {
-			return false
+			return platform.NewError(platform.CodeIntegrityError, false, "给原文有文字的节点提供完整译文")
 		}
 	}
-	return true
+	return nil
 }
 
 // stripCodeFence 去掉模型偶尔包在 JSON 外面的 ```json 代码围栏。

@@ -71,6 +71,6 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 
 问答服务的文章章节树移植了 [PageIndex 0.8.9 的 Markdown 章节建树函数](https://github.com/VectifyAI/PageIndex/blob/v0.8.9/pageindex/page_index_md.py)，以 Wiki 发布正文的字符偏移替代 Markdown 行号，供 Agent 逐层浏览并定位正文。Copyright (c) 2025 Vectify AI，MIT。见 [PageIndex 原始许可](docs/licenses/PageIndex-MIT.txt)。
 
-## Otter v2.4.0
+## Goldmark 1.8.7
 
-问答服务通过 Go 模块依赖使用 [Otter v2.4.0](https://github.com/maypok86/otter/tree/v2.4.0) 管理内存缓存的容量和过期时间。Copyright (c) 2025 Alexey Mayshev and contributors，Apache-2.0。见 [Otter 原始许可](docs/licenses/Otter-Apache-2.0.txt)。
+本地化服务使用 [Goldmark 1.8.7](https://github.com/yuin/goldmark/tree/v1.8.7) 的 CommonMark 与 GFM 语法树校验译文，检查嵌套结构和固定内容。Copyright (c) 2019 Yusuke Inuzuka，MIT。见 [Goldmark 原始许可](docs/licenses/Goldmark-MIT.txt)。

@@ -154,7 +154,6 @@ func ReadDocumentIndex(ctx context.Context, op OperationContext, input ReadDocum
 	guideOnly := input.GuideOnly != nil && *input.GuideOnly
 	version := []string{}
 	markdown := strings.Builder{}
-	markdown.WriteString("# Document index\n\n")
 	for order, node := range nodes {
 		card := cards[node.DocumentID]
 		title, summary := node.Title, ""
@@ -327,9 +326,9 @@ func readCards(ctx context.Context, op OperationContext, runtime indexer.Runtime
 		if err := rows.Scan(&id, &hash, &raw); err != nil {
 			return nil, platform.NormalizeIOError(err, platform.CodeInternal, false, "文档卡片不可读")
 		}
-		// 只用英文卡片（有英文标题）；改成英文之前写的旧卡片当作没有，下次建索引时重写。
+		// 没有基准语言卡片时，导航直接使用发布原文的标题。
 		var card Card
-		if json.Unmarshal([]byte(raw), &card) == nil && card.Title != "" {
+		if json.Unmarshal([]byte(raw), &card) == nil && card.usableIn(runtime.BaseLanguage) {
 			card.sourceHash = hash
 			cards[id] = &card
 		}

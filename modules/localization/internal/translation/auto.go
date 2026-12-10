@@ -14,12 +14,7 @@ import (
 	localizationruntime "nice-wiki/modules/localization/internal/runtime"
 )
 
-// 同时在翻的译文最多几份（含管理员手动发起的）。
-const maximumRunningTranslations = 3
-
-// AutoTranslate 让启用的每门非基准语言自动跟上：公开树里每篇文档的当前发布修订，这门语言还没有可用译文就创建一份。
-// 全自动、后台不用管：模型还没配好时先不建（配好后下一轮自动开始）；失败或取消过的修订按退避自动重来。
-// 库里还在排队或翻译中、但本进程没在翻的（进程重启时中断的）先接着翻；同时在翻的不超过 3 份。
+// AutoTranslate 先恢复排队译文，再按翻译档位为当前发布修订安排补译。
 func AutoTranslate(ctx context.Context, op OperationContext) error {
 	var languages, unfinished []string
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
@@ -42,9 +37,11 @@ func AutoTranslate(ctx context.Context, op OperationContext) error {
 	if err != nil {
 		return err
 	}
-	if _, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document"); err != nil {
+	route, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document")
+	if err != nil || route.Concurrency == 0 {
 		return nil
 	}
+	maximumRunningTranslations := min(route.Concurrency, 32)
 	running := 0
 	for _, id := range unfinished {
 		if running >= maximumRunningTranslations {

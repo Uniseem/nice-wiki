@@ -31,7 +31,7 @@ func ReadQaPolicy(ctx context.Context, op OperationContext, input ReadQaPolicyIn
 	return ReadQaPolicyResult{Policy: policy, Version: policy.Version}, nil
 }
 
-// ReadPublicCapability 只读固定三项配置可用性，未知不能降成已知未配置。
+// ReadPublicCapability 读取公开策略，以及提问翻译和回答的模型就绪状态。
 func ReadPublicCapability(ctx context.Context, op OperationContext, input ReadPublicCapabilityInput) (ReadPublicCapabilityResult, error) {
 	if op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || (op.CallerService != "site-config" && op.CallerService != "public-site") || platform.PortalProofFrom(ctx) != "" {
 		return ReadPublicCapabilityResult{}, platform.NewError(platform.CodeForbidden, false, "不允许读取公开问答能力")
@@ -52,7 +52,7 @@ func ReadPublicCapability(ctx context.Context, op OperationContext, input ReadPu
 	if runtime.Models == nil {
 		return ReadPublicCapabilityResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "模型配置权威未装配")
 	}
-	tasks := []string{"qa.answer"}
+	tasks := []string{"qa.translate-question", "qa.answer"}
 	raw, err := runtime.Models.ReadTaskAvailability(qaruntime.ServiceReadContext(ctx, op), struct {
 		Tasks []string `json:"taskIds"`
 	}{tasks})

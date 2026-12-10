@@ -12992,7 +12992,7 @@
           ],
           "purpose": "免费读取QA任务配置能力",
           "steps": [
-            "仅接受已验证callerService=qa且actor.kind=service；请求任务固定qa.preflight/qa.inspect/qa.answer，不要求此免费操作op.costClass=qa，不授予执行权限",
+            "接受已验证的 QA 服务，允许读取 qa.preflight、qa.inspect、qa.translate-question 和 qa.answer 的配置状态",
             "通过已安装privateStore开始一次只读SQL快照；runtime_meta代次空或缺失为DEPENDENCY_UNAVAILABLE，异代为VERSION_MISMATCH，不沿用允许空水位的通用CheckDataEpoch",
             "按请求顺序逐项读同代task_assignments及cost_class=qa、tier匹配的唯一profiles；缺任务分配或QA档位才返回not_configured，不从根默认值猜已配置",
             "有overrideModelId时替换orderedModelIds首项，保留第二项起备用顺序并去重；原列表空时覆盖模型为唯一候选，不把被替换主模型加回备用；公开配置最多256项，完整配置先作本地eligible过滤，不先截断为16项",

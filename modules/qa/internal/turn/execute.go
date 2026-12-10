@@ -126,49 +126,66 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	if routed, err := qaruntime.ResolveTaskProfile(ctx, op, "qa.answer"); err == nil {
 		profile = routed
 	}
-	budget := materialBudget(ctx, op, resolved.Policy, task)
-	// 预读当前页，模型可按 nextOffset 续读。
-	page := answer.RetrieveEvidenceResult{Citations: []gen.Citation{}, EvidenceText: "[]"}
+	step(gen.Understand, gen.AnswerStepStatusRunning, "理解问题", "", nil)
+	step(gen.Search, gen.AnswerStepStatusRunning, "阅读全站指南", "", nil)
 	if currentDocument != "" {
 		step(gen.Page, gen.AnswerStepStatusRunning, "阅读当前页面", "", nil)
-		read, title, err := answer.ReadCurrentPage(ctx, op, answer.ReadDocumentsInput{TurnID: turnID, DocumentIDs: []string{currentDocument}, Language: record.Language, MaximumTokens: budget})
-		if err == nil {
-			page = read
-			step(gen.Page, gen.AnswerStepStatusDone, "阅读当前页面", "", []string{title})
+	}
+	var question, pageTitle string
+	var overview qaruntime.SiteOverview
+	var guide answer.AgentToolResult
+	page := answer.RetrieveEvidenceResult{Citations: []gen.Citation{}, EvidenceText: "[]"}
+	prepare := []func(context.Context) error{
+		func(work context.Context) error {
+			var err error
+			question, err = answer.TranslateQuestion(work, op, record.Question)
+			return err
+		},
+		func(work context.Context) error {
+			overview, _ = qaruntime.ReadSiteOverview(work, op)
+			return nil
+		},
+		func(work context.Context) error {
+			guideBytes := 16000
+			if window, err := qaruntime.ResolveTaskWindow(work, op, task); err == nil && window > 0 {
+				guideBytes = min(guideBytes, max(4096, window/5))
+			}
+			guide, _ = answer.ReadAgentGuide(work, op, "", 0, guideBytes)
+			return nil
+		},
+	}
+	if currentDocument != "" {
+		prepare = append(prepare, func(work context.Context) error {
+			budget := materialBudget(work, op, resolved.Policy, task)
+			read, title, err := answer.ReadCurrentPage(work, op, answer.ReadDocumentsInput{TurnID: turnID, DocumentIDs: []string{currentDocument}, Language: record.Language, MaximumTokens: budget})
+			if err == nil {
+				page, pageTitle = read, title
+			}
+			return nil
+		})
+	}
+	if err := platform.RunParallel(ctx, len(prepare), len(prepare), func(work context.Context, index int) error {
+		return prepare[index](work)
+	}); err != nil {
+		return err
+	}
+	step(gen.Understand, gen.AnswerStepStatusDone, "理解问题", "", nil)
+	if currentDocument != "" {
+		if pageTitle != "" {
+			step(gen.Page, gen.AnswerStepStatusDone, "阅读当前页面", "", []string{pageTitle})
 		} else {
 			step(gen.Page, gen.AnswerStepStatusSkipped, "阅读当前页面", "", nil)
 		}
 	}
-	overview, _ := qaruntime.ReadSiteOverview(ctx, op)
-	// 全站导航预载一次；模型随后自行选择搜索、分区指南和正文读取。
-	guide, guideVersion := "", ""
-	step(gen.Search, gen.AnswerStepStatusRunning, "阅读全站指南", "", nil)
-	guideBytes := 16000
-	if window, windowErr := qaruntime.ResolveTaskWindow(ctx, op, task); windowErr == nil && window > 0 {
-		guideBytes = min(guideBytes, max(4096, window/5))
-	}
-	read, guideErr := answer.ReadAgentGuide(ctx, op, "", 0, guideBytes)
-	if guideErr == nil {
-		guide, guideVersion = read.Content, read.Version
-		step(gen.Search, gen.AnswerStepStatusDone, "阅读全站指南", "", []string{read.Title})
+	if guide.Content != "" {
+		step(gen.Search, gen.AnswerStepStatusDone, "阅读全站指南", "", []string{guide.Title})
 	} else {
 		step(gen.Search, gen.AnswerStepStatusSkipped, "阅读全站指南", "", nil)
 	}
 	if _, err := takeState(ctx, op, turnID, lease, "generating"); err != nil {
 		return err
 	}
-	cacheKey := ""
-	if runtime.AnswerCache != nil && record.Operation.Actor.SessionID != "" && len(conversation.Messages) == 0 && conversation.SummaryUntil == 0 && guideVersion != "" && (currentDocument == "" || len(page.Citations) > 0) {
-		cacheKey = answerCacheKey(record, currentDocument, resolved.ContextHash, guideVersion, profile, overview.Text)
-		if source, ok := runtime.AnswerCache.GetIfPresent(cacheKey); ok {
-			hit, err := reuseCachedAnswer(ctx, op, record, source, lease)
-			if err != nil || hit {
-				return err
-			}
-			runtime.AnswerCache.Invalidate(cacheKey)
-		}
-	}
-	prompt, err := answerPrompt(ctx, op, record, resolved, answer.Materials{Overview: overview.Text, Page: page.EvidenceText, Evidence: "[]", Agent: true, Guide: guide}, conversation, task)
+	prompt, err := answerPrompt(ctx, op, question, resolved, answer.Materials{Overview: overview.Text, Page: page.EvidenceText, Evidence: "[]", Agent: true, Guide: guide.Content}, conversation)
 	if err != nil {
 		return err
 	}
@@ -222,9 +239,6 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	}
 	if _, err = CompleteTurn(ctx, op, CompleteTurnInput{TurnID: turnID, Answer: text, Citations: citations, LeaseID: lease, AnswerKind: kind, TokenCount: len(text)/4 + 1}); err != nil {
 		return err
-	}
-	if cacheKey != "" && len(citations) > 0 {
-		runtime.AnswerCache.Set(cacheKey, turnID)
 	}
 	return nil
 }
@@ -351,12 +365,12 @@ func takeState(ctx context.Context, op OperationContext, turnID, lease, state st
 }
 
 // answerPrompt 保留原始历史；接近模型默认窗口时由 ZCode 原生运行时压缩。
-func answerPrompt(ctx context.Context, op OperationContext, record qaruntime.TurnRecord, resolved ResolveTurnContextResult, materials answer.Materials, conversation history.Conversation, task string) (answer.BuildAnswerPromptResult, error) {
+func answerPrompt(ctx context.Context, op OperationContext, question string, resolved ResolveTurnContextResult, materials answer.Materials, conversation history.Conversation) (answer.BuildAnswerPromptResult, error) {
 	summary := conversation.Summary
 	if conversation.AgentState() != "" {
 		summary = ""
 	}
-	return answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: record.Question, Memory: resolved.Memory, Materials: materials, Summary: summary, GatewayHistory: conversation.ForAgentGateway()})
+	return answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: resolved.Memory, Materials: materials, Summary: summary, GatewayHistory: conversation.ForAgentGateway()})
 }
 
 // saveModelText 保留本轮问题快照；原生历史重放使用独立的agent_messages_json。

@@ -24,6 +24,7 @@ type PlanTaskRoute struct {
 	RouteVersion      platform.Hash
 	ModelID           string
 	ModelSnapshotHash platform.Hash
+	Concurrency       int
 }
 
 // ConfigureExecutionAdapters 仅注入平台适配器，构造期间不探测或调用模型。
@@ -81,8 +82,9 @@ func ResolvePlanTaskRoute(ctx context.Context, op OperationContext, taskID strin
 	var response struct {
 		Resolved struct {
 			Profile struct {
-				ProfileID string `json:"profileId"`
-				CostClass string `json:"costClass"`
+				ProfileID   string `json:"profileId"`
+				CostClass   string `json:"costClass"`
+				Concurrency int    `json:"concurrency"`
 			} `json:"profile"`
 			Assignment struct {
 				TaskID string `json:"taskId"`
@@ -110,6 +112,7 @@ func ResolvePlanTaskRoute(ctx context.Context, op OperationContext, taskID strin
 		RouteVersion:      platform.Hash(response.RouteVersion),
 		ModelID:           response.Candidates[0].Model.ModelID,
 		ModelSnapshotHash: platform.Hash(response.Candidates[0].ModelSnapshotHash),
+		Concurrency:       response.Resolved.Profile.Concurrency,
 	}, nil
 }
 
