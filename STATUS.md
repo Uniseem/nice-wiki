@@ -14,6 +14,8 @@ make single
 ./bin/nice-wiki --listen 127.0.0.1:8080 --data-dir ./nice-wiki-data
 ```
 
+超级管理员可从后台顶部打开 Hermes，查看运行状态和工具操作、发送维护消息，或强制重启子进程。已记录的对话、操作流水和排队消息随数据目录保留。
+
 使用 `--hermes-config ./hermes.json` 启用站内维护。JSON 配置项为 `accountName`、`password`、`model`、`baseUrl` 和可选的 `apiKey`。文件权限使用 `0600`，账号使用已初始化站点的超管账号，模型提供 OpenAI 兼容的工具调用接口。Hermes 从业务信箱先看分组和邮件摘要，再按序号打开选中的信件。翻译按文档版本和错误类型合并，摘要显示受影响的目标语言数。待办处理可通过站内管理 API 重跑，或版本化修改翻译、问答和检索提示词。
 
 访客故障按固定类别批量计数。业务信箱空闲时，Hermes 每站点每 15 分钟最多进行一次只读巡检，只使用计数和时间。巡检意见保存在数据目录下的 `data/maintenance/hermes/visitor-review.json`。待办、巡检额度和维护会话随数据目录保存。

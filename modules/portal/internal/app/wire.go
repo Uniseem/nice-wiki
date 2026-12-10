@@ -173,7 +173,8 @@ func loadRouteRegistry() (portal.RouteRegistry, error) {
 	definitions := make([]portal.RouteDefinition, 0, len(file.Routes))
 	for _, route := range file.Routes {
 		method := strings.ToUpper(route.Method)
-		if local[method+"\x00"+route.Path] || route.Owner == "portal" {
+		console := route.Owner == "portal" && strings.HasPrefix(route.Path, "/v1/hermes/")
+		if local[method+"\x00"+route.Path] || (route.Owner == "portal" && !console) {
 			continue
 		}
 		timeout := 5000
@@ -183,6 +184,9 @@ func loadRouteRegistry() (portal.RouteRegistry, error) {
 		maxBody := int64(0)
 		if method != "GET" && method != "HEAD" {
 			maxBody = 16 << 20
+			if console {
+				maxBody = 32 << 10
+			}
 		}
 		admission := ""
 		if route.Admission != nil {

@@ -18,6 +18,9 @@
 | DELETE `/v1/barriers/{barrierId}` | `releaseBarrier` | `portal.ReleaseBarrier` | `service` | `releaseBarrierRequest` → 200 `ReleaseBarrierResult` | 释放入口屏障 | `FORBIDDEN`、`VERSION_MISMATCH` |
 | GET `/healthz` | `health` | `portal.Health` | `anonymous` | `—` → 200 `HealthStatus` | 本域进程存活 | `HTTP 503` |
 | GET `/readyz` | `ready` | `portal.Ready` | `anonymous` | `—` → 200 `ServiceReadiness` | 本域启动/恢复就绪 | `HTTP 503` |
+| GET `/v1/hermes/console` | `readHermesConsole` | `portal.ReadHermesConsole` | `superadmin` | `—` → 200 `HermesConsoleResult` | 读取 Hermes 对话和操作流水 | `HTTP 400`、`HTTP 401`、`HTTP 403`、`HTTP 409`、`HTTP 429`、`HTTP 503` |
+| POST `/v1/hermes/messages` | `sendHermesMessage` | `portal.SendHermesMessage` | `superadmin` | `SendHermesMessageInput` → 202 `HermesConsoleAccepted` | 发送 Hermes 维护消息 | `HTTP 400`、`HTTP 401`、`HTTP 403`、`HTTP 409`、`HTTP 429`、`HTTP 503` |
+| POST `/v1/hermes/restart` | `restartHermes` | `portal.RestartHermes` | `superadmin` | `—` → 202 `HermesConsoleAccepted` | 强制重启 Hermes 维护进程 | `HTTP 400`、`HTTP 401`、`HTTP 403`、`HTTP 409`、`HTTP 429`、`HTTP 503` |
 <!-- openapi:end -->
 
 

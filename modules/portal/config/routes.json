@@ -1662,6 +1662,36 @@
       "streaming": false
     },
     {
+      "method": "GET",
+      "path": "/v1/hermes/console",
+      "owner": "portal",
+      "operationId": "readHermesConsole",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hermes/messages",
+      "owner": "portal",
+      "operationId": "sendHermesMessage",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hermes/restart",
+      "owner": "portal",
+      "operationId": "restartHermes",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
       "method": "PUT",
       "path": "/v1/home",
       "owner": "site-config",

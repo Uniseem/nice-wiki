@@ -1,0 +1,265 @@
+package maintenance
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	"nice-wiki/libs/platform"
+)
+
+const (
+	consolePageSize     = 80
+	consoleQueueSize    = 12
+	ConsoleMessageLimit = 4000
+)
+
+type Console struct {
+	store   *Store
+	enabled bool
+	status  atomic.Value
+	restart chan struct{}
+}
+
+type ConsoleEntry struct {
+	Sequence   int64  `json:"sequence"`
+	RunID      string `json:"runId,omitempty"`
+	Kind       string `json:"kind"`
+	Source     string `json:"source,omitempty"`
+	Text       string `json:"text,omitempty"`
+	Tool       string `json:"tool,omitempty"`
+	Target     string `json:"target,omitempty"`
+	State      string `json:"state,omitempty"`
+	StatusCode int    `json:"statusCode,omitempty"`
+	At         string `json:"at"`
+}
+
+type ConsoleView struct {
+	Enabled bool           `json:"enabled"`
+	Status  string         `json:"status"`
+	Queued  int            `json:"queued"`
+	Entries []ConsoleEntry `json:"entries"`
+	HasMore bool           `json:"hasMore"`
+}
+
+type ConsoleMessage struct {
+	ID   string
+	Text string
+}
+
+var activeConsole atomic.Pointer[Console]
+
+func InstallConsole(store *Store, enabled bool) (*Console, func()) {
+	console := &Console{store: store, enabled: enabled, restart: make(chan struct{}, 1)}
+	status := "disabled"
+	if enabled {
+		status = "starting"
+	}
+	console.SetStatus(status)
+	activeConsole.Store(console)
+	return console, func() { activeConsole.CompareAndSwap(console, nil) }
+}
+
+func CurrentConsole() *Console                       { return activeConsole.Load() }
+func (c *Console) SetStatus(status string)           { c.status.Store(status) }
+func (c *Console) RestartRequested() <-chan struct{} { return c.restart }
+
+func (c *Console) View(ctx context.Context, scope Scope, after, before int64) (ConsoleView, error) {
+	result := ConsoleView{Enabled: c.enabled, Status: c.status.Load().(string), Entries: []ConsoleEntry{}}
+	err := c.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state='queued'`,
+		scope.SiteID, scope.DataEpoch).Scan(&result.Queued)
+	if err != nil {
+		return result, err
+	}
+	query := `SELECT sequence,run_id,kind,source,text,tool,target,state,status_code,created_at
+		FROM hermes_console_events WHERE site_id=? AND data_epoch=?`
+	args := []any{scope.SiteID, scope.DataEpoch}
+	if after > 0 {
+		query += " AND sequence>? ORDER BY sequence LIMIT ?"
+		args = append(args, after, consolePageSize+1)
+	} else if before > 0 {
+		query += " AND sequence<? ORDER BY sequence DESC LIMIT ?"
+		args = append(args, before, consolePageSize+1)
+	} else {
+		query += " ORDER BY sequence DESC LIMIT ?"
+		args = append(args, consolePageSize+1)
+	}
+	rows, err := c.store.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return result, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if len(result.Entries) == consolePageSize {
+			result.HasMore = true
+			break
+		}
+		var entry ConsoleEntry
+		if err = rows.Scan(&entry.Sequence, &entry.RunID, &entry.Kind, &entry.Source, &entry.Text, &entry.Tool, &entry.Target,
+			&entry.State, &entry.StatusCode, &entry.At); err != nil {
+			return result, err
+		}
+		result.Entries = append(result.Entries, entry)
+	}
+	if after == 0 {
+		for i, j := 0, len(result.Entries)-1; i < j; i, j = i+1, j-1 {
+			result.Entries[i], result.Entries[j] = result.Entries[j], result.Entries[i]
+		}
+	}
+	return result, rows.Err()
+}
+
+func (c *Console) Send(ctx context.Context, scope Scope, id, text string) error {
+	if c == nil || !c.enabled {
+		return platform.NewError(platform.CodeDependencyUnavailable, false, "本站尚未启用 Hermes")
+	}
+	text = strings.TrimSpace(text)
+	if !platform.ValidIdentifier(id) || text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > ConsoleMessageLimit {
+		return platform.NewError(platform.CodeValidation, false, "请输入 1 至 4000 个字符的维护消息")
+	}
+	tx, err := c.store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var previous string
+	err = tx.QueryRowContext(ctx, `SELECT text FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND message_id=?`,
+		scope.SiteID, scope.DataEpoch, id).Scan(&previous)
+	if err == nil {
+		if previous != text {
+			return platform.NewError(platform.CodeConflict, false, "消息标识已经用于其他内容")
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	var queued int
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state='queued'`,
+		scope.SiteID, scope.DataEpoch).Scan(&queued); err != nil {
+		return err
+	}
+	if queued >= consoleQueueSize {
+		return platform.NewError(platform.CodeBudgetExceeded, true, "维护消息队列已满")
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO hermes_console_messages(site_id,data_epoch,message_id,text,state,created_at) VALUES(?,?,?,?,'queued',?)`,
+		scope.SiteID, scope.DataEpoch, id, text, platform.Now())
+	if err != nil {
+		return err
+	}
+	if _, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "message", Source: "chat", State: "queued", Text: text}); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	c.store.notify()
+	return nil
+}
+
+func (c *Console) ForceRestart(ctx context.Context, scope Scope, id string) error {
+	if c == nil || !c.enabled {
+		return platform.NewError(platform.CodeDependencyUnavailable, false, "本站尚未启用 Hermes")
+	}
+	if !platform.ValidIdentifier(id) {
+		return platform.NewError(platform.CodeValidation, false, "重启请求缺少操作标识")
+	}
+	inserted, err := insertConsoleEntry(ctx, c.store.db, scope, "restart/"+id, ConsoleEntry{Kind: "process", State: "restarting"})
+	if err != nil || !inserted {
+		return err
+	}
+	c.SetStatus("restarting")
+	select {
+	case c.restart <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+// Claim 领取排在最前方的管理员消息。执行中断时保留记录，等待管理员决定是否重发。
+func (c *Console) Claim(ctx context.Context, scope Scope) (ConsoleMessage, error) {
+	var result ConsoleMessage
+	err := c.store.db.QueryRowContext(ctx, `UPDATE hermes_console_messages SET state='running' WHERE rowid=(
+		SELECT rowid FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state='queued' ORDER BY rowid LIMIT 1)
+		RETURNING message_id,text`, scope.SiteID, scope.DataEpoch).Scan(&result.ID, &result.Text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ConsoleMessage{}, nil
+	}
+	return result, err
+}
+
+// InterruptOrphanedChat 重启 Wiki 后关闭上次执行中断的轮次，保留尚未领取的消息。
+func (c *Console) InterruptOrphanedChat(ctx context.Context, scope Scope) error {
+	tx, err := c.store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `INSERT INTO hermes_console_events(site_id,data_epoch,event_key,run_id,kind,source,text,tool,target,state,status_code,created_at)
+		SELECT site_id,data_epoch,'',message_id,'run','chat','','','','interrupted',0,? FROM hermes_console_messages
+		WHERE site_id=? AND data_epoch=? AND state='running'`, platform.Now(), scope.SiteID, scope.DataEpoch)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state='interrupted' WHERE site_id=? AND data_epoch=? AND state='running'`,
+		scope.SiteID, scope.DataEpoch)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state, answer string) error {
+	tx, err := c.store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if source == "chat" {
+		if _, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
+			state, scope.SiteID, scope.DataEpoch, runID); err != nil {
+			return err
+		}
+	}
+	if answer != "" {
+		if _, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: runID, Kind: "reply", Source: source, Text: answer}); err != nil {
+			return err
+		}
+	}
+	if _, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: runID, Kind: "run", Source: source, State: state}); err != nil {
+		return err
+	}
+	// 定期收缩工具流水，保留管理员对话及轮次结果。
+	_, err = tx.ExecContext(ctx, `DELETE FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'
+		AND sequence<(SELECT sequence FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'
+		ORDER BY sequence DESC LIMIT 1 OFFSET 2000)`, scope.SiteID, scope.DataEpoch, scope.SiteID, scope.DataEpoch)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (c *Console) Record(scope Scope, entry ConsoleEntry) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, _ = insertConsoleEntry(ctx, c.store.db, scope, "", entry)
+}
+
+type consoleWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func insertConsoleEntry(ctx context.Context, db consoleWriter, scope Scope, key string, entry ConsoleEntry) (bool, error) {
+	result, err := db.ExecContext(ctx, `INSERT INTO hermes_console_events(site_id,data_epoch,event_key,run_id,kind,source,text,tool,target,state,status_code,created_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, scope.SiteID, scope.DataEpoch, key, entry.RunID, entry.Kind, entry.Source,
+		entry.Text, entry.Tool, entry.Target, entry.State, entry.StatusCode, platform.Now())
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
+}

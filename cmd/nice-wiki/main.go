@@ -125,6 +125,8 @@ func start(args []string) int {
 	}
 	defer mailbox.Close()
 	defer maintenance.Install(store)()
+	console, removeConsole := maintenance.InstallConsole(store, settings.hermesConfig != "")
+	defer removeConsole()
 	counting, stopCounting := context.WithCancel(context.WithoutCancel(ctx))
 	countsDone := make(chan struct{})
 	go func() {
@@ -147,7 +149,7 @@ func start(args []string) int {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			superviseHermes(work, settings, config, store, directory)
+			superviseHermes(work, settings, config, store, console, directory)
 		}()
 		defer func() { cancel(); <-done }()
 	}

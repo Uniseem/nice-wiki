@@ -4,6 +4,7 @@ import type { Key } from '@heroui/react';
 import { CenteredSpinner, ErrorBlock, HeaderSlotContext, LanguageMenu, navigate, Notice, ResizeHandle, ThemeMenu, useGrants, usePath, useResizablePane, useStoredState, t } from '@ui';
 import { Component, createContext, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Account } from './App';
+import { HermesConsole } from './HermesConsole';
 import { canOpen, legacyPath, pageFor, pages, sections, type Page } from './routes';
 import { SiteMark, useSiteBrand } from './brand';
 
@@ -83,6 +84,7 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
                 <ArrowUpRightFromSquare />
                 <span className="hidden sm:inline">{t('查看站点')}</span>
               </a>
+              {!account.mustChangePassword && grants.includes('superadmin') && <HermesConsole />}
               <LanguageMenu />
               <ThemeMenu />
             </div>

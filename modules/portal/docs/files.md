@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 27 个：手写 15、UI 1、生成 5、配置 6。函数 51 个：约束 15，参考 36。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 28 个：手写 15、UI 1、生成 5、配置 6。函数 54 个：约束 18，参考 36。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -33,3 +33,4 @@
 | `modules/portal/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen配置：输出包gen、strict-server、只生成本域与所需生产方operation | 无 |
 | `modules/portal/web/src/gen/api.gen.ts` | 生成 | make gen由openapi-typescript生成浏览器DTO；本域OpenAPI的x-browser-auth-adapters替换identity四认证操作的浏览器输入/输出，内部identity Go契约和真实路由归属保持生产方；生成目录不手改 | 无 |
 | `modules/portal/web/src/App.tsx` | UI | 后台单页应用根：登录/初始化向导、后台外壳与按 permission-groups.adminRoutes 装配的各域页面 | `portal.App` |
+| `modules/portal/internal/hermes_console.go` | go | 连接后台 Hermes 面板与宿主维护队列 | `portal.ReadHermesConsole`、`portal.SendHermesMessage`、`portal.RestartHermes` |

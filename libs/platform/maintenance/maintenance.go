@@ -70,6 +70,22 @@ func NewStore(db *sql.DB) (*Store, error) {
 		CREATE TABLE IF NOT EXISTS visitor_review_window (
 			site_id TEXT PRIMARY KEY, next_at INTEGER NOT NULL
 		);
+		CREATE TABLE IF NOT EXISTS hermes_console_events (
+			sequence INTEGER PRIMARY KEY AUTOINCREMENT, site_id TEXT NOT NULL, data_epoch TEXT NOT NULL,
+			event_key TEXT NOT NULL, run_id TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL,
+			text TEXT NOT NULL, tool TEXT NOT NULL, target TEXT NOT NULL, state TEXT NOT NULL,
+			status_code INTEGER NOT NULL, created_at TEXT NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS hermes_console_timeline ON hermes_console_events(site_id,data_epoch,sequence);
+		CREATE INDEX IF NOT EXISTS hermes_console_tool_history ON hermes_console_events(site_id,data_epoch,kind,sequence);
+		CREATE UNIQUE INDEX IF NOT EXISTS hermes_console_event_key ON hermes_console_events(site_id,data_epoch,event_key) WHERE event_key<>'';
+		CREATE TABLE IF NOT EXISTS hermes_console_messages (
+			site_id TEXT NOT NULL, data_epoch TEXT NOT NULL, message_id TEXT NOT NULL,
+			text TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL,
+			PRIMARY KEY(site_id,data_epoch,message_id)
+		);
+		CREATE INDEX IF NOT EXISTS hermes_console_pending ON hermes_console_messages(site_id,data_epoch,state);
+
 	`)
 	if err != nil {
 		return nil, err

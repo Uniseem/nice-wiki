@@ -20,6 +20,7 @@ var (
 )
 
 var allowedOwners = map[string]bool{
+	"portal":   true,
 	"identity": true, "site-config": true, "content": true, "media": true,
 	"public-site": true, "model-gateway": true, "knowledge": true,
 	"qa": true, "localization": true, "memory": true, "traffic-guard": true,

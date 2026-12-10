@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -227,12 +228,15 @@ type hermesBridge struct {
 	scope       maintenance.Scope
 	mode        string
 	visitorCall bool
+	runID       string
+	source      string
+	console     *maintenance.Console
 }
 
-func newHermesBridge(settings settings, config hermesSettings, store *maintenance.Store) *hermesBridge {
+func newHermesBridge(settings settings, config hermesSettings, store *maintenance.Store, console *maintenance.Console) *hermesBridge {
 	random := make([]byte, 32)
 	_, _ = rand.Read(random)
-	b := &hermesBridge{config: config, store: store, wiki: newWikiClient(settings, config), token: hex.EncodeToString(random),
+	b := &hermesBridge{config: config, store: store, console: console, wiki: newWikiClient(settings, config), token: hex.EncodeToString(random),
 		client: &http.Client{Timeout: 90 * time.Second, Transport: &http.Transport{},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	var catalog struct {
@@ -240,7 +244,7 @@ func newHermesBridge(settings settings, config hermesSettings, store *maintenanc
 	}
 	_ = json.Unmarshal([]byte(portalconfig.Routes), &catalog)
 	for _, route := range catalog.Routes {
-		if strings.HasPrefix(route.Path, "/v1/") && route.Permission != "" && route.Permission != "public" &&
+		if strings.HasPrefix(route.Path, "/v1/") && !strings.HasPrefix(route.Path, "/v1/hermes/") && route.Permission != "" && route.Permission != "public" &&
 			route.Permission != "anonymous" && route.Permission != "service" {
 			b.routes = append(b.routes, route)
 			pattern := regexp.QuoteMeta(route.Method + " " + route.Path)
@@ -250,11 +254,12 @@ func newHermesBridge(settings settings, config hermesSettings, store *maintenanc
 	return b
 }
 
-func (b *hermesBridge) setRun(scope maintenance.Scope, mode string) {
+func (b *hermesBridge) setRun(scope maintenance.Scope, mode, runID, source string) {
 	b.scopeMu.Lock()
 	b.scope = scope
 	b.mode = mode
 	b.visitorCall = mode == "visitor"
+	b.runID, b.source = runID, source
 	b.scopeMu.Unlock()
 }
 
@@ -277,23 +282,80 @@ func (b *hermesBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.scopeMu.RLock()
-	scope, mode := b.scope, b.mode
+	scope, mode, runID, source := b.scope, b.mode, b.runID, b.source
 	b.scopeMu.RUnlock()
 	if scope.SiteID == "" || mode != "business" {
 		writeBridge(w, http.StatusForbidden, map[string]string{"error": "当前维护轮次只读"})
 		return
 	}
-	result, err := b.tool(r.Context(), scope, strings.TrimPrefix(r.URL.Path, "/tools/"), r.Body)
+	name := strings.TrimPrefix(r.URL.Path, "/tools/")
+	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		fault := maintenance.FromError("maintenance", "tool", "", err)
-		code := platform.ProblemHTTPStatus[fault.Code]
-		if code == 0 {
-			code = http.StatusInternalServerError
-		}
-		writeBridge(w, code, map[string]string{"error": fault.Summary, "code": fault.Code})
+		writeBridge(w, http.StatusBadRequest, map[string]string{"error": "维护工具请求超出大小限制"})
 		return
 	}
-	writeBridge(w, http.StatusOK, result)
+	trace := maintenance.ConsoleEntry{RunID: runID, Kind: "tool", Source: source, Tool: name, Target: toolTarget(name, raw), State: "running"}
+	if hermesTools[name] {
+		b.console.Record(scope, trace)
+	}
+	status := http.StatusOK
+	result, err := b.tool(r.Context(), scope, name, bytes.NewReader(raw))
+	if err != nil {
+		fault := maintenance.FromError("maintenance", "tool", "", err)
+		status = platform.ProblemHTTPStatus[fault.Code]
+		if status == 0 {
+			status = http.StatusInternalServerError
+		}
+		result = map[string]string{"error": fault.Summary, "code": fault.Code}
+	}
+	if hermesTools[name] {
+		trace.StatusCode = status
+		if reply, ok := result.(wikiToolResult); ok {
+			trace.StatusCode = reply.Status
+		}
+		trace.State = "completed"
+		if trace.StatusCode >= 400 {
+			trace.State = "failed"
+		}
+		b.console.Record(scope, trace)
+	}
+	writeBridge(w, status, result)
+}
+
+// toolTarget 提取工具的可读目标，正文、查询参数和工具回执留在调用链内。
+func toolTarget(name string, raw []byte) string {
+	var args struct {
+		Method, Path, Name, Action, Category string
+	}
+	if json.Unmarshal(raw, &args) != nil {
+		return ""
+	}
+	value := ""
+	switch name {
+	case "wiki_api":
+		uri, err := url.ParseRequestURI(args.Path)
+		methods := []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
+		if err == nil && !uri.IsAbs() && strings.HasPrefix(uri.Path, "/v1/") && slices.Contains(methods, args.Method) {
+			value = args.Method + " " + uri.Path
+		}
+	case "wiki_prompt":
+		if args.Action == "list" {
+			value = args.Action
+		} else if slices.Contains([]string{"read", "draft", "activate"}, args.Action) && slices.Contains(maintenance.PromptNames(), args.Name) {
+			value = args.Action + " " + args.Name
+		}
+	case "inbox_list", "inbox_read", "inbox_update":
+		value = args.Category
+	}
+	if len(value) > 300 {
+		return ""
+	}
+	for _, c := range value {
+		if !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/._-: {}", c) {
+			return ""
+		}
+	}
+	return value
 }
 
 func writeBridge(w http.ResponseWriter, status int, value any) {
@@ -380,6 +442,11 @@ type wikiRoutePage struct {
 	NextAfter int         `json:"nextAfter,omitempty"`
 }
 
+type wikiToolResult struct {
+	Status int             `json:"status"`
+	Body   json.RawMessage `json:"body"`
+}
+
 func (b *hermesBridge) routePage(search string, after int) wikiRoutePage {
 	result := wikiRoutePage{Routes: []wikiRoute{}}
 	search = strings.ToLower(strings.TrimSpace(search))
@@ -437,10 +504,7 @@ func (b *hermesBridge) callWiki(ctx context.Context, method, path string, body j
 	if !json.Valid(result) {
 		result = json.RawMessage("null")
 	}
-	return struct {
-		Status int             `json:"status"`
-		Body   json.RawMessage `json:"body"`
-	}{status, result}, nil
+	return wikiToolResult{Status: status, Body: result}, nil
 }
 
 var hermesTools = map[string]bool{"inbox_list": true, "inbox_read": true, "inbox_update": true, "wiki_prompt": true, "wiki_api": true}

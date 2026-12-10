@@ -3352,6 +3352,183 @@
           "contract": "binding"
         }
       ]
+    },
+    {
+      "path": "modules/portal/internal/hermes_console.go",
+      "kind": "go",
+      "purpose": "连接后台 Hermes 面板与宿主维护队列",
+      "functions": [
+        {
+          "id": "portal.ReadHermesConsole",
+          "name": "ReadHermesConsole",
+          "signature": "func ReadHermesConsole(ctx context.Context, op OperationContext, after int64, before int64) (HermesConsoleResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "请求期限",
+              "constraints": []
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "已授权的站点上下文",
+              "constraints": []
+            },
+            {
+              "name": "after",
+              "type": "int64",
+              "description": "维护面板参数",
+              "constraints": []
+            },
+            {
+              "name": "before",
+              "type": "int64",
+              "description": "维护面板参数",
+              "constraints": []
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "HermesConsoleResult",
+              "description": "维护面板参数",
+              "constraints": []
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "公共问题",
+              "constraints": []
+            }
+          ],
+          "purpose": "读取 Hermes 对话和操作流水",
+          "steps": [
+            "入口核对超级管理员会话",
+            "按站点和数据代次分页读取维护流水"
+          ],
+          "errors": [],
+          "sideEffects": [],
+          "authorization": "superadmin",
+          "concurrency": "站点作用域隔离",
+          "idempotency": "只读",
+          "dependencies": [],
+          "contract": "binding"
+        },
+        {
+          "id": "portal.SendHermesMessage",
+          "name": "SendHermesMessage",
+          "signature": "func SendHermesMessage(ctx context.Context, op OperationContext, id Identifier, input SendHermesMessageInput) (HermesConsoleAccepted, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "请求期限",
+              "constraints": []
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "已授权的站点上下文",
+              "constraints": []
+            },
+            {
+              "name": "id",
+              "type": "Identifier",
+              "description": "维护面板参数",
+              "constraints": []
+            },
+            {
+              "name": "input",
+              "type": "SendHermesMessageInput",
+              "description": "维护面板参数",
+              "constraints": []
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "HermesConsoleAccepted",
+              "description": "维护面板参数",
+              "constraints": []
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "公共问题",
+              "constraints": []
+            }
+          ],
+          "purpose": "发送 Hermes 维护消息",
+          "steps": [
+            "入口核对超级管理员会话和 CSRF",
+            "按请求键持久化消息及队列",
+            "通知受限维护进程领取消息"
+          ],
+          "errors": [],
+          "sideEffects": [
+            "写维护日志或队列"
+          ],
+          "authorization": "superadmin",
+          "concurrency": "站点作用域隔离",
+          "idempotency": "按幂等键去重",
+          "dependencies": [],
+          "contract": "binding"
+        },
+        {
+          "id": "portal.RestartHermes",
+          "name": "RestartHermes",
+          "signature": "func RestartHermes(ctx context.Context, op OperationContext, id Identifier) (HermesConsoleAccepted, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "请求期限",
+              "constraints": []
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "已授权的站点上下文",
+              "constraints": []
+            },
+            {
+              "name": "id",
+              "type": "Identifier",
+              "description": "维护面板参数",
+              "constraints": []
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "HermesConsoleAccepted",
+              "description": "维护面板参数",
+              "constraints": []
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "公共问题",
+              "constraints": []
+            }
+          ],
+          "purpose": "强制重启 Hermes 维护进程",
+          "steps": [
+            "入口核对超级管理员会话和 CSRF",
+            "持久化幂等重启操作并通知宿主"
+          ],
+          "errors": [],
+          "sideEffects": [
+            "写维护日志或队列"
+          ],
+          "authorization": "superadmin",
+          "concurrency": "站点作用域隔离",
+          "idempotency": "按幂等键去重",
+          "dependencies": [],
+          "contract": "binding"
+        }
+      ]
     }
   ],
   "jobTypes": [],

@@ -140,6 +140,10 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 			if _, err := AuthorizeRoute(AuthorizeRouteInput{Auth: authResult.Auth, Route: route}); err != nil && !optionalAdmin {
 				return ProxyRequestResult{}, err
 			}
+			if route.Definition.Owner == "portal" {
+				op.Actor = authResult.Auth
+				return serveHermesConsole(ctx, op, runtime, route.Definition.UpstreamOperationID)
+			}
 			currentSessionID = authResult.Auth.SessionID
 			// 服务断言的站点必须与用户委托里的站点一致。
 			op.Actor.SiteID = authResult.Auth.SiteID

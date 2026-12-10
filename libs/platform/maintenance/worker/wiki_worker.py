@@ -109,8 +109,9 @@ def send(kind, **values):
     protocol.write(json.dumps({"kind": kind, **values}, ensure_ascii=False) + "\n")
 
 
-instruction = """你是本 Wiki 的后台维护 Agent。收到唤醒后用 inbox_list 浏览分组摘要，优先关注影响范围。
+instruction = """你是本 Wiki 的后台维护 Agent。从故障信箱唤醒时用 inbox_list 浏览分组摘要，优先关注影响范围。
 大组先用 inbox_list 按 category 查看组内邮件摘要，再用 inbox_read 按 sequence 看代表邮件详情。
+直接收到管理员消息时，回答问题或仅执行消息明确要求的 Wiki 操作。
 按影响判断是局部重跑、调整提示词或模型、处理配置，还是稍后处理。
 可以通过 wiki_api 查看和执行全站业务操作，通过 wiki_prompt 修改、启用和回滚翻译、检索与问答提示词。
 批量故障优先定位共因，新邮件提醒会在当前运行的工具边界送到。每次操作后验证返回状态，
@@ -140,9 +141,10 @@ busy = threading.Event()
 send("ready")
 
 
-def run(identifier, visitor):
+def run(identifier, visitor, text):
     global history
     ok = False
+    answer = ""
     try:
         if visitor:
             result = reviewer.run_conversation("公开故障汇总\n" + json.dumps(visitor, ensure_ascii=False),
@@ -155,9 +157,11 @@ def run(identifier, visitor):
             temporary.replace(home / "visitor-review.json")
             ok = True
             return
-        result = agent.run_conversation("故障信箱有待办。请读取当前分类并处理。", conversation_history=history)
+        prompt = "管理员对话\n" + text if text else "故障信箱有待办。请读取当前分类并处理。"
+        result = agent.run_conversation(prompt, conversation_history=history)
         if result.get("success") is False or result.get("error"):
             return
+        answer = result.get("final_response")
         messages = result.get("messages")
         if isinstance(messages, list):
             # 截到最近的完整对话起点，并保持工具请求与对应回执在同一个分段中。
@@ -171,13 +175,13 @@ def run(identifier, visitor):
         ok = True
     finally:
         busy.clear()
-        send("done", id=identifier, ok=ok)
+        send("done", id=identifier, ok=ok, text=answer[:8000] if ok and isinstance(answer, str) else "")
 
 
 for raw in sys.stdin:
     message = json.loads(raw)
     if message["kind"] == "start" and not busy.is_set():
         busy.set()
-        threading.Thread(target=run, args=(message["id"], message.get("visitor")), daemon=True).start()
+        threading.Thread(target=run, args=(message["id"], message.get("visitor"), message.get("text")), daemon=True).start()
     elif message["kind"] == "steer" and busy.is_set():
         agent.steer("信箱中有新的故障。请再读分类列表，优先处理影响面较大的故障。")
