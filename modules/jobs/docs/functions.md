@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 161 个函数：约束 35 个，参考 126 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 160 个函数：约束 35 个，参考 125 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -142,7 +142,7 @@ func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (FailJob
 - 授权：permission：service；rule：service所属owner
 - 并发：fence CAS
 - 幂等：owner/epoch/failureOperationId绑定规范输入；同job/fence终局回执不能更换worker或结果
-- 依赖：`jobs.ClassifyFailure`、`jobs.ComputeRetryAt`、`jobs.ConfirmCancelled`、`jobs.beginLeaseOperation`、`jobs.readJobRecord`、`jobs.readLease`、`jobs.terminalReplay`、`jobs.saveTerminal`、`jobs.mergePaidResults`、`jobs.finishJob`
+- 依赖：`jobs.ClassifyFailure`、`jobs.ConfirmCancelled`、`jobs.beginLeaseOperation`、`jobs.readJobRecord`、`jobs.readLease`、`jobs.terminalReplay`、`jobs.saveTerminal`、`jobs.mergePaidResults`、`jobs.finishJob`
 
 ## jobs.InstallStore
 
@@ -1330,7 +1330,7 @@ func (work *leaseOperation) finishJob(ctx context.Context, job jobRecord, state 
 
 - 级别：参考
 - 文件：`modules/jobs/internal/retry.go`
-- 作用：固定错误重试分类
+- 作用：任务失败归档分类
 
 ```go
 func ClassifyFailure(ctx context.Context, op OperationContext, in ClassifyFailureInput) (ClassifyFailureResult, error)
@@ -1342,13 +1342,13 @@ func ClassifyFailure(ctx context.Context, op OperationContext, in ClassifyFailur
 |---|---|---|---|
 | `ctx` | `context.Context` | 调用取消与deadline；不得携带正文到日志 | Go标准库context；用户取消/超时即停止新副作用 |
 | `op` | `OperationContext` | 经可信鉴权中间件构建的操作上下文；含epoch与可选恢复授权 | 公开入口actor=visitor；服务身份与delegation不接受客户端自声明；deadline不超过上游 |
-| `in` | `ClassifyFailureInput` | 固定错误重试分类；字段见本域types.json对应$defs | 严格schema，拒未知字段；字段约束与默认参数见types/requirements |
+| `in` | `ClassifyFailureInput` | 任务失败归档分类；字段见本域types.json对应$defs | 严格schema，拒未知字段；字段约束与默认参数见types/requirements |
 
 **输出**
 
 | 名称 | 类型 | 说明 | 约束 |
 |---|---|---|---|
-| `result` | `ClassifyFailureResult` | 固定错误重试分类成功结果；字段见types.json | 成功时满足全部required字段；失败返回零值且不泄漏半结果 |
+| `result` | `ClassifyFailureResult` | 任务失败归档分类成功结果；字段见types.json | 成功时满足全部required字段；失败返回零值且不泄漏半结果 |
 | `error` | `error` | Go error转公共Problem；TypeScript拒绝Promise携带Problem | 成功nil；失败仅登记公共code，detail不含IP/提问/密钥 |
 
 **步骤**
@@ -1356,7 +1356,7 @@ func ClassifyFailure(ctx context.Context, op OperationContext, in ClassifyFailur
 1. 只接受公共errors.json登记码，未知码VALIDATION
 2. CANCELLED必须有持久cancelRequested才返回cancelled，否则VALIDATION
 3. 已持久请求取消但未报告CANCELLED的失败一律orphan，不把未明安全状态伪造cancelled或重排
-4. 未请求取消时，DEPENDENCY_UNAVAILABLE/DEADLINE_EXCEEDED且attempt<5可重试；其余及耗尽为dead-letter
+4. 未请求取消的业务失败进入dead-letter，由维护信箱接收故障
 
 **错误**
 
@@ -1369,14 +1369,14 @@ func ClassifyFailure(ctx context.Context, op OperationContext, in ClassifyFailur
 - 依赖：无
 - 其他依赖说明：公共errors.json
 
-## jobs.ComputeRetryAt
+## jobs.ArchivePreviousRetries
 
 - 级别：参考
 - 文件：`modules/jobs/internal/retry.go`
-- 作用：计算有限重试延迟
+- 作用：归档旧等待重试任务
 
 ```go
-func ComputeRetryAt(ctx context.Context, op OperationContext, in ComputeRetryAtInput) (ComputeRetryAtResult, error)
+func ArchivePreviousRetries(ctx context.Context, op OperationContext, in ArchivePreviousRetriesInput) (ArchivePreviousRetriesResult, error)
 ```
 
 **输入**
@@ -1385,62 +1385,21 @@ func ComputeRetryAt(ctx context.Context, op OperationContext, in ComputeRetryAtI
 |---|---|---|---|
 | `ctx` | `context.Context` | 调用取消与deadline；不得携带正文到日志 | Go标准库context；用户取消/超时即停止新副作用 |
 | `op` | `OperationContext` | 经可信鉴权中间件构建的操作上下文；含epoch与可选恢复授权 | 公开入口actor=visitor；服务身份与delegation不接受客户端自声明；deadline不超过上游 |
-| `in` | `ComputeRetryAtInput` | 计算有限重试延迟；字段见本域types.json对应$defs | 严格schema，拒未知字段；字段约束与默认参数见types/requirements |
+| `in` | `ArchivePreviousRetriesInput` | 归档旧等待重试任务；字段见本域types.json对应$defs | 严格schema，拒未知字段；字段约束与默认参数见types/requirements |
 
 **输出**
 
 | 名称 | 类型 | 说明 | 约束 |
 |---|---|---|---|
-| `result` | `ComputeRetryAtResult` | 计算有限重试延迟成功结果；字段见types.json | 成功时满足全部required字段；失败返回零值且不泄漏半结果 |
-| `error` | `error` | Go error转公共Problem；TypeScript拒绝Promise携带Problem | 成功nil；失败仅登记公共code，detail不含IP/提问/密钥 |
-
-**步骤**
-
-1. attempt1..4查5/30/120/600秒
-2. 加hash(jobId,attempt)%1000ms确定抖动
-3. attempt5无重试
-
-**错误**
-
-- `VALIDATION` / HTTP 400：ATTEMPTS_EXHAUSTED：在步骤中的对应校验或依赖失败（不可重试）；未完成写入回滚事务/删除临时文件；已有持久提交按本函数恢复日志继续，不倒退已提交恢复决策
-
-- 副作用：无
-- 授权：permission：service；rule：内部
-- 并发：纯函数
-- 幂等：同jobId/attempt/now同结果
-- 依赖：无
-
-## jobs.RequeueDue
-
-- 级别：参考
-- 文件：`modules/jobs/internal/scheduler.go`
-- 作用：到期重排
-
-```go
-func RequeueDue(ctx context.Context, op OperationContext, in RequeueDueInput) (RequeueDueResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 调用取消与deadline；不得携带正文到日志 | Go标准库context；用户取消/超时即停止新副作用 |
-| `op` | `OperationContext` | 经可信鉴权中间件构建的操作上下文；含epoch与可选恢复授权 | 公开入口actor=visitor；服务身份与delegation不接受客户端自声明；deadline不超过上游 |
-| `in` | `RequeueDueInput` | 到期重排；字段见本域types.json对应$defs | 严格schema，拒未知字段；字段约束与默认参数见types/requirements |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `RequeueDueResult` | 到期重排成功结果；字段见types.json | 成功时满足全部required字段；失败返回零值且不泄漏半结果 |
+| `result` | `ArchivePreviousRetriesResult` | 归档旧等待重试任务成功结果；字段见types.json | 成功时满足全部required字段；失败返回零值且不泄漏半结果 |
 | `error` | `error` | Go error转公共Problem；TypeScript拒绝Promise携带Problem | 成功nil；失败仅登记公共code，detail不含IP/提问/密钥 |
 
 **步骤**
 
 1. 仅jobs后台可信服务上下文，维护或control屏障期间不调度
-2. 选当前epoch精确notBefore到期的retry-wait，每批min(batchSize,100)
-3. revision CAS queued并写状态outbox，不增加attempt、不改rootOperationId/inputRef/paidRefs
-4. 只重排cancel_requested=0；历史带取消标志的queued/retry-wait由回收隔离，不重新执行
+2. 选当前代次的旧等待重试任务，每批最多100个
+3. 任务归档为dead-letter并写状态outbox，保留根操作、输入引用和付费结果
+4. 只归档未请求取消的任务；已请求取消的旧任务由租约回收隔离
 
 **错误**
 
@@ -1456,7 +1415,7 @@ func RequeueDue(ctx context.Context, op OperationContext, in RequeueDueInput) (R
 ## jobs.ReapExpiredLeases
 
 - 级别：参考
-- 文件：`modules/jobs/internal/scheduler.go`
+- 文件：`modules/jobs/internal/retry.go`
 - 作用：处理失联worker
 
 ```go
@@ -1501,7 +1460,7 @@ func ReapExpiredLeases(ctx context.Context, op OperationContext, in ReapExpiredL
 ## jobs.TickSchedules
 
 - 级别：参考
-- 文件：`modules/jobs/internal/scheduler.go`
+- 文件：`modules/jobs/internal/retry.go`
 - 作用：定时生成任务
 
 ```go
@@ -1545,7 +1504,7 @@ func TickSchedules(ctx context.Context, op OperationContext, in TickSchedulesInp
 ## jobs.lastDueTick
 
 - 级别：参考
-- 文件：`modules/jobs/internal/scheduler.go`
+- 文件：`modules/jobs/internal/retry.go`
 - 作用：计算到期定时的最后一次触发
 
 ```go
@@ -1588,7 +1547,7 @@ func lastDueTick(expression string, timezone string, nextAt time.Time, now time.
 ## jobs.collectOrphans
 
 - 级别：参考
-- 文件：`modules/jobs/internal/scheduler.go`
+- 文件：`modules/jobs/internal/retry.go`
 - 作用：同事务隔离最多100个过期租约、递增持久fence/写outbox，并读取最多100个orphan安全引用后提交
 
 ```go
@@ -1629,7 +1588,7 @@ func collectOrphans(ctx context.Context, op OperationContext, in ReapExpiredLeas
 ## jobs.reconcileOrphan
 
 - 级别：参考
-- 文件：`modules/jobs/internal/scheduler.go`
+- 文件：`modules/jobs/internal/retry.go`
 - 作用：重新核当前epoch/control，按orphan/fence CAS应用owner结果或安全有限重试，保留付费引用，不接受未知状态假成功
 
 ```go
@@ -1664,7 +1623,7 @@ func reconcileOrphan(ctx context.Context, op OperationContext, candidate orphanC
 - 授权：permission：service；rule：仅jobs可信后台上下文；owner结果经受信恢复边界确认
 - 并发：短事务CAS，网络调用不持有事务
 - 幂等：job/epoch/fence CAS，重复tick无重复状态事件
-- 依赖：`jobs.beginLeaseOperation`、`jobs.readJobRecord`、`jobs.ClassifyFailure`、`jobs.ComputeRetryAt`、`jobs.mergePaidResults`、`jobs.finishJob`
+- 依赖：`jobs.beginLeaseOperation`、`jobs.readJobRecord`、`jobs.ClassifyFailure`、`jobs.mergePaidResults`、`jobs.finishJob`
 
 ## jobs.RequestCancel
 
@@ -5035,7 +4994,7 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：装配单flight；ready前不接受业务；不共享DB或执行外域算法
 - 幂等：启动重入按journal和epoch恢复，不新建paid operation
-- 依赖：`jobs.All`、`jobs.DrainJobs`、`jobs.InstallStore`、`jobs.ensureDataLayout`、`jobs.loadTrustAnchors`、`jobs.loadSigningKey`、`jobs.newRuntimeClient`、`jobs.NewEventHandlers`、`jobs.NewLeaseHandlers`、`jobs.NewManagementHandlers`、`jobs.NewOwnerRecoveryChecker`、`jobs.NewProgressHandlers`、`jobs.NewQueueHandlers`、`jobs.NewScheduleHandlers`、`jobs.NewBarrierHandlers`、`jobs.NewSnapshotHandlers`、`jobs.OpenDatabase`、`jobs.PurgeExpiredHistory`、`jobs.ReadQueueSiteID`、`jobs.ValidateJobsSnapshotManifest`、`jobs.ValidateJobsSnapshotManifestValue`、`jobs.MigrateJobsStage`、`jobs.ValidateJobsStaged`、`jobs.JobsStageBudget`、`jobs.ReapExpiredLeases`、`jobs.RelayOutbox`、`jobs.RequeueDue`、`jobs.RequeueExpiredDeliveries`、`jobs.CloseStore`、`jobs.ConfigureBackgroundScope`、`jobs.ConfigureDataProtectionClient`、`jobs.ConfigureSnapshotManager`、`jobs.ReadLeaseRuntime`、`jobs.ReadReadinessEvidence`、`jobs.SnapshotDatabase`、`jobs.SnapshotObserveWork`、`jobs.SnapshotSealWork`、`jobs.SnapshotResumeWork`、`jobs.SnapshotWatermark`、`jobs.TickSchedules`、`jobs.registerActivation`、`jobs.restoreOpenedDataEpoch`、`analytics:readJobRecovery`、`knowledge:readJobRecovery`、`media:readJobRecovery`、`platform.ApplyRestoreSwap`、`platform.NewIdentityAuthorizer`、`platform.NewRequestValidator`、`platform.NewServiceHandler`、`platform.NewSiteConfigClient`、`platform.NewSnapshotManager`、`platform.ReadRestoreSwapState`、`platform.ReadRuntime`、`platform.SignActivationReceipt`、`platform.SnapshotManager.AdmitBusiness`、`platform.SnapshotManager.WriteWindow`、`site-config:readInitializationStatus`、`site-config:readSiteConfig`、`site-config:registerActivation`
+- 依赖：`jobs.All`、`jobs.DrainJobs`、`jobs.InstallStore`、`jobs.ensureDataLayout`、`jobs.loadTrustAnchors`、`jobs.loadSigningKey`、`jobs.newRuntimeClient`、`jobs.NewEventHandlers`、`jobs.NewLeaseHandlers`、`jobs.NewManagementHandlers`、`jobs.NewOwnerRecoveryChecker`、`jobs.NewProgressHandlers`、`jobs.NewQueueHandlers`、`jobs.NewScheduleHandlers`、`jobs.NewBarrierHandlers`、`jobs.NewSnapshotHandlers`、`jobs.OpenDatabase`、`jobs.PurgeExpiredHistory`、`jobs.ReadQueueSiteID`、`jobs.ValidateJobsSnapshotManifest`、`jobs.ValidateJobsSnapshotManifestValue`、`jobs.MigrateJobsStage`、`jobs.ValidateJobsStaged`、`jobs.JobsStageBudget`、`jobs.ReapExpiredLeases`、`jobs.RelayOutbox`、`jobs.ArchivePreviousRetries`、`jobs.RequeueExpiredDeliveries`、`jobs.CloseStore`、`jobs.ConfigureBackgroundScope`、`jobs.ConfigureDataProtectionClient`、`jobs.ConfigureSnapshotManager`、`jobs.ReadLeaseRuntime`、`jobs.ReadReadinessEvidence`、`jobs.SnapshotDatabase`、`jobs.SnapshotObserveWork`、`jobs.SnapshotSealWork`、`jobs.SnapshotResumeWork`、`jobs.SnapshotWatermark`、`jobs.TickSchedules`、`jobs.registerActivation`、`jobs.restoreOpenedDataEpoch`、`analytics:readJobRecovery`、`knowledge:readJobRecovery`、`media:readJobRecovery`、`platform.ApplyRestoreSwap`、`platform.NewIdentityAuthorizer`、`platform.NewRequestValidator`、`platform.NewServiceHandler`、`platform.NewSiteConfigClient`、`platform.NewSnapshotManager`、`platform.ReadRestoreSwapState`、`platform.ReadRuntime`、`platform.SignActivationReceipt`、`platform.SnapshotManager.AdmitBusiness`、`platform.SnapshotManager.WriteWindow`、`site-config:readInitializationStatus`、`site-config:readSiteConfig`、`site-config:registerActivation`
 - 其他依赖说明：本域implementation全部x-handler；本域journal恢复函数；site-config.readRuntimeState（本域site-config读取自身权威）
 
 ## jobs.restoreOpenedDataEpoch

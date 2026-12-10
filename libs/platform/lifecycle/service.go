@@ -90,7 +90,8 @@ func RunConfiguredService(parent context.Context, spec platform.ServiceSpec, con
 		background.Add(1)
 		go func(task platform.BackgroundTask) {
 			defer background.Done()
-			result := task.Run(ctx)
+			work := context.WithValue(ctx, recoveryTaskKey{}, recoveryTask{spec.Module, task.Name})
+			result := task.Run(work)
 			if ctx.Err() == nil {
 				backgroundDone <- result
 			}

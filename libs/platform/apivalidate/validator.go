@@ -23,6 +23,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/audit"
+	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/opctx"
 	"nice-wiki/libs/platform/problem"
 )
@@ -277,6 +278,10 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		validate(validatedScope).ServeHTTP(recorder, r.WithContext(ctx))
 		audit.Record(config.Self, op, r.Method, id, params, recorder.status)
+		if recorder.status >= http.StatusInternalServerError && op.Actor.SiteID != "" {
+			maintenance.Report(op, maintenance.Fault{Module: config.Self, Operation: id,
+				Code: http.StatusText(recorder.status), Summary: "站点接口执行失败"})
+		}
 	}), nil
 }
 

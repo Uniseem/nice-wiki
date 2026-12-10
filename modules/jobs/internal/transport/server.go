@@ -26,7 +26,7 @@ const (
 )
 
 var requiredBackgroundTasks = map[string]bool{
-	"jobs.RequeueDue":               true,
+	"jobs.ArchivePreviousRetries":   true,
 	"jobs.ReapExpiredLeases":        true,
 	"jobs.TickSchedules":            true,
 	"jobs.RequeueExpiredDeliveries": true,

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/modelagent"
 	"nice-wiki/modules/qa/internal/answer"
 	"nice-wiki/modules/qa/internal/gen"
@@ -25,11 +26,17 @@ import (
 func ExecuteTurn(ctx context.Context, op OperationContext, turnID, currentDocument string) {
 	work, cancel := context.WithDeadline(ctx, mustDeadline(op))
 	defer cancel()
+	work = maintenance.WithPromptRun(work)
 	if err := runTurn(work, op, turnID, currentDocument); err != nil {
 		if os.Getenv("NW_DEBUG") != "" {
 			fmt.Fprintf(os.Stderr, "问答轮次失败 turn=%s err=%v\n", turnID, err)
 		}
 		failTurn(ctx, op, turnID, err)
+		fault := maintenance.FromError("qa", "answer-turn", turnID, err)
+		if fault.Code != platform.CodeCancelled {
+			fault.PromptVersions = maintenance.PromptVersions(work)
+			maintenance.Report(op, fault)
+		}
 	}
 }
 

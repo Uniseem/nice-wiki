@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/serviceauth"
 )
 
@@ -79,6 +80,9 @@ func NewWriteContext(ctx context.Context, config platform.WriteWindowConfig) (co
 	return bounded, view, func() { release(); cancel() }, nil
 }
 
+type recoveryTaskKey struct{}
+type recoveryTask struct{ module, name string }
+
 // RunRecoveryLoop 串行执行本域恢复批次；未知权威暂停，永久错误交还进程装配。
 func RunRecoveryLoop(ctx context.Context, config platform.RecoveryLoopConfig) error {
 	if config.AdmitBatch == nil {
@@ -97,11 +101,20 @@ func RunRecoveryLoop(ctx context.Context, config platform.RecoveryLoopConfig) er
 		if admitErr != nil {
 			err = admitErr
 		} else {
-			work, _, cancel, windowErr := NewWriteContext(scoped, window)
+			work, view, cancel, windowErr := NewWriteContext(scoped, window)
 			err = windowErr
 			if err == nil {
 				err = config.Recover(work)
 				cancel()
+				if task, ok := ctx.Value(recoveryTaskKey{}).(recoveryTask); ok && err != nil && ctx.Err() == nil {
+					fault := maintenance.FromError(task.module, task.name, "", err)
+					if fault.Code != platform.CodeLocked && fault.Code != platform.CodeCancelled && fault.Code != platform.CodeVersionMismatch {
+						// 连续的轮询故障每分钟归并一次，业务任务另用自身操作号发信。
+						operation := platform.HashBytes([]byte(task.name + "/" + time.Now().UTC().Truncate(time.Minute).Format(time.RFC3339)))
+						maintenance.Report(platform.OperationContext{OperationID: operation, DataEpoch: view.DataEpoch,
+							Actor: platform.AuthContext{SiteID: "system"}}, fault)
+					}
+				}
 			}
 			release()
 		}
@@ -118,7 +131,7 @@ func RunRecoveryLoop(ctx context.Context, config platform.RecoveryLoopConfig) er
 			return err
 		}
 		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-			fmt.Fprintf(os.Stderr, "恢复循环批次失败，稍后重试：%v\n", err)
+			fmt.Fprintf(os.Stderr, "恢复循环批次失败：%v\n", err)
 		}
 		timer := time.NewTimer(time.Duration(config.PollMillis) * time.Millisecond)
 		select {

@@ -16,6 +16,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/modules/agent"
 	"nice-wiki/modules/analytics"
@@ -42,6 +43,13 @@ var siteServices = []platform.ServiceSpec{
 }
 
 func main() {
+	if handled, err := hermesSandboxChild(os.Args[1:]); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Hermes 隔离进程启动失败")
+			os.Exit(lifecycle.ExitFailure)
+		}
+		return
+	}
 	if handled, err := knowledge.RunParserChild(); handled {
 		if err != nil {
 			os.Exit(lifecycle.ExitFailure)
@@ -67,6 +75,7 @@ func start(args []string) int {
 	flags.StringVar(&settings.directory, "data-dir", "nice-wiki-data", "站点数据库、正文与密钥目录")
 	flags.StringVar(&settings.publicURL, "public-url", "", "访客使用的站点 URL，省略时使用本机监听地址")
 	flags.BoolVar(&settings.localHTTP, "allow-local-http", false, "允许回环 HTTP 供应方和开发 URL")
+	flags.StringVar(&settings.hermesConfig, "hermes-config", "", "Hermes 维护账号与模型的私有配置文件")
 	licenses := flags.Bool("licenses", false, "输出内嵌运行时许可")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -109,12 +118,39 @@ func start(args []string) int {
 	defer network.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	mailbox, store, err := openMaintenance(settings.directory)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "维护信箱不可用")
+		return lifecycle.ExitFailure
+	}
+	defer mailbox.Close()
+	defer maintenance.Install(store)()
+	if settings.hermesConfig != "" {
+		config, err := validateMaintenance(settings)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return lifecycle.ExitBadConfig
+		}
+		directory, err := prepareHermes(settings.directory)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return lifecycle.ExitFailure
+		}
+		work, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			superviseHermes(work, settings, config, store, directory)
+		}()
+		defer func() { cancel(); <-done }()
+	}
 	fmt.Fprintf(os.Stderr, "nice-wiki 启动，公开地址 %s\n", settings.publicURL)
 	return runModules(ctx, network, configs)
 }
 
 type settings struct {
 	listen, directory, publicURL string
+	hermesConfig                 string
 	localHTTP                    bool
 }
 

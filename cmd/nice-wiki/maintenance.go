@@ -1,0 +1,497 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/maintenance"
+	portalconfig "nice-wiki/modules/portal/config"
+)
+
+type hermesSettings struct {
+	AccountName string `json:"accountName"`
+	Password    string `json:"password"`
+	Model       string `json:"model"`
+	BaseURL     string `json:"baseUrl"`
+	APIKey      string `json:"apiKey"`
+}
+
+func readHermesSettings(path string, allowHTTP bool) (hermesSettings, error) {
+	var config hermesSettings
+	file, err := os.Open(path)
+	if err != nil {
+		return config, errors.New("无法打开 Hermes 配置")
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return config, errors.New("Hermes 配置使用仅所有者可读写的普通文件")
+	}
+	if err := maintenance.Decode(io.LimitReader(file, 32768), &config); err != nil {
+		return config, errors.New("Hermes 配置格式不合法")
+	}
+	base, err := url.Parse(config.BaseURL)
+	if err != nil || base.User != nil || base.Hostname() == "" || base.RawQuery != "" || base.Fragment != "" ||
+		(base.Scheme != "https" && (base.Scheme != "http" || !allowHTTP || !loopback(base.Hostname()))) {
+		return config, errors.New("Hermes 模型地址应为 HTTPS 或已启用的本机 HTTP")
+	}
+	if config.AccountName == "" || config.Password == "" || config.Model == "" {
+		return config, errors.New("Hermes 配置需要站点维护账号、口令和模型")
+	}
+	return config, nil
+}
+
+func loopback(host string) bool { return host == "localhost" || net.ParseIP(host).IsLoopback() }
+
+func openMaintenance(root string) (*sql.DB, *maintenance.Store, error) {
+	path := filepath.Join(root, "data", "maintenance")
+	if err := os.MkdirAll(path, 0700); err != nil {
+		return nil, nil, err
+	}
+	dbFile := filepath.Join(path, "mailbox.db")
+	if file, err := os.OpenFile(dbFile, os.O_CREATE|os.O_RDONLY, 0600); err != nil {
+		return nil, nil, err
+	} else if err := file.Close(); err != nil {
+		return nil, nil, err
+	}
+	dsn := (&url.URL{Scheme: "file", Path: dbFile}).String() + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, nil, err
+	}
+	db.SetMaxOpenConns(1)
+	store, err := maintenance.NewStore(db)
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	return db, store, nil
+}
+
+type wikiClient struct {
+	config      hermesSettings
+	url, origin string
+	host        string
+	client      *http.Client
+	mu          sync.Mutex
+	cookies     map[string]*http.Cookie
+	csrf        string
+	signedAt    time.Time
+}
+
+func newWikiClient(s settings, config hermesSettings) *wikiClient {
+	host, port, _ := net.SplitHostPort(s.listen)
+	if host == "" || host == "0.0.0.0" {
+		host = "127.0.0.1"
+	} else if host == "::" {
+		host = "::1"
+	}
+	origin, _ := url.Parse(s.publicURL)
+	return &wikiClient{
+		config: config, url: "http://" + net.JoinHostPort(host, port), origin: s.publicURL, host: origin.Host,
+		client: &http.Client{Timeout: 28 * time.Second, Transport: &http.Transport{},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		cookies: map[string]*http.Cookie{},
+	}
+}
+
+func (c *wikiClient) do(ctx context.Context, method, path string, body json.RawMessage, key string) (int, json.RawMessage, error) {
+	request, err := http.NewRequestWithContext(ctx, method, c.url+path, bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	request.Host = c.host
+	request.Header.Set("Origin", c.origin)
+	request.Header.Set("Accept", "application/json")
+	if key != "" {
+		request.Header.Set("Idempotency-Key", key)
+	}
+	if len(body) > 0 {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if c.csrf != "" {
+		request.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	for _, cookie := range c.cookies {
+		request.AddCookie(cookie)
+	}
+	response, err := c.client.Do(request)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer response.Body.Close()
+	for _, cookie := range response.Cookies() {
+		c.cookies[cookie.Name] = cookie
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 2<<20))
+	if err != nil {
+		return 0, nil, err
+	}
+	return response.StatusCode, raw, nil
+}
+
+func (c *wikiClient) authenticate(ctx context.Context) error {
+	if time.Since(c.signedAt) < 10*time.Minute {
+		return nil
+	}
+	c.cookies = map[string]*http.Cookie{}
+	c.csrf = ""
+	raw, _ := json.Marshal(map[string]string{"accountName": c.config.AccountName, "password": c.config.Password})
+	status, reply, err := c.do(ctx, http.MethodPost, "/v1/sessions", raw, platform.NewIdentifier())
+	var login struct {
+		Session struct {
+			CSRFToken string `json:"csrfToken"`
+		} `json:"session"`
+	}
+	if err != nil || status != http.StatusOK || json.Unmarshal(reply, &login) != nil || login.Session.CSRFToken == "" {
+		return errors.New("Hermes 维护账号登录失败")
+	}
+	c.csrf = login.Session.CSRFToken
+	c.signedAt = time.Now()
+	return nil
+}
+
+func (c *wikiClient) call(ctx context.Context, method, path string, body json.RawMessage, key string) (int, json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.authenticate(ctx); err != nil {
+		return 0, nil, err
+	}
+	status, raw, err := c.do(ctx, method, path, body, key)
+	if status == http.StatusUnauthorized {
+		c.signedAt = time.Time{}
+	}
+	return status, raw, err
+}
+
+func (c *wikiClient) scope(ctx context.Context) (maintenance.Scope, error) {
+	c.mu.Lock()
+	status, raw, err := c.do(ctx, http.MethodGet, "/readyz", nil, "")
+	c.mu.Unlock()
+	var ready struct {
+		Epoch                 string `json:"activeDataEpoch"`
+		Initialized           bool   `json:"initialized"`
+		PublicRequestsAllowed bool   `json:"publicRequestsAllowed"`
+	}
+	if err != nil || status != 200 || json.Unmarshal(raw, &ready) != nil || !ready.Initialized || !ready.PublicRequestsAllowed {
+		return maintenance.Scope{}, errors.New("站点尚未开放维护操作")
+	}
+	status, raw, err = c.call(ctx, http.MethodGet, "/v1/self", nil, "")
+	var self struct {
+		Account struct {
+			SiteID string `json:"siteId"`
+		} `json:"account"`
+	}
+	if err != nil || status != 200 || json.Unmarshal(raw, &self) != nil || self.Account.SiteID == "" {
+		return maintenance.Scope{}, errors.New("无法核对维护账号的站点")
+	}
+	return maintenance.Scope{SiteID: self.Account.SiteID, DataEpoch: ready.Epoch}, nil
+}
+
+var routeParameter = regexp.MustCompile(`\\\{[^{}]+\\\}`)
+
+type wikiRoute struct {
+	Method      string `json:"method"`
+	Path        string `json:"path"`
+	OperationID string `json:"operationId"`
+	Permission  string `json:"permission"`
+}
+
+type hermesBridge struct {
+	config  hermesSettings
+	store   *maintenance.Store
+	wiki    *wikiClient
+	token   string
+	client  *http.Client
+	routes  []wikiRoute
+	allowed []*regexp.Regexp
+	scopeMu sync.RWMutex
+	scope   maintenance.Scope
+}
+
+func newHermesBridge(settings settings, config hermesSettings, store *maintenance.Store) *hermesBridge {
+	random := make([]byte, 32)
+	_, _ = rand.Read(random)
+	b := &hermesBridge{config: config, store: store, wiki: newWikiClient(settings, config), token: hex.EncodeToString(random),
+		client: &http.Client{Timeout: 90 * time.Second, Transport: &http.Transport{},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	var catalog struct {
+		Routes []wikiRoute `json:"routes"`
+	}
+	_ = json.Unmarshal([]byte(portalconfig.Routes), &catalog)
+	for _, route := range catalog.Routes {
+		if strings.HasPrefix(route.Path, "/v1/") && route.Permission != "" && route.Permission != "public" &&
+			route.Permission != "anonymous" && route.Permission != "service" {
+			b.routes = append(b.routes, route)
+			pattern := regexp.QuoteMeta(route.Method + " " + route.Path)
+			b.allowed = append(b.allowed, regexp.MustCompile("^"+routeParameter.ReplaceAllString(pattern, "[^/]+")+"$"))
+		}
+	}
+	return b
+}
+
+func (b *hermesBridge) setScope(scope maintenance.Scope) {
+	b.scopeMu.Lock()
+	b.scope = scope
+	b.scopeMu.Unlock()
+}
+
+func (b *hermesBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+b.token)) != 1 {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+		writeBridge(w, http.StatusOK, map[string]any{"object": "list", "data": []any{map[string]any{"id": b.config.Model, "object": "model", "context_length": 65536}}})
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+	if r.URL.Path == "/v1/chat/completions" {
+		b.model(w, r)
+		return
+	}
+	b.scopeMu.RLock()
+	scope := b.scope
+	b.scopeMu.RUnlock()
+	if scope.SiteID == "" {
+		writeBridge(w, http.StatusServiceUnavailable, map[string]string{"error": "站点维护会话尚未就绪"})
+		return
+	}
+	result, err := b.tool(r.Context(), scope, strings.TrimPrefix(r.URL.Path, "/tools/"), r.Body)
+	if err != nil {
+		fault := maintenance.FromError("maintenance", "tool", "", err)
+		code := platform.ProblemHTTPStatus[fault.Code]
+		if code == 0 {
+			code = http.StatusInternalServerError
+		}
+		writeBridge(w, code, map[string]string{"error": fault.Summary, "code": fault.Code})
+		return
+	}
+	writeBridge(w, http.StatusOK, result)
+}
+
+func writeBridge(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func (b *hermesBridge) tool(ctx context.Context, scope maintenance.Scope, name string, reader io.Reader) (any, error) {
+	switch name {
+	case "inbox_list":
+		var in struct {
+			After string
+			Limit int
+		}
+		if err := maintenance.Decode(reader, &in); err != nil {
+			return nil, err
+		}
+		return b.store.Groups(ctx, scope, in.After, in.Limit)
+	case "inbox_read":
+		var in struct {
+			Category       string
+			After, Through int64
+			Limit          int
+		}
+		if err := maintenance.Decode(reader, &in); err != nil {
+			return nil, err
+		}
+		return b.store.Read(ctx, scope, in.Category, in.After, in.Through, in.Limit)
+	case "inbox_update":
+		var in struct {
+			Category, Resolution string
+			Through, DeferUntil  int64
+		}
+		if err := maintenance.Decode(reader, &in); err != nil {
+			return nil, err
+		}
+		count, err := b.store.Resolve(ctx, scope, in.Category, in.Through, in.Resolution, in.DeferUntil)
+		return map[string]int64{"updated": count}, err
+	case "wiki_prompt":
+		var in struct {
+			Action, Name, Body string
+			Version, Expected  *int
+		}
+		if err := maintenance.Decode(reader, &in); err != nil {
+			return nil, err
+		}
+		switch in.Action {
+		case "list":
+			return maintenance.PromptNames(), nil
+		case "read":
+			return b.store.Prompt(ctx, in.Name, in.Version)
+		case "draft":
+			return b.store.DraftPrompt(ctx, in.Name, in.Body)
+		case "activate":
+			if in.Expected != nil && in.Version != nil {
+				return b.store.ActivatePrompt(ctx, in.Name, *in.Expected, *in.Version)
+			}
+		}
+		return nil, platform.NewError(platform.CodeValidation, false, "提示词操作或版本参数不完整")
+	case "wiki_api":
+		var in struct {
+			Method, Path, Search string
+			Body                 json.RawMessage
+			After                int
+		}
+		if err := maintenance.Decode(reader, &in); err != nil {
+			return nil, err
+		}
+		if in.Path == "" {
+			return b.routePage(in.Search, in.After), nil
+		}
+		return b.callWiki(ctx, in.Method, in.Path, in.Body)
+	}
+	return nil, platform.NewError(platform.CodeNotFound, false, "维护工具未登记")
+}
+
+type wikiRoutePage struct {
+	Routes    []wikiRoute `json:"routes"`
+	NextAfter int         `json:"nextAfter,omitempty"`
+}
+
+func (b *hermesBridge) routePage(search string, after int) wikiRoutePage {
+	result := wikiRoutePage{Routes: []wikiRoute{}}
+	search = strings.ToLower(strings.TrimSpace(search))
+	for index := max(0, after); index < len(b.routes); index++ {
+		route := b.routes[index]
+		if !strings.Contains(strings.ToLower(route.Path+" "+route.OperationID+" "+route.Permission), search) {
+			continue
+		}
+		if len(result.Routes) == 30 {
+			result.NextAfter = index
+			break
+		}
+		result.Routes = append(result.Routes, route)
+	}
+	return result
+}
+
+func (b *hermesBridge) callWiki(ctx context.Context, method, path string, body json.RawMessage) (any, error) {
+	target, err := url.ParseRequestURI(path)
+	if err != nil || target.IsAbs() || target.Host != "" || strings.Contains(target.Path, "//") || target.RawPath != "" ||
+		filepath.ToSlash(filepath.Clean(target.Path)) != target.Path || !strings.HasPrefix(target.Path, "/v1/") {
+		return nil, platform.NewError(platform.CodeValidation, false, "管理工具只接受本站版本化 API 路径")
+	}
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		return nil, platform.NewError(platform.CodeValidation, false, "管理工具请求方法不合法")
+	}
+	found := false
+	for _, route := range b.allowed {
+		if route.MatchString(method + " " + target.Path) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, platform.NewError(platform.CodeForbidden, false, "该路径不属于站点管理 API")
+	}
+	key := platform.NewIdentifier()
+	if len(body) > 0 {
+		var operation struct {
+			ID string `json:"idempotencyKey"`
+		}
+		if err := json.Unmarshal(body, &operation); err != nil {
+			return nil, platform.NewError(platform.CodeValidation, false, "管理请求正文应为 JSON 对象")
+		}
+		if operation.ID != "" {
+			key = operation.ID
+		}
+	}
+	status, result, err := b.wiki.call(ctx, method, target.RequestURI(), body, key)
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(result) {
+		result = json.RawMessage("null")
+	}
+	return struct {
+		Status int             `json:"status"`
+		Body   json.RawMessage `json:"body"`
+	}{status, result}, nil
+}
+
+var hermesTools = map[string]bool{"inbox_list": true, "inbox_read": true, "inbox_update": true, "wiki_prompt": true, "wiki_api": true}
+
+func (b *hermesBridge) model(w http.ResponseWriter, r *http.Request) {
+	var input map[string]json.RawMessage
+	var tools []struct{ Function struct{ Name string } }
+	if maintenance.Decode(r.Body, &input) != nil ||
+		(len(input["tools"]) > 0 && json.Unmarshal(input["tools"], &tools) != nil) {
+		writeBridge(w, http.StatusBadRequest, map[string]string{"error": "维护模型请求格式不合法"})
+		return
+	}
+	for _, tool := range tools {
+		if !hermesTools[tool.Function.Name] {
+			writeBridge(w, http.StatusBadRequest, map[string]string{"error": "维护模型请求含未登记工具"})
+			return
+		}
+	}
+	input["model"], _ = json.Marshal(b.config.Model)
+	raw, _ := json.Marshal(input)
+	request, err := http.NewRequestWithContext(r.Context(), http.MethodPost, strings.TrimRight(b.config.BaseURL, "/")+"/chat/completions", bytes.NewReader(raw))
+	if err != nil {
+		writeBridge(w, http.StatusBadRequest, map[string]string{"error": "维护模型地址不合法"})
+		return
+	}
+	request.Header.Set("Content-Type", "application/json")
+	if b.config.APIKey != "" {
+		request.Header.Set("Authorization", "Bearer "+b.config.APIKey)
+	}
+	response, err := b.client.Do(request)
+	if err != nil {
+		writeBridge(w, http.StatusBadGateway, map[string]string{"error": "维护模型请求失败"})
+		return
+	}
+	defer response.Body.Close()
+	if response.StatusCode >= 400 {
+		writeBridge(w, response.StatusCode, map[string]string{"error": "维护模型供应方返回错误"})
+		return
+	}
+	w.Header().Set("Content-Type", response.Header.Get("Content-Type"))
+	w.WriteHeader(response.StatusCode)
+	_, _ = io.Copy(w, response.Body)
+}
+
+func serveHermesBridge(ctx context.Context, b *hermesBridge) (string, func(), error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", nil, err
+	}
+	server := &http.Server{Handler: b, ReadHeaderTimeout: 5 * time.Second}
+	go func() { _ = server.Serve(listener) }()
+	stop := context.AfterFunc(ctx, func() { _ = server.Close() })
+	return "http://" + listener.Addr().String(), func() { stop(); _ = server.Close() }, nil
+}
+
+func validateMaintenance(s settings) (hermesSettings, error) {
+	config, err := readHermesSettings(s.hermesConfig, s.localHTTP)
+	if err != nil {
+		return config, fmt.Errorf("Hermes 配置错误：%w", err)
+	}
+	return config, nil
+}

@@ -46,13 +46,13 @@ type ReapExpiredLeasesInput struct {
 
 type ReapExpiredLeasesResult struct{ Count int64 }
 
-type RequeueDueInput struct {
+type ArchivePreviousRetriesInput struct {
 	Now       time.Time
 	BatchSize int
 	DataEpoch platform.Identifier
 }
 
-type RequeueDueResult struct{ Count int64 }
+type ArchivePreviousRetriesResult struct{ Count int64 }
 
 // ReapExpiredLeases 先隔离失效执行权，再在事务外向owner确认持久阶段。
 func ReapExpiredLeases(ctx context.Context, op OperationContext, in ReapExpiredLeasesInput) (ReapExpiredLeasesResult, error) {
@@ -245,13 +245,7 @@ func reconcileOrphan(ctx context.Context, op OperationContext, candidate orphanC
 			return false, err
 		}
 		state, errorCode = failure.TerminalState, code
-		if failure.Retryable {
-			retry, err := ComputeRetryAt(ctx, op, ComputeRetryAtInput{Attempt: job.attempt, Now: work.now, JobID: job.id})
-			if err != nil {
-				return false, err
-			}
-			retryAt = &retry.RetryAt
-		}
+
 	}
 	var primary *ObjectRef
 	if recovery.Status == "completed" {
@@ -269,65 +263,71 @@ func reconcileOrphan(ctx context.Context, op OperationContext, candidate orphanC
 	if err := work.tx.Commit(); err != nil {
 		return false, mapQueueDBError(err)
 	}
+	if state == "dead-letter" {
+		reportJobFailure(op, job, errorCode)
+	}
 	return true, nil
 }
 
-// RequeueDue 只改变调度状态；attempt在下一次实际领取时才增加。
-func RequeueDue(ctx context.Context, op OperationContext, in RequeueDueInput) (RequeueDueResult, error) {
+// ArchivePreviousRetries 将升级前留下的等待重试任务交给维护信箱。
+func ArchivePreviousRetries(ctx context.Context, op OperationContext, in ArchivePreviousRetriesInput) (ArchivePreviousRetriesResult, error) {
 	if op.CallerService != "jobs" {
-		return RequeueDueResult{}, platform.NewError(platform.CodeForbidden, false, "仅jobs后台可以重排任务")
+		return ArchivePreviousRetriesResult{}, platform.NewError(platform.CodeForbidden, false, "仅任务后台可以归档任务")
 	}
 	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
 	if err != nil {
-		return RequeueDueResult{}, err
+		return ArchivePreviousRetriesResult{}, err
 	}
 	defer work.close()
 	if work.runtime.Runtime.Maintenance || work.runtime.SafePointRequested {
-		return RequeueDueResult{}, nil
+		return ArchivePreviousRetriesResult{}, nil
 	}
-	rows, err := work.tx.QueryContext(ctx, `SELECT job_id,owner,revision,not_before FROM jobs WHERE data_epoch=? AND state='retry-wait' AND cancel_requested=0
-		AND julianday(not_before)<=julianday(?) ORDER BY julianday(not_before),job_id LIMIT ?`, in.DataEpoch, in.Now.Format(time.RFC3339Nano), min(in.BatchSize, 100))
+	rows, err := work.tx.QueryContext(ctx, `SELECT job_id,owner,type,revision,attempt,last_error_code FROM jobs
+		WHERE data_epoch=? AND state='retry-wait' AND cancel_requested=0 ORDER BY job_id LIMIT ?`, in.DataEpoch, min(in.BatchSize, 100))
 	if err != nil {
-		return RequeueDueResult{}, mapQueueDBError(err)
+		return ArchivePreviousRetriesResult{}, mapQueueDBError(err)
 	}
-	jobs := []jobRecord{}
+	type failedJob struct {
+		job  jobRecord
+		code sql.NullString
+	}
+	var failures []failedJob
 	for rows.Next() {
-		job := jobRecord{epoch: in.DataEpoch}
-		var notBefore string
-		if err := rows.Scan(&job.id, &job.owner, &job.revision, &notBefore); err != nil {
+		failure := failedJob{job: jobRecord{epoch: in.DataEpoch}}
+		job := &failure.job
+		if err := rows.Scan(&job.id, &job.owner, &job.jobType, &job.revision, &job.attempt, &failure.code); err != nil {
 			_ = rows.Close()
-			return RequeueDueResult{}, mapQueueDBError(err)
+			return ArchivePreviousRetriesResult{}, mapQueueDBError(err)
 		}
-		due, err := time.Parse(time.RFC3339Nano, notBefore)
-		if err != nil {
-			_ = rows.Close()
-			return RequeueDueResult{}, platform.NewError(platform.CodeIntegrityError, false, "任务重试截止损坏")
-		}
-		if !due.After(in.Now) {
-			jobs = append(jobs, job)
-		}
+		failures = append(failures, failure)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
-		return RequeueDueResult{}, mapQueueDBError(err)
+		return ArchivePreviousRetriesResult{}, mapQueueDBError(err)
 	}
 	_ = rows.Close()
-	for _, job := range jobs {
-		updated, err := work.tx.ExecContext(ctx, `UPDATE jobs SET state='queued',revision=revision+1,updated_at=? WHERE job_id=? AND data_epoch=? AND state='retry-wait' AND cancel_requested=0 AND revision=?`, work.now.Format(time.RFC3339Nano), job.id, job.epoch, job.revision)
-		if err != nil {
-			return RequeueDueResult{}, mapQueueDBError(err)
+	for _, failure := range failures {
+		job := failure.job
+		if _, err := work.tx.ExecContext(ctx, `UPDATE jobs SET state='dead-letter',revision=revision+1,updated_at=?
+			WHERE job_id=? AND data_epoch=? AND state='retry-wait' AND revision=?`, work.now.Format(time.RFC3339Nano),
+			job.id, job.epoch, job.revision); err != nil {
+			return ArchivePreviousRetriesResult{}, mapQueueDBError(err)
 		}
-		if n, err := updated.RowsAffected(); err != nil || n != 1 {
-			return RequeueDueResult{}, platform.NewError(platform.CodeConflict, false, "任务调度状态已变化")
-		}
-		if err := work.enqueueState(job.id, job.owner, job.epoch, "queued", job.revision+1); err != nil {
-			return RequeueDueResult{}, err
+		if err := work.enqueueState(job.id, job.owner, job.epoch, "dead-letter", job.revision+1); err != nil {
+			return ArchivePreviousRetriesResult{}, err
 		}
 	}
 	if err := work.tx.Commit(); err != nil {
-		return RequeueDueResult{}, mapQueueDBError(err)
+		return ArchivePreviousRetriesResult{}, mapQueueDBError(err)
 	}
-	return RequeueDueResult{Count: int64(len(jobs))}, nil
+	for _, failure := range failures {
+		code := failure.code.String
+		if _, known := platform.ProblemHTTPStatus[code]; !known {
+			code = platform.CodeInternal
+		}
+		reportJobFailure(op, failure.job, code)
+	}
+	return ArchivePreviousRetriesResult{Count: int64(len(failures))}, nil
 }
 
 // TickSchedulesInput 是一次定时扫描的时刻和当前代次。

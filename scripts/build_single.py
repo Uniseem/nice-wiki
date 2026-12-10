@@ -13,6 +13,8 @@ import tarfile
 import tempfile
 import urllib.request
 
+from build_hermes import embed_hermes
+
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = "v24.22.3"
@@ -74,6 +76,7 @@ def build(output, target, cache):
         subprocess.run(["pnpm", "install", "--frozen-lockfile"], cwd=ROOT, env=env, check=True)
         subprocess.run(["pnpm", "build"], cwd=ROOT, env=env, check=True)
         embed_node(archive, runtime)
+        embed_hermes(runtime, target)
         version = hashlib.sha256((expected + checksum(runtime / "worker.mjs")).encode()).hexdigest()
         (runtime / "version").write_text(version + "\n", encoding="utf-8")
         shutil.copyfile(ROOT / "THIRD_PARTY_NOTICES.md", stage / "THIRD_PARTY_NOTICES.md")

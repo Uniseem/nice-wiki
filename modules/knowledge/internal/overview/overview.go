@@ -9,14 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/modules/knowledge/internal/admin"
 	"nice-wiki/modules/knowledge/internal/card"
 	"nice-wiki/modules/knowledge/internal/gen"
@@ -97,11 +96,7 @@ func RefreshSiteOverview(ctx context.Context, op OperationContext, input Refresh
 	}
 	// 去掉管理员请求带来的入口证明：重算以本服务身份调用 content，带着管理员证明会被拒绝。
 	background := platform.WithPortalProof(context.WithoutCancel(ctx), "")
-	go func() {
-		if err := Refresh(background, backgroundOperation(op)); err != nil {
-			fmt.Fprintf(os.Stderr, "全站概括重算失败 err=%v\n", err)
-		}
-	}()
+	go runRefresh(background, backgroundOperation(op))
 	return RefreshSiteOverviewResult{Accepted: true}, nil
 }
 
@@ -119,22 +114,29 @@ func RunDaily(ctx context.Context, op OperationContext) error {
 	if at, parseErr := time.Parse(time.RFC3339Nano, checked); err == nil && parseErr == nil && time.Since(at) < refreshEvery {
 		return nil
 	}
-	if time.Now().UnixNano() < retryAfter.Load() {
-		return nil
-	}
-	// 逐篇调模型要几分钟，不占用这一轮循环的写窗口：在后台跑，互斥锁保证不叠加。
-	// 失败后一小时内不再自动重试，免得每分钟重复失败、重复调用模型。
-	background := context.WithoutCancel(ctx)
-	go func() {
-		if err := Refresh(background, backgroundOperation(op)); err != nil {
-			retryAfter.Store(time.Now().Add(time.Hour).UnixNano())
-			fmt.Fprintf(os.Stderr, "全站概括重算失败，一小时后再试 err=%v\n", err)
+	work := backgroundOperation(op)
+	if _, err := indexer.ReadTaskRoute(ctx, work, runtime, "knowledge.summary"); err != nil {
+		var problem *platform.Error
+		if errors.As(err, &problem) && problem.Code == platform.CodeNotFound {
+			return nil
 		}
-	}()
+	}
+	now := platform.Now()
+	_, err = runtime.DB.ExecContext(ctx, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at,source_tree_hash)
+		VALUES(?,?,'','','','',?,'') ON CONFLICT(site_id,data_epoch) DO UPDATE SET checked_at=excluded.checked_at`,
+		op.Actor.SiteID, op.DataEpoch, now)
+	if err != nil {
+		return platform.NormalizeIOError(err, platform.CodeInternal, false, "全站概括调度记录不可写")
+	}
+	go runRefresh(context.WithoutCancel(ctx), work)
 	return nil
 }
 
-var retryAfter atomic.Int64
+func runRefresh(ctx context.Context, op OperationContext) {
+	if err := Refresh(ctx, op); err != nil {
+		maintenance.Report(op, maintenance.FromError("knowledge", "refresh-overview", op.Actor.SiteID, err))
+	}
+}
 
 // backgroundOperation 给重算一个足够长的截止时间（逐篇调模型）。
 func backgroundOperation(op OperationContext) OperationContext {

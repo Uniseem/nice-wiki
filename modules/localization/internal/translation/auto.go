@@ -3,18 +3,16 @@ package translation
 import (
 	"context"
 	"database/sql"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
+	"encoding/json"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 	localizationruntime "nice-wiki/modules/localization/internal/runtime"
 )
 
-// AutoTranslate 先恢复排队译文，再按翻译档位为当前发布修订安排补译。
+// AutoTranslate 先恢复排队译文，再按翻译档位为新发布修订安排首次翻译。
 func AutoTranslate(ctx context.Context, op OperationContext) error {
 	var languages, unfinished []string
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
@@ -32,7 +30,7 @@ func AutoTranslate(ctx context.Context, op OperationContext) error {
 		return nil
 	}
 	// 先确认正文（content）和模型网关都能用了再开始或接着翻：进程刚重启时它们可能还在启动，
-	// 这时接着翻会立刻失败，并按失败次数退避，最长要等一小时才重来。没配好模型时同样先不动。
+	// 模型配置和正文就绪后开始处理。
 	tree, err := localizationruntime.ReadPublicTree(ctx, op)
 	if err != nil {
 		return err
@@ -62,15 +60,25 @@ func AutoTranslate(ctx context.Context, op OperationContext) error {
 			if running >= maximumRunningTranslations {
 				return firstErr
 			}
-			attempt, due, err := nextAttempt(ctx, op, document.DocumentID, document.Reference.PublishedRevisionId, tag)
+			due, err := firstAttempt(ctx, op, document.DocumentID, document.Reference.PublishedRevisionId, tag)
 			if err != nil {
 				return err
 			}
 			if !due {
 				continue
 			}
-			key := "auto." + platform.HashBytes([]byte(tag+":"+document.Reference.PublishedRevisionId+":"+strconv.Itoa(attempt)))
+			key := "auto." + platform.HashBytes([]byte(tag+":"+document.Reference.PublishedRevisionId))
+			reported, err := maintenance.HasFault(ctx, op, "localization", "schedule-translation", key)
+			if err != nil {
+				return err
+			}
+			if reported {
+				continue
+			}
 			if _, err := createTranslation(ctx, op, gen.CreateTranslationInput{Document: document.Reference, TargetLanguage: tag, IdempotencyKey: key}); err != nil {
+				fault := maintenance.FromError("localization", "schedule-translation", key, err)
+				fault.Details, _ = json.Marshal(map[string]any{"document": document.Reference, "targetLanguage": tag})
+				maintenance.Report(op, fault)
 				if firstErr == nil {
 					firstErr = err
 				}
@@ -79,96 +87,19 @@ func AutoTranslate(ctx context.Context, op OperationContext) error {
 			running++
 		}
 	}
-	// 搜索摘要补译：早期译文没有翻译摘要（公开页的 meta description 还是原文）。补译时正文单元沿用上一份译文，
-	// 只把标题和摘要交给模型；本进程内每个（发布修订, 语言）最多补一次，补不成也不反复重来。
-	for _, document := range tree.Documents {
-		for _, tag := range languages {
-			if running >= maximumRunningTranslations {
-				return firstErr
-			}
-			key := tag + ":" + document.Reference.PublishedRevisionId
-			if _, seen := describedOnce.LoadOrStore(key, true); seen {
-				continue
-			}
-			if missing, err := missingDescription(ctx, op, document, tag); err != nil || !missing {
-				continue
-			}
-			if _, err := createTranslation(ctx, op, gen.CreateTranslationInput{Document: document.Reference, TargetLanguage: tag, IdempotencyKey: "describe." + platform.HashBytes([]byte(key))}); err == nil {
-				running++
-			}
-		}
-	}
 	return firstErr
 }
 
-var describedOnce sync.Map
-
-// missingDescription 判断这门语言当前修订的已完成译文是否缺摘要译文，而原文其实有摘要；有在排队或在翻的译文时不算缺。
-func missingDescription(ctx context.Context, op OperationContext, document localizationruntime.PublicTreeDocument, tag string) (bool, error) {
-	var object TranslationObject
-	found := false
+// firstAttempt 只为新发布修订建立一次自动翻译；失败任务由维护信箱处理。
+func firstAttempt(ctx context.Context, op OperationContext, documentID, revisionID, tag string) (bool, error) {
+	var exists bool
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
-		var live int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM translation_manifests WHERE state IN('queued','running') AND target_language=? AND data_epoch=? AND json_extract(publication_ref,'$.documentId')=?`, tag, op.DataEpoch, document.DocumentID).Scan(&live); err != nil || live > 0 {
-			return language.StorageError(err)
-		}
-		latest, ok, err := LatestManifest(ctx, tx, op, document.DocumentID, tag, true)
-		if err != nil || !ok {
-			return err
-		}
-		object, err = ReadObject(ctx, tx, op, latest.ID)
-		found = err == nil
-		return err
+		return language.StorageError(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM translation_manifests
+			WHERE target_language=? AND data_epoch=?
+			AND json_extract(publication_ref,'$.documentId')=? AND json_extract(publication_ref,'$.publishedRevisionId')=?)`,
+			tag, op.DataEpoch, documentID, revisionID).Scan(&exists))
 	})
-	if err != nil || !found || object.Description != "" || object.Translation.Document.PublishedRevisionId != document.Reference.PublishedRevisionId {
-		return false, err
-	}
-	source, err := localizationruntime.FetchPublishedSnapshot(ctx, op, document.Reference)
-	if err != nil {
-		return false, err
-	}
-	return strings.TrimSpace(source.Description) != "", nil
-}
-
-// nextAttempt 判断这门语言是否该为这次发布修订（再）建译文：在排队、在翻或术语变更后待更新（stale）就不用；已完成且没有单元退回原文也不用。
-// 完成了但有单元退回原文（模型几次都没按格式译出）的，再建一份：已译单元沿用，只把退回的交给模型。
-// 失败、取消或补译都按次数退避（5 分钟起翻倍，最长 1 小时，换好密钥或模型后不用等太久）；同一修订补满 3 次仍有退回的，之后每天再补一次。
-// 返回本修订已有的译文份数作为本次尝试序号，用于幂等键（每建一份就加一，不会和之前的键重复）。
-func nextAttempt(ctx context.Context, op OperationContext, documentID, revisionID, tag string) (int, bool, error) {
-	const scope = `target_language=? AND data_epoch=? AND json_extract(publication_ref,'$.documentId')=? AND json_extract(publication_ref,'$.publishedRevisionId')=?`
-	var total, busy, done, failed, fallback int
-	var lastDone, lastFailed sql.NullString
-	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(CASE WHEN state NOT IN('ready','review','failed','cancelled') THEN 1 END),COUNT(CASE WHEN state IN('ready','review') THEN 1 END),COUNT(CASE WHEN state IN('failed','cancelled') THEN 1 END),MAX(CASE WHEN state IN('ready','review') THEN updated_at END),MAX(CASE WHEN state IN('failed','cancelled') THEN updated_at END) FROM translation_manifests WHERE `+scope, tag, op.DataEpoch, documentID, revisionID).Scan(&total, &busy, &done, &failed, &lastDone, &lastFailed); err != nil || done == 0 {
-			return language.StorageError(err)
-		}
-		return language.StorageError(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM translation_units WHERE status='fallback' AND translation_id=(SELECT translation_id FROM translation_manifests WHERE state IN('ready','review') AND `+scope+` ORDER BY updated_at DESC LIMIT 1)`, tag, op.DataEpoch, documentID, revisionID).Scan(&fallback))
-	})
-	if err != nil || busy > 0 || done > 0 && fallback == 0 {
-		return 0, false, err
-	}
-	var last time.Time
-	for _, value := range []sql.NullString{lastDone, lastFailed} {
-		if at, parseErr := time.Parse(time.RFC3339Nano, value.String); parseErr == nil && at.After(last) {
-			last = at
-		}
-	}
-	if done+failed > 0 {
-		delay := retryDelay(done + failed)
-		// 补译次数只数完成的译文（整份失败另按退避重来）。补满 3 次仍有段落退回原文的，改为每天再补一次：
-		// 不会一直花钱，翻译规则改进后卡住的段落也能自己补上。
-		if done > 3 {
-			delay = 24 * time.Hour
-		}
-		if time.Since(last) < delay {
-			return 0, false, nil
-		}
-	}
-	return total, true, nil
-}
-
-func retryDelay(failures int) time.Duration {
-	return min(5*time.Minute<<min(failures-1, 10), time.Hour)
+	return !exists, err
 }
 
 func queryStrings(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {

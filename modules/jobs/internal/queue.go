@@ -19,6 +19,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/modules/jobs/internal/gen"
 	jobsmigrations "nice-wiki/modules/jobs/migrations"
@@ -573,13 +574,6 @@ func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (FailJob
 			return FailJobResult{}, err
 		}
 	} else {
-		if failure.Retryable {
-			retry, err := ComputeRetryAt(ctx, op, ComputeRetryAtInput{JobID: in.JobID, Attempt: job.attempt, Now: work.now})
-			if err != nil {
-				return FailJobResult{}, err
-			}
-			result.RetryAt = &retry.RetryAt
-		}
 		if err := work.mergePaidResults(ctx, in.JobID, in.PaidResultRefs, nil); err != nil {
 			return FailJobResult{}, err
 		}
@@ -599,7 +593,16 @@ func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (FailJob
 	if err := work.tx.Commit(); err != nil {
 		return FailJobResult{}, mapQueueDBError(err)
 	}
+	if result.State == "dead-letter" {
+		reportJobFailure(op, job, in.ErrorCode)
+	}
 	return result, nil
+}
+
+func reportJobFailure(op OperationContext, job jobRecord, code string) {
+	details, _ := json.Marshal(map[string]any{"jobId": job.id, "owner": job.owner, "jobType": job.jobType, "attempt": job.attempt})
+	maintenance.Report(op, maintenance.Fault{Module: job.owner, Operation: job.jobType, Subject: job.id,
+		Code: code, Summary: "后台任务执行失败", Details: details})
 }
 
 func jobMetadataText(value *string) string {

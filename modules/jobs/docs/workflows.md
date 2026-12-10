@@ -62,7 +62,7 @@ AI任务归属及上限由根contracts/ai-tasks.json唯一登记；各AI owner�
 
 | 函数 | 运行时机 | 作用 |
 |---|---|---|
-| `jobs.RequeueDue` | 每1秒 | 到期重排 |
+| `jobs.ArchivePreviousRetries` | 每1秒 | 归档旧等待重试任务 |
 | `jobs.ReapExpiredLeases` | 每5秒 | 处理失联worker |
 | `jobs.TickSchedules` | 每1秒 | 定时生成任务 |
 | `jobs.RequeueExpiredDeliveries` | 每5秒 | 把已经推送给订阅者但确认租约到期的投递重新排队或转死信 |

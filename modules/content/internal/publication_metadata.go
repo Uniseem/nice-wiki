@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -106,8 +107,7 @@ func suggestMetadata(ctx context.Context, op OperationContext, runtime TreeRunti
 	return path, seo, nil
 }
 
-// autoPublicationMetadata 在发布时补上没人工填写的路径名和搜索摘要：请模型生成（与发布建议同一缓存），最多等 10 秒。
-// 路径名生成不了时按文档 ID 起一个，发布不因模型不可用而失败；摘要生成不了就留到下次发布再生成。
+// autoPublicationMetadata 并行生成发布元数据。未配置档位的文档使用站点默认路径。
 func autoPublicationMetadata(ctx context.Context, op OperationContext, runtime TreeRuntime, documentID, revisionID Identifier, manualPath, manualSEO *string) (*string, *string, error) {
 	metadata, _, _, err := readPublicationPinMaterial(ctx, runtime.Reference.Store.db, op, documentID, revisionID)
 	if err != nil {
@@ -121,28 +121,47 @@ func autoPublicationMetadata(ctx context.Context, op OperationContext, runtime T
 	work, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var path, seo *string
+	var pathErr, seoErr error
 	var wait sync.WaitGroup
 	if needPath {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			path, _, _ = suggestMetadata(work, op, runtime, metadata, revisionID, true, false)
+			path, _, pathErr = suggestMetadata(work, op, runtime, metadata, revisionID, true, false)
 		}()
 	}
 	if needSEO {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			_, seo, _ = suggestMetadata(work, op, runtime, metadata, revisionID, false, true)
+			_, seo, seoErr = suggestMetadata(work, op, runtime, metadata, revisionID, false, true)
 		}()
 	}
 	wait.Wait()
+	for _, result := range []struct {
+		name string
+		err  error
+	}{{"generate-path", pathErr}, {"generate-seo", seoErr}} {
+		var problem *platform.Error
+		if result.err == nil || errors.As(result.err, &problem) && problem.Code == platform.CodeUnsupportedCapability {
+			continue
+		}
+		fault := maintenance.FromError("content", result.name, documentID, result.err)
+		fault.Details, _ = json.Marshal(map[string]string{"documentId": documentID, "draftRevisionId": revisionID})
+		maintenance.Report(op, fault)
+		if err == nil {
+			err = result.err
+		}
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	if !needPath {
 		return manualPath, seo, nil
 	}
 	if path == nil {
-		fallback := "page-" + strings.ToLower(string(documentID))[:6]
-		path = &fallback
+		generated := "page-" + strings.ToLower(string(documentID))[:6]
+		path = &generated
 	}
 	return path, seo, nil
 }
@@ -173,7 +192,7 @@ func suggestPathSegment(ctx context.Context, op OperationContext, models *ModelR
 	}
 	slug := strings.Trim(slugInvalid.ReplaceAllString(strings.ToLower(strings.TrimSpace(reply)), "-"), "-")
 	if len(slug) > 128 || !pathSegmentPattern.MatchString(slug) {
-		return nil, nil
+		return nil, platform.NewError(platform.CodeIntegrityError, false, "模型生成的路径名格式不合法")
 	}
 	return &slug, nil
 }
@@ -190,7 +209,7 @@ func suggestSEODescription(ctx context.Context, op OperationContext, models *Mod
 	}
 	summary := strings.Join(strings.Fields(reply), " ")
 	if summary == "" || utf8.RuneCountInString(summary) > 1000 {
-		return nil, nil
+		return nil, platform.NewError(platform.CodeIntegrityError, false, "模型生成的搜索摘要格式不合法")
 	}
 	return &summary, nil
 }

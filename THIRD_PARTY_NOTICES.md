@@ -78,3 +78,8 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 ## Goldmark 1.8.7
 
 本地化服务使用 [Goldmark 1.8.7](https://github.com/yuin/goldmark/tree/v1.8.7) 的 CommonMark 与 GFM 语法树校验译文，检查嵌套结构和固定内容。Copyright (c) 2019 Yusuke Inuzuka，MIT。见 [Goldmark 原始许可](docs/licenses/Goldmark-MIT.txt)。
+
+## Hermes Agent 和 Python 运行时
+
+- [Hermes Agent v2026.9.24](https://github.com/NousResearch/hermes-agent/releases/tag/v2026.9.24)，MIT，Copyright (c) 2025 Nous Research。单文件内置原生 Agent，Wiki 通过其 Python 接口注册站内维护工具。Python 依赖由上游锁文件确定，发布文件保留原版许可和发行包附带的许可。
+- [CPython 3.12.16](https://www.python.org/downloads/release/python-31216/)，Python Software Foundation License，使用 [Astral Python Build Standalone 20261208](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208) 的平台发行包。发布文件保留解释器和底层依赖的原版许可。

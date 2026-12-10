@@ -271,8 +271,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		}
 		purgeNext := time.Time{}
 		return []platform.BackgroundTask{
-			periodic("jobs.RequeueDue", 1000, func(ctx context.Context, op platform.OperationContext, view jobs.LeaseRuntimeView) error {
-				_, err := jobs.RequeueDue(ctx, op, jobs.RequeueDueInput{Now: time.Now().UTC(), BatchSize: 100, DataEpoch: view.Runtime.DataEpoch})
+			periodic("jobs.ArchivePreviousRetries", 1000, func(ctx context.Context, op platform.OperationContext, view jobs.LeaseRuntimeView) error {
+				_, err := jobs.ArchivePreviousRetries(ctx, op, jobs.ArchivePreviousRetriesInput{Now: time.Now().UTC(), BatchSize: 100, DataEpoch: view.Runtime.DataEpoch})
 				return err
 			}),
 			periodic("jobs.ReapExpiredLeases", 5000, func(ctx context.Context, op platform.OperationContext, view jobs.LeaseRuntimeView) error {
