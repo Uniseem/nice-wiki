@@ -128,7 +128,7 @@ var AdminRoutes = []AdminRouteEntry{
 	{Key: "media", Path: "/admin/media", Permissions: []string{
 		"media.manage",
 		"media.upload",
-	}, LabelZH: "资源库", LabelEN: "Media", Navigation: true},
+	}, LabelZH: "资源库", LabelEN: "Media", Navigation: false},
 	{Key: "localization", Path: "/admin/localization", Permissions: []string{
 		"localization.manage",
 		"localization.languages",

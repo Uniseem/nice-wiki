@@ -435,7 +435,7 @@
       "put": {
         "operationId": "updateHome",
         "summary": "配置首页介绍、卡片和精选文档",
-        "description": "保存首页文案、背景和主页右上角自定义超链接；home.headerLinks 可省略（空列表），最多 6 项。写入校验服务身份、site.manage、dataEpoch 与配置版本。",
+        "description": "保存首页文案、背景和公开站菜单栏自定义链接；home.headerLinks 可省略（空列表），最多 6 项。写入校验服务身份、site.manage、dataEpoch 与配置版本。",
         "x-handler": "site-config.UpdateHome",
         "x-permission": "site.manage",
         "security": [

@@ -22,6 +22,16 @@
   .nw-prose a { @apply font-medium text-accent underline decoration-accent/40 underline-offset-4 transition-colors hover:decoration-accent; }
   .nw-prose strong { @apply font-semibold text-foreground; }
   .nw-prose mark { @apply rounded-sm bg-warning-soft px-0.5 text-foreground; }
+  .nw-prose mark[data-color] {
+    background: linear-gradient(transparent 14%, color-mix(in srgb, var(--nw-annotation-color) 47%, var(--surface)) 17% 91%, transparent 96%);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .nw-prose :is(td, th)[data-background] {
+    background: color-mix(in srgb, var(--nw-annotation-color) 32%, var(--surface));
+  }
+  .nw-prose .column-resize-handle { position: absolute; top: 0; bottom: 0; right: -2px; width: .25rem; background: var(--accent); pointer-events: none; }
+  .nw-prose.resize-cursor { cursor: col-resize; }
   .nw-prose :not(pre) > code { @apply rounded-md bg-default px-1.5 py-0.5 font-mono text-[0.86em]; }
   .nw-prose pre { @apply my-5 overflow-x-auto rounded-xl border border-border bg-surface-secondary p-4 font-mono text-[13.5px] leading-6; }
   .nw-prose pre code { @apply bg-transparent p-0; }

@@ -33,7 +33,7 @@ function useRecommit<T extends HTMLElement>(error: string | null | undefined) {
 }
 
 export function TextInput({ label, description, error, isRequired, isDisabled, className, variant = 'secondary', value, onChange, placeholder, type, maxLength, minLength, pattern, autoComplete, autoFocus, isReadOnly, name, onBlur, validate, ...rest }: Common & {
-  value: string; onChange: (value: string) => void; placeholder?: string; type?: 'text' | 'password' | 'email' | 'url' | 'search' | 'tel';
+  value: string; onChange: (value: string) => void; placeholder?: string; type?: 'text' | 'password' | 'email' | 'url' | 'search' | 'tel' | 'datetime-local';
   maxLength?: number; minLength?: number; pattern?: string; autoComplete?: string; autoFocus?: boolean; isReadOnly?: boolean; name?: string;
   onBlur?: () => void; validate?: (value: string) => string | null | undefined;
 }) {

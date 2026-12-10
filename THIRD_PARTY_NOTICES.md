@@ -16,7 +16,7 @@
   - @heroui/react、@heroui/styles 3.2.6（package.json 声明 MIT，包内 LICENSE 文件为 Apache-2.0 文本，作者 HeroUI），来源 https://github.com/heroui-inc/heroui/tree/v3 ；后台与公开页的组件和样式。
   - react-aria、react-aria-components、@react-aria/ssr、@react-aria/utils、@internationalized/date（Apache-2.0，Copyright Adobe），HeroUI 的对等依赖，来源 https://github.com/adobe/react-spectrum 。
   - tailwindcss、@tailwindcss/vite 4.3.3（MIT，Copyright Tailwind Labs, Inc.）与 tw-animate-css 1.4.0（MIT）：样式构建。
-  - @gravity-ui/icons 2.22.0（MIT，Copyright (c) 2022 YANDEX LLC）：界面图标，来源 https://github.com/gravity-ui/icons 。
+  - @gravity-ui/icons 2.22.0（MIT，Copyright (c) 2022 YANDEX LLC）：界面图标；公开菜单的内联 GitHub 图标取自此版本的 LogoGithub。见 [Gravity UI Icons](https://github.com/gravity-ui/icons) 和 [MIT 许可](docs/licenses/Gravity-Icons-MIT.txt)。
   - Tiptap 3.32.0（MIT，Copyright Tiptap GmbH）：@tiptap/core、react、starter-kit、extensions、extension-link、extension-table、extension-task-list、extension-task-item、extension-highlight、pm；文档编辑器。
   - react-markdown 10.1.0（MIT，Copyright (c) Espen Hovlandsdal）与 remark-gfm 4.0.1（MIT，Copyright (c) Titus Wormer）：公开页 AI 问答回答的 Markdown 渲染（含表格），不渲染 HTML，来源 https://github.com/remarkjs/react-markdown 、https://github.com/remarkjs/remark-gfm 。
   - vite 7.3.7、@vitejs/plugin-react 5.2.0（MIT）与 typescript 6.0.3（Apache-2.0，Microsoft）：构建与类型检查，只在构建时使用。
@@ -90,3 +90,7 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 
 - [dnd-kit](https://github.com/clauderic/dnd-kit) 的 `@dnd-kit/core` 6.3.1 用于后台文档树的指针拖放、拖动预览和滚动。Copyright (c) 2021 Claudéric Demers，MIT，见 [dnd-kit MIT](docs/licenses/dnd-kit-MIT.txt)。
 - [rclone](https://github.com/rclone/rclone) 作为部署时可选的独立传输程序。用 `copyto` 和 crypt 将归档保存到 S3 或 WebDAV。许可 MIT，Copyright (c) 2012 Nick Craig-Wood。Wiki 发布文件调用本机 rclone，安装和许可随 rclone 单独提供。
+
+## 菜单与编辑交互参考
+
+公开菜单按 [VitePress 导航](https://vitepress.dev/reference/default-theme-nav) 和 [Docusaurus 导航栏](https://docusaurus.io/docs/api/themes/configuration#navbar) 的思路组织文字、图标和链接。编辑器从 [ArcMD v0.8.4 的自动配对代码](https://github.com/Ciao1019/ArcMD/blob/v0.8.4/internal/editor/autopair.go) 移植括号和引号配对逻辑到 ProseMirror，并参考 ArcMD 的高亮、表格着色、长代码折叠和图片放大交互。ArcMD Copyright (c) 2026 ArcMD contributors，使用 [MIT 许可](docs/licenses/ArcMD-MIT.txt)。

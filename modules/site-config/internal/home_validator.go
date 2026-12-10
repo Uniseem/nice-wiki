@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/modules/site-config/internal/gen"
@@ -49,6 +50,14 @@ func validateHomeStructure(home gen.HomeConfig) ([]homeDocumentTarget, []homeAss
 	ids := map[string]bool{}
 	if home.HeaderLinks != nil {
 		for _, link := range *home.HeaderLinks {
+			if strings.HasPrefix(link.Url, "/") {
+				path, err := url.Parse(link.Url)
+				if err == nil && path.Host == "" && strings.HasPrefix(path.Path, "/") && !strings.HasPrefix(path.Path, "//") &&
+					!strings.Contains(path.Path, `\`) && strings.IndexFunc(link.Url, unicode.IsControl) < 0 {
+					continue
+				}
+				return nil, nil, platform.NewError(platform.CodeValidation, false, "菜单链接的站内路径不合法")
+			}
 			if err := validateConfigWebLink(link.Url, false); err != nil {
 				return nil, nil, err
 			}

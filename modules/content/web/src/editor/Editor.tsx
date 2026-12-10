@@ -13,6 +13,7 @@ import { captureVideoPoster, errorText, uploadAsset, uploadImage, t } from '@ui'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type MutableRefObject, type ReactNode } from 'react';
 import { internalHref, type JSONNode } from '../convert';
 import type { Meta } from '../types';
+import { AutoPair } from './AutoPair';
 import { Attachment, Callout, Column, Columns, jsonAttr, MathBlock } from './blocks';
 import { BlockHandle } from './BlockHandle';
 import { SelectionMenu } from './SelectionMenu';
@@ -43,16 +44,29 @@ const MathBlockWithPreview = MathBlock.extend({ addNodeView() { return ReactNode
 
 // 站内链接没有外部地址：目标文档/块和链接标题放在 data 属性里原样保留，href 只是占位。
 const WikiLink = Link.extend({ addAttributes() { return { ...this.parent?.(), linkTarget: jsonAttr('linkTarget'), linkTitle: jsonAttr('linkTitle') }; } });
-// 单元格背景色暂不能在编辑器里改，原样保留并显示。
+// 单元格背景色在编辑区和公开页使用同一套显示规则。
 const cellBackground = {
   backgroundColor: {
     default: null,
     parseHTML: (element: HTMLElement) => element.getAttribute('data-background'),
-    renderHTML: (attrs: Record<string, unknown>) => (attrs.backgroundColor ? { 'data-background': attrs.backgroundColor, style: `background-color:${attrs.backgroundColor}` } : {}),
+    renderHTML: (attrs: Record<string, unknown>) => (attrs.backgroundColor ? { 'data-background': attrs.backgroundColor, style: `--nw-annotation-color:${attrs.backgroundColor}` } : {}),
   },
 };
 const WikiTableCell = TableCell.extend({ addAttributes() { return { ...this.parent?.(), ...cellBackground }; } });
 const WikiTableHeader = TableHeader.extend({ addAttributes() { return { ...this.parent?.(), ...cellBackground }; } });
+
+const WikiHighlight = Highlight.extend({
+  addAttributes() {
+    return {
+      color: {
+        default: null,
+        parseHTML: (element: HTMLElement) => element.getAttribute('data-color'),
+        renderHTML: (attrs: Record<string, unknown>) => attrs.color
+          ? { 'data-color': attrs.color, style: `--nw-annotation-color:${attrs.color}` } : {},
+      },
+    };
+  },
+});
 
 // 正文用到的全部节点与标记：编辑器和只读的历史版本查看共用一份。
 export function documentExtensions(): Extensions {
@@ -60,8 +74,8 @@ export function documentExtensions(): Extensions {
     // 链接需要 LinkTarget 结构，单独配置；标题只允许 H2–H4。
     StarterKit.configure({ heading: { levels: [2, 3, 4] }, link: false }),
     WikiLink.configure({ openOnClick: false, autolink: false, protocols: ['mailto'], HTMLAttributes: { rel: 'noopener noreferrer nofollow' } }),
-    Table.configure({ resizable: false }), TableRow, WikiTableHeader, WikiTableCell,
-    TaskList, TaskItem.configure({ nested: true, a11y: { checkboxLabel: (node) => node.firstChild?.textContent ? t('任务：{0}', node.firstChild.textContent) : t('空白任务') } }), Highlight.configure({ multicolor: true }),
+    Table.configure({ resizable: true, cellMinWidth: 40 }), TableRow, WikiTableHeader, WikiTableCell,
+    TaskList, TaskItem.configure({ nested: true, a11y: { checkboxLabel: (node) => node.firstChild?.textContent ? t('任务：{0}', node.firstChild.textContent) : t('空白任务') } }), WikiHighlight.configure({ multicolor: true }),
     ImageBlock, VideoBlock, Callout, MathBlockWithPreview, Attachment, Columns, Column, Drawing,
   ];
 }
@@ -200,7 +214,7 @@ export function Editor({ doc, docs, documentId, editable, toolbar, header, wide 
     content: doc,
     editable,
     extensions: [
-      ...documentExtensions(), StableIds,
+      ...documentExtensions(), AutoPair, StableIds,
       Placeholder.configure({ placeholder: t('输入正文，或输入 / 插入标题、列表、表格、图片…') }),
     ],
     editorProps: {

@@ -1321,15 +1321,19 @@ export interface components {
             /** @constant */
             kind: "theme";
         };
-        /** @description 主页右上角的自定义超链接 */
+        /** @description 公开站菜单栏链接 */
         HomeHeaderLink: {
             /** @description 显示文字 */
             text: string;
-            /**
-             * Format: uri
-             * @description 完整 HTTP 或 HTTPS 地址，允许查询串与锚点
-             */
+            /** @description 站内绝对路径或完整 HTTP、HTTPS 地址，允许查询串与锚点 */
             url: string;
+            /**
+             * @description 菜单图标，省略时显示文字
+             * @enum {string}
+             */
+            icon?: "github" | "external";
+            /** @description 新标签页打开；省略时外链另开标签、站内链接留在当前标签 */
+            newTab?: boolean;
         };
         /** @description 仅全屏一屏hero；下方无卡片/精选/其他内容 */
         HomeConfig: {
@@ -1354,7 +1358,7 @@ export interface components {
             textColor: "light" | "dark";
             /** @description CAS */
             revision: components["schemas"]["Revision"];
-            /** @description 主页右上角链接，按数组顺序展示；省略表示空列表，外链在新标签页打开 */
+            /** @description 公开站菜单栏链接，按数组顺序展示；省略表示空列表 */
             headerLinks?: components["schemas"]["HomeHeaderLink"][];
         };
         /** @description 页脚链接 */

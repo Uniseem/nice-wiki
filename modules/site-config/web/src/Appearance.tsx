@@ -6,9 +6,9 @@ import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
-import { Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@astryxdesign/core/Text';
 import {
-  api, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, LoadingBlock, notify, PageHeader, PageTabs, Panel, SelectInput, t, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges,
+  api, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, LoadingBlock, Notice, notify, PageHeader, PageTabs, Panel, SelectInput, t, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges,
 } from '@ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { downloadFile, localized, ThemeSwatch, zipBody, type Manifest } from './themes';
@@ -92,16 +92,22 @@ function InstalledTab({ data, reload }: { data: Loaded; reload: () => void }) {
 
 function ThemeCard({ manifest, image, chips, footer, meta }: { manifest: Manifest; image?: ReactNode; chips?: ReactNode; footer?: ReactNode; meta?: ReactNode }) {
   return (
-    <Card className="gap-3 p-4">
-      {image ?? <ThemeSwatch manifest={manifest} />}
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="truncate font-medium text-foreground">{localized(manifest.name)}</span>
-        <span className="text-xs text-muted">{manifest.version}</span>
-        {chips}
-      </div>
-      {manifest.description && <p className="line-clamp-2 text-sm leading-6 text-muted">{localized(manifest.description)}</p>}
-      <p className="text-xs text-muted">{meta ?? `${manifest.author} · ${manifest.license}`}</p>
-      {footer && <div className="mt-auto flex flex-wrap items-center gap-1">{footer}</div>}
+    <Card padding={4} height="100%">
+      <VStack gap={3} className="h-full min-w-0">
+        {image ?? <ThemeSwatch manifest={manifest} />}
+        <VStack gap={1} className="min-w-0 flex-1">
+          <Heading level={4} accessibilityLevel={2} maxLines={1}>{localized(manifest.name)}</Heading>
+          <HStack align="center" wrap="wrap" gap={1.5}>
+            <Text type="supporting" color="secondary">{manifest.version}</Text>
+            {chips}
+          </HStack>
+          {manifest.description && <Text color="secondary" maxLines={2}>{localized(manifest.description)}</Text>}
+        </VStack>
+        <VStack gap={2}>
+          <Text type="supporting" color="secondary" maxLines={1}>{meta ?? `${manifest.author} · ${manifest.license}`}</Text>
+          {footer && <HStack align="center" wrap="wrap" gap={1}>{footer}</HStack>}
+        </VStack>
+      </VStack>
     </Card>
   );
 }
@@ -151,13 +157,13 @@ function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
   const words = query.trim().toLowerCase();
   const shown = themes.filter((item) => !words || [item.themeId, localized(item.manifest.name), localized(item.manifest.description), item.publisher].join(' ').toLowerCase().includes(words));
   return (
-    <div className="flex flex-col gap-6">
+    <VStack gap={6}>
       <Panel title={t('外观市场地址')} description={t('填一个 nice-wiki 多用户平台的地址（如 https://wiki.example.com），本站从那里取外观列表和外观包，装之前照上传一样检查。留空表示不用市场。')}>
-        <div className="flex flex-wrap items-center gap-2">
+        <HStack wrap="wrap" align="center" gap={2}>
           <TextInput aria-label={t('外观市场地址')} className="min-w-0 flex-1 sm:max-w-md" placeholder="https://wiki.example.com" isDisabled={saving.busy || market.loading} value={value} onChange={setAddress} />
           <Button label={t('保存')} isDisabled={!marketURLChanged || market.loading} variant="primary" onClick={() => void save()} isLoading={saving.busy} />
-        </div>
-        {problem && <p className="mt-3 text-sm text-danger">{problem}</p>}
+        </HStack>
+        {problem && <Notice status="danger">{problem}</Notice>}
       </Panel>
       {marketUrl && !problem && (!themes.length
         ? <EmptyBlock icon={<ShoppingBag />} title={t('外观市场里还没有外观')} />
@@ -185,6 +191,6 @@ function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
             </Grid>
           </VStack>
         ))}
-    </div>
+    </VStack>
   );
 }

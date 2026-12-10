@@ -60,6 +60,35 @@ type siteMeta struct {
 	Favicon       *assetRef
 	ShareImage    *assetRef
 	Theme         siteTheme
+	Home          homeSettings
+}
+
+type homeSettings struct {
+	HeaderLinks             []headerLink `json:"headerLinks"`
+	MainTitle               string       `json:"mainTitle"`
+	Subtitle                string       `json:"subtitle"`
+	BackgroundText          string       `json:"backgroundText"`
+	TranslateBackgroundText bool         `json:"translateBackgroundText"`
+	TextColor               string       `json:"textColor"`
+	OverlayPercent          int          `json:"overlayPercent"`
+	Background              struct {
+		Kind  string `json:"kind"`
+		Color string `json:"color"`
+	} `json:"background"`
+}
+
+type headerLink struct {
+	Text   string `json:"text"`
+	URL    string `json:"url"`
+	Icon   string `json:"icon"`
+	NewTab *bool  `json:"newTab"`
+}
+
+func (l headerLink) OpensNewTab() bool {
+	if l.NewTab != nil {
+		return *l.NewTab
+	}
+	return !strings.HasPrefix(l.URL, "/")
 }
 
 func loadSiteMeta(ctx context.Context) siteMeta {
@@ -69,20 +98,22 @@ func loadSiteMeta(ctx context.Context) siteMeta {
 	}
 	var envelope struct {
 		Config struct {
-			Name              string    `json:"name"`
-			Description       string    `json:"description"`
-			TitleTemplate     string    `json:"titleTemplate"`
-			ThemeColor        string    `json:"themeColor"`
-			Logo              *assetRef `json:"logo"`
-			Favicon           *assetRef `json:"favicon"`
-			DefaultShareImage *assetRef `json:"defaultShareImage"`
+			Name              string       `json:"name"`
+			Description       string       `json:"description"`
+			TitleTemplate     string       `json:"titleTemplate"`
+			ThemeColor        string       `json:"themeColor"`
+			Logo              *assetRef    `json:"logo"`
+			Favicon           *assetRef    `json:"favicon"`
+			DefaultShareImage *assetRef    `json:"defaultShareImage"`
+			Home              homeSettings `json:"home"`
 		} `json:"config"`
 	}
 	if json.Unmarshal(raw, &envelope) != nil {
 		return siteMeta{Theme: loadSiteTheme(ctx)}
 	}
 	c := envelope.Config
-	return siteMeta{c.Name, c.Description, c.TitleTemplate, c.ThemeColor, c.Logo, c.Favicon, c.DefaultShareImage, loadSiteTheme(ctx)}
+	return siteMeta{Name: c.Name, Description: c.Description, TitleTemplate: c.TitleTemplate, ThemeColor: c.ThemeColor,
+		Logo: c.Logo, Favicon: c.Favicon, ShareImage: c.DefaultShareImage, Theme: loadSiteTheme(ctx), Home: c.Home}
 }
 
 // pageTitle 按标题模板拼 <title>：{title} 换成文档标题，{site} 换成站名；没有站名或模板时只用文档标题。

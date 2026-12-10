@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
@@ -109,7 +111,11 @@ type HandleHomeResult struct {
 
 type homePage struct {
 	shell
-	WikiURL string
+	WikiURL         string
+	WelcomeTitle    string
+	WelcomeSubtitle string
+	WelcomeOutline  string
+	WelcomeStyle    template.CSS
 }
 
 // HandleHome 在公开问答可用时渲染双入口，否则直接打开第一篇已发布文档。
@@ -137,18 +143,11 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	var config struct {
 		Config struct {
 			Name string `json:"name"`
-			Home struct {
-				HeaderLinks []struct {
-					Text string `json:"text"`
-					URL  string `json:"url"`
-				} `json:"headerLinks"`
-			} `json:"home"`
 		} `json:"config"`
 	}
 	if json.Unmarshal(raw, &config) != nil {
 		return HandleHomeResult{}, dependency("站点首页配置不可读")
 	}
-	home := config.Config.Home
 	meta := loadSiteMeta(ctx)
 	homeBase, _ := siteForSEO(ctx)
 	head := "<title>" + html.EscapeString(config.Config.Name) + "</title>"
@@ -162,7 +161,7 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	footerHTML, sourceURL := loadFooter(ctx, op)
 	input := ComposeHTMLInput{
 		Metadata: head, Locale: in.Locale, Announcement: loadAnnouncement(ctx, op), Languages: languageLinks(ctx, "/"+in.Locale+"/", in.Locale),
-		SiteName: meta.Name, LogoURL: meta.Logo.url(), ThemeColor: meta.ThemeColor, Theme: meta.Theme, Footer: footerHTML, SourceCodeURL: sourceURL,
+		SiteName: meta.Name, HeaderLinks: meta.Home.HeaderLinks, LogoURL: meta.Logo.url(), ThemeColor: meta.ThemeColor, Theme: meta.Theme, Footer: footerHTML, SourceCodeURL: sourceURL,
 		UIStrings: loadUIStrings(ctx, in.Locale), AIEnabled: aiEnabled,
 	}
 	if !aiEnabled {
@@ -173,11 +172,25 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	}
 	input.AskURL = "/" + in.Locale + "/ask"
 	page := homePage{shell: newShell(input, "home")}
+	page.WelcomeTitle = strings.TrimSpace(meta.Home.MainTitle)
+	if page.WelcomeTitle == "" {
+		page.WelcomeTitle = page.SiteName
+	}
+	page.WelcomeSubtitle = meta.Home.Subtitle
+	page.WelcomeOutline = meta.Home.BackgroundText
+	if meta.Home.TranslateBackgroundText && strings.EqualFold(page.WelcomeOutline, "Welcome To") {
+		page.WelcomeOutline = page.T("欢迎来到")
+	}
+	if meta.Home.Background.Kind == "color" && hexColor.MatchString(meta.Home.Background.Color) {
+		color := "#171717"
+		if meta.Home.TextColor == "light" {
+			color = "#fcfcfc"
+		}
+		page.WelcomeStyle = template.CSS(fmt.Sprintf("background:color-mix(in srgb,%s,black %d%%);--nw-welcome-foreground:%s",
+			meta.Home.Background.Color, meta.Home.OverlayPercent, color))
+	}
 	if len(nodes) > 0 {
 		page.WikiURL = nodes[0].CanonicalPath
-	}
-	for _, link := range home.HeaderLinks {
-		page.HeaderLinks = append(page.HeaderLinks, Breadcrumb{Label: link.Text, URL: link.URL})
 	}
 	rendered, err := render("home", page)
 	if err != nil {
@@ -321,6 +334,7 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 		UIStrings:     loadUIStrings(ctx, locale),
 		Footer:        footerHTML,
 		SiteName:      meta.Name,
+		HeaderLinks:   meta.Home.HeaderLinks,
 		LogoURL:       meta.Logo.url(),
 		ThemeColor:    meta.ThemeColor,
 		Theme:         meta.Theme,

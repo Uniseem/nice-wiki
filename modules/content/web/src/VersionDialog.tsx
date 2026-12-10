@@ -1,6 +1,6 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Token } from '@astryxdesign/core/Token';
-import { HStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { api, ErrorBlock, fmtDateTime, LoadingBlock, PageDialog, useLoad, t } from '@ui';
@@ -43,7 +43,11 @@ export function VersionDialog({ documentId, entry, previous, first, onRollback, 
           </>
         ) : data.loading ? null : <Text type="supporting" color="secondary">{t('没能取到与上一次发布的对比。')}</Text>}
       </HStack>
-      {data.error ? <ErrorBlock error={data.error} onRetry={data.reload} /> : !data.data ? <LoadingBlock lines={6} /> : <VersionBody diff={diff ?? null} doc={data.data.doc} />}
+      {data.error ? <ErrorBlock error={data.error} onRetry={data.reload} /> : !data.data ? <LoadingBlock lines={6} /> : (
+        <VStack as="section" aria-label={t('历史版本正文')} tabIndex={0} className="min-h-0 min-w-0 max-h-[64dvh] overflow-auto overscroll-contain pe-2">
+          <VersionBody key={entry.historyId} diff={diff ?? null} doc={data.data.doc} />
+        </VStack>
+      )}
       <HStack hAlign="end" gap={2}>
         <Button label={t('关闭')} variant="ghost" onClick={onClose} />
         {onRollback && <Button label={t('回滚到此版本')} isDisabled={!data.data} variant="primary" onClick={onRollback} />}

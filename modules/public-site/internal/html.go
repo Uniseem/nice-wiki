@@ -54,6 +54,7 @@ type ComposeHTMLInput struct {
 	Announcement  string
 	Languages     []LanguageLink
 	SiteName      string // 站名，非空时页头品牌显示站名（和站标）
+	HeaderLinks   []headerLink
 	LogoURL       string
 	ThemeColor    string // #RRGGBB，站标颜色
 	Theme         siteTheme
@@ -90,7 +91,7 @@ type shell struct {
 	Mark                                          template.URL
 	SiteName, LogoURL, HomeURL, AskURL, SourceURL string
 	AIEnabled, HasNav                             bool
-	HeaderLinks                                   []Breadcrumb
+	HeaderLinks                                   []headerLink
 	Languages                                     []languageItem
 	Config                                        string
 	catalog                                       map[string]string
@@ -157,7 +158,7 @@ func newShell(in ComposeHTMLInput, kind string) shell {
 		Locale: in.Locale, Dir: textDirection(in.Locale), Kind: kind, DocumentID: in.DocumentID,
 		Head: template.HTML(in.Metadata), Announcement: template.HTML(in.Announcement), Footer: template.HTML(in.Footer),
 		SiteName: in.SiteName, LogoURL: in.LogoURL, HomeURL: "/" + in.Locale + "/", AskURL: in.AskURL, SourceURL: in.SourceCodeURL,
-		AIEnabled: in.AIEnabled, catalog: in.UIStrings, Theme: in.Theme,
+		AIEnabled: in.AIEnabled, catalog: in.UIStrings, Theme: in.Theme, HeaderLinks: in.HeaderLinks,
 	}
 	if s.SiteName == "" {
 		s.SiteName = s.T("文档")

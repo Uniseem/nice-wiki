@@ -1,14 +1,16 @@
 import { ArrowUturnCcwLeft, ArrowUturnCwRight, Bold, ChevronDown, Code, Italic, LayoutHeaderCells, Link as LinkIcon, ListCheck, ListOl, ListUl, Paintbrush, Picture, Plus, QuoteOpen, Strikethrough, Underline } from '@gravity-ui/icons';
 import { Button, Description, Dropdown, Header, Label, Separator, ToggleButton, Toolbar as ToolbarRoot, Tooltip } from '@heroui/react';
 import type { Key } from '@heroui/react';
-import { askText, t } from '@ui';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { VStack } from '@astryxdesign/core/Layout';
+import { askText, assetURL, type AssetRef, t } from '@ui';
 import { NodeSelection } from '@tiptap/pm/state';
 import { useEditorState, type Editor } from '@tiptap/react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { blockCommands, calloutKinds, codeLanguages, leaveBlockSelection, toggleCallout, type EditorActions } from './commands';
 
 type State = {
-  bold: boolean; italic: boolean; underline: boolean; strike: boolean; code: boolean; highlight: boolean; link: boolean;
+  bold: boolean; italic: boolean; underline: boolean; strike: boolean; code: boolean; link: boolean;
   bullet: boolean; ordered: boolean; task: boolean; quote: boolean; codeBlock: boolean; table: boolean; heading: number;
   language: string; canUndo: boolean; canRedo: boolean;
   media: '' | 'image' | 'video' | 'drawing'; mediaWidth: number | null; callout: string;
@@ -37,11 +39,12 @@ const blockTypes = [
 ];
 
 export function EditorToolbar({ editor, editable, actions }: { editor: Editor; editable: boolean; actions: EditorActions }) {
+  const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
   const state = useEditorState({
     editor,
     selector: ({ editor: e }): State => ({
       bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'),
-      code: e.isActive('code'), highlight: e.isActive('highlight'), link: e.isActive('link'),
+      code: e.isActive('code'), link: e.isActive('link'),
       bullet: e.isActive('bulletList'), ordered: e.isActive('orderedList'), task: e.isActive('taskList'), quote: e.isActive('blockquote'),
       codeBlock: e.isActive('codeBlock'), table: e.isActive('table'),
       heading: [2, 3, 4].find((level) => e.isActive('heading', { level })) ?? 0,
@@ -89,7 +92,7 @@ export function EditorToolbar({ editor, editable, actions }: { editor: Editor; e
       <Toggle label={t('下划线')} shortcut="⌘U" isDisabled={disabled} isSelected={state.underline} onPress={() => chain().toggleUnderline().run()}><Underline /></Toggle>
       <Toggle label={t('删除线')} isDisabled={disabled} isSelected={state.strike} onPress={() => chain().toggleStrike().run()}><Strikethrough /></Toggle>
       <Toggle label={t('行内代码')} shortcut="⌘E" isDisabled={disabled} isSelected={state.code} onPress={() => chain().toggleCode().run()}><Code /></Toggle>
-      <Toggle label={t('高亮')} isDisabled={disabled} isSelected={state.highlight} onPress={() => chain().toggleHighlight().run()}><Paintbrush /></Toggle>
+      <HighlightControl editor={editor} disabled={disabled} />
       <Toggle label={t('链接')} shortcut="⌘K" isDisabled={disabled} isSelected={state.link} onPress={actions.editLink}><LinkIcon /></Toggle>
       <Divider />
       <Toggle label={t('无序列表')} isDisabled={disabled} isSelected={state.bullet} onPress={() => chain().toggleBulletList().run()}><ListUl /></Toggle>
@@ -129,8 +132,12 @@ export function EditorToolbar({ editor, editable, actions }: { editor: Editor; e
                   columnBefore: () => chain().addColumnBefore().run(), columnAfter: () => chain().addColumnAfter().run(),
                   deleteRow: () => chain().deleteRow().run(), deleteColumn: () => chain().deleteColumn().run(),
                   header: () => chain().toggleHeaderRow().run(), deleteTable: () => chain().deleteTable().run(),
+                  merge: () => chain().mergeCells().run(), split: () => chain().splitCell().run(),
+                  uncolor: () => chain().setCellAttribute('backgroundColor', null).run(),
                 };
-                commands[String(key)]?.();
+                const color = annotationColors.find((item) => item.hex === key);
+                if (color) chain().setCellAttribute('backgroundColor', color.hex).run();
+                else commands[String(key)]?.();
               }}
             >
               <Dropdown.Item id="rowBefore" textValue={t('上方插入行')}><Label>{t('上方插入行')}</Label></Dropdown.Item>
@@ -138,6 +145,15 @@ export function EditorToolbar({ editor, editable, actions }: { editor: Editor; e
               <Dropdown.Item id="columnBefore" textValue={t('左侧插入列')}><Label>{t('左侧插入列')}</Label></Dropdown.Item>
               <Dropdown.Item id="columnAfter" textValue={t('右侧插入列')}><Label>{t('右侧插入列')}</Label></Dropdown.Item>
               <Dropdown.Item id="header" textValue={t('切换表头行')}><Label>{t('切换表头行')}</Label></Dropdown.Item>
+              <Dropdown.Item id="merge" textValue={t('合并单元格')} isDisabled={!editor.can().mergeCells()}><Label>{t('合并单元格')}</Label></Dropdown.Item>
+              <Dropdown.Item id="split" textValue={t('拆分单元格')} isDisabled={!editor.can().splitCell()}><Label>{t('拆分单元格')}</Label></Dropdown.Item>
+              <Dropdown.Section>
+                <Header>{t('单元格底色')}</Header>
+                {annotationColors.map((item) => <Dropdown.Item key={item.hex} id={item.hex} textValue={item.label}>
+                  <ColorSwatch color={item.hex} /><Label>{item.label}</Label>
+                </Dropdown.Item>)}
+                <Dropdown.Item id="uncolor" textValue={t('清除颜色')}><Label>{t('清除颜色')}</Label></Dropdown.Item>
+              </Dropdown.Section>
               <Dropdown.Item id="deleteRow" textValue={t('删除行')}><Label>{t('删除当前行')}</Label></Dropdown.Item>
               <Dropdown.Item id="deleteColumn" textValue={t('删除列')}><Label>{t('删除当前列')}</Label></Dropdown.Item>
               <Dropdown.Item id="deleteTable" textValue={t('删除表格')} variant="danger"><Label>{t('删除整个表格')}</Label></Dropdown.Item>
@@ -175,6 +191,9 @@ export function EditorToolbar({ editor, editable, actions }: { editor: Editor; e
                 if (!node) return;
                 const type = node.type.name;
                 if (String(key).startsWith('w')) { chain().updateAttributes(type, { widthPercent: key === 'wfull' ? null : Number(String(key).slice(1)) }).run(); return; }
+                if (key === 'zoom' && node.attrs.asset) {
+                  setZoomed({ src: assetURL(node.attrs.asset as AssetRef), alt: String(node.attrs.alt ?? '') });
+                }
                 if (key === 'alt') {
                   const alt = await askText({ title: t('替代文字'), label: t('替代文字'), defaultValue: (node.attrs.alt as string | null) ?? '', required: false, description: t('给看不到图片的读者和搜索引擎看；留空则发布时由 AI 自动生成。') });
                   if (alt !== null) chain().updateAttributes(type, { alt: alt.trim() || null, altSource: alt.trim() ? 'manual' : 'auto' }).run();
@@ -198,7 +217,10 @@ export function EditorToolbar({ editor, editable, actions }: { editor: Editor; e
               </Dropdown.Section>
               <Dropdown.Section>
                 {[
-                  ...(state.media === 'image' ? [<Dropdown.Item key="alt" id="alt" textValue={t('替代文字')}><Label>{t('替代文字…')}</Label></Dropdown.Item>] : []),
+                  ...(state.media === 'image' ? [
+                    <Dropdown.Item key="zoom" id="zoom" textValue={t('放大图片')}><Label>{t('放大图片')}</Label></Dropdown.Item>,
+                    <Dropdown.Item key="alt" id="alt" textValue={t('替代文字')}><Label>{t('替代文字…')}</Label></Dropdown.Item>,
+                  ] : []),
                   ...(state.media !== 'video' ? [<Dropdown.Item key="caption" id="caption" textValue={t('图注')}><Label>{t('图注…')}</Label></Dropdown.Item>] : []),
                   ...(state.media === 'video' ? [<Dropdown.Item key="title" id="title" textValue={t('视频标题')}><Label>{t('视频标题…')}</Label></Dropdown.Item>] : []),
                   <Dropdown.Item key="delete" id="delete" textValue={t('删除')} variant="danger"><Label>{t('删除')}</Label></Dropdown.Item>,
@@ -232,6 +254,12 @@ export function EditorToolbar({ editor, editable, actions }: { editor: Editor; e
           </Dropdown.Popover>
         </Dropdown>
       )}
+      {zoomed && <Dialog isOpen onOpenChange={(open) => { if (!open) setZoomed(null); }} width="min(60rem, 94vw)" padding={4}>
+        <VStack gap={3}>
+          <DialogHeader title={t('放大图片')} hasDivider={false} onOpenChange={(open) => { if (!open) setZoomed(null); }} />
+          <img alt={zoomed.alt} src={zoomed.src} className="max-h-[72dvh] w-full object-contain" />
+        </VStack>
+      </Dialog>}
     </ToolbarRoot>
   );
 }
@@ -260,4 +288,35 @@ export function Toggle({ label, shortcut, isDisabled, isSelected, onPress, child
       <Tooltip.Content>{hint(label, shortcut)}</Tooltip.Content>
     </Tooltip>
   );
+}
+
+const annotationColors = [
+  { hex: '#F9DC67', label: t('黄色') },
+  { hex: '#F3A0B8', label: t('粉色') },
+  { hex: '#A9D59B', label: t('绿色') },
+  { hex: '#98C7F8', label: t('蓝色') },
+  { hex: '#C4A7EC', label: t('紫色') },
+];
+
+function ColorSwatch({ color }: { color: string }) {
+  return <span aria-hidden className="size-3.5 shrink-0 rounded-full border border-border" style={{ backgroundColor: color }} />;
+}
+
+export function HighlightControl({ editor, disabled = false }: { editor: Editor; disabled?: boolean }) {
+  return <Dropdown>
+    <Button isIconOnly aria-label={t('高亮')} isDisabled={disabled} size="sm" variant="ghost"><Paintbrush /></Button>
+    <Dropdown.Popover placement="bottom start">
+      <Dropdown.Menu onAction={(id) => {
+        const chain = editor.chain().focus();
+        const color = annotationColors.find(item => item.hex === id);
+        if (color) chain.setHighlight({ color: color.hex }).run();
+        else chain.unsetHighlight().run();
+      }}>
+        {annotationColors.map(item => <Dropdown.Item id={item.hex} key={item.hex} textValue={item.label}>
+          <ColorSwatch color={item.hex} /><Label>{item.label}</Label>
+        </Dropdown.Item>)}
+        <Dropdown.Item id="clear" textValue={t('清除颜色')}><Label>{t('清除颜色')}</Label></Dropdown.Item>
+      </Dropdown.Menu>
+    </Dropdown.Popover>
+  </Dropdown>;
 }

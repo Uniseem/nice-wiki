@@ -27,8 +27,11 @@
     {{if or (eq .Kind "doc") (eq .Kind "ask")}}<a class="nw-back" href="{{.HomeURL}}" data-back-home aria-label="{{.T "首页"}}">{{template "icon-chevron-left"}}<span class="hidden sm:inline">{{.T "首页"}}</span></a>{{end}}
     {{if .HasNav}}<button type="button" class="button button--ghost button--sm button--icon-only lg:hidden" data-open-nav aria-label="{{.T "打开文档树"}}">{{template "icon-menu"}}</button>{{end}}
     {{if .HeaderLinks}}
-    <nav class="nw-home-links ms-auto hidden md:flex" aria-label="{{.T "链接"}}">{{range .HeaderLinks}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Label}}</a>{{end}}</nav>
-    <details class="nw-home-links-menu relative ms-auto md:hidden"><summary class="button button--ghost button--sm">{{.T "链接"}}</summary><nav aria-label="{{.T "链接"}}">{{range .HeaderLinks}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Label}}</a>{{end}}</nav></details>
+    <nav class="nw-home-links ms-auto hidden md:flex" aria-label="{{.T "链接"}}">{{range .HeaderLinks}}{{template "menu-link" .}}{{end}}</nav>
+    <details class="nw-home-links-menu relative ms-auto md:hidden">
+      <summary class="button button--ghost button--sm">{{.T "链接"}}</summary>
+      <nav aria-label="{{.T "链接"}}">{{range .HeaderLinks}}{{template "menu-link" .}}{{end}}</nav>
+    </details>
     {{end}}
     <div class="{{if not .HeaderLinks}}ms-auto {{end}}flex shrink-0 items-center gap-1" id="nw-header">
       {{if and .AIEnabled (ne .Kind "home") (ne .Kind "ask")}}<a class="button button--outline button--sm nw-ai-entry" href="{{.AskURL}}"><span class="size-4 sm:hidden [&>svg]:size-full">{{template "icon-comment"}}</span><span class="hidden sm:inline">{{.T "AI 问答"}}</span></a>{{end}}
@@ -110,9 +113,12 @@
 
 {{/* 首页只呈现欢迎与两种阅读入口；打开页面不调用模型。 */}}
 {{define "home"}}{{template "head" .}}
-<main class="nw-welcome" id="nw-main">
-  <div class="nw-welcome-outline" aria-hidden="true"><span>{{.T "欢迎来到"}}</span></div>
-  <h1 class="nw-welcome-name">{{.SiteName}}</h1>
+<main class="nw-welcome" id="nw-main"{{with .WelcomeStyle}} style="{{.}}"{{end}}>
+  {{with .WelcomeOutline}}<div class="nw-welcome-outline" aria-hidden="true"><span>{{.}}</span></div>{{end}}
+  <header class="nw-welcome-name">
+    <h1>{{.WelcomeTitle}}</h1>
+    {{with .WelcomeSubtitle}}<p class="nw-welcome-subtitle">{{.}}</p>{{end}}
+  </header>
   <nav class="nw-welcome-choices" aria-label="{{.T "阅读方式"}}">
     <a class="nw-welcome-choice" href="{{.AskURL}}" data-home-choice="agent">
       <span class="nw-welcome-choice-title">{{.T "拥抱未来"}}<span class="nw-welcome-arrow" aria-hidden="true">{{template "icon-chevron"}}</span></span>
@@ -150,3 +156,14 @@
 {{define "icon-code"}}<svg class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/></svg>{{end}}
 {{define "icon-file"}}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M9 1.75H4.5A1.75 1.75 0 0 0 2.75 3.5v9c0 .97.78 1.75 1.75 1.75h7c.97 0 1.75-.78 1.75-1.75V6L9 1.75Z"/><path d="M9 1.75V6h4.25"/></svg>{{end}}
 {{define "icon-copy"}}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.75 1.75 0 0 0-1.75-1.75H3.5A1.75 1.75 0 0 0 1.75 3.5V9c0 .97.78 1.75 1.75 1.75h1.75"/></svg>{{end}}
+
+
+{{define "menu-link"}}
+<a class="nw-menu-link" href="{{.URL}}"{{if .OpensNewTab}} target="_blank" rel="noopener noreferrer"{{end}}{{if eq .Icon "github"}} title="{{.Text}}"{{end}}>
+  {{if eq .Icon "github"}}{{template "icon-github" .}}<span class="sr-only">{{.Text}}</span>
+  {{else}}{{.Text}}{{if eq .Icon "external"}}{{template "icon-menu-external" .}}{{end}}{{end}}
+</a>
+{{end}}
+{{/* LogoGithub 来自 Gravity UI Icons 2.22.0，MIT，见第三方声明。 */}}
+{{define "icon-github"}}<svg class="size-5 shrink-0" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" d="M10.418 2.489c.9-1.196 2.382-1.724 3.154-1.391.852.367 1.539 2.08 1.054 3.702a4 4 0 0 1-2.616 5.559c.309.471.49 1.035.49 1.641v2.25a.75.75 0 0 1-1.5 0V12a1.5 1.5 0 0 0-3 0v2.25a.75.75 0 0 1-1.5 0v-.75h-.876a2.626 2.626 0 0 1-2.625-2.625c0-.621-.504-1.125-1.125-1.125h-.125a.75.75 0 0 1 0-1.5h.125a2.625 2.625 0 0 1 2.625 2.625c0 .621.504 1.125 1.125 1.125H6.5c0-.606.18-1.17.488-1.641A4 4 0 0 1 4.373 4.8c-.484-1.623.202-3.335 1.054-3.702.772-.333 2.254.195 3.155 1.39zm2.549.02a1.4 1.4 0 0 0-.35.098 2.5 2.5 0 0 0-1 .784l-.451.598H7.834l-.45-.598a2.5 2.5 0 0 0-1.001-.784 1.4 1.4 0 0 0-.352-.099c-.063.088-.14.231-.204.429a2.5 2.5 0 0 0-.016 1.434l.163.546-.242.517c-.13.279-.21.586-.228.913l-.004.142a2.5 2.5 0 0 0 2.5 2.5h3a2.5 2.5 0 0 0 2.267-3.555l-.242-.517.163-.547a2.5 2.5 0 0 0-.016-1.433 1.6 1.6 0 0 0-.205-.429"/></svg>{{end}}
+{{define "icon-menu-external"}}<svg class="size-3.5 shrink-0" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h4v4m0-4L7 9 M12 9v4H3V4h4"/></svg>{{end}}

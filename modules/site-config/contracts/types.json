@@ -162,7 +162,7 @@
         },
         "headerLinks": {
           "type": "array",
-          "description": "主页右上角链接，按数组顺序展示；省略表示空列表，外链在新标签页打开",
+          "description": "公开站菜单栏链接，按数组顺序展示；省略表示空列表",
           "items": {
             "$ref": "#/$defs/HomeHeaderLink"
           },
@@ -3406,7 +3406,7 @@
         },
         "headerLinks": {
           "type": "array",
-          "description": "主页右上角链接，按数组顺序展示；省略表示空列表，外链在新标签页打开",
+          "description": "公开站菜单栏链接，按数组顺序展示；省略表示空列表",
           "items": {
             "$ref": "#/$defs/HomeHeaderLink"
           },
@@ -3531,7 +3531,7 @@
     },
     "HomeHeaderLink": {
       "type": "object",
-      "description": "主页右上角的自定义超链接",
+      "description": "公开站菜单栏链接",
       "additionalProperties": false,
       "properties": {
         "text": {
@@ -3542,10 +3542,21 @@
         },
         "url": {
           "type": "string",
-          "format": "uri",
-          "minLength": 8,
+          "minLength": 1,
           "maxLength": 2048,
-          "description": "完整 HTTP 或 HTTPS 地址，允许查询串与锚点"
+          "description": "站内绝对路径或完整 HTTP、HTTPS 地址，允许查询串与锚点"
+        },
+        "icon": {
+          "type": "string",
+          "enum": [
+            "github",
+            "external"
+          ],
+          "description": "菜单图标，省略时显示文字"
+        },
+        "newTab": {
+          "type": "boolean",
+          "description": "新标签页打开；省略时外链另开标签、站内链接留在当前标签"
         }
       },
       "required": [

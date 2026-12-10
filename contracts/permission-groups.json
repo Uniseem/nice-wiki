@@ -143,7 +143,7 @@
       ],
       "labelZH": "资源库",
       "labelEN": "Media",
-      "navigation": true
+      "navigation": false
     },
     {
       "key": "localization",

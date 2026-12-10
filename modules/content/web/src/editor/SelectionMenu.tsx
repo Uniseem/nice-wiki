@@ -1,10 +1,10 @@
-import { Bold, Code, Italic, Link as LinkIcon, Paintbrush, Strikethrough, Underline } from '@gravity-ui/icons';
+import { Bold, Code, Italic, Link as LinkIcon, Strikethrough, Underline } from '@gravity-ui/icons';
 import { NodeSelection } from '@tiptap/pm/state';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { t } from '@ui';
 import type { EditorActions } from './commands';
-import { Toggle } from './Toolbar';
+import { HighlightControl, Toggle } from './Toolbar';
 
 // 选中文字时在选区上方浮出的格式工具条（常见 wiki 的做法），不用把视线移到顶部工具栏。
 // 代码块里没有行内格式，整块选中（图片等）有自己的工具，都不显示。
@@ -13,7 +13,7 @@ export function SelectionMenu({ editor, actions }: { editor: Editor; actions: Ed
     editor,
     selector: ({ editor: e }) => ({
       bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'),
-      code: e.isActive('code'), highlight: e.isActive('highlight'), link: e.isActive('link'),
+      code: e.isActive('code'), link: e.isActive('link'),
     }),
   });
   const chain = () => editor.chain().focus();
@@ -29,7 +29,7 @@ export function SelectionMenu({ editor, actions }: { editor: Editor; actions: Ed
       <Toggle label={t('下划线')} shortcut="⌘U" isSelected={state.underline} onPress={() => chain().toggleUnderline().run()}><Underline /></Toggle>
       <Toggle label={t('删除线')} isSelected={state.strike} onPress={() => chain().toggleStrike().run()}><Strikethrough /></Toggle>
       <Toggle label={t('行内代码')} shortcut="⌘E" isSelected={state.code} onPress={() => chain().toggleCode().run()}><Code /></Toggle>
-      <Toggle label={t('高亮')} isSelected={state.highlight} onPress={() => chain().toggleHighlight().run()}><Paintbrush /></Toggle>
+      <HighlightControl editor={editor} />
       <span className="mx-0.5 h-5 w-px bg-separator" />
       <Toggle label={t('链接')} shortcut="⌘K" isSelected={state.link} onPress={actions.editLink}><LinkIcon /></Toggle>
     </BubbleMenu>

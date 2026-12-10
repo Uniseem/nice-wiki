@@ -26,6 +26,53 @@ function codeCopy(t: Translate) {
   });
 }
 
+function readingEffects(t: Translate) {
+  for (const block of document.querySelectorAll<HTMLElement>('#nw-content .code-block')) {
+    const code = block.querySelector('pre');
+    if (!code || (code.textContent?.split('\n').length ?? 0) < 18) continue;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'nw-code-toggle button button--ghost button--sm';
+    const setExpanded = (expanded: boolean) => {
+      block.toggleAttribute('data-compact', !expanded);
+      toggle.textContent = t(expanded ? '还原' : '放大');
+      toggle.setAttribute('aria-expanded', String(expanded));
+    };
+    setExpanded(false);
+    toggle.addEventListener('click', () => setExpanded(block.hasAttribute('data-compact')));
+    block.append(toggle);
+  }
+
+  for (const image of document.querySelectorAll<HTMLImageElement>('#nw-content figure > img')) {
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'nw-image-zoom button button--secondary button--sm';
+    open.textContent = t('放大');
+    const zoom = () => {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'nw-reading-lightbox';
+      dialog.setAttribute('aria-label', image.alt || t('放大'));
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'button button--secondary button--sm';
+      close.textContent = t('关闭');
+      close.addEventListener('click', () => dialog.close());
+      const full = document.createElement('img');
+      full.alt = image.alt;
+      full.src = image.currentSrc || image.src;
+      dialog.append(close, full);
+      dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+      dialog.addEventListener('close', () => { dialog.remove(); open.focus(); }, { once: true });
+      document.body.append(dialog);
+      dialog.showModal();
+    };
+    open.addEventListener('click', zoom);
+    image.addEventListener('click', zoom);
+    image.parentElement?.classList.add('nw-zoomable');
+    image.parentElement?.append(open);
+  }
+}
+
 // 标题旁的锚点，方便复制某一节的链接。
 function headingAnchors() {
   document.querySelectorAll<HTMLElement>('#nw-content :is(h2, h3, h4)[id]').forEach((heading) => {
@@ -298,6 +345,7 @@ let stopTocSpy = () => {};
 export function enhancePage(t: Translate, from?: { referrer: string; elapsedMs: number }) {
   stopTocSpy();
   codeCopy(t);
+  readingEffects(t);
   headingAnchors();
   stopTocSpy = tocSpy();
   copyMarkdown(t);

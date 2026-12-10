@@ -106,6 +106,10 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 					tag = "code"
 				case "highlight":
 					tag = "mark"
+					if color := attrString(mark.Attrs, "color"); hexColor.MatchString(color) {
+						text = "<mark data-color=\"" + color + "\" style=\"--nw-annotation-color:" + color + "\">" + text + "</mark>"
+						continue
+					}
 				case "link":
 					href := markHref(mark, in.Links)
 					if href != "" {
@@ -287,6 +291,25 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 				tag = "th"
 			}
 			attributes += fmt.Sprintf(" colspan=\"%d\" rowspan=\"%d\"", attrInt(node.Attrs, "colspan"), attrInt(node.Attrs, "rowspan"))
+			var style strings.Builder
+			if color := attrString(node.Attrs, "backgroundColor"); hexColor.MatchString(color) {
+				attributes += " data-background=\"" + color + "\""
+				style.WriteString("--nw-annotation-color:" + color + ";")
+			}
+			if values, ok := node.Attrs["colwidth"].([]any); ok {
+				width := 0
+				for _, value := range values {
+					if px, ok := value.(float64); ok && px >= 40 && px <= 1200 {
+						width += int(px)
+					}
+				}
+				if width > 0 {
+					fmt.Fprintf(&style, "width:%dpx;", width)
+				}
+			}
+			if style.Len() > 0 {
+				attributes += " style=\"" + style.String() + "\""
+			}
 		case "columns":
 			tag = "div"
 			var columns strings.Builder

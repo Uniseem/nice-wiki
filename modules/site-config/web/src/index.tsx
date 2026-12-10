@@ -2,8 +2,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
-import { AssetPicker } from '@modules/media/web/src/LibraryBrowser';
-import { Picture, Plus, TrashBin } from '@gravity-ui/icons';
+import { ArrowDown, ArrowUp, LogoGithub, Picture, Plus, TrashBin } from '@gravity-ui/icons';
 import { Form } from '@heroui/react';
 import {
   api, assetURL, ColorInput, Details, ErrorBlock, FileButton, findSiteLanguage, FormGrid, FormSaveBar, LoadingBlock, NumberInput, PageHeader, PageTabs, Panel, RadioInput, SelectInput, SwitchInput,
@@ -12,12 +11,14 @@ import {
 import { useState, type ReactNode } from 'react';
 
 type Target = { kind: 'external'; url: string } | { kind: 'document'; documentId: string; blockId: null } | { kind: 'qa' };
+type HeaderLink = { text: string; url: string; icon?: 'github' | 'external'; newTab?: boolean };
+
 type Config = {
   name: string; logo: AssetRef | null; favicon: AssetRef | null; themeColor: string; defaultShareImage: AssetRef | null;
   publicBaseURL: string; baseLanguage: string; titleTemplate: string; description: string; indexingEnabled: boolean;
-  home: { headerLinks?: { text: string; url: string }[]; mainTitle: string; subtitle: string; backgroundText: string; background: { kind: string; color?: string }; overlayPercent: number; textColor: string; buttons: { buttonId: string; text: string; style: 'primary' | 'secondary'; target: Target }[]; revision: number };
+  home: { headerLinks?: HeaderLink[]; mainTitle: string; subtitle: string; backgroundText: string; background: { kind: string; color?: string }; overlayPercent: number; textColor: string; buttons: { buttonId: string; text: string; style: 'primary' | 'secondary'; target: Target }[]; revision: number };
   footer: { copyright: string; links: { linkId: string; text: string; target: Target }[]; icpNumber: string | null; icpLink: string | null; sourceCodeURL: string };
-  banner: { announcementId: string; revisionId: string; bodyHash: string; enabled: boolean } | null;
+  banner: { announcementId: string; revisionId: string; bodyHash: string; enabled: boolean; startsAt?: string | null; endsAt?: string | null } | null;
   resourceLimits: unknown; securityPolicy: unknown; revision: number;
 };
 
@@ -26,7 +27,7 @@ const newId = () => crypto.randomUUID().replace(/-/g, '');
 
 export default function SitePage() {
   const config = useLoad((signal) => api<{ config: Config }>('/v1/config', { signal }).then((result) => result.config), []);
-  const [tab, setTab] = usePageTab('basic', ['basic', 'brand', 'home', 'banner', 'footer']);
+  const [tab, setTab] = usePageTab('basic', ['basic', 'brand', 'menu', 'home', 'banner', 'footer']);
   if (config.error && !config.data) return <ErrorBlock error={config.error} onRetry={config.reload} />;
   const c = config.data;
   return (
@@ -36,6 +37,7 @@ export default function SitePage() {
         <PageTabs label={t('设置分组')} value={tab} onChange={setTab} tabs={[
           { id: 'basic', label: t('基本信息'), content: <BasicTab config={c} onSaved={config.setData} /> },
           { id: 'brand', label: t('品牌'), content: <BrandTab config={c} onSaved={config.setData} /> },
+          { id: 'menu', label: t('菜单栏'), content: <MenuTab config={c} onSaved={config.setData} /> },
           { id: 'home', label: t('首页'), content: <HomeTab config={c} onSaved={config.setData} /> },
           { id: 'banner', label: t('公告横幅'), content: <BannerTab config={c} onSaved={config.setData} /> },
           { id: 'footer', label: t('页脚'), content: <FooterTab config={c} onSaved={config.setData} /> },
@@ -48,7 +50,7 @@ export default function SitePage() {
 type TabProps = { config: Config; onSaved: (config: Config) => void };
 
 const basicFields = (config: Config) => ({
-  name: config.name, themeColor: config.themeColor, titleTemplate: config.titleTemplate,
+  name: config.name, themeColor: config.themeColor, titleTemplate: config.titleTemplate, publicBaseURL: config.publicBaseURL,
   description: config.description, indexingEnabled: config.indexingEnabled,
 });
 
@@ -57,7 +59,7 @@ function BasicTab({ config, onSaved }: TabProps) {
   const { busy, run } = useAction();
   const set = <K extends keyof typeof form>(key: K) => (value: (typeof form)[K]) => setForm((current) => ({ ...current, [key]: value }));
   const brandingChanged = form.name !== config.name || form.themeColor !== config.themeColor;
-  const searchChanged = form.titleTemplate !== config.titleTemplate || form.description !== config.description || form.indexingEnabled !== config.indexingEnabled;
+  const searchChanged = form.titleTemplate !== config.titleTemplate || form.description !== config.description || form.indexingEnabled !== config.indexingEnabled || form.publicBaseURL !== config.publicBaseURL;
   const dirty = brandingChanged || searchChanged;
   useUnsavedChanges(dirty, busy);
   const example = form.titleTemplate ? form.titleTemplate.replace('{title}', t('快速开始')).replace('{site}', form.name || t('站名')) : t('快速开始');
@@ -71,7 +73,7 @@ function BasicTab({ config, onSaved }: TabProps) {
       setForm((draft) => ({ ...draft, name: result.config.name, themeColor: result.config.themeColor }));
     }
     if (searchChanged) {
-      const result = await api<{ config: Config }>('/v1/config', { method: 'PUT', body: { publicBaseURL: current.publicBaseURL, titleTemplate: form.titleTemplate, description: form.description, indexingEnabled: form.indexingEnabled, resourceLimits: current.resourceLimits, securityPolicy: current.securityPolicy, expectedRevision: current.revision } });
+      const result = await api<{ config: Config }>('/v1/config', { method: 'PUT', body: { publicBaseURL: form.publicBaseURL.trim(), titleTemplate: form.titleTemplate, description: form.description, indexingEnabled: form.indexingEnabled, resourceLimits: current.resourceLimits, securityPolicy: current.securityPolicy, expectedRevision: current.revision } });
       current = result.config;
       onSaved(current);
     }
@@ -88,6 +90,7 @@ function BasicTab({ config, onSaved }: TabProps) {
               <ColorInput description={t('公开站的按钮、链接等强调色。')} label={t('主题色')} value={form.themeColor} onChange={set('themeColor')} />
             </FormGrid>
             <TextInput description={t('示例：{0}', example)} label={t('标题模板')} placeholder="{title} | {site}" value={form.titleTemplate} onChange={set('titleTemplate')} />
+            <TextInput isRequired label={t('公开地址')} type="url" value={form.publicBaseURL} onChange={set('publicBaseURL')} />
             <TextInput description={t('没有单独摘要的页面用它做搜索摘要。')} label={t('站点描述')} maxLength={300} value={form.description} onChange={set('description')} />
             <SwitchInput description={t('关闭后 robots.txt、sitemap 与各页面都会声明不要索引。')} isSelected={form.indexingEnabled} label={t('允许搜索引擎收录')} onChange={set('indexingEnabled')} />
             <FormSaveBar busy={busy} dirty={dirty} />
@@ -105,7 +108,6 @@ function BasicTab({ config, onSaved }: TabProps) {
 }
 
 function BrandTab({ config, onSaved }: TabProps) {
-  const [picker, setPicker] = useState<'logo' | 'favicon' | 'defaultShareImage' | null>(null);
   const { busy, run } = useAction();
   useUnsavedChanges(false, busy);
   const saveAsset = async (field: 'logo' | 'favicon' | 'defaultShareImage', ref: AssetRef | null) => {
@@ -115,10 +117,6 @@ function BrandTab({ config, onSaved }: TabProps) {
     });
     onSaved(result.config);
   };
-  const select = (field: 'logo' | 'favicon' | 'defaultShareImage', ref: AssetRef) => run(async () => {
-    await saveAsset(field, ref);
-    setPicker(null);
-  }, t('已更新'));
   const update = (field: 'logo' | 'favicon' | 'defaultShareImage', label: string, file: File | null) => run(async () => {
     await saveAsset(field, file ? await uploadImage(file) : null);
   }, file ? t('{0}已更新', label) : t('{0}已清除', label));
@@ -128,8 +126,6 @@ function BrandTab({ config, onSaved }: TabProps) {
     { field: 'defaultShareImage', label: t('默认分享图'), hint: t('分享到社交平台时的预览图（Open Graph）。建议 1200×630。'), shape: 'h-16 w-32' },
   ];
   return (
-    <>
-    {picker && <AssetPicker onClose={() => { if (!busy) setPicker(null); }} onSelect={(ref) => { if (!busy) void select(picker, ref); }} />}
     <div className="grid gap-6 md:grid-cols-3">
       {items.map((item) => {
         const ref = config[item.field];
@@ -140,15 +136,72 @@ function BrandTab({ config, onSaved }: TabProps) {
             </div>
             <HStack wrap="wrap" gap={2}>
               <FileButton accept="image/png,image/jpeg,image/webp" isPending={busy} variant="secondary" size="sm" onFile={(file) => void update(item.field, item.label, file)}>{ref ? t('更换') : t('上传')}</FileButton>
-              <Button label={t('从图片库选择')} isDisabled={busy} size="sm" variant="ghost" onClick={() => setPicker(item.field)} />
               {ref && <Button label={t('清除')} isDisabled={busy} size="sm" variant="ghost" onClick={() => update(item.field, item.label, null)} />}
             </HStack>
           </Panel>
         );
       })}
     </div>
-    </>
   );
+}
+
+function MenuTab({ config, onSaved }: TabProps) {
+  const existing = config.home.headerLinks ?? [];
+  const [rows, setRows] = useState(() => existing.map((link) => ({ key: newId(), link })));
+  const { busy, run } = useAction();
+  const dirty = JSON.stringify(existing) !== JSON.stringify(rows.map(({ link }) => link));
+  useUnsavedChanges(dirty, busy);
+  const edit = (key: string, patch: Partial<HeaderLink>) => setRows((current) => current.map((row) =>
+    row.key === key ? { ...row, link: { ...row.link, ...patch } } : row));
+  const move = (index: number, direction: number) => setRows((current) => {
+    const next = [...current];
+    [next[index], next[index + direction]] = [next[index + direction], next[index]];
+    return next;
+  });
+  const save = () => run(async () => {
+    const { config: result } = await api<{ config: Config }>('/v1/home', { method: 'PUT', body: {
+      home: { ...config.home, headerLinks: rows.map(({ link }) => ({ ...link, text: link.text.trim(), url: link.url.trim() })) },
+      expectedRevision: config.revision, expectedHomeRevision: config.home.revision,
+    } });
+    onSaved(result);
+    setRows((result.home.headerLinks ?? []).map((link, index) => ({ key: rows[index].key, link })));
+  }, t('菜单栏已保存'));
+  const add = () => setRows((current) => [...current, { key: newId(), link: { text: '', url: '' } }]);
+
+  return <Panel title={t('公开站菜单栏')} description={t('链接按列表顺序出现在首页、文档和问答页。')}
+    actions={<Button label={t('添加链接')} icon={<Plus />} variant="secondary" isDisabled={busy || rows.length >= 6} onClick={add} />}>
+    <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
+      <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
+        {!rows.length && <Text color="secondary">{t('还没有菜单链接。')}</Text>}
+        {rows.map(({ key, link }, index) => (
+          <VStack key={key} gap={3} className="border-b border-separator pb-4">
+            <FormGrid>
+              <TextInput label={t('链接文字')} isRequired maxLength={24} value={link.text} onChange={(text) => edit(key, { text })} />
+              <TextInput label={t('链接地址')} placeholder={t('站内路径或完整网址')} isRequired maxLength={2048} value={link.url} onChange={(url) => edit(key, { url })} />
+            </FormGrid>
+            <HStack align="end" hAlign="between" wrap="wrap" gap={2}>
+              <HStack align="end" wrap="wrap" gap={3}>
+                <SelectInput label={t('显示方式')} className="min-w-40" value={link.icon ?? 'text'} options={[
+                  { value: 'text', label: t('文字') },
+                  { value: 'github', label: t('GitHub 图标') },
+                  { value: 'external', label: t('文字和外链图标') },
+                ]} onChange={(icon) => edit(key, { icon: icon === 'text' ? undefined : icon })} />
+                <SwitchInput label={t('在新标签页打开')} isSelected={link.newTab ?? Boolean(link.url && !link.url.startsWith('/'))}
+                  onChange={(newTab) => edit(key, { newTab })} />
+              </HStack>
+              <HStack align="center" gap={1}>
+                {link.icon === 'github' && <LogoGithub aria-hidden />}
+                <Button label={t('上移')} icon={<ArrowUp />} isIconOnly size="sm" variant="ghost" isDisabled={index === 0} onClick={() => move(index, -1)} />
+                <Button label={t('下移')} icon={<ArrowDown />} isIconOnly size="sm" variant="ghost" isDisabled={index >= rows.length - 1} onClick={() => move(index, 1)} />
+                <Button label={t('移除')} icon={<TrashBin />} isIconOnly size="sm" variant="ghost" onClick={() => setRows((items) => items.filter((row) => row.key !== key))} />
+              </HStack>
+            </HStack>
+          </VStack>
+        ))}
+        <FormSaveBar busy={busy} dirty={dirty} />
+      </fieldset>
+    </Form>
+  </Panel>;
 }
 
 function HomeTab({ config, onSaved }: TabProps) {
@@ -156,7 +209,6 @@ function HomeTab({ config, onSaved }: TabProps) {
     mainTitle: config.home.mainTitle, subtitle: config.home.subtitle, backgroundText: config.home.backgroundText,
     mode: config.home.background?.kind === 'color' ? 'color' as const : 'theme' as const,
     color: config.home.background?.color ?? '#e6e6e6', overlayPercent: config.home.overlayPercent, textColor: config.home.textColor as 'light' | 'dark',
-    headerLinks: config.home.headerLinks ?? [],
   });
   const [form, setForm] = useState(() => fromConfig(config));
   const { busy, run } = useAction();
@@ -167,14 +219,12 @@ function HomeTab({ config, onSaved }: TabProps) {
     const result = await api<{ config: Config }>('/v1/home', { method: 'PUT', body: {
       home: { ...config.home, mainTitle: form.mainTitle, subtitle: form.subtitle, backgroundText: form.backgroundText,
         overlayPercent: form.overlayPercent, textColor: form.textColor,
-        background: themed ? { kind: 'theme' } : { kind: 'color', color: form.color },
-        headerLinks: form.headerLinks },
+        background: themed ? { kind: 'theme' } : { kind: 'color', color: form.color } },
       expectedRevision: config.revision, expectedHomeRevision: config.home.revision,
     } });
     onSaved(result.config);
     setForm(fromConfig(result.config));
   }, t('首页已保存'));
-  const setLink = (index: number, patch: Partial<{ text: string; url: string }>) => setForm((current) => ({ ...current, headerLinks: current.headerLinks.map((link, position) => position === index ? { ...link, ...patch } : link) }));
 
   return (
     <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
@@ -193,19 +243,12 @@ function HomeTab({ config, onSaved }: TabProps) {
               <RadioInput label={t('文字颜色')} options={[{ value: 'light', label: t('浅色（深色背景用）') }, { value: 'dark', label: t('深色（浅色背景用）') }]} value={form.textColor} onChange={(textColor) => setForm({ ...form, textColor })} />
             </>}
           </Panel>
-          <Panel title={t('主页右上角链接')} description={t('按添加顺序显示，外链在新标签页打开，最多 6 个。')} actions={<Button label={t('添加链接')} isDisabled={form.headerLinks.length >= 6} size="sm" variant="secondary" onClick={() => setForm({ ...form, headerLinks: [...form.headerLinks, { text: '', url: '' }] })} icon={<Plus />} />}>
-            {form.headerLinks.map((link, index) => <div key={index} className="flex items-end gap-3">
-              <div className="min-w-0 flex-1"><TextInput isRequired label={t('文字')} maxLength={24} value={link.text} onChange={(text) => setLink(index, { text })} /></div>
-              <div className="min-w-0 flex-[2]"><TextInput isRequired label={t('链接地址')} maxLength={2048} placeholder="https://example.com" type="url" value={link.url} onChange={(url) => setLink(index, { url })} /></div>
-              <Button label={t('移除')} size="sm" variant="ghost" onClick={() => setForm({ ...form, headerLinks: form.headerLinks.filter((_, position) => position !== index) })} icon={<TrashBin />} isIconOnly />
-            </div>)}
-          </Panel>
           <FormSaveBar busy={busy} dirty={dirty} />
         </div>
         <div className="xl:col-span-2">
           <Panel title={t('预览')}>
             <div className="flex min-h-80 flex-col items-center justify-center rounded-2xl bg-background px-5 py-10 text-center">
-              <div className="mb-8 flex w-full justify-end gap-4 text-xs text-muted">{form.headerLinks.map((link, index) => <span key={index}>{link.text}</span>)}</div>
+              <div className="mb-8 flex w-full justify-end gap-4 text-xs text-muted">{(config.home.headerLinks ?? []).map((link, index) => <span key={index}>{link.text}</span>)}</div>
               <p className="text-xs text-muted">{form.backgroundText}</p>
               <p className="mt-3 font-semibold text-foreground" style={{ fontSize: '1.75rem' }}>{form.mainTitle}</p>
               <p className="mt-2 text-sm text-muted">{form.subtitle}</p>
@@ -234,6 +277,12 @@ function LoadedBanner(props: TabProps & { banner: NonNullable<Config['banner']> 
   return <BannerForm {...props} body={body.data} />;
 }
 
+function localDateTime(value?: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 function BannerForm({ config, onSaved, body }: TabProps & { body: BannerBody }) {
   const originalText = body.text ?? '';
   const originalURL = body.target?.kind === 'external' ? body.target.url : '';
@@ -241,15 +290,23 @@ function BannerForm({ config, onSaved, body }: TabProps & { body: BannerBody }) 
   const [text, setText] = useState(originalText);
   const [url, setURL] = useState(originalURL);
   const [enabled, setEnabled] = useState(originalEnabled);
+  const initialStart = localDateTime(config.banner?.startsAt);
+  const initialEnd = localDateTime(config.banner?.endsAt);
+  const [start, setStart] = useState(initialStart);
+  const [end, setEnd] = useState(initialEnd);
   const { busy, run } = useAction();
-  const dirty = text !== originalText || url !== originalURL || enabled !== originalEnabled;
+  const dirty = text !== originalText || url !== originalURL || enabled !== originalEnabled || start !== initialStart || end !== initialEnd;
   useUnsavedChanges(dirty, busy);
+  const invalidRange = Boolean(start && end && end <= start);
   const save = () => run(async () => {
     const result = await api<{ config: Config }>('/v1/banner', {
       method: 'PUT', body: {
         announcementId: config.banner?.announcementId ?? null,
         body: { schemaVersion: 1, text, target: url === originalURL ? body.target ?? null : url ? { kind: 'external', url } : null },
-        enabled, startsAt: null, endsAt: null, expectedRevision: config.revision,
+        enabled,
+        startsAt: start === initialStart ? config.banner?.startsAt ?? null : start ? new Date(start).toISOString() : null,
+        endsAt: end === initialEnd ? config.banner?.endsAt ?? null : end ? new Date(end).toISOString() : null,
+        expectedRevision: config.revision,
       },
     });
     onSaved(result.config);
@@ -257,12 +314,17 @@ function BannerForm({ config, onSaved, body }: TabProps & { body: BannerBody }) 
   return (
     <div className="grid gap-6 xl:grid-cols-3">
       <Panel className="xl:col-span-2" title={t('公告横幅')} description={t('显示在公开站每个页面顶部的一条通知，访客可以关闭。')}>
-        <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
+        <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy && !invalidRange) void save(); }}>
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
             <TextInput isRequired label={t('横幅文字')} maxLength={2000} placeholder={t('例如：v2.0 已发布，查看更新说明')} value={text} onChange={setText} />
             <TextInput description={t('点击横幅时打开的地址，可以留空。')} label={t('链接')} placeholder="https://…" type="url" value={url} onChange={setURL} />
             <SwitchInput description={t('关闭后保留内容，但不再显示。')} isSelected={enabled} label={t('显示横幅')} onChange={setEnabled} />
-            <FormSaveBar busy={busy} dirty={dirty} />
+            <FormGrid>
+              <TextInput label={t('开始显示')} type="datetime-local" value={start} onChange={setStart} />
+              <TextInput label={t('结束显示')} type="datetime-local" value={end} onChange={setEnd}
+                error={invalidRange ? t('结束时间须晚于开始时间') : null} />
+            </FormGrid>
+            <FormSaveBar busy={busy} dirty={dirty} canSave={dirty && !invalidRange} />
           </fieldset>
         </Form>
       </Panel>

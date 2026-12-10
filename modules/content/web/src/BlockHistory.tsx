@@ -89,11 +89,11 @@ function BlockHistoryDetail({ endpoint, entry, writable, onBack, onRestore }: {
     <>
       <VStack gap={3}>
         {data.error ? <ErrorBlock error={data.error} onRetry={data.reload} /> : !detail ? <LoadingBlock lines={6} /> : (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div tabIndex={0} role="region" aria-label={t('历史版本正文')} className="grid min-w-0 max-h-[60dvh] gap-4 overflow-auto overscroll-contain pe-2 sm:grid-cols-2">
             {(['before', 'after'] as const).map((side) => (
               <section key={side} className="min-w-0 rounded-lg border border-border p-3">
                 <h3 className="mb-2 font-medium">{side === 'before' ? t('修改前') : t('修改后')}</h3>
-                {detail[side].body.content.length ? <VersionBody doc={fromBody(detail[side].body)} diff={null} /> : <p className="text-sm text-muted">{emptySnapshot}</p>}
+                {detail[side].body.content.length ? <VersionBody key={entry.revisionId} doc={fromBody(detail[side].body)} diff={null} /> : <p className="text-sm text-muted">{emptySnapshot}</p>}
               </section>
             ))}
           </div>
