@@ -45,6 +45,32 @@
 
 只读范围可以浏览文档、草稿、发布历史、站点设置、语言和索引状态。读写范围增加文档编辑、移动、发布以及站点、语言和问答设置操作。Hermes 使用自己的维护工具，模型供应方密钥和 MCP 令牌由超管在后台管理。
 
+### HTTPS 反向代理
+
+Wiki 服务监听回环地址，`--public-url` 填客户端实际访问的 HTTPS 地址。反代整个站点时，MCP 地址就是公开站点地址加 `/mcp`。保留客户端的 `Host`、`Authorization` 和 MCP 协议头。
+
+```sh
+./nice-wiki --listen 127.0.0.1:8080 --public-url https://wiki.example.com --data-dir ./nice-wiki-data
+```
+
+在 Nginx 的 HTTPS 站点中，可以用以下配置转发 Wiki 和 MCP。若已有站点反代，将相关头部和超时配置合并即可。
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header Authorization $http_authorization;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 60s;
+}
+```
+
+代理重写 `Host` 时，用 `--trusted-proxy-cidr 127.0.0.1/32`（同机代理示例）登记直连代理的网段，并让代理用公开域名和端口**覆盖** `X-Forwarded-Host`，同时转发 `X-Forwarded-For`。这个参数也启用访客限流的真实地址识别。分服务部署可使用入口的 `NW_TRUSTED_PROXY_CIDRS`。令牌在两种代理模式下都通过同一个 `Authorization` 头传递。
+
 ### 部署文件
 
 部署管理员可以通过 `--mcp-deployment-manifest ./mcp-files.json` 为单文件实例指定一份文件清单，再签发「读写及部署文件」令牌。

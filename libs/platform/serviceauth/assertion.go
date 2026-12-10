@@ -394,6 +394,30 @@ func ClientAddress(remoteAddr, forwardedFor string, trustedProxyCIDRs []string) 
 	return privateNetworkPeer(remoteAddr, forwardedFor, trustedProxyCIDRs)
 }
 
+// IsTrustedProxy 根据直接连接的对端判断是否采用代理提供的入口信息。
+func IsTrustedProxy(remoteAddr string, trustedProxyCIDRs []string) bool {
+	if len(trustedProxyCIDRs) == 0 {
+		return false
+	}
+	remote, err := netip.ParseAddrPort(remoteAddr)
+	return err == nil && remote.Addr().Zone() == "" && proxyTrust(trustedProxyCIDRs)(remote.Addr().Unmap())
+}
+
+func proxyTrust(cidrs []string) func(netip.Addr) bool {
+	prefixes := make([]netip.Prefix, len(cidrs))
+	for i, cidr := range cidrs {
+		prefixes[i] = netip.MustParsePrefix(cidr)
+	}
+	return func(addr netip.Addr) bool {
+		for _, prefix := range prefixes {
+			if prefix.Contains(addr) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 func privateNetworkPeer(remoteAddr, forwardedFor string, trustedProxyCIDRs []string) (netip.Addr, error) {
 	invalid := func() (netip.Addr, error) {
 		return netip.Addr{}, platform.NewError(platform.CodeValidation, false, "网络来源或代理链不合法")
@@ -403,19 +427,7 @@ func privateNetworkPeer(remoteAddr, forwardedFor string, trustedProxyCIDRs []str
 		return invalid()
 	}
 	peer := remote.Addr().Unmap()
-	// 配置已由LoadServiceConfig在启动边界校验，内部只转成只读前缀。
-	prefixes := make([]netip.Prefix, len(trustedProxyCIDRs))
-	for i, cidr := range trustedProxyCIDRs {
-		prefixes[i] = netip.MustParsePrefix(cidr)
-	}
-	trusted := func(addr netip.Addr) bool {
-		for _, prefix := range prefixes {
-			if prefix.Contains(addr) {
-				return true
-			}
-		}
-		return false
-	}
+	trusted := proxyTrust(trustedProxyCIDRs)
 	if trusted(peer) {
 		if forwardedFor == "" || len(forwardedFor) > 4096 {
 			return invalid()

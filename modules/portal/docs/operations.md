@@ -14,4 +14,4 @@
 
 portal公开基址由PublicBaseURL/NW_PUBLIC_BASE_URL提供，并经公共NormalizePublicURL规范化；Origin不从Host或X-Forwarded-Proto猜测。默认HTTPS，只有显式AllowLocalHTTP且loopback可接受本地HTTP；Cookie始终Secure，不因HTTP降级。
 
-TrustedProxyCIDRs/NW_TRUSTED_PROXY_CIDRS（逗号分隔）只能来自受信部署配置，默认空数组。仅真实socket peer命中配置CIDR才遍历X-Forwarded-For，从右向左越过受信代理；首个不受信peer左侧完全忽略，实际遍历后缀拒绝非法地址、zone、超过16跳或4096字节。域内只调用公共PrivateNetworkScopes，不复制IP/HMAC算法。完整本域处理器尚未绑定时进程装配直接返回DEPENDENCY_UNAVAILABLE，Ready也不固定声明初始化和恢复成功。
+TrustedProxyCIDRs/NW_TRUSTED_PROXY_CIDRS（逗号分隔）由受信部署配置提供，单文件启动参数为 `--trusted-proxy-cidr`，默认为空。MCP 和后台同源校验仅在直连对端命中可信网段时采用由代理覆盖的单值 `X-Forwarded-Host`，公开协议和域名仍与配置核对。仅真实socket peer命中配置CIDR才遍历X-Forwarded-For，从右向左越过受信代理；首个不受信peer左侧完全忽略，实际遍历后缀拒绝非法地址、zone、超过16跳或4096字节。域内只调用公共PrivateNetworkScopes，不复制IP/HMAC算法。完整本域处理器尚未绑定时进程装配直接返回DEPENDENCY_UNAVAILABLE，Ready也不固定声明初始化和恢复成功。

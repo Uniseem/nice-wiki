@@ -5,11 +5,13 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/serviceauth"
 )
 
 // IdentityCSRFClient 是已登记 identity:verifySessionCSRF 的最小适配；
@@ -48,6 +50,15 @@ func (v CSRFVerifier) VerifySessionCSRF(ctx context.Context, accessToken, csrfTo
 		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "CSRF校验响应不合法")
 	}
 	return result.Valid, nil
+}
+
+// PublicRequestHost 读取受信代理转发的单个公开 Host，来源协议仍由部署配置决定。
+func PublicRequestHost(r *http.Request, trustedProxyCIDRs []string) string {
+	hosts := r.Header.Values("X-Forwarded-Host")
+	if len(hosts) == 1 && hosts[0] != "" && !strings.Contains(hosts[0], ",") && serviceauth.IsTrustedProxy(r.RemoteAddr, trustedProxyCIDRs) {
+		return hosts[0]
+	}
+	return r.Host
 }
 
 // AssertSameOrigin 要求写入请求带完整 Origin，并按规范化的 scheme、host

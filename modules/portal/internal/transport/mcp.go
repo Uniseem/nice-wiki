@@ -89,7 +89,16 @@ func (a *Application) MountMCP(mux *http.ServeMux) error {
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxProxyBody, DisableLocalhostProtection: true})
 	mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if r.URL.RawQuery != "" || !strings.EqualFold(r.Host, public.Host) || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != origin) {
+		w.Header().Set("X-Accel-Buffering", "no")
+		origins := r.Header.Values("Origin")
+		requestOrigin := origin
+		if len(origins) > 0 {
+			requestOrigin = origins[0]
+		}
+		_, originErr := portal.AssertSameOrigin(portal.AssertSameOriginInput{
+			Origin: requestOrigin, Host: portal.PublicRequestHost(r, a.config.TrustedProxyCIDRs), ConfiguredOrigins: []string{origin},
+		})
+		if r.URL.RawQuery != "" || len(origins) > 1 || originErr != nil {
 			http.Error(w, "MCP 请求来源不受信任", http.StatusForbidden)
 			return
 		}
@@ -140,9 +149,29 @@ func (a *Application) MountMCP(mux *http.ServeMux) error {
 		}
 		request := r.Clone(context.WithValue(ctx, mcpPrincipalContextKey{}, principal))
 		request.Header.Del("Authorization")
-		stream.ServeHTTP(w, request)
+		stream.ServeHTTP(mcpResponseWriter{w}, request)
 	}))
 	return nil
+}
+
+// mcpResponseWriter 在 SDK 写出结果时保留站点的缓存策略。
+type mcpResponseWriter struct{ http.ResponseWriter }
+
+func (w mcpResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w mcpResponseWriter) WriteHeader(status int) {
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w mcpResponseWriter) Write(data []byte) (int, error) {
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	return w.ResponseWriter.Write(data)
+}
+
+func (w mcpResponseWriter) FlushError() error {
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
 func mcpBearer(value string) (string, bool) {

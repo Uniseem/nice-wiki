@@ -73,7 +73,11 @@ func start(args []string) int {
 	settings := settings{}
 	flags.StringVar(&settings.listen, "listen", "127.0.0.1:8080", "公开 HTTP 监听地址")
 	flags.StringVar(&settings.directory, "data-dir", "nice-wiki-data", "站点数据库、正文与密钥目录")
-	flags.StringVar(&settings.publicURL, "public-url", "", "访客使用的站点 URL，省略时使用本机监听地址")
+	flags.StringVar(&settings.publicURL, "public-url", "", "访客使用的站点 URL，反向代理时填外部 HTTPS 地址")
+	flags.Func("trusted-proxy-cidr", "可信反向代理的网段，可以重复指定", func(cidr string) error {
+		settings.trustedProxyCIDRs = append(settings.trustedProxyCIDRs, cidr)
+		return nil
+	})
 	flags.BoolVar(&settings.localHTTP, "allow-local-http", false, "允许回环 HTTP 供应方和开发 URL")
 	flags.StringVar(&settings.mcpManifest, "mcp-deployment-manifest", "", "外部 MCP 可编辑部署文件的私有清单")
 	flags.StringVar(&settings.hermesConfig, "hermes-config", "", "Hermes 维护账号与模型的私有配置文件")
@@ -172,10 +176,14 @@ type settings struct {
 	listen, directory, publicURL string
 	hermesConfig                 string
 	mcpManifest                  string
+	trustedProxyCIDRs            []string
 	localHTTP                    bool
 }
 
 func (s *settings) normalize() error {
+	if err := lifecycle.ValidateTrustedProxyCIDRs(s.trustedProxyCIDRs); err != nil {
+		return err
+	}
 	host, _, err := net.SplitHostPort(s.listen)
 	if err != nil {
 		return errors.New("监听地址应包含主机和端口")

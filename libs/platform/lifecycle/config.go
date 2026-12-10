@@ -336,6 +336,20 @@ func applyFlags(flags flagSet, config *platform.ServiceConfig) {
 	}
 }
 
+// ValidateTrustedProxyCIDRs 核对分服务和单文件启动使用的可信代理网段。
+func ValidateTrustedProxyCIDRs(cidrs []string) error {
+	if len(cidrs) > 32 {
+		return platform.NewError(platform.CodeValidation, false, "可信代理网段数量超限")
+	}
+	for _, cidr := range cidrs {
+		prefix, err := netip.ParsePrefix(cidr)
+		if err != nil || prefix != prefix.Masked() || prefix.Addr().Is4In6() {
+			return platform.NewError(platform.CodeValidation, false, "可信代理必须为规范IP网段")
+		}
+	}
+	return nil
+}
+
 // validateConfig 校验端口、数据根、依赖地址与secret引用。
 func validateConfig(config platform.ServiceConfig) error {
 	if config.Module == "" {
@@ -362,14 +376,8 @@ func validateConfig(config platform.ServiceConfig) error {
 	if len(config.Dependencies) > maxDependencies {
 		return platform.NewError(platform.CodeValidation, false, "依赖地址数量超限")
 	}
-	if len(config.TrustedProxyCIDRs) > 32 {
-		return platform.NewError(platform.CodeValidation, false, "可信代理网段数量超限")
-	}
-	for _, cidr := range config.TrustedProxyCIDRs {
-		prefix, err := netip.ParsePrefix(cidr)
-		if err != nil || prefix != prefix.Masked() || prefix.Addr().Is4In6() {
-			return platform.NewError(platform.CodeValidation, false, "可信代理必须为规范IP网段")
-		}
+	if err := ValidateTrustedProxyCIDRs(config.TrustedProxyCIDRs); err != nil {
+		return err
 	}
 	for slug, raw := range config.Dependencies {
 		if slug == "" {

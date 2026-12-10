@@ -91,6 +91,7 @@ type wikiClient struct {
 	config      hermesSettings
 	url, origin string
 	host        string
+	proxyPeer   string
 	client      *http.Client
 	mu          sync.Mutex
 	cookies     map[string]*http.Cookie
@@ -106,8 +107,16 @@ func newWikiClient(s settings, config hermesSettings) *wikiClient {
 		host = "::1"
 	}
 	origin, _ := url.Parse(s.publicURL)
+	var proxyPeer string
+	if len(s.trustedProxyCIDRs) > 0 {
+		if ip := net.ParseIP(host); ip != nil {
+			proxyPeer = ip.String()
+		} else if host == "localhost" {
+			proxyPeer = "127.0.0.1"
+		}
+	}
 	return &wikiClient{
-		config: config, url: "http://" + net.JoinHostPort(host, port), origin: s.publicURL, host: origin.Host,
+		config: config, url: "http://" + net.JoinHostPort(host, port), origin: s.publicURL, host: origin.Host, proxyPeer: proxyPeer,
 		client: &http.Client{Timeout: 28 * time.Second, Transport: &http.Transport{},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		cookies: map[string]*http.Cookie{},
@@ -121,6 +130,9 @@ func (c *wikiClient) do(ctx context.Context, method, path string, body json.RawM
 	}
 	request.Host = c.host
 	request.Header.Set("Origin", c.origin)
+	if c.proxyPeer != "" {
+		request.Header.Set("X-Forwarded-For", c.proxyPeer)
+	}
 	request.Header.Set("Accept", "application/json")
 	if key != "" {
 		request.Header.Set("Idempotency-Key", key)

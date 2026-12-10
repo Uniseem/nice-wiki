@@ -86,7 +86,7 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 	// 不发送 Origin 时放行，带了 Origin 就必须同源（会话 cookie 为 SameSite=Strict）。
 	if isWrite || ((requestHasSession || publicAI) && origin != "") {
 		if _, err := AssertSameOrigin(AssertSameOriginInput{
-			Origin: origin, Host: runtime.Request.Host, ConfiguredOrigins: runtime.ConfiguredOrigins,
+			Origin: origin, Host: PublicRequestHost(runtime.Request, runtime.TrustedProxyCIDRs), ConfiguredOrigins: runtime.ConfiguredOrigins,
 		}); err != nil {
 			return ProxyRequestResult{}, platform.NewError(platform.CodeForbidden, false, "请求来源不受信任")
 		}

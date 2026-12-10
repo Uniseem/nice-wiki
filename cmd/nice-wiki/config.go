@@ -62,6 +62,7 @@ func (s settings) configure(modules []string) (map[string]platform.ServiceConfig
 			PublicBaseURL: s.publicURL, AllowLocalHTTP: s.localHTTP, ReportingTimeZone: "Asia/Shanghai",
 		}
 		if module == "portal" {
+			config.TrustedProxyCIDRs = s.trustedProxyCIDRs
 			config.MCPDeploymentRoot, config.MCPDeploymentFiles = deployment.Root, deployment.Files
 			config.Listen, config.WebAssets = s.listen, web
 			config.DelegationKeyRef, err = writeKeyReference(entry.SecretsDir, "delegation")
