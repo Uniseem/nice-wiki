@@ -2,7 +2,7 @@
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/Uniseem/nice-wiki/releases/latest) 下载匹配系统和架构的 `nice-wiki-<版本>-<系统>-<架构>` 及 `SHA256SUMS`。macOS 对应 `darwin`，x86-64 对应 `amd64`，Apple 芯片和 64 位 ARM 对应 `arm64`。Linux 运行时使用 glibc。
+从 [GitHub Releases](https://github.com/Uniseem/nice-wiki/releases/latest) 下载匹配系统和架构的 `nice-wiki-<版本>-<系统>-<架构>` 及 `SHA256SUMS`。发布目标为 Linux x86-64（`linux-amd64`）、Linux ARM64（`linux-arm64`）和 Apple 芯片 Mac（`darwin-arm64`）。Linux 运行时使用 glibc。Intel Mac 需等待 Hermes 锁定依赖提供兼容的运行时。
 
 以 Linux amd64 为例，先核对摘要，再启动。将示例版本号换成实际下载的版本。
 

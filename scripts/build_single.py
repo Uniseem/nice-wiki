@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parent.parent
 VERSION = "v24.22.3"
 NODE_RELEASES = {
     ("darwin", "arm64"): ("darwin-arm64.tar.gz", "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd"),
-    ("darwin", "amd64"): ("darwin-x64.tar.gz", "977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7"),
     ("linux", "arm64"): ("linux-arm64.tar.xz", "6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c"),
     ("linux", "amd64"): ("linux-x64.tar.xz", "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb"),
 }
@@ -108,7 +107,7 @@ def main():
     args = parser.parse_args()
     target = args.goos, args.goarch
     if target not in NODE_RELEASES:
-        parser.error("目标需要使用 macOS 或 Linux 的 amd64、arm64")
+        parser.error("构建目标支持 Linux amd64、Linux arm64 和 macOS arm64")
     cache = ROOT / ".local" / "single-build"
     cache.mkdir(parents=True, exist_ok=True)
     output = args.output.resolve()

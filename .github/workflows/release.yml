@@ -22,6 +22,9 @@ jobs:
       matrix:
         os: [linux, darwin]
         arch: [amd64, arm64]
+        exclude:
+          - os: darwin
+            arch: amd64
     env:
       TAG: ${{ inputs.tag }}
       TARGET_OS: ${{ matrix.os }}
@@ -81,8 +84,8 @@ jobs:
           git for-each-ref "refs/tags/$TAG" --format='%(contents)' > "$RUNNER_TEMP/notes.md"
           (
             cd dist
-            sha256sum nice-wiki-"$TAG"-{darwin,linux}-{amd64,arm64} > SHA256SUMS
+            sha256sum "nice-wiki-$TAG-darwin-arm64" nice-wiki-"$TAG"-linux-{amd64,arm64} > SHA256SUMS
             sha256sum -c SHA256SUMS
           )
-          gh release create "$TAG" dist/nice-wiki-"$TAG"-{darwin,linux}-{amd64,arm64} dist/SHA256SUMS \
+          gh release create "$TAG" "dist/nice-wiki-$TAG-darwin-arm64" dist/nice-wiki-"$TAG"-linux-{amd64,arm64} dist/SHA256SUMS \
             --verify-tag --title "nice-wiki $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest
