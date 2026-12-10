@@ -140,14 +140,17 @@ function TurnsTab() {
       {turns.data.pageInfo.hasMore && <Button label={t('下一页')} variant="secondary" isDisabled={turns.loading} onClick={() => next(turns.data?.pageInfo.nextCursor)} />}
     </HStack>}
     {selected && <PageDialog title={t('问答记录')} width="min(44rem, 94vw)" onClose={() => setSelected(null)}>
-      <VStack gap={2}>
-        <Heading level={4}>{t('问题')}</Heading>
-        <Text className="whitespace-pre-wrap break-words">{selected.question}</Text>
-      </VStack>
-      <VStack gap={2}>
-        <Heading level={4}>{t('回答')}</Heading>
-        {selected.answer ? <Markdown text={selected.answer} citations={selected.sources ?? []} referenceLabel={t('参考文献')} />
-          : <Text color="secondary">{t('未完成')}</Text>}
+      <VStack as="section" aria-label={t('问答记录')} tabIndex={0} gap={5}
+        className="min-h-0 min-w-0 max-h-[65dvh] overflow-auto overscroll-contain pe-2 break-words">
+        <VStack gap={2}>
+          <Heading level={4}>{t('问题')}</Heading>
+          <Text className="whitespace-pre-wrap break-words">{selected.question}</Text>
+        </VStack>
+        <VStack gap={2} className="min-w-0">
+          <Heading level={4}>{t('回答')}</Heading>
+          {selected.answer ? <Markdown text={selected.answer} citations={selected.sources ?? []} referenceLabel={t('参考文献')} />
+            : <Text color="secondary">{t('未完成')}</Text>}
+        </VStack>
       </VStack>
       <HStack hAlign="end"><Button label={t('关闭')} onClick={() => setSelected(null)} /></HStack>
     </PageDialog>}

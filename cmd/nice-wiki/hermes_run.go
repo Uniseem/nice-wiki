@@ -311,10 +311,10 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 				}
 			} else {
 				steeredChats = append(steeredChats, message.ID)
-				bridge.console.Record(scope, maintenance.ConsoleEntry{RunID: message.ID, Kind: "run", Source: "chat", State: "running"})
 				if wire.Encode(hermesEvent{Kind: "steer", ID: runID, ChatID: message.ID, Text: message.Text}) != nil {
 					return errors.New("发送管理员消息引导失败")
 				}
+				bridge.console.Record(scope, maintenance.ConsoleEntry{RunID: message.ID, Kind: "run", Source: "chat", State: "steering", Target: runID})
 			}
 			continue
 		}

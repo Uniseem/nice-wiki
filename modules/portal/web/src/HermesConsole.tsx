@@ -3,7 +3,7 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
-import { ChatComposerInput, ChatLayout, ChatMessage, ChatMessageBubble, ChatMessageList, ChatMessageMetadata, ChatSystemMessage } from '@astryxdesign/core/Chat';
+import { ChatComposerInput, ChatLayout, ChatMessage, ChatMessageBubble, ChatMessageList, ChatMessageMetadata, ChatSystemMessage, ChatToolCalls, type ChatToolCallItem } from '@astryxdesign/core/Chat';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { FieldStatus } from '@astryxdesign/core/FieldStatus';
@@ -21,7 +21,7 @@ import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { useClipboard, useMediaQuery } from '@astryxdesign/core/hooks';
 import { ArrowRotateLeft, FaceRobot, ListCheck } from '@gravity-ui/icons';
 import { api, errorText, fmtDate, InHeader, newKey, t, useStoredState } from '@ui';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 type Entry = {
   sequence: number;
@@ -36,6 +36,7 @@ type Entry = {
   at: string;
 };
 type ConsoleView = { enabled: boolean; status: string; entries: Entry[]; queued: number; hasMore: boolean };
+type ActivityEntry = Entry & { startSequence?: number; startedAt?: string };
 const path = '/v1/hermes/console';
 const maxMessageLength = 4000;
 const markdownComponents = { image: () => null };
@@ -48,6 +49,7 @@ function stateLabel(state?: string) {
     case 'restarting': return t('正在重启');
     case 'disabled': return t('未启用');
     case 'queued': return t('排队中');
+    case 'steering': return t('等待并入当前轮次');
     case 'completed': return t('已完成');
     case 'failed': return t('执行失败');
     case 'interrupted': return t('已中断');
@@ -59,22 +61,25 @@ function stateColor(state?: string) {
   if (state === 'failed' || state === 'unavailable') return 'error';
   if (state === 'interrupted' || state === 'queued') return 'warning';
   if (state === 'ready' || state === 'completed') return 'success';
-  if (state === 'running' || state === 'starting' || state === 'restarting') return 'accent';
+  if (state === 'running' || state === 'steering' || state === 'starting' || state === 'restarting') return 'accent';
   return 'neutral';
 }
 
 const sourceLabel = (source?: Entry['source']) => source === 'chat' ? t('对话') : source === 'visitor' ? t('访客巡检') : t('信箱维护');
 const isChatMessage = (entry: Entry) => entry.source === 'chat' && (entry.kind === 'message' || entry.kind === 'reply');
+const isActive = (state?: string) => state === 'sending' || state === 'queued' || state === 'steering' || state === 'running';
 
 export default function HermesPage() {
-  const { view, entries, hasOlder, error, loadOlder, loadingOlder } = useConsole();
+  const { view, entries, hasOlder, error, loadOlder, loadingOlder, refresh } = useConsole();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [pending, setPending] = useState<Entry[]>([]);
+  const [lastSent, setLastSent] = useState('');
   const [sendError, setSendError] = useState('');
   const [restartOpen, setRestartOpen] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [restartError, setRestartError] = useState('');
-  const [dock, setDock] = useStoredState('nw-hermes-activity-dock', true);
+  const [dock, setDock] = useStoredState('nw-hermes-activity-dock', false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [activityFilter, setActivityFilter] = useState('all');
   const wide = useMediaQuery('(min-width: 80rem)');
@@ -82,28 +87,74 @@ export default function HermesPage() {
   const density = narrow ? 'compact' : 'spacious';
   const draftKey = useRef<{ text: string; id: string } | null>(null);
   const isSending = useRef(false);
-  const messages = useMemo(() => entries.filter(isChatMessage), [entries]);
-  const runs = useMemo(() => new Map(entries.filter(entry => entry.kind === 'run' && entry.source === 'chat')
-    .map(entry => [entry.runId, entry])), [entries]);
-  const activity = useMemo(() => activityRows(entries), [entries]);
+  const transcript = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{ scroll: HTMLElement; entry: HTMLElement; top: number } | null>(null);
+  const { history, messageIds, replyIds, runs, guides, steps, activity } = useMemo(() => consoleThread(entries), [entries]);
+  const messages = [...history, ...pending.filter(entry => !messageIds.has(entry.runId))];
   const limitReached = Array.from(text.trim()).length > maxMessageLength;
+
+  useEffect(() => {
+    setPending(current => current.some(entry => messageIds.has(entry.runId))
+      ? current.filter(entry => !messageIds.has(entry.runId)) : current);
+  }, [messageIds]);
+
+  useLayoutEffect(() => {
+    if (lastSent) document.getElementById(`hermes-message-${lastSent}`)?.scrollIntoView({ block: 'nearest' });
+  }, [lastSent]);
+
+  const readHistory = () => loadOlder(() => {
+    const scroll = transcript.current?.closest<HTMLElement>('.astryx-chat-layout');
+    if (!scroll) return;
+    const top = scroll.getBoundingClientRect().top;
+    const entry = Array.from(scroll.querySelectorAll<HTMLElement>('[data-hermes-entry]'))
+      .find(item => item.getBoundingClientRect().bottom > top);
+    if (entry) anchor.current = { scroll, entry, top: entry.getBoundingClientRect().top };
+  });
+
+  useLayoutEffect(() => {
+    if (!anchor.current) return;
+    const { scroll, entry, top } = anchor.current;
+    anchor.current = null;
+    scroll.scrollTop += entry.getBoundingClientRect().top - top;
+  }, [entries]);
+
+  useEffect(() => {
+    const scroll = transcript.current?.closest<HTMLElement>('.astryx-chat-layout');
+    if (!scroll || !hasOlder) return;
+    let last = scroll.scrollTop;
+    const onScroll = () => {
+      const top = scroll.scrollTop;
+      const upward = top < last;
+      last = top;
+      if (upward && top < 24) void readHistory();
+    };
+    scroll.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroll.removeEventListener('scroll', onScroll);
+  }, [entries, hasOlder]);
 
   const send = async (value: string) => {
     const message = value.trim();
     if (!message || Array.from(message).length > maxMessageLength || isSending.current || !view?.enabled) return;
     if (draftKey.current?.text !== message) draftKey.current = { text: message, id: newKey() };
+    const id = draftKey.current.id;
     isSending.current = true;
     setSending(true);
     setSendError('');
+    setText(current => current.trim() === message ? '' : current);
+    setPending(current => [...current, { sequence: 0, runId: id, kind: 'message', source: 'chat', text: message, state: 'sending', at: new Date().toISOString() }]);
+    setLastSent(id);
     try {
-      await api('/v1/hermes/messages', { method: 'POST', body: { text: message }, idempotencyKey: draftKey.current.id });
-      setText(current => current.trim() === message ? '' : current);
+      await api('/v1/hermes/messages', { method: 'POST', body: { text: message }, idempotencyKey: id });
+      setPending(current => current.map(entry => entry.runId === id ? { ...entry, state: 'queued' } : entry));
       draftKey.current = null;
     } catch (cause) {
+      setPending(current => current.filter(entry => entry.runId !== id));
+      setText(current => current || message);
       setSendError(errorText(cause));
     } finally {
       isSending.current = false;
       setSending(false);
+      refresh();
     }
   };
 
@@ -158,19 +209,19 @@ export default function HermesPage() {
       <HStack className="min-h-0 flex-1" align="stretch">
         <ChatLayout
           density={narrow ? 'compact' : 'balanced'}
-          className="min-h-0 min-w-0 flex-1 bg-[var(--color-background-surface)]"
+          className="min-h-0 min-w-0 flex-1 bg-[var(--color-background-surface)] [overflow-anchor:none]"
           emptyState={!view && !error ? <Spinner label={t('加载中…')} /> : view?.enabled === false
             ? <EmptyState icon={<RobotMark large />} title={t('未启用')} description={t('使用 --hermes-config 启用 Hermes。')} />
             : <EmptyState icon={<RobotMark large />} title={t('与 Hermes 对话')} description={t('询问维护进度，或交办站内任务。')} />}
           composer={
-            <VStack className="mx-auto" width="100%" maxWidth="40rem" gap={1}>
-              <Card padding={1.5}>
+            <VStack className="mx-auto" width="100%" maxWidth="46rem" gap={1}>
+              <Card padding={2} className="border border-border focus-within:border-accent">
                 <HStack align="end" gap={1}>
                   <ChatComposerInput className="min-w-0 flex-1 self-center" label={t('输入维护消息')}
                     placeholder={t('输入维护消息')} isDisabled={!view?.enabled} value={text}
                     onChange={(value) => { setText(value); setSendError(''); }} onSubmit={(value) => void send(value)}
                     maxRows={6} pasteAsToken={false} hasHistory={false} />
-                  <IconButton label={t('发送')} tooltip={t('发送')} icon={<Icon icon="arrowUp" />} size="sm"
+                  <IconButton label={t('发送')} tooltip={t('发送')} icon={<Icon icon="arrowUp" />}
                     variant="primary" isLoading={sending} isDisabled={!view?.enabled || !text.trim() || limitReached} onClick={() => void send(text)} />
                 </HStack>
               </Card>
@@ -179,16 +230,26 @@ export default function HermesPage() {
             </VStack>
           }
         >
-          {messages.length > 0 && <ChatMessageList density={density} align="top" scrollToTopAction={hasOlder ? loadOlder : undefined}>
-            {hasOlder && <Center><Button label={t('读取更早记录')} size="sm" variant="ghost" isLoading={loadingOlder} onClick={() => void loadOlder()} /></Center>}
-            {messages.map((entry, index) => (
-              <Fragment key={entry.sequence}>
-                {(index === 0 || fmtDate(entry.at) !== fmtDate(messages[index - 1].at)) &&
-                  <ChatSystemMessage variant="divider"><Timestamp format="date" value={entry.at} /></ChatSystemMessage>}
-                <Message entry={entry} run={runs.get(entry.runId)} showAvatar={!narrow} />
-              </Fragment>
-            ))}
-          </ChatMessageList>}
+          {messages.length > 0 && <VStack ref={transcript} className="mx-auto px-3 sm:px-5" width="100%" maxWidth="48rem">
+            <ChatMessageList density={density} align="top" isStreaming={messages.some(entry => entry.kind === 'message' && isActive(runs.get(entry.runId)?.state ?? entry.state))}>
+            {hasOlder && <Center><Button label={t('读取更早记录')} size="sm" variant="ghost" isLoading={loadingOlder} onClick={() => void readHistory()} /></Center>}
+            {messages.map((entry, index) => {
+              const user = entry.kind === 'message';
+              const guide = guides.get(entry.runId);
+              const calls = steps.get(guide?.target ?? entry.runId) ?? [];
+              const visibleCalls = guide ? calls.filter(call => (call.startSequence ?? call.sequence) > guide.sequence) : calls;
+              const state = runs.get(entry.runId)?.state ?? entry.state;
+              return (
+                <Fragment key={user ? `message-${entry.runId ?? entry.sequence}` : entry.sequence}>
+                  {(index === 0 || fmtDate(entry.at) !== fmtDate(messages[index - 1].at)) &&
+                    <ChatSystemMessage variant="divider"><Timestamp format="date" value={entry.at} /></ChatSystemMessage>}
+                  <Message entry={entry} showAvatar={!narrow} steps={user ? [] : visibleCalls} />
+                  {user && !replyIds.has(entry.runId) && <RunProgress state={state} steps={visibleCalls} showAvatar={!narrow} />}
+                </Fragment>
+              );
+            })}
+            </ChatMessageList>
+          </VStack>}
         </ChatLayout>
         {wide && dock && <VStack as="aside" aria-label={activityLabel}
           className="min-h-0 w-80 shrink-0 border-s border-[var(--color-border)] bg-[var(--color-background-body)] 2xl:w-96">
@@ -217,17 +278,26 @@ function useConsole() {
   const [error, setError] = useState('');
   const [loadingOlder, setLoadingOlder] = useState(false);
   const older = useRef<AbortController | null>(null);
+  const refresh = useRef(() => {});
 
   useEffect(() => {
     const abort = new AbortController();
     let timer: number;
     let cursor = 0;
     let initialized = false;
+    let fetching = false;
+    let refreshRequested = false;
     const poll = async () => {
+      if (fetching) {
+        refreshRequested = true;
+        return;
+      }
+      fetching = true;
       let delay = 1500;
       try {
         const result = await api<ConsoleView>(cursor ? `${path}?after=${cursor}` : path, { signal: abort.signal });
         if (abort.signal.aborted) return;
+        if (result.status === 'running' || result.queued > 0) delay = 400;
         let incoming = result.entries;
         if (!initialized) {
           let more = result.hasMore;
@@ -252,18 +322,23 @@ function useConsole() {
         setError('');
       } catch (cause) {
         if (!abort.signal.aborted) setError(errorText(cause));
+      } finally {
+        fetching = false;
+        if (!abort.signal.aborted) timer = window.setTimeout(() => void poll(), refreshRequested ? 0 : delay);
+        refreshRequested = false;
       }
-      if (!abort.signal.aborted) timer = window.setTimeout(() => void poll(), delay);
     };
+    refresh.current = () => { window.clearTimeout(timer); void poll(); };
     void poll();
     return () => {
       abort.abort();
+      refresh.current = () => {};
       older.current?.abort();
       window.clearTimeout(timer);
     };
   }, []);
 
-  const loadOlder = async () => {
+  const loadOlder = async (beforeInsert?: () => void) => {
     if (!entries.length || !hasOlder || older.current) return;
     const abort = new AbortController();
     older.current = abort;
@@ -271,6 +346,7 @@ function useConsole() {
     try {
       const result = await api<ConsoleView>(`${path}?before=${entries[0].sequence}`, { signal: abort.signal });
       if (abort.signal.aborted) return;
+      beforeInsert?.();
       setEntries(current => appendEntries(result.entries, current));
       setHasOlder(result.hasMore);
     } catch (cause) {
@@ -280,7 +356,7 @@ function useConsole() {
       if (!abort.signal.aborted) setLoadingOlder(false);
     }
   };
-  return { view, entries, hasOlder, error, loadOlder, loadingOlder };
+  return { view, entries, hasOlder, error, loadOlder, loadingOlder, refresh: () => refresh.current() };
 }
 
 function appendEntries(first: Entry[], second: Entry[]): Entry[] {
@@ -295,32 +371,85 @@ function RobotMark({ large = false }: { large?: boolean }) {
   </Center>;
 }
 
-function Message({ entry, run, showAvatar }: { entry: Entry; run?: Entry; showAvatar: boolean }) {
+function Message({ entry, showAvatar, steps }: { entry: Entry; showAvatar: boolean; steps: ActivityEntry[] }) {
   const user = entry.kind === 'message';
   const message = entry.text ?? '';
-  const state = run?.state ?? entry.state;
   const { copy, isCopied } = useClipboard({ announce: t('已复制') });
   const meta = <ChatMessageMetadata
     timestamp={<Timestamp value={entry.at} format="time" />}
-    footer={user
-      ? (state && state !== 'completed' && <HStack gap={1} align="center">
-        <StatusDot variant={stateColor(state)} label={stateLabel(state)} aria-hidden />
-        <Text type="supporting" color="secondary">{stateLabel(state)}</Text>
-      </HStack>)
-      : <IconButton label={isCopied ? t('已复制') : t('复制回复')} tooltip={t('复制回复')}
+    footer={!user && <IconButton label={isCopied ? t('已复制') : t('复制回复')} tooltip={t('复制回复')}
         icon={<Icon icon={isCopied ? 'check' : 'copy'} />} size="sm" variant="ghost" onClick={() => void copy(message)} />}
   />;
-  return <ChatMessage sender={user ? 'user' : 'assistant'} avatar={!user && showAvatar ? <RobotMark /> : undefined}>
-    <ChatMessageBubble name={user ? undefined : 'Hermes'} variant={user ? 'filled' : 'ghost'}
+  return <ChatMessage id={user ? `hermes-message-${entry.runId}` : undefined} data-hermes-entry=""
+    sender={user ? 'user' : 'assistant'} avatar={!user && showAvatar ? <RobotMark /> : undefined}>
+    <ChatMessageBubble name={user ? undefined : 'Hermes'} className={user ? undefined : 'border border-border'}
       width={user ? undefined : '100%'} metadata={meta}>
       {user ? <Text className="whitespace-pre-wrap break-words">{message}</Text>
-        : <Markdown headingLevelStart={3} components={markdownComponents}>{message}</Markdown>}
+        : <VStack gap={3}>
+          <ToolSteps steps={steps} />
+          <Markdown headingLevelStart={3} components={markdownComponents}>{message}</Markdown>
+        </VStack>}
     </ChatMessageBubble>
   </ChatMessage>;
 }
 
+function RunProgress({ state, steps, showAvatar }: { state?: string; steps: ActivityEntry[]; showAvatar: boolean }) {
+  if (!state) return null;
+  const active = isActive(state);
+  const label = state === 'sending' ? t('正在发送…')
+    : state === 'queued' ? t('已收到，等待 Hermes 处理')
+      : state === 'running' ? t('Hermes 正在处理…') : stateLabel(state);
+  return <ChatMessage sender="assistant" avatar={showAvatar ? <RobotMark /> : undefined}>
+    <ChatMessageBubble name="Hermes" className="border border-border" width="100%">
+      <VStack gap={2}>
+        <HStack align="center" gap={2} role="status">
+          {active ? <Spinner size="sm" aria-hidden /> : <StatusDot variant={stateColor(state)} label={label} aria-hidden />}
+          <Text color="secondary" type="supporting">{label}</Text>
+        </HStack>
+        <ToolSteps steps={steps} />
+      </VStack>
+    </ChatMessageBubble>
+  </ChatMessage>;
+}
+
+function ToolSteps({ steps }: { steps: ActivityEntry[] }) {
+  if (!steps.length) return null;
+  const calls: ChatToolCallItem[] = steps.map(step => ({
+    key: String(step.startSequence ?? step.sequence),
+    name: toolLabel(step.tool),
+    target: step.target,
+    status: step.state === 'running' ? 'running' : step.state === 'completed' ? 'complete' : 'error',
+    duration: step.startedAt ? `${Math.max(0.1, (Date.parse(step.at) - Date.parse(step.startedAt)) / 1000).toFixed(1)}s` : undefined,
+    errorMessage: step.state === 'failed' ? (step.statusCode ? `HTTP ${step.statusCode}` : stateLabel(step.state)) : undefined,
+  }));
+  return <ChatToolCalls calls={calls} label={t('执行过程')} />;
+}
+
+function consoleThread(entries: Entry[]) {
+  const history = entries.filter(isChatMessage);
+  const messageIds = new Set(history.filter(entry => entry.kind === 'message').map(entry => entry.runId));
+  const replyIds = new Set(history.filter(entry => entry.kind === 'reply').map(entry => entry.runId));
+  const runs = new Map<string | undefined, Entry>();
+  const guides = new Map<string | undefined, Entry>();
+  for (const entry of entries) {
+    if (entry.kind !== 'run' || entry.source !== 'chat') continue;
+    runs.set(entry.runId, entry);
+    if (entry.state === 'steering') guides.set(entry.runId, entry);
+    else if (entry.state === 'queued' || entry.state === 'running') guides.delete(entry.runId);
+  }
+  const activity = activityRows(entries);
+  const steps = new Map<string | undefined, ActivityEntry[]>();
+  for (const entry of [...activity].reverse()) {
+    if (entry.kind !== 'tool') continue;
+    const calls = steps.get(entry.runId) ?? [];
+    calls.push(entry);
+    steps.set(entry.runId, calls);
+  }
+  return { history, messageIds, replyIds, runs, guides, steps, activity };
+}
+
 function activityRows(entries: Entry[]) {
-  const rows: Entry[] = [];
+  const rows: ActivityEntry[] = [];
   const open = new Map<string, number[]>();
   for (const entry of entries) {
     if (isChatMessage(entry) || entry.kind === 'message') continue;
@@ -331,7 +460,8 @@ function activityRows(entries: Entry[]) {
         pending.push(rows.length);
         open.set(key, pending);
       } else if (pending.length) {
-        rows[pending.shift()!] = entry;
+        const index = pending.shift()!;
+        rows[index] = { ...entry, startSequence: rows[index].sequence, startedAt: rows[index].at };
         continue;
       }
     }
@@ -367,7 +497,7 @@ function Activity({ entries, filter, onFilter, hasOlder, loadOlder, loadingOlder
           label={<Text weight="semibold">{entry.kind === 'tool' ? toolLabel(entry.tool) : entry.kind === 'process' ? 'Hermes' : sourceLabel(entry.source)}</Text>}
           description={<VStack gap={0.5}>
             <Text type="supporting" color="secondary">{entry.kind === 'tool' && `${sourceLabel(entry.source)} · `}{entry.kind === 'reply' ? t('已完成') : stateLabel(entry.state)}{entry.statusCode ? ` · ${entry.statusCode}` : ''}</Text>
-            {(entry.target || entry.text) && <Text type="supporting" color="secondary" maxLines={2} wordBreak="break-all">{entry.target || entry.text}</Text>}
+            {entry.kind === 'tool' && entry.target && <Text type="supporting" color="secondary" maxLines={2} wordBreak="break-all">{entry.target}</Text>}
           </VStack>}
           endContent={<Timestamp value={entry.at} format="time" />}
         />

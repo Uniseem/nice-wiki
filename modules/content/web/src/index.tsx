@@ -1,4 +1,6 @@
 import { Button as ActionButton } from '@astryxdesign/core/Button';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { FolderTree } from '@gravity-ui/icons';
@@ -25,7 +27,8 @@ export default function ContentPage() {
   const [listOpen, setListOpen] = useState(false);
   const creating = useRef(false);
   const [treeOpen, setTreeOpen] = useStoredState('nw-content-tree-open', true);
-  const treePane = useResizablePane({ widthKey: 'nw-content-tree-width', initial: 288, min: 220, max: 480, collapsedWidth: 0, collapsed: !treeOpen, onCollapsedChange: (collapsed) => setTreeOpen(!collapsed) });
+  const treePane = useResizablePane({ widthKey: 'nw-content-tree-width', initial: 288, min: 220, max: 480, collapsedWidth: 0,
+    collapsed: !treeOpen, canDragWhenCollapsed: true, onCollapsedChange: (collapsed) => setTreeOpen(!collapsed) });
   // 刚新建的文档：打开后聚焦并选中标题，方便直接改名。
   const [fresh, setFresh] = useState<string | null>(null);
 
@@ -100,11 +103,12 @@ export default function ContentPage() {
     <TreePanel docs={tree.documents} publicPath={publicPath} selected={selected} treeRevision={tree.treeRevision} onChanged={loadTree} onCreate={create} onSelect={select} onRemove={remove} />
   );
   const exists = !!tree && !!selected && tree.documents.some((doc) => doc.documentId === selected && (doc.state === 'draft' || doc.state === 'published'));
+  const treeToggleLabel = treeOpen ? t('收起文档树') : t('展开文档树');
   // 宽屏切换侧边文档树，窄屏打开抽屉。
   const toggle = (
     <>
       <Button isIconOnly aria-label={t('文档列表')} className="md:hidden" size="sm" variant="ghost" onPress={() => setListOpen(true)}><FolderTree className="rtl:-scale-x-100" /></Button>
-      <Button isIconOnly aria-label={treeOpen ? t('收起文档树') : t('展开文档树')} className="hidden md:inline-flex" size="sm" variant="ghost" onPress={() => setTreeOpen((value) => !value)}>
+      <Button isIconOnly aria-label={treeToggleLabel} className="hidden md:inline-flex" size="sm" variant="ghost" onPress={() => setTreeOpen((value) => !value)}>
         <FolderTree className="rtl:-scale-x-100" />
       </Button>
     </>
@@ -112,12 +116,16 @@ export default function ContentPage() {
 
   return (
     <div className="flex min-h-0 flex-1">
-      {treeOpen && (
-        <aside className="relative hidden shrink-0 flex-col border-e border-separator bg-surface md:flex" style={{ width: treePane.width }}>
+      <aside className="relative hidden min-h-0 shrink-0 flex-col bg-surface md:flex" style={{ width: treePane.width }}>
+        <VStack id="document-tree-pane" className="min-h-0 flex-1 overflow-hidden" hidden={treePane.width === 0}>
           {panel}
-          <ResizeHandle label={t('调整文档树宽度')} pane={treePane} />
-        </aside>
-      )}
+        </VStack>
+        <ResizeHandle label={t('调整文档树宽度')} pane={treePane} />
+        <IconButton label={treeToggleLabel} tooltip={treeToggleLabel} aria-controls="document-tree-pane" aria-expanded={treeOpen}
+          icon={<Icon icon={treeOpen ? 'chevronLeft' : 'chevronRight'} className="rtl:-scale-x-100" />}
+          size="sm" variant="secondary" onClick={() => setTreeOpen((value) => !value)}
+          className="absolute end-0 top-1/2 z-30 -translate-y-1/2 translate-x-1/2 border border-border shadow-sm rtl:-translate-x-1/2" />
+      </aside>
       <Drawer.Backdrop isOpen={listOpen} onOpenChange={setListOpen}>
         <Drawer.Content placement="left">
           <Drawer.Dialog aria-label={t('文档列表')} className="h-full w-80 max-w-[90vw] p-0">{panel}</Drawer.Dialog>

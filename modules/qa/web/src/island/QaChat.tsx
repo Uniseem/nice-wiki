@@ -237,14 +237,14 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
         )}
       </div>
       <section className={cn('nw-qa-form p-3', fullPage ? 'sm:px-6 sm:pb-6' : 'border-t border-separator')}>
-        <VStack className="mx-auto" width="100%" maxWidth="40rem" gap={1}>
+        <VStack className="mx-auto" width="100%" maxWidth="44rem" gap={1}>
           {documentId && pageTitle && (
             <HStack gap={1} align="center" className="min-w-0" paddingInline={2}>
               <Icon icon={FileText} size="sm" />
               <Text type="supporting" color="secondary" maxLines={1}>{pageTitle}</Text>
             </HStack>
           )}
-          <Card padding={1.5}>
+          <Card padding={2} className="border border-border focus-within:border-accent">
             <HStack align="end" gap={1}>
               {messages.length > 0 && <Button isIconOnly label={t('新对话')} size="sm" variant="ghost" icon={<Icon icon={Plus} />} onClick={restart} />}
               <ChatComposerInput className="min-w-0 flex-1 self-center" handleRef={input} label={t('问问这个站点的文档…')}
