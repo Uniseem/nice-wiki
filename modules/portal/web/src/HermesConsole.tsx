@@ -1,10 +1,12 @@
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
-import { ChatComposer, ChatComposerInput, ChatLayout, ChatMessage, ChatMessageBubble, ChatMessageList, ChatMessageMetadata, ChatSystemMessage } from '@astryxdesign/core/Chat';
+import { ChatComposerInput, ChatLayout, ChatMessage, ChatMessageBubble, ChatMessageList, ChatMessageMetadata, ChatSystemMessage } from '@astryxdesign/core/Chat';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { FieldStatus } from '@astryxdesign/core/FieldStatus';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
@@ -18,7 +20,7 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { useClipboard, useMediaQuery } from '@astryxdesign/core/hooks';
 import { ArrowRotateLeft, FaceRobot, ListCheck } from '@gravity-ui/icons';
-import { api, errorText, fmtDate, newKey, t, useStoredState } from '@ui';
+import { api, errorText, fmtDate, InHeader, newKey, t, useStoredState } from '@ui';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 type Entry = {
@@ -125,49 +127,57 @@ export default function HermesPage() {
 
   return (
     <VStack as="section" className="min-h-0 flex-1" aria-labelledby="hermes-heading">
-      <LayoutHeader padding={0} hasDivider className="shrink-0 bg-[var(--color-background-surface)]">
-        <HStack align="center" hAlign="between" gap={3} className="px-4 py-4 sm:px-8 sm:py-5">
-          <HStack gap={3} align="center" className="min-w-0">
-            <RobotMark large />
-            <VStack gap={0.5} className="min-w-0">
-              <Heading id="hermes-heading" level={1}>Hermes</Heading>
-              {view && <HStack align="center" gap={1.5} wrap="wrap" role="status">
+      <InHeader className="shrink-0 border-b border-separator bg-[var(--color-background-surface)] px-4 py-1">
+        <HStack align="center" hAlign="between" gap={3} className="w-full min-w-0">
+          <HStack gap={2} align="center" className="min-w-0">
+            <Heading id="hermes-heading" level={4} accessibilityLevel={1}>Hermes</Heading>
+            {view && <HStack align="center" gap={1.5} wrap="wrap" role="status">
+              <HStack align="center" gap={1}>
                 <StatusDot variant={stateColor(view.status)} label={stateLabel(view.status)} aria-hidden isPulsing={view.status === 'running'} />
                 <Text type="supporting" color="secondary">{stateLabel(view.status)}</Text>
-                {view.queued > 0 && <Text type="supporting" color="secondary">· {t('排队 {0} 条', view.queued)}</Text>}
-              </HStack>}
-            </VStack>
+              </HStack>
+              {view.queued > 0 && <Text type="supporting" color="secondary">{t('排队 {0} 条', view.queued)}</Text>}
+            </HStack>}
           </HStack>
-          <HStack align="center" gap={2} className="shrink-0">
-            <Button label={activityLabel} icon={<Icon icon={ListCheck} />} variant={wide && dock ? 'secondary' : 'ghost'}
+          <HStack align="center" gap={1} className="shrink-0">
+            <IconButton label={activityLabel} tooltip={activityLabel} icon={<Icon icon={ListCheck} />}
+              size="sm" variant={(wide ? dock : activityOpen) ? 'secondary' : 'ghost'}
               aria-expanded={wide ? dock : activityOpen}
               onClick={() => wide ? setDock(!dock) : setActivityOpen(true)} />
-            <MoreMenu label={t('更多操作')} alignment="end" items={[{
+            <MoreMenu label={t('更多操作')} size="sm" alignment="end" items={[{
               label: t('强制重启 Hermes'), icon: <Icon icon={ArrowRotateLeft} />,
               isDisabled: !view?.enabled || view.status === 'restarting' || restarting,
               onClick: () => setRestartOpen(true),
             }]} />
           </HStack>
         </HStack>
-      </LayoutHeader>
+      </InHeader>
 
       {error && <Banner container="section" status="error" title={t('加载失败')} description={error} />}
       {restartError && <Banner container="section" status="error" title={restartError} isDismissable onDismiss={() => setRestartError('')} />}
       <HStack className="min-h-0 flex-1" align="stretch">
         <ChatLayout
-          density={density}
+          density={narrow ? 'compact' : 'balanced'}
           className="min-h-0 min-w-0 flex-1 bg-[var(--color-background-surface)]"
           emptyState={!view && !error ? <Spinner label={t('加载中…')} /> : view?.enabled === false
             ? <EmptyState icon={<RobotMark large />} title={t('未启用')} description={t('使用 --hermes-config 启用 Hermes。')} />
             : <EmptyState icon={<RobotMark large />} title={t('与 Hermes 对话')} description={t('询问维护进度，或交办站内任务。')} />}
-          composer={<ChatComposer density={density} value={text} onChange={(value) => { setText(value); setSendError(''); }}
-            isDisabled={!view?.enabled} onSubmit={(value) => void send(value)} placeholder={t('输入维护消息')}
-            status={limitReached ? { type: 'warning', message: t('最多输入 {0} 个字符', maxMessageLength) }
-              : sendError ? { type: 'error', message: sendError } : undefined}
-            input={<ChatComposerInput label={t('输入维护消息')} maxRows={6} pasteAsToken={false} hasHistory={false} />}
-            footerActions={<Text type="supporting" color="secondary" className="hidden sm:block">{t('Enter 发送 · Shift+Enter 换行')}</Text>}
-            sendButton={<IconButton label={t('发送')} tooltip={t('发送')} icon={<Icon icon="arrowUp" />}
-              variant="primary" isLoading={sending} isDisabled={!view?.enabled || !text.trim() || limitReached} onClick={() => void send(text)} />} />}
+          composer={
+            <VStack className="mx-auto" width="100%" maxWidth="40rem" gap={1}>
+              <Card padding={1.5}>
+                <HStack align="end" gap={1}>
+                  <ChatComposerInput className="min-w-0 flex-1 self-center" label={t('输入维护消息')}
+                    placeholder={t('输入维护消息')} isDisabled={!view?.enabled} value={text}
+                    onChange={(value) => { setText(value); setSendError(''); }} onSubmit={(value) => void send(value)}
+                    maxRows={6} pasteAsToken={false} hasHistory={false} />
+                  <IconButton label={t('发送')} tooltip={t('发送')} icon={<Icon icon="arrowUp" />} size="sm"
+                    variant="primary" isLoading={sending} isDisabled={!view?.enabled || !text.trim() || limitReached} onClick={() => void send(text)} />
+                </HStack>
+              </Card>
+              {(limitReached || sendError) && <FieldStatus variant="detached" type={limitReached ? 'warning' : 'error'}
+                message={limitReached ? t('最多输入 {0} 个字符', maxMessageLength) : sendError} />}
+            </VStack>
+          }
         >
           {messages.length > 0 && <ChatMessageList density={density} align="top" scrollToTopAction={hasOlder ? loadOlder : undefined}>
             {hasOlder && <Center><Button label={t('读取更早记录')} size="sm" variant="ghost" isLoading={loadingOlder} onClick={() => void loadOlder()} /></Center>}
@@ -182,7 +192,9 @@ export default function HermesPage() {
         </ChatLayout>
         {wide && dock && <VStack as="aside" aria-label={activityLabel}
           className="min-h-0 w-80 shrink-0 border-s border-[var(--color-border)] bg-[var(--color-background-body)] 2xl:w-96">
-          <LayoutHeader padding={4} hasDivider><Heading level={3}>{activityLabel}</Heading></LayoutHeader>
+          <LayoutHeader padding={0} hasDivider>
+            <HStack paddingInline={4} paddingBlock={2}><Heading level={4}>{activityLabel}</Heading></HStack>
+          </LayoutHeader>
           {activityPanel}
         </VStack>}
       </HStack>

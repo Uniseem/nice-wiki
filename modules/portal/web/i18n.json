@@ -15,22 +15,6 @@
   "id": "AI & perlindungan penyalahgunaan",
   "ar": "الذكاء الاصطناعي والحماية من إساءة الاستخدام"
  },
- "Enter 发送 · Shift+Enter 换行": {
-  "zh-Hant": "Enter 傳送 · Shift+Enter 換行",
-  "en": "Enter to send · Shift+Enter for a new line",
-  "ja": "Enter で送信 · Shift+Enter で改行",
-  "ko": "Enter로 보내기 · Shift+Enter로 줄 바꿈",
-  "fr": "Entrée pour envoyer · Maj+Entrée pour un retour à la ligne",
-  "de": "Enter zum Senden · Umschalt+Enter für einen Zeilenumbruch",
-  "es": "Enter para enviar · Mayús+Enter para un salto de línea",
-  "pt": "Enter para enviar · Shift+Enter para nova linha",
-  "ru": "Enter — отправить · Shift+Enter — новая строка",
-  "it": "Invio per inviare · Maiusc+Invio per andare a capo",
-  "vi": "Enter để gửi · Shift+Enter để xuống dòng",
-  "th": "Enter เพื่อส่ง · Shift+Enter เพื่อขึ้นบรรทัดใหม่",
-  "id": "Enter untuk mengirim · Shift+Enter untuk baris baru",
-  "ar": "Enter للإرسال · Shift+Enter لسطر جديد"
- },
  "Hermes": {
   "zh-Hant": "Hermes",
   "en": "Hermes",
