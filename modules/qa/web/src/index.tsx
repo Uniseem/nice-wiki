@@ -7,8 +7,8 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { Comments, PaperPlane } from '@gravity-ui/icons';
 import { Form } from '@heroui/react';
 import {
-  adminLanguage, api, ApiError, EmptyBlock, ErrorBlock, errorText, fmtDateTime, fmtRelative, FormGrid, LoadingBlock, newKey, Notice, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, SwitchInput, TextAreaInput, TextInput,
-  navigate, useAction, useHasGrant, useLoad, t,
+  adminLanguage, api, ApiError, EmptyBlock, ErrorBlock, errorText, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, newKey, Notice, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, SwitchInput, TextAreaInput, TextInput,
+  navigate, useAction, useCursorPagination, useHasGrant, useLoad, usePageTab, useUnsavedChanges, t,
 } from '@ui';
 import { useEffect, useState } from 'react';
 import { Markdown } from './island/markdown';
@@ -36,75 +36,75 @@ const answerKinds: Record<string, string> = { answered: t('已回答'), refused:
 export default function QaPage() {
   const canManage = useHasGrant('qa.manage');
   const canDebug = useHasGrant('qa.debug');
-  const [tab, setTab] = useState(canManage ? 'turns' : 'debug');
+  const available = [...(canManage ? ['turns', 'policy'] : []), ...(canDebug ? ['debug'] : [])];
+  const [tab, setTab] = usePageTab(available[0], available);
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title={t('问答记录')} description={t('查看访客的问题和 AI 回答。记录默认保留 15 天，到期自动清除。')} />
+    <VStack gap={6}>
+      <PageHeader title={t('问答管理')} />
       <PageTabs label={t('问答管理')} value={tab} onChange={setTab} tabs={[
-        ...(canManage ? [
-          { id: 'policy', label: t('策略'), content: <PolicyTab /> },
-          { id: 'turns', label: t('问答记录'), content: <TurnsTab /> },
-        ] : []),
-        ...(canDebug ? [{ id: 'debug', label: t('调试台'), content: <DebugTab /> }] : []),
+        ...(canManage ? [{ id: 'turns', label: t('问答记录'), content: <TurnsTab /> }] : []),
+        ...(canDebug ? [{ id: 'debug', label: t('试问'), content: <DebugTab />, keepMounted: true }] : []),
+        ...(canManage ? [{ id: 'policy', label: t('公开设置'), content: <PolicyTab /> }] : []),
       ]} />
-    </div>
+    </VStack>
   );
 }
 
 function PolicyTab() {
   const current = useLoad((signal) => api<{ policy: Policy; version: number }>('/v1/admin/policy', { signal }), []);
-  // 知识索引当前的向量空间：换了向量模型后，问答要跟着用新的空间检索（没有知识库权限时读不到，就不提示）。
-  const indexSpace = useLoad((signal) => api<{ config: { space: unknown } }>('/v1/index-config', { signal }).then((result) => result.config.space).catch(() => null), []);
-  // 防滥用策略从没保存过时，访客提问会被拒绝（没有防滥用权限时读不到，就不提示）。
-  const guardMissing = useLoad((signal) => api('/v1/policies', { signal }).then(() => false).catch((problem) => problem instanceof ApiError && problem.code === 'NOT_FOUND'), []);
+  const canManageGuard = useHasGrant('guard.manage');
+  const guardMissing = useLoad((signal) => canManageGuard
+    ? api('/v1/policies', { signal }).then(() => false).catch((problem) => problem instanceof ApiError && problem.status === 404)
+    : Promise.resolve(false), [canManageGuard]);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const { busy, run } = useAction();
   useEffect(() => { if (current.data) setPolicy(current.data.policy); }, [current.data]);
+  const dirty = !!policy && !!current.data && Object.keys(policy).some((key) => policy[key] !== current.data?.policy[key]);
+  useUnsavedChanges(dirty, busy);
   if (current.error && !current.data) return <ErrorBlock error={current.error} onRetry={current.reload} />;
   if (!policy || !current.data) return <LoadingBlock lines={6} />;
   const set = (key: string, value: unknown) => setPolicy({ ...policy, [key]: value });
   const order = [...Object.keys(switches), ...Object.keys(numbers)];
   const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
   const keys = Object.keys(policy).filter((key) => !hidden.has(key)).sort((a, b) => rank(a) - rank(b));
-  const staleSpace = indexSpace.data != null && JSON.stringify(indexSpace.data) !== JSON.stringify(policy.retrievalSpace);
   const save = () => run(async () => {
     const idempotencyKey = newKey();
-    const next = staleSpace ? { ...policy, retrievalSpace: indexSpace.data } : policy;
-    await api('/v1/admin/policy', { method: 'PUT', idempotencyKey, body: { policy: next, expectedVersion: current.data!.version, idempotencyKey } });
-    current.reload();
+    const { policy: saved } = await api<{ policy: Policy & { version: number } }>('/v1/admin/policy', {
+      method: 'PUT', idempotencyKey, body: { policy, expectedVersion: current.data!.version, idempotencyKey },
+    });
+    setPolicy(saved);
+    current.setData({ policy: saved, version: saved.version });
   }, t('策略已保存'));
   return (
-    <Form className="flex flex-col gap-6" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      {!policy.enabled && <Notice status="default" title={t('公开问答目前关闭')}>{t('访客看不到问答入口。确认模型、索引和防滥用都已就绪后再打开。')}</Notice>}
-      {guardMissing.data && (
-        <Notice status="warning" title={t('防滥用策略还没有保存')}>
-          <span className="flex flex-wrap items-center gap-2">{t('没保存过防滥用策略时，访客提问会被拒绝。到“防滥用”页面确认并保存一次即可（可以直接用默认值）。')}
-            <Button label={t('去设置')} size="sm" variant="secondary" onClick={() => navigate('/admin/guard')} />
-          </span>
-        </Notice>
-      )}
-      {staleSpace && <Notice status="warning" title={t('知识索引换了向量模型')}>{t('问答还在用旧的向量空间检索，访客提问会失败。保存一次策略即可切换到新的空间。')}</Notice>}
-      <Panel title={t('开关')} description={t('策略版本 #{0}', current.data.version)}>
-        <div className="grid gap-5 md:grid-cols-3">
-          {keys.filter((key) => typeof policy[key] === 'boolean').map((key) => (
-            <SwitchInput key={key} description={switches[key]?.[1]} isSelected={policy[key] as boolean} label={switches[key]?.[0] ?? key} onChange={(value) => set(key, value)} />
-          ))}
-        </div>
-      </Panel>
-      <Panel title={t('模型与额度')} description={t('回答用“模型接入”里为访客问答分配的档位。数值越大回答越充分，但每次调用的词元也越多。')}>
-        <FormGrid columns={3}>
-          {keys.filter((key) => typeof policy[key] === 'number').map((key) => (
-            <NumberInput key={key} description={numberHints[key]} label={numbers[key] ?? key} minValue={0} step={1} value={policy[key] as number} onChange={(value) => set(key, value)} />
-          ))}
-        </FormGrid>
-      </Panel>
-      <div className="flex justify-end"><Button label={t('保存策略')} type="submit" variant="primary" isLoading={busy} /></div>
+    <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
+      <fieldset disabled={busy} className="flex min-w-0 flex-col gap-6">
+        {guardMissing.data && (
+          <Notice status="warning" title={t('防滥用策略还没有保存')}>
+            <Button label={t('配置提问限制')} size="sm" variant="secondary" onClick={() => navigate('/admin/guard')} />
+          </Notice>
+        )}
+        <Panel title={t('访客入口')}>
+          <VStack gap={3}>
+            {keys.filter((key) => typeof policy[key] === 'boolean').map((key) => (
+              <SwitchInput key={key} description={switches[key]?.[1]} isSelected={policy[key] as boolean} label={switches[key]?.[0] ?? key} onChange={(value) => set(key, value)} />
+            ))}
+          </VStack>
+        </Panel>
+        <Panel title={t('回答与记录')}>
+          <FormGrid columns={3}>
+            {keys.filter((key) => typeof policy[key] === 'number').map((key) => (
+              <NumberInput key={key} description={numberHints[key]} label={numbers[key] ?? key} minValue={0} step={1} value={policy[key] as number} onChange={(value) => set(key, value)} />
+            ))}
+          </FormGrid>
+        </Panel>
+        <FormSaveBar busy={busy} dirty={dirty} />
+      </fieldset>
     </Form>
   );
 }
 
 function TurnsTab() {
-  const [cursor, setCursor] = useState('');
+  const { cursor, hasPrevious, previous, next, reset } = useCursorPagination();
   const [filter, setFilter] = useState('all');
   const turns = useLoad((signal) => api<{ items: Turn[]; pageInfo: { hasMore: boolean; nextCursor?: string } }>(`/v1/admin/turns?limit=30&filter=${filter}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { signal }), [cursor, filter]);
   const [selected, setSelected] = useState<{ question: string; answer: string; sources?: Citation[] } | null>(null);
@@ -128,14 +128,17 @@ function TurnsTab() {
   ];
   return <div className="flex flex-col gap-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <SelectInput className="w-48" label={t('结果')} value={filter} onChange={(value) => { setFilter(value); setCursor(''); }} options={[
+      <SelectInput className="w-48" label={t('结果')} value={filter} onChange={(value) => { setFilter(value); reset(); }} options={[
         { value: 'all', label: t('全部') }, { value: 'no_evidence', label: t('无依据') }, { value: 'failed', label: t('失败') }, { value: 'unhelpful', label: t('没帮助') },
       ]} />
-      <Button label={t('刷新')} variant="secondary" onClick={turns.reload} />
+      <Button label={t('刷新')} variant="secondary" isLoading={turns.loading} onClick={turns.reload} />
     </div>
     <Table aria-label={t('问答记录')} idKey="turnId" data={turns.data.items} columns={columns} hasHover
       emptyState={<EmptyBlock icon={<Comments />} title={t('还没有问答记录')} description={t('开启公开问答后，访客的提问会出现在这里。')} />} />
-    <div className="flex justify-end gap-2">{cursor && <Button label={t('第一页')} variant="ghost" onClick={() => setCursor('')} />}{turns.data.pageInfo.hasMore && <Button label={t('下一页')} variant="secondary" onClick={() => setCursor(turns.data!.pageInfo.nextCursor ?? '')} />}</div>
+    {(hasPrevious || turns.data.pageInfo.hasMore) && <HStack hAlign="end" gap={2}>
+      {hasPrevious && <Button label={t('上一页')} variant="secondary" isDisabled={turns.loading} onClick={previous} />}
+      {turns.data.pageInfo.hasMore && <Button label={t('下一页')} variant="secondary" isDisabled={turns.loading} onClick={() => next(turns.data?.pageInfo.nextCursor)} />}
+    </HStack>}
     {selected && <PageDialog title={t('问答记录')} width="min(44rem, 94vw)" onClose={() => setSelected(null)}>
       <VStack gap={2}>
         <Heading level={4}>{t('问题')}</Heading>
@@ -172,12 +175,12 @@ function DebugTab() {
         const last = read.events[read.events.length - 1];
         if (last?.event === 'completed') { setState({ running: false, answer, citations, status: 'done', error: '' }); return; }
         if (last?.event === 'failed') {
-          setState({ running: false, answer, citations, status: 'failed', error: t('失败原因：{0}。常见原因：诊断档位不存在或不属于“后台任务”用途、知识库没有索引、模型没有配置。', last.code ?? t('未知')) });
+          setState({ running: false, answer, citations, status: 'failed', error: t('失败原因：{0}', last.code ?? t('未知')) });
           return;
         }
         setState((current) => ({ ...current, answer, citations }));
       }
-      setState((current) => ({ ...current, running: false, status: 'failed', error: t('等待超时（3 分钟），请稍后在问答记录里查看。') }));
+      setState((current) => ({ ...current, running: false, status: 'failed', error: t('等待回答超时，请重新试问。') }));
     } catch (problem) {
       setState((current) => ({ ...current, running: false, status: 'failed', error: errorText(problem) }));
     }
@@ -185,11 +188,11 @@ function DebugTab() {
 
   return (
     <div className="grid gap-6 xl:grid-cols-5">
-      <Panel className="xl:col-span-2" title={t('试问')} description={t('检索知识库并调用模型回答，结果不影响访客对话。')}>
+      <Panel className="xl:col-span-2" title={t('试问')} description={t('用已发布的文档试问，查看模型回答和引用。')}>
         <Form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
           <TextAreaInput isRequired label={t('问题')} maxLength={500} placeholder={t('例如：如何安装？')} rows={4} value={question} onChange={setQuestion} />
           <p className="text-xs text-muted">{t('使用“模型接入”里为问答回答分配的后台档位。')}</p>
-          <div className="flex justify-end"><Button label={state.running ? t('诊断中…') : t('试问')} type="submit" variant="primary" isLoading={state.running} icon={<PaperPlane />} /></div>
+          <div className="flex justify-end"><Button label={state.running ? t('诊断中…') : t('试问')} type="submit" variant="primary" isDisabled={!question.trim()} isLoading={state.running} icon={<PaperPlane />} /></div>
         </Form>
       </Panel>
       <Panel className="xl:col-span-3" title={t('结果')}>

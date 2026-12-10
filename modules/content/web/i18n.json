@@ -591,22 +591,6 @@
   "id": "Rumus salah: {0}",
   "ar": "معادلة غير صحيحة: {0}"
  },
- "共 {0} 篇，已发布 {1} 篇，草稿 {2} 篇。从文档树选择一篇开始编辑。": {
-  "zh-Hant": "共 {0} 篇，已發布 {1} 篇，草稿 {2} 篇。從文件樹選擇一篇開始編輯。",
-  "en": "{0} documents: {1} published, {2} drafts. Pick one from the document tree to start editing.",
-  "ja": "全 {0} 件（公開 {1} 件、下書き {2} 件）。ドキュメントツリーから選んで編集を始めましょう。",
-  "ko": "총 {0}개 문서, 게시 {1}개, 초안 {2}개. 문서 트리에서 하나를 골라 편집을 시작하세요.",
-  "fr": "{0} documents : {1} publiés, {2} brouillons. Choisissez-en un dans l’arborescence pour commencer.",
-  "de": "{0} Dokumente: {1} veröffentlicht, {2} Entwürfe. Wählen Sie eines im Dokumentbaum aus, um mit dem Bearbeiten zu beginnen.",
-  "es": "{0} documentos: {1} publicados y {2} borradores. Elige uno en el árbol de documentos para empezar a editar.",
-  "pt": "{0} documentos: {1} publicados e {2} rascunhos. Escolha um na árvore de documentos para começar a editar.",
-  "ru": "Всего документов: {0}, опубликовано: {1}, черновиков: {2}. Выберите документ в дереве, чтобы начать редактирование.",
-  "it": "{0} documenti: {1} pubblicati, {2} bozze. Scegline uno dall’albero dei documenti per iniziare a modificare.",
-  "vi": "Có {0} tài liệu: {1} đã xuất bản, {2} bản nháp. Chọn một tài liệu trong cây để bắt đầu chỉnh sửa.",
-  "th": "ทั้งหมด {0} เอกสาร เผยแพร่แล้ว {1} ฉบับร่าง {2} เลือกเอกสารจากแผนผังเพื่อเริ่มแก้ไข",
-  "id": "{0} dokumen: {1} terbit, {2} draf. Pilih satu dari pohon dokumen untuk mulai menyunting.",
-  "ar": "{0} مستندات: {1} منشورة و{2} مسودات. اختر مستندًا من شجرة المستندات لبدء التحرير."
- },
  "关闭": {
   "zh-Hant": "關閉",
   "en": "Close",
@@ -1839,22 +1823,6 @@
   "id": "Ditarik",
   "ar": "تم سحب النشر"
  },
- "已是最新": {
-  "zh-Hant": "已是最新",
-  "en": "Up to date",
-  "ja": "最新です",
-  "ko": "최신 상태",
-  "fr": "À jour",
-  "de": "Aktuell",
-  "es": "Al día",
-  "pt": "Atualizado",
-  "ru": "Актуально",
-  "it": "Aggiornato",
-  "vi": "Đã mới nhất",
-  "th": "เป็นปัจจุบันแล้ว",
-  "id": "Terbaru",
-  "ar": "محدّث"
- },
  "已移入回收站": {
   "zh-Hant": "已移至資源回收筒",
   "en": "Moved to trash",
@@ -2975,22 +2943,6 @@
   "id": "Buat dokumen pertama, lalu tekan \"Terbitkan\" setelah selesai agar pengunjung bisa melihatnya.",
   "ar": "أنشئ أول مستند وانقر «نشر» عند الانتهاء ليراه الزوار."
  },
- "新建第一篇文档，写完点“发布”，访客就能看到。编辑会自动保存为草稿。": {
-  "zh-Hant": "新建第一篇文件，寫完點「發布」，訪客就能看到。編輯會自動儲存為草稿。",
-  "en": "Create your first document and click “Publish” when it’s ready for visitors. Edits are saved as drafts automatically.",
-  "ja": "最初のドキュメントを作成し、書き終えたら「公開」をクリックすると訪問者に表示されます。編集内容は下書きとして自動保存されます。",
-  "ko": "첫 문서를 만들고 다 쓰면 ‘게시’를 눌러 방문자에게 보여 주세요. 편집 내용은 초안으로 자동 저장됩니다.",
-  "fr": "Créez votre premier document, puis cliquez sur « Publier » pour le rendre visible. Les modifications sont enregistrées automatiquement en brouillon.",
-  "de": "Erstellen Sie Ihr erstes Dokument und klicken Sie auf „Veröffentlichen“, damit Besucher es sehen. Änderungen werden automatisch als Entwurf gespeichert.",
-  "es": "Crea tu primer documento y pulsa «Publicar» cuando esté listo para los visitantes. Los cambios se guardan automáticamente como borrador.",
-  "pt": "Crie seu primeiro documento e clique em “Publicar” quando estiver pronto para os visitantes. As edições são salvas automaticamente como rascunho.",
-  "ru": "Создайте первый документ и нажмите «Опубликовать», чтобы его увидели посетители. Изменения автоматически сохраняются как черновик.",
-  "it": "Crea il tuo primo documento e fai clic su «Pubblica» quando è pronto per i visitatori. Le modifiche vengono salvate automaticamente come bozza.",
-  "vi": "Tạo tài liệu đầu tiên rồi nhấn “Xuất bản” để khách truy cập xem được. Nội dung chỉnh sửa được tự động lưu thành bản nháp.",
-  "th": "สร้างเอกสารแรก เขียนเสร็จแล้วกด “เผยแพร่” ผู้เยี่ยมชมก็จะเห็น การแก้ไขจะบันทึกเป็นฉบับร่างโดยอัตโนมัติ",
-  "id": "Buat dokumen pertama, lalu klik “Terbitkan” agar pengunjung dapat melihatnya. Suntingan otomatis disimpan sebagai draf.",
-  "ar": "أنشئ أول مستند وانقر «نشر» عندما يصبح جاهزًا للزوار. تُحفظ التعديلات تلقائيًا كمسودة."
- },
  "新建顶层文档": {
   "zh-Hant": "新建頂層文件",
   "en": "New top-level document",
@@ -3470,22 +3422,6 @@
   "th": "ความกว้างเดสก์ท็อป",
   "id": "Lebar desktop",
   "ar": "عرض سطح المكتب"
- },
- "概览": {
-  "zh-Hant": "概覽",
-  "en": "Overview",
-  "ja": "概要",
-  "ko": "개요",
-  "fr": "Vue d’ensemble",
-  "de": "Übersicht",
-  "es": "Resumen",
-  "pt": "Visão geral",
-  "ru": "Обзор",
-  "it": "Panoramica",
-  "vi": "Tổng quan",
-  "th": "ภาพรวม",
-  "id": "Ikhtisar",
-  "ar": "نظرة عامة"
  },
  "正在上传{0}": {
   "zh-Hant": "正在上傳{0}",
@@ -5310,5 +5246,37 @@
   "th": "ย้ายไประดับบนสุด",
   "id": "Pindahkan ke tingkat teratas",
   "ar": "نقل إلى المستوى الأعلى"
+ },
+ "创建": {
+  "zh-Hant": "建立",
+  "en": "Create",
+  "ja": "作成",
+  "ko": "만들기",
+  "fr": "Créer",
+  "de": "Erstellen",
+  "es": "Crear",
+  "pt": "Criar",
+  "ru": "Создать",
+  "it": "Crea",
+  "vi": "Tạo",
+  "th": "สร้าง",
+  "id": "Buat",
+  "ar": "إنشاء"
+ },
+ "标题": {
+  "zh-Hant": "標題",
+  "en": "Title",
+  "ja": "タイトル",
+  "ko": "제목",
+  "fr": "Titre",
+  "de": "Titel",
+  "es": "Título",
+  "pt": "Título",
+  "ru": "Заголовок",
+  "it": "Titolo",
+  "vi": "Tiêu đề",
+  "th": "ชื่อเรื่อง",
+  "id": "Judul",
+  "ar": "العنوان"
  }
 }

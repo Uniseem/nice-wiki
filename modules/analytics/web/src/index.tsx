@@ -1,7 +1,8 @@
+import { VStack } from '@astryxdesign/core/Layout';
 import { ArrowDownToLine, ChartColumn, CircleCheck, CircleExclamation, ShieldCheck } from '@gravity-ui/icons';
-import { Button, Chip, Drawer, Form, Table, Tabs, ToggleButton, ToggleButtonGroup } from '@heroui/react';
+import { Button, Chip, Drawer, Form, Table, ToggleButton, ToggleButtonGroup } from '@heroui/react';
 import type { Key } from '@heroui/react';
-import { api, apiClient, Details, EmptyBlock, ErrorBlock, fmtDateTime, fmtNumber, LoadingBlock, MiniStat, Mono, notify, PageHeader, Panel, SelectInput, TextInput, useHasGrant, t } from '@ui';
+import { api, apiClient, Details, EmptyBlock, ErrorBlock, fmtDateTime, fmtNumber, LoadingBlock, MiniStat, Mono, notify, PageHeader, PageTabs, Panel, SelectInput, TextInput, useHasGrant, usePageTab, t } from '@ui';
 import { useEffect, useMemo, useState } from 'react';
 import Visitors from './Visitors';
 import { createAnalyticsClient, problemText, type AuditResult, type ExportKind, type LoadStatisticsResult } from './client';
@@ -70,25 +71,21 @@ const presets: Record<string, [string, number]> = { day: [t('近 24 小时'), 24
 export default function AnalyticsPage() {
   const canStats = useHasGrant('stats.read');
   const canAudit = useHasGrant('audit.read');
-  const [tab, setTab] = useState(canStats ? 'visitors' : 'audit');
+  const available = [...(canStats ? ['visitors', 'stats'] : []), ...(canAudit ? ['audit'] : [])];
+  const [tab, setTab] = usePageTab(available[0], available);
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title={t('访问统计')} description={t('公开页面的访问统计和后台的管理审计。')} />
-      {!canStats && !canAudit ? <EmptyBlock icon={<ChartColumn />} title={t('当前账号没有统计或审计的读取权限')} /> : (
-        <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(String(key))}>
-          <Tabs.ListContainer className="mb-4">
-            <Tabs.List aria-label={t('统计')}>
-              {canStats ? <Tabs.Tab id="visitors">{t('访客')}<Tabs.Indicator /></Tabs.Tab> : null}
-              {canStats ? <Tabs.Tab id="stats">{t('访问')}<Tabs.Indicator /></Tabs.Tab> : null}
-              {canAudit ? <Tabs.Tab id="audit">{t('管理审计')}<Tabs.Indicator /></Tabs.Tab> : null}
-            </Tabs.List>
-          </Tabs.ListContainer>
-          {canStats ? <Tabs.Panel id="visitors"><Visitors /></Tabs.Panel> : null}
-          {canStats ? <Tabs.Panel id="stats"><StatsTab /></Tabs.Panel> : null}
-          {canAudit ? <Tabs.Panel id="audit"><AuditTab /></Tabs.Panel> : null}
-        </Tabs>
+    <VStack gap={6}>
+      <PageHeader title={t('访问统计')} />
+      {!available.length ? <EmptyBlock icon={<ChartColumn />} title={t('当前账号没有统计或审计的读取权限')} /> : (
+        <PageTabs label={t('统计')} value={tab} onChange={setTab} tabs={[
+          ...(canStats ? [
+            { id: 'visitors', label: t('访客'), content: <Visitors /> },
+            { id: 'stats', label: t('访问'), content: <StatsTab /> },
+          ] : []),
+          ...(canAudit ? [{ id: 'audit', label: t('管理审计'), content: <AuditTab /> }] : []),
+        ]} />
       )}
-    </div>
+    </VStack>
   );
 }
 

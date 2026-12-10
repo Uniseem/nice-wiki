@@ -319,22 +319,6 @@
   "id": "Ubah beranda",
   "ar": "تعديل الصفحة الرئيسية"
  },
- "公开页面的访问统计和后台的管理审计。": {
-  "zh-Hant": "公開頁面的造訪統計和後台的管理稽核。",
-  "en": "Visit statistics for public pages and the admin audit log.",
-  "ja": "公開ページのアクセス統計と管理画面の監査ログです。",
-  "ko": "공개 페이지 방문 통계와 관리 감사 기록입니다.",
-  "fr": "Statistiques des pages publiques et journal d'audit de l'administration.",
-  "de": "Besuchsstatistiken der öffentlichen Seiten und Verwaltungsprotokoll.",
-  "es": "Estadísticas de visitas de las páginas públicas y auditoría de la administración.",
-  "pt": "Estatísticas de visitas das páginas públicas e auditoria do painel.",
-  "ru": "Статистика посещений публичных страниц и журнал аудита панели.",
-  "it": "Statistiche delle pagine pubbliche e registro di controllo dell'amministrazione.",
-  "vi": "Thống kê truy cập trang công khai và nhật ký kiểm tra quản trị.",
-  "th": "สถิติการเข้าชมหน้าสาธารณะและบันทึกตรวจสอบของผู้ดูแล",
-  "id": "Statistik kunjungan halaman publik dan log audit admin.",
-  "ar": "إحصاءات زيارات الصفحات العامة وسجل تدقيق الإدارة."
- },
  "关闭": {
   "zh-Hant": "關閉",
   "en": "Close",

@@ -1,9 +1,15 @@
-import { ArrowRotateLeft, ArrowsExpandHorizontal, Keyboard, ArrowUpRightFromSquare, ChevronRight, CircleCheck, CircleExclamation, ClockArrowRotateLeft, Ellipsis, Eye, FolderArrowRight, Gear, Lock, PaperPlane, TrashBin, ArrowUturnCcwLeft as Withdraw } from '@gravity-ui/icons';
-import { Button, Chip, Dropdown, Label, Separator, Spinner } from '@heroui/react';
-import type { Key } from '@heroui/react';
+import { ArrowRotateLeft, ArrowsExpandHorizontal, Keyboard, ArrowUpRightFromSquare, CircleCheck, CircleExclamation, ClockArrowRotateLeft, Eye, FolderArrowRight, Gear, Lock, PaperPlane, TrashBin, ArrowUturnCcwLeft as Withdraw } from '@gravity-ui/icons';
+import { BreadcrumbItem, Breadcrumbs } from '@astryxdesign/core/Breadcrumbs';
+import { Button as ActionButton } from '@astryxdesign/core/Button';
+import { Icon } from '@astryxdesign/core/Icon';
+import { HStack } from '@astryxdesign/core/Layout';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { Text } from '@astryxdesign/core/Text';
+import { Token } from '@astryxdesign/core/Token';
+import { Button, Spinner } from '@heroui/react';
 import type { Editor as TiptapEditor } from '@tiptap/react';
-import { api, ApiError, confirmAction, errorText, fmtDateTime, fmtRelative, fmtTime, InHeader, newKey, Notice, notify, setNavigationGuard, useHasGrant, useStoredState, t } from '@ui';
-import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { api, ApiError, confirmAction, errorText, fmtDateTime, fmtRelative, fmtTime, newKey, Notice, notify, setNavigationGuard, useHasGrant, useStoredState, t } from '@ui';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { fromBody, toBody, type JSONNode } from './convert';
 import { HistoryDrawer, MoveDialog, SettingsDialog, confirmTrashDocument, trashDocument } from './dialogs';
 import { Editor, editingBlockId } from './editor/Editor';
@@ -27,7 +33,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   leading: ReactNode;
   publicPath: (doc: Meta) => string | null;
   onTreeChanged: () => Promise<void>;
-  onSelect: (id: string) => void;
+  onSelect: (id: string | null) => void;
   onClosed: () => void;
   onReopen: () => void;
   ref?: Ref<{ remove: () => Promise<void> }>;
@@ -471,70 +477,62 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <InHeader className="flex h-12 shrink-0 items-center gap-2 border-b border-separator px-3">
-        {leading}
-        <nav aria-label={t('文档位置')} className="flex min-w-0 flex-1 items-center gap-0.5 text-sm">
-          {trail.map((doc) => (
-            <Fragment key={doc.documentId}>
-              <button className="hidden max-w-40 shrink truncate rounded-md px-1.5 py-0.5 text-muted transition-colors hover:bg-default hover:text-foreground @3xl:block" title={doc.title} type="button" onClick={() => onSelect(doc.documentId)}>{doc.title || t('无标题')}</button>
-              <ChevronRight className="hidden size-3.5 shrink-0 text-muted @3xl:block rtl:-scale-x-100" />
-            </Fragment>
-          ))}
-          <span className="min-w-0 truncate px-1.5 font-medium text-foreground">{title.trim() || t('无标题')}</span>
-        </nav>
-        <div className="flex shrink-0 items-center gap-1.5">
+      <HStack as="header" align="center" hAlign="between" wrap="wrap" gap={2}
+        className="shrink-0 border-b border-separator bg-surface px-3 py-2">
+        <HStack align="center" gap={2} className="min-w-0 flex-1">
+          {leading}
+          <Breadcrumbs label={t('文档位置')} className="min-w-0">
+            <BreadcrumbItem href="/admin/content" onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+              event.preventDefault();
+              onSelect(null);
+            }}>{t('文档')}</BreadcrumbItem>
+            {trail.slice(-1).map((doc) => (
+              <BreadcrumbItem key={doc.documentId} href={`/admin/content?doc=${encodeURIComponent(doc.documentId)}`} onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onSelect(doc.documentId);
+              }}><Text maxLines={1}>{doc.title || t('无标题')}</Text></BreadcrumbItem>
+            ))}
+            <BreadcrumbItem isCurrent><Text weight="semibold" maxLines={1}>{title.trim() || t('无标题')}</Text></BreadcrumbItem>
+          </Breadcrumbs>
+        </HStack>
+        <HStack align="center" wrap="wrap" gap={1.5} className="shrink-0">
           <SaveIndicator state={save} />
-          {meta.state !== 'published' ? <Chip size="sm" variant="soft">{t('草稿')}</Chip>
-            : upToDate ? <Chip color="success" size="sm" variant="soft">{t('已发布')}</Chip>
-              : <Chip color="warning" size="sm" variant="soft">{t('有未发布的修改')}</Chip>}
-          <Separator className="mx-1 hidden h-5 @2xl:block" orientation="vertical" />
-          <Button aria-label={t('预览')} isDisabled={busy} size="sm" variant="ghost" onPress={preview}><Eye /><span className="hidden @3xl:inline">{t('预览')}</span></Button>
-          {canPublish && (
-            <Button isDisabled={!writable || upToDate} isPending={busy} size="sm" variant={upToDate ? 'secondary' : 'primary'} onPress={() => void startPublish()}>
-              <PaperPlane />{upToDate ? t('已是最新') : meta.state === 'published' ? t('发布更新') : t('发布')}
-            </Button>
+          {meta.state !== 'published' ? <Token label={t('草稿')} />
+            : upToDate ? <Token label={t('已发布')} color="green" />
+              : <Token label={t('有未发布的修改')} color="orange" />}
+          <ActionButton label={t('预览')} isDisabled={busy} size="sm" variant="ghost" onClick={preview} icon={<Icon icon={Eye} />} />
+          {canPublish && !upToDate && (
+            <ActionButton label={meta.state === 'published' ? t('发布更新') : t('发布')} isDisabled={!writable}
+              isLoading={busy} size="sm" variant="primary" icon={<Icon icon={PaperPlane} />} onClick={() => void startPublish()} />
           )}
-          <Dropdown>
-            <Button isIconOnly aria-label={t('更多操作')} size="sm" variant="ghost"><Ellipsis /></Button>
-            <Dropdown.Popover className="min-w-48" placement="bottom end">
-              <Dropdown.Menu
-                disabledKeys={writable ? [] : ['settings', 'move', 'discard', 'withdraw']}
-                onAction={(key: Key) => {
-                  if (key === 'open' && link) window.open(link, '_blank', 'noopener');
-                  if (key === 'settings') setDialog('settings');
-                  if (key === 'wide') setWide((value) => !value);
-                  if (key === 'shortcuts') setDialog('shortcuts');
-                  if (key === 'move') setDialog('move');
-                  if (key === 'history') setDialog('history');
-                  if (key === 'blocks') {
-                    const editor = editorRef.current;
-                    const block = editor ? editingBlockId(editor) : null;
-                    void flush(true).then((saved) => {
-                      if (!saved) return;
-                      setHistoryBlock(block);
-                      setDialog('blocks');
-                    });
-                  }
-                  if (key === 'withdraw') void withdraw();
-                  if (key === 'discard') void discard();
-                  if (key === 'delete') void remove();
-                }}
-              >
-                {link ? <Dropdown.Item id="open" textValue={t('查看公开页')}><ArrowUpRightFromSquare className="size-4 text-muted" /><Label>{t('查看公开页')}</Label></Dropdown.Item> : null}
-                <Dropdown.Item id="settings" textValue={t('页面设置')}><Gear className="size-4 text-muted" /><Label>{t('页面设置')}</Label></Dropdown.Item>
-                <Dropdown.Item id="move" textValue={t('移动到')}><FolderArrowRight className="size-4 text-muted" /><Label>{t('移动到…')}</Label></Dropdown.Item>
-                <Dropdown.Item id="wide" textValue={wide ? t('标准宽度') : t('加宽编辑区')}><ArrowsExpandHorizontal className="size-4 text-muted" /><Label>{wide ? t('标准宽度') : t('加宽编辑区')}</Label></Dropdown.Item>
-                <Dropdown.Item id="shortcuts" textValue={t('快捷键')}><Keyboard className="size-4 text-muted" /><Label>{t('快捷键')}</Label><kbd className="ms-auto font-sans text-xs text-muted">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘/' : 'Ctrl /'}</kbd></Dropdown.Item>
-                <Dropdown.Item id="blocks" textValue={t('区块草稿历史')}><ClockArrowRotateLeft className="size-4 text-muted" /><Label>{t('区块草稿历史')}</Label></Dropdown.Item>
-                {canPublish ? <Dropdown.Item id="history" textValue={t('发布历史')}><ClockArrowRotateLeft className="size-4 text-muted" /><Label>{t('发布历史')}</Label></Dropdown.Item> : null}
-                {canPublish && meta.state === 'published' && !upToDate ? <Dropdown.Item id="discard" textValue={t('放弃未发布的修改')}><ArrowRotateLeft className="size-4 text-muted" /><Label>{t('放弃未发布的修改')}</Label></Dropdown.Item> : null}
-                {canPublish && meta.state === 'published' ? <Dropdown.Item id="withdraw" textValue={t('撤回发布')}><Withdraw className="size-4 text-muted" /><Label>{t('撤回发布')}</Label></Dropdown.Item> : null}
-                {canPublish ? <Dropdown.Item id="delete" textValue={t('删除')} variant="danger"><TrashBin className="size-4" /><Label>{t('删除')}</Label></Dropdown.Item> : null}
-              </Dropdown.Menu>
-            </Dropdown.Popover>
-          </Dropdown>
-        </div>
-      </InHeader>
+          <MoreMenu label={t('更多操作')} size="sm" alignment="end" items={[
+            ...(link ? [{ label: t('查看公开页'), icon: <Icon icon={ArrowUpRightFromSquare} />, onClick: () => window.open(link, '_blank', 'noopener') }] : []),
+            { label: t('页面设置'), icon: <Icon icon={Gear} />, isDisabled: !writable, onClick: () => setDialog('settings') },
+            { label: t('移动到…'), icon: <Icon icon={FolderArrowRight} />, isDisabled: !writable, onClick: () => setDialog('move') },
+            { type: 'divider' },
+            { label: t('区块草稿历史'), icon: <Icon icon={ClockArrowRotateLeft} />, onClick: () => {
+              const current = editorRef.current;
+              const block = current ? editingBlockId(current) : null;
+              void flush(true).then((saved) => {
+                if (!saved) return;
+                setHistoryBlock(block);
+                setDialog('blocks');
+              });
+            } },
+            ...(canPublish ? [{ label: t('发布历史'), icon: <Icon icon={ClockArrowRotateLeft} />, onClick: () => setDialog('history') }] : []),
+            { label: wide ? t('标准宽度') : t('加宽编辑区'), icon: <Icon icon={ArrowsExpandHorizontal} />, onClick: () => setWide((value) => !value) },
+            { label: t('快捷键'), icon: <Icon icon={Keyboard} />, onClick: () => setDialog('shortcuts') },
+            ...(canPublish ? [
+              { type: 'divider' as const },
+              ...(meta.state === 'published' && !upToDate ? [{ label: t('放弃未发布的修改'), icon: <Icon icon={ArrowRotateLeft} />, isDisabled: !writable, onClick: () => void discard() }] : []),
+              ...(meta.state === 'published' ? [{ label: t('撤回发布'), icon: <Icon icon={Withdraw} />, isDisabled: !writable, onClick: () => void withdraw() }] : []),
+              { label: t('移入回收站'), icon: <Icon icon={TrashBin} />, variant: 'destructive' as const, onClick: () => void remove() },
+            ] : []),
+          ]} />
+        </HStack>
+      </HStack>
       <Editor doc={initial} docs={docs} documentId={documentId} editable={writable} editorRef={editorRef} header={header} toolbar={lock !== 'readonly'} wide={wide} onChange={onChange} onLeaveBlock={leaveBlock} />
       {previewURL && <PreviewDialog title={title.trim() || meta.title} url={previewURL} onClose={() => setPreviewURL(null)} />}
       {dialog === 'settings' && <SettingsDialog meta={meta} onClose={() => setDialog(null)} onSaved={async () => { await refreshMeta(); setDialog(null); }} />}

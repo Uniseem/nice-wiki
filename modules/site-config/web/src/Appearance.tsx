@@ -2,8 +2,13 @@ import { Button } from '@astryxdesign/core/Button';
 import { Token } from '@astryxdesign/core/Token';
 import { ArrowDownToLine, ArrowUpFromLine, ShoppingBag, TrashBin } from '@gravity-ui/icons';
 import { Card } from '@astryxdesign/core/Card';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Icon } from '@astryxdesign/core/Icon';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { Text } from '@astryxdesign/core/Text';
 import {
-  api, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, LoadingBlock, notify, PageHeader, PageTabs, Panel, SelectInput, t, TextInput, useAction, useLoad,
+  api, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, LoadingBlock, notify, PageHeader, PageTabs, Panel, SelectInput, t, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges,
 } from '@ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { downloadFile, localized, ThemeSwatch, zipBody, type Manifest } from './themes';
@@ -20,15 +25,15 @@ type Market = { marketUrl: string; themes: MarketTheme[]; problem?: string };
 
 export default function AppearancePage() {
   const loaded = useLoad((signal) => api<Loaded>('/v1/appearance', { signal }), []);
-  const [tab, setTab] = useState('installed');
+  const [tab, setTab] = usePageTab('installed', ['installed', 'market']);
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title={t('外观')} description={t('给公开站换一套外观：配色、字体、栏宽和版式。可以用内置外观、上传外观包，或从外观市场安装。')} />
+    <VStack gap={6}>
+      <PageHeader title={t('外观')} />
       <PageTabs label={t('外观')} value={tab} onChange={setTab} tabs={[
         { id: 'installed', label: t('本站外观'), content: loaded.error && !loaded.data ? <ErrorBlock error={loaded.error} onRetry={loaded.reload} /> : !loaded.data ? <LoadingBlock lines={6} /> : <InstalledTab data={loaded.data} reload={loaded.reload} /> },
-        { id: 'market', label: t('外观市场'), content: loaded.data && <MarketTab data={loaded.data} reload={loaded.reload} /> },
+        { id: 'market', label: t('外观市场'), content: loaded.error && !loaded.data ? <ErrorBlock error={loaded.error} onRetry={loaded.reload} /> : !loaded.data ? <LoadingBlock lines={6} /> : <MarketTab data={loaded.data} reload={loaded.reload} /> },
       ]} />
-    </div>
+    </VStack>
   );
 }
 
@@ -50,36 +55,38 @@ function InstalledTab({ data, reload }: { data: Loaded; reload: () => void }) {
     await upload.run(() => api(`/v1/appearance/themes/${entry.digest}`, { method: 'DELETE' }), t('已删除'));
     reload();
   };
+  const themes = [...data.themes].sort((a, b) => Number(b.digest === current?.digest) - Number(a.digest === current?.digest));
   return (
-    <div className="flex flex-col gap-6">
-      <Panel
-        title={t('访客默认明暗')}
-        description={single ? t('当前外观只有一种配色，访客不能切换明暗。') : t('访客第一次打开时用的明暗；访客自己切换后按访客的选择。')}
-        actions={<FileButton accept=".zip,application/zip" isPending={upload.busy} onFile={(file) => void install(file)} variant="secondary" icon={<ArrowUpFromLine />}>{t('上传外观包')}</FileButton>}
-      >
-        <SelectInput<Scheme>
-          aria-label={t('访客默认明暗')} className="max-w-xs" isDisabled={single || busy} value={data.appearance.colorScheme}
-          options={[{ value: 'system', label: t('跟随系统') }, { value: 'light', label: t('浅色') }, { value: 'dark', label: t('深色') }]}
-          onChange={(scheme) => void apply(data.appearance.themeDigest, scheme)}
-        />
-      </Panel>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {data.themes.map((entry) => {
+    <VStack gap={6}>
+      <HStack hAlign="end">
+        <FileButton accept=".zip,application/zip" isPending={upload.busy} onFile={(file) => void install(file)} variant="secondary" icon={<ArrowUpFromLine />}>{t('上传外观包')}</FileButton>
+      </HStack>
+      <Grid columns={{ minWidth: 230, max: 3 }} gap={4}>
+        {themes.map((entry) => {
           const active = entry.digest === data.appearance.themeDigest;
           return (
             <ThemeCard key={entry.digest} manifest={entry.manifest} chips={<>
               {active && <Token label={t('使用中')} color="green" />}
               {entry.builtin && <Token label={t('内置')} />}
             </>} footer={<>
-              {!active && <Button label={t('使用')} size="sm" variant="primary" onClick={() => void apply(entry.digest)} isLoading={busy} />}
-              <Button label={t('导出')} size="sm" variant="ghost" onClick={() => void downloadFile(`/v1/appearance/packages/${entry.digest}`, `${entry.manifest.id}-${entry.manifest.version}.zip`)} icon={<ArrowDownToLine />} isIconOnly />
-              {!entry.builtin && !active && <Button label={t('删除')} size="sm" variant="ghost" onClick={() => void remove(entry)} icon={<TrashBin />} isIconOnly />}
+              {!active && <Button label={t('使用')} size="sm" variant="primary" onClick={() => void apply(entry.digest)} isDisabled={busy} />}
+              <MoreMenu label={t('更多操作')} alignment="end" size="sm" items={[
+                { label: t('导出'), icon: <Icon icon={ArrowDownToLine} />, onClick: () => void downloadFile(`/v1/appearance/packages/${entry.digest}`, `${entry.manifest.id}-${entry.manifest.version}.zip`) },
+                ...(!entry.builtin && !active ? [{ label: t('删除'), variant: 'destructive' as const, icon: <Icon icon={TrashBin} />, onClick: () => void remove(entry) }] : []),
+              ]} />
             </>} />
           );
         })}
-      </div>
-      <p className="text-sm leading-6 text-muted">{t('外观包是一个 zip：theme.json 加可选的 theme.css、预览图和 assets/ 下的图片与字体，不能带脚本。可以先导出一个内置外观，改好 id 和配色再上传。')}</p>
-    </div>
+      </Grid>
+      <Panel className="max-w-xl" title={t('访客默认明暗')}
+        description={single ? t('当前外观只有一种配色。') : t('访客第一次打开时使用这里的设置。')}>
+        <SelectInput<Scheme>
+          aria-label={t('访客默认明暗')} className="max-w-xs" isDisabled={single || busy} value={data.appearance.colorScheme}
+          options={[{ value: 'system', label: t('跟随系统') }, { value: 'light', label: t('浅色') }, { value: 'dark', label: t('深色') }]}
+          onChange={(scheme) => void apply(data.appearance.themeDigest, scheme)}
+        />
+      </Panel>
+    </VStack>
   );
 }
 
@@ -120,11 +127,17 @@ function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
   const [address, setAddress] = useState<string>();
   const [query, setQuery] = useState('');
   const [installing, setInstalling] = useState('');
+  const marketURLChanged = address !== undefined && address.trim() !== market.data?.marketUrl;
+  useUnsavedChanges(marketURLChanged, saving.busy);
   if (market.error && !market.data) return <ErrorBlock error={market.error} onRetry={market.reload} />;
   if (!market.data) return <LoadingBlock lines={6} />;
   const { marketUrl, themes, problem } = market.data;
   const value = address ?? marketUrl;
-  const save = () => saving.run(() => api('/v1/appearance/market', { method: 'PUT', body: { marketUrl: value.trim() } }), t('市场地址已保存')).then(() => { setAddress(undefined); market.reload(); });
+  const save = () => saving.run(async () => {
+    await api('/v1/appearance/market', { method: 'PUT', body: { marketUrl: value.trim() } });
+    market.reload();
+    setAddress(undefined);
+  }, t('市场地址已保存'));
   const install = async (item: MarketTheme) => {
     setInstalling(item.digest);
     try {
@@ -141,17 +154,18 @@ function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
     <div className="flex flex-col gap-6">
       <Panel title={t('外观市场地址')} description={t('填一个 nice-wiki 多用户平台的地址（如 https://wiki.example.com），本站从那里取外观列表和外观包，装之前照上传一样检查。留空表示不用市场。')}>
         <div className="flex flex-wrap items-center gap-2">
-          <TextInput aria-label={t('外观市场地址')} className="min-w-0 flex-1 sm:max-w-md" placeholder="https://wiki.example.com" value={value} onChange={setAddress} />
-          <Button label={t('保存')} isDisabled={value.trim() === marketUrl} variant="primary" onClick={() => void save()} isLoading={saving.busy} />
+          <TextInput aria-label={t('外观市场地址')} className="min-w-0 flex-1 sm:max-w-md" placeholder="https://wiki.example.com" isDisabled={saving.busy || market.loading} value={value} onChange={setAddress} />
+          <Button label={t('保存')} isDisabled={!marketURLChanged || market.loading} variant="primary" onClick={() => void save()} isLoading={saving.busy} />
         </div>
         {problem && <p className="mt-3 text-sm text-danger">{problem}</p>}
       </Panel>
       {marketUrl && !problem && (!themes.length
         ? <EmptyBlock icon={<ShoppingBag />} title={t('外观市场里还没有外观')} />
         : (
-          <div className="flex flex-col gap-4">
+          <VStack gap={4}>
             <TextInput aria-label={t('搜索外观')} className="max-w-sm" placeholder={t('搜索外观')} value={query} onChange={setQuery} />
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {!shown.length && <Text color="secondary">{t('没有匹配的外观')}</Text>}
+            <Grid columns={{ minWidth: 230, max: 3 }} gap={4}>
               {shown.map((item) => {
                 const installed = data.themes.find((entry) => entry.digest === item.digest);
                 const older = !installed && data.themes.some((entry) => !entry.builtin && entry.manifest.id === item.themeId);
@@ -168,8 +182,8 @@ function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
                   />
                 );
               })}
-            </div>
-          </div>
+            </Grid>
+          </VStack>
         ))}
     </div>
   );

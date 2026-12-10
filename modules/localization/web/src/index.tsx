@@ -1,16 +1,17 @@
 import { Globe, Plus } from '@gravity-ui/icons';
 import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
+import { Icon } from '@astryxdesign/core/Icon';
+import { List, ListItem } from '@astryxdesign/core/List';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Switch } from '@astryxdesign/core/Switch';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Text } from '@astryxdesign/core/Text';
 import { Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Token } from '@astryxdesign/core/Token';
 import {
-  adminLanguage, api, EmptyBlock, ErrorBlock, LoadingBlock, newKey, Notice, Panel, MiniStat, SelectInput, siteLanguages,
-  useAction, useHasGrant, useLoad, t,
+  adminLanguage, api, EmptyBlock, ErrorBlock, LoadingBlock, newKey, navigate, Notice, PageHeader, PageTabs, Panel, MiniStat, SelectInput, siteLanguages,
+  useAction, useHasGrant, useLoad, usePageTab, t,
 } from '@ui';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -26,49 +27,50 @@ export default function LanguagesPage() {
   const canTranslate = useHasGrant('localization.manage');
   const languages = useLoad((signal) => api<{ languages: Language[] }>('/v1/languages?includeDisabled=true', { signal }).then((result) => result.languages), []);
   const [adding, setAdding] = useState(false);
+  const [tab, setTab] = usePageTab('languages', canTranslate ? ['languages', 'progress'] : ['languages']);
   const { busy, run } = useAction();
 
   const setEnabled = (language: Language, enabled: boolean) => run(async () => {
     const idempotencyKey = newKey();
-    await api(`/v1/languages/${encodeURIComponent(language.tag)}/enabled`, { method: 'POST', idempotencyKey, body: { tag: language.tag, enabled, expectedVersion: language.version, idempotencyKey } });
-    languages.reload();
+    const { language: saved } = await api<{ language: Language }>(`/v1/languages/${encodeURIComponent(language.tag)}/enabled`, {
+      method: 'POST', idempotencyKey, body: { tag: language.tag, enabled, expectedVersion: language.version, idempotencyKey },
+    });
+    languages.setData(list.map((item) => item.tag === saved.tag ? saved : item));
   }, enabled ? t('{0}已启用', nameOf(language.tag)) : t('{0}已停用', nameOf(language.tag)));
 
   if (languages.error && !languages.data) return <ErrorBlock error={languages.error} onRetry={languages.reload} />;
   const list = languages.data ?? [];
   const base = list.find((language) => language.isDefault);
+  const add = <Button label={t('添加语言')} variant="primary" icon={<Icon icon={Plus} />}
+    isDisabled={!languages.data || list.length >= siteLanguages.length} onClick={() => setAdding(true)} />;
+  const languageList = (
+    <List aria-label={t('站点语言')} hasDividers>
+      {[...list].sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || Number(b.enabled) - Number(a.enabled)).map((language) => (
+        <ListItem key={language.tag} label={nameOf(language.tag)} description={language.tag}
+          startContent={<Icon icon={Globe} color="secondary" />}
+          endContent={language.isDefault ? <Token color="blue" label={t('基准语言')} />
+            : <Switch size="sm" isDisabled={busy || languages.loading || !canLanguages} value={language.enabled}
+                label={t('{0}对访客启用', nameOf(language.tag))} onChange={(value) => void setEnabled(language, value)} />} />
+      ))}
+    </List>
+  );
   return (
-    <VStack gap={5}>
-      <HStack as="header" align="center" hAlign="between" gap={3} wrap="wrap">
-        <Heading level={1}>{t('多语言')}</Heading>
-        {canLanguages && <Button label={t('添加语言')} variant="primary" icon={<Plus />} onClick={() => setAdding(true)} />}
-      </HStack>
-      {!languages.data ? <LoadingBlock lines={4} /> : (
-        <Card padding={0}>
-          <ul className="divide-y divide-separator">
-            {[...list].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).map((language) => (
-              <HStack as="li" key={language.tag} padding={4} gap={3} align="center">
-                <Globe className="size-4 shrink-0 text-muted" />
-                <VStack gap={0.5} className="min-w-0 flex-1">
-                  <Text weight="semibold" maxLines={1}>{nameOf(language.tag)}</Text>
-                  <Text color="secondary" size="sm" className="font-mono">{language.tag}</Text>
-                </VStack>
-                {language.isDefault
-                  ? <Token color="blue" label={t('基准语言')} />
-                  : <Switch size="sm" isDisabled={busy || !canLanguages} value={language.enabled}
-                      label={t('对访客启用')} onChange={(value) => void setEnabled(language, value)} />}
-              </HStack>
-            ))}
-          </ul>
-        </Card>
-      )}
-      {canTranslate && base && <Translations base={base.tag} languages={list.filter((language) => language.enabled && !language.isDefault)} />}
+    <VStack gap={6}>
+      <PageHeader title={t('多语言')} actions={canLanguages && tab === 'languages' && add} />
+      {!languages.data ? <LoadingBlock lines={4} /> : canTranslate && base ? (
+        <PageTabs label={t('多语言')} value={tab} onChange={setTab} tabs={[
+          { id: 'languages', label: t('站点语言'), content: languageList },
+          { id: 'progress', label: t('翻译进度'), content: <Translations base={base.tag} onLanguages={() => setTab('languages')}
+              languages={list.filter((language) => language.enabled && !language.isDefault)} /> },
+        ]} />
+      ) : languageList}
       {adding && <AddLanguage existing={list.map((language) => language.tag)} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); languages.reload(); }} />}
     </VStack>
   );
 }
 
-function Translations({ base, languages }: { base: string; languages: Language[] }) {
+function Translations({ base, languages, onLanguages }: { base: string; languages: Language[]; onLanguages: () => void }) {
+  const canModels = useHasGrant('model.manage');
   const [target, setTarget] = useState(languages[0]?.tag ?? '');
   useEffect(() => { if (!languages.some((language) => language.tag === target)) setTarget(languages[0]?.tag ?? ''); }, [languages, target]);
   const nodes = useLoad(async (signal) => {
@@ -87,11 +89,12 @@ function Translations({ base, languages }: { base: string; languages: Language[]
   }, [pending, progress.reload]);
 
   if (!languages.length) {
-    return <Panel title={t('文档译文')}><EmptyBlock icon={<Globe />} title={t('还没有启用的其他语言')} description={t('先在上面启用一个非基准语言，才能翻译文档。')} /></Panel>;
+    return <EmptyBlock icon={<Icon icon={Globe} />} title={t('还没有启用的其他语言')}
+      action={<Button label={t('站点语言')} variant="secondary" onClick={onLanguages} />} />;
   }
   const count = (state: DocState) => rows.filter((item) => item.state === state).length;
   const labels: Record<DocState, [string, 'green' | 'blue' | 'orange' | 'default']> = {
-    translated: [t('已翻译'), 'green'], translating: [t('翻译中'), 'blue'], retrying: [t('稍后自动重试'), 'orange'], waiting: [t('等待翻译'), 'default'],
+    translated: [t('已翻译'), 'green'], translating: [t('翻译中'), 'blue'], retrying: [t('待处理'), 'orange'], waiting: [t('等待翻译'), 'default'],
   };
   const columns: TableColumn<(typeof rows)[number]>[] = [
     { key: 'documentId', header: t('已发布文档'), renderCell: (row) => titles.get(row.documentId) ?? row.documentId },
@@ -109,11 +112,13 @@ function Translations({ base, languages }: { base: string; languages: Language[]
     >
       {progress.error ? <ErrorBlock error={progress.error} onRetry={progress.reload} /> : !progress.data ? <LoadingBlock lines={3} /> : (
         <>
-          {!progress.data.modelReady && <Notice status="warning" title={t('还没有可用的翻译模型')}>{t('到“模型接入”填入 OpenRouter 密钥一键配置后，会自动开始翻译。')}</Notice>}
+          {!progress.data.modelReady && <Notice status="warning" title={t('还没有可用的翻译模型')}>
+            {canModels && <Button label={t('模型接入')} variant="secondary" size="sm" onClick={() => navigate('/admin/models')} />}
+          </Notice>}
           <div className="grid gap-3 sm:grid-cols-3">
             <MiniStat label={t('已翻译')} value={count('translated')} tone="success" />
             <MiniStat label={t('翻译中')} value={count('translating')} tone="accent" />
-            <MiniStat label={t('等待或重试')} value={count('waiting') + count('retrying')} tone="warning" />
+            <MiniStat label={t('待处理')} value={count('waiting') + count('retrying')} tone="warning" />
           </div>
           <Table aria-label={t('已发布文档')} data={rows} columns={columns} idKey="documentId" hasHover
             emptyState={<Text color="secondary">{t('还没有已发布文档。')}</Text>} />

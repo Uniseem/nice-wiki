@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { confirmAction } from './feedback';
+import { t } from './i18n';
 
 // 后台只有一层页面路由（/admin/<页面>），不需要完整路由库：history + 订阅即可。
 const listeners = new Set<() => void>();
@@ -59,6 +61,12 @@ export function navigate(path: string, replace = false): void {
   });
 }
 
+// 编辑操作完成后替换当前地址，保留已经确认过的导航结果。
+export function replacePath(path: string): void {
+  history.replaceState({ nwIndex: index }, '', path);
+  emit();
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -70,4 +78,42 @@ export function usePath(): string {
 
 export function useSearch(): string {
   return useSyncExternalStore(subscribe, () => location.search);
+}
+
+// 页签进入浏览器历史，刷新、后退及分享链接都保留当前页面位置。
+export function usePageTab(defaultTab: string, available: readonly string[]): [string, (tab: string) => void] {
+  const search = useSearch();
+  const candidate = new URLSearchParams(search).get('tab');
+  const tab = candidate && available.includes(candidate) ? candidate : defaultTab;
+  return [tab, (next) => {
+    if (!available.includes(next) || next === tab) return;
+    const params = new URLSearchParams(location.search);
+    if (next === defaultTab) params.delete('tab');
+    else params.set('tab', next);
+    navigate(location.pathname + (params.size ? `?${params}` : ''));
+  }];
+}
+
+export function useUnsavedChanges(dirty: boolean, busy = false) {
+  useEffect(() => {
+    if (!dirty && !busy) return;
+    let pending = false;
+    const release = setNavigationGuard(() => {
+      if (busy || pending) return false;
+      pending = true;
+      return confirmAction({
+        title: t('放弃未保存的更改？'),
+        body: t('留在此页可以继续编辑或保存。'),
+        confirmLabel: t('放弃更改'),
+        cancelLabel: t('继续编辑'),
+        tone: 'danger',
+      }).finally(() => { pending = false; });
+    });
+    const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => {
+      release();
+      window.removeEventListener('beforeunload', beforeUnload);
+    };
+  }, [dirty, busy]);
 }

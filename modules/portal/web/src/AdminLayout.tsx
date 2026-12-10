@@ -26,10 +26,9 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
   const current = pageFor(path);
   const page = current && visible.includes(current) ? current : undefined;
   const [railOther, setRailOther] = useStoredState('nw-admin-rail', false);
-  const [railDocuments, setRailDocuments] = useStoredState('nw-admin-rail-documents', true);
+  const [railDocuments, setRailDocuments] = useStoredState('nw-admin-rail-documents', false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const documents = page?.key === 'content';
-  const hermes = page?.key === 'hermes';
   const rail = documents ? railDocuments : railOther;
   const setRail = documents ? setRailDocuments : setRailOther;
 
@@ -63,14 +62,14 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
           <header className="sticky top-0 z-30 shrink-0 border-b border-[var(--color-border)] bg-[var(--color-background-surface)] px-4 sm:px-7">
             <TopNav
               label={t('后台页面')}
-              className={hermes ? 'min-h-12' : 'min-h-16'}
+              className="min-h-12"
               startContent={<HStack gap={3} align="center">
                 <MobileNavToggle label={t('打开导航')} />
                 {!claims && page && <Breadcrumbs label={t('后台页面')}>
                   {page.section && <BreadcrumbItem>{page.section}</BreadcrumbItem>}
                   <BreadcrumbItem isCurrent>{page.label}</BreadcrumbItem>
                 </Breadcrumbs>}
-                <section ref={setSlotElement} className={claims ? `flex min-w-0 items-center gap-2 ${hermes ? '' : '@container'}` : 'hidden'} />
+                <section ref={setSlotElement} className={claims ? 'flex min-w-0 items-center gap-2' : 'hidden'} />
               </HStack>}
               endContent={<HStack gap={2} align="center">
                 <Button label={t('查看站点')} href="/" target="_blank" rel="noopener" variant="secondary" size="sm" icon={<Icon icon="externalLink" />} />
@@ -80,7 +79,8 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
             />
           </header>
           <HeaderSlotContext.Provider value={slot}>
-            <section className={page?.bleed ? 'flex min-h-0 flex-1 flex-col' : 'mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 lg:px-12 lg:py-12'}>
+            <VStack as="section" gap={page?.bleed ? 0 : 6}
+              className={page?.bleed ? 'min-h-0 flex-1' : 'mx-auto w-full max-w-7xl px-5 py-6 sm:px-8 lg:px-12 lg:py-8'}>
               {account.mustChangePassword && page?.key !== 'me' && <Notice status="warning">{t('请先在个人设置里修改初始口令。')}</Notice>}
               {page && (
                 <PageBoundary key={page.key}>
@@ -89,7 +89,7 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
                   </Suspense>
                 </PageBoundary>
               )}
-            </section>
+            </VStack>
           </HeaderSlotContext.Provider>
         </VStack>
       </AppShell>

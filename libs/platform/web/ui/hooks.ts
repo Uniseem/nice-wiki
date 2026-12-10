@@ -77,3 +77,17 @@ export function useStoredState<T>(key: string, initial: T): [T, (update: T | ((p
   }, [key]);
   return [value, update];
 }
+
+// 有游标的列表按实际访问顺序返回上一页，换筛选时回到第一批。
+export function useCursorPagination() {
+  const [pages, setPages] = useState(['']);
+  return {
+    cursor: pages[pages.length - 1],
+    hasPrevious: pages.length > 1,
+    previous: () => setPages((current) => current.length > 1 ? current.slice(0, -1) : current),
+    next: (cursor: string | null | undefined) => {
+      if (cursor) setPages((current) => [...current, cursor]);
+    },
+    reset: () => setPages(['']),
+  };
+}

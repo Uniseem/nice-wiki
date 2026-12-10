@@ -19,24 +19,24 @@ import { t } from './i18n';
 
 export function PageHeader({ title, description, actions, children }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <VStack gap={2} className="min-w-0">
+    <HStack as="header" gap={4} align="center" hAlign="between" wrap="wrap" className="min-w-0">
+      <VStack gap={1} className="min-w-0">
         <Heading level={1}>{title}</Heading>
         {description && <Text color="secondary" className="max-w-3xl">{description}</Text>}
         {children}
       </VStack>
       {actions && <HStack gap={2} wrap="wrap" align="center" className="shrink-0">{actions}</HStack>}
-    </header>
+    </HStack>
   );
 }
 
 export function PageTabs({ label, value, onChange, tabs }: {
   label: string; value: string; onChange: (value: string) => void;
-  tabs: { id: string; label: string; content: ReactNode; endContent?: ReactNode }[];
+  tabs: { id: string; label: string; content: ReactNode; endContent?: ReactNode; keepMounted?: boolean }[];
 }) {
   const prefix = useId();
   return (
-    <VStack gap={5}>
+    <VStack gap={5} className="min-w-0">
       <TabList role="tablist" aria-label={label} value={value} onChange={onChange} hasDivider>
         {tabs.map((tab) => (
           <Tab key={tab.id} id={`${prefix}-${tab.id}`} panelId={`${prefix}-panel-${tab.id}`}
@@ -45,10 +45,21 @@ export function PageTabs({ label, value, onChange, tabs }: {
       </TabList>
       {tabs.map((tab) => (
         <section key={tab.id} id={`${prefix}-panel-${tab.id}`} aria-labelledby={`${prefix}-${tab.id}`} role="tabpanel" hidden={tab.id !== value}>
-          {tab.id === value && tab.content}
+          {(tab.id === value || tab.keepMounted) && tab.content}
         </section>
       ))}
     </VStack>
+  );
+}
+
+export function FormSaveBar({ busy, dirty, canSave = dirty, label = t('保存更改') }: {
+  busy: boolean; dirty: boolean; canSave?: boolean; label?: string;
+}) {
+  return (
+    <HStack align="center" hAlign="end" gap={3} wrap="wrap">
+      {dirty && <Text color="secondary" type="supporting">{t('有未保存的更改')}</Text>}
+      <Button label={label} type="submit" variant="primary" isDisabled={!canSave} isLoading={busy} />
+    </HStack>
   );
 }
 

@@ -1,7 +1,9 @@
+import { Button as ActionButton } from '@astryxdesign/core/Button';
+import { VStack } from '@astryxdesign/core/Layout';
 import { Ban as BanIcon, Shield } from '@gravity-ui/icons';
-import { Button, Chip, Form, Modal, Table, Tabs } from '@heroui/react';
+import { Button, Chip, Form, Modal, Table } from '@heroui/react';
 import {
-  api, ApiError, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, FormGrid, LoadingBlock, Mono, NumberInput, PageHeader, Panel, SelectInput, shortId, SwitchInput, TextInput, useAction, useLoad, t,
+  api, ApiError, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, Mono, NumberInput, PageHeader, PageTabs, Panel, SelectInput, shortId, SwitchInput, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t,
 } from '@ui';
 import { useEffect, useState } from 'react';
 
@@ -20,26 +22,23 @@ const banState: Record<string, { label: string; tone: 'danger' | 'default' }> = 
 const durations = [{ value: '3600', label: t('1 小时') }, { value: '86400', label: t('1 天') }, { value: '604800', label: t('7 天') }, { value: '2592000', label: t('30 天') }];
 
 export default function GuardPage() {
-  const [tab, setTab] = useState('policy');
+  const [tab, setTab] = usePageTab('policy', ['policy', 'bans', 'events']);
   const [banTarget, setBanTarget] = useState<string | null>(null);
-  const bans = useLoad((signal) => api<{ items: Ban[] }>('/v1/bans?limit=50', { signal }).then((result) => result.items), []);
+  const bans = useLoad((signal) => tab === 'bans'
+    ? api<{ items: Ban[] }>('/v1/bans?limit=50', { signal }).then((result) => result.items)
+    : Promise.resolve([]), [tab]);
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title={t('防滥用')} description={t('Agent 上报滥用信号，服务端控制频率、并发与人机验证。禁令按单个 IP 和时长执行，不影响阅读文档。')} actions={<Button variant="secondary" onPress={() => setBanTarget('')}><BanIcon />{t('新建禁令')}</Button>} />
-      <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(String(key))}>
-        <Tabs.ListContainer className="mb-4">
-          <Tabs.List aria-label={t('防滥用')}>
-            <Tabs.Tab id="policy">{t('准入策略')}<Tabs.Indicator /></Tabs.Tab>
-            <Tabs.Tab id="bans">{t('禁令')}<Tabs.Indicator /></Tabs.Tab>
-            <Tabs.Tab id="events">{t('可疑事件')}<Tabs.Indicator /></Tabs.Tab>
-          </Tabs.List>
-        </Tabs.ListContainer>
-        <Tabs.Panel id="policy"><PolicyTab /></Tabs.Panel>
-        <Tabs.Panel id="bans"><BansTab bans={bans.data} error={bans.error} reload={bans.reload} /></Tabs.Panel>
-        <Tabs.Panel id="events"><EventsTab onBan={setBanTarget} /></Tabs.Panel>
-      </Tabs>
+    <VStack gap={6}>
+      <PageHeader title={t('防滥用')} actions={tab === 'bans' && (
+        <ActionButton label={t('新建禁令')} variant="primary" icon={<BanIcon />} onClick={() => setBanTarget('')} />
+      )} />
+      <PageTabs label={t('防滥用')} value={tab} onChange={setTab} tabs={[
+        { id: 'policy', label: t('准入策略'), content: <PolicyTab /> },
+        { id: 'bans', label: t('禁令'), content: <BansTab bans={bans.loading ? undefined : bans.data} error={bans.error} reload={bans.reload} /> },
+        { id: 'events', label: t('可疑事件'), content: <EventsTab onBan={setBanTarget} /> },
+      ]} />
       {banTarget !== null && <BanDialog subjectRef={banTarget} onClose={() => setBanTarget(null)} onSaved={() => { setBanTarget(null); bans.reload(); setTab('bans'); }} />}
-    </div>
+    </VStack>
   );
 }
 
@@ -58,30 +57,37 @@ function PolicyTab() {
   const [policy, setPolicy] = useState<Policy | null>(null);
   const { busy, run } = useAction();
   useEffect(() => { if (loaded.data) setPolicy(loaded.data.policyJSON); }, [loaded.data]);
+  const dirty = !!policy && !!loaded.data && Object.keys(policy).some((key) => policy[key] !== loaded.data?.policyJSON[key]);
+  useUnsavedChanges(dirty, busy);
   if (loaded.error && !loaded.data) return <ErrorBlock error={loaded.error} onRetry={loaded.reload} />;
   if (!policy || !loaded.data) return <LoadingBlock lines={5} />;
   const keys = Object.keys(policy);
   const save = () => run(async () => {
-    await api('/v1/policies', { method: 'PUT', body: { siteId: loaded.data!.siteId, expectedRevision: loaded.data!.revision, policyJSON: policy } });
-    loaded.reload();
+    const { siteId, revision: expectedRevision } = loaded.data!;
+    const { revision } = await api<{ revision: number }>('/v1/policies', {
+      method: 'PUT', body: { siteId, expectedRevision, policyJSON: policy },
+    });
+    loaded.setData({ siteId, revision, policyJSON: policy });
   }, t('策略已保存'));
   return (
-    <Form className="flex flex-col gap-6" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <Panel title={t('提问频率与并发')} description={loaded.data.revision ? t('策略版本 #{0}', loaded.data.revision) : t('还没有保存过，下面是默认值。')}>
-        <FormGrid columns={3}>
-          {keys.filter((key) => typeof policy[key] === 'number').map((key) => (
-            <NumberInput key={key} description={labels[key]?.[1]} label={labels[key]?.[0] ?? key} minValue={1} value={policy[key] as number} onChange={(value) => setPolicy({ ...policy, [key]: value })} />
-          ))}
-        </FormGrid>
-      </Panel>
-      <Panel title={t('人机验证')}>
-        <div className="grid gap-5 md:grid-cols-2">
-          {keys.filter((key) => typeof policy[key] === 'boolean').map((key) => (
-            <SwitchInput key={key} description={labels[key]?.[1]} isSelected={policy[key] as boolean} label={labels[key]?.[0] ?? key} onChange={(value) => setPolicy({ ...policy, [key]: value })} />
-          ))}
-        </div>
-      </Panel>
-      <div className="flex justify-end"><Button isPending={busy} type="submit">{t('保存策略')}</Button></div>
+    <Form onSubmit={(event) => { event.preventDefault(); if ((dirty || loaded.data!.revision === 0) && !busy) void save(); }}>
+      <fieldset disabled={busy} className="flex min-w-0 flex-col gap-6">
+        <Panel title={t('提问频率与并发')} description={!loaded.data.revision ? t('还没有保存过，下面是默认值。') : undefined}>
+          <FormGrid columns={3}>
+            {keys.filter((key) => typeof policy[key] === 'number').map((key) => (
+              <NumberInput key={key} description={labels[key]?.[1]} label={labels[key]?.[0] ?? key} minValue={1} value={policy[key] as number} onChange={(value) => setPolicy({ ...policy, [key]: value })} />
+            ))}
+          </FormGrid>
+        </Panel>
+        <Panel title={t('人机验证')}>
+          <div className="grid gap-5 md:grid-cols-2">
+            {keys.filter((key) => typeof policy[key] === 'boolean').map((key) => (
+              <SwitchInput key={key} description={labels[key]?.[1]} isSelected={policy[key] as boolean} label={labels[key]?.[0] ?? key} onChange={(value) => setPolicy({ ...policy, [key]: value })} />
+            ))}
+          </div>
+        </Panel>
+        <FormSaveBar busy={busy} dirty={dirty} canSave={loaded.data.revision === 0 || dirty} label={t('保存策略')} />
+      </fieldset>
     </Form>
   );
 }

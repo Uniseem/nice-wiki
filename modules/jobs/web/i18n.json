@@ -271,22 +271,6 @@
   "id": "Muat ulang",
   "ar": "تحديث"
  },
- "加载更多": {
-  "zh-Hant": "載入更多",
-  "en": "Load more",
-  "ja": "さらに読み込む",
-  "ko": "더 불러오기",
-  "fr": "Charger plus",
-  "de": "Mehr laden",
-  "es": "Cargar más",
-  "pt": "Carregar mais",
-  "ru": "Загрузить ещё",
-  "it": "Carica altri",
-  "vi": "Tải thêm",
-  "th": "โหลดเพิ่ม",
-  "id": "Muat lagi",
-  "ar": "تحميل المزيد"
- },
  "取消": {
   "zh-Hant": "取消",
   "en": "Cancel",
@@ -334,22 +318,6 @@
   "th": "คำขอยกเลิกจะส่งไปยังบริการเจ้าของงาน ซึ่งจะหยุดที่จุดตรวจที่ปลอดภัย การเรียกโมเดลที่ส่งไปแล้วเรียกคืนไม่ได้",
   "id": "Permintaan pembatalan diteruskan ke layanan pemilik tugas dan berhenti di titik aman. Panggilan model yang sudah dikirim tidak bisa ditarik.",
   "ar": "يُرسل طلب الإلغاء إلى الخدمة المالكة للمهمة لتتوقف عند نقطة آمنة، ولا يمكن سحب استدعاءات النموذج المرسلة."
- },
- "后台任务、失败后进入死信的事件投递，以及定时调度。取消只记录意图，由任务所属服务确认安全终态。": {
-  "zh-Hant": "後台任務、失敗後進入死信的事件投遞，以及排程。取消只記錄意圖，由任務所屬服務確認安全終態。",
-  "en": "Background jobs, event deliveries that failed into the dead-letter queue, and schedules. Canceling only records the intent; the owning service confirms a safe end state.",
-  "ja": "バックグラウンドジョブ、失敗してデッドレターに入ったイベント配信、スケジュール。キャンセルは意図を記録するだけで、所有サービスが安全な終了状態を確定します。",
-  "ko": "백그라운드 작업, 실패해 데드레터로 간 이벤트 전달, 예약 실행입니다. 취소는 의도만 기록하며, 소유 서비스가 안전한 종료 상태를 확정합니다.",
-  "fr": "Tâches de fond, livraisons d'événements tombées en lettres mortes et planifications. L'annulation enregistre seulement l'intention ; le service propriétaire confirme un état final sûr.",
-  "de": "Hintergrundaufträge, in die Dead-Letter-Queue gefallene Ereigniszustellungen und Zeitpläne. Abbrechen vermerkt nur die Absicht; der zuständige Dienst bestätigt einen sicheren Endzustand.",
-  "es": "Tareas en segundo plano, entregas de eventos fallidas en la cola de mensajes muertos y programaciones. Cancelar solo registra la intención; el servicio dueño confirma un estado final seguro.",
-  "pt": "Tarefas em segundo plano, entregas de eventos que caíram na fila de mensagens mortas e agendamentos. Cancelar só registra a intenção; o serviço dono confirma um estado final seguro.",
-  "ru": "Фоновые задачи, события, не доставленные и попавшие в очередь недоставленных, и расписания. Отмена лишь фиксирует намерение; сервис-владелец подтверждает безопасное завершение.",
-  "it": "Processi in background, consegne di eventi finite nella coda dei messaggi non recapitati e pianificazioni. L'annullamento registra solo l'intenzione; il servizio proprietario conferma uno stato finale sicuro.",
-  "vi": "Tác vụ nền, các lần gửi sự kiện thất bại vào hàng thư chết và lịch chạy định kỳ. Hủy chỉ ghi nhận ý định; dịch vụ sở hữu xác nhận trạng thái kết thúc an toàn.",
-  "th": "งานเบื้องหลัง การส่งเหตุการณ์ที่ล้มเหลวจนเข้าคิวตกค้าง และตารางเวลา การยกเลิกเพียงบันทึกความตั้งใจ บริการเจ้าของจะยืนยันสถานะสิ้นสุดที่ปลอดภัย",
-  "id": "Tugas latar, pengiriman peristiwa yang gagal masuk antrean mati, dan penjadwalan. Membatalkan hanya mencatat niat; layanan pemilik mengonfirmasi keadaan akhir yang aman.",
-  "ar": "المهام الخلفية وتسليمات الأحداث التي فشلت فانتقلت إلى قائمة الرسائل الميتة والجدولة. الإلغاء يسجل النية فقط، وتؤكد الخدمة المالكة الحالة النهائية الآمنة."
  },
  "启用": {
   "zh-Hant": "啟用",
@@ -1486,5 +1454,37 @@
   "th": "ดึงข้อมูลไฟล์แนบ",
   "id": "Ekstraksi lampiran",
   "ar": "استخراج المرفقات"
+ },
+ "上一页": {
+  "zh-Hant": "上一頁",
+  "en": "Previous",
+  "ja": "前へ",
+  "ko": "이전",
+  "fr": "Précédent",
+  "de": "Zurück",
+  "es": "Anterior",
+  "pt": "Anterior",
+  "ru": "Назад",
+  "it": "Precedente",
+  "vi": "Trang trước",
+  "th": "ก่อนหน้า",
+  "id": "Sebelumnya",
+  "ar": "السابق"
+ },
+ "下一页": {
+  "zh-Hant": "下一頁",
+  "en": "Next",
+  "ja": "次へ",
+  "ko": "다음",
+  "fr": "Suivant",
+  "de": "Weiter",
+  "es": "Siguiente",
+  "pt": "Próxima",
+  "ru": "Далее",
+  "it": "Successiva",
+  "vi": "Trang sau",
+  "th": "ถัดไป",
+  "id": "Berikutnya",
+  "ar": "التالي"
  }
 }

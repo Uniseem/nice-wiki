@@ -431,22 +431,6 @@
   "id": "Penugasan disimpan",
   "ar": "تم حفظ التعيين"
  },
- "使用 OpenRouter 一键配置翻译和问答。": {
-  "zh-Hant": "使用 OpenRouter 一鍵設定翻譯與問答。",
-  "en": "Set up translation and Q&A with OpenRouter in one step.",
-  "ja": "OpenRouter で翻訳と質問応答をまとめて設定します。",
-  "ko": "OpenRouter로 번역과 질의응답을 한 번에 설정합니다.",
-  "fr": "Configurez la traduction et les questions-réponses avec OpenRouter.",
-  "de": "Richten Sie Übersetzung und Fragen mit OpenRouter ein.",
-  "es": "Configura traducción y preguntas con OpenRouter.",
-  "pt": "Configure tradução e perguntas com OpenRouter.",
-  "ru": "Настройте перевод и ответы через OpenRouter.",
-  "it": "Configura traduzioni e risposte con OpenRouter.",
-  "vi": "Thiết lập dịch và hỏi đáp với OpenRouter.",
-  "th": "ตั้งค่าการแปลและถามตอบด้วย OpenRouter",
-  "id": "Siapkan terjemahan dan tanya jawab dengan OpenRouter.",
-  "ar": "اضبط الترجمة والأسئلة والأجوبة عبر OpenRouter."
- },
  "使用默认模型": {
   "zh-Hant": "使用預設模型",
   "en": "Use default model",
@@ -1007,22 +991,6 @@
   "id": "Masukkan kunci API OpenRouter untuk mengatur terjemahan dan tanya jawab publik.",
   "ar": "أدخل مفتاح واجهة OpenRouter لإعداد الترجمة والأسئلة والأجوبة العامة."
  },
- "填入 OpenRouter 密钥即可一键配好全部 AI；也可以在下面手动接入供应方和模型。": {
-  "zh-Hant": "填入 OpenRouter 金鑰即可一鍵設定好全部 AI；也可以在下面手動接入供應方和模型。",
-  "en": "Enter an OpenRouter key to set up all AI in one click, or connect providers and models by hand below.",
-  "ja": "OpenRouter のキーを入力すれば AI をワンクリックで設定できます。下で供給元とモデルを手動で接続することもできます。",
-  "ko": "OpenRouter 키만 입력하면 AI 전체를 원클릭으로 설정합니다. 아래에서 제공자와 모델을 직접 연결할 수도 있습니다.",
-  "fr": "Saisissez une clé OpenRouter pour tout configurer en un clic, ou connectez fournisseurs et modèles à la main ci-dessous.",
-  "de": "Mit einem OpenRouter-Schlüssel richten Sie alle KI-Funktionen mit einem Klick ein – oder verbinden Anbieter und Modelle unten von Hand.",
-  "es": "Introduce una clave de OpenRouter para configurar toda la IA en un clic, o conecta proveedores y modelos a mano abajo.",
-  "pt": "Informe uma chave do OpenRouter para configurar toda a IA em um clique, ou conecte provedores e modelos manualmente abaixo.",
-  "ru": "Введите ключ OpenRouter, чтобы настроить весь ИИ в один клик, или подключите поставщиков и модели вручную ниже.",
-  "it": "Inserisci una chiave OpenRouter per configurare tutta l'IA con un clic, oppure collega fornitori e modelli a mano qui sotto.",
-  "vi": "Nhập khóa OpenRouter để cấu hình toàn bộ AI chỉ với một chạm, hoặc tự kết nối nhà cung cấp và mô hình bên dưới.",
-  "th": "กรอกคีย์ OpenRouter เพื่อตั้งค่า AI ทั้งหมดในคลิกเดียว หรือเชื่อมต่อผู้ให้บริการและโมเดลเองด้านล่าง",
-  "id": "Masukkan kunci OpenRouter untuk menyiapkan semua AI sekali klik, atau hubungkan penyedia dan model secara manual di bawah.",
-  "ar": "أدخل مفتاح OpenRouter لإعداد كل ميزات الذكاء الاصطناعي بنقرة واحدة، أو اربط المزوّدين والنماذج يدويًا أدناه."
- },
  "多数向量模型可用的近似计数": {
   "zh-Hant": "多數向量模型適用的近似計數",
   "en": "Approximate count that works for most embedding models",
@@ -1198,22 +1166,6 @@
   "th": "เพิ่ม {0} โมเดลแล้ว",
   "id": "{0} model ditambahkan",
   "ar": "تمت إضافة {0} نموذج"
- },
- "已配置": {
-  "zh-Hant": "已設定",
-  "en": "Configured",
-  "ja": "設定済み",
-  "ko": "설정됨",
-  "fr": "Configuré",
-  "de": "Eingerichtet",
-  "es": "Configurado",
-  "pt": "Configurado",
-  "ru": "Настроено",
-  "it": "Configurato",
-  "vi": "Đã cấu hình",
-  "th": "ตั้งค่าแล้ว",
-  "id": "Dikonfigurasi",
-  "ar": "تم الإعداد"
  },
  "已配置 · v{0}": {
   "zh-Hant": "已設定 · v{0}",
@@ -2559,22 +2511,6 @@
   "id": "Penyedia kustom",
   "ar": "مزوّد مخصص"
  },
- "获取 API 密钥": {
-  "zh-Hant": "取得 API 金鑰",
-  "en": "Get API key",
-  "ja": "APIキーを取得",
-  "ko": "API 키 받기",
-  "fr": "Obtenir une clé API",
-  "de": "API-Schlüssel erhalten",
-  "es": "Obtener clave API",
-  "pt": "Obter chave de API",
-  "ru": "Получить ключ API",
-  "it": "Ottieni chiave API",
-  "vi": "Lấy khóa API",
-  "th": "รับคีย์ API",
-  "id": "Dapatkan kunci API",
-  "ar": "الحصول على مفتاح API"
- },
  "视觉": {
   "zh-Hant": "視覺",
   "en": "Vision",
@@ -3039,38 +2975,6 @@
   "id": "Ekstraksi istilah dokumen pertama",
   "ar": "استخراج المصطلحات الأولي من المستندات"
  },
- "首次配置使用 DeepSeek Flash 作为默认文本模型。": {
-  "zh-Hant": "首次設定使用 DeepSeek Flash 作為預設文字模型。",
-  "en": "Initial setup uses DeepSeek Flash as the default text model.",
-  "ja": "初回設定では DeepSeek Flash が既定のテキストモデルになります。",
-  "ko": "초기 설정에서는 DeepSeek Flash를 기본 텍스트 모델로 사용합니다.",
-  "fr": "La configuration initiale utilise DeepSeek Flash comme modèle de texte par défaut.",
-  "de": "Bei der Ersteinrichtung wird DeepSeek Flash als Standardtextmodell verwendet.",
-  "es": "La configuración inicial usa DeepSeek Flash como modelo de texto predeterminado.",
-  "pt": "A configuração inicial usa DeepSeek Flash como modelo de texto padrão.",
-  "ru": "При первой настройке текстовой моделью по умолчанию станет DeepSeek Flash.",
-  "it": "La configurazione iniziale usa DeepSeek Flash come modello di testo predefinito.",
-  "vi": "Thiết lập ban đầu dùng DeepSeek Flash làm mô hình văn bản mặc định.",
-  "th": "การตั้งค่าครั้งแรกใช้ DeepSeek Flash เป็นโมเดลข้อความเริ่มต้น",
-  "id": "Penyiapan awal menggunakan DeepSeek Flash sebagai model teks bawaan.",
-  "ar": "يستخدم الإعداد الأولي DeepSeek Flash كنموذج النص الافتراضي."
- },
- "高级设置": {
-  "zh-Hant": "進階設定",
-  "en": "Advanced settings",
-  "ja": "詳細設定",
-  "ko": "고급 설정",
-  "fr": "Paramètres avancés",
-  "de": "Erweiterte Einstellungen",
-  "es": "Configuración avanzada",
-  "pt": "Configurações avançadas",
-  "ru": "Расширенные настройки",
-  "it": "Impostazioni avanzate",
-  "vi": "Cài đặt nâng cao",
-  "th": "การตั้งค่าขั้นสูง",
-  "id": "Pengaturan lanjutan",
-  "ar": "الإعدادات المتقدمة"
- },
  "默认文本模型": {
   "zh-Hant": "預設文字模型",
   "en": "Default text model",
@@ -3134,5 +3038,53 @@
   "th": "; ",
   "id": "; ",
   "ar": "؛ "
+ },
+ "接入供应方后，就能配置翻译和问答。": {
+  "zh-Hant": "接上供應商後即可設定翻譯與問答。",
+  "en": "Connect a provider to set up translation and Q&A.",
+  "ja": "プロバイダーを接続すると翻訳と質問応答を設定できます。",
+  "ko": "공급자를 연결하면 번역과 질의응답을 설정할 수 있습니다.",
+  "fr": "Connectez un fournisseur pour configurer la traduction et les questions-réponses.",
+  "de": "Verbinde einen Anbieter, um Übersetzung und Fragen einzurichten.",
+  "es": "Conecta un proveedor para configurar las traducciones y las preguntas y respuestas.",
+  "pt": "Conecte um provedor para configurar a tradução e as perguntas e respostas.",
+  "ru": "Подключите провайдера, чтобы настроить перевод и ответы на вопросы.",
+  "it": "Collega un fornitore per configurare traduzione e risposte.",
+  "vi": "Kết nối nhà cung cấp để thiết lập dịch và hỏi đáp.",
+  "th": "เชื่อมต่อผู้ให้บริการเพื่อตั้งค่าการแปลและถามตอบ",
+  "id": "Hubungkan penyedia untuk menyiapkan terjemahan dan tanya jawab.",
+  "ar": "اربط موفرًا لإعداد الترجمة والأسئلة والأجوبة."
+ },
+ "模型选择后立即生效。": {
+  "zh-Hant": "選擇模型後立即生效。",
+  "en": "Model selections take effect immediately.",
+  "ja": "モデルの変更はすぐに反映されます。",
+  "ko": "모델을 선택하면 즉시 적용됩니다.",
+  "fr": "Le choix du modèle prend effet immédiatement.",
+  "de": "Die Modellauswahl wird sofort wirksam.",
+  "es": "La selección del modelo se aplica de inmediato.",
+  "pt": "A seleção do modelo é aplicada imediatamente.",
+  "ru": "Выбор модели применяется сразу.",
+  "it": "La selezione del modello ha effetto immediato.",
+  "vi": "Lựa chọn mô hình có hiệu lực ngay.",
+  "th": "โมเดลที่เลือกจะมีผลทันที",
+  "id": "Pilihan model langsung berlaku.",
+  "ar": "يسري اختيار النموذج فورًا."
+ },
+ "添加文本模型后，就能为翻译和问答选择模型。": {
+  "zh-Hant": "新增文字模型後，即可為翻譯和問答選擇模型。",
+  "en": "Add a text model to assign it to translation and Q&A.",
+  "ja": "翻訳と質問応答で使うテキストモデルを追加します。",
+  "ko": "번역과 질의응답에 사용할 텍스트 모델을 추가하세요.",
+  "fr": "Ajoutez un modèle de texte pour l’attribuer à la traduction et aux questions-réponses.",
+  "de": "Füge ein Textmodell für Übersetzung und Fragen hinzu.",
+  "es": "Añade un modelo de texto para asignarlo a las traducciones y a las preguntas y respuestas.",
+  "pt": "Adicione um modelo de texto para usá-lo na tradução e nas perguntas e respostas.",
+  "ru": "Добавьте текстовую модель для перевода и ответов на вопросы.",
+  "it": "Aggiungi un modello di testo per usarlo per traduzione e risposte.",
+  "vi": "Thêm mô hình văn bản để dùng cho dịch và hỏi đáp.",
+  "th": "เพิ่มโมเดลข้อความเพื่อใช้ในการแปลและถามตอบ",
+  "id": "Tambahkan model teks untuk terjemahan dan tanya jawab.",
+  "ar": "أضف نموذجًا نصيًا لاستخدامه في الترجمة والأسئلة والأجوبة."
  }
 }

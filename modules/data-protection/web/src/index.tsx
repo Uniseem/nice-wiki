@@ -6,8 +6,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { Token } from '@astryxdesign/core/Token';
 import { Archive, ArrowDownToLine, Plus } from '@gravity-ui/icons';
 import {
-  api, ApiError, Details, EmptyBlock, ErrorBlock, fmtBytes, fmtDateTime, fmtRelative, LoadingBlock, Mono, newKey, Notice, notify, NumberInput, PageDialog, PageHeader, Panel, SwitchInput, TextInput,
-  useAction, useHasGrant, useLoad, t,
+  api, ApiError, Details, EmptyBlock, ErrorBlock, fmtBytes, fmtDateTime, fmtRelative, LoadingBlock, Mono, newKey, Notice, notify, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SwitchInput, TextInput,
+  useAction, useCursorPagination, useHasGrant, useLoad, usePageTab, useUnsavedChanges, t,
 } from '@ui';
 import { useEffect, useState } from 'react';
 import type { components } from './gen/api.gen';
@@ -28,22 +28,23 @@ const parse = (raw: string): Manifest => { try { return JSON.parse(raw) as Manif
 
 export default function BackupPage() {
   const isSuperadmin = useHasGrant('superadmin');
-  const [pages, setPages] = useState<string[]>(['']);
+  const [tab, setTab] = usePageTab('archives', ['archives', 'schedule', 'restore']);
+  const { cursor, hasPrevious, previous, next, reset } = useCursorPagination();
   const backups = useLoad(async (signal) => {
-    const page = await api<components['schemas']['ListBackupsResult']>(`/v1/backups?limit=20${pages[pages.length - 1] ? `&cursor=${encodeURIComponent(pages[pages.length - 1])}` : ''}`, { signal });
+    const page = await api<components['schemas']['ListBackupsResult']>(`/v1/backups?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { signal });
     const rows = await Promise.all(page.backupIds.map(async (backupId) => ({ ...await api<components['schemas']['ReadBackupResult']>(`/v1/backups/${encodeURIComponent(backupId)}`, { signal }), backupId })));
     return { rows, next: page.nextCursor };
-  }, [pages]);
+  }, [cursor]);
   const [creating, setCreating] = useState(false);
   const [downloading, setDownloading] = useState<Backup | null>(null);
 
   const rows = (backups.data?.rows ?? []).map((backup) => ({ ...backup, manifest: parse(backup.manifestJSON) }));
-  const waitingForRemote = rows.some(({ manifest }) => manifest.remoteStatus === 'pending');
+  const waiting = rows.some(({ state, manifest }) => state === 'requested' || state === 'running' || manifest.remoteStatus === 'pending');
   useEffect(() => {
-    if (!waitingForRemote) return;
+    if (tab !== 'archives' || !waiting) return;
     const timer = window.setInterval(backups.reload, 3000);
     return () => window.clearInterval(timer);
-  }, [backups.reload, waitingForRemote]);
+  }, [backups.reload, tab, waiting]);
   const columns: TableColumn<(typeof rows)[number]>[] = [
     { key: 'createdAt', header: t('备份'), renderCell: ({ backupId, manifest }) => (
       <VStack gap={1}>
@@ -73,50 +74,60 @@ export default function BackupPage() {
     ) },
   ];
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title={t('备份与恢复')}
-        description={t('完整备份包含全部服务的数据，备份期间站点照常运行。各服务的数据库依次快照，相隔很短但不是同一时点，备份进行中的保存或发布可能只有一部分进备份；迁移服务器等需要严格一致时，在部署目录运行 deploy/backup.sh 停机备份。')}
-        actions={<Button label={t('创建备份')} variant="primary" onClick={() => setCreating(true)} icon={<Plus />} />}
-      />
-      <div className="grid gap-6 xl:grid-cols-3">
-        <Schedule />
-        <Panel className="xl:col-span-2" title={t('如何恢复')} description={t('恢复会替换全站数据，需要在服务器上停服务后进行，目前不能在后台直接恢复。')}>
-          <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm leading-6 text-foreground">
-            <li>{t('下载备份，放到服务器上。')}</li>
-            <li><Mono>nice-wiki --restore-archive backup.tar.gz --data-dir restored-wiki</Mono></li>
-            <li>{t('在部署目录运行')} <Mono>{`deploy/restore-archive.sh <${t('备份文件的绝对路径')}>`}</Mono>{t('。')}</li>
-            <li>{t('加密备份（.enc）会先提示输入口令，也可以设环境变量')} <Mono>NW_BACKUP_PASSPHRASE</Mono> {t('免交互。')}</li>
-            <li>{t('脚本会校验归档、停服务、逐个数据卷替换并重新启动；含密钥的备份把密钥解到')} <Mono>deploy/secrets-restored</Mono>{t('，确认后再覆盖')} <Mono>deploy/secrets</Mono>{t('。')}</li>
-            <li>{t('恢复完成后用备份里的账号重新登录。')}</li>
-          </ol>
-        </Panel>
-      </div>
-      <Panel title={t('备份列表')} actions={<Button label={t('刷新')} size="sm" variant="ghost" onClick={backups.reload} />}>
-        {backups.error && !backups.data ? <ErrorBlock error={backups.error} onRetry={backups.reload} /> : !backups.data ? <LoadingBlock lines={4} /> : !backups.data.rows.length ? (
-          <EmptyBlock icon={<Archive />} title={t('还没有备份')} description={t('点右上角“创建备份”，或开启每日自动备份。')} />
-        ) : (
-          <Table aria-label={t('备份')} idKey="backupId" data={rows} columns={columns} hasHover />
-        )}
-        {backups.data && (pages.length > 1 || backups.data.next) && (
-          <div className="flex justify-center gap-3">
-            <Button label={t('上一页')} isDisabled={pages.length <= 1} size="sm" variant="ghost" onClick={() => setPages(pages.slice(0, -1))} />
-            <Button label={t('下一页')} isDisabled={!backups.data.next} size="sm" variant="ghost" onClick={() => setPages([...pages, backups.data!.next])} />
-          </div>
-        )}
-      </Panel>
-      {creating && <CreateDialog isSuperadmin={isSuperadmin} onClose={() => setCreating(false)} onCreated={() => { setCreating(false); setPages(['']); backups.reload(); }} />}
+    <VStack gap={6}>
+      <PageHeader title={t('备份与恢复')} actions={tab === 'archives' && (
+        <Button label={t('创建备份')} variant="primary" onClick={() => setCreating(true)} icon={<Plus />} />
+      )} />
+      <PageTabs label={t('备份与恢复')} value={tab} onChange={setTab} tabs={[
+        { id: 'archives', label: t('备份列表'), content: (
+          <VStack gap={4}>
+            {backups.error ? <ErrorBlock error={backups.error} onRetry={backups.reload} /> : !backups.data ? <LoadingBlock lines={4} /> : (
+              <Table aria-label={t('备份')} idKey="backupId" data={rows} columns={columns} hasHover
+                emptyState={<EmptyBlock icon={<Archive />} title={t('还没有备份')} />} />
+            )}
+            {(hasPrevious || backups.data?.next || rows.length > 0) && <HStack gap={2} hAlign="end" wrap="wrap">
+              <Button label={t('刷新')} size="sm" variant="ghost" isLoading={backups.loading} onClick={backups.reload} />
+              {hasPrevious && <Button label={t('上一页')} isDisabled={backups.loading} size="sm" onClick={previous} />}
+              {backups.data?.next && <Button label={t('下一页')} isDisabled={backups.loading} size="sm" onClick={() => next(backups.data?.next)} />}
+            </HStack>}
+          </VStack>
+        ) },
+        { id: 'schedule', label: t('每日自动备份'), content: <Schedule /> },
+        { id: 'restore', label: t('如何恢复'), content: <RestoreGuide onArchives={() => setTab('archives')} /> },
+      ]} />
+      {creating && <CreateDialog isSuperadmin={isSuperadmin} onClose={() => setCreating(false)} onCreated={() => { setCreating(false); reset(); backups.reload(); }} />}
       {downloading && <DownloadDialog backup={downloading} onClose={() => setDownloading(null)} />}
-    </div>
+    </VStack>
+  );
+}
+
+function RestoreGuide({ onArchives }: { onArchives: () => void }) {
+  return (
+    <VStack gap={5}>
+      <HStack align="center" gap={3} wrap="wrap">
+        <Button label={t('备份列表')} size="sm" variant="secondary" onClick={onArchives} />
+      </HStack>
+      <Panel title={t('单文件部署')} description={t('将备份恢复到一个新目录，再以该目录启动 Wiki。')}>
+        <Mono>nice-wiki --restore-archive backup.tar.gz --data-dir restored-wiki</Mono>
+      </Panel>
+      <Panel title={t('分服务部署')}>
+        <Mono>{`deploy/restore-archive.sh <${t('备份文件的绝对路径')}>`}</Mono>
+        <Text color="secondary">{t('脚本会校验归档、停服务、逐个数据卷替换并重新启动；含密钥的备份把密钥解到')} <Mono>deploy/secrets-restored</Mono>{t('，确认后再覆盖')} <Mono>deploy/secrets</Mono>{t('。')}</Text>
+      </Panel>
+      <Text color="secondary">{t('加密备份（.enc）会先提示输入口令，也可以设环境变量')} <Mono>NW_BACKUP_PASSPHRASE</Mono> {t('免交互。')}</Text>
+      <Text color="secondary">{t('恢复完成后用备份里的账号重新登录。')}</Text>
+    </VStack>
   );
 }
 
 function Schedule() {
-  const settings = useLoad((signal) => api<components['schemas']['ReadProtectionSettingsResult']>('/v1/settings', { signal }).catch(() => ({} as components['schemas']['ReadProtectionSettingsResult'])), []);
+  const settings = useLoad((signal) => api<components['schemas']['ReadProtectionSettingsResult']>('/v1/settings', { signal }), []);
   const [keepCount, setKeepCount] = useState<number | null>(null);
   const { busy, run } = useAction();
   const schedule = settings.data?.schedule;
   const value = keepCount ?? schedule?.keepCount ?? 7;
+  const dirty = keepCount !== null && keepCount !== (schedule?.keepCount ?? 7);
+  useUnsavedChanges(dirty, busy);
   // 保留份数为 0 表示关闭；已有备份保留。
   const save = (keep: number, message: string) => run(async () => {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -124,14 +135,17 @@ function Schedule() {
     setKeepCount(null);
     settings.reload();
   }, message);
+  if (settings.error) return <ErrorBlock error={settings.error} onRetry={settings.reload} />;
+  if (!settings.data) return <LoadingBlock lines={4} />;
   return (
-    <Panel title={t('每日自动备份')} description={t('每天 03:00（按浏览器所在时区）自动创建一份，超出份数的旧备份会被清理。')}>
+    <Panel className="max-w-2xl" title={t('每日自动备份')} description={t('每天 03:00（按浏览器所在时区）自动创建一份，超出份数的旧备份会被清理。')}>
       {schedule ? <Token label={t('已开启 · {0} · 保留 {1} 份', schedule.timezone, schedule.keepCount)} color="green" /> : <Token label={t('未开启')} />}
-      <NumberInput label={t('保留份数')} maxValue={60} minValue={1} value={value} onChange={setKeepCount} />
-      <div className="flex flex-wrap gap-2">
-        <Button label={schedule ? t('更新设置') : t('开启自动备份')} variant="secondary" onClick={() => save(value, schedule ? t('自动备份设置已更新') : t('已开启每日自动备份'))} isLoading={busy} />
-        {schedule && <Button label={t('关闭自动备份')} isDisabled={busy} variant="ghost" onClick={() => save(0, t('已关闭每日自动备份，已有备份保留'))} />}
-      </div>
+      <NumberInput label={t('保留份数')} isDisabled={busy || settings.loading} maxValue={60} minValue={1} value={value} onChange={setKeepCount} />
+      <HStack gap={2} wrap="wrap">
+        {schedule && <Button label={t('关闭自动备份')} isDisabled={busy || settings.loading} variant="ghost" onClick={() => save(0, t('已关闭每日自动备份，已有备份保留'))} />}
+        <Button label={schedule ? t('更新设置') : t('开启自动备份')} variant="primary" isDisabled={settings.loading || (!!schedule && !dirty)}
+          onClick={() => save(value, schedule ? t('自动备份设置已更新') : t('已开启每日自动备份'))} isLoading={busy} />
+      </HStack>
     </Panel>
   );
 }
@@ -142,7 +156,7 @@ function CreateDialog({ isSuperadmin, onClose, onCreated }: { isSuperadmin: bool
   const [operationId] = useState(newKey);
   const create = async () => {
     const result = await run(() => api<components['schemas']['CreateBackupResult']>('/v1/backups', { method: 'POST', body: { includeSecrets: isSuperadmin && includeSecrets }, idempotencyKey: operationId }));
-    if (result) { notify.success(t('备份已受理'), t('完整就绪后才能下载，稍后刷新列表查看。')); onCreated(); }
+    if (result) { notify.success(t('备份已受理')); onCreated(); }
   };
   return (
     <PageDialog title={t('创建完整备份')} onClose={() => { if (!busy) onClose(); }} isForm>

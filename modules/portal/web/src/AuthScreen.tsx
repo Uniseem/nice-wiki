@@ -71,9 +71,9 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
   const submit = () => run(async () => {
     if (step === 'register') {
       if (password !== confirmation) throw new Error(t('两次输入的口令不一致'));
-      await afterLogin(await api<SessionReply>('/v1/registration', { method: 'POST', body: { accountName, password, passwordConfirmation: confirmation } }));
+      await afterLogin(await api<SessionReply>('/v1/registration', { method: 'POST', body: { accountName: accountName.trim(), password, passwordConfirmation: confirmation } }));
     } else if (step === 'login') {
-      const body = { accountName, password, deviceLabel: deviceLabel() };
+      const body = { accountName: accountName.trim(), password, deviceLabel: deviceLabel() };
       try {
         await afterLogin(await api<SessionReply>('/v1/sessions', { method: 'POST', body }));
       } catch (problem) {
@@ -95,7 +95,7 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
     login: t('登录后台'), site: t('初始化站点'),
   };
   const submitLabel = step === 'register' ? t('创建并继续') : step === 'login' ? t('登录') : t('完成初始化');
-  const canSubmit = step === 'site' ? Boolean(siteName.trim()) : Boolean(accountName.trim() && password && (step !== 'register' || confirmation === password));
+  const canSubmit = step === 'site' ? Boolean(siteName.trim()) : Boolean(accountName.trim() && password && (step !== 'register' || (password.length >= 8 && confirmation === password)));
 
   return (
     <Center role="main" axis="both" minHeight="100dvh" padding={6}>
@@ -112,7 +112,7 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
             <VStack gap={4}>
               <Heading level={2} accessibilityLevel={1}>{heading[step]}</Heading>
               <form onSubmit={(event) => { event.preventDefault(); if (canSubmit && !busy) void submit(); }}>
-                <VStack gap={3}>
+                <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
                   {step === 'site' ? (
                     <>
                       <TextInput hasAutoFocus isRequired label={t('站点名称')} placeholder={t('例如：产品文档')} value={siteName} onChange={(value) => setSiteName(value.slice(0, 120))} />
@@ -124,16 +124,16 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
                     </>
                   ) : (
                     <>
-                      <TextInput isRequired autoComplete="username" label={t('账号名')} value={accountName} onChange={setAccountName} />
+                      <TextInput hasAutoFocus isRequired autoComplete="username" label={t('账号名')} value={accountName} onChange={setAccountName} />
                       <TextInput isRequired autoComplete={step === 'register' ? 'new-password' : 'current-password'} label={t('口令')} type="password" value={password} onChange={setPassword}
-                        description={step === 'register' ? t('至少 8 位，建议使用密码管理器生成。') : undefined} />
+                        description={step === 'register' ? t('至少 8 位。') : undefined} />
                       {step === 'register' && <TextInput isRequired autoComplete="new-password" label={t('确认口令')} type="password" value={confirmation}
                         onChange={setConfirmation} status={confirmation && confirmation !== password ? { type: 'error', message: t('两次输入的口令不一致') } : undefined} />}
                     </>
                   )}
                   {error && <Banner status="error" title={error} />}
                   <Button label={submitLabel} variant="primary" type="submit" width="100%" isLoading={busy} isDisabled={!canSubmit} />
-                </VStack>
+                </fieldset>
               </form>
             </VStack>
           )}

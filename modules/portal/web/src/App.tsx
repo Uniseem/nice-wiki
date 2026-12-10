@@ -1,5 +1,5 @@
 import { I18nProvider, RouterProvider, Toast } from '@heroui/react';
-import { adminLanguage, api, ApiError, CenteredSpinner, currentGrants, currentSessionId, DialogHost, errorText, findSiteLanguage, navigate, newKey, notify, onUnauthorized, refresh, storeSession, t } from '@ui';
+import { adminLanguage, api, ApiError, CenteredSpinner, confirmLeave, currentGrants, currentSessionId, DialogHost, errorText, findSiteLanguage, navigate, newKey, notify, onUnauthorized, refresh, replacePath, storeSession, t } from '@ui';
 import { useCallback, useEffect, useState } from 'react';
 import { AdminLayout } from './AdminLayout';
 import { AuthScreen } from './AuthScreen';
@@ -64,6 +64,7 @@ export function App() {
   useEffect(() => onUnauthorized(() => setPhase({ kind: 'auth' })), []);
 
   const signOut = useCallback(async () => {
+    if (!(await confirmLeave())) return;
     const id = currentSessionId();
     if (id) {
       try { await api(`/v1/sessions/${id}`, { method: 'DELETE', body: {} }); } catch (problem) {
@@ -76,7 +77,7 @@ export function App() {
     }
     storeSession(null);
     setPhase({ kind: 'auth' });
-    navigate('/admin/login', true);
+    replacePath('/admin/login');
   }, []);
 
   return (

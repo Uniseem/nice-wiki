@@ -7,7 +7,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { ArrowDown, ArrowUp, Key as KeyIcon, Plus, Thunderbolt, Xmark } from '@gravity-ui/icons';
 import { Form } from '@heroui/react';
 import {
-  api, askText, CheckGroupInput, ErrorBlock, FormGrid, LoadingBlock, Mono, newKey, Notice, notify, NumberInput, PageDialog, PageHeader, PageTabs, SelectInput, TextInput, useAction, useLoad, t,
+  api, askText, CheckGroupInput, EmptyBlock, ErrorBlock, FormGrid, LoadingBlock, Mono, newKey, notify, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, TextInput, useAction, useLoad, usePageTab, t,
 } from '@ui';
 import { useState, type ReactNode } from 'react';
 import { AddModelsDialog, ConnectProviderDialog, protocolLabels } from './connect';
@@ -61,7 +61,7 @@ async function assignTask(catalog: Catalog, [taskId, tier]: [string, string, str
   } });
 }
 
-function TextModelSettings({ catalog, loading, onChanged }: { catalog: Catalog; loading: boolean; onChanged: () => void }) {
+function TextModelSettings({ catalog, loading, onChanged, setup }: { catalog: Catalog; loading: boolean; onChanged: () => void; setup: ReactNode }) {
   const { busy, run } = useAction();
   const options = catalog.models.filter((model) => model.enabled && model.capabilities.includes('chat') && catalog.providers.some((provider) => provider.providerId === model.providerId && provider.enabled && provider.credentialConfigured))
     .map((model) => ({
@@ -69,7 +69,7 @@ function TextModelSettings({ catalog, loading, onChanged }: { catalog: Catalog; 
       label: model.providerModelVersion,
       description: catalog.providers.find((provider) => provider.providerId === model.providerId)?.displayName,
     })).sort((a, b) => (a.description ?? '').localeCompare(b.description ?? '') || a.label.localeCompare(b.label));
-  if (!options.length) return null;
+  if (!options.length) return setup;
   const profileSets = sharedTextProfiles.map(([costClass, tier]) => catalog.profiles.filter((profile) => profile.costClass === costClass && profile.tier === tier));
   const primaryModels = new Set(profileSets.flatMap((profiles) => profiles.length ? profiles.map((profile) => profile.orderedModelIds[0]) : [undefined]));
   const defaultModel = primaryModels.size === 1 ? [...primaryModels][0] ?? '' : '';
@@ -103,9 +103,8 @@ function TextModelSettings({ catalog, loading, onChanged }: { catalog: Catalog; 
     }
   });
 
-  return <section className="rounded-2xl border border-border bg-surface p-6">
-    <h2 className="text-lg font-semibold">{t('文本模型')}</h2>
-    <div className="mt-4 grid gap-5 sm:grid-cols-2">
+  return <Panel description={t('模型选择后立即生效。')}>
+    <FormGrid>
       <SelectInput searchable className="sm:col-span-2" label={t('默认文本模型')} description={t('翻译和问答默认共用这个模型。')} isDisabled={busy || loading} options={options} value={defaultModel} onChange={(value) => void setDefault(value)} />
       {modelGroups.map(({ label, detail, ids }) => {
         const overrides = new Set(ids.map((id) => catalog.taskAssignments.find((item) => item.taskId === id)?.overrideModelId ?? inherit));
@@ -115,47 +114,13 @@ function TextModelSettings({ catalog, loading, onChanged }: { catalog: Catalog; 
             for (const task of tasks.filter(([id]) => ids.includes(id))) await assignTask(catalog, task, next === inherit ? undefined : next);
           })} />;
       })}
-    </div>
-  </section>;
+    </FormGrid>
+  </Panel>;
 }
 
 export default function ModelsPage() {
-  const [advanced, setAdvanced] = useState(false);
-  if (advanced) return <AdvancedModelsPage onBack={() => setAdvanced(false)} />;
-  return <ModelSettingsPage onAdvanced={() => setAdvanced(true)} />;
-}
-
-function ModelSettingsPage({ onAdvanced }: { onAdvanced: () => void }) {
   const catalog = useLoad((signal) => api<Catalog>('/v1/admin/catalog', { signal }), []);
-  const [dialog, setDialog] = useState<'quick' | 'provider' | 'models' | 'manual-model' | null>(null);
-  const [modelsProvider, setModelsProvider] = useState<string>();
-  if (catalog.error && !catalog.data) return <ErrorBlock error={catalog.error} onRetry={catalog.reload} />;
-  if (!catalog.data) return <LoadingBlock lines={4} />;
-  const provider = catalog.data.providers.find((item) => item.providerId === 'openrouter');
-  const ready = !!provider?.enabled && provider.credentialConfigured;
-  return <div className="flex flex-col gap-6">
-    <PageHeader title={t('模型接入')} description={t('使用 OpenRouter 一键配置翻译和问答。')} actions={
-      <HStack wrap="wrap" gap={2}>
-        <Button label={t('高级设置')} variant="secondary" onClick={onAdvanced} />
-        <Button label={t('接入供应方')} variant="primary" icon={<Plus />} onClick={() => setDialog('provider')} />
-      </HStack>
-    } />
-    <section className="rounded-2xl border border-border bg-surface p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">OpenRouter</h2><p className="mt-2 text-sm text-muted">{t('首次配置使用 DeepSeek Flash 作为默认文本模型。')}</p></div><Token label={ready ? t('已配置') : t('未配置')} color={ready ? "green" : "default"} /></div>
-      <div className="mt-6 flex flex-wrap items-center gap-3"><Button label={t('OpenRouter 一键配置')} variant="primary" onClick={() => setDialog('quick')} icon={<Thunderbolt />} />{catalog.data.providers.some((item) => item.credentialConfigured) && <Button label={t('添加模型')} variant="secondary" onClick={() => { setModelsProvider(undefined); setDialog('models'); }} icon={<Plus />} />}<a className="text-sm text-accent hover:underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">{t('获取 API 密钥')}</a></div>
-    </section>
-    <TextModelSettings catalog={catalog.data} loading={catalog.loading} onChanged={catalog.reload} />
-    {dialog === 'quick' && <OpenRouterSetupDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); catalog.reload(); }} />}
-    {dialog === 'provider' && <ConnectProviderDialog existing={catalog.data.providers} onClose={() => { setDialog(null); catalog.reload(); }}
-      onConnected={(providerId) => { catalog.reload(); setModelsProvider(providerId); setDialog('models'); }} />}
-    {dialog === 'models' && <AddModelsDialog initialProviderId={modelsProvider} providers={catalog.data.providers} models={catalog.data.models} onChanged={catalog.reload} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); }} onManual={() => setDialog('manual-model')} />}
-    {dialog === 'manual-model' && <ModelDialog providers={catalog.data.providers} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); }} />}
-  </div>;
-}
-
-function AdvancedModelsPage({ onBack }: { onBack: () => void }) {
-  const catalog = useLoad((signal) => api<Catalog>('/v1/admin/catalog', { signal }), []);
-  const [tab, setTab] = useState('providers');
+  const [tab, setTab] = usePageTab('text', ['text', 'providers', 'models', 'profiles', 'tasks']);
   const [dialog, setDialog] = useState<'quick' | 'provider' | 'models' | 'manual-model' | Profile | 'profile' | null>(null);
   const [modelsProvider, setModelsProvider] = useState<string | undefined>();
   const [providerSettings, setProviderSettings] = useState<Provider | null>(null);
@@ -188,33 +153,35 @@ function AdvancedModelsPage({ onBack }: { onBack: () => void }) {
   }, model.enabled ? t('模型已停用，档位里不会再选它') : t('模型已启用'));
 
   const assign = (task: [string, string, string], modelId: string) => run(async () => {
-    await assignTask(catalog.data!, task, modelId || undefined);
-    catalog.reload();
+    try { await assignTask(catalog.data!, task, modelId || undefined); }
+    finally { catalog.reload(); }
   }, t('任务分配已保存'));
 
   if (catalog.error && !catalog.data) return <ErrorBlock error={catalog.error} onRetry={catalog.reload} />;
   const c = catalog.data;
   const modelName = (id: string) => c?.models.find((model) => model.modelId === id)?.providerModelVersion ?? id;
-  const ready = !!c && c.providers.some((provider) => provider.credentialConfigured) && c.models.length > 0 && c.taskAssignments.length >= tasks.length;
+  const hasProvider = c?.providers.some((provider) => provider.enabled && provider.credentialConfigured);
+  const setup = <EmptyBlock title={t('还没配好模型')} description={hasProvider
+    ? t('添加文本模型后，就能为翻译和问答选择模型。')
+    : t('接入供应方后，就能配置翻译和问答。')}
+    action={hasProvider ? <Button label={t('添加模型')} variant="primary" icon={<Plus />}
+      onClick={() => { setModelsProvider(undefined); setDialog('models'); }} />
+      : <HStack gap={2} hAlign="center" wrap="wrap">
+        <Button label={t('OpenRouter 一键配置')} variant="primary" onClick={() => setDialog('quick')} icon={<Thunderbolt />} />
+        <Button label={t('接入供应方')} variant="secondary" onClick={() => setDialog('provider')} />
+      </HStack>} />;
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title={t('高级设置')}
-        actions={<Button label={t('文本模型')} variant="secondary" onClick={onBack} />}
-      />
+    <VStack gap={6}>
+      <PageHeader title={t('模型接入')} />
       {!c ? <LoadingBlock lines={6} /> : (
-        <>
-          {!ready && (
-            <Notice status="accent" title={t('还没配好模型')}>
-              <span className="flex flex-wrap items-center gap-2">{t('填入 OpenRouter 密钥即可一键配好全部 AI；也可以在下面手动接入供应方和模型。')}
-                <Button label={t('OpenRouter 一键配置')} size="sm" variant="primary" onClick={() => setDialog('quick')} icon={<Thunderbolt />} />
-              </span>
-            </Notice>
-          )}
           <PageTabs label={t('模型配置')} value={tab} onChange={setTab} tabs={[
+            { id: 'text', label: t('文本模型'), content: <TextModelSettings catalog={c} loading={catalog.loading} onChanged={catalog.reload} setup={setup} /> },
             { id: 'providers', label: t('供应方'), endContent: <Badge label={c.providers.length} />, content: (
-              <Section action={<Button label={t('接入供应方')} variant="secondary" onClick={() => setDialog('provider')} icon={<Plus />} />} hint={t('从 models.dev 目录里选供应方，只需填密钥；同一个供应方的对话和向量模型共用一个接入。')}>
+              <Section action={<HStack gap={2} wrap="wrap">
+                <Button label={t('OpenRouter 一键配置')} variant="ghost" onClick={() => setDialog('quick')} icon={<Thunderbolt />} />
+                <Button label={t('接入供应方')} variant="primary" onClick={() => setDialog('provider')} icon={<Plus />} />
+              </HStack>} hint={t('从 models.dev 目录里选供应方，只需填密钥；同一个供应方的对话和向量模型共用一个接入。')}>
                 <DataTable label={t('供应方')} columns={[t('名称'), t('协议'), t('地址'), t('密钥'), t('并发'), t('状态'), '']} empty={t('还没有供应方。先添加一个，再设置密钥。')} rows={c.providers.map((provider) => [
                   provider.providerId,
                   <span><span className="block font-medium">{provider.displayName}</span><Mono>{provider.providerId}</Mono></span>,
@@ -267,37 +234,36 @@ function AdvancedModelsPage({ onBack }: { onBack: () => void }) {
                     task[0],
                     <span><span className="block">{task[2]}</span><Mono>{task[0]}</Mono></span>,
                     <Token label={tiers[task[1]]} />,
-                    <SelectInput aria-label={t('{0}指定模型', task[2])} className="w-56" isDisabled={busy} options={[{ value: '__tier', label: t('按档位') }, ...eligible.map((model) => ({ value: model.modelId, label: model.providerModelVersion }))]} value={current?.overrideModelId ?? '__tier'} onChange={(value) => void assign(task, value === '__tier' ? '' : value)} variant="primary" />,
+                    <SelectInput aria-label={t('{0}指定模型', task[2])} className="w-56" isDisabled={busy || catalog.loading} options={[{ value: '__tier', label: t('按档位') }, ...eligible.map((model) => ({ value: model.modelId, label: model.providerModelVersion }))]} value={current?.overrideModelId ?? '__tier'} onChange={(value) => void assign(task, value === '__tier' ? '' : value)} variant="primary" />,
                     current ? <Token label={t('已分配')} color="green" /> : <Token label={t('未分配')} color="orange" />,
                   ];
                 })} />
               </Section>
             ) },
           ]} />
-        </>
       )}
-      {dialog === 'quick' && <OpenRouterSetupDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); catalog.reload(); }} />}
+      {dialog === 'quick' && <OpenRouterSetupDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); catalog.reload(); setTab('text'); }} />}
       {providerSettings && <ProviderSettingsDialog provider={providerSettings} onClose={() => setProviderSettings(null)} onSaved={() => { setProviderSettings(null); catalog.reload(); }} />}
       {modelSettings && <ModelLimitsDialog model={modelSettings} onClose={() => setModelSettings(null)} onSaved={() => { setModelSettings(null); catalog.reload(); }} />}
-      {dialog === 'provider' && c && <ConnectProviderDialog existing={c.providers} onClose={() => { setDialog(null); catalog.reload(); }} onConnected={(providerId) => { catalog.reload(); setModelsProvider(providerId); setDialog('models'); }} />}
-      {dialog === 'models' && c && <AddModelsDialog initialProviderId={modelsProvider} models={c.models} providers={c.providers} onChanged={catalog.reload} onClose={() => setDialog(null)} onManual={() => setDialog('manual-model')} onSaved={() => { setDialog(null); catalog.reload(); setTab('models'); }} />}
-      {dialog === 'manual-model' && c && <ModelDialog providers={c.providers} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); setTab('models'); }} />}
+      {dialog === 'provider' && c && <ConnectProviderDialog existing={c.providers} onClose={() => setDialog(null)} onConnected={(providerId) => { catalog.reload(); setModelsProvider(providerId); setDialog('models'); }} />}
+      {dialog === 'models' && c && <AddModelsDialog initialProviderId={modelsProvider} models={c.models} providers={c.providers} onChanged={catalog.reload} onClose={() => setDialog(null)} onManual={() => setDialog('manual-model')} onSaved={() => { setDialog(null); catalog.reload(); if (tab === 'providers') setTab('models'); }} />}
+      {dialog === 'manual-model' && c && <ModelDialog providers={c.providers} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); if (tab === 'providers') setTab('models'); }} />}
       {(dialog === 'profile' || (dialog && typeof dialog === 'object')) && c && (
         <ProfileDialog models={c.models} profile={typeof dialog === 'object' ? dialog : null} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); }} />
       )}
-    </div>
+    </VStack>
   );
 }
 
 function Section({ hint, action, children }: { hint: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-3xl text-sm text-muted">{hint}</p>
+    <VStack gap={4}>
+      <HStack align="center" hAlign="between" wrap="wrap" gap={3}>
+        <Text color="secondary" className="max-w-3xl">{hint}</Text>
         {action}
-      </div>
+      </HStack>
       {children}
-    </div>
+    </VStack>
   );
 }
 

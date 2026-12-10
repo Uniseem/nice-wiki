@@ -6,6 +6,7 @@ import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Table, type TableColumn } from '@astryxdesign/core/Table';
@@ -13,7 +14,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { File as FileIcon, ListUl, Picture, Square, TrashBin } from '@gravity-ui/icons';
-import { api, askText, assetURL, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, fmtDateTime, LoadingBlock, SelectInput, uploadAsset, useAction, useHasGrant, useLoad, type AssetRef, t } from '@ui';
+import { api, askText, assetURL, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, fmtDateTime, LoadingBlock, SelectInput, uploadAsset, useAction, useCursorPagination, useHasGrant, useLoad, type AssetRef, t } from '@ui';
 import { useState } from 'react';
 
 export type Asset = { ref: AssetRef; kind: string; originalName: string; fileName?: string; groupId?: string; createdAt: string; state: string };
@@ -38,7 +39,7 @@ export function LibraryBrowser({ onSelect, imagesOnly = false }: { onSelect?: (r
     try { return localStorage.getItem('nw.media.layout') === 'list' ? 'list' : 'grid'; }
     catch { return 'grid'; }
   });
-  const [cursor, setCursor] = useState('');
+  const { cursor, hasPrevious, previous, next, reset } = useCursorPagination();
   const [preview, setPreview] = useState<Asset | null>(null);
   const showToast = useToast();
   const { busy, run } = useAction();
@@ -49,9 +50,9 @@ export function LibraryBrowser({ onSelect, imagesOnly = false }: { onSelect?: (r
   if (cursor) query.set('cursor', cursor);
   const assets = useLoad((signal) => api<Page>(`/v1/assets?${query}`, { signal }), [kind, groupId, cursor]);
 
-  const selectGroup = (value: string) => { setGroupId(value); setCursor(''); };
-  const selectKind = (value: string) => { setKind(value); setCursor(''); };
-  const refresh = () => { setCursor(''); assets.reload(); groups.reload(); };
+  const selectGroup = (value: string) => { setGroupId(value); reset(); };
+  const selectKind = (value: string) => { setKind(value); reset(); };
+  const refresh = () => { reset(); assets.reload(); groups.reload(); };
   const chooseLayout = (value: string) => {
     setLayout(value);
     try { localStorage.setItem('nw.media.layout', value); } catch { /* 当前布局仍可使用 */ }
@@ -83,6 +84,8 @@ export function LibraryBrowser({ onSelect, imagesOnly = false }: { onSelect?: (r
     const uploadKind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'attachment';
     const ref = await uploadAsset(file, uploadKind);
     if (canManage && hasGroup) await api(`/v1/assets/${ref.assetId}/group`, { method: 'PUT', body: { assetId: ref.assetId, groupId } });
+    if (kind !== 'all' && kind !== uploadKind) setKind(uploadKind);
+    if (!canManage && hasGroup) setGroupId('all');
     refresh();
   }, t('上传完成'));
   const copy = (asset: Asset) => run(async () => {
@@ -126,9 +129,9 @@ export function LibraryBrowser({ onSelect, imagesOnly = false }: { onSelect?: (r
     ) },
     { key: 'size', header: t('大小'), renderCell: (asset) => fmtBytes(asset.ref.byteSize) },
     { key: 'createdAt', header: t('上传时间'), renderCell: (asset) => fmtDateTime(asset.createdAt) },
-    { key: 'actions', header: t('操作'), align: 'end', renderCell: (asset) => (
+    ...(onSelect ? [{ key: 'actions', header: t('操作'), align: 'end' as const, renderCell: (asset: Asset) => (
       <Button label={t('详情')} size="sm" variant="secondary" onClick={() => setPreview(asset)} />
-    ) },
+    ) }] : []),
   ];
 
   return (
@@ -138,8 +141,10 @@ export function LibraryBrowser({ onSelect, imagesOnly = false }: { onSelect?: (r
           <SelectInput label={t('分组')} options={groupFilters} value={groupId} onChange={selectGroup} className="w-44" />
           {!imagesOnly && <SelectInput label={t('类别')} value={kind} onChange={selectKind} className="w-36"
             options={[{ value: 'all', label: t('全部类别') }, { value: 'image', label: t('图片') }, { value: 'video', label: t('视频') }, { value: 'attachment', label: t('附件') }]} />}
-          {canManage && <Button label={t('新建分组')} variant="secondary" isDisabled={busy} onClick={() => void createGroup()} />}
-          {canManage && hasGroup && <Button label={t('删除分组')} variant="ghost" icon={<Icon icon={TrashBin} />} isDisabled={busy} onClick={() => void removeGroup()} />}
+          {canManage && !onSelect && <MoreMenu label={t('管理分组')} isDisabled={busy} items={[
+            { label: t('新建分组'), onClick: () => void createGroup() },
+            ...(hasGroup ? [{ label: t('删除分组'), icon: <Icon icon={TrashBin} />, variant: 'destructive' as const, onClick: () => void removeGroup() }] : []),
+          ]} />}
         </HStack>
         <HStack gap={2} align="center" wrap="wrap">
           <SegmentedControl label={t('资源列表')} value={layout} onChange={chooseLayout} size="md">
@@ -147,7 +152,7 @@ export function LibraryBrowser({ onSelect, imagesOnly = false }: { onSelect?: (r
             <SegmentedControlItem value="list" label={t('列表')} isLabelHidden icon={<Icon icon={ListUl} />} />
           </SegmentedControl>
           <Button label={t('刷新')} variant="secondary" isDisabled={assets.loading || busy} onClick={refresh} />
-          {canUpload && <FileButton isPending={busy} accept={imagesOnly ? 'image/png,image/jpeg,image/webp,image/gif,image/avif' : undefined}
+          {canUpload && <FileButton isPending={busy} variant="primary" accept={imagesOnly ? 'image/png,image/jpeg,image/webp,image/gif,image/avif' : undefined}
             onFile={(file) => void upload(file)}>{t('上传')}</FileButton>}
         </HStack>
       </HStack>
@@ -175,9 +180,9 @@ export function LibraryBrowser({ onSelect, imagesOnly = false }: { onSelect?: (r
           </Grid>
         ) : <Table aria-label={t('资源列表')} data={assets.data.assets} columns={columns} idKey={assetId} hasHover />}
       <HStack hAlign="end" gap={2}>
-        {cursor && <Button label={t('第一页')} variant="ghost" isDisabled={assets.loading} onClick={() => setCursor('')} />}
+        {hasPrevious && <Button label={t('上一页')} variant="secondary" isDisabled={assets.loading} onClick={previous} />}
         {assets.data?.pageInfo.nextCursor && assets.data.pageInfo.hasMore && (
-          <Button label={t('下一页')} variant="secondary" isDisabled={assets.loading} onClick={() => setCursor(assets.data?.pageInfo.nextCursor ?? '')} />
+          <Button label={t('下一页')} variant="secondary" isDisabled={assets.loading} onClick={() => next(assets.data?.pageInfo.nextCursor)} />
         )}
       </HStack>
       {preview && (

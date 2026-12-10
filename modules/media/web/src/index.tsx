@@ -8,7 +8,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Table, useTableSelection, useTableSelectionState, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Picture } from '@gravity-ui/icons';
-import { api, confirmAction, EmptyBlock, ErrorBlock, fmtBytes, fmtDateTime, LoadingBlock, Mono, navigate, Notice, PageHeader, PageTabs, Panel, SelectInput, useAction, useHasGrant, useLoad, type AssetRef, t } from '@ui';
+import { api, confirmAction, EmptyBlock, ErrorBlock, fmtBytes, fmtDateTime, LoadingBlock, Mono, navigate, Notice, PageHeader, PageTabs, Panel, SelectInput, useAction, useHasGrant, useLoad, usePageTab, type AssetRef, t } from '@ui';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { assetId, AssetThumbnail, LibraryBrowser, type Asset } from './LibraryBrowser';
 
@@ -28,11 +28,11 @@ const states = {
 const planStates: Record<string, string> = { proposed: t('待确认'), confirmed: t('等待删除'), waiting: t('等待删除') };
 
 export default function LibraryPage() {
-  const [tab, setTab] = useState('library');
+  const [tab, setTab] = usePageTab('library', ['library', 'cleanup']);
   const canManage = useHasGrant('media.manage');
   return (
     <>
-      <PageHeader title={t('资源库')} description={t('本地存储的图片、视频和附件，按分组管理、预览和分享。')} />
+      <PageHeader title={t('资源库')} />
       {canManage ? <PageTabs label={t('资源库')} value={tab} onChange={setTab} tabs={[
         { id: 'library', label: t('全部资源'), content: <LibraryBrowser /> },
         { id: 'cleanup', label: t('引用与清理'), content: <CleanupPage /> },
@@ -42,7 +42,7 @@ export default function LibraryPage() {
 }
 
 function CleanupPage() {
-  const [scope, setScope] = useState('all');
+  const [scope, setScope] = useState('unused');
   const [kind, setKind] = useState('all');
   const [revision, setRevision] = useState(0);
   const plans = useLoad((signal) => api<{ plans: Plan[] }>('/v1/cleanup-plans', { signal }).then((result) => result.plans), []);
@@ -53,7 +53,7 @@ function CleanupPage() {
       await api('/v1/cleanup-plans', { method: 'POST', body: { assets: assets.map((asset) => asset.ref) } });
       plans.reload();
       return true;
-    });
+    }, t('清理计划已生成，请检查后确认。'));
     return Boolean(done);
   };
 

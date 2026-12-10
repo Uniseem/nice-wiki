@@ -1,19 +1,19 @@
 import { Display, Key as KeyIcon } from '@gravity-ui/icons';
-import { Button, Chip, Form, Table } from '@heroui/react';
-import { api, ApiError, confirmAction, currentSessionId, Details, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, Notice, PageHeader, Panel, storeSession, TextInput, useAction, useGrants, useLoad, t } from '@ui';
-import { useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Icon } from '@astryxdesign/core/Icon';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Table, type TableColumn } from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { Token } from '@astryxdesign/core/Token';
+import { Form } from '@heroui/react';
+import { api, ApiError, confirmAction, currentSessionId, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, Notice, PageHeader, PageTabs, Panel, storeSession, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t } from '@ui';
+import { useEffect, useState } from 'react';
 import { useAccount } from './AdminLayout';
 
 type Session = { sessionId: string; issuedAt: string; absoluteExpiresAt: string; deviceLabel: string; restrictedToPasswordChange: boolean; revokedAt: string | null };
 
-const groupLabels: Record<string, string> = {
-  edit_documents: t('编辑文档'), publish_documents: t('发布与删除'), manage_translations: t('管理翻译'), manage_languages: t('管理语言'),
-  manage_resources: t('管理资源'), manage_qa: t('问答管理'), manage_ai: t('AI 与防滥用'), manage_memory: t('长期记忆'), manage_site: t('站点设置'), view_stats: t('查看统计'),
-};
-
 export default function Profile() {
   const account = useAccount();
-  const grants = useGrants();
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -22,6 +22,15 @@ export default function Profile() {
   const { busy, run } = useAction();
   // 还没改初始口令的会话不能读登录设备列表（服务端拒绝），改完口令后再加载。
   const restricted = account.mustChangePassword;
+  const [tab, setTab] = usePageTab(restricted ? 'password' : 'devices', restricted ? ['password'] : ['devices', 'password']);
+  useUnsavedChanges(tab === 'password' && !done && Boolean(oldPassword || newPassword || confirmation), busy);
+  useEffect(() => {
+    if (tab === 'password') return;
+    setOldPassword('');
+    setNewPassword('');
+    setConfirmation('');
+    setError('');
+  }, [tab]);
   const sessions = useLoad((signal) => restricted ? Promise.resolve([] as Session[]) : api<{ sessions: Session[] }>('/v1/sessions?limit=100', { signal }).then((result) => result.sessions), [restricted]);
 
   async function changePassword() {
@@ -67,79 +76,65 @@ export default function Profile() {
     sessions.reload();
   };
 
-  return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title={t('个人设置')} description={t('管理自己的口令和登录设备。')} />
-      {account.mustChangePassword && (
-        <Notice status="warning" title={t('请先修改初始口令')}>{t('这是超级管理员为你设置的初始口令，修改之后才能使用后台的其他功能。')}</Notice>
+  const columns: TableColumn<Session>[] = [
+    { key: 'device', header: t('设备'), renderCell: (session) => (
+      <HStack align="center" gap={2} wrap="wrap">
+        <Icon icon={Display} color="secondary" size="sm" />
+        <Text>{session.deviceLabel || t('未知设备')}</Text>
+        {session.sessionId === self && <Token label={t('当前')} color="blue" />}
+      </HStack>
+    ) },
+    { key: 'issued', header: t('登录时间'), renderCell: (session) => fmtRelative(session.issuedAt) },
+    { key: 'expires', header: t('有效期至'), renderCell: (session) => fmtDateTime(session.absoluteExpiresAt) },
+    { key: 'actions', header: t('操作'), align: 'end', renderCell: (session) => session.sessionId !== self && (
+      <Button label={t('退出该设备')} size="sm" variant="ghost" isDisabled={busy} onClick={() => void revoke(session)} />
+    ) },
+  ];
+  const canSave = oldPassword && newPassword.length >= 8 && confirmation === newPassword && oldPassword !== newPassword;
+  const passwordForm = (
+    <Panel className="max-w-lg" description={t('至少 8 位。修改后其他设备上的登录会失效。')}>
+      {done ? <Notice status="success" title={t('口令已修改')}>{t('正在重新进入后台…')}</Notice> : (
+        <Form onSubmit={(event) => { event.preventDefault(); if (canSave && !busy) void run(changePassword); }}>
+          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
+            <TextInput isRequired autoComplete="current-password" label={t('旧口令')} type="password" value={oldPassword} onChange={setOldPassword} />
+            <TextInput isRequired autoComplete="new-password" label={t('新口令')} minLength={8} type="password" value={newPassword} onChange={setNewPassword}
+              error={oldPassword && oldPassword === newPassword ? t('新口令不能与旧口令相同。') : null} />
+            <TextInput isRequired autoComplete="new-password" error={confirmation && confirmation !== newPassword ? t('两次输入的新口令不一致') : null}
+              label={t('确认新口令')} minLength={8} type="password" value={confirmation} onChange={setConfirmation} />
+            {error && <Notice status="danger">{error}</Notice>}
+            <HStack hAlign="end">
+              <Button label={t('修改口令')} variant="primary" icon={<Icon icon={KeyIcon} />} isDisabled={!canSave} isLoading={busy} type="submit" />
+            </HStack>
+          </fieldset>
+        </Form>
       )}
-      <div className="grid gap-6 xl:grid-cols-3">
-        <Panel className="xl:col-span-1" title={t('账号')}>
-          <Details items={[
-            [t('账号名'), account.accountName],
-            [t('身份'), account.isSuperadmin ? t('超级管理员') : t('子账号')],
-            [t('功能权限'), account.isSuperadmin ? t('全部') : (
-              <span className="flex flex-wrap gap-1">
-                {account.permissions.length ? account.permissions.map((key) => <Chip key={key} size="sm" variant="soft">{groupLabels[key] ?? key}</Chip>) : t('无')}
-              </span>
-            )],
-            [t('技术授权'), <span className="text-xs text-muted">{t('{0} 项', grants.length)}</span>],
-          ]} />
-        </Panel>
+    </Panel>
+  );
 
-        <Panel className="xl:col-span-2" title={t('修改口令')} description={t('至少 8 位。修改后其他设备上的登录会失效。')}>
-          {done ? (
-            <Notice status="success" title={t('口令已修改')}>{t('正在重新进入后台…')}</Notice>
-          ) : (
-            <Form className="flex max-w-md flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void run(changePassword); }}>
-              <TextInput isRequired autoComplete="current-password" label={t('旧口令')} type="password" value={oldPassword} onChange={setOldPassword} />
-              <TextInput isRequired autoComplete="new-password" label={t('新口令')} minLength={8} type="password" value={newPassword} onChange={setNewPassword} />
-              <TextInput isRequired autoComplete="new-password" error={confirmation && confirmation !== newPassword ? t('两次输入的新口令不一致') : null} label={t('确认新口令')} minLength={8} type="password" value={confirmation} onChange={setConfirmation} />
-              {error && <Notice status="danger">{error}</Notice>}
-              <div><Button isPending={busy} type="submit"><KeyIcon />{t('修改口令')}</Button></div>
-            </Form>
-          )}
-        </Panel>
-      </div>
-
-      <Panel
-        title={t('登录设备')}
-        description={t('当前仍有效的登录。看到不认识的设备时，立即让它退出并修改口令。')}
-        actions={others.length > 1 ? <Button isDisabled={busy} size="sm" variant="tertiary" onPress={revokeOthers}>{t('让其他设备全部退出')}</Button> : undefined}
-      >
-        {restricted ? <p className="text-sm text-muted">{t('修改初始口令后可以查看和管理登录设备。')}</p> : sessions.error ? <ErrorBlock error={sessions.error} onRetry={sessions.reload} /> : sessions.loading && !sessions.data ? <LoadingBlock lines={3} /> : (
-          <Table variant="secondary">
-            <Table.ScrollContainer>
-              <Table.Content aria-label={t('登录设备')} className="min-w-[560px]">
-                <Table.Header>
-                  <Table.Column isRowHeader>{t('设备')}</Table.Column>
-                  <Table.Column>{t('登录时间')}</Table.Column>
-                  <Table.Column>{t('有效期至')}</Table.Column>
-                  <Table.Column className="text-end">{t('操作')}</Table.Column>
-                </Table.Header>
-                <Table.Body renderEmptyState={() => <div className="py-6 text-center text-sm text-muted">{t('没有有效的登录。')}</div>}>
-                  {active.map((session) => (
-                    <Table.Row key={session.sessionId} id={session.sessionId}>
-                      <Table.Cell>
-                        <span className="flex items-center gap-2">
-                          <Display className="size-4 text-muted" />
-                          <span className="truncate">{session.deviceLabel || t('未知设备')}</span>
-                          {session.sessionId === self && <Chip color="accent" size="sm" variant="soft">{t('当前')}</Chip>}
-                        </span>
-                      </Table.Cell>
-                      <Table.Cell>{fmtRelative(session.issuedAt)}</Table.Cell>
-                      <Table.Cell>{fmtDateTime(session.absoluteExpiresAt)}</Table.Cell>
-                      <Table.Cell className="text-end">
-                        {session.sessionId !== self && <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => revoke(session)}>{t('退出')}</Button>}
-                      </Table.Cell>
-                    </Table.Row>
-                  ))}
-                </Table.Body>
-              </Table.Content>
-            </Table.ScrollContainer>
-          </Table>
-        )}
-      </Panel>
-    </div>
+  return (
+    <VStack gap={6}>
+      <PageHeader title={t('个人设置')} description={account.accountName} />
+      {restricted ? (
+        <>
+          <Notice status="warning" title={t('请先修改初始口令')} />
+          {passwordForm}
+        </>
+      ) : (
+        <PageTabs label={t('个人设置')} value={tab} onChange={setTab} tabs={[
+          { id: 'devices', label: t('登录设备'), content: (
+            <VStack gap={4}>
+              {others.length > 1 && <HStack hAlign="end">
+                <Button label={t('让其他设备全部退出')} size="sm" variant="secondary" isDisabled={busy} onClick={() => void revokeOthers()} />
+              </HStack>}
+              {sessions.error ? <ErrorBlock error={sessions.error} onRetry={sessions.reload} /> : !sessions.data ? <LoadingBlock lines={3} /> : (
+                <Table aria-label={t('登录设备')} data={active} columns={columns} idKey="sessionId" hasHover
+                  emptyState={<Text color="secondary">{t('没有有效的登录。')}</Text>} />
+              )}
+            </VStack>
+          ) },
+          { id: 'password', label: t('修改口令'), content: passwordForm },
+        ]} />
+      )}
+    </VStack>
   );
 }

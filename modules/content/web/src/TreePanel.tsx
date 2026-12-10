@@ -234,11 +234,10 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
                               {canEdit && <Dropdown.Item id="up" textValue={t('上移')}><ArrowUp className="size-4 text-muted" /><Label>{t('上移')}</Label></Dropdown.Item>}
                               {canEdit && <Dropdown.Item id="down" textValue={t('下移')}><ArrowDown className="size-4 text-muted" /><Label>{t('下移')}</Label></Dropdown.Item>}
                               {link ? <Dropdown.Item id="open" textValue={t('查看公开页')}><ArrowUpRightFromSquare className="size-4 text-muted" /><Label>{t('查看公开页')}</Label></Dropdown.Item> : null}
-                              {canPublish && <Dropdown.Item id="delete" variant="danger" textValue={t('删除')}><TrashBin className="size-4" /><Label>{t('删除')}</Label></Dropdown.Item>}
+                              {canPublish && <Dropdown.Item id="delete" variant="danger" textValue={t('移入回收站')}><TrashBin className="size-4" /><Label>{t('移入回收站')}</Label></Dropdown.Item>}
                             </Dropdown.Menu>
                           </Dropdown.Popover>
                         </Dropdown>
-                        {canEdit && <Button isIconOnly aria-label={t('新建子文档')} className="size-6 min-w-6" size="sm" variant="ghost" onPress={() => create(doc.documentId)}><Plus className="size-3.5" /></Button>}
                         </>)}
                       </span>
                     )}

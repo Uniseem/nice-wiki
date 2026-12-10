@@ -1,6 +1,8 @@
+import { Button as ActionButton } from '@astryxdesign/core/Button';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { ArrowsRotateRight, ClockArrowRotateLeft, ListCheck } from '@gravity-ui/icons';
-import { Button, Chip, Drawer, Form, Modal, ProgressBar, Table, Tabs } from '@heroui/react';
-import { api, apiClient, confirmAction, Details, EmptyBlock, ErrorBlock, findSiteLanguage, fmtDateTime, fmtRelative, LoadingBlock, Mono, newKey, notify, Notice, PageHeader, SelectInput, SwitchInput, TextInput, useAction, useLoad, t } from '@ui';
+import { Button, Chip, Drawer, Form, Modal, ProgressBar, Table } from '@heroui/react';
+import { api, apiClient, confirmAction, Details, EmptyBlock, ErrorBlock, findSiteLanguage, fmtDateTime, fmtRelative, LoadingBlock, Mono, newKey, notify, Notice, PageHeader, PageTabs, SelectInput, SwitchInput, TextInput, useAction, useCursorPagination, useLoad, usePageTab, t } from '@ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { components } from './gen/api.gen';
 import { ConfigureProgressAPI, ReconnectProgress, type ProgressEvent } from './progress';
@@ -29,63 +31,46 @@ const terminal = new Set(['succeeded', 'cancelled', 'dead-letter']);
 const stateChip = (state: string) => <Chip color={states[state]?.tone ?? 'default'} size="sm" variant="soft">{states[state]?.label ?? state}</Chip>;
 
 export default function JobsPage() {
-  const [tab, setTab] = useState('jobs');
+  const [tab, setTab] = usePageTab('jobs', ['jobs', 'deliveries', 'schedules']);
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title={t('任务队列')} description={t('后台任务、失败后进入死信的事件投递，以及定时调度。取消只记录意图，由任务所属服务确认安全终态。')} />
-      <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(String(key))}>
-        <Tabs.ListContainer className="mb-4">
-          <Tabs.List aria-label={t('任务')}>
-            <Tabs.Tab id="jobs">{t('任务')}<Tabs.Indicator /></Tabs.Tab>
-            <Tabs.Tab id="deliveries">{t('死信投递')}<Tabs.Indicator /></Tabs.Tab>
-            <Tabs.Tab id="schedules">{t('定时调度')}<Tabs.Indicator /></Tabs.Tab>
-          </Tabs.List>
-        </Tabs.ListContainer>
-        <Tabs.Panel id="jobs"><JobsTab /></Tabs.Panel>
-        <Tabs.Panel id="deliveries"><DeliveriesTab /></Tabs.Panel>
-        <Tabs.Panel id="schedules"><SchedulesTab /></Tabs.Panel>
-      </Tabs>
-    </div>
+    <VStack gap={6}>
+      <PageHeader title={t('任务队列')} />
+      <PageTabs label={t('任务')} value={tab} onChange={setTab} tabs={[
+        { id: 'jobs', label: t('任务'), content: <JobsTab /> },
+        { id: 'deliveries', label: t('死信投递'), content: <DeliveriesTab /> },
+        { id: 'schedules', label: t('定时调度'), content: <SchedulesTab /> },
+      ]} />
+    </VStack>
   );
 }
 
 function JobsTab() {
   const [state, setState] = useState('active');
   const [owner, setOwner] = useState('all');
-  const [jobs, setJobs] = useState<Job[] | null>(null);
-  const [cursor, setCursor] = useState('');
-  const [error, setError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(false);
+  const { cursor, hasPrevious, next, previous, reset } = useCursorPagination();
   const [selected, setSelected] = useState<Job | null>(null);
   const { busy, run } = useAction();
-
-  const load = async (more: boolean) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const query = new URLSearchParams({ state, limit: '50' });
-      if (owner !== 'all') query.set('owner', owner);
-      if (more && cursor) query.set('cursor', cursor);
-      const page = await api<components['schemas']['ListJobsResult']>(`/v1/jobs?${query}`);
-      setJobs((current) => more && current ? [...current, ...page.items] : page.items);
-      setCursor(page.pageInfo.hasMore ? page.pageInfo.nextCursor ?? '' : '');
-    } catch (problem) { setError(problem); } finally { setLoading(false); }
-  };
-  useEffect(() => { void load(false); }, [state, owner]); // 状态筛选变化时重新读取
+  const list = useLoad((signal) => {
+    const query = new URLSearchParams({ state, limit: '50' });
+    if (owner !== 'all') query.set('owner', owner);
+    if (cursor) query.set('cursor', cursor);
+    return api<components['schemas']['ListJobsResult']>(`/v1/jobs?${query}`, { signal });
+  }, [state, owner, cursor]);
+  const jobs = list.data?.items;
 
   const retry = (job: Job) => run(async () => {
     await api(`/v1/jobs/${encodeURIComponent(job.jobId)}:retry`, { method: 'POST', body: { jobId: job.jobId }, idempotencyKey: newKey() });
-    await load(false);
+    list.reload();
   }, t('任务已重新排队'));
 
   return (
-    <div className="flex flex-col gap-4">
-      <Form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); void load(false); }}>
-        <SelectInput className="w-40" label={t('状态')} options={[{ value: 'active', label: t('活动') }, { value: 'failed', label: t('失败') }, { value: 'dead-letter', label: t('死信') }, { value: 'all', label: t('全部') }]} value={state} onChange={setState} variant="primary" />
-        <SelectInput className="w-48" label={t('分类')} options={categories} value={owner} onChange={setOwner} variant="primary" />
-        <Button isPending={loading} type="submit" variant="secondary"><ArrowsRotateRight />{t('刷新')}</Button>
-      </Form>
-      {error ? <ErrorBlock error={error} onRetry={() => void load(false)} /> : !jobs ? <LoadingBlock lines={5} /> : !jobs.length ? (
+    <VStack gap={4}>
+      <HStack align="end" wrap="wrap" gap={3}>
+        <SelectInput className="w-40" label={t('状态')} options={[{ value: 'active', label: t('活动') }, { value: 'failed', label: t('失败') }, { value: 'dead-letter', label: t('死信') }, { value: 'all', label: t('全部') }]} value={state} onChange={(value) => { setState(value); reset(); }} variant="primary" />
+        <SelectInput className="w-48" label={t('分类')} options={categories} value={owner} onChange={(value) => { setOwner(value); reset(); }} variant="primary" />
+        <ActionButton label={t('刷新')} isLoading={list.loading} variant="secondary" icon={<ArrowsRotateRight />} onClick={list.reload} />
+      </HStack>
+      {list.error ? <ErrorBlock error={list.error} onRetry={list.reload} /> : !jobs || list.loading ? <LoadingBlock lines={5} /> : !jobs.length ? (
         <EmptyBlock icon={<ListCheck />} title={t('当前筛选下没有任务')} />
       ) : (
         <Table>
@@ -132,9 +117,12 @@ function JobsTab() {
           </Table.ScrollContainer>
         </Table>
       )}
-      {cursor && <div className="flex justify-center"><Button isPending={loading} variant="secondary" onPress={() => void load(true)}>{t('加载更多')}</Button></div>}
-      {selected && <JobDrawer job={selected} onClose={() => setSelected(null)} onChanged={() => void load(false)} />}
-    </div>
+      {(hasPrevious || list.data?.pageInfo.hasMore) && <HStack hAlign="end" gap={2}>
+        {hasPrevious && <ActionButton label={t('上一页')} size="sm" isDisabled={list.loading} onClick={previous} />}
+        {list.data?.pageInfo.hasMore && <ActionButton label={t('下一页')} size="sm" isDisabled={list.loading} onClick={() => next(list.data?.pageInfo.nextCursor)} />}
+      </HStack>}
+      {selected && <JobDrawer job={selected} onClose={() => setSelected(null)} onChanged={list.reload} />}
+    </VStack>
   );
 }
 
