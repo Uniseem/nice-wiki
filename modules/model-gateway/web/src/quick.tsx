@@ -82,7 +82,7 @@ async function configure(secret: string, step: (label: string) => void): Promise
         const profileId = profile?.profileId ?? `${costClass}-${tier}`;
         await put(`/v1/admin/profiles/${profileId}`, {
           expectedVersion: profile?.version ?? 0, profile: {
-            profileId, version: (profile?.version ?? 0) + 1, costClass, tier, orderedModelIds: [ids[modelId]], concurrency: profile?.concurrency ?? 16,
+            profileId, version: (profile?.version ?? 0) + 1, costClass, tier, orderedModelIds: [ids[modelId]], concurrency: profile?.concurrency ?? (costClass === 'qa' ? guardDefaults.qaSiteConcurrency : 16),
             maximumCost: profile?.maximumCost ?? { currency: 'USD', micros: 0 }, dailyLimitCost: profile?.dailyLimitCost ?? { currency: 'USD', micros: 0 },
           },
         });

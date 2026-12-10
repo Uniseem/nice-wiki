@@ -33,7 +33,7 @@ func ExecuteTurn(ctx context.Context, op OperationContext, turnID, currentDocume
 		}
 		failTurn(ctx, op, turnID, err)
 		fault := maintenance.FromError("qa", "answer-turn", turnID, err)
-		if fault.Code != platform.CodeCancelled {
+		if fault.Code != platform.CodeCancelled && fault.Code != platform.CodeRateLimited {
 			fault.PromptVersions = maintenance.PromptVersions(work)
 			maintenance.Report(op, fault)
 		}
@@ -450,8 +450,13 @@ func FailInterruptedTurns(ctx context.Context, op OperationContext, startedNS in
 // failTurn 把未终止的轮次落成 failed，并尽量释放准入占位。
 func failTurn(ctx context.Context, op OperationContext, turnID string, cause error) {
 	code := platform.CodeInternal
-	if failure, ok := cause.(*platform.Error); ok {
+	var rateLimitMessage *string
+	var failure *platform.Error
+	if errors.As(cause, &failure) {
 		code = failure.Code
+		if code == platform.CodeRateLimited {
+			rateLimitMessage = &failure.Message
+		}
 	}
 	work, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -467,7 +472,7 @@ func failTurn(ctx context.Context, op OperationContext, turnID string, cause err
 	record.Turn.State, record.State = gen.TurnState("failed"), "failed"
 	record.AnswerKind = "failed"
 	record.TerminalNS = time.Now().UnixNano()
-	if err := stream.SaveEvent(tx, &record, gen.AnswerEvent{Event: gen.AnswerEventEvent("failed"), Turn: &record.Turn, Code: &code}, "", nil); err != nil {
+	if err := stream.SaveEvent(tx, &record, gen.AnswerEvent{Event: gen.AnswerEventEvent("failed"), Turn: &record.Turn, Code: &code, RateLimitMessage: rateLimitMessage}, "", nil); err != nil {
 		return
 	}
 	if tx.Commit() != nil {

@@ -629,7 +629,7 @@ export interface components {
             qaSubjectConcurrency: number;
             /**
              * @description 站点并发
-             * @default 32
+             * @default 30
              */
             qaSiteConcurrency: number;
             /**

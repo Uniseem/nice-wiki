@@ -914,6 +914,8 @@ export interface components {
             code?: string;
             /** @description 回答过程中的一步（读取当前页、检索文档、生成回答等），供访客界面展示 */
             step?: components["schemas"]["AnswerStep"];
+            /** @description 访客 Token 额度不足时显示的公开提示。 */
+            rateLimitMessage?: string;
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         ReadDebugTurnResult: {
@@ -2292,6 +2294,8 @@ export interface components {
             attempts: components["schemas"]["Attempt"][];
             /** @description 真实完整有效结果来源attempt，费用仍可unknown；对账不改写。 */
             resultAttemptId?: components["schemas"]["Identifier"];
+            /** @description 访客 Token 额度不足时显示的公开提示。 */
+            rateLimitMessage?: string;
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         types_CreateInvocationResult: {

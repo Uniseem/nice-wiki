@@ -347,6 +347,12 @@
         "resultAttemptId": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
           "description": "真实完整有效结果来源attempt，费用仍可unknown；对账不改写。"
+        },
+        "rateLimitMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "访客 Token 额度不足时显示的公开提示。"
         }
       },
       "required": [
@@ -3888,6 +3894,10 @@
         "dailyProbeLimit": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Money",
           "description": "独立admin-probe日额度；本次用户明确默认0不限，兼容缺字段等同该明确默认，不影响QA/background"
+        },
+        "qaTokenLimit": {
+          "$ref": "#/$defs/QaTokenLimit",
+          "description": "访客模型调用的 Token 窗口策略，缺省时关闭。"
         }
       },
       "required": [
@@ -6242,6 +6252,51 @@
         "description",
         "parameters"
       ]
+    },
+    "QaTokenLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "开启访客 Token 限流。"
+        },
+        "windowSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "固定窗口秒数，按 UTC 时间对齐。"
+        },
+        "visitorTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000000,
+          "description": "窗口内单访客 Token 上限。"
+        },
+        "networkTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000000,
+          "description": "窗口内单网络 Token 上限。"
+        },
+        "siteTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000000,
+          "description": "窗口内全站访客问答 Token 上限。"
+        },
+        "limitMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "额度不足时显示给访客的提示。"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "description": "启用时填写窗口、提示语和至少一个上限。额度包含输入和输出 Token。"
     }
   }
 }

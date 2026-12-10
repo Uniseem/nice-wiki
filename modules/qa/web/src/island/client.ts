@@ -15,7 +15,7 @@ export type StreamEvent =
   | { kind: 'reset' }
   | { kind: 'citation'; citation: Citation }
   | { kind: 'done'; turn?: TurnInfo }
-  | { kind: 'failed'; code: string }
+  | { kind: 'failed'; code: string; rateLimitMessage?: string }
   | { kind: 'cancelled' };
 
 export type StreamCursor = { afterSequence?: number; onSequence?: (sequence: number) => void; onConnection?: (reconnecting: boolean) => void };
@@ -179,13 +179,13 @@ async function readStream(started: StartedTurn, after: number, onEvent: (event: 
       if (!data) continue;
       const sequence = Number.parseInt(id, 10);
       if (sequence && sequence <= last) continue;
-      let payload: { delta?: string; citation?: Citation; code?: string; turn?: TurnInfo; step?: Step };
+      let payload: { delta?: string; citation?: Citation; code?: string; turn?: TurnInfo; step?: Step; rateLimitMessage?: string };
       try { payload = JSON.parse(data); } catch { continue; }
       if (event === 'step' && payload.step) onEvent({ kind: 'step', step: payload.step });
       else if (event === 'delta' && payload.delta) onEvent({ kind: 'delta', text: payload.delta });
       else if (event === 'invalidate') onEvent({ kind: 'reset' });
       else if (event === 'citation' && payload.citation) onEvent({ kind: 'citation', citation: payload.citation });
-      else if (event === 'failed' || event === 'error') { onEvent({ kind: 'failed', code: payload.code ?? '' }); ended = true; }
+      else if (event === 'failed' || event === 'error') { onEvent({ kind: 'failed', code: payload.code ?? '', rateLimitMessage: payload.rateLimitMessage }); ended = true; }
       else if (event === 'cancelled') { onEvent({ kind: 'cancelled' }); ended = true; }
       else if (event === 'completed') { onEvent({ kind: 'done', turn: payload.turn }); ended = true; }
       // 先交付事件，再保存游标；重连不会重复追加文本、工具活动或引用。

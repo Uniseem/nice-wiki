@@ -423,7 +423,7 @@ var AdminRoutes = []AdminRouteEntry{
 	}, LabelZH: "知识索引", LabelEN: "Knowledge", Navigation: false},
 	{Key: "guard", Path: "/admin/guard", Permissions: []string{
 		"guard.manage",
-	}, LabelZH: "防滥用", LabelEN: "Protection", Navigation: false},
+	}, LabelZH: "防滥用", LabelEN: "Protection", Navigation: true},
 	{Key: "jobs", Path: "/admin/jobs", Permissions: []string{
 		"job.manage",
 	}, LabelZH: "任务队列", LabelEN: "Jobs", Navigation: false},

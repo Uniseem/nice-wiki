@@ -623,6 +623,7 @@ type Invocation struct {
 	LastSequence      int64          `json:"lastSequence"`
 	Attempts          []ModelAttempt `json:"attempts"`
 	ResultAttemptID   *Identifier    `json:"resultAttemptId,omitempty"`
+	RateLimitMessage  *string        `json:"rateLimitMessage,omitempty"`
 }
 
 // 调用终态与StreamEvent事件名。

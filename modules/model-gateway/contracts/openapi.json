@@ -3473,7 +3473,7 @@
     "/v1/budget-policy": {
       "get": {
         "operationId": "readFeeBudgetPolicy",
-        "summary": "读取费用限额配置",
+        "summary": "读取访客额度策略",
         "x-handler": "model-gateway.ReadFeeBudgetPolicy",
         "x-permission": "guard.manage",
         "x-timeout-ms": 5000,
@@ -3620,11 +3620,11 @@
       },
       "put": {
         "operationId": "putFeeBudgetPolicy",
-        "summary": "维护old费用开关与会话小时、网络5倍配置",
+        "summary": "保存访客额度策略",
         "x-handler": "model-gateway.PutFeeBudgetPolicy",
         "x-permission": "guard.manage",
         "x-timeout-ms": 5000,
-        "description": "guard.manage：沿old AI设置账号可维护费用防滥用配置，identity校验；不修改渠道/密钥/档位/任务模型分配。 同一严格当前epoch快照；损坏/未知失败关闭，不编造金额或探测结果。 首次expectedVersion0且当前superadmin可完整创建；既有daily变化另即时superadmin，普通guard.manage仅保留日额度调整小时策略。原回放先核当前guard.manage；权限RPC不持SQL事务，短写事务重核回执/屏障/CAS，原结果和本地审计同事务，不改held/ledger。",
+        "description": "guard.manage：沿old AI设置账号可维护费用防滥用配置，identity校验；不修改渠道/密钥/档位/任务模型分配。 同一严格当前epoch快照；损坏/未知失败关闭，不编造金额或探测结果。 首次expectedVersion0且当前superadmin可完整创建；既有daily变化另即时superadmin，普通guard.manage仅保留日额度调整小时策略。原回放先核当前guard.manage；权限RPC不持SQL事务，短写事务重核回执/屏障/CAS，原结果和本地审计同事务，不改held/ledger。 访客 Token 窗口、作用域上限和提示可独立启用与修改。",
         "parameters": [
           {
             "name": "Idempotency-Key",

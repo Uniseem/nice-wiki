@@ -92,7 +92,7 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 			_, err = billing.ReserveCost(work, op, billing.ReserveCostInput{InvocationID: input.InvocationID, AttemptID: prepared.Attempt.AttemptId, MaximumCost: maximum, PricingKnown: maximum != nil, IdempotencyKey: "reserve." + prepared.Attempt.AttemptId, PreparedAttempt: &prepared})
 			if err != nil {
 				debugErr(err)
-				_ = FinishInvocation(ctx, op, input.InvocationID, "failed", ErrorCode(err))
+				_ = finishInvocationAfterError(ctx, op, input.InvocationID, "failed", err)
 				return ExecuteInvocationResult{}, err
 			}
 		}
@@ -200,7 +200,7 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 			if !usageRecorded && outcome.AcceptanceProof != "not_accepted" {
 				state = "charge_unknown"
 			}
-			_ = FinishInvocation(ctx, op, input.InvocationID, state, ErrorCode(err))
+			_ = finishInvocationAfterError(ctx, op, input.InvocationID, state, err)
 			return ExecuteInvocationResult{}, err
 		}
 	}

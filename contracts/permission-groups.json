@@ -215,7 +215,7 @@
       ],
       "labelZH": "防滥用",
       "labelEN": "Protection",
-      "navigation": false
+      "navigation": true
     },
     {
       "key": "jobs",

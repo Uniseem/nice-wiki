@@ -3,11 +3,14 @@ import { VStack } from '@astryxdesign/core/Layout';
 import { Ban as BanIcon, Shield } from '@gravity-ui/icons';
 import { Button, Chip, Form, Modal, Table } from '@heroui/react';
 import {
-  api, ApiError, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, Mono, NumberInput, PageHeader, PageTabs, Panel, SelectInput, shortId, SwitchInput, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t,
+  api, ApiError, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, Mono, newKey, NumberInput, PageHeader, PageTabs, Panel, SelectInput, shortId, SwitchInput, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t,
 } from '@ui';
 import { useEffect, useState } from 'react';
+import type { components } from '@modules/model-gateway/web/src/gen/api.gen';
 
 type Policy = Record<string, number | boolean>;
+type QaTokenLimit = components['schemas']['QaTokenLimit'];
+type FeeBudgetPolicy = components['schemas']['FeeBudgetPolicy'];
 type Ban = { ip: string; banId: string; subjectRef: string; reasonCode: string; state: string; expiresAt: string; revision: number };
 type RiskEvent = { eventId: string; occurredAt: string; action: string; decision: string; networkKey: string; ip: string };
 
@@ -17,12 +20,19 @@ const labels: Record<string, [string, string?]> = {
   challengeEnabled: [t('工作量证明挑战'), t('可疑请求先在浏览器里完成一次计算验证，挡住脚本刷量。')], externalChallengeEnabled: [t('外部挑战'), t('需要另行配置第三方验证的密钥。')],
 };
 // 防滥用默认策略；模型接入的一键配置在没保存过策略时也用它。
-export const guardDefaults: Policy = { qaPerSubjectPerMinute: 30, qaBurst: 5, qaPerSitePerMinute: 600, qaSubjectConcurrency: 1, qaSiteConcurrency: 32, challengeEnabled: true, externalChallengeEnabled: false, qaPerNetworkPerMinute: 60 };
+export const guardDefaults = { qaPerSubjectPerMinute: 30, qaBurst: 5, qaPerSitePerMinute: 600, qaSubjectConcurrency: 1, qaSiteConcurrency: 30, challengeEnabled: true, externalChallengeEnabled: false, qaPerNetworkPerMinute: 60 };
+const zeroCost = { currency: 'USD' as const, micros: 0 };
+const initialBudgetPolicy: FeeBudgetPolicy = { version: 0, hourlyLimitsEnabled: false, networkMultiplier: 5, sessionHourlyLimit: zeroCost, dailyQaLimit: zeroCost };
+const tokenLimits = {
+  visitorTokens: t('单访客 Token 上限'),
+  networkTokens: t('单网络 Token 上限'),
+  siteTokens: t('全站 Token 上限'),
+} as const;
 const banState: Record<string, { label: string; tone: 'danger' | 'default' }> = { active: { label: t('生效中'), tone: 'danger' }, expired: { label: t('已过期'), tone: 'default' }, revoked: { label: t('已撤销'), tone: 'default' } };
 const durations = [{ value: '3600', label: t('1 小时') }, { value: '86400', label: t('1 天') }, { value: '604800', label: t('7 天') }, { value: '2592000', label: t('30 天') }];
 
 export default function GuardPage() {
-  const [tab, setTab] = usePageTab('policy', ['policy', 'bans', 'events']);
+  const [tab, setTab] = usePageTab('policy', ['policy', 'tokens', 'bans', 'events']);
   const [banTarget, setBanTarget] = useState<string | null>(null);
   const bans = useLoad((signal) => tab === 'bans'
     ? api<{ items: Ban[] }>('/v1/bans?limit=50', { signal }).then((result) => result.items)
@@ -34,11 +44,70 @@ export default function GuardPage() {
       )} />
       <PageTabs label={t('防滥用')} value={tab} onChange={setTab} tabs={[
         { id: 'policy', label: t('准入策略'), content: <PolicyTab /> },
+        { id: 'tokens', label: t('Token 限流'), content: <TokenLimitTab /> },
         { id: 'bans', label: t('禁令'), content: <BansTab bans={bans.loading ? undefined : bans.data} error={bans.error} reload={bans.reload} /> },
         { id: 'events', label: t('可疑事件'), content: <EventsTab onBan={setBanTarget} /> },
       ]} />
       {banTarget !== null && <BanDialog subjectRef={banTarget} onClose={() => setBanTarget(null)} onSaved={() => { setBanTarget(null); bans.reload(); setTab('bans'); }} />}
     </VStack>
+  );
+}
+
+function TokenLimitTab() {
+  const loaded = useLoad(async (signal) => {
+    try {
+      return (await api<{ policy: FeeBudgetPolicy }>('/v1/budget-policy', { signal })).policy;
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.status === 404) return initialBudgetPolicy;
+      throw problem;
+    }
+  }, []);
+  const current = loaded.data?.qaTokenLimit;
+  const [policy, setPolicy] = useState<QaTokenLimit>({ enabled: false });
+  const { busy, run } = useAction();
+  useEffect(() => { setPolicy(current ?? { enabled: false }); }, [current]);
+  const dirty = policy.enabled !== (current?.enabled ?? false)
+    || policy.windowSeconds !== current?.windowSeconds || policy.limitMessage !== current?.limitMessage
+    || (Object.keys(tokenLimits) as Array<keyof typeof tokenLimits>).some((scope) => policy[scope] !== current?.[scope]);
+  const valid = !policy.enabled || (!!policy.windowSeconds && !!policy.limitMessage?.trim()
+    && !!(policy.visitorTokens || policy.networkTokens || policy.siteTokens));
+  useUnsavedChanges(dirty, busy);
+  if (loaded.error && !loaded.data) return <ErrorBlock error={loaded.error} onRetry={loaded.reload} />;
+  if (!loaded.data) return <LoadingBlock lines={5} />;
+  const saved = loaded.data;
+  const save = () => run(async () => {
+    const idempotencyKey = newKey();
+    const result = await api<{ policy: FeeBudgetPolicy }>('/v1/budget-policy', {
+      method: 'PUT', idempotencyKey,
+      body: { expectedVersion: saved.version, idempotencyKey, policy: { ...saved, version: saved.version + 1, qaTokenLimit: policy } },
+    });
+    loaded.setData(result.policy);
+  }, t('策略已保存'));
+  return (
+    <Form onSubmit={(event) => { event.preventDefault(); if (dirty && valid && !busy) void save(); }}>
+      <VStack gap={6}>
+        <Panel title={t('Token 限流')} description={t('合计所有访客模型调用的输入和输出 Token。留空的上限不限。')}>
+          <VStack gap={4}>
+            <SwitchInput label={t('启用 Token 限流')} isSelected={policy.enabled} isDisabled={busy} onChange={(enabled) => setPolicy({ ...policy, enabled })} />
+            {policy.enabled && (
+              <>
+                <FormGrid>
+                  <NumberInput label={t('统计窗口（秒）')} value={policy.windowSeconds ?? NaN} minValue={0} maxValue={86400} isDisabled={busy}
+                    onChange={(value) => setPolicy({ ...policy, windowSeconds: value || undefined })} />
+                  {(Object.keys(tokenLimits) as Array<keyof typeof tokenLimits>).map((scope) => (
+                    <NumberInput key={scope} label={tokenLimits[scope]} value={policy[scope] ?? NaN} minValue={0} maxValue={1_000_000_000_000} isDisabled={busy}
+                      onChange={(value) => setPolicy({ ...policy, [scope]: value || undefined })} />
+                  ))}
+                </FormGrid>
+                <TextInput label={t('限流提示语')} value={policy.limitMessage ?? ''} isDisabled={busy}
+                  onChange={(value) => setPolicy({ ...policy, limitMessage: value ? Array.from(value).slice(0, 240).join('') : undefined })} />
+              </>
+            )}
+          </VStack>
+        </Panel>
+        <FormSaveBar busy={busy} dirty={dirty} canSave={dirty && valid} label={t('保存策略')} />
+      </VStack>
+    </Form>
   );
 }
 
@@ -48,7 +117,7 @@ function PolicyTab() {
       api<{ account: { siteId: string } }>('/v1/self', { signal }),
       // 还没保存过策略时给出默认值，保存后版本从 0 起。
       api<{ policyJSON: Policy; revision: number }>('/v1/policies', { signal }).catch((problem) => {
-        if (problem instanceof ApiError && problem.status === 404) return { policyJSON: guardDefaults, revision: 0 };
+        if (problem instanceof ApiError && problem.status === 404) return { policyJSON: guardDefaults as Policy, revision: 0 };
         throw problem;
       }),
     ]);

@@ -379,6 +379,9 @@ func PutFeeBudgetPolicy(ctx context.Context, op OperationContext, input PutFeeBu
 	if input.ExpectedVersion >= 9007199254740991 || input.Policy.Version != input.ExpectedVersion+1 {
 		return PutFeeBudgetPolicyResult{}, platform.NewError(platform.CodeVersionMismatch, false, "费用策略版本必须为预期版本加一")
 	}
+	if !billing.ValidQATokenLimit(input.Policy.QaTokenLimit) {
+		return PutFeeBudgetPolicyResult{}, platform.NewError(platform.CodeValidation, false, "请填写 Token 窗口、至少一个额度和限流提示语")
+	}
 	tx, err := beginAdminSnapshot(ctx, op)
 	if err != nil {
 		return PutFeeBudgetPolicyResult{}, err
@@ -447,18 +450,26 @@ func PutFeeBudgetPolicy(ctx context.Context, op OperationContext, input PutFeeBu
 		return PutFeeBudgetPolicyResult{}, platform.NewError(platform.CodeVersionMismatch, false, "费用策略或日额度授权条件已变化")
 	}
 	now := platform.Now()
+	var tokenLimitJSON any
+	if input.Policy.QaTokenLimit != nil {
+		raw, _ := json.Marshal(input.Policy.QaTokenLimit)
+		tokenLimitJSON = string(raw)
+	} else {
+		input.Policy.QaTokenLimit = current.QaTokenLimit
+	}
 	var changed sql.Result
 	if missing {
 		changed, err = tx.ExecContext(ctx, `INSERT INTO fee_budget_policy
-			(singleton, site_id, version, hourly_limits_enabled, session_hourly_limit_micro_usd, network_multiplier, daily_qa_limit_micro_usd, daily_probe_limit_micro_usd,data_epoch, updated_at)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(singleton) DO NOTHING`, op.Actor.SiteID, input.Policy.Version,
-			input.Policy.HourlyLimitsEnabled, input.Policy.SessionHourlyLimit.Micros, input.Policy.NetworkMultiplier, input.Policy.DailyQaLimit.Micros, FeeProbeLimit(input.Policy), op.DataEpoch, now)
+			(singleton, site_id, version, hourly_limits_enabled, session_hourly_limit_micro_usd, network_multiplier, daily_qa_limit_micro_usd, daily_probe_limit_micro_usd,data_epoch, updated_at,qa_token_limit_json)
+			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(singleton) DO NOTHING`, op.Actor.SiteID, input.Policy.Version,
+			input.Policy.HourlyLimitsEnabled, input.Policy.SessionHourlyLimit.Micros, input.Policy.NetworkMultiplier, input.Policy.DailyQaLimit.Micros, FeeProbeLimit(input.Policy), op.DataEpoch, now, tokenLimitJSON)
 	} else {
 		changed, err = tx.ExecContext(ctx, `UPDATE fee_budget_policy SET version = ?, hourly_limits_enabled = ?,
-			session_hourly_limit_micro_usd = ?, network_multiplier = ?, daily_qa_limit_micro_usd = ?,daily_probe_limit_micro_usd = ?, updated_at = ?
+			session_hourly_limit_micro_usd = ?, network_multiplier = ?, daily_qa_limit_micro_usd = ?,daily_probe_limit_micro_usd = ?, updated_at = ?,
+			qa_token_limit_json=COALESCE(?,qa_token_limit_json)
 			WHERE singleton = 1 AND site_id = ? AND version = ? AND data_epoch = ?`, input.Policy.Version,
 			input.Policy.HourlyLimitsEnabled, input.Policy.SessionHourlyLimit.Micros, input.Policy.NetworkMultiplier,
-			input.Policy.DailyQaLimit.Micros, FeeProbeLimit(input.Policy), now, op.Actor.SiteID, input.ExpectedVersion, op.DataEpoch)
+			input.Policy.DailyQaLimit.Micros, FeeProbeLimit(input.Policy), now, tokenLimitJSON, op.Actor.SiteID, input.ExpectedVersion, op.DataEpoch)
 	}
 	if err != nil {
 		return PutFeeBudgetPolicyResult{}, adminStorageError(err)
@@ -506,9 +517,10 @@ func readFeePolicy(ctx context.Context, op OperationContext, tx *sql.Tx) (FeeBud
 	var policy FeeBudgetPolicy
 	var siteID, epoch string
 	var probe int
+	var tokenLimitJSON sql.NullString
 	err := tx.QueryRowContext(ctx, `SELECT site_id, version, hourly_limits_enabled, session_hourly_limit_micro_usd,
-		network_multiplier, daily_qa_limit_micro_usd,daily_probe_limit_micro_usd, data_epoch FROM fee_budget_policy WHERE singleton = 1`).Scan(
-		&siteID, &policy.Version, &policy.HourlyLimitsEnabled, &policy.SessionHourlyLimit.Micros, &policy.NetworkMultiplier, &policy.DailyQaLimit.Micros, &probe, &epoch)
+		network_multiplier, daily_qa_limit_micro_usd,daily_probe_limit_micro_usd, data_epoch,qa_token_limit_json FROM fee_budget_policy WHERE singleton = 1`).Scan(
+		&siteID, &policy.Version, &policy.HourlyLimitsEnabled, &policy.SessionHourlyLimit.Micros, &policy.NetworkMultiplier, &policy.DailyQaLimit.Micros, &probe, &epoch, &tokenLimitJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return FeeBudgetPolicy{}, platform.NewError(platform.CodeNotFound, false, "费用策略尚未明确配置")
 	}
@@ -526,6 +538,11 @@ func readFeePolicy(ctx context.Context, op OperationContext, tx *sql.Tx) (FeeBud
 	}
 	policy.SessionHourlyLimit.Currency, policy.DailyQaLimit.Currency = "USD", "USD"
 	policy.DailyProbeLimit = &gen.Money{Currency: "USD", Micros: probe}
+	if tokenLimitJSON.Valid {
+		if json.Unmarshal([]byte(tokenLimitJSON.String), &policy.QaTokenLimit) != nil || !billing.ValidQATokenLimit(policy.QaTokenLimit) {
+			return FeeBudgetPolicy{}, platform.NewError(platform.CodeIntegrityError, false, "访客 Token 策略不可读")
+		}
+	}
 	return policy, nil
 }
 

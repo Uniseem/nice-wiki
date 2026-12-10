@@ -2710,6 +2710,7 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 3. 同一短写事务核profile请求上限、site+UTC日+profile日预算；qa另核站点日及已启用会话/网络小时预算，network倍率按策略；0表示不限
 4. 全部held含旧日未知继续占同scope预算，不因跨日或超时释放；background不占QA额度
 5. 每attempt唯一预留及fee_commitments、attempt/reserved调用状态、原回执同事务，重复原输入返回原结果
+6. 访客问答按窗口检查输入和输出 Token，已知用量按供应方数据计量，其他活跃预留和用量未确认的尝试按预估计量。站点、访客、网络共用同一短写事务，超限以 RATE_LIMITED 结束。
 
 **错误**
 
@@ -4293,6 +4294,7 @@ func ReadFeeBudgetPolicy(ctx context.Context, op OperationContext, input ReadFee
 1. portal当前guard.manage管理员，公共入口一次核身份/schema/权限/期限。
 2. 严格当前epoch快照读真实fee_budget_policy并核siteId；缺行NOT_FOUND，不合成old未明确的会话美元默认。
 3. 返回完整已存策略；daily0不限、background独立，不读取IP/guard频率/held/ledger，不探测。
+4. 返回已保存的访客 Token 限流开关、窗口、作用域和提示。客户端以关闭和空白表单表示未配置。
 
 **错误**
 
@@ -4348,6 +4350,7 @@ func PutFeeBudgetPolicy(ctx context.Context, op OperationContext, input PutFeeBu
 5. 条件INSERT/UPDATE核RowsAffected1；策略、完整回执及本地fee_policy_audit同事务。审计仅actor/rootOperation/epoch/version/time/日额度变化标记；跨域投影仍未完成，不宣称通知analytics。
 6. 仅影响后续预留，不改held/ledger，不调用模型。Commit未知由相同键回读原结果，不自动重试提交。
 7. admin-probe独立日限dailyProbeLimit兼容缺字段=用户明确默认0不限；有限额度遇同scope未知held失败关闭；探测限额变更同QA日限须当前superadmin。
+8. 访客 Token 限流随费用策略同版本保存，启用时要求窗口、至少一个作用域上限及提示。旧客户端省略策略时保留已配置值。
 
 **错误**
 

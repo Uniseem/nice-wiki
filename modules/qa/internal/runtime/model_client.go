@@ -30,7 +30,11 @@ func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInpu
 	}
 	key := "qa." + platform.HashBytes([]byte(op.OperationID+":"+input.Request.IDempotencyKey))
 	input.Request.IDempotencyKey = key
-	return modelclient.InvokeModel(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op), runtime.Gateway, op, platform.InvokeModelRequest{Request: input.Request, IDempotencyKey: key, Stream: input.Stream, OnEvent: runtime.OnModelEvent, OnAccepted: runtime.OnModelAccepted})
+	outcome, err := modelclient.InvokeModel(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op), runtime.Gateway, op, platform.InvokeModelRequest{Request: input.Request, IDempotencyKey: key, Stream: input.Stream, OnEvent: runtime.OnModelEvent, OnAccepted: runtime.OnModelAccepted})
+	if err == nil && outcome.CurrentSnapshot != nil && outcome.CurrentSnapshot.Invocation.RateLimitMessage != nil {
+		err = platform.NewError(platform.CodeRateLimited, false, "%s", *outcome.CurrentSnapshot.Invocation.RateLimitMessage)
+	}
+	return outcome, err
 }
 
 // ModelText 只读取网关已持久化的完整winning文本；费用状态另行保留。

@@ -489,7 +489,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 128,
-          "default": 32,
+          "default": 30,
           "description": "站点并发"
         },
         "challengeEnabled": {

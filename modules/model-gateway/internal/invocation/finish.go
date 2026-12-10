@@ -2,6 +2,7 @@ package invocation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"nice-wiki/libs/platform"
 	"nice-wiki/modules/model-gateway/internal/billing"
@@ -105,6 +106,19 @@ func FinishCancelledInvocation(ctx context.Context, op OperationContext, record 
 	return "cancelled", nil
 }
 func FinishInvocation(ctx context.Context, op OperationContext, id, state, code string) error {
+	return finishInvocation(ctx, op, id, state, code, nil)
+}
+
+func finishInvocationAfterError(ctx context.Context, op OperationContext, id, state string, cause error) error {
+	var message *string
+	var failure *platform.Error
+	if errors.As(cause, &failure) && failure.Code == platform.CodeRateLimited {
+		message = &failure.Message
+	}
+	return finishInvocation(ctx, op, id, state, ErrorCode(cause), message)
+}
+
+func finishInvocation(ctx context.Context, op OperationContext, id, state, code string, rateLimitMessage *string) error {
 	if os.Getenv("NW_DEBUG") != "" && state != "succeeded" {
 		fmt.Fprintf(os.Stderr, "调用结束 invocation=%s 状态=%s 错误码=%s\n%s\n", id, state, code, debugStack())
 	}
@@ -123,6 +137,7 @@ func FinishInvocation(ctx context.Context, op OperationContext, id, state, code 
 	if record.CancelRequested {
 		state = "cancelled"
 		code = platform.CodeCancelled
+		rateLimitMessage = nil
 	}
 	if record.ActiveAttemptID != "" {
 		attempt, err := gatewayruntime.ReadAttemptRecord(tx, record.ActiveAttemptID)
@@ -155,6 +170,7 @@ func FinishInvocation(ctx context.Context, op OperationContext, id, state, code 
 		}
 	}
 	record.Invocation.State = gen.InvocationState(state)
+	record.Invocation.RateLimitMessage = rateLimitMessage
 	record.TerminalNS = time.Now().UnixNano()
 	record.LeaseID = ""
 	record.LeaseUntilNS = 0

@@ -96,3 +96,7 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 公开菜单按 [VitePress 导航](https://vitepress.dev/reference/default-theme-nav) 和 [Docusaurus 导航栏](https://docusaurus.io/docs/api/themes/configuration#navbar) 的思路组织文字、图标和链接。编辑器从 [ArcMD v0.8.4 的自动配对代码](https://github.com/Ciao1019/ArcMD/blob/v0.8.4/internal/editor/autopair.go) 移植括号和引号配对逻辑到 ProseMirror，并参考 ArcMD 的高亮、表格着色、长代码折叠和图片放大交互。ArcMD Copyright (c) 2026 ArcMD contributors，使用 [MIT 许可](docs/licenses/ArcMD-MIT.txt)。
 
 编辑器的更多格式、选区工具栏和右键菜单按 ArcMD v0.8.4 的 [tools.go](https://github.com/Ciao1019/ArcMD/blob/v0.8.4/internal/editor/tools.go)、[menus.go](https://github.com/Ciao1019/ArcMD/blob/v0.8.4/internal/editor/menus.go) 与 [contextmenu.go](https://github.com/Ciao1019/ArcMD/blob/v0.8.4/internal/editor/contextmenu.go) 移植交互。十二种手绘笔触及其配色取自该版 [annotate.go](https://github.com/Ciao1019/ArcMD/blob/v0.8.4/internal/editor/annotate.go) 和 [mdstyle.go](https://github.com/Ciao1019/ArcMD/blob/v0.8.4/internal/editor/mdstyle.go)，笔触路径源自 Opensource UI AnnotatedText，Copyright (c) 2026 Bidyut Kundu，见 [MIT 许可](docs/licenses/Opensource-UI-MIT.txt)。
+
+## Flowise 访客限流配置
+
+访客 Token 限流沿用 Flowise 3.1.4 的按网络统计窗口、开关和限流提示配置，接入 nice-wiki 的模型网关，用 Go 与 SQLite 计量模型 Token。来源为 [Flowise 限流设置](https://github.com/FlowiseAI/Flowise/blob/flowise%403.1.4/packages/ui/src/ui-component/extended/RateLimit.jsx) 和 [限流源码](https://github.com/FlowiseAI/Flowise/blob/flowise%403.1.4/packages/server/src/utils/rateLimit.ts)。Copyright (c) 2023-present FlowiseAI, Inc.，Apache-2.0，参见[上游许可](https://github.com/FlowiseAI/Flowise/blob/flowise%403.1.4/LICENSE.md)。

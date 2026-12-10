@@ -245,7 +245,11 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 	if record.Operation.CostClass == platform.CostClassQA && record.Binding == nil {
 		return result, platform.NewError(platform.CodeForbidden, false, "QA费用缺少已验证许可范围")
 	}
-	if err := CheckFeeBudgets(tx, record, maximum, time.Now().UTC()); err != nil {
+	now := time.Now().UTC()
+	if err := checkQATokenLimit(tx, record, attempt.InputTokenBudget+attempt.OutputTokenBudget, now); err != nil {
+		return result, err
+	}
+	if err := CheckFeeBudgets(tx, record, maximum, now); err != nil {
 		return result, err
 	}
 	if input.PreparedAttempt != nil {
@@ -275,7 +279,7 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 		session = record.Binding.SessionBudgetScope
 		network = record.Binding.NetworkBudgetScope
 	}
-	_, err = tx.Tx.ExecContext(tx.Context, `INSERT INTO fee_commitments(reservation_id,attempt_id,site_id,data_epoch,cost_class,profile_id,root_operation_id,session_scope,network_scope,created_ns,state,amount_micro_usd,pricing_known) VALUES(?,?,?,?,?,?,?,?,?,?,'held',?,?)`, id, input.AttemptID, op.Actor.SiteID, op.DataEpoch, op.CostClass, record.Profile.ProfileId, op.RootOperationID, session, network, time.Now().UnixNano(), amount, maximum != nil)
+	_, err = tx.Tx.ExecContext(tx.Context, `INSERT INTO fee_commitments(reservation_id,attempt_id,site_id,data_epoch,cost_class,profile_id,root_operation_id,session_scope,network_scope,created_ns,state,amount_micro_usd,pricing_known) VALUES(?,?,?,?,?,?,?,?,?,?,'held',?,?)`, id, input.AttemptID, op.Actor.SiteID, op.DataEpoch, op.CostClass, record.Profile.ProfileId, op.RootOperationID, session, network, now.UnixNano(), amount, maximum != nil)
 	if err != nil {
 		return result, gatewayruntime.ExecutionStorageError(err)
 	}

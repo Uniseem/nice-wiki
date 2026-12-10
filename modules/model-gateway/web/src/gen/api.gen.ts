@@ -472,13 +472,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 读取费用限额配置
+         * 读取访客额度策略
          * @description guard.manage：沿old AI设置账号可维护费用防滥用配置，identity校验；不修改渠道/密钥/档位/任务模型分配。 同一严格当前epoch快照；损坏/未知失败关闭，不编造金额或探测结果。
          */
         get: operations["readFeeBudgetPolicy"];
         /**
-         * 维护old费用开关与会话小时、网络5倍配置
-         * @description guard.manage：沿old AI设置账号可维护费用防滥用配置，identity校验；不修改渠道/密钥/档位/任务模型分配。 同一严格当前epoch快照；损坏/未知失败关闭，不编造金额或探测结果。 首次expectedVersion0且当前superadmin可完整创建；既有daily变化另即时superadmin，普通guard.manage仅保留日额度调整小时策略。原回放先核当前guard.manage；权限RPC不持SQL事务，短写事务重核回执/屏障/CAS，原结果和本地审计同事务，不改held/ledger。
+         * 保存访客额度策略
+         * @description guard.manage：沿old AI设置账号可维护费用防滥用配置，identity校验；不修改渠道/密钥/档位/任务模型分配。 同一严格当前epoch快照；损坏/未知失败关闭，不编造金额或探测结果。 首次expectedVersion0且当前superadmin可完整创建；既有daily变化另即时superadmin，普通guard.manage仅保留日额度调整小时策略。原回放先核当前guard.manage；权限RPC不持SQL事务，短写事务重核回执/屏障/CAS，原结果和本地审计同事务，不改held/ledger。 访客 Token 窗口、作用域上限和提示可独立启用与修改。
          */
         put: operations["putFeeBudgetPolicy"];
         post?: never;
@@ -1067,6 +1067,8 @@ export interface components {
             attempts: components["schemas"]["Attempt"][];
             /** @description 真实完整有效结果来源attempt，费用仍可unknown；对账不改写。 */
             resultAttemptId?: components["schemas"]["Identifier"];
+            /** @description 访客 Token 额度不足时显示的公开提示。 */
+            rateLimitMessage?: string;
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         CreateInvocationResult: {
@@ -1725,6 +1727,24 @@ export interface components {
             /** @description 输出上限 */
             maximumOutputTokens: number;
         };
+        /** @description 启用时填写窗口、提示语和至少一个上限。额度包含输入和输出 Token。 */
+        QaTokenLimit: {
+            /**
+             * @description 开启访客 Token 限流。
+             * @default false
+             */
+            enabled: boolean;
+            /** @description 固定窗口秒数，按 UTC 时间对齐。 */
+            windowSeconds?: number;
+            /** @description 窗口内单访客 Token 上限。 */
+            visitorTokens?: number;
+            /** @description 窗口内单网络 Token 上限。 */
+            networkTokens?: number;
+            /** @description 窗口内全站访客问答 Token 上限。 */
+            siteTokens?: number;
+            /** @description 额度不足时显示给访客的提示。 */
+            limitMessage?: string;
+        };
         FeeBudgetPolicy: {
             /** @description CAS修订 */
             version: number;
@@ -1741,6 +1761,8 @@ export interface components {
             dailyQaLimit: components["schemas"]["Money"];
             /** @description 独立admin-probe日额度；本次用户明确默认0不限，兼容缺字段等同该明确默认，不影响QA/background */
             dailyProbeLimit?: components["schemas"]["Money"];
+            /** @description 访客模型调用的 Token 窗口策略，缺省时关闭。 */
+            qaTokenLimit?: components["schemas"]["QaTokenLimit"];
         };
         ReadFeeBudgetPolicyResult: {
             /** @description 费用配置结果 */
