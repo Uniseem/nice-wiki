@@ -10838,6 +10838,199 @@
           "contract": "binding"
         }
       ]
+    },
+    {
+      "path": "modules/content/internal/draft_checkpoints.go",
+      "kind": "go",
+      "purpose": "区块草稿历史的记录、分页与详情",
+      "functions": [
+        {
+          "id": "content.CreateDraftCheckpoint",
+          "name": "CreateDraftCheckpoint",
+          "signature": "func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID Identifier, input CreateDraftCheckpointRequest) (CreateDraftCheckpointResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "请求取消和期限",
+              "constraints": []
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "经授权的站点和数据代次",
+              "constraints": []
+            },
+            {
+              "name": "documentID",
+              "type": "Identifier",
+              "description": "草稿文档",
+              "constraints": []
+            },
+            {
+              "name": "input",
+              "type": "CreateDraftCheckpointRequest",
+              "description": "两次草稿修订和编辑锁",
+              "constraints": []
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "CreateDraftCheckpointResult",
+              "description": "区块历史回执",
+              "constraints": []
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "公共错误",
+              "constraints": []
+            }
+          ],
+          "purpose": "在编辑锁围栏内核对当前草稿并记录区块历史",
+          "steps": [
+            "核对编辑权限，读取同文档两份已保存快照",
+            "按稳定 ID 和块哈希计算变更",
+            "在编辑锁围栏内核对当前草稿并记录区块历史"
+          ],
+          "errors": [],
+          "sideEffects": [
+            "新增区块历史引用"
+          ],
+          "authorization": "content.edit",
+          "concurrency": "相同文档的写入使用现有编辑锁围栏",
+          "idempotency": "按文档和草稿修订去重",
+          "dependencies": [],
+          "contract": "binding"
+        },
+        {
+          "id": "content.ListDraftCheckpoints",
+          "name": "ListDraftCheckpoints",
+          "signature": "func ListDraftCheckpoints(ctx context.Context, op OperationContext, documentID Identifier, blockID Identifier, beforeVersion int, limit int) (ListDraftCheckpointsResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "请求取消和期限",
+              "constraints": []
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "经授权的站点和数据代次",
+              "constraints": []
+            },
+            {
+              "name": "documentID",
+              "type": "Identifier",
+              "description": "草稿文档",
+              "constraints": []
+            },
+            {
+              "name": "blockID",
+              "type": "Identifier",
+              "description": "可选区块标识",
+              "constraints": []
+            },
+            {
+              "name": "beforeVersion",
+              "type": "int",
+              "description": "分页草稿版本",
+              "constraints": []
+            },
+            {
+              "name": "limit",
+              "type": "int",
+              "description": "分页大小",
+              "constraints": []
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "ListDraftCheckpointsResult",
+              "description": "区块历史回执",
+              "constraints": []
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "公共错误",
+              "constraints": []
+            }
+          ],
+          "purpose": "按草稿版本倒序返回记录摘要",
+          "steps": [
+            "校验当前账户读权限",
+            "按草稿版本倒序返回记录摘要"
+          ],
+          "errors": [],
+          "sideEffects": [],
+          "authorization": "content.read",
+          "concurrency": "相同文档的写入使用现有编辑锁围栏",
+          "idempotency": "只读",
+          "dependencies": [],
+          "contract": "binding"
+        },
+        {
+          "id": "content.ReadDraftCheckpoint",
+          "name": "ReadDraftCheckpoint",
+          "signature": "func ReadDraftCheckpoint(ctx context.Context, op OperationContext, documentID Identifier, revisionID Identifier) (ReadDraftCheckpointResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "请求取消和期限",
+              "constraints": []
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "经授权的站点和数据代次",
+              "constraints": []
+            },
+            {
+              "name": "documentID",
+              "type": "Identifier",
+              "description": "草稿文档",
+              "constraints": []
+            },
+            {
+              "name": "revisionID",
+              "type": "Identifier",
+              "description": "草稿历史修订标识",
+              "constraints": []
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "ReadDraftCheckpointResult",
+              "description": "区块历史回执",
+              "constraints": []
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "公共错误",
+              "constraints": []
+            }
+          ],
+          "purpose": "读取已登记的草稿快照，返回受影响区块和顺序",
+          "steps": [
+            "校验当前账户读权限",
+            "读取已登记的草稿快照，返回受影响区块和顺序"
+          ],
+          "errors": [],
+          "sideEffects": [],
+          "authorization": "content.read",
+          "concurrency": "相同文档的写入使用现有编辑锁围栏",
+          "idempotency": "只读",
+          "dependencies": [],
+          "contract": "binding"
+        }
+      ]
     }
   ],
   "jobTypes": [],

@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 60 个：手写 49、UI 1、生成 4、配置 6。函数 255 个：约束 45，参考 210。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 61 个：手写 49、UI 1、生成 4、配置 6。函数 258 个：约束 48，参考 210。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -66,3 +66,4 @@
 | `modules/content/migrations/0010_purged_reference_releases.sql` | 手写 | 记录已向资源服务发出空引用集合释放事件的彻底删除文档；引用列表只跳过这些文档，未释放的旧文档由事件转发循环补发 | 无 |
 | `modules/content/internal/snapshot_archive.go` | 手写 | 受控读取已完成域快照归档流 | `content.ReadSnapshotArchive` |
 | `modules/content/web/src/index.tsx` | UI | 文档管理：文档树、Tiptap 编辑器（稳定块 ID、斜杠菜单、画板、公式、上传）、编辑锁与自动保存、发布/撤回/历史/回收站 | `content.ContentPage` |
+| `modules/content/internal/draft_checkpoints.go` | go | 区块草稿历史的记录、分页与详情 | `content.CreateDraftCheckpoint`、`content.ListDraftCheckpoints`、`content.ReadDraftCheckpoint` |

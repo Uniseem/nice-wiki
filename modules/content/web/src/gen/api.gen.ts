@@ -711,6 +711,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/{documentId}/draft/checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 分页读取区块草稿历史
+         * @description 分页读取区块草稿历史
+         */
+        get: operations["listDraftCheckpoints"];
+        put?: never;
+        /**
+         * 为当前草稿的区块变更记录历史
+         * @description 为当前草稿的区块变更记录历史
+         */
+        post: operations["createDraftCheckpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/{documentId}/draft/checkpoints/{revisionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取一次区块草稿历史的前后内容
+         * @description 读取一次区块草稿历史的前后内容
+         */
+        get: operations["readDraftCheckpoint"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -721,6 +765,12 @@ export interface components {
         GetInvocationResult: components["schemas"]["types_GetInvocationResult"];
         LookupInvocationResult: components["schemas"]["types_LookupInvocationResult"];
         GatewayResolveTaskRouteResult: components["schemas"]["ResolveRouteResult"];
+        DraftCheckpoint: components["schemas"]["types_DraftCheckpoint"];
+        CreateDraftCheckpointRequest: components["schemas"]["types_CreateDraftCheckpointRequest"];
+        CreateDraftCheckpointResult: components["schemas"]["types_CreateDraftCheckpointResult"];
+        ListDraftCheckpointsResult: components["schemas"]["types_ListDraftCheckpointsResult"];
+        DraftCheckpointSnapshot: components["schemas"]["types_DraftCheckpointSnapshot"];
+        ReadDraftCheckpointResult: components["schemas"]["types_ReadDraftCheckpointResult"];
         /** @description 系统生成的不透明 ID，不含个人信息 */
         Identifier: string;
         /** @description 对象单调修订号 */
@@ -2412,6 +2462,38 @@ export interface components {
             candidates: components["schemas"]["RouteCandidate"][];
             /** @description epoch/完整解析配置/全eligible候选冻结版本的规范hash；返回候选仍按保序最多16，配置资格变化接受事务严格检测 */
             routeVersion: components["schemas"]["Hash"];
+        };
+        types_DraftCheckpoint: {
+            revisionId: components["schemas"]["Identifier"];
+            baseRevisionId: components["schemas"]["Identifier"];
+            draftVersion: number;
+            blockIds: components["schemas"]["Identifier"][];
+            authorAccountName: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        types_CreateDraftCheckpointRequest: {
+            baseRevisionId: components["schemas"]["Identifier"];
+            draftRevisionId: components["schemas"]["Identifier"];
+            leaseId: components["schemas"]["Identifier"];
+            fencingToken: number;
+            serverBootId: components["schemas"]["Identifier"];
+        };
+        types_CreateDraftCheckpointResult: {
+            recorded: boolean;
+        };
+        types_ListDraftCheckpointsResult: {
+            checkpoints: components["schemas"]["types_DraftCheckpoint"][];
+            hasMore: boolean;
+        };
+        types_DraftCheckpointSnapshot: {
+            body: components["schemas"]["DocumentBody"];
+            order: components["schemas"]["Identifier"][];
+        };
+        types_ReadDraftCheckpointResult: {
+            checkpoint: components["schemas"]["types_DraftCheckpoint"];
+            before: components["schemas"]["types_DraftCheckpointSnapshot"];
+            after: components["schemas"]["types_DraftCheckpointSnapshot"];
         };
     };
     responses: never;
@@ -5030,6 +5112,237 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listDraftCheckpoints: {
+        parameters: {
+            query?: {
+                blockId?: components["schemas"]["Identifier"];
+                beforeVersion?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 路径中的documentId；合并到 handler input，不能跨站点 */
+                documentId: components["schemas"]["Identifier"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页读取区块草稿历史 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDraftCheckpointsResult"];
+                };
+            };
+            /** @description FORBIDDEN：主体没有所需操作权限，或站点/资源作用域不匹配 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description NOT_FOUND：资源不存在或在当前主体作用域中不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description VERSION_MISMATCH/LOCKED：当前代次或编辑leader已变化 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INTEGRITY_ERROR：哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE：权威依赖、存储或密钥不可用；不可把未知状态当允许 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDraftCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 路径中的documentId；合并到 handler input，不能跨站点 */
+                documentId: components["schemas"]["Identifier"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDraftCheckpointRequest"];
+            };
+        };
+        responses: {
+            /** @description 为当前草稿的区块变更记录历史 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateDraftCheckpointResult"];
+                };
+            };
+            /** @description VALIDATION：字段、枚举、范围、格式或状态前置条件不合法；不记录敏感原值 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description UNAUTHENTICATED：会话、委托或服务证明缺失、失效或被撤销 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description FORBIDDEN：主体没有所需操作权限，或站点/资源作用域不匹配 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description NOT_FOUND：资源不存在或在当前主体作用域中不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description LOCKED：锁、屏障、删除 fence 或正在处理的互斥操作阻止执行 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INTEGRITY_ERROR：正文、稳定ID、持久意图或原回执不一致，失败关闭保留资源保护 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE：权威依赖、存储或密钥不可用；不可把未知状态当允许 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readDraftCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 路径中的documentId；合并到 handler input，不能跨站点 */
+                documentId: components["schemas"]["Identifier"];
+                revisionId: components["schemas"]["Identifier"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 读取一次区块草稿历史的前后内容 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadDraftCheckpointResult"];
+                };
+            };
+            /** @description FORBIDDEN：主体没有所需操作权限，或站点/资源作用域不匹配 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description NOT_FOUND：资源不存在或在当前主体作用域中不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description VERSION_MISMATCH/LOCKED：当前代次或编辑leader已变化 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INTEGRITY_ERROR：哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE：权威依赖、存储或密钥不可用；不可把未知状态当允许 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };

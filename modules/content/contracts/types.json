@@ -6845,6 +6845,142 @@
         "entry",
         "body"
       ]
+    },
+    "DraftCheckpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revisionId",
+        "baseRevisionId",
+        "draftVersion",
+        "blockIds",
+        "authorAccountName",
+        "createdAt"
+      ],
+      "properties": {
+        "revisionId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "baseRevisionId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "draftVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "blockIds": {
+          "type": "array",
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+          }
+        },
+        "authorAccountName": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "CreateDraftCheckpointRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "baseRevisionId",
+        "draftRevisionId",
+        "leaseId",
+        "fencingToken",
+        "serverBootId"
+      ],
+      "properties": {
+        "baseRevisionId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "draftRevisionId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "leaseId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "fencingToken": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "serverBootId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        }
+      }
+    },
+    "CreateDraftCheckpointResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recorded"
+      ],
+      "properties": {
+        "recorded": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ListDraftCheckpointsResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checkpoints",
+        "hasMore"
+      ],
+      "properties": {
+        "checkpoints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DraftCheckpoint"
+          }
+        },
+        "hasMore": {
+          "type": "boolean"
+        }
+      }
+    },
+    "DraftCheckpointSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "body",
+        "order"
+      ],
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/DocumentBody"
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+          }
+        }
+      }
+    },
+    "ReadDraftCheckpointResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checkpoint",
+        "before",
+        "after"
+      ],
+      "properties": {
+        "checkpoint": {
+          "$ref": "#/$defs/DraftCheckpoint"
+        },
+        "before": {
+          "$ref": "#/$defs/DraftCheckpointSnapshot"
+        },
+        "after": {
+          "$ref": "#/$defs/DraftCheckpointSnapshot"
+        }
+      }
     }
   }
 }

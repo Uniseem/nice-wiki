@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 255 个函数：约束 45 个，参考 210 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 258 个函数：约束 48 个，参考 210 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -9055,4 +9055,130 @@ export default function ContentPage(): React.JSX.Element
 - 授权：页面可见性只是少展示；每个接口仍由服务端按当前授权校验
 - 并发：单页面实例；切换页面时取消未完成的读取
 - 幂等：写操作带 Idempotency-Key 与版本前提
+- 依赖：无
+
+## content.CreateDraftCheckpoint
+
+- 级别：约束
+- 文件：`modules/content/internal/draft_checkpoints.go`
+- 作用：在编辑锁围栏内核对当前草稿并记录区块历史
+
+```go
+func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID Identifier, input CreateDraftCheckpointRequest) (CreateDraftCheckpointResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 请求取消和期限 |  |
+| `op` | `OperationContext` | 经授权的站点和数据代次 |  |
+| `documentID` | `Identifier` | 草稿文档 |  |
+| `input` | `CreateDraftCheckpointRequest` | 两次草稿修订和编辑锁 |  |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `CreateDraftCheckpointResult` | 区块历史回执 |  |
+| `error` | `Error` | 公共错误 |  |
+
+**步骤**
+
+1. 核对编辑权限，读取同文档两份已保存快照
+2. 按稳定 ID 和块哈希计算变更
+3. 在编辑锁围栏内核对当前草稿并记录区块历史
+
+**错误**
+
+- 无
+
+- 副作用：新增区块历史引用
+- 授权：content.edit
+- 并发：相同文档的写入使用现有编辑锁围栏
+- 幂等：按文档和草稿修订去重
+- 依赖：无
+
+## content.ListDraftCheckpoints
+
+- 级别：约束
+- 文件：`modules/content/internal/draft_checkpoints.go`
+- 作用：按草稿版本倒序返回记录摘要
+
+```go
+func ListDraftCheckpoints(ctx context.Context, op OperationContext, documentID Identifier, blockID Identifier, beforeVersion int, limit int) (ListDraftCheckpointsResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 请求取消和期限 |  |
+| `op` | `OperationContext` | 经授权的站点和数据代次 |  |
+| `documentID` | `Identifier` | 草稿文档 |  |
+| `blockID` | `Identifier` | 可选区块标识 |  |
+| `beforeVersion` | `int` | 分页草稿版本 |  |
+| `limit` | `int` | 分页大小 |  |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `ListDraftCheckpointsResult` | 区块历史回执 |  |
+| `error` | `Error` | 公共错误 |  |
+
+**步骤**
+
+1. 校验当前账户读权限
+2. 按草稿版本倒序返回记录摘要
+
+**错误**
+
+- 无
+
+- 副作用：无
+- 授权：content.read
+- 并发：相同文档的写入使用现有编辑锁围栏
+- 幂等：只读
+- 依赖：无
+
+## content.ReadDraftCheckpoint
+
+- 级别：约束
+- 文件：`modules/content/internal/draft_checkpoints.go`
+- 作用：读取已登记的草稿快照，返回受影响区块和顺序
+
+```go
+func ReadDraftCheckpoint(ctx context.Context, op OperationContext, documentID Identifier, revisionID Identifier) (ReadDraftCheckpointResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 请求取消和期限 |  |
+| `op` | `OperationContext` | 经授权的站点和数据代次 |  |
+| `documentID` | `Identifier` | 草稿文档 |  |
+| `revisionID` | `Identifier` | 草稿历史修订标识 |  |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `ReadDraftCheckpointResult` | 区块历史回执 |  |
+| `error` | `Error` | 公共错误 |  |
+
+**步骤**
+
+1. 校验当前账户读权限
+2. 读取已登记的草稿快照，返回受影响区块和顺序
+
+**错误**
+
+- 无
+
+- 副作用：无
+- 授权：content.read
+- 并发：相同文档的写入使用现有编辑锁围栏
+- 幂等：只读
 - 依赖：无

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
@@ -19,13 +20,15 @@ func RegisterDraftRoutes(app *Application, drafts content.DraftRuntime, locks co
 		return platform.NewError(platform.CodeIntegrityError, false, "草稿HTTP规格不可读")
 	}
 	keep := map[string]bool{
-		"/v1/documents":                                 true,
-		"/v1/documents/{documentId}/lock":               true,
-		"/v1/documents/{documentId}/lock:force-release": true,
-		"/v1/documents/{documentId}/draft":              true,
-		"/v1/previews":                                  true,
-		"/v1/documents/{documentId}/history:rollback":   true,
-		"/v1/previews:validate":                         true,
+		"/v1/documents":                                             true,
+		"/v1/documents/{documentId}/lock":                           true,
+		"/v1/documents/{documentId}/lock:force-release":             true,
+		"/v1/documents/{documentId}/draft":                          true,
+		"/v1/documents/{documentId}/draft/checkpoints":              true,
+		"/v1/documents/{documentId}/draft/checkpoints/{revisionId}": true,
+		"/v1/previews": true,
+		"/v1/documents/{documentId}/history:rollback": true,
+		"/v1/previews:validate":                       true,
 	}
 	for path := range spec.Paths.Map() {
 		if !keep[path] {
@@ -139,12 +142,39 @@ func RegisterDraftRoutes(app *Application, drafts content.DraftRuntime, locks co
 			result, err := content.SaveDraft(draftCtx(r), op, content.SaveDraftInput{DocumentId: r.PathValue("documentId"), Body: body.Body, ExpectedDraftVersion: body.ExpectedDraftVersion, ExpectedDraftRevisionId: body.ExpectedDraftRevisionId, LeaseId: body.LeaseId, FencingToken: body.FencingToken, ServerBootId: body.ServerBootId})
 			reply(w, result, err)
 		}),
+		"createDraftCheckpoint": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			op, _ := platform.OperationContextFrom(r.Context())
+			var body gen.CreateDraftCheckpointRequest
+			if !decode(w, r, &body) {
+				return
+			}
+			result, err := content.CreateDraftCheckpoint(draftCtx(r), op, r.PathValue("documentId"), body)
+			reply(w, result, err)
+		}),
+		"listDraftCheckpoints": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			op, _ := platform.OperationContextFrom(r.Context())
+			page := r.URL.Query()
+			before, _ := strconv.Atoi(page.Get("beforeVersion"))
+			limit, _ := strconv.Atoi(page.Get("limit"))
+			result, err := content.ListDraftCheckpoints(draftCtx(r), op, r.PathValue("documentId"), page.Get("blockId"), before, limit)
+			reply(w, result, err)
+		}),
+		"readDraftCheckpoint": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			op, _ := platform.OperationContextFrom(r.Context())
+			result, err := content.ReadDraftCheckpoint(draftCtx(r), op, r.PathValue("documentId"), r.PathValue("revisionId"))
+			reply(w, result, err)
+		}),
 	}
 	// 各核心函数自带 content.edit/content.read/superadmin 即时授权，边界不重复远程核对。
 	authorize := func(ctx context.Context, op platform.OperationContext, permission, action string) error { return nil }
 	portal := []string{"portal"}
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: app.runtime.ReadRuntimeState, OpenedDataEpoch: app.openedEpoch, AdmitBusiness: lifecycle.SimpleAdmission(app.runtime.ReadRuntimeState, app.openedEpoch), Authorize: authorize,
-		AllowedCallers:        map[string][]string{"createDocument": portal, "acquireEditLock": portal, "renewEditLock": portal, "releaseEditLock": portal, "forceReleaseEditLock": portal, "readDraft": portal, "saveDraft": portal, "createPreviewGrant": {"public-site"}, "rollbackPublishedRevision": portal, "validatePreviewGrant": {"public-site"}},
+		AllowedCallers: map[string][]string{
+			"createDocument": portal, "acquireEditLock": portal, "renewEditLock": portal, "releaseEditLock": portal,
+			"forceReleaseEditLock": portal, "readDraft": portal, "saveDraft": portal, "rollbackPublishedRevision": portal,
+			"createPreviewGrant": {"public-site"}, "validatePreviewGrant": {"public-site"},
+			"createDraftCheckpoint": portal, "listDraftCheckpoints": portal, "readDraftCheckpoint": portal,
+		},
 		MaintenanceOperations: map[string]bool{"readDraft": true}}, handlers)
 	if err != nil {
 		return err
@@ -159,5 +189,8 @@ func RegisterDraftRoutes(app *Application, drafts content.DraftRuntime, locks co
 	app.router.Handle("POST", "/v1/previews:validate", handler)
 	app.router.Handle("GET", "/v1/documents/{documentId}/draft", handler)
 	app.router.Handle("PUT", "/v1/documents/{documentId}/draft", handler)
+	app.router.Handle("GET", "/v1/documents/{documentId}/draft/checkpoints", handler)
+	app.router.Handle("POST", "/v1/documents/{documentId}/draft/checkpoints", handler)
+	app.router.Handle("GET", "/v1/documents/{documentId}/draft/checkpoints/{revisionId}", handler)
 	return nil
 }

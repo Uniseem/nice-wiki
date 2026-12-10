@@ -5,6 +5,7 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import TaskItem from '@tiptap/extension-task-item';
 import TaskList from '@tiptap/extension-task-list';
 import { Placeholder } from '@tiptap/extensions';
+import type { ResolvedPos } from '@tiptap/pm/model';
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type Editor as TiptapEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { cn, ScrollShadow, toast } from '@heroui/react';
@@ -68,7 +69,16 @@ export function documentExtensions(): Extensions {
 type Slash = { left: number; top: number; query: string };
 
 // 编辑区：吸顶工具栏 + 居中正文（header 放在正文上方，如标题）+ 宽屏时右侧大纲；滚动容器在这里。
-export function Editor({ doc, docs, documentId, editable, toolbar, header, wide = false, editorRef: exposed, onChange }: {
+export function editingBlockId(editor: TiptapEditor): string | null {
+  return blockAt(editor.state.selection.$anchor);
+}
+
+function blockAt(position: ResolvedPos): string | null {
+  const block = position.depth > 0 ? position.node(1) : position.nodeAfter ?? position.nodeBefore;
+  return block?.attrs.blockId ?? null;
+}
+
+export function Editor({ doc, docs, documentId, editable, toolbar, header, wide = false, editorRef: exposed, onChange, onLeaveBlock }: {
   doc: JSONNode;
   docs: Meta[];
   documentId: string;
@@ -78,11 +88,15 @@ export function Editor({ doc, docs, documentId, editable, toolbar, header, wide 
   wide?: boolean;
   editorRef?: MutableRefObject<TiptapEditor | null>;
   onChange: (doc: JSONNode) => void;
+  onLeaveBlock?: () => void;
 }) {
   const wrapper = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onLeaveBlockRef = useRef(onLeaveBlock);
+  onLeaveBlockRef.current = onLeaveBlock;
+  const activeBlock = useRef<string | null>(null);
   const editableRef = useRef(editable);
   editableRef.current = editable;
   const [slash, setSlash] = useState<Slash | null>(null);
@@ -191,6 +205,17 @@ export function Editor({ doc, docs, documentId, editable, toolbar, header, wide 
     ],
     editorProps: {
       attributes: { class: 'nw-prose', 'aria-label': t('文档正文') },
+      handleDOMEvents: {
+        mousedown: (view, event) => {
+          if (!editableRef.current || event.button !== 0 || event.shiftKey) return false;
+          const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          if (!hit) return false;
+          const next = blockAt(view.state.doc.resolve(hit.pos));
+          if (next && activeBlock.current && activeBlock.current !== next) onLeaveBlockRef.current?.();
+          activeBlock.current = next;
+          return false;
+        },
+      },
       // 粘贴或拖入图片文件：直接上传并插入。
       handlePaste: (_view, event) => handleFiles(event.clipboardData?.files),
       handleDrop: (_view, event) => handleFiles((event as DragEvent).dataTransfer?.files),
@@ -215,6 +240,26 @@ export function Editor({ doc, docs, documentId, editable, toolbar, header, wide 
     // 文档有变化就通知保存（工具栏按钮、链接/公式对话框、上传完成时编辑器往往不在焦点上，不能以焦点判断）。
     // 只有插件补出来的变化（补稳定 ID、补末尾段落）不算修改：点进空文档不该触发保存，下次真正编辑时一并存。
     onUpdate: ({ editor: current, transaction }) => { if (transaction.docChanged) onChangeRef.current(current.getJSON() as JSONNode); },
+    onFocus: ({ editor: current }) => { activeBlock.current = editingBlockId(current); },
+    onSelectionUpdate: ({ editor: current, transaction }) => {
+      const next = editingBlockId(current);
+      const previous = activeBlock.current;
+      activeBlock.current = next;
+      if (!previous || previous === next || !editableRef.current) return;
+      if (!transaction.docChanged) {
+        onLeaveBlockRef.current?.();
+        return;
+      }
+      // 拆分等结构编辑在同一个事务中移动选区，整次编辑进入同一条记录。
+      let edited: string | null = null;
+      transaction.mapping.maps[0]?.forEach((from) => { edited ??= blockAt(transaction.before.resolve(from)); });
+      if (edited && edited !== previous && !transaction.getMeta('uiEvent')) onLeaveBlockRef.current?.();
+      else queueMicrotask(() => onLeaveBlockRef.current?.());
+    },
+    onBlur: () => {
+      activeBlock.current = null;
+      if (editableRef.current) queueMicrotask(() => onLeaveBlockRef.current?.());
+    },
     onTransaction: ({ editor: current }) => refreshSlash(current),
   });
   editorRef.current = editor;

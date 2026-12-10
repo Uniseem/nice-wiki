@@ -48,5 +48,8 @@
 | POST `/v1/snapshots:discard` | `discardSnapshot` | `content.DiscardSnapshot` | `service` | `SnapshotDiscardRequest` → 200 `SnapshotDiscardResult` | 删除恢复暂存或换出的旧数据目录 | `FORBIDDEN`、`LOCKED` |
 | GET `/v1/reference-decisions/{sourceOperationId}` | `readReferenceDecision` | `content.ReadReferenceDecision` | `service` | `—` → 200 `ReadReferenceDecisionResult` | 读取资源引用源持久提交决定 | `HTTP 400`、`HTTP 401`、`HTTP 403`、`HTTP 409`、`HTTP 422`、`HTTP 503`、`HTTP 404` |
 | GET `/v1/snapshots/{snapshotId}/archive` | `readSnapshotArchive` | `content.ReadSnapshotArchive` | `superadmin` | `—` → 200 `application/x-tar` | 受控读取已完成域快照归档 | `HTTP 403`、`HTTP 409`、`HTTP 503` |
+| GET `/v1/documents/{documentId}/draft/checkpoints` | `listDraftCheckpoints` | `content.ListDraftCheckpoints` | `content.read` | `—` → 200 `ListDraftCheckpointsResult` | 分页读取区块草稿历史 | `FORBIDDEN`、`NOT_FOUND`、`INTEGRITY_ERROR`、`DEPENDENCY_UNAVAILABLE`、`VERSION_MISMATCH`、`LOCKED` |
+| POST `/v1/documents/{documentId}/draft/checkpoints` | `createDraftCheckpoint` | `content.CreateDraftCheckpoint` | `content.edit` | `CreateDraftCheckpointRequest` → 200 `CreateDraftCheckpointResult` | 为当前草稿的区块变更记录历史 | `VALIDATION`、`UNAUTHENTICATED`、`FORBIDDEN`、`NOT_FOUND`、`LOCKED`、`DEPENDENCY_UNAVAILABLE`、`INTEGRITY_ERROR` |
+| GET `/v1/documents/{documentId}/draft/checkpoints/{revisionId}` | `readDraftCheckpoint` | `content.ReadDraftCheckpoint` | `content.read` | `—` → 200 `ReadDraftCheckpointResult` | 读取一次区块草稿历史的前后内容 | `FORBIDDEN`、`NOT_FOUND`、`INTEGRITY_ERROR`、`DEPENDENCY_UNAVAILABLE`、`VERSION_MISMATCH`、`LOCKED` |
 <!-- openapi:end -->
 

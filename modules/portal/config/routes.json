@@ -1343,6 +1343,36 @@
     },
     {
       "method": "GET",
+      "path": "/v1/documents/{documentId}/draft/checkpoints",
+      "owner": "content",
+      "operationId": "listDraftCheckpoints",
+      "permission": "content.read",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/documents/{documentId}/draft/checkpoints",
+      "owner": "content",
+      "operationId": "createDraftCheckpoint",
+      "permission": "content.edit",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/documents/{documentId}/draft/checkpoints/{revisionId}",
+      "owner": "content",
+      "operationId": "readDraftCheckpoint",
+      "permission": "content.read",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/documents/{documentId}/history",
       "owner": "content",
       "operationId": "readRevisionHistory",

@@ -58,7 +58,7 @@ export function VersionDialog({ documentId, entry, previous, first, onRollback, 
   );
 }
 
-function VersionBody({ doc, diff }: { doc: JSONNode; diff: Diff | null }) {
+export function VersionBody({ doc, diff }: { doc: JSONNode; diff: Diff | null }) {
   const editor = useEditor({
     editable: false,
     content: doc,

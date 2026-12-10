@@ -6,7 +6,8 @@ import { api, ApiError, confirmAction, errorText, fmtDateTime, fmtRelative, fmtT
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { fromBody, toBody, type JSONNode } from './convert';
 import { HistoryDrawer, MoveDialog, SettingsDialog } from './dialogs';
-import { Editor } from './editor/Editor';
+import { Editor, editingBlockId } from './editor/Editor';
+import { BlockHistory, restoreCheckpointBlocks } from './BlockHistory';
 import { WordCount } from './editor/WordCount';
 import { PreviewDialog } from './PreviewDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -43,14 +44,16 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   const [draftHash, setDraftHash] = useState('');
   const [loadError, setLoadError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'settings' | 'move' | 'history' | 'shortcuts' | null>(null);
+  const [dialog, setDialog] = useState<'settings' | 'move' | 'history' | 'blocks' | 'shortcuts' | null>(null);
+  const [historyBlock, setHistoryBlock] = useState<string | null>(null);
   const [titleFocus, setTitleFocus] = useState(false);
   // 草稿在别处（另一个标签页或窗口）存了更新的版本：这里的修改存不上，提示重新打开。
   const [conflict, setConflict] = useState(false);
   const [previewURL, setPreviewURL] = useState<string | null>(null);
 
   // 计时器和最新状态放在 ref 里，供自动保存与卸载时使用。
-  const live = useRef({ draft: null as Draft | null, lease: null as Lease | null, writable: false, pending: null as JSONNode | null, dirty: false, heartbeat: 0, inputs: 0, lastInput: new Date().toISOString(), meta: null as Meta | null });
+  const live = useRef({ draft: null as Draft | null, lease: null as Lease | null, writable: false, pending: null as JSONNode | null, saved: null as JSONNode | null, checkpointBase: '',
+    lastCheckpoint: null as JSONNode | null, checkpoints: [] as JSONNode[], saveLatest: false, dirty: false, heartbeat: 0, inputs: 0, lastInput: new Date().toISOString(), meta: null as Meta | null });
   const timers = useRef<{ save?: number; heartbeat?: number }>({});
   const saving = useRef<Promise<boolean> | null>(null);
   const editorRef = useRef<TiptapEditor | null>(null);
@@ -77,50 +80,72 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
     }
   }, [documentId]);
 
-  const flush = useCallback(async (): Promise<boolean> => {
+  const flush = useCallback(async (checkpoint = false): Promise<boolean> => {
     window.clearTimeout(timers.current.save);
-    if (saving.current) await saving.current;
     const state = live.current;
-    if (!state.dirty || !state.pending) return true;
-    // 有没存的修改却已没有编辑锁（锁已释放或从未拿到）：存不上，不能当作已保存。
+    if (checkpoint) {
+      if (state.pending && state.pending !== state.lastCheckpoint) {
+        state.checkpoints.push(state.pending);
+        state.lastCheckpoint = state.pending;
+      }
+    } else {
+      state.saveLatest = state.dirty;
+    }
+    if (saving.current) return saving.current;
+    if (!state.checkpoints.length && !state.saveLatest) return true;
     if (!state.lease || !state.writable || !state.draft) {
       setSave({ kind: 'error', message: t('编辑锁已失效，修改没能保存') });
       return false;
     }
-    const sent = state.pending;
     setSave({ kind: 'saving' });
+    const fence = () => ({ leaseId: state.lease!.leaseId, fencingToken: state.lease!.fencingToken, serverBootId: state.lease!.serverBootId });
+    const run = async <T,>(operation: () => Promise<T>): Promise<T> => operation().catch(async (problem) => {
+      if (problem instanceof ApiError && problem.code === 'LOCKED' && await regainLock()) return operation();
+      throw problem;
+    });
     saving.current = (async () => {
       try {
-        const body = toBody(sent);
-        const put = () => api<{ draft: Draft }>(`/v1/documents/${documentId}/draft`, {
-          method: 'PUT', body: {
-            body, expectedDraftVersion: state.draft!.draftVersion, expectedDraftRevisionId: state.draft!.revisionId,
-            leaseId: state.lease!.leaseId, fencingToken: state.lease!.fencingToken, serverBootId: state.lease!.serverBootId,
-          },
-        });
-        // 锁失效就重新取锁再存一次；草稿版本仍按原值核对，期间别人改过会如实报冲突，不会覆盖。
-        const result = await put().catch(async (problem) => {
-          if (problem instanceof ApiError && problem.code === 'LOCKED' && await regainLock()) return put();
-          throw problem;
-        });
-        state.draft = result.draft;
-        setDraftHash(result.draft.bodyHash);
-        if (state.pending === sent) { state.dirty = false; setSave({ kind: 'saved', at: new Date() }); } else setSave({ kind: 'dirty' });
+        while (state.checkpoints.length || state.saveLatest) {
+          const marked = state.checkpoints[0];
+          const sent = marked ?? state.pending;
+          if (!marked) state.saveLatest = false;
+          if (!sent) continue;
+          if (state.saved !== sent) {
+            const body = toBody(sent);
+            const result = await run(() => api<{ draft: Draft }>(`/v1/documents/${documentId}/draft`, {
+              method: 'PUT', body: { body, ...fence(), expectedDraftVersion: state.draft!.draftVersion, expectedDraftRevisionId: state.draft!.revisionId },
+            }));
+            state.draft = result.draft;
+            state.saved = sent;
+            setDraftHash(result.draft.bodyHash);
+            state.dirty = state.pending !== sent;
+          }
+          if (marked) {
+            const revision = state.draft!.revisionId;
+            if (state.checkpointBase && state.checkpointBase !== revision) {
+              await run(() => api(`/v1/documents/${documentId}/draft/checkpoints`, {
+                method: 'POST', body: { ...fence(), baseRevisionId: state.checkpointBase, draftRevisionId: revision },
+              }));
+            }
+            state.checkpointBase = revision;
+            state.checkpoints.shift();
+          }
+        }
+        setSave(state.dirty ? { kind: 'dirty' } : { kind: 'saved', at: new Date() });
         return true;
       } catch (problem) {
-        const message = errorText(problem);
-        setSave({ kind: 'error', message });
+        setSave({ kind: 'error', message: errorText(problem) });
         if (problem instanceof ApiError && problem.code === 'VERSION_MISMATCH') {
           setConflict(true);
           notify.error(t('这篇文档在别处保存了更新的内容'), t('正文顶部有处理办法。'));
-        } else notify.error(t('草稿保存失败'), message);
+        } else notify.error(t('草稿保存失败'), errorText(problem));
         return false;
-      } finally {
-        saving.current = null;
       }
     })();
-    return saving.current;
+    try { return await saving.current; } finally { saving.current = null; }
   }, [documentId, regainLock]);
+
+  const leaveBlock = useCallback(() => { if (live.current.writable) void flush(true); }, [flush]);
 
   const releaseLock = useCallback(async () => {
     window.clearInterval(timers.current.heartbeat);
@@ -162,6 +187,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
         const read = await api<DraftRead>(`/v1/documents/${documentId}/draft`);
         if (cancelled) return;
         applyMeta(read.metadata, read.draft);
+        state.checkpointBase = read.draft.revisionId;
         setInitial(fromBody(read.body as { content: JSONNode[] }));
         const acquired = await api<{ lease: Lease; writable: boolean }>(`/v1/documents/${documentId}/lock`, { method: 'POST', body: { tabId } });
         if (cancelled) {
@@ -194,7 +220,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
         if (!cancelled) setLoadError(problem);
       }
     })();
-    const beforeUnload = (event: BeforeUnloadEvent) => { if (live.current.dirty) event.preventDefault(); };
+    const beforeUnload = (event: BeforeUnloadEvent) => { if (live.current.dirty || live.current.checkpoints.length) event.preventDefault(); };
     addEventListener('beforeunload', beforeUnload);
     // ⌘S / Ctrl+S：立即保存草稿，而不是弹出浏览器的“保存网页”。
     const saveKey = (event: KeyboardEvent) => {
@@ -204,12 +230,12 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
     addEventListener('keydown', saveKey);
     // 切换文档或离开页面前先把草稿存好；存不上就留在原文档，除非用户明确放弃这些修改。
     const unguard = setNavigationGuard(async () => {
-      if (await flush()) return true;
+      if (await flush(true)) return true;
       const discard = await confirmAction({
         title: t('最近的修改没能保存'), body: t('离开会丢掉这些修改。可以留在这里复制内容，或稍后再试一次。'),
         confirmLabel: t('放弃修改并离开'), cancelLabel: t('留在这里'), tone: 'danger',
       });
-      if (discard) state.dirty = false;
+      if (discard) { state.dirty = false; state.checkpoints = []; state.lastCheckpoint = state.pending; state.saveLatest = false; }
       return discard;
     });
     return () => {
@@ -218,7 +244,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
       removeEventListener('beforeunload', beforeUnload);
       removeEventListener('keydown', saveKey);
       // 守卫放行后才会卸载；万一仍没存上就不主动放锁，让锁自然过期。
-      void flush().then((saved) => { if (saved) void releaseLock(); });
+      void flush(true).then((saved) => { if (saved) void releaseLock(); });
     };
   }, [documentId, applyMeta, flush, releaseLock, regainLock]);
 
@@ -267,7 +293,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   };
 
   const publish = async () => {
-    if (!(await flush())) return false;
+    if (!(await flush(true))) return false;
     let ok = false;
     await act(async () => {
       const read = await refreshMeta();
@@ -482,6 +508,15 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
                   if (key === 'shortcuts') setDialog('shortcuts');
                   if (key === 'move') setDialog('move');
                   if (key === 'history') setDialog('history');
+                  if (key === 'blocks') {
+                    const editor = editorRef.current;
+                    const block = editor ? editingBlockId(editor) : null;
+                    void flush(true).then((saved) => {
+                      if (!saved) return;
+                      setHistoryBlock(block);
+                      setDialog('blocks');
+                    });
+                  }
                   if (key === 'withdraw') void withdraw();
                   if (key === 'discard') void discard();
                   if (key === 'delete') void remove();
@@ -492,6 +527,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
                 <Dropdown.Item id="move" textValue={t('移动到')}><FolderArrowRight className="size-4 text-muted" /><Label>{t('移动到…')}</Label></Dropdown.Item>
                 <Dropdown.Item id="wide" textValue={wide ? t('标准宽度') : t('加宽编辑区')}><ArrowsExpandHorizontal className="size-4 text-muted" /><Label>{wide ? t('标准宽度') : t('加宽编辑区')}</Label></Dropdown.Item>
                 <Dropdown.Item id="shortcuts" textValue={t('快捷键')}><Keyboard className="size-4 text-muted" /><Label>{t('快捷键')}</Label><kbd className="ms-auto font-sans text-xs text-muted">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘/' : 'Ctrl /'}</kbd></Dropdown.Item>
+                <Dropdown.Item id="blocks" textValue={t('区块草稿历史')}><ClockArrowRotateLeft className="size-4 text-muted" /><Label>{t('区块草稿历史')}</Label></Dropdown.Item>
                 {canPublish ? <Dropdown.Item id="history" textValue={t('发布历史')}><ClockArrowRotateLeft className="size-4 text-muted" /><Label>{t('发布历史')}</Label></Dropdown.Item> : null}
                 {canPublish && meta.state === 'published' && !upToDate ? <Dropdown.Item id="discard" textValue={t('放弃未发布的修改')}><ArrowRotateLeft className="size-4 text-muted" /><Label>{t('放弃未发布的修改')}</Label></Dropdown.Item> : null}
                 {canPublish && meta.state === 'published' ? <Dropdown.Item id="withdraw" textValue={t('撤回发布')}><Withdraw className="size-4 text-muted" /><Label>{t('撤回发布')}</Label></Dropdown.Item> : null}
@@ -501,7 +537,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
           </Dropdown>
         </div>
       </InHeader>
-      <Editor doc={initial} docs={docs} documentId={documentId} editable={writable} editorRef={editorRef} header={header} toolbar={lock !== 'readonly'} wide={wide} onChange={onChange} />
+      <Editor doc={initial} docs={docs} documentId={documentId} editable={writable} editorRef={editorRef} header={header} toolbar={lock !== 'readonly'} wide={wide} onChange={onChange} onLeaveBlock={leaveBlock} />
       {previewURL && <PreviewDialog title={title.trim() || meta.title} url={previewURL} onClose={() => setPreviewURL(null)} />}
       {dialog === 'settings' && <SettingsDialog meta={meta} onClose={() => setDialog(null)} onSaved={async () => { await refreshMeta(); setDialog(null); }} />}
       {dialog === 'move' && (
@@ -519,6 +555,20 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
         />
       )}
       {dialog === 'shortcuts' && <ShortcutsDialog onClose={() => setDialog(null)} />}
+      {dialog === 'blocks' && (
+        <BlockHistory documentId={documentId} blockId={historyBlock} writable={writable} onClose={() => setDialog(null)}
+          onRestore={async (detail, side) => {
+            const editor = editorRef.current;
+            if (!editor || !writable || !(await flush(true))) return false;
+            const restored = restoreCheckpointBlocks(editor.getJSON() as JSONNode, detail, side, documentId);
+            if (!editor.commands.setContent(restored)) return false;
+            if (!(await flush(true))) return false;
+            setDialog(null);
+            notify.success(t('区块已恢复到草稿'));
+            return true;
+          }}
+        />
+      )}
       {dialog === 'history' && (
         <HistoryDrawer
           documentId={documentId}
