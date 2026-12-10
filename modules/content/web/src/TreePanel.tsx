@@ -191,18 +191,9 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
               const link = doc.state === 'published' ? publicPath(doc) : null;
               return (
                 <li key={doc.documentId}>
-                  <DocumentDragRow doc={doc} enabled={draggable} dropEnabled={draggable && !banned.has(doc.documentId)} depth={depth} target={target} active={active}>
-                    <button
-                      aria-label={open ? t('收起') : t('展开')}
-                      className={cn('flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-default-hover hover:text-foreground', !hasChildren && 'invisible')}
-                      tabIndex={-1}
-                      type="button"
-                      onClick={() => toggle(doc.documentId)}
-                    >
-                      {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5 rtl:-scale-x-100" />}
-                    </button>
+                  <DocumentDragRow doc={doc} enabled={draggable} dropEnabled={draggable && !banned.has(doc.documentId)} depth={depth} target={target} active={active}
+                    expanded={open} onToggle={hasChildren ? () => toggle(doc.documentId) : undefined}>
                     <button className="flex min-h-8 min-w-0 flex-1 items-center gap-2 py-1 text-start" title={doc.title} type="button" onClick={() => onSelect(doc.documentId)}>
-                      <FileText className={cn('size-4 shrink-0', active ? 'text-accent' : 'text-muted')} />
                       <span className="min-w-0">
                         <span className={cn('block truncate', active && 'font-medium')}>{doc.title || t('无标题')}</span>
                         {trail && <span className="block truncate text-xs text-muted">{trail}</span>}
@@ -294,8 +285,9 @@ function RootDrop({ dragging, active }: { dragging: boolean; active: boolean }) 
   );
 }
 
-function DocumentDragRow({ doc, depth, enabled, dropEnabled, active, target, children }: {
-  doc: Meta; depth: number; enabled: boolean; dropEnabled: boolean; active: boolean; target: Drop['position'] | null; children: ReactNode;
+function DocumentDragRow({ doc, depth, enabled, dropEnabled, active, target, expanded, onToggle, children }: {
+  doc: Meta; depth: number; enabled: boolean; dropEnabled: boolean; active: boolean; target: Drop['position'] | null;
+  expanded: boolean; onToggle?: () => void; children: ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: doc.documentId, disabled: !enabled });
   return (
@@ -311,11 +303,18 @@ function DocumentDragRow({ doc, depth, enabled, dropEnabled, active, target, chi
         {(target === 'before' || target === 'after') && <span aria-hidden className={cn(
           'pointer-events-none absolute end-1 h-0.5 rounded-full bg-accent', target === 'before' ? 'top-0' : 'bottom-0'
         )} style={{ insetInlineStart: `${depth * 16 + 4}px` }} />}
+      </>}
+      <button type="button" aria-label={expanded ? t('收起') : t('展开')} aria-expanded={onToggle ? expanded : undefined}
+        className={cn('flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-default-hover hover:text-foreground', !onToggle && 'invisible')}
+        tabIndex={-1} onClick={onToggle}>
+        {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5 rtl:-scale-x-100" />}
+      </button>
+      {enabled && (
         <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} tabIndex={-1} aria-label={t('拖动“{0}”', doc.title)}
-          className="flex size-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted/70 hover:text-foreground active:cursor-grabbing">
+          className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted hover:bg-default-hover hover:text-foreground active:cursor-grabbing">
           <Grip aria-hidden className="size-3.5" />
         </button>
-      </>}
+      )}
       {children}
     </div>
   );
