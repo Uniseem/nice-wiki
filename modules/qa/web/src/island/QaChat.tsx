@@ -1,8 +1,9 @@
 import { Button } from '@astryxdesign/core/Button';
-import { ChatComposer, ChatComposerInput, ChatMessage, ChatMessageBubble, type ChatComposerInputHandle } from '@astryxdesign/core/Chat';
+import { Card } from '@astryxdesign/core/Card';
+import { ChatComposerInput, ChatMessage, ChatMessageBubble, type ChatComposerInputHandle } from '@astryxdesign/core/Chat';
 import { useStreamingText } from '@astryxdesign/core/hooks';
 import { Icon } from '@astryxdesign/core/Icon';
-import { HStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { ArrowUpIcon as ArrowUp, FileTextIcon as FileText, PlusIcon as Plus, SquareIcon as Stop, ThumbsDownIcon as ThumbsDown, ThumbsUpIcon as ThumbsUp } from 'lucide-react';
 import { cn, ScrollShadow } from '@heroui/react';
@@ -236,20 +237,25 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
         )}
       </div>
       <section className={cn('nw-qa-form p-3', fullPage ? 'sm:px-6 sm:pb-6' : 'border-t border-separator')}>
-        <div className="nw-qa-content mx-auto w-full">
-          <ChatComposer value={question} onChange={(value) => setQuestion(value.slice(0, 500))}
-            onSubmit={(value) => void ask(value)} density={fullPage ? 'balanced' : 'compact'} elevation="none"
-            placeholder={t('问问这个站点的文档…')}
-            input={<ChatComposerInput handleRef={input} label={t('问问这个站点的文档…')} maxRows={6} pasteAsToken={false} hasHistory={false} />}
-            headerActions={messages.length > 0 && <Button isIconOnly label={t('新对话')} size="sm" variant="ghost" icon={<Icon icon={Plus} />} onClick={restart} />}
-            headerContext={documentId && pageTitle && <HStack gap={1} align="center" className="min-w-0">
+        <VStack className="mx-auto" width="100%" maxWidth="40rem" gap={1}>
+          {documentId && pageTitle && (
+            <HStack gap={1} align="center" className="min-w-0" paddingInline={2}>
               <Icon icon={FileText} size="sm" />
               <Text type="supporting" color="secondary" maxLines={1}>{pageTitle}</Text>
-            </HStack>}
-            sendButton={running ? <Button isIconOnly label={t('停止')} size="sm" icon={<Icon icon={Stop} />} onClick={() => void stop()} />
-              : <Button isIconOnly label={t('发送')} size="sm" variant="primary" icon={<Icon icon="arrowUp" />}
-                  isDisabled={!question.trim()} onClick={() => void ask()} />} />
-        </div>
+            </HStack>
+          )}
+          <Card padding={1.5}>
+            <HStack align="end" gap={1}>
+              {messages.length > 0 && <Button isIconOnly label={t('新对话')} size="sm" variant="ghost" icon={<Icon icon={Plus} />} onClick={restart} />}
+              <ChatComposerInput className="min-w-0 flex-1 self-center" handleRef={input} label={t('问问这个站点的文档…')}
+                placeholder={t('问问这个站点的文档…')} value={question} onChange={(value) => setQuestion(value.slice(0, 500))}
+                onSubmit={(value) => void ask(value)} maxRows={6} pasteAsToken={false} hasHistory={false} />
+              {running ? <Button isIconOnly label={t('停止')} size="sm" icon={<Icon icon={Stop} />} onClick={() => void stop()} />
+                : <Button isIconOnly label={t('发送')} size="sm" variant="primary" icon={<Icon icon="arrowUp" />}
+                    isDisabled={!question.trim()} onClick={() => void ask()} />}
+            </HStack>
+          </Card>
+        </VStack>
       </section>
     </div>
   );
