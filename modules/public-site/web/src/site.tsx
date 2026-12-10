@@ -97,7 +97,7 @@ function Islands({ header, ask }: { header: HTMLElement | null; ask: HTMLElement
   }, [header]);
 
   const onAsk = () => {
-    if (ask) ask.querySelector('textarea')?.focus();
+    if (ask) ask.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus();
     else setAskOpen(true);
   };
 

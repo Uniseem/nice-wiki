@@ -17,6 +17,7 @@ type BuildTranslationPromptInput struct {
 	Terms                []gen.GlossaryTerm     `json:"terms"`
 	Memory               platform.MemoryContext `json:"memory"`
 	PromptBody           string                 `json:"-"`
+	TextSegments         map[string][]string    `json:"-"`
 }
 
 type translationCorrection struct {
@@ -37,8 +38,9 @@ func BuildTranslationPrompt(ctx context.Context, op OperationContext, input Buil
 		return BuildTranslationPromptResult{}, platform.NewError(platform.CodeIntegrityError, false, "翻译任务记忆类型不匹配")
 	}
 	type source struct {
-		ID   string `json:"unitId"`
-		Text string `json:"text"`
+		ID       string   `json:"unitId"`
+		Text     string   `json:"text,omitempty"`
+		Segments []string `json:"segments,omitempty"`
 	}
 	type target struct {
 		ID   string `json:"unitId"`
@@ -54,7 +56,11 @@ func BuildTranslationPrompt(ctx context.Context, op OperationContext, input Buil
 		if u.Protected {
 			return BuildTranslationPromptResult{}, platform.NewError(platform.CodeForbidden, false, "不能把人工保护单元加入机翻批次")
 		}
-		selected = append(selected, source{u.UnitId, *u.SourceText})
+		selectedUnit := source{ID: u.UnitId, Text: *u.SourceText}
+		if segments, present := input.TextSegments[u.UnitId]; present {
+			selectedUnit.Text, selectedUnit.Segments = "", segments
+		}
+		selected = append(selected, selectedUnit)
 		ids = append(ids, u.UnitId)
 		sourceText += *u.SourceText + "\n"
 	}
@@ -86,6 +92,10 @@ func BuildTranslationPrompt(ctx context.Context, op OperationContext, input Buil
 		instruction = prompt.Body
 	}
 	instruction = maintenance.Render(instruction, "{{language}}", input.Memory.Language)
+	if input.TextSegments != nil {
+		instruction += "\n本次输入使用 segments 纯文本片段，不使用编号标签。输出格式固定为 {\"units\":[{\"unitId\":字符串,\"segments\":[字符串]}]}。" +
+			"每个单元按原有顺序返回等量片段。结合本单元的上下文翻译每个片段，保留片段边界、原有换行和空白。展示用标记由程序组装。"
+	}
 	messages := []platform.GatewayMessage{{Role: "system", Content: instruction}}
 	if input.Memory.Text != "" {
 		messages = append(messages, platform.GatewayMessage{Role: "system", Content: "以下仅为本任务记忆数据：\n" + input.Memory.Text})

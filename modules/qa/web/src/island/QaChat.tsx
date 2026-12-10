@@ -1,6 +1,12 @@
-import { ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, FileTextIcon as FileText, PlusIcon as Plus, SquareIcon as Stop, ThumbsDownIcon as ThumbsDown, ThumbsUpIcon as ThumbsUp } from 'lucide-react';
-import { Button, cn, ScrollShadow, TextArea, Tooltip } from '@heroui/react';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { ChatComposer, ChatComposerInput, ChatMessage, ChatMessageBubble, type ChatComposerInputHandle } from '@astryxdesign/core/Chat';
+import { useStreamingText } from '@astryxdesign/core/hooks';
+import { Icon } from '@astryxdesign/core/Icon';
+import { HStack } from '@astryxdesign/core/Layout';
+import { Text } from '@astryxdesign/core/Text';
+import { ArrowUpIcon as ArrowUp, FileTextIcon as FileText, PlusIcon as Plus, SquareIcon as Stop, ThumbsDownIcon as ThumbsDown, ThumbsUpIcon as ThumbsUp } from 'lucide-react';
+import { cn, ScrollShadow } from '@heroui/react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { cancelTurn, followTurn, QaError, resetConversation, sendFeedback, startTurn, transient, verifyHuman, type Citation, type StreamEvent, type TurnInfo } from './client';
 import { Activity, finishSteps, mergeStep, type StepView } from './Activity';
 import { Markdown } from './markdown';
@@ -59,33 +65,7 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
-  const inputMeasure = useRef<HTMLTextAreaElement>(null);
-  const inputBox = useRef<HTMLDivElement>(null);
-  const [inputSize, setInputSize] = useState<{ height: number; overflow: boolean } | null>(null);
-
-  // 隐藏副本按相同宽度测量换行，不重置可见输入框的高度、光标和滚动位置。
-  const resizeInput = () => {
-    const measure = inputMeasure.current;
-    if (!measure) return;
-    const line = parseFloat(getComputedStyle(measure).lineHeight);
-    const height = Math.max(line, Math.min(measure.scrollHeight, line * 6));
-    const overflow = measure.scrollHeight > line * 6;
-    setInputSize(current => current?.height === height && current.overflow === overflow ? current : { height, overflow });
-  };
-  useLayoutEffect(resizeInput, [question]);
-  useLayoutEffect(() => {
-    const box = inputBox.current;
-    if (!box) return;
-    let width = 0;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width === width) return;
-      width = entry.contentRect.width;
-      resizeInput();
-    });
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, []);
+  const input = useRef<ChatComposerInputHandle>(null);
 
   // 最新回答的末尾在可视范围之下时显示“回到最新”。
   const check = () => {
@@ -113,7 +93,7 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
     box.scrollTo({ top: box.scrollTop + turn.getBoundingClientRect().top - box.getBoundingClientRect().top - 16, behavior: 'smooth' });
   }, [pinned]);
 
-  const focus = () => { if (!touch) input.current?.focus({ preventScroll: true }); };
+  const focus = () => { if (!touch) input.current?.focus(); };
   useEffect(() => { if (autoFocus) focus(); }, [autoFocus]);
 
   const patch = (id: string, update: (message: Message) => Message) => setMessages((current) => current.map((message) => message.id === id ? update(message) : message));
@@ -162,11 +142,11 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
 
   async function ask(suggestion?: string) {
     const text = (suggestion ?? question).trim();
-    if (!text || running) return;
+    if (!text || activeRun.current) return;
     const id = crypto.randomUUID();
     const controller = new AbortController();
     setQuestion('');
-    if (touch) input.current?.blur();
+    if (touch && document.activeElement instanceof HTMLElement) document.activeElement.blur();
     trackRun({ controller });
     setPinned(id);
     setMessages((current) => [...current, { id: `${id}-q`, role: 'user', text, status: 'done', citations: [] }, { id, role: 'assistant', text: '', status: 'streaming', citations: [], live: true }]);
@@ -240,52 +220,37 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
           <ol ref={list} className="nw-qa-content mx-auto flex w-full flex-col gap-8">
             {rounds.map((round, index) => (
               <li key={round.id} className="flex flex-col gap-4" data-turn={round.id} data-live={round.answer?.live || undefined} style={round.id === pinned && view ? { minHeight: view - 32 } : undefined}>
-                {round.question && <div className="nw-qa-question ms-10 self-end whitespace-pre-wrap break-words rounded-xl bg-default px-4 py-2.5 text-base leading-7 text-foreground">{round.question.text}</div>}
-                {round.answer && <Answer last={index === rounds.length - 1} message={round.answer} t={t} end={end} onRate={rate} />}
+                {round.question && <ChatMessage sender="user">
+                  <ChatMessageBubble><Text className="whitespace-pre-wrap break-words">{round.question.text}</Text></ChatMessageBubble>
+                </ChatMessage>}
+                {round.answer && <ChatMessage sender="assistant">
+                  <Answer last={index === rounds.length - 1} message={round.answer} t={t} end={end} onRate={rate} />
+                </ChatMessage>}
               </li>
             ))}
           </ol>
         </ScrollShadow>
         {behind && (
-          <Button className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-overlay" size="sm" variant="tertiary" onPress={latest}>
-            <ArrowDown />{t('回到最新')}
-          </Button>
+          <Button label={t('回到最新')} className="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-overlay"
+            size="sm" icon={<Icon icon="arrowDown" />} onClick={latest} />
         )}
       </div>
-      <form className={cn('nw-qa-form p-3', fullPage ? 'sm:px-6 sm:pb-6' : 'border-t border-separator')} onSubmit={(event) => { event.preventDefault(); void ask(); }}>
+      <section className={cn('nw-qa-form p-3', fullPage ? 'sm:px-6 sm:pb-6' : 'border-t border-separator')}>
         <div className="nw-qa-content mx-auto w-full">
-          {documentId && pageTitle && (
-            <div className="mb-2 flex min-w-0 items-center gap-1.5 px-1 text-xs text-muted">
-              <FileText className="size-3.5 shrink-0" />
-              <span className="shrink-0">{t('当前页面')}</span>
-              <span className="truncate font-medium text-foreground/80">{pageTitle}</span>
-            </div>
-          )}
-          <div className="nw-qa-composer flex items-center gap-2 border border-border focus-within:border-foreground/50" style={inputSize ? { '--nw-input-height': `${inputSize.height}px` } as CSSProperties : undefined}>
-            {messages.length > 0 && <Tooltip delay={300}><Button isIconOnly aria-label={t('新对话')} size="sm" variant="ghost" onPress={restart}><Plus /></Button><Tooltip.Content>{t('新对话')}</Tooltip.Content></Tooltip>}
-            <div ref={inputBox} className="nw-qa-input relative min-w-0 flex-1">
-              <TextArea
-                ref={input}
-                aria-label={t('问问这个站点的文档…')}
-                className="nw-qa-input-field resize-none border-0 bg-transparent shadow-none outline-none focus:ring-0"
-                data-overflow={inputSize?.overflow || undefined}
-                maxLength={500}
-                placeholder={t('问问这个站点的文档…')}
-                rows={1}
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); } }}
-              />
-              <textarea ref={inputMeasure} className="nw-qa-input-measure" aria-hidden tabIndex={-1} readOnly rows={1} value={question} />
-            </div>
-            {running ? (
-              <Button isIconOnly aria-label={t('停止')} size="sm" variant="secondary" onPress={stop}><Stop /></Button>
-            ) : (
-              <Button isIconOnly aria-label={t('发送')} isDisabled={!question.trim()} size="sm" type="submit"><ArrowUp /></Button>
-            )}
-          </div>
+          <ChatComposer value={question} onChange={(value) => setQuestion(value.slice(0, 500))}
+            onSubmit={(value) => void ask(value)} density={fullPage ? 'balanced' : 'compact'} elevation="none"
+            placeholder={t('问问这个站点的文档…')}
+            input={<ChatComposerInput handleRef={input} label={t('问问这个站点的文档…')} maxRows={6} pasteAsToken={false} hasHistory={false} />}
+            headerActions={messages.length > 0 && <Button isIconOnly label={t('新对话')} size="sm" variant="ghost" icon={<Icon icon={Plus} />} onClick={restart} />}
+            headerContext={documentId && pageTitle && <HStack gap={1} align="center" className="min-w-0">
+              <Icon icon={FileText} size="sm" />
+              <Text type="supporting" color="secondary" maxLines={1}>{pageTitle}</Text>
+            </HStack>}
+            sendButton={running ? <Button isIconOnly label={t('停止')} size="sm" icon={<Icon icon={Stop} />} onClick={() => void stop()} />
+              : <Button isIconOnly label={t('发送')} size="sm" variant="primary" icon={<Icon icon="arrowUp" />}
+                  isDisabled={!question.trim()} onClick={() => void ask()} />} />
         </div>
-      </form>
+      </section>
     </div>
   );
 }
@@ -317,14 +282,8 @@ function Answer({ message, last, end, t, onRate }: { message: Message; last: boo
         <div className="flex items-center gap-1 ps-1 text-xs text-muted">
           {message.feedback ? <span>{t('感谢反馈')}</span> : (
             <>
-              <Tooltip delay={300}>
-                <Button isIconOnly aria-label={t('有帮助')} size="sm" variant="ghost" onPress={() => onRate(message, 'helpful')}><ThumbsUp /></Button>
-                <Tooltip.Content>{t('有帮助')}</Tooltip.Content>
-              </Tooltip>
-              <Tooltip delay={300}>
-                <Button isIconOnly aria-label={t('没帮助')} size="sm" variant="ghost" onPress={() => onRate(message, 'unhelpful')}><ThumbsDown /></Button>
-                <Tooltip.Content>{t('没帮助')}</Tooltip.Content>
-              </Tooltip>
+              <Button isIconOnly label={t('有帮助')} size="sm" variant="ghost" icon={<Icon icon={ThumbsUp} />} onClick={() => onRate(message, 'helpful')} />
+              <Button isIconOnly label={t('没帮助')} size="sm" variant="ghost" icon={<Icon icon={ThumbsDown} />} onClick={() => onRate(message, 'unhelpful')} />
             </>
           )}
         </div>
@@ -337,18 +296,11 @@ function Answer({ message, last, end, t, onRate }: { message: Message; last: boo
 // 打字效果：流式收到的文字先进缓冲，每 32 毫秒放出一段，积压越多放得越快（大约落后 0.3 秒，最快每秒约 500 字），
 // 命中缓存时整段答案一次到达，也照样逐字写出；之前的对话记录直接整段显示。
 function Typed({ message, t }: { message: Message; t: Translate }) {
-  const [shown, setShown] = useState(message.live ? 0 : message.text.length);
-  const length = message.text.length;
-  useEffect(() => {
-    if (shown > length) { setShown(length); return; }
-    if (shown === length) return;
-    const timer = window.setTimeout(() => setShown((count) => Math.min(length, count + Math.min(16, Math.max(2, Math.ceil((length - count) / 10))))), 32);
-    return () => window.clearTimeout(timer);
-  }, [shown, length]);
-  const typing = message.status === 'streaming' || shown < length;
+  const typing = message.status === 'streaming';
+  const displayedText = useStreamingText(message.text, typing, { speed: 'fast' });
   return (
     <div className={cn(typing && 'nw-typing')}>
-      <Markdown citations={message.citations} referenceLabel={t('参考文献')} text={message.text.slice(0, shown)} />
+      <Markdown citations={message.citations} referenceLabel={t('参考文献')} text={displayedText} />
     </div>
   );
 }

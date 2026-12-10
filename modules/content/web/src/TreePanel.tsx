@@ -1,15 +1,16 @@
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRightFromSquare, ChevronDown, ChevronRight, Ellipsis, FileText, FolderArrowRight, Plus, Star, StarFill, TrashBin } from '@gravity-ui/icons';
+import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core';
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRightFromSquare, ChevronDown, ChevronRight, Ellipsis, FileText, FolderArrowRight, Grip, Plus, Star, StarFill, TrashBin } from '@gravity-ui/icons';
 import { Button, cn, Dropdown, Label, SearchField, Spinner } from '@heroui/react';
 import type { Key } from '@heroui/react';
 import { api, ApiError, askText, confirmAction, EmptyBlock, errorText, fmtRelative, notify, useHasGrant, useLoad, useStoredState, t } from '@ui';
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MoveDialog } from './dialogs';
 import { ancestors, byOrder, flatten, liveDocs, pathPattern, sha256Hex, subtree, suggestPath, type Meta } from './types';
 
 type Drop = { id: string | null; position: 'before' | 'after' | 'inside' };
 
 // 左侧文档树：搜索、展开/收起（记在本浏览器）、拖动调整层级和顺序、新建子文档、移动；底部进入回收站。
-export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, onCreate, onChanged }: {
+export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, onCreate, onChanged, onRemove }: {
   docs: Meta[];
   treeRevision: number;
   selected: string | null;
@@ -17,6 +18,7 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
   onSelect: (id: string) => void;
   onCreate: (parentId: string | null) => void;
   onChanged: () => Promise<void>;
+  onRemove: (doc: Meta) => Promise<void>;
 }) {
   const [query, setQuery] = useState('');
   const [expandedList, setExpandedList] = useStoredState<string[]>('nw-content-tree-expanded', []);
@@ -27,6 +29,7 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
   const [drop, setDrop] = useState<Drop | null>(null);
   const nav = useRef<HTMLElement>(null);
   const canEdit = useHasGrant('content.edit');
+  const canPublish = useHasGrant('content.publish');
   const canTrash = useHasGrant('content.trash', 'content.publish');
   const live = useMemo(() => liveDocs(docs), [docs]);
   // 收藏：常用文档置顶，记在本浏览器；已删除的文档自动不再显示。
@@ -104,45 +107,38 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
     } catch (problem) { notify.error(t('移动失败'), errorText(problem)); }
   };
 
-  // 拖动：落在一行的上沿/下沿表示放到它前面/后面，落在中间表示成为它的最后一个子文档；不能拖进自己的子树。
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const banned = useMemo(() => dragging ? subtree(docs, dragging) : new Set<string>(), [docs, dragging]);
-  const dragOver = (event: DragEvent<HTMLElement>, doc: Meta | null) => {
-    if (!dragging) return;
-    event.stopPropagation();
-    // 自己或自己的子文档上不能放：不接收，也不让外层当成“放到顶层”。
-    if (doc && banned.has(doc.documentId)) { if (drop) setDrop(null); return; }
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    let position: Drop['position'] = 'inside';
-    if (doc) {
-      const rect = event.currentTarget.getBoundingClientRect();
-      const offset = (event.clientY - rect.top) / rect.height;
-      position = offset < 0.28 ? 'before' : offset > 0.72 ? 'after' : 'inside';
-    }
-    const id = doc?.documentId ?? null;
-    if (drop?.id !== id || drop?.position !== position) setDrop({ id, position });
-  };
-  const dropOn = (event: DragEvent<HTMLElement>, doc: Meta | null) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const source = dragging;
-    const target = drop;
-    setDragging(null);
-    setDrop(null);
-    if (!source || !target || target.id !== (doc?.documentId ?? null)) return;
-    if (!doc) { void move(source, null, null); return; }
+  const inside = drop?.position === 'inside' ? drop.id : null;
+  useEffect(() => {
+    if (!inside || expanded.has(inside) || !live.some((doc) => doc.parentId === inside)) return;
+    const timer = window.setTimeout(() => expand([inside]), 550);
+    return () => window.clearTimeout(timer);
+  }, [inside, expanded, live]);
+  const clearDrag = () => { setDragging(null); setDrop(null); };
+  const dragOver = (event: DragOverEvent) => setDrop((event.over?.data.current as Drop | undefined) ?? null);
+  const dropOn = (event: DragEndEvent) => {
+    clearDrag();
+    const source = String(event.active.id);
+    const target = event.over?.data.current as Drop | undefined;
+    if (!target || (target.id && banned.has(target.id))) return;
+    if (target.id === null) { void move(source, null, null); return; }
+    const doc = live.find((item) => item.documentId === target.id);
+    if (!doc) return;
     if (target.position === 'inside') { void move(source, doc.documentId, null); return; }
     const parentId = doc.parentId ?? null;
     if (target.position === 'before') { void move(source, parentId, doc.documentId); return; }
     const group = siblings(parentId, source);
     void move(source, parentId, group[group.findIndex((item) => item.documentId === doc.documentId) + 1]?.documentId ?? null);
   };
-  const dragEnd = () => { setDragging(null); setDrop(null); };
 
   if (view === 'trash') return <TrashList docs={live} treeRevision={treeRevision} onBack={() => setView('docs')} onChanged={onChanged} />;
 
   const draggable = canEdit && !query;
+  const dragged = dragging && live.find((doc) => doc.documentId === dragging);
   return (
+    <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={(event) => setDragging(String(event.active.id))}
+      onDragOver={dragOver} onDragEnd={dropOn} onDragCancel={clearDrag}>
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3">
         <h2 className="text-sm font-semibold text-foreground">{t('文档')}<span className="ms-1.5 text-xs font-normal text-muted">{live.length}</span></h2>
@@ -160,9 +156,7 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
       <nav
         ref={nav}
         aria-label={t('文档树')}
-        className={cn('min-h-0 flex-1 overflow-y-auto px-2 pb-6', dragging && drop?.id === null && 'bg-accent-soft/40')}
-        onDragOver={(event) => dragOver(event, null)}
-        onDrop={(event) => dropOn(event, null)}
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-6"
       >
         {!query && starred.length > 0 && (
           <section aria-label={t('收藏')} className="mb-2 border-b border-separator pb-2">
@@ -197,23 +191,7 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
               const link = doc.state === 'published' ? publicPath(doc) : null;
               return (
                 <li key={doc.documentId}>
-                  <div
-                    className={cn(
-                      'group relative flex min-h-8 items-center gap-0.5 rounded-lg pe-1 text-sm transition-colors',
-                      active ? 'bg-accent-soft text-accent-soft-foreground' : 'text-foreground hover:bg-default',
-                      dragging === doc.documentId && 'opacity-40',
-                      target === 'inside' && 'bg-accent-soft ring-2 ring-inset ring-accent',
-                    )}
-                    data-doc={doc.documentId}
-                    draggable={draggable}
-                    style={{ paddingInlineStart: `${depth * 16 + 2}px` }}
-                    onDragEnd={dragEnd}
-                    onDragOver={(event) => dragOver(event, doc)}
-                    onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', doc.title); setDragging(doc.documentId); }}
-                    onDrop={(event) => dropOn(event, doc)}
-                  >
-                    {target === 'before' && <span className="pointer-events-none absolute -top-px end-1 h-0.5 rounded-full bg-accent" style={{ insetInlineStart: `${depth * 16 + 8}px` }} />}
-                    {target === 'after' && <span className="pointer-events-none absolute -bottom-px end-1 h-0.5 rounded-full bg-accent" style={{ insetInlineStart: `${depth * 16 + 8}px` }} />}
+                  <DocumentDragRow doc={doc} enabled={draggable} dropEnabled={draggable && !banned.has(doc.documentId)} depth={depth} target={target} active={active}>
                     <button
                       aria-label={open ? t('收起') : t('展开')}
                       className={cn('flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-default-hover hover:text-foreground', !hasChildren && 'invisible')}
@@ -236,13 +214,14 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
                         <Button isIconOnly aria-label={starredList.includes(doc.documentId) ? t('取消收藏') : t('收藏')} className="size-6 min-w-6" size="sm" variant="ghost" onPress={() => toggleStar(doc.documentId)}>
                           {starredList.includes(doc.documentId) ? <StarFill className="size-3.5 text-warning" /> : <Star className="size-3.5" />}
                         </Button>
-                        {canEdit && (<>
+                        {(canEdit || canPublish) && (<>
                         <Dropdown>
                           <Button isIconOnly aria-label={t('更多')} className="size-6 min-w-6" size="sm" variant="ghost"><Ellipsis className="size-3.5" /></Button>
                           <Dropdown.Popover placement="bottom end">
                             <Dropdown.Menu
                               disabledKeys={edgeKeys(doc)}
                               onAction={(key: Key) => {
+                                if (key === 'delete') void onRemove(doc);
                                 if (key === 'child') create(doc.documentId);
                                 if (key === 'move') setMoving(doc);
                                 if (key === 'up') void reorder(doc, -1);
@@ -250,24 +229,26 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
                                 if (key === 'open' && link) window.open(link, '_blank', 'noopener');
                               }}
                             >
-                              <Dropdown.Item id="child" textValue={t('新建子文档')}><Plus className="size-4 text-muted" /><Label>{t('新建子文档')}</Label></Dropdown.Item>
-                              <Dropdown.Item id="move" textValue={t('移动到')}><FolderArrowRight className="size-4 text-muted" /><Label>{t('移动到…')}</Label></Dropdown.Item>
-                              <Dropdown.Item id="up" textValue={t('上移')}><ArrowUp className="size-4 text-muted" /><Label>{t('上移')}</Label></Dropdown.Item>
-                              <Dropdown.Item id="down" textValue={t('下移')}><ArrowDown className="size-4 text-muted" /><Label>{t('下移')}</Label></Dropdown.Item>
+                              {canEdit && <Dropdown.Item id="child" textValue={t('新建子文档')}><Plus className="size-4 text-muted" /><Label>{t('新建子文档')}</Label></Dropdown.Item>}
+                              {canEdit && <Dropdown.Item id="move" textValue={t('移动到')}><FolderArrowRight className="size-4 text-muted" /><Label>{t('移动到…')}</Label></Dropdown.Item>}
+                              {canEdit && <Dropdown.Item id="up" textValue={t('上移')}><ArrowUp className="size-4 text-muted" /><Label>{t('上移')}</Label></Dropdown.Item>}
+                              {canEdit && <Dropdown.Item id="down" textValue={t('下移')}><ArrowDown className="size-4 text-muted" /><Label>{t('下移')}</Label></Dropdown.Item>}
                               {link ? <Dropdown.Item id="open" textValue={t('查看公开页')}><ArrowUpRightFromSquare className="size-4 text-muted" /><Label>{t('查看公开页')}</Label></Dropdown.Item> : null}
+                              {canPublish && <Dropdown.Item id="delete" variant="danger" textValue={t('删除')}><TrashBin className="size-4" /><Label>{t('删除')}</Label></Dropdown.Item>}
                             </Dropdown.Menu>
                           </Dropdown.Popover>
                         </Dropdown>
-                        <Button isIconOnly aria-label={t('新建子文档')} className="size-6 min-w-6" size="sm" variant="ghost" onPress={() => create(doc.documentId)}><Plus className="size-3.5" /></Button>
+                        {canEdit && <Button isIconOnly aria-label={t('新建子文档')} className="size-6 min-w-6" size="sm" variant="ghost" onPress={() => create(doc.documentId)}><Plus className="size-3.5" /></Button>}
                         </>)}
                       </span>
                     )}
-                  </div>
+                  </DocumentDragRow>
                 </li>
               );
             })}
           </ul>
         )}
+        {draggable && <RootDrop dragging={!!dragging} active={drop?.id === null} />}
         {draggable && rows.length > 0 && <p className="px-2 pt-3 text-xs text-muted/80 pointer-coarse:hidden">{t('拖动文档可以调整顺序和层级。')}</p>}
       </nav>
       {canTrash && (
@@ -285,6 +266,58 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
           onMove={async (parentId) => { await move(moving.documentId, parentId, null); setMoving(null); }}
         />
       )}
+    </div>
+    <DragOverlay dropAnimation={null}>
+      {dragged && <span className="block max-w-72 truncate rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground shadow-overlay">{dragged.title || t('无标题')}</span>}
+    </DragOverlay>
+    </DndContext>
+  );
+}
+
+const dropAreas: Record<Drop['position'], string> = {
+  before: 'top-0 h-1/4',
+  inside: 'top-1/4 h-1/2',
+  after: 'bottom-0 h-1/4',
+};
+
+function DropArea({ id, position, enabled }: { id: string; position: Drop['position']; enabled: boolean }) {
+  const { setNodeRef } = useDroppable({ id: `${id}:${position}`, disabled: !enabled, data: { id, position } satisfies Drop });
+  return <span ref={setNodeRef} aria-hidden className={cn('pointer-events-none absolute inset-x-0', dropAreas[position])} />;
+}
+
+function RootDrop({ dragging, active }: { dragging: boolean; active: boolean }) {
+  const { setNodeRef } = useDroppable({ id: 'tree-root', data: { id: null, position: 'inside' } satisfies Drop });
+  return (
+    <div ref={setNodeRef} hidden={!dragging}
+      className={cn('mt-2 rounded-lg border border-dashed px-2 py-3 text-center text-xs text-muted', active ? 'border-accent bg-accent-soft' : 'border-border')}>
+      {t('移到文档顶层')}
+    </div>
+  );
+}
+
+function DocumentDragRow({ doc, depth, enabled, dropEnabled, active, target, children }: {
+  doc: Meta; depth: number; enabled: boolean; dropEnabled: boolean; active: boolean; target: Drop['position'] | null; children: ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: doc.documentId, disabled: !enabled });
+  return (
+    <div ref={setNodeRef} data-doc={doc.documentId}
+      className={cn('group relative flex min-h-9 items-center gap-0.5 rounded-lg pe-1 text-sm',
+        active ? 'bg-accent-soft text-accent-soft-foreground' : 'text-foreground hover:bg-default',
+        isDragging && 'opacity-40', target === 'inside' && 'bg-accent-soft ring-2 ring-inset ring-accent')}
+      style={{ paddingInlineStart: `${depth * 16 + 2}px` }}>
+      {enabled && <>
+        <DropArea id={doc.documentId} position="before" enabled={dropEnabled} />
+        <DropArea id={doc.documentId} position="inside" enabled={dropEnabled} />
+        <DropArea id={doc.documentId} position="after" enabled={dropEnabled} />
+        {(target === 'before' || target === 'after') && <span aria-hidden className={cn(
+          'pointer-events-none absolute end-1 h-0.5 rounded-full bg-accent', target === 'before' ? 'top-0' : 'bottom-0'
+        )} style={{ insetInlineStart: `${depth * 16 + 4}px` }} />}
+        <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} tabIndex={-1} aria-label={t('拖动“{0}”', doc.title)}
+          className="flex size-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted/70 hover:text-foreground active:cursor-grabbing">
+          <Grip aria-hidden className="size-3.5" />
+        </button>
+      </>}
+      {children}
     </div>
   );
 }

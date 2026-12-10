@@ -1934,5 +1934,53 @@
   "th": "หน้าแรก",
   "id": "Beranda",
   "ar": "الصفحة الرئيسية"
+ },
+ "刷新": {
+  "zh-Hant": "重新整理",
+  "en": "Refresh",
+  "ja": "更新",
+  "ko": "새로고침",
+  "fr": "Actualiser",
+  "de": "Aktualisieren",
+  "es": "Actualizar",
+  "pt": "Atualizar",
+  "ru": "Обновить",
+  "it": "Aggiorna",
+  "vi": "Làm mới",
+  "th": "รีเฟรช",
+  "id": "Muat ulang",
+  "ar": "تحديث"
+ },
+ "访客活动": {
+  "zh-Hant": "訪客活動",
+  "en": "Visitor activity",
+  "ja": "訪問者のアクティビティ",
+  "ko": "방문자 활동",
+  "fr": "Activité des visiteurs",
+  "de": "Besucheraktivität",
+  "es": "Actividad de visitantes",
+  "pt": "Atividade de visitantes",
+  "ru": "Активность посетителей",
+  "it": "Attività dei visitatori",
+  "vi": "Hoạt động của khách truy cập",
+  "th": "กิจกรรมของผู้เข้าชม",
+  "id": "Aktivitas pengunjung",
+  "ar": "نشاط الزوار"
+ },
+ "资源": {
+  "zh-Hant": "資源",
+  "en": "Media",
+  "ja": "メディア",
+  "ko": "미디어",
+  "fr": "Média",
+  "de": "Medium",
+  "es": "Recurso",
+  "pt": "Mídia",
+  "ru": "Файл",
+  "it": "Media",
+  "vi": "Tài nguyên",
+  "th": "สื่อ",
+  "id": "Media",
+  "ar": "الوسائط"
  }
 }

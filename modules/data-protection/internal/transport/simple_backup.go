@@ -60,6 +60,7 @@ type backupManifest struct {
 	ByteSize       int64          `json:"byteSize"`
 	SHA256         string         `json:"sha256"`
 	IncludeSecrets bool           `json:"includeSecrets"`
+	RemoteStatus   string         `json:"remoteStatus,omitempty"`
 }
 
 func (s *server) backupRoot() string {
@@ -86,15 +87,30 @@ func (s *server) simpleCreateBackup(ctx context.Context, op platform.OperationCo
 }
 
 func (s *server) createBackup(ctx context.Context, includeSecrets bool) (string, error) {
+	remote := strings.TrimSpace(os.Getenv("NW_BACKUP_RCLONE_REMOTE"))
+	manifest, err := s.createLocalBackup(ctx, includeSecrets, remote != "")
+	if err != nil {
+		return "", err
+	}
+	if remote != "" {
+		select {
+		case s.app.remoteWake <- struct{}{}:
+		default:
+		}
+	}
+	return manifest.BackupID, nil
+}
+
+func (s *server) createLocalBackup(ctx context.Context, includeSecrets, remoteConfigured bool) (backupManifest, error) {
 	if len(s.app.config.BackupSources) == 0 {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "未配置备份来源目录")
+		return backupManifest{}, platform.NewError(platform.CodeDependencyUnavailable, true, "未配置备份来源目录")
 	}
 	backupMu.Lock()
 	defer backupMu.Unlock()
 	id := platform.NewIdentifier()
 	dir := filepath.Join(s.backupRoot(), id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", platform.NewError(platform.CodeInternal, true, "无法创建备份目录")
+		return backupManifest{}, platform.NewError(platform.CodeInternal, true, "无法创建备份目录")
 	}
 	sources := s.app.config.BackupSources
 	secretsDir := ""
@@ -104,18 +120,20 @@ func (s *server) createBackup(ctx context.Context, includeSecrets bool) (string,
 	manifest, err := writeBackupArchive(ctx, filepath.Join(dir, "backup.tar.gz"), sources, secretsDir)
 	if err != nil {
 		_ = os.RemoveAll(dir)
-		return "", err
+		return backupManifest{}, err
 	}
 	manifest.BackupID = id
 	manifest.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	manifest.Format = "nice-wiki-simple-tar/1"
 	manifest.IncludeSecrets = includeSecrets
-	raw, _ := json.Marshal(manifest)
-	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), raw, 0o600); err != nil {
-		_ = os.RemoveAll(dir)
-		return "", platform.NewError(platform.CodeInternal, true, "无法写入备份清单")
+	if remoteConfigured {
+		manifest.RemoteStatus = "pending"
 	}
-	return id, nil
+	if err := writeBackupManifest(filepath.Join(dir, "manifest.json"), manifest); err != nil {
+		_ = os.RemoveAll(dir)
+		return backupManifest{}, platform.NewError(platform.CodeInternal, true, "无法写入备份清单")
+	}
+	return manifest, nil
 }
 
 func writeBackupArchive(ctx context.Context, target string, sources map[string]string, secretsDir string) (backupManifest, error) {
@@ -289,8 +307,12 @@ func (s *server) simpleListBackups() (gen.ListBackupsResult, error) {
 		if !e.IsDir() {
 			continue
 		}
-		if info, err := os.Stat(filepath.Join(s.backupRoot(), e.Name(), "manifest.json")); err == nil {
-			items = append(items, item{e.Name(), info.ModTime()})
+		manifest, err := readBackupManifest(filepath.Join(s.backupRoot(), e.Name()))
+		if err != nil {
+			continue
+		}
+		if created, err := time.Parse(time.RFC3339, manifest.CreatedAt); err == nil {
+			items = append(items, item{e.Name(), created})
 		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].at.After(items[j].at) })
@@ -509,8 +531,10 @@ func (s *server) scheduledBackupOnce(ctx context.Context) {
 	}
 	list, err := s.simpleListBackups()
 	if err == nil && len(list.BackupIds) > 0 {
-		if info, err := os.Stat(filepath.Join(s.backupRoot(), list.BackupIds[0], "manifest.json")); err == nil && info.ModTime().After(due) {
-			return
+		if manifest, err := readBackupManifest(filepath.Join(s.backupRoot(), list.BackupIds[0])); err == nil {
+			if created, err := time.Parse(time.RFC3339, manifest.CreatedAt); err == nil && !created.Before(due) {
+				return
+			}
 		}
 	}
 	if _, err := s.createBackup(ctx, false); err != nil {
@@ -518,7 +542,11 @@ func (s *server) scheduledBackupOnce(ctx context.Context) {
 	}
 	if list, err = s.simpleListBackups(); err == nil && len(list.BackupIds) > schedule.KeepCount {
 		for _, id := range list.BackupIds[schedule.KeepCount:] {
-			_ = os.RemoveAll(filepath.Join(s.backupRoot(), id))
+			dir := filepath.Join(s.backupRoot(), id)
+			manifest, err := readBackupManifest(dir)
+			if err == nil && manifest.RemoteStatus != "pending" {
+				_ = os.RemoveAll(dir)
+			}
 		}
 	}
 }

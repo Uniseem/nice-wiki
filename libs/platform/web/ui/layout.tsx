@@ -2,14 +2,16 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Divider } from '@astryxdesign/core/Divider';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Spinner } from '@astryxdesign/core/Spinner';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Chip, cn } from '@heroui/react';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { errorText } from './api';
 import { t } from './i18n';
 
@@ -25,6 +27,28 @@ export function PageHeader({ title, description, actions, children }: { title: R
       </VStack>
       {actions && <HStack gap={2} wrap="wrap" align="center" className="shrink-0">{actions}</HStack>}
     </header>
+  );
+}
+
+export function PageTabs({ label, value, onChange, tabs }: {
+  label: string; value: string; onChange: (value: string) => void;
+  tabs: { id: string; label: string; content: ReactNode; endContent?: ReactNode }[];
+}) {
+  const prefix = useId();
+  return (
+    <VStack gap={5}>
+      <TabList role="tablist" aria-label={label} value={value} onChange={onChange} hasDivider>
+        {tabs.map((tab) => (
+          <Tab key={tab.id} id={`${prefix}-${tab.id}`} panelId={`${prefix}-panel-${tab.id}`}
+            value={tab.id} label={tab.label} endContent={tab.endContent} />
+        ))}
+      </TabList>
+      {tabs.map((tab) => (
+        <section key={tab.id} id={`${prefix}-panel-${tab.id}`} aria-labelledby={`${prefix}-${tab.id}`} role="tabpanel" hidden={tab.id !== value}>
+          {tab.id === value && tab.content}
+        </section>
+      ))}
+    </VStack>
   );
 }
 
@@ -47,6 +71,20 @@ export function Panel({ title, description, actions, footer, children, className
         {footer && <VStack gap={3}><Divider /><HStack gap={2} hAlign="end" wrap="wrap">{footer}</HStack></VStack>}
       </VStack>
     </Card>
+  );
+}
+
+export function PageDialog({ title, children, onClose, width = 'min(32rem, 94vw)', isForm = false }: {
+  title: ReactNode; children: ReactNode; onClose: () => void; width?: string; isForm?: boolean;
+}) {
+  const onOpenChange = (open: boolean) => { if (!open) onClose(); };
+  return (
+    <Dialog isOpen onOpenChange={onOpenChange} width={width} maxHeight="88dvh" purpose={isForm ? 'form' : 'info'} padding={5}>
+      <VStack gap={4} className="min-h-0">
+        <DialogHeader title={title} onOpenChange={onOpenChange} className="p-0 shrink-0" hasDivider={false} />
+        {children}
+      </VStack>
+    </Dialog>
   );
 }
 

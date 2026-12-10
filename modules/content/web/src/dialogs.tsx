@@ -1,6 +1,9 @@
+import { Button } from '@astryxdesign/core/Button';
+import { Token } from '@astryxdesign/core/Token';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { ClockArrowRotateLeft } from '@gravity-ui/icons';
-import { Button, Chip, Drawer, Form, Modal } from '@heroui/react';
-import { api, confirmAction, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, notify, errorText, SelectInput, TextAreaInput, TextInput, useLoad, t } from '@ui';
+import { Form } from '@heroui/react';
+import { api, confirmAction, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, PageDialog, notify, errorText, SelectInput, TextAreaInput, TextInput, useLoad, t } from '@ui';
 import { useMemo, useRef, useState } from 'react';
 import { VersionDialog } from './VersionDialog';
 import { flatten, operationLabel, pathPattern, subtree, type HistoryEntry, type Meta } from './types';
@@ -26,32 +29,41 @@ export function SettingsDialog({ meta, onSaved, onClose }: { meta: Meta; onSaved
     } finally { setBusy(false); }
   };
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container size="md">
-        <Modal.Dialog>
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header><Modal.Heading>{t('页面设置')}</Modal.Heading></Modal.Header>
-          <Form className="flex flex-col" onSubmit={(event) => { event.preventDefault(); if (!invalid) void save(); }}>
-            <Modal.Body className="flex flex-col gap-4">
-              <TextInput
-                description={meta.pathSegment ? pathHint : t('留空时首次发布由 AI 按标题生成英文路径，也可以现在自己填。')}
-                error={invalid ? t('格式不对：只能用小写字母、数字和连字符') : null}
-                label={t('页面路径')}
-                placeholder="getting-started"
-                value={path}
-                onChange={(value) => setPath(value.trim().toLowerCase())}
-              />
-              <TextAreaInput description={t('显示在搜索结果和分享卡片里。留空时发布由 AI 按正文生成。')} label={t('搜索摘要')} maxLength={300} rows={3} value={seo} onChange={setSeo} />
-            </Modal.Body>
-            <Modal.Footer>
-              <Button variant="tertiary" onPress={onClose}>{t('取消')}</Button>
-              <Button isDisabled={invalid} isPending={busy} type="submit">{t('保存')}</Button>
-            </Modal.Footer>
-          </Form>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <PageDialog title={t('页面设置')} onClose={() => { if (!busy) onClose(); }} isForm>
+      <Form onSubmit={(event) => { event.preventDefault(); if (!invalid && !busy) void save(); }}>
+        <VStack gap={4}>
+          <TextInput
+            description={meta.pathSegment ? pathHint : t('留空时首次发布由 AI 按标题生成英文路径，也可以现在自己填。')}
+            error={invalid ? t('格式不对：只能用小写字母、数字和连字符') : null}
+            label={t('页面路径')}
+            placeholder="getting-started"
+            value={path}
+            onChange={(value) => setPath(value.trim().toLowerCase())}
+          />
+          <TextAreaInput description={t('显示在搜索结果和分享卡片里。留空时发布由 AI 按正文生成。')} label={t('搜索摘要')} maxLength={300} rows={3} value={seo} onChange={setSeo} />
+          <HStack hAlign="end" gap={2}>
+            <Button label={t('取消')} variant="ghost" isDisabled={busy} onClick={onClose} />
+            <Button label={t('保存')} isDisabled={invalid} type="submit" variant="primary" isLoading={busy} />
+          </HStack>
+        </VStack>
+      </Form>
+    </PageDialog>
   );
+}
+
+export function confirmTrashDocument(doc: Meta, hasChildren: boolean) {
+  return confirmAction({
+    title: t('删除“{0}”？', doc.title),
+    body: hasChildren ? t('这篇文档含有子文档，会一起移入回收站。已发布的页面会立即失效，可以在回收站恢复。')
+      : t('文档会移入回收站，可以恢复。已发布的页面会立即失效。'),
+    confirmLabel: t('移入回收站'), tone: 'danger',
+  });
+}
+
+export function trashDocument(doc: Meta, treeRevision: number, includeSubtree: boolean) {
+  return api(`/v1/documents/${doc.documentId}:trash`, { method: 'POST', body: {
+    expectedRevision: doc.revision, expectedTreeRevision: treeRevision, includeSubtree, replacementDocumentId: null,
+  } });
 }
 
 // 移动到：可选的新父级是顶层或除自己与后代之外的任一文档。
@@ -65,27 +77,13 @@ export function MoveDialog({ meta, docs, onMove, onClose }: { meta: Meta; docs: 
   const [target, setTarget] = useState<string>(meta.parentId ?? '__root');
   const [busy, setBusy] = useState(false);
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container size="sm">
-        <Modal.Dialog>
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header><Modal.Heading>{t('移动“{0}”', meta.title)}</Modal.Heading></Modal.Header>
-          <Modal.Body>
-            <SelectInput description={t('子文档会跟着一起移动；已发布的页面地址会变化，旧地址自动跳转。')} label={t('放到')} options={options} value={target} onChange={setTarget} />
-          </Modal.Body>
-          <Modal.Footer>
-            <Button variant="tertiary" onPress={onClose}>{t('取消')}</Button>
-            <Button
-              isDisabled={target === (meta.parentId ?? '__root')}
-              isPending={busy}
-              onPress={async () => { setBusy(true); await onMove(target === '__root' ? null : target); setBusy(false); }}
-            >
-              {t('移动')}
-            </Button>
-          </Modal.Footer>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <PageDialog title={t('移动“{0}”', meta.title)} onClose={() => { if (!busy) onClose(); }} isForm>
+      <SelectInput description={t('子文档会跟着一起移动；已发布的页面地址会变化，旧地址自动跳转。')} label={t('放到')} options={options} value={target} onChange={setTarget} />
+      <HStack hAlign="end" gap={2}>
+        <Button label={t('取消')} variant="ghost" isDisabled={busy} onClick={onClose} />
+        <Button label={t('移动')} isDisabled={target === (meta.parentId ?? '__root')} variant="primary" onClick={async () => { setBusy(true); try { await onMove(target === '__root' ? null : target); } finally { setBusy(false); } }} isLoading={busy} />
+      </HStack>
+    </PageDialog>
   );
 }
 
@@ -101,39 +99,31 @@ export function HistoryDrawer({ documentId, writable, published, onRollback, onC
   };
   return (
     <>
-    <Drawer.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Drawer.Content placement="right">
-        <Drawer.Dialog className="w-full max-w-md">
-          <Drawer.CloseTrigger aria-label={t('关闭')} />
-          <Drawer.Header><Drawer.Heading>{t('发布历史')}</Drawer.Heading></Drawer.Header>
-          <Drawer.Body>
-            {history.error ? <ErrorBlock error={history.error} onRetry={history.reload} /> : history.loading ? <LoadingBlock /> : !history.data?.length ? (
-              <EmptyBlock icon={<ClockArrowRotateLeft />} title={t('还没有发布记录')} description={t('发布之后，每个版本都会出现在这里。')} />
-            ) : (
-              <ol className="relative flex flex-col gap-1 border-s border-separator ps-5">
-                {history.data.map((entry, index) => (
-                  <li key={entry.historyId} className="relative rounded-xl p-3 transition-colors hover:bg-default/60">
-                    <span className={`absolute -start-[26px] top-4 size-2.5 rounded-full ${index === 0 && published ? 'bg-accent' : 'bg-border'}`} />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Chip color={entry.operation === 'withdraw' ? 'warning' : entry.operation === 'rollback' ? 'accent' : 'success'} size="sm" variant="soft">{operationLabel[entry.operation] ?? entry.operation}</Chip>
-                      <span className="text-sm text-foreground">{entry.authorAccountName}</span>
-                      <span className="text-xs text-muted" title={fmtDateTime(entry.createdAt)}>{fmtRelative(entry.createdAt)}</span>
-                    </div>
-                    {/* 文档仍在发布时最新一条就是线上版本，不必回滚到它；撤回后（历史里不单独记撤回）每条都能回滚重新发布。 */}
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <Button size="sm" variant="tertiary" onPress={() => setViewing(index)}>{t('查看')}</Button>
-                      {entry.operation !== 'withdraw' && (index === 0 && published ? <span className="text-xs text-muted">{t('当前线上版本')}</span> : (
-                        <Button isDisabled={!writable} size="sm" variant="secondary" onPress={() => rollback(entry)}>{t('回滚到此版本')}</Button>
-                      ))}
-                    </div>
-                  </li>
+    <PageDialog title={t('发布历史')} onClose={onClose}>
+      {history.error ? <ErrorBlock error={history.error} onRetry={history.reload} /> : history.loading ? <LoadingBlock /> : !history.data?.length ? (
+        <EmptyBlock icon={<ClockArrowRotateLeft />} title={t('还没有发布记录')} description={t('发布之后，每个版本都会出现在这里。')} />
+      ) : (
+        <ol className="relative flex flex-col gap-1 border-s border-separator ps-5">
+          {history.data.map((entry, index) => (
+            <li key={entry.historyId} className="relative rounded-xl p-3 transition-colors hover:bg-default/60">
+              <span className={`absolute -start-[26px] top-4 size-2.5 rounded-full ${index === 0 && published ? 'bg-accent' : 'bg-border'}`} />
+              <div className="flex flex-wrap items-center gap-2">
+                <Token label={operationLabel[entry.operation] ?? entry.operation} color={entry.operation === 'withdraw' ? "orange" : entry.operation === 'rollback' ? "blue" : "green"} />
+                <span className="text-sm text-foreground">{entry.authorAccountName}</span>
+                <span className="text-xs text-muted" title={fmtDateTime(entry.createdAt)}>{fmtRelative(entry.createdAt)}</span>
+              </div>
+              {/* 文档仍在发布时最新一条就是线上版本，不必回滚到它；撤回后（历史里不单独记撤回）每条都能回滚重新发布。 */}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button label={t('查看')} size="sm" variant="ghost" onClick={() => setViewing(index)} />
+                {entry.operation !== 'withdraw' && (index === 0 && published ? <span className="text-xs text-muted">{t('当前线上版本')}</span> : (
+                  <Button label={t('回滚到此版本')} isDisabled={!writable} size="sm" variant="secondary" onClick={() => rollback(entry)} />
                 ))}
-              </ol>
-            )}
-          </Drawer.Body>
-        </Drawer.Dialog>
-      </Drawer.Content>
-    </Drawer.Backdrop>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </PageDialog>
     {viewing !== null && history.data?.[viewing] && (
       <VersionDialog
         documentId={documentId}

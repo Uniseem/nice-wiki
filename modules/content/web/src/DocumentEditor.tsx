@@ -3,9 +3,9 @@ import { Button, Chip, Dropdown, Label, Separator, Spinner } from '@heroui/react
 import type { Key } from '@heroui/react';
 import type { Editor as TiptapEditor } from '@tiptap/react';
 import { api, ApiError, confirmAction, errorText, fmtDateTime, fmtRelative, fmtTime, InHeader, newKey, Notice, notify, setNavigationGuard, useHasGrant, useStoredState, t } from '@ui';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { fromBody, toBody, type JSONNode } from './convert';
-import { HistoryDrawer, MoveDialog, SettingsDialog } from './dialogs';
+import { HistoryDrawer, MoveDialog, SettingsDialog, confirmTrashDocument, trashDocument } from './dialogs';
 import { Editor, editingBlockId } from './editor/Editor';
 import { BlockHistory, restoreCheckpointBlocks } from './BlockHistory';
 import { WordCount } from './editor/WordCount';
@@ -19,7 +19,7 @@ const warningText: Record<string, string> = { 'publication.seo_missing': t('AI �
 
 // 一篇文档的编辑会话：读草稿 → 取编辑锁（别人持有时只读）→ 自动保存草稿 → 发布等操作；卸载时保存并释放锁。
 // 版式参照常见 wiki：顶栏是位置（面包屑）、保存状态和发布操作，标题作为正文的第一行，宽屏右侧显示大纲。
-export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading, publicPath, onTreeChanged, onSelect, onClosed, onReopen }: {
+export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading, publicPath, onTreeChanged, onSelect, onClosed, onReopen, ref }: {
   documentId: string;
   docs: Meta[];
   treeRevision: number;
@@ -30,6 +30,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   onSelect: (id: string) => void;
   onClosed: () => void;
   onReopen: () => void;
+  ref?: Ref<{ remove: () => Promise<void> }>;
 }) {
   const canPublish = useHasGrant('content.publish');
   const isSuperadmin = useHasGrant('superadmin');
@@ -355,19 +356,14 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   };
 
   const remove = async () => {
-    if (!meta) return;
+    if (!meta || !canPublish || busy) return;
     const hasChildren = docs.some((doc) => doc.parentId === documentId && doc.state !== 'trash' && doc.state !== 'purged');
-    const ok = await confirmAction({
-      title: t('删除“{0}”？', meta.title),
-      body: hasChildren ? t('这篇文档含有子文档，会一起移入回收站。已发布的页面会立即失效，可以在回收站恢复。') : t('文档会移入回收站，可以恢复。已发布的页面会立即失效。'),
-      confirmLabel: t('移入回收站'), tone: 'danger',
-    });
-    if (!ok) return;
+    if (!(await confirmTrashDocument(meta, hasChildren))) return;
     await act(async () => {
       if (!(await flush())) return;
       await releaseLock();
       try {
-        await api(`/v1/documents/${documentId}:trash`, { method: 'POST', body: { expectedRevision: meta.revision, expectedTreeRevision: treeRevision, includeSubtree: hasChildren, replacementDocumentId: null } });
+        await trashDocument(live.current.meta ?? meta, treeRevision, hasChildren);
       } catch (problem) {
         // 锁已经放了：重新打开文档，重新取锁后才能继续编辑和保存。正文刚存过，不会丢。
         onReopen();
@@ -415,6 +411,8 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
       onReopen();
     });
   };
+
+  useImperativeHandle(ref, () => ({ remove }));
 
   if (loadError) return <div className="p-6"><Notice status="danger" title={t('文档打开失败')}>{errorText(loadError)}</Notice></div>;
   if (!meta || !initial) return <div className="flex flex-1 items-center justify-center"><Spinner /></div>;
@@ -500,7 +498,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
             <Button isIconOnly aria-label={t('更多操作')} size="sm" variant="ghost"><Ellipsis /></Button>
             <Dropdown.Popover className="min-w-48" placement="bottom end">
               <Dropdown.Menu
-                disabledKeys={writable ? [] : ['settings', 'move', 'discard', 'withdraw', 'delete']}
+                disabledKeys={writable ? [] : ['settings', 'move', 'discard', 'withdraw']}
                 onAction={(key: Key) => {
                   if (key === 'open' && link) window.open(link, '_blank', 'noopener');
                   if (key === 'settings') setDialog('settings');
@@ -531,7 +529,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
                 {canPublish ? <Dropdown.Item id="history" textValue={t('发布历史')}><ClockArrowRotateLeft className="size-4 text-muted" /><Label>{t('发布历史')}</Label></Dropdown.Item> : null}
                 {canPublish && meta.state === 'published' && !upToDate ? <Dropdown.Item id="discard" textValue={t('放弃未发布的修改')}><ArrowRotateLeft className="size-4 text-muted" /><Label>{t('放弃未发布的修改')}</Label></Dropdown.Item> : null}
                 {canPublish && meta.state === 'published' ? <Dropdown.Item id="withdraw" textValue={t('撤回发布')}><Withdraw className="size-4 text-muted" /><Label>{t('撤回发布')}</Label></Dropdown.Item> : null}
-                {canPublish ? <Dropdown.Item id="delete" textValue={t('删除')} variant="danger"><TrashBin className="size-4" /><Label>{t('移入回收站')}</Label></Dropdown.Item> : null}
+                {canPublish ? <Dropdown.Item id="delete" textValue={t('删除')} variant="danger"><TrashBin className="size-4" /><Label>{t('删除')}</Label></Dropdown.Item> : null}
               </Dropdown.Menu>
             </Dropdown.Popover>
           </Dropdown>

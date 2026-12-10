@@ -99,6 +99,11 @@ def scan(path):
                     report(start, i)
             previous = c
             continue
+        if text.startswith('/>', i) and previous == '}':
+            # JSX 最后一个属性是表达式时，自闭合符号紧跟右花括号。
+            i += 2
+            previous = '>'
+            continue
         if c == '/' and previous in '(,=:[!&|?{};' + '\n':
             # 正则字面量
             i += 1

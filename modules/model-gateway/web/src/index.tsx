@@ -1,7 +1,13 @@
+import { Button } from '@astryxdesign/core/Button';
+import { Token } from '@astryxdesign/core/Token';
+import { Badge } from '@astryxdesign/core/Badge';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Table, type TableColumn } from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
 import { ArrowDown, ArrowUp, Key as KeyIcon, Plus, Thunderbolt, Xmark } from '@gravity-ui/icons';
-import { Button, Chip, Form, Modal, Table, Tabs } from '@heroui/react';
+import { Form } from '@heroui/react';
 import {
-  api, askText, CheckGroupInput, ErrorBlock, FormGrid, LoadingBlock, Mono, newKey, Notice, notify, NumberInput, PageHeader, SelectInput, TextInput, useAction, useLoad, t,
+  api, askText, CheckGroupInput, ErrorBlock, FormGrid, LoadingBlock, Mono, newKey, Notice, notify, NumberInput, PageDialog, PageHeader, PageTabs, SelectInput, TextInput, useAction, useLoad, t,
 } from '@ui';
 import { useState, type ReactNode } from 'react';
 import { AddModelsDialog, ConnectProviderDialog, protocolLabels } from './connect';
@@ -58,7 +64,11 @@ async function assignTask(catalog: Catalog, [taskId, tier]: [string, string, str
 function TextModelSettings({ catalog, loading, onChanged }: { catalog: Catalog; loading: boolean; onChanged: () => void }) {
   const { busy, run } = useAction();
   const options = catalog.models.filter((model) => model.enabled && model.capabilities.includes('chat') && catalog.providers.some((provider) => provider.providerId === model.providerId && provider.enabled && provider.credentialConfigured))
-    .map((model) => ({ value: model.modelId, label: model.providerModelVersion }));
+    .map((model) => ({
+      value: model.modelId,
+      label: model.providerModelVersion,
+      description: catalog.providers.find((provider) => provider.providerId === model.providerId)?.displayName,
+    })).sort((a, b) => (a.description ?? '').localeCompare(b.description ?? '') || a.label.localeCompare(b.label));
   if (!options.length) return null;
   const profileSets = sharedTextProfiles.map(([costClass, tier]) => catalog.profiles.filter((profile) => profile.costClass === costClass && profile.tier === tier));
   const primaryModels = new Set(profileSets.flatMap((profiles) => profiles.length ? profiles.map((profile) => profile.orderedModelIds[0]) : [undefined]));
@@ -96,11 +106,11 @@ function TextModelSettings({ catalog, loading, onChanged }: { catalog: Catalog; 
   return <section className="rounded-2xl border border-border bg-surface p-6">
     <h2 className="text-lg font-semibold">{t('文本模型')}</h2>
     <div className="mt-4 grid gap-5 sm:grid-cols-2">
-      <SelectInput className="sm:col-span-2" label={t('默认文本模型')} description={t('翻译和问答默认共用这个模型。')} isDisabled={busy || loading} options={options} value={defaultModel} onChange={(value) => void setDefault(value)} />
+      <SelectInput searchable className="sm:col-span-2" label={t('默认文本模型')} description={t('翻译和问答默认共用这个模型。')} isDisabled={busy || loading} options={options} value={defaultModel} onChange={(value) => void setDefault(value)} />
       {modelGroups.map(({ label, detail, ids }) => {
         const overrides = new Set(ids.map((id) => catalog.taskAssignments.find((item) => item.taskId === id)?.overrideModelId ?? inherit));
         const value = overrides.size === 1 ? [...overrides][0] : '';
-        return <SelectInput key={label} label={label} description={detail} isDisabled={busy || loading} value={value} options={[{ value: inherit, label: t('使用默认模型') }, ...options]}
+        return <SelectInput searchable key={label} label={label} description={detail} isDisabled={busy || loading} value={value} options={[{ value: inherit, label: t('使用默认模型') }, ...options]}
           onChange={(next) => void save(async () => {
             for (const task of tasks.filter(([id]) => ids.includes(id))) await assignTask(catalog, task, next === inherit ? undefined : next);
           })} />;
@@ -117,20 +127,28 @@ export default function ModelsPage() {
 
 function ModelSettingsPage({ onAdvanced }: { onAdvanced: () => void }) {
   const catalog = useLoad((signal) => api<Catalog>('/v1/admin/catalog', { signal }), []);
-  const [dialog, setDialog] = useState<'quick' | 'models' | 'manual-model' | null>(null);
+  const [dialog, setDialog] = useState<'quick' | 'provider' | 'models' | 'manual-model' | null>(null);
+  const [modelsProvider, setModelsProvider] = useState<string>();
   if (catalog.error && !catalog.data) return <ErrorBlock error={catalog.error} onRetry={catalog.reload} />;
   if (!catalog.data) return <LoadingBlock lines={4} />;
   const provider = catalog.data.providers.find((item) => item.providerId === 'openrouter');
   const ready = !!provider?.enabled && provider.credentialConfigured;
   return <div className="flex flex-col gap-6">
-    <PageHeader title={t('模型接入')} description={t('使用 OpenRouter 一键配置翻译和问答。')} actions={<Button variant="secondary" onPress={onAdvanced}>{t('高级设置')}</Button>} />
+    <PageHeader title={t('模型接入')} description={t('使用 OpenRouter 一键配置翻译和问答。')} actions={
+      <HStack wrap="wrap" gap={2}>
+        <Button label={t('高级设置')} variant="secondary" onClick={onAdvanced} />
+        <Button label={t('接入供应方')} variant="primary" icon={<Plus />} onClick={() => setDialog('provider')} />
+      </HStack>
+    } />
     <section className="rounded-2xl border border-border bg-surface p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">OpenRouter</h2><p className="mt-2 text-sm text-muted">{t('首次配置使用 DeepSeek Flash 作为默认文本模型。')}</p></div><Chip color={ready ? 'success' : 'default'} variant="soft">{ready ? t('已配置') : t('未配置')}</Chip></div>
-      <div className="mt-6 flex flex-wrap items-center gap-3"><Button onPress={() => setDialog('quick')}><Thunderbolt />{t('OpenRouter 一键配置')}</Button>{catalog.data.providers.some((item) => item.credentialConfigured) && <Button variant="secondary" onPress={() => setDialog('models')}><Plus />{t('添加模型')}</Button>}<a className="text-sm text-accent hover:underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">{t('获取 API 密钥')}</a></div>
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">OpenRouter</h2><p className="mt-2 text-sm text-muted">{t('首次配置使用 DeepSeek Flash 作为默认文本模型。')}</p></div><Token label={ready ? t('已配置') : t('未配置')} color={ready ? "green" : "default"} /></div>
+      <div className="mt-6 flex flex-wrap items-center gap-3"><Button label={t('OpenRouter 一键配置')} variant="primary" onClick={() => setDialog('quick')} icon={<Thunderbolt />} />{catalog.data.providers.some((item) => item.credentialConfigured) && <Button label={t('添加模型')} variant="secondary" onClick={() => { setModelsProvider(undefined); setDialog('models'); }} icon={<Plus />} />}<a className="text-sm text-accent hover:underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">{t('获取 API 密钥')}</a></div>
     </section>
     <TextModelSettings catalog={catalog.data} loading={catalog.loading} onChanged={catalog.reload} />
     {dialog === 'quick' && <OpenRouterSetupDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); catalog.reload(); }} />}
-    {dialog === 'models' && <AddModelsDialog providers={catalog.data.providers} models={catalog.data.models} onChanged={catalog.reload} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); }} onManual={() => setDialog('manual-model')} />}
+    {dialog === 'provider' && <ConnectProviderDialog existing={catalog.data.providers} onClose={() => { setDialog(null); catalog.reload(); }}
+      onConnected={(providerId) => { catalog.reload(); setModelsProvider(providerId); setDialog('models'); }} />}
+    {dialog === 'models' && <AddModelsDialog initialProviderId={modelsProvider} providers={catalog.data.providers} models={catalog.data.models} onChanged={catalog.reload} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); }} onManual={() => setDialog('manual-model')} />}
     {dialog === 'manual-model' && <ModelDialog providers={catalog.data.providers} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); catalog.reload(); }} />}
   </div>;
 }
@@ -183,71 +201,63 @@ function AdvancedModelsPage({ onBack }: { onBack: () => void }) {
     <div className="flex flex-col gap-6">
       <PageHeader
         title={t('高级设置')}
-        actions={<Button variant="secondary" onPress={onBack}>{t('文本模型')}</Button>}
+        actions={<Button label={t('文本模型')} variant="secondary" onClick={onBack} />}
       />
       {!c ? <LoadingBlock lines={6} /> : (
         <>
           {!ready && (
             <Notice status="accent" title={t('还没配好模型')}>
               <span className="flex flex-wrap items-center gap-2">{t('填入 OpenRouter 密钥即可一键配好全部 AI；也可以在下面手动接入供应方和模型。')}
-                <Button size="sm" onPress={() => setDialog('quick')}><Thunderbolt />{t('OpenRouter 一键配置')}</Button>
+                <Button label={t('OpenRouter 一键配置')} size="sm" variant="primary" onClick={() => setDialog('quick')} icon={<Thunderbolt />} />
               </span>
             </Notice>
           )}
-          <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(String(key))}>
-            <Tabs.ListContainer className="mb-4 overflow-x-auto">
-              <Tabs.List aria-label={t('模型配置')}>
-                <Tabs.Tab id="providers">{t('供应方')} <Count n={c.providers.length} /><Tabs.Indicator /></Tabs.Tab>
-                <Tabs.Tab id="models">{t('模型')} <Count n={c.models.length} /><Tabs.Indicator /></Tabs.Tab>
-                <Tabs.Tab id="profiles">{t('档位')} <Count n={c.profiles.length} /><Tabs.Indicator /></Tabs.Tab>
-                <Tabs.Tab id="tasks">{t('任务分配')} <Count n={c.taskAssignments.length} /><Tabs.Indicator /></Tabs.Tab>
-              </Tabs.List>
-            </Tabs.ListContainer>
-            <Tabs.Panel id="providers">
-              <Section action={<Button variant="secondary" onPress={() => setDialog('provider')}><Plus />{t('接入供应方')}</Button>} hint={t('从 models.dev 目录里选供应方，只需填密钥；同一个供应方的对话和向量模型共用一个接入。')}>
+          <PageTabs label={t('模型配置')} value={tab} onChange={setTab} tabs={[
+            { id: 'providers', label: t('供应方'), endContent: <Badge label={c.providers.length} />, content: (
+              <Section action={<Button label={t('接入供应方')} variant="secondary" onClick={() => setDialog('provider')} icon={<Plus />} />} hint={t('从 models.dev 目录里选供应方，只需填密钥；同一个供应方的对话和向量模型共用一个接入。')}>
                 <DataTable label={t('供应方')} columns={[t('名称'), t('协议'), t('地址'), t('密钥'), t('并发'), t('状态'), '']} empty={t('还没有供应方。先添加一个，再设置密钥。')} rows={c.providers.map((provider) => [
                   provider.providerId,
                   <span><span className="block font-medium">{provider.displayName}</span><Mono>{provider.providerId}</Mono></span>,
                   protocolLabels[provider.adapter] ?? provider.adapter,
                   <span className="break-all text-sm text-muted">{provider.baseUrl}</span>,
-                  provider.credentialConfigured ? <Chip color="success" size="sm" variant="soft">{t('已配置 · v{0}', provider.credentialVersion)}</Chip> : <Chip color="warning" size="sm" variant="soft">{t('未配置')}</Chip>,
+                  provider.credentialConfigured ? <Token label={t('已配置 · v{0}', provider.credentialVersion)} color="green" /> : <Token label={t('未配置')} color="orange" />,
                   <span className="tabular-nums">{provider.concurrencyLimit}</span>,
-                  <Chip color={provider.enabled ? 'success' : 'default'} size="sm" variant="soft">{provider.enabled ? t('启用') : t('停用')}</Chip>,
+                  <Token label={provider.enabled ? t('启用') : t('停用')} color={provider.enabled ? "green" : "default"} />,
                   <span className="inline-flex gap-2">
-                    <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => setProviderSettings(provider)}>{t('编辑')}</Button>
-                    <Button isDisabled={busy} size="sm" variant="secondary" onPress={() => saveSecret(provider)}><KeyIcon />{provider.credentialConfigured ? t('轮换') : t('设置密钥')}</Button>
-                    {!provider.extraHeaderNames.length && <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => void toggleProvider(provider)}>{provider.enabled ? t('停用') : t('启用')}</Button>}
+                    <Button label={t('编辑')} isDisabled={busy} size="sm" variant="ghost" onClick={() => setProviderSettings(provider)} />
+                    <Button label={provider.credentialConfigured ? t('轮换') : t('设置密钥')} isDisabled={busy} size="sm" variant="secondary" onClick={() => saveSecret(provider)} icon={<KeyIcon />} />
+                    {!provider.extraHeaderNames.length && <Button label={provider.enabled ? t('停用') : t('启用')} isDisabled={busy} size="sm" variant="ghost" onClick={() => void toggleProvider(provider)} />}
                   </span>,
                 ])} />
               </Section>
-            </Tabs.Panel>
-            <Tabs.Panel id="models">
-              <Section action={<Button isDisabled={!c.providers.length} variant="secondary" onPress={() => { setModelsProvider(undefined); setDialog('models'); }}><Plus />{t('添加模型')}</Button>} hint={t('从供应方拉取账号可用的模型勾选添加；能力决定它能进入哪个级别的档位。停用的模型不会再被选进档位。')}>
+            ) },
+            { id: 'models', label: t('模型'), endContent: <Badge label={c.models.length} />, content: (
+              <Section action={<Button label={t('添加模型')} isDisabled={!c.providers.length} variant="secondary" onClick={() => { setModelsProvider(undefined); setDialog('models'); }} icon={<Plus />} />} hint={t('从供应方拉取账号可用的模型勾选添加；能力决定它能进入哪个级别的档位。停用的模型不会再被选进档位。')}>
                 <DataTable label={t('模型')} columns={[t('模型'), t('供应方'), t('能力'), t('上下文 / 输出'), t('状态'), '']} empty={t('还没有模型。')} rows={c.models.map((model) => [
                   model.modelId,
                   <span><span className="block font-medium">{model.providerModelVersion}</span><Mono>{model.modelId}</Mono></span>,
                   c.providers.find((provider) => provider.providerId === model.providerId)?.displayName ?? model.providerId,
-                  <span className="flex flex-wrap gap-1">{model.capabilities.map((cap) => <Chip key={cap} size="sm" variant="soft">{capabilities.find((item) => item.value === cap)?.label ?? extraCapabilityLabels[cap] ?? cap}</Chip>)}</span>,
+                  <span className="flex flex-wrap gap-1">{model.capabilities.map((cap) => <Token label={capabilities.find((item) => item.value === cap)?.label ?? extraCapabilityLabels[cap] ?? cap} key={cap} />)}</span>,
                   <span className="tabular-nums">{model.maxInputTokens.toLocaleString()} / {model.maxOutputTokens.toLocaleString()}</span>,
-                  <Chip color={model.enabled ? 'success' : 'default'} size="sm" variant="soft">{model.enabled ? t('启用') : t('停用')}</Chip>,
-                  <span className="inline-flex gap-2"><Button size="sm" variant="tertiary" onPress={() => setModelSettings(model)}>{t('编辑')}</Button><Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => void toggleModel(model)}>{model.enabled ? t('停用') : t('启用')}</Button></span>,
+                  <Token label={model.enabled ? t('启用') : t('停用')} color={model.enabled ? "green" : "default"} />,
+                  <span className="inline-flex gap-2"><Button label={t('编辑')} size="sm" variant="ghost" onClick={() => setModelSettings(model)} /><Button label={model.enabled ? t('停用') : t('启用')} isDisabled={busy} size="sm" variant="ghost" onClick={() => void toggleModel(model)} /></span>,
                 ])} />
               </Section>
-            </Tabs.Panel>
-            <Tabs.Panel id="profiles">
-              <Section action={<Button isDisabled={!c.models.length} variant="secondary" onPress={() => setDialog('profile')}><Plus />{t('新建档位')}</Button>} hint={t('档位把模型按“快速/准确/视觉/向量/重排”分级并区分用途（访客问答或后台任务）；同一档位里排第一的模型为主，其余是备用。')}>
+            ) },
+            { id: 'profiles', label: t('档位'), endContent: <Badge label={c.profiles.length} />, content: (
+              <Section action={<Button label={t('新建档位')} isDisabled={!c.models.length} variant="secondary" onClick={() => setDialog('profile')} icon={<Plus />} />} hint={t('档位把模型按“快速/准确/视觉/向量/重排”分级并区分用途（访客问答或后台任务）；同一档位里排第一的模型为主，其余是备用。')}>
                 <DataTable label={t('档位')} columns={[t('档位'), t('用途'), t('级别'), t('模型（按顺序）'), t('并发'), '']} empty={t('还没有档位。可以点右上角一键生成。')} rows={c.profiles.map((profile) => [
                   profile.profileId,
                   <Mono>{profile.profileId}</Mono>,
                   costClasses[profile.costClass] ?? profile.costClass,
-                  <Chip size="sm" variant="soft">{tiers[profile.tier] ?? profile.tier}</Chip>,
+                  <Token label={tiers[profile.tier] ?? profile.tier} />,
                   <span className="text-sm">{profile.orderedModelIds.map(modelName).join(' → ')}</span>,
                   <span className="tabular-nums">{profile.concurrency}</span>,
-                  <Button size="sm" variant="tertiary" onPress={() => setDialog(profile)}>{t('编辑')}</Button>,
+                  <Button label={t('编辑')} size="sm" variant="ghost" onClick={() => setDialog(profile)} />,
                 ])} />
               </Section>
-            </Tabs.Panel>
-            <Tabs.Panel id="tasks">
+            ) },
+            { id: 'tasks', label: t('任务分配'), endContent: <Badge label={c.taskAssignments.length} />, content: (
               <Section hint={t('每个 AI 任务默认走对应级别的档位；需要时可以为单个任务指定某个模型。')}>
                 <DataTable label={t('任务分配')} columns={[t('任务'), t('默认级别'), t('指定模型'), t('状态')]} empty="" rows={tasks.map((task) => {
                   const current = c.taskAssignments.find((item) => item.taskId === task[0]);
@@ -256,14 +266,14 @@ function AdvancedModelsPage({ onBack }: { onBack: () => void }) {
                   return [
                     task[0],
                     <span><span className="block">{task[2]}</span><Mono>{task[0]}</Mono></span>,
-                    <Chip size="sm" variant="soft">{tiers[task[1]]}</Chip>,
+                    <Token label={tiers[task[1]]} />,
                     <SelectInput aria-label={t('{0}指定模型', task[2])} className="w-56" isDisabled={busy} options={[{ value: '__tier', label: t('按档位') }, ...eligible.map((model) => ({ value: model.modelId, label: model.providerModelVersion }))]} value={current?.overrideModelId ?? '__tier'} onChange={(value) => void assign(task, value === '__tier' ? '' : value)} variant="primary" />,
-                    current ? <Chip color="success" size="sm" variant="soft">{t('已分配')}</Chip> : <Chip color="warning" size="sm" variant="soft">{t('未分配')}</Chip>,
+                    current ? <Token label={t('已分配')} color="green" /> : <Token label={t('未分配')} color="orange" />,
                   ];
                 })} />
               </Section>
-            </Tabs.Panel>
-          </Tabs>
+            ) },
+          ]} />
         </>
       )}
       {dialog === 'quick' && <OpenRouterSetupDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); catalog.reload(); }} />}
@@ -279,10 +289,6 @@ function AdvancedModelsPage({ onBack }: { onBack: () => void }) {
   );
 }
 
-function Count({ n }: { n: number }) {
-  return <span className="ms-1.5 rounded-full bg-default px-1.5 text-xs tabular-nums text-muted">{n}</span>;
-}
-
 function Section({ hint, action, children }: { hint: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-4">
@@ -295,44 +301,30 @@ function Section({ hint, action, children }: { hint: string; action?: ReactNode;
   );
 }
 
-function DataTable({ label, columns, rows, empty }: { label: string; columns: string[]; rows: (string | ReactNode)[][]; empty: string }) {
-  return (
-    <Table>
-      <Table.ScrollContainer>
-        <Table.Content aria-label={label} className="min-w-[640px]">
-          <Table.Header>
-            {columns.map((column, index) => <Table.Column key={index} isRowHeader={index === 0} className={index === columns.length - 1 && !column ? 'text-end' : undefined}>{column}</Table.Column>)}
-          </Table.Header>
-          <Table.Body renderEmptyState={() => <p className="py-8 text-center text-sm text-muted">{empty}</p>}>
-            {rows.map(([id, ...cells]) => (
-              <Table.Row key={String(id)} id={String(id)}>
-                {cells.map((cell, index) => <Table.Cell key={index} className={index === cells.length - 1 && !columns[index] ? 'text-end' : undefined}>{cell}</Table.Cell>)}
-              </Table.Row>
-            ))}
-          </Table.Body>
-        </Table.Content>
-      </Table.ScrollContainer>
-    </Table>
-  );
+function DataTable({ label, columns, rows, empty }: { label: string; columns: string[]; rows: ReactNode[][]; empty: string }) {
+  const data = rows.map(([id, ...cells]) => ({ id: String(id), cells }));
+  const tableColumns: TableColumn<(typeof data)[number]>[] = columns.map((column, index) => ({
+    key: String(index),
+    header: column,
+    align: index === columns.length - 1 && !column ? 'end' : 'start',
+    renderCell: (row) => row.cells[index],
+  }));
+  return <Table aria-label={label} columns={tableColumns} data={data} idKey="id" emptyState={empty ? <Text color="secondary">{empty}</Text> : false} hasHover />;
 }
 
 function Dialog({ title, onClose, onSubmit, busy, submitLabel, children }: { title: string; onClose: () => void; onSubmit: () => void; busy: boolean; submitLabel: string; children: ReactNode }) {
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container scroll="outside" size="lg">
-        <Modal.Dialog>
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header><Modal.Heading>{title}</Modal.Heading></Modal.Header>
-          <Form className="flex flex-col" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
-            <Modal.Body className="flex flex-col gap-4">{children}</Modal.Body>
-            <Modal.Footer>
-              <Button variant="tertiary" onPress={onClose}>{t('取消')}</Button>
-              <Button isPending={busy} type="submit">{submitLabel}</Button>
-            </Modal.Footer>
-          </Form>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <PageDialog title={title} onClose={() => { if (!busy) onClose(); }} width="min(38rem, 94vw)" isForm>
+      <Form onSubmit={(event) => { event.preventDefault(); if (!busy) onSubmit(); }}>
+        <VStack gap={4}>
+          {children}
+          <HStack hAlign="end" gap={2}>
+            <Button label={t('取消')} isDisabled={busy} onClick={onClose} />
+            <Button label={submitLabel} variant="primary" isLoading={busy} type="submit" />
+          </HStack>
+        </VStack>
+      </Form>
+    </PageDialog>
   );
 }
 
@@ -481,16 +473,16 @@ function ProfileDialog({ models, profile, onClose, onSaved }: { models: Model[];
             <li key={id} className="flex items-center gap-2 rounded-xl border border-border bg-surface-secondary px-3 py-2 text-sm">
               <span className="flex size-5 items-center justify-center rounded-full bg-default text-xs font-semibold">{index + 1}</span>
               <span className="flex-1 truncate">{models.find((model) => model.modelId === id)?.providerModelVersion ?? id}</span>
-              {models.find((model) => model.modelId === id)?.enabled === false && <Chip color="warning" size="sm" variant="soft">{t('已停用')}</Chip>}
-              <Button isIconOnly aria-label={t('上移')} isDisabled={index === 0} size="sm" variant="ghost" onPress={() => move(index, -1)}><ArrowUp /></Button>
-              <Button isIconOnly aria-label={t('下移')} isDisabled={index === form.modelIds.length - 1} size="sm" variant="ghost" onPress={() => move(index, 1)}><ArrowDown /></Button>
-              <Button isIconOnly aria-label={t('移除')} size="sm" variant="ghost" onPress={() => setForm({ ...form, modelIds: form.modelIds.filter((item) => item !== id) })}><Xmark /></Button>
+              {models.find((model) => model.modelId === id)?.enabled === false && <Token label={t('已停用')} color="orange" />}
+              <Button label={t('上移')} isDisabled={index === 0} size="sm" variant="ghost" onClick={() => move(index, -1)} icon={<ArrowUp />} isIconOnly />
+              <Button label={t('下移')} isDisabled={index === form.modelIds.length - 1} size="sm" variant="ghost" onClick={() => move(index, 1)} icon={<ArrowDown />} isIconOnly />
+              <Button label={t('移除')} size="sm" variant="ghost" onClick={() => setForm({ ...form, modelIds: form.modelIds.filter((item) => item !== id) })} icon={<Xmark />} isIconOnly />
             </li>
           ))}
         </ol>
         {remaining.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            {remaining.map((model) => <Button key={model.modelId} size="sm" variant="tertiary" onPress={() => setForm({ ...form, modelIds: [...form.modelIds, model.modelId] })}><Plus />{model.providerModelVersion}</Button>)}
+            {remaining.map((model) => <Button label={model.providerModelVersion} key={model.modelId} size="sm" variant="ghost" onClick={() => setForm({ ...form, modelIds: [...form.modelIds, model.modelId] })} icon={<Plus />} />)}
           </div>
         )}
       </div>

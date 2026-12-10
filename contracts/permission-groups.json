@@ -265,7 +265,7 @@
       ],
       "labelZH": "账号权限",
       "labelEN": "Accounts",
-      "navigation": true
+      "navigation": false
     },
     {
       "key": "backup",

@@ -6,7 +6,8 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { Chip, Table } from '@heroui/react';
+import { Table, type TableColumn } from '@astryxdesign/core/Table';
+import { Token } from '@astryxdesign/core/Token';
 import {
   adminLanguage, api, EmptyBlock, ErrorBlock, LoadingBlock, newKey, Notice, Panel, MiniStat, SelectInput, siteLanguages,
   useAction, useHasGrant, useLoad, t,
@@ -53,7 +54,7 @@ export default function LanguagesPage() {
                   <Text color="secondary" size="sm" className="font-mono">{language.tag}</Text>
                 </VStack>
                 {language.isDefault
-                  ? <Chip color="accent" size="sm" variant="soft">{t('基准语言')}</Chip>
+                  ? <Token color="blue" label={t('基准语言')} />
                   : <Switch size="sm" isDisabled={busy || !canLanguages} value={language.enabled}
                       label={t('对访客启用')} onChange={(value) => void setEnabled(language, value)} />}
               </HStack>
@@ -89,9 +90,18 @@ function Translations({ base, languages }: { base: string; languages: Language[]
     return <Panel title={t('文档译文')}><EmptyBlock icon={<Globe />} title={t('还没有启用的其他语言')} description={t('先在上面启用一个非基准语言，才能翻译文档。')} /></Panel>;
   }
   const count = (state: DocState) => rows.filter((item) => item.state === state).length;
-  const labels: Record<DocState, [string, 'success' | 'accent' | 'warning' | 'default']> = {
-    translated: [t('已翻译'), 'success'], translating: [t('翻译中'), 'accent'], retrying: [t('稍后自动重试'), 'warning'], waiting: [t('等待翻译'), 'default'],
+  const labels: Record<DocState, [string, 'green' | 'blue' | 'orange' | 'default']> = {
+    translated: [t('已翻译'), 'green'], translating: [t('翻译中'), 'blue'], retrying: [t('稍后自动重试'), 'orange'], waiting: [t('等待翻译'), 'default'],
   };
+  const columns: TableColumn<(typeof rows)[number]>[] = [
+    { key: 'documentId', header: t('已发布文档'), renderCell: (row) => titles.get(row.documentId) ?? row.documentId },
+    { key: 'state', header: t('状态'), align: 'end', renderCell: (row) => (
+      <HStack hAlign="end" wrap="wrap" gap={1}>
+        <Token label={labels[row.state][0]} color={labels[row.state][1]} />
+        {row.previous && <Token label={t('暂时显示旧译文')} />}
+      </HStack>
+    ) },
+  ];
   return (
     <Panel
       title={t('文档译文')}
@@ -105,29 +115,8 @@ function Translations({ base, languages }: { base: string; languages: Language[]
             <MiniStat label={t('翻译中')} value={count('translating')} tone="accent" />
             <MiniStat label={t('等待或重试')} value={count('waiting') + count('retrying')} tone="warning" />
           </div>
-          <Table variant="secondary">
-            <Table.ScrollContainer>
-              <Table.Content aria-label={t('已发布文档')} className="min-w-[480px]">
-                <Table.Header>
-                  <Table.Column isRowHeader>{t('已发布文档')}</Table.Column>
-                  <Table.Column className="w-48 text-end">{t('状态')}</Table.Column>
-                </Table.Header>
-                <Table.Body renderEmptyState={() => <p className="py-6 text-center text-sm text-muted">{t('还没有已发布文档。')}</p>}>
-                  {rows.map((item) => (
-                    <Table.Row key={item.documentId} id={item.documentId}>
-                      <Table.Cell>{titles.get(item.documentId) ?? item.documentId}</Table.Cell>
-                      <Table.Cell className="text-end">
-                        <span className="inline-flex flex-wrap justify-end gap-1">
-                          <Chip color={labels[item.state][1]} size="sm" variant="soft">{labels[item.state][0]}</Chip>
-                          {item.previous && <Chip size="sm" variant="soft">{t('暂时显示旧译文')}</Chip>}
-                        </span>
-                      </Table.Cell>
-                    </Table.Row>
-                  ))}
-                </Table.Body>
-              </Table.Content>
-            </Table.ScrollContainer>
-          </Table>
+          <Table aria-label={t('已发布文档')} data={rows} columns={columns} idKey="documentId" hasHover
+            emptyState={<Text color="secondary">{t('还没有已发布文档。')}</Text>} />
         </>
       )}
     </Panel>

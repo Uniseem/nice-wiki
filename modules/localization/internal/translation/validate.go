@@ -104,14 +104,15 @@ func ValidateTranslationOutput(ctx context.Context, op OperationContext, input V
 		if !utf8.ValidString(translated.TargetText) || strings.TrimSpace(translated.TargetText) == "" || utf8.RuneCountInString(translated.TargetText) > 65536 {
 			return ValidateTranslationOutputResult{}, platform.NewError(platform.CodeIntegrityError, false, "译文正文为空或不是UTF8")
 		}
-		if VisibleCharacterCount(*source.SourceText) >= 20 && sourceLanguage.Tag != source.TargetLanguage && *source.SourceText == translated.TargetText {
-			return ValidateTranslationOutputResult{}, platform.NewError(platform.CodeIntegrityError, false, "跨语言长片段未发生翻译")
-		}
 		unit := source
 		unit.TargetText = translated.TargetText
 		unit.TargetHash = platform.HashBytes([]byte(unit.TargetText))
 		unit.Origin = "machine"
 		unit.Status = "normal"
+		// 专名、产品名和原文中本来就使用目标语言的段落允许保留，长段标记待复核。
+		if VisibleCharacterCount(*source.SourceText) >= 20 && sourceLanguage.Tag != source.TargetLanguage && *source.SourceText == translated.TargetText {
+			unit.Status = "review"
+		}
 		result.Units = append(result.Units, unit)
 	}
 	return result, nil

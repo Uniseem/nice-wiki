@@ -3,11 +3,12 @@ import { Avatar } from '@astryxdesign/core/Avatar';
 import { BreadcrumbItem, Breadcrumbs } from '@astryxdesign/core/Breadcrumbs';
 import { Button } from '@astryxdesign/core/Button';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { Icon } from '@astryxdesign/core/Icon';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { MobileNav, MobileNavToggle } from '@astryxdesign/core/MobileNav';
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { TopNav } from '@astryxdesign/core/TopNav';
-import { ArrowRightFromSquare, ArrowUpRightFromSquare, Person } from '@gravity-ui/icons';
+import { ArrowRightFromSquare, Person } from '@gravity-ui/icons';
 import { CenteredSpinner, ErrorBlock, HeaderSlotContext, LanguageMenu, navigate, Notice, ResizeHandle, ThemeMenu, useGrants, usePath, useResizablePane, useStoredState, t } from '@ui';
 import { Component, createContext, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Account } from './App';
@@ -71,7 +72,7 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
                 <section ref={setSlotElement} className={claims ? '@container flex min-w-0 items-center gap-2' : 'hidden'} />
               </HStack>}
               endContent={<HStack gap={2} align="center">
-                <Button label={t('查看站点')} href="/" target="_blank" rel="noopener" variant="secondary" size="sm" icon={<ArrowUpRightFromSquare />} />
+                <Button label={t('查看站点')} href="/" target="_blank" rel="noopener" variant="secondary" size="sm" icon={<Icon icon="externalLink" />} />
                 <LanguageMenu />
                 <ThemeMenu />
               </HStack>}
@@ -115,7 +116,7 @@ function Navigation({ items, current, onSelect }: { items: Page[]; current?: Pag
     const links = items.filter((page) => (page.navigation || items.length === 1) && page.section === section);
     if (!links.length) return null;
     const entries = links.map((page) => (
-      <SideNavItem key={page.key} href={page.path} label={page.label} icon={<page.icon />} size="md" isSelected={current?.key === page.key}
+      <SideNavItem key={page.key} href={page.path} label={page.label} icon={<Icon icon={page.icon} />} size="md" isSelected={current?.key === page.key}
         className="aria-[current=page]:font-semibold"
         onClick={(event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

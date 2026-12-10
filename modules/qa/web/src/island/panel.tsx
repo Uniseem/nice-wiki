@@ -1,15 +1,47 @@
+import '@astryxdesign/core/astryx.css';
+import '@astryxdesign/theme-neutral/theme.css';
+import { InternationalizationProvider } from '@astryxdesign/core/i18n';
+import { VStack } from '@astryxdesign/core/Layout';
+import { Theme } from '@astryxdesign/core/theme';
+import { neutralTheme } from '@astryxdesign/theme-neutral/built';
+import { loadAstryxMessages } from '@ui/astryx-i18n';
 import { ChevronsCollapseUpRight, ChevronsExpandUpRight, Xmark } from '@gravity-ui/icons';
 import { Button, cn, Drawer, Tooltip, useMediaQuery } from '@heroui/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Matrix } from './loader';
 import { type QaWelcome, QaChat, type Translate } from './QaChat';
+
+function observeMode(notify: () => void) {
+  const observer = new MutationObserver(notify);
+  observer.observe(document.documentElement, { attributeFilter: ['class'] });
+  return () => observer.disconnect();
+}
+
+const readMode = () => document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+
+function ChatTheme({ locale, children }: { locale: string; children: ReactNode }) {
+  const mode = useSyncExternalStore(observeMode, readMode);
+  const [messages, setMessages] = useState<Record<string, Record<string, string>>>();
+  useEffect(() => {
+    let active = true;
+    void loadAstryxMessages(locale).then((value) => { if (active) setMessages(value); });
+    return () => { active = false; };
+  }, [locale]);
+  return (
+    <InternationalizationProvider locale={locale} messages={messages}>
+      <Theme theme={neutralTheme} mode={mode}>
+        <VStack className="min-h-0 min-w-0 flex-1">{children}</VStack>
+      </Theme>
+    </InternationalizationProvider>
+  );
+}
 
 type PanelProps = { open: boolean; onOpenChange: (open: boolean) => void; locale: string; t: Translate; documentId?: string; pageTitle?: string };
 
 // 问答面板本体，由 index.tsx 按需加载：宽屏是右下角浮出的对话窗（不遮挡正文，可以边看边问），窄屏从底部弹出。
 export function QaPanel(props: PanelProps) {
   const wide = useMediaQuery('(min-width: 640px)', { defaultValue: true });
-  return wide ? <FloatingWindow {...props} /> : <BottomSheet {...props} />;
+  return <ChatTheme locale={props.locale}>{wide ? <FloatingWindow {...props} /> : <BottomSheet {...props} />}</ChatTheme>;
 }
 
 // 放大状态在本标签页内记住，重新打开面板时保持。
@@ -80,6 +112,6 @@ function BottomSheet({ open, onOpenChange, locale, t, documentId, pageTitle }: P
 // 独立页与文档浮窗共享会话，正文和输入框直接布局在页面上。
 export function QaInlineChat({ locale, t, welcome }: { locale: string; t: Translate; welcome?: QaWelcome }) {
   return (
-    <QaChat key={locale} fullPage locale={locale} t={t} welcome={welcome} />
+    <ChatTheme locale={locale}><QaChat key={locale} fullPage locale={locale} t={t} welcome={welcome} /></ChatTheme>
   );
 }

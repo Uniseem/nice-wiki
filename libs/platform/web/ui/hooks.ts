@@ -1,6 +1,6 @@
+import { useToast } from '@astryxdesign/core/Toast';
 import { useCallback, useEffect, useState, useSyncExternalStore, type DependencyList } from 'react';
 import { currentGrants, errorText, subscribeGrants } from './api';
-import { notify } from './feedback';
 
 export type Loaded<T> = {
   data: T | undefined;
@@ -32,21 +32,22 @@ export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, deps: Depe
 
 // 写操作：统一的忙碌状态、成功提示和错误提示；失败时返回 undefined。
 export function useAction() {
-  const [busy, setBusy] = useState(false);
+  const showToast = useToast();
+  const [pending, setPending] = useState(0);
   const run = useCallback(async <R>(action: () => Promise<R>, success?: string): Promise<R | undefined> => {
-    setBusy(true);
+    setPending(count => count + 1);
     try {
       const result = await action();
-      if (success) notify.success(success);
+      if (success) showToast({ body: success });
       return result;
     } catch (problem) {
-      notify.error(errorText(problem));
+      showToast({ type: 'error', body: errorText(problem), isAutoHide: true, autoHideDuration: 8000 });
       return undefined;
     } finally {
-      setBusy(false);
+      setPending(count => count - 1);
     }
-  }, []);
-  return { busy, run };
+  }, [showToast]);
+  return { busy: pending > 0, run };
 }
 
 // 当前会话的授权项（登录、刷新、改口令后会变化）。只决定显示什么，真正的权限在服务端校验。

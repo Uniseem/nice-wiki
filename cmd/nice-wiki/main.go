@@ -77,6 +77,8 @@ func start(args []string) int {
 	flags.BoolVar(&settings.localHTTP, "allow-local-http", false, "允许回环 HTTP 供应方和开发 URL")
 	flags.StringVar(&settings.hermesConfig, "hermes-config", "", "Hermes 维护账号与模型的私有配置文件")
 	licenses := flags.Bool("licenses", false, "输出内嵌运行时许可")
+	archive := flags.String("restore-archive", "", "将 tar.gz 备份解包到一个新数据目录后退出")
+	restoreSecrets := flags.String("restore-secrets-dir", "", "无密钥归档对应的原站点密钥目录")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return lifecycle.ExitOK
@@ -92,6 +94,14 @@ func start(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return lifecycle.ExitFailure
 		}
+		return lifecycle.ExitOK
+	}
+	if *archive != "" {
+		if err := restoreArchive(*archive, settings.directory, *restoreSecrets); err != nil {
+			fmt.Fprintln(os.Stderr, "恢复备份失败：", err)
+			return lifecycle.ExitFailure
+		}
+		fmt.Fprintln(os.Stdout, "备份已恢复到", settings.directory)
 		return lifecycle.ExitOK
 	}
 	if err := settings.normalize(); err != nil {
@@ -232,9 +242,25 @@ func runModules(parent context.Context, network *privatehttp.Network, configs ma
 			return finish(moduleExit{})
 		}
 	}
+	// 私有模块先就绪，入口再接收请求。
 	for _, spec := range siteServices {
-		launch(spec)
+		if spec.Module != "portal" {
+			launch(spec)
+		}
 	}
+	for _, spec := range siteServices {
+		if spec.Module == "portal" {
+			continue
+		}
+		select {
+		case <-network.Ready(spec.Module):
+		case first := <-done:
+			return finish(first)
+		case <-ctx.Done():
+			return finish(moduleExit{})
+		}
+	}
+	launch(portal.Service())
 	select {
 	case first := <-done:
 		return finish(first)

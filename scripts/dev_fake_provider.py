@@ -62,6 +62,9 @@ def reply_text(messages, last):
             return json.dumps({"items": [{"key": i["key"], "value": "[UI] " + i["value"]} for i in payload["items"]]}, ensure_ascii=False)
         except Exception:
             return "{}"
+    if '"segments"' in system:
+        payload = json.loads(last)
+        return json.dumps({"units": [{"unitId": unit["unitId"], "segments": [tr(text) for text in unit["segments"]]} for unit in payload["units"]]}, ensure_ascii=False)
     if "targetText" in system:
         try:
             payload = json.loads(last)

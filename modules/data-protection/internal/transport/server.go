@@ -60,6 +60,7 @@ type Application struct {
 	httpServer          *http.Server
 	database            *sql.DB
 	workerCancel        context.CancelFunc
+	remoteWake          chan struct{}
 	registeredHandlers  []string
 	workerFunctionIds   []string
 	activeDataEpoch     *string
@@ -115,6 +116,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		anchors:             anchors,
 		runtime:             runtime,
 		dependencies:        clients,
+		remoteWake:          make(chan struct{}, 1),
 		registeredHandlers:  append([]string(nil), boundHandlers...),
 		workerFunctionIds:   []string{},
 		journalRecovered:    clients.JournalRecovered,
@@ -199,7 +201,9 @@ func Serve(ctx context.Context, app *Application) error {
 		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
 	}
 	app.state.Store(stateReady)
-	go (&server{app: app}).runSchedule(ctx)
+	backups := &server{app: app}
+	go backups.runSchedule(ctx)
+	go backups.runRemoteBackups(ctx)
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

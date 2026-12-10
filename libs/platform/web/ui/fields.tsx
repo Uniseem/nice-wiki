@@ -1,9 +1,12 @@
-import { Button, Checkbox, CheckboxGroup, cn, Description, FieldError, Input, Label, ListBox, NumberField, Radio, RadioGroup, Select, Switch, TextArea, TextField } from '@heroui/react';
-import type { Key } from '@heroui/react';
+import { Checkbox, CheckboxGroup, cn, Description, FieldError, Input, Label, NumberField, Radio, RadioGroup, TextField } from '@heroui/react';
+import { Button } from '@astryxdesign/core/Button';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Switch } from '@astryxdesign/core/Switch';
+import { TextArea } from '@astryxdesign/core/TextArea';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { t } from './i18n';
 
-// 表单控件：统一 HeroUI 的 标签 + 输入 + 说明 + 校验错误 组合。卡片里默认用 secondary（无阴影的填充样式）。
+// 表单控件共用标签、说明和字段校验状态。
 
 type Variant = 'primary' | 'secondary';
 type Common = {
@@ -63,27 +66,14 @@ export function TextInput({ label, description, error, isRequired, isDisabled, c
   );
 }
 
-export function TextAreaInput({ label, description, error, isRequired, isDisabled, className, variant = 'secondary', value, onChange, placeholder, rows = 4, maxLength, isReadOnly, ...rest }: Common & {
-  value: string; onChange: (value: string) => void; placeholder?: string; rows?: number; maxLength?: number; isReadOnly?: boolean;
+export function TextAreaInput({ label, description, error, isRequired, isDisabled, className, value, onChange, placeholder, rows = 4, maxLength, isReadOnly, ...rest }: Omit<Common, 'label' | 'description'> & {
+  label?: string; description?: string; value: string; onChange: (value: string) => void; placeholder?: string; rows?: number; maxLength?: number; isReadOnly?: boolean;
 }) {
-  const area = useRecommit<HTMLTextAreaElement>(error);
   return (
-    <TextField
-      aria-label={rest['aria-label']}
-      className={cn('w-full', className)}
-      isDisabled={isDisabled}
-      isInvalid={error ? true : undefined}
-      isReadOnly={isReadOnly}
-      isRequired={isRequired}
-      maxLength={maxLength}
-      value={value}
-      onChange={onChange}
-    >
-      {label && <Label>{label}</Label>}
-      <TextArea ref={area} placeholder={placeholder} rows={rows} variant={variant} />
-      {description && <Description>{description}</Description>}
-      <FieldError>{error || undefined}</FieldError>
-    </TextField>
+    <TextArea label={label ?? rest['aria-label'] ?? ''} isLabelHidden={!label} description={description}
+      containerClassName={cn('w-full', className)} status={error ? { type: 'error', message: error } : undefined}
+      isDisabled={isDisabled} isRequired={isRequired} isReadOnly={isReadOnly}
+      value={value} onChange={onChange} placeholder={placeholder} rows={rows} htmlMaxLength={maxLength} />
   );
 }
 
@@ -119,62 +109,23 @@ export function NumberInput({ label, description, error, isRequired, isDisabled,
 
 export type Option<V extends string = string> = { value: V; label: ReactNode; text?: string; description?: ReactNode; disabled?: boolean };
 
-export function SelectInput<V extends string>({ label, description, error, isRequired, isDisabled, className, variant = 'secondary', value, onChange, options, placeholder = t('请选择'), ...rest }: Common & {
-  value: V | '' | null; onChange: (value: V) => void; options: Option<V>[]; placeholder?: string;
+export function SelectInput<V extends string>({ label, description, error, isRequired, isDisabled, className, variant = 'secondary', value, onChange, options, searchable = false, placeholder = t('请选择'), ...rest }: Omit<Common, 'label' | 'description'> & {
+  label?: string; description?: string; value: V | '' | null; onChange: (value: V) => void;
+  options: { value: V; label: string; description?: string; disabled?: boolean }[]; searchable?: boolean; placeholder?: string;
 }) {
   return (
-    <Select
-      aria-label={rest['aria-label']}
-      className={cn('w-full', className)}
-      disabledKeys={options.filter((option) => option.disabled).map((option) => option.value)}
-      isDisabled={isDisabled}
-      isInvalid={error ? true : undefined}
-      isRequired={isRequired}
-      placeholder={placeholder}
-      value={value || null}
-      variant={variant}
-      onChange={(key: Key | Key[] | null) => { if (key !== null && !Array.isArray(key)) onChange(String(key) as V); }}
-    >
-      {label && <Label>{label}</Label>}
-      <Select.Trigger>
-        <Select.Value />
-        <Select.Indicator />
-      </Select.Trigger>
-      {description && <Description>{description}</Description>}
-      <FieldError>{error || undefined}</FieldError>
-      <Select.Popover>
-        <ListBox>
-          {options.map((option) => (
-            <ListBox.Item key={option.value} id={option.value} textValue={option.text ?? (typeof option.label === 'string' ? option.label : option.value)}>
-              {option.description ? (
-                <div className="flex flex-col">
-                  <Label>{option.label}</Label>
-                  <Description>{option.description}</Description>
-                </div>
-              ) : option.label}
-              <ListBox.ItemIndicator />
-            </ListBox.Item>
-          ))}
-        </ListBox>
-      </Select.Popover>
-    </Select>
+    <Selector label={label ?? rest['aria-label'] ?? placeholder} isLabelHidden={!label} description={description}
+      containerClassName={cn('w-full', className)} status={error ? { type: 'error', message: error } : undefined}
+      variant={variant === 'primary' ? 'input' : 'secondary'} isDisabled={isDisabled} isRequired={isRequired}
+      options={options} hasSearch={searchable} placeholder={placeholder} value={value ?? undefined} onChange={(next) => onChange(next as V)} />
   );
 }
 
 export function SwitchInput({ label, description, isSelected, onChange, isDisabled, className, size = 'md' }: {
-  label: ReactNode; description?: ReactNode; isSelected: boolean; onChange: (value: boolean) => void; isDisabled?: boolean; className?: string; size?: 'sm' | 'md' | 'lg';
+  label: string; description?: string; isSelected: boolean; onChange: (value: boolean) => void; isDisabled?: boolean; className?: string; size?: 'sm' | 'md' | 'lg';
 }) {
-  return (
-    <Switch className={className} isDisabled={isDisabled} isSelected={isSelected} size={size} onChange={onChange}>
-      <Switch.Content>
-        <Switch.Control>
-          <Switch.Thumb />
-        </Switch.Control>
-        <Label>{label}</Label>
-      </Switch.Content>
-      {description && <Description>{description}</Description>}
-    </Switch>
-  );
+  return <Switch className={className} label={label} description={description}
+    isDisabled={isDisabled} value={isSelected} size={size === 'lg' ? 'md' : size} onChange={onChange} />;
 }
 
 export function CheckInput({ children, description, isSelected, onChange, isDisabled, className, variant = 'secondary', ...rest }: {
@@ -239,15 +190,17 @@ export function RadioInput<V extends string>({ label, description, value, onChan
   );
 }
 
-// 选择文件的按钮：隐藏原生 input，用 HeroUI 按钮触发。
-export function FileButton({ accept, onFile, children, isDisabled, isPending, variant = 'secondary', size = 'md', className }: {
-  accept?: string; onFile: (file: File) => void; children: ReactNode; isDisabled?: boolean; isPending?: boolean;
+// 用按钮打开系统文件选择窗口，选中文件后立即交给调用方。
+export function FileButton({ accept, onFile, children, isDisabled, isPending, variant = 'secondary', size = 'md', className, icon }: {
+  accept?: string; onFile: (file: File) => void; children: string; icon?: ReactNode; isDisabled?: boolean; isPending?: boolean;
   variant?: 'primary' | 'secondary' | 'tertiary' | 'outline' | 'ghost'; size?: 'sm' | 'md' | 'lg'; className?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <Button className={className} isDisabled={isDisabled} isPending={isPending} size={size} variant={variant} onPress={() => input.current?.click()}>{children}</Button>
+      <Button label={children} icon={icon} className={className} isDisabled={isDisabled} isLoading={isPending} size={size}
+        variant={variant === 'tertiary' || variant === 'ghost' ? 'ghost' : variant === 'outline' ? 'secondary' : variant}
+        onClick={() => input.current?.click()} />
       <input
         ref={input}
         accept={accept}

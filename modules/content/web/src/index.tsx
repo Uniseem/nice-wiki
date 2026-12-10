@@ -1,16 +1,18 @@
 import { FolderTree } from '@gravity-ui/icons';
 import { Button, Drawer } from '@heroui/react';
 import { api, confirmLeave, ErrorBlock, errorText, notify, ResizeHandle, useResizablePane, useSearch, useStoredState, t } from '@ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DocumentEditor } from './DocumentEditor';
+import { confirmTrashDocument, trashDocument } from './dialogs';
 import { Overview } from './Overview';
 import { TreePanel } from './TreePanel';
-import type { Meta, Tree } from './types';
+import { subtree, type Meta, type Tree } from './types';
 
 // 文档管理：左侧文档树（宽屏可收起，窄屏收进抽屉），右侧编辑区；没选文档时显示概览。
 export default function ContentPage() {
   const search = useSearch();
   const [tree, setTree] = useState<Tree | null>(null);
+  const editor = useRef<{ remove: () => Promise<void> }>(null);
   const [error, setError] = useState<unknown>(null);
   const [selected, setSelected] = useState<string | null>(() => new URLSearchParams(search).get('doc'));
   const [session, setSession] = useState(0);
@@ -50,6 +52,24 @@ export default function ContentPage() {
     } catch (problem) { notify.error(t('新建失败'), errorText(problem)); }
   };
 
+  const remove = async (doc: Meta) => {
+    if (!tree) return;
+    if (selected === doc.documentId && editor.current) {
+      await editor.current.remove();
+      return;
+    }
+    const affected = subtree(tree.documents, doc.documentId);
+    if (!(await confirmTrashDocument(doc, affected.size > 1))) return;
+    const closesEditor = selected !== null && affected.has(selected);
+    if (closesEditor && !(await confirmLeave())) return;
+    try {
+      await trashDocument(doc, tree.treeRevision, affected.size > 1);
+      if (closesEditor) show(null);
+      await loadTree();
+      notify.success(t('已移入回收站'));
+    } catch (problem) { notify.error(t('删除失败'), errorText(problem)); }
+  };
+
   // 已发布文档的公开地址：/<语言>/<祖先路径段…>/<路径段>；祖先可以是草稿，但都要有路径段。
   const publicPath = useCallback((doc: Meta): string | null => {
     if (!tree) return null;
@@ -67,7 +87,7 @@ export default function ContentPage() {
   if (error) return <div className="p-6"><ErrorBlock error={error} onRetry={() => { setError(null); loadTree().catch(setError); }} /></div>;
 
   const panel = tree && (
-    <TreePanel docs={tree.documents} publicPath={publicPath} selected={selected} treeRevision={tree.treeRevision} onChanged={loadTree} onCreate={create} onSelect={select} />
+    <TreePanel docs={tree.documents} publicPath={publicPath} selected={selected} treeRevision={tree.treeRevision} onChanged={loadTree} onCreate={create} onSelect={select} onRemove={remove} />
   );
   const exists = !!tree && !!selected && tree.documents.some((doc) => doc.documentId === selected && (doc.state === 'draft' || doc.state === 'published'));
   // 宽屏切换侧边文档树，窄屏打开抽屉。
@@ -96,6 +116,7 @@ export default function ContentPage() {
       <section className="@container flex min-w-0 flex-1 flex-col">
         {exists ? (
           <DocumentEditor
+            ref={editor}
             key={`${selected}:${session}`}
             docs={tree!.documents}
             documentId={selected!}

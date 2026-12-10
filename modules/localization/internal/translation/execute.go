@@ -301,13 +301,18 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 		}
 		for _, table := range tables {
 			var text strings.Builder
+			status := table.unit.Status
+			status = "normal"
 			for _, id := range table.rows {
 				row := byID[id]
+				if row.Status == "review" {
+					status = row.Status
+				}
 				delete(byID, id)
 				text.WriteString(row.TargetText)
 			}
 			unit := table.unit
-			unit.TargetText, unit.Origin, unit.Status = text.String(), "machine", "normal"
+			unit.TargetText, unit.Origin, unit.Status = text.String(), "machine", status
 			unit.TargetHash = platform.HashBytes([]byte(unit.TargetText))
 			byID[unit.UnitId] = unit
 		}
@@ -384,12 +389,35 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 	if translationCancelled(ctx, op, translationID) {
 		return nil, errTranslationCancelled
 	}
-	prompt, err := BuildTranslationPrompt(ctx, op, BuildTranslationPromptInput{SourceUnits: batch, SectionTitle: source.Title, Memory: memory, PromptBody: instruction})
+	segments := make(map[string][]string, len(batch))
+	for _, unit := range batch {
+		if template, ok := templates[unit.UnitId]; ok {
+			for _, slot := range template.Slots {
+				if !slot.Fixed {
+					segments[unit.UnitId] = append(segments[unit.UnitId], slot.Value)
+				}
+			}
+		} else {
+			segments[unit.UnitId] = []string{*unit.SourceText}
+		}
+	}
+	prompt, err := BuildTranslationPrompt(ctx, op, BuildTranslationPromptInput{
+		SourceUnits: batch, SectionTitle: source.Title, Memory: memory, PromptBody: instruction, TextSegments: segments,
+	})
 	if err != nil {
 		return nil, err
 	}
-	key := "translate." + platform.HashBytes([]byte(translationID+":"+strings.Join(prompt.UnitIds, ",")))
-	outcome, err := localizationruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{IDempotencyKey: key, Request: platform.CreateInvocationInput{TaskID: "localization.document", ProfileID: route.ProfileID, ExpectedRouteVersion: route.RouteVersion, Capability: platform.CapabilityChat, Messages: prompt.Messages, MaximumOutputTokens: 4000, IDempotencyKey: key}})
+	request := platform.CreateInvocationInput{
+		TaskID: "localization.document", ProfileID: route.ProfileID, ExpectedRouteVersion: route.RouteVersion,
+		Capability: platform.CapabilityChat, Messages: prompt.Messages, MaximumOutputTokens: 4000,
+	}
+	raw, err := platform.CanonicalJSON(request)
+	if err != nil {
+		return nil, err
+	}
+	key := "translate." + platform.HashBytes(append([]byte(translationID+":"), raw...))
+	request.IDempotencyKey = key
+	outcome, err := localizationruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{IDempotencyKey: key, Request: request})
 	if err != nil {
 		return nil, err
 	}
@@ -407,8 +435,8 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 	}
 	var reply struct {
 		Units []struct {
-			UnitID     string `json:"unitId"`
-			TargetText string `json:"targetText"`
+			UnitID   string   `json:"unitId"`
+			Segments []string `json:"segments"`
 		} `json:"units"`
 	}
 	if outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil ||
@@ -416,13 +444,13 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 		issues[batch[0].UnitId] = translationCorrection{Reason: "模型结果缺少有效的 units JSON 数组"}
 		return invalid()
 	}
-	answers := make(map[string]string, len(reply.Units))
+	answers := make(map[string][]string, len(reply.Units))
 	duplicates := make(map[string]bool)
 	for _, item := range reply.Units {
 		if _, exists := answers[item.UnitID]; exists {
 			duplicates[item.UnitID] = true
 		}
-		answers[item.UnitID] = item.TargetText
+		answers[item.UnitID] = item.Segments
 	}
 	var done []gen.TranslationUnit
 	for _, unit := range batch {
@@ -430,12 +458,30 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 			issues[unit.UnitId] = translationCorrection{Reason: "同一 unitId 返回多条译文"}
 			continue
 		}
-		text, found := answers[unit.UnitId]
+		values, found := answers[unit.UnitId]
 		if !found {
 			issues[unit.UnitId] = translationCorrection{Reason: "缺少该单元的译文"}
 			continue
 		}
-		template, hasTemplate := templates[unit.UnitId]
+		if len(values) != len(segments[unit.UnitId]) {
+			issues[unit.UnitId] = translationCorrection{Reason: "模型返回的文本片段数量与原文不一致"}
+			continue
+		}
+		template := templates[unit.UnitId]
+		text := ""
+		if template.UnitId == "" {
+			text = values[0]
+		} else {
+			slots := slices.Clone(template.Slots)
+			index := 0
+			for i := range slots {
+				if !slots[i].Fixed {
+					slots[i].Value = values[index]
+					index++
+				}
+			}
+			text = SlotText(slots)
+		}
 		if err := validateTranslatedTemplate(template, *unit.SourceText, text); err != nil {
 			problem := maintenance.FromError("localization", "validate-markdown", unit.UnitId, err)
 			issues[unit.UnitId] = translationCorrection{Reason: problem.Summary}
@@ -443,13 +489,8 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 		}
 		checked, err := ValidateTranslationOutput(ctx, op, ValidateTranslationOutputInput{SourceUnits: []gen.TranslationUnit{unit}, TranslatedUnits: []gen.TranslationUnit{{UnitId: unit.UnitId, TargetText: text}}, SourceLanguage: source.SourceLanguage})
 		if err != nil {
-			// 只含代码、数字或专名的表格行可原样保留。
-			if hasTemplate && template.ParentBlockId != unit.UnitId && text == *unit.SourceText {
-				unit.TargetText, unit.TargetHash, unit.Origin, unit.Status = text, platform.HashBytes([]byte(text)), "machine", "normal"
-				done = append(done, unit)
-				continue
-			}
-			issues[unit.UnitId] = translationCorrection{Reason: "译文可见文本或固定值与单元要求不符"}
+			problem := maintenance.FromError("localization", "validate-translation", unit.UnitId, err)
+			issues[unit.UnitId] = translationCorrection{Reason: problem.Summary}
 			continue
 		}
 		done = append(done, checked.Units...)

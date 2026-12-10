@@ -79,22 +79,6 @@
   "id": "Buat rencana pembersihan untuk pilihan",
   "ar": "إنشاء خطة تنظيف للعناصر المحددة"
  },
- "全选": {
-  "zh-Hant": "全選",
-  "en": "Select all",
-  "ja": "すべて選択",
-  "ko": "전체 선택",
-  "fr": "Tout sélectionner",
-  "de": "Alle auswählen",
-  "es": "Seleccionar todo",
-  "pt": "Selecionar tudo",
-  "ru": "Выбрать все",
-  "it": "Seleziona tutto",
-  "vi": "Chọn tất cả",
-  "th": "เลือกทั้งหมด",
-  "id": "Pilih semua",
-  "ar": "تحديد الكل"
- },
  "全部类别": {
   "zh-Hant": "全部類別",
   "en": "All types",
@@ -142,22 +126,6 @@
   "th": "ทั้งหมด {0} รายการ{1}",
   "id": "Total {0} item{1}.",
   "ar": "إجمالي {0} عنصر{1}."
- },
- "关闭": {
-  "zh-Hant": "關閉",
-  "en": "Close",
-  "ja": "閉じる",
-  "ko": "닫기",
-  "fr": "Fermer",
-  "de": "Schließen",
-  "es": "Cerrar",
-  "pt": "Fechar",
-  "ru": "Закрыть",
-  "it": "Chiudi",
-  "vi": "Đóng",
-  "th": "ปิด",
-  "id": "Tutup",
-  "ar": "إغلاق"
  },
  "其中有资源仍被 {0} 篇文档的历史版本引用，删除后回滚到那些版本会缺少文件。删除会在 24 小时的迟到引用保护窗口之后执行。": {
   "zh-Hant": "其中有資源仍被 {0} 篇文件的歷史版本引用，刪除後回復到那些版本會缺少檔案。刪除會在 24 小時的延遲引用保護期之後執行。",
@@ -479,22 +447,6 @@
   "id": "Menunggu konfirmasi",
   "ar": "بانتظار التأكيد"
  },
- "所有资源都在被使用。": {
-  "zh-Hant": "所有資源都在使用中。",
-  "en": "All media is in use.",
-  "ja": "すべてのメディアが使用中です。",
-  "ko": "모든 미디어가 사용 중입니다.",
-  "fr": "Tous les médias sont utilisés.",
-  "de": "Alle Medien werden verwendet.",
-  "es": "Todos los recursos están en uso.",
-  "pt": "Todas as mídias estão em uso.",
-  "ru": "Все файлы используются.",
-  "it": "Tutti i media sono in uso.",
-  "vi": "Mọi tài nguyên đều đang được dùng.",
-  "th": "สื่อทั้งหมดกำลังถูกใช้งาน",
-  "id": "Semua media sedang digunakan.",
-  "ar": "جميع الوسائط قيد الاستخدام."
- },
  "接受风险并删除": {
   "zh-Hant": "接受風險並刪除",
   "en": "Accept the risk and delete",
@@ -558,22 +510,6 @@
   "th": "เอกสาร",
   "id": "Dokumen",
   "ar": "المستندات"
- },
- "文档和站点设置里上传的图片、视频、附件与画板。删除需要先生成清理计划，并经过保护窗口。": {
-  "zh-Hant": "文件和網站設定中上傳的圖片、影片、附件與畫板。刪除需要先產生清理計畫，並經過保護期。",
-  "en": "Images, videos, attachments and drawings uploaded in documents and site settings. Deleting requires a cleanup plan and a grace period.",
-  "ja": "ドキュメントとサイト設定でアップロードした画像、動画、添付ファイル、ホワイトボード。削除するには整理計画を作成し、猶予期間を経る必要があります。",
-  "ko": "문서와 사이트 설정에서 올린 이미지, 동영상, 첨부 파일, 그림판입니다. 삭제하려면 정리 계획을 만들고 유예 기간을 거쳐야 합니다.",
-  "fr": "Images, vidéos, pièces jointes et dessins téléversés dans les documents et les paramètres du site. La suppression passe par un plan de nettoyage et un délai de grâce.",
-  "de": "In Dokumenten und Website-Einstellungen hochgeladene Bilder, Videos, Anhänge und Zeichnungen. Löschen erfordert einen Bereinigungsplan und eine Schonfrist.",
-  "es": "Imágenes, vídeos, adjuntos y dibujos subidos en documentos y ajustes del sitio. Para eliminar hace falta un plan de limpieza y un periodo de gracia.",
-  "pt": "Imagens, vídeos, anexos e desenhos enviados em documentos e configurações do site. Excluir exige um plano de limpeza e um período de carência.",
-  "ru": "Изображения, видео, вложения и рисунки, загруженные в документах и настройках сайта. Для удаления нужен план очистки и защитное окно.",
-  "it": "Immagini, video, allegati e disegni caricati nei documenti e nelle impostazioni del sito. Per eliminare servono un piano di pulizia e un periodo di tolleranza.",
-  "vi": "Hình ảnh, video, tệp đính kèm và bảng vẽ tải lên trong tài liệu và cài đặt trang. Muốn xóa phải tạo kế hoạch dọn dẹp và qua khoảng bảo vệ.",
-  "th": "รูปภาพ วิดีโอ ไฟล์แนบ และกระดานวาดที่อัปโหลดในเอกสารและการตั้งค่าเว็บไซต์ การลบต้องสร้างแผนล้างข้อมูลและผ่านช่วงผ่อนผันก่อน",
-  "id": "Gambar, video, lampiran, dan papan gambar yang diunggah di dokumen dan pengaturan situs. Penghapusan memerlukan rencana pembersihan dan masa tenggang.",
-  "ar": "الصور ومقاطع الفيديو والمرفقات والرسومات المرفوعة في المستندات وإعدادات الموقع. يتطلب الحذف خطة تنظيف وفترة سماح."
  },
  "无": {
   "zh-Hant": "無",
@@ -751,22 +687,6 @@
   "id": "Konfirmasi pembersihan",
   "ar": "تأكيد التنظيف"
  },
- "站点设置": {
-  "zh-Hant": "網站設定",
-  "en": "Site settings",
-  "ja": "サイト設定",
-  "ko": "사이트 설정",
-  "fr": "Paramètres du site",
-  "de": "Website-Einstellungen",
-  "es": "Ajustes del sitio",
-  "pt": "Configurações do site",
-  "ru": "Настройки сайта",
-  "it": "Impostazioni del sito",
-  "vi": "Cài đặt trang",
-  "th": "การตั้งค่าเว็บไซต์",
-  "id": "Pengaturan situs",
-  "ar": "إعدادات الموقع"
- },
  "站点设置（品牌图片、首页或页脚）": {
   "zh-Hant": "網站設定（品牌圖片、首頁或頁尾）",
   "en": "Site settings (branding, home page or footer)",
@@ -911,22 +831,6 @@
   "id": "Belum ada media",
   "ar": "لا توجد وسائط بعد"
  },
- "还没确认，不会删除任何文件。": {
-  "zh-Hant": "尚未確認，不會刪除任何檔案。",
-  "en": "Not confirmed yet. No files will be deleted.",
-  "ja": "まだ確認されていないため、ファイルは削除されません。",
-  "ko": "아직 확인되지 않아 어떤 파일도 삭제되지 않습니다.",
-  "fr": "Pas encore confirmé : aucun fichier ne sera supprimé.",
-  "de": "Noch nicht bestätigt – es werden keine Dateien gelöscht.",
-  "es": "Aún sin confirmar: no se eliminará ningún archivo.",
-  "pt": "Ainda não confirmado: nenhum arquivo será excluído.",
-  "ru": "Ещё не подтверждено — файлы не будут удалены.",
-  "it": "Non ancora confermato: nessun file verrà eliminato.",
-  "vi": "Chưa xác nhận, sẽ không xóa tệp nào.",
-  "th": "ยังไม่ได้ยืนยัน จะไม่มีไฟล์ใดถูกลบ",
-  "id": "Belum dikonfirmasi, tidak ada file yang akan dihapus.",
-  "ar": "لم يُؤكَّد بعد، ولن يُحذف أي ملف."
- },
  "这里只列当前没有任何文档或站点设置引用的资源。勾选后生成清理计划；仍被历史版本引用的会单独提示风险。": {
   "zh-Hant": "這裡只列出目前沒有任何文件或網站設定引用的資源。勾選後產生清理計畫；仍被歷史版本引用的會另外提示風險。",
   "en": "Only media not currently used by any document or site setting is listed. Select items to create a cleanup plan; items still used by past versions get a separate risk warning.",
@@ -942,22 +846,6 @@
   "th": "แสดงเฉพาะสื่อที่ตอนนี้ไม่มีเอกสารหรือการตั้งค่าเว็บไซต์ใดใช้ เลือกเพื่อสร้างแผนล้างข้อมูล รายการที่ยังใช้ในเวอร์ชันเก่าจะมีคำเตือนแยก",
   "id": "Hanya media yang saat ini tidak dipakai dokumen atau pengaturan situs yang ditampilkan. Pilih untuk membuat rencana pembersihan; yang masih dipakai versi lama diberi peringatan terpisah.",
   "ar": "تظهر هنا فقط الوسائط التي لا يستخدمها حاليًا أي مستند أو إعداد. حدّدها لإنشاء خطة تنظيف، وتنال العناصر المستخدمة في إصدارات سابقة تحذيرًا منفصلًا."
- },
- "选择 {0}": {
-  "zh-Hant": "選擇 {0}",
-  "en": "Select {0}",
-  "ja": "{0} を選択",
-  "ko": "{0} 선택",
-  "fr": "Sélectionner {0}",
-  "de": "{0} auswählen",
-  "es": "Seleccionar {0}",
-  "pt": "Selecionar {0}",
-  "ru": "Выбрать {0}",
-  "it": "Seleziona {0}",
-  "vi": "Chọn {0}",
-  "th": "เลือก {0}",
-  "id": "Pilih {0}",
-  "ar": "تحديد {0}"
  },
  "附件": {
   "zh-Hant": "附件",
@@ -1582,5 +1470,21 @@
   "th": "ดูตัวอย่าง “{0}”",
   "id": "Pratinjau “{0}”",
   "ar": "معاينة «{0}»"
+ },
+ "从图片库选择": {
+  "zh-Hant": "從圖片庫選擇",
+  "en": "Choose from image library",
+  "ja": "画像ライブラリから選択",
+  "ko": "이미지 라이브러리에서 선택",
+  "fr": "Choisir dans la bibliothèque d’images",
+  "de": "Aus der Bildbibliothek wählen",
+  "es": "Elegir de la biblioteca de imágenes",
+  "pt": "Escolher da biblioteca de imagens",
+  "ru": "Выбрать из библиотеки изображений",
+  "it": "Scegli dalla libreria immagini",
+  "vi": "Chọn từ thư viện ảnh",
+  "th": "เลือกจากคลังรูปภาพ",
+  "id": "Pilih dari pustaka gambar",
+  "ar": "اختيار من مكتبة الصور"
  }
 }

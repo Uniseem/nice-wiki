@@ -207,22 +207,6 @@
   "id": "untuk melewati permintaan.",
   "ar": "لتخطي الطلب."
  },
- "关闭": {
-  "zh-Hant": "關閉",
-  "en": "Close",
-  "ja": "閉じる",
-  "ko": "닫기",
-  "fr": "Fermer",
-  "de": "Schließen",
-  "es": "Cerrar",
-  "pt": "Fechar",
-  "ru": "Закрыть",
-  "it": "Chiudi",
-  "vi": "Đóng",
-  "th": "ปิด",
-  "id": "Tutup",
-  "ar": "إغلاق"
- },
  "关闭自动备份": {
   "zh-Hant": "關閉自動備份",
   "en": "Turn off automatic backups",
@@ -783,22 +767,6 @@
   "id": "Pemulihan mengganti semua data situs dan harus dilakukan di server saat layanan dihentikan. Belum bisa dari admin.",
   "ar": "تستبدل الاستعادة جميع بيانات الموقع ويجب إجراؤها على الخادم بعد إيقاف الخدمات، ولا يمكن تنفيذها من لوحة الإدارة حاليًا."
  },
- "恢复完成后用备份里的账号重新登录。版本镜像与远程同步尚未提供。": {
-  "zh-Hant": "還原完成後以備份中的帳號重新登入。版本映像與遠端同步尚未提供。",
-  "en": "After restoring, sign in again with an account from the backup. Version mirroring and remote sync aren't available yet.",
-  "ja": "復元後はバックアップ内のアカウントで再ログインしてください。バージョンミラーとリモート同期はまだありません。",
-  "ko": "복원 후에는 백업에 있는 계정으로 다시 로그인하세요. 버전 미러와 원격 동기화는 아직 없습니다.",
-  "fr": "Après la restauration, reconnectez-vous avec un compte de la sauvegarde. Miroirs de version et synchronisation distante pas encore disponibles.",
-  "de": "Nach der Wiederherstellung mit einem Konto aus der Sicherung anmelden. Versionsspiegel und Fernsynchronisierung gibt es noch nicht.",
-  "es": "Tras restaurar, inicia sesión con una cuenta de la copia. El reflejo de versiones y la sincronización remota aún no están disponibles.",
-  "pt": "Após restaurar, entre com uma conta do backup. Espelhamento de versões e sincronização remota ainda não estão disponíveis.",
-  "ru": "После восстановления войдите под учётной записью из копии. Зеркала версий и удалённая синхронизация пока недоступны.",
-  "it": "Dopo il ripristino accedi con un account del backup. Mirror di versione e sincronizzazione remota non sono ancora disponibili.",
-  "vi": "Sau khi khôi phục, đăng nhập lại bằng tài khoản trong bản sao lưu. Chưa có bản sao phiên bản và đồng bộ từ xa.",
-  "th": "หลังกู้คืน ให้เข้าสู่ระบบอีกครั้งด้วยบัญชีในข้อมูลสำรอง ยังไม่มีการมิเรอร์เวอร์ชันและซิงก์ระยะไกล",
-  "id": "Setelah pemulihan, masuk lagi dengan akun dari cadangan. Cermin versi dan sinkronisasi jarak jauh belum tersedia.",
-  "ar": "بعد الاستعادة سجّل الدخول بحساب من النسخة الاحتياطية. نسخ الإصدارات والمزامنة البعيدة غير متاحة بعد."
- },
  "把各服务的数据目录打成一个 tar.gz，SQLite 取一致快照。站点照常运行。": {
   "zh-Hant": "將各服務的資料目錄打包成一個 tar.gz，SQLite 取一致快照。網站照常運作。",
   "en": "Packs every service's data directory into one tar.gz with consistent SQLite snapshots. The site keeps running.",
@@ -1134,5 +1102,21 @@
   "th": "; ",
   "id": "; ",
   "ar": "؛ "
+ },
+ "恢复完成后用备份里的账号重新登录。": {
+  "zh-Hant": "還原完成後，用備份中的帳號重新登入。",
+  "en": "After restoring, sign in with the account from the backup.",
+  "ja": "復元したら、バックアップのアカウントでログインしてください。",
+  "ko": "복원 후 백업의 계정으로 로그인하세요.",
+  "fr": "Après la restauration, connectez-vous avec le compte de la sauvegarde.",
+  "de": "Nach der Wiederherstellung mit dem Konto aus der Sicherung anmelden.",
+  "es": "Tras restaurar, accede con la cuenta de la copia.",
+  "pt": "Após restaurar, entre com a conta do backup.",
+  "ru": "После восстановления войдите с учётной записью из копии.",
+  "it": "Dopo il ripristino, accedi con l’account del backup.",
+  "vi": "Sau khi khôi phục, đăng nhập bằng tài khoản trong bản sao lưu.",
+  "th": "กู้คืนเสร็จแล้วให้ลงชื่อเข้าใช้ด้วยบัญชีจากข้อมูลสำรอง",
+  "id": "Setelah pemulihan, masuk dengan akun dari cadangan.",
+  "ar": "بعد الاستعادة، سجّل الدخول بالحساب الموجود في النسخة الاحتياطية."
  }
 }

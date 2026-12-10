@@ -24,6 +24,9 @@ func ReadRuntimeState(ctx context.Context, op platform.OperationContext, input R
 	}
 	state, err := store.readState(ctx)
 	if err != nil {
+		if contextErr := checkOperationDeadline(ctx, op); contextErr != nil {
+			return gen.ReadRuntimeStateResult{}, contextErr
+		}
 		return gen.ReadRuntimeStateResult{}, err
 	}
 	if string(state.DataEpoch) != string(op.DataEpoch) {

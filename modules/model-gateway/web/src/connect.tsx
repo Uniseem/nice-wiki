@@ -1,7 +1,11 @@
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { PageDialog } from '@ui';
+import { Button } from '@astryxdesign/core/Button';
+import { Token } from '@astryxdesign/core/Token';
 // 供应方接入与模型获取，参照 opencode（MIT，https://github.com/anomalyco/opencode）的做法：
 // 先从 models.dev 目录里选供应方、只填密钥；再从供应方拉取账号可用的模型勾选添加。未复制其源码。
 import { ArrowLeft, Magnifier } from '@gravity-ui/icons';
-import { Button, Checkbox, Chip, Form, Input, Modal, ScrollShadow, Spinner } from '@heroui/react';
+import { Checkbox, Form, Input, ScrollShadow, Spinner } from '@heroui/react';
 import { api, ErrorBlock, FormGrid, newKey, Notice, NumberInput, SelectInput, TextInput, useAction, useLoad, t } from '@ui';
 import { useMemo, useState, type ReactNode } from 'react';
 
@@ -32,18 +36,14 @@ const hostOf = (url: string) => { try { return new URL(url).host; } catch { retu
 
 function Shell({ title, onClose, children, footer, onSubmit }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; onSubmit?: () => void }) {
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container scroll="inside" size="lg">
-        <Modal.Dialog className="max-h-[85dvh]">
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header><Modal.Heading>{title}</Modal.Heading></Modal.Header>
-          <Form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); onSubmit?.(); }}>
-            <Modal.Body className="flex min-h-0 flex-col gap-4">{children}</Modal.Body>
-            <Modal.Footer>{footer}</Modal.Footer>
-          </Form>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <PageDialog title={title} onClose={onClose} width="min(44rem, 94vw)" isForm={!!onSubmit}>
+      <Form className="min-h-0" onSubmit={(event) => { event.preventDefault(); onSubmit?.(); }}>
+        <VStack gap={4}>
+          {children}
+          <HStack hAlign="end" wrap="wrap" gap={2}>{footer}</HStack>
+        </VStack>
+      </Form>
+    </PageDialog>
   );
 }
 
@@ -104,7 +104,7 @@ export function ConnectProviderDialog({ existing, onClose, onConnected }: { exis
 
   if (!picked) {
     return (
-      <Shell footer={<Button variant="tertiary" onPress={onClose}>{t('取消')}</Button>} title={t('接入供应方')} onClose={onClose}>
+      <Shell footer={<Button label={t('取消')} variant="ghost" onClick={onClose} />} title={t('接入供应方')} onClose={onClose}>
         <SearchField placeholder={t('搜索供应方，如 百炼、DeepSeek、OpenRouter')} value={query} onChange={setQuery} />
         {directory.error ? <ErrorBlock error={directory.error} onRetry={directory.reload} /> : !directory.data ? <div className="flex justify-center py-10"><Spinner /></div> : (
           <ScrollShadow className="-mx-1 max-h-[55dvh] px-1">
@@ -123,7 +123,7 @@ export function ConnectProviderDialog({ existing, onClose, onConnected }: { exis
   const keyHint = picked !== 'custom' && picked.keyNames.length ? t('通常叫 {0}。', picked.keyNames.join(' / ')) : '';
   return (
     <Shell
-      footer={<><Button variant="tertiary" onPress={() => setPicked(null)}><ArrowLeft className="rtl:-scale-x-100" />{t('重新选择')}</Button><Button isPending={busy} type="submit">{t('接入')}</Button></>}
+      footer={<><Button label={t('重新选择')} variant="ghost" onClick={() => setPicked(null)} icon={<ArrowLeft className="rtl:-scale-x-100" />} /><Button label={t('接入')} type="submit" variant="primary" isLoading={busy} /></>}
       title={picked === 'custom' ? t('自定义供应方') : t('接入 {0}', displayName(picked))}
       onClose={onClose}
       onSubmit={() => void submit()}
@@ -235,7 +235,7 @@ export function AddModelsDialog({ providers, models, initialProviderId, onClose,
 
   return (
     <Shell
-      footer={<><Button variant="tertiary" onPress={onManual}>{t('手动添加')}</Button><Button isDisabled={!picked.length} isPending={busy} type="submit">{picked.length ? t('添加 {0} 个模型', picked.length) : t('添加')}</Button></>}
+      footer={<><Button label={t('手动添加')} variant="ghost" onClick={onManual} /><Button label={picked.length ? t('添加 {0} 个模型', picked.length) : t('添加')} isDisabled={!picked.length} type="submit" variant="primary" isLoading={busy} /></>}
       title={t('添加模型')}
       onClose={onClose}
       onSubmit={() => void submit()}
@@ -247,7 +247,7 @@ export function AddModelsDialog({ providers, models, initialProviderId, onClose,
             <Notice status="accent" title={t('{0} 个已添加模型的上下文长度和最新数据不一致', outdated.length)}>
               <span className="flex flex-wrap items-center gap-2">
                 {outdated.map((item) => t('{0}：{1} → {2}', item.model.providerModelVersion, fmtTokens(item.model.maxInputTokens), fmtTokens(item.input))).join(t('；'))}
-                <Button isPending={busy} size="sm" variant="secondary" onPress={() => void syncLimits()}>{t('全部更新')}</Button>
+                <Button label={t('全部更新')} size="sm" variant="secondary" onClick={() => void syncLimits()} isLoading={busy} />
               </span>
             </Notice>
           )}
@@ -274,10 +274,10 @@ export function AddModelsDialog({ providers, models, initialProviderId, onClose,
                                   {model.name !== model.providerModelId && <span className="font-mono text-xs text-muted">{model.providerModelId}</span>}
                                 </span>
                                 <span className="mt-1 flex flex-wrap items-center gap-1">
-                                  {model.capabilities.map((cap) => <Chip key={cap} size="sm" variant="soft">{capabilityLabels[cap] ?? cap}</Chip>)}
+                                  {model.capabilities.map((cap) => <Token label={capabilityLabels[cap] ?? cap} key={cap} />)}
                                   {model.contextWindow ? <span className="text-xs text-muted">{t('上下文 {0}', fmtTokens(model.contextWindow))}</span> : null}
-                                  {exists && <Chip color="success" size="sm" variant="soft">{t('已添加')}</Chip>}
-                                  {discovery.data!.listed && !model.listedByProvider && <Chip color="warning" size="sm" variant="soft">{t('账号列表里没有')}</Chip>}
+                                  {exists && <Token label={t('已添加')} color="green" />}
+                                  {discovery.data!.listed && !model.listedByProvider && <Token label={t('账号列表里没有')} color="orange" />}
                                 </span>
                               </span>
                             </Checkbox.Content>

@@ -166,7 +166,7 @@ var AdminRoutes = []AdminRouteEntry{
 	}, LabelZH: "外观", LabelEN: "Appearance", Navigation: true},
 	{Key: "accounts", Path: "/admin/accounts", Permissions: []string{
 		"account.manage",
-	}, LabelZH: "账号权限", LabelEN: "Accounts", Navigation: true},
+	}, LabelZH: "账号权限", LabelEN: "Accounts", Navigation: false},
 	{Key: "backup", Path: "/admin/backup", Permissions: []string{
 		"backup.manage",
 	}, LabelZH: "备份恢复", LabelEN: "Backup", Navigation: true},

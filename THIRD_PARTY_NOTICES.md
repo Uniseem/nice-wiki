@@ -10,7 +10,7 @@
 - golang.org/x/text v0.41.0（BSD-3-Clause，ADR0005已批准）：identity账号名NFC规范化、knowledge与qa文本NFKC规范化、qa语言标签BCP 47解析；仅通过模块依赖引用，不复制源码。
 
 - 前端工程（2026-10-21 用户要求改为 React + 标准 HeroUI）：仓库根一个 pnpm 工程，版本以根目录 `pnpm-lock.yaml` 为准，只作依赖打包，不复制源码。
-  - [Astryx](https://github.com/meta/astryx/tree/v0.7.17) 的 core、CLI 和 Neutral 主题 0.7.17（MIT，Copyright (c) 2026 Meta Platforms, Inc.）用于后台外壳、登录和语言设置。包附带的 Figtree 字体按 SIL OFL 1.1 分发，Copyright 2022 The Figtree Project Authors。见 [Astryx MIT](docs/licenses/Astryx-MIT.txt) 和 [Figtree OFL](docs/licenses/Astryx-Figtree-OFL.txt)。
+  - [Astryx](https://github.com/meta/astryx/tree/v0.7.17) 的 core、CLI 和 Neutral 主题 0.7.17（MIT，Copyright (c) 2026 Meta Platforms, Inc.）用于后台界面和公开问答交互。包附带的 Figtree 字体按 SIL OFL 1.1 分发，Copyright 2022 The Figtree Project Authors。见 [Astryx MIT](docs/licenses/Astryx-MIT.txt) 和 [Figtree OFL](docs/licenses/Astryx-Figtree-OFL.txt)。
   - [StyleX](https://github.com/facebook/stylex) 0.19.0（MIT，Copyright Meta Platforms, Inc. and affiliates）为 Astryx 的样式依赖。见 [StyleX MIT](docs/licenses/StyleX-MIT.txt)。
   - react / react-dom 19.3.1（MIT，Copyright (c) Meta Platforms, Inc. and affiliates），来源 https://github.com/facebook/react 。
   - @heroui/react、@heroui/styles 3.2.6（package.json 声明 MIT，包内 LICENSE 文件为 Apache-2.0 文本，作者 HeroUI），来源 https://github.com/heroui-inc/heroui/tree/v3 ；后台与公开页的组件和样式。
@@ -57,7 +57,7 @@ ADR0005已批准的版本镜像依赖，固定github.com/go-git/go-git/v5 v5.16.
 
 ## ZCode 工具活动界面与 Lucide 图标
 
-用户要求沿用 [ZCode 官方开源仓库](https://github.com/zai-org/ZCode) 的工具加载链与图标。参考版本为仓库 `package.json` 标示的 3.16.2（main 源码，无同名 tag）。问答工具摘要改编自 `packages/ui/src/ToolCallBlocks/ToolSummaryRow.tsx`、`ToolLayout.tsx` 及 read/search/explore 渲染器：保留静态搜索图标、运行文字扫光、悬停展开箭头及行内摘要；接入本站 SSE 与 HeroUI 主题，参数、分页和耗时在详情中展开。Copyright 2026 Z.AI Co., Ltd，Apache-2.0；原许可见 [ZCode Apache-2.0](docs/licenses/ZCode-Apache-2.0.txt)，适用声明见 [ZCode NOTICE 摘录](docs/licenses/ZCode-NOTICE.txt)。修改说明保留在组件文件头。
+用户要求沿用 [ZCode 官方开源仓库](https://github.com/zai-org/ZCode) 的工具加载链与图标。参考版本为仓库 `package.json` 标示的 3.16.2（main 源码，无同名 tag）。旧版问答工具摘要改编自 `packages/ui/src/ToolCallBlocks/ToolSummaryRow.tsx`、`ToolLayout.tsx` 及 read/search/explore 渲染器：保留静态搜索图标、运行文字扫光、悬停展开箭头及行内摘要；接入本站 SSE 与 HeroUI 主题，参数、分页和耗时在详情中展开。Copyright 2026 Z.AI Co., Ltd，Apache-2.0；原许可见 [ZCode Apache-2.0](docs/licenses/ZCode-Apache-2.0.txt)，适用声明见 [ZCode NOTICE 摘录](docs/licenses/ZCode-NOTICE.txt)。新版使用 Astryx 的 ChatToolCalls 展示问答进度。
 
 图标通过 `lucide-react` 1.17.0 依赖使用，与上述 ZCode 源码声明的版本一致；使用其 Search、Wrench、ChevronRight 及对话操作图标。Copyright (c) 2026 Lucide Icons and Contributors，ISC；源自 Feather 的图标另受 MIT 许可约束，Copyright (c) 2013-present Cole Bemis。来源 [Lucide 官方仓库](https://github.com/lucide-icons/lucide)，完整许可见 [Lucide / Feather 许可](docs/licenses/lucide-react-1.17.0-LICENSE.txt)。上述许可与声明随公开站静态资源分发。
 
@@ -85,3 +85,8 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 
 - [Hermes Agent v2026.9.24](https://github.com/NousResearch/hermes-agent/releases/tag/v2026.9.24)，MIT，Copyright (c) 2025 Nous Research。单文件内置原生 Agent，Wiki 通过其 Python 接口注册站内维护工具。Python 依赖由上游锁文件确定，发布文件保留原版许可和发行包附带的许可。
 - [CPython 3.12.16](https://www.python.org/downloads/release/python-31216/)，Python Software Foundation License，使用 [Astral Python Build Standalone 20261208](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208) 的平台发行包。发布文件保留解释器和底层依赖的原版许可。
+
+## 文档树拖放和远端备份
+
+- [dnd-kit](https://github.com/clauderic/dnd-kit) 的 `@dnd-kit/core` 6.3.1 用于后台文档树的指针拖放、拖动预览和滚动。Copyright (c) 2021 Claudéric Demers，MIT，见 [dnd-kit MIT](docs/licenses/dnd-kit-MIT.txt)。
+- [rclone](https://github.com/rclone/rclone) 作为部署时可选的独立传输程序。用 `copyto` 和 crypt 将归档保存到 S3 或 WebDAV。许可 MIT，Copyright (c) 2012 Nick Craig-Wood。Wiki 发布文件调用本机 rclone，安装和许可随 rclone 单独提供。

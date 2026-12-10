@@ -1,8 +1,14 @@
-import { AlertDialog, Button, Description, FieldError, Form, Input, Label, Modal, TextArea, TextField, toast } from '@heroui/react';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { toast } from '@heroui/react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { t } from './i18n';
 
-// 统一的操作反馈：轻提示用 HeroUI toast，确认和输入用对话框，替代浏览器自带的 alert/confirm/prompt。
+// 统一的操作反馈：确认和输入使用 Astryx 对话框，替代浏览器自带的 alert/confirm/prompt。
 
 export const notify = {
   success: (title: string, description?: string) => { toast.success(title, description ? { description } : undefined); },
@@ -15,7 +21,7 @@ type Tone = 'danger' | 'warning' | 'accent';
 
 type ConfirmOptions = {
   title: string;
-  body?: ReactNode;
+  body?: string;
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: Tone;
@@ -87,64 +93,43 @@ export function DialogHost() {
 
   if (!head) return null;
   if (head.kind === 'confirm') {
-    const tone = head.tone ?? 'accent';
     return (
-      <AlertDialog.Backdrop isOpen={open} isKeyboardDismissDisabled={false} onOpenChange={(next) => { if (!next) finish(false); }}>
-        <AlertDialog.Container size="sm">
-          <AlertDialog.Dialog>
-            <AlertDialog.Header>
-              <AlertDialog.Icon status={tone} />
-              <AlertDialog.Heading>{head.title}</AlertDialog.Heading>
-            </AlertDialog.Header>
-            {head.body && <AlertDialog.Body><div className="text-sm leading-6 text-muted">{head.body}</div></AlertDialog.Body>}
-            <AlertDialog.Footer>
-              <Button variant="tertiary" onPress={() => finish(false)}>{head.cancelLabel ?? t('取消')}</Button>
-              <Button variant={tone === 'danger' ? 'danger' : 'primary'} onPress={() => finish(true)}>{head.confirmLabel ?? t('确认')}</Button>
-            </AlertDialog.Footer>
-          </AlertDialog.Dialog>
-        </AlertDialog.Container>
-      </AlertDialog.Backdrop>
+      <AlertDialog isOpen={open} onOpenChange={(next) => { if (!next) finish(false); }} title={head.title} description={head.body ?? ''}
+        cancelLabel={head.cancelLabel ?? t('取消')} actionLabel={head.confirmLabel ?? t('确认')}
+        actionVariant={head.tone === 'danger' ? 'destructive' : 'primary'} onAction={() => finish(true)} />
     );
   }
+
+  const close = (next: boolean) => { if (!next) finish(null); };
+  const field = {
+    label: head.label,
+    description: head.description,
+    placeholder: head.placeholder,
+    isRequired: head.required ?? true,
+    status: error ? { type: 'error' as const, message: error } : undefined,
+    value: text,
+    onChange: (value: string) => { setText(value); setError(null); },
+  };
   return (
-    <Modal.Backdrop isOpen={open} onOpenChange={(next) => { if (!next) finish(null); }}>
-      <Modal.Container size="sm">
-        <Modal.Dialog>
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header>
-            <Modal.Heading>{head.title}</Modal.Heading>
-          </Modal.Header>
-          <Form
-            className="flex flex-col"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const problem = head.validate?.(text) ?? null;
-              if (problem) { setError(problem); return; }
-              finish(text);
-            }}
-          >
-            <Modal.Body>
-              <TextField
-                autoFocus
-                fullWidth
-                isInvalid={!!error}
-                isRequired={head.required ?? true}
-                type={head.type ?? 'text'}
-                value={text}
-                onChange={(value) => { setText(value); setError(null); }}
-              >
-                <Label>{head.label}</Label>
-                {head.multiline ? <TextArea placeholder={head.placeholder} rows={5} /> : <Input placeholder={head.placeholder} />}
-                {error ? <FieldError>{error}</FieldError> : head.description ? <Description>{head.description}</Description> : null}
-              </TextField>
-            </Modal.Body>
-            <Modal.Footer>
-              <Button variant="tertiary" onPress={() => finish(null)}>{t('取消')}</Button>
-              <Button type="submit">{head.confirmLabel ?? t('确定')}</Button>
-            </Modal.Footer>
-          </Form>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <Dialog isOpen={open} onOpenChange={close} purpose="form" padding={5}>
+      <VStack gap={4}>
+        <DialogHeader title={head.title} className="p-0" hasDivider={false} onOpenChange={close} />
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          if (field.isRequired && !text) return;
+          const problem = head.validate?.(text);
+          if (problem) { setError(problem); return; }
+          finish(text);
+        }}>
+          <VStack gap={4}>
+            {head.multiline ? <TextArea {...field} rows={5} /> : <TextInput {...field} type={head.type ?? 'text'} hasAutoFocus />}
+            <HStack hAlign="end" gap={2}>
+              <Button label={t('取消')} variant="secondary" onClick={() => finish(null)} />
+              <Button label={head.confirmLabel ?? t('确定')} variant="primary" type="submit" isDisabled={field.isRequired && !text} />
+            </HStack>
+          </VStack>
+        </form>
+      </VStack>
+    </Dialog>
   );
 }

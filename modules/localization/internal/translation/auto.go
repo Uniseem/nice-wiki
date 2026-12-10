@@ -7,6 +7,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/maintenance"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 	localizationruntime "nice-wiki/modules/localization/internal/runtime"
@@ -31,6 +32,12 @@ func AutoTranslate(ctx context.Context, op OperationContext) error {
 	}
 	// 先确认正文（content）和模型网关都能用了再开始或接着翻：进程刚重启时它们可能还在启动，
 	// 模型配置和正文就绪后开始处理。
+	if err := privatehttp.AwaitReady(ctx, "content"); err != nil {
+		return err
+	}
+	if err := privatehttp.AwaitReady(ctx, "model-gateway"); err != nil {
+		return err
+	}
 	tree, err := localizationruntime.ReadPublicTree(ctx, op)
 	if err != nil {
 		return err

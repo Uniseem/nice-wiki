@@ -1,5 +1,8 @@
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { PageDialog } from '@ui';
+import { Button } from '@astryxdesign/core/Button';
 // OpenRouter 一键配置：只填一个密钥，供应方、模型、档位、任务分配和公开问答一次配好。
-import { Button, Form, Modal } from '@heroui/react';
+import { Form } from '@heroui/react';
 import { api, ApiError, newKey, notify, TextInput, useAction, t } from '@ui';
 import { guardDefaults } from '@modules/traffic-guard/web/src';
 import { useState } from 'react';
@@ -140,38 +143,32 @@ export function OpenRouterSetupDialog({ onClose, onDone }: { onClose: () => void
     if (tested.every((item) => item.ok)) notify.success(t('AI 已全部配置好，翻译和索引会自动开始'));
   };
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open && !busy) (results ? onDone : onClose)(); }}>
-      <Modal.Container size="md">
-        <Modal.Dialog>
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header><Modal.Heading>{t('OpenRouter 一键配置')}</Modal.Heading></Modal.Header>
-          <Form className="flex flex-col" onSubmit={(event) => { event.preventDefault(); if (secret.trim()) void submit(); }}>
-            <Modal.Body className="flex flex-col gap-4">
-              <p className="text-sm leading-6 text-muted">{t('填入 OpenRouter API 密钥，配置翻译和公开问答。')}</p>
-              <TextInput isRequired autoComplete="off" label={t('OpenRouter API 密钥')} type="password" value={secret} onChange={setSecret} />
-              {current && <p className="text-sm text-muted">{t('正在{0}…', current)}</p>}
-              {results && (
-                <ul className="flex flex-col gap-2 rounded-xl border border-border p-3 text-sm">
-                  {results.map((item) => (
-                    <li key={item.name} className="flex flex-col gap-0.5">
-                      <span className="font-mono text-xs text-muted">{item.name}</span>
-                      <span className={item.ok ? 'text-success' : 'text-danger'}>{item.ok ? '✓ ' : '✗ '}{item.detail}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Modal.Body>
-            <Modal.Footer>
-              {results ? <Button onPress={onDone}>{t('关闭')}</Button> : (
-                <>
-                  <Button isDisabled={busy} variant="tertiary" onPress={onClose}>{t('取消')}</Button>
-                  <Button isDisabled={!secret.trim()} isPending={busy} type="submit">{t('开始配置')}</Button>
-                </>
-              )}
-            </Modal.Footer>
-          </Form>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <PageDialog title={t('OpenRouter 一键配置')} onClose={() => { if (!busy) (results ? onDone : onClose)(); }} isForm>
+      <Form onSubmit={(event) => { event.preventDefault(); if (!busy && secret.trim()) void submit(); }}>
+        <VStack gap={4}>
+        <p className="text-sm leading-6 text-muted">{t('填入 OpenRouter API 密钥，配置翻译和公开问答。')}</p>
+        <TextInput isRequired autoComplete="off" label={t('OpenRouter API 密钥')} type="password" value={secret} onChange={setSecret} />
+        {current && <p className="text-sm text-muted">{t('正在{0}…', current)}</p>}
+        {results && (
+          <ul className="flex flex-col gap-2 rounded-xl border border-border p-3 text-sm">
+            {results.map((item) => (
+              <li key={item.name} className="flex flex-col gap-0.5">
+                <span className="font-mono text-xs text-muted">{item.name}</span>
+                <span className={item.ok ? 'text-success' : 'text-danger'}>{item.ok ? '✓ ' : '✗ '}{item.detail}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+          <HStack hAlign="end" gap={2}>
+          {results ? <Button label={t('关闭')} variant="primary" onClick={onDone} /> : (
+            <>
+              <Button label={t('取消')} isDisabled={busy} variant="ghost" onClick={onClose} />
+              <Button label={t('开始配置')} isDisabled={!secret.trim()} type="submit" variant="primary" isLoading={busy} />
+            </>
+          )}
+          </HStack>
+        </VStack>
+      </Form>
+    </PageDialog>
   );
 }

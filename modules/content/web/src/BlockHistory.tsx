@@ -1,5 +1,7 @@
-import { Button, Modal } from '@heroui/react';
-import { api, ErrorBlock, fmtDateTime, LoadingBlock, t, useLoad } from '@ui';
+import { Button } from '@astryxdesign/core/Button';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Text } from '@astryxdesign/core/Text';
+import { api, ErrorBlock, fmtDateTime, LoadingBlock, PageDialog, t, useLoad } from '@ui';
 import { useState } from 'react';
 import { fromBody, newId, type JSONNode } from './convert';
 import { VersionBody } from './VersionDialog';
@@ -31,45 +33,39 @@ export function BlockHistory({ documentId, blockId, writable, onClose, onRestore
     setBeforeVersion(undefined);
   };
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container scroll="inside" size="lg">
-        <Modal.Dialog className="max-h-[90dvh]">
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header><Modal.Heading>{t('区块草稿历史')}</Modal.Heading></Modal.Header>
-          {selected ? <BlockHistoryDetail key={selected.revisionId} endpoint={endpoint} entry={selected} writable={writable} onBack={() => setSelected(null)} onRestore={onRestore} /> : (
-            <>
-              <Modal.Body>
-                {blockId && (
-                  <div className="flex gap-2">
-                    <Button size="sm" variant={filter ? 'primary' : 'secondary'} onPress={() => changeFilter(blockId)}>{t('当前区块')}</Button>
-                    <Button size="sm" variant={filter ? 'secondary' : 'primary'} onPress={() => changeFilter(null)}>{t('全部区块')}</Button>
-                  </div>
-                )}
-                {list.error ? <ErrorBlock error={list.error} onRetry={list.reload} /> : !list.data ? <LoadingBlock lines={4} /> :
-                  list.data.checkpoints.length === 0 ? <p className="py-4 text-muted">{t('暂无区块修改记录')}</p> : (
-                    <ul className="divide-y divide-border">
-                      {list.data.checkpoints.map((entry) => (
-                        <li key={entry.revisionId} className="flex items-center justify-between gap-3 py-3">
-                          <div>
-                            <p>{fmtDateTime(entry.createdAt)}</p>
-                            <p className="text-sm text-muted">{entry.authorAccountName} · {t('变更 {0} 个区块', entry.blockIds.length)}</p>
-                          </div>
-                          <Button size="sm" variant="secondary" onPress={() => setSelected(entry)}>{t('查看变更')}</Button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-              </Modal.Body>
-              <Modal.Footer>
-                {beforeVersion && <Button variant="secondary" onPress={() => setBeforeVersion(undefined)}>{t('返回最新')}</Button>}
-                {list.data?.hasMore && <Button variant="secondary" onPress={() => setBeforeVersion(list.data?.checkpoints.at(-1)?.draftVersion)}>{t('更早记录')}</Button>}
-                <Button variant="tertiary" onPress={onClose}>{t('关闭')}</Button>
-              </Modal.Footer>
-            </>
-          )}
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <PageDialog title={t('区块草稿历史')} onClose={onClose} width="min(56rem, 94vw)">
+      {selected ? <BlockHistoryDetail key={selected.revisionId} endpoint={endpoint} entry={selected} writable={writable} onBack={() => setSelected(null)} onRestore={onRestore} /> : (
+        <>
+          <VStack gap={3}>
+            {blockId && (
+              <div className="flex gap-2">
+                <Button label={t('当前区块')} size="sm" variant={filter ? 'primary' : 'secondary'} onClick={() => changeFilter(blockId)} />
+                <Button label={t('全部区块')} size="sm" variant={filter ? 'secondary' : 'primary'} onClick={() => changeFilter(null)} />
+              </div>
+            )}
+            {list.error ? <ErrorBlock error={list.error} onRetry={list.reload} /> : !list.data ? <LoadingBlock lines={4} /> :
+              list.data.checkpoints.length === 0 ? <Text color="secondary">{t('暂无区块修改记录')}</Text> : (
+                <ul className="divide-y divide-border">
+                  {list.data.checkpoints.map((entry) => (
+                    <li key={entry.revisionId} className="flex items-center justify-between gap-3 py-3">
+                      <div>
+                        <p>{fmtDateTime(entry.createdAt)}</p>
+                        <p className="text-sm text-muted">{entry.authorAccountName} · {t('变更 {0} 个区块', entry.blockIds.length)}</p>
+                      </div>
+                      <Button label={t('查看变更')} size="sm" variant="secondary" onClick={() => setSelected(entry)} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </VStack>
+          <HStack hAlign="end" gap={2} wrap="wrap">
+            {beforeVersion && <Button label={t('返回最新')} variant="secondary" onClick={() => setBeforeVersion(undefined)} />}
+            {list.data?.hasMore && <Button label={t('更早记录')} variant="secondary" onClick={() => setBeforeVersion(list.data?.checkpoints.at(-1)?.draftVersion)} />}
+            <Button label={t('关闭')} variant="ghost" onClick={onClose} />
+          </HStack>
+        </>
+      )}
+    </PageDialog>
   );
 }
 
@@ -91,7 +87,7 @@ function BlockHistoryDetail({ endpoint, entry, writable, onBack, onRestore }: {
   };
   return (
     <>
-      <Modal.Body>
+      <VStack gap={3}>
         {data.error ? <ErrorBlock error={data.error} onRetry={data.reload} /> : !detail ? <LoadingBlock lines={6} /> : (
           <div className="grid gap-4 sm:grid-cols-2">
             {(['before', 'after'] as const).map((side) => (
@@ -102,12 +98,12 @@ function BlockHistoryDetail({ endpoint, entry, writable, onBack, onRestore }: {
             ))}
           </div>
         )}
-      </Modal.Body>
-      <Modal.Footer>
-        <Button variant="tertiary" onPress={onBack}>{t('返回列表')}</Button>
-        {writable && <Button variant="secondary" isDisabled={!data.data || restoring} onPress={() => void restore('before')}>{t('恢复修改前到草稿')}</Button>}
-        {writable && <Button isDisabled={!data.data || restoring} onPress={() => void restore('after')}>{t('恢复修改后到草稿')}</Button>}
-      </Modal.Footer>
+      </VStack>
+      <HStack hAlign="end" gap={2} wrap="wrap">
+        <Button label={t('返回列表')} variant="ghost" onClick={onBack} />
+        {writable && <Button label={t('恢复修改前到草稿')} variant="secondary" isDisabled={!data.data || restoring} onClick={() => void restore('before')} />}
+        {writable && <Button label={t('恢复修改后到草稿')} isDisabled={!data.data || restoring} variant="primary" onClick={() => void restore('after')} />}
+      </HStack>
     </>
   );
 }

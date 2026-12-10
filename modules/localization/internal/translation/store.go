@@ -43,7 +43,8 @@ func objectPath(root string, t gen.Translation) (string, error) {
 	return filepath.Join(root, "active", "objects", tag.Tag, t.Document.DocumentId, strconv.Itoa(t.Generation)+".json"), nil
 }
 func ReadObject(ctx context.Context, tx *sql.Tx, op OperationContext, id string) (TranslationObject, error) {
-	var refJSON, epoch string
+	var refJSON sql.NullString
+	var epoch string
 	err := tx.QueryRowContext(ctx, `SELECT file_ref,data_epoch FROM translation_manifests WHERE translation_id=?`, id).Scan(&refJSON, &epoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TranslationObject{}, platform.NewError(platform.CodeNotFound, false, "译文不存在")
@@ -54,8 +55,11 @@ func ReadObject(ctx context.Context, tx *sql.Tx, op OperationContext, id string)
 	if epoch != op.DataEpoch {
 		return TranslationObject{}, platform.NewError(platform.CodeVersionMismatch, false, "译文数据代次已变化")
 	}
+	if !refJSON.Valid {
+		return TranslationObject{}, platform.NewError(platform.CodeNotFound, false, "译文正文尚未生成")
+	}
 	var ref gen.ObjectRef
-	if json.Unmarshal([]byte(refJSON), &ref) != nil || ref.Owner != "localization" || ref.ObjectId != id {
+	if json.Unmarshal([]byte(refJSON.String), &ref) != nil || ref.Owner != "localization" || ref.ObjectId != id {
 		return TranslationObject{}, platform.NewError(platform.CodeIntegrityError, false, "译文manifest对象引用不合法")
 	}
 	// 由已提交元数据决定路径，不接受引用中的任意路径。

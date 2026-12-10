@@ -1,6 +1,9 @@
-import { Button, Chip, Modal } from '@heroui/react';
+import { Button } from '@astryxdesign/core/Button';
+import { Token } from '@astryxdesign/core/Token';
+import { HStack } from '@astryxdesign/core/Layout';
+import { Text } from '@astryxdesign/core/Text';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { api, ErrorBlock, fmtDateTime, LoadingBlock, useLoad, t } from '@ui';
+import { api, ErrorBlock, fmtDateTime, LoadingBlock, PageDialog, useLoad, t } from '@ui';
 import { fromBody, type JSONNode } from './convert';
 import { DiffHighlight } from './editor/diff';
 import { documentExtensions } from './editor/Editor';
@@ -27,34 +30,25 @@ export function VersionDialog({ documentId, entry, previous, first, onRollback, 
   }, [documentId, entry.historyId]);
   const diff = data.data?.diff;
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container scroll="inside" size="lg">
-        <Modal.Dialog className="max-h-[90dvh]">
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header className="flex-col items-start gap-2">
-            <Modal.Heading>{t('{0}于 {1}', operationLabel[entry.operation] ?? entry.operation, fmtDateTime(entry.createdAt))}</Modal.Heading>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-              <span>{entry.authorAccountName}</span>
-              {first ? <span>{t('首次发布，以下是全部内容。')}</span> : !previous ? null : diff ? (
-                <>
-                  <Chip color="success" size="sm" variant="soft">{t('新增 {0} 块', diff.addedBlockIds.length)}</Chip>
-                  <Chip color="warning" size="sm" variant="soft">{t('修改 {0} 块', diff.changedBlockIds.length)}</Chip>
-                  {diff.removedBlockIds.length > 0 && <Chip color="danger" size="sm" variant="soft">{t('删除 {0} 块', diff.removedBlockIds.length)}</Chip>}
-                  <span>{t('与上一次发布相比')}</span>
-                </>
-              ) : data.loading ? null : <span>{t('没能取到与上一次发布的对比。')}</span>}
-            </div>
-          </Modal.Header>
-          <Modal.Body>
-            {data.error ? <ErrorBlock error={data.error} onRetry={data.reload} /> : !data.data ? <LoadingBlock lines={6} /> : <VersionBody diff={diff ?? null} doc={data.data.doc} />}
-          </Modal.Body>
-          <Modal.Footer>
-            <Button variant="tertiary" onPress={onClose}>{t('关闭')}</Button>
-            {onRollback && <Button isDisabled={!data.data} onPress={onRollback}>{t('回滚到此版本')}</Button>}
-          </Modal.Footer>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <PageDialog title={t('{0}于 {1}', operationLabel[entry.operation] ?? entry.operation, fmtDateTime(entry.createdAt))}
+      onClose={onClose} width="min(50rem, 94vw)">
+      <HStack gap={2} align="center" wrap="wrap">
+        <Text type="supporting" color="secondary">{entry.authorAccountName}</Text>
+        {first ? <Text type="supporting" color="secondary">{t('首次发布，以下是全部内容。')}</Text> : !previous ? null : diff ? (
+          <>
+            <Token label={t('新增 {0} 块', diff.addedBlockIds.length)} color="green" />
+            <Token label={t('修改 {0} 块', diff.changedBlockIds.length)} color="orange" />
+            {diff.removedBlockIds.length > 0 && <Token label={t('删除 {0} 块', diff.removedBlockIds.length)} color="red" />}
+            <Text type="supporting" color="secondary">{t('与上一次发布相比')}</Text>
+          </>
+        ) : data.loading ? null : <Text type="supporting" color="secondary">{t('没能取到与上一次发布的对比。')}</Text>}
+      </HStack>
+      {data.error ? <ErrorBlock error={data.error} onRetry={data.reload} /> : !data.data ? <LoadingBlock lines={6} /> : <VersionBody diff={diff ?? null} doc={data.data.doc} />}
+      <HStack hAlign="end" gap={2}>
+        <Button label={t('关闭')} variant="ghost" onClick={onClose} />
+        {onRollback && <Button label={t('回滚到此版本')} isDisabled={!data.data} variant="primary" onClick={onRollback} />}
+      </HStack>
+    </PageDialog>
   );
 }
 

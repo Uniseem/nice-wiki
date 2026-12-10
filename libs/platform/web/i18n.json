@@ -47,22 +47,6 @@
   "id": "Layanan yang diperlukan sedang tidak tersedia. Coba lagi nanti.",
   "ar": "هناك خدمة مطلوبة غير متاحة مؤقتًا. حاول مرة أخرى لاحقًا."
  },
- "关闭": {
-  "zh-Hant": "關閉",
-  "en": "Close",
-  "ja": "閉じる",
-  "ko": "닫기",
-  "fr": "Fermer",
-  "de": "Schließen",
-  "es": "Cerrar",
-  "pt": "Fechar",
-  "ru": "Закрыть",
-  "it": "Chiudi",
-  "vi": "Đóng",
-  "th": "ปิด",
-  "id": "Tutup",
-  "ar": "إغلاق"
- },
  "内容格式暂不支持": {
   "zh-Hant": "內容格式暫不支援",
   "en": "This content format isn't supported yet.",

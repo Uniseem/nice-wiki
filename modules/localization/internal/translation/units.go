@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
 	"nice-wiki/modules/localization/internal/gen"
@@ -49,10 +50,24 @@ func ReadTranslationUnits(ctx context.Context, op OperationContext, input ReadTr
 	var object TranslationObject
 	var glossary int
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
-		var err error
-		object, err = ReadObject(ctx, tx, op, input.TranslationId)
+		hasOutput := false
+		var documentJSON string
+		row := tx.QueryRowContext(ctx, `SELECT file_ref IS NOT NULL,publication_ref,target_language,generation,state
+			FROM translation_manifests WHERE translation_id=? AND data_epoch=?`, input.TranslationId, op.DataEpoch)
+		err := row.Scan(&hasOutput, &documentJSON, &object.Translation.TargetLanguage, &object.Translation.Generation, &object.Translation.State)
+		if errors.Is(err, sql.ErrNoRows) {
+			return platform.NewError(platform.CodeNotFound, false, "译文不存在")
+		}
 		if err != nil {
-			return err
+			return language.StorageError(err)
+		}
+		if hasOutput {
+			object, err = ReadObject(ctx, tx, op, input.TranslationId)
+			if err != nil {
+				return err
+			}
+		} else if json.Unmarshal([]byte(documentJSON), &object.Translation.Document) != nil {
+			return platform.NewError(platform.CodeIntegrityError, false, "译文来源索引损坏")
 		}
 		return language.StorageError(tx.QueryRowContext(ctx, `SELECT glossary_generation FROM domain_versions WHERE singleton=1`).Scan(&glossary))
 	})

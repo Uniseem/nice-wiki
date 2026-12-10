@@ -1,8 +1,11 @@
+import { HStack } from '@astryxdesign/core/Layout';
+import { Button } from '@astryxdesign/core/Button';
+import { Token } from '@astryxdesign/core/Token';
 import { AssetPicker } from '@modules/media/web/src/LibraryBrowser';
 import { Picture, Plus, TrashBin } from '@gravity-ui/icons';
-import { Button, Card, Chip, Form, Tabs } from '@heroui/react';
+import { Form } from '@heroui/react';
 import {
-  api, assetURL, ColorInput, Details, ErrorBlock, FileButton, findSiteLanguage, FormGrid, LoadingBlock, NumberInput, PageHeader, Panel, RadioInput, SelectInput, SwitchInput,
+  api, assetURL, ColorInput, Details, ErrorBlock, FileButton, findSiteLanguage, FormGrid, LoadingBlock, NumberInput, PageHeader, PageTabs, Panel, RadioInput, SelectInput, SwitchInput,
   TextInput, uploadImage, useAction, useLoad, type AssetRef, t,
 } from '@ui';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -29,22 +32,13 @@ export default function SitePage() {
     <div className="flex flex-col gap-6">
       <PageHeader title={t('站点设置')} description={t('站名、品牌、首页、公告横幅和页脚。保存后公开站几秒内生效。')} />
       {!c ? <LoadingBlock lines={6} /> : (
-        <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(String(key))}>
-          <Tabs.ListContainer className="mb-6 overflow-x-auto">
-            <Tabs.List aria-label={t('设置分组')}>
-              <Tabs.Tab id="basic">{t('基本信息')}<Tabs.Indicator /></Tabs.Tab>
-              <Tabs.Tab id="brand">{t('品牌')}<Tabs.Indicator /></Tabs.Tab>
-              <Tabs.Tab id="home">{t('首页')}<Tabs.Indicator /></Tabs.Tab>
-              <Tabs.Tab id="banner">{t('公告横幅')}<Tabs.Indicator /></Tabs.Tab>
-              <Tabs.Tab id="footer">{t('页脚')}<Tabs.Indicator /></Tabs.Tab>
-            </Tabs.List>
-          </Tabs.ListContainer>
-          <Tabs.Panel id="basic"><BasicTab config={c} onSaved={config.reload} /></Tabs.Panel>
-          <Tabs.Panel id="brand"><BrandTab config={c} onSaved={config.reload} /></Tabs.Panel>
-          <Tabs.Panel id="home"><HomeTab config={c} onSaved={config.reload} /></Tabs.Panel>
-          <Tabs.Panel id="banner"><BannerTab config={c} onSaved={config.reload} /></Tabs.Panel>
-          <Tabs.Panel id="footer"><FooterTab config={c} onSaved={config.reload} /></Tabs.Panel>
-        </Tabs>
+        <PageTabs label={t('设置分组')} value={tab} onChange={setTab} tabs={[
+          { id: 'basic', label: t('基本信息'), content: <BasicTab config={c} onSaved={config.reload} /> },
+          { id: 'brand', label: t('品牌'), content: <BrandTab config={c} onSaved={config.reload} /> },
+          { id: 'home', label: t('首页'), content: <HomeTab config={c} onSaved={config.reload} /> },
+          { id: 'banner', label: t('公告横幅'), content: <BannerTab config={c} onSaved={config.reload} /> },
+          { id: 'footer', label: t('页脚'), content: <FooterTab config={c} onSaved={config.reload} /> },
+        ]} />
       )}
     </div>
   );
@@ -53,7 +47,7 @@ export default function SitePage() {
 type TabProps = { config: Config; onSaved: () => void };
 
 function SaveBar({ busy, dirty = true }: { busy: boolean; dirty?: boolean }) {
-  return <div className="flex justify-end"><Button isDisabled={!dirty} isPending={busy} type="submit">{t('保存')}</Button></div>;
+  return <div className="flex justify-end"><Button label={t('保存')} isDisabled={!dirty} type="submit" variant="primary" isLoading={busy} /></div>;
 }
 
 function BasicTab({ config, onSaved }: TabProps) {
@@ -117,20 +111,16 @@ function BrandTab({ config, onSaved }: TabProps) {
       {items.map((item) => {
         const ref = config[item.field];
         return (
-          <Card key={item.field} className="gap-4 p-5">
-            <Card.Header className="gap-1">
-              <Card.Title className="text-base font-semibold">{item.label}</Card.Title>
-              <Card.Description className="leading-6">{item.hint}</Card.Description>
-            </Card.Header>
+          <Panel key={item.field} title={item.label} description={item.hint}>
             <div className={`flex items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-surface-secondary ${item.shape}`}>
               {ref ? <img alt={item.label} className="max-h-full max-w-full object-contain" src={assetURL(ref)} /> : <Picture className="size-6 text-muted" />}
             </div>
-            <Card.Footer className="flex flex-wrap gap-2">
-              <Button isDisabled={busy} size="sm" variant="secondary" onPress={()=>setPicker(item.field)}>{t('从图片库选择')}</Button>
+            <HStack wrap="wrap" gap={2}>
+              <Button label={t('从图片库选择')} isDisabled={busy} size="sm" variant="secondary" onClick={()=>setPicker(item.field)} />
               <FileButton accept="image/png,image/jpeg,image/webp" isPending={busy} size="sm" onFile={(file) => void update(item.field, item.label, file)}>{ref ? t('更换') : t('上传')}</FileButton>
-              {ref && <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => update(item.field, item.label, null)}>{t('清除')}</Button>}
-            </Card.Footer>
-          </Card>
+              {ref && <Button label={t('清除')} isDisabled={busy} size="sm" variant="ghost" onClick={() => update(item.field, item.label, null)} />}
+            </HStack>
+          </Panel>
         );
       })}
     </div>
@@ -177,11 +167,11 @@ function HomeTab({ config, onSaved }: TabProps) {
             <RadioInput label={t('文字颜色')} options={[{ value: 'light', label: t('浅色（深色背景用）') }, { value: 'dark', label: t('深色（浅色背景用）') }]} value={form.textColor} onChange={(textColor) => setForm({ ...form, textColor })} />
           </>}
         </Panel>
-        <Panel title={t('主页右上角链接')} description={t('按添加顺序显示，外链在新标签页打开，最多 6 个。')} actions={<Button isDisabled={form.headerLinks.length >= 6} size="sm" variant="secondary" onPress={() => setForm({ ...form, headerLinks: [...form.headerLinks, { text: '', url: '' }] })}><Plus />{t('添加链接')}</Button>}>
+        <Panel title={t('主页右上角链接')} description={t('按添加顺序显示，外链在新标签页打开，最多 6 个。')} actions={<Button label={t('添加链接')} isDisabled={form.headerLinks.length >= 6} size="sm" variant="secondary" onClick={() => setForm({ ...form, headerLinks: [...form.headerLinks, { text: '', url: '' }] })} icon={<Plus />} />}>
           {form.headerLinks.map((link, index) => <div key={index} className="flex items-end gap-3">
             <div className="min-w-0 flex-1"><TextInput isRequired label={t('文字')} maxLength={24} value={link.text} onChange={(text) => setLink(index, { text })} /></div>
             <div className="min-w-0 flex-[2]"><TextInput isRequired label={t('链接地址')} maxLength={2048} placeholder="https://example.com" type="url" value={link.url} onChange={(url) => setLink(index, { url })} /></div>
-            <Button isIconOnly aria-label={t('移除')} size="sm" variant="ghost" onPress={() => setForm({ ...form, headerLinks: form.headerLinks.filter((_, position) => position !== index) })}><TrashBin /></Button>
+            <Button label={t('移除')} size="sm" variant="ghost" onClick={() => setForm({ ...form, headerLinks: form.headerLinks.filter((_, position) => position !== index) })} icon={<TrashBin />} isIconOnly />
           </div>)}
         </Panel>
         <SaveBar busy={busy} />
@@ -237,7 +227,7 @@ function BannerTab({ config, onSaved }: TabProps) {
         </Form>
       </Panel>
       <Panel title={t('当前状态')}>
-        {config.banner ? <Chip color={config.banner.enabled ? 'success' : 'default'} variant="soft">{config.banner.enabled ? t('展示中') : t('已关闭')}</Chip> : <span className="text-sm text-muted">{t('还没有设置横幅。')}</span>}
+        {config.banner ? <Token label={config.banner.enabled ? t('展示中') : t('已关闭')} color={config.banner.enabled ? "green" : "default"} /> : <span className="text-sm text-muted">{t('还没有设置横幅。')}</span>}
         {text && <div className="rounded-xl bg-accent px-4 py-2 text-center text-sm text-accent-foreground">{text}</div>}
       </Panel>
     </div>
@@ -276,14 +266,14 @@ function FooterTab({ config, onSaved }: TabProps) {
           <TextInput description={t('以 https:// 开头。')} label={t('ICP 备案链接')} type="url" value={form.icpLink} onChange={(icpLink) => setForm({ ...form, icpLink })} />
         </FormGrid>
         <TextInput isRequired description={t('页脚“源代码”链接指向的地址。')} label={t('源码链接')} type="url" value={form.sourceCodeURL} onChange={(sourceCodeURL) => setForm({ ...form, sourceCodeURL })} />
-        <Group title={t('自定义链接')} action={form.links.length + kept < 10 ? <Button size="sm" variant="secondary" onPress={() => setForm({ ...form, links: [...form.links, { linkId: newId(), text: '', url: '' }] })}><Plus />{t('添加链接')}</Button> : null}>
+        <Group title={t('自定义链接')} action={form.links.length + kept < 10 ? <Button label={t('添加链接')} size="sm" variant="secondary" onClick={() => setForm({ ...form, links: [...form.links, { linkId: newId(), text: '', url: '' }] })} icon={<Plus />} /> : null}>
           {!form.links.length && <p className="text-sm text-muted">{t('例如“联系我们”“隐私政策”，只支持 https 外链。')}</p>}
           {kept > 0 && <p className="text-sm text-muted">{t('另有 {0} 个站内链接不能在这里编辑，保存时原样保留。', kept)}</p>}
           {form.links.map((link, index) => (
             <div key={link.linkId} className="flex flex-wrap items-start gap-2">
               <TextInput aria-label={t('链接文字')} className="sm:w-48" placeholder={t('链接文字')} value={link.text} onChange={(text) => setLink(index, { text })} />
               <TextInput aria-label={t('链接地址')} className="min-w-56 flex-1" placeholder="https://…" type="url" value={link.url} onChange={(url) => setLink(index, { url })} />
-              <Button isIconOnly aria-label={t('移除')} variant="tertiary" onPress={() => setForm({ ...form, links: form.links.filter((_, i) => i !== index) })}><TrashBin /></Button>
+              <Button label={t('移除')} variant="ghost" onClick={() => setForm({ ...form, links: form.links.filter((_, i) => i !== index) })} icon={<TrashBin />} isIconOnly />
             </div>
           ))}
         </Group>

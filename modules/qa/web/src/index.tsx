@@ -1,7 +1,13 @@
+import { Button } from '@astryxdesign/core/Button';
+import { Token } from '@astryxdesign/core/Token';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Spinner } from '@astryxdesign/core/Spinner';
+import { Table, type TableColumn } from '@astryxdesign/core/Table';
+import { Heading, Text } from '@astryxdesign/core/Text';
 import { Comments, PaperPlane } from '@gravity-ui/icons';
-import { Button, Chip, Form, Modal, Spinner, Table, Tabs } from '@heroui/react';
+import { Form } from '@heroui/react';
 import {
-  adminLanguage, api, ApiError, EmptyBlock, ErrorBlock, errorText, fmtDateTime, fmtRelative, FormGrid, LoadingBlock, newKey, Notice, NumberInput, PageHeader, Panel, SelectInput, SwitchInput, TextAreaInput, TextInput,
+  adminLanguage, api, ApiError, EmptyBlock, ErrorBlock, errorText, fmtDateTime, fmtRelative, FormGrid, LoadingBlock, newKey, Notice, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, SwitchInput, TextAreaInput, TextInput,
   navigate, useAction, useHasGrant, useLoad, t,
 } from '@ui';
 import { useEffect, useState } from 'react';
@@ -34,18 +40,13 @@ export default function QaPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t('问答记录')} description={t('查看访客的问题和 AI 回答。记录默认保留 15 天，到期自动清除。')} />
-      <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(String(key))}>
-        <Tabs.ListContainer className="mb-4 overflow-x-auto">
-          <Tabs.List aria-label={t('问答管理')}>
-            {canManage ? <Tabs.Tab id="policy">{t('策略')}<Tabs.Indicator /></Tabs.Tab> : null}
-            {canManage ? <Tabs.Tab id="turns">{t('问答记录')}<Tabs.Indicator /></Tabs.Tab> : null}
-            {canDebug ? <Tabs.Tab id="debug">{t('调试台')}<Tabs.Indicator /></Tabs.Tab> : null}
-          </Tabs.List>
-        </Tabs.ListContainer>
-        {canManage ? <Tabs.Panel id="policy"><PolicyTab /></Tabs.Panel> : null}
-        {canManage ? <Tabs.Panel id="turns"><TurnsTab /></Tabs.Panel> : null}
-        {canDebug ? <Tabs.Panel id="debug"><DebugTab /></Tabs.Panel> : null}
-      </Tabs>
+      <PageTabs label={t('问答管理')} value={tab} onChange={setTab} tabs={[
+        ...(canManage ? [
+          { id: 'policy', label: t('策略'), content: <PolicyTab /> },
+          { id: 'turns', label: t('问答记录'), content: <TurnsTab /> },
+        ] : []),
+        ...(canDebug ? [{ id: 'debug', label: t('调试台'), content: <DebugTab /> }] : []),
+      ]} />
     </div>
   );
 }
@@ -78,7 +79,7 @@ function PolicyTab() {
       {guardMissing.data && (
         <Notice status="warning" title={t('防滥用策略还没有保存')}>
           <span className="flex flex-wrap items-center gap-2">{t('没保存过防滥用策略时，访客提问会被拒绝。到“防滥用”页面确认并保存一次即可（可以直接用默认值）。')}
-            <Button size="sm" variant="secondary" onPress={() => navigate('/admin/guard')}>{t('去设置')}</Button>
+            <Button label={t('去设置')} size="sm" variant="secondary" onClick={() => navigate('/admin/guard')} />
           </span>
         </Notice>
       )}
@@ -97,7 +98,7 @@ function PolicyTab() {
           ))}
         </FormGrid>
       </Panel>
-      <div className="flex justify-end"><Button isPending={busy} type="submit">{t('保存策略')}</Button></div>
+      <div className="flex justify-end"><Button label={t('保存策略')} type="submit" variant="primary" isLoading={busy} /></div>
     </Form>
   );
 }
@@ -111,30 +112,42 @@ function TurnsTab() {
   const open = (turn: Turn) => run(async () => setSelected(await api(`/v1/admin/turns/${turn.turnId}`)));
   if (turns.error && !turns.data) return <ErrorBlock error={turns.error} onRetry={turns.reload} />;
   if (!turns.data) return <LoadingBlock lines={5} />;
+  const columns: TableColumn<Turn>[] = [
+    { key: 'questionPreview', header: t('问题'), renderCell: (turn) => <Text maxLines={2}>{turn.questionPreview}</Text> },
+    { key: 'result', header: t('结果'), renderCell: (turn) => (
+      <HStack align="center" wrap="wrap" gap={1}>
+        <Token label={(turn.answerKind && answerKinds[turn.answerKind]) || turn.answerKind || t('未完成')}
+          color={turn.answerKind === 'answered' ? 'green' : turn.answerKind === 'failed' ? 'red' : 'default'} />
+        {turn.feedback && <Token label={turn.feedback === 'helpful' ? t('有帮助') : t('没帮助')} />}
+      </HStack>
+    ) },
+    { key: 'createdAt', header: t('时间'), renderCell: (turn) => <time dateTime={turn.createdAt} title={fmtDateTime(turn.createdAt)}>{fmtRelative(turn.createdAt)}</time> },
+    { key: 'action', header: t('操作'), align: 'end', renderCell: (turn) => (
+      <Button label={t('查看')} isDisabled={busy} size="sm" variant="secondary" onClick={() => void open(turn)} />
+    ) },
+  ];
   return <div className="flex flex-col gap-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <SelectInput label={t('结果')} value={filter} onChange={(value) => { setFilter(value); setCursor(''); }} options={[
+      <SelectInput className="w-48" label={t('结果')} value={filter} onChange={(value) => { setFilter(value); setCursor(''); }} options={[
         { value: 'all', label: t('全部') }, { value: 'no_evidence', label: t('无依据') }, { value: 'failed', label: t('失败') }, { value: 'unhelpful', label: t('没帮助') },
       ]} />
-      <Button variant="secondary" onPress={turns.reload}>{t('刷新')}</Button>
+      <Button label={t('刷新')} variant="secondary" onClick={turns.reload} />
     </div>
-    {!turns.data.items.length ? <EmptyBlock icon={<Comments />} title={t('还没有问答记录')} description={t('开启公开问答后，访客的提问会出现在这里。')} /> : <Table>
-      <Table.ScrollContainer><Table.Content aria-label={t('问答记录')} className="min-w-[640px]">
-        <Table.Header><Table.Column isRowHeader>{t('问题')}</Table.Column><Table.Column>{t('结果')}</Table.Column><Table.Column>{t('时间')}</Table.Column><Table.Column className="text-end">{t('操作')}</Table.Column></Table.Header>
-        <Table.Body>{turns.data.items.map((turn) => <Table.Row key={turn.turnId} id={turn.turnId}>
-          <Table.Cell><button className="line-clamp-2 text-start hover:text-accent" onClick={() => void open(turn)}>{turn.questionPreview}</button></Table.Cell>
-          <Table.Cell><span className="flex flex-wrap gap-1"><Chip color={turn.answerKind === 'answered' ? 'success' : turn.answerKind === 'failed' ? 'danger' : 'default'} size="sm" variant="soft">{(turn.answerKind && answerKinds[turn.answerKind]) || turn.answerKind || t('未完成')}</Chip>{turn.feedback && <Chip size="sm" variant="soft">{turn.feedback === 'helpful' ? t('有帮助') : t('没帮助')}</Chip>}</span></Table.Cell>
-          <Table.Cell><span title={fmtDateTime(turn.createdAt)}>{fmtRelative(turn.createdAt)}</span></Table.Cell>
-          <Table.Cell className="text-end"><Button isDisabled={busy} size="sm" variant="secondary" onPress={() => open(turn)}>{t('查看')}</Button></Table.Cell>
-        </Table.Row>)}</Table.Body>
-      </Table.Content></Table.ScrollContainer>
-    </Table>}
-    <div className="flex justify-end gap-2">{cursor && <Button variant="tertiary" onPress={() => setCursor('')}>{t('第一页')}</Button>}{turns.data.pageInfo.hasMore && <Button variant="secondary" onPress={() => setCursor(turns.data!.pageInfo.nextCursor ?? '')}>{t('下一页')}</Button>}</div>
-    {selected && <Modal.Backdrop isOpen onOpenChange={(value) => { if (!value) setSelected(null); }}><Modal.Container scroll="outside" size="lg"><Modal.Dialog>
-      <Modal.CloseTrigger aria-label={t('关闭')} /><Modal.Header><Modal.Heading>{t('问答记录')}</Modal.Heading></Modal.Header>
-      <Modal.Body className="flex flex-col gap-5"><section><h3 className="mb-2 text-sm font-medium text-muted">{t('问题')}</h3><p className="whitespace-pre-wrap break-words">{selected.question}</p></section><section><h3 className="mb-2 text-sm font-medium text-muted">{t('回答')}</h3>{selected.answer ? <Markdown text={selected.answer} citations={selected.sources ?? []} referenceLabel={t('参考文献')} /> : <p className="text-muted">{t('未完成')}</p>}</section></Modal.Body>
-      <Modal.Footer><Button variant="secondary" onPress={() => setSelected(null)}>{t('关闭')}</Button></Modal.Footer>
-    </Modal.Dialog></Modal.Container></Modal.Backdrop>}
+    <Table aria-label={t('问答记录')} idKey="turnId" data={turns.data.items} columns={columns} hasHover
+      emptyState={<EmptyBlock icon={<Comments />} title={t('还没有问答记录')} description={t('开启公开问答后，访客的提问会出现在这里。')} />} />
+    <div className="flex justify-end gap-2">{cursor && <Button label={t('第一页')} variant="ghost" onClick={() => setCursor('')} />}{turns.data.pageInfo.hasMore && <Button label={t('下一页')} variant="secondary" onClick={() => setCursor(turns.data!.pageInfo.nextCursor ?? '')} />}</div>
+    {selected && <PageDialog title={t('问答记录')} width="min(44rem, 94vw)" onClose={() => setSelected(null)}>
+      <VStack gap={2}>
+        <Heading level={4}>{t('问题')}</Heading>
+        <Text className="whitespace-pre-wrap break-words">{selected.question}</Text>
+      </VStack>
+      <VStack gap={2}>
+        <Heading level={4}>{t('回答')}</Heading>
+        {selected.answer ? <Markdown text={selected.answer} citations={selected.sources ?? []} referenceLabel={t('参考文献')} />
+          : <Text color="secondary">{t('未完成')}</Text>}
+      </VStack>
+      <HStack hAlign="end"><Button label={t('关闭')} onClick={() => setSelected(null)} /></HStack>
+    </PageDialog>}
   </div>;
 }
 
@@ -176,7 +189,7 @@ function DebugTab() {
         <Form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
           <TextAreaInput isRequired label={t('问题')} maxLength={500} placeholder={t('例如：如何安装？')} rows={4} value={question} onChange={setQuestion} />
           <p className="text-xs text-muted">{t('使用“模型接入”里为问答回答分配的后台档位。')}</p>
-          <div className="flex justify-end"><Button isPending={state.running} type="submit"><PaperPlane />{state.running ? t('诊断中…') : t('试问')}</Button></div>
+          <div className="flex justify-end"><Button label={state.running ? t('诊断中…') : t('试问')} type="submit" variant="primary" isLoading={state.running} icon={<PaperPlane />} /></div>
         </Form>
       </Panel>
       <Panel className="xl:col-span-3" title={t('结果')}>
@@ -193,7 +206,7 @@ function DebugTab() {
             ))}
           </div>
         )}
-        {state.status === 'done' && <Chip color="success" size="sm" variant="soft">{t('完成')}</Chip>}
+        {state.status === 'done' && <Token label={t('完成')} color="green" />}
         {state.error && <Notice status="danger">{state.error}</Notice>}
       </Panel>
     </div>

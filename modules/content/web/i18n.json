@@ -5278,5 +5278,37 @@
   "th": "เวอร์ชันนี้ไม่มีบล็อกเหล่านี้",
   "id": "Versi ini tidak memuat blok-blok ini",
   "ar": "هذه الكتل غير موجودة في هذه النسخة"
+ },
+ "拖动“{0}”": {
+  "zh-Hant": "拖曳「{0}」",
+  "en": "Drag “{0}”",
+  "ja": "「{0}」をドラッグ",
+  "ko": "“{0}” 드래그",
+  "fr": "Faire glisser « {0} »",
+  "de": "„{0}“ ziehen",
+  "es": "Arrastrar «{0}»",
+  "pt": "Arrastar “{0}”",
+  "ru": "Перетащить «{0}»",
+  "it": "Trascina «{0}»",
+  "vi": "Kéo “{0}”",
+  "th": "ลาก “{0}”",
+  "id": "Seret “{0}”",
+  "ar": "اسحب «{0}»"
+ },
+ "移到文档顶层": {
+  "zh-Hant": "移到文件頂層",
+  "en": "Move to the top level",
+  "ja": "最上位へ移動",
+  "ko": "최상위로 이동",
+  "fr": "Déplacer au premier niveau",
+  "de": "Auf die oberste Ebene verschieben",
+  "es": "Mover al nivel superior",
+  "pt": "Mover para o nível superior",
+  "ru": "Переместить на верхний уровень",
+  "it": "Sposta al livello principale",
+  "vi": "Di chuyển lên cấp cao nhất",
+  "th": "ย้ายไประดับบนสุด",
+  "id": "Pindahkan ke tingkat teratas",
+  "ar": "نقل إلى المستوى الأعلى"
  }
 }

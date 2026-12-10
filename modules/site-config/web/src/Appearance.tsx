@@ -1,7 +1,9 @@
+import { Button } from '@astryxdesign/core/Button';
+import { Token } from '@astryxdesign/core/Token';
 import { ArrowDownToLine, ArrowUpFromLine, ShoppingBag, TrashBin } from '@gravity-ui/icons';
-import { Button, Card, Chip, Tabs } from '@heroui/react';
+import { Card } from '@astryxdesign/core/Card';
 import {
-  api, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, LoadingBlock, notify, PageHeader, Panel, SelectInput, t, TextInput, useAction, useLoad,
+  api, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, LoadingBlock, notify, PageHeader, PageTabs, Panel, SelectInput, t, TextInput, useAction, useLoad,
 } from '@ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { downloadFile, localized, ThemeSwatch, zipBody, type Manifest } from './themes';
@@ -22,18 +24,10 @@ export default function AppearancePage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t('外观')} description={t('给公开站换一套外观：配色、字体、栏宽和版式。可以用内置外观、上传外观包，或从外观市场安装。')} />
-      <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(String(key))}>
-        <Tabs.ListContainer className="mb-6 overflow-x-auto">
-          <Tabs.List aria-label={t('外观')}>
-            <Tabs.Tab id="installed">{t('本站外观')}<Tabs.Indicator /></Tabs.Tab>
-            <Tabs.Tab id="market">{t('外观市场')}<Tabs.Indicator /></Tabs.Tab>
-          </Tabs.List>
-        </Tabs.ListContainer>
-        <Tabs.Panel id="installed">
-          {loaded.error && !loaded.data ? <ErrorBlock error={loaded.error} onRetry={loaded.reload} /> : !loaded.data ? <LoadingBlock lines={6} /> : <InstalledTab data={loaded.data} reload={loaded.reload} />}
-        </Tabs.Panel>
-        <Tabs.Panel id="market">{loaded.data && <MarketTab data={loaded.data} reload={loaded.reload} />}</Tabs.Panel>
-      </Tabs>
+      <PageTabs label={t('外观')} value={tab} onChange={setTab} tabs={[
+        { id: 'installed', label: t('本站外观'), content: loaded.error && !loaded.data ? <ErrorBlock error={loaded.error} onRetry={loaded.reload} /> : !loaded.data ? <LoadingBlock lines={6} /> : <InstalledTab data={loaded.data} reload={loaded.reload} /> },
+        { id: 'market', label: t('外观市场'), content: loaded.data && <MarketTab data={loaded.data} reload={loaded.reload} /> },
+      ]} />
     </div>
   );
 }
@@ -61,7 +55,7 @@ function InstalledTab({ data, reload }: { data: Loaded; reload: () => void }) {
       <Panel
         title={t('访客默认明暗')}
         description={single ? t('当前外观只有一种配色，访客不能切换明暗。') : t('访客第一次打开时用的明暗；访客自己切换后按访客的选择。')}
-        actions={<FileButton accept=".zip,application/zip" isPending={upload.busy} onFile={(file) => void install(file)} variant="secondary"><ArrowUpFromLine />{t('上传外观包')}</FileButton>}
+        actions={<FileButton accept=".zip,application/zip" isPending={upload.busy} onFile={(file) => void install(file)} variant="secondary" icon={<ArrowUpFromLine />}>{t('上传外观包')}</FileButton>}
       >
         <SelectInput<Scheme>
           aria-label={t('访客默认明暗')} className="max-w-xs" isDisabled={single || busy} value={data.appearance.colorScheme}
@@ -74,12 +68,12 @@ function InstalledTab({ data, reload }: { data: Loaded; reload: () => void }) {
           const active = entry.digest === data.appearance.themeDigest;
           return (
             <ThemeCard key={entry.digest} manifest={entry.manifest} chips={<>
-              {active && <Chip color="success" size="sm" variant="soft">{t('使用中')}</Chip>}
-              {entry.builtin && <Chip size="sm" variant="soft">{t('内置')}</Chip>}
+              {active && <Token label={t('使用中')} color="green" />}
+              {entry.builtin && <Token label={t('内置')} />}
             </>} footer={<>
-              {!active && <Button isPending={busy} size="sm" onPress={() => void apply(entry.digest)}>{t('使用')}</Button>}
-              <Button isIconOnly aria-label={t('导出')} size="sm" variant="ghost" onPress={() => void downloadFile(`/v1/appearance/packages/${entry.digest}`, `${entry.manifest.id}-${entry.manifest.version}.zip`)}><ArrowDownToLine /></Button>
-              {!entry.builtin && !active && <Button isIconOnly aria-label={t('删除')} size="sm" variant="ghost" onPress={() => void remove(entry)}><TrashBin /></Button>}
+              {!active && <Button label={t('使用')} size="sm" variant="primary" onClick={() => void apply(entry.digest)} isLoading={busy} />}
+              <Button label={t('导出')} size="sm" variant="ghost" onClick={() => void downloadFile(`/v1/appearance/packages/${entry.digest}`, `${entry.manifest.id}-${entry.manifest.version}.zip`)} icon={<ArrowDownToLine />} isIconOnly />
+              {!entry.builtin && !active && <Button label={t('删除')} size="sm" variant="ghost" onClick={() => void remove(entry)} icon={<TrashBin />} isIconOnly />}
             </>} />
           );
         })}
@@ -148,7 +142,7 @@ function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
       <Panel title={t('外观市场地址')} description={t('填一个 nice-wiki 多用户平台的地址（如 https://wiki.example.com），本站从那里取外观列表和外观包，装之前照上传一样检查。留空表示不用市场。')}>
         <div className="flex flex-wrap items-center gap-2">
           <TextInput aria-label={t('外观市场地址')} className="min-w-0 flex-1 sm:max-w-md" placeholder="https://wiki.example.com" value={value} onChange={setAddress} />
-          <Button isDisabled={value.trim() === marketUrl} isPending={saving.busy} onPress={() => void save()}>{t('保存')}</Button>
+          <Button label={t('保存')} isDisabled={value.trim() === marketUrl} variant="primary" onClick={() => void save()} isLoading={saving.busy} />
         </div>
         {problem && <p className="mt-3 text-sm text-danger">{problem}</p>}
       </Panel>
@@ -167,10 +161,10 @@ function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
                     key={item.digest} manifest={item.manifest}
                     image={item.manifest.preview ? <MarketPreview item={item} /> : undefined}
                     meta={`${item.publisher} · ${item.manifest.license} · ${fmtBytes(item.byteSize)}`}
-                    chips={active ? <Chip color="success" size="sm" variant="soft">{t('使用中')}</Chip> : installed && <Chip size="sm" variant="soft">{t('已安装')}</Chip>}
+                    chips={active ? <Token label={t('使用中')} color="green" /> : installed && <Token label={t('已安装')} />}
                     footer={installed
-                      ? !active && <Button isPending={busy} size="sm" onPress={() => void apply(installed.digest)}>{t('使用')}</Button>
-                      : <Button isPending={installing === item.digest} size="sm" variant={older ? 'primary' : 'secondary'} onPress={() => void install(item)}>{older ? t('更新到 {0}', item.version) : t('安装')}</Button>}
+                      ? !active && <Button label={t('使用')} size="sm" variant="primary" onClick={() => void apply(installed.digest)} isLoading={busy} />
+                      : <Button label={older ? t('更新到 {0}', item.version) : t('安装')} size="sm" variant={older ? 'primary' : 'secondary'} onClick={() => void install(item)} isLoading={installing === item.digest} />}
                   />
                 );
               })}
