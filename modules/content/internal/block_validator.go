@@ -27,8 +27,9 @@ type ValidateInlineResult struct {
 }
 
 type blockTreeValidation struct {
-	seen map[string]bool
-	ids  []Identifier
+	seen    map[string]bool
+	ids     []Identifier
+	version int
 }
 
 // ValidateBlockTree 核本树语义与所有节点ID；历史退役ID由提交事务的ledger核验。
@@ -37,7 +38,7 @@ func ValidateBlockTree(ctx context.Context, op OperationContext, input ValidateB
 	if err != nil {
 		return ValidateBlockTreeResult{}, err
 	}
-	state := blockTreeValidation{seen: map[string]bool{}, ids: make([]Identifier, 0)}
+	state := blockTreeValidation{seen: map[string]bool{}, ids: make([]Identifier, 0), version: input.Body.SchemaVersion}
 	for _, child := range value.(map[string]any)["content"].([]any) {
 		if err := state.visit(child.(map[string]any), 1); err != nil {
 			return ValidateBlockTreeResult{}, err
@@ -66,8 +67,10 @@ func (state *blockTreeValidation) visit(node map[string]any, depth int) error {
 	kind := node["type"].(string)
 	switch kind {
 	case "paragraph", "heading":
-		_, err := ValidateInline(ValidateInlineInput{Nodes: node["content"].([]any)})
-		return err
+		if _, hasAlignment := attrs["align"]; hasAlignment && state.version < 2 {
+			return platform.NewError(platform.CodeValidation, false, "段落对齐需要正文格式 2")
+		}
+		return validateInlineNodes(node["content"].([]any), state.version)
 	case "codeBlock":
 		// 代码保留原文，不作为HTML，也不按普通行内文本改写。
 		return nil
@@ -87,7 +90,7 @@ func (state *blockTreeValidation) visit(node map[string]any, depth int) error {
 			return err
 		}
 	case "image", "drawing":
-		if _, err := ValidateInline(ValidateInlineInput{Nodes: attrs["caption"].([]any)}); err != nil {
+		if err := validateInlineNodes(attrs["caption"].([]any), state.version); err != nil {
 			return err
 		}
 	}
@@ -101,13 +104,13 @@ func (state *blockTreeValidation) visit(node map[string]any, depth int) error {
 }
 
 func ValidateInline(input ValidateInlineInput) (ValidateInlineResult, error) {
-	if err := validateInlineNodes(input.Nodes); err != nil {
+	if err := validateInlineNodes(input.Nodes, currentBodySchemaVersion); err != nil {
 		return ValidateInlineResult{}, err
 	}
 	return ValidateInlineResult{Valid: true}, nil
 }
 
-func validateInlineNodes(nodes []any) error {
+func validateInlineNodes(nodes []any, version int) error {
 	for _, value := range nodes {
 		node := value.(map[string]any)
 		switch node["type"] {
@@ -119,6 +122,9 @@ func validateInlineNodes(nodes []any) error {
 			for _, markValue := range node["marks"].([]any) {
 				mark := markValue.(map[string]any)
 				kind := mark["type"].(string)
+				if kind == "annotation" && version < 2 {
+					return platform.NewError(platform.CodeValidation, false, "手绘标注需要正文格式 2")
+				}
 				if seen[kind] {
 					return platform.NewError(platform.CodeValidation, false, "同种行内格式不能重复")
 				}

@@ -10,6 +10,9 @@ import (
 )
 
 type DocumentBody = gen.DocumentBody
+
+const currentBodySchemaVersion = 2
+
 type CanonicalizeBodyInput struct {
 	Body DocumentBody `json:"body"`
 }

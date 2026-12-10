@@ -35,6 +35,7 @@ function inlines(nodes: JSONNode[] | undefined): any[] {
           return [];
         }
         if (mark.type === 'highlight') return [{ type: 'highlight', attrs: { color: mark.attrs?.color ?? null } }];
+        if (mark.type === 'annotation') return [{ type: 'annotation', attrs: { variant: mark.attrs?.variant, color: mark.attrs?.color ?? '' } }];
         return []; // 暂未支持的 mark 不写入，避免服务端拒绝整篇
       });
       out.push({ type: 'text', text: node.text, marks });
@@ -57,9 +58,10 @@ function equalRatios(count: number): number[] {
 
 function block(node: JSONNode, inColumn = false): any {
   const blockId = node.attrs?.blockId ?? newId();
+  const align = node.attrs?.align ? { align: node.attrs.align } : {};
   switch (node.type) {
-    case 'paragraph': return { type: 'paragraph', attrs: { blockId }, content: inlines(node.content) };
-    case 'heading': return { type: 'heading', attrs: { blockId, level: Math.min(4, Math.max(2, node.attrs?.level ?? 2)) }, content: inlines(node.content) };
+    case 'paragraph': return { type: 'paragraph', attrs: { blockId, ...align }, content: inlines(node.content) };
+    case 'heading': return { type: 'heading', attrs: { blockId, ...align, level: Math.min(4, Math.max(2, node.attrs?.level ?? 2)) }, content: inlines(node.content) };
     case 'blockquote': return { type: 'blockquote', attrs: { blockId }, content: blocks(node.content, inColumn) };
     case 'horizontalRule': return { type: 'horizontalRule', attrs: { blockId } };
     case 'bulletList': return { type: 'bulletList', attrs: { blockId }, content: (node.content ?? []).map(listItem) };
@@ -125,8 +127,8 @@ function taskItem(node: JSONNode): any {
   return { type: 'taskItem', attrs: { itemId: node.attrs?.itemId ?? newId(), checked: !!node.attrs?.checked }, content: blocks(node.content) };
 }
 
-export function toBody(doc: JSONNode): { schemaVersion: 1; type: 'doc'; content: any[] } {
-  return { schemaVersion: 1, type: 'doc', content: blocks(doc.content) };
+export function toBody(doc: JSONNode): { schemaVersion: 2; type: 'doc'; content: any[] } {
+  return { schemaVersion: 2, type: 'doc', content: blocks(doc.content) };
 }
 
 // 服务端 → 编辑器：除 attrs 里的稳定 ID 外结构基本一致；不认识的块原样保留为错误提示。

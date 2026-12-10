@@ -1785,6 +1785,15 @@ export interface components {
             };
         } | {
             /** @constant */
+            type: "annotation";
+            attrs: {
+                /** @enum {string} */
+                variant: "wavy" | "circle" | "highlight" | "underline" | "line" | "dotted" | "double" | "strike" | "cross" | "arrow" | "bracket" | "box";
+                /** @enum {string} */
+                color: "" | "gray" | "purple" | "red" | "orange" | "yellow" | "green" | "blue";
+            };
+        } | {
+            /** @constant */
             type: "link";
             /** @description 链接属性 */
             attrs: {
@@ -1823,6 +1832,11 @@ export interface components {
             type: "paragraph";
             /** @description 完整块属性 */
             attrs: {
+                /**
+                 * @description 正文格式 2 的段落对齐
+                 * @enum {string}
+                 */
+                align?: "left" | "center" | "right";
                 /** @description 文档内稳定ID，删除后在该文档不可复用 */
                 blockId: components["schemas"]["Identifier"];
             };
@@ -1838,6 +1852,11 @@ export interface components {
             type: "heading";
             /** @description 完整块属性 */
             attrs: {
+                /**
+                 * @description 正文格式 2 的段落对齐
+                 * @enum {string}
+                 */
+                align?: "left" | "center" | "right";
                 /** @description 文档内稳定ID，删除后在该文档不可复用 */
                 blockId: components["schemas"]["Identifier"];
                 /**
@@ -2224,11 +2243,8 @@ export interface components {
         Block: components["schemas"]["ParagraphBlock"] | components["schemas"]["HeadingBlock"] | components["schemas"]["QuoteBlock"] | components["schemas"]["DividerBlock"] | components["schemas"]["BulletListBlock"] | components["schemas"]["OrderedListBlock"] | components["schemas"]["TaskListBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["CodeBlock"] | components["schemas"]["MathBlock"] | components["schemas"]["CalloutBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["AttachmentBlock"] | components["schemas"]["DrawingBlock"] | components["schemas"]["VideoBlock"] | components["schemas"]["ColumnsBlock"];
         /** @description 正文文件canonical Tiptap JSON */
         DocumentBody: {
-            /**
-             * @description 逐级migration，不支持未来版本拒绝
-             * @constant
-             */
-            schemaVersion: 1;
+            /** @description 格式 1 沿用原版正文；格式 2 增加手绘标注；草稿下一次编辑后保存为格式 2 */
+            schemaVersion: number;
             /** @constant */
             type: "doc";
             /** @description 正文有序树；每个id唯一，最多10000块 */

@@ -2,6 +2,8 @@
 
 正文私有文件 siteId/docId/revisionId.json 为唯一内容真相；Tiptap DocumentBody带schemaVersion。私有DB只树/meta/head/journal/稳定IDledger/引用索引/receipt/outbox/history/发布快照；文件fsync完成+COMMITTED head才可见，已发布ref和共享draft head独立。所有draft/history正文版本不可覆盖。当前redirect manifest是私有SQL的版本化全量快照，供同一事务内的Move/Update/发布读取；data git镜像仍由publication.changed事件排队，不猜测对象pin协议。分享图不是已发布引用的一部分。
 
+正文格式 2 增加手绘标注和段落对齐。格式 1 的草稿在编辑并保存时以原有区块 ID 写出格式 2 的新修订。已有发布快照和区块历史按各自的源格式读取，保留原文件与哈希。发布、预览和翻译可读取两种版本，拒绝未来版本。格式 1 写入时只接受该版已有的行内标记及区块属性。
+
 所有块type/attrs/content、行内text/marks/math联合体在types.json完整required和additionalProperties=false。image引用原图media variants，drawing只scene/亮SVG/暗SVG hash；platform视频snapshot公开信息只插入一次。节点IDs包含block/listitem/task/cell/row/column，在文档内不复用；译文沿用原块ID，text extraction按列顺序表格按行。正文代码/latex不翻译，链接地址和inlinecode由翻译占位保护。
 
 类型、required/额外字段、枚举、最大长度、空值与格式均由 [types.json](../contracts/types.json) 定义。函数输入和结果各有独立 schema，内部句柄类型标 x-internal。

@@ -62,6 +62,8 @@ func RenderTiptapMarkdown(ctx context.Context, op platform.OperationContext, in 
 					text = fence + " " + node.Text + " " + fence
 				case "underline":
 					text = "<u>" + text + "</u>"
+				case "annotation":
+					text = annotationSpan(text, mark.Attrs)
 				case "highlight":
 					text = "==" + text + "=="
 				case "link":

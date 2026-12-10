@@ -220,7 +220,7 @@ func decodeStoredBody(raw []byte) (DocumentBody, error) {
 	if json.Unmarshal(raw, &value) != nil || value == nil {
 		return DocumentBody{}, platform.NewError(platform.CodeIntegrityError, false, "正文文件JSON不合法")
 	}
-	if value["schemaVersion"] != float64(1) {
+	if version := value["schemaVersion"]; version != float64(1) && version != float64(currentBodySchemaVersion) {
 		return DocumentBody{}, platform.NewError(platform.CodeUnsupportedSchema, false, "正文格式版本不受支持")
 	}
 	storedBodySchemaOnce.Do(func() {

@@ -208,6 +208,60 @@
         },
         {
           "type": "object",
+          "description": "手绘标注（正文格式 2）",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "annotation"
+            },
+            "attrs": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "variant": {
+                  "type": "string",
+                  "enum": [
+                    "wavy",
+                    "circle",
+                    "highlight",
+                    "underline",
+                    "line",
+                    "dotted",
+                    "double",
+                    "strike",
+                    "cross",
+                    "arrow",
+                    "bracket",
+                    "box"
+                  ]
+                },
+                "color": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "gray",
+                    "purple",
+                    "red",
+                    "orange",
+                    "yellow",
+                    "green",
+                    "blue"
+                  ]
+                }
+              },
+              "required": [
+                "variant",
+                "color"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "attrs"
+          ]
+        },
+        {
+          "type": "object",
           "description": "链接mark",
           "additionalProperties": false,
           "properties": {
@@ -276,7 +330,7 @@
                 "description": "InlineMark"
               },
               "minItems": 0,
-              "maxItems": 7
+              "maxItems": 8
             }
           },
           "required": [
@@ -344,6 +398,11 @@
           "description": "完整块属性",
           "additionalProperties": false,
           "properties": {
+            "align": {
+              "type": "string",
+              "enum": ["left", "center", "right"],
+              "description": "正文格式 2 的段落对齐"
+            },
             "blockId": {
               "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
               "description": "文档内稳定ID，删除后在该文档不可复用"
@@ -383,6 +442,11 @@
           "description": "完整块属性",
           "additionalProperties": false,
           "properties": {
+            "align": {
+              "type": "string",
+              "enum": ["left", "center", "right"],
+              "description": "正文格式 2 的段落对齐"
+            },
             "blockId": {
               "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
               "description": "文档内稳定ID，删除后在该文档不可复用"
@@ -1513,8 +1577,10 @@
       "additionalProperties": false,
       "properties": {
         "schemaVersion": {
-          "const": 1,
-          "description": "逐级migration，不支持未来版本拒绝"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2,
+          "description": "格式 1 沿用原版正文；格式 2 增加手绘标注；草稿下一次编辑后保存为格式 2"
         },
         "type": {
           "const": "doc"

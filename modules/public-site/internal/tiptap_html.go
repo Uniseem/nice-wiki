@@ -26,6 +26,24 @@ type RenderTiptapHTMLResult struct {
 	ContainsMath bool
 }
 
+// HTML 和 Markdown 都用 ArcMD 的标注属性，样式由 Wiki 的阅读页绘制。
+func annotationSpan(text string, attrs map[string]any) string {
+	color := attrString(attrs, "color")
+	ink := ""
+	if color != "" {
+		ink = ` data-mark-color="` + html.EscapeString(color) + `"`
+	}
+	return `<span data-mark="` + html.EscapeString(attrString(attrs, "variant")) + `"` + ink + `>` + text + `</span>`
+}
+
+func alignmentAttribute(attrs map[string]any) string {
+	switch align := attrString(attrs, "align"); align {
+	case "left", "center", "right":
+		return ` style="text-align:` + align + `"`
+	}
+	return ""
+}
+
 // RenderTiptapHTML 完整呈现所有已登记块；平台播放器只输出本地封面及点击入口。
 func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in RenderTiptapHTMLInput) (RenderTiptapHTMLResult, error) {
 	assets := make(map[string]PublicAsset)
@@ -100,6 +118,9 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 					tag = "em"
 				case "underline":
 					tag = "u"
+				case "annotation":
+					text = annotationSpan(text, mark.Attrs)
+					continue
 				case "strike":
 					tag = "s"
 				case "code":
@@ -252,8 +273,10 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 		switch node.Type {
 		case "paragraph":
 			tag = "p"
+			attributes += alignmentAttribute(node.Attrs)
 		case "heading":
 			tag = fmt.Sprintf("h%d", attrInt(node.Attrs, "level"))
+			attributes += alignmentAttribute(node.Attrs)
 		case "blockquote":
 			tag = "blockquote"
 		case "horizontalRule":

@@ -291,24 +291,8 @@ func PreparePublicationMetadata(ctx context.Context, op OperationContext, input 
 }
 
 func publishedBodySchema(body DocumentBody) (int, error) {
-	switch value := body.SchemaVersion.(type) {
-	case float64:
-		if value == 1 {
-			return 1, nil
-		}
-	case int:
-		if value == 1 {
-			return 1, nil
-		}
-	case int64:
-		if value == 1 {
-			return 1, nil
-		}
-	case json.Number:
-		parsed, err := value.Int64()
-		if err == nil && parsed == 1 {
-			return 1, nil
-		}
+	if body.SchemaVersion >= 1 && body.SchemaVersion <= currentBodySchemaVersion {
+		return body.SchemaVersion, nil
 	}
-	return 0, platform.NewError(platform.CodeIntegrityError, false, "已提交正文schemaVersion不是可发布的1")
+	return 0, platform.NewError(platform.CodeUnsupportedSchema, false, "已提交正文格式版本不受支持")
 }

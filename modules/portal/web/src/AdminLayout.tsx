@@ -4,6 +4,7 @@ import { BreadcrumbItem, Breadcrumbs } from '@astryxdesign/core/Breadcrumbs';
 import { Button } from '@astryxdesign/core/Button';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { MobileNav, MobileNavToggle } from '@astryxdesign/core/MobileNav';
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
@@ -98,16 +99,23 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
 }
 
 function AdminSidebar({ header, footer, rail, setRail, children }: { header: ReactNode; footer: ReactNode; rail: boolean; setRail: (value: boolean) => void; children: ReactNode }) {
-  const pane = useResizablePane({ widthKey: 'nw-admin-navigation-width', initial: 248, min: 200, max: 360, collapsedWidth: 56, collapsed: rail, onCollapsedChange: setRail });
+  const pane = useResizablePane({ widthKey: 'nw-admin-navigation-width', initial: 248, min: 200, max: 360, collapsedWidth: 56, collapsed: rail,
+    canDragWhenCollapsed: true, onCollapsedChange: setRail });
+  const toggleLabel = rail ? t('展开侧栏') : t('收起侧栏');
   return (
-    <aside className="relative h-full border-e border-[var(--color-border)] bg-[var(--color-background-surface)]" style={{ width: pane.width }}>
+    <aside className={`nw-admin-navigation-pane relative h-full border-e border-border bg-surface ${pane.dragging ? '' : 'transition-[width] duration-200 motion-reduce:transition-none'}`} style={{ width: pane.width }}>
       <SideNav
+        id="nw-admin-navigation"
         className="w-full"
         header={header}
         footer={footer}
-        collapsible={{ isCollapsed: rail, onCollapsedChange: setRail, buttonLabel: rail ? t('展开侧栏') : t('收起侧栏') }}
+        collapsible={{ isCollapsed: rail, onCollapsedChange: setRail, hasButton: false }}
       >{children}</SideNav>
-      {!rail && <ResizeHandle pane={pane} label={t('调整侧边栏尺寸')} className="end-0 translate-x-0 rtl:translate-x-0" />}
+      <ResizeHandle pane={pane} label={t('调整侧边栏尺寸')} />
+      <IconButton label={toggleLabel} tooltip={toggleLabel} aria-controls="nw-admin-navigation" aria-expanded={!rail}
+        icon={<Icon icon={rail ? 'chevronRight' : 'chevronLeft'} className="rtl:-scale-x-100" />}
+        size="sm" variant="secondary" onClick={() => setRail(!rail)}
+        className="absolute end-0 top-1/2 z-30 -translate-y-1/2 translate-x-1/2 border border-border shadow-sm rtl:-translate-x-1/2" />
     </aside>
   );
 }

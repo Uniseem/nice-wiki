@@ -57,6 +57,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   // 草稿在别处（另一个标签页或窗口）存了更新的版本：这里的修改存不上，提示重新打开。
   const [conflict, setConflict] = useState(false);
   const [previewURL, setPreviewURL] = useState<string | null>(null);
+  const [toolsHost, setToolsHost] = useState<HTMLSpanElement | null>(null);
 
   // 计时器和最新状态放在 ref 里，供自动保存与卸载时使用。
   const live = useRef({ draft: null as Draft | null, lease: null as Lease | null, writable: false, pending: null as JSONNode | null, saved: null as JSONNode | null, checkpointBase: '',
@@ -502,6 +503,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
           {meta.state !== 'published' ? <Token label={t('草稿')} />
             : upToDate ? <Token label={t('已发布')} color="green" />
               : <Token label={t('有未发布的修改')} color="orange" />}
+          {writable && <span className="inline-flex" ref={setToolsHost} />}
           <ActionButton label={t('预览')} isDisabled={busy} size="sm" variant="ghost" onClick={preview} icon={<Icon icon={Eye} />} />
           {canPublish && !upToDate && (
             <ActionButton label={meta.state === 'published' ? t('发布更新') : t('发布')} isDisabled={!writable}
@@ -533,7 +535,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
           ]} />
         </HStack>
       </HStack>
-      <Editor doc={initial} docs={docs} documentId={documentId} editable={writable} editorRef={editorRef} header={header} toolbar={lock !== 'readonly'} wide={wide} onChange={onChange} onLeaveBlock={leaveBlock} />
+      <Editor doc={initial} docs={docs} documentId={documentId} editable={writable} editorRef={editorRef} header={header} toolsHost={toolsHost} wide={wide} onChange={onChange} onLeaveBlock={leaveBlock} />
       {previewURL && <PreviewDialog title={title.trim() || meta.title} url={previewURL} onClose={() => setPreviewURL(null)} />}
       {dialog === 'settings' && <SettingsDialog meta={meta} onClose={() => setDialog(null)} onSaved={async () => { await refreshMeta(); setDialog(null); }} />}
       {dialog === 'move' && (

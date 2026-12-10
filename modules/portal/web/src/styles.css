@@ -132,3 +132,14 @@
     --ui-font: var(--font-sans);
   }
 }
+
+/* 侧栏边缘的箭头越过分隔线，聚焦时整条导航保持在原位。 */
+.nw-admin-shell .astryx-layout-panel:has(> .nw-admin-navigation-pane) { overflow: visible; }
+
+/* 右键菜单首行沿用 ArcMD 的快捷格式图标行。 */
+.nw-editor-context-icons [role="menuitem"] {
+  width: 2rem;
+  min-width: 0;
+  padding-inline: .35rem;
+  justify-content: center;
+}

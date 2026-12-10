@@ -42,7 +42,7 @@ func CreateDocument(ctx context.Context, op OperationContext, input CreateDocume
 		}
 		return result, nil
 	}
-	body := DocumentBody{Type: "doc", SchemaVersion: 1, Content: []gen.Block{}}
+	body := DocumentBody{Type: "doc", SchemaVersion: currentBodySchemaVersion, Content: []gen.Block{}}
 	if !found {
 		language, _, err := readDraftSiteConfig(ctx, op, runtime)
 		if err != nil {

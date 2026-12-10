@@ -13,6 +13,7 @@ import { captureVideoPoster, errorText, uploadAsset, uploadImage, t } from '@ui'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type MutableRefObject, type ReactNode } from 'react';
 import { internalHref, type JSONNode } from '../convert';
 import type { Meta } from '../types';
+import { Annotation, ParagraphAlignment, useAnnotationLayer } from './Annotation';
 import { AutoPair } from './AutoPair';
 import { Attachment, Callout, Column, Columns, jsonAttr, MathBlock } from './blocks';
 import { BlockHandle } from './BlockHandle';
@@ -25,7 +26,7 @@ import { ImageBlock } from './image';
 import { MathDialog, renderMath } from './MathDialog';
 import { Outline } from './Outline';
 import { LinkDialog, type LinkChoice } from './LinkDialog';
-import { EditorToolbar } from './Toolbar';
+import { EditorControls } from './Toolbar';
 import { VideoBlock } from './video';
 
 const videoLimit = 500 << 20;
@@ -76,13 +77,13 @@ export function documentExtensions(): Extensions {
     WikiLink.configure({ openOnClick: false, autolink: false, protocols: ['mailto'], HTMLAttributes: { rel: 'noopener noreferrer nofollow' } }),
     Table.configure({ resizable: true, cellMinWidth: 40 }), TableRow, WikiTableHeader, WikiTableCell,
     TaskList, TaskItem.configure({ nested: true, a11y: { checkboxLabel: (node) => node.firstChild?.textContent ? t('任务：{0}', node.firstChild.textContent) : t('空白任务') } }), WikiHighlight.configure({ multicolor: true }),
-    ImageBlock, VideoBlock, Callout, MathBlockWithPreview, Attachment, Columns, Column, Drawing,
+    ImageBlock, VideoBlock, Callout, MathBlockWithPreview, Attachment, Columns, Column, Drawing, Annotation, ParagraphAlignment,
   ];
 }
 
 type Slash = { left: number; top: number; query: string };
 
-// 编辑区：吸顶工具栏 + 居中正文（header 放在正文上方，如标题）+ 宽屏时右侧大纲；滚动容器在这里。
+// 编辑区：居中正文、标题及宽屏大纲；更多格式挂到文档顶栏。
 export function editingBlockId(editor: TiptapEditor): string | null {
   return blockAt(editor.state.selection.$anchor);
 }
@@ -92,12 +93,12 @@ function blockAt(position: ResolvedPos): string | null {
   return block?.attrs.blockId ?? null;
 }
 
-export function Editor({ doc, docs, documentId, editable, toolbar, header, wide = false, editorRef: exposed, onChange, onLeaveBlock }: {
+export function Editor({ doc, docs, documentId, editable, toolsHost, header, wide = false, editorRef: exposed, onChange, onLeaveBlock }: {
   doc: JSONNode;
   docs: Meta[];
   documentId: string;
   editable: boolean;
-  toolbar: boolean;
+  toolsHost: HTMLElement | null;
   header?: ReactNode | ((editor: TiptapEditor) => ReactNode);
   wide?: boolean;
   editorRef?: MutableRefObject<TiptapEditor | null>;
@@ -114,6 +115,7 @@ export function Editor({ doc, docs, documentId, editable, toolbar, header, wide 
   const editableRef = useRef(editable);
   editableRef.current = editable;
   const [slash, setSlash] = useState<Slash | null>(null);
+  const [contextOpen, setContextOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const slashState = useRef<{ slash: Slash | null; index: number; items: BlockCommand[] }>({ slash: null, index: 0, items: [] });
   const [math, setMath] = useState<{ pos: number | null; latex: string | null } | null>(null);
@@ -278,6 +280,7 @@ export function Editor({ doc, docs, documentId, editable, toolbar, header, wide 
   });
   editorRef.current = editor;
   if (exposed) exposed.current = editor;
+  useAnnotationLayer(editor, editable);
 
   // 切换只读不是修改：不发 update 事件，避免打开文档就触发一次保存。
   useEffect(() => { editor?.setEditable(editable, false); }, [editor, editable]);
@@ -293,17 +296,15 @@ export function Editor({ doc, docs, documentId, editable, toolbar, header, wide 
 
   return (
     <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
-      {toolbar && (
-        <div className="sticky top-0 z-20 border-b border-separator bg-background/90 px-3 py-1.5 backdrop-blur-md sm:px-6">
-          <EditorToolbar actions={actions} editable={editable} editor={editor} />
-        </div>
-      )}
       <div className="flex justify-center gap-10 px-5 sm:px-10">
         <div ref={wrapper} className={cn('relative w-full min-w-0 pb-40 pt-10', wide ? 'max-w-5xl' : 'max-w-3xl')}>
           {typeof header === 'function' ? header(editor) : header}
-          <EditorContent editor={editor} />
+          <EditorControls actions={actions} editable={editable} editor={editor} toolsHost={toolsHost} onContextChange={(open) => {
+            if (open) editor.view.dispatch(editor.state.tr.setMeta('bubbleMenu', 'hide'));
+            setContextOpen(open);
+          }}><EditorContent editor={editor} /></EditorControls>
           {editable && <BlockHandle editor={editor} host={wrapper} />}
-          {editable && <SelectionMenu actions={actions} editor={editor} />}
+          {editable && <SelectionMenu actions={actions} editor={editor} contextOpen={contextOpen} />}
           {slash && items.length > 0 && (
             <div className="absolute z-30 w-72 overflow-hidden rounded-2xl border border-border bg-overlay p-1.5 shadow-overlay" role="listbox" aria-label={t('插入块')} style={{ left: Math.max(0, Math.min(slash.left, (wrapper.current?.clientWidth ?? 600) - 296)), top: slash.top }}>
               <ScrollShadow className="max-h-80">

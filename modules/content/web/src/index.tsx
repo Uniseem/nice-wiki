@@ -1,6 +1,4 @@
 import { Button as ActionButton } from '@astryxdesign/core/Button';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { FolderTree } from '@gravity-ui/icons';
@@ -121,10 +119,6 @@ export default function ContentPage() {
           {panel}
         </VStack>
         <ResizeHandle label={t('调整文档树宽度')} pane={treePane} />
-        <IconButton label={treeToggleLabel} tooltip={treeToggleLabel} aria-controls="document-tree-pane" aria-expanded={treeOpen}
-          icon={<Icon icon={treeOpen ? 'chevronLeft' : 'chevronRight'} className="rtl:-scale-x-100" />}
-          size="sm" variant="secondary" onClick={() => setTreeOpen((value) => !value)}
-          className="absolute end-0 top-1/2 z-30 -translate-y-1/2 translate-x-1/2 border border-border shadow-sm rtl:-translate-x-1/2" />
       </aside>
       <Drawer.Backdrop isOpen={listOpen} onOpenChange={setListOpen}>
         <Drawer.Content placement="left">

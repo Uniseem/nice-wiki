@@ -1,4 +1,5 @@
 import type { Config, Language, Translate } from './islands';
+import { mountAnnotations } from '@ui/annotation-layer';
 
 // 不需要 React 的小增强：都作用在服务端已经输出的 HTML 上，脚本失败也不影响阅读。
 
@@ -342,8 +343,12 @@ export function languageHint(target: Language) {
 
 // 每一页正文上的增强：首次加载和站内无刷新跳转换页后都要跑一遍。
 let stopTocSpy = () => {};
+let stopAnnotations = () => {};
 export function enhancePage(t: Translate, from?: { referrer: string; elapsedMs: number }) {
   stopTocSpy();
+  stopAnnotations();
+  const content = document.getElementById('nw-content');
+  if (content?.querySelector('[data-mark]')) stopAnnotations = mountAnnotations(content);
   codeCopy(t);
   readingEffects(t);
   headingAnchors();

@@ -23,7 +23,7 @@ const (
 	publishedBodyLimit = 2 << 20
 	blockDepthLimit    = 256
 	maxBlockIDs        = 10000
-	bodySchemaVersion  = 1
+	bodySchemaVersion  = 2
 )
 
 var (
@@ -326,7 +326,7 @@ func publicationReadError(err error) error {
 }
 
 func verifyPublishedBody(body json.RawMessage, ref gen.PublishedRevisionRef) error {
-	if len(body) > publishedBodyLimit || !platform.ValidHash(platform.Hash(ref.ContentHash)) || ref.SchemaVersion != bodySchemaVersion {
+	if len(body) > publishedBodyLimit || !platform.ValidHash(platform.Hash(ref.ContentHash)) || ref.SchemaVersion < 1 || ref.SchemaVersion > bodySchemaVersion {
 		return dependency("公开正文与发布引用不一致")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
@@ -341,7 +341,7 @@ func verifyPublishedBody(body json.RawMessage, ref gen.PublishedRevisionRef) err
 	}
 	number, ok := object["schemaVersion"].(json.Number)
 	parsed, parseErr := number.Int64()
-	if !ok || parseErr != nil || parsed != bodySchemaVersion {
+	if !ok || parseErr != nil || parsed != int64(ref.SchemaVersion) {
 		return dependency("公开正文与发布引用不一致")
 	}
 	if err := orderMarks(value, 0); err != nil {

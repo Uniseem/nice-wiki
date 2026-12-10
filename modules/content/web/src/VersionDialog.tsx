@@ -7,6 +7,7 @@ import { api, ErrorBlock, fmtDateTime, LoadingBlock, PageDialog, useLoad, t } fr
 import { fromBody, type JSONNode } from './convert';
 import { DiffHighlight } from './editor/diff';
 import { documentExtensions } from './editor/Editor';
+import { useAnnotationLayer } from './editor/Annotation';
 import { operationLabel, type HistoryEntry } from './types';
 
 type Diff = { addedBlockIds: string[]; removedBlockIds: string[]; changedBlockIds: string[]; movedBlockIds: string[] };
@@ -63,5 +64,6 @@ export function VersionBody({ doc, diff }: { doc: JSONNode; diff: Diff | null })
     extensions: [...documentExtensions(), DiffHighlight.configure({ added: new Set(diff?.addedBlockIds ?? []), changed: new Set(diff?.changedBlockIds ?? []) })],
     editorProps: { attributes: { class: 'nw-prose', 'aria-label': t('历史版本正文') } },
   });
+  useAnnotationLayer(editor);
   return <EditorContent editor={editor} />;
 }

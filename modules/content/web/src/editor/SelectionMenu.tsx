@@ -1,37 +1,40 @@
-import { Bold, Code, Italic, Link as LinkIcon, Strikethrough, Underline } from '@gravity-ui/icons';
+import { DropdownMenu, type DropdownMenuItemData } from '@astryxdesign/core/DropdownMenu';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { HStack } from '@astryxdesign/core/Layout';
+import { Eraser } from '@gravity-ui/icons';
 import { NodeSelection } from '@tiptap/pm/state';
-import { useEditorState, type Editor } from '@tiptap/react';
+import type { Editor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
+import { isValidElement } from 'react';
 import { t } from '@ui';
+import { AnnotationPicker } from './AnnotationPicker';
 import type { EditorActions } from './commands';
-import { HighlightControl, Toggle } from './Toolbar';
+import { alignMenu, clearFormatting, textTools, turnMenu, useSelectionState } from './Toolbar';
 
-// 选中文字时在选区上方浮出的格式工具条（常见 wiki 的做法），不用把视线移到顶部工具栏。
-// 代码块里没有行内格式，整块选中（图片等）有自己的工具，都不显示。
-export function SelectionMenu({ editor, actions }: { editor: Editor; actions: EditorActions }) {
-  const state = useEditorState({
-    editor,
-    selector: ({ editor: e }) => ({
-      bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'),
-      code: e.isActive('code'), link: e.isActive('link'),
-    }),
-  });
-  const chain = () => editor.chain().focus();
+function GroupPicker({ item }: { item: DropdownMenuItemData }) {
+  return <DropdownMenu hasChevron={false} button={{ label: String(item.label), icon: isValidElement(item.icon) ? item.icon : undefined, isIconOnly: true, variant: 'ghost', size: 'sm' }}
+    items={item.items ?? []} />;
+}
+
+// ArcMD 按转换、对齐、文字格式、手绘标注和清除样式排列。选区定住后才显示。
+export function SelectionMenu({ editor, actions, contextOpen }: { editor: Editor; actions: EditorActions; contextOpen: boolean }) {
+  useSelectionState(editor);
   return (
-    <BubbleMenu
-      className="z-30 flex items-center gap-0.5 rounded-xl border border-border bg-overlay p-1 shadow-overlay"
-      editor={editor}
-      options={{ placement: 'top', offset: 8 }}
-      shouldShow={({ editor: e, state: s, from, to }) => e.isEditable && from !== to && !(s.selection instanceof NodeSelection) && !e.isActive('codeBlock') && s.doc.textBetween(from, to).trim() !== ''}
-    >
-      <Toggle label={t('加粗')} shortcut="⌘B" isSelected={state.bold} onPress={() => chain().toggleBold().run()}><Bold /></Toggle>
-      <Toggle label={t('斜体')} shortcut="⌘I" isSelected={state.italic} onPress={() => chain().toggleItalic().run()}><Italic /></Toggle>
-      <Toggle label={t('下划线')} shortcut="⌘U" isSelected={state.underline} onPress={() => chain().toggleUnderline().run()}><Underline /></Toggle>
-      <Toggle label={t('删除线')} isSelected={state.strike} onPress={() => chain().toggleStrike().run()}><Strikethrough /></Toggle>
-      <Toggle label={t('行内代码')} shortcut="⌘E" isSelected={state.code} onPress={() => chain().toggleCode().run()}><Code /></Toggle>
-      <HighlightControl editor={editor} />
-      <span className="mx-0.5 h-5 w-px bg-separator" />
-      <Toggle label={t('链接')} shortcut="⌘K" isSelected={state.link} onPress={actions.editLink}><LinkIcon /></Toggle>
+    <BubbleMenu editor={editor} updateDelay={100} options={{ placement: 'top', offset: 8, flip: true, shift: { padding: 8 } }}
+      className="z-40"
+      shouldShow={({ editor: e, view, state: s, element, from, to }) =>
+        !contextOpen && (view.hasFocus() || element.contains(document.activeElement)) && e.isEditable && from !== to &&
+        !(s.selection instanceof NodeSelection) && !e.isActive('codeBlock') && s.doc.textBetween(from, to).trim() !== ''}>
+      <HStack as="section" className="max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-overlay/95 p-1 shadow-overlay backdrop-blur-md"
+        role="toolbar" aria-label={t('选区工具栏')} wrap="wrap" align="center" gap={0.5}>
+        <GroupPicker item={turnMenu(editor, actions)} />
+        <GroupPicker item={alignMenu(editor)} />
+        <span aria-hidden className="mx-0.5 h-4 w-px bg-separator" />
+        {textTools(editor, actions).map((item) => <IconButton key={item.label} label={item.label} tooltip={item.label}
+          size="sm" variant={item.active ? 'secondary' : 'ghost'} aria-pressed={item.active} icon={item.icon} onClick={item.run} />)}
+        <AnnotationPicker editor={editor} />
+        <IconButton label={t('清除样式')} tooltip={t('清除样式')} size="sm" variant="ghost" icon={<Eraser />} onClick={() => clearFormatting(editor)} />
+      </HStack>
     </BubbleMenu>
   );
 }

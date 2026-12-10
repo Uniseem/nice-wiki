@@ -96,7 +96,7 @@ func withPublicationFacts(ctx context.Context, facts publicationFacts) context.C
 
 func publicationFactsFrom(ctx context.Context) (publicationFacts, bool) {
 	facts, ok := ctx.Value(publicationFactsKey{}).(publicationFacts)
-	return facts, ok && facts.accountName != "" && facts.schemaVersion == 1
+	return facts, ok && facts.accountName != "" && facts.schemaVersion >= 1 && facts.schemaVersion <= currentBodySchemaVersion
 }
 
 // CommitPublication把当前共享草稿提交为不可变发布快照。

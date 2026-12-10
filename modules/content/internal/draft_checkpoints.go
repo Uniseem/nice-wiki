@@ -28,11 +28,11 @@ func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID 
 	if err != nil {
 		return CreateDraftCheckpointResult{}, err
 	}
-	before, after, err := checkpointBodies(ctx, op, runtime, documentID, input.BaseRevisionId, input.DraftRevisionId)
+	bodies, err := checkpointBodies(ctx, op, runtime, documentID, input.BaseRevisionId, input.DraftRevisionId)
 	if err != nil {
 		return CreateDraftCheckpointResult{}, err
 	}
-	changed, err := checkpointChanges(before, after)
+	changed, err := checkpointChanges(bodies[0].blocks, bodies[1].blocks)
 	if err != nil {
 		return CreateDraftCheckpointResult{}, err
 	}
@@ -135,7 +135,7 @@ func ReadDraftCheckpoint(ctx context.Context, op OperationContext, documentID, r
 	if err != nil {
 		return ReadDraftCheckpointResult{}, err
 	}
-	before, after, err := checkpointBodies(ctx, op, runtime, documentID, entry.BaseRevisionId, entry.RevisionId)
+	bodies, err := checkpointBodies(ctx, op, runtime, documentID, entry.BaseRevisionId, entry.RevisionId)
 	if err != nil {
 		return ReadDraftCheckpointResult{}, err
 	}
@@ -143,7 +143,7 @@ func ReadDraftCheckpoint(ctx context.Context, op OperationContext, documentID, r
 	for _, id := range entry.BlockIds {
 		ids[id] = true
 	}
-	return ReadDraftCheckpointResult{Checkpoint: entry, Before: checkpointSnapshot(before, ids), After: checkpointSnapshot(after, ids)}, nil
+	return ReadDraftCheckpointResult{Checkpoint: entry, Before: checkpointSnapshot(bodies[0], ids), After: checkpointSnapshot(bodies[1], ids)}, nil
 }
 
 func readCheckpointRuntime(ctx context.Context, op OperationContext, documentID Identifier, action string) (DraftRuntime, error) {
@@ -180,15 +180,21 @@ type checkpointBlock struct {
 	node gen.Block
 }
 
-func checkpointBodies(ctx context.Context, op OperationContext, runtime DraftRuntime, documentID, left, right Identifier) ([]checkpointBlock, []checkpointBlock, error) {
+type checkpointRevision struct {
+	version int
+	blocks  []checkpointBlock
+}
+
+func checkpointBodies(ctx context.Context, op OperationContext, runtime DraftRuntime, documentID, left, right Identifier) ([2]checkpointRevision, error) {
 	files := runtime.Store.ConfigureRevisionStorage(RevisionStorageConfig{})
 	read := WithRevisionFileStore(ctx, files)
-	var blocks [2][]checkpointBlock
+	var revisions [2]checkpointRevision
 	for index, revision := range []Identifier{left, right} {
 		result, err := ReadRevisionBody(read, op, ReadRevisionBodyInput{DocumentID: documentID, RevisionID: revision})
 		if err != nil {
-			return nil, nil, err
+			return revisions, err
 		}
+		revisions[index].version = result.Body.SchemaVersion
 		for _, node := range result.Body.Content {
 			var info struct {
 				Attrs struct {
@@ -197,12 +203,12 @@ func checkpointBodies(ctx context.Context, op OperationContext, runtime DraftRun
 			}
 			raw, err := node.MarshalJSON()
 			if err != nil || json.Unmarshal(raw, &info) != nil || info.Attrs.ID == "" {
-				return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "草稿区块缺少稳定标识")
+				return revisions, platform.NewError(platform.CodeIntegrityError, false, "草稿区块缺少稳定标识")
 			}
-			blocks[index] = append(blocks[index], checkpointBlock{info.Attrs.ID, node})
+			revisions[index].blocks = append(revisions[index].blocks, checkpointBlock{info.Attrs.ID, node})
 		}
 	}
-	return blocks[0], blocks[1], nil
+	return revisions, nil
 }
 
 func checkpointChanges(before, after []checkpointBlock) ([]string, error) {
@@ -254,9 +260,9 @@ func checkpointChanges(before, after []checkpointBlock) ([]string, error) {
 	return ids, nil
 }
 
-func checkpointSnapshot(blocks []checkpointBlock, changed map[string]bool) gen.TypesDraftCheckpointSnapshot {
-	result := gen.TypesDraftCheckpointSnapshot{Body: DocumentBody{Type: "doc", SchemaVersion: 1, Content: []gen.Block{}}, Order: []string{}}
-	for _, block := range blocks {
+func checkpointSnapshot(revision checkpointRevision, changed map[string]bool) gen.TypesDraftCheckpointSnapshot {
+	result := gen.TypesDraftCheckpointSnapshot{Body: DocumentBody{Type: "doc", SchemaVersion: revision.version, Content: []gen.Block{}}, Order: []string{}}
+	for _, block := range revision.blocks {
 		result.Order = append(result.Order, block.id)
 		if changed[block.id] {
 			result.Body.Content = append(result.Body.Content, block.node)
