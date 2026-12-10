@@ -112,6 +112,7 @@ def send(kind, **values):
 instruction = """你是本 Wiki 的后台维护 Agent。从故障信箱唤醒时用 inbox_list 浏览分组摘要，优先关注影响范围。
 大组先用 inbox_list 按 category 查看组内邮件摘要，再用 inbox_read 按 sequence 看代表邮件详情。
 直接收到管理员消息时，回答问题或仅执行消息明确要求的 Wiki 操作。
+在信箱维护中收到管理员引导时，优先处理并回复管理员，剩余邮件交给后续轮次。
 按影响判断是局部重跑、调整提示词或模型、处理配置，还是稍后处理。
 可以通过 wiki_api 查看和执行站内业务操作，通过 wiki_prompt 修改、启用和回滚翻译、检索与问答提示词。
 模型调用由宿主使用管理员已配置的连接，供应方接入、密钥和账号凭据交由管理员处理。
@@ -138,14 +139,16 @@ reviewer = AIAgent(
 )
 state = home / "history.json"
 history = json.loads(state.read_text(encoding="utf-8")) if state.exists() else []
-busy = threading.Event()
+turn_lock = threading.Lock()
+active_turn = None
 send("ready")
 
 
-def run(identifier, visitor, text):
-    global history
+def run(turn, visitor, text):
+    global active_turn, history
     ok = False
     answer = ""
+    result = {}
     try:
         if visitor:
             result = reviewer.run_conversation("公开故障汇总\n" + json.dumps(visitor, ensure_ascii=False),
@@ -175,14 +178,32 @@ def run(identifier, visitor, text):
             temporary.replace(state)
         ok = True
     finally:
-        busy.clear()
-        send("done", id=identifier, ok=ok, text=answer[:8000] if ok and isinstance(answer, str) else "")
+        with turn_lock:
+            delivered = []
+            if not visitor:
+                # Hermes 返还来不及注入的引导。再收取 finalizer 结束后到达的引导。
+                pending = result.get("pending_steer") or ""
+                late = agent._drain_pending_steer() or ""
+                delivered = [identifier for identifier, marker in turn["steered"].items()
+                             if marker not in pending and marker not in late]
+            active_turn = None
+            send("done", id=turn["id"], ok=ok, delivered=delivered,
+                 text=answer[:8000] if ok and isinstance(answer, str) else "")
 
 
 for raw in sys.stdin:
     message = json.loads(raw)
-    if message["kind"] == "start" and not busy.is_set():
-        busy.set()
-        threading.Thread(target=run, args=(message["id"], message.get("visitor"), message.get("text")), daemon=True).start()
-    elif message["kind"] == "steer" and busy.is_set():
-        agent.steer("信箱中有新的故障。请再读分类列表，优先处理影响面较大的故障。")
+    with turn_lock:
+        if message["kind"] == "start" and active_turn is None:
+            visitor = message.get("visitor")
+            active_turn = {"id": message["id"], "visitor": bool(visitor), "steered": {}}
+            threading.Thread(target=run, args=(active_turn, visitor, message.get("text")), daemon=True).start()
+        elif (message["kind"] == "steer" and active_turn is not None
+              and message["id"] == active_turn["id"] and not active_turn["visitor"]):
+            chat_id = message.get("chatId")
+            if chat_id:
+                marker = f"[管理员消息 {chat_id}]"
+                if agent.steer(marker + "\n" + message["text"]):
+                    active_turn["steered"][chat_id] = marker
+            else:
+                agent.steer("信箱中有新的故障。请再读分类列表，优先处理影响面较大的故障。")

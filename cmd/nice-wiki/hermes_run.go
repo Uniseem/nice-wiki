@@ -89,11 +89,13 @@ func prepareHermes(root string) (string, error) {
 }
 
 type hermesEvent struct {
-	Kind    string                       `json:"kind"`
-	ID      string                       `json:"id,omitempty"`
-	OK      bool                         `json:"ok,omitempty"`
-	Text    string                       `json:"text,omitempty"`
-	Visitor []maintenance.VisitorSummary `json:"visitor,omitempty"`
+	Kind      string                       `json:"kind"`
+	ID        string                       `json:"id,omitempty"`
+	OK        bool                         `json:"ok,omitempty"`
+	Text      string                       `json:"text,omitempty"`
+	ChatID    string                       `json:"chatId,omitempty"`
+	Delivered []string                     `json:"delivered,omitempty"`
+	Visitor   []maintenance.VisitorSummary `json:"visitor,omitempty"`
 }
 
 var errHermesRestart = errors.New("管理员重启 Hermes")
@@ -204,6 +206,7 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 	var scope maintenance.Scope
 	var scopeChecked, visitorChecked time.Time
 	var runID, source string
+	var steeredChats []string
 	var through, steered int64
 	var runStarted, lastSteer time.Time
 	defer func() {
@@ -212,7 +215,7 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 			bridge.setRun(maintenance.Scope{}, "", "", "")
 			record, stop := context.WithTimeout(context.Background(), 3*time.Second)
 			defer stop()
-			_ = bridge.console.Finish(record, scope, runID, source, "interrupted", "")
+			_ = bridge.console.Finish(record, scope, runID, source, "interrupted", "", steeredChats, steeredChats)
 		}
 	}()
 	start := func(id, origin, text string, visitor []maintenance.VisitorSummary) error {
@@ -244,11 +247,12 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 				if !event.OK {
 					state = "failed"
 				}
-				if err := bridge.console.Finish(ctx, scope, runID, source, state, event.Text); err != nil {
+				if err := bridge.console.Finish(ctx, scope, runID, source, state, event.Text, steeredChats, event.Delivered); err != nil {
 					return errors.New("记录 Hermes 轮次结果失败")
 				}
 				origin := source
 				runID, source = "", ""
+				steeredChats = nil
 				bridge.setRun(scope, "", "", "")
 				if origin == "mail" {
 					delay := 15 * time.Second
@@ -276,9 +280,6 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 			}
 			return errors.New("本轮维护处理超时")
 		}
-		if runID != "" && source == "chat" {
-			continue
-		}
 		if runID == "" && time.Since(scopeChecked) > 10*time.Second {
 			scopeChecked = time.Now()
 			value, err := bridge.wiki.scope(ctx)
@@ -299,17 +300,26 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 		if scope.SiteID == "" {
 			continue
 		}
-		if runID == "" {
-			message, err := bridge.console.Claim(ctx, scope)
-			if err != nil {
-				return errors.New("领取维护消息失败")
-			}
-			if message.ID != "" {
+		message, err := bridge.console.Claim(ctx, scope)
+		if err != nil {
+			return errors.New("领取维护消息失败")
+		}
+		if message.ID != "" {
+			if runID == "" {
 				if err = start(message.ID, "chat", message.Text, nil); err != nil {
 					return err
 				}
-				continue
+			} else {
+				steeredChats = append(steeredChats, message.ID)
+				bridge.console.Record(scope, maintenance.ConsoleEntry{RunID: message.ID, Kind: "run", Source: "chat", State: "running"})
+				if wire.Encode(hermesEvent{Kind: "steer", ID: runID, ChatID: message.ID, Text: message.Text}) != nil {
+					return errors.New("发送管理员消息引导失败")
+				}
 			}
+			continue
+		}
+		if source == "chat" || len(steeredChats) > 0 {
+			continue
 		}
 		pending, err := bridge.store.Pending(ctx, scope)
 		if err != nil {

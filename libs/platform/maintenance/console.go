@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -138,12 +139,12 @@ func (c *Console) Send(ctx context.Context, scope Scope, id, text string) error 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	var queued int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state='queued'`,
-		scope.SiteID, scope.DataEpoch).Scan(&queued); err != nil {
+	var pending int
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state IN('queued','running')`,
+		scope.SiteID, scope.DataEpoch).Scan(&pending); err != nil {
 		return err
 	}
-	if queued >= consoleQueueSize {
+	if pending >= consoleQueueSize {
 		return platform.NewError(platform.CodeBudgetExceeded, true, "维护消息队列已满")
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO hermes_console_messages(site_id,data_epoch,message_id,text,state,created_at) VALUES(?,?,?,?,'queued',?)`,
@@ -213,7 +214,8 @@ func (c *Console) InterruptOrphanedChat(ctx context.Context, scope Scope) error 
 	return tx.Commit()
 }
 
-func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state, answer string) error {
+// Finish 结算一次模型轮次，归还未跨过工具边界的管理员引导。
+func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state, answer string, steered, delivered []string) error {
 	tx, err := c.store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -225,8 +227,25 @@ func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state,
 			return err
 		}
 	}
+	for _, id := range steered {
+		messageState := state
+		if !slices.Contains(delivered, id) {
+			messageState = "queued"
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
+			messageState, scope.SiteID, scope.DataEpoch, id); err != nil {
+			return err
+		}
+		if _, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "run", Source: "chat", State: messageState}); err != nil {
+			return err
+		}
+	}
 	if answer != "" {
-		if _, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: runID, Kind: "reply", Source: source, Text: answer}); err != nil {
+		replyID, replySource := runID, source
+		if len(delivered) > 0 {
+			replyID, replySource = delivered[len(delivered)-1], "chat"
+		}
+		if _, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: replyID, Kind: "reply", Source: replySource, Text: answer}); err != nil {
 			return err
 		}
 	}
