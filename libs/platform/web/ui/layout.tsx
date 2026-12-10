@@ -1,5 +1,14 @@
-import { CircleExclamation } from '@gravity-ui/icons';
-import { Alert, Button, Card, Chip, cn, EmptyState, Skeleton, Spinner } from '@heroui/react';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Center } from '@astryxdesign/core/Center';
+import { Divider } from '@astryxdesign/core/Divider';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { VStack, HStack } from '@astryxdesign/core/Layout';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
+import { Spinner } from '@astryxdesign/core/Spinner';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { Chip, cn } from '@heroui/react';
 import type { ReactNode } from 'react';
 import { errorText } from './api';
 import { t } from './i18n';
@@ -8,14 +17,14 @@ import { t } from './i18n';
 
 export function PageHeader({ title, description, actions, children }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
-        <h1 className="nw-page-title text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
-        {description && <p className="mt-1.5 max-w-3xl text-sm leading-6 text-muted">{description}</p>}
+    <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <VStack gap={2} className="min-w-0">
+        <Heading level={1}>{title}</Heading>
+        {description && <Text color="secondary" className="max-w-3xl">{description}</Text>}
         {children}
-      </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
-    </div>
+      </VStack>
+      {actions && <HStack gap={2} wrap="wrap" align="center" className="shrink-0">{actions}</HStack>}
+    </header>
   );
 }
 
@@ -23,77 +32,46 @@ export function Panel({ title, description, actions, footer, children, className
   title?: ReactNode; description?: ReactNode; actions?: ReactNode; footer?: ReactNode; children?: ReactNode; className?: string;
 }) {
   return (
-    <Card className={cn('gap-4 p-5', className)}>
-      {(title || description || actions) && (
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <Card.Header className="min-w-0 flex-1 gap-1">
-            {title && <Card.Title className="text-base font-semibold">{title}</Card.Title>}
-            {description && <Card.Description className="leading-6">{description}</Card.Description>}
-          </Card.Header>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-        </div>
-      )}
-      {children !== undefined && <Card.Content className="gap-4">{children}</Card.Content>}
-      {footer && <Card.Footer className="flex flex-wrap items-center justify-end gap-2 border-t border-separator pt-4">{footer}</Card.Footer>}
+    <Card padding={0} className={className}>
+      <VStack gap={5} padding={5}>
+        {(title || description || actions) && (
+          <HStack align="start" wrap="wrap" hAlign="between" gap={3}>
+            {(title || description) && <VStack gap={1} className="min-w-0 flex-1">
+              {title && <Heading level={3} accessibilityLevel={2}>{title}</Heading>}
+              {description && <Text color="secondary">{description}</Text>}
+            </VStack>}
+            {actions && <HStack gap={2} wrap="wrap" align="center">{actions}</HStack>}
+          </HStack>
+        )}
+        {children}
+        {footer && <VStack gap={3}><Divider /><HStack gap={2} hAlign="end" wrap="wrap">{footer}</HStack></VStack>}
+      </VStack>
     </Card>
   );
 }
 
-export function EmptyBlock({ icon, title, description, action, className }: { icon?: ReactNode; title: ReactNode; description?: ReactNode; action?: ReactNode; className?: string }) {
-  return (
-    <EmptyState className={cn('flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border px-6 py-10 text-center', className)}>
-      {icon && <span className="flex size-11 items-center justify-center rounded-full bg-default text-muted [&>svg]:size-5">{icon}</span>}
-      <div className="max-w-md space-y-1">
-        <p className="text-sm font-medium text-foreground">{title}</p>
-        {description && <p className="text-sm leading-6 text-muted">{description}</p>}
-      </div>
-      {action}
-    </EmptyState>
-  );
+export function EmptyBlock({ icon, title, description, action, className }: { icon?: ReactNode; title: string; description?: string; action?: ReactNode; className?: string }) {
+  return <VStack className={className}><EmptyState icon={icon} title={title} description={description} actions={action} /></VStack>;
 }
 
 export function LoadingBlock({ lines = 4, className }: { lines?: number; className?: string }) {
-  return (
-    <div className={cn('flex flex-col gap-3', className)} aria-busy="true" aria-label={t('加载中')}>
-      {Array.from({ length: lines }, (_, index) => (
-        <Skeleton key={index} className={cn('h-4 rounded-md', index === 0 ? 'w-1/3' : index % 3 === 2 ? 'w-2/3' : 'w-full')} />
-      ))}
-    </div>
-  );
+  return <VStack gap={3} className={className} aria-busy="true" aria-label={t('加载中')}>
+    {Array.from({ length: lines }, (_, index) => <Skeleton key={index} height="1rem" width={index === 0 ? '33%' : index % 3 === 2 ? '66%' : '100%'} />)}
+  </VStack>;
 }
 
 export function CenteredSpinner({ label = t('加载中…') }: { label?: string }) {
-  return (
-    <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-muted">
-      <Spinner />
-      <span>{label}</span>
-    </div>
-  );
+  return <Center className="min-h-40"><Spinner label={label} /></Center>;
 }
 
-export function ErrorBlock({ error, title = t('加载失败'), onRetry }: { error: unknown; title?: string; onRetry?: () => void }) {
-  return (
-    <Alert status="danger">
-      <Alert.Indicator><CircleExclamation /></Alert.Indicator>
-      <Alert.Content>
-        <Alert.Title>{title}</Alert.Title>
-        <Alert.Description>{errorText(error)}</Alert.Description>
-        {onRetry && <Button className="mt-2" size="sm" variant="secondary" onPress={onRetry}>{t('重试')}</Button>}
-      </Alert.Content>
-    </Alert>
-  );
+export function ErrorBlock({ error, title = t('加载失败'), onRetry }: { error: unknown; title?: ReactNode; onRetry?: () => void }) {
+  return <Banner status="error" title={title} description={errorText(error)}
+    endContent={onRetry && <Button label={t('重试')} variant="secondary" size="sm" onClick={onRetry} />} />;
 }
 
 export function Notice({ status = 'default', title, children, className }: { status?: 'default' | 'accent' | 'success' | 'warning' | 'danger'; title?: ReactNode; children?: ReactNode; className?: string }) {
-  return (
-    <Alert className={className} status={status}>
-      <Alert.Indicator />
-      <Alert.Content>
-        {title && <Alert.Title>{title}</Alert.Title>}
-        {children && <Alert.Description>{children}</Alert.Description>}
-      </Alert.Content>
-    </Alert>
-  );
+  const tone = status === 'danger' ? 'error' : status === 'warning' || status === 'success' ? status : 'info';
+  return <VStack className={className}><Banner status={tone} title={title ?? children} description={title ? children : undefined} /></VStack>;
 }
 
 type Tone = 'default' | 'accent' | 'success' | 'warning' | 'danger';

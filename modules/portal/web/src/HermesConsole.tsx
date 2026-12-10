@@ -1,14 +1,25 @@
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Center } from '@astryxdesign/core/Center';
+import { ChatComposer, ChatComposerInput, ChatLayout, ChatMessage, ChatMessageBubble, ChatMessageList, ChatMessageMetadata, ChatSystemMessage } from '@astryxdesign/core/Chat';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { HStack, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
+import { List, ListItem } from '@astryxdesign/core/List';
+import { Markdown } from '@astryxdesign/core/Markdown';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { ArrowRotateLeft, Comments, ListCheck, PaperPlane } from '@gravity-ui/icons';
-import { api, confirmAction, ErrorBlock, errorText, fmtTime, LoadingBlock, newKey, notify, t } from '@ui';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Timestamp } from '@astryxdesign/core/Timestamp';
+import { useClipboard, useMediaQuery } from '@astryxdesign/core/hooks';
+import { ArrowRotateLeft, FaceRobot, ListCheck } from '@gravity-ui/icons';
+import { api, errorText, fmtDate, newKey, t, useStoredState } from '@ui';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 type Entry = {
   sequence: number;
@@ -24,8 +35,10 @@ type Entry = {
 };
 type ConsoleView = { enabled: boolean; status: string; entries: Entry[]; queued: number; hasMore: boolean };
 const path = '/v1/hermes/console';
+const maxMessageLength = 4000;
+const markdownComponents = { image: () => null };
 
-const stateLabel = (state?: string) => {
+function stateLabel(state?: string) {
   switch (state) {
     case 'ready': return t('已就绪');
     case 'running': return t('处理中');
@@ -38,25 +51,160 @@ const stateLabel = (state?: string) => {
     case 'interrupted': return t('已中断');
     default: return t('暂不可用');
   }
-};
-const sourceLabel = (source?: Entry['source']) => source === 'chat' ? t('对话') : source === 'visitor' ? t('访客巡检') : t('信箱维护');
+}
 
-const tabs = ['chat', 'activity'] as const;
-type ConsoleTab = typeof tabs[number];
+function stateColor(state?: string) {
+  if (state === 'failed' || state === 'unavailable') return 'error';
+  if (state === 'interrupted' || state === 'queued') return 'warning';
+  if (state === 'ready' || state === 'completed') return 'success';
+  if (state === 'running' || state === 'starting' || state === 'restarting') return 'accent';
+  return 'neutral';
+}
+
+const sourceLabel = (source?: Entry['source']) => source === 'chat' ? t('对话') : source === 'visitor' ? t('访客巡检') : t('信箱维护');
+const isChatMessage = (entry: Entry) => entry.source === 'chat' && (entry.kind === 'message' || entry.kind === 'reply');
 
 export default function HermesPage() {
+  const { view, entries, hasOlder, error, loadOlder, loadingOlder } = useConsole();
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
+  const [restartOpen, setRestartOpen] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [restartError, setRestartError] = useState('');
+  const [dock, setDock] = useStoredState('nw-hermes-activity-dock', true);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [activityFilter, setActivityFilter] = useState('all');
+  const wide = useMediaQuery('(min-width: 80rem)');
+  const narrow = useMediaQuery('(max-width: 40rem)');
+  const density = narrow ? 'compact' : 'spacious';
+  const draftKey = useRef<{ text: string; id: string } | null>(null);
+  const isSending = useRef(false);
+  const messages = useMemo(() => entries.filter(isChatMessage), [entries]);
+  const runs = useMemo(() => new Map(entries.filter(entry => entry.kind === 'run' && entry.source === 'chat')
+    .map(entry => [entry.runId, entry])), [entries]);
+  const activity = useMemo(() => activityRows(entries), [entries]);
+  const limitReached = Array.from(text.trim()).length > maxMessageLength;
+
+  const send = async (value: string) => {
+    const message = value.trim();
+    if (!message || Array.from(message).length > maxMessageLength || isSending.current || !view?.enabled) return;
+    if (draftKey.current?.text !== message) draftKey.current = { text: message, id: newKey() };
+    isSending.current = true;
+    setSending(true);
+    setSendError('');
+    try {
+      await api('/v1/hermes/messages', { method: 'POST', body: { text: message }, idempotencyKey: draftKey.current.id });
+      setText(current => current.trim() === message ? '' : current);
+      draftKey.current = null;
+    } catch (cause) {
+      setSendError(errorText(cause));
+    } finally {
+      isSending.current = false;
+      setSending(false);
+    }
+  };
+
+  const restart = async () => {
+    setRestartOpen(false);
+    setRestartError('');
+    setRestarting(true);
+    try {
+      await api('/v1/hermes/restart', { method: 'POST' });
+    } catch (cause) {
+      setRestartError(errorText(cause));
+    } finally {
+      setRestarting(false);
+    }
+  };
+
+  const activityLabel = t('操作记录');
+  const activityPanel = (
+    <Activity entries={activity} filter={activityFilter} onFilter={setActivityFilter} hasOlder={hasOlder} loadingOlder={loadingOlder} loadOlder={loadOlder} />
+  );
+
+  return (
+    <VStack as="section" className="min-h-0 flex-1" aria-labelledby="hermes-heading">
+      <LayoutHeader padding={0} hasDivider className="shrink-0 bg-[var(--color-background-surface)]">
+        <HStack align="center" hAlign="between" gap={3} className="px-4 py-4 sm:px-8 sm:py-5">
+          <HStack gap={3} align="center" className="min-w-0">
+            <RobotMark large />
+            <VStack gap={0.5} className="min-w-0">
+              <Heading id="hermes-heading" level={1}>Hermes</Heading>
+              {view && <HStack align="center" gap={1.5} wrap="wrap" role="status">
+                <StatusDot variant={stateColor(view.status)} label={stateLabel(view.status)} aria-hidden isPulsing={view.status === 'running'} />
+                <Text type="supporting" color="secondary">{stateLabel(view.status)}</Text>
+                {view.queued > 0 && <Text type="supporting" color="secondary">· {t('排队 {0} 条', view.queued)}</Text>}
+              </HStack>}
+            </VStack>
+          </HStack>
+          <HStack align="center" gap={2} className="shrink-0">
+            <Button label={activityLabel} icon={<Icon icon={ListCheck} />} variant={wide && dock ? 'secondary' : 'ghost'}
+              aria-expanded={wide ? dock : activityOpen}
+              onClick={() => wide ? setDock(!dock) : setActivityOpen(true)} />
+            <MoreMenu label={t('更多操作')} alignment="end" items={[{
+              label: t('强制重启 Hermes'), icon: <Icon icon={ArrowRotateLeft} />,
+              isDisabled: !view?.enabled || view.status === 'restarting' || restarting,
+              onClick: () => setRestartOpen(true),
+            }]} />
+          </HStack>
+        </HStack>
+      </LayoutHeader>
+
+      {error && <Banner container="section" status="error" title={t('加载失败')} description={error} />}
+      {restartError && <Banner container="section" status="error" title={restartError} isDismissable onDismiss={() => setRestartError('')} />}
+      <HStack className="min-h-0 flex-1" align="stretch">
+        <ChatLayout
+          density={density}
+          className="min-h-0 min-w-0 flex-1 bg-[var(--color-background-surface)]"
+          emptyState={!view && !error ? <Spinner label={t('加载中…')} /> : view?.enabled === false
+            ? <EmptyState icon={<RobotMark large />} title={t('未启用')} description={t('使用 --hermes-config 启用 Hermes。')} />
+            : <EmptyState icon={<RobotMark large />} title={t('与 Hermes 对话')} description={t('询问维护进度，或交办站内任务。')} />}
+          composer={<ChatComposer density={density} value={text} onChange={(value) => { setText(value); setSendError(''); }}
+            isDisabled={!view?.enabled} onSubmit={(value) => void send(value)} placeholder={t('输入维护消息')}
+            status={limitReached ? { type: 'warning', message: t('最多输入 {0} 个字符', maxMessageLength) }
+              : sendError ? { type: 'error', message: sendError } : undefined}
+            input={<ChatComposerInput label={t('输入维护消息')} maxRows={6} pasteAsToken={false} hasHistory={false} />}
+            footerActions={<Text type="supporting" color="secondary" className="hidden sm:block">{t('Enter 发送 · Shift+Enter 换行')}</Text>}
+            sendButton={<IconButton label={t('发送')} tooltip={t('发送')} icon={<Icon icon="arrowUp" />}
+              variant="primary" isLoading={sending} isDisabled={!view?.enabled || !text.trim() || limitReached} onClick={() => void send(text)} />} />}
+        >
+          {messages.length > 0 && <ChatMessageList density={density} align="top" scrollToTopAction={hasOlder ? loadOlder : undefined}>
+            {hasOlder && <Center><Button label={t('读取更早记录')} size="sm" variant="ghost" isLoading={loadingOlder} onClick={() => void loadOlder()} /></Center>}
+            {messages.map((entry, index) => (
+              <Fragment key={entry.sequence}>
+                {(index === 0 || fmtDate(entry.at) !== fmtDate(messages[index - 1].at)) &&
+                  <ChatSystemMessage variant="divider"><Timestamp format="date" value={entry.at} /></ChatSystemMessage>}
+                <Message entry={entry} run={runs.get(entry.runId)} showAvatar={!narrow} />
+              </Fragment>
+            ))}
+          </ChatMessageList>}
+        </ChatLayout>
+        {wide && dock && <VStack as="aside" aria-label={activityLabel}
+          className="min-h-0 w-80 shrink-0 border-s border-[var(--color-border)] bg-[var(--color-background-body)] 2xl:w-96">
+          <LayoutHeader padding={4} hasDivider><Heading level={3}>{activityLabel}</Heading></LayoutHeader>
+          {activityPanel}
+        </VStack>}
+      </HStack>
+
+      <Dialog isOpen={!wide && activityOpen} onOpenChange={setActivityOpen} width="36rem" padding={0}>
+        <DialogHeader title={activityLabel} className="px-5 py-3" onOpenChange={setActivityOpen} />
+        {activityOpen && !wide && activityPanel}
+      </Dialog>
+      <AlertDialog isOpen={restartOpen} onOpenChange={setRestartOpen}
+        title={t('强制重启 Hermes')} description={t('会中断正在执行的轮次，待办和已保存的对话会保留。')}
+        actionLabel={t('强制重启 Hermes')} cancelLabel={t('取消')} onAction={() => void restart()} />
+    </VStack>
+  );
+}
+
+function useConsole() {
   const [view, setView] = useState<ConsoleView | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [text, setText] = useState('');
-  const [tab, setTab] = useState<ConsoleTab>('chat');
-  const [sending, setSending] = useState(false);
-  const [restarting, setRestarting] = useState(false);
+  const [error, setError] = useState('');
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const draftKey = useRef<{ text: string; id: string } | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
+  const older = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -68,128 +216,59 @@ export default function HermesPage() {
       try {
         const result = await api<ConsoleView>(cursor ? `${path}?after=${cursor}` : path, { signal: abort.signal });
         if (abort.signal.aborted) return;
+        let incoming = result.entries;
         if (!initialized) {
-          setHasOlder(result.hasMore);
+          let more = result.hasMore;
+          // 工具流水密集时继续向前读取，直到找到对话或到达开头。
+          while (more && incoming.length && !incoming.some(isChatMessage)) {
+            const page = await api<ConsoleView>(`${path}?before=${incoming[0].sequence}`, { signal: abort.signal });
+            if (abort.signal.aborted) return;
+            if (!page.entries.length) break;
+            incoming = [...page.entries, ...incoming];
+            more = page.hasMore;
+          }
+          setHasOlder(more);
           initialized = true;
         } else if (cursor && result.hasMore) {
           delay = 0;
         }
-        if (result.entries.length) {
-          cursor = result.entries.at(-1)!.sequence;
-          setEntries(current => appendEntries(current, result.entries));
+        if (incoming.length) {
+          cursor = incoming.at(-1)!.sequence;
+          setEntries(current => appendEntries(current, incoming));
         }
         setView(result);
-        setError(null);
+        setError('');
       } catch (cause) {
-        if (!abort.signal.aborted) setError(cause);
+        if (!abort.signal.aborted) setError(errorText(cause));
       }
       if (!abort.signal.aborted) timer = window.setTimeout(() => void poll(), delay);
     };
     void poll();
-    return () => { abort.abort(); window.clearTimeout(timer); };
+    return () => {
+      abort.abort();
+      older.current?.abort();
+      window.clearTimeout(timer);
+    };
   }, []);
 
-  useEffect(() => {
-    if (follow.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
-  }, [entries, tab, view?.enabled]);
-
   const loadOlder = async () => {
-    const first = entries[0];
-    if (!first || loadingOlder) return;
+    if (!entries.length || !hasOlder || older.current) return;
+    const abort = new AbortController();
+    older.current = abort;
     setLoadingOlder(true);
-    follow.current = false;
     try {
-      const result = await api<ConsoleView>(`${path}?before=${first.sequence}`);
+      const result = await api<ConsoleView>(`${path}?before=${entries[0].sequence}`, { signal: abort.signal });
+      if (abort.signal.aborted) return;
       setEntries(current => appendEntries(result.entries, current));
       setHasOlder(result.hasMore);
     } catch (cause) {
-      notify.error(errorText(cause));
-    } finally { setLoadingOlder(false); }
+      if (!abort.signal.aborted) setError(errorText(cause));
+    } finally {
+      older.current = null;
+      if (!abort.signal.aborted) setLoadingOlder(false);
+    }
   };
-
-  const send = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const message = text.trim();
-    if (!message || sending || !view?.enabled) return;
-    if (draftKey.current?.text !== message) draftKey.current = { text: message, id: newKey() };
-    setSending(true);
-    try {
-      await api('/v1/hermes/messages', { method: 'POST', body: { text: message }, idempotencyKey: draftKey.current.id });
-      setText(current => current.trim() === message ? '' : current);
-      draftKey.current = null;
-      follow.current = true;
-    } catch (cause) {
-      notify.error(errorText(cause));
-    } finally { setSending(false); }
-  };
-
-  const restart = async () => {
-    if (!view?.enabled || restarting) return;
-    const accepted = await confirmAction({
-      title: t('强制重启 Hermes'),
-      body: t('会中断正在执行的轮次，待办和已保存的对话会保留。'),
-      confirmLabel: t('强制重启 Hermes'), tone: 'warning',
-    });
-    if (!accepted) return;
-    setRestarting(true);
-    try {
-      await api('/v1/hermes/restart', { method: 'POST' });
-      setView(current => current && { ...current, status: 'restarting' });
-    } catch (cause) {
-      notify.error(errorText(cause));
-    } finally { setRestarting(false); }
-  };
-
-  const visible = entries.filter(entry => tab === 'activity' ? entry.kind !== 'message' && !(entry.kind === 'reply' && entry.source === 'chat')
-    : entry.source === 'chat' && (entry.kind === 'message' || entry.kind === 'reply' || (entry.kind === 'run' && entry.state !== 'completed')));
-  const disabled = view?.enabled === false;
-  const tabLabels = { chat: t('对话'), activity: t('操作') };
-  return (
-    <VStack gap={5}>
-      <HStack as="header" align="center" hAlign="between" gap={3} wrap="wrap">
-        <VStack gap={2}>
-          <Heading level={1}>Hermes</Heading>
-          {view && <HStack gap={2} align="center">
-            <StatusDot label={stateLabel(view.status)} aria-hidden variant={view.status === 'ready' ? 'success' : view.status === 'running' ? 'accent' : 'neutral'} />
-            <Text color="secondary" role="status">{stateLabel(view.status)}</Text>
-            {view.queued > 0 && <Text color="secondary">{t('排队 {0} 条', view.queued)}</Text>}
-          </HStack>}
-        </VStack>
-        <Button label={t('强制重启 Hermes')} icon={<ArrowRotateLeft />}
-          isDisabled={!view?.enabled || view.status === 'restarting'} isLoading={restarting} onClick={() => void restart()} />
-      </HStack>
-      {disabled && <Banner status="info" title={t('使用 --hermes-config 启用 Hermes。')} />}
-      <Card padding={0} className="overflow-hidden">
-        <section className="border-b border-separator px-4 sm:px-6">
-          <TabList role="tablist" value={tab} onChange={(value) => { follow.current = true; setTab(value as ConsoleTab); }}>
-            <Tab id="hermes-chat" panelId="hermes-chat-panel" value="chat" label={tabLabels.chat} icon={<Comments />} />
-            <Tab id="hermes-activity" panelId="hermes-activity-panel" value="activity" label={tabLabels.activity} icon={<ListCheck />} />
-          </TabList>
-        </section>
-        {tabs.map((item) => (
-          <section key={item} id={`hermes-${item}-panel`} role="tabpanel" aria-labelledby={`hermes-${item}`} hidden={tab !== item}>
-            {tab === item && <>
-              <section ref={scroller} className="min-h-56 max-h-[48dvh] overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"
-                onScroll={(event) => { const node = event.currentTarget; follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 64; }}>
-                {error != null && <ErrorBlock error={error} />}
-                {!view && !error && <LoadingBlock lines={4} />}
-                {hasOlder && <Button className="mb-3" size="sm" variant="ghost" label={t('读取更早记录')} isLoading={loadingOlder} onClick={() => void loadOlder()} />}
-                {view && !visible.length && <Text color="secondary">{t('暂无活动')}</Text>}
-                <ol className={item === 'chat' ? 'space-y-3' : 'divide-y divide-separator'}>
-                  {visible.map(entry => <ConsoleRow key={entry.sequence} entry={entry} />)}
-                </ol>
-              </section>
-              {item === 'chat' && <form onSubmit={send} className="flex items-end gap-3 border-t border-separator px-4 py-4 sm:px-6">
-                <TextArea label={t('输入维护消息')} placeholder={t('输入维护消息')} isLabelHidden rows={2} htmlMaxLength={4000}
-                  containerClassName="min-w-0 flex-1" width="100%" value={text} isDisabled={!view?.enabled} onChange={setText} />
-                <Button label={t('发送')} icon={<PaperPlane />} type="submit" variant="primary" isLoading={sending} isDisabled={!view?.enabled || !text.trim()} />
-              </form>}
-            </>}
-          </section>
-        ))}
-      </Card>
-    </VStack>
-  );
+  return { view, entries, hasOlder, error, loadOlder, loadingOlder };
 }
 
 function appendEntries(first: Entry[], second: Entry[]): Entry[] {
@@ -198,24 +277,90 @@ function appendEntries(first: Entry[], second: Entry[]): Entry[] {
   return Array.from(entries.values()).sort((a, b) => a.sequence - b.sequence);
 }
 
-function ConsoleRow({ entry }: { entry: Entry }) {
-  if (entry.kind === 'message' || entry.kind === 'reply') {
-    return <li className={entry.kind === 'message' ? 'ms-8 rounded-xl bg-surface-secondary px-4 py-3 sm:ms-auto sm:max-w-4/5' : 'me-8 rounded-xl border border-separator px-4 py-3 sm:me-auto sm:max-w-4/5'}>
-      <HStack hAlign="between" gap={2} className="mb-1 text-xs text-muted">
-        <Text weight="semibold" size="sm">{entry.kind === 'message' ? t('你') : 'Hermes'}{entry.source !== 'chat' ? ` · ${sourceLabel(entry.source)}` : ''}</Text>
-        <time dateTime={entry.at}>{fmtTime(entry.at)}</time>
-      </HStack>
-      <Text className="whitespace-pre-wrap break-words">{entry.text}</Text>
-    </li>;
+function RobotMark({ large = false }: { large?: boolean }) {
+  return <Center className={`${large ? 'size-12 rounded-2xl' : 'size-8 rounded-xl'} shrink-0 bg-[var(--color-accent-muted)]`}>
+    <Icon icon={FaceRobot} color="accent" size={large ? 'lg' : 'sm'} />
+  </Center>;
+}
+
+function Message({ entry, run, showAvatar }: { entry: Entry; run?: Entry; showAvatar: boolean }) {
+  const user = entry.kind === 'message';
+  const message = entry.text ?? '';
+  const state = run?.state ?? entry.state;
+  const { copy, isCopied } = useClipboard({ announce: t('已复制') });
+  const meta = <ChatMessageMetadata
+    timestamp={<Timestamp value={entry.at} format="time" />}
+    footer={user
+      ? (state && state !== 'completed' && <HStack gap={1} align="center">
+        <StatusDot variant={stateColor(state)} label={stateLabel(state)} aria-hidden />
+        <Text type="supporting" color="secondary">{stateLabel(state)}</Text>
+      </HStack>)
+      : <IconButton label={isCopied ? t('已复制') : t('复制回复')} tooltip={t('复制回复')}
+        icon={<Icon icon={isCopied ? 'check' : 'copy'} />} size="sm" variant="ghost" onClick={() => void copy(message)} />}
+  />;
+  return <ChatMessage sender={user ? 'user' : 'assistant'} avatar={!user && showAvatar ? <RobotMark /> : undefined}>
+    <ChatMessageBubble name={user ? undefined : 'Hermes'} variant={user ? 'filled' : 'ghost'}
+      width={user ? undefined : '100%'} metadata={meta}>
+      {user ? <Text className="whitespace-pre-wrap break-words">{message}</Text>
+        : <Markdown headingLevelStart={3} components={markdownComponents}>{message}</Markdown>}
+    </ChatMessageBubble>
+  </ChatMessage>;
+}
+
+function activityRows(entries: Entry[]) {
+  const rows: Entry[] = [];
+  const open = new Map<string, number[]>();
+  for (const entry of entries) {
+    if (isChatMessage(entry) || entry.kind === 'message') continue;
+    if (entry.kind === 'tool' || entry.kind === 'run') {
+      const key = JSON.stringify([entry.kind, entry.runId, entry.tool, entry.target]);
+      const pending = open.get(key) ?? [];
+      if (entry.state === 'running') {
+        pending.push(rows.length);
+        open.set(key, pending);
+      } else if (pending.length) {
+        rows[pending.shift()!] = entry;
+        continue;
+      }
+    }
+    rows.push(entry);
   }
-  return <li className="flex items-start justify-between gap-3 py-3">
-    <VStack gap={1} className="min-w-0">
-      <Text weight="semibold">{entry.kind === 'tool' ? entry.tool : entry.kind === 'process' ? 'Hermes' : sourceLabel(entry.source)}</Text>
-      {entry.target && <Text color="secondary" className="break-all font-mono">{entry.target}</Text>}
-    </VStack>
-    <VStack gap={1} className="shrink-0 text-end text-xs text-muted">
-      <Text size="sm" color="secondary">{stateLabel(entry.state)}{entry.statusCode ? ` · ${entry.statusCode}` : ''}</Text>
-      <time dateTime={entry.at}>{fmtTime(entry.at)}</time>
-    </VStack>
-  </li>;
+  return rows.sort((a, b) => b.sequence - a.sequence);
+}
+
+function toolLabel(tool?: string) {
+  switch (tool) {
+    case 'inbox_list': return t('查看故障信箱');
+    case 'inbox_read': return t('读取故障邮件');
+    case 'inbox_update': return t('更新故障邮件');
+    case 'wiki_prompt': return t('提示词');
+    case 'wiki_api': return 'Wiki API';
+    default: return tool ?? '';
+  }
+}
+
+function Activity({ entries, filter, onFilter, hasOlder, loadOlder, loadingOlder }: {
+  entries: Entry[]; filter: string; onFilter: (filter: string) => void; hasOlder: boolean; loadOlder: () => Promise<void>; loadingOlder: boolean;
+}) {
+  const records = filter === 'failed' ? entries.filter(entry => entry.state === 'failed' || entry.state === 'interrupted') : entries;
+  return <VStack gap={3} className="min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-4">
+    <SegmentedControl label={t('操作记录')} value={filter} onChange={onFilter} layout="fill" size="sm">
+      <SegmentedControlItem value="all" label={t('全部')} />
+      <SegmentedControlItem value="failed" label={t('异常')} />
+    </SegmentedControl>
+    {records.length ? <List hasDividers aria-label={t('操作记录')}>
+      {records.map(entry => (
+        <ListItem key={entry.sequence} align="first-line"
+          startContent={<StatusDot variant={stateColor(entry.state)} label={stateLabel(entry.state)} aria-hidden />}
+          label={<Text weight="semibold">{entry.kind === 'tool' ? toolLabel(entry.tool) : entry.kind === 'process' ? 'Hermes' : sourceLabel(entry.source)}</Text>}
+          description={<VStack gap={0.5}>
+            <Text type="supporting" color="secondary">{entry.kind === 'tool' && `${sourceLabel(entry.source)} · `}{entry.kind === 'reply' ? t('已完成') : stateLabel(entry.state)}{entry.statusCode ? ` · ${entry.statusCode}` : ''}</Text>
+            {(entry.target || entry.text) && <Text type="supporting" color="secondary" maxLines={2} wordBreak="break-all">{entry.target || entry.text}</Text>}
+          </VStack>}
+          endContent={<Timestamp value={entry.at} format="time" />}
+        />
+      ))}
+    </List> : <EmptyState title={t('暂无活动')} isCompact />}
+    {hasOlder && <Center><Button label={t('读取更早记录')} variant="ghost" size="sm" isLoading={loadingOlder} onClick={() => void loadOlder()} /></Center>}
+  </VStack>;
 }

@@ -81,7 +81,7 @@ export default function ContentPage() {
   );
 
   return (
-    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0">
+    <div className="flex min-h-0 flex-1">
       {treeOpen && (
         <aside className="relative hidden shrink-0 flex-col border-e border-separator bg-surface md:flex" style={{ width: treePane.width }}>
           {panel}

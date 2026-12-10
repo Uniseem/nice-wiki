@@ -44,6 +44,11 @@
     overflow-y: scroll;
     scrollbar-gutter: stable;
   }
+  /* 后台各滚动区由 AppShell 布局管理，窗口边缘留给内容。 */
+  html:has(.nw-admin-shell) {
+    overflow: hidden;
+    scrollbar-gutter: auto;
+  }
   body {
     font-family: var(--font-sans);
   }

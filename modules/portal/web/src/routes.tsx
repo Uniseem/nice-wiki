@@ -30,7 +30,7 @@ const ui: Record<string, Omit<Page, 'key' | 'path' | 'label' | 'permissions' | '
   appearance: { section: t('站点'), icon: Palette, component: lazy(() => import('@modules/site-config/web/src/Appearance')) },
   localization: { section: t('站点'), icon: Globe, component: lazy(() => import('@modules/localization/web/src')) },
   models: { section: 'AI', icon: PlugConnection, component: lazy(() => import('@modules/model-gateway/web/src')) },
-  hermes: { section: 'AI', icon: FaceRobot, component: lazy(() => import('./HermesConsole')) },
+  hermes: { section: 'AI', icon: FaceRobot, component: lazy(() => import('./HermesConsole')), bleed: true },
   qa: { section: 'AI', icon: Comments, component: lazy(() => import('@modules/qa/web/src')) },
   accounts: { section: t('系统'), icon: Persons, component: lazy(() => import('@modules/identity/web/src')) },
   analytics: { section: t('系统'), icon: ChartColumn, component: lazy(() => import('@modules/analytics/web/src')) },

@@ -1,0 +1,31 @@
+{
+  "name": "wiki-admin",
+  "like": "neutral",
+  "mode": "both",
+  "settings": [
+    {
+      "thing": "neutral",
+      "value": "#64748b",
+      "source": "dial"
+    },
+    {
+      "thing": "accent",
+      "value": "#355ad8",
+      "source": "dial"
+    },
+    {
+      "thing": "spacing",
+      "value": "roomy",
+      "source": "dial"
+    },
+    {
+      "thing": "background-color",
+      "value": "var(--color-accent-muted)",
+      "source": "property",
+      "on": "side-nav-item",
+      "state": "selected"
+    }
+  ],
+  "lifted": [],
+  "palette": "3b03538d8b4df5af4f1e93488034bb6fb5457c805d0089f09b4da4eb3edaceb2"
+}

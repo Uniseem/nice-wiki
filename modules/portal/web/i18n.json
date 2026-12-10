@@ -15,6 +15,22 @@
   "id": "AI & perlindungan penyalahgunaan",
   "ar": "الذكاء الاصطناعي والحماية من إساءة الاستخدام"
  },
+ "Enter 发送 · Shift+Enter 换行": {
+  "zh-Hant": "Enter 傳送 · Shift+Enter 換行",
+  "en": "Enter to send · Shift+Enter for a new line",
+  "ja": "Enter で送信 · Shift+Enter で改行",
+  "ko": "Enter로 보내기 · Shift+Enter로 줄 바꿈",
+  "fr": "Entrée pour envoyer · Maj+Entrée pour un retour à la ligne",
+  "de": "Enter zum Senden · Umschalt+Enter für einen Zeilenumbruch",
+  "es": "Enter para enviar · Mayús+Enter para un salto de línea",
+  "pt": "Enter para enviar · Shift+Enter para nova linha",
+  "ru": "Enter — отправить · Shift+Enter — новая строка",
+  "it": "Invio per inviare · Maiusc+Invio per andare a capo",
+  "vi": "Enter để gửi · Shift+Enter để xuống dòng",
+  "th": "Enter เพื่อส่ง · Shift+Enter เพื่อขึ้นบรรทัดใหม่",
+  "id": "Enter untuk mengirim · Shift+Enter untuk baris baru",
+  "ar": "Enter للإرسال · Shift+Enter لسطر جديد"
+ },
  "Hermes": {
   "zh-Hant": "Hermes",
   "en": "Hermes",
@@ -94,6 +110,22 @@
   "th": "{0} (เข้าสู่ระบบเมื่อ {1}) จะต้องเข้าสู่ระบบอีกครั้ง",
   "id": "{0} (masuk pada {1}) perlu masuk lagi.",
   "ar": "سيحتاج {0} (سجّل الدخول في {1}) إلى تسجيل الدخول مرة أخرى."
+ },
+ "与 Hermes 对话": {
+  "zh-Hant": "與 Hermes 對話",
+  "en": "Chat with Hermes",
+  "ja": "Hermes とチャット",
+  "ko": "Hermes와 대화",
+  "fr": "Discuter avec Hermes",
+  "de": "Mit Hermes chatten",
+  "es": "Hablar con Hermes",
+  "pt": "Conversar com Hermes",
+  "ru": "Чат с Hermes",
+  "it": "Parla con Hermes",
+  "vi": "Trò chuyện với Hermes",
+  "th": "คุยกับ Hermes",
+  "id": "Obrolan dengan Hermes",
+  "ar": "محادثة Hermes"
  },
  "两次输入的口令不一致": {
   "zh-Hant": "兩次輸入的密碼不一致",
@@ -206,22 +238,6 @@
   "th": "หยุดรอบที่กำลังทำงาน งานในคิวและบทสนทนาที่บันทึกไว้ยังอยู่",
   "id": "Menghentikan giliran aktif. Antrean dan percakapan yang tersimpan tetap tersedia.",
   "ar": "تتوقف الجولة النشطة. تبقى المهام في الانتظار والمحادثات المحفوظة."
- },
- "你": {
-  "zh-Hant": "你",
-  "en": "You",
-  "ja": "あなた",
-  "ko": "나",
-  "fr": "Vous",
-  "de": "Sie",
-  "es": "Tú",
-  "pt": "Você",
-  "ru": "Вы",
-  "it": "Tu",
-  "vi": "Bạn",
-  "th": "คุณ",
-  "id": "Anda",
-  "ar": "أنت"
  },
  "使用 --hermes-config 启用 Hermes。": {
   "zh-Hant": "使用 --hermes-config 啟用 Hermes。",
@@ -447,6 +463,38 @@
   "id": "Izin fitur",
   "ar": "صلاحيات الميزات"
  },
+ "加载中…": {
+  "zh-Hant": "載入中…",
+  "en": "Loading…",
+  "ja": "読み込み中…",
+  "ko": "불러오는 중…",
+  "fr": "Chargement…",
+  "de": "Wird geladen…",
+  "es": "Cargando…",
+  "pt": "Carregando…",
+  "ru": "Загрузка…",
+  "it": "Caricamento…",
+  "vi": "Đang tải…",
+  "th": "กำลังโหลด…",
+  "id": "Memuat…",
+  "ar": "جارٍ التحميل…"
+ },
+ "加载失败": {
+  "zh-Hant": "載入失敗",
+  "en": "Failed to load",
+  "ja": "読み込みに失敗しました",
+  "ko": "불러오지 못했습니다",
+  "fr": "Échec du chargement",
+  "de": "Laden fehlgeschlagen",
+  "es": "Error al cargar",
+  "pt": "Falha ao carregar",
+  "ru": "Не удалось загрузить",
+  "it": "Caricamento non riuscito",
+  "vi": "Tải không thành công",
+  "th": "โหลดไม่สำเร็จ",
+  "id": "Gagal memuat",
+  "ar": "تعذّر التحميل"
+ },
  "发布与删除": {
   "zh-Hant": "發布與刪除",
   "en": "Publish & delete",
@@ -478,6 +526,22 @@
   "th": "ส่ง",
   "id": "Kirim",
   "ar": "إرسال"
+ },
+ "取消": {
+  "zh-Hant": "取消",
+  "en": "Cancel",
+  "ja": "キャンセル",
+  "ko": "취소",
+  "fr": "Annuler",
+  "de": "Abbrechen",
+  "es": "Cancelar",
+  "pt": "Cancelar",
+  "ru": "Отмена",
+  "it": "Annulla",
+  "vi": "Hủy",
+  "th": "ยกเลิก",
+  "id": "Batal",
+  "ar": "إلغاء"
  },
  "口令": {
   "zh-Hant": "密碼",
@@ -623,6 +687,22 @@
   "id": "Cadangan & pemulihan",
   "ar": "النسخ الاحتياطي والاستعادة"
  },
+ "复制回复": {
+  "zh-Hant": "複製回覆",
+  "en": "Copy reply",
+  "ja": "返信をコピー",
+  "ko": "답변 복사",
+  "fr": "Copier la réponse",
+  "de": "Antwort kopieren",
+  "es": "Copiar respuesta",
+  "pt": "Copiar resposta",
+  "ru": "Копировать ответ",
+  "it": "Copia risposta",
+  "vi": "Sao chép phản hồi",
+  "th": "คัดลอกคำตอบ",
+  "id": "Salin balasan",
+  "ar": "نسخ الرد"
+ },
  "外观": {
   "zh-Hant": "外觀",
   "en": "Appearance",
@@ -654,22 +734,6 @@
   "th": "หลายภาษา",
   "id": "Bahasa",
   "ar": "اللغات"
- },
- "如果反复出现，请刷新浏览器；仍无法使用时把错误信息发给管理员。": {
-  "zh-Hant": "如果反覆出現，請重新整理瀏覽器；仍無法使用時請將錯誤訊息傳給管理員。",
-  "en": "If this keeps happening, refresh the browser. If it still doesn't work, send the error message to your administrator.",
-  "ja": "繰り返し発生する場合はブラウザを再読み込みしてください。それでも使えない場合はエラーメッセージを管理者に送ってください。",
-  "ko": "계속 발생하면 브라우저를 새로고침하세요. 그래도 안 되면 오류 메시지를 관리자에게 보내세요.",
-  "fr": "Si cela se reproduit, actualisez le navigateur. Si le problème persiste, envoyez le message d'erreur à votre administrateur.",
-  "de": "Wenn das wiederholt auftritt, laden Sie den Browser neu. Funktioniert es weiterhin nicht, senden Sie die Fehlermeldung an Ihren Administrator.",
-  "es": "Si sigue ocurriendo, actualiza el navegador. Si aún no funciona, envía el mensaje de error al administrador.",
-  "pt": "Se continuar acontecendo, atualize o navegador. Se ainda não funcionar, envie a mensagem de erro ao administrador.",
-  "ru": "Если ошибка повторяется, обновите страницу. Если не помогло, отправьте текст ошибки администратору.",
-  "it": "Se si ripete, aggiorna il browser. Se ancora non funziona, invia il messaggio di errore all'amministratore.",
-  "vi": "Nếu lỗi lặp lại, hãy làm mới trình duyệt. Nếu vẫn không dùng được, gửi thông báo lỗi cho quản trị viên.",
-  "th": "หากเกิดซ้ำ ให้รีเฟรชเบราว์เซอร์ หากยังใช้ไม่ได้ ให้ส่งข้อความแสดงข้อผิดพลาดให้ผู้ดูแลระบบ",
-  "id": "Jika terus terjadi, muat ulang browser. Jika masih tidak bisa, kirim pesan galat ke administrator.",
-  "ar": "إذا تكرر ذلك فحدّث المتصفح، وإن استمرت المشكلة فأرسل رسالة الخطأ إلى المسؤول."
  },
  "子账号": {
   "zh-Hant": "子帳號",
@@ -751,6 +815,22 @@
   "id": "Terputus",
   "ar": "متوقف"
  },
+ "已复制": {
+  "zh-Hant": "已複製",
+  "en": "Copied",
+  "ja": "コピーしました",
+  "ko": "복사됨",
+  "fr": "Copié",
+  "de": "Kopiert",
+  "es": "Copiado",
+  "pt": "Copiado",
+  "ru": "Скопировано",
+  "it": "Copiato",
+  "vi": "Đã sao chép",
+  "th": "คัดลอกแล้ว",
+  "id": "Disalin",
+  "ar": "تم النسخ"
+ },
  "已完成": {
   "zh-Hant": "已完成",
   "en": "Completed",
@@ -798,6 +878,22 @@
   "th": "ออกจากระบบอุปกรณ์แล้ว",
   "id": "Perangkat telah dikeluarkan",
   "ar": "تم تسجيل خروج الجهاز"
+ },
+ "异常": {
+  "zh-Hant": "異常",
+  "en": "Issues",
+  "ja": "異常",
+  "ko": "오류",
+  "fr": "Incidents",
+  "de": "Fehler",
+  "es": "Incidencias",
+  "pt": "Incidentes",
+  "ru": "Ошибки",
+  "it": "Anomalie",
+  "vi": "Sự cố",
+  "th": "ข้อผิดพลาด",
+  "id": "Masalah",
+  "ar": "الأخطاء"
  },
  "强制重启 Hermes": {
   "zh-Hant": "強制重新啟動 Hermes",
@@ -927,6 +1023,22 @@
   "id": "Dalam antrean",
   "ar": "في الانتظار"
  },
+ "提示词": {
+  "zh-Hant": "提示詞",
+  "en": "Prompt",
+  "ja": "プロンプト",
+  "ko": "프롬프트",
+  "fr": "Prompt",
+  "de": "Prompt",
+  "es": "Instrucciones",
+  "pt": "Instruções",
+  "ru": "Промпт",
+  "it": "Prompt",
+  "vi": "Lời nhắc",
+  "th": "พรอมต์",
+  "id": "Prompt",
+  "ar": "التعليمات"
+ },
  "操作": {
   "zh-Hant": "操作",
   "en": "Actions",
@@ -942,6 +1054,22 @@
   "th": "การดำเนินการ",
   "id": "Tindakan",
   "ar": "الإجراءات"
+ },
+ "操作记录": {
+  "zh-Hant": "操作記錄",
+  "en": "Activity",
+  "ja": "操作履歴",
+  "ko": "작업 기록",
+  "fr": "Activité",
+  "de": "Aktivität",
+  "es": "Actividad",
+  "pt": "Atividade",
+  "ru": "Действия",
+  "it": "Attività",
+  "vi": "Hoạt động",
+  "th": "บันทึกกิจกรรม",
+  "id": "Aktivitas",
+  "ar": "سجل النشاط"
  },
  "收起侧栏": {
   "zh-Hant": "收合側欄",
@@ -1071,6 +1199,22 @@
   "id": "Belum ada aktivitas",
   "ar": "لا يوجد نشاط بعد"
  },
+ "更多操作": {
+  "zh-Hant": "更多操作",
+  "en": "More actions",
+  "ja": "その他の操作",
+  "ko": "더 많은 작업",
+  "fr": "Plus d'actions",
+  "de": "Weitere Aktionen",
+  "es": "Más acciones",
+  "pt": "Mais ações",
+  "ru": "Другие действия",
+  "it": "Altre azioni",
+  "vi": "Thao tác khác",
+  "th": "การดำเนินการเพิ่มเติม",
+  "id": "Tindakan lain",
+  "ar": "إجراءات أخرى"
+ },
  "更换": {
   "zh-Hant": "更換",
   "en": "Change",
@@ -1086,6 +1230,38 @@
   "th": "เปลี่ยน",
   "id": "Ubah",
   "ar": "تغيير"
+ },
+ "更新故障邮件": {
+  "zh-Hant": "更新故障郵件",
+  "en": "Update incident",
+  "ja": "障害通知を更新",
+  "ko": "장애 메일 업데이트",
+  "fr": "Mettre à jour l’incident",
+  "de": "Störung aktualisieren",
+  "es": "Actualizar incidencia",
+  "pt": "Atualizar incidente",
+  "ru": "Обновить инцидент",
+  "it": "Aggiorna incidente",
+  "vi": "Cập nhật sự cố",
+  "th": "อัปเดตเหตุขัดข้อง",
+  "id": "Perbarui insiden",
+  "ar": "تحديث الحادثة"
+ },
+ "最多输入 {0} 个字符": {
+  "zh-Hant": "最多輸入 {0} 個字元",
+  "en": "Enter up to {0} characters",
+  "ja": "最大 {0} 文字まで入力できます",
+  "ko": "최대 {0}자까지 입력 가능",
+  "fr": "Saisissez au maximum {0} caractères",
+  "de": "Maximal {0} Zeichen eingeben",
+  "es": "Introduce hasta {0} caracteres",
+  "pt": "Insira até {0} caracteres",
+  "ru": "Введите не более {0} символов",
+  "it": "Inserisci al massimo {0} caratteri",
+  "vi": "Nhập tối đa {0} ký tự",
+  "th": "ป้อนได้สูงสุด {0} อักขระ",
+  "id": "Masukkan hingga {0} karakter",
+  "ar": "أدخل ما يصل إلى {0} حرفًا"
  },
  "最近发布": {
   "zh-Hant": "最近發布",
@@ -1150,6 +1326,22 @@
   "th": "อุปกรณ์ที่ไม่รู้จัก",
   "id": "Perangkat tidak dikenal",
   "ar": "جهاز غير معروف"
+ },
+ "查看故障信箱": {
+  "zh-Hant": "查看故障信箱",
+  "en": "Browse incident inbox",
+  "ja": "障害通知ボックスを表示",
+  "ko": "장애 메일함 보기",
+  "fr": "Consulter la boîte des incidents",
+  "de": "Störungspostfach ansehen",
+  "es": "Ver buzón de incidencias",
+  "pt": "Ver caixa de incidentes",
+  "ru": "Просмотреть входящие инциденты",
+  "it": "Visualizza la posta degli incidenti",
+  "vi": "Xem hộp thư sự cố",
+  "th": "ดูข้อความเหตุขัดข้อง",
+  "id": "Lihat kotak masuk insiden",
+  "ar": "عرض صندوق الحوادث"
  },
  "查看站点": {
   "zh-Hant": "查看網站",
@@ -1663,6 +1855,22 @@
   "id": "Statistik",
   "ar": "الإحصاءات"
  },
+ "询问维护进度，或交办站内任务。": {
+  "zh-Hant": "詢問維護進度，或交辦站內任務。",
+  "en": "Ask about maintenance progress or assign a task on this wiki.",
+  "ja": "メンテナンスの進捗を確認したり、Wiki の作業を依頼したりできます。",
+  "ko": "유지 관리 진행 상황을 묻거나 위키 작업을 맡기세요.",
+  "fr": "Demandez où en est la maintenance ou confiez une tâche sur ce wiki.",
+  "de": "Fragen Sie nach dem Wartungsstand oder erteilen Sie eine Aufgabe für dieses Wiki.",
+  "es": "Pregunta por el mantenimiento o asigna una tarea en este wiki.",
+  "pt": "Pergunte sobre a manutenção ou atribua uma tarefa neste wiki.",
+  "ru": "Узнайте о ходе обслуживания или поручите задачу в этой вики.",
+  "it": "Chiedi a che punto è la manutenzione o assegna un compito in questa wiki.",
+  "vi": "Hỏi tiến độ bảo trì hoặc giao việc trong wiki này.",
+  "th": "สอบถามความคืบหน้าการบำรุงรักษาหรือมอบหมายงานในวิกินี้",
+  "id": "Tanyakan progres pemeliharaan atau berikan tugas di wiki ini.",
+  "ar": "اسأل عن تقدم الصيانة أو كلّف بمهمة في هذا الويكي."
+ },
  "请先修改初始口令": {
   "zh-Hant": "請先修改初始密碼",
   "en": "Change your initial password first",
@@ -1694,6 +1902,22 @@
   "th": "โปรดเปลี่ยนรหัสผ่านเริ่มต้นในหน้าโปรไฟล์ก่อน",
   "id": "Ubah kata sandi awal di Profil terlebih dahulu.",
   "ar": "يُرجى تغيير كلمة المرور الأولية في الملف الشخصي أولًا."
+ },
+ "读取故障邮件": {
+  "zh-Hant": "讀取故障郵件",
+  "en": "Read incident",
+  "ja": "障害通知を読む",
+  "ko": "장애 메일 읽기",
+  "fr": "Lire l’incident",
+  "de": "Störung lesen",
+  "es": "Leer incidencia",
+  "pt": "Ler incidente",
+  "ru": "Прочитать инцидент",
+  "it": "Leggi incidente",
+  "vi": "Đọc thư sự cố",
+  "th": "อ่านข้อความเหตุขัดข้อง",
+  "id": "Baca insiden",
+  "ar": "قراءة الحادثة"
  },
  "读取更早记录": {
   "zh-Hant": "讀取更早記錄",

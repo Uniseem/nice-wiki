@@ -1,11 +1,10 @@
 import './styles.css';
 import { Theme } from '@astryxdesign/core/theme';
 import { InternationalizationProvider } from '@astryxdesign/core/i18n';
-import { useTheme } from '@heroui/react';
 import { themes, defaultThemeSlug } from '../../../../astryx-themes';
 import { adminLanguage, loadAdminLanguage } from '@ui/i18n';
 import { installExternalLinks } from '@ui/links';
-import { StrictMode, type ReactNode } from 'react';
+import { StrictMode, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 installExternalLinks();
@@ -25,9 +24,19 @@ const astryxLocales: Record<string, () => Promise<{ default: Record<string, stri
   ar: () => import('@astryxdesign/core/locales/ar-SA.generated.js'),
 };
 
+function observeTheme(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributeFilter: ['class'] });
+  return () => observer.disconnect();
+}
+
+function readTheme() {
+  return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+}
+
 function AdminTheme({ children }: { children: ReactNode }) {
-  const { resolvedTheme } = useTheme();
-  return <Theme theme={themes[defaultThemeSlug]} mode={resolvedTheme === 'dark' ? 'dark' : 'light'}>{children}</Theme>;
+  const mode = useSyncExternalStore(observeTheme, readTheme);
+  return <Theme theme={themes[defaultThemeSlug]} mode={mode}>{children}</Theme>;
 }
 
 // 先载入界面语言的译文，再加载后台：各模块里预先算好的文字和格式器都要用到它。
