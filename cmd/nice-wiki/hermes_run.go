@@ -89,9 +89,10 @@ func prepareHermes(root string) (string, error) {
 }
 
 type hermesEvent struct {
-	Kind string `json:"kind"`
-	ID   string `json:"id,omitempty"`
-	OK   bool   `json:"ok,omitempty"`
+	Kind    string                       `json:"kind"`
+	ID      string                       `json:"id,omitempty"`
+	OK      bool                         `json:"ok,omitempty"`
+	Visitor []maintenance.VisitorSummary `json:"visitor,omitempty"`
 }
 
 // superviseHermes 持有唯一子进程。信箱在 Wiki 进程持久化，进程退出后仍可重新领取。
@@ -132,6 +133,7 @@ func superviseHermes(ctx context.Context, settings settings, config hermesSettin
 func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDirectory, home string) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
+	defer bridge.setRun(maintenance.Scope{}, "")
 	command, err := hermesCommand(ctx, runtimeDirectory, home, address)
 	if err != nil {
 		return err
@@ -189,6 +191,8 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 	var scope maintenance.Scope
 	var scopeChecked time.Time
 	var runID string
+	var visitorRun bool
+	var visitorChecked time.Time
 	var through, steered int64
 	var runStarted, lastSteer time.Time
 	for {
@@ -200,17 +204,27 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 				return errors.New("Hermes 回执通道已关闭")
 			}
 			if event.Kind == "done" && event.ID == runID {
-				delay := 15 * time.Second
-				if !event.OK {
-					delay = time.Minute
-				}
-				if err := bridge.store.Yield(ctx, scope, through, delay); err != nil {
-					return errors.New("归还本批待办失败")
+				if !visitorRun {
+					delay := 15 * time.Second
+					if !event.OK {
+						delay = time.Minute
+					}
+					if err := bridge.store.Yield(ctx, scope, through, delay); err != nil {
+						return errors.New("归还本批待办失败")
+					}
 				}
 				runID = ""
+				visitorRun = false
+				bridge.setRun(scope, "")
 			}
 		case <-bridge.store.Wake():
 		case <-ticker.C:
+		}
+		if runID != "" && visitorRun {
+			if time.Since(runStarted) > 35*time.Second {
+				return errors.New("访客故障巡检超时")
+			}
+			continue
 		}
 		if runID != "" && time.Since(runStarted) > 5*time.Minute {
 			_ = bridge.store.Yield(ctx, scope, through, time.Minute)
@@ -224,7 +238,6 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 			} else {
 				scope = value
 			}
-			bridge.setScope(scope)
 		}
 		if scope.SiteID == "" {
 			continue
@@ -234,6 +247,22 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 			return errors.New("读取待办信箱失败")
 		}
 		if pending == 0 {
+			if runID == "" && time.Since(visitorChecked) > 10*time.Second {
+				visitorChecked = time.Now()
+				review, err := bridge.store.ClaimVisitorReview(ctx, scope)
+				if err != nil {
+					return errors.New("读取访客故障摘要失败")
+				}
+				if len(review) != 0 {
+					visitorRun = true
+					runID = platform.NewIdentifier()
+					runStarted = time.Now()
+					bridge.setRun(scope, "visitor")
+					if wire.Encode(hermesEvent{Kind: "start", ID: runID, Visitor: review}) != nil {
+						return errors.New("发送访客故障巡检失败")
+					}
+				}
+			}
 			continue
 		}
 		if runID == "" {
@@ -241,11 +270,19 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 			through, steered = pending, pending
 			runStarted = time.Now()
 			lastSteer = runStarted
+			bridge.setRun(scope, "business")
 			if wire.Encode(hermesEvent{Kind: "start", ID: runID}) != nil {
 				return errors.New("发送维护任务失败")
 			}
-		} else if pending > steered && time.Since(lastSteer) > 2*time.Second {
+		} else if pending > steered && time.Since(lastSteer) > 5*time.Second {
+			newGroup, err := bridge.store.HasNewGroup(ctx, scope, steered)
+			if err != nil {
+				return errors.New("读取新增故障组失败")
+			}
 			steered = pending
+			if !newGroup {
+				continue
+			}
 			lastSteer = time.Now()
 			if wire.Encode(hermesEvent{Kind: "steer", ID: runID}) != nil {
 				return errors.New("发送新邮件提醒失败")

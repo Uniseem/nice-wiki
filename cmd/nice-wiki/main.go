@@ -125,6 +125,13 @@ func start(args []string) int {
 	}
 	defer mailbox.Close()
 	defer maintenance.Install(store)()
+	counting, stopCounting := context.WithCancel(context.WithoutCancel(ctx))
+	countsDone := make(chan struct{})
+	go func() {
+		defer close(countsDone)
+		store.FlushVisitorLoop(counting)
+	}()
+	defer func() { stopCounting(); <-countsDone }()
 	if settings.hermesConfig != "" {
 		config, err := validateMaintenance(settings)
 		if err != nil {

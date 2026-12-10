@@ -20,8 +20,7 @@ type BuildTranslationPromptInput struct {
 }
 
 type translationCorrection struct {
-	Reason    string `json:"reason"`
-	Candidate string `json:"candidate,omitempty"`
+	Reason string `json:"reason"`
 }
 type BuildTranslationPromptResult struct {
 	Messages []platform.GatewayMessage `json:"messages"`

@@ -279,8 +279,13 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 		validate(validatedScope).ServeHTTP(recorder, r.WithContext(ctx))
 		audit.Record(config.Self, op, r.Method, id, params, recorder.status)
 		if recorder.status >= http.StatusInternalServerError && op.Actor.SiteID != "" {
-			maintenance.Report(op, maintenance.Fault{Module: config.Self, Operation: id,
-				Code: http.StatusText(recorder.status), Summary: "站点接口执行失败"})
+			fault := maintenance.Fault{Module: config.Self, Operation: id,
+				Code: http.StatusText(recorder.status), Summary: "站点接口执行失败"}
+			if permission == "anonymous" {
+				maintenance.ReportVisitor(op, fault)
+			} else {
+				maintenance.Report(op, fault)
+			}
 		}
 	}), nil
 }

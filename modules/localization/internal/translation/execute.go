@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,7 +61,12 @@ func ExecuteTranslation(ctx context.Context, op OperationContext, translationID 
 		details := map[string]any{"document": publication, "targetLanguage": target, "translationId": translationID}
 		var invalid *translationValidationError
 		if errors.As(err, &invalid) {
-			details["units"] = invalid.Units
+			ids := slices.Sorted(maps.Keys(invalid.Units))
+			samples := make(map[string]translationCorrection)
+			for _, id := range ids[:min(3, len(ids))] {
+				samples[id] = invalid.Units[id]
+			}
+			details["invalidUnitCount"], details["units"] = len(ids), samples
 		}
 		fault.Details, _ = json.Marshal(details)
 		maintenance.Report(op, fault)
@@ -384,14 +391,19 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 		return invalid()
 	}
 	answers := make(map[string]string, len(reply.Units))
+	duplicates := make(map[string]bool)
 	for _, item := range reply.Units {
 		if _, exists := answers[item.UnitID]; exists {
-			issues[item.UnitID] = translationCorrection{Reason: "同一 unitId 返回多条译文"}
+			duplicates[item.UnitID] = true
 		}
 		answers[item.UnitID] = item.TargetText
 	}
 	var done []gen.TranslationUnit
 	for _, unit := range batch {
+		if duplicates[unit.UnitId] {
+			issues[unit.UnitId] = translationCorrection{Reason: "同一 unitId 返回多条译文"}
+			continue
+		}
 		text, found := answers[unit.UnitId]
 		if !found {
 			issues[unit.UnitId] = translationCorrection{Reason: "缺少该单元的译文"}
@@ -400,7 +412,7 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 		template, hasTemplate := templates[unit.UnitId]
 		if err := validateTranslatedTemplate(template, *unit.SourceText, text); err != nil {
 			problem := maintenance.FromError("localization", "validate-markdown", unit.UnitId, err)
-			issues[unit.UnitId] = translationCorrection{Reason: problem.Summary, Candidate: candidateExcerpt(text)}
+			issues[unit.UnitId] = translationCorrection{Reason: problem.Summary}
 			continue
 		}
 		checked, err := ValidateTranslationOutput(ctx, op, ValidateTranslationOutputInput{SourceUnits: []gen.TranslationUnit{unit}, TranslatedUnits: []gen.TranslationUnit{{UnitId: unit.UnitId, TargetText: text}}, SourceLanguage: source.SourceLanguage})
@@ -411,7 +423,7 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 				done = append(done, unit)
 				continue
 			}
-			issues[unit.UnitId] = translationCorrection{Reason: "译文可见文本或固定值与单元要求不符", Candidate: candidateExcerpt(text)}
+			issues[unit.UnitId] = translationCorrection{Reason: "译文可见文本或固定值与单元要求不符"}
 			continue
 		}
 		done = append(done, checked.Units...)
@@ -423,11 +435,6 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 		return invalid()
 	}
 	return done, nil
-}
-
-func candidateExcerpt(text string) string {
-	value := []rune(text)
-	return string(value[:min(len(value), 400)])
 }
 
 func validateTranslatedTemplate(template UnitTemplate, source, target string) error {

@@ -216,15 +216,17 @@ type wikiRoute struct {
 }
 
 type hermesBridge struct {
-	config  hermesSettings
-	store   *maintenance.Store
-	wiki    *wikiClient
-	token   string
-	client  *http.Client
-	routes  []wikiRoute
-	allowed []*regexp.Regexp
-	scopeMu sync.RWMutex
-	scope   maintenance.Scope
+	config      hermesSettings
+	store       *maintenance.Store
+	wiki        *wikiClient
+	token       string
+	client      *http.Client
+	routes      []wikiRoute
+	allowed     []*regexp.Regexp
+	scopeMu     sync.RWMutex
+	scope       maintenance.Scope
+	mode        string
+	visitorCall bool
 }
 
 func newHermesBridge(settings settings, config hermesSettings, store *maintenance.Store) *hermesBridge {
@@ -248,9 +250,11 @@ func newHermesBridge(settings settings, config hermesSettings, store *maintenanc
 	return b
 }
 
-func (b *hermesBridge) setScope(scope maintenance.Scope) {
+func (b *hermesBridge) setRun(scope maintenance.Scope, mode string) {
 	b.scopeMu.Lock()
 	b.scope = scope
+	b.mode = mode
+	b.visitorCall = mode == "visitor"
 	b.scopeMu.Unlock()
 }
 
@@ -273,10 +277,10 @@ func (b *hermesBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.scopeMu.RLock()
-	scope := b.scope
+	scope, mode := b.scope, b.mode
 	b.scopeMu.RUnlock()
-	if scope.SiteID == "" {
-		writeBridge(w, http.StatusServiceUnavailable, map[string]string{"error": "站点维护会话尚未就绪"})
+	if scope.SiteID == "" || mode != "business" {
+		writeBridge(w, http.StatusForbidden, map[string]string{"error": "当前维护轮次只读"})
 		return
 	}
 	result, err := b.tool(r.Context(), scope, strings.TrimPrefix(r.URL.Path, "/tools/"), r.Body)
@@ -302,23 +306,27 @@ func (b *hermesBridge) tool(ctx context.Context, scope maintenance.Scope, name s
 	switch name {
 	case "inbox_list":
 		var in struct {
-			After string
-			Limit int
+			After, Category        string
+			AfterSequence, Through int64
+			Limit                  int
 		}
 		if err := maintenance.Decode(reader, &in); err != nil {
 			return nil, err
+		}
+		if in.Category != "" {
+			return b.store.Headers(ctx, scope, in.Category, in.AfterSequence, in.Through, in.Limit)
 		}
 		return b.store.Groups(ctx, scope, in.After, in.Limit)
 	case "inbox_read":
 		var in struct {
-			Category       string
-			After, Through int64
-			Limit          int
+			Category                 string
+			After, Through, Sequence int64
+			Limit                    int
 		}
 		if err := maintenance.Decode(reader, &in); err != nil {
 			return nil, err
 		}
-		return b.store.Read(ctx, scope, in.Category, in.After, in.Through, in.Limit)
+		return b.store.Read(ctx, scope, in.Category, in.After, in.Through, in.Sequence, in.Limit)
 	case "inbox_update":
 		var in struct {
 			Category, Resolution string
@@ -451,9 +459,31 @@ func (b *hermesBridge) model(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	b.scopeMu.Lock()
+	mode := b.mode
+	visitorCall := b.visitorCall
+	if mode == "visitor" && visitorCall && len(tools) == 0 {
+		b.visitorCall = false
+	}
+	b.scopeMu.Unlock()
+	if mode == "" || (mode == "visitor" && (!visitorCall || len(tools) > 0)) {
+		writeBridge(w, http.StatusForbidden, map[string]string{"error": "当前轮次的模型调用权限受限"})
+		return
+	}
+	ctx := r.Context()
+	if mode == "visitor" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 18*time.Second)
+		defer cancel()
+		input["max_tokens"] = json.RawMessage("512")
+		delete(input, "max_completion_tokens")
+		delete(input, "tool_choice")
+		delete(input, "parallel_tool_calls")
+		delete(input, "tools")
+	}
 	input["model"], _ = json.Marshal(b.config.Model)
 	raw, _ := json.Marshal(input)
-	request, err := http.NewRequestWithContext(r.Context(), http.MethodPost, strings.TrimRight(b.config.BaseURL, "/")+"/chat/completions", bytes.NewReader(raw))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(b.config.BaseURL, "/")+"/chat/completions", bytes.NewReader(raw))
 	if err != nil {
 		writeBridge(w, http.StatusBadRequest, map[string]string{"error": "维护模型地址不合法"})
 		return

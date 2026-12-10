@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -31,8 +32,10 @@ type Fault struct {
 }
 
 type Store struct {
-	db   *sql.DB
-	wake chan struct{}
+	db        *sql.DB
+	wake      chan struct{}
+	visitorMu sync.Mutex
+	visitor   map[visitorKey]visitorCount
 }
 
 var installed atomic.Pointer[Store]
@@ -58,18 +61,64 @@ func NewStore(db *sql.DB) (*Store, error) {
 		CREATE TABLE IF NOT EXISTS active_prompts (
 			name TEXT PRIMARY KEY, version INTEGER NOT NULL, FOREIGN KEY(name,version) REFERENCES prompt_versions(name,version)
 		);
-
+		CREATE TABLE IF NOT EXISTS visitor_faults (
+			site_id TEXT NOT NULL, data_epoch TEXT NOT NULL, category TEXT NOT NULL,
+			total INTEGER NOT NULL, reviewed INTEGER NOT NULL DEFAULT 0,
+			first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+			PRIMARY KEY(site_id,data_epoch,category)
+		);
+		CREATE TABLE IF NOT EXISTS visitor_review_window (
+			site_id TEXT PRIMARY KEY, next_at INTEGER NOT NULL
+		);
 	`)
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, wake: make(chan struct{}, 1)}, nil
+	store := &Store{db: db, wake: make(chan struct{}, 1), visitor: make(map[visitorKey]visitorCount)}
+	return store, store.upgradeIncidents()
+}
+
+func (s *Store) upgradeIncidents() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var version int
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version >= 1 {
+		return err
+	}
+	const oldVisitor = `resolution='' AND (category GLOB 'qa/answer-turn/*' OR category GLOB 'qa/startTurn/*'
+		OR category GLOB 'qa/*Conversation/*' OR category GLOB 'qa/cancelTurn/*' OR category GLOB 'qa/searchDocuments/*')`
+	if _, err := tx.Exec(`INSERT INTO visitor_faults(site_id,data_epoch,category,total,first_seen,last_seen)
+		SELECT site_id,data_epoch,'qa-execution',COUNT(*),unixepoch(),unixepoch() FROM incidents WHERE ` + oldVisitor + `
+		GROUP BY site_id,data_epoch ON CONFLICT(site_id,data_epoch,category) DO UPDATE SET total=total+excluded.total,last_seen=excluded.last_seen`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM incidents WHERE ` + oldVisitor); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE incidents SET category=category||'/'||json_extract(fault,'$.details.document.documentId')
+		||'/'||json_extract(fault,'$.details.document.publishedRevisionId') WHERE resolution=''
+		AND (category GLOB 'localization/translate-document/*' OR category GLOB 'localization/schedule-translation/*')
+		AND category NOT GLOB 'localization/*/*/*/*'
+		AND json_extract(fault,'$.details.document.documentId')<>'' AND json_extract(fault,'$.details.document.publishedRevisionId')<>''`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("PRAGMA user_version=1"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Report 投递已执行的业务操作产生的故障。摘要使用平台已登记的安全文本。
 func Report(op platform.OperationContext, fault Fault) {
 	store := installed.Load()
 	if store == nil || op.DataEpoch == "" {
+		return
+	}
+	if IsVisitorWork(op) {
+		store.countVisitor(op, fault)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -120,6 +169,18 @@ func (s *Store) Record(ctx context.Context, op platform.OperationContext, fault 
 	fault.OperationID = op.OperationID
 	fault.OccurredAt = platform.Now()
 	category := fault.Module + "/" + fault.Operation + "/" + fault.Code
+	if fault.Module == "localization" && (fault.Operation == "translate-document" || fault.Operation == "schedule-translation") {
+		var detail struct {
+			Document struct {
+				ID       string `json:"documentId"`
+				Revision string `json:"publishedRevisionId"`
+			}
+		}
+		if json.Unmarshal(fault.Details, &detail) == nil &&
+			platform.ValidIdentifier(detail.Document.ID) && platform.ValidIdentifier(detail.Document.Revision) {
+			category += "/" + detail.Document.ID + "/" + detail.Document.Revision
+		}
+	}
 	identity := op.OperationID
 	if identity == "" {
 		identity = op.RequestID
@@ -149,12 +210,16 @@ type Scope struct {
 }
 
 type Group struct {
-	Category string `json:"category"`
-	Title    string `json:"title"`
-	Summary  string `json:"summary"`
-	Count    int    `json:"count"`
-	First    int64  `json:"first"`
-	Through  int64  `json:"through"`
+	Category            string `json:"category"`
+	Title               string `json:"title"`
+	Summary             string `json:"summary"`
+	Count               int    `json:"count"`
+	First               int64  `json:"first"`
+	Through             int64  `json:"through"`
+	LastSeen            string `json:"lastSeen"`
+	DocumentID          string `json:"documentId,omitempty"`
+	PublishedRevisionID string `json:"publishedRevisionId,omitempty"`
+	TargetLanguages     int    `json:"targetLanguages,omitempty"`
 }
 
 func (s *Store) Pending(ctx context.Context, scope Scope) (int64, error) {
@@ -164,10 +229,20 @@ func (s *Store) Pending(ctx context.Context, scope Scope) (int64, error) {
 	return value, err
 }
 
+func (s *Store) HasNewGroup(ctx context.Context, scope Scope, after int64) (bool, error) {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM incidents
+		WHERE site_id IN(?, 'system') AND data_epoch=? AND resolution='' AND due_at<=?
+		GROUP BY category HAVING MIN(sequence)>?)`, scope.SiteID, scope.DataEpoch, time.Now().Unix(), after).Scan(&found)
+	return found, err
+}
+
 // Groups 每类给一条标题与摘要，游标按分类名字稳定分页。
 func (s *Store) Groups(ctx context.Context, scope Scope, after string, limit int) ([]Group, error) {
 	result := []Group{}
-	rows, err := s.db.QueryContext(ctx, `SELECT category, json_extract(fault,'$.summary'), COUNT(*), MIN(sequence), MAX(sequence)
+	rows, err := s.db.QueryContext(ctx, `SELECT category, MIN(json_extract(fault,'$.summary')), COUNT(*), MIN(sequence), MAX(sequence),
+		COALESCE(MAX(json_extract(fault,'$.occurredAt')),''), COALESCE(MIN(json_extract(fault,'$.details.document.documentId')),''),
+		COALESCE(MIN(json_extract(fault,'$.details.document.publishedRevisionId')),''), COUNT(DISTINCT json_extract(fault,'$.details.targetLanguage'))
 		FROM incidents WHERE site_id IN(?, 'system') AND data_epoch=? AND resolution='' AND due_at<=? AND category>?
 		GROUP BY category ORDER BY category LIMIT ?`, scope.SiteID, scope.DataEpoch, time.Now().Unix(), after, pageSize(limit))
 	if err != nil {
@@ -176,20 +251,61 @@ func (s *Store) Groups(ctx context.Context, scope Scope, after string, limit int
 	defer rows.Close()
 	for rows.Next() {
 		var group Group
-		if err := rows.Scan(&group.Category, &group.Summary, &group.Count, &group.First, &group.Through); err != nil {
+		if err := rows.Scan(&group.Category, &group.Summary, &group.Count, &group.First, &group.Through,
+			&group.LastSeen, &group.DocumentID, &group.PublishedRevisionID, &group.TargetLanguages); err != nil {
 			return nil, err
 		}
 		group.Title = group.Category
+		if group.DocumentID != "" {
+			group.Title = "文档翻译故障 · " + group.DocumentID
+		}
 		result = append(result, group)
 	}
 	return result, rows.Err()
 }
 
-func (s *Store) Read(ctx context.Context, scope Scope, category string, after, through int64, limit int) ([]Fault, error) {
+type FaultHeader struct {
+	Sequence       int64  `json:"sequence"`
+	Summary        string `json:"summary"`
+	OccurredAt     string `json:"occurredAt"`
+	TargetLanguage string `json:"targetLanguage,omitempty"`
+}
+
+// Headers 分页读取一个故障组的邮件摘要。
+func (s *Store) Headers(ctx context.Context, scope Scope, category string, after, through int64, limit int) ([]FaultHeader, error) {
+	result := []FaultHeader{}
+	rows, err := s.db.QueryContext(ctx, `SELECT sequence,json_extract(fault,'$.summary'),
+		COALESCE(json_extract(fault,'$.occurredAt'),''),COALESCE(json_extract(fault,'$.details.targetLanguage'),'')
+		FROM incidents WHERE site_id IN(?, 'system') AND data_epoch=? AND category=? AND sequence>? AND sequence<=?
+		AND resolution='' AND due_at<=? ORDER BY sequence LIMIT ?`, scope.SiteID, scope.DataEpoch, category, after, through, time.Now().Unix(), pageSize(limit))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var header FaultHeader
+		if err := rows.Scan(&header.Sequence, &header.Summary, &header.OccurredAt, &header.TargetLanguage); err != nil {
+			return nil, err
+		}
+		result = append(result, header)
+	}
+	return result, rows.Err()
+}
+
+func (s *Store) Read(ctx context.Context, scope Scope, category string, after, through, sequence int64, limit int) ([]Fault, error) {
 	result := []Fault{}
+	if sequence > 0 {
+		if sequence > through {
+			return result, nil
+		}
+		after, through = sequence-1, sequence
+	}
+	if limit <= 0 {
+		limit = 3
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT sequence,fault FROM incidents WHERE site_id IN(?, 'system') AND data_epoch=? AND category=?
 		AND sequence>? AND sequence<=? AND resolution='' AND due_at<=? ORDER BY sequence LIMIT ?`,
-		scope.SiteID, scope.DataEpoch, category, after, through, time.Now().Unix(), pageSize(limit))
+		scope.SiteID, scope.DataEpoch, category, after, through, time.Now().Unix(), min(limit, 8))
 	if err != nil {
 		return nil, err
 	}
