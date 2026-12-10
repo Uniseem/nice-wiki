@@ -1131,7 +1131,8 @@
             "6 新credentialVersion=expectedVersion+1；每次新操作随机96bit nonce，AES-256-GCM以规范JSON {format:credential-aes256gcm-v1,providerId,credentialVersion}作完整AAD。只写nonce/ciphertext/dataEpoch，不解密或连接供应方。",
             "7 providers更新同时条件绑定providerId/version/credential_version/dataEpoch，provider.version递增；密文、active指针、provider.changed/v1最小元数据及完整脱敏原结果回执同事务提交。只成功的新配置事务替换过期键，失败回滚，Commit未知不自行重试。",
             "8 保留全部旧密文供既有派发引用；不因当前invocations为空推断可销毁。临时可变key/plaintext/HMAC规范编码字节清零，不承诺擦除immutable Go string或标准库内部副本。",
-            "PutCredential可首次写入或替换当前凭据，允许修复active材料缺失但保留真实版本CAS。fingerprint为域分离HMAC摘要与掩码；仅超过8个Unicode字符时显示末4位，短secret不完整回显。响应不含明文。"
+            "PutCredential可首次写入或替换当前凭据，允许修复active材料缺失但保留真实版本CAS。fingerprint为域分离HMAC摘要与掩码；仅超过8个Unicode字符时显示末4位，短secret不完整回显。响应不含明文。",
+            "append=true 时追加可轮询的密钥；其它写入替换最新密钥。密钥池至多保留 64 个独立条目。"
           ],
           "errors": [
             {
@@ -14465,6 +14466,94 @@
           "dependencies": [],
           "resources": [],
           "contract": "reference"
+        },
+        {
+          "id": "model-gateway.ReadConnectionProbe",
+          "name": "ReadConnectionProbe",
+          "signature": "func ReadConnectionProbe(ctx context.Context, op OperationContext, providerID string, invocationID string) (gen.ConnectionProbeSummary, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "Go取消与截止控制",
+              "constraints": "不可nil；与op.deadline取最早截止。"
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "可信执行元数据",
+              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
+            },
+            {
+              "name": "providerID",
+              "type": "string",
+              "description": "请求中指定的参数",
+              "constraints": "已通过入口 schema 验证。"
+            },
+            {
+              "name": "invocationID",
+              "type": "string",
+              "description": "请求中指定的参数",
+              "constraints": "已通过入口 schema 验证。"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "gen.ConnectionProbeSummary",
+              "description": "符合操作响应 schema 的结果",
+              "constraints": "仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。"
+            },
+            {
+              "name": "err",
+              "type": "error",
+              "description": "nil表示成功；非nil映射公共Problem与本函数错误集合",
+              "constraints": "只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。"
+            }
+          ],
+          "purpose": "读取指定连接测试",
+          "steps": [
+            "核对后台超管和当前代次。",
+            "从指定供应方的探测记录读取实际调用和响应时间。"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "httpStatus": 403,
+              "meaning": "需要后台超管会话。",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "httpStatus": 404,
+              "meaning": "指定记录不存在。",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "httpStatus": 409,
+              "meaning": "记录版本或代次已变化。",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "当前存储不可用。",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [],
+          "authorization": "权限 superadmin；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。",
+          "concurrency": {
+            "strategy": "一致性读取"
+          },
+          "idempotency": {
+            "required": false,
+            "scope": "只读"
+          },
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
         }
       ]
     },
@@ -24225,6 +24314,192 @@
       "kind": "handwritten",
       "purpose": "退役专用决策任务并把语言建议迁移到快速文本档",
       "functions": []
+    },
+    {
+      "path": "modules/model-gateway/internal/security/pool.go",
+      "kind": "handwritten",
+      "purpose": "后台超管查询密钥状态和启停轮询项。",
+      "functions": [
+        {
+          "id": "model-gateway.ListProviderCredentials",
+          "name": "ListProviderCredentials",
+          "signature": "func ListProviderCredentials(ctx context.Context, op OperationContext, providerID string) (gen.ListProviderCredentialsResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "Go取消与截止控制",
+              "constraints": "不可nil；与op.deadline取最早截止。"
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "可信执行元数据",
+              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
+            },
+            {
+              "name": "providerID",
+              "type": "string",
+              "description": "请求中指定的参数",
+              "constraints": "已通过入口 schema 验证。"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "gen.ListProviderCredentialsResult",
+              "description": "符合操作响应 schema 的结果",
+              "constraints": "仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。"
+            },
+            {
+              "name": "err",
+              "type": "error",
+              "description": "nil表示成功；非nil映射公共Problem与本函数错误集合",
+              "constraints": "只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。"
+            }
+          ],
+          "purpose": "列出供应方密钥",
+          "steps": [
+            "核对后台超管和当前代次。",
+            "按版本列出当前轮询池的名称、启用和材料状态。"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "httpStatus": 403,
+              "meaning": "需要后台超管会话。",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "httpStatus": 404,
+              "meaning": "指定记录不存在。",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "httpStatus": 409,
+              "meaning": "记录版本或代次已变化。",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "当前存储不可用。",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [],
+          "authorization": {
+            "permission": "superadmin",
+            "rule": "仅已通过公共入口即时授权的admin+superadmin；可信主密钥引用仅来自本域启动装配，不接受浏览器路径。"
+          },
+          "concurrency": {
+            "strategy": "一致性读取"
+          },
+          "idempotency": {
+            "required": false,
+            "scope": "只读"
+          },
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        },
+        {
+          "id": "model-gateway.SetProviderCredentialEnabled",
+          "name": "SetProviderCredentialEnabled",
+          "signature": "func SetProviderCredentialEnabled(ctx context.Context, op OperationContext, providerID string, credentialVersion int, input gen.SetProviderCredentialEnabledInput) (gen.ProviderCredentialStatus, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "Go取消与截止控制",
+              "constraints": "不可nil；与op.deadline取最早截止。"
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "可信执行元数据",
+              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
+            },
+            {
+              "name": "providerID",
+              "type": "string",
+              "description": "请求中指定的参数",
+              "constraints": "已通过入口 schema 验证。"
+            },
+            {
+              "name": "credentialVersion",
+              "type": "int",
+              "description": "请求中指定的参数",
+              "constraints": "已通过入口 schema 验证。"
+            },
+            {
+              "name": "input",
+              "type": "gen.SetProviderCredentialEnabledInput",
+              "description": "请求中指定的参数",
+              "constraints": "已通过入口 schema 验证。"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "gen.ProviderCredentialStatus",
+              "description": "符合操作响应 schema 的结果",
+              "constraints": "仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。"
+            },
+            {
+              "name": "err",
+              "type": "error",
+              "description": "nil表示成功；非nil映射公共Problem与本函数错误集合",
+              "constraints": "只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。"
+            }
+          ],
+          "purpose": "设置密钥启用状态",
+          "steps": [
+            "核对后台超管、代次和供应方版本。",
+            "在同事务更新密钥状态、供应方版本、事件和幂等回执。"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "httpStatus": 403,
+              "meaning": "需要后台超管会话。",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "httpStatus": 404,
+              "meaning": "指定记录不存在。",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "httpStatus": 409,
+              "meaning": "记录版本或代次已变化。",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "当前存储不可用。",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [
+            "同事务增加AES-GCM密文、推进供应方active指针/版本、平台provider.changed及脱敏原回执；保留旧密文，不调用模型、供应方或费用任务"
+          ],
+          "authorization": {
+            "permission": "superadmin",
+            "rule": "仅已通过公共入口即时授权的admin+superadmin；可信主密钥引用仅来自本域启动装配，不接受浏览器路径。"
+          },
+          "concurrency": "同一本域SQL事务严格epoch、7天HMAC回执、全部屏障、真实凭据与供应方双版本CAS、历史唯一性、密文、平台outbox和回执；主密钥文件在事务之前只读，不执行网络IO。",
+          "idempotency": "siteId+actorId+函数ID+key唯一，7天同代同HMAC返回完整原结果；摘要以同一部署主密钥域分离派生，异输入/异代或换主密钥导致摘要不匹配均CONFLICT；过期仅成功新事务替换。",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        }
+      ]
     }
   ],
   "jobHandlers": {

@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 250 个函数：约束 45 个，参考 205 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 253 个函数：约束 48 个，参考 205 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -594,6 +594,7 @@ func PutCredential(ctx context.Context, op OperationContext, input PutCredential
 7. providers更新同时条件绑定providerId/version/credential_version/dataEpoch，provider.version递增；密文、active指针、provider.changed/v1最小元数据及完整脱敏原结果回执同事务提交。只成功的新配置事务替换过期键，失败回滚，Commit未知不自行重试。
 8. 保留全部旧密文供既有派发引用；不因当前invocations为空推断可销毁。临时可变key/plaintext/HMAC规范编码字节清零，不承诺擦除immutable Go string或标准库内部副本。
 9. PutCredential可首次写入或替换当前凭据，允许修复active材料缺失但保留真实版本CAS。fingerprint为域分离HMAC摘要与掩码；仅超过8个Unicode字符时显示末4位，短secret不完整回显。响应不含明文。
+10. append=true 时追加可轮询的密钥；其它写入替换最新密钥。密钥池至多保留 64 个独立条目。
 
 **错误**
 
@@ -6583,6 +6584,50 @@ func FeeProbeLimit(policy gen.FeeBudgetPolicy) int
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
 - 依赖：无
 
+## model-gateway.ReadConnectionProbe
+
+- 级别：约束
+- 文件：`modules/model-gateway/internal/admin/probe.go`
+- 作用：读取指定连接测试
+
+```go
+func ReadConnectionProbe(ctx context.Context, op OperationContext, providerID string, invocationID string) (gen.ConnectionProbeSummary, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
+| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
+| `providerID` | `string` | 请求中指定的参数 | 已通过入口 schema 验证。 |
+| `invocationID` | `string` | 请求中指定的参数 | 已通过入口 schema 验证。 |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `gen.ConnectionProbeSummary` | 符合操作响应 schema 的结果 | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
+| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
+
+**步骤**
+
+1. 核对后台超管和当前代次。
+2. 从指定供应方的探测记录读取实际调用和响应时间。
+
+**错误**
+
+- `FORBIDDEN` / HTTP 403：（不可重试）
+- `NOT_FOUND` / HTTP 404：（不可重试）
+- `VERSION_MISMATCH` / HTTP 409：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+
+- 副作用：无
+- 授权：权限 superadmin；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
+- 并发：strategy：一致性读取
+- 幂等：required：False；scope：只读
+- 依赖：无
+
 ## model-gateway.CreateFallbackAttempt
 
 - 级别：参考
@@ -11174,3 +11219,91 @@ func DiscoverProviderModels(ctx context.Context, op OperationContext, input Disc
 - 幂等：只读
 - 依赖：无
 - 其他依赖说明：本域供应方与密钥表；内置 models.dev 快照
+
+## model-gateway.ListProviderCredentials
+
+- 级别：约束
+- 文件：`modules/model-gateway/internal/security/pool.go`
+- 作用：列出供应方密钥
+
+```go
+func ListProviderCredentials(ctx context.Context, op OperationContext, providerID string) (gen.ListProviderCredentialsResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
+| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
+| `providerID` | `string` | 请求中指定的参数 | 已通过入口 schema 验证。 |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `gen.ListProviderCredentialsResult` | 符合操作响应 schema 的结果 | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
+| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
+
+**步骤**
+
+1. 核对后台超管和当前代次。
+2. 按版本列出当前轮询池的名称、启用和材料状态。
+
+**错误**
+
+- `FORBIDDEN` / HTTP 403：（不可重试）
+- `NOT_FOUND` / HTTP 404：（不可重试）
+- `VERSION_MISMATCH` / HTTP 409：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+
+- 副作用：无
+- 授权：permission：superadmin；rule：仅已通过公共入口即时授权的admin+superadmin；可信主密钥引用仅来自本域启动装配，不接受浏览器路径。
+- 并发：strategy：一致性读取
+- 幂等：required：False；scope：只读
+- 依赖：无
+
+## model-gateway.SetProviderCredentialEnabled
+
+- 级别：约束
+- 文件：`modules/model-gateway/internal/security/pool.go`
+- 作用：设置密钥启用状态
+
+```go
+func SetProviderCredentialEnabled(ctx context.Context, op OperationContext, providerID string, credentialVersion int, input gen.SetProviderCredentialEnabledInput) (gen.ProviderCredentialStatus, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
+| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
+| `providerID` | `string` | 请求中指定的参数 | 已通过入口 schema 验证。 |
+| `credentialVersion` | `int` | 请求中指定的参数 | 已通过入口 schema 验证。 |
+| `input` | `gen.SetProviderCredentialEnabledInput` | 请求中指定的参数 | 已通过入口 schema 验证。 |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `gen.ProviderCredentialStatus` | 符合操作响应 schema 的结果 | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
+| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
+
+**步骤**
+
+1. 核对后台超管、代次和供应方版本。
+2. 在同事务更新密钥状态、供应方版本、事件和幂等回执。
+
+**错误**
+
+- `FORBIDDEN` / HTTP 403：（不可重试）
+- `NOT_FOUND` / HTTP 404：（不可重试）
+- `VERSION_MISMATCH` / HTTP 409：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+
+- 副作用：同事务增加AES-GCM密文、推进供应方active指针/版本、平台provider.changed及脱敏原回执；保留旧密文，不调用模型、供应方或费用任务
+- 授权：permission：superadmin；rule：仅已通过公共入口即时授权的admin+superadmin；可信主密钥引用仅来自本域启动装配，不接受浏览器路径。
+- 并发：同一本域SQL事务严格epoch、7天HMAC回执、全部屏障、真实凭据与供应方双版本CAS、历史唯一性、密文、平台outbox和回执；主密钥文件在事务之前只读，不执行网络IO。
+- 幂等：siteId+actorId+函数ID+key唯一，7天同代同HMAC返回完整原结果；摘要以同一部署主密钥域分离派生，异输入/异代或换主密钥导致摘要不匹配均CONFLICT；过期仅成功新事务替换。
+- 依赖：无

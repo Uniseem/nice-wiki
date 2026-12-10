@@ -187,7 +187,7 @@
         "x-handler": "model-gateway.PutCredential",
         "x-permission": "superadmin",
         "x-timeout-ms": 5000,
-        "description": "仅portal携当前superadmin委托，严格同代/屏障/真实凭据CAS。AES-256-GCM随机96bit nonce及providerId/version AAD；敏感输入只以同一部署主密钥派生的HMAC形成7天脱敏回执，同输入返原结果，换主密钥不静默改写。保留旧密文，不发供应方请求。",
+        "description": "仅portal携当前superadmin委托，严格同代/屏障/真实凭据CAS。AES-256-GCM随机96bit nonce及providerId/version AAD；敏感输入只以同一部署主密钥派生的HMAC形成7天脱敏回执，同输入返原结果，换主密钥不静默改写。保留旧密文，不发供应方请求。 append=true 添加独立密钥并保留现有轮询项。",
         "parameters": [
           {
             "name": "providerId",
@@ -343,6 +343,107 @@
             "application/json": {
               "schema": {
                 "$ref": "./types.json#/$defs/PutCredentialInput"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listProviderCredentials",
+        "summary": "列出供应方密钥",
+        "x-handler": "model-gateway.ListProviderCredentials",
+        "x-permission": "superadmin",
+        "x-timeout-ms": 5000,
+        "description": "仅后台超管读取密钥名称、状态及版本。",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+              "description": "供应方"
+            },
+            "description": "供应方标识。"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "列出供应方密钥成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/ListProviderCredentialsResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "输入字段、范围、字节预算或声明配置不合法，业务事务不提交。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "服务凭证、访客凭证或管理会话缺失/过期。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "身份、租户、对象拥有者或登记权限不满足。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "供应方不存在。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "凭据/供应方版本或代次变化、幂等敏感输入或部署主密钥协议冲突，或本地写屏障未释放。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
               }
             }
           }
@@ -5200,6 +5301,252 @@
           },
           "504": {
             "description": "公共Problem：身份、完整性、版本/幂等、容量或依赖失败。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/providers/{providerId}/credentials/{credentialVersion}": {
+      "put": {
+        "operationId": "setProviderCredentialEnabled",
+        "summary": "设置密钥启用状态",
+        "x-handler": "model-gateway.SetProviderCredentialEnabled",
+        "x-permission": "superadmin",
+        "x-timeout-ms": 5000,
+        "description": "仅后台超管以供应方版本执行并发更新，同事务发布供应方变动。",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+              "description": "供应方"
+            },
+            "description": "供应方标识。"
+          },
+          {
+            "name": "credentialVersion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "description": "要启停的密钥版本。"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "若输入schema含idempotencyKey必须一致；同键不同hash为409。"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "设置密钥启用状态成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/ProviderCredentialStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "输入字段、范围、字节预算或声明配置不合法，业务事务不提交。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "服务凭证、访客凭证或管理会话缺失/过期。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "身份、租户、对象拥有者或登记权限不满足。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "供应方不存在。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "凭据/供应方版本或代次变化、幂等敏感输入或部署主密钥协议冲突，或本地写屏障未释放。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./types.json#/$defs/SetProviderCredentialEnabledInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/providers/{providerId}/probes/{invocationId}": {
+      "get": {
+        "operationId": "readConnectionProbe",
+        "summary": "读取指定连接测试",
+        "x-handler": "model-gateway.ReadConnectionProbe",
+        "x-permission": "superadmin",
+        "x-timeout-ms": 5000,
+        "description": "仅后台超管按供应方和调用 ID 读取实际连接测试结果。",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+              "description": "供应方"
+            },
+            "description": "供应方标识。"
+          },
+          {
+            "name": "invocationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "连接测试调用标识。"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "读取指定连接测试成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/ConnectionProbeSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "输入字段、范围、字节预算或声明配置不合法，业务事务不提交。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "服务凭证、访客凭证或管理会话缺失/过期。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "身份、租户、对象拥有者或登记权限不满足。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "供应方不存在。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "凭据/供应方版本或代次变化、幂等敏感输入或部署主密钥协议冲突，或本地写屏障未释放。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。",
             "content": {
               "application/problem+json": {
                 "schema": {

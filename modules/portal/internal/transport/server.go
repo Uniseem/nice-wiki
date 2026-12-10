@@ -74,6 +74,9 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	if err := application.registerLocalRoutes(mux); err != nil {
 		return nil, err
 	}
+	if err := application.MountMCP(mux); err != nil {
+		return nil, err
+	}
 	mux.HandleFunc("/", application.proxyHandler)
 	application.httpServer = &http.Server{
 		Addr: config.Listen, Handler: mux,

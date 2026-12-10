@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 54 个函数：约束 18 个，参考 36 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 55 个函数：约束 19 个，参考 36 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -2161,4 +2161,42 @@ func RestartHermes(ctx context.Context, op OperationContext, id Identifier) (Her
 - 授权：superadmin
 - 并发：站点作用域隔离
 - 幂等：按幂等键去重
+- 依赖：无
+
+## portal.MountMCP
+
+- 级别：约束
+- 文件：`modules/portal/internal/transport/mcp.go`
+- 作用：装配外部 MCP Streamable HTTP 入口
+
+```go
+func (a *Application) MountMCP(mux *http.ServeMux) error
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `mux` | `*http.ServeMux` | 入口 HTTP 路由器 | 已装配公共入口。 |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `err` | `error` | 装配失败时的错误 | 工具合同时读取。 |
+
+**步骤**
+
+1. 按权限范围注册由站点合同生成的工具，以及清单授权的部署文件工具。
+2. 校验站点来源和当前身份令牌，再由 MCP SDK 处理协议。
+3. 使用入口现有的站点权限和内部委托调用业务接口。
+
+**错误**
+
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：进程已closed或服务循环不可用（可重试）
+
+- 副作用：注册 /mcp HTTP 处理器
+- 授权：permission：anonymous；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
+- 并发：无锁或原子读取lifecycle；不进行外部调用
+- 幂等：GET只读重复安全
 - 依赖：无

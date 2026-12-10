@@ -57,8 +57,9 @@ async function configure(secret: string, step: (label: string) => void): Promise
       },
     });
   }
-  if (existing && existing.credentialVersion > 0) await put(`/v1/admin/providers/${providerId}/credentials/rotate`, { providerId, newSecret: secret, expectedVersion: existing.credentialVersion }, 'POST');
-  else await put(`/v1/admin/providers/${providerId}/credentials`, { providerId, secret, expectedVersion: 0 }, 'POST');
+  await put(`/v1/admin/providers/${providerId}/credentials`, {
+    providerId, secret, expectedVersion: existing?.credentialVersion ?? 0, append: true,
+  }, 'POST');
 
   step(t('添加模型'));
   // 之前接入过 OpenRouter 时：同一供应方、同一模型版本的直接复用（不管叫什么 ID）；

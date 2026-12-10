@@ -174,10 +174,15 @@ func (a *Application) operationHandlers() map[string]http.Handler {
 		"changePassword":     jsonOperation(a, identity.ChangePassword),
 		"verifySessionCSRF":  jsonOperation(a, identity.VerifySessionCSRF),
 		"checkAuthorization": jsonOperation(a, identity.CheckAuthorization),
-		"acquireBarrier":     jsonOperation(a, identity.AcquireBarrier),
-		"exportSnapshot":     jsonOperation(a, identity.ExportSnapshot),
-		"stageSnapshot":      jsonOperation(a, identity.StageSnapshot),
-		"discardSnapshot":    jsonOperation(a, identity.DiscardSnapshot),
+		"listMCPTokens":      jsonOperation(a, identity.ListMCPTokens),
+		"createMCPToken":     jsonOperation(a, identity.CreateMCPToken),
+		"revokeMCPToken": jsonOperation(a, identity.RevokeMCPToken, func(input *identity.RevokeMCPTokenInput, r *http.Request) {
+			input.TokenId = r.PathValue("tokenId")
+		}),
+		"acquireBarrier":  jsonOperation(a, identity.AcquireBarrier),
+		"exportSnapshot":  jsonOperation(a, identity.ExportSnapshot),
+		"stageSnapshot":   jsonOperation(a, identity.StageSnapshot),
+		"discardSnapshot": jsonOperation(a, identity.DiscardSnapshot),
 		"health": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			result, err := Health(r.Context(), a)
 			if err != nil {
@@ -275,6 +280,7 @@ func jsonOperation[I any, O any](a *Application, execute operationExecutor[I, O]
 			writeProblem(w, err)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, result)
 	})
 }

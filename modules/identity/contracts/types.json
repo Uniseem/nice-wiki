@@ -355,7 +355,7 @@
     },
     "AuthorizationRequest": {
       "type": "object",
-      "description": "授权请求；portal固定access解析或原始可信委托两种来源，禁止混用；产品按功能、无文档范围",
+      "description": "授权请求支持后台会话、MCP 令牌或已验签委托。",
       "additionalProperties": false,
       "properties": {
         "subjectId": {
@@ -419,6 +419,13 @@
           "minLength": 1,
           "maxLength": 128,
           "description": "可信调用方从静态路由或handler登记得到的模块:operationId，不采用浏览器自报；受限会话缺失即拒绝"
+        },
+        "mcpToken": {
+          "type": "string",
+          "minLength": 50,
+          "maxLength": 70,
+          "pattern": "^nw_mcp_[A-Za-z0-9_-]+$",
+          "description": "仅生成时返回的站点 MCP 密钥"
         }
       },
       "required": [
@@ -455,6 +462,11 @@
                 "required": [
                   "expectedPermissionRevision"
                 ]
+              },
+              {
+                "required": [
+                  "mcpToken"
+                ]
               }
             ]
           }
@@ -468,8 +480,57 @@
             "expectedPermissionRevision"
           ],
           "not": {
-            "required": [
-              "accessToken"
+            "anyOf": [
+              {
+                "required": [
+                  "accessToken"
+                ]
+              },
+              {
+                "required": [
+                  "mcpToken"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "mcpToken",
+            "action"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "accessToken"
+                ]
+              },
+              {
+                "required": [
+                  "siteId"
+                ]
+              },
+              {
+                "required": [
+                  "subjectId"
+                ]
+              },
+              {
+                "required": [
+                  "sessionId"
+                ]
+              },
+              {
+                "required": [
+                  "resourceId"
+                ]
+              },
+              {
+                "required": [
+                  "expectedPermissionRevision"
+                ]
+              }
             ]
           }
         }
@@ -508,6 +569,14 @@
         "accountName": {
           "$ref": "#/$defs/AccountName",
           "description": "已校验当前账户的安全显示名；仅用于编辑持有人显示，不授予其他账户资料读取权限"
+        },
+        "mcpScope": {
+          "type": "string",
+          "enum": [
+            "read",
+            "write",
+            "deployment"
+          ]
         }
       },
       "required": [
@@ -2304,6 +2373,135 @@
     "SnapshotArchiveReadResult": {
       "x-internal": true,
       "description": "本域只读io.ReadCloser归档流及固定tar元数据；不序列化或暴露路径"
+    },
+    "MCPTokenSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tokenId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "read",
+            "write",
+            "deployment"
+          ]
+        },
+        "createdAt": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
+        },
+        "expiresAt": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "tokenId",
+        "label",
+        "scope",
+        "createdAt",
+        "expiresAt"
+      ]
+    },
+    "CreateMCPTokenInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "read",
+            "write",
+            "deployment"
+          ]
+        },
+        "expiresInDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        }
+      },
+      "required": [
+        "label",
+        "scope",
+        "expiresInDays"
+      ]
+    },
+    "CreateMCPTokenResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "credential": {
+          "$ref": "#/$defs/MCPTokenSummary"
+        },
+        "token": {
+          "type": "string",
+          "minLength": 50,
+          "maxLength": 70,
+          "pattern": "^nw_mcp_[A-Za-z0-9_-]+$",
+          "description": "仅生成时返回的站点 MCP 密钥"
+        }
+      },
+      "required": [
+        "credential",
+        "token"
+      ]
+    },
+    "ListMCPTokensResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tokens": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/MCPTokenSummary"
+          }
+        }
+      },
+      "required": [
+        "tokens"
+      ]
+    },
+    "RevokeMCPTokenInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tokenId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "tokenId"
+      ]
+    },
+    "RevokeMCPTokenResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "revoked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "revoked"
+      ]
+    },
+    "ListMCPTokensInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
     }
   }
 }

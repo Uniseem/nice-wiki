@@ -30,6 +30,7 @@ const ui: Record<string, Omit<Page, 'key' | 'path' | 'label' | 'permissions' | '
   localization: { section: t('站点'), icon: Globe, component: lazy(() => import('@modules/localization/web/src')) },
   models: { section: 'AI', icon: PlugConnection, component: lazy(() => import('@modules/model-gateway/web/src')), bleed: true },
   hermes: { section: 'AI', icon: FaceRobot, component: lazy(() => import('./HermesConsole')), bleed: true },
+  mcp: { section: 'AI', icon: PlugConnection, component: lazy(() => import('./MCPSettings')) },
   qa: { section: 'AI', icon: Comments, component: lazy(() => import('@modules/qa/web/src')) },
   analytics: { section: t('系统'), icon: ChartColumn, component: lazy(() => import('@modules/analytics/web/src')) },
   jobs: { section: t('系统'), icon: ListCheck, component: lazy(() => import('@modules/jobs/web/src')) },
@@ -37,7 +38,7 @@ const ui: Record<string, Omit<Page, 'key' | 'path' | 'label' | 'permissions' | '
   backup: { section: t('系统'), icon: Archive, component: lazy(() => import('@modules/data-protection/web/src')) },
 };
 
-const order = ['dashboard', 'content', 'settings', 'appearance', 'localization', 'models', 'qa', 'hermes', 'analytics', 'jobs', 'guard', 'backup', 'me'];
+const order = ['dashboard', 'content', 'settings', 'appearance', 'localization', 'models', 'qa', 'hermes', 'mcp', 'analytics', 'jobs', 'guard', 'backup', 'me'];
 
 export const pages: Page[] = order.map((key) => {
   const route = (groups.adminRoutes as Contract[]).find((item) => item.key === key)!;

@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -42,6 +41,8 @@ type credentialCommand struct {
 	ExpectedVersion int
 	IdempotencyKey  string
 	Rotate          bool
+	Append          bool
+	Label           string
 }
 
 type credentialWriteResult struct {
@@ -50,9 +51,9 @@ type credentialWriteResult struct {
 	Fingerprint    string
 }
 
-// PutCredential保存首个或替换当前凭据；任何旧密文均保留。
+// PutCredential 加密保存新密钥，可加入轮询池或替换最新条目。
 func PutCredential(ctx context.Context, op OperationContext, input PutCredentialInput) (PutCredentialResult, error) {
-	result, err := writeCredential(ctx, op, credentialCommand{input.ProviderId, input.Secret, input.ExpectedVersion, input.IdempotencyKey, false})
+	result, err := writeCredential(ctx, op, credentialCommand{ProviderID: input.ProviderId, Secret: input.Secret, ExpectedVersion: input.ExpectedVersion, IdempotencyKey: input.IdempotencyKey, Append: input.Append != nil && *input.Append, Label: credentialLabel(input.Label)})
 	if err != nil {
 		return PutCredentialResult{}, err
 	}
@@ -61,7 +62,7 @@ func PutCredential(ctx context.Context, op OperationContext, input PutCredential
 
 // RotateCredential切换新版本；只有全部真实原引用释放后才销毁旧密文并保留审计。
 func RotateCredential(ctx context.Context, op OperationContext, input RotateCredentialInput) (RotateCredentialResult, error) {
-	result, err := writeCredential(ctx, op, credentialCommand{input.ProviderId, input.NewSecret, input.ExpectedVersion, input.IdempotencyKey, true})
+	result, err := writeCredential(ctx, op, credentialCommand{ProviderID: input.ProviderId, Secret: input.NewSecret, ExpectedVersion: input.ExpectedVersion, IdempotencyKey: input.IdempotencyKey, Rotate: true})
 	if err != nil {
 		return RotateCredentialResult{}, err
 	}
@@ -69,8 +70,8 @@ func RotateCredential(ctx context.Context, op OperationContext, input RotateCred
 }
 
 func writeCredential(ctx context.Context, op OperationContext, input credentialCommand) (credentialWriteResult, error) {
-	if op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin") {
-		return credentialWriteResult{}, platform.NewError(platform.CodeForbidden, false, "仅超管可修改供应方凭据")
+	if err := requireCredentialAdmin(op); err != nil {
+		return credentialWriteResult{}, err
 	}
 	store := gatewayruntime.CurrentStore()
 	if store == nil {
@@ -92,7 +93,9 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 		ProviderID      string `json:"providerId"`
 		ExpectedVersion int    `json:"expectedVersion"`
 		Secret          string `json:"secret"`
-	}{op.CallerService, op.DataEpoch, functionID, input.ProviderID, input.ExpectedVersion, input.Secret})
+		Append          bool   `json:"append,omitempty"`
+		Label           string `json:"label,omitempty"`
+	}{op.CallerService, op.DataEpoch, functionID, input.ProviderID, input.ExpectedVersion, input.Secret, input.Append, input.Label})
 	if err != nil {
 		return credentialWriteResult{}, err
 	}
@@ -208,7 +211,18 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 	plaintext := []byte(input.Secret)
 	defer clear(plaintext)
 	ciphertext := gcm.Seal(nil, nonce, plaintext, aad)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO credentials(provider_id,credential_version,nonce,ciphertext,data_epoch) VALUES(?,?,?,?,?)`, input.ProviderID, result.Version, nonce, ciphertext, op.DataEpoch); err != nil {
+	if input.Append {
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM credentials WHERE provider_id=? AND data_epoch=? AND pool_member=1`, input.ProviderID, op.DataEpoch).Scan(&count); err != nil {
+			return credentialWriteResult{}, credentialStorageError(err)
+		}
+		if count >= 64 {
+			return credentialWriteResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "每个供应方最多可管理 64 个密钥")
+		}
+	} else if _, err := tx.ExecContext(ctx, `UPDATE credentials SET pool_member=0 WHERE provider_id=? AND credential_version=? AND data_epoch=?`, input.ProviderID, currentVersion, op.DataEpoch); err != nil {
+		return credentialWriteResult{}, credentialStorageError(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO credentials(provider_id,credential_version,nonce,ciphertext,data_epoch,pool_member,label) VALUES(?,?,?,?,?,1,?)`, input.ProviderID, result.Version, nonce, ciphertext, op.DataEpoch, input.Label); err != nil {
 		return credentialWriteResult{}, credentialStorageError(err)
 	}
 	now := platform.Now()
@@ -373,6 +387,8 @@ func credentialStorageError(err error) error {
 // NewCredentialHandlers只做真实凭据写入绑定，授权与严格schema由公共入口完成。
 func NewCredentialHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
+		"listProviderCredentials":      credentialPoolHandler(false),
+		"setProviderCredentialEnabled": credentialPoolHandler(true),
 		"putCredential": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			op, ok := platform.OperationContextFrom(r.Context())

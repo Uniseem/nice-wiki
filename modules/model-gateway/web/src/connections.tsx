@@ -9,6 +9,7 @@ import { ArrowRotateRight, Key as KeyIcon, PlugConnection, Plus } from '@gravity
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, fmtDateTime, newKey, Notice, PageDialog, SelectInput, TextInput, useAction, t } from '@ui';
 import { protocolLabels } from './connect';
+import { providerKeyName, type ProviderKey } from './credentials';
 import type { components } from './gen/api.gen';
 
 export type Provider = components['schemas']['ProviderSummary'];
@@ -72,8 +73,8 @@ export function ProviderDetail({
   provider, models, busy, onSync, onManual, onKey, onEdit, onToggle, onAddress, onTest, renderModels,
 }: {
   provider: Provider; models: ConnectedModel[]; busy: boolean;
-  onSync: () => void; onManual: () => void; onKey: () => void; onEdit: () => void; onToggle: () => void;
-  onAddress: (baseUrl: string) => Promise<boolean | undefined>; onTest: () => void;
+  onSync: () => void; onManual: () => void; onKey?: () => void; onEdit: () => void; onToggle: () => void;
+  onAddress: (baseUrl: string) => Promise<boolean | undefined>; onTest?: () => void;
   renderModels: (query: string) => ReactNode;
 }) {
   const [base, setBase] = useState(provider.baseUrl);
@@ -91,14 +92,17 @@ export function ProviderDetail({
     <Divider />
     <VStack isScrollable gap={5} padding={6} className="min-h-0 flex-1">
       <VStack gap={4} className="w-full max-w-4xl">
-        <HStack align="end" gap={2} wrap="wrap">
-          <VStack className="min-w-48 flex-1">
-            <TextInput label={t('API 密钥')} type="password" autoComplete="off" isReadOnly value={provider.credentialConfigured ? '••••••••••••••••' : ''}
-              placeholder={t('未配置')} onChange={() => {}} />
-          </VStack>
-          <Button label={provider.credentialConfigured ? t('更换密钥') : t('设置密钥')} variant="secondary" icon={<KeyIcon />} onClick={onKey} isDisabled={busy} />
-          <Button label={t('测试连接')} variant="secondary" onClick={onTest}
-            isDisabled={busy || !provider.enabled || !provider.credentialConfigured || !models.some(canProbe)} />
+        <HStack align="center" hAlign="between" gap={3} wrap="wrap">
+          <HStack align="center" gap={2}>
+            <KeyIcon className="size-4" />
+            <Text>{t('API 密钥')}</Text>
+            <Text color="secondary">{provider.credentialConfigured ? t('已配置') : t('未配置')}</Text>
+          </HStack>
+          <HStack gap={2} wrap="wrap">
+            {onKey && <Button label={t('管理密钥')} variant="secondary" onClick={onKey} isDisabled={busy} />}
+            {onTest && <Button label={t('测试连接')} variant="secondary" onClick={onTest}
+              isDisabled={busy || !provider.enabled || !provider.credentialConfigured || !models.some(canProbe)} />}
+          </HStack>
         </HStack>
         {provider.lastProbe && <LatestProbe provider={provider} models={models} probe={provider.lastProbe} />}
         <HStack as="form" align="end" gap={2} wrap="wrap" onSubmit={(event: React.FormEvent) => {
@@ -144,7 +148,7 @@ const terminal = ['succeeded', 'failed', 'cancelled', 'charge_unknown', 'reconci
 function LatestProbe({ provider, models, probe }: { provider: Provider; models: ConnectedModel[]; probe: Probe }) {
   if (!terminal.includes(probe.invocation.state)) return <Text color="secondary">{t('正在测试连接…')}</Text>;
   const model = models.find((entry) => entry.modelId === probe.modelId);
-  const current = probe.credentialVersion === provider.credentialVersion && probe.providerVersion === provider.version && probe.modelVersion === model?.version;
+  const current = probe.providerVersion === provider.version && probe.modelVersion === model?.version;
   if (!current) return null;
   return <HStack gap={2} align="center" wrap="wrap">
     <Text color="secondary">{t('最近测试')}</Text>
@@ -153,8 +157,8 @@ function LatestProbe({ provider, models, probe }: { provider: Provider; models: 
   </HStack>;
 }
 
-export function ConnectionProbeDialog({ provider, models, initialModel, onClose, onChanged }: {
-  provider: Provider; models: ConnectedModel[]; initialModel?: string; onClose: () => void; onChanged: () => void;
+export function ConnectionProbeDialog({ provider, models, initialModel, credential, onClose, onChanged }: {
+  provider: Provider; models: ConnectedModel[]; initialModel?: string; credential?: ProviderKey; onClose: () => void; onChanged: () => void;
 }) {
   const candidates = models.filter(canProbe);
   const preferred = candidates.find((model) => model.capabilities.includes('chat')) ?? candidates[0];
@@ -166,14 +170,13 @@ export function ConnectionProbeDialog({ provider, models, initialModel, onClose,
     const { providerId } = provider;
     const idempotencyKey = newKey();
     const { invocation } = await api<{ invocation: Probe['invocation'] }>(`/v1/providers/${encodeURIComponent(providerId)}:probe`, {
-      method: 'POST', idempotencyKey, body: { providerId, modelId, idempotencyKey },
+      method: 'POST', idempotencyKey, body: { providerId, modelId, idempotencyKey, credentialVersion: credential?.credentialVersion },
     });
     try {
       const deadline = Date.now() + 40_000;
       while (Date.now() < deadline) {
-        const catalog = await api<{ providers: Provider[] }>('/v1/admin/catalog');
-        const latest = catalog.providers.find((item) => item.providerId === providerId)?.lastProbe;
-        if (latest?.invocation.invocationId === invocation.invocationId && terminal.includes(latest.invocation.state)) {
+        const latest = await api<Probe>(`/v1/providers/${encodeURIComponent(providerId)}/probes/${encodeURIComponent(invocation.invocationId)}`);
+        if (terminal.includes(latest.invocation.state)) {
           setResult(latest);
           return;
         }
@@ -186,6 +189,7 @@ export function ConnectionProbeDialog({ provider, models, initialModel, onClose,
   });
   return <PageDialog title={t('测试连接')} onClose={() => { if (!busy) onClose(); }}>
     <VStack gap={4}>
+      {credential && <Text color="secondary">{provider.displayName} · {providerKeyName(credential)}</Text>}
       <SelectInput label={t('模型')} value={modelId} options={candidates.map((model) => ({ value: model.modelId, label: model.providerModelVersion }))}
         searchable isDisabled={busy} onChange={(id) => { setModelId(id); setResult(null); }} />
       {result && <Notice status={result === 'waiting' ? 'warning' : result.invocation.state === 'succeeded' ? 'success' : 'danger'}>

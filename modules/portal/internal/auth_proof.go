@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/mcpauth"
 	"nice-wiki/libs/platform/serviceauth"
 )
 
@@ -143,4 +144,38 @@ func AuthorizeRoute(input AuthorizeRouteInput) (AuthorizeRouteResult, error) {
 
 func proofRoute(route ResolvedRoute) string {
 	return strings.TrimSpace(route.Definition.PathTemplate)
+}
+
+// MCPPrincipal 是身份服务核对的外部客户端主体。
+type MCPPrincipal struct {
+	Auth  platform.AuthContext
+	Scope string
+}
+
+type mcpPrincipalKey struct{}
+
+func WithMCPPrincipal(ctx context.Context, principal MCPPrincipal) context.Context {
+	return context.WithValue(ctx, mcpPrincipalKey{}, principal)
+}
+
+func (r IdentityAuthResolver) ResolveMCP(ctx context.Context, token string) (MCPPrincipal, error) {
+	if r.Client == nil {
+		return MCPPrincipal{}, platform.NewError(platform.CodeDependencyUnavailable, true, "身份授权客户端未装配")
+	}
+	raw, err := r.Client.CheckAuthorization(ctx, map[string]any{"mcpToken": token, "permission": "portal.use", "action": mcpauth.Connect})
+	if err != nil {
+		return MCPPrincipal{}, err
+	}
+	var decision struct {
+		Authorized bool                 `json:"authorized"`
+		Auth       platform.AuthContext `json:"auth"`
+		Scope      string               `json:"mcpScope"`
+	}
+	if err := json.Unmarshal(raw, &decision); err != nil {
+		return MCPPrincipal{}, platform.NewError(platform.CodeDependencyUnavailable, true, "MCP 身份授权响应不可读")
+	}
+	if !decision.Authorized || !mcpauth.IsSession(decision.Auth.SessionID) || decision.Auth.Kind != "admin" {
+		return MCPPrincipal{}, platform.NewError(platform.CodeForbidden, false, "当前 MCP 令牌无访问权限")
+	}
+	return MCPPrincipal{Auth: decision.Auth, Scope: decision.Scope}, nil
 }

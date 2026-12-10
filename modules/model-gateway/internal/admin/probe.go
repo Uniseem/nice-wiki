@@ -59,63 +59,93 @@ func ReadLatestProbes(ctx context.Context, op OperationContext, tx *sql.Tx, prov
 		if err != nil {
 			return adminStorageError(err)
 		}
-		record, err := gatewayruntime.ReadInvocationRecord(execution, op, id)
+		summary, err := readProbeSummary(execution, op, provider.ProviderId, id, modelID, created)
 		if err != nil {
 			return err
-		}
-		var fixed gatewayruntime.FixedRoute
-		if record.Probe == nil || record.Operation.CostClass != platform.CostClassAdminProbe || record.CreatedNS != created || json.Unmarshal(record.Route, &fixed) != nil || len(fixed.Candidates) != 1 || fixed.Fallback || fixed.Assignment != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "最近诊断缺唯一原批准路线")
-		}
-		candidate := fixed.Candidates[0]
-		if candidate.Model.ModelId != modelID || candidate.Provider.ProviderId != provider.ProviderId || candidate.CredentialVersion < 1 {
-			return platform.NewError(platform.CodeIntegrityError, false, "最近诊断冻结来源矛盾")
-		}
-		summary := gen.ConnectionProbeSummary{Invocation: record.Invocation, ModelId: modelID, ProviderVersion: candidate.Provider.Version, ModelVersion: candidate.Model.Version, CredentialVersion: candidate.CredentialVersion, CreatedAt: time.Unix(0, created).UTC()}
-		if len(record.Invocation.Attempts) > 1 {
-			return platform.NewError(platform.CodeIntegrityError, false, "单次连接诊断出现多个收费尝试")
-		}
-		if len(record.Invocation.Attempts) == 1 {
-			attempt, err := gatewayruntime.ReadAttemptRecord(execution, record.Invocation.Attempts[0].AttemptId)
-			if err != nil {
-				return err
-			}
-			listed, _ := platform.CanonicalJSON(record.Invocation.Attempts[0])
-			actual, _ := platform.CanonicalJSON(attempt.Attempt)
-			if platform.HashBytes(listed) != platform.HashBytes(actual) || attempt.Model.ModelId != modelID || attempt.Provider.ProviderId != provider.ProviderId || attempt.CredentialVersion != candidate.CredentialVersion {
-				return platform.NewError(platform.CodeIntegrityError, false, "最近诊断原attempt与原调用不同")
-			}
-			var responded int64
-			err = tx.QueryRowContext(ctx, `SELECT recorded_ns FROM attempt_evidence WHERE attempt_id=?`, attempt.Attempt.AttemptId).Scan(&responded)
-			if err != nil && err != sql.ErrNoRows {
-				return adminStorageError(err)
-			}
-			if err == nil {
-				if attempt.DispatchedNS <= 0 || responded < attempt.DispatchedNS {
-					return platform.NewError(platform.CodeIntegrityError, false, "最近诊断响应时间与真实派发矛盾")
-				}
-				latency := int((responded - attempt.DispatchedNS) / int64(time.Millisecond))
-				summary.LatencyMs = &latency
-				// 失败时把供应方的 HTTP 状态和错误说明带给后台，方便当场看出原因（余额、模型名、隐私设置等）。
-				outcome, err := invocation.ReadAttemptEvidence(execution, attempt.Attempt.AttemptId)
-				if err != nil {
-					return err
-				}
-				if outcome.HTTPStatus > 0 {
-					status := outcome.HTTPStatus
-					summary.HttpStatus = &status
-				}
-				if outcome.Code != "" {
-					code := outcome.Code
-					summary.FailureCode = &code
-				}
-				if outcome.ProviderMessage != "" {
-					message := outcome.ProviderMessage
-					summary.ProviderMessage = &message
-				}
-			}
 		}
 		provider.LastProbe = &summary
 	}
 	return nil
+}
+
+// ReadConnectionProbe 读取指定测试的执行结果。
+func ReadConnectionProbe(ctx context.Context, op OperationContext, providerID string, invocationID string) (gen.ConnectionProbeSummary, error) {
+	if op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin") {
+		return gen.ConnectionProbeSummary{}, platform.NewError(platform.CodeForbidden, false, "连接测试仅供后台超管读取")
+	}
+	tx, err := gatewayruntime.BeginExecution(ctx, op, false)
+	if err != nil {
+		return gen.ConnectionProbeSummary{}, err
+	}
+	defer tx.Close()
+	var modelID string
+	var created int64
+	err = tx.Tx.QueryRowContext(tx.Context, `SELECT model_id,created_ns FROM connection_probes WHERE invocation_id=? AND provider_id=? AND data_epoch=?`, invocationID, providerID, op.DataEpoch).Scan(&modelID, &created)
+	if err == sql.ErrNoRows {
+		return gen.ConnectionProbeSummary{}, platform.NewError(platform.CodeNotFound, false, "连接测试不存在")
+	}
+	if err != nil {
+		return gen.ConnectionProbeSummary{}, adminStorageError(err)
+	}
+	return readProbeSummary(tx, op, providerID, invocationID, modelID, created)
+}
+
+func readProbeSummary(execution *gatewayruntime.ExecutionTransaction, op OperationContext, providerID, id, modelID string, created int64) (gen.ConnectionProbeSummary, error) {
+	record, err := gatewayruntime.ReadInvocationRecord(execution, op, id)
+	if err != nil {
+		return gen.ConnectionProbeSummary{}, err
+	}
+	var fixed gatewayruntime.FixedRoute
+	if record.Probe == nil || record.Operation.CostClass != platform.CostClassAdminProbe || record.CreatedNS != created || json.Unmarshal(record.Route, &fixed) != nil || len(fixed.Candidates) != 1 || fixed.Fallback || fixed.Assignment != nil {
+		return gen.ConnectionProbeSummary{}, platform.NewError(platform.CodeIntegrityError, false, "最近诊断缺唯一原批准路线")
+	}
+	candidate := fixed.Candidates[0]
+	if candidate.Model.ModelId != modelID || candidate.Provider.ProviderId != providerID || candidate.CredentialVersion < 1 {
+		return gen.ConnectionProbeSummary{}, platform.NewError(platform.CodeIntegrityError, false, "最近诊断冻结来源矛盾")
+	}
+	summary := gen.ConnectionProbeSummary{Invocation: record.Invocation, ModelId: modelID, ProviderVersion: candidate.Provider.Version, ModelVersion: candidate.Model.Version, CredentialVersion: candidate.CredentialVersion, CreatedAt: time.Unix(0, created).UTC()}
+	if len(record.Invocation.Attempts) > 1 {
+		return gen.ConnectionProbeSummary{}, platform.NewError(platform.CodeIntegrityError, false, "单次连接诊断出现多个收费尝试")
+	}
+	if len(record.Invocation.Attempts) == 1 {
+		attempt, err := gatewayruntime.ReadAttemptRecord(execution, record.Invocation.Attempts[0].AttemptId)
+		if err != nil {
+			return gen.ConnectionProbeSummary{}, err
+		}
+		listed := record.Invocation.Attempts[0]
+		if attempt.Attempt.InvocationId != id || attempt.Attempt.Ordinal != listed.Ordinal || attempt.Model.ModelId != modelID ||
+			attempt.Model.Version != candidate.Model.Version || attempt.Provider.ProviderId != providerID || attempt.CredentialVersion != candidate.CredentialVersion {
+			return gen.ConnectionProbeSummary{}, platform.NewError(platform.CodeIntegrityError, false, "最近诊断原attempt与原调用不同")
+		}
+		var responded int64
+		err = execution.Tx.QueryRowContext(execution.Context, `SELECT recorded_ns FROM attempt_evidence WHERE attempt_id=?`, attempt.Attempt.AttemptId).Scan(&responded)
+		if err != nil && err != sql.ErrNoRows {
+			return gen.ConnectionProbeSummary{}, adminStorageError(err)
+		}
+		if err == nil {
+			if attempt.DispatchedNS <= 0 || responded < attempt.DispatchedNS {
+				return gen.ConnectionProbeSummary{}, platform.NewError(platform.CodeIntegrityError, false, "最近诊断响应时间与真实派发矛盾")
+			}
+			latency := int((responded - attempt.DispatchedNS) / int64(time.Millisecond))
+			summary.LatencyMs = &latency
+			// 失败时把供应方的 HTTP 状态和错误说明带给后台，方便当场看出原因（余额、模型名、隐私设置等）。
+			outcome, err := invocation.ReadAttemptEvidence(execution, attempt.Attempt.AttemptId)
+			if err != nil {
+				return gen.ConnectionProbeSummary{}, err
+			}
+			if outcome.HTTPStatus > 0 {
+				status := outcome.HTTPStatus
+				summary.HttpStatus = &status
+			}
+			if outcome.Code != "" {
+				code := outcome.Code
+				summary.FailureCode = &code
+			}
+			if outcome.ProviderMessage != "" {
+				message := outcome.ProviderMessage
+				summary.ProviderMessage = &message
+			}
+		}
+	}
+	return summary, nil
 }

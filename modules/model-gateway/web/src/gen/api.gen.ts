@@ -31,11 +31,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * 列出供应方密钥
+         * @description 仅后台超管读取密钥名称、状态及版本。
+         */
+        get: operations["listProviderCredentials"];
         put?: never;
         /**
          * 加密存储密钥
-         * @description 仅portal携当前superadmin委托，严格同代/屏障/真实凭据CAS。AES-256-GCM随机96bit nonce及providerId/version AAD；敏感输入只以同一部署主密钥派生的HMAC形成7天脱敏回执，同输入返原结果，换主密钥不静默改写。保留旧密文，不发供应方请求。
+         * @description 仅portal携当前superadmin委托，严格同代/屏障/真实凭据CAS。AES-256-GCM随机96bit nonce及providerId/version AAD；敏感输入只以同一部署主密钥派生的HMAC形成7天脱敏回执，同输入返原结果，换主密钥不静默改写。保留旧密文，不发供应方请求。 append=true 添加独立密钥并保留现有轮询项。
          */
         post: operations["putCredential"];
         delete?: never;
@@ -759,6 +763,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/providers/{providerId}/credentials/{credentialVersion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 设置密钥启用状态
+         * @description 仅后台超管以供应方版本执行并发更新，同事务发布供应方变动。
+         */
+        put: operations["setProviderCredentialEnabled"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/providers/{providerId}/probes/{invocationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取指定连接测试
+         * @description 仅后台超管按供应方和调用 ID 读取实际连接测试结果。
+         */
+        get: operations["readConnectionProbe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -874,6 +918,22 @@ export interface components {
             expectedVersion: number;
             /** @description 幂等键 */
             idempotencyKey: string;
+            /** @description 添加到轮询池并保留已有密钥 */
+            append?: boolean;
+            /** @description 管理员填写的密钥名称 */
+            label?: string;
+        };
+        ProviderCredentialStatus: {
+            credentialVersion: number;
+            /** @description 管理员填写的密钥名称 */
+            label: string;
+            enabled: boolean;
+            configured: boolean;
+        };
+        ListProviderCredentialsResult: {
+            providerVersion: number;
+            credentialVersion: number;
+            keys: components["schemas"]["ProviderCredentialStatus"][];
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         RotateCredentialResult: {
@@ -1706,6 +1766,8 @@ export interface components {
             modelId: components["schemas"]["Identifier"];
             /** @description 键 */
             idempotencyKey: string;
+            /** @description 人工测试指定的密钥版本，包含已停用的密钥 */
+            credentialVersion?: number;
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         QuoteCostResult: {
@@ -2190,6 +2252,12 @@ export interface components {
             /** @description 按名称排序 */
             models: components["schemas"]["AvailableModel"][];
         };
+        SetProviderCredentialEnabledInput: {
+            enabled: boolean;
+            expectedProviderVersion: number;
+            /** @description 幂等键 */
+            idempotencyKey: string;
+        };
         /** @description 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖 */
         "common.schema_AssetVersionRef": {
             /** @description 逻辑资源ID */
@@ -2664,6 +2732,86 @@ export interface operations {
             };
             /** @description 公共Problem；错误code必须来自处理函数集合。 */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listProviderCredentials: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
+                "X-Request-Id": components["schemas"]["Identifier"];
+            };
+            path: {
+                /** @description 供应方标识。 */
+                providerId: components["schemas"]["Identifier"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 列出供应方密钥成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListProviderCredentialsResult"];
+                };
+            };
+            /** @description 输入字段、范围、字节预算或声明配置不合法，业务事务不提交。 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 供应方不存在。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 凭据/供应方版本或代次变化、幂等敏感输入或部署主密钥协议冲突，或本地写屏障未释放。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。 */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6355,6 +6503,176 @@ export interface operations {
             };
             /** @description 公共Problem：身份、完整性、版本/幂等、容量或依赖失败。 */
             504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setProviderCredentialEnabled: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
+                "Idempotency-Key"?: string;
+                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
+                "X-Request-Id": components["schemas"]["Identifier"];
+            };
+            path: {
+                /** @description 供应方标识。 */
+                providerId: components["schemas"]["Identifier"];
+                /** @description 要启停的密钥版本。 */
+                credentialVersion: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProviderCredentialEnabledInput"];
+            };
+        };
+        responses: {
+            /** @description 设置密钥启用状态成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderCredentialStatus"];
+                };
+            };
+            /** @description 输入字段、范围、字节预算或声明配置不合法，业务事务不提交。 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 供应方不存在。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 凭据/供应方版本或代次变化、幂等敏感输入或部署主密钥协议冲突，或本地写屏障未释放。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readConnectionProbe: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
+                "X-Request-Id": components["schemas"]["Identifier"];
+            };
+            path: {
+                /** @description 供应方标识。 */
+                providerId: components["schemas"]["Identifier"];
+                /** @description 连接测试调用标识。 */
+                invocationId: components["schemas"]["Identifier"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 读取指定连接测试成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionProbeSummary"];
+                };
+            };
+            /** @description 输入字段、范围、字节预算或声明配置不合法，业务事务不提交。 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 供应方不存在。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 凭据/供应方版本或代次变化、幂等敏感输入或部署主密钥协议冲突，或本地写屏障未释放。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。 */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

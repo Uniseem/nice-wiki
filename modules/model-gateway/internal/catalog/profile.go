@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"sort"
-	"strconv"
 	"time"
 
 	"nice-wiki/libs/platform"
@@ -487,29 +486,14 @@ func readRouteCandidate(ctx context.Context, snapshot *availabilitySnapshot, mod
 			return RouteCandidate{}, false, nil
 		}
 	}
-	var credentialEpoch string
-	var nonceBytes, ciphertextBytes int64
-	err = snapshot.tx.QueryRowContext(ctx, `SELECT data_epoch, length(nonce), length(ciphertext) FROM credentials
-		WHERE provider_id = ? AND credential_version = ?`, model.ProviderId, credentialVersion.Int64).
-		Scan(&credentialEpoch, &nonceBytes, &ciphertextBytes)
-	if errors.Is(err, sql.ErrNoRows) {
-		return RouteCandidate{}, false, nil
-	}
+	var configured bool
+	err = snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM credentials
+		WHERE provider_id=? AND data_epoch=? AND pool_member=1 AND enabled=1 AND length(nonce)=12 AND length(ciphertext)>16)`, model.ProviderId, snapshot.epoch).Scan(&configured)
 	if err != nil {
 		return RouteCandidate{}, false, availabilityReadError(err)
 	}
-	if credentialEpoch != snapshot.epoch {
-		return RouteCandidate{}, false, platform.NewError(platform.CodeVersionMismatch, false, "凭据引用代次已变化")
-	}
-	if nonceBytes != 12 || ciphertextBytes <= 16 {
-		redacted, e := gatewayruntime.IsRedactedMaterial(ctx, snapshot.tx, "credential", model.ProviderId+"|"+strconv.FormatInt(credentialVersion.Int64, 10))
-		if e != nil {
-			return RouteCandidate{}, false, e
-		}
-		if redacted && nonceBytes == 0 && ciphertextBytes == 0 {
-			return RouteCandidate{}, false, nil
-		}
-		return RouteCandidate{}, false, platform.NewError(platform.CodeIntegrityError, false, "凭据引用材料不完整")
+	if !configured {
+		return RouteCandidate{}, false, nil
 	}
 	candidate.ProviderVersion = int(providerVersion.Int64)
 	candidate.CredentialVersion = int(credentialVersion.Int64)

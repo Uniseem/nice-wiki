@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 87 个：手写 72、UI 1、生成 4、配置 6、迁移 4。函数 250 个：约束 45，参考 205。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 88 个：手写 73、UI 1、生成 4、配置 6、迁移 4。函数 253 个：约束 48，参考 205。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -31,7 +31,7 @@
 | `modules/model-gateway/internal/protection/protocol.go` | 手写 | 取得本地维护屏障所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.AcquireBarrier`、`model-gateway.ReleaseBarrier`、`model-gateway.ExportSnapshot`、`model-gateway.StageSnapshot`、`model-gateway.DiscardSnapshot` |
 | `modules/model-gateway/internal/catalog/task.go` | 手写 | 任务分配配置读写与QA免费可用性读取；真实本域SQL、权限、CAS、回执和平台outbox，不调用供应方。 | `model-gateway.PutTaskAssignment`、`model-gateway.ReadTaskAssignments`、`model-gateway.ReadTaskAvailability`、`model-gateway.beginAvailabilitySnapshot`（参考）、`model-gateway.readAvailabilityTask`（参考）、`model-gateway.readAvailabilityCandidate`（参考）、`model-gateway.availabilityReadError`（参考）、`model-gateway.NewTaskAvailabilityHandlers`（参考）、`model-gateway.readTaskAssignmentReceipt`（参考）、`model-gateway.validateTaskOverride`（参考） |
 | `modules/model-gateway/internal/catalog/refresh.go` | 手写 | 刷新公开模型目录所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.RefreshModelCatalog`、`model-gateway.DownloadModelCatalog`（参考）、`model-gateway.NormalizeModelCatalog`（参考）、`model-gateway.ApplyCatalogSnapshot`（参考）、`model-gateway.SaveCatalogPrice`（参考）、`model-gateway.NewCatalogRefreshHandlers`（参考）、`model-gateway.ReadCatalogSource`（参考） |
-| `modules/model-gateway/internal/admin/probe.go` | 手写 | 显式测试连接所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.CreateConnectionProbe`、`model-gateway.ReadLatestProbes`（参考）、`model-gateway.FeeProbeLimit`（参考） |
+| `modules/model-gateway/internal/admin/probe.go` | 手写 | 显式测试连接所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.CreateConnectionProbe`、`model-gateway.ReadLatestProbes`（参考）、`model-gateway.FeeProbeLimit`（参考）、`model-gateway.ReadConnectionProbe` |
 | `modules/model-gateway/internal/invocation/fallback.go` | 手写 | 费用安全保留备用与格式重试所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.CreateFallbackAttempt`（参考） |
 | `modules/model-gateway/internal/provider/anthropic.go` | 手写 | 映射Anthropic消息协议所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.MapAnthropicRequest`（参考）、`model-gateway.ImageKey`（参考）、`model-gateway.ProviderContent`（参考） |
 | `modules/model-gateway/internal/provider/gemini.go` | 手写 | 映射Gemini协议所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.MapGeminiRequest`（参考） |
@@ -93,3 +93,4 @@
 | `modules/model-gateway/web/src/index.tsx` | UI | 模型接入：供应方与密钥、模型、档位、任务分配，一键生成档位与分配 | `model-gateway.ModelsPage` |
 | `modules/model-gateway/internal/catalog/discover.go` | 手写 | 参照 opencode 的供应方接入：内置 models.dev 目录里的供应方列表，以及按已存密钥拉取供应方当前可用模型并用目录补全。 | `model-gateway.ReadProviderCatalog`、`model-gateway.DiscoverProviderModels` |
 | `modules/model-gateway/migrations/018_retire_decision_tasks.sql` | 手写 | 退役专用决策任务并把语言建议迁移到快速文本档 | 无 |
+| `modules/model-gateway/internal/security/pool.go` | 手写 | 后台超管查询密钥状态和启停轮询项。 | `model-gateway.ListProviderCredentials`、`model-gateway.SetProviderCredentialEnabled` |

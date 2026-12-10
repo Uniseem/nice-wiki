@@ -411,6 +411,9 @@ var AdminRoutes = []AdminRouteEntry{
 	{Key: "hermes", Path: "/admin/hermes", Permissions: []string{
 		"superadmin",
 	}, LabelZH: "Hermes", LabelEN: "Hermes", Navigation: true},
+	{Key: "mcp", Path: "/admin/mcp", Permissions: []string{
+		"superadmin",
+	}, LabelZH: "MCP", LabelEN: "MCP", Navigation: true},
 	{Key: "memory", Path: "/admin/memory", Permissions: []string{
 		"memory.manage",
 	}, LabelZH: "长期记忆", LabelEN: "Memory", Navigation: false},

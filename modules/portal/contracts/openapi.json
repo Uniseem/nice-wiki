@@ -788,6 +788,69 @@
           }
         }
       }
+    },
+    "/mcp": {
+      "post": {
+        "operationId": "connectMCP",
+        "summary": "外部客户端 MCP Streamable HTTP",
+        "description": "使用当前站点的 MCP Bearer 令牌处理 JSON-RPC。按令牌范围发现和调用工具。",
+        "x-handler": "portal.MountMCP",
+        "x-permission": "anonymous",
+        "x-entry-transport": true,
+        "x-timeout-ms": 30000,
+        "security": [
+          {
+            "mcpBearer": []
+          }
+        ],
+        "servers": [
+          {
+            "url": "/"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MCP JSON-RPC 响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "已接收客户端通知"
+          },
+          "400": {
+            "description": "MCP 消息格式不合法"
+          },
+          "401": {
+            "description": "令牌缺失或失效"
+          },
+          "403": {
+            "description": "请求来源校验失败"
+          },
+          "413": {
+            "description": "请求体超出限制"
+          },
+          "503": {
+            "description": "身份服务暂不可用"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -833,6 +896,11 @@
         "in": "cookie",
         "name": "nw_refresh",
         "description": "仅portal读取的host-only Path=/ Secure HttpOnly SameSite=Strict刷新秘密；浏览器JSON不接受或返回raw secret"
+      },
+      "mcpBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "站点后台签发的 MCP 令牌。"
       }
     },
     "schemas": {

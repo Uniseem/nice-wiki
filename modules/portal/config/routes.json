@@ -492,6 +492,36 @@
       "streaming": false
     },
     {
+      "method": "GET",
+      "path": "/v1/admin/mcp/tokens",
+      "owner": "identity",
+      "operationId": "listMCPTokens",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": 5000,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/mcp/tokens",
+      "owner": "identity",
+      "operationId": "createMCPToken",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": 5000,
+      "streaming": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/admin/mcp/tokens/{tokenId}",
+      "owner": "identity",
+      "operationId": "revokeMCPToken",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": 5000,
+      "streaming": false
+    },
+    {
       "method": "PUT",
       "path": "/v1/admin/models/{modelId}",
       "owner": "model-gateway",
@@ -572,6 +602,16 @@
       "streaming": false
     },
     {
+      "method": "GET",
+      "path": "/v1/admin/providers/{providerId}/credentials",
+      "owner": "model-gateway",
+      "operationId": "listProviderCredentials",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": 5000,
+      "streaming": false
+    },
+    {
       "method": "POST",
       "path": "/v1/admin/providers/{providerId}/credentials",
       "owner": "model-gateway",
@@ -586,6 +626,16 @@
       "path": "/v1/admin/providers/{providerId}/credentials/rotate",
       "owner": "model-gateway",
       "operationId": "rotateCredential",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": 5000,
+      "streaming": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/admin/providers/{providerId}/credentials/{credentialVersion}",
+      "owner": "model-gateway",
+      "operationId": "setProviderCredentialEnabled",
       "permission": "superadmin",
       "admission": null,
       "timeoutMs": 5000,
@@ -2147,6 +2197,16 @@
       "owner": "memory",
       "operationId": "rejectProposal",
       "permission": "memory.manage",
+      "admission": null,
+      "timeoutMs": 5000,
+      "streaming": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/providers/{providerId}/probes/{invocationId}",
+      "owner": "model-gateway",
+      "operationId": "readConnectionProbe",
+      "permission": "superadmin",
       "admission": null,
       "timeoutMs": 5000,
       "streaming": false

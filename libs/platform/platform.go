@@ -699,24 +699,26 @@ type InvokeModelOutcome struct {
 
 // ServiceConfig 通用服务配置；secret只保存引用路径。
 type ServiceConfig struct {
-	WebAssets         fs.FS             `json:"-"`
-	AgentExecutable   string            `json:"-"`
-	AgentWorker       string            `json:"-"`
-	ReportingTimeZone string            `json:"reportingTimeZone,omitempty"`
-	GitCredentialRefs map[string]string `json:"gitCredentialRefs,omitempty"`
-	AllowedGitHosts   []string          `json:"allowedGitHosts,omitempty"`
-	Module            string            `json:"module"`
-	Listen            string            `json:"listen"`
-	DataRoot          string            `json:"dataRoot"`
-	TrustAnchorRef    string            `json:"trustAnchorRef"`
-	SigningKeyRef     string            `json:"signingKeyRef"`
-	DelegationKeyRef  string            `json:"delegationKeyRef,omitempty"`
-	MasterKeyRef      string            `json:"masterKeyRef,omitempty"`
-	BudgetKeyRef      string            `json:"budgetKeyRef,omitempty"`
-	Dependencies      map[string]string `json:"dependencies"`
-	PublicBaseURL     string            `json:"publicBaseURL,omitempty"`
-	AllowLocalHTTP    bool              `json:"allowLocalHTTP,omitempty"`
-	TrustedProxyCIDRs []string          `json:"trustedProxyCIDRs,omitempty"`
+	MCPDeploymentRoot  string            `json:"-"`
+	MCPDeploymentFiles []string          `json:"-"`
+	WebAssets          fs.FS             `json:"-"`
+	AgentExecutable    string            `json:"-"`
+	AgentWorker        string            `json:"-"`
+	ReportingTimeZone  string            `json:"reportingTimeZone,omitempty"`
+	GitCredentialRefs  map[string]string `json:"gitCredentialRefs,omitempty"`
+	AllowedGitHosts    []string          `json:"allowedGitHosts,omitempty"`
+	Module             string            `json:"module"`
+	Listen             string            `json:"listen"`
+	DataRoot           string            `json:"dataRoot"`
+	TrustAnchorRef     string            `json:"trustAnchorRef"`
+	SigningKeyRef      string            `json:"signingKeyRef"`
+	DelegationKeyRef   string            `json:"delegationKeyRef,omitempty"`
+	MasterKeyRef       string            `json:"masterKeyRef,omitempty"`
+	BudgetKeyRef       string            `json:"budgetKeyRef,omitempty"`
+	Dependencies       map[string]string `json:"dependencies"`
+	PublicBaseURL      string            `json:"publicBaseURL,omitempty"`
+	AllowLocalHTTP     bool              `json:"allowLocalHTTP,omitempty"`
+	TrustedProxyCIDRs  []string          `json:"trustedProxyCIDRs,omitempty"`
 	// GeoIPCountryDBRef 仅 portal 使用：离线 IP 国家库（MaxMind 格式，如 DB-IP Lite Country）的路径；缺省时不提供国家信号。
 	GeoIPCountryDBRef string `json:"geoipCountryDBRef,omitempty"`
 	// BackupSources 仅 data-protection 使用：服务 slug → 该服务数据目录（只读挂载），简易备份据此打包。

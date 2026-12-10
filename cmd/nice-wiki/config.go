@@ -42,6 +42,13 @@ func (s settings) configure(modules []string) (map[string]platform.ServiceConfig
 	if err != nil {
 		return nil, err
 	}
+	var deployment mcpDeploymentManifest
+	if s.mcpManifest != "" {
+		deployment, err = readMCPDeployment(s.mcpManifest, s.directory)
+		if err != nil {
+			return nil, err
+		}
+	}
 	configs := make(map[string]platform.ServiceConfig, len(modules))
 	for _, entry := range keys {
 		module := entry.Slug
@@ -55,6 +62,7 @@ func (s settings) configure(modules []string) (map[string]platform.ServiceConfig
 			PublicBaseURL: s.publicURL, AllowLocalHTTP: s.localHTTP, ReportingTimeZone: "Asia/Shanghai",
 		}
 		if module == "portal" {
+			config.MCPDeploymentRoot, config.MCPDeploymentFiles = deployment.Root, deployment.Files
 			config.Listen, config.WebAssets = s.listen, web
 			config.DelegationKeyRef, err = writeKeyReference(entry.SecretsDir, "delegation")
 			if err != nil {

@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/mcpauth"
 	"nice-wiki/libs/platform/serviceauth"
 )
 
@@ -30,6 +31,10 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 		return ProxyRequestResult{}, err
 	}
 	route := routeResult.Route
+	principal, viaMCP := ctx.Value(mcpPrincipalKey{}).(MCPPrincipal)
+	if viaMCP && !mcpauth.Allows(principal.Scope, route.Definition.Owner+":"+route.Definition.UpstreamOperationID) {
+		return ProxyRequestResult{}, platform.NewError(platform.CodeForbidden, false, "MCP 令牌无该工具权限")
+	}
 	publicAI := route.Definition.Permission.Permission == "anonymous" && (route.Definition.Owner == "qa" || route.Definition.Owner == "traffic-guard")
 	if publicAI {
 		// 入口校验提前拒绝的响应同样不能被浏览器或中间缓存复用。
@@ -129,10 +134,16 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 			required.Permission = "portal.use"
 		}
 		required.Action = route.Definition.Owner + ":" + route.Definition.UpstreamOperationID
-		authResult, authErr := ResolveAuthContext(ctx, op, ResolveAuthContextInput{
-			Cookies:  SessionCookies{SessionToken: cookieValue(runtime.Request, "nw_sid"), CSRFCookie: runtime.Request.Header.Get("X-CSRF-Token")},
-			Required: required,
-		})
+		var authResult ResolveAuthContextResult
+		var authErr error
+		if viaMCP {
+			authResult.Auth = principal.Auth
+		} else {
+			authResult, authErr = ResolveAuthContext(ctx, op, ResolveAuthContextInput{
+				Cookies:  SessionCookies{SessionToken: cookieValue(runtime.Request, "nw_sid"), CSRFCookie: runtime.Request.Header.Get("X-CSRF-Token")},
+				Required: required,
+			})
+		}
 		if authErr != nil && !optionalAdmin {
 			return ProxyRequestResult{}, authErr
 		}

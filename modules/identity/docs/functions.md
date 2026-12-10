@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 152 个函数：约束 31 个，参考 121 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 155 个函数：约束 34 个，参考 121 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -2219,6 +2219,7 @@ func CheckAuthorization(ctx context.Context, op OperationContext, input Authoriz
 3. MapFunctionGrants只读取本域功能表派生grants；active和superadmin-only单独检查，expectedPermissionRevision不匹配即拒绝；resourceId仅审计不设文档scope
 4. 初始口令AuthContext只持account.self；仅当permission为account.self且可信静态action是identity:changePassword、identity:revokeSession、identity:readSelf时允许，缺失或其他动作拒绝；action不扩充grants
 5. 成功返回当前授权主体同一只读快照中的不可变accountName，供content锁显示；拒绝客户端显示名，不额外读取其他账户资料
+6. MCP 入口按令牌摘要核对到期时间、权限范围及站点代次；拥有服务按签发的委托标识再次检查有效性。
 
 **错误**
 
@@ -5763,4 +5764,127 @@ export default function AccountsPage(): React.JSX.Element
 - 授权：页面可见性只是少展示；每个接口仍由服务端按当前授权校验
 - 并发：单页面实例；切换页面时取消未完成的读取
 - 幂等：写操作带 Idempotency-Key 与版本前提
+- 依赖：无
+
+## identity.ListMCPTokens
+
+- 级别：约束
+- 文件：`modules/identity/internal/mcp_tokens.go`
+- 作用：列出 MCP 令牌
+
+```go
+func ListMCPTokens(ctx context.Context, op OperationContext, input ListMCPTokensInput) (ListMCPTokensResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
+| `op` | `OperationContext` | 调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造 | deadline 未过期；dataEpoch 与 site-config 活动 epoch 一致；权限按资源再次检查 |
+| `input` | `ListMCPTokensInput` | 操作输入 | 必须通过 types.json 对应 schema；拒绝未知字段；字节/范围/空值按 schema |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `ListMCPTokensResult` | 操作结果 | 无 error 时才有效；满足 types.json schema |
+| `error` | `Error` | 失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试 | UNAUTHENTICATED: 会话、委托或服务证明缺失、失效或被撤销；FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配；DEPENDENCY_UNAVAILABLE: 权威依赖、存储或密钥不可用；不可把未知状态当允许；INTEGRITY_ERROR: 本域会话权威、期限、权限登记或完整结果回执损坏 |
+
+**步骤**
+
+1. 验证后台超管当前会话。
+2. 在当前站点和数据代次处理令牌。
+
+**错误**
+
+- `FORBIDDEN` / HTTP 403：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+
+- 副作用：无
+- 授权：service，主体必须来自可信委托
+- 并发：权限一致快照，不能缓存长期允许
+- 幂等：只读
+- 依赖：无
+
+## identity.CreateMCPToken
+
+- 级别：约束
+- 文件：`modules/identity/internal/mcp_tokens.go`
+- 作用：生成 MCP 令牌
+
+```go
+func CreateMCPToken(ctx context.Context, op OperationContext, input CreateMCPTokenInput) (CreateMCPTokenResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
+| `op` | `OperationContext` | 调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造 | deadline 未过期；dataEpoch 与 site-config 活动 epoch 一致；权限按资源再次检查 |
+| `input` | `CreateMCPTokenInput` | 操作输入 | 必须通过 types.json 对应 schema；拒绝未知字段；字节/范围/空值按 schema |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `CreateMCPTokenResult` | 操作结果 | 无 error 时才有效；满足 types.json schema |
+| `error` | `Error` | 失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试 | UNAUTHENTICATED: 会话、委托或服务证明缺失、失效或被撤销；FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配；DEPENDENCY_UNAVAILABLE: 权威依赖、存储或密钥不可用；不可把未知状态当允许；INTEGRITY_ERROR: 本域会话权威、期限、权限登记或完整结果回执损坏 |
+
+**步骤**
+
+1. 验证后台超管当前会话。
+2. 在当前站点和数据代次处理令牌。
+
+**错误**
+
+- `FORBIDDEN` / HTTP 403：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+
+- 副作用：按操作写入或撤销令牌
+- 授权：service，主体必须来自可信委托
+- 并发：权限一致快照，不能缓存长期允许
+- 幂等：只读
+- 依赖：无
+
+## identity.RevokeMCPToken
+
+- 级别：约束
+- 文件：`modules/identity/internal/mcp_tokens.go`
+- 作用：撤销 MCP 令牌
+
+```go
+func RevokeMCPToken(ctx context.Context, op OperationContext, input RevokeMCPTokenInput) (RevokeMCPTokenResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
+| `op` | `OperationContext` | 调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造 | deadline 未过期；dataEpoch 与 site-config 活动 epoch 一致；权限按资源再次检查 |
+| `input` | `RevokeMCPTokenInput` | 操作输入 | 必须通过 types.json 对应 schema；拒绝未知字段；字节/范围/空值按 schema |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `RevokeMCPTokenResult` | 操作结果 | 无 error 时才有效；满足 types.json schema |
+| `error` | `Error` | 失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试 | UNAUTHENTICATED: 会话、委托或服务证明缺失、失效或被撤销；FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配；DEPENDENCY_UNAVAILABLE: 权威依赖、存储或密钥不可用；不可把未知状态当允许；INTEGRITY_ERROR: 本域会话权威、期限、权限登记或完整结果回执损坏 |
+
+**步骤**
+
+1. 验证后台超管当前会话。
+2. 在当前站点和数据代次处理令牌。
+
+**错误**
+
+- `FORBIDDEN` / HTTP 403：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+
+- 副作用：按操作写入或撤销令牌
+- 授权：service，主体必须来自可信委托
+- 并发：权限一致快照，不能缓存长期允许
+- 幂等：只读
 - 依赖：无

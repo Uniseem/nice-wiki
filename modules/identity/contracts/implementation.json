@@ -3284,7 +3284,8 @@
             "同一只读事务读取session/账户/族与auth_state，核对access摘要或委托主体、最新凭据/权限/session水位（委托sessionRevision必须为正数且等于当前session revision）、auth/data epoch、撤销和期限；纯服务无账户session不获得账户功能",
             "MapFunctionGrants只读取本域功能表派生grants；active和superadmin-only单独检查，expectedPermissionRevision不匹配即拒绝；resourceId仅审计不设文档scope",
             "初始口令AuthContext只持account.self；仅当permission为account.self且可信静态action是identity:changePassword、identity:revokeSession、identity:readSelf时允许，缺失或其他动作拒绝；action不扩充grants",
-            "成功返回当前授权主体同一只读快照中的不可变accountName，供content锁显示；拒绝客户端显示名，不额外读取其他账户资料"
+            "成功返回当前授权主体同一只读快照中的不可变accountName，供content锁显示；拒绝客户端显示名，不额外读取其他账户资料",
+            "MCP 入口按令牌摘要核对到期时间、权限范围及站点代次；拥有服务按签发的委托标识再次检查有效性。"
           ],
           "errors": [
             {
@@ -8234,6 +8235,263 @@
           "authorization": "页面可见性只是少展示；每个接口仍由服务端按当前授权校验",
           "concurrency": "单页面实例；切换页面时取消未完成的读取",
           "idempotency": "写操作带 Idempotency-Key 与版本前提",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        }
+      ]
+    },
+    {
+      "path": "modules/identity/internal/mcp_tokens.go",
+      "kind": "handwritten",
+      "purpose": "站点 MCP 密钥签发与当前授权。",
+      "functions": [
+        {
+          "id": "identity.ListMCPTokens",
+          "name": "ListMCPTokens",
+          "signature": "func ListMCPTokens(ctx context.Context, op OperationContext, input ListMCPTokensInput) (ListMCPTokensResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播；不得携带正文到日志",
+              "constraints": [
+                "用户取消、进程退出或截止到达即停止新副作用"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造",
+              "constraints": [
+                "deadline 未过期",
+                "dataEpoch 与 site-config 活动 epoch 一致",
+                "权限按资源再次检查"
+              ]
+            },
+            {
+              "name": "input",
+              "type": "ListMCPTokensInput",
+              "description": "操作输入",
+              "constraints": [
+                "必须通过 types.json 对应 schema",
+                "拒绝未知字段；字节/范围/空值按 schema"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "ListMCPTokensResult",
+              "description": "操作结果",
+              "constraints": [
+                "无 error 时才有效",
+                "满足 types.json schema"
+              ]
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试",
+              "constraints": [
+                "UNAUTHENTICATED: 会话、委托或服务证明缺失、失效或被撤销",
+                "FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配",
+                "DEPENDENCY_UNAVAILABLE: 权威依赖、存储或密钥不可用；不可把未知状态当允许",
+                "INTEGRITY_ERROR: 本域会话权威、期限、权限登记或完整结果回执损坏"
+              ]
+            }
+          ],
+          "purpose": "列出 MCP 令牌",
+          "steps": [
+            "验证后台超管当前会话。",
+            "在当前站点和数据代次处理令牌。"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "httpStatus": 403,
+              "meaning": "超管会话权限不足。",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "令牌存储不可用。",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [],
+          "authorization": "service，主体必须来自可信委托",
+          "concurrency": "权限一致快照，不能缓存长期允许",
+          "idempotency": "只读",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        },
+        {
+          "id": "identity.CreateMCPToken",
+          "name": "CreateMCPToken",
+          "signature": "func CreateMCPToken(ctx context.Context, op OperationContext, input CreateMCPTokenInput) (CreateMCPTokenResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播；不得携带正文到日志",
+              "constraints": [
+                "用户取消、进程退出或截止到达即停止新副作用"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造",
+              "constraints": [
+                "deadline 未过期",
+                "dataEpoch 与 site-config 活动 epoch 一致",
+                "权限按资源再次检查"
+              ]
+            },
+            {
+              "name": "input",
+              "type": "CreateMCPTokenInput",
+              "description": "操作输入",
+              "constraints": [
+                "必须通过 types.json 对应 schema",
+                "拒绝未知字段；字节/范围/空值按 schema"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "CreateMCPTokenResult",
+              "description": "操作结果",
+              "constraints": [
+                "无 error 时才有效",
+                "满足 types.json schema"
+              ]
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试",
+              "constraints": [
+                "UNAUTHENTICATED: 会话、委托或服务证明缺失、失效或被撤销",
+                "FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配",
+                "DEPENDENCY_UNAVAILABLE: 权威依赖、存储或密钥不可用；不可把未知状态当允许",
+                "INTEGRITY_ERROR: 本域会话权威、期限、权限登记或完整结果回执损坏"
+              ]
+            }
+          ],
+          "purpose": "生成 MCP 令牌",
+          "steps": [
+            "验证后台超管当前会话。",
+            "在当前站点和数据代次处理令牌。"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "httpStatus": 403,
+              "meaning": "超管会话权限不足。",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "令牌存储不可用。",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [
+            "按操作写入或撤销令牌"
+          ],
+          "authorization": "service，主体必须来自可信委托",
+          "concurrency": "权限一致快照，不能缓存长期允许",
+          "idempotency": "只读",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        },
+        {
+          "id": "identity.RevokeMCPToken",
+          "name": "RevokeMCPToken",
+          "signature": "func RevokeMCPToken(ctx context.Context, op OperationContext, input RevokeMCPTokenInput) (RevokeMCPTokenResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播；不得携带正文到日志",
+              "constraints": [
+                "用户取消、进程退出或截止到达即停止新副作用"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造",
+              "constraints": [
+                "deadline 未过期",
+                "dataEpoch 与 site-config 活动 epoch 一致",
+                "权限按资源再次检查"
+              ]
+            },
+            {
+              "name": "input",
+              "type": "RevokeMCPTokenInput",
+              "description": "操作输入",
+              "constraints": [
+                "必须通过 types.json 对应 schema",
+                "拒绝未知字段；字节/范围/空值按 schema"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "RevokeMCPTokenResult",
+              "description": "操作结果",
+              "constraints": [
+                "无 error 时才有效",
+                "满足 types.json schema"
+              ]
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试",
+              "constraints": [
+                "UNAUTHENTICATED: 会话、委托或服务证明缺失、失效或被撤销",
+                "FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配",
+                "DEPENDENCY_UNAVAILABLE: 权威依赖、存储或密钥不可用；不可把未知状态当允许",
+                "INTEGRITY_ERROR: 本域会话权威、期限、权限登记或完整结果回执损坏"
+              ]
+            }
+          ],
+          "purpose": "撤销 MCP 令牌",
+          "steps": [
+            "验证后台超管当前会话。",
+            "在当前站点和数据代次处理令牌。"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "httpStatus": 403,
+              "meaning": "超管会话权限不足。",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "令牌存储不可用。",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [
+            "按操作写入或撤销令牌"
+          ],
+          "authorization": "service，主体必须来自可信委托",
+          "concurrency": "权限一致快照，不能缓存长期允许",
+          "idempotency": "只读",
           "dependencies": [],
           "resources": [],
           "contract": "binding"

@@ -8,11 +8,13 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/mcpauth"
 	"nice-wiki/libs/platform/serviceauth"
 )
 
 // AuthorizationRequest 的access和已验签委托两种来源不能混用。
 type AuthorizationRequest struct {
+	MCPToken                   string               `json:"mcpToken,omitempty"`
 	AccessToken                string               `json:"accessToken,omitempty"`
 	SubjectID                  platform.Identifier  `json:"subjectId,omitempty"`
 	SessionID                  *platform.Identifier `json:"sessionId,omitempty"`
@@ -24,6 +26,7 @@ type AuthorizationRequest struct {
 }
 
 type AuthorizationDecision struct {
+	MCPScope          string               `json:"mcpScope,omitempty"`
 	AccountName       AccountName          `json:"accountName"`
 	Authorized        bool                 `json:"authorized"`
 	Auth              platform.AuthContext `json:"auth"`
@@ -182,6 +185,9 @@ func CheckAuthorization(ctx context.Context, op OperationContext, input Authoriz
 		return AuthorizationDecision{}, platform.NewError(platform.CodeDependencyUnavailable, true, "授权读取事务不可用")
 	}
 	defer tx.Rollback()
+	if input.MCPToken != "" || (input.AccessToken == "" && mcpauth.IsSession(op.Actor.SessionID)) {
+		return authorizeMCP(ctx, tx, op, input)
+	}
 	var snapshot sessionSnapshot
 	if input.AccessToken != "" {
 		if op.CallerService != "portal" {

@@ -9,11 +9,12 @@ import { Text } from '@astryxdesign/core/Text';
 import { ArrowDown, ArrowUp, CirclePlay, Gear, Minus, PlugConnection, Plus, Xmark } from '@gravity-ui/icons';
 import { Form } from '@heroui/react';
 import {
-  api, askText, CheckGroupInput, EmptyBlock, ErrorBlock, FormGrid, LoadingBlock, Mono, navigate, newKey, notify, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, TextInput, useAction, useLoad, usePageTab, useSearch, t,
+  api, CheckGroupInput, EmptyBlock, ErrorBlock, FormGrid, LoadingBlock, Mono, navigate, newKey, notify, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, TextInput, useAction, useHasGrant, useLoad, usePageTab, useSearch, t,
 } from '@ui';
 import { useState, type ReactNode } from 'react';
 import { AddModelsDialog, ConnectProviderDialog, makeModelId, protocolLabels } from './connect';
 import { canProbe, ConnectionProbeDialog, ProviderDetail, ProviderSidebar, saveProvider, type Provider } from './connections';
+import { ProviderKeysDialog, type ProviderKey } from './credentials';
 import { OpenRouterSetupDialog, tasks } from './quick';
 
 type Money = { currency: string; micros: number };
@@ -127,7 +128,9 @@ export default function ModelsPage() {
   const [dialog, setDialog] = useState<'quick' | 'provider' | 'models' | 'manual-model' | Profile | 'profile' | null>(null);
   const [providerSettings, setProviderSettings] = useState<Provider | null>(null);
   const [modelSettings, setModelSettings] = useState<Model | null>(null);
-  const [probe, setProbe] = useState<{ providerId: string; modelId?: string } | null>(null);
+  const [keysProviderId, setKeysProviderId] = useState<string | null>(null);
+  const [probe, setProbe] = useState<{ providerId: string; modelId?: string; key?: ProviderKey } | null>(null);
+  const isSuperadmin = useHasGrant('superadmin');
   const { busy, run } = useAction();
   const c = catalog.data;
   const providerId = new URLSearchParams(search).get('provider');
@@ -140,24 +143,8 @@ export default function ModelsPage() {
     navigate(location.pathname + '?' + params);
   };
   const testProvider = probe && c?.providers.find((provider) => provider.providerId === probe.providerId);
+  const keysProvider = c?.providers.find((provider) => provider.providerId === keysProviderId);
   const selectedModels = c?.models.filter((model) => model.providerId === selected?.providerId) ?? [];
-
-  const saveSecret = async (provider: Provider) => {
-    const secret = (await askText({
-      title: provider.credentialConfigured ? t('轮换“{0}”的密钥', provider.displayName) : t('设置“{0}”的密钥', provider.displayName),
-      label: t('API 密钥'), type: 'password', confirmLabel: t('保存密钥'),
-    }))?.trim();
-    if (!secret) return;
-    await run(async () => {
-      const idempotencyKey = newKey();
-      const rotate = provider.credentialVersion > 0;
-      const body = rotate ? { newSecret: secret } : { secret };
-      await api(`/v1/admin/providers/${encodeURIComponent(provider.providerId)}/credentials${rotate ? '/rotate' : ''}`, {
-        method: 'POST', idempotencyKey, body: { providerId: provider.providerId, ...body, expectedVersion: provider.credentialVersion, idempotencyKey },
-      });
-      catalog.reload();
-    }, t('密钥已加密保存'));
-  };
 
   const toggleProvider = (provider: Provider) => run(async () => {
     await saveProvider(provider, { enabled: !provider.enabled });
@@ -197,7 +184,7 @@ export default function ModelsPage() {
               {!model.enabled && <Token label={t('已停用')} size="sm" />}
             </HStack>}
             endContent={<HStack gap={1} align="center">
-              {selected?.enabled && selected.credentialConfigured && canProbe(model) && <Button label={t('测试连接')} icon={<CirclePlay />} isIconOnly size="sm" variant="ghost"
+              {isSuperadmin && selected?.enabled && selected.credentialConfigured && canProbe(model) && <Button label={t('测试连接')} icon={<CirclePlay />} isIconOnly size="sm" variant="ghost"
                 isDisabled={busy} onClick={() => setProbe({ providerId: model.providerId, modelId: model.modelId })} />}
               <Button label={t('编辑')} icon={<Gear />} isIconOnly size="sm" variant="ghost" isDisabled={busy} onClick={() => setModelSettings(model)} />
               <Button label={model.enabled ? t('停用') : t('启用')} icon={model.enabled ? <Minus /> : <Plus />} isIconOnly
@@ -213,9 +200,9 @@ export default function ModelsPage() {
     onSelect={selectProvider} onSection={setLocationTab} onAdd={() => setDialog('provider')} onQuick={() => setDialog('quick')} />;
   const detail = !c ? <VStack padding={6}><LoadingBlock lines={6} /></VStack> : tab === 'providers' ? (
     selected ? <ProviderDetail key={selected.providerId} provider={selected} models={selectedModels} busy={busy || catalog.loading}
-      onSync={() => setDialog('models')} onManual={() => setDialog('manual-model')} onKey={() => void saveSecret(selected)} onToggle={() => void toggleProvider(selected)}
+      onSync={() => setDialog('models')} onManual={() => setDialog('manual-model')} onKey={isSuperadmin ? () => setKeysProviderId(selected.providerId) : undefined} onToggle={() => void toggleProvider(selected)}
       onEdit={() => setProviderSettings(selected)} onAddress={(base) => changeAddress(selected, base)}
-      onTest={() => setProbe({ providerId: selected.providerId })} renderModels={modelList} />
+      onTest={isSuperadmin ? () => setProbe({ providerId: selected.providerId }) : undefined} renderModels={modelList} />
       : <VStack padding={6}><EmptyBlock icon={<PlugConnection />} title={t('还没有供应方。先添加一个，再设置密钥。')}
           action={<Button label={t('接入供应方')} variant="primary" icon={<Plus />} onClick={() => setDialog('provider')} />} /></VStack>
   ) : tab === 'text' ? (
@@ -272,7 +259,13 @@ export default function ModelsPage() {
         </VStack>
       )}
       {dialog === 'quick' && <OpenRouterSetupDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); catalog.reload(); selectProvider('openrouter'); }} />}
-      {probe && testProvider && c && <ConnectionProbeDialog provider={testProvider} models={c.models.filter((model) => model.providerId === probe.providerId)} initialModel={probe.modelId} onClose={() => setProbe(null)} onChanged={catalog.reload} />}
+      {probe && testProvider && c && <ConnectionProbeDialog provider={testProvider}
+        models={c.models.filter((model) => model.providerId === probe.providerId)} initialModel={probe.modelId}
+        credential={probe.key} onClose={() => setProbe(null)} onChanged={catalog.reload} />}
+      {!probe && keysProvider && c && isSuperadmin && <ProviderKeysDialog key={keysProvider.providerId} provider={keysProvider}
+        canTest={c.models.some((model) => model.providerId === keysProvider.providerId && canProbe(model))}
+        onTest={(key) => setProbe({ providerId: keysProvider.providerId, key })}
+        onClose={() => setKeysProviderId(null)} onChanged={catalog.reload} />}
       {providerSettings && <ProviderSettingsDialog provider={providerSettings} onClose={() => setProviderSettings(null)} onSaved={() => { setProviderSettings(null); catalog.reload(); }} />}
       {modelSettings && <ModelLimitsDialog model={modelSettings} onClose={() => setModelSettings(null)} onSaved={() => { setModelSettings(null); catalog.reload(); }} />}
       {dialog === 'provider' && c && <ConnectProviderDialog existing={c.providers} onClose={() => { setDialog(null); catalog.reload(); }} onConnected={(id) => { setDialog(null); selectProvider(id); catalog.reload(); }} />}

@@ -199,6 +199,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 			return result, platform.NewError(platform.CodeStaleResult, false, "接受事务实际价目已变化，不能挪用旧报价")
 		}
 	}
+	selectedKeys := make(map[string]int)
 	for index, candidate := range route.Candidates {
 		var modelVersion int
 		if err := tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM models WHERE model_id=? AND data_epoch=?`, candidate.Model.ModelId, op.DataEpoch).Scan(&modelVersion); err != nil {
@@ -216,6 +217,16 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 				return result, err
 			}
 		}
+		keyVersion, chosen := selectedKeys[provider.ProviderId]
+		if !chosen {
+			keyVersion, err = gatewayruntime.SelectProviderCredential(tx, op, provider.ProviderId, nil, true)
+			if err != nil {
+				return result, err
+			}
+			selectedKeys[provider.ProviderId] = keyVersion
+		}
+		provider.CredentialVersion = keyVersion
+		fixed.Candidates[index].CredentialVersion = keyVersion
 		fixed.Candidates[index].Provider = provider
 	}
 	deadline, err := platform.ParseTimestamp(op.Deadline)

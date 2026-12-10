@@ -1164,6 +1164,15 @@
           "minLength": 1,
           "maxLength": 65536,
           "description": "幂等键"
+        },
+        "append": {
+          "type": "boolean",
+          "description": "添加到轮询池并保留已有密钥"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "管理员填写的密钥名称"
         }
       },
       "required": [
@@ -3190,6 +3199,12 @@
           "minLength": 1,
           "maxLength": 65536,
           "description": "键"
+        },
+        "credentialVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "人工测试指定的密钥版本，包含已停用的密钥"
         }
       },
       "required": [
@@ -6297,6 +6312,87 @@
         "enabled"
       ],
       "description": "启用时填写窗口、提示语和至少一个上限。额度包含输入和输出 Token。"
+    },
+    "ProviderCredentialStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "credentialVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "管理员填写的密钥名称"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "configured": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "credentialVersion",
+        "label",
+        "enabled",
+        "configured"
+      ]
+    },
+    "ListProviderCredentialsResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "providerVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "credentialVersion": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "keys": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/ProviderCredentialStatus"
+          }
+        }
+      },
+      "required": [
+        "providerVersion",
+        "credentialVersion",
+        "keys"
+      ]
+    },
+    "SetProviderCredentialEnabledInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "expectedProviderVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "description": "幂等键"
+        }
+      },
+      "required": [
+        "enabled",
+        "expectedProviderVersion",
+        "idempotencyKey"
+      ]
     }
   }
 }

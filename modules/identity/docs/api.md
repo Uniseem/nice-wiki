@@ -34,5 +34,8 @@
 | POST `/v1/snapshots:stage` | `stageSnapshot` | `identity.StageSnapshot` | `service` | `SnapshotStageRequest` → 200 `SnapshotStageResult` | 暂存本域恢复归档，不改active目录 | `FORBIDDEN`、`CONFLICT`、`LOCKED`、`UNSUPPORTED_SCHEMA`、`INTEGRITY_ERROR`、`DEPENDENCY_UNAVAILABLE` |
 | POST `/v1/snapshots:discard` | `discardSnapshot` | `identity.DiscardSnapshot` | `service` | `SnapshotDiscardRequest` → 200 `SnapshotDiscardResult` | 删除恢复暂存或换出的旧数据目录 | `FORBIDDEN`、`LOCKED` |
 | GET `/v1/snapshots/{snapshotId}/archive` | `readSnapshotArchive` | `identity.ReadSnapshotArchive` | `superadmin` | `—` → 200 `application/x-tar` | 受控读取已完成域快照归档 | `HTTP 403`、`HTTP 409`、`HTTP 503` |
+| GET `/v1/admin/mcp/tokens` | `listMCPTokens` | `identity.ListMCPTokens` | `superadmin` | `—` → 200 `ListMCPTokensResult` | 列出 MCP 令牌 | `UNAUTHENTICATED`、`NOT_FOUND`、`FORBIDDEN`、`INTEGRITY_ERROR`、`DEPENDENCY_UNAVAILABLE` |
+| POST `/v1/admin/mcp/tokens` | `createMCPToken` | `identity.CreateMCPToken` | `superadmin` | `CreateMCPTokenInput` → 200 `CreateMCPTokenResult` | 生成 MCP 令牌 | `UNAUTHENTICATED`、`NOT_FOUND`、`FORBIDDEN`、`INTEGRITY_ERROR`、`DEPENDENCY_UNAVAILABLE` |
+| DELETE `/v1/admin/mcp/tokens/{tokenId}` | `revokeMCPToken` | `identity.RevokeMCPToken` | `superadmin` | `—` → 200 `RevokeMCPTokenResult` | 撤销 MCP 令牌 | `UNAUTHENTICATED`、`NOT_FOUND`、`FORBIDDEN`、`INTEGRITY_ERROR`、`DEPENDENCY_UNAVAILABLE` |
 <!-- openapi:end -->
 

@@ -141,7 +141,7 @@ func OpenProviderCredential(ctx context.Context, op OperationContext, providerID
 	}
 	var version int
 	var nonce, ciphertext []byte
-	err = tx.QueryRowContext(ctx, `SELECT c.credential_version,c.nonce,c.ciphertext FROM providers p JOIN credentials c ON c.provider_id=p.provider_id AND c.credential_version=p.credential_version AND c.data_epoch=p.data_epoch WHERE p.provider_id=? AND p.data_epoch=?`, providerID, op.DataEpoch).Scan(&version, &nonce, &ciphertext)
+	err = tx.QueryRowContext(ctx, `SELECT c.credential_version,c.nonce,c.ciphertext FROM providers p JOIN credentials c ON c.provider_id=p.provider_id  AND c.data_epoch=p.data_epoch WHERE p.provider_id=? AND p.data_epoch=? AND c.pool_member=1 AND c.enabled=1 AND length(c.nonce)=12 AND length(c.ciphertext)>16 ORDER BY c.credential_version LIMIT 1`, providerID, op.DataEpoch).Scan(&version, &nonce, &ciphertext)
 	_ = tx.Rollback()
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, platform.NewError(platform.CodeNotFound, false, "供应方还没有设置密钥")

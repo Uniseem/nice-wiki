@@ -103,4 +103,8 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 
 ## Cherry Studio 模型配置流程
 
-模型接入参考 Cherry Studio 社区版 v2.2.8 的供应方管理、模型同步和显式连接测试流程。界面使用 Astryx，使用本站模型网关保存配置和执行测试。上游以 AGPL-3.0 发布，资料见 [模型配置文档](https://cherryai.com/docs/en/pre-basic/settings/providers/) 和 [Cherry Studio v2.2.8](https://github.com/CherryHQ/cherry-studio/releases/tag/v2.2.8)。
+模型接入参考 Cherry Studio 社区版 v2.2.8 的供应方管理、模型同步、多密钥轮询和指定密钥连接测试流程。界面使用 Astryx，使用本站模型网关保存配置和执行测试。上游以 AGPL-3.0 发布，资料见 [模型配置文档](https://cherryai.com/docs/en/pre-basic/settings/providers/) 和 [Cherry Studio v2.2.8](https://github.com/CherryHQ/cherry-studio/releases/tag/v2.2.8)。
+
+## Model Context Protocol Go SDK
+
+外部 AI 接入使用 [Model Context Protocol Go SDK v1.9.1](https://github.com/modelcontextprotocol/go-sdk/tree/v1.9.1)。上游许可文本涵盖 Apache-2.0 和许可转换期间保留的 MIT 贡献。Copyright (c) 2024–2025 Model Context Protocol a Series of LF Projects, LLC。许可随单文件发布包提供，见 [MCP Go SDK 许可](docs/licenses/MCP-Go-SDK.txt)。

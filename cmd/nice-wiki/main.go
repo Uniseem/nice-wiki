@@ -75,6 +75,7 @@ func start(args []string) int {
 	flags.StringVar(&settings.directory, "data-dir", "nice-wiki-data", "站点数据库、正文与密钥目录")
 	flags.StringVar(&settings.publicURL, "public-url", "", "访客使用的站点 URL，省略时使用本机监听地址")
 	flags.BoolVar(&settings.localHTTP, "allow-local-http", false, "允许回环 HTTP 供应方和开发 URL")
+	flags.StringVar(&settings.mcpManifest, "mcp-deployment-manifest", "", "外部 MCP 可编辑部署文件的私有清单")
 	flags.StringVar(&settings.hermesConfig, "hermes-config", "", "Hermes 维护账号与模型的私有配置文件")
 	licenses := flags.Bool("licenses", false, "输出内嵌运行时许可")
 	archive := flags.String("restore-archive", "", "将 tar.gz 备份解包到一个新数据目录后退出")
@@ -170,6 +171,7 @@ func start(args []string) int {
 type settings struct {
 	listen, directory, publicURL string
 	hermesConfig                 string
+	mcpManifest                  string
 	localHTTP                    bool
 }
 

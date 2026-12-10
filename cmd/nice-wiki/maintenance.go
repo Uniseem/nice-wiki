@@ -263,7 +263,7 @@ func hermesRouteAllowed(route wikiRoute) bool {
 	switch route.Owner {
 	case "model-gateway":
 		return slices.Contains([]string{"readAdminCatalog", "readProviderCatalog", "getLedger", "getPriceBook", "queryUsage",
-			"putModel", "putProfile", "putTaskAssignment", "createConnectionProbe", "discoverProviderModels", "refreshModelCatalog",
+			"putModel", "putProfile", "putTaskAssignment", "discoverProviderModels", "refreshModelCatalog",
 			"quoteCost", "reconcileCharge", "readFeeBudgetPolicy", "putFeeBudgetPolicy"}, route.OperationID)
 	case "identity":
 		return slices.Contains([]string{"readSelf", "readPreferences", "updatePreferences", "listAccounts"}, route.OperationID)

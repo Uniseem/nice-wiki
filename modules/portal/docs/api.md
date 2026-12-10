@@ -21,6 +21,7 @@
 | GET `/v1/hermes/console` | `readHermesConsole` | `portal.ReadHermesConsole` | `superadmin` | `—` → 200 `HermesConsoleResult` | 读取 Hermes 对话和操作流水 | `HTTP 400`、`HTTP 401`、`HTTP 403`、`HTTP 409`、`HTTP 429`、`HTTP 503` |
 | POST `/v1/hermes/messages` | `sendHermesMessage` | `portal.SendHermesMessage` | `superadmin` | `SendHermesMessageInput` → 202 `HermesConsoleAccepted` | 发送 Hermes 维护消息 | `HTTP 400`、`HTTP 401`、`HTTP 403`、`HTTP 409`、`HTTP 429`、`HTTP 503` |
 | POST `/v1/hermes/restart` | `restartHermes` | `portal.RestartHermes` | `superadmin` | `—` → 202 `HermesConsoleAccepted` | 强制重启 Hermes 维护进程 | `HTTP 400`、`HTTP 401`、`HTTP 403`、`HTTP 409`、`HTTP 429`、`HTTP 503` |
+| POST `/mcp` | `connectMCP` | `portal.MountMCP` | `anonymous` | `object` → 200 `object` | 外部客户端 MCP Streamable HTTP | `HTTP 400`、`HTTP 401`、`HTTP 403`、`HTTP 413`、`HTTP 503` |
 <!-- openapi:end -->
 
 

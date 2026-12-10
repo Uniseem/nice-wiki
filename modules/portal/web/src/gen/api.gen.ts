@@ -222,6 +222,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 外部客户端 MCP Streamable HTTP
+         * @description 使用当前站点的 MCP Bearer 令牌处理 JSON-RPC。按令牌范围发现和调用工具。
+         */
+        post: operations["connectMCP"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions": {
         parameters: {
             query?: never;
@@ -427,7 +447,7 @@ export interface components {
          * @default dashboard
          * @enum {string}
          */
-        AdminRouteKey: "dashboard" | "me" | "content" | "media" | "localization" | "models" | "hermes" | "memory" | "qa" | "knowledge" | "guard" | "jobs" | "analytics" | "settings" | "appearance" | "accounts" | "backup";
+        AdminRouteKey: "dashboard" | "me" | "content" | "media" | "localization" | "models" | "hermes" | "mcp" | "memory" | "qa" | "knowledge" | "guard" | "jobs" | "analytics" | "settings" | "appearance" | "accounts" | "backup";
         /** @description identity拥有的自身UI偏好；保存不改变账户权限/认证水位，目标页须当前授权 */
         "common.schema_PortalPreferences": {
             /**
@@ -1660,6 +1680,76 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+        };
+    };
+    connectMCP: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description MCP JSON-RPC 响应 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 已接收客户端通知 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MCP 消息格式不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 令牌缺失或失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求来源校验失败 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求体超出限制 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 身份服务暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

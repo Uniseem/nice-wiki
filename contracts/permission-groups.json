@@ -177,6 +177,16 @@
       "navigation": true
     },
     {
+      "key": "mcp",
+      "path": "/admin/mcp",
+      "permissions": [
+        "superadmin"
+      ],
+      "labelZH": "MCP",
+      "labelEN": "MCP",
+      "navigation": true
+    },
+    {
       "key": "memory",
       "path": "/admin/memory",
       "permissions": [

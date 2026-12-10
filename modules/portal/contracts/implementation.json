@@ -3529,6 +3529,60 @@
           "contract": "binding"
         }
       ]
+    },
+    {
+      "path": "modules/portal/internal/transport/mcp.go",
+      "kind": "handwritten",
+      "purpose": "外部 MCP 入口及站点工具注册",
+      "functions": [
+        {
+          "id": "portal.MountMCP",
+          "name": "MountMCP",
+          "signature": "func (a *Application) MountMCP(mux *http.ServeMux) error",
+          "inputs": [
+            {
+              "name": "mux",
+              "type": "*http.ServeMux",
+              "description": "入口 HTTP 路由器",
+              "constraints": "已装配公共入口。"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "err",
+              "type": "error",
+              "description": "装配失败时的错误",
+              "constraints": "工具合同时读取。"
+            }
+          ],
+          "purpose": "装配外部 MCP Streamable HTTP 入口",
+          "steps": [
+            "按权限范围注册由站点合同生成的工具，以及清单授权的部署文件工具。",
+            "校验站点来源和当前身份令牌，再由 MCP SDK 处理协议。",
+            "使用入口现有的站点权限和内部委托调用业务接口。"
+          ],
+          "errors": [
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "condition": "进程已closed或服务循环不可用",
+              "httpStatus": 503,
+              "retryable": true
+            }
+          ],
+          "sideEffects": [
+            "注册 /mcp HTTP 处理器"
+          ],
+          "authorization": {
+            "permission": "anonymous",
+            "rule": "进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型"
+          },
+          "concurrency": "无锁或原子读取lifecycle；不进行外部调用",
+          "idempotency": "GET只读重复安全",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        }
+      ]
     }
   ],
   "jobTypes": [],

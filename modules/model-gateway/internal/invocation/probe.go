@@ -106,8 +106,12 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 	if err != nil {
 		return result, err
 	}
-	if !provider.Enabled || provider.CredentialVersion < 1 {
+	if !provider.Enabled && input.CredentialVersion == nil {
 		return result, platform.NewError(platform.CodeDependencyUnavailable, false, "诊断渠道尚未启用或没有真实凭据")
+	}
+	provider.CredentialVersion, err = gatewayruntime.SelectProviderCredential(tx, op, provider.ProviderId, input.CredentialVersion, false)
+	if err != nil {
+		return result, err
 	}
 	request := gen.CreateInvocationInput{IdempotencyKey: input.IdempotencyKey, Messages: []gen.GatewayMessage{}, Texts: []string{}, CandidateIds: []string{}}
 	// 一个供应方可同时挂对话和向量模型（向量走 /embeddings），按模型能力选探测方式。
