@@ -6,8 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/queue"
-	"nice-wiki/libs/platform/queue/tasks"
+	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/worker"
 	analytics "nice-wiki/modules/analytics/internal"
 	"nice-wiki/modules/analytics/internal/gen"
 	"os"
@@ -16,7 +17,6 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/pgdb"
 	"nice-wiki/modules/analytics/internal/transport"
 )
 
@@ -48,6 +48,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
+	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
+	if err != nil {
+		return nil, err
+	}
+	if swap.Action != platform.SwapNone {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执与本域存储尚未实现")
+	}
 	if config.Dependencies["identity"] == "" {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "identity授权地址未配置")
 	}
@@ -61,13 +68,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	// 启动时的迁移、时区绑定跨全部站点，显式用系统视角（之后新出现的站点按站点各自绑定）。
-	system := pgdb.WithSite(ctx, "")
-	store, err := analytics.OpenStore(system, config.DataRoot, siteID, view.DataEpoch, key)
+	store, err := analytics.OpenStore(ctx, config.DataRoot, siteID, view.DataEpoch, key)
 	if err != nil {
 		return nil, err
 	}
-	if err = analytics.BindReportingTimeZone(system, store, config.ReportingTimeZone, view); err != nil {
+	if err = analytics.BindReportingTimeZone(ctx, store, config.ReportingTimeZone, view); err != nil {
 		_ = store.Close()
 		return nil, err
 	}
@@ -100,24 +105,37 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "jobs地址未配置")
 	}
 	jobs := gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
-	taskStore, err := tasks.Open(config.DataRoot, store.Window.Runtime)
+	validators := worker.ResponseValidators{}
+	for _, name := range []string{"ClaimJobResult", "StartJobResult", "HeartbeatJobResult", "CheckLeaseResult", "CompleteJobResult", "FailJobResult"} {
+		validator, e := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsJobs"+name)
+		if e != nil {
+			_ = store.Close()
+			return nil, e
+		}
+		validators[name] = validator
+	}
+	store.Jobs, err = worker.NewJobsClient(jobs, validators)
 	if err != nil {
 		_ = store.Close()
 		return nil, err
 	}
-	store.Jobs = tasks.NewClient(taskStore)
 	store.Submitter = jobs
 	store.ValidateCreateJob, err = apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsJobsCreateJobResult")
 	if err != nil {
 		_ = store.Close()
 		return nil, err
 	}
-	events, err := queue.ForConfig(ctx, config)
+	ack, e := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsJobsAcknowledgeEventResult")
+	if e != nil {
+		_ = store.Close()
+		return nil, e
+	}
+	store.Consumer, err = inbox.NewEventConsumer(jobs, ack)
 	if err != nil {
 		_ = store.Close()
 		return nil, err
 	}
-	store.Consumer = events.Consumer()
+	store.Publisher = outbox.NewEventPublisher(jobs)
 	eventSchemas := map[string]string{"qa.turn.completed": "AnalyticsQaCompletedPayload", "qa.turn.failed": "AnalyticsQaFailedPayload", "invocation.settled": "AnalyticsSettledPayload", "invocation.reconciled": "AnalyticsReconciledPayload"}
 	eventValidators := map[string]func(json.RawMessage) error{}
 	for event, schema := range eventSchemas {
@@ -169,7 +187,7 @@ func ensureDataLayout(dataRoot string) error {
 	if !filepath.IsAbs(dataRoot) {
 		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
 	}
-	for _, name := range [...]string{"active", "control"} {
+	for _, name := range [...]string{"active", "control", "restore"} {
 		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
 			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
 		}

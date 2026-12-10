@@ -38,13 +38,19 @@ func ReadQueueSiteID(ctx context.Context, client *gen.SiteConfigClient, epoch st
 	}
 	return result.Config.SiteID, nil
 }
-func NewOwnerRecoveryChecker(config platform.ServiceConfig, key platform.SigningKey) (jobs.OwnerRecoveryChecker, error) {
+func NewOwnerRecoveryChecker(config platform.ServiceConfig, key platform.SigningKey, siteID jobs.SiteIDProvider) (jobs.OwnerRecoveryChecker, error) {
+	if siteID == nil {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "站点身份按需读取器尚未装配")
+	}
 	validate, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "KnowledgeOwnerRecoveryResult")
 	if err != nil {
 		return nil, err
 	}
 	// 各任务所属服务提供同一形状的恢复证明接口（结果都是公共 OwnerRecoveryResult）。
 	owners := map[string]func(context.Context, string, any) (json.RawMessage, error){}
+	if url := config.Dependencies["knowledge"]; url != "" {
+		owners["knowledge"] = gen.NewKnowledgeClient(url, ModuleSlug, key).ReadJobRecovery
+	}
 	if url := config.Dependencies["analytics"]; url != "" {
 		owners["analytics"] = gen.NewAnalyticsClient(url, ModuleSlug, key).ReadJobRecovery
 	}
@@ -62,9 +68,14 @@ func NewOwnerRecoveryChecker(config platform.ServiceConfig, key platform.Signing
 		if input.DataEpoch != original.DataEpoch {
 			return result, platform.NewError(platform.CodeVersionMismatch, false, "原任务恢复读取代次不可确认")
 		}
-		// 任务按站点隔离，人工重试请求的站点就是原任务所在站点。
-		currentSiteID := original.Actor.SiteID
-		if !platform.ValidIdentifier(string(currentSiteID)) {
+		currentSiteID, err := siteID(ctx, input.DataEpoch)
+		if err != nil {
+			return result, err
+		}
+		if currentSiteID == "" {
+			return result, platform.NewError(platform.CodeDependencyUnavailable, true, "原任务恢复读取站点尚未建立")
+		}
+		if !platform.ValidIdentifier(currentSiteID) {
 			return jobs.OwnerRecoveryResult{}, platform.NewError(platform.CodeIntegrityError, false, "原任务恢复读取站点身份不合法")
 		}
 		work, cancel := context.WithTimeout(ctx, 5*time.Second)

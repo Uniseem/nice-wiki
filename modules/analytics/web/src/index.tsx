@@ -50,6 +50,7 @@ const actionLabels: Record<string, string> = {
   'site-config.updateBanner': t('修改公告横幅'),
   'site-config.updateFooter': t('修改页脚'),
   'localization.putLanguage': t('修改语言设置'),
+  'data-protection.createBackup': t('创建备份'),
   'memory.createEntry': t('新建长期记忆'),
   'memory.updateEntry': t('修改长期记忆'),
   'memory.archiveEntry': t('归档长期记忆'),
@@ -134,8 +135,6 @@ function StatsTab() {
     }
     return [...map.values()].sort((a, b) => b.views - a.views);
   }, [result]);
-  // 访问统计里公开首页记作 home，不是文档。
-  const docName = (documentId: string) => documentId === 'home' ? t('首页') : titles.get(documentId) ?? (titles.size ? t('已撤回或删除的文档') : <Mono>{documentId}</Mono>);
   const totals = byDoc.reduce((sum, row) => ({ views: sum.views + row.views, visits: sum.visits + row.visits }), { views: 0, visits: 0 });
   const hours = result?.rows.slice(page * 100, (page + 1) * 100) ?? [];
 
@@ -161,7 +160,7 @@ function StatsTab() {
           </p>
           <Panel
             title={view === 'docs' ? t('热门文档') : t('按小时明细')}
-            actions={<SelectInput aria-label={t('视图')} className="w-36" options={[{ value: 'docs', label: t('按文档') }, { value: 'hours', label: t('按小时') }]} value={view} onChange={(value) => setView(value as 'docs' | 'hours')} />}
+            actions={<SelectInput aria-label={t('视图')} className="w-36" options={[{ value: 'docs', label: t('按文档') }, { value: 'hours', label: t('按小时') }]} value={view} onChange={(value) => setView(value as 'docs' | 'hours')} variant="primary" />}
           >
             {!result.rows.length ? <EmptyBlock icon={<ChartColumn />} title={t('这个区间还没有访问数据')} description={t('统计按小时聚合，新访问稍后才会出现。')} /> : view === 'docs' ? (
               <Table variant="secondary">
@@ -176,7 +175,7 @@ function StatsTab() {
                     <Table.Body>
                       {byDoc.slice(0, 50).map((row) => (
                         <Table.Row key={row.documentId} id={row.documentId}>
-                          <Table.Cell>{docName(row.documentId)}</Table.Cell>
+                          <Table.Cell>{titles.get(row.documentId) ?? (titles.size ? t('已撤回或删除的文档') : <Mono>{row.documentId}</Mono>)}</Table.Cell>
                           <Table.Cell><span className="flex flex-wrap gap-1">{[...row.locales].map((locale) => <Chip key={locale} size="sm" variant="soft">{locale}</Chip>)}</span></Table.Cell>
                           <Table.Cell className="text-end tabular-nums">{fmtNumber(row.views)}</Table.Cell>
                           <Table.Cell className="text-end tabular-nums">{fmtNumber(row.visits)}</Table.Cell>
@@ -202,7 +201,7 @@ function StatsTab() {
                         {hours.map((row) => (
                           <Table.Row key={row.periodStart + row.documentId + row.locale} id={row.periodStart + row.documentId + row.locale}>
                             <Table.Cell>{fmtDateTime(row.periodStart)}</Table.Cell>
-                            <Table.Cell>{docName(row.documentId)}</Table.Cell>
+                            <Table.Cell>{titles.get(row.documentId) ?? (titles.size ? t('已撤回或删除的文档') : <Mono>{row.documentId}</Mono>)}</Table.Cell>
                             <Table.Cell>{row.locale}</Table.Cell>
                             <Table.Cell className="text-end tabular-nums">{row.views}</Table.Cell>
                             <Table.Cell className="text-end tabular-nums">{row.visits}</Table.Cell>
@@ -265,7 +264,7 @@ function AuditTab() {
   return (
     <div className="flex flex-col gap-5">
       <Form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); setCursors(['']); void load(''); }}>
-        <SelectInput className="w-36" label={t('区间')} options={Object.entries(presets).map(([value, [label]]) => ({ value, label }))} value={preset} onChange={setPreset} />
+        <SelectInput className="w-36" label={t('区间')} options={Object.entries(presets).map(([value, [label]]) => ({ value, label }))} value={preset} onChange={setPreset} variant="primary" />
         <TextInput className="w-56" label={t('动作')} placeholder={t('留空查看全部')} value={action} onChange={setAction} variant="primary" />
         <Button isPending={loading} type="submit" variant="secondary">{t('查询')}</Button>
         <span className="flex-1" />

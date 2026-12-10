@@ -2,7 +2,7 @@
 
 @layer components {
   .nw-prose {
-    color: color-mix(in srgb, var(--foreground) 86%, transparent);
+    @apply text-muted;
     font-size: var(--nw-prose-size, 1.125rem);
     line-height: var(--nw-prose-leading, 1.75);
     font-family: var(--nw-font-body);

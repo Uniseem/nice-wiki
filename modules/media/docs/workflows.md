@@ -10,7 +10,7 @@
 
 平台视频一次公开信息与封面本地import；失败manual_required手填title/description，不能伪造capability。Bili/YouTube/抖音/TikTok按固定host template；YouTube nocookie。public-site页面先封面按钮，点击才加载第三方player，服务器请求每hop/DNS阻SSRF，不发送登录cookie。
 
-业务操作在提交前检查取消和期限；提交后返回已记录回执，客户端超时并不等于未提交。
+业务操作在提交前检查取消和期限；提交后返回已记录回执，客户端超时并不等于未提交。恢复屏障拒绝新业务写入，排空已登记事务后才返回 safe；快照仅覆盖屏障水位；恢复暂存不修改active数据，active目录只在进程重启时整体换入或换回。
 
 <!-- flows:start -->
 ## 入口与后台流程
@@ -22,8 +22,6 @@
 | 事件 | 版本 | 处理函数 | 作用 |
 |---|---|---|---|
 | `content.resources.changed` | 2 | `media.ApplyReferenceEvent` | 消费content提交后发出的完整pin材料，更新当前/历史refs，不以迟到事件替代最终权威检查 |
-| `identity.site.changed` | 1 | `sitestate.RecordSite` | 记下站点状态：后台循环只处理正常站点 |
-| `identity.site.purged` | 1 | `sitestate.PurgeSite` | 删掉本域里该站点的全部数据和文件 |
 
 ### 异步任务
 

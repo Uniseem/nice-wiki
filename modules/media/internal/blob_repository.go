@@ -15,12 +15,13 @@ import (
 	"syscall"
 	"time"
 
-	"nice-wiki/libs/platform/pgdb"
+	_ "modernc.org/sqlite" // 注册无CGO的 sqlite 驱动（ADR0005）。
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/modules/media/internal/gen"
 	mediamigrations "nice-wiki/modules/media/migrations"
 )
@@ -54,9 +55,6 @@ type uploadQuota struct {
 	MaxUploadBytes       int
 	SiteStorageBytes     int64
 	MaxUploadConcurrency int
-	// OwnerStorageBytes 是站点所有者的存储上限，由名下 OwnerSites 共用。
-	OwnerStorageBytes int64
-	OwnerSites        []string
 }
 
 const (
@@ -238,11 +236,15 @@ func openLocalBlobStore(activeRoot string, openedEpoch Identifier) (*localBlobSt
 		_ = db.Close()
 		return nil, err
 	}
+	if err := outbox.EnsureSchema(context.Background(), db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	if err := inbox.EnsureSchema(context.Background(), db); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	if err := store.migrateLibraryNames(pgdb.WithSite(context.Background(), "")); err != nil {
+	if err := store.migrateLibraryNames(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -267,10 +269,8 @@ func (s *localBlobStore) runMigrations() error {
 	if err != nil {
 		return platform.NewError(platform.CodeIntegrityError, false, "媒体迁移集不合法")
 	}
-	// 迁移跨全部站点（包括写入单例表的模板行），显式用系统视角。
-	system := pgdb.WithSite(context.Background(), "")
 	applied := map[int64]string{}
-	rows, err := s.db.QueryContext(system, `SELECT version, name FROM schema_migrations`)
+	rows, err := s.db.Query(`SELECT version, name FROM schema_migrations`)
 	if err != nil {
 		if !strings.Contains(err.Error(), "no such table") {
 			return platform.NewError(platform.CodeIntegrityError, false, "读取媒体迁移记录失败")
@@ -300,7 +300,7 @@ func (s *localBlobStore) runMigrations() error {
 		if _, ok := applied[migration.Version]; ok {
 			continue
 		}
-		tx, err := s.db.BeginTx(system, nil)
+		tx, err := s.db.Begin()
 		if err != nil {
 			return platform.NewError(platform.CodeDependencyUnavailable, true, "开始媒体迁移事务失败")
 		}
@@ -512,30 +512,6 @@ func (s *localBlobStore) replayBeginUpload(ctx context.Context, op OperationCont
 	return result, true, nil
 }
 
-// ownerStorageUsed 合计所有者名下各站点已占用和正在上传的字节数；跨站点读取，用系统视角。
-// 调用方持有 s.mu，同一进程内的上传按顺序检查；不能在已开的事务里调用。
-func (s *localBlobStore) ownerStorageUsed(ctx context.Context, sites []string) (int64, error) {
-	if len(sites) == 0 {
-		return 0, nil
-	}
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(sites)), ",")
-	args := make([]any, 0, 2*len(sites))
-	for _, site := range sites {
-		args = append(args, site)
-	}
-	for _, site := range sites {
-		args = append(args, site)
-	}
-	var used int64
-	err := s.db.QueryRowContext(pgdb.WithSite(ctx, ""), `SELECT
-        (SELECT COALESCE(SUM(byte_size),0) FROM assets WHERE state='ready' AND site_id IN (`+marks+`)) +
-        (SELECT COALESCE(SUM(expected_bytes),0) FROM upload_sessions WHERE state IN ('receiving','blocked') AND site_id IN (`+marks+`))`, args...).Scan(&used)
-	if err != nil {
-		return 0, mapMediaDBError(err, "读取用户存储用量失败")
-	}
-	return used, nil
-}
-
 func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, session gen.UploadSession, quota uploadQuota, requestHash Hash) (gen.UploadSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -548,14 +524,6 @@ func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, 
 		return gen.UploadSession{}, err
 	}
 	defer cancel()
-	// 跨站点合计要在开事务前做：连接池只有一条连接，事务占着时再查会一直等。
-	ownerUsed, err := s.ownerStorageUsed(work, quota.OwnerSites)
-	if err != nil {
-		return gen.UploadSession{}, err
-	}
-	if ownerUsed > quota.OwnerStorageBytes-int64(session.ExpectedBytes) {
-		return gen.UploadSession{}, platform.NewError(platform.CodeConflict, false, "用户存储空间已满")
-	}
 	tx, err := s.db.BeginTx(work, nil)
 	if err != nil {
 		return gen.UploadSession{}, mapMediaDBError(err, "开始上传会话事务失败")
@@ -806,7 +774,7 @@ func (s *localBlobStore) CommitVerifiedBlob(ctx context.Context, op OperationCon
 		if err != nil {
 			return gen.Asset{}, platform.NewError(platform.CodeIntegrityError, false, "资源元数据无法编码")
 		}
-		if _, err := tx.ExecContext(work, `INSERT INTO assets(asset_id,site_id,sha256,byte_size,media_type,state,asset_json,updated_at,storage) VALUES(?,?,?,?,?,'ready',?,?,?)`, asset.Ref.AssetId, asset.SiteId, asset.Ref.Sha256, asset.Ref.ByteSize, asset.Ref.MediaType, string(raw), platform.Now(), newAssetStorage(work)); err != nil {
+		if _, err := tx.ExecContext(work, `INSERT INTO assets(asset_id,site_id,sha256,byte_size,media_type,state,asset_json,updated_at) VALUES(?,?,?,?,?,'ready',?,?)`, asset.Ref.AssetId, asset.SiteId, asset.Ref.Sha256, asset.Ref.ByteSize, asset.Ref.MediaType, string(raw), platform.Now()); err != nil {
 			return gen.Asset{}, mapMediaDBError(err, "写入资源元数据失败")
 		}
 		if _, err := tx.ExecContext(work, `INSERT INTO reference_objects(asset_id,deletion_fence,reference_generation) VALUES(?,0,0)`, asset.Ref.AssetId); err != nil {

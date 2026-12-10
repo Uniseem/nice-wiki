@@ -12,10 +12,10 @@ import (
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
-// 站点外观（docs/theme-standard.md）：内置外观来自 libs/platform/theme；站点上传或从市场装的外观包存在 theme_packages，
+// 站点外观（docs/theme-standard.md）：内置外观来自 libs/platform/theme；上传或从市场装的外观包存在 theme_packages，
 // 当前选择存在 site_appearance（没有记录时用默认外观、访客明暗跟随系统）。公开站按摘要取包渲染样式。
 
-// maxInstalledThemes 是每个站点最多装的外观包数（内置外观不算）。
+// maxInstalledThemes 是最多装的外观包数（内置外观不算）。
 const maxInstalledThemes = 20
 
 func appearanceStore() (*ActiveStore, error) {
@@ -30,8 +30,15 @@ func appearanceStorageError(err error) error {
 	return platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, true, "外观数据不可用")
 }
 
-// ReadAppearance 返回当前选择和全部可选外观（内置在前，本站装的按安装时间倒序）。
+func builtinEntry(pkg *theme.Package) gen.ThemeEntry {
+	return gen.ThemeEntry{Digest: pkg.Digest, Builtin: true, ByteSize: pkg.Size(), Manifest: pkg.ManifestObject()}
+}
+
+// ReadAppearance 返回当前选择和全部可选外观（内置在前，装的按安装时间倒序）。
 func ReadAppearance(ctx context.Context, op platform.OperationContext, _ struct{}) (gen.ReadAppearanceResult, error) {
+	if err := authorizeConfigWrite(op); err != nil {
+		return gen.ReadAppearanceResult{}, err
+	}
 	store, err := appearanceStore()
 	if err != nil {
 		return gen.ReadAppearanceResult{}, err
@@ -42,7 +49,7 @@ func ReadAppearance(ctx context.Context, op platform.OperationContext, _ struct{
 	}
 	themes := make([]gen.ThemeEntry, 0, len(theme.Builtins()))
 	for _, pkg := range theme.Builtins() {
-		themes = append(themes, gen.ThemeEntry{Digest: pkg.Digest, Builtin: true, ByteSize: pkg.Size(), Manifest: pkg.ManifestObject()})
+		themes = append(themes, builtinEntry(pkg))
 	}
 	rows, err := store.db.QueryContext(ctx, `SELECT digest, manifest, byte_size, installed_at FROM theme_packages ORDER BY installed_at DESC`)
 	if err != nil {
@@ -68,8 +75,11 @@ func ReadAppearance(ctx context.Context, op platform.OperationContext, _ struct{
 	return gen.ReadAppearanceResult{Appearance: current, Themes: themes}, nil
 }
 
-// UpdateAppearance 切换外观或访客默认明暗；选的外观必须是内置的或本站已装的。
+// UpdateAppearance 切换外观或访客默认明暗；选的外观必须是内置的或已装的。
 func UpdateAppearance(ctx context.Context, op platform.OperationContext, input gen.UpdateAppearanceInput) (gen.Appearance, error) {
+	if err := authorizeConfigWrite(op); err != nil {
+		return gen.Appearance{}, err
+	}
 	store, err := appearanceStore()
 	if err != nil {
 		return gen.Appearance{}, err
@@ -86,9 +96,9 @@ func UpdateAppearance(ctx context.Context, op platform.OperationContext, input g
 		return gen.Appearance{}, appearanceStorageError(err)
 	}
 	now := time.Now().UTC()
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO site_appearance(site_id, theme_id, theme_digest, color_scheme, updated_at) VALUES(?, ?, ?, ?, ?)
-		ON CONFLICT(site_id) DO UPDATE SET theme_id = excluded.theme_id, theme_digest = excluded.theme_digest, color_scheme = excluded.color_scheme, updated_at = excluded.updated_at`,
-		string(op.Actor.SiteID), id, input.ThemeDigest, string(input.ColorScheme), now.Format(time.RFC3339Nano)); err != nil {
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO site_appearance(id, theme_id, theme_digest, color_scheme, updated_at) VALUES(1, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET theme_id = excluded.theme_id, theme_digest = excluded.theme_digest, color_scheme = excluded.color_scheme, updated_at = excluded.updated_at`,
+		id, input.ThemeDigest, string(input.ColorScheme), now.Format(time.RFC3339Nano)); err != nil {
 		return gen.Appearance{}, appearanceStorageError(err)
 	}
 	return gen.Appearance{ThemeDigest: input.ThemeDigest, ColorScheme: gen.AppearanceColorScheme(input.ColorScheme), UpdatedAt: &now}, nil
@@ -96,16 +106,24 @@ func UpdateAppearance(ctx context.Context, op platform.OperationContext, input g
 
 // InstallTheme 校验上传的外观包并装到本站；同一内容重复上传得到同一条记录。
 func InstallTheme(ctx context.Context, op platform.OperationContext, raw []byte) (gen.InstallThemeResult, error) {
-	store, err := appearanceStore()
-	if err != nil {
+	if err := authorizeConfigWrite(op); err != nil {
 		return gen.InstallThemeResult{}, err
 	}
 	pkg, err := theme.Parse(raw)
 	if err != nil {
 		return gen.InstallThemeResult{}, err
 	}
+	return installPackage(ctx, op, pkg)
+}
+
+// installPackage 把校验过的外观包存进本站（上传和从市场安装共用）。
+func installPackage(ctx context.Context, op platform.OperationContext, pkg *theme.Package) (gen.InstallThemeResult, error) {
+	store, err := appearanceStore()
+	if err != nil {
+		return gen.InstallThemeResult{}, err
+	}
 	if builtin := theme.Builtin(pkg.Digest); builtin != nil {
-		return gen.InstallThemeResult{Theme: gen.ThemeEntry{Digest: builtin.Digest, Builtin: true, ByteSize: builtin.Size(), Manifest: builtin.ManifestObject()}}, nil
+		return gen.InstallThemeResult{Theme: builtinEntry(builtin)}, nil
 	}
 	if theme.Reserved(pkg.Manifest.ID) {
 		return gen.InstallThemeResult{}, platform.NewError(platform.CodeValidation, false, "外观 id「%s」和内置外观重复，请在 theme.json 里换一个 id", pkg.Manifest.ID)
@@ -118,18 +136,21 @@ func InstallTheme(ctx context.Context, op platform.OperationContext, raw []byte)
 		return gen.InstallThemeResult{}, appearanceStorageError(err)
 	}
 	if count >= maxInstalledThemes {
-		return gen.InstallThemeResult{}, platform.NewError(platform.CodeConflict, false, "每个站点最多装 %d 个外观包，先删掉不用的", maxInstalledThemes)
+		return gen.InstallThemeResult{}, platform.NewError(platform.CodeConflict, false, "最多装 %d 个外观包，先删掉不用的", maxInstalledThemes)
 	}
 	now := time.Now().UTC()
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO theme_packages(site_id, digest, theme_id, version, manifest, package, byte_size, installed_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(site_id, digest) DO NOTHING`, string(op.Actor.SiteID), pkg.Digest, pkg.Manifest.ID, pkg.Manifest.Version, string(pkg.Files["theme.json"]), pkg.Zip(), pkg.Size(), now.Format(time.RFC3339Nano)); err != nil {
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO theme_packages(digest, theme_id, version, manifest, package, byte_size, installed_at) VALUES(?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(digest) DO NOTHING`, pkg.Digest, pkg.Manifest.ID, pkg.Manifest.Version, string(pkg.Files["theme.json"]), pkg.Zip(), pkg.Size(), now.Format(time.RFC3339Nano)); err != nil {
 		return gen.InstallThemeResult{}, appearanceStorageError(err)
 	}
 	return gen.InstallThemeResult{Theme: gen.ThemeEntry{Digest: pkg.Digest, ByteSize: pkg.Size(), InstalledAt: &now, Manifest: pkg.ManifestObject()}}, nil
 }
 
-// DeleteTheme 删掉本站装的外观包；内置外观和正在用的外观不能删。
+// DeleteTheme 删掉装的外观包；内置外观和正在用的外观不能删。
 func DeleteTheme(ctx context.Context, op platform.OperationContext, digest string) (gen.DeleteThemeResult, error) {
+	if err := authorizeConfigWrite(op); err != nil {
+		return gen.DeleteThemeResult{}, err
+	}
 	store, err := appearanceStore()
 	if err != nil {
 		return gen.DeleteThemeResult{}, err
@@ -188,7 +209,7 @@ func ReadThemePackage(ctx context.Context, op platform.OperationContext, digest 
 // 找不到（不该发生，删除时已挡住正在用的）就回到默认外观。
 func (s *ActiveStore) readAppearance(ctx context.Context) (gen.Appearance, error) {
 	var id, digest, scheme, updated string
-	err := s.db.QueryRowContext(ctx, `SELECT theme_id, theme_digest, color_scheme, updated_at FROM site_appearance`).Scan(&id, &digest, &scheme, &updated)
+	err := s.db.QueryRowContext(ctx, `SELECT theme_id, theme_digest, color_scheme, updated_at FROM site_appearance WHERE id = 1`).Scan(&id, &digest, &scheme, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return gen.Appearance{ThemeDigest: theme.Default().Digest, ColorScheme: gen.AppearanceColorSchemeSystem}, nil
 	}

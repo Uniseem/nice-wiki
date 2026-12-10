@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/queue"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
@@ -19,7 +19,7 @@ const (
 	scheduleEventVersion = 1
 	maxSchedulesPerEpoch = 1000
 	maxScheduleList      = 256
-	schedulePermission   = "system.manage"
+	schedulePermission   = "job.manage"
 )
 
 // CreateScheduleInput 是创建定时的内部输入。dataEpoch只来自可信操作上下文。
@@ -594,7 +594,7 @@ func enqueueScheduleChanged(work *leaseOperation, row scheduleRow) error {
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "定时事件编码失败")
 	}
-	return queue.EnqueueEvent(work.tx, platform.EventEnvelope{
+	return outbox.EnqueueEvent(work.tx, platform.EventEnvelope{
 		EventID: platform.NewIdentifier(), EventType: scheduleEventType, EventVersion: scheduleEventVersion,
 		Producer: "jobs", SubjectID: row.id, Revision: row.revision, OccurredAt: work.now.Format(time.RFC3339Nano),
 		DataEpoch: row.dataEpoch, Payload: payload,

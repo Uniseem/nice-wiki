@@ -25,6 +25,7 @@
 @source "../../../traffic-guard/web/src";
 @source "../../../jobs/web/src";
 @source "../../../analytics/web/src";
+@source "../../../data-protection/web/src";
 @source "../../../../libs/platform/web/ui";
 
 @theme {
@@ -42,10 +43,8 @@
     overflow-y: scroll;
     scrollbar-gutter: stable;
   }
-  /* 说明文字里常有很长的地址（如 OAuth 回调），不换行会把手机上的整页撑宽。 */
   body {
     font-family: var(--font-sans);
-    overflow-wrap: break-word;
   }
   /* 拖动侧栏宽度时整页保持左右箭头光标，也不选中文字。 */
   html.nw-resizing,
@@ -67,43 +66,6 @@
   .nw-page-title {
     font-family: var(--font-sans);
     letter-spacing: -0.025em;
-  }
-  /* 标签条贴合内容、不拉满整行；标签内容与页头左缘对齐（HeroUI 默认给面板留了内边距）。 */
-  .tabs__list-container {
-    width: fit-content;
-    max-width: 100%;
-  }
-  .tabs__tab {
-    white-space: nowrap;
-  }
-  .tabs__panel {
-    @apply p-0;
-  }
-  /* 手机上表格整体横向滚动，单元格不折行，日期和状态标签才不会被挤成两行。 */
-  @media (max-width: 639px) {
-    :is(.table__cell, .table__column) {
-      white-space: nowrap;
-    }
-  }
-  .chip {
-    white-space: nowrap;
-  }
-  /* 弹窗标题和页面里的面板标题同一字重；表单包在 Form 里时 HeroUI 的“标题 + 正文”间距不生效，统一在标题下留白。 */
-  :is(.modal__heading, .alert-dialog__heading, .drawer__heading) {
-    @apply font-semibold;
-  }
-  :is(.modal__header, .drawer__header) {
-    @apply mb-3;
-  }
-  .modal__header + .modal__body {
-    @apply mt-0;
-  }
-  /* 表单包在 Form 里时内容区不是弹窗的直接子元素，HeroUI 的内部滚动失效，矮屏上提交按钮会被裁掉点不到。 */
-  .modal__dialog > form {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-height: 0;
   }
 
   /* —— 编辑器（Tiptap / ProseMirror）—— */
@@ -143,10 +105,6 @@
   }
   .ProseMirror pre {
     @apply relative;
-  }
-  /* 语言标签单独占一行的高度，窄屏上不压住第一行代码。 */
-  .ProseMirror pre[data-language] {
-    padding-top: 2rem;
   }
   .ProseMirror pre[data-language]::after {
     content: attr(data-language);

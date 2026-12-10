@@ -14,10 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"nice-wiki/libs/platform/pgdb"
+	_ "modernc.org/sqlite"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/modules/content/migrations"
 )
 
@@ -103,6 +104,9 @@ func OpenDatabase(ctx context.Context, dataRoot string, epoch Identifier) (*Stor
 	var storedEpoch string
 	if err := db.QueryRowContext(ctx, `SELECT data_epoch FROM store_identity WHERE singleton=1`).Scan(&storedEpoch); err != nil || storedEpoch != epoch {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "正文库活动代次缺失或不一致")
+	}
+	if err := outbox.EnsureSchema(ctx, db); err != nil {
+		return nil, err
 	}
 	for _, name := range []string{"content.db", "content.db-wal", "content.db-shm"} {
 		if err := lifecycle.ValidatePrivatePath(filepath.Join(root, name), "regular-file", true); err != nil {
@@ -474,25 +478,8 @@ func (s *Store) QuarantineDocument(ctx context.Context, documentID Identifier, r
 	return nil
 }
 
-// RecoverDatabaseJournal只能在入口尚未开放的独占启动段调用。库里有多个站点时逐站点恢复（日志文件各站点共用，按提交归属过滤）。
+// RecoverDatabaseJournal只能在入口尚未开放的独占启动段调用。
 func (s *Store) RecoverDatabaseJournal(ctx context.Context) error {
-	sites, err := pgdb.Sites(ctx, s.db)
-	if err != nil {
-		return contentStorageError()
-	}
-	if len(sites) == 0 {
-		return s.recoverSiteJournal(pgdb.WithTemplateView(ctx), false)
-	}
-	for _, site := range sites {
-		if err := s.recoverSiteJournal(pgdb.WithSite(ctx, site), true); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// recoverSiteJournal 恢复当前上下文站点的提交日志；shared 表示日志文件被多个站点共用。
-func (s *Store) recoverSiteJournal(ctx context.Context, shared bool) error {
 	var site sql.NullString
 	if err := s.db.QueryRowContext(ctx, `SELECT site_id FROM store_identity WHERE singleton=1`).Scan(&site); err != nil {
 		return contentStorageError()
@@ -502,9 +489,6 @@ func (s *Store) recoverSiteJournal(ctx context.Context, shared bool) error {
 		return err
 	}
 	if !site.Valid {
-		if shared {
-			return nil
-		}
 		if info, err := os.Lstat(path); err == nil && info.Size() != 0 {
 			return platform.NewError(platform.CodeIntegrityError, false, "未绑定站点的正文库存在提交日志")
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -526,15 +510,6 @@ func (s *Store) recoverSiteJournal(ctx context.Context, shared bool) error {
 	defer cancel()
 	op := OperationContext{RequestID: platform.NewIdentifier(), OperationID: platform.NewIdentifier(), CallerService: "content", Actor: platform.AuthContext{Kind: "service", SubjectID: "content", SiteID: site.String}, DataEpoch: s.epoch, Deadline: time.Now().Add(30 * time.Second).UTC().Format(time.RFC3339Nano)}
 	recovery := RevisionRecoveryStore{ActiveRoot: s.root, SiteID: site.String, DataEpoch: s.epoch, State: s, ExclusiveStartup: true}
-	if shared {
-		recovery.Owns = func(ctx context.Context, commitID Identifier) (bool, error) {
-			var n int
-			if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM revision_preparations WHERE commit_id=?`, commitID).Scan(&n); err != nil {
-				return false, contentStorageError()
-			}
-			return n > 0, nil
-		}
-	}
 	if err := s.validatePreparedJournalCoverage(work, recovery); err != nil {
 		return err
 	}
@@ -691,28 +666,6 @@ func (s *Store) SiteID(ctx context.Context) (Identifier, bool) {
 		return "", false
 	}
 	return site.String, true
-}
-
-// DB 是内容库，跟踪站点生命周期用。
-func (s *Store) DB() *sql.DB { return s.db }
-
-// PurgeSiteFiles 删掉站点的正文修订文件（保留期满清除时调用，可重复执行）。
-func (s *Store) PurgeSiteFiles(_ context.Context, site string) error {
-	for _, dir := range []string{filepath.Join(s.root, site), filepath.Join(s.root, quarantineRelative, "revisions", site)} {
-		if err := os.RemoveAll(dir); err != nil {
-			return contentStorageError()
-		}
-	}
-	return nil
-}
-
-// Sites 列出内容库里出现过、仍正常的站点；后台循环按它逐站点处理。
-func (s *Store) Sites(ctx context.Context) []Identifier {
-	sites, err := pgdb.Sites(ctx, s.db)
-	if err != nil {
-		return nil
-	}
-	return sites
 }
 
 // ServiceOperation 构造后台循环使用的本域服务操作上下文。

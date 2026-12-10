@@ -50,15 +50,7 @@ func StartTurn(ctx context.Context, op OperationContext, input StartTurnInput) (
 	if err == nil {
 		policy, err = qaruntime.ReadPolicy(read)
 	}
-	var active, today int
-	var dailyCap int
-	if err == nil {
-		dailyCap = runtime.VisitorDailyCap(ctx, op)
-		if dailyCap > 0 {
-			dayStart := time.Now().UTC().Truncate(24 * time.Hour).UnixNano()
-			err = qaruntime.StorageError(read.Tx.QueryRowContext(read.Context, `SELECT COUNT(*) FROM turns WHERE site_id=? AND created_ns>=?`, op.Actor.SiteID, dayStart).Scan(&today))
-		}
-	}
+	var active int
 	if err == nil {
 		err = qaruntime.StorageError(read.Tx.QueryRowContext(read.Context, `SELECT COUNT(*) FROM turns WHERE conversation_id=? AND state NOT IN ('completed','cancelled','failed','invalidated')`, input.ConversationId).Scan(&active))
 	}
@@ -67,9 +59,6 @@ func StartTurn(ctx context.Context, op OperationContext, input StartTurnInput) (
 	case err != nil:
 	case !policy.Enabled:
 		err = platform.NewError(platform.CodeForbidden, false, "公开问答尚未开启")
-	case dailyCap > 0 && today >= dailyCap:
-		runtime.NoteVisitorCapReached(ctx, op)
-		err = platform.NewError(platform.CodeRateLimited, true, "今天这个站点的提问次数已达上限，请明天再来")
 	case active > 0:
 		err = platform.NewError(platform.CodeConflict, false, "上一个问题还在回答，请稍候")
 	case utf8.RuneCountInString(input.Question) > policy.MaximumQuestionCharacters || len(input.Question) > 8192:
@@ -95,21 +84,6 @@ func StartTurn(ctx context.Context, op OperationContext, input StartTurnInput) (
 	replay, err = qaruntime.ReplayReceipt(tx, op, "qa.StartTurn", input.IdempotencyKey, request, &result)
 	if err != nil || replay {
 		return result, err
-	}
-	// 上面的计数在只读事务里，并发提问可能都看到没满；写事务互斥，在这里按同一口径再数一次才算数。
-	if dailyCap > 0 {
-		dayStart := time.Now().UTC().Truncate(24 * time.Hour).UnixNano()
-		if err := tx.Tx.QueryRowContext(tx.Context, `SELECT COUNT(*) FROM turns WHERE site_id=? AND created_ns>=?`, op.Actor.SiteID, dayStart).Scan(&today); err != nil {
-			return result, qaruntime.StorageError(err)
-		}
-		if today >= dailyCap {
-			tx.Close()
-			if runtime.Guard != nil {
-				_, _ = runtime.Guard.ReleaseAdmission(qaruntime.ServiceReadContext(ctx, op), input.Admission.AdmissionId, struct{}{}, "qa.turn.release."+platform.HashBytes([]byte(op.RootOperationID+":"+input.Admission.AdmissionId)))
-			}
-			runtime.NoteVisitorCapReached(ctx, op)
-			return result, platform.NewError(platform.CodeRateLimited, true, "今天这个站点的提问次数已达上限，请明天再来")
-		}
 	}
 	stored := op
 	stored.CostClass = platform.CostClassQA

@@ -4,18 +4,14 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptrace"
-	"net/url"
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/netguard"
 	"nice-wiki/modules/model-gateway/internal/gen"
-	"nice-wiki/modules/model-gateway/internal/ownership"
 	"os"
 	"slices"
 	"strconv"
@@ -313,17 +309,8 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 		return platform.NewError(platform.CodeDependencyUnavailable, false, "供应方明确返回错误，原费用证据保留")
 	}
 	if capability == "embedding" {
-		// 聚合网关（如 OpenRouter）回的是上游原名：可能不带厂商前缀，大小写和连字符也不同
-		// （请求 liquid/lfm-2.5-embedding-350m:free，回 openrouter:LiquidAI/LFM2.5-Embedding-350M:free），
-		// 所以去掉前缀后只比较小写字母和数字。
-		bare := func(name string) string {
-			return strings.Map(func(r rune) rune {
-				if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
-					return r
-				}
-				return -1
-			}, strings.ToLower(name[strings.LastIndex(name, "/")+1:]))
-		}
+		// 聚合网关（如 OpenRouter）可能只回模型名、不带厂商前缀，按去掉前缀后的名字比对。
+		bare := func(name string) string { return name[strings.LastIndex(name, "/")+1:] }
 		for _, returned := range []string{frame.Model, frame.ModelVersion} {
 			if returned != "" && returned != expectedModel && bare(returned) != bare(expectedModel) {
 				outcome.ProviderMessage = providerMessage("返回的向量模型是 " + returned)
@@ -435,15 +422,7 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 	req.Header = request.Headers.Clone()
 	var sent atomic.Bool
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }}))
-	dialer := &net.Dialer{Timeout: time.Duration(min(provider.ConnectTimeoutMs, 10000)) * time.Millisecond}
-	proxy := http.ProxyFromEnvironment
-	if ownership.IsChannelProvider(provider.ProviderId) {
-		// 用户自带渠道的地址是用户填的：连接时再按实际 IP 检查一遍，挡住内网、环回、云元数据地址和 DNS 重绑定。
-		// 不走环境里的代理：走代理时连接检查只能看到代理的地址，看不到用户填的目标。
-		dialer.Control = netguard.Control(ownership.AllowLoopback)
-		proxy = nil
-	}
-	transport := &http.Transport{Proxy: proxy, DialContext: dialer.DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: time.Duration(min(provider.RequestTimeoutMs, 180000)) * time.Millisecond}
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: time.Duration(min(provider.ConnectTimeoutMs, 10000)) * time.Millisecond}).DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: time.Duration(min(provider.RequestTimeoutMs, 180000)) * time.Millisecond}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(req)
@@ -451,14 +430,8 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 		if !sent.Load() {
 			outcome.AcceptanceProof = "not_accepted"
 		}
-		// 用户自带渠道的地址可能带凭据：日志和记录里只留错误本身，不留 URL。
-		message := err.Error()
-		var failure *url.Error
-		if errors.As(err, &failure) {
-			message = failure.Op + ": " + failure.Err.Error()
-		}
-		outcome.ProviderMessage = providerMessage(message)
-		fmt.Fprintf(os.Stderr, "供应方请求未完成 provider=%s err=%q\n", provider.ProviderId, outcome.ProviderMessage)
+		outcome.ProviderMessage = providerMessage(err.Error())
+		fmt.Fprintf(os.Stderr, "供应方请求未完成 url=%s err=%q\n", request.URL, outcome.ProviderMessage)
 		return outcome, platform.NewError(platform.CodeDependencyUnavailable, false, "供应方请求未完成，原费用状态不能假定为零")
 	}
 	defer response.Body.Close()
@@ -575,7 +548,7 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 		}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		fmt.Fprintf(os.Stderr, "供应方HTTP状态 status=%d provider=%s\n", response.StatusCode, provider.ProviderId)
+		fmt.Fprintf(os.Stderr, "供应方HTTP状态 status=%d url=%s\n", response.StatusCode, request.URL)
 		return outcome, platform.NewError(platform.CodeDependencyUnavailable, false, "供应方HTTP状态不表示成功")
 	}
 	outcome.AcceptanceProof = "accepted"

@@ -15,10 +15,8 @@ import (
 	"nice-wiki/modules/model-gateway/internal/admin"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/catalog"
-	"nice-wiki/modules/model-gateway/internal/channels"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	"nice-wiki/modules/model-gateway/internal/invocation"
-	"nice-wiki/modules/model-gateway/internal/ownership"
 	"nice-wiki/modules/model-gateway/internal/routing"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 	"nice-wiki/modules/model-gateway/internal/security"
@@ -54,6 +52,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	runtimeView, err := lifecycle.ReadRuntime(ctx, runtimeAuthority)
 	if err != nil {
 		return nil, err
+	}
+	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, runtimeView)
+	if err != nil {
+		return nil, err
+	}
+	if swap.Action != platform.SwapNone {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖本域后续工作包")
 	}
 
 	store, err := gatewayruntime.OpenDatabase(config.DataRoot)
@@ -92,13 +97,16 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	mediaClient := gen.NewMediaClient(config.Dependencies["media"], ModuleSlug, key)
-	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Validators: validators, WriteWindow: platform.WriteWindowConfig{Runtime: runtimeAuthority.ReadRuntimeState, WriteWindow: func(work context.Context) (time.Time, error) {
+	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Jobs: gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Validators: validators, WriteWindow: platform.WriteWindowConfig{Runtime: runtimeAuthority.ReadRuntimeState, WriteWindow: func(work context.Context) (time.Time, error) {
 		view, err := runtimeAuthority.ReadRuntimeState(work)
 		if err != nil {
 			return time.Time{}, err
 		}
 		if view.DataEpoch != runtimeView.DataEpoch {
 			return time.Time{}, platform.NewError(platform.CodeStaleResult, false, "模型写窗口代际已变化")
+		}
+		if view.Phase != platform.PhaseRunning && view.Phase != platform.PhaseBackupBarrier && view.Phase != platform.PhaseRestoreStaging {
+			return time.Time{}, platform.NewError(platform.CodeLocked, true, "模型写窗口已关闭")
 		}
 		return time.Time{}, nil
 	}}}
@@ -112,25 +120,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	}
 	identityClient := gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	authorize := apivalidate.NewIdentityAuthorizer(identityClient)
-	ownership.AllowLoopback = config.AllowLocalHTTP
-	ownership.Configure(func(ctx context.Context, siteID string, epoch platform.Identifier) (ownership.Policy, error) {
-		work, cancel := context.WithTimeout(platform.WithPortalProof(ctx, ""), 4*time.Second)
-		defer cancel()
-		deadline, _ := work.Deadline()
-		id := platform.NewIdentifier()
-		stamp := deadline.UTC().Format(time.RFC3339Nano)
-		op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, DataEpoch: epoch, Deadline: stamp,
-			Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: platform.Identifier(siteID), Grants: []string{}, ExpiresAt: stamp}}
-		raw, err := identityClient.ReadSiteAiPolicy(platform.WithOperationContext(work, op), siteID)
-		if err != nil {
-			return ownership.Policy{}, err
-		}
-		var policy ownership.Policy
-		if json.Unmarshal(raw, &policy) != nil || policy.SiteID != siteID {
-			return ownership.Policy{}, platform.NewError(platform.CodeIntegrityError, false, "站点 AI 策略响应不符合合同")
-		}
-		return policy, nil
-	})
 	assignmentCallers := []string{"portal"}
 	seen := map[string]bool{"portal": true}
 	for _, task := range gen.AITaskCatalog {
@@ -182,9 +171,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	for operationID, handler := range security.NewCredentialHandlers() {
 		handlers[operationID] = handler
 	}
-	for operationID, handler := range channels.Handlers() {
-		handlers[operationID] = handler
-	}
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self:    ModuleSlug,
 		Anchors: anchors,
@@ -227,10 +213,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			"createConnectionProbe":   {"portal"},
 			"readFeeBudgetPolicy":     {"portal"},
 			"putFeeBudgetPolicy":      {"portal"},
-			"listAiChannels":          {"portal"},
-			"createAiChannel":         {"portal"},
-			"deleteAiChannel":         {"portal"},
-			"readAiUsage":             {"portal"},
 		},
 	}, handlers)
 	if err != nil {
@@ -241,7 +223,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	initialized := func(work context.Context) (bool, error) {
 		return ReadInitializationState(work, siteClient, validators["SiteInitializationStatusResult"])
 	}
-	application.ConfigureBusiness(handler, nil, func(context.Context) error { return store.Close() }, initialized)
+	application.ConfigureBusiness(handler, nil, func(context.Context) error { return store.Close() }, func(context.Context) (bool, error) { return true, nil }, initialized)
 	return application, nil
 }
 
@@ -285,7 +267,7 @@ func validateConfig(config platform.ServiceConfig) error {
 }
 
 func ensureDataLayout(dataRoot string) error {
-	for _, name := range []string{"active", "control"} {
+	for _, name := range []string{"active", "control", "restore"} {
 		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
 			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
 		}

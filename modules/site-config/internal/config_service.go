@@ -22,7 +22,7 @@ func ReadSiteConfig(ctx context.Context, op platform.OperationContext, input Rea
 	if store == nil {
 		return gen.ReadSiteConfigResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	}
-	config, err := store.loadCurrentConfig(store.scopeSite(ctx, op), op)
+	config, err := store.loadCurrentConfig(ctx, op)
 	return gen.ReadSiteConfigResult{Config: config}, err
 }
 
@@ -123,9 +123,9 @@ func authorizeConfigWrite(op platform.OperationContext) error {
 
 func authorizeConfigRead(op platform.OperationContext, object bool) error {
 	if op.Actor.Kind == "service" {
-		allowed := []string{"portal", "public-site", "content", "media", "localization", "identity", "knowledge", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs"}
+		allowed := []string{"portal", "public-site", "content", "media", "localization", "identity", "knowledge", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs", "data-protection"}
 		if object {
-			allowed = []string{"public-site"}
+			allowed = []string{"public-site", "data-protection"}
 		}
 		if slices.Contains(allowed, op.CallerService) {
 			return nil

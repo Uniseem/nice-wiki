@@ -64,6 +64,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	handlers := map[string]http.Handler{}
 	callers := map[string][]string{}
 	services := map[string][]string{}
+	maintenance := map[string]bool{}
 	for _, path := range spec.Paths.Map() {
 		for _, operation := range path.Operations() {
 			// 内嵌规格的 operationId 是大写开头；先归一成小写开头，否则平台归一键时会和下面单独放开的条目
@@ -75,15 +76,24 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 			}
 		}
 	}
+	for _, id := range []string{"acquireBarrier", "releaseBarrier", "exportSnapshot", "stageSnapshot", "discardSnapshot"} {
+		callers[id] = []string{"data-protection"}
+		services[id] = []string{"data-protection"}
+		maintenance[id] = true
+	}
 	callers["ingestTrustedBeacon"] = []string{"portal"}
 	services["ingestTrustedBeacon"] = callers["ingestTrustedBeacon"]
 	callers["readJobRecovery"] = []string{"jobs"}
 	services["readJobRecovery"] = callers["readJobRecovery"]
+	maintenance["readJobRecovery"] = true
 	callers["recordCrawlerAccess"] = []string{"public-site"}
 	services["recordCrawlerAccess"] = callers["recordCrawlerAccess"]
-	callers["appendAudit"] = []string{"identity", "site-config", "jobs", "content", "media", "public-site", "model-gateway", "knowledge", "qa", "localization", "memory", "traffic-guard", "analytics", "portal"}
+	callers["appendAudit"] = []string{"identity", "site-config", "jobs", "content", "media", "public-site", "model-gateway", "knowledge", "qa", "localization", "memory", "traffic-guard", "analytics", "data-protection", "portal"}
 	services["appendAudit"] = callers["appendAudit"]
-	protected, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: func(ctx context.Context) (platform.RuntimeView, error) { return lifecycle.ReadRuntime(ctx, runtime) }, OpenedDataEpoch: storage.Epoch, AllowedCallers: callers, ServiceActorCallers: services, OperationBodyLimits: map[string]int64{"ingestBeacon": 2048, "ingestTrustedBeacon": 4096}, Authorize: apivalidate.NewIdentityAuthorizer(identity)}, handlers)
+	for _, id := range []string{"queryPageStatistics", "queryUsageStatistics", "queryAudits", "readAudit", "queryContentGaps", "downloadStatisticsExport", "downloadAuditExport"} {
+		maintenance[id] = true
+	}
+	protected, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: func(ctx context.Context) (platform.RuntimeView, error) { return lifecycle.ReadRuntime(ctx, runtime) }, OpenedDataEpoch: storage.Epoch, AllowedCallers: callers, ServiceActorCallers: services, MaintenanceOperations: maintenance, OperationBodyLimits: map[string]int64{"ingestBeacon": 2048, "ingestTrustedBeacon": 4096}, Authorize: apivalidate.NewIdentityAuthorizer(identity)}, handlers)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +202,8 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 	if err != nil {
 		return gen.ServiceReadiness{}, err
 	}
-	if _, err := lifecycle.ReadRuntime(ctx, app.runtime); err != nil {
+	view, err := lifecycle.ReadRuntime(ctx, app.runtime)
+	if err != nil {
 		return gen.ServiceReadiness{}, err
 	}
 	if !app.journalRecovered {
@@ -202,9 +213,11 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 		Health:                health,
 		ActiveDataEpoch:       nil,
 		RuntimeRevision:       0,
+		Maintenance:           view.Maintenance,
 		PublicRequestsAllowed: false,
 		Initialized:           false,
 		JournalRecovered:      app.journalRecovered,
+		SafePoint:             true,
 	}, nil
 }
 
@@ -301,6 +314,14 @@ func (s *server) ReadAudit(w http.ResponseWriter, r *http.Request, auditID strin
 	_ = json.NewEncoder(w).Encode(result)
 }
 
+func (s *server) AcquireBarrier(w http.ResponseWriter, r *http.Request, params gen.AcquireBarrierParams) {
+	writeUnavailable(w, r)
+}
+
+func (s *server) ReleaseBarrier(w http.ResponseWriter, r *http.Request, barrierID string, params gen.ReleaseBarrierParams) {
+	writeUnavailable(w, r)
+}
+
 func (s *server) IngestBeacon(w http.ResponseWriter, r *http.Request, params gen.IngestBeaconParams) {
 	writeUnavailable(w, r)
 }
@@ -327,28 +348,21 @@ func (s *server) RecordCrawlerAccess(w http.ResponseWriter, r *http.Request, par
 	_ = json.NewEncoder(w).Encode(result)
 }
 
-// IngestTrustedBeacon 接收入口攒好的一批信标，全部正文由入口服务签名；本域不读取代理链或原始UA头。
-// 单条语义不合格（访问类型、来源域名）只跳过这一条，不连累同批其他访客。
+// IngestTrustedBeacon的全部正文由portal服务签名；本域不读取代理链或原始UA头。
 func (s *server) IngestTrustedBeacon(w http.ResponseWriter, r *http.Request, params gen.IngestTrustedBeaconParams) {
 	op, ok := platform.OperationContextFrom(r.Context())
 	if !ok {
 		writeProblem(w, r, platform.NewError(platform.CodeUnauthenticated, false, "缺少可信上下文"))
 		return
 	}
-	var input struct {
-		Beacons []analytics.IngestBeaconInput `json:"beacons"`
-	}
+	var input analytics.IngestBeaconInput
 	if json.NewDecoder(r.Body).Decode(&input) != nil {
 		writeProblem(w, r, platform.NewError(platform.CodeValidation, false, "可信访问正文不可读"))
 		return
 	}
-	ctx := analytics.WithRuntime(r.Context(), s.app.storage)
-	for _, beacon := range input.Beacons {
-		var problem *platform.Error
-		if _, err := analytics.IngestBeacon(ctx, op, beacon); err != nil && !(errors.As(err, &problem) && problem.Code == platform.CodeValidation) {
-			writeProblem(w, r, err)
-			return
-		}
+	if _, err := analytics.IngestBeacon(analytics.WithRuntime(r.Context(), s.app.storage), op, input); err != nil {
+		writeProblem(w, r, err)
+		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
@@ -374,6 +388,18 @@ func (s *server) ReadJobRecovery(w http.ResponseWriter, r *http.Request, jobId g
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(result)
+}
+
+func (s *server) DiscardSnapshot(w http.ResponseWriter, r *http.Request, params gen.DiscardSnapshotParams) {
+	writeUnavailable(w, r)
+}
+
+func (s *server) ExportSnapshot(w http.ResponseWriter, r *http.Request, params gen.ExportSnapshotParams) {
+	writeUnavailable(w, r)
+}
+
+func (s *server) StageSnapshot(w http.ResponseWriter, r *http.Request, params gen.StageSnapshotParams) {
+	writeUnavailable(w, r)
 }
 
 func (s *server) QueryContentGaps(w http.ResponseWriter, r *http.Request, params gen.QueryContentGapsParams) {
@@ -510,6 +536,11 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		requestID = platform.NewIdentifier()
 	}
 	_ = problem.WriteProblem(w, problem.FromError(err, requestID))
+}
+
+// ReadSnapshotArchive 等待真实归档manager，明确失败关闭。
+func (s *server) ReadSnapshotArchive(w http.ResponseWriter, r *http.Request, snapshotID gen.Identifier, params gen.ReadSnapshotArchiveParams) {
+	writeUnavailable(w, r)
 }
 
 // ListVisitors 仅经当前stats.read授权的后台读取访客活动。

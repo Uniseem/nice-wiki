@@ -1,23 +1,10 @@
-# 公开入口：Caddy 终止 HTTPS，证书按需签发——只给平台域名、已验证的自定义域名和平台子域名签（由 edge 的 /_tls/allow 问 identity 判断），
-# 再把流量交给 edge（鉴权转发、后台静态页、页面缓存与限流）。
-# 站主在后台填了 Cloudflare 令牌后，account 经管理接口（只在内部网络）加一条 DNS 验证策略，平台子域名改用一张泛域名证书。
-# 部署相关的定制（例如放在 Cloudflare 后面：只放行 Cloudflare 回源、取真实访客 IP）写成 conf.d 下的 global-*.caddy / site-*.caddy，本地文件不进 git。
+# 只有 portal 对外：访客页面、后台和接口都经它代理到各服务。
+# 部署相关的定制（例如放在 Cloudflare 后面：源站证书、只放行 Cloudflare 回源、取真实访客 IP）
+# 写成 conf.d 下的 global-*.caddy / site-*.caddy，本地文件不进 git，见 deploy/README.md。
 {
-	admin 0.0.0.0:2019 {
-		origins caddy:2019
-	}
-	on_demand_tls {
-		ask http://edge:8090/_tls/allow
-	}
 	import /etc/caddy/conf.d/global-*.caddy
 }
-http:// {
-	redir https://{host}{uri} permanent
-}
-https:// {
-	tls {
-		on_demand
-	}
+{$SITE_DOMAIN} {
 	import /etc/caddy/conf.d/site-*.caddy
 	encode zstd gzip
 	header {
@@ -25,7 +12,5 @@ https:// {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 	}
-	reverse_proxy edge:8090 {
-		header_up X-Forwarded-For {client_ip}
-	}
+	reverse_proxy portal:8080
 }

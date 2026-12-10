@@ -12,7 +12,6 @@ import (
 // 页面自带的界面文字以简体中文为原文；其他语言先用 builtinUI 的内置译文，没有的退回英文。
 // 只替换固定文案，正文和用户填写的内容不经过这里。整句在前、片段在后（替换按参数顺序匹配）。
 var englishUI = strings.NewReplacer(
-	"提问次数已达上限，请稍后再来。", "Question limit reached. Please try again later.",
 	"欢迎来到", "Welcome to",
 	"拥抱未来", "Embrace the future",
 	"坚守传统", "Keep the tradition",
@@ -69,7 +68,7 @@ var englishUI = strings.NewReplacer(
 	"有帮助", "Helpful", "没帮助", "Not helpful", "停止", "Stop",
 	"草稿预览：访客看不到这个页面，发布后才会公开。", "Draft preview: visitors can’t see this page until it is published.",
 	"目标暂不可用", "Target unavailable", "资源暂不可用", "Media unavailable", "打开视频", "Open video", "点击播放", "Play", "画板", "Drawing",
-	"最后更新", "Last updated", "上一篇", "Previous", "下一篇", "Next", "首页", "Home", "源代码", "Source code", "举报此站点", "Report this site", "视频播放器", "Video player",
+	"最后更新", "Last updated", "上一篇", "Previous", "下一篇", "Next", "首页", "Home", "源代码", "Source code", "视频播放器", "Video player",
 	"文档", "Docs", "语言", "Language",
 	"进入 wiki", "Enter wiki", "链接", "Links", "你可以这样问", "Try asking", "这个站点有哪些内容？", "What can I find here?", "我应该从哪里开始？", "Where should I start?", "帮我梳理主要概念", "Explain the key concepts",
 	"新对话", "New chat", "发送", "Send", "关闭", "Close", "问问这个站点的文档…", "Ask about these docs…",
@@ -112,9 +111,8 @@ func loadUIStrings(ctx context.Context, locale string) map[string]string {
 	if simplifiedChinese(locale) {
 		return nil
 	}
-	cacheKey := siteKey(ctx) + "\x00" + locale
 	uiCache.Lock()
-	if entry, ok := uiCache.entries[cacheKey]; ok && time.Now().Before(entry.expires) {
+	if entry, ok := uiCache.entries[locale]; ok && time.Now().Before(entry.expires) {
 		uiCache.Unlock()
 		return entry.strings
 	}
@@ -139,7 +137,7 @@ func loadUIStrings(ctx context.Context, locale string) map[string]string {
 		}
 	}
 	uiCache.Lock()
-	uiCache.entries[cacheKey] = uiCacheEntry{result, time.Now().Add(time.Minute)}
+	uiCache.entries[locale] = uiCacheEntry{result, time.Now().Add(time.Minute)}
 	uiCache.Unlock()
 	return result
 }
@@ -159,9 +157,8 @@ type titleCacheEntry struct {
 
 // loadTranslatedTitles 读取某语言各文档的标题和摘要译文（文档 ID → 对应发布修订与译文），缓存一分钟；读不到就当没有，页面沿用原文标题。
 func loadTranslatedTitles(ctx context.Context, locale string) map[string]translatedTitle {
-	cacheKey := siteKey(ctx) + "\x00" + locale
 	titleCache.Lock()
-	if entry, ok := titleCache.entries[cacheKey]; ok && time.Now().Before(entry.expires) {
+	if entry, ok := titleCache.entries[locale]; ok && time.Now().Before(entry.expires) {
 		titleCache.Unlock()
 		return entry.titles
 	}
@@ -185,7 +182,7 @@ func loadTranslatedTitles(ctx context.Context, locale string) map[string]transla
 		}
 	}
 	titleCache.Lock()
-	titleCache.entries[cacheKey] = titleCacheEntry{result, time.Now().Add(time.Minute)}
+	titleCache.entries[locale] = titleCacheEntry{result, time.Now().Add(time.Minute)}
 	titleCache.Unlock()
 	return result
 }

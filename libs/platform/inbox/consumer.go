@@ -3,10 +3,8 @@ package inbox
 import (
 	"context"
 	"errors"
-	"fmt"
 	"hash/fnv"
 	"nice-wiki/libs/platform"
-	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -31,7 +29,7 @@ func RunConsumer(ctx context.Context, client platform.EventConsumerClient, confi
 
 // RunConsumerWithResult退出时等待分片结束，再返回实际累计计数。
 func RunConsumerWithResult(ctx context.Context, client platform.EventConsumerClient, config platform.ConsumerConfig, handlers platform.EventHandlerRegistry) (result platform.ConsumerRunResult, err error) {
-	// 不提供准入时直接放行。
+	// 未接入快照屏障的服务可以不提供准入，此时直接放行。
 	passthrough := func(ctx context.Context) (context.Context, func(), error) { return ctx, func() {}, nil }
 	if config.AdmitBatch == nil {
 		config.AdmitBatch = passthrough
@@ -54,13 +52,6 @@ func RunConsumerWithResult(ctx context.Context, client platform.EventConsumerCli
 		}
 		subscribed[event] = true
 	}
-	if registrar, ok := client.(interface {
-		Register(context.Context, string, []string) error
-	}); ok {
-		if err := registrar.Register(ctx, config.ConsumerID, config.Events); err != nil {
-			return result, err
-		}
-	}
 	c := &consumerLoop{client: client, config: config, subscribed: subscribed, handlers: handlers, queues: make([]chan consumerDelivery, config.MaxInFlight), dones: make([]chan struct{}, config.MaxInFlight)}
 	c.start(ctx)
 	defer func() {
@@ -73,7 +64,7 @@ func RunConsumerWithResult(ctx context.Context, client platform.EventConsumerCli
 			return result, nil
 		}
 		view, ok := readRuntime(ctx, config.Runtime)
-		if !ok {
+		if !ok || c.pauseFor(ctx, view) {
 			if !sleep(ctx, holdPause) {
 				return result, nil
 			}
@@ -162,8 +153,7 @@ func (c *consumerLoop) queueFor(subject string) chan consumerDelivery {
 }
 
 // operation每次IO建立新截止与当前代次；不转发启动时的委托凭证。
-// 多站点平台上，事件带着自己的站点：处理它的操作以该站点的身份进行，其余用消费者配置的站点。
-func (c *consumerLoop) operation(ctx context.Context, epoch, root string, eventSite ...platform.Identifier) (context.Context, context.CancelFunc) {
+func (c *consumerLoop) operation(ctx context.Context, epoch, root string) (context.Context, context.CancelFunc) {
 	work, cancel := context.WithTimeout(platform.WithPortalProof(ctx, ""), 30*time.Second)
 	deadline, _ := work.Deadline()
 	id := platform.NewIdentifier()
@@ -171,9 +161,6 @@ func (c *consumerLoop) operation(ctx context.Context, epoch, root string, eventS
 		root = id
 	}
 	site := c.config.SiteID
-	if len(eventSite) > 0 && eventSite[0] != "" {
-		site = eventSite[0]
-	}
 	if site == "" {
 		site = "system"
 	}
@@ -193,11 +180,10 @@ func (c *consumerLoop) dispatch(parent context.Context, ctx context.Context, str
 			return true
 		}
 		if decision == outcomeFailed {
-			fmt.Fprintf(os.Stderr, "事件不合订阅或载荷约定 consumer=%s type=%s event=%s\n", c.config.ConsumerID, event.EventType, event.EventID)
 			c.failed.Add(1)
 			continue
 		}
-		work, cancelDelivery := c.operation(parent, event.DataEpoch, event.EventID, event.SiteID)
+		work, cancelDelivery := c.operation(parent, event.DataEpoch, event.EventID)
 		scoped, release, scopeErr := c.config.AdmitDelivery(work)
 		if scopeErr != nil {
 			cancelDelivery()
@@ -219,11 +205,11 @@ func (c *consumerLoop) dispatch(parent context.Context, ctx context.Context, str
 }
 func (c *consumerLoop) acknowledge(ctx context.Context, event platform.EventEnvelope, skipped bool) {
 	view, ok := readRuntime(ctx, c.config.Runtime)
-	if !ok {
+	if !ok || c.pauseFor(ctx, view) {
 		c.failed.Add(1)
 		return
 	}
-	work, cancel := c.operation(ctx, view.DataEpoch, event.EventID, event.SiteID)
+	work, cancel := c.operation(ctx, view.DataEpoch, event.EventID)
 	defer cancel()
 	if c.client.AcknowledgeEvent(work, c.config.ConsumerID, event.EventID) != nil {
 		c.failed.Add(1)
@@ -237,15 +223,14 @@ func (c *consumerLoop) acknowledge(ctx context.Context, event platform.EventEnve
 }
 func (c *consumerLoop) process(ctx context.Context, event platform.EventEnvelope) {
 	view, ok := readRuntime(ctx, c.config.Runtime)
-	if !ok || event.DataEpoch != view.DataEpoch {
+	if !ok || c.pauseFor(ctx, view) || event.DataEpoch != view.DataEpoch {
 		c.failed.Add(1)
 		return
 	}
-	work, cancel := c.operation(ctx, view.DataEpoch, event.EventID, event.SiteID)
+	work, cancel := c.operation(ctx, view.DataEpoch, event.EventID)
 	err := c.handlers.Handler(event.EventType)(work, platform.EventDelivery{Envelope: event})
 	cancel()
 	if err != nil && !errors.Is(err, ErrEventSkipped) {
-		fmt.Fprintf(os.Stderr, "事件处理失败 consumer=%s type=%s event=%s err=%v\n", c.config.ConsumerID, event.EventType, event.EventID, err)
 		c.failed.Add(1)
 		return
 	}
@@ -266,7 +251,7 @@ func (c *consumerLoop) classify(ctx context.Context, event platform.EventEnvelop
 		return outcomeFailed
 	}
 	view, ok := readRuntime(ctx, c.config.Runtime)
-	if !ok {
+	if !ok || c.pauseFor(ctx, view) {
 		return outcomeHold
 	}
 	if event.DataEpoch != view.DataEpoch {
@@ -278,12 +263,22 @@ func (c *consumerLoop) classify(ctx context.Context, event platform.EventEnvelop
 	return outcomeProcess
 }
 func eventKey(name string, version int) string { return name + "@" + strconv.Itoa(version) }
+func (c *consumerLoop) pauseFor(ctx context.Context, view platform.RuntimeView) bool {
+	if !view.Maintenance && view.Phase == platform.PhaseRunning {
+		return false
+	}
+	if c.config.AllowDrain == nil {
+		return true
+	}
+	allowed, err := c.config.AllowDrain(ctx, view)
+	return err != nil || !allowed
+}
 func readRuntime(ctx context.Context, provider func(context.Context) (platform.RuntimeView, error)) (platform.RuntimeView, bool) {
 	if provider == nil {
 		return platform.RuntimeView{}, false
 	}
 	view, err := provider(ctx)
-	return view, err == nil && view.DataEpoch != ""
+	return view, err == nil && view.DataEpoch != "" && view.Phase != ""
 }
 func sleep(ctx context.Context, d time.Duration) bool {
 	timer := time.NewTimer(d)

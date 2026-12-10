@@ -5,19 +5,19 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/modelclient"
-	"nice-wiki/libs/platform/pgdb"
-	"nice-wiki/libs/platform/queue"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceauth"
-	"nice-wiki/libs/platform/sitestate"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/glossary"
 	interfacecatalog "nice-wiki/modules/localization/internal/interface"
@@ -58,6 +58,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
+	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
+	if err != nil {
+		return nil, err
+	}
+	if swap.Action != platform.SwapNone {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖本域屏障与持久化函数，尚未实现")
+	}
 	store, err := localizationruntime.OpenStore(config.DataRoot)
 	if err != nil {
 		return nil, err
@@ -72,8 +79,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		DataEpoch:       view.DataEpoch,
 		CostClass:       platform.CostClassBackground,
 	}
-	// 启动时的迁移、校验和租约恢复跨全部站点，显式用系统视角。
-	if _, err := localizationruntime.LoadRuntime(pgdb.WithSite(ctx, ""), startupOperation, loadInput); err != nil {
+	if _, err := localizationruntime.LoadRuntime(ctx, startupOperation, loadInput); err != nil {
 		_ = store.Close()
 		return nil, err
 	}
@@ -103,7 +109,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, gatewayErr
 	}
 	jobsClient := gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
-	if err = localizationruntime.ConfigureExecutionAdapters(gateway); err != nil {
+	publisher := outbox.NewEventPublisher(jobsClient)
+	if err = localizationruntime.ConfigureExecutionAdapters(gateway, publisher); err != nil {
 		return nil, err
 	}
 	planValidators := map[string]func(json.RawMessage) error{}
@@ -171,41 +178,44 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		}
 	}
 	application := transport.NewApplication(config, anchors, runtimeAuthority, view.DataEpoch)
-	events, err := queue.ForConfig(ctx, config)
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
-	readRuntime := func(c context.Context) (platform.RuntimeView, error) {
-		return lifecycle.ReadRuntime(c, runtimeAuthority)
-	}
-	purgeObjects := func(c context.Context, site string) error {
-		return translation.PurgeSiteObjects(c, store.DB(), store.Root(), site)
-	}
-	// 逐个站点做：补英文、自动翻译。站点列表取自本库里有语言记录的站点。
-	application.SetBackgroundTasks([]platform.BackgroundTask{sitestate.Task(sitestate.Config{Module: ModuleSlug, DB: store.DB(), Events: events.Consumer(), Runtime: readRuntime, Purge: purgeObjects}), {Name: "localization.auto-translate", Run: func(work context.Context) error {
+	siteHTTP := &http.Client{Transport: serviceauth.SigningTransport(ModuleSlug, "site-config", key, nil), Timeout: 5 * time.Second}
+	siteURL := strings.TrimRight(config.Dependencies["site-config"], "/") + "/v1/config"
+	application.SetBackgroundTasks([]platform.BackgroundTask{{Name: "localization.auto-translate", Run: func(work context.Context) error {
 		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 10000, Runtime: func(c context.Context) (platform.RuntimeView, error) {
 			return lifecycle.ReadRuntime(c, runtimeAuthority)
 		}, WriteWindow: func(context.Context) (time.Time, error) { return time.Time{}, nil }, Recover: func(tick context.Context) error {
-			sites, err := pgdb.Sites(tick, store.DB(), "languages")
+			deadline := time.Now().UTC().Add(30 * time.Second)
+			id := platform.NewIdentifier()
+			op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Deadline: deadline.Format(time.RFC3339Nano), DataEpoch: view.DataEpoch, CostClass: platform.CostClassBackground,
+				Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system", ExpiresAt: deadline.Format(time.RFC3339Nano), Grants: []string{}}}
+			request, err := http.NewRequestWithContext(platform.WithOperationContext(platform.WithPortalProof(tick, ""), op), http.MethodGet, siteURL, nil)
 			if err != nil {
 				return nil
 			}
-			for _, site := range sites {
-				deadline := time.Now().UTC().Add(30 * time.Second)
-				id := platform.NewIdentifier()
-				op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Deadline: deadline.Format(time.RFC3339Nano), DataEpoch: view.DataEpoch, CostClass: platform.CostClassBackground,
-					Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: site, ExpiresAt: deadline.Format(time.RFC3339Nano), Grants: []string{}}}
-				scoped := platform.WithOperationContext(platform.WithPortalProof(tick, ""), op)
-				// 站点要求：基准语言之外，英文始终启用并自动翻译。
-				if err := language.EnsureEnglish(scoped, op); err != nil {
-					return err
-				}
-				if err := translation.AutoTranslate(scoped, op); err != nil {
-					return err
-				}
+			response, err := siteHTTP.Do(request)
+			if err != nil {
+				return nil
 			}
-			return nil
+			raw, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+			response.Body.Close()
+			if response.StatusCode != http.StatusOK {
+				return nil // 站点还没初始化，或不允许读取
+			}
+			var config struct {
+				Config struct {
+					SiteID string `json:"siteId"`
+				} `json:"config"`
+			}
+			if json.Unmarshal(raw, &config) != nil || config.Config.SiteID == "" {
+				return nil
+			}
+			op.Actor.SiteID = config.Config.SiteID
+			work := platform.WithOperationContext(platform.WithPortalProof(tick, ""), op)
+			// 站点要求：基准语言之外，英文始终启用并自动翻译。
+			if err := language.EnsureEnglish(work, op); err != nil {
+				return err
+			}
+			return translation.AutoTranslate(work, op)
 		}})
 	}}})
 	retain = true
@@ -243,7 +253,7 @@ func ensureDataLayout(dataRoot string) error {
 	if !filepath.IsAbs(dataRoot) {
 		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
 	}
-	for _, name := range [...]string{"active", "control"} {
+	for _, name := range [...]string{"active", "control", "restore"} {
 		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
 			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
 		}

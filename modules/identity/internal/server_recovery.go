@@ -22,7 +22,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/secretbox"
+	"nice-wiki/libs/platform/outbox"
 )
 
 const (
@@ -32,6 +32,8 @@ const (
 	maxIndexedAccounts      = 10000
 	maxSuperadminResetBytes = passwordMaxRunes * utf8.UTFMax
 	superadminResetInterval = 5000 * time.Millisecond
+	outboxRelayInterval     = 1000 * time.Millisecond
+	outboxRelayBatchLimit   = 100
 )
 
 var (
@@ -44,16 +46,20 @@ type serverAccountIndexContextKey struct{}
 // serverAccountIndexContext 是本机运维调用的受信存储边界。数据根和活动
 // 代次由进程装配层提供，不能由账号索引输入或浏览器请求自声明。
 type serverAccountIndexContext struct {
-	dataRoot  string
-	dataEpoch platform.Identifier
+	dataRoot    string
+	dataEpoch   platform.Identifier
+	phase       string
+	maintenance bool
 }
 
 // WithServerAccountIndexContext 为本机账号索引操作装入固定数据根和运行代次。
 // 这是启动入口与后续身份业务装配之间的内部边界，不是HTTP输入。
-func WithServerAccountIndexContext(ctx context.Context, dataRoot string, dataEpoch platform.Identifier) context.Context {
+func WithServerAccountIndexContext(ctx context.Context, dataRoot string, dataEpoch platform.Identifier, phase string, maintenance bool) context.Context {
 	return context.WithValue(ctx, serverAccountIndexContextKey{}, serverAccountIndexContext{
-		dataRoot:  dataRoot,
-		dataEpoch: dataEpoch,
+		dataRoot:    dataRoot,
+		dataEpoch:   dataEpoch,
+		phase:       phase,
+		maintenance: maintenance,
 	})
 }
 
@@ -246,7 +252,7 @@ func readAccountAuthority(ctx context.Context, dataRoot string) (accountAuthorit
 
 // readAccountAuthorityQuery 可读取同一未提交账号事务，供提交前索引编码上限核对。
 func readAccountAuthorityQuery(ctx context.Context, query sessionQueryer) (accountAuthority, error) {
-	rows, err := query.QueryContext(ctx, `SELECT account_id, account_name, is_superadmin, status, revision FROM accounts WHERE site_id NOT LIKE 'home:%' ORDER BY account_id`)
+	rows, err := query.QueryContext(ctx, `SELECT account_id, account_name, is_superadmin, status, revision FROM accounts ORDER BY account_id`)
 	if err != nil {
 		return accountAuthority{}, platform.NewError(platform.CodeDependencyUnavailable, true, "账号权威记录不可读")
 	}
@@ -294,11 +300,14 @@ func accountIndexContext(ctx context.Context, op OperationContext, writing bool)
 		return serverAccountIndexContext{}, err
 	}
 	state, ok := ctx.Value(serverAccountIndexContextKey{}).(serverAccountIndexContext)
-	if !ok || !filepath.IsAbs(state.dataRoot) || !platform.ValidIdentifier(state.dataEpoch) {
+	if !ok || !filepath.IsAbs(state.dataRoot) || !platform.ValidIdentifier(state.dataEpoch) || state.phase == "" {
 		return serverAccountIndexContext{}, platform.NewError(platform.CodeDependencyUnavailable, true, "账号索引运行权威未装配")
 	}
 	if state.dataEpoch != op.DataEpoch {
 		return serverAccountIndexContext{}, platform.NewError(platform.CodeVersionMismatch, true, "账号索引数据代次不一致")
+	}
+	if writing && (state.maintenance || state.phase != platform.PhaseRunning) {
+		return serverAccountIndexContext{}, platform.NewError(platform.CodeLocked, true, "恢复或维护期间禁止写账号索引")
 	}
 	return state, nil
 }
@@ -620,6 +629,9 @@ func applySuperadminResetLocked(ctx context.Context, op OperationContext, input 
 		return ApplySuperadminResetResult{}, identityContextError(err)
 	}
 	resetOp := superadminResetOperation(op, account, input.Candidate.FileHash)
+	if err := outbox.EnsureSchema(ctx, store.db); err != nil {
+		return ApplySuperadminResetResult{}, err
+	}
 	digest, keyID, err := privateIdentityDigest(ctx, resetOp, "applySuperadminReset", superadminResetDigestInput{FileHash: input.Candidate.FileHash})
 	if err != nil {
 		return ApplySuperadminResetResult{}, err
@@ -952,30 +964,32 @@ func consumeSuperadminResetFile(dataRoot string, fileHash platform.Hash) error {
 	return nil
 }
 
-// NewBackgroundTasks 只返回具有真实运行权威的后台入口；缺任一依赖时不登记后台任务。
-func NewBackgroundTasks(store *Store, siteConfig platform.SiteConfigClient, dataEpoch platform.Identifier, box *secretbox.Box) ([]platform.BackgroundTask, error) {
-	if store == nil || store.db == nil || siteConfig == nil || !platform.ValidIdentifier(dataEpoch) {
+// NewBackgroundTasks 只返回具有真实运行权威和SnapshotManager scope的入口。
+// 完整启动装配在保护接口冻结后调用；缺任一依赖时不登记后台任务。
+func NewBackgroundTasks(store *Store, siteConfig platform.SiteConfigClient, snapshot *lifecycle.SnapshotManager, publisher platform.EventPublisher, dataEpoch platform.Identifier) ([]platform.BackgroundTask, error) {
+	if store == nil || store.db == nil || siteConfig == nil || snapshot == nil || publisher == nil || !platform.ValidIdentifier(dataEpoch) {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "身份后台任务真实运行依赖尚未装配")
 	}
 	return []platform.BackgroundTask{
 		{
 			Name: "identity.superadmin-reset",
 			Run: func(ctx context.Context) error {
-				return runSuperadminResetObserver(ctx, store, siteConfig, dataEpoch)
+				return runSuperadminResetObserver(ctx, store, siteConfig, snapshot, dataEpoch)
 			},
 		},
 		{
-			Name: "identity.site-purge",
+			Name: "identity.outbox",
 			Run: func(ctx context.Context) error {
-				return runSitePurge(ctx, store, siteConfig, dataEpoch, box)
+				return runOutboxRelay(ctx, store, siteConfig, snapshot, publisher, dataEpoch)
 			},
 		},
 	}, nil
 }
 
 // runSuperadminResetObserver 先用只读发现取得唯一超管所属站点，再把真实
-// identity 操作放入公共恢复循环；业务文件读取和凭据写入只在准入与写窗口同时允许时执行。
-func runSuperadminResetObserver(ctx context.Context, store *Store, siteConfig platform.SiteConfigClient, dataEpoch platform.Identifier) error {
+// identity 操作放入公共恢复循环；业务文件读取和凭据写入只在Manager
+// AdmitBusiness与WriteWindow同时允许时执行。
+func runSuperadminResetObserver(ctx context.Context, store *Store, siteConfig platform.SiteConfigClient, snapshot *lifecycle.SnapshotManager, dataEpoch platform.Identifier) error {
 	siteID, err := waitForIdentitySite(ctx, store, superadminResetInterval)
 	if err != nil {
 		return err
@@ -985,10 +999,10 @@ func runSuperadminResetObserver(ctx context.Context, store *Store, siteConfig pl
 	}
 	op := identityBackgroundOperation(siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
 	return lifecycle.RunRecoveryLoop(platform.WithOperationContext(ctx, op), platform.RecoveryLoopConfig{
-		AdmitBatch:  lifecycle.SimpleAdmission(siteConfig.ReadRuntimeState, dataEpoch),
+		AdmitBatch:  snapshot.AdmitBusiness,
 		PollMillis:  int(superadminResetInterval / time.Millisecond),
 		Runtime:     siteConfig.ReadRuntimeState,
-		WriteWindow: lifecycle.SimpleWriteWindow(siteConfig.ReadRuntimeState),
+		WriteWindow: snapshot.WriteWindow,
 		Recover: func(work context.Context) error {
 			op, ok := platform.OperationContextFrom(work)
 			if !ok {
@@ -996,6 +1010,34 @@ func runSuperadminResetObserver(ctx context.Context, store *Store, siteConfig pl
 			}
 			work = WithIdentityStore(work, store)
 			_, err := ObserveSuperadminResetFile(work, op, ObserveSuperadminResetFileInput{})
+			return err
+		},
+	})
+}
+
+// runOutboxRelay 只负责把单批RelayOutbox交给公共恢复循环调度；
+// 轮询、Manager准入、运行权威与写窗口均由platform实现。
+func runOutboxRelay(ctx context.Context, store *Store, siteConfig platform.SiteConfigClient, snapshot *lifecycle.SnapshotManager, publisher platform.EventPublisher, dataEpoch platform.Identifier) error {
+	siteID, err := waitForIdentitySite(ctx, store, outboxRelayInterval)
+	if err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	op := identityBackgroundOperation(siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
+	return lifecycle.RunRecoveryLoop(platform.WithOperationContext(ctx, op), platform.RecoveryLoopConfig{
+		AdmitBatch:  snapshot.AdmitEventBatch,
+		PollMillis:  int(outboxRelayInterval / time.Millisecond),
+		Runtime:     siteConfig.ReadRuntimeState,
+		WriteWindow: snapshot.WriteWindow,
+		Recover: func(work context.Context) error {
+			op, ok := platform.OperationContextFrom(work)
+			if !ok {
+				return platform.NewError(platform.CodeDependencyUnavailable, true, "outbox后台缺少受信操作上下文")
+			}
+			relayCtx := WithRelayRuntime(work, store, publisher, snapshot, siteConfig)
+			_, err := RelayOutbox(relayCtx, op, RelayOutboxInput{BatchLimit: outboxRelayBatchLimit})
 			return err
 		},
 	})

@@ -202,8 +202,10 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 		ActiveDataEpoch:       &activeEpoch,
 		Initialized:           false,
 		JournalRecovered:      app.journalRecovered,
-		PublicRequestsAllowed: true,
+		Maintenance:           view.Maintenance,
+		PublicRequestsAllowed: !view.Maintenance && view.Phase == platform.PhaseRunning,
 		RuntimeRevision:       0,
+		SafePoint:             true,
 	}, nil
 }
 

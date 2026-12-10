@@ -14,11 +14,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/pgdb"
-	"nice-wiki/libs/platform/queue"
-	"nice-wiki/libs/platform/queue/tasks"
 	"nice-wiki/libs/platform/serviceauth"
-	"nice-wiki/libs/platform/sitestate"
 	mediaDomain "nice-wiki/modules/media/internal"
 	"nice-wiki/modules/media/internal/gen"
 	"nice-wiki/modules/media/internal/transport"
@@ -63,12 +59,16 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err := mediaDomain.InstallSiteConfigReader(siteConfig); err != nil {
 		return nil, err
 	}
-	identity := gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
-	mediaDomain.InstallStoragePolicyReader(identity)
-	mediaDomain.InstallMediaStorageReader(identity)
 	view, err := lifecycle.ReadRuntime(ctx, runtimeClient)
 	if err != nil {
 		return nil, err
+	}
+	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
+	if err != nil {
+		return nil, err
+	}
+	if swap.Action != platform.SwapNone {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖后续屏障工作包")
 	}
 
 	if err := mediaDomain.InstallLocalBlobStore(config.DataRoot, view.DataEpoch); err != nil {
@@ -102,6 +102,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		if current.DataEpoch != view.DataEpoch {
 			return time.Time{}, platform.NewError(platform.CodeVersionMismatch, false, "媒体写窗口已切换数据代次")
 		}
+		if current.Maintenance || current.Phase != platform.PhaseRunning {
+			return time.Time{}, platform.NewError(platform.CodeLocked, true, "媒体维护写窗口已关闭")
+		}
 		return time.Time{}, nil
 	}}); err != nil {
 		return nil, err
@@ -109,35 +112,22 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	id := platform.NewIdentifier()
 	startup := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, DataEpoch: view.DataEpoch,
 		Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system"}}
-	// 启动恢复跨全部站点，显式用系统视角。
-	system := pgdb.WithSite(ctx, "")
-	if _, err := mediaDomain.RecoverBlobJournal(system, startup, mediaDomain.RecoverBlobJournalInput{}); err != nil {
+	if _, err := mediaDomain.RecoverBlobJournal(ctx, startup, mediaDomain.RecoverBlobJournalInput{}); err != nil {
 		return nil, err
 	}
-	if err := mediaDomain.RecoverUploadChunks(system, startup); err != nil {
+	if err := mediaDomain.RecoverUploadChunks(ctx, startup); err != nil {
 		return nil, err
 	}
+	identity := gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	application, err := transport.NewApplication(config, anchors, runtimeClient, view.DataEpoch, apivalidate.NewIdentityAuthorizer(identity))
 	if err != nil {
 		return nil, err
 	}
-	events, err := queue.ForConfig(ctx, config)
+	background, err := mediaDomain.NewMediaBackgroundTasks(startup, jobs)
 	if err != nil {
 		return nil, err
 	}
-	taskStore, err := tasks.Open(config.DataRoot, runtimeClient.ReadRuntimeState)
-	if err != nil {
-		return nil, err
-	}
-	background, err := mediaDomain.NewMediaBackgroundTasks(startup, tasks.NewClient(taskStore), events)
-	if err != nil {
-		return nil, err
-	}
-	db, purge, err := mediaDomain.SiteLifecycle()
-	if err != nil {
-		return nil, err
-	}
-	application.InstallBackgroundTasks(append(background, sitestate.Task(sitestate.Config{Module: ModuleSlug, DB: db, Events: events.Consumer(), Runtime: runtimeClient.ReadRuntimeState, Purge: purge})))
+	application.InstallBackgroundTasks(background)
 	complete = true
 	return application, nil
 }
@@ -178,7 +168,7 @@ func ensureDataLayout(dataRoot string) error {
 	if !filepath.IsAbs(dataRoot) {
 		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
 	}
-	for _, name := range [...]string{"active", "control"} {
+	for _, name := range [...]string{"active", "control", "restore"} {
 		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
 			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
 		}

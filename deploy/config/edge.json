@@ -1,8 +1,0 @@
-{
-  "listen": "0.0.0.0:8090",
-  "service": "/config/portal.json",
-  "routes": "/config/routes.json",
-  "webDir": "/web",
-  "trustForwarded": true,
-  "mediaDiskDir": "/cache/media"
-}

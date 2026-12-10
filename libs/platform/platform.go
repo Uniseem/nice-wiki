@@ -176,32 +176,31 @@ type AuthContext struct {
 
 // OperationContext 服务间可信操作元数据。
 type OperationContext struct {
-	RequestID           Identifier  `json:"requestId"`
-	OperationID         Identifier  `json:"operationId"`
-	RootOperationID     Identifier  `json:"rootOperationId"`
-	CallerService       string      `json:"callerService"`
-	Actor               AuthContext `json:"actor"`
-	Deadline            Timestamp   `json:"deadline"`
-	DataEpoch           Identifier  `json:"dataEpoch"`
-	CostClass           string      `json:"costClass,omitempty"`
-	CancellationID      Identifier  `json:"cancellationId,omitempty"`
-	LoginNetworkScopes  []Hash      `json:"-"`
-	NetworkBudgetScopes []Hash      `json:"-"`
+	CleanupScope        *CleanupScope `json:"-"`
+	RequestID           Identifier    `json:"requestId"`
+	OperationID         Identifier    `json:"operationId"`
+	RootOperationID     Identifier    `json:"rootOperationId"`
+	CallerService       string        `json:"callerService"`
+	Actor               AuthContext   `json:"actor"`
+	Deadline            Timestamp     `json:"deadline"`
+	DataEpoch           Identifier    `json:"dataEpoch"`
+	CostClass           string        `json:"costClass,omitempty"`
+	CancellationID      Identifier    `json:"cancellationId,omitempty"`
+	LoginNetworkScopes  []Hash        `json:"-"`
+	NetworkBudgetScopes []Hash        `json:"-"`
 }
 
 // EventEnvelope 持久至少一次事件信封；载荷须符合生产方events.json。
 type EventEnvelope struct {
-	EventID      Identifier `json:"eventId"`
-	EventType    string     `json:"eventType"`
-	EventVersion int        `json:"eventVersion"`
-	Producer     string     `json:"producer"`
-	SubjectID    Identifier `json:"subjectId"`
-	Revision     Revision   `json:"revision"`
-	OccurredAt   Timestamp  `json:"occurredAt"`
-	DataEpoch    Identifier `json:"dataEpoch"`
-	// SiteID 是事件发生在哪个站点（多站点平台上，消费者按它切换站点作用域）；平台级事件为空。
-	SiteID  Identifier      `json:"siteId,omitempty"`
-	Payload json.RawMessage `json:"payload"`
+	EventID      Identifier      `json:"eventId"`
+	EventType    string          `json:"eventType"`
+	EventVersion int             `json:"eventVersion"`
+	Producer     string          `json:"producer"`
+	SubjectID    Identifier      `json:"subjectId"`
+	Revision     Revision        `json:"revision"`
+	OccurredAt   Timestamp       `json:"occurredAt"`
+	DataEpoch    Identifier      `json:"dataEpoch"`
+	Payload      json.RawMessage `json:"payload"`
 }
 
 // SigningKey 私钥引用；私钥字节只在内存，不进日志。
@@ -237,17 +236,18 @@ type SessionSecrets struct {
 
 // AssertionClaims 服务断言声明；expiresAt与issuedAt相差≤60秒。
 type AssertionClaims struct {
-	Issuer              string     `json:"iss"`
-	Audience            string     `json:"aud"`
-	Method              string     `json:"method"`
-	Path                string     `json:"path"`
-	BodyHash            Hash       `json:"bodyHash"`
-	IssuedAt            Timestamp  `json:"issuedAt"`
-	ExpiresAt           Timestamp  `json:"expiresAt"`
-	JTI                 Identifier `json:"jti"`
-	LoginNetworkScopes  []Hash     `json:"loginNetworkScopes,omitempty"`
-	NetworkBudgetScopes []Hash     `json:"networkBudgetScopes,omitempty"`
-	SiteID              Identifier `json:"siteId,omitempty"`
+	CleanupScope        *CleanupScope `json:"cleanupScope,omitempty"`
+	Issuer              string        `json:"iss"`
+	Audience            string        `json:"aud"`
+	Method              string        `json:"method"`
+	Path                string        `json:"path"`
+	BodyHash            Hash          `json:"bodyHash"`
+	IssuedAt            Timestamp     `json:"issuedAt"`
+	ExpiresAt           Timestamp     `json:"expiresAt"`
+	JTI                 Identifier    `json:"jti"`
+	LoginNetworkScopes  []Hash        `json:"loginNetworkScopes,omitempty"`
+	NetworkBudgetScopes []Hash        `json:"networkBudgetScopes,omitempty"`
+	SiteID              Identifier    `json:"siteId,omitempty"`
 }
 
 // AssertionExpectation 验证断言时的期望值。
@@ -315,13 +315,39 @@ type DelegationExpectation struct {
 
 // RuntimeView site-config权威运行状态摘要。
 type RuntimeView struct {
-	Revision  Revision   `json:"revision"`
-	DataEpoch Identifier `json:"dataEpoch"`
+	Revision        Revision   `json:"revision"`
+	BarrierID       Identifier `json:"barrierId,omitempty"`
+	DataEpoch       Identifier `json:"dataEpoch"`
+	Phase           string     `json:"phase"`
+	RestoreID       Identifier `json:"restoreId,omitempty"`
+	TargetDataEpoch Identifier `json:"targetDataEpoch,omitempty"`
+	Maintenance     bool       `json:"maintenance"`
 }
+
+// 运行阶段，与site-config RuntimePhase枚举一致。
+const (
+	PhaseRunning            = "running"
+	PhaseBackupBarrier      = "backup_barrier"
+	PhaseRestoreStaging     = "restore_staging"
+	PhaseRestoreSwitching   = "restore_switching"
+	PhaseRestoreRollingBack = "restore_rolling_back"
+	PhaseRestoreBlocked     = "restore_blocked"
+)
 
 // WorkAdmission签发独立的进程内真实scope，调用者等实际IO与确认全结束才释放。
 type WorkAdmission func(context.Context) (context.Context, func(), error)
 type JobExecutionScopeBinder func(context.Context, OperationContext, ClaimedJob) (context.Context, error)
+
+// RelayConfig outbox转发循环参数；batchLimit≤100。
+type RelayConfig struct {
+	BindEventScope func(context.Context, OutboxRow) (context.Context, func(), error)
+	AdmitBatch     WorkAdmission `json:"-"`
+	BatchLimit     int           `json:"batchLimit"`
+	PollMillis     int           `json:"pollMillis"`
+	// Runtime 与 WriteWindow均必需；未知权威或关闭安全窗口时停止active写入。
+	Runtime     func(ctx context.Context) (RuntimeView, error) `json:"-"`
+	WriteWindow func(context.Context) (time.Time, error)       `json:"-"`
+}
 
 // WriteWindowConfig 由受信装配提供当前运行权威及本域control安全截止。
 type WriteWindowConfig struct {
@@ -340,6 +366,7 @@ type RecoveryLoopConfig struct {
 
 // ConsumerConfig 事件订阅循环参数；事件为“名称@版本”。
 type ConsumerConfig struct {
+	AllowDrain    func(context.Context, RuntimeView) (bool, error)
 	AdmitBatch    WorkAdmission `json:"-"`
 	AdmitDelivery WorkAdmission `json:"-"`
 	// SiteID由本域受信装配提供；空值仅用于system控制命名空间。
@@ -347,7 +374,7 @@ type ConsumerConfig struct {
 	ConsumerID  string   `json:"consumerId"`
 	Events      []string `json:"events"`
 	MaxInFlight int      `json:"maxInFlight"`
-	// Runtime必需；读取失败时暂停，不按running放行。
+	// Runtime必需；读取失败或屏障期间暂停，不按running放行。
 	Runtime func(ctx context.Context) (RuntimeView, error) `json:"-"`
 	// ValidatePayload必需；生产方schema不符时不确认，等待修复或死信。
 	ValidatePayload func(eventType string, version int, payload json.RawMessage) error `json:"-"`
@@ -377,16 +404,21 @@ type WorkerConfig struct {
 
 // ServiceBoundaryConfig 只由服务启动时从合同装配，不接受请求自报策略。
 type ServiceBoundaryConfig struct {
-	AdmitBusiness       WorkAdmission
-	Self                string
-	Anchors             TrustAnchors
-	Runtime             func(context.Context) (RuntimeView, error)
-	OpenedDataEpoch     Identifier
-	AllowedCallers      map[string][]string
-	ServiceActorCallers map[string][]string
-	MaxBodyBytes        int64
-	OperationBodyLimits map[string]int64
-	Authorize           func(context.Context, OperationContext, string, string) error
+	CleanupOperations     map[string]CleanupOperationPolicy
+	AuthorizeCleanup      func(context.Context, OperationContext, CleanupScope, string) error
+	AdmitCleanup          func(context.Context, OperationContext, CleanupScope) (context.Context, func(), error)
+	AdmitBusiness         WorkAdmission
+	ControllerOperations  map[string]bool
+	Self                  string
+	Anchors               TrustAnchors
+	Runtime               func(context.Context) (RuntimeView, error)
+	OpenedDataEpoch       Identifier
+	AllowedCallers        map[string][]string
+	ServiceActorCallers   map[string][]string
+	MaintenanceOperations map[string]bool
+	MaxBodyBytes          int64
+	OperationBodyLimits   map[string]int64
+	Authorize             func(context.Context, OperationContext, string, string) error
 }
 
 type AuthorizationClient interface {
@@ -665,18 +697,16 @@ type InvokeModelOutcome struct {
 
 // ServiceConfig 通用服务配置；secret只保存引用路径。
 type ServiceConfig struct {
-	ReportingTimeZone string `json:"reportingTimeZone,omitempty"`
-	Module            string `json:"module"`
-	Listen            string `json:"listen"`
-	DataRoot          string `json:"dataRoot"`
-	TrustAnchorRef    string `json:"trustAnchorRef"`
-	SigningKeyRef     string `json:"signingKeyRef"`
-	DelegationKeyRef  string `json:"delegationKeyRef,omitempty"`
-	MasterKeyRef      string `json:"masterKeyRef,omitempty"`
-	// DatabaseRef 是存放 PostgreSQL 连接串的私有文件路径（连接串含口令，不写进配置本身）。
-	DatabaseRef string `json:"databaseRef,omitempty"`
-	// SearchSecretRef 是与 Rust 检索服务共享的 HMAC 密钥文件路径（knowledge 用）；缺省时知识库仍用进程内检索。
-	SearchSecretRef   string            `json:"searchSecretRef,omitempty"`
+	ReportingTimeZone string            `json:"reportingTimeZone,omitempty"`
+	GitCredentialRefs map[string]string `json:"gitCredentialRefs,omitempty"`
+	AllowedGitHosts   []string          `json:"allowedGitHosts,omitempty"`
+	Module            string            `json:"module"`
+	Listen            string            `json:"listen"`
+	DataRoot          string            `json:"dataRoot"`
+	TrustAnchorRef    string            `json:"trustAnchorRef"`
+	SigningKeyRef     string            `json:"signingKeyRef"`
+	DelegationKeyRef  string            `json:"delegationKeyRef,omitempty"`
+	MasterKeyRef      string            `json:"masterKeyRef,omitempty"`
 	BudgetKeyRef      string            `json:"budgetKeyRef,omitempty"`
 	Dependencies      map[string]string `json:"dependencies"`
 	PublicBaseURL     string            `json:"publicBaseURL,omitempty"`
@@ -684,7 +714,24 @@ type ServiceConfig struct {
 	TrustedProxyCIDRs []string          `json:"trustedProxyCIDRs,omitempty"`
 	// GeoIPCountryDBRef 仅 portal 使用：离线 IP 国家库（MaxMind 格式，如 DB-IP Lite Country）的路径；缺省时不提供国家信号。
 	GeoIPCountryDBRef string `json:"geoipCountryDBRef,omitempty"`
+	// BackupSources 仅 data-protection 使用：服务 slug → 该服务数据目录（只读挂载），简易备份据此打包。
+	BackupSources map[string]string `json:"backupSources,omitempty"`
+	// BackupSecretsDir 仅 data-protection 使用：各服务密钥所在目录；超管勾选“包含密钥”时才会打进备份。
+	BackupSecretsDir string `json:"backupSecretsDir,omitempty"`
 }
+
+// SwapResult 启动时换目录结果。
+type SwapResult struct {
+	Action    string     `json:"action"`
+	RestoreID Identifier `json:"restoreId,omitempty"`
+}
+
+// 换目录动作。
+const (
+	SwapNone       = "none"
+	SwapSwitched   = "switched"
+	SwapRolledBack = "rolled-back"
+)
 
 // ClaimedJob jobs领取结果中的单个任务。
 type ClaimedJob struct {
@@ -703,8 +750,9 @@ type ClaimedJob struct {
 
 // HeartbeatInfo 续租响应；cancelRequested表示jobs要求停止。
 type HeartbeatInfo struct {
-	ExpiresAt       Timestamp `json:"expiresAt"`
-	CancelRequested bool      `json:"cancelRequested"`
+	ExpiresAt          Timestamp `json:"expiresAt"`
+	CancelRequested    bool      `json:"cancelRequested"`
+	SafePointRequested bool      `json:"safePointRequested"`
 }
 
 // JobExecutionInput 任务执行函数的统一输入。
@@ -718,6 +766,13 @@ type JobExecutionInput struct {
 	DataEpoch    Identifier `json:"dataEpoch"`
 	// CheckLease在不可逆决定前由执行器锁外调用；租约未知或取消均拒绝。
 	CheckLease func(context.Context) error `json:"-"`
+}
+
+// RelayBatchResult只描述本批已领取行；不表示全域已送达。
+type RelayBatchResult struct {
+	Relayed     int64 `json:"relayed"`
+	Pending     int64 `json:"pending"`
+	Quarantined int64 `json:"quarantined"`
 }
 
 // JobExecutionResult 任务执行结果；retry表示可重试失败。
@@ -769,6 +824,47 @@ func (r JobExecutorRegistry) Executor(jobType string) JobExecutor {
 	return r[jobType]
 }
 
+// OutboxRow outbox表一行的机制视图；payload为信封载荷原文。
+type OutboxRow struct {
+	EventID       Identifier
+	EventType     string
+	EventVersion  int
+	Producer      string
+	SubjectID     Identifier
+	Revision      Revision
+	OccurredAt    Timestamp
+	DataEpoch     Identifier
+	Payload       json.RawMessage
+	PayloadHash   Hash
+	State         string
+	Attempts      int
+	NextAttemptAt Timestamp
+}
+
+// outbox行状态。
+const (
+	OutboxPending     = "pending"
+	OutboxRelayed     = "relayed"
+	OutboxQuarantined = "quarantined"
+	OutboxDiscarded   = "discarded"
+)
+
+// OutboxStore 本域outbox表访问接口；实现须与业务库同库同事务语义。
+type OutboxStore interface {
+	// ClaimBatch 按提交顺序领取到期pending行并写入行租约。
+	ClaimBatch(ctx context.Context, limit int, lease time.Duration) ([]OutboxRow, error)
+	// MarkRelayed 确认已提交给jobs。
+	MarkRelayed(ctx context.Context, eventIDs []Identifier) error
+	// ReleaseForRetry 释放租约并按退避安排下次尝试。
+	ReleaseForRetry(ctx context.Context, eventID Identifier, attempts int, next time.Duration) error
+	// Quarantine 隔离同ID异hash或信封非法的行。
+	Quarantine(ctx context.Context, eventID Identifier, reason string) error
+	// Discard 丢弃单个不属于当前代的pending行。
+	Discard(ctx context.Context, eventID, epoch Identifier) error
+	// DiscardOtherEpochs 丢弃不属于当前代的pending行，返回丢弃数。
+	DiscardOtherEpochs(ctx context.Context, epoch Identifier) (int64, error)
+}
+
 // Tx 本域数据库事务句柄；*sql.Tx天然满足。
 type Tx interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
@@ -803,6 +899,11 @@ type ModelEventStream interface {
 	Close() error
 }
 
+// EventPublisher 只暴露outbox转发所需的持久事件接收端口。
+type EventPublisher interface {
+	PublishEvent(ctx context.Context, envelope EventEnvelope) error
+}
+
 // TypedWorkerJobsClient在领取前由jobs按登记类型筛选，避免同owner下依赖任务互占全部worker。
 type TypedWorkerJobsClient interface {
 	WorkerJobsClient
@@ -828,6 +929,7 @@ type EventConsumerClient interface {
 type JobsClient interface {
 	WorkerJobsClient
 	EventConsumerClient
+	PublishEvent(ctx context.Context, envelope EventEnvelope) error
 }
 
 // GatewayInvocationSnapshot为当前真实权威，与历史Events独立，不从费用状态推断输出。
@@ -878,7 +980,7 @@ type BackgroundApplication interface {
 // ServiceSpec 各服务main传入的装配说明。
 type ServiceSpec struct {
 	Module string
-	// BuildApplication 装配本域应用。
+	// BuildApplication 装配本域应用；其中先ApplyRestoreSwap再打开入口。
 	BuildApplication func(ctx context.Context, cfg ServiceConfig) (Application, error)
 	// RuntimeClient 构造site-config运行状态客户端；无依赖域可为nil。
 	RuntimeClient func(cfg ServiceConfig) (SiteConfigClient, error)
@@ -897,8 +999,6 @@ const (
 	HeaderAuthorization   = "Authorization"
 	// HeaderLanguagePreference 是入口从访客 lang cookie 取出、校验后转给拥有服务的语言选择；浏览器直接发的同名头不转发。
 	HeaderLanguagePreference = "X-Language-Preference"
-	// HeaderPublicOrigin 是入口按访问域名写入的站点公开地址（如 https://docs.example.com），客户端发来的同名头不转发。
-	HeaderPublicOrigin = "X-Nw-Public-Origin"
 	// HeaderVisitorCountry 是入口用离线库查出的访客国家代码（不含地址），只转给需要它的接口；浏览器直接发的同名头不转发。
 	HeaderVisitorCountry = "X-Visitor-Country"
 )

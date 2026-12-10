@@ -28,6 +28,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/jobs:claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 领取待执行任务
+         * @description 所属owner worker领取租约与fencingToken
+         */
+        post: operations["claimJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{jobId}:heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 维持租约
+         * @description 同worker/fence续租30秒
+         */
+        post: operations["heartbeatJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{jobId}:complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 提交成功结果
+         * @description 同fence写不可变结果引用，不传正文
+         */
+        post: operations["completeJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{jobId}:fail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 失败写回
+         * @description 错误分类决定重试或dead-letter
+         */
+        post: operations["failJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/jobs/{jobId}:cancel": {
         parameters: {
             query?: never;
@@ -88,6 +168,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 持久接收事件
+         * @description 接收已签名版本envelope，durable后202
+         */
+        post: operations["publishEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{eventId}:ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 消费者确认投递
+         * @description 指定consumer的去重确认
+         */
+        post: operations["acknowledgeEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/schedules": {
         parameters: {
             query?: never;
@@ -132,6 +252,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/barriers:coordinate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 读取或推进全域安全点
+         * @description step=observe仅允许已登记13个非jobs有状态域服务身份只读核对已持久的稳定零broker基础proof，并要求caller属于selectedProof.owners；prepare/drain/seal/resume-drain仍只允许data-protection既有变更授权，不接受用户委托或客户端自报proof
+         */
+        post: operations["coordinateBarrier"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{jobId}:start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 确认开始执行
+         * @description 所属owner主动领取后确认running，不由jobs执行领域算法
+         */
+        post: operations["startJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{jobId}/lease": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 写回前检验执行权
+         * @description 所属owner在副作用写回前核对fence/epoch/expiry
+         */
+        get: operations["checkLease"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events:subscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 已登记消费者订阅事件SSE
+         * @description 带版本事件SSE，已注册consumer按Last-Event-ID重放再ack
+         */
+        get: operations["subscribeEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/barriers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 取得jobs本域屏障
+         * @description 公共BarrierRequest→BarrierStatus；持久draining/safe，等待本域实际安全点
+         */
+        post: operations["acquireBarrier"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/barriers/{barrierId}:release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 解除全域任务暂停
+         * @description 仅全域恢复完成或commit前全部abort确认后释放
+         */
+        post: operations["releaseBarrier"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/snapshots:export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导出队列与事件一致快照
+         * @description 公共SnapshotExportRequest→SnapshotExportResult；必须safe
+         */
+        post: operations["exportSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -160,6 +420,46 @@ export interface paths {
         get: operations["ready"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/snapshots:stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 暂存本域恢复归档，不改active目录
+         * @description 暂存本域恢复归档，不改active目录（ADR0003）；参数/结果以公共schema为准
+         */
+        post: operations["stageSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/snapshots:discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 删除恢复暂存或换出的旧数据目录
+         * @description 删除恢复暂存或换出的旧数据目录（ADR0003）；参数/结果以公共schema为准
+         */
+        post: operations["discardSnapshot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -218,6 +518,23 @@ export interface paths {
          * @description job.manage仅入口粗能力；按持久任务owner/type或事件producer/version目录经identity核当前具体业务管理权限，不返回任务输入正文或原事件payload。
          */
         get: operations["listDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/snapshots/{snapshotId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 受控读取已完成域快照归档 */
+        get: operations["readSnapshotArchive"];
         put?: never;
         post?: never;
         delete?: never;
@@ -372,6 +689,123 @@ export interface components {
             /** @description 分页信息 */
             pageInfo: components["schemas"]["PageInfo"];
         };
+        /** @description 领取任务引用和fencing；job.state在领取时由任务状态响应说明，AcceptedJob为创建结果 */
+        ClaimedJob: {
+            /** @description 当前领取任务 */
+            job: {
+                /** @description 公共 Identifier 合同，遵守其字段和空值规则 */
+                jobId: components["schemas"]["Identifier"];
+                /** @description 公共 Identifier 合同，遵守其字段和空值规则 */
+                operationId: components["schemas"]["Identifier"];
+                /**
+                 * @description 领取时任务状态
+                 * @enum {unknown}
+                 */
+                state: "leased" | "running";
+            };
+            /** @description owner；UTF-8；不得为 null */
+            owner: string;
+            /** @description type；UTF-8；不得为 null */
+            type: string;
+            /** @description 公共 ObjectRef 合同，遵守其字段和空值规则 */
+            inputRef: components["schemas"]["ObjectRef"];
+            /** @description 公共 Revision 合同，遵守其字段和空值规则 */
+            fencingToken: components["schemas"]["Revision"];
+            /** @description 公共 Timestamp 合同，遵守其字段和空值规则 */
+            expiresAt: components["schemas"]["Timestamp"];
+            /** @description 第几次领取；写回与重投节奏依据 */
+            attempt: number;
+            /** @description 任务所属数据代次；旧代任务领取后立即失败 */
+            dataEpoch: components["schemas"]["Identifier"];
+            /** @description 提交任务时保存的根操作；重试与付费阶段必须复用，不从领取请求重建 */
+            rootOperationId: components["schemas"]["Identifier"];
+        };
+        /** @description 领取待执行任务成功结果；失败不返回半成功结果 */
+        ClaimJobResult: {
+            /** @description 有序列表；空列表表示没有可用项 */
+            jobs: components["schemas"]["ClaimedJob"][];
+            /** @description 有序列表；空列表表示没有可用项 */
+            fencingTokens: number[];
+        };
+        /** @description 所属owner worker领取租约与fencingToken；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
+        ClaimJobRequestBody: {
+            /** @description owner；UTF-8；不得为 null */
+            owner: string;
+            /** @description workerId；UTF-8；不得为 null */
+            workerId: string;
+            /**
+             * @description 省略时默认10；显式值1～10；实际还受owner在途上限8限制
+             * @default 10
+             */
+            limit: number;
+            /** @description 可选实际领取类型集合；必须全部属于调用owner已登记类型，SQL筛选，不得领后丢弃。省略保留旧全owner语义。 */
+            jobTypes?: string[];
+        };
+        /** @description 维持租约成功结果；失败不返回半成功结果 */
+        HeartbeatJobResult: {
+            /** @description RFC3339 UTC 时间；不含 null */
+            expiresAt: components["schemas"]["Timestamp"];
+            /** @description cancelRequested 的明确真假结果，不可 null */
+            cancelRequested: boolean;
+            /** @description safePointRequested 的明确真假结果，不可 null */
+            safePointRequested: boolean;
+        };
+        /** @description 可选心跳进度；checkpointKey按job幂等，同阶段完成数量不能倒退 */
+        ProgressCheckpoint: {
+            checkpointKey: components["schemas"]["Identifier"];
+            /** @description 注册执行器使用的安全阶段代码；不得传入正文、提示词或原始错误 */
+            phase: string;
+            completedUnits: number;
+            totalUnits: number;
+        };
+        /** @description 同worker/fence续租30秒；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
+        HeartbeatJobRequestBody: {
+            /** @description workerId；UTF-8；不得为 null */
+            workerId: string;
+            /** @description fencingToken 非负 int64；不用浮点数 */
+            fencingToken: components["schemas"]["Revision"];
+            /** @description 未报告进度时省略；与续租在相同事务提交 */
+            progress?: components["schemas"]["ProgressCheckpoint"];
+        };
+        /** @description 提交成功结果成功结果；失败不返回半成功结果 */
+        CompleteJobResult: {
+            /** @description state；UTF-8；不得为 null */
+            state: string;
+            /** @description revision 非负 int64；不用浮点数 */
+            revision: components["schemas"]["Revision"];
+        };
+        /** @description 同fence写不可变结果引用，不传正文；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
+        CompleteJobRequestBody: {
+            /** @description fencingToken 非负 int64；不用浮点数 */
+            fencingToken: components["schemas"]["Revision"];
+            /** @description 可选；已有持久结果的不可变引用。无结果任务省略或null，不生成空引用 */
+            resultRef?: components["schemas"]["ObjectRef"] | null;
+            /** @description 有序列表；空列表表示没有可用项 */
+            paidResultRefs?: string[];
+            /** @description 本次租约的workerId；必须与当前租约持有者相同 */
+            workerId: string;
+        };
+        /** @description 失败写回成功结果；失败不返回半成功结果 */
+        FailJobResult: {
+            /** @description state；UTF-8；不得为 null */
+            state: string;
+            /** @description 仅retry-wait返回的下次领取时间；终局省略 */
+            retryAt?: components["schemas"]["Timestamp"];
+        };
+        /** @description 错误分类决定重试或dead-letter；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
+        FailJobRequestBody: {
+            /** @description fencingToken 非负 int64；不用浮点数 */
+            fencingToken: components["schemas"]["Revision"];
+            /**
+             * @description 只接受公共错误码，不传原始错误或正文
+             * @enum {string}
+             */
+            errorCode: "VALIDATION" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "VERSION_MISMATCH" | "LOCKED" | "UNSUPPORTED_SCHEMA" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "BUDGET_EXCEEDED" | "CANCELLED" | "DEADLINE_EXCEEDED" | "DEPENDENCY_UNAVAILABLE" | "STALE_RESULT" | "INTEGRITY_ERROR" | "INTERNAL" | "INVOCATION_NOT_ACCEPTED";
+            /** @description 本次租约的workerId；必须与当前租约持有者相同 */
+            workerId: string;
+            /** @description 可选；owner在持久安全点确认的已有付费结果引用，与已存引用合并保留 */
+            paidResultRefs?: string[];
+        };
         /** @description 请求取消任务成功结果；失败不返回半成功结果 */
         RequestCancelResult: {
             /** @description state；UTF-8；不得为 null */
@@ -400,6 +834,49 @@ export interface components {
             completedUnits: number;
             /** @description totalUnits 非负 int64；不用浮点数 */
             totalUnits: number;
+        };
+        /** @description 持久接收事件成功结果；失败不返回半成功结果 */
+        PublishEventResult: {
+            /** @description accepted 的明确真假结果，不可 null */
+            accepted: boolean;
+            /** @description eventId；UTF-8；不得为 null */
+            eventId: string;
+        };
+        /** @description 持久至少一次事件信封；按subject修订与eventId去重，禁止广播业务正文 */
+        EventEnvelope: {
+            /** @description 不可变事件唯一ID */
+            eventId: components["schemas"]["Identifier"];
+            /** @description 生产方登记事件名称 */
+            eventType: string;
+            /** @description EventEnvelope.eventVersion；按类型、枚举及required约束使用 */
+            eventVersion: number;
+            /** @description 事件唯一生产方 */
+            producer: string;
+            /** @description 经验证的主体ID */
+            subjectId: components["schemas"]["Identifier"];
+            /** @description 单调非负修订号 */
+            revision: components["schemas"]["Revision"];
+            /** @description 状态提交发生UTC时刻 */
+            occurredAt: components["schemas"]["Timestamp"];
+            /** @description 当前业务数据代次 */
+            dataEpoch: components["schemas"]["Identifier"];
+            /** @description 必须符合生产方 contracts/events.json 登记的载荷 schema */
+            payload: Record<string, never>;
+        };
+        /** @description 接收已签名版本envelope，durable后202；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
+        PublishEventRequestBody: {
+            /** @description 公共 EventEnvelope 合同，遵守其字段和空值规则 */
+            event: components["schemas"]["EventEnvelope"];
+        };
+        /** @description 消费者确认投递成功结果；失败不返回半成功结果 */
+        AcknowledgeEventResult: {
+            /** @description acknowledged 的明确真假结果，不可 null */
+            acknowledged: boolean;
+        };
+        /** @description 指定consumer的去重确认；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
+        AcknowledgeEventRequestBody: {
+            /** @description consumerId；UTF-8；不得为 null */
+            consumerId: string;
         };
         /** @description 创建定时任务成功结果；失败不返回半成功结果 */
         CreateScheduleResult: {
@@ -467,6 +944,189 @@ export interface components {
             /** @description enabled 的明确真假结果，不可 null */
             enabled: boolean;
         };
+        /** @description 真实SQL水位，所有未来重试/leased/quarantined活动outbox均计入。冻结收费queued job与稳定未知费用审计保留不是活动事件delivery。 */
+        SnapshotWorkState: {
+            outboxRevision: number;
+            workRevision: number;
+            pendingOutbox: number;
+            pendingWork: number;
+        };
+        /** @description 同一区间真实进程/SQL水位；所有计数必须0才可seal，activity变化则冲突。 */
+        SnapshotBarrierObservation: {
+            owner: string;
+            activityRevision: number;
+            work: components["schemas"]["SnapshotWorkState"];
+            revisionWatermark: number;
+            business: number;
+            cleanup: number;
+            fileOps: number;
+            drainCallbacks: number;
+        };
+        /** @description 屏障状态及安全点；未到安全点不能导出完整快照 */
+        BarrierStatus: {
+            /** @description 本次安全屏障ID */
+            barrierId: components["schemas"]["Identifier"];
+            /** @description 对象唯一所属模块slug */
+            owner: string;
+            /**
+             * @description 精确枚举状态，未知值拒绝
+             * @enum {unknown}
+             */
+            state: "draining" | "safe" | "released" | "failed";
+            /** @description 当前业务数据代次 */
+            dataEpoch: components["schemas"]["Identifier"];
+            /** @description BarrierStatus.revisionWatermark；按类型、枚举及required约束使用 */
+            revisionWatermark: components["schemas"]["Revision"];
+            /** @description safe必须来自真实全域CAS封口；旧兼容响应可省略，不视为新版完整证明。 */
+            sealProofHash?: components["schemas"]["Hash"];
+            /** @description observe操作的真实在途计数/持久水位；未知不填0。 */
+            observation?: components["schemas"]["SnapshotBarrierObservation"];
+        };
+        /** @description 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。 */
+        SnapshotBrokerObservation: {
+            revision: number;
+            pendingDeliveries: number;
+            activeLeases: number;
+        };
+        /** @description 协调器持久选择的稳定零broker基础proof；只由step=observe返回，不能使用BarrierStatus.sealProofHash替代；owners必须覆盖已登记14个有状态域 */
+        BarrierObserveEvidence: {
+            /** @description 基础proof绑定的屏障ID */
+            barrierId: components["schemas"]["Identifier"];
+            /** @description 基础proof绑定的业务代次 */
+            dataEpoch: components["schemas"]["Identifier"];
+            /**
+             * @description 协调器已持久确认的运行阶段
+             * @enum {string}
+             */
+            phase: "backup_barrier" | "restore_staging";
+            /** @description 基础proof选择时的本域持久水位 */
+            revisionWatermark: components["schemas"]["Revision"];
+            /** @description 协调器选择的完整基础proof canonical hash */
+            selectedProofHash: components["schemas"]["Hash"];
+            /** @description 完整基础proof覆盖的14个有状态域；调用服务必须在此集合内 */
+            owners: components["schemas"]["Identifier"][];
+            /** @description 持久选择的broker基础观察 */
+            brokerBefore: components["schemas"]["SnapshotBrokerObservation"];
+            /** @description 持久选择的broker基础观察复核值 */
+            brokerAfter: components["schemas"]["SnapshotBrokerObservation"];
+        };
+        /** @description 全域屏障结果；observe成功必须携带明确的selectedProof，变更步骤只返回本域状态 */
+        CoordinateBarrierResult: {
+            /** @description 公共 BarrierStatus 合同，遵守其字段和空值规则 */
+            status: components["schemas"]["BarrierStatus"];
+            /** @description 仅step=observe返回的协调器基础proof；不填充为本域safe封口hash */
+            selectedProof?: components["schemas"]["BarrierObserveEvidence"];
+        };
+        SnapshotSealReceipt: {
+            owner: string;
+            sealProofHash: components["schemas"]["Hash"];
+        };
+        /** @description 14域按owner排序唯一全覆盖；协调器必须先提供可被最终复用的broker稳定零基础观察（broker前后同水位且pending/lease为0）。非jobs的VerifyGlobalSeal只核持久prepare/drain/epoch，不在本域封口后等待第二次broker回执；jobs最后重新读取真实broker，确认仍等于该基础观察，并核全部13回执与原non-jobs proof hash，由真实协调器核验，不信外部自报。 */
+        SnapshotSealProof: {
+            barrierId: components["schemas"]["Identifier"];
+            dataEpoch: components["schemas"]["Identifier"];
+            observations: components["schemas"]["SnapshotBarrierObservation"][];
+            brokerBefore: components["schemas"]["SnapshotBrokerObservation"];
+            brokerAfter: components["schemas"]["SnapshotBrokerObservation"];
+            nonJobsSeals?: components["schemas"]["SnapshotSealReceipt"][];
+            nonJobsProofHash?: components["schemas"]["Hash"];
+        };
+        /** @description 超管委托的安全屏障申请，绑定操作与截止；restore模式还要求runtime处于restore_staging 分prepare关闭新准入、drain收尾、observe原事实、seal全域CAS封口和resume-drain旧清理。seal必须完整proof，resume必须原seal hash，其余step不得附混淆控制字段。 */
+        BarrierRequest: {
+            /** @description 可恢复操作ID */
+            operationId: components["schemas"]["Identifier"];
+            /** @description 本次安全屏障ID */
+            barrierId: components["schemas"]["Identifier"];
+            /**
+             * @description BarrierRequest.mode；按类型、枚举及required约束使用
+             * @enum {unknown}
+             */
+            mode: "backup" | "restore";
+            /** @description 全链路截止；与本地取消取较早值 */
+            deadline: components["schemas"]["Timestamp"];
+            /**
+             * @description 省略仅prepare，不会自动safe。observe纯读既有屏障事实。
+             * @default prepare
+             * @enum {string}
+             */
+            step: "prepare" | "drain" | "observe" | "seal" | "resume-drain";
+            sealProof?: components["schemas"]["SnapshotSealProof"];
+            /** @description resume-drain绑定原真实seal，不打开新业务。 */
+            expectedSealHash?: components["schemas"]["Hash"];
+        } & ({
+            /** @enum {unknown} */
+            step?: "prepare" | "drain" | "observe";
+        } | {
+            /** @enum {unknown} */
+            step: "seal";
+        } | {
+            /** @enum {unknown} */
+            step: "resume-drain";
+        });
+        /** @description prepare/drain/seal/resume-drain只允许data-protection既有变更授权；step=observe允许已登记13个非jobs有状态域服务身份只读已持久基础proof，调用服务必须属于proof owners；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
+        CoordinateBarrierRequestBody: {
+            /** @description 公共 BarrierRequest 合同，遵守其字段和空值规则 */
+            request: components["schemas"]["BarrierRequest"];
+        };
+        /** @description 确认开始执行成功结果；失败不返回半成功结果 */
+        StartJobResult: {
+            /** @description state；UTF-8；不得为 null */
+            state: string;
+        };
+        /** @description 所属owner主动领取后确认running，不由jobs执行领域算法；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
+        StartJobRequestBody: {
+            /** @description workerId；UTF-8；不得为 null */
+            workerId: string;
+            /** @description fencingToken 非负 int64；不用浮点数 */
+            fencingToken: components["schemas"]["Revision"];
+        };
+        /** @description 写回前检验执行权成功结果；失败不返回半成功结果 */
+        CheckLeaseResult: {
+            /** @description valid 的明确真假结果，不可 null */
+            valid: boolean;
+        };
+        /** @description 解除全域任务暂停成功结果；失败不返回半成功结果 */
+        ReleaseBarrierResult: {
+            /** @description 公共 BarrierStatus 合同，遵守其字段和空值规则 */
+            status: components["schemas"]["BarrierStatus"];
+        };
+        /** @description 仅全域恢复完成或commit前全部abort确认后释放；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
+        ReleaseBarrierRequestBody: Record<string, never>;
+        /** @description 本域不可变快照描述，包含schema、哈希、大小与数据代次 */
+        SnapshotRef: {
+            /** @description 不可变本域快照ID */
+            snapshotId: components["schemas"]["Identifier"];
+            /** @description 对象唯一所属模块slug */
+            owner: string;
+            /** @description 当前业务数据代次 */
+            dataEpoch: components["schemas"]["Identifier"];
+            /** @description SnapshotRef.dataSchemaVersion；按类型、枚举及required约束使用 */
+            dataSchemaVersion: number;
+            /** @description SnapshotRef.revisionWatermark；按类型、枚举及required约束使用 */
+            revisionWatermark: components["schemas"]["Revision"];
+            /** @description SnapshotRef.object；按类型、枚举及required约束使用 */
+            object: components["schemas"]["ObjectRef"];
+            /** @description SnapshotRef.containsSecrets；按类型、枚举及required约束使用 */
+            containsSecrets: boolean;
+        };
+        /** @description 已经导出并验证的本域快照引用 */
+        SnapshotExportResult: {
+            /** @description 被校验或恢复的快照引用 */
+            snapshot: components["schemas"]["SnapshotRef"];
+            /** @description SnapshotExportResult.checksum；按类型、枚举及required约束使用 */
+            checksum: components["schemas"]["Hash"];
+        };
+        /** @description 指定屏障和是否含秘密的快照导出请求 */
+        SnapshotExportRequest: {
+            /** @description SnapshotExportRequest.backupId；按类型、枚举及required约束使用 */
+            backupId: components["schemas"]["Identifier"];
+            /** @description 本次安全屏障ID */
+            barrierId: components["schemas"]["Identifier"];
+            /** @description 当前业务数据代次 */
+            dataEpoch: components["schemas"]["Identifier"];
+            /** @description 超管明确选择是否导出密钥 */
+            includeSecrets: boolean;
+        };
         /** @description 服务版本、存活/就绪与能力状态，输出脱敏说明 */
         HealthStatus: {
             /** @description HealthStatus.module；按类型、枚举及required约束使用 */
@@ -487,12 +1147,70 @@ export interface components {
             /** @description 未初始化null；恢复切换期间用于确认本域已换入的目标epoch */
             activeDataEpoch: string | null;
             runtimeRevision: components["schemas"]["Revision"];
+            /** @description 当前全站维护，公开读写仍被门禁阻止 */
+            maintenance: boolean;
             /** @description 维护时false；ready只表明本域安全可参与控制，不提前开放公开业务 */
             publicRequestsAllowed: boolean;
             /** @description 未初始化只能暴露已有初始化能力；AI配置缺项不改变基础能力就绪 */
             initialized: boolean;
             /** @description journal完整恢复 */
             journalRecovered: boolean;
+            /** @description 恢复/备份协调实际安全点，不能仅等任务调度暂停 */
+            safePoint: boolean;
+        };
+        /** @description 本域暂存回执；live数据未变，切换在进程重启时完成 */
+        SnapshotStageResult: {
+            /** @description 本次全域恢复ID */
+            restoreId: components["schemas"]["Identifier"];
+            /** @description 暂存所属模块slug */
+            owner: string;
+            /** @description 已暂存快照ID */
+            snapshotId: components["schemas"]["Identifier"];
+            /** @description 恢复后目标代次 */
+            targetDataEpoch: components["schemas"]["Identifier"];
+            /** @description 已校验的归档SHA-256 */
+            checksum: components["schemas"]["Hash"];
+            /** @description 暂存目录已fsync并登记 */
+            staged: boolean;
+            /** @description 新版生产方必给：sha256(canonical JSON [restoreId,snapshotId])；旧回执缺失时不得据此激活。 */
+            stageId?: string;
+            /** @description 新版生产方必给：迁移后完整目标普通文件与目录树canonical指纹；源域manifest hash和完整tar checksum分别保留，不混用。旧回执缺失不能激活。 */
+            manifestHash?: components["schemas"]["Hash"];
+        };
+        /** @description 把本域备份归档暂存到restore/<restoreId>/staged；不改active目录（ADR0003） */
+        SnapshotStageRequest: {
+            /** @description 本次全域恢复ID */
+            restoreId: components["schemas"]["Identifier"];
+            /** @description 被暂存的本域快照引用 */
+            snapshot: components["schemas"]["SnapshotRef"];
+            /** @description 本次安全屏障ID */
+            barrierId: components["schemas"]["Identifier"];
+            /** @description 恢复后目标代次 */
+            targetDataEpoch: components["schemas"]["Identifier"];
+            /** @description 本域归档SHA-256，暂存后必须一致 */
+            checksum: components["schemas"]["Hash"];
+        };
+        /** @description 丢弃结果；目录不存在视为已删除 */
+        SnapshotDiscardResult: {
+            /** @description 本次全域恢复ID */
+            restoreId: components["schemas"]["Identifier"];
+            /**
+             * @description 已处理的目录类别
+             * @enum {unknown}
+             */
+            scope: "staged" | "before";
+            /** @description 本次是否实际删除了目录 */
+            removed: boolean;
+        };
+        /** @description 删除某次恢复的暂存目录或换出的旧数据目录 */
+        SnapshotDiscardRequest: {
+            /** @description 本次全域恢复ID */
+            restoreId: components["schemas"]["Identifier"];
+            /**
+             * @description staged=未换入的暂存；before=恢复完成后换出的旧active
+             * @enum {unknown}
+             */
+            scope: "staged" | "before";
         };
         /** @description 重放死信通知成功结果；失败不返回半成功结果 */
         ReplayDeliveryResult: {
@@ -971,6 +1689,203 @@ export interface operations {
             };
         };
     };
+    claimJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimJobRequestBody"];
+            };
+        };
+        responses: {
+            /** @description 所属owner worker领取租约与fencingToken */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimJobResult"];
+                };
+            };
+            /** @description 公共错误；VERSION_MISMATCH */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    heartbeatJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path: {
+                /** @description 路径值由HTTP绑定器填入函数Input，正文不得声明冲突值 */
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeartbeatJobRequestBody"];
+            };
+        };
+        responses: {
+            /** @description 同worker/fence续租30秒 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeartbeatJobResult"];
+                };
+            };
+            /** @description 公共错误；STALE_RESULT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    completeJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path: {
+                /** @description 路径值由HTTP绑定器填入函数Input，正文不得声明冲突值 */
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteJobRequestBody"];
+            };
+        };
+        responses: {
+            /** @description 同fence写不可变结果引用，不传正文 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompleteJobResult"];
+                };
+            };
+            /** @description 公共错误；VALIDATION */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；STALE_RESULT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；CONFLICT、VERSION_MISMATCH或DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    failJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path: {
+                /** @description 路径值由HTTP绑定器填入函数Input，正文不得声明冲突值 */
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FailJobRequestBody"];
+            };
+        };
+        responses: {
+            /** @description 错误分类决定重试或dead-letter */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FailJobResult"];
+                };
+            };
+            /** @description 公共错误；VALIDATION */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；STALE_RESULT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；CONFLICT、VERSION_MISMATCH或DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     cancelJob: {
         parameters: {
             query?: never;
@@ -1215,6 +2130,166 @@ export interface operations {
             };
         };
     };
+    publishEvent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishEventRequestBody"];
+            };
+        };
+        responses: {
+            /** @description 接收已签名版本envelope，durable后202 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishEventResult"];
+                };
+            };
+            /** @description 公共错误；VALIDATION */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；FORBIDDEN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；CONFLICT、VERSION_MISMATCH、LOCKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；INTEGRITY_ERROR、UNSUPPORTED_CAPABILITY */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    acknowledgeEvent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path: {
+                /** @description 路径值由HTTP绑定器填入函数Input，正文不得声明冲突值 */
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcknowledgeEventRequestBody"];
+            };
+        };
+        responses: {
+            /** @description 指定consumer的去重确认 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcknowledgeEventResult"];
+                };
+            };
+            /** @description 公共错误；VALIDATION */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；FORBIDDEN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；CONFLICT、VERSION_MISMATCH、LOCKED、STALE_RESULT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；INTEGRITY_ERROR、UNSUPPORTED_CAPABILITY */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listSchedules: {
         parameters: {
             query?: never;
@@ -1341,6 +2416,380 @@ export interface operations {
             };
         };
     };
+    coordinateBarrier: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoordinateBarrierRequestBody"];
+            };
+        };
+        responses: {
+            /** @description observe成功必须返回selectedProof；变更步骤不返回跨域半结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoordinateBarrierResult"];
+                };
+            };
+            /** @description FORBIDDEN：服务身份或step授权不符 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description VERSION_MISMATCH / CONFLICT：屏障或epoch已变化 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INTEGRITY_ERROR：基础proof缺失或不一致 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；DEADLINE_EXCEEDED */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path: {
+                /** @description 路径值由HTTP绑定器填入函数Input，正文不得声明冲突值 */
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartJobRequestBody"];
+            };
+        };
+        responses: {
+            /** @description 所属owner主动领取后确认running，不由jobs执行领域算法 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartJobResult"];
+                };
+            };
+            /** @description 公共错误；STALE_RESULT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkLease: {
+        parameters: {
+            query: {
+                /** @description 当前worker执行权；由owner领取结果构造 */
+                workerId: string;
+                /** @description 当前worker执行权；由owner领取结果构造 */
+                fencingToken: components["schemas"]["Revision"];
+            };
+            header?: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+            };
+            path: {
+                /** @description 路径值由HTTP绑定器填入函数Input，正文不得声明冲突值 */
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 所属owner在副作用写回前核对fence/epoch/expiry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckLeaseResult"];
+                };
+            };
+            /** @description 公共错误；STALE_RESULT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    subscribeEvents: {
+        parameters: {
+            query: {
+                /** @description 必须与已验证服务调用方及订阅目录一致 */
+                consumerId: string;
+                /** @description 本轮仅durable可用 */
+                mode: "durable" | "ephemeral";
+            };
+            header?: {
+                /** @description eventSeq断线续传游标，不越过持久未确认投递 */
+                "Last-Event-ID"?: string;
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 带版本事件SSE，已注册consumer按Last-Event-ID重放再ack */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description 公共错误；VALIDATION */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；FORBIDDEN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；VERSION_MISMATCH */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；INTEGRITY_ERROR、UNSUPPORTED_CAPABILITY */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description RATE_LIMITED：该consumer最多2条流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    acquireBarrier: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BarrierRequest"];
+            };
+        };
+        responses: {
+            /** @description 公共BarrierRequest→BarrierStatus；持久draining/safe，等待本域实际安全点 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BarrierStatus"];
+                };
+            };
+            /** @description 公共错误；DEADLINE_EXCEEDED */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    releaseBarrier: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path: {
+                /** @description 路径值由HTTP绑定器填入函数Input，正文不得声明冲突值 */
+                barrierId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseBarrierRequestBody"];
+            };
+        };
+        responses: {
+            /** @description 仅全域恢复完成或commit前全部abort确认后释放 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseBarrierResult"];
+                };
+            };
+            /** @description 公共错误；LOCKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportSnapshot: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotExportRequest"];
+            };
+        };
+        responses: {
+            /** @description 公共SnapshotExportRequest→SnapshotExportResult；必须safe */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotExportResult"];
+                };
+            };
+            /** @description 公共错误；LOCKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共错误；INTERNAL */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -1390,6 +2839,118 @@ export interface operations {
             };
             /** @description 关键依赖或epoch/journal未ready */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    stageSnapshot: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotStageRequest"];
+            };
+        };
+        responses: {
+            /** @description 暂存本域恢复归档，不改active目录的成功回执 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotStageResult"];
+                };
+            };
+            /** @description FORBIDDEN：调用方不是data-protection或缺superadmin委托 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description LOCKED：runtime阶段或restoreId不符，或本域屏障未safe；CONFLICT：同restoreId已暂存不同checksum */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INTEGRITY_ERROR：归档hash、owner或manifest不一致；临时目录已删除；UNSUPPORTED_SCHEMA：快照schema高于本版本可迁移范围 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE：拉取归档失败或磁盘空间不足；临时目录已删除 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    discardSnapshot: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
+                "X-Request-Id"?: components["schemas"]["Identifier"];
+                /** @description 本操作幂等键，同键不同规范body hash返回409 */
+                "Idempotency-Key": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotDiscardRequest"];
+            };
+        };
+        responses: {
+            /** @description 删除恢复暂存或换出的旧数据目录的成功回执 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotDiscardResult"];
+                };
+            };
+            /** @description FORBIDDEN：调用方不是data-protection或缺superadmin委托 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description LOCKED：当前恢复阶段不允许删除该目录 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1671,6 +3232,52 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+        };
+    };
+    readSnapshotArchive: {
+        parameters: {
+            query: {
+                sha256: components["schemas"]["Hash"];
+                byteSize: number;
+            };
+            header?: never;
+            path: {
+                snapshotId: components["schemas"]["Identifier"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 完整已完成USTAR归档，接收方仍核引用hash/长度/EOF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-tar": string;
+                };
+            };
+            /** @description 缺data-protection服务及superadmin委托 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 完成归档引用或维护绑定不一致 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 完成归档或控制状态尚未可证明 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

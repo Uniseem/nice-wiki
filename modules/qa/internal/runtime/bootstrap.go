@@ -12,7 +12,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -38,7 +37,6 @@ type Runtime struct {
 	Agents                 *gen.AgentClient
 	Models                 *gen.ModelGatewayClient
 	Jobs                   *gen.JobsClient
-	Identity               *gen.IdentityClient
 	Gateway                platform.GatewayClient
 	Validators             map[string]func(json.RawMessage) error
 	FastProfileID          string
@@ -70,52 +68,6 @@ func (r *Runtime) SetPermit(permit platform.AdmissionPermit) {
 }
 
 type runtimeKey struct{}
-
-type capEntry struct {
-	cap     int
-	expires time.Time
-}
-
-var visitorCaps sync.Map // 站点 -> capEntry
-
-// fallbackVisitorCap 是读不到站点策略、也没有缓存时用的上限，与平台默认值一致：花的是站点所有者的钱，不能因为身份服务暂时不可读就放开。
-const fallbackVisitorCap = 50
-
-// VisitorDailyCap 是站点所有者设定的访客每日提问上限，0 表示不限。读不到策略时沿用上次读到的值，从没读到过就用平台默认值。
-func (r Runtime) VisitorDailyCap(ctx context.Context, op platform.OperationContext) int {
-	site := string(op.Actor.SiteID)
-	cached, known := visitorCaps.Load(site)
-	if known && time.Now().Before(cached.(capEntry).expires) {
-		return cached.(capEntry).cap
-	}
-	fallback := fallbackVisitorCap
-	if known {
-		fallback = cached.(capEntry).cap
-	}
-	if r.Identity == nil {
-		return fallback
-	}
-	read := ServiceReadContext(ctx, op)
-	raw, err := r.Identity.ReadSiteAiPolicy(read, site)
-	if err != nil {
-		return fallback
-	}
-	var policy struct {
-		VisitorQaDaily int `json:"visitorQaDaily"`
-	}
-	if json.Unmarshal(raw, &policy) != nil {
-		return fallback
-	}
-	visitorCaps.Store(site, capEntry{policy.VisitorQaDaily, time.Now().Add(15 * time.Second)})
-	return policy.VisitorQaDaily
-}
-
-// NoteVisitorCapReached 通知身份服务：这个站点今天的访客提问已达上限，所有者后台能看到。
-func (r Runtime) NoteVisitorCapReached(ctx context.Context, op platform.OperationContext) {
-	if r.Identity != nil {
-		_, _ = r.Identity.NoteVisitorQaCap(ServiceReadContext(ctx, op), string(op.Actor.SiteID), struct{}{})
-	}
-}
 
 // NewRuntime 固定所有使用的生产方响应校验器；未知响应不当作成功。
 func NewRuntime(runtime Runtime) (Runtime, error) {
@@ -182,8 +134,7 @@ func beginTransaction(ctx context.Context, op OperationContext, write bool) (*Tr
 	if err != nil {
 		return nil, err
 	}
-	// 读也要带上操作上下文：数据库按它切换站点作用域（后台执行的轮次传进来的 ctx 里没有）。
-	work := platform.WithOperationContext(ctx, op)
+	work := ctx
 	cancel := func() {}
 	if write {
 		if runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {

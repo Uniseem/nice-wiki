@@ -150,7 +150,9 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 		return gen.ServiceReadiness{}, err
 	}
 	if app.openedEpoch != "" && view.DataEpoch != app.openedEpoch {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启")
+		if !(view.Maintenance && view.TargetDataEpoch == app.openedEpoch) {
+			return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
+		}
 	}
 	var activeEpoch *string
 	if app.openedEpoch != "" {
@@ -161,9 +163,11 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 		Health:                health,
 		ActiveDataEpoch:       activeEpoch,
 		RuntimeRevision:       0,
-		PublicRequestsAllowed: true,
+		Maintenance:           view.Maintenance,
+		PublicRequestsAllowed: !view.Maintenance && view.Phase == platform.PhaseRunning,
 		Initialized:           app.openedEpoch != "",
 		JournalRecovered:      app.journalRecovered,
+		SafePoint:             true,
 	}, nil
 }
 

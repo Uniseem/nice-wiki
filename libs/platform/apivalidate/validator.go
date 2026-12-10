@@ -78,9 +78,11 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 	handlers = normalized
 	config.AllowedCallers = lowerKeys(config.AllowedCallers)
 	config.ServiceActorCallers = lowerKeys(config.ServiceActorCallers)
+	config.MaintenanceOperations = lowerKeys(config.MaintenanceOperations)
+	config.ControllerOperations = lowerKeys(config.ControllerOperations)
 	config.OperationBodyLimits = lowerKeys(config.OperationBodyLimits)
 	if config.AdmitBusiness == nil {
-		// 默认准入：只确认数据代次一致。
+		// 未接入快照屏障的服务：只确认代次一致且处于运行阶段。
 		config.AdmitBusiness = simpleAdmission(config.Runtime, config.OpenedDataEpoch)
 	}
 	rewrite := rewriteColonRoutes(spec)
@@ -115,13 +117,23 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 			if len(config.AllowedCallers[id]) == 0 {
 				return nil, platform.NewError(platform.CodeIntegrityError, false, "接口缺少固定调用服务策略：%s", id)
 			}
-			if config.AdmitBusiness == nil {
+			if !config.ControllerOperations[id] && config.AdmitBusiness == nil {
 				return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "非控制HTTP独立业务scope未装配")
 			}
 			permission, _ := operation.Extensions["x-permission"].(string)
 			if permission != "anonymous" && permission != "service" && config.Authorize == nil {
 				return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "用户权威授权回调未装配")
 			}
+		}
+	}
+	for id, policy := range config.CleanupOperations {
+		if !knownOperations[id] || config.ControllerOperations[id] || len(policy.Callers) == 0 || config.AdmitCleanup == nil || config.AuthorizeCleanup == nil {
+			return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "固定清理端口、归属授权或私有lease未完整装配")
+		}
+	}
+	for id := range config.ControllerOperations {
+		if !knownOperations[id] {
+			return nil, platform.NewError(platform.CodeIntegrityError, false, "控制操作分类不属于真实OpenAPI操作")
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -180,6 +192,9 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 				fmt.Fprintf(os.Stderr, "调用方不在允许列表 operation=%s caller=%s\n", id, op.CallerService)
 			}
 		}
+		if err == nil && (view.Maintenance || view.Phase != platform.PhaseRunning) && !config.MaintenanceOperations[id] && op.CleanupScope == nil {
+			err = platform.NewError(platform.CodeLocked, true, "当前维护阶段不开放该接口")
+		}
 		if err != nil {
 			requestID := op.RequestID
 			if requestID == "" {
@@ -215,6 +230,42 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 			}
 		}
 		validatedScope := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+			if scope := op.CleanupScope; scope != nil {
+				policy, ok := config.CleanupOperations[id]
+				if !ok || !slices.Contains(policy.Callers, op.CallerService) || scope.Action != config.Self+":"+id || scope.EventControl != policy.BrokerControl || !view.Maintenance || (view.Phase != platform.PhaseBackupBarrier && view.Phase != platform.PhaseRestoreStaging) || scope.BarrierID != view.BarrierID {
+					_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeForbidden, false, "清理不属于固定本域旧引用操作"), op.RequestID))
+					return
+				}
+				body, readErr := io.ReadAll(request.Body)
+				if readErr != nil {
+					_ = problem.WriteProblem(w, problem.FromError(readErr, op.RequestID))
+					return
+				}
+				request.Body = io.NopCloser(bytes.NewReader(body))
+				resource, scopeErr := platform.CleanupResourceID(policy.Resource, params, body)
+				if scopeErr == nil && resource != scope.ResourceID {
+					scopeErr = platform.NewError(platform.CodeForbidden, false, "清理资源与签名不符")
+				}
+				if scopeErr == nil {
+					scopeErr = config.AuthorizeCleanup(request.Context(), op, *scope, resource)
+				}
+				if scopeErr != nil {
+					_ = problem.WriteProblem(w, problem.FromError(scopeErr, op.RequestID))
+					return
+				}
+				scoped, release, scopeErr := config.AdmitCleanup(request.Context(), op, *scope)
+				if scopeErr != nil {
+					_ = problem.WriteProblem(w, problem.FromError(scopeErr, op.RequestID))
+					return
+				}
+				defer release()
+				handler.ServeHTTP(w, request.WithContext(scoped))
+				return
+			}
+			if config.ControllerOperations[id] {
+				handler.ServeHTTP(w, request)
+				return
+			}
 			scoped, release, scopeErr := config.AdmitBusiness(request.Context())
 			if scopeErr != nil {
 				_ = problem.WriteProblem(w, problem.FromError(scopeErr, op.RequestID))
@@ -225,7 +276,7 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 		})
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		validate(validatedScope).ServeHTTP(recorder, r.WithContext(ctx))
-		audit.Record(config.Self, op, r.Method, id, params, recorder.status)
+		audit.Record(op, r.Method, id, params, recorder.status)
 	}), nil
 }
 
@@ -508,9 +559,6 @@ func newRequestValidator(spec *openapi3.T, rewrite func(*http.Request) *http.Req
 				}
 				p := problem.FromError(platform.NewError(platform.CodeValidation, false, "请求不符合接口规格"), requestID)
 				p.Issues = fieldIssues(err)
-				if os.Getenv("NW_DEBUG") != "" {
-					fmt.Fprintf(os.Stderr, "请求校验失败 %s %s: %v\n", r.Method, r.URL.Path, err)
-				}
 				_ = problem.WriteProblem(w, p)
 				return
 			}
@@ -563,6 +611,9 @@ func simpleAdmission(runtime func(context.Context) (platform.RuntimeView, error)
 		}
 		if openedEpoch != "" && view.DataEpoch != openedEpoch {
 			return nil, nil, platform.NewError(platform.CodeVersionMismatch, false, "进程数据代次已变化，等待重启")
+		}
+		if view.Phase != platform.PhaseRunning || view.Maintenance {
+			return nil, nil, platform.NewError(platform.CodeLocked, true, "维护中不接受新业务")
 		}
 		return ctx, func() {}, nil
 	}

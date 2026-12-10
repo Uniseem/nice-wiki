@@ -56,6 +56,30 @@
       "$ref": "../../../contracts/common.schema.json#/$defs/ObjectRef",
       "description": "ObjectRef"
     },
+    "BarrierRequest": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierRequest",
+      "description": "BarrierRequest"
+    },
+    "BarrierStatus": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus",
+      "description": "BarrierStatus"
+    },
+    "SnapshotRef": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotRef",
+      "description": "SnapshotRef"
+    },
+    "SnapshotExportRequest": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportRequest",
+      "description": "SnapshotExportRequest"
+    },
+    "SnapshotExportResult": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportResult",
+      "description": "SnapshotExportResult"
+    },
+    "SnapshotStageResult": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotStageResult",
+      "description": "SnapshotStageResult"
+    },
     "EventEnvelope": {
       "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope",
       "description": "EventEnvelope"
@@ -5007,6 +5031,53 @@
         "queued"
       ]
     },
+    "ReleaseBarrierInput": {
+      "type": "object",
+      "description": "释放已协调完成的屏障的输入",
+      "additionalProperties": false,
+      "properties": {
+        "barrierId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "当前屏障"
+        },
+        "expectedEpoch": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "活动 epoch"
+        }
+      },
+      "required": [
+        "barrierId",
+        "expectedEpoch"
+      ]
+    },
+    "ReleaseBarrierResult": {
+      "type": "object",
+      "description": "释放已协调完成的屏障的结果",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus",
+          "description": "BarrierStatus"
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
+    "releaseBarrierRequest": {
+      "type": "object",
+      "description": "释放屏障请求体",
+      "additionalProperties": false,
+      "properties": {
+        "expectedEpoch": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "活动 epoch"
+        }
+      },
+      "required": [
+        "expectedEpoch"
+      ]
+    },
     "putUploadChunkRequest": {
       "type": "object",
       "description": "顺序原子写有界上传块请求体",
@@ -5178,7 +5249,8 @@
                   "memory",
                   "traffic-guard",
                   "jobs",
-                  "analytics"
+                  "analytics",
+                  "data-protection"
                 ],
                 "description": "生产方服务slug"
               },
@@ -5340,6 +5412,10 @@
         "runtimeRevision": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
         },
+        "maintenance": {
+          "type": "boolean",
+          "description": "当前全站维护，公开读写仍被门禁阻止"
+        },
         "publicRequestsAllowed": {
           "type": "boolean",
           "description": "维护时false；ready只表明本域安全可参与控制，不提前开放公开业务"
@@ -5351,15 +5427,21 @@
         "journalRecovered": {
           "type": "boolean",
           "description": "journal完整恢复"
+        },
+        "safePoint": {
+          "type": "boolean",
+          "description": "恢复/备份协调实际安全点，不能仅等任务调度暂停"
         }
       },
       "required": [
         "health",
         "activeDataEpoch",
         "runtimeRevision",
+        "maintenance",
         "publicRequestsAllowed",
         "initialized",
-        "journalRecovered"
+        "journalRecovered",
+        "safePoint"
       ],
       "description": "就绪响应不含secret、服务端点、IP或问答正文"
     },
@@ -5812,6 +5894,14 @@
       "properties": {},
       "description": "一致本地水位、最多limit条候选及真实lookahead状态；RPC/签名在快照结束后"
     },
+    "SnapshotArchiveReadInput": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotArchiveReadInput",
+      "description": "本域已完成归档精确引用"
+    },
+    "SnapshotArchiveReadResult": {
+      "x-internal": true,
+      "description": "本域只读io.ReadCloser归档流及固定tar元数据；不序列化或暴露路径"
+    },
     "ListCleanupPlansInput": {
       "type": "object",
       "description": "列出还没结束的人工清理计划",
@@ -5971,46 +6061,6 @@
       "required": [
         "updated"
       ]
-    },
-    "ImportAssetResult": {
-      "type": "object",
-      "description": "导入完成的资源（含不可变版本引用）",
-      "additionalProperties": false,
-      "properties": {
-        "asset": {
-          "type": "object",
-          "additionalProperties": true
-        }
-      },
-      "required": [
-        "asset"
-      ],
-      "x-v2": true
-    },
-    "StorageUsage": {
-      "type": "object",
-      "description": "存储用量：本站点已用、所有者名下站点合计已用（含上传中）、所有者的上限",
-      "additionalProperties": false,
-      "properties": {
-        "siteBytes": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "ownerBytes": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "ownerLimitBytes": {
-          "type": "integer",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "siteBytes",
-        "ownerBytes",
-        "ownerLimitBytes"
-      ],
-      "x-v2": true
     }
   }
 }

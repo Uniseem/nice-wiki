@@ -29,28 +29,71 @@ const (
 	UserDelegationScopes   = "userDelegation.Scopes"
 )
 
+// Defines values for BarrierObserveEvidencePhase.
+const (
+	BackupBarrier  BarrierObserveEvidencePhase = "backup_barrier"
+	RestoreStaging BarrierObserveEvidencePhase = "restore_staging"
+)
+
+// Defines values for BarrierRequestStep.
+const (
+	Drain       BarrierRequestStep = "drain"
+	Observe     BarrierRequestStep = "observe"
+	Prepare     BarrierRequestStep = "prepare"
+	ResumeDrain BarrierRequestStep = "resume-drain"
+	Seal        BarrierRequestStep = "seal"
+)
+
 // Defines values for ErrorCode.
 const (
-	BUDGETEXCEEDED        ErrorCode = "BUDGET_EXCEEDED"
-	CANCELLED             ErrorCode = "CANCELLED"
-	CHALLENGEREQUIRED     ErrorCode = "CHALLENGE_REQUIRED"
-	CONFLICT              ErrorCode = "CONFLICT"
-	DEADLINEEXCEEDED      ErrorCode = "DEADLINE_EXCEEDED"
-	DEPENDENCYUNAVAILABLE ErrorCode = "DEPENDENCY_UNAVAILABLE"
-	FORBIDDEN             ErrorCode = "FORBIDDEN"
-	GONE                  ErrorCode = "GONE"
-	INTEGRITYERROR        ErrorCode = "INTEGRITY_ERROR"
-	INTERNAL              ErrorCode = "INTERNAL"
-	INVOCATIONNOTACCEPTED ErrorCode = "INVOCATION_NOT_ACCEPTED"
-	LOCKED                ErrorCode = "LOCKED"
-	NOTFOUND              ErrorCode = "NOT_FOUND"
-	RATELIMITED           ErrorCode = "RATE_LIMITED"
-	STALERESULT           ErrorCode = "STALE_RESULT"
-	UNAUTHENTICATED       ErrorCode = "UNAUTHENTICATED"
-	UNSUPPORTEDCAPABILITY ErrorCode = "UNSUPPORTED_CAPABILITY"
-	UNSUPPORTEDSCHEMA     ErrorCode = "UNSUPPORTED_SCHEMA"
-	VALIDATION            ErrorCode = "VALIDATION"
-	VERSIONMISMATCH       ErrorCode = "VERSION_MISMATCH"
+	ErrorCodeBUDGETEXCEEDED        ErrorCode = "BUDGET_EXCEEDED"
+	ErrorCodeCANCELLED             ErrorCode = "CANCELLED"
+	ErrorCodeCHALLENGEREQUIRED     ErrorCode = "CHALLENGE_REQUIRED"
+	ErrorCodeCONFLICT              ErrorCode = "CONFLICT"
+	ErrorCodeDEADLINEEXCEEDED      ErrorCode = "DEADLINE_EXCEEDED"
+	ErrorCodeDEPENDENCYUNAVAILABLE ErrorCode = "DEPENDENCY_UNAVAILABLE"
+	ErrorCodeFORBIDDEN             ErrorCode = "FORBIDDEN"
+	ErrorCodeGONE                  ErrorCode = "GONE"
+	ErrorCodeINTEGRITYERROR        ErrorCode = "INTEGRITY_ERROR"
+	ErrorCodeINTERNAL              ErrorCode = "INTERNAL"
+	ErrorCodeINVOCATIONNOTACCEPTED ErrorCode = "INVOCATION_NOT_ACCEPTED"
+	ErrorCodeLOCKED                ErrorCode = "LOCKED"
+	ErrorCodeNOTFOUND              ErrorCode = "NOT_FOUND"
+	ErrorCodeRATELIMITED           ErrorCode = "RATE_LIMITED"
+	ErrorCodeSTALERESULT           ErrorCode = "STALE_RESULT"
+	ErrorCodeUNAUTHENTICATED       ErrorCode = "UNAUTHENTICATED"
+	ErrorCodeUNSUPPORTEDCAPABILITY ErrorCode = "UNSUPPORTED_CAPABILITY"
+	ErrorCodeUNSUPPORTEDSCHEMA     ErrorCode = "UNSUPPORTED_SCHEMA"
+	ErrorCodeVALIDATION            ErrorCode = "VALIDATION"
+	ErrorCodeVERSIONMISMATCH       ErrorCode = "VERSION_MISMATCH"
+)
+
+// Defines values for FailJobRequestBodyErrorCode.
+const (
+	FailJobRequestBodyErrorCodeBUDGETEXCEEDED        FailJobRequestBodyErrorCode = "BUDGET_EXCEEDED"
+	FailJobRequestBodyErrorCodeCANCELLED             FailJobRequestBodyErrorCode = "CANCELLED"
+	FailJobRequestBodyErrorCodeCONFLICT              FailJobRequestBodyErrorCode = "CONFLICT"
+	FailJobRequestBodyErrorCodeDEADLINEEXCEEDED      FailJobRequestBodyErrorCode = "DEADLINE_EXCEEDED"
+	FailJobRequestBodyErrorCodeDEPENDENCYUNAVAILABLE FailJobRequestBodyErrorCode = "DEPENDENCY_UNAVAILABLE"
+	FailJobRequestBodyErrorCodeFORBIDDEN             FailJobRequestBodyErrorCode = "FORBIDDEN"
+	FailJobRequestBodyErrorCodeINTEGRITYERROR        FailJobRequestBodyErrorCode = "INTEGRITY_ERROR"
+	FailJobRequestBodyErrorCodeINTERNAL              FailJobRequestBodyErrorCode = "INTERNAL"
+	FailJobRequestBodyErrorCodeINVOCATIONNOTACCEPTED FailJobRequestBodyErrorCode = "INVOCATION_NOT_ACCEPTED"
+	FailJobRequestBodyErrorCodeLOCKED                FailJobRequestBodyErrorCode = "LOCKED"
+	FailJobRequestBodyErrorCodeNOTFOUND              FailJobRequestBodyErrorCode = "NOT_FOUND"
+	FailJobRequestBodyErrorCodeRATELIMITED           FailJobRequestBodyErrorCode = "RATE_LIMITED"
+	FailJobRequestBodyErrorCodeSTALERESULT           FailJobRequestBodyErrorCode = "STALE_RESULT"
+	FailJobRequestBodyErrorCodeUNAUTHENTICATED       FailJobRequestBodyErrorCode = "UNAUTHENTICATED"
+	FailJobRequestBodyErrorCodeUNSUPPORTEDCAPABILITY FailJobRequestBodyErrorCode = "UNSUPPORTED_CAPABILITY"
+	FailJobRequestBodyErrorCodeUNSUPPORTEDSCHEMA     FailJobRequestBodyErrorCode = "UNSUPPORTED_SCHEMA"
+	FailJobRequestBodyErrorCodeVALIDATION            FailJobRequestBodyErrorCode = "VALIDATION"
+	FailJobRequestBodyErrorCodeVERSIONMISMATCH       FailJobRequestBodyErrorCode = "VERSION_MISMATCH"
+)
+
+// Defines values for SubscribeEventsParamsMode.
+const (
+	Durable   SubscribeEventsParamsMode = "durable"
+	Ephemeral SubscribeEventsParamsMode = "ephemeral"
 )
 
 // AcceptedJob 已持久登记的异步任务引用，不代表任务执行成功
@@ -63,6 +106,223 @@ type AcceptedJob struct {
 
 	// State 精确枚举状态，未知值拒绝
 	State interface{} `json:"state"`
+}
+
+// AcknowledgeEventRequestBody 指定consumer的去重确认；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明
+type AcknowledgeEventRequestBody struct {
+	// ConsumerId consumerId；UTF-8；不得为 null
+	ConsumerId string `json:"consumerId"`
+}
+
+// AcknowledgeEventResult 消费者确认投递成功结果；失败不返回半成功结果
+type AcknowledgeEventResult struct {
+	// Acknowledged acknowledged 的明确真假结果，不可 null
+	Acknowledged bool `json:"acknowledged"`
+}
+
+// BarrierObserveEvidence 协调器持久选择的稳定零broker基础proof；只由step=observe返回，不能使用BarrierStatus.sealProofHash替代；owners必须覆盖已登记14个有状态域
+type BarrierObserveEvidence struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// BrokerAfter 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+	BrokerAfter SnapshotBrokerObservation `json:"brokerAfter"`
+
+	// BrokerBefore 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+	BrokerBefore SnapshotBrokerObservation `json:"brokerBefore"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// Owners 完整基础proof覆盖的14个有状态域；调用服务必须在此集合内
+	Owners []Identifier `json:"owners"`
+
+	// Phase 协调器已持久确认的运行阶段
+	Phase BarrierObserveEvidencePhase `json:"phase"`
+
+	// RevisionWatermark 对象单调修订号
+	RevisionWatermark Revision `json:"revisionWatermark"`
+
+	// SelectedProofHash SHA-256 小写十六进制
+	SelectedProofHash Hash `json:"selectedProofHash"`
+}
+
+// BarrierObserveEvidencePhase 协调器已持久确认的运行阶段
+type BarrierObserveEvidencePhase string
+
+// BarrierRequest 超管委托的安全屏障申请，绑定操作与截止；restore模式还要求runtime处于restore_staging 分prepare关闭新准入、drain收尾、observe原事实、seal全域CAS封口和resume-drain旧清理。seal必须完整proof，resume必须原seal hash，其余step不得附混淆控制字段。
+type BarrierRequest struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// Deadline RFC3339 UTC 时间
+	Deadline Timestamp `json:"deadline"`
+
+	// ExpectedSealHash SHA-256 小写十六进制
+	ExpectedSealHash *Hash `json:"expectedSealHash,omitempty"`
+
+	// Mode BarrierRequest.mode；按类型、枚举及required约束使用
+	Mode interface{} `json:"mode"`
+
+	// OperationId 系统生成的不透明 ID，不含个人信息
+	OperationId Identifier `json:"operationId"`
+
+	// SealProof 14域按owner排序唯一全覆盖；协调器必须先提供可被最终复用的broker稳定零基础观察（broker前后同水位且pending/lease为0）。非jobs的VerifyGlobalSeal只核持久prepare/drain/epoch，不在本域封口后等待第二次broker回执；jobs最后重新读取真实broker，确认仍等于该基础观察，并核全部13回执与原non-jobs proof hash，由真实协调器核验，不信外部自报。
+	SealProof *SnapshotSealProof `json:"sealProof,omitempty"`
+
+	// Step 省略仅prepare，不会自动safe。observe纯读既有屏障事实。
+	Step  *BarrierRequestStep `json:"step,omitempty"`
+	union json.RawMessage
+}
+
+// BarrierRequestStep 省略仅prepare，不会自动safe。observe纯读既有屏障事实。
+type BarrierRequestStep string
+
+// BarrierRequest0 defines model for .
+type BarrierRequest0 struct {
+	Step interface{} `json:"step,omitempty"`
+}
+
+// BarrierRequest1 defines model for .
+type BarrierRequest1 struct {
+	Step interface{} `json:"step"`
+}
+
+// BarrierRequest2 defines model for .
+type BarrierRequest2 struct {
+	Step interface{} `json:"step"`
+}
+
+// BarrierStatus 屏障状态及安全点；未到安全点不能导出完整快照
+type BarrierStatus struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// Observation 同一区间真实进程/SQL水位；所有计数必须0才可seal，activity变化则冲突。
+	Observation *SnapshotBarrierObservation `json:"observation,omitempty"`
+
+	// Owner 对象唯一所属模块slug
+	Owner string `json:"owner"`
+
+	// RevisionWatermark 对象单调修订号
+	RevisionWatermark Revision `json:"revisionWatermark"`
+
+	// SealProofHash SHA-256 小写十六进制
+	SealProofHash *Hash `json:"sealProofHash,omitempty"`
+
+	// State 精确枚举状态，未知值拒绝
+	State interface{} `json:"state"`
+}
+
+// CheckLeaseResult 写回前检验执行权成功结果；失败不返回半成功结果
+type CheckLeaseResult struct {
+	// Valid valid 的明确真假结果，不可 null
+	Valid bool `json:"valid"`
+}
+
+// ClaimJobRequestBody 所属owner worker领取租约与fencingToken；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明
+type ClaimJobRequestBody struct {
+	// JobTypes 可选实际领取类型集合；必须全部属于调用owner已登记类型，SQL筛选，不得领后丢弃。省略保留旧全owner语义。
+	JobTypes *[]string `json:"jobTypes,omitempty"`
+
+	// Limit 省略时默认10；显式值1～10；实际还受owner在途上限8限制
+	Limit *int `json:"limit,omitempty"`
+
+	// Owner owner；UTF-8；不得为 null
+	Owner string `json:"owner"`
+
+	// WorkerId workerId；UTF-8；不得为 null
+	WorkerId string `json:"workerId"`
+}
+
+// ClaimJobResult 领取待执行任务成功结果；失败不返回半成功结果
+type ClaimJobResult struct {
+	// FencingTokens 有序列表；空列表表示没有可用项
+	FencingTokens []int `json:"fencingTokens"`
+
+	// Jobs 有序列表；空列表表示没有可用项
+	Jobs []ClaimedJob `json:"jobs"`
+}
+
+// ClaimedJob 领取任务引用和fencing；job.state在领取时由任务状态响应说明，AcceptedJob为创建结果
+type ClaimedJob struct {
+	// Attempt 第几次领取；写回与重投节奏依据
+	Attempt int `json:"attempt"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// ExpiresAt RFC3339 UTC 时间
+	ExpiresAt Timestamp `json:"expiresAt"`
+
+	// FencingToken 对象单调修订号
+	FencingToken Revision `json:"fencingToken"`
+
+	// InputRef 所属服务提供的不可变受控对象，按sha256与byteSize验证，不是任意磁盘路径
+	InputRef ObjectRef `json:"inputRef"`
+
+	// Job 当前领取任务
+	Job struct {
+		// JobId 系统生成的不透明 ID，不含个人信息
+		JobId Identifier `json:"jobId"`
+
+		// OperationId 系统生成的不透明 ID，不含个人信息
+		OperationId Identifier `json:"operationId"`
+
+		// State 领取时任务状态
+		State interface{} `json:"state"`
+	} `json:"job"`
+
+	// Owner owner；UTF-8；不得为 null
+	Owner string `json:"owner"`
+
+	// RootOperationId 系统生成的不透明 ID，不含个人信息
+	RootOperationId Identifier `json:"rootOperationId"`
+
+	// Type type；UTF-8；不得为 null
+	Type string `json:"type"`
+}
+
+// CompleteJobRequestBody 同fence写不可变结果引用，不传正文；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明
+type CompleteJobRequestBody struct {
+	// FencingToken 对象单调修订号
+	FencingToken Revision `json:"fencingToken"`
+
+	// PaidResultRefs 有序列表；空列表表示没有可用项
+	PaidResultRefs *[]string `json:"paidResultRefs,omitempty"`
+
+	// ResultRef 可选；已有持久结果的不可变引用。无结果任务省略或null，不生成空引用
+	ResultRef *ObjectRef `json:"resultRef"`
+
+	// WorkerId 本次租约的workerId；必须与当前租约持有者相同
+	WorkerId string `json:"workerId"`
+}
+
+// CompleteJobResult 提交成功结果成功结果；失败不返回半成功结果
+type CompleteJobResult struct {
+	// Revision 对象单调修订号
+	Revision Revision `json:"revision"`
+
+	// State state；UTF-8；不得为 null
+	State string `json:"state"`
+}
+
+// CoordinateBarrierRequestBody prepare/drain/seal/resume-drain只允许data-protection既有变更授权；step=observe允许已登记13个非jobs有状态域服务身份只读已持久基础proof，调用服务必须属于proof owners；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明
+type CoordinateBarrierRequestBody struct {
+	// Request 超管委托的安全屏障申请，绑定操作与截止；restore模式还要求runtime处于restore_staging 分prepare关闭新准入、drain收尾、observe原事实、seal全域CAS封口和resume-drain旧清理。seal必须完整proof，resume必须原seal hash，其余step不得附混淆控制字段。
+	Request BarrierRequest `json:"request"`
+}
+
+// CoordinateBarrierResult 全域屏障结果；observe成功必须携带明确的selectedProof，变更步骤只返回本域状态
+type CoordinateBarrierResult struct {
+	// SelectedProof 协调器持久选择的稳定零broker基础proof；只由step=observe返回，不能使用BarrierStatus.sealProofHash替代；owners必须覆盖已登记14个有状态域
+	SelectedProof *BarrierObserveEvidence `json:"selectedProof,omitempty"`
+
+	// Status 屏障状态及安全点；未到安全点不能导出完整快照
+	Status BarrierStatus `json:"status"`
 }
 
 // CreateJobRequestBody 提交不可变引用与owner/type，202 AcceptedJob，epoch必须当前；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明
@@ -147,6 +407,63 @@ type DeliverySummary struct {
 // ErrorCode ErrorCode的公共协议类型；字段及范围按本schema
 type ErrorCode string
 
+// EventEnvelope 持久至少一次事件信封；按subject修订与eventId去重，禁止广播业务正文
+type EventEnvelope struct {
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// EventId 系统生成的不透明 ID，不含个人信息
+	EventId Identifier `json:"eventId"`
+
+	// EventType 生产方登记事件名称
+	EventType string `json:"eventType"`
+
+	// EventVersion EventEnvelope.eventVersion；按类型、枚举及required约束使用
+	EventVersion int `json:"eventVersion"`
+
+	// OccurredAt RFC3339 UTC 时间
+	OccurredAt Timestamp `json:"occurredAt"`
+
+	// Payload 必须符合生产方 contracts/events.json 登记的载荷 schema
+	Payload map[string]interface{} `json:"payload"`
+
+	// Producer 事件唯一生产方
+	Producer string `json:"producer"`
+
+	// Revision 对象单调修订号
+	Revision Revision `json:"revision"`
+
+	// SubjectId 系统生成的不透明 ID，不含个人信息
+	SubjectId Identifier `json:"subjectId"`
+}
+
+// FailJobRequestBody 错误分类决定重试或dead-letter；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明
+type FailJobRequestBody struct {
+	// ErrorCode 只接受公共错误码，不传原始错误或正文
+	ErrorCode FailJobRequestBodyErrorCode `json:"errorCode"`
+
+	// FencingToken 对象单调修订号
+	FencingToken Revision `json:"fencingToken"`
+
+	// PaidResultRefs 可选；owner在持久安全点确认的已有付费结果引用，与已存引用合并保留
+	PaidResultRefs *[]string `json:"paidResultRefs,omitempty"`
+
+	// WorkerId 本次租约的workerId；必须与当前租约持有者相同
+	WorkerId string `json:"workerId"`
+}
+
+// FailJobRequestBodyErrorCode 只接受公共错误码，不传原始错误或正文
+type FailJobRequestBodyErrorCode string
+
+// FailJobResult 失败写回成功结果；失败不返回半成功结果
+type FailJobResult struct {
+	// RetryAt RFC3339 UTC 时间
+	RetryAt *Timestamp `json:"retryAt,omitempty"`
+
+	// State state；UTF-8；不得为 null
+	State string `json:"state"`
+}
+
 // FieldIssue FieldIssue的公共协议类型；字段及范围按本schema
 type FieldIssue struct {
 	// Field 字段路径，不包含字段值
@@ -172,6 +489,30 @@ type HealthStatus struct {
 
 	// Version 对象或协议版本
 	Version string `json:"version"`
+}
+
+// HeartbeatJobRequestBody 同worker/fence续租30秒；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明
+type HeartbeatJobRequestBody struct {
+	// FencingToken 对象单调修订号
+	FencingToken Revision `json:"fencingToken"`
+
+	// Progress 可选心跳进度；checkpointKey按job幂等，同阶段完成数量不能倒退
+	Progress *ProgressCheckpoint `json:"progress,omitempty"`
+
+	// WorkerId workerId；UTF-8；不得为 null
+	WorkerId string `json:"workerId"`
+}
+
+// HeartbeatJobResult 维持租约成功结果；失败不返回半成功结果
+type HeartbeatJobResult struct {
+	// CancelRequested cancelRequested 的明确真假结果，不可 null
+	CancelRequested bool `json:"cancelRequested"`
+
+	// ExpiresAt RFC3339 UTC 时间
+	ExpiresAt Timestamp `json:"expiresAt"`
+
+	// SafePointRequested safePointRequested 的明确真假结果，不可 null
+	SafePointRequested bool `json:"safePointRequested"`
 }
 
 // Identifier 系统生成的不透明 ID，不含个人信息
@@ -303,6 +644,32 @@ type Problem struct {
 	Type string `json:"type"`
 }
 
+// ProgressCheckpoint 可选心跳进度；checkpointKey按job幂等，同阶段完成数量不能倒退
+type ProgressCheckpoint struct {
+	// CheckpointKey 系统生成的不透明 ID，不含个人信息
+	CheckpointKey  Identifier `json:"checkpointKey"`
+	CompletedUnits int        `json:"completedUnits"`
+
+	// Phase 注册执行器使用的安全阶段代码；不得传入正文、提示词或原始错误
+	Phase      string `json:"phase"`
+	TotalUnits int    `json:"totalUnits"`
+}
+
+// PublishEventRequestBody 接收已签名版本envelope，durable后202；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明
+type PublishEventRequestBody struct {
+	// Event 持久至少一次事件信封；按subject修订与eventId去重，禁止广播业务正文
+	Event EventEnvelope `json:"event"`
+}
+
+// PublishEventResult 持久接收事件成功结果；失败不返回半成功结果
+type PublishEventResult struct {
+	// Accepted accepted 的明确真假结果，不可 null
+	Accepted bool `json:"accepted"`
+
+	// EventId eventId；UTF-8；不得为 null
+	EventId string `json:"eventId"`
+}
+
 // ReadJobResult 读取管理任务状态成功结果；失败不返回半成功结果
 type ReadJobResult struct {
 	// ResultRefs 有序列表；空列表表示没有可用项
@@ -313,6 +680,15 @@ type ReadJobResult struct {
 
 	// State state；UTF-8；不得为 null
 	State string `json:"state"`
+}
+
+// ReleaseBarrierRequestBody 仅全域恢复完成或commit前全部abort确认后释放；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明
+type ReleaseBarrierRequestBody = map[string]interface{}
+
+// ReleaseBarrierResult 解除全域任务暂停成功结果；失败不返回半成功结果
+type ReleaseBarrierResult struct {
+	// Status 屏障状态及安全点；未到安全点不能导出完整快照
+	Status BarrierStatus `json:"status"`
 }
 
 // ReplayDeliveryRequestBody 重放只使用路径deliveryId及可信操作上下文，无正文身份/代次字段
@@ -395,11 +771,203 @@ type ServiceReadiness struct {
 	// JournalRecovered journal完整恢复
 	JournalRecovered bool `json:"journalRecovered"`
 
+	// Maintenance 当前全站维护，公开读写仍被门禁阻止
+	Maintenance bool `json:"maintenance"`
+
 	// PublicRequestsAllowed 维护时false；ready只表明本域安全可参与控制，不提前开放公开业务
 	PublicRequestsAllowed bool `json:"publicRequestsAllowed"`
 
 	// RuntimeRevision 对象单调修订号
 	RuntimeRevision Revision `json:"runtimeRevision"`
+
+	// SafePoint 恢复/备份协调实际安全点，不能仅等任务调度暂停
+	SafePoint bool `json:"safePoint"`
+}
+
+// SnapshotBarrierObservation 同一区间真实进程/SQL水位；所有计数必须0才可seal，activity变化则冲突。
+type SnapshotBarrierObservation struct {
+	ActivityRevision  int    `json:"activityRevision"`
+	Business          int    `json:"business"`
+	Cleanup           int    `json:"cleanup"`
+	DrainCallbacks    int    `json:"drainCallbacks"`
+	FileOps           int    `json:"fileOps"`
+	Owner             string `json:"owner"`
+	RevisionWatermark int    `json:"revisionWatermark"`
+
+	// Work 真实SQL水位，所有未来重试/leased/quarantined活动outbox均计入。冻结收费queued job与稳定未知费用审计保留不是活动事件delivery。
+	Work SnapshotWorkState `json:"work"`
+}
+
+// SnapshotBrokerObservation 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+type SnapshotBrokerObservation struct {
+	ActiveLeases      int `json:"activeLeases"`
+	PendingDeliveries int `json:"pendingDeliveries"`
+	Revision          int `json:"revision"`
+}
+
+// SnapshotDiscardRequest 删除某次恢复的暂存目录或换出的旧数据目录
+type SnapshotDiscardRequest struct {
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
+
+	// Scope staged=未换入的暂存；before=恢复完成后换出的旧active
+	Scope interface{} `json:"scope"`
+}
+
+// SnapshotDiscardResult 丢弃结果；目录不存在视为已删除
+type SnapshotDiscardResult struct {
+	// Removed 本次是否实际删除了目录
+	Removed bool `json:"removed"`
+
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
+
+	// Scope 已处理的目录类别
+	Scope interface{} `json:"scope"`
+}
+
+// SnapshotExportRequest 指定屏障和是否含秘密的快照导出请求
+type SnapshotExportRequest struct {
+	// BackupId 系统生成的不透明 ID，不含个人信息
+	BackupId Identifier `json:"backupId"`
+
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// IncludeSecrets 超管明确选择是否导出密钥
+	IncludeSecrets bool `json:"includeSecrets"`
+}
+
+// SnapshotExportResult 已经导出并验证的本域快照引用
+type SnapshotExportResult struct {
+	// Checksum SHA-256 小写十六进制
+	Checksum Hash `json:"checksum"`
+
+	// Snapshot 本域不可变快照描述，包含schema、哈希、大小与数据代次
+	Snapshot SnapshotRef `json:"snapshot"`
+}
+
+// SnapshotRef 本域不可变快照描述，包含schema、哈希、大小与数据代次
+type SnapshotRef struct {
+	// ContainsSecrets SnapshotRef.containsSecrets；按类型、枚举及required约束使用
+	ContainsSecrets bool `json:"containsSecrets"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// DataSchemaVersion SnapshotRef.dataSchemaVersion；按类型、枚举及required约束使用
+	DataSchemaVersion int `json:"dataSchemaVersion"`
+
+	// Object 所属服务提供的不可变受控对象，按sha256与byteSize验证，不是任意磁盘路径
+	Object ObjectRef `json:"object"`
+
+	// Owner 对象唯一所属模块slug
+	Owner string `json:"owner"`
+
+	// RevisionWatermark 对象单调修订号
+	RevisionWatermark Revision `json:"revisionWatermark"`
+
+	// SnapshotId 系统生成的不透明 ID，不含个人信息
+	SnapshotId Identifier `json:"snapshotId"`
+}
+
+// SnapshotSealProof 14域按owner排序唯一全覆盖；协调器必须先提供可被最终复用的broker稳定零基础观察（broker前后同水位且pending/lease为0）。非jobs的VerifyGlobalSeal只核持久prepare/drain/epoch，不在本域封口后等待第二次broker回执；jobs最后重新读取真实broker，确认仍等于该基础观察，并核全部13回执与原non-jobs proof hash，由真实协调器核验，不信外部自报。
+type SnapshotSealProof struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// BrokerAfter 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+	BrokerAfter SnapshotBrokerObservation `json:"brokerAfter"`
+
+	// BrokerBefore 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+	BrokerBefore SnapshotBrokerObservation `json:"brokerBefore"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// NonJobsProofHash SHA-256 小写十六进制
+	NonJobsProofHash *Hash                        `json:"nonJobsProofHash,omitempty"`
+	NonJobsSeals     *[]SnapshotSealReceipt       `json:"nonJobsSeals,omitempty"`
+	Observations     []SnapshotBarrierObservation `json:"observations"`
+}
+
+// SnapshotSealReceipt defines model for SnapshotSealReceipt.
+type SnapshotSealReceipt struct {
+	Owner string `json:"owner"`
+
+	// SealProofHash SHA-256 小写十六进制
+	SealProofHash Hash `json:"sealProofHash"`
+}
+
+// SnapshotStageRequest 把本域备份归档暂存到restore/<restoreId>/staged；不改active目录（ADR0003）
+type SnapshotStageRequest struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// Checksum SHA-256 小写十六进制
+	Checksum Hash `json:"checksum"`
+
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
+
+	// Snapshot 本域不可变快照描述，包含schema、哈希、大小与数据代次
+	Snapshot SnapshotRef `json:"snapshot"`
+
+	// TargetDataEpoch 系统生成的不透明 ID，不含个人信息
+	TargetDataEpoch Identifier `json:"targetDataEpoch"`
+}
+
+// SnapshotStageResult 本域暂存回执；live数据未变，切换在进程重启时完成
+type SnapshotStageResult struct {
+	// Checksum SHA-256 小写十六进制
+	Checksum Hash `json:"checksum"`
+
+	// ManifestHash SHA-256 小写十六进制
+	ManifestHash *Hash `json:"manifestHash,omitempty"`
+
+	// Owner 暂存所属模块slug
+	Owner string `json:"owner"`
+
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
+
+	// SnapshotId 系统生成的不透明 ID，不含个人信息
+	SnapshotId Identifier `json:"snapshotId"`
+
+	// StageId 新版生产方必给：sha256(canonical JSON [restoreId,snapshotId])；旧回执缺失时不得据此激活。
+	StageId *string `json:"stageId,omitempty"`
+
+	// Staged 暂存目录已fsync并登记
+	Staged bool `json:"staged"`
+
+	// TargetDataEpoch 系统生成的不透明 ID，不含个人信息
+	TargetDataEpoch Identifier `json:"targetDataEpoch"`
+}
+
+// SnapshotWorkState 真实SQL水位，所有未来重试/leased/quarantined活动outbox均计入。冻结收费queued job与稳定未知费用审计保留不是活动事件delivery。
+type SnapshotWorkState struct {
+	OutboxRevision int `json:"outboxRevision"`
+	PendingOutbox  int `json:"pendingOutbox"`
+	PendingWork    int `json:"pendingWork"`
+	WorkRevision   int `json:"workRevision"`
+}
+
+// StartJobRequestBody 所属owner主动领取后确认running，不由jobs执行领域算法；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明
+type StartJobRequestBody struct {
+	// FencingToken 对象单调修订号
+	FencingToken Revision `json:"fencingToken"`
+
+	// WorkerId workerId；UTF-8；不得为 null
+	WorkerId string `json:"workerId"`
+}
+
+// StartJobResult 确认开始执行成功结果；失败不返回半成功结果
+type StartJobResult struct {
+	// State state；UTF-8；不得为 null
+	State string `json:"state"`
 }
 
 // Timestamp RFC3339 UTC 时间
@@ -429,6 +997,33 @@ type UpdateScheduleResult struct {
 	Revision Revision `json:"revision"`
 }
 
+// AcquireBarrierParams defines parameters for AcquireBarrier.
+type AcquireBarrierParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// ReleaseBarrierParams defines parameters for ReleaseBarrier.
+type ReleaseBarrierParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// CoordinateBarrierParams defines parameters for CoordinateBarrier.
+type CoordinateBarrierParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
 // ListDeliveriesParams defines parameters for ListDeliveries.
 type ListDeliveriesParams struct {
 	// Producer 仅缩窄生产方，不替代授权
@@ -446,6 +1041,42 @@ type ReplayDeliveryParams struct {
 	// IdempotencyKey 幂等写键；同键不同投递或可信主体返回CONFLICT
 	IdempotencyKey Identifier `json:"Idempotency-Key"`
 }
+
+// PublishEventParams defines parameters for PublishEvent.
+type PublishEventParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// AcknowledgeEventParams defines parameters for AcknowledgeEvent.
+type AcknowledgeEventParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// SubscribeEventsParams defines parameters for SubscribeEvents.
+type SubscribeEventsParams struct {
+	// ConsumerId 必须与已验证服务调用方及订阅目录一致
+	ConsumerId string `form:"consumerId" json:"consumerId"`
+
+	// Mode 本轮仅durable可用
+	Mode SubscribeEventsParamsMode `form:"mode" json:"mode"`
+
+	// LastEventID eventSeq断线续传游标，不越过持久未确认投递
+	LastEventID *string `json:"Last-Event-ID,omitempty"`
+
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+}
+
+// SubscribeEventsParamsMode defines parameters for SubscribeEvents.
+type SubscribeEventsParamsMode string
 
 // ListJobsParams defines parameters for ListJobs.
 type ListJobsParams struct {
@@ -477,6 +1108,18 @@ type ReadJobParams struct {
 	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
 }
 
+// CheckLeaseParams defines parameters for CheckLease.
+type CheckLeaseParams struct {
+	// WorkerId 当前worker执行权；由owner领取结果构造
+	WorkerId string `form:"workerId" json:"workerId"`
+
+	// FencingToken 当前worker执行权；由owner领取结果构造
+	FencingToken Revision `form:"fencingToken" json:"fencingToken"`
+
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+}
+
 // StreamProgressParams defines parameters for StreamProgress.
 type StreamProgressParams struct {
 	// LastEventId 兼容查询别名；与afterSequence及Last-Event-ID同时给出时必须相同，不设单别名默认值
@@ -501,8 +1144,53 @@ type CancelJobParams struct {
 	IdempotencyKey Identifier `json:"Idempotency-Key"`
 }
 
+// CompleteJobParams defines parameters for CompleteJob.
+type CompleteJobParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// FailJobParams defines parameters for FailJob.
+type FailJobParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// HeartbeatJobParams defines parameters for HeartbeatJob.
+type HeartbeatJobParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
 // RetryJobParams defines parameters for RetryJob.
 type RetryJobParams struct {
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// StartJobParams defines parameters for StartJob.
+type StartJobParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// ClaimJobParams defines parameters for ClaimJob.
+type ClaimJobParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
 	IdempotencyKey Identifier `json:"Idempotency-Key"`
 }
 
@@ -524,8 +1212,56 @@ type UpdateScheduleParams struct {
 	IdempotencyKey Identifier `json:"Idempotency-Key"`
 }
 
+// ReadSnapshotArchiveParams defines parameters for ReadSnapshotArchive.
+type ReadSnapshotArchiveParams struct {
+	Sha256   Hash `form:"sha256" json:"sha256"`
+	ByteSize int  `form:"byteSize" json:"byteSize"`
+}
+
+// DiscardSnapshotParams defines parameters for DiscardSnapshot.
+type DiscardSnapshotParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// ExportSnapshotParams defines parameters for ExportSnapshot.
+type ExportSnapshotParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// StageSnapshotParams defines parameters for StageSnapshot.
+type StageSnapshotParams struct {
+	// XRequestId 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash
+	XRequestId *Identifier `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey 本操作幂等键，同键不同规范body hash返回409
+	IdempotencyKey Identifier `json:"Idempotency-Key"`
+}
+
+// AcquireBarrierJSONRequestBody defines body for AcquireBarrier for application/json ContentType.
+type AcquireBarrierJSONRequestBody = BarrierRequest
+
+// ReleaseBarrierJSONRequestBody defines body for ReleaseBarrier for application/json ContentType.
+type ReleaseBarrierJSONRequestBody = ReleaseBarrierRequestBody
+
+// CoordinateBarrierJSONRequestBody defines body for CoordinateBarrier for application/json ContentType.
+type CoordinateBarrierJSONRequestBody = CoordinateBarrierRequestBody
+
 // ReplayDeliveryJSONRequestBody defines body for ReplayDelivery for application/json ContentType.
 type ReplayDeliveryJSONRequestBody = ReplayDeliveryRequestBody
+
+// PublishEventJSONRequestBody defines body for PublishEvent for application/json ContentType.
+type PublishEventJSONRequestBody = PublishEventRequestBody
+
+// AcknowledgeEventJSONRequestBody defines body for AcknowledgeEvent for application/json ContentType.
+type AcknowledgeEventJSONRequestBody = AcknowledgeEventRequestBody
 
 // CreateJobJSONRequestBody defines body for CreateJob for application/json ContentType.
 type CreateJobJSONRequestBody = CreateJobRequestBody
@@ -533,14 +1269,236 @@ type CreateJobJSONRequestBody = CreateJobRequestBody
 // CancelJobJSONRequestBody defines body for CancelJob for application/json ContentType.
 type CancelJobJSONRequestBody = RequestCancelRequestBody
 
+// CompleteJobJSONRequestBody defines body for CompleteJob for application/json ContentType.
+type CompleteJobJSONRequestBody = CompleteJobRequestBody
+
+// FailJobJSONRequestBody defines body for FailJob for application/json ContentType.
+type FailJobJSONRequestBody = FailJobRequestBody
+
+// HeartbeatJobJSONRequestBody defines body for HeartbeatJob for application/json ContentType.
+type HeartbeatJobJSONRequestBody = HeartbeatJobRequestBody
+
 // RetryJobJSONRequestBody defines body for RetryJob for application/json ContentType.
 type RetryJobJSONRequestBody = RetryJobInput
+
+// StartJobJSONRequestBody defines body for StartJob for application/json ContentType.
+type StartJobJSONRequestBody = StartJobRequestBody
+
+// ClaimJobJSONRequestBody defines body for ClaimJob for application/json ContentType.
+type ClaimJobJSONRequestBody = ClaimJobRequestBody
 
 // CreateScheduleJSONRequestBody defines body for CreateSchedule for application/json ContentType.
 type CreateScheduleJSONRequestBody = CreateScheduleRequestBody
 
 // UpdateScheduleJSONRequestBody defines body for UpdateSchedule for application/json ContentType.
 type UpdateScheduleJSONRequestBody = UpdateScheduleRequestBody
+
+// DiscardSnapshotJSONRequestBody defines body for DiscardSnapshot for application/json ContentType.
+type DiscardSnapshotJSONRequestBody = SnapshotDiscardRequest
+
+// ExportSnapshotJSONRequestBody defines body for ExportSnapshot for application/json ContentType.
+type ExportSnapshotJSONRequestBody = SnapshotExportRequest
+
+// StageSnapshotJSONRequestBody defines body for StageSnapshot for application/json ContentType.
+type StageSnapshotJSONRequestBody = SnapshotStageRequest
+
+// AsBarrierRequest0 returns the union data inside the BarrierRequest as a BarrierRequest0
+func (t BarrierRequest) AsBarrierRequest0() (BarrierRequest0, error) {
+	var body BarrierRequest0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBarrierRequest0 overwrites any union data inside the BarrierRequest as the provided BarrierRequest0
+func (t *BarrierRequest) FromBarrierRequest0(v BarrierRequest0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBarrierRequest0 performs a merge with any union data inside the BarrierRequest, using the provided BarrierRequest0
+func (t *BarrierRequest) MergeBarrierRequest0(v BarrierRequest0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBarrierRequest1 returns the union data inside the BarrierRequest as a BarrierRequest1
+func (t BarrierRequest) AsBarrierRequest1() (BarrierRequest1, error) {
+	var body BarrierRequest1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBarrierRequest1 overwrites any union data inside the BarrierRequest as the provided BarrierRequest1
+func (t *BarrierRequest) FromBarrierRequest1(v BarrierRequest1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBarrierRequest1 performs a merge with any union data inside the BarrierRequest, using the provided BarrierRequest1
+func (t *BarrierRequest) MergeBarrierRequest1(v BarrierRequest1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBarrierRequest2 returns the union data inside the BarrierRequest as a BarrierRequest2
+func (t BarrierRequest) AsBarrierRequest2() (BarrierRequest2, error) {
+	var body BarrierRequest2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBarrierRequest2 overwrites any union data inside the BarrierRequest as the provided BarrierRequest2
+func (t *BarrierRequest) FromBarrierRequest2(v BarrierRequest2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBarrierRequest2 performs a merge with any union data inside the BarrierRequest, using the provided BarrierRequest2
+func (t *BarrierRequest) MergeBarrierRequest2(v BarrierRequest2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BarrierRequest) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = json.Unmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	object["barrierId"], err = json.Marshal(t.BarrierId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'barrierId': %w", err)
+	}
+
+	object["deadline"], err = json.Marshal(t.Deadline)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'deadline': %w", err)
+	}
+
+	if t.ExpectedSealHash != nil {
+		object["expectedSealHash"], err = json.Marshal(t.ExpectedSealHash)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'expectedSealHash': %w", err)
+		}
+	}
+
+	object["mode"], err = json.Marshal(t.Mode)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'mode': %w", err)
+	}
+
+	object["operationId"], err = json.Marshal(t.OperationId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'operationId': %w", err)
+	}
+
+	if t.SealProof != nil {
+		object["sealProof"], err = json.Marshal(t.SealProof)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'sealProof': %w", err)
+		}
+	}
+
+	if t.Step != nil {
+		object["step"], err = json.Marshal(t.Step)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'step': %w", err)
+		}
+	}
+	b, err = json.Marshal(object)
+	return b, err
+}
+
+func (t *BarrierRequest) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["barrierId"]; found {
+		err = json.Unmarshal(raw, &t.BarrierId)
+		if err != nil {
+			return fmt.Errorf("error reading 'barrierId': %w", err)
+		}
+	}
+
+	if raw, found := object["deadline"]; found {
+		err = json.Unmarshal(raw, &t.Deadline)
+		if err != nil {
+			return fmt.Errorf("error reading 'deadline': %w", err)
+		}
+	}
+
+	if raw, found := object["expectedSealHash"]; found {
+		err = json.Unmarshal(raw, &t.ExpectedSealHash)
+		if err != nil {
+			return fmt.Errorf("error reading 'expectedSealHash': %w", err)
+		}
+	}
+
+	if raw, found := object["mode"]; found {
+		err = json.Unmarshal(raw, &t.Mode)
+		if err != nil {
+			return fmt.Errorf("error reading 'mode': %w", err)
+		}
+	}
+
+	if raw, found := object["operationId"]; found {
+		err = json.Unmarshal(raw, &t.OperationId)
+		if err != nil {
+			return fmt.Errorf("error reading 'operationId': %w", err)
+		}
+	}
+
+	if raw, found := object["sealProof"]; found {
+		err = json.Unmarshal(raw, &t.SealProof)
+		if err != nil {
+			return fmt.Errorf("error reading 'sealProof': %w", err)
+		}
+	}
+
+	if raw, found := object["step"]; found {
+		err = json.Unmarshal(raw, &t.Step)
+		if err != nil {
+			return fmt.Errorf("error reading 'step': %w", err)
+		}
+	}
+
+	return err
+}
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -550,12 +1508,30 @@ type ServerInterface interface {
 	// 本域启动/恢复就绪
 	// (GET /readyz)
 	Ready(w http.ResponseWriter, r *http.Request)
+	// 取得jobs本域屏障
+	// (POST /v1/barriers)
+	AcquireBarrier(w http.ResponseWriter, r *http.Request, params AcquireBarrierParams)
+	// 解除全域任务暂停
+	// (POST /v1/barriers/{barrierId}:release)
+	ReleaseBarrier(w http.ResponseWriter, r *http.Request, barrierId string, params ReleaseBarrierParams)
+	// 读取或推进全域安全点
+	// (POST /v1/barriers:coordinate)
+	CoordinateBarrier(w http.ResponseWriter, r *http.Request, params CoordinateBarrierParams)
 	// 查看死信投递
 	// (GET /v1/deliveries)
 	ListDeliveries(w http.ResponseWriter, r *http.Request, params ListDeliveriesParams)
 	// 重放死信投递
 	// (POST /v1/deliveries/{deliveryId}:replay)
 	ReplayDelivery(w http.ResponseWriter, r *http.Request, deliveryId string, params ReplayDeliveryParams)
+	// 持久接收事件
+	// (POST /v1/events)
+	PublishEvent(w http.ResponseWriter, r *http.Request, params PublishEventParams)
+	// 消费者确认投递
+	// (POST /v1/events/{eventId}:ack)
+	AcknowledgeEvent(w http.ResponseWriter, r *http.Request, eventId string, params AcknowledgeEventParams)
+	// 已登记消费者订阅事件SSE
+	// (GET /v1/events:subscribe)
+	SubscribeEvents(w http.ResponseWriter, r *http.Request, params SubscribeEventsParams)
 	// 查看任务队列
 	// (GET /v1/jobs)
 	ListJobs(w http.ResponseWriter, r *http.Request, params ListJobsParams)
@@ -565,15 +1541,33 @@ type ServerInterface interface {
 	// 读取当前管理授权或本域所属任务状态
 	// (GET /v1/jobs/{jobId})
 	ReadJob(w http.ResponseWriter, r *http.Request, jobId string, params ReadJobParams)
+	// 写回前检验执行权
+	// (GET /v1/jobs/{jobId}/lease)
+	CheckLease(w http.ResponseWriter, r *http.Request, jobId string, params CheckLeaseParams)
 	// 任务进度SSE
 	// (GET /v1/jobs/{jobId}/progress)
 	StreamProgress(w http.ResponseWriter, r *http.Request, jobId Identifier, params StreamProgressParams)
 	// 请求取消任务
 	// (POST /v1/jobs/{jobId}:cancel)
 	CancelJob(w http.ResponseWriter, r *http.Request, jobId string, params CancelJobParams)
+	// 提交成功结果
+	// (POST /v1/jobs/{jobId}:complete)
+	CompleteJob(w http.ResponseWriter, r *http.Request, jobId string, params CompleteJobParams)
+	// 失败写回
+	// (POST /v1/jobs/{jobId}:fail)
+	FailJob(w http.ResponseWriter, r *http.Request, jobId string, params FailJobParams)
+	// 维持租约
+	// (POST /v1/jobs/{jobId}:heartbeat)
+	HeartbeatJob(w http.ResponseWriter, r *http.Request, jobId string, params HeartbeatJobParams)
 	// 重试失败任务
 	// (POST /v1/jobs/{jobId}:retry)
 	RetryJob(w http.ResponseWriter, r *http.Request, jobId string, params RetryJobParams)
+	// 确认开始执行
+	// (POST /v1/jobs/{jobId}:start)
+	StartJob(w http.ResponseWriter, r *http.Request, jobId string, params StartJobParams)
+	// 领取待执行任务
+	// (POST /v1/jobs:claim)
+	ClaimJob(w http.ResponseWriter, r *http.Request, params ClaimJobParams)
 	// 查看定时任务
 	// (GET /v1/schedules)
 	ListSchedules(w http.ResponseWriter, r *http.Request)
@@ -583,6 +1577,18 @@ type ServerInterface interface {
 	// 修改定时CAS
 	// (PUT /v1/schedules/{scheduleId})
 	UpdateSchedule(w http.ResponseWriter, r *http.Request, scheduleId string, params UpdateScheduleParams)
+	// 受控读取已完成域快照归档
+	// (GET /v1/snapshots/{snapshotId}/archive)
+	ReadSnapshotArchive(w http.ResponseWriter, r *http.Request, snapshotId Identifier, params ReadSnapshotArchiveParams)
+	// 删除恢复暂存或换出的旧数据目录
+	// (POST /v1/snapshots:discard)
+	DiscardSnapshot(w http.ResponseWriter, r *http.Request, params DiscardSnapshotParams)
+	// 导出队列与事件一致快照
+	// (POST /v1/snapshots:export)
+	ExportSnapshot(w http.ResponseWriter, r *http.Request, params ExportSnapshotParams)
+	// 暂存本域恢复归档，不改active目录
+	// (POST /v1/snapshots:stage)
+	StageSnapshot(w http.ResponseWriter, r *http.Request, params StageSnapshotParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -613,6 +1619,222 @@ func (siw *ServerInterfaceWrapper) Ready(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Ready(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AcquireBarrier operation middleware
+func (siw *ServerInterfaceWrapper) AcquireBarrier(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AcquireBarrierParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcquireBarrier(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReleaseBarrier operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseBarrier(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "barrierId" -------------
+	var barrierId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "barrierId", r.PathValue("barrierId"), &barrierId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "barrierId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReleaseBarrierParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReleaseBarrier(w, r, barrierId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CoordinateBarrier operation middleware
+func (siw *ServerInterfaceWrapper) CoordinateBarrier(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CoordinateBarrierParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CoordinateBarrier(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -725,6 +1947,248 @@ func (siw *ServerInterfaceWrapper) ReplayDelivery(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReplayDelivery(w, r, deliveryId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PublishEvent operation middleware
+func (siw *ServerInterfaceWrapper) PublishEvent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PublishEventParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PublishEvent(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AcknowledgeEvent operation middleware
+func (siw *ServerInterfaceWrapper) AcknowledgeEvent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "eventId" -------------
+	var eventId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "eventId", r.PathValue("eventId"), &eventId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "eventId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AcknowledgeEventParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcknowledgeEvent(w, r, eventId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SubscribeEvents operation middleware
+func (siw *ServerInterfaceWrapper) SubscribeEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SubscribeEventsParams
+
+	// ------------- Required query parameter "consumerId" -------------
+
+	if paramValue := r.URL.Query().Get("consumerId"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "consumerId"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "consumerId", r.URL.Query(), &params.ConsumerId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "consumerId", Err: err})
+		return
+	}
+
+	// ------------- Required query parameter "mode" -------------
+
+	if paramValue := r.URL.Query().Get("mode"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "mode"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "mode", r.URL.Query(), &params.Mode)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mode", Err: err})
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Last-Event-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Last-Event-ID")]; found {
+		var LastEventID string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Last-Event-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Last-Event-ID", valueList[0], &LastEventID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Last-Event-ID", Err: err})
+			return
+		}
+
+		params.LastEventID = &LastEventID
+
+	}
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SubscribeEvents(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -919,6 +2383,91 @@ func (siw *ServerInterfaceWrapper) ReadJob(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// CheckLease operation middleware
+func (siw *ServerInterfaceWrapper) CheckLease(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "jobId" -------------
+	var jobId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "jobId", r.PathValue("jobId"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "jobId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CheckLeaseParams
+
+	// ------------- Required query parameter "workerId" -------------
+
+	if paramValue := r.URL.Query().Get("workerId"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "workerId"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "workerId", r.URL.Query(), &params.WorkerId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workerId", Err: err})
+		return
+	}
+
+	// ------------- Required query parameter "fencingToken" -------------
+
+	if paramValue := r.URL.Query().Get("fencingToken"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "fencingToken"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "fencingToken", r.URL.Query(), &params.FencingToken)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fencingToken", Err: err})
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckLease(w, r, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StreamProgress operation middleware
 func (siw *ServerInterfaceWrapper) StreamProgress(w http.ResponseWriter, r *http.Request) {
 
@@ -1091,6 +2640,240 @@ func (siw *ServerInterfaceWrapper) CancelJob(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// CompleteJob operation middleware
+func (siw *ServerInterfaceWrapper) CompleteJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "jobId" -------------
+	var jobId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "jobId", r.PathValue("jobId"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "jobId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CompleteJobParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompleteJob(w, r, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FailJob operation middleware
+func (siw *ServerInterfaceWrapper) FailJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "jobId" -------------
+	var jobId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "jobId", r.PathValue("jobId"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "jobId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FailJobParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FailJob(w, r, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// HeartbeatJob operation middleware
+func (siw *ServerInterfaceWrapper) HeartbeatJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "jobId" -------------
+	var jobId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "jobId", r.PathValue("jobId"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "jobId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params HeartbeatJobParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.HeartbeatJob(w, r, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RetryJob operation middleware
 func (siw *ServerInterfaceWrapper) RetryJob(w http.ResponseWriter, r *http.Request) {
 
@@ -1143,6 +2926,153 @@ func (siw *ServerInterfaceWrapper) RetryJob(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RetryJob(w, r, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartJob operation middleware
+func (siw *ServerInterfaceWrapper) StartJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "jobId" -------------
+	var jobId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "jobId", r.PathValue("jobId"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "jobId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StartJobParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartJob(w, r, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClaimJob operation middleware
+func (siw *ServerInterfaceWrapper) ClaimJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ClaimJobParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClaimJob(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1325,6 +3255,271 @@ func (siw *ServerInterfaceWrapper) UpdateSchedule(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ReadSnapshotArchive operation middleware
+func (siw *ServerInterfaceWrapper) ReadSnapshotArchive(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "snapshotId" -------------
+	var snapshotId Identifier
+
+	err = runtime.BindStyledParameterWithOptions("simple", "snapshotId", r.PathValue("snapshotId"), &snapshotId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "snapshotId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReadSnapshotArchiveParams
+
+	// ------------- Required query parameter "sha256" -------------
+
+	if paramValue := r.URL.Query().Get("sha256"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sha256"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "sha256", r.URL.Query(), &params.Sha256)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sha256", Err: err})
+		return
+	}
+
+	// ------------- Required query parameter "byteSize" -------------
+
+	if paramValue := r.URL.Query().Get("byteSize"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "byteSize"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "byteSize", r.URL.Query(), &params.ByteSize)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "byteSize", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReadSnapshotArchive(w, r, snapshotId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DiscardSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) DiscardSnapshot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DiscardSnapshotParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiscardSnapshot(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExportSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) ExportSnapshot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ExportSnapshotParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExportSnapshot(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StageSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) StageSnapshot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StageSnapshotParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey Identifier
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StageSnapshot(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1447,17 +3642,33 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc("GET "+options.BaseURL+"/healthz", wrapper.Health)
 	m.HandleFunc("GET "+options.BaseURL+"/readyz", wrapper.Ready)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/barriers", wrapper.AcquireBarrier)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/barriers/{barrierId}:release", wrapper.ReleaseBarrier)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/barriers:coordinate", wrapper.CoordinateBarrier)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/deliveries", wrapper.ListDeliveries)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/deliveries/{deliveryId}:replay", wrapper.ReplayDelivery)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/events", wrapper.PublishEvent)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/events/{eventId}:ack", wrapper.AcknowledgeEvent)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/events:subscribe", wrapper.SubscribeEvents)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/jobs", wrapper.ListJobs)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/jobs", wrapper.CreateJob)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/jobs/{jobId}", wrapper.ReadJob)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/jobs/{jobId}/lease", wrapper.CheckLease)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/jobs/{jobId}/progress", wrapper.StreamProgress)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/jobs/{jobId}:cancel", wrapper.CancelJob)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/jobs/{jobId}:complete", wrapper.CompleteJob)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/jobs/{jobId}:fail", wrapper.FailJob)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/jobs/{jobId}:heartbeat", wrapper.HeartbeatJob)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/jobs/{jobId}:retry", wrapper.RetryJob)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/jobs/{jobId}:start", wrapper.StartJob)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/jobs:claim", wrapper.ClaimJob)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/schedules", wrapper.ListSchedules)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/schedules", wrapper.CreateSchedule)
 	m.HandleFunc("PUT "+options.BaseURL+"/v1/schedules/{scheduleId}", wrapper.UpdateSchedule)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/snapshots/{snapshotId}/archive", wrapper.ReadSnapshotArchive)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/snapshots:discard", wrapper.DiscardSnapshot)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/snapshots:export", wrapper.ExportSnapshot)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/snapshots:stage", wrapper.StageSnapshot)
 
 	return m
 }
@@ -1508,6 +3719,124 @@ type Ready503ApplicationProblemPlusJSONResponse Problem
 func (response Ready503ApplicationProblemPlusJSONResponse) VisitReadyResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrierRequestObject struct {
+	Params AcquireBarrierParams
+	Body   *AcquireBarrierJSONRequestBody
+}
+
+type AcquireBarrierResponseObject interface {
+	VisitAcquireBarrierResponse(w http.ResponseWriter) error
+}
+
+type AcquireBarrier200JSONResponse BarrierStatus
+
+func (response AcquireBarrier200JSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier504ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier504ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(504)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReleaseBarrierRequestObject struct {
+	BarrierId string `json:"barrierId"`
+	Params    ReleaseBarrierParams
+	Body      *ReleaseBarrierJSONRequestBody
+}
+
+type ReleaseBarrierResponseObject interface {
+	VisitReleaseBarrierResponse(w http.ResponseWriter) error
+}
+
+type ReleaseBarrier200JSONResponse ReleaseBarrierResult
+
+func (response ReleaseBarrier200JSONResponse) VisitReleaseBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReleaseBarrier409ApplicationProblemPlusJSONResponse Problem
+
+func (response ReleaseBarrier409ApplicationProblemPlusJSONResponse) VisitReleaseBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CoordinateBarrierRequestObject struct {
+	Params CoordinateBarrierParams
+	Body   *CoordinateBarrierJSONRequestBody
+}
+
+type CoordinateBarrierResponseObject interface {
+	VisitCoordinateBarrierResponse(w http.ResponseWriter) error
+}
+
+type CoordinateBarrier200JSONResponse CoordinateBarrierResult
+
+func (response CoordinateBarrier200JSONResponse) VisitCoordinateBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CoordinateBarrier403ApplicationProblemPlusJSONResponse Problem
+
+func (response CoordinateBarrier403ApplicationProblemPlusJSONResponse) VisitCoordinateBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CoordinateBarrier409ApplicationProblemPlusJSONResponse Problem
+
+func (response CoordinateBarrier409ApplicationProblemPlusJSONResponse) VisitCoordinateBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CoordinateBarrier422ApplicationProblemPlusJSONResponse Problem
+
+func (response CoordinateBarrier422ApplicationProblemPlusJSONResponse) VisitCoordinateBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CoordinateBarrier503ApplicationProblemPlusJSONResponse Problem
+
+func (response CoordinateBarrier503ApplicationProblemPlusJSONResponse) VisitCoordinateBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CoordinateBarrier504ApplicationProblemPlusJSONResponse Problem
+
+func (response CoordinateBarrier504ApplicationProblemPlusJSONResponse) VisitCoordinateBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(504)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -1659,6 +3988,232 @@ func (response ReplayDelivery422ApplicationProblemPlusJSONResponse) VisitReplayD
 type ReplayDelivery503ApplicationProblemPlusJSONResponse Problem
 
 func (response ReplayDelivery503ApplicationProblemPlusJSONResponse) VisitReplayDeliveryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PublishEventRequestObject struct {
+	Params PublishEventParams
+	Body   *PublishEventJSONRequestBody
+}
+
+type PublishEventResponseObject interface {
+	VisitPublishEventResponse(w http.ResponseWriter) error
+}
+
+type PublishEvent202JSONResponse PublishEventResult
+
+func (response PublishEvent202JSONResponse) VisitPublishEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PublishEvent400ApplicationProblemPlusJSONResponse Problem
+
+func (response PublishEvent400ApplicationProblemPlusJSONResponse) VisitPublishEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PublishEvent403ApplicationProblemPlusJSONResponse Problem
+
+func (response PublishEvent403ApplicationProblemPlusJSONResponse) VisitPublishEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PublishEvent409ApplicationProblemPlusJSONResponse Problem
+
+func (response PublishEvent409ApplicationProblemPlusJSONResponse) VisitPublishEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PublishEvent422ApplicationProblemPlusJSONResponse Problem
+
+func (response PublishEvent422ApplicationProblemPlusJSONResponse) VisitPublishEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PublishEvent503ApplicationProblemPlusJSONResponse Problem
+
+func (response PublishEvent503ApplicationProblemPlusJSONResponse) VisitPublishEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcknowledgeEventRequestObject struct {
+	EventId string `json:"eventId"`
+	Params  AcknowledgeEventParams
+	Body    *AcknowledgeEventJSONRequestBody
+}
+
+type AcknowledgeEventResponseObject interface {
+	VisitAcknowledgeEventResponse(w http.ResponseWriter) error
+}
+
+type AcknowledgeEvent200JSONResponse AcknowledgeEventResult
+
+func (response AcknowledgeEvent200JSONResponse) VisitAcknowledgeEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcknowledgeEvent400ApplicationProblemPlusJSONResponse Problem
+
+func (response AcknowledgeEvent400ApplicationProblemPlusJSONResponse) VisitAcknowledgeEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcknowledgeEvent403ApplicationProblemPlusJSONResponse Problem
+
+func (response AcknowledgeEvent403ApplicationProblemPlusJSONResponse) VisitAcknowledgeEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcknowledgeEvent404ApplicationProblemPlusJSONResponse Problem
+
+func (response AcknowledgeEvent404ApplicationProblemPlusJSONResponse) VisitAcknowledgeEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcknowledgeEvent409ApplicationProblemPlusJSONResponse Problem
+
+func (response AcknowledgeEvent409ApplicationProblemPlusJSONResponse) VisitAcknowledgeEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcknowledgeEvent422ApplicationProblemPlusJSONResponse Problem
+
+func (response AcknowledgeEvent422ApplicationProblemPlusJSONResponse) VisitAcknowledgeEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcknowledgeEvent503ApplicationProblemPlusJSONResponse Problem
+
+func (response AcknowledgeEvent503ApplicationProblemPlusJSONResponse) VisitAcknowledgeEventResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubscribeEventsRequestObject struct {
+	Params SubscribeEventsParams
+}
+
+type SubscribeEventsResponseObject interface {
+	VisitSubscribeEventsResponse(w http.ResponseWriter) error
+}
+
+type SubscribeEvents200TexteventStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response SubscribeEvents200TexteventStreamResponse) VisitSubscribeEventsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "text/event-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type SubscribeEvents400ApplicationProblemPlusJSONResponse Problem
+
+func (response SubscribeEvents400ApplicationProblemPlusJSONResponse) VisitSubscribeEventsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubscribeEvents403ApplicationProblemPlusJSONResponse Problem
+
+func (response SubscribeEvents403ApplicationProblemPlusJSONResponse) VisitSubscribeEventsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubscribeEvents404ApplicationProblemPlusJSONResponse Problem
+
+func (response SubscribeEvents404ApplicationProblemPlusJSONResponse) VisitSubscribeEventsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubscribeEvents409ApplicationProblemPlusJSONResponse Problem
+
+func (response SubscribeEvents409ApplicationProblemPlusJSONResponse) VisitSubscribeEventsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubscribeEvents422ApplicationProblemPlusJSONResponse Problem
+
+func (response SubscribeEvents422ApplicationProblemPlusJSONResponse) VisitSubscribeEventsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubscribeEvents429ApplicationProblemPlusJSONResponse Problem
+
+func (response SubscribeEvents429ApplicationProblemPlusJSONResponse) VisitSubscribeEventsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(429)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubscribeEvents503ApplicationProblemPlusJSONResponse Problem
+
+func (response SubscribeEvents503ApplicationProblemPlusJSONResponse) VisitSubscribeEventsResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(503)
 
@@ -1822,6 +4377,33 @@ type ReadJob503ApplicationProblemPlusJSONResponse Problem
 func (response ReadJob503ApplicationProblemPlusJSONResponse) VisitReadJobResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CheckLeaseRequestObject struct {
+	JobId  string `json:"jobId"`
+	Params CheckLeaseParams
+}
+
+type CheckLeaseResponseObject interface {
+	VisitCheckLeaseResponse(w http.ResponseWriter) error
+}
+
+type CheckLease200JSONResponse CheckLeaseResult
+
+func (response CheckLease200JSONResponse) VisitCheckLeaseResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CheckLease409ApplicationProblemPlusJSONResponse Problem
+
+func (response CheckLease409ApplicationProblemPlusJSONResponse) VisitCheckLeaseResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -1990,6 +4572,126 @@ func (response CancelJob503ApplicationProblemPlusJSONResponse) VisitCancelJobRes
 	return json.NewEncoder(w).Encode(response)
 }
 
+type CompleteJobRequestObject struct {
+	JobId  string `json:"jobId"`
+	Params CompleteJobParams
+	Body   *CompleteJobJSONRequestBody
+}
+
+type CompleteJobResponseObject interface {
+	VisitCompleteJobResponse(w http.ResponseWriter) error
+}
+
+type CompleteJob200JSONResponse CompleteJobResult
+
+func (response CompleteJob200JSONResponse) VisitCompleteJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompleteJob400ApplicationProblemPlusJSONResponse Problem
+
+func (response CompleteJob400ApplicationProblemPlusJSONResponse) VisitCompleteJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompleteJob409ApplicationProblemPlusJSONResponse Problem
+
+func (response CompleteJob409ApplicationProblemPlusJSONResponse) VisitCompleteJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompleteJob503ApplicationProblemPlusJSONResponse Problem
+
+func (response CompleteJob503ApplicationProblemPlusJSONResponse) VisitCompleteJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type FailJobRequestObject struct {
+	JobId  string `json:"jobId"`
+	Params FailJobParams
+	Body   *FailJobJSONRequestBody
+}
+
+type FailJobResponseObject interface {
+	VisitFailJobResponse(w http.ResponseWriter) error
+}
+
+type FailJob200JSONResponse FailJobResult
+
+func (response FailJob200JSONResponse) VisitFailJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type FailJob400ApplicationProblemPlusJSONResponse Problem
+
+func (response FailJob400ApplicationProblemPlusJSONResponse) VisitFailJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type FailJob409ApplicationProblemPlusJSONResponse Problem
+
+func (response FailJob409ApplicationProblemPlusJSONResponse) VisitFailJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type FailJob503ApplicationProblemPlusJSONResponse Problem
+
+func (response FailJob503ApplicationProblemPlusJSONResponse) VisitFailJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type HeartbeatJobRequestObject struct {
+	JobId  string `json:"jobId"`
+	Params HeartbeatJobParams
+	Body   *HeartbeatJobJSONRequestBody
+}
+
+type HeartbeatJobResponseObject interface {
+	VisitHeartbeatJobResponse(w http.ResponseWriter) error
+}
+
+type HeartbeatJob200JSONResponse HeartbeatJobResult
+
+func (response HeartbeatJob200JSONResponse) VisitHeartbeatJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type HeartbeatJob409ApplicationProblemPlusJSONResponse Problem
+
+func (response HeartbeatJob409ApplicationProblemPlusJSONResponse) VisitHeartbeatJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type RetryJobRequestObject struct {
 	JobId  string `json:"jobId"`
 	Params RetryJobParams
@@ -2077,6 +4779,61 @@ type RetryJob503ApplicationProblemPlusJSONResponse Problem
 func (response RetryJob503ApplicationProblemPlusJSONResponse) VisitRetryJobResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StartJobRequestObject struct {
+	JobId  string `json:"jobId"`
+	Params StartJobParams
+	Body   *StartJobJSONRequestBody
+}
+
+type StartJobResponseObject interface {
+	VisitStartJobResponse(w http.ResponseWriter) error
+}
+
+type StartJob200JSONResponse StartJobResult
+
+func (response StartJob200JSONResponse) VisitStartJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StartJob409ApplicationProblemPlusJSONResponse Problem
+
+func (response StartJob409ApplicationProblemPlusJSONResponse) VisitStartJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ClaimJobRequestObject struct {
+	Params ClaimJobParams
+	Body   *ClaimJobJSONRequestBody
+}
+
+type ClaimJobResponseObject interface {
+	VisitClaimJobResponse(w http.ResponseWriter) error
+}
+
+type ClaimJob200JSONResponse ClaimJobResult
+
+func (response ClaimJob200JSONResponse) VisitClaimJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ClaimJob409ApplicationProblemPlusJSONResponse Problem
+
+func (response ClaimJob409ApplicationProblemPlusJSONResponse) VisitClaimJobResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -2179,6 +4936,184 @@ func (response UpdateSchedule409ApplicationProblemPlusJSONResponse) VisitUpdateS
 	return json.NewEncoder(w).Encode(response)
 }
 
+type ReadSnapshotArchiveRequestObject struct {
+	SnapshotId Identifier `json:"snapshotId"`
+	Params     ReadSnapshotArchiveParams
+}
+
+type ReadSnapshotArchiveResponseObject interface {
+	VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error
+}
+
+type ReadSnapshotArchive200ApplicationxTarResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response ReadSnapshotArchive200ApplicationxTarResponse) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/x-tar")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type ReadSnapshotArchive403Response struct {
+}
+
+func (response ReadSnapshotArchive403Response) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ReadSnapshotArchive409Response struct {
+}
+
+func (response ReadSnapshotArchive409Response) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type ReadSnapshotArchive503Response struct {
+}
+
+func (response ReadSnapshotArchive503Response) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
+	w.WriteHeader(503)
+	return nil
+}
+
+type DiscardSnapshotRequestObject struct {
+	Params DiscardSnapshotParams
+	Body   *DiscardSnapshotJSONRequestBody
+}
+
+type DiscardSnapshotResponseObject interface {
+	VisitDiscardSnapshotResponse(w http.ResponseWriter) error
+}
+
+type DiscardSnapshot200JSONResponse SnapshotDiscardResult
+
+func (response DiscardSnapshot200JSONResponse) VisitDiscardSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DiscardSnapshot403ApplicationProblemPlusJSONResponse Problem
+
+func (response DiscardSnapshot403ApplicationProblemPlusJSONResponse) VisitDiscardSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DiscardSnapshot409ApplicationProblemPlusJSONResponse Problem
+
+func (response DiscardSnapshot409ApplicationProblemPlusJSONResponse) VisitDiscardSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ExportSnapshotRequestObject struct {
+	Params ExportSnapshotParams
+	Body   *ExportSnapshotJSONRequestBody
+}
+
+type ExportSnapshotResponseObject interface {
+	VisitExportSnapshotResponse(w http.ResponseWriter) error
+}
+
+type ExportSnapshot200JSONResponse SnapshotExportResult
+
+func (response ExportSnapshot200JSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ExportSnapshot409ApplicationProblemPlusJSONResponse Problem
+
+func (response ExportSnapshot409ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ExportSnapshot500ApplicationProblemPlusJSONResponse Problem
+
+func (response ExportSnapshot500ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StageSnapshotRequestObject struct {
+	Params StageSnapshotParams
+	Body   *StageSnapshotJSONRequestBody
+}
+
+type StageSnapshotResponseObject interface {
+	VisitStageSnapshotResponse(w http.ResponseWriter) error
+}
+
+type StageSnapshot200JSONResponse SnapshotStageResult
+
+func (response StageSnapshot200JSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StageSnapshot403ApplicationProblemPlusJSONResponse Problem
+
+func (response StageSnapshot403ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StageSnapshot409ApplicationProblemPlusJSONResponse Problem
+
+func (response StageSnapshot409ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StageSnapshot422ApplicationProblemPlusJSONResponse Problem
+
+func (response StageSnapshot422ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StageSnapshot503ApplicationProblemPlusJSONResponse Problem
+
+func (response StageSnapshot503ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// 本域进程存活
@@ -2187,12 +5122,30 @@ type StrictServerInterface interface {
 	// 本域启动/恢复就绪
 	// (GET /readyz)
 	Ready(ctx context.Context, request ReadyRequestObject) (ReadyResponseObject, error)
+	// 取得jobs本域屏障
+	// (POST /v1/barriers)
+	AcquireBarrier(ctx context.Context, request AcquireBarrierRequestObject) (AcquireBarrierResponseObject, error)
+	// 解除全域任务暂停
+	// (POST /v1/barriers/{barrierId}:release)
+	ReleaseBarrier(ctx context.Context, request ReleaseBarrierRequestObject) (ReleaseBarrierResponseObject, error)
+	// 读取或推进全域安全点
+	// (POST /v1/barriers:coordinate)
+	CoordinateBarrier(ctx context.Context, request CoordinateBarrierRequestObject) (CoordinateBarrierResponseObject, error)
 	// 查看死信投递
 	// (GET /v1/deliveries)
 	ListDeliveries(ctx context.Context, request ListDeliveriesRequestObject) (ListDeliveriesResponseObject, error)
 	// 重放死信投递
 	// (POST /v1/deliveries/{deliveryId}:replay)
 	ReplayDelivery(ctx context.Context, request ReplayDeliveryRequestObject) (ReplayDeliveryResponseObject, error)
+	// 持久接收事件
+	// (POST /v1/events)
+	PublishEvent(ctx context.Context, request PublishEventRequestObject) (PublishEventResponseObject, error)
+	// 消费者确认投递
+	// (POST /v1/events/{eventId}:ack)
+	AcknowledgeEvent(ctx context.Context, request AcknowledgeEventRequestObject) (AcknowledgeEventResponseObject, error)
+	// 已登记消费者订阅事件SSE
+	// (GET /v1/events:subscribe)
+	SubscribeEvents(ctx context.Context, request SubscribeEventsRequestObject) (SubscribeEventsResponseObject, error)
 	// 查看任务队列
 	// (GET /v1/jobs)
 	ListJobs(ctx context.Context, request ListJobsRequestObject) (ListJobsResponseObject, error)
@@ -2202,15 +5155,33 @@ type StrictServerInterface interface {
 	// 读取当前管理授权或本域所属任务状态
 	// (GET /v1/jobs/{jobId})
 	ReadJob(ctx context.Context, request ReadJobRequestObject) (ReadJobResponseObject, error)
+	// 写回前检验执行权
+	// (GET /v1/jobs/{jobId}/lease)
+	CheckLease(ctx context.Context, request CheckLeaseRequestObject) (CheckLeaseResponseObject, error)
 	// 任务进度SSE
 	// (GET /v1/jobs/{jobId}/progress)
 	StreamProgress(ctx context.Context, request StreamProgressRequestObject) (StreamProgressResponseObject, error)
 	// 请求取消任务
 	// (POST /v1/jobs/{jobId}:cancel)
 	CancelJob(ctx context.Context, request CancelJobRequestObject) (CancelJobResponseObject, error)
+	// 提交成功结果
+	// (POST /v1/jobs/{jobId}:complete)
+	CompleteJob(ctx context.Context, request CompleteJobRequestObject) (CompleteJobResponseObject, error)
+	// 失败写回
+	// (POST /v1/jobs/{jobId}:fail)
+	FailJob(ctx context.Context, request FailJobRequestObject) (FailJobResponseObject, error)
+	// 维持租约
+	// (POST /v1/jobs/{jobId}:heartbeat)
+	HeartbeatJob(ctx context.Context, request HeartbeatJobRequestObject) (HeartbeatJobResponseObject, error)
 	// 重试失败任务
 	// (POST /v1/jobs/{jobId}:retry)
 	RetryJob(ctx context.Context, request RetryJobRequestObject) (RetryJobResponseObject, error)
+	// 确认开始执行
+	// (POST /v1/jobs/{jobId}:start)
+	StartJob(ctx context.Context, request StartJobRequestObject) (StartJobResponseObject, error)
+	// 领取待执行任务
+	// (POST /v1/jobs:claim)
+	ClaimJob(ctx context.Context, request ClaimJobRequestObject) (ClaimJobResponseObject, error)
 	// 查看定时任务
 	// (GET /v1/schedules)
 	ListSchedules(ctx context.Context, request ListSchedulesRequestObject) (ListSchedulesResponseObject, error)
@@ -2220,6 +5191,18 @@ type StrictServerInterface interface {
 	// 修改定时CAS
 	// (PUT /v1/schedules/{scheduleId})
 	UpdateSchedule(ctx context.Context, request UpdateScheduleRequestObject) (UpdateScheduleResponseObject, error)
+	// 受控读取已完成域快照归档
+	// (GET /v1/snapshots/{snapshotId}/archive)
+	ReadSnapshotArchive(ctx context.Context, request ReadSnapshotArchiveRequestObject) (ReadSnapshotArchiveResponseObject, error)
+	// 删除恢复暂存或换出的旧数据目录
+	// (POST /v1/snapshots:discard)
+	DiscardSnapshot(ctx context.Context, request DiscardSnapshotRequestObject) (DiscardSnapshotResponseObject, error)
+	// 导出队列与事件一致快照
+	// (POST /v1/snapshots:export)
+	ExportSnapshot(ctx context.Context, request ExportSnapshotRequestObject) (ExportSnapshotResponseObject, error)
+	// 暂存本域恢复归档，不改active目录
+	// (POST /v1/snapshots:stage)
+	StageSnapshot(ctx context.Context, request StageSnapshotRequestObject) (StageSnapshotResponseObject, error)
 }
 
 type StrictHandlerFunc = strictnethttp.StrictHTTPHandlerFunc
@@ -2299,6 +5282,106 @@ func (sh *strictHandler) Ready(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// AcquireBarrier operation middleware
+func (sh *strictHandler) AcquireBarrier(w http.ResponseWriter, r *http.Request, params AcquireBarrierParams) {
+	var request AcquireBarrierRequestObject
+
+	request.Params = params
+
+	var body AcquireBarrierJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcquireBarrier(ctx, request.(AcquireBarrierRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcquireBarrier")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcquireBarrierResponseObject); ok {
+		if err := validResponse.VisitAcquireBarrierResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReleaseBarrier operation middleware
+func (sh *strictHandler) ReleaseBarrier(w http.ResponseWriter, r *http.Request, barrierId string, params ReleaseBarrierParams) {
+	var request ReleaseBarrierRequestObject
+
+	request.BarrierId = barrierId
+	request.Params = params
+
+	var body ReleaseBarrierJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReleaseBarrier(ctx, request.(ReleaseBarrierRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReleaseBarrier")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReleaseBarrierResponseObject); ok {
+		if err := validResponse.VisitReleaseBarrierResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CoordinateBarrier operation middleware
+func (sh *strictHandler) CoordinateBarrier(w http.ResponseWriter, r *http.Request, params CoordinateBarrierParams) {
+	var request CoordinateBarrierRequestObject
+
+	request.Params = params
+
+	var body CoordinateBarrierJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CoordinateBarrier(ctx, request.(CoordinateBarrierRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CoordinateBarrier")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CoordinateBarrierResponseObject); ok {
+		if err := validResponse.VisitCoordinateBarrierResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListDeliveries operation middleware
 func (sh *strictHandler) ListDeliveries(w http.ResponseWriter, r *http.Request, params ListDeliveriesParams) {
 	var request ListDeliveriesRequestObject
@@ -2352,6 +5435,99 @@ func (sh *strictHandler) ReplayDelivery(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReplayDeliveryResponseObject); ok {
 		if err := validResponse.VisitReplayDeliveryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PublishEvent operation middleware
+func (sh *strictHandler) PublishEvent(w http.ResponseWriter, r *http.Request, params PublishEventParams) {
+	var request PublishEventRequestObject
+
+	request.Params = params
+
+	var body PublishEventJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PublishEvent(ctx, request.(PublishEventRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PublishEvent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PublishEventResponseObject); ok {
+		if err := validResponse.VisitPublishEventResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcknowledgeEvent operation middleware
+func (sh *strictHandler) AcknowledgeEvent(w http.ResponseWriter, r *http.Request, eventId string, params AcknowledgeEventParams) {
+	var request AcknowledgeEventRequestObject
+
+	request.EventId = eventId
+	request.Params = params
+
+	var body AcknowledgeEventJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcknowledgeEvent(ctx, request.(AcknowledgeEventRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcknowledgeEvent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcknowledgeEventResponseObject); ok {
+		if err := validResponse.VisitAcknowledgeEventResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SubscribeEvents operation middleware
+func (sh *strictHandler) SubscribeEvents(w http.ResponseWriter, r *http.Request, params SubscribeEventsParams) {
+	var request SubscribeEventsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SubscribeEvents(ctx, request.(SubscribeEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SubscribeEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SubscribeEventsResponseObject); ok {
+		if err := validResponse.VisitSubscribeEventsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -2445,6 +5621,33 @@ func (sh *strictHandler) ReadJob(w http.ResponseWriter, r *http.Request, jobId s
 	}
 }
 
+// CheckLease operation middleware
+func (sh *strictHandler) CheckLease(w http.ResponseWriter, r *http.Request, jobId string, params CheckLeaseParams) {
+	var request CheckLeaseRequestObject
+
+	request.JobId = jobId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CheckLease(ctx, request.(CheckLeaseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckLease")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckLeaseResponseObject); ok {
+		if err := validResponse.VisitCheckLeaseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // StreamProgress operation middleware
 func (sh *strictHandler) StreamProgress(w http.ResponseWriter, r *http.Request, jobId Identifier, params StreamProgressParams) {
 	var request StreamProgressRequestObject
@@ -2506,6 +5709,108 @@ func (sh *strictHandler) CancelJob(w http.ResponseWriter, r *http.Request, jobId
 	}
 }
 
+// CompleteJob operation middleware
+func (sh *strictHandler) CompleteJob(w http.ResponseWriter, r *http.Request, jobId string, params CompleteJobParams) {
+	var request CompleteJobRequestObject
+
+	request.JobId = jobId
+	request.Params = params
+
+	var body CompleteJobJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CompleteJob(ctx, request.(CompleteJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompleteJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompleteJobResponseObject); ok {
+		if err := validResponse.VisitCompleteJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FailJob operation middleware
+func (sh *strictHandler) FailJob(w http.ResponseWriter, r *http.Request, jobId string, params FailJobParams) {
+	var request FailJobRequestObject
+
+	request.JobId = jobId
+	request.Params = params
+
+	var body FailJobJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.FailJob(ctx, request.(FailJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FailJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FailJobResponseObject); ok {
+		if err := validResponse.VisitFailJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// HeartbeatJob operation middleware
+func (sh *strictHandler) HeartbeatJob(w http.ResponseWriter, r *http.Request, jobId string, params HeartbeatJobParams) {
+	var request HeartbeatJobRequestObject
+
+	request.JobId = jobId
+	request.Params = params
+
+	var body HeartbeatJobJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.HeartbeatJob(ctx, request.(HeartbeatJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "HeartbeatJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(HeartbeatJobResponseObject); ok {
+		if err := validResponse.VisitHeartbeatJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RetryJob operation middleware
 func (sh *strictHandler) RetryJob(w http.ResponseWriter, r *http.Request, jobId string, params RetryJobParams) {
 	var request RetryJobRequestObject
@@ -2533,6 +5838,73 @@ func (sh *strictHandler) RetryJob(w http.ResponseWriter, r *http.Request, jobId 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RetryJobResponseObject); ok {
 		if err := validResponse.VisitRetryJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartJob operation middleware
+func (sh *strictHandler) StartJob(w http.ResponseWriter, r *http.Request, jobId string, params StartJobParams) {
+	var request StartJobRequestObject
+
+	request.JobId = jobId
+	request.Params = params
+
+	var body StartJobJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartJob(ctx, request.(StartJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartJobResponseObject); ok {
+		if err := validResponse.VisitStartJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ClaimJob operation middleware
+func (sh *strictHandler) ClaimJob(w http.ResponseWriter, r *http.Request, params ClaimJobParams) {
+	var request ClaimJobRequestObject
+
+	request.Params = params
+
+	var body ClaimJobJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ClaimJob(ctx, request.(ClaimJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ClaimJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ClaimJobResponseObject); ok {
+		if err := validResponse.VisitClaimJobResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -2631,129 +6003,366 @@ func (sh *strictHandler) UpdateSchedule(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// ReadSnapshotArchive operation middleware
+func (sh *strictHandler) ReadSnapshotArchive(w http.ResponseWriter, r *http.Request, snapshotId Identifier, params ReadSnapshotArchiveParams) {
+	var request ReadSnapshotArchiveRequestObject
+
+	request.SnapshotId = snapshotId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReadSnapshotArchive(ctx, request.(ReadSnapshotArchiveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReadSnapshotArchive")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReadSnapshotArchiveResponseObject); ok {
+		if err := validResponse.VisitReadSnapshotArchiveResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DiscardSnapshot operation middleware
+func (sh *strictHandler) DiscardSnapshot(w http.ResponseWriter, r *http.Request, params DiscardSnapshotParams) {
+	var request DiscardSnapshotRequestObject
+
+	request.Params = params
+
+	var body DiscardSnapshotJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DiscardSnapshot(ctx, request.(DiscardSnapshotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiscardSnapshot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DiscardSnapshotResponseObject); ok {
+		if err := validResponse.VisitDiscardSnapshotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExportSnapshot operation middleware
+func (sh *strictHandler) ExportSnapshot(w http.ResponseWriter, r *http.Request, params ExportSnapshotParams) {
+	var request ExportSnapshotRequestObject
+
+	request.Params = params
+
+	var body ExportSnapshotJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ExportSnapshot(ctx, request.(ExportSnapshotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExportSnapshot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExportSnapshotResponseObject); ok {
+		if err := validResponse.VisitExportSnapshotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StageSnapshot operation middleware
+func (sh *strictHandler) StageSnapshot(w http.ResponseWriter, r *http.Request, params StageSnapshotParams) {
+	var request StageSnapshotRequestObject
+
+	request.Params = params
+
+	var body StageSnapshotJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StageSnapshot(ctx, request.(StageSnapshotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StageSnapshot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StageSnapshotResponseObject); ok {
+		if err := validResponse.VisitStageSnapshotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
+	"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",
+	"BwDJllCCbUUBAA==",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

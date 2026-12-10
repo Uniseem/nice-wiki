@@ -588,6 +588,24 @@
     "EventEnvelope": {
       "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope"
     },
+    "SnapshotRef": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotRef"
+    },
+    "SnapshotExportRequest": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportRequest"
+    },
+    "SnapshotExportResult": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportResult"
+    },
+    "SnapshotStageResult": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotStageResult"
+    },
+    "BarrierRequest": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierRequest"
+    },
+    "BarrierStatus": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus"
+    },
     "ServiceDependencies": {
       "type": "object",
       "additionalProperties": false,
@@ -3694,7 +3712,8 @@
                   "memory",
                   "traffic-guard",
                   "jobs",
-                  "analytics"
+                  "analytics",
+                  "data-protection"
                 ],
                 "description": "生产方服务slug"
               },
@@ -3856,6 +3875,10 @@
         "runtimeRevision": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
         },
+        "maintenance": {
+          "type": "boolean",
+          "description": "当前全站维护，公开读写仍被门禁阻止"
+        },
         "publicRequestsAllowed": {
           "type": "boolean",
           "description": "维护时false；ready只表明本域安全可参与控制，不提前开放公开业务"
@@ -3867,15 +3890,21 @@
         "journalRecovered": {
           "type": "boolean",
           "description": "journal完整恢复"
+        },
+        "safePoint": {
+          "type": "boolean",
+          "description": "恢复/备份协调实际安全点，不能仅等任务调度暂停"
         }
       },
       "required": [
         "health",
         "activeDataEpoch",
         "runtimeRevision",
+        "maintenance",
         "publicRequestsAllowed",
         "initialized",
-        "journalRecovered"
+        "journalRecovered",
+        "safePoint"
       ],
       "description": "就绪响应不含secret、服务端点、IP或问答正文"
     },
@@ -4262,10 +4291,9 @@
                   "translated",
                   "translating",
                   "retrying",
-                  "stopped",
                   "waiting"
                 ],
-                "description": "translated 已翻译；translating 排队或翻译中；retrying 上次失败，稍后自动重试；stopped 自动重试已用完或被取消过，等下次发布；waiting 还没开始"
+                "description": "translated 已翻译；translating 排队或翻译中；retrying 上次失败，稍后自动重试；waiting 还没开始"
               },
               "previous": {
                 "type": "boolean",
@@ -4482,6 +4510,14 @@
         "dataEpoch",
         "approvedAt"
       ]
+    },
+    "SnapshotArchiveReadInput": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotArchiveReadInput",
+      "description": "本域已完成归档精确引用"
+    },
+    "SnapshotArchiveReadResult": {
+      "x-internal": true,
+      "description": "本域只读io.ReadCloser归档流及固定tar元数据；不序列化或暴露路径"
     },
     "Tx": {
       "type": "object",

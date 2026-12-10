@@ -13,10 +13,11 @@ import (
 	"strings"
 	"sync"
 
-	_ "nice-wiki/libs/platform/pgdb"
+	_ "modernc.org/sqlite"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/outbox"
 	guardmigrations "nice-wiki/modules/traffic-guard/migrations"
 )
 
@@ -45,9 +46,6 @@ type policyJournalEntry struct {
 	Payload json.RawMessage    `json:"payload,omitempty"`
 	At      platform.Timestamp `json:"at"`
 }
-
-// DB 是本域的库，给站点生命周期任务用。
-func (s *PolicyStore) DB() *sql.DB { return s.db }
 
 // OpenPolicyStore 打开active区SQLite和control区journal，启用WAL、外键及
 // 3000ms busy timeout；任一资源失败都会关闭已打开句柄。
@@ -79,6 +77,10 @@ func OpenPolicyStore(dataRoot string, openedDataEpoch Identifier) (*PolicyStore,
 	if err := db.Ping(); err != nil {
 		_ = db.Close()
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域业务库不可用")
+	}
+	if err := outbox.EnsureSchema(context.Background(), db); err != nil {
+		_ = db.Close()
+		return nil, err
 	}
 
 	if err := inbox.EnsureSchema(context.Background(), db); err != nil {
@@ -162,6 +164,9 @@ func (s *PolicyStore) RunMigrations() error {
 	}
 	if s.AppliedMigrations == 0 {
 		s.AppliedMigrations = int64(len(all))
+	}
+	if err := registerGuardWorkTables(context.Background(), s.db); err != nil {
+		return platform.NewError(platform.CodeDependencyUnavailable, true, "登记风控业务work表失败")
 	}
 	return nil
 }

@@ -17,10 +17,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"nice-wiki/libs/platform/pgdb"
+	_ "modernc.org/sqlite"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/modules/memory/internal/gen"
 	memorymigrations "nice-wiki/modules/memory/migrations"
 )
@@ -65,6 +66,7 @@ type Store struct {
 	writeMu    sync.Mutex
 	window     platform.WriteWindowConfig
 	gateway    platform.GatewayClient
+	publisher  platform.EventPublisher
 	jobs       *gen.JobsClient
 	gatewayRaw *gen.ModelGatewayClient
 	validators map[string]func(json.RawMessage) error
@@ -154,7 +156,7 @@ func OpenStore(ctx context.Context, dataDirectory string, dataEpoch platform.Ide
 	if err := contextError(ctx); err != nil {
 		return nil, err
 	}
-	for _, directory := range []string{"active", "control", "active/objects"} {
+	for _, directory := range []string{"active", "control", "restore", "active/objects"} {
 		if err := os.MkdirAll(filepath.Join(dataDirectory, directory), 0o700); err != nil {
 			return nil, platform.NewError(platform.CodeInternal, false, "建立私有数据目录失败")
 		}
@@ -196,6 +198,9 @@ func OpenStore(ctx context.Context, dataDirectory string, dataEpoch platform.Ide
 		return closeOnError(err)
 	}
 	// 跨服务事件只经平台 nw_outbox/nw_inbox（ADR0005），与业务写入同库同事务。
+	if err := outbox.EnsureSchema(ctx, store.db); err != nil {
+		return closeOnError(err)
+	}
 	if err := inbox.EnsureSchema(ctx, store.db); err != nil {
 		return closeOnError(err)
 	}
@@ -672,32 +677,4 @@ type journalEntry struct {
 	State     string `json:"state"`
 	DataEpoch string `json:"dataEpoch,omitempty"`
 	At        string `json:"at"`
-}
-
-// SiteLifecycle 返回记忆库和保留期满时的文件清理：站点各条目的正文对象。
-func SiteLifecycle() (*sql.DB, func(context.Context, string) error) {
-	s := CurrentStore()
-	purge := func(ctx context.Context, site string) error {
-		rows, err := s.db.QueryContext(pgdb.WithSite(ctx, site), `SELECT DISTINCT entry_id FROM memory_entries`)
-		if err != nil {
-			return DBError(err)
-		}
-		var entries []string
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return DBError(err)
-			}
-			entries = append(entries, id)
-		}
-		rows.Close()
-		for _, id := range entries {
-			if err := os.RemoveAll(filepath.Join(s.objectsRoot, id)); err != nil {
-				return platform.NewError(platform.CodeInternal, false, "删除站点记忆文件失败")
-			}
-		}
-		return nil
-	}
-	return s.db, purge
 }

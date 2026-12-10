@@ -254,6 +254,18 @@ func problemToError(raw []byte) error {
 	return platform.NewError(code, retryable, "%s", problem.Detail)
 }
 
+// DataProtectionClient 调用data-protection服务（自动附服务断言）。
+type DataProtectionClient struct{ *producerClient }
+
+func NewDataProtectionClient(baseURL, issuer string, key platform.SigningKey) *DataProtectionClient {
+	return &DataProtectionClient{newProducerClient("data-protection", baseURL, issuer, key)}
+}
+
+// ServeRestoreArchive GET /v1/restores/{restoreId}/archives/{owner}（data-protection:serveRestoreArchive）。
+func (c *DataProtectionClient) ServeRestoreArchive(ctx context.Context, restoreId string, owner string) (*http.Response, error) {
+	return c.binary(ctx, http.MethodGet, "/v1/restores/"+url.PathEscape(restoreId)+"/archives/"+url.PathEscape(owner)+"", nil, "")
+}
+
 // IdentityClient 调用identity服务（自动附服务断言）。
 type IdentityClient struct{ *producerClient }
 
@@ -264,6 +276,21 @@ func NewIdentityClient(baseURL, issuer string, key platform.SigningKey) *Identit
 // CheckAuthorization POST /v1/authorizations/check（identity:checkAuthorization）。
 func (c *IdentityClient) CheckAuthorization(ctx context.Context, body any) (json.RawMessage, error) {
 	return c.do(ctx, http.MethodPost, "/v1/authorizations/check", body, "")
+}
+
+// JobsClient 调用jobs服务（自动附服务断言）。
+type JobsClient struct{ *producerClient }
+
+func NewJobsClient(baseURL, issuer string, key platform.SigningKey) *JobsClient {
+	return &JobsClient{newProducerClient("jobs", baseURL, issuer, key)}
+}
+
+// PublishEvent POST /v1/events（jobs:publishEvent）。
+func (c *JobsClient) PublishEvent(ctx context.Context, body any, idempotencyKey string) (json.RawMessage, error) {
+	if idempotencyKey == "" {
+		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
+	}
+	return c.do(ctx, http.MethodPost, "/v1/events", body, idempotencyKey)
 }
 
 // MediaClient 调用media服务（自动附服务断言）。

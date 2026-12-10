@@ -36,55 +36,24 @@ const (
 	AccountStatusDisabled AccountStatus = "disabled"
 )
 
-// Defines values for AddSiteMemberInputRole.
-const (
-	AddSiteMemberInputRoleEditor AddSiteMemberInputRole = "editor"
-	AddSiteMemberInputRoleViewer AddSiteMemberInputRole = "viewer"
-)
-
 // Defines values for AdminRouteKey.
 const (
-	Accounts      AdminRouteKey = "accounts"
-	Analytics     AdminRouteKey = "analytics"
-	Appearance    AdminRouteKey = "appearance"
-	Backup        AdminRouteKey = "backup"
-	Content       AdminRouteKey = "content"
-	Dashboard     AdminRouteKey = "dashboard"
-	Guard         AdminRouteKey = "guard"
-	Jobs          AdminRouteKey = "jobs"
-	Knowledge     AdminRouteKey = "knowledge"
-	Localization  AdminRouteKey = "localization"
-	Me            AdminRouteKey = "me"
-	Media         AdminRouteKey = "media"
-	Memory        AdminRouteKey = "memory"
-	Models        AdminRouteKey = "models"
-	Myai          AdminRouteKey = "myai"
-	Platform      AdminRouteKey = "platform"
-	PrivateAccess AdminRouteKey = "privateAccess"
-	Qa            AdminRouteKey = "qa"
-	Settings      AdminRouteKey = "settings"
-	Sites         AdminRouteKey = "sites"
-	Team          AdminRouteKey = "team"
-)
-
-// Defines values for AdminSiteStatus.
-const (
-	AdminSiteStatusActive    AdminSiteStatus = "active"
-	AdminSiteStatusDeleted   AdminSiteStatus = "deleted"
-	AdminSiteStatusSuspended AdminSiteStatus = "suspended"
-)
-
-// Defines values for AiInvitePeriod.
-const (
-	AiInvitePeriodMonthly AiInvitePeriod = "monthly"
-	AiInvitePeriodOnce    AiInvitePeriod = "once"
-)
-
-// Defines values for AuthProviderProvider.
-const (
-	AuthProviderProviderGithub  AuthProviderProvider = "github"
-	AuthProviderProviderGoogle  AuthProviderProvider = "google"
-	AuthProviderProviderLinuxdo AuthProviderProvider = "linuxdo"
+	Accounts     AdminRouteKey = "accounts"
+	Analytics    AdminRouteKey = "analytics"
+	Appearance   AdminRouteKey = "appearance"
+	Backup       AdminRouteKey = "backup"
+	Content      AdminRouteKey = "content"
+	Dashboard    AdminRouteKey = "dashboard"
+	Guard        AdminRouteKey = "guard"
+	Jobs         AdminRouteKey = "jobs"
+	Knowledge    AdminRouteKey = "knowledge"
+	Localization AdminRouteKey = "localization"
+	Me           AdminRouteKey = "me"
+	Media        AdminRouteKey = "media"
+	Memory       AdminRouteKey = "memory"
+	Models       AdminRouteKey = "models"
+	Qa           AdminRouteKey = "qa"
+	Settings     AdminRouteKey = "settings"
 )
 
 // Defines values for AuthorizationDecisionReason.
@@ -96,12 +65,6 @@ const (
 	AuthorizationDecisionReasonMustChangePassword AuthorizationDecisionReason = "must_change_password"
 	AuthorizationDecisionReasonSessionExpired     AuthorizationDecisionReason = "session_expired"
 	AuthorizationDecisionReasonSuperadminOnly     AuthorizationDecisionReason = "superadmin_only"
-)
-
-// Defines values for CreateAiInviteInputPeriod.
-const (
-	CreateAiInviteInputPeriodMonthly CreateAiInviteInputPeriod = "monthly"
-	CreateAiInviteInputPeriodOnce    CreateAiInviteInputPeriod = "once"
 )
 
 // Defines values for CreateSessionResultNextRoute.
@@ -149,176 +112,11 @@ const (
 	ViewStats          FunctionPermission = "view_stats"
 )
 
-// Defines values for LinkedIdentityProvider.
-const (
-	LinkedIdentityProviderGithub  LinkedIdentityProvider = "github"
-	LinkedIdentityProviderGoogle  LinkedIdentityProvider = "google"
-	LinkedIdentityProviderLinuxdo LinkedIdentityProvider = "linuxdo"
-)
-
-// Defines values for MyAiPeriod.
-const (
-	Monthly MyAiPeriod = "monthly"
-	Once    MyAiPeriod = "once"
-)
-
-// Defines values for ProviderConfigProvider.
-const (
-	ProviderConfigProviderDropbox  ProviderConfigProvider = "dropbox"
-	ProviderConfigProviderGdrive   ProviderConfigProvider = "gdrive"
-	ProviderConfigProviderGithub   ProviderConfigProvider = "github"
-	ProviderConfigProviderGoogle   ProviderConfigProvider = "google"
-	ProviderConfigProviderLinuxdo  ProviderConfigProvider = "linuxdo"
-	ProviderConfigProviderOnedrive ProviderConfigProvider = "onedrive"
-)
-
-// Defines values for ProviderUpdateProvider.
-const (
-	ProviderUpdateProviderDropbox  ProviderUpdateProvider = "dropbox"
-	ProviderUpdateProviderGdrive   ProviderUpdateProvider = "gdrive"
-	ProviderUpdateProviderGithub   ProviderUpdateProvider = "github"
-	ProviderUpdateProviderGoogle   ProviderUpdateProvider = "google"
-	ProviderUpdateProviderLinuxdo  ProviderUpdateProvider = "linuxdo"
-	ProviderUpdateProviderOnedrive ProviderUpdateProvider = "onedrive"
-)
-
-// Defines values for RefreshDriveTokenInputProvider.
-const (
-	RefreshDriveTokenInputProviderDropbox  RefreshDriveTokenInputProvider = "dropbox"
-	RefreshDriveTokenInputProviderGdrive   RefreshDriveTokenInputProvider = "gdrive"
-	RefreshDriveTokenInputProviderOnedrive RefreshDriveTokenInputProvider = "onedrive"
-)
-
 // Defines values for RegisterFirstSuperadminResultNextRoute.
 const (
 	RegisterFirstSuperadminResultNextRouteAdmin      RegisterFirstSuperadminResultNextRoute = "/admin"
 	RegisterFirstSuperadminResultNextRouteAdminme    RegisterFirstSuperadminResultNextRoute = "/admin/me"
 	RegisterFirstSuperadminResultNextRouteAdminsetup RegisterFirstSuperadminResultNextRoute = "/admin/setup"
-)
-
-// Defines values for RegisterUserResultNextRoute.
-const (
-	Admin      RegisterUserResultNextRoute = "/admin"
-	Adminme    RegisterUserResultNextRoute = "/admin/me"
-	Adminsetup RegisterUserResultNextRoute = "/admin/setup"
-)
-
-// Defines values for ReportReason.
-const (
-	ReportReasonCopyright ReportReason = "copyright"
-	ReportReasonIllegal   ReportReason = "illegal"
-	ReportReasonOther     ReportReason = "other"
-	ReportReasonPhishing  ReportReason = "phishing"
-	ReportReasonSpam      ReportReason = "spam"
-)
-
-// Defines values for ReportStatus.
-const (
-	ReportStatusBanned    ReportStatus = "banned"
-	ReportStatusDismissed ReportStatus = "dismissed"
-	ReportStatusOpen      ReportStatus = "open"
-	ReportStatusTakedown  ReportStatus = "takedown"
-)
-
-// Defines values for ResolveHostResultStatus.
-const (
-	ResolveHostResultStatusActive    ResolveHostResultStatus = "active"
-	ResolveHostResultStatusDeleted   ResolveHostResultStatus = "deleted"
-	ResolveHostResultStatusSuspended ResolveHostResultStatus = "suspended"
-)
-
-// Defines values for ResolveHostResultVisibility.
-const (
-	ResolveHostResultVisibilityPrivate ResolveHostResultVisibility = "private"
-	ResolveHostResultVisibilityPublic  ResolveHostResultVisibility = "public"
-)
-
-// Defines values for ResolveReportInputAction.
-const (
-	ResolveReportInputActionBanOwner ResolveReportInputAction = "ban_owner"
-	ResolveReportInputActionDismiss  ResolveReportInputAction = "dismiss"
-	ResolveReportInputActionTakedown ResolveReportInputAction = "takedown"
-)
-
-// Defines values for ReviewThemeInputDecision.
-const (
-	Approve ReviewThemeInputDecision = "approve"
-	Reject  ReviewThemeInputDecision = "reject"
-)
-
-// Defines values for SetSiteStatusInputStatus.
-const (
-	SetSiteStatusInputStatusActive    SetSiteStatusInputStatus = "active"
-	SetSiteStatusInputStatusSuspended SetSiteStatusInputStatus = "suspended"
-)
-
-// Defines values for SetUserStatusInputStatus.
-const (
-	SetUserStatusInputStatusActive   SetUserStatusInputStatus = "active"
-	SetUserStatusInputStatusDisabled SetUserStatusInputStatus = "disabled"
-)
-
-// Defines values for SiteDomainKind.
-const (
-	Custom    SiteDomainKind = "custom"
-	Subdomain SiteDomainKind = "subdomain"
-)
-
-// Defines values for SiteDomainStatus.
-const (
-	SiteDomainStatusFailed   SiteDomainStatus = "failed"
-	SiteDomainStatusPending  SiteDomainStatus = "pending"
-	SiteDomainStatusVerified SiteDomainStatus = "verified"
-)
-
-// Defines values for SiteMemberRole.
-const (
-	SiteMemberRoleEditor SiteMemberRole = "editor"
-	SiteMemberRoleOwner  SiteMemberRole = "owner"
-	SiteMemberRoleViewer SiteMemberRole = "viewer"
-)
-
-// Defines values for SiteSummaryRole.
-const (
-	SiteSummaryRoleEditor SiteSummaryRole = "editor"
-	SiteSummaryRoleOwner  SiteSummaryRole = "owner"
-	SiteSummaryRoleViewer SiteSummaryRole = "viewer"
-)
-
-// Defines values for SiteSummaryStatus.
-const (
-	SiteSummaryStatusActive    SiteSummaryStatus = "active"
-	SiteSummaryStatusDeleted   SiteSummaryStatus = "deleted"
-	SiteSummaryStatusSuspended SiteSummaryStatus = "suspended"
-)
-
-// Defines values for SiteSummaryVisibility.
-const (
-	SiteSummaryVisibilityPrivate SiteSummaryVisibility = "private"
-	SiteSummaryVisibilityPublic  SiteSummaryVisibility = "public"
-)
-
-// Defines values for StartDriveAuthInputProvider.
-const (
-	StartDriveAuthInputProviderDropbox  StartDriveAuthInputProvider = "dropbox"
-	StartDriveAuthInputProviderGdrive   StartDriveAuthInputProvider = "gdrive"
-	StartDriveAuthInputProviderOnedrive StartDriveAuthInputProvider = "onedrive"
-)
-
-// Defines values for SubmitReportInputReason.
-const (
-	SubmitReportInputReasonCopyright SubmitReportInputReason = "copyright"
-	SubmitReportInputReasonIllegal   SubmitReportInputReason = "illegal"
-	SubmitReportInputReasonOther     SubmitReportInputReason = "other"
-	SubmitReportInputReasonPhishing  SubmitReportInputReason = "phishing"
-	SubmitReportInputReasonSpam      SubmitReportInputReason = "spam"
-)
-
-// Defines values for ThemeSubmissionStatus.
-const (
-	ThemeSubmissionStatusApproved ThemeSubmissionStatus = "approved"
-	ThemeSubmissionStatusPending  ThemeSubmissionStatus = "pending"
-	ThemeSubmissionStatusRejected ThemeSubmissionStatus = "rejected"
 )
 
 // Defines values for UILocale.
@@ -327,23 +125,13 @@ const (
 	ZhHans UILocale = "zh-Hans"
 )
 
-// Defines values for UpdateSiteInputVisibility.
+// Defines values for CommonSchemaBarrierRequestStep.
 const (
-	Private UpdateSiteInputVisibility = "private"
-	Public  UpdateSiteInputVisibility = "public"
-)
-
-// Defines values for UpdateSiteMemberInputRole.
-const (
-	UpdateSiteMemberInputRoleEditor UpdateSiteMemberInputRole = "editor"
-	UpdateSiteMemberInputRoleViewer UpdateSiteMemberInputRole = "viewer"
-)
-
-// Defines values for UserSummaryStatus.
-const (
-	UserSummaryStatusActive   UserSummaryStatus = "active"
-	UserSummaryStatusDeleted  UserSummaryStatus = "deleted"
-	UserSummaryStatusDisabled UserSummaryStatus = "disabled"
+	Drain       CommonSchemaBarrierRequestStep = "drain"
+	Observe     CommonSchemaBarrierRequestStep = "observe"
+	Prepare     CommonSchemaBarrierRequestStep = "prepare"
+	ResumeDrain CommonSchemaBarrierRequestStep = "resume-drain"
+	Seal        CommonSchemaBarrierRequestStep = "seal"
 )
 
 // Defines values for CommonSchemaPortalPreferencesTheme.
@@ -402,90 +190,11 @@ type AccountStatus string
 // AccountName 创建后不可修改；NFC、不可有控制字符/首尾空白；明文可供服务器查账号
 type AccountName = string
 
-// AddSiteDomainInput 绑定自定义域名
-type AddSiteDomainInput struct {
-	Host string `json:"host"`
-}
-
-// AddSiteMemberInput 按邮箱邀请已注册用户成为协作者
-type AddSiteMemberInput struct {
-	Email string                 `json:"email"`
-	Role  AddSiteMemberInputRole `json:"role"`
-}
-
-// AddSiteMemberInputRole defines model for AddSiteMemberInput.Role.
-type AddSiteMemberInputRole string
-
 // AdminRouteKey 后台相对页面键；路径/权限由permission-groups.adminRoutes唯一映射，不接受URL、query或未登记键
 type AdminRouteKey string
 
-// AdminSite 站主视角的站点
-type AdminSite struct {
-	// CreatedAt RFC3339 UTC 时间
-	CreatedAt  Timestamp `json:"createdAt"`
-	Name       string    `json:"name"`
-	OwnerEmail string    `json:"ownerEmail"`
-
-	// OwnerUserId 系统生成的不透明 ID，不含个人信息
-	OwnerUserId Identifier `json:"ownerUserId"`
-
-	// SiteId 系统生成的不透明 ID，不含个人信息
-	SiteId Identifier      `json:"siteId"`
-	Slug   string          `json:"slug"`
-	Status AdminSiteStatus `json:"status"`
-}
-
-// AdminSiteStatus defines model for AdminSite.Status.
-type AdminSiteStatus string
-
-// AdminSiteResult 单个站点
-type AdminSiteResult struct {
-	// Site 站主视角的站点
-	Site AdminSite `json:"site"`
-}
-
-// AiInvite AI 邀请码（只存摘要）：兑换后给用户平台 AI 额度
-type AiInvite struct {
-	CapMicros int `json:"capMicros"`
-
-	// CreatedAt RFC3339 UTC 时间
-	CreatedAt Timestamp `json:"createdAt"`
-
-	// ExpiresAt RFC3339 UTC 时间
-	ExpiresAt *Timestamp `json:"expiresAt,omitempty"`
-
-	// InviteId 系统生成的不透明 ID，不含个人信息
-	InviteId     Identifier     `json:"inviteId"`
-	MaxSites     *int           `json:"maxSites,omitempty"`
-	MaxUses      int            `json:"maxUses"`
-	Note         string         `json:"note"`
-	Period       AiInvitePeriod `json:"period"`
-	Revoked      bool           `json:"revoked"`
-	StorageBytes *int           `json:"storageBytes,omitempty"`
-	Tasks        []string       `json:"tasks"`
-	Used         int            `json:"used"`
-}
-
-// AiInvitePeriod defines model for AiInvite.Period.
-type AiInvitePeriod string
-
-// AiInviteResult 单个 AI 邀请码
-type AiInviteResult struct {
-	// Invite AI 邀请码（只存摘要）：兑换后给用户平台 AI 额度
-	Invite AiInvite `json:"invite"`
-}
-
 // AuthContext 经identity验证的单站授权上下文；浏览器不能直接构造可信grants
 type AuthContext = CommonSchemaAuthContext
-
-// AuthProvider 可用的第三方登录方式
-type AuthProvider struct {
-	Label    string               `json:"label"`
-	Provider AuthProviderProvider `json:"provider"`
-}
-
-// AuthProviderProvider defines model for AuthProvider.Provider.
-type AuthProviderProvider string
 
 // AuthorizationDecision 单次权威授权
 type AuthorizationDecision struct {
@@ -542,6 +251,12 @@ type AuthorizationRequest0 = interface{}
 // AuthorizationRequest1 defines model for .
 type AuthorizationRequest1 = interface{}
 
+// BarrierRequest 超管委托的安全屏障申请，绑定操作与截止；restore模式还要求runtime处于restore_staging 分prepare关闭新准入、drain收尾、observe原事实、seal全域CAS封口和resume-drain旧清理。seal必须完整proof，resume必须原seal hash，其余step不得附混淆控制字段。
+type BarrierRequest = CommonSchemaBarrierRequest
+
+// BarrierStatus 屏障状态及安全点；未到安全点不能导出完整快照
+type BarrierStatus = CommonSchemaBarrierStatus
+
 // ChangePasswordInput 改口令并结束其他设备登录的输入
 type ChangePasswordInput struct {
 	// Confirmation 敏感口令，至少8位；不强制大小写符号组合；不trim；禁止日志
@@ -566,13 +281,6 @@ type ChangePasswordResult struct {
 	CurrentSessionTokens SessionTokens `json:"currentSessionTokens"`
 }
 
-// CompleteDriveAuthInput 网盘授权回调：用授权码换长期授权并交给内容域保存
-type CompleteDriveAuthInput struct {
-	Code        string `json:"code"`
-	RedirectUri string `json:"redirectUri"`
-	State       string `json:"state"`
-}
-
 // CreateAccountInput 超管创建子账号并标记强改的输入
 type CreateAccountInput struct {
 	// AccountName 创建后不可修改；NFC、不可有控制字符/首尾空白；明文可供服务器查账号
@@ -589,47 +297,6 @@ type CreateAccountInput struct {
 type CreateAccountResult struct {
 	// Account 账户元数据；删除后署名保留，不返hash
 	Account Account `json:"account"`
-}
-
-// CreateAiInviteInput 站主生成 AI 邀请码：花费上限（USD micros）、周期、可用任务、有效期与次数，以及随码带的站点数/存储额度
-type CreateAiInviteInput struct {
-	CapMicros int `json:"capMicros"`
-
-	// ExpiresAt RFC3339 UTC 时间
-	ExpiresAt    *Timestamp                `json:"expiresAt,omitempty"`
-	MaxSites     *int                      `json:"maxSites,omitempty"`
-	MaxUses      int                       `json:"maxUses"`
-	Note         *string                   `json:"note,omitempty"`
-	Period       CreateAiInviteInputPeriod `json:"period"`
-	StorageBytes *int                      `json:"storageBytes,omitempty"`
-	Tasks        *[]string                 `json:"tasks,omitempty"`
-}
-
-// CreateAiInviteInputPeriod defines model for CreateAiInviteInput.Period.
-type CreateAiInviteInputPeriod string
-
-// CreateAiInviteResult 新码只在创建时返回一次
-type CreateAiInviteResult struct {
-	Code string `json:"code"`
-
-	// Invite AI 邀请码（只存摘要）：兑换后给用户平台 AI 额度
-	Invite AiInvite `json:"invite"`
-}
-
-// CreateRegistrationInviteInput 站主生成注册邀请码
-type CreateRegistrationInviteInput struct {
-	// ExpiresAt RFC3339 UTC 时间
-	ExpiresAt *Timestamp `json:"expiresAt,omitempty"`
-	MaxUses   int        `json:"maxUses"`
-	Note      *string    `json:"note,omitempty"`
-}
-
-// CreateRegistrationInviteResult 新邀请码，明文只在此返回一次
-type CreateRegistrationInviteResult struct {
-	Code string `json:"code"`
-
-	// Invite 注册邀请码（只存摘要）
-	Invite RegistrationInvite `json:"invite"`
 }
 
 // CreateSessionInput 账号名口令登录的输入
@@ -661,26 +328,6 @@ type CreateSessionResult struct {
 
 // CreateSessionResultNextRoute 固定后台路径；mustChangePassword时/admin/me只装配改密视图，不返回用户可控重定向
 type CreateSessionResultNextRoute string
-
-// CreateShareLinkInput 新建分享链接
-type CreateShareLinkInput struct {
-	ExpiresInDays *int    `json:"expiresInDays,omitempty"`
-	Note          *string `json:"note,omitempty"`
-}
-
-// CreateShareLinkResult 新建的分享链接和令牌（只返回这一次）
-type CreateShareLinkResult struct {
-	// Link 私有站点的分享链接（令牌只在创建时返回一次）
-	Link  ShareLink `json:"link"`
-	Token string    `json:"token"`
-}
-
-// CreateSiteInput 创建站点并成为所有者
-type CreateSiteInput struct {
-	BaseLanguage *string `json:"baseLanguage,omitempty"`
-	Name         string  `json:"name"`
-	Slug         string  `json:"slug"`
-}
 
 // ErrorCode ErrorCode的公共协议类型；字段及范围按本schema
 type ErrorCode string
@@ -718,17 +365,6 @@ type HealthStatus struct {
 // Identifier 系统生成的不透明 ID，不含个人信息
 type Identifier = string
 
-// LinkedIdentity 绑定在当前用户上的第三方账号
-type LinkedIdentity struct {
-	// CreatedAt RFC3339 UTC 时间
-	CreatedAt Timestamp              `json:"createdAt"`
-	Email     string                 `json:"email"`
-	Provider  LinkedIdentityProvider `json:"provider"`
-}
-
-// LinkedIdentityProvider defines model for LinkedIdentity.Provider.
-type LinkedIdentityProvider string
-
 // ListAccountsResult 超管读取子账号列表的结果
 type ListAccountsResult struct {
 	// Accounts 页
@@ -738,171 +374,25 @@ type ListAccountsResult struct {
 	PageInfo PageInfo `json:"pageInfo"`
 }
 
-// ListAiInvitesResult AI 邀请码列表
-type ListAiInvitesResult struct {
-	Invites []AiInvite `json:"invites"`
-}
-
-// ListAllSitesResult 全部站点
-type ListAllSitesResult struct {
-	NextCursor *string     `json:"nextCursor,omitempty"`
-	Sites      []AdminSite `json:"sites"`
-}
-
-// ListMySitesResult 我能访问的站点
-type ListMySitesResult struct {
-	// Limits 当前用户的站点与存储额度（存储用量向 media 读）
-	Limits UserLimits    `json:"limits"`
-	Sites  []SiteSummary `json:"sites"`
-}
-
-// ListRegistrationInvitesResult 注册邀请码列表
-type ListRegistrationInvitesResult struct {
-	Invites []RegistrationInvite `json:"invites"`
-}
-
-// ListReportsResult 举报列表
-type ListReportsResult struct {
-	Reports []Report `json:"reports"`
-}
-
-// ListShareLinksResult 分享链接列表
-type ListShareLinksResult struct {
-	Links           []ShareLink `json:"links"`
-	PasswordEnabled bool        `json:"passwordEnabled"`
-}
-
-// ListSiteDomainsResult 站点域名列表
-type ListSiteDomainsResult struct {
-	Domains []SiteDomain `json:"domains"`
-}
-
-// ListSiteMembersResult 站点成员列表
-type ListSiteMembersResult struct {
-	Members []SiteMember `json:"members"`
-}
-
-// ListThemeMarketResult 外观市场列表
-type ListThemeMarketResult struct {
-	Themes []MarketTheme `json:"themes"`
-}
-
-// ListThemeSubmissionsResult 外观提交列表
-type ListThemeSubmissionsResult struct {
-	Submissions []ThemeSubmission `json:"submissions"`
-}
-
-// ListUsersResult 用户列表
-type ListUsersResult struct {
-	NextCursor *string       `json:"nextCursor,omitempty"`
-	Users      []UserSummary `json:"users"`
-}
-
-// MarketTheme 外观市场里上架的外观（每个 id 取最新通过审核的版本）
-type MarketTheme struct {
+// ObjectRef 所属服务提供的不可变受控对象，按sha256与byteSize验证，不是任意磁盘路径
+type ObjectRef struct {
+	// ByteSize 完整对象字节数，读取结束复核
 	ByteSize int `json:"byteSize"`
 
-	// Digest SHA-256 小写十六进制
-	Digest   Hash                   `json:"digest"`
-	Manifest map[string]interface{} `json:"manifest"`
+	// MediaType 规范媒体类型，按允许集验证
+	MediaType string `json:"mediaType"`
 
-	// PublishedAt RFC3339 UTC 时间
-	PublishedAt Timestamp `json:"publishedAt"`
-	Publisher   string    `json:"publisher"`
+	// ObjectId 系统生成的不透明 ID，不含个人信息
+	ObjectId Identifier `json:"objectId"`
 
-	// ThemeId 系统生成的不透明 ID，不含个人信息
-	ThemeId Identifier `json:"themeId"`
-	Version string     `json:"version"`
-}
+	// Owner 模块 slug
+	Owner string `json:"owner"`
 
-// MediaStorage 媒体文件的 S3 兼容存储（密钥不回显）：开启后新上传的文件放到存储桶，旧文件仍从本机读
-type MediaStorage struct {
-	AccessKeyId string `json:"accessKeyId"`
-	Bucket      string `json:"bucket"`
-	Enabled     bool   `json:"enabled"`
-	Endpoint    string `json:"endpoint"`
-	Prefix      string `json:"prefix"`
-	Region      string `json:"region"`
-	SecretSet   bool   `json:"secretSet"`
-}
+	// Sha256 SHA-256 小写十六进制
+	Sha256 Hash `json:"sha256"`
 
-// MediaStorageConfig 给 media 的存储连接信息（含密钥）；since 是开启的时间，之后上传的文件才放到存储桶
-type MediaStorageConfig struct {
-	AccessKeyId     string `json:"accessKeyId"`
-	Bucket          string `json:"bucket"`
-	Enabled         bool   `json:"enabled"`
-	Endpoint        string `json:"endpoint"`
-	Prefix          string `json:"prefix"`
-	Region          string `json:"region"`
-	SecretAccessKey string `json:"secretAccessKey"`
-
-	// Since RFC3339 UTC 时间
-	Since *Timestamp `json:"since,omitempty"`
-}
-
-// MediaStorageUpdate 媒体存储设置更新；secretAccessKey 省略表示不改
-type MediaStorageUpdate struct {
-	AccessKeyId     string  `json:"accessKeyId"`
-	Bucket          string  `json:"bucket"`
-	Enabled         bool    `json:"enabled"`
-	Endpoint        string  `json:"endpoint"`
-	Prefix          string  `json:"prefix"`
-	Region          string  `json:"region"`
-	SecretAccessKey *string `json:"secretAccessKey,omitempty"`
-}
-
-// MyAi 当前用户的平台 AI 权益（已用额度在 model-gateway 的 /v1/ai/usage）
-type MyAi struct {
-	CapMicros int         `json:"capMicros"`
-	Entitled  bool        `json:"entitled"`
-	Period    *MyAiPeriod `json:"period,omitempty"`
-
-	// PeriodStart RFC3339 UTC 时间
-	PeriodStart *Timestamp `json:"periodStart,omitempty"`
-
-	// RedeemedAt RFC3339 UTC 时间
-	RedeemedAt *Timestamp `json:"redeemedAt,omitempty"`
-	Tasks      []string   `json:"tasks"`
-}
-
-// MyAiPeriod defines model for MyAi.Period.
-type MyAiPeriod string
-
-// MyAiResult 当前用户的平台 AI 权益
-type MyAiResult struct {
-	// Ai 当前用户的平台 AI 权益（已用额度在 model-gateway 的 /v1/ai/usage）
-	Ai MyAi `json:"ai"`
-}
-
-// MyIdentitiesResult 当前用户的登录方式：绑定的第三方账号、能否用口令登录及登录名
-type MyIdentitiesResult struct {
-	HasPassword bool             `json:"hasPassword"`
-	Identities  []LinkedIdentity `json:"identities"`
-	LoginName   string           `json:"loginName"`
-}
-
-// OauthLoginInput 第三方登录回调：用授权码换身份，首次登录自动建号
-type OauthLoginInput struct {
-	Code        string  `json:"code"`
-	InviteCode  *string `json:"inviteCode,omitempty"`
-	RedirectUri string  `json:"redirectUri"`
-	State       string  `json:"state"`
-}
-
-// OauthStartInput 开始第三方登录
-type OauthStartInput struct {
-	RedirectUri string `json:"redirectUri"`
-}
-
-// OauthStartResult 授权跳转地址与一次性状态
-type OauthStartResult struct {
-	AuthorizeUrl string `json:"authorizeUrl"`
-	State        string `json:"state"`
-}
-
-// OkResult 无返回内容的确认
-type OkResult struct {
-	Ok bool `json:"ok"`
+	// Version 对象单调修订号
+	Version Revision `json:"version"`
 }
 
 // PageInfo 分页结果状态；没有下一页时nextCursor省略
@@ -914,36 +404,8 @@ type Password = string
 // PermissionSelection 无重复，首次创建省略时默认10项全部true；不按文档范围授权
 type PermissionSelection = []FunctionPermission
 
-// PlatformSettings 平台设置
-type PlatformSettings struct {
-	CloudflareTokenSet    bool `json:"cloudflareTokenSet"`
-	DefaultMaxSites       int  `json:"defaultMaxSites"`
-	DefaultStorageBytes   int  `json:"defaultStorageBytes"`
-	DefaultVisitorQaDaily int  `json:"defaultVisitorQaDaily"`
-	EmailRegistration     bool `json:"emailRegistration"`
-	InviteRequired        bool `json:"inviteRequired"`
-
-	// MediaStorage 媒体文件的 S3 兼容存储（密钥不回显）：开启后新上传的文件放到存储桶，旧文件仍从本机读
-	MediaStorage     MediaStorage     `json:"mediaStorage"`
-	PlatformHost     string           `json:"platformHost"`
-	Providers        []ProviderConfig `json:"providers"`
-	RegistrationOpen bool             `json:"registrationOpen"`
-	SitesDomain      string           `json:"sitesDomain"`
-}
-
 // PortalPreferences identity拥有的自身UI偏好；保存不改变账户权限/认证水位，目标页须当前授权
 type PortalPreferences = CommonSchemaPortalPreferences
-
-// PrivateAccessGrant 换取成功后站点专用访问的有效秒数
-type PrivateAccessGrant struct {
-	TtlSeconds int `json:"ttlSeconds"`
-}
-
-// PrivateAccessResult 协作者进入私有站点用的一次性码（60 秒内有效）与站点主地址
-type PrivateAccessResult struct {
-	Code string `json:"code"`
-	Host string `json:"host"`
-}
 
 // Problem 公共失败响应；不含秘密、问题正文、原始IP或内部堆栈
 type Problem struct {
@@ -970,36 +432,6 @@ type Problem struct {
 
 	// Type 问题类型标识
 	Type string `json:"type"`
-}
-
-// ProviderConfig 第三方登录配置（不含密钥）
-type ProviderConfig struct {
-	ClientId        string                 `json:"clientId"`
-	ClientSecretSet bool                   `json:"clientSecretSet"`
-	Enabled         bool                   `json:"enabled"`
-	Provider        ProviderConfigProvider `json:"provider"`
-}
-
-// ProviderConfigProvider defines model for ProviderConfig.Provider.
-type ProviderConfigProvider string
-
-// ProviderUpdate 第三方登录配置更新；clientSecret 省略表示不改
-type ProviderUpdate struct {
-	ClientId     string                 `json:"clientId"`
-	ClientSecret *string                `json:"clientSecret,omitempty"`
-	Enabled      bool                   `json:"enabled"`
-	Provider     ProviderUpdateProvider `json:"provider"`
-}
-
-// ProviderUpdateProvider defines model for ProviderUpdate.Provider.
-type ProviderUpdateProvider string
-
-// ReadAuthOptionsResult 登录页需要的公开选项
-type ReadAuthOptionsResult struct {
-	EmailRegistration bool           `json:"emailRegistration"`
-	InviteRequired    bool           `json:"inviteRequired"`
-	Providers         []AuthProvider `json:"providers"`
-	RegistrationOpen  bool           `json:"registrationOpen"`
 }
 
 // ReadPreferencesResult 读自身后台偏好的结果
@@ -1038,33 +470,6 @@ type ReadSessionsResult struct {
 	Sessions []Session `json:"sessions"`
 }
 
-// RedeemAiCodeInput 用户兑换 AI 邀请码；新码替换旧码，旧码剩余额度作废
-type RedeemAiCodeInput struct {
-	Code string `json:"code"`
-}
-
-// RedeemPrivateAccessInput 站点域名上的入口换取站点专用短期访问：成员带来的一次性码、访客输入的访问密码或分享链接里的令牌，三选一
-type RedeemPrivateAccessInput struct {
-	Code       *string `json:"code,omitempty"`
-	Password   *string `json:"password,omitempty"`
-	ShareToken *string `json:"shareToken,omitempty"`
-}
-
-// RefreshDriveTokenInput 内容域用保存的长期授权换短期访问令牌
-type RefreshDriveTokenInput struct {
-	Provider     RefreshDriveTokenInputProvider `json:"provider"`
-	RefreshToken string                         `json:"refreshToken"`
-}
-
-// RefreshDriveTokenInputProvider defines model for RefreshDriveTokenInput.Provider.
-type RefreshDriveTokenInputProvider string
-
-// RefreshDriveTokenResult 短期访问令牌；服务商换发了新的长期授权时一并带回
-type RefreshDriveTokenResult struct {
-	AccessToken  string  `json:"accessToken"`
-	RefreshToken *string `json:"refreshToken,omitempty"`
-}
-
 // RefreshSessionInput 内部透明轮换session的输入
 type RefreshSessionInput struct {
 	// RefreshToken cookie内部secret，UI不展示
@@ -1087,9 +492,6 @@ type RegisterFirstSuperadminInput struct {
 
 	// PasswordConfirmation 敏感口令，至少8位；不强制大小写符号组合；不trim；禁止日志
 	PasswordConfirmation Password `json:"passwordConfirmation"`
-
-	// SetupToken 安装令牌：部署机上身份服务数据目录 control/setup-token 的内容，证明注册的人能登上部署机
-	SetupToken string `json:"setupToken"`
 }
 
 // RegisterFirstSuperadminResult 首个注册账户原子成为唯一超管的结果
@@ -1107,83 +509,10 @@ type RegisterFirstSuperadminResult struct {
 // RegisterFirstSuperadminResultNextRoute 固定后台路径；mustChangePassword时/admin/me只装配改密视图，不返回用户可控重定向
 type RegisterFirstSuperadminResultNextRoute string
 
-// RegisterUserInput 邮箱注册：不验证邮箱，需要注册邀请码（站主开放公开注册后可省略）
-type RegisterUserInput struct {
-	DisplayName          string  `json:"displayName"`
-	Email                string  `json:"email"`
-	InviteCode           *string `json:"inviteCode,omitempty"`
-	Password             string  `json:"password"`
-	PasswordConfirmation string  `json:"passwordConfirmation"`
-}
-
-// RegisterUserResult 注册成功并登录
-type RegisterUserResult struct {
-	// Account 账户元数据；删除后署名保留，不返hash
-	Account   Account                     `json:"account"`
-	NextRoute RegisterUserResultNextRoute `json:"nextRoute"`
-
-	// Tokens 敏感会话结果
-	Tokens SessionTokens `json:"tokens"`
-}
-
-// RegisterUserResultNextRoute defines model for RegisterUserResult.NextRoute.
-type RegisterUserResultNextRoute string
-
-// RegistrationInvite 注册邀请码（只存摘要）
-type RegistrationInvite struct {
-	// CreatedAt RFC3339 UTC 时间
-	CreatedAt Timestamp `json:"createdAt"`
-
-	// ExpiresAt RFC3339 UTC 时间
-	ExpiresAt *Timestamp `json:"expiresAt,omitempty"`
-
-	// InviteId 系统生成的不透明 ID，不含个人信息
-	InviteId Identifier `json:"inviteId"`
-	MaxUses  int        `json:"maxUses"`
-	Note     string     `json:"note"`
-	Revoked  bool       `json:"revoked"`
-	Used     int        `json:"used"`
-}
-
-// RegistrationInviteResult 单个邀请码
-type RegistrationInviteResult struct {
-	// Invite 注册邀请码（只存摘要）
-	Invite RegistrationInvite `json:"invite"`
-}
-
-// RemovedResult 删除结果
-type RemovedResult struct {
-	Removed bool `json:"removed"`
-}
-
-// Report 举报记录
-type Report struct {
-	// CreatedAt RFC3339 UTC 时间
-	CreatedAt Timestamp    `json:"createdAt"`
-	Detail    string       `json:"detail"`
-	Host      string       `json:"host"`
-	Reason    ReportReason `json:"reason"`
-
-	// ReportId 系统生成的不透明 ID，不含个人信息
-	ReportId   Identifier `json:"reportId"`
-	Resolution string     `json:"resolution"`
-
-	// SiteId 系统生成的不透明 ID，不含个人信息
-	SiteId Identifier   `json:"siteId"`
-	Status ReportStatus `json:"status"`
-	Url    string       `json:"url"`
-}
-
-// ReportReason defines model for Report.Reason.
-type ReportReason string
-
-// ReportStatus defines model for Report.Status.
-type ReportStatus string
-
-// ReportResult 单个举报
-type ReportResult struct {
-	// Report 举报记录
-	Report Report `json:"report"`
+// ReleaseBarrierResult 释放已协调完成的屏障的结果
+type ReleaseBarrierResult struct {
+	// Status 屏障状态及安全点；未到安全点不能导出完整快照
+	Status CommonSchemaBarrierStatus `json:"status"`
 }
 
 // ResetAccountPasswordResult 超管重置子账号初始口令的结果
@@ -1191,49 +520,6 @@ type ResetAccountPasswordResult struct {
 	// Account 账户元数据；删除后署名保留，不返hash
 	Account Account `json:"account"`
 }
-
-// ResetUserPasswordInput 站主给用户设一个临时口令（没有邮件找回，忘了口令找站主）；用户下次登录必须先改
-type ResetUserPasswordInput struct {
-	Password string `json:"password"`
-}
-
-// ResolveHostResult 域名对应的站点；只给入口与公开站使用
-type ResolveHostResult struct {
-	PasswordEnabled bool    `json:"passwordEnabled"`
-	PlatformHost    string  `json:"platformHost"`
-	PrimaryHost     string  `json:"primaryHost"`
-	RedirectHost    *string `json:"redirectHost,omitempty"`
-
-	// SiteId 系统生成的不透明 ID，不含个人信息
-	SiteId     Identifier                  `json:"siteId"`
-	Slug       string                      `json:"slug"`
-	Status     ResolveHostResultStatus     `json:"status"`
-	Visibility ResolveHostResultVisibility `json:"visibility"`
-}
-
-// ResolveHostResultStatus defines model for ResolveHostResult.Status.
-type ResolveHostResultStatus string
-
-// ResolveHostResultVisibility defines model for ResolveHostResult.Visibility.
-type ResolveHostResultVisibility string
-
-// ResolveReportInput 处理举报
-type ResolveReportInput struct {
-	Action ResolveReportInputAction `json:"action"`
-	Note   *string                  `json:"note,omitempty"`
-}
-
-// ResolveReportInputAction defines model for ResolveReportInput.Action.
-type ResolveReportInputAction string
-
-// ReviewThemeInput 审核外观提交
-type ReviewThemeInput struct {
-	Decision ReviewThemeInputDecision `json:"decision"`
-	Note     *string                  `json:"note,omitempty"`
-}
-
-// ReviewThemeInputDecision defines model for ReviewThemeInput.Decision.
-type ReviewThemeInputDecision string
 
 // Revision 对象单调修订号
 type Revision = int
@@ -1258,11 +544,17 @@ type ServiceReadiness struct {
 	// JournalRecovered journal完整恢复
 	JournalRecovered bool `json:"journalRecovered"`
 
+	// Maintenance 当前全站维护，公开读写仍被门禁阻止
+	Maintenance bool `json:"maintenance"`
+
 	// PublicRequestsAllowed 维护时false；ready只表明本域安全可参与控制，不提前开放公开业务
 	PublicRequestsAllowed bool `json:"publicRequestsAllowed"`
 
 	// RuntimeRevision 对象单调修订号
 	RuntimeRevision Revision `json:"runtimeRevision"`
+
+	// SafePoint 恢复/备份协调实际安全点，不能仅等任务调度暂停
+	SafePoint bool `json:"safePoint"`
 }
 
 // Session 私有会话元数据
@@ -1340,250 +632,164 @@ type SetAccountStatusResult struct {
 	Account Account `json:"account"`
 }
 
-// SetSitePasswordInput 设置或清除私有站点的访问密码（不填表示清除）
-type SetSitePasswordInput struct {
-	Password *string `json:"password,omitempty"`
+// SnapshotBarrierObservation 同一区间真实进程/SQL水位；所有计数必须0才可seal，activity变化则冲突。
+type SnapshotBarrierObservation struct {
+	ActivityRevision  int    `json:"activityRevision"`
+	Business          int    `json:"business"`
+	Cleanup           int    `json:"cleanup"`
+	DrainCallbacks    int    `json:"drainCallbacks"`
+	FileOps           int    `json:"fileOps"`
+	Owner             string `json:"owner"`
+	RevisionWatermark int    `json:"revisionWatermark"`
+
+	// Work 真实SQL水位，所有未来重试/leased/quarantined活动outbox均计入。冻结收费queued job与稳定未知费用审计保留不是活动事件delivery。
+	Work SnapshotWorkState `json:"work"`
 }
 
-// SetSiteStatusInput 下架或恢复站点
-type SetSiteStatusInput struct {
-	Reason *string                  `json:"reason,omitempty"`
-	Status SetSiteStatusInputStatus `json:"status"`
+// SnapshotBrokerObservation 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+type SnapshotBrokerObservation struct {
+	ActiveLeases      int `json:"activeLeases"`
+	PendingDeliveries int `json:"pendingDeliveries"`
+	Revision          int `json:"revision"`
 }
 
-// SetSiteStatusInputStatus defines model for SetSiteStatusInput.Status.
-type SetSiteStatusInputStatus string
+// SnapshotDiscardRequest 删除某次恢复的暂存目录或换出的旧数据目录
+type SnapshotDiscardRequest struct {
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
 
-// SetUserStatusInput 停用或恢复用户
-type SetUserStatusInput struct {
-	Status SetUserStatusInputStatus `json:"status"`
+	// Scope staged=未换入的暂存；before=恢复完成后换出的旧active
+	Scope interface{} `json:"scope"`
 }
 
-// SetUserStatusInputStatus defines model for SetUserStatusInput.Status.
-type SetUserStatusInputStatus string
+// SnapshotDiscardResult 丢弃结果；目录不存在视为已删除
+type SnapshotDiscardResult struct {
+	// Removed 本次是否实际删除了目录
+	Removed bool `json:"removed"`
 
-// ShareLink 私有站点的分享链接（令牌只在创建时返回一次）
-type ShareLink struct {
-	// CreatedAt RFC3339 UTC 时间
-	CreatedAt Timestamp `json:"createdAt"`
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
 
-	// ExpiresAt RFC3339 UTC 时间
-	ExpiresAt *Timestamp `json:"expiresAt,omitempty"`
-
-	// LinkId 系统生成的不透明 ID，不含个人信息
-	LinkId  Identifier `json:"linkId"`
-	Note    string     `json:"note"`
-	Revoked bool       `json:"revoked"`
+	// Scope 已处理的目录类别
+	Scope interface{} `json:"scope"`
 }
 
-// SiteAiPolicy 站点的 AI 策略：谁付费、额度、哪些任务可用平台渠道、访客每日提问上限；只给 model-gateway 与 qa
-type SiteAiPolicy struct {
-	CapMicros int `json:"capMicros"`
+// SnapshotExportRequest 指定屏障和是否含秘密的快照导出请求
+type SnapshotExportRequest = CommonSchemaSnapshotExportRequest
 
-	// OwnerUserId 系统生成的不透明 ID，不含个人信息
-	OwnerUserId     Identifier `json:"ownerUserId"`
-	PeriodStartNs   int        `json:"periodStartNs"`
-	PlatformAllowed bool       `json:"platformAllowed"`
-	PlatformOwner   bool       `json:"platformOwner"`
+// SnapshotExportResult 已经导出并验证的本域快照引用
+type SnapshotExportResult = CommonSchemaSnapshotExportResult
 
-	// SiteId 系统生成的不透明 ID，不含个人信息
-	SiteId         Identifier   `json:"siteId"`
-	SiteIds        []Identifier `json:"siteIds"`
-	Tasks          []string     `json:"tasks"`
-	VisitorQaDaily int          `json:"visitorQaDaily"`
+// SnapshotRef 本域不可变快照描述，包含schema、哈希、大小与数据代次
+type SnapshotRef struct {
+	// ContainsSecrets SnapshotRef.containsSecrets；按类型、枚举及required约束使用
+	ContainsSecrets bool `json:"containsSecrets"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// DataSchemaVersion SnapshotRef.dataSchemaVersion；按类型、枚举及required约束使用
+	DataSchemaVersion int `json:"dataSchemaVersion"`
+
+	// Object 所属服务提供的不可变受控对象，按sha256与byteSize验证，不是任意磁盘路径
+	Object ObjectRef `json:"object"`
+
+	// Owner 对象唯一所属模块slug
+	Owner string `json:"owner"`
+
+	// RevisionWatermark 对象单调修订号
+	RevisionWatermark Revision `json:"revisionWatermark"`
+
+	// SnapshotId 系统生成的不透明 ID，不含个人信息
+	SnapshotId Identifier `json:"snapshotId"`
 }
 
-// SiteDomain 站点域名
-type SiteDomain struct {
-	// CreatedAt RFC3339 UTC 时间
-	CreatedAt Timestamp        `json:"createdAt"`
-	Host      string           `json:"host"`
-	Kind      SiteDomainKind   `json:"kind"`
-	Primary   bool             `json:"primary"`
-	Status    SiteDomainStatus `json:"status"`
+// SnapshotSealProof 14域按owner排序唯一全覆盖；协调器必须先提供可被最终复用的broker稳定零基础观察（broker前后同水位且pending/lease为0）。非jobs的VerifyGlobalSeal只核持久prepare/drain/epoch，不在本域封口后等待第二次broker回执；jobs最后重新读取真实broker，确认仍等于该基础观察，并核全部13回执与原non-jobs proof hash，由真实协调器核验，不信外部自报。
+type SnapshotSealProof struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
 
-	// VerifiedAt RFC3339 UTC 时间
-	VerifiedAt  *Timestamp `json:"verifiedAt,omitempty"`
-	VerifyName  string     `json:"verifyName"`
-	VerifyToken string     `json:"verifyToken"`
+	// BrokerAfter 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+	BrokerAfter SnapshotBrokerObservation `json:"brokerAfter"`
+
+	// BrokerBefore 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+	BrokerBefore SnapshotBrokerObservation `json:"brokerBefore"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// NonJobsProofHash SHA-256 小写十六进制
+	NonJobsProofHash *Hash                        `json:"nonJobsProofHash,omitempty"`
+	NonJobsSeals     *[]SnapshotSealReceipt       `json:"nonJobsSeals,omitempty"`
+	Observations     []SnapshotBarrierObservation `json:"observations"`
 }
 
-// SiteDomainKind defines model for SiteDomain.Kind.
-type SiteDomainKind string
+// SnapshotSealReceipt defines model for SnapshotSealReceipt.
+type SnapshotSealReceipt struct {
+	Owner string `json:"owner"`
 
-// SiteDomainStatus defines model for SiteDomain.Status.
-type SiteDomainStatus string
-
-// SiteDomainResult 单个域名
-type SiteDomainResult struct {
-	// Domain 站点域名
-	Domain SiteDomain `json:"domain"`
+	// SealProofHash SHA-256 小写十六进制
+	SealProofHash Hash `json:"sealProofHash"`
 }
 
-// SiteMember 站点成员
-type SiteMember struct {
-	// CreatedAt RFC3339 UTC 时间
-	CreatedAt   Timestamp      `json:"createdAt"`
-	DisplayName string         `json:"displayName"`
-	Email       string         `json:"email"`
-	Role        SiteMemberRole `json:"role"`
+// SnapshotStageRequest 把本域备份归档暂存到restore/<restoreId>/staged；不改active目录（ADR0003）
+type SnapshotStageRequest struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
 
-	// UserId 系统生成的不透明 ID，不含个人信息
-	UserId Identifier `json:"userId"`
+	// Checksum SHA-256 小写十六进制
+	Checksum Hash `json:"checksum"`
+
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
+
+	// Snapshot 本域不可变快照描述，包含schema、哈希、大小与数据代次
+	Snapshot SnapshotRef `json:"snapshot"`
+
+	// TargetDataEpoch 系统生成的不透明 ID，不含个人信息
+	TargetDataEpoch Identifier `json:"targetDataEpoch"`
 }
 
-// SiteMemberRole defines model for SiteMember.Role.
-type SiteMemberRole string
+// SnapshotStageResult 本域暂存回执；live数据未变，切换在进程重启时完成
+type SnapshotStageResult struct {
+	// Checksum SHA-256 小写十六进制
+	Checksum Hash `json:"checksum"`
 
-// SiteMemberResult 单个成员
-type SiteMemberResult struct {
-	// Member 站点成员
-	Member SiteMember `json:"member"`
+	// ManifestHash SHA-256 小写十六进制
+	ManifestHash *Hash `json:"manifestHash,omitempty"`
+
+	// Owner 暂存所属模块slug
+	Owner string `json:"owner"`
+
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
+
+	// SnapshotId 系统生成的不透明 ID，不含个人信息
+	SnapshotId Identifier `json:"snapshotId"`
+
+	// StageId 新版生产方必给：sha256(canonical JSON [restoreId,snapshotId])；旧回执缺失时不得据此激活。
+	StageId *string `json:"stageId,omitempty"`
+
+	// Staged 暂存目录已fsync并登记
+	Staged bool `json:"staged"`
+
+	// TargetDataEpoch 系统生成的不透明 ID，不含个人信息
+	TargetDataEpoch Identifier `json:"targetDataEpoch"`
 }
 
-// SitePasswordResult 私有站点是否设了访问密码
-type SitePasswordResult struct {
-	Enabled bool `json:"enabled"`
+// SnapshotWorkState 真实SQL水位，所有未来重试/leased/quarantined活动outbox均计入。冻结收费queued job与稳定未知费用审计保留不是活动事件delivery。
+type SnapshotWorkState struct {
+	OutboxRevision int `json:"outboxRevision"`
+	PendingOutbox  int `json:"pendingOutbox"`
+	PendingWork    int `json:"pendingWork"`
+	WorkRevision   int `json:"workRevision"`
 }
-
-// SiteResult 单个站点
-type SiteResult struct {
-	// Site 站点摘要（含当前用户在该站的角色）
-	Site SiteSummary `json:"site"`
-}
-
-// SiteStoragePolicy 站点所有者的存储上限和名下站点（不含已删除的）；只给 media，用来按用户合计存储用量
-type SiteStoragePolicy struct {
-	// OwnerUserId 系统生成的不透明 ID，不含个人信息
-	OwnerUserId Identifier `json:"ownerUserId"`
-
-	// SiteId 系统生成的不透明 ID，不含个人信息
-	SiteId       Identifier   `json:"siteId"`
-	SiteIds      []Identifier `json:"siteIds"`
-	StorageBytes int          `json:"storageBytes"`
-}
-
-// SiteSummary 站点摘要（含当前用户在该站的角色）
-type SiteSummary struct {
-	// CreatedAt RFC3339 UTC 时间
-	CreatedAt     Timestamp `json:"createdAt"`
-	FailedDomains int       `json:"failedDomains"`
-	Grants        []string  `json:"grants"`
-	Name          string    `json:"name"`
-	PrimaryHost   string    `json:"primaryHost"`
-
-	// PurgeAt RFC3339 UTC 时间
-	PurgeAt    *Timestamp `json:"purgeAt,omitempty"`
-	QaPausedOn string     `json:"qaPausedOn"`
-
-	// RenameAfter RFC3339 UTC 时间
-	RenameAfter *Timestamp      `json:"renameAfter,omitempty"`
-	Role        SiteSummaryRole `json:"role"`
-
-	// SiteId 系统生成的不透明 ID，不含个人信息
-	SiteId         Identifier            `json:"siteId"`
-	Slug           string                `json:"slug"`
-	Status         SiteSummaryStatus     `json:"status"`
-	Visibility     SiteSummaryVisibility `json:"visibility"`
-	VisitorQaDaily int                   `json:"visitorQaDaily"`
-}
-
-// SiteSummaryRole defines model for SiteSummary.Role.
-type SiteSummaryRole string
-
-// SiteSummaryStatus defines model for SiteSummary.Status.
-type SiteSummaryStatus string
-
-// SiteSummaryVisibility defines model for SiteSummary.Visibility.
-type SiteSummaryVisibility string
-
-// StartDriveAuthInput 为备份目标发起网盘授权
-type StartDriveAuthInput struct {
-	Provider    StartDriveAuthInputProvider `json:"provider"`
-	RedirectUri string                      `json:"redirectUri"`
-
-	// TargetId 系统生成的不透明 ID，不含个人信息
-	TargetId Identifier `json:"targetId"`
-}
-
-// StartDriveAuthInputProvider defines model for StartDriveAuthInput.Provider.
-type StartDriveAuthInputProvider string
-
-// StartDriveAuthResult 网盘授权跳转地址
-type StartDriveAuthResult struct {
-	AuthorizeUrl string `json:"authorizeUrl"`
-}
-
-// SubmitReportInput 访客举报站点
-type SubmitReportInput struct {
-	Contact *string                 `json:"contact,omitempty"`
-	Detail  *string                 `json:"detail,omitempty"`
-	Host    string                  `json:"host"`
-	Reason  SubmitReportInputReason `json:"reason"`
-	Url     *string                 `json:"url,omitempty"`
-}
-
-// SubmitReportInputReason defines model for SubmitReportInput.Reason.
-type SubmitReportInputReason string
-
-// SubmitReportResult 举报已受理
-type SubmitReportResult struct {
-	// ReportId 系统生成的不透明 ID，不含个人信息
-	ReportId Identifier `json:"reportId"`
-}
-
-// ThemeSubmission 提交到外观市场的一个版本及其审核状态
-type ThemeSubmission struct {
-	ByteSize int `json:"byteSize"`
-
-	// Digest SHA-256 小写十六进制
-	Digest     Hash                   `json:"digest"`
-	Manifest   map[string]interface{} `json:"manifest"`
-	Publisher  string                 `json:"publisher"`
-	ReviewNote string                 `json:"reviewNote"`
-
-	// ReviewedAt RFC3339 UTC 时间
-	ReviewedAt *Timestamp            `json:"reviewedAt,omitempty"`
-	Status     ThemeSubmissionStatus `json:"status"`
-
-	// SubmittedAt RFC3339 UTC 时间
-	SubmittedAt Timestamp `json:"submittedAt"`
-
-	// ThemeId 系统生成的不透明 ID，不含个人信息
-	ThemeId Identifier `json:"themeId"`
-	Version string     `json:"version"`
-}
-
-// ThemeSubmissionStatus defines model for ThemeSubmission.Status.
-type ThemeSubmissionStatus string
 
 // Timestamp RFC3339 UTC 时间
 type Timestamp = time.Time
 
-// TlsHostResult 入口 Caddy 按需签证书前问：这个域名是不是平台认可的（平台域名、已验证的站点域名）
-type TlsHostResult struct {
-	Allowed bool `json:"allowed"`
-}
-
 // UILocale 当前已随界面打包的规范后台语言；站点内容翻译语言不等于已有界面catalog
 type UILocale string
-
-// UpdatePlatformSettingsInput 更新平台设置；省略的字段不改
-type UpdatePlatformSettingsInput struct {
-	CloudflareToken       *string `json:"cloudflareToken,omitempty"`
-	DefaultMaxSites       *int    `json:"defaultMaxSites,omitempty"`
-	DefaultStorageBytes   *int    `json:"defaultStorageBytes,omitempty"`
-	DefaultVisitorQaDaily *int    `json:"defaultVisitorQaDaily,omitempty"`
-	EmailRegistration     *bool   `json:"emailRegistration,omitempty"`
-	InviteRequired        *bool   `json:"inviteRequired,omitempty"`
-
-	// MediaStorage 媒体存储设置更新；secretAccessKey 省略表示不改
-	MediaStorage     *MediaStorageUpdate `json:"mediaStorage,omitempty"`
-	PlatformHost     *string             `json:"platformHost,omitempty"`
-	Providers        *[]ProviderUpdate   `json:"providers,omitempty"`
-	RegistrationOpen *bool               `json:"registrationOpen,omitempty"`
-	SitesDomain      *string             `json:"sitesDomain,omitempty"`
-}
 
 // UpdatePreferencesInput 保存自身主题/语言/默认后台页的输入
 type UpdatePreferencesInput struct {
@@ -1599,57 +805,6 @@ type UpdatePreferencesResult struct {
 	// Preferences identity拥有的自身UI偏好；保存不改变账户权限/认证水位，目标页须当前授权
 	Preferences PortalPreferences `json:"preferences"`
 }
-
-// UpdateSiteInput 修改站点名称、站点地址名（30 天一次）、可见性或访客每日提问上限
-type UpdateSiteInput struct {
-	Name           *string                    `json:"name,omitempty"`
-	Slug           *string                    `json:"slug,omitempty"`
-	Visibility     *UpdateSiteInputVisibility `json:"visibility,omitempty"`
-	VisitorQaDaily *int                       `json:"visitorQaDaily,omitempty"`
-}
-
-// UpdateSiteInputVisibility defines model for UpdateSiteInput.Visibility.
-type UpdateSiteInputVisibility string
-
-// UpdateSiteMemberInput 修改成员角色
-type UpdateSiteMemberInput struct {
-	Role UpdateSiteMemberInputRole `json:"role"`
-}
-
-// UpdateSiteMemberInputRole defines model for UpdateSiteMemberInput.Role.
-type UpdateSiteMemberInputRole string
-
-// UserLimits 当前用户的站点与存储额度（存储用量向 media 读）
-type UserLimits struct {
-	MaxSites     int `json:"maxSites"`
-	SiteCount    int `json:"siteCount"`
-	StorageBytes int `json:"storageBytes"`
-}
-
-// UserResult 单个用户
-type UserResult struct {
-	// User 用户摘要
-	User UserSummary `json:"user"`
-}
-
-// UserSummary 用户摘要
-type UserSummary struct {
-	// AccountId 系统生成的不透明 ID，不含个人信息
-	AccountId Identifier `json:"accountId"`
-
-	// CreatedAt RFC3339 UTC 时间
-	CreatedAt   Timestamp         `json:"createdAt"`
-	DisplayName string            `json:"displayName"`
-	Email       string            `json:"email"`
-	SiteCount   int               `json:"siteCount"`
-	Status      UserSummaryStatus `json:"status"`
-
-	// UserId 系统生成的不透明 ID，不含个人信息
-	UserId Identifier `json:"userId"`
-}
-
-// UserSummaryStatus defines model for UserSummary.Status.
-type UserSummaryStatus string
 
 // VerifySessionCSRFInput portal内部核对CSRF的输入
 type VerifySessionCSRFInput struct {
@@ -1702,6 +857,73 @@ type CommonSchemaAuthContext struct {
 	SubjectId Identifier `json:"subjectId"`
 }
 
+// CommonSchemaBarrierRequest 超管委托的安全屏障申请，绑定操作与截止；restore模式还要求runtime处于restore_staging 分prepare关闭新准入、drain收尾、observe原事实、seal全域CAS封口和resume-drain旧清理。seal必须完整proof，resume必须原seal hash，其余step不得附混淆控制字段。
+type CommonSchemaBarrierRequest struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// Deadline RFC3339 UTC 时间
+	Deadline Timestamp `json:"deadline"`
+
+	// ExpectedSealHash SHA-256 小写十六进制
+	ExpectedSealHash *Hash `json:"expectedSealHash,omitempty"`
+
+	// Mode BarrierRequest.mode；按类型、枚举及required约束使用
+	Mode interface{} `json:"mode"`
+
+	// OperationId 系统生成的不透明 ID，不含个人信息
+	OperationId Identifier `json:"operationId"`
+
+	// SealProof 14域按owner排序唯一全覆盖；协调器必须先提供可被最终复用的broker稳定零基础观察（broker前后同水位且pending/lease为0）。非jobs的VerifyGlobalSeal只核持久prepare/drain/epoch，不在本域封口后等待第二次broker回执；jobs最后重新读取真实broker，确认仍等于该基础观察，并核全部13回执与原non-jobs proof hash，由真实协调器核验，不信外部自报。
+	SealProof *SnapshotSealProof `json:"sealProof,omitempty"`
+
+	// Step 省略仅prepare，不会自动safe。observe纯读既有屏障事实。
+	Step  *CommonSchemaBarrierRequestStep `json:"step,omitempty"`
+	union json.RawMessage
+}
+
+// CommonSchemaBarrierRequestStep 省略仅prepare，不会自动safe。observe纯读既有屏障事实。
+type CommonSchemaBarrierRequestStep string
+
+// CommonSchemaBarrierRequest0 defines model for .
+type CommonSchemaBarrierRequest0 struct {
+	Step interface{} `json:"step,omitempty"`
+}
+
+// CommonSchemaBarrierRequest1 defines model for .
+type CommonSchemaBarrierRequest1 struct {
+	Step interface{} `json:"step"`
+}
+
+// CommonSchemaBarrierRequest2 defines model for .
+type CommonSchemaBarrierRequest2 struct {
+	Step interface{} `json:"step"`
+}
+
+// CommonSchemaBarrierStatus 屏障状态及安全点；未到安全点不能导出完整快照
+type CommonSchemaBarrierStatus struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// Observation 同一区间真实进程/SQL水位；所有计数必须0才可seal，activity变化则冲突。
+	Observation *SnapshotBarrierObservation `json:"observation,omitempty"`
+
+	// Owner 对象唯一所属模块slug
+	Owner string `json:"owner"`
+
+	// RevisionWatermark 对象单调修订号
+	RevisionWatermark Revision `json:"revisionWatermark"`
+
+	// SealProofHash SHA-256 小写十六进制
+	SealProofHash *Hash `json:"sealProofHash,omitempty"`
+
+	// State 精确枚举状态，未知值拒绝
+	State interface{} `json:"state"`
+}
+
 // CommonSchemaPageInfo 分页结果状态；没有下一页时nextCursor省略
 type CommonSchemaPageInfo struct {
 	// HasMore 是否存在下一页
@@ -1726,6 +948,36 @@ type CommonSchemaPortalPreferences struct {
 
 // CommonSchemaPortalPreferencesTheme defines model for CommonSchemaPortalPreferences.Theme.
 type CommonSchemaPortalPreferencesTheme string
+
+// CommonSchemaSnapshotExportRequest 指定屏障和是否含秘密的快照导出请求
+type CommonSchemaSnapshotExportRequest struct {
+	// BackupId 系统生成的不透明 ID，不含个人信息
+	BackupId Identifier `json:"backupId"`
+
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// IncludeSecrets 超管明确选择是否导出密钥
+	IncludeSecrets bool `json:"includeSecrets"`
+}
+
+// CommonSchemaSnapshotExportResult 已经导出并验证的本域快照引用
+type CommonSchemaSnapshotExportResult struct {
+	// Checksum SHA-256 小写十六进制
+	Checksum Hash `json:"checksum"`
+
+	// Snapshot 本域不可变快照描述，包含schema、哈希、大小与数据代次
+	Snapshot SnapshotRef `json:"snapshot"`
+}
+
+// ReleaseBarrierRequest 释放屏障请求体
+type ReleaseBarrierRequest struct {
+	// ExpectedEpoch 系统生成的不透明 ID，不含个人信息
+	ExpectedEpoch Identifier `json:"expectedEpoch"`
+}
 
 // ResetAccountPasswordRequest 超管重置子账号初始口令请求体
 type ResetAccountPasswordRequest struct {
@@ -1766,27 +1018,16 @@ type ListAccountsParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
-// ListAllSitesParams defines parameters for ListAllSites.
-type ListAllSitesParams struct {
-	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-}
-
 // ReadSessionsParams defines parameters for ReadSessions.
 type ReadSessionsParams struct {
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
-// SubmitThemeParams defines parameters for SubmitTheme.
-type SubmitThemeParams struct {
-	ContentLength int `json:"Content-Length"`
-}
-
-// ListUsersParams defines parameters for ListUsers.
-type ListUsersParams struct {
-	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+// ReadSnapshotArchiveParams defines parameters for ReadSnapshotArchive.
+type ReadSnapshotArchiveParams struct {
+	Sha256   Hash `form:"sha256" json:"sha256"`
+	ByteSize int  `form:"byteSize" json:"byteSize"`
 }
 
 // CreateAccountJSONRequestBody defines body for CreateAccount for application/json ContentType.
@@ -1801,56 +1042,23 @@ type SetAccountPermissionsJSONRequestBody = SetAccountPermissionsRequest
 // SetAccountStatusJSONRequestBody defines body for SetAccountStatus for application/json ContentType.
 type SetAccountStatusJSONRequestBody = SetAccountStatusRequest
 
-// SetSiteStatusJSONRequestBody defines body for SetSiteStatus for application/json ContentType.
-type SetSiteStatusJSONRequestBody = SetSiteStatusInput
-
-// CreateAiInviteJSONRequestBody defines body for CreateAiInvite for application/json ContentType.
-type CreateAiInviteJSONRequestBody = CreateAiInviteInput
-
 // CheckAuthorizationJSONRequestBody defines body for CheckAuthorization for application/json ContentType.
 type CheckAuthorizationJSONRequestBody = AuthorizationRequest
 
+// AcquireBarrierJSONRequestBody defines body for AcquireBarrier for application/json ContentType.
+type AcquireBarrierJSONRequestBody = BarrierRequest
+
+// ReleaseBarrierJSONRequestBody defines body for ReleaseBarrier for application/json ContentType.
+type ReleaseBarrierJSONRequestBody = ReleaseBarrierRequest
+
 // VerifySessionCSRFJSONRequestBody defines body for VerifySessionCSRF for application/json ContentType.
 type VerifySessionCSRFJSONRequestBody = VerifySessionCSRFInput
-
-// RefreshDriveTokenJSONRequestBody defines body for RefreshDriveToken for application/json ContentType.
-type RefreshDriveTokenJSONRequestBody = RefreshDriveTokenInput
-
-// RedeemAiCodeJSONRequestBody defines body for RedeemAiCode for application/json ContentType.
-type RedeemAiCodeJSONRequestBody = RedeemAiCodeInput
-
-// LinkIdentityJSONRequestBody defines body for LinkIdentity for application/json ContentType.
-type LinkIdentityJSONRequestBody = OauthLoginInput
-
-// StartIdentityLinkJSONRequestBody defines body for StartIdentityLink for application/json ContentType.
-type StartIdentityLinkJSONRequestBody = OauthStartInput
-
-// OauthLoginJSONRequestBody defines body for OauthLogin for application/json ContentType.
-type OauthLoginJSONRequestBody = OauthLoginInput
-
-// OauthStartJSONRequestBody defines body for OauthStart for application/json ContentType.
-type OauthStartJSONRequestBody = OauthStartInput
-
-// UpdatePlatformSettingsJSONRequestBody defines body for UpdatePlatformSettings for application/json ContentType.
-type UpdatePlatformSettingsJSONRequestBody = UpdatePlatformSettingsInput
-
-// ReviewThemeJSONRequestBody defines body for ReviewTheme for application/json ContentType.
-type ReviewThemeJSONRequestBody = ReviewThemeInput
 
 // UpdatePreferencesJSONRequestBody defines body for UpdatePreferences for application/json ContentType.
 type UpdatePreferencesJSONRequestBody = UpdatePreferencesInput
 
 // RegisterFirstSuperadminJSONRequestBody defines body for RegisterFirstSuperadmin for application/json ContentType.
 type RegisterFirstSuperadminJSONRequestBody = RegisterFirstSuperadminInput
-
-// CreateRegistrationInviteJSONRequestBody defines body for CreateRegistrationInvite for application/json ContentType.
-type CreateRegistrationInviteJSONRequestBody = CreateRegistrationInviteInput
-
-// SubmitReportJSONRequestBody defines body for SubmitReport for application/json ContentType.
-type SubmitReportJSONRequestBody = SubmitReportInput
-
-// ResolveReportJSONRequestBody defines body for ResolveReport for application/json ContentType.
-type ResolveReportJSONRequestBody = ResolveReportInput
 
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = ChangePasswordInput
@@ -1864,44 +1072,14 @@ type RevokeSessionJSONRequestBody = RevokeSessionRequest
 // RefreshSessionJSONRequestBody defines body for RefreshSession for application/json ContentType.
 type RefreshSessionJSONRequestBody = RefreshSessionInput
 
-// CreateSiteJSONRequestBody defines body for CreateSite for application/json ContentType.
-type CreateSiteJSONRequestBody = CreateSiteInput
+// DiscardSnapshotJSONRequestBody defines body for DiscardSnapshot for application/json ContentType.
+type DiscardSnapshotJSONRequestBody = SnapshotDiscardRequest
 
-// UpdateSiteJSONRequestBody defines body for UpdateSite for application/json ContentType.
-type UpdateSiteJSONRequestBody = UpdateSiteInput
+// ExportSnapshotJSONRequestBody defines body for ExportSnapshot for application/json ContentType.
+type ExportSnapshotJSONRequestBody = SnapshotExportRequest
 
-// AddSiteDomainJSONRequestBody defines body for AddSiteDomain for application/json ContentType.
-type AddSiteDomainJSONRequestBody = AddSiteDomainInput
-
-// CompleteDriveAuthJSONRequestBody defines body for CompleteDriveAuth for application/json ContentType.
-type CompleteDriveAuthJSONRequestBody = CompleteDriveAuthInput
-
-// StartDriveAuthJSONRequestBody defines body for StartDriveAuth for application/json ContentType.
-type StartDriveAuthJSONRequestBody = StartDriveAuthInput
-
-// AddSiteMemberJSONRequestBody defines body for AddSiteMember for application/json ContentType.
-type AddSiteMemberJSONRequestBody = AddSiteMemberInput
-
-// UpdateSiteMemberJSONRequestBody defines body for UpdateSiteMember for application/json ContentType.
-type UpdateSiteMemberJSONRequestBody = UpdateSiteMemberInput
-
-// RedeemPrivateAccessJSONRequestBody defines body for RedeemPrivateAccess for application/json ContentType.
-type RedeemPrivateAccessJSONRequestBody = RedeemPrivateAccessInput
-
-// SetSitePasswordJSONRequestBody defines body for SetSitePassword for application/json ContentType.
-type SetSitePasswordJSONRequestBody = SetSitePasswordInput
-
-// CreateShareLinkJSONRequestBody defines body for CreateShareLink for application/json ContentType.
-type CreateShareLinkJSONRequestBody = CreateShareLinkInput
-
-// ResetUserPasswordJSONRequestBody defines body for ResetUserPassword for application/json ContentType.
-type ResetUserPasswordJSONRequestBody = ResetUserPasswordInput
-
-// SetUserStatusJSONRequestBody defines body for SetUserStatus for application/json ContentType.
-type SetUserStatusJSONRequestBody = SetUserStatusInput
-
-// RegisterUserJSONRequestBody defines body for RegisterUser for application/json ContentType.
-type RegisterUserJSONRequestBody = RegisterUserInput
+// StageSnapshotJSONRequestBody defines body for StageSnapshot for application/json ContentType.
+type StageSnapshotJSONRequestBody = SnapshotStageRequest
 
 // AsAuthorizationRequest0 returns the union data inside the AuthorizationRequest as a AuthorizationRequest0
 func (t AuthorizationRequest) AsAuthorizationRequest0() (AuthorizationRequest0, error) {
@@ -2095,6 +1273,204 @@ func (t *AuthorizationRequest) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsCommonSchemaBarrierRequest0 returns the union data inside the CommonSchemaBarrierRequest as a CommonSchemaBarrierRequest0
+func (t CommonSchemaBarrierRequest) AsCommonSchemaBarrierRequest0() (CommonSchemaBarrierRequest0, error) {
+	var body CommonSchemaBarrierRequest0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCommonSchemaBarrierRequest0 overwrites any union data inside the CommonSchemaBarrierRequest as the provided CommonSchemaBarrierRequest0
+func (t *CommonSchemaBarrierRequest) FromCommonSchemaBarrierRequest0(v CommonSchemaBarrierRequest0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCommonSchemaBarrierRequest0 performs a merge with any union data inside the CommonSchemaBarrierRequest, using the provided CommonSchemaBarrierRequest0
+func (t *CommonSchemaBarrierRequest) MergeCommonSchemaBarrierRequest0(v CommonSchemaBarrierRequest0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCommonSchemaBarrierRequest1 returns the union data inside the CommonSchemaBarrierRequest as a CommonSchemaBarrierRequest1
+func (t CommonSchemaBarrierRequest) AsCommonSchemaBarrierRequest1() (CommonSchemaBarrierRequest1, error) {
+	var body CommonSchemaBarrierRequest1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCommonSchemaBarrierRequest1 overwrites any union data inside the CommonSchemaBarrierRequest as the provided CommonSchemaBarrierRequest1
+func (t *CommonSchemaBarrierRequest) FromCommonSchemaBarrierRequest1(v CommonSchemaBarrierRequest1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCommonSchemaBarrierRequest1 performs a merge with any union data inside the CommonSchemaBarrierRequest, using the provided CommonSchemaBarrierRequest1
+func (t *CommonSchemaBarrierRequest) MergeCommonSchemaBarrierRequest1(v CommonSchemaBarrierRequest1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCommonSchemaBarrierRequest2 returns the union data inside the CommonSchemaBarrierRequest as a CommonSchemaBarrierRequest2
+func (t CommonSchemaBarrierRequest) AsCommonSchemaBarrierRequest2() (CommonSchemaBarrierRequest2, error) {
+	var body CommonSchemaBarrierRequest2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCommonSchemaBarrierRequest2 overwrites any union data inside the CommonSchemaBarrierRequest as the provided CommonSchemaBarrierRequest2
+func (t *CommonSchemaBarrierRequest) FromCommonSchemaBarrierRequest2(v CommonSchemaBarrierRequest2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCommonSchemaBarrierRequest2 performs a merge with any union data inside the CommonSchemaBarrierRequest, using the provided CommonSchemaBarrierRequest2
+func (t *CommonSchemaBarrierRequest) MergeCommonSchemaBarrierRequest2(v CommonSchemaBarrierRequest2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CommonSchemaBarrierRequest) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = json.Unmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	object["barrierId"], err = json.Marshal(t.BarrierId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'barrierId': %w", err)
+	}
+
+	object["deadline"], err = json.Marshal(t.Deadline)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'deadline': %w", err)
+	}
+
+	if t.ExpectedSealHash != nil {
+		object["expectedSealHash"], err = json.Marshal(t.ExpectedSealHash)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'expectedSealHash': %w", err)
+		}
+	}
+
+	object["mode"], err = json.Marshal(t.Mode)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'mode': %w", err)
+	}
+
+	object["operationId"], err = json.Marshal(t.OperationId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'operationId': %w", err)
+	}
+
+	if t.SealProof != nil {
+		object["sealProof"], err = json.Marshal(t.SealProof)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'sealProof': %w", err)
+		}
+	}
+
+	if t.Step != nil {
+		object["step"], err = json.Marshal(t.Step)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'step': %w", err)
+		}
+	}
+	b, err = json.Marshal(object)
+	return b, err
+}
+
+func (t *CommonSchemaBarrierRequest) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["barrierId"]; found {
+		err = json.Unmarshal(raw, &t.BarrierId)
+		if err != nil {
+			return fmt.Errorf("error reading 'barrierId': %w", err)
+		}
+	}
+
+	if raw, found := object["deadline"]; found {
+		err = json.Unmarshal(raw, &t.Deadline)
+		if err != nil {
+			return fmt.Errorf("error reading 'deadline': %w", err)
+		}
+	}
+
+	if raw, found := object["expectedSealHash"]; found {
+		err = json.Unmarshal(raw, &t.ExpectedSealHash)
+		if err != nil {
+			return fmt.Errorf("error reading 'expectedSealHash': %w", err)
+		}
+	}
+
+	if raw, found := object["mode"]; found {
+		err = json.Unmarshal(raw, &t.Mode)
+		if err != nil {
+			return fmt.Errorf("error reading 'mode': %w", err)
+		}
+	}
+
+	if raw, found := object["operationId"]; found {
+		err = json.Unmarshal(raw, &t.OperationId)
+		if err != nil {
+			return fmt.Errorf("error reading 'operationId': %w", err)
+		}
+	}
+
+	if raw, found := object["sealProof"]; found {
+		err = json.Unmarshal(raw, &t.SealProof)
+		if err != nil {
+			return fmt.Errorf("error reading 'sealProof': %w", err)
+		}
+	}
+
+	if raw, found := object["step"]; found {
+		err = json.Unmarshal(raw, &t.Step)
+		if err != nil {
+			return fmt.Errorf("error reading 'step': %w", err)
+		}
+	}
+
+	return err
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// 本域进程存活
@@ -2118,84 +1494,18 @@ type ServerInterface interface {
 	// 停用/恢复/删除子账号
 	// (PUT /v1/accounts/{accountId}/status)
 	SetAccountStatus(w http.ResponseWriter, r *http.Request, accountId Identifier)
-	// 列出全部站点
-	// (GET /v1/admin/sites)
-	ListAllSites(w http.ResponseWriter, r *http.Request, params ListAllSitesParams)
-	// 下架或恢复站点
-	// (PUT /v1/admin/sites/{siteId}/status)
-	SetSiteStatus(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 列出 AI 邀请码
-	// (GET /v1/ai-invites)
-	ListAiInvites(w http.ResponseWriter, r *http.Request)
-	// 生成 AI 邀请码
-	// (POST /v1/ai-invites)
-	CreateAiInvite(w http.ResponseWriter, r *http.Request)
-	// 作废 AI 邀请码
-	// (DELETE /v1/ai-invites/{inviteId})
-	RevokeAiInvite(w http.ResponseWriter, r *http.Request, inviteId Identifier)
-	// 读取登录页选项
-	// (GET /v1/auth/options)
-	ReadAuthOptions(w http.ResponseWriter, r *http.Request)
 	// 按最新账号功能权限授权
 	// (POST /v1/authorizations/check)
 	CheckAuthorization(w http.ResponseWriter, r *http.Request)
+	// 取得可恢复的数据屏障
+	// (POST /v1/barriers)
+	AcquireBarrier(w http.ResponseWriter, r *http.Request)
+	// 释放屏障
+	// (DELETE /v1/barriers/{barrierId})
+	ReleaseBarrier(w http.ResponseWriter, r *http.Request, barrierId Identifier)
 	// portal内部核对CSRF
 	// (POST /v1/csrf:verify)
 	VerifySessionCSRF(w http.ResponseWriter, r *http.Request)
-	// 内容域换取网盘短期访问令牌
-	// (POST /v1/drive-tokens:refresh)
-	RefreshDriveToken(w http.ResponseWriter, r *http.Request)
-	// 按域名解析站点
-	// (GET /v1/hosts/{host})
-	ResolveHost(w http.ResponseWriter, r *http.Request, host string)
-	// 读取自己的平台 AI 权益
-	// (GET /v1/me/ai)
-	ReadMyAi(w http.ResponseWriter, r *http.Request)
-	// 兑换 AI 邀请码
-	// (POST /v1/me/ai:redeem)
-	RedeemAiCode(w http.ResponseWriter, r *http.Request)
-	// 恢复保留期内已删除的站点
-	// (POST /v1/me/deleted-sites/{deletedSiteId}/restore)
-	RestoreSite(w http.ResponseWriter, r *http.Request, deletedSiteId Identifier)
-	// 列出我的登录方式
-	// (GET /v1/me/identities)
-	ListMyIdentities(w http.ResponseWriter, r *http.Request)
-	// 解绑第三方账号
-	// (DELETE /v1/me/identities/{provider})
-	UnlinkIdentity(w http.ResponseWriter, r *http.Request, provider string)
-	// 完成绑定第三方账号
-	// (POST /v1/me/identities/{provider}/link)
-	LinkIdentity(w http.ResponseWriter, r *http.Request, provider string)
-	// 开始绑定第三方账号
-	// (POST /v1/me/identities/{provider}/start)
-	StartIdentityLink(w http.ResponseWriter, r *http.Request, provider string)
-	// 列出我提交到外观市场的外观
-	// (GET /v1/me/theme-submissions)
-	ListMyThemeSubmissions(w http.ResponseWriter, r *http.Request)
-	// 第三方登录回调
-	// (POST /v1/oauth/{provider}:login)
-	OauthLogin(w http.ResponseWriter, r *http.Request, provider Identifier)
-	// 开始第三方登录
-	// (POST /v1/oauth/{provider}:start)
-	OauthStart(w http.ResponseWriter, r *http.Request, provider Identifier)
-	// 读取媒体存储连接信息
-	// (GET /v1/platform/media-storage)
-	ReadMediaStorage(w http.ResponseWriter, r *http.Request)
-	// 读取平台设置
-	// (GET /v1/platform/settings)
-	ReadPlatformSettings(w http.ResponseWriter, r *http.Request)
-	// 更新平台设置
-	// (PUT /v1/platform/settings)
-	UpdatePlatformSettings(w http.ResponseWriter, r *http.Request)
-	// 列出外观市场的提交（待审核在前）
-	// (GET /v1/platform/theme-reviews)
-	ListThemeReviews(w http.ResponseWriter, r *http.Request)
-	// 审核外观提交：通过即上架，驳回需写原因
-	// (PUT /v1/platform/theme-reviews/{themeId}/{version})
-	ReviewTheme(w http.ResponseWriter, r *http.Request, themeId Identifier, version Identifier)
-	// 下载待审核（或任意状态）的外观包，供审核检查
-	// (GET /v1/platform/theme-reviews/{themeId}/{version}/package)
-	ReadThemeSubmissionPackage(w http.ResponseWriter, r *http.Request, themeId Identifier, version Identifier)
 	// 读自身后台偏好
 	// (GET /v1/preferences)
 	ReadPreferences(w http.ResponseWriter, r *http.Request)
@@ -2208,24 +1518,6 @@ type ServerInterface interface {
 	// 首个注册账户原子成为唯一超管
 	// (POST /v1/registration)
 	RegisterFirstSuperadmin(w http.ResponseWriter, r *http.Request)
-	// 列出注册邀请码
-	// (GET /v1/registration-invites)
-	ListRegistrationInvites(w http.ResponseWriter, r *http.Request)
-	// 生成注册邀请码
-	// (POST /v1/registration-invites)
-	CreateRegistrationInvite(w http.ResponseWriter, r *http.Request)
-	// 作废注册邀请码
-	// (DELETE /v1/registration-invites/{inviteId})
-	RevokeRegistrationInvite(w http.ResponseWriter, r *http.Request, inviteId Identifier)
-	// 列出举报
-	// (GET /v1/reports)
-	ListReports(w http.ResponseWriter, r *http.Request)
-	// 访客举报站点
-	// (POST /v1/reports)
-	SubmitReport(w http.ResponseWriter, r *http.Request)
-	// 处理举报
-	// (POST /v1/reports/{reportId}:resolve)
-	ResolveReport(w http.ResponseWriter, r *http.Request, reportId Identifier)
 	// 读取当前账户
 	// (GET /v1/self)
 	ReadSelf(w http.ResponseWriter, r *http.Request)
@@ -2244,111 +1536,18 @@ type ServerInterface interface {
 	// 内部透明轮换session
 	// (POST /v1/sessions:refresh)
 	RefreshSession(w http.ResponseWriter, r *http.Request)
-	// 列出我的站点
-	// (GET /v1/sites)
-	ListMySites(w http.ResponseWriter, r *http.Request)
-	// 创建站点
-	// (POST /v1/sites)
-	CreateSite(w http.ResponseWriter, r *http.Request)
-	// 删除站点
-	// (DELETE /v1/sites/{siteId})
-	DeleteSite(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 读取站点
-	// (GET /v1/sites/{siteId})
-	ReadSite(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 修改站点
-	// (PATCH /v1/sites/{siteId})
-	UpdateSite(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 读取站点 AI 策略
-	// (GET /v1/sites/{siteId}/ai-policy)
-	ReadSiteAiPolicy(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 列出站点域名
-	// (GET /v1/sites/{siteId}/domains)
-	ListSiteDomains(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 绑定自定义域名
-	// (POST /v1/sites/{siteId}/domains)
-	AddSiteDomain(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 解绑域名
-	// (DELETE /v1/sites/{siteId}/domains/{host})
-	RemoveSiteDomain(w http.ResponseWriter, r *http.Request, siteId string, host string)
-	// 设为主域名
-	// (POST /v1/sites/{siteId}/domains/{host}:primary)
-	SetPrimaryDomain(w http.ResponseWriter, r *http.Request, siteId string, host string)
-	// 验证域名所有权
-	// (POST /v1/sites/{siteId}/domains/{host}:verify)
-	VerifySiteDomain(w http.ResponseWriter, r *http.Request, siteId string, host string)
-	// 完成网盘授权
-	// (POST /v1/sites/{siteId}/drive-auth/complete)
-	CompleteDriveAuth(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 为备份目标发起网盘授权
-	// (POST /v1/sites/{siteId}/drive-auth/start)
-	StartDriveAuth(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 列出站点成员
-	// (GET /v1/sites/{siteId}/members)
-	ListSiteMembers(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 添加站点成员
-	// (POST /v1/sites/{siteId}/members)
-	AddSiteMember(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 移除站点成员
-	// (DELETE /v1/sites/{siteId}/members/{userId})
-	RemoveSiteMember(w http.ResponseWriter, r *http.Request, siteId Identifier, userId Identifier)
-	// 修改成员角色
-	// (PUT /v1/sites/{siteId}/members/{userId})
-	UpdateSiteMember(w http.ResponseWriter, r *http.Request, siteId Identifier, userId Identifier)
-	// 取得进入私有站点的一次性码
-	// (POST /v1/sites/{siteId}/private-access)
-	IssuePrivateAccess(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 站点域名入口兑换私有访问
-	// (POST /v1/sites/{siteId}/private-access:redeem)
-	RedeemPrivateAccess(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 设置私有站点访问密码
-	// (PUT /v1/sites/{siteId}/private-password)
-	SetSitePassword(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 列出私有站点分享链接
-	// (GET /v1/sites/{siteId}/share-links)
-	ListShareLinks(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 新建私有站点分享链接
-	// (POST /v1/sites/{siteId}/share-links)
-	CreateShareLink(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 作废分享链接
-	// (DELETE /v1/sites/{siteId}/share-links/{linkId})
-	RevokeShareLink(w http.ResponseWriter, r *http.Request, siteId Identifier, linkId Identifier)
-	// 读取站点所有者的存储上限
-	// (GET /v1/sites/{siteId}/storage-policy)
-	ReadSiteStoragePolicy(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 记录站点当天访客提问已达上限
-	// (POST /v1/sites/{siteId}/visitor-qa-cap)
-	NoteVisitorQaCap(w http.ResponseWriter, r *http.Request, siteId Identifier)
-	// 列出外观市场里上架的外观
-	// (GET /v1/theme-market)
-	ListThemeMarket(w http.ResponseWriter, r *http.Request)
-	// 把外观包（zip）提交到外观市场，等平台管理员审核
-	// (POST /v1/theme-market)
-	SubmitTheme(w http.ResponseWriter, r *http.Request, params SubmitThemeParams)
-	// 撤回或下架市场里的一个外观版本（提交者本人或平台管理员）
-	// (DELETE /v1/theme-market/{themeId}/{version})
-	WithdrawTheme(w http.ResponseWriter, r *http.Request, themeId Identifier, version Identifier)
-	// 下载市场里已上架的外观包
-	// (GET /v1/theme-market/{themeId}/{version}/package)
-	ReadMarketThemePackage(w http.ResponseWriter, r *http.Request, themeId Identifier, version Identifier)
-	// 读取市场里已上架外观的预览图
-	// (GET /v1/theme-market/{themeId}/{version}/preview)
-	ReadMarketThemePreview(w http.ResponseWriter, r *http.Request, themeId Identifier, version Identifier)
-	// 域名是否可以签发证书
-	// (GET /v1/tls/hosts/{host})
-	AllowTlsHost(w http.ResponseWriter, r *http.Request, host Identifier)
-	// 列出用户
-	// (GET /v1/users)
-	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
-	// 重置用户口令
-	// (PUT /v1/users/{userId}/password)
-	ResetUserPassword(w http.ResponseWriter, r *http.Request, userId Identifier)
-	// 停用或恢复用户
-	// (PUT /v1/users/{userId}/status)
-	SetUserStatus(w http.ResponseWriter, r *http.Request, userId Identifier)
-	// 邮箱注册并登录
-	// (POST /v1/users:register)
-	RegisterUser(w http.ResponseWriter, r *http.Request)
+	// 受控读取已完成域快照归档
+	// (GET /v1/snapshots/{snapshotId}/archive)
+	ReadSnapshotArchive(w http.ResponseWriter, r *http.Request, snapshotId Identifier, params ReadSnapshotArchiveParams)
+	// 删除恢复暂存或换出的旧数据目录
+	// (POST /v1/snapshots:discard)
+	DiscardSnapshot(w http.ResponseWriter, r *http.Request)
+	// 导出屏障水位的一致快照
+	// (POST /v1/snapshots:export)
+	ExportSnapshot(w http.ResponseWriter, r *http.Request)
+	// 暂存本域恢复归档，不改active目录
+	// (POST /v1/snapshots:stage)
+	StageSnapshot(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -2552,173 +1751,6 @@ func (siw *ServerInterfaceWrapper) SetAccountStatus(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
-// ListAllSites operation middleware
-func (siw *ServerInterfaceWrapper) ListAllSites(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListAllSitesParams
-
-	// ------------- Optional query parameter "limit" -------------
-
-	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
-		return
-	}
-
-	// ------------- Optional query parameter "cursor" -------------
-
-	err = runtime.BindQueryParameter("form", true, false, "cursor", r.URL.Query(), &params.Cursor)
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListAllSites(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetSiteStatus operation middleware
-func (siw *ServerInterfaceWrapper) SetSiteStatus(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetSiteStatus(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListAiInvites operation middleware
-func (siw *ServerInterfaceWrapper) ListAiInvites(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListAiInvites(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateAiInvite operation middleware
-func (siw *ServerInterfaceWrapper) CreateAiInvite(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateAiInvite(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RevokeAiInvite operation middleware
-func (siw *ServerInterfaceWrapper) RevokeAiInvite(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "inviteId" -------------
-	var inviteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "inviteId", r.PathValue("inviteId"), &inviteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "inviteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeAiInvite(w, r, inviteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReadAuthOptions operation middleware
-func (siw *ServerInterfaceWrapper) ReadAuthOptions(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadAuthOptions(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // CheckAuthorization operation middleware
 func (siw *ServerInterfaceWrapper) CheckAuthorization(w http.ResponseWriter, r *http.Request) {
 
@@ -2739,6 +1771,57 @@ func (siw *ServerInterfaceWrapper) CheckAuthorization(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// AcquireBarrier operation middleware
+func (siw *ServerInterfaceWrapper) AcquireBarrier(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcquireBarrier(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReleaseBarrier operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseBarrier(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "barrierId" -------------
+	var barrierId Identifier
+
+	err = runtime.BindStyledParameterWithOptions("simple", "barrierId", r.PathValue("barrierId"), &barrierId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "barrierId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReleaseBarrier(w, r, barrierId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // VerifySessionCSRF operation middleware
 func (siw *ServerInterfaceWrapper) VerifySessionCSRF(w http.ResponseWriter, r *http.Request) {
 
@@ -2750,497 +1833,6 @@ func (siw *ServerInterfaceWrapper) VerifySessionCSRF(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.VerifySessionCSRF(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RefreshDriveToken operation middleware
-func (siw *ServerInterfaceWrapper) RefreshDriveToken(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RefreshDriveToken(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ResolveHost operation middleware
-func (siw *ServerInterfaceWrapper) ResolveHost(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "host" -------------
-	var host string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "host", r.PathValue("host"), &host, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "host", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ResolveHost(w, r, host)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReadMyAi operation middleware
-func (siw *ServerInterfaceWrapper) ReadMyAi(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadMyAi(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RedeemAiCode operation middleware
-func (siw *ServerInterfaceWrapper) RedeemAiCode(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RedeemAiCode(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RestoreSite operation middleware
-func (siw *ServerInterfaceWrapper) RestoreSite(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "deletedSiteId" -------------
-	var deletedSiteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "deletedSiteId", r.PathValue("deletedSiteId"), &deletedSiteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "deletedSiteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RestoreSite(w, r, deletedSiteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListMyIdentities operation middleware
-func (siw *ServerInterfaceWrapper) ListMyIdentities(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListMyIdentities(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// UnlinkIdentity operation middleware
-func (siw *ServerInterfaceWrapper) UnlinkIdentity(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "provider" -------------
-	var provider string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "provider", r.PathValue("provider"), &provider, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UnlinkIdentity(w, r, provider)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// LinkIdentity operation middleware
-func (siw *ServerInterfaceWrapper) LinkIdentity(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "provider" -------------
-	var provider string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "provider", r.PathValue("provider"), &provider, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.LinkIdentity(w, r, provider)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// StartIdentityLink operation middleware
-func (siw *ServerInterfaceWrapper) StartIdentityLink(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "provider" -------------
-	var provider string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "provider", r.PathValue("provider"), &provider, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StartIdentityLink(w, r, provider)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListMyThemeSubmissions operation middleware
-func (siw *ServerInterfaceWrapper) ListMyThemeSubmissions(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListMyThemeSubmissions(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// OauthLogin operation middleware
-func (siw *ServerInterfaceWrapper) OauthLogin(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "provider" -------------
-	var provider Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "provider", r.PathValue("provider"), &provider, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.OauthLogin(w, r, provider)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// OauthStart operation middleware
-func (siw *ServerInterfaceWrapper) OauthStart(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "provider" -------------
-	var provider Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "provider", r.PathValue("provider"), &provider, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.OauthStart(w, r, provider)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReadMediaStorage operation middleware
-func (siw *ServerInterfaceWrapper) ReadMediaStorage(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadMediaStorage(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReadPlatformSettings operation middleware
-func (siw *ServerInterfaceWrapper) ReadPlatformSettings(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadPlatformSettings(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// UpdatePlatformSettings operation middleware
-func (siw *ServerInterfaceWrapper) UpdatePlatformSettings(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdatePlatformSettings(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListThemeReviews operation middleware
-func (siw *ServerInterfaceWrapper) ListThemeReviews(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListThemeReviews(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReviewTheme operation middleware
-func (siw *ServerInterfaceWrapper) ReviewTheme(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "themeId" -------------
-	var themeId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "themeId", r.PathValue("themeId"), &themeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "themeId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "version" -------------
-	var version Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReviewTheme(w, r, themeId, version)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReadThemeSubmissionPackage operation middleware
-func (siw *ServerInterfaceWrapper) ReadThemeSubmissionPackage(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "themeId" -------------
-	var themeId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "themeId", r.PathValue("themeId"), &themeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "themeId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "version" -------------
-	var version Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadThemeSubmissionPackage(w, r, themeId, version)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3313,152 +1905,6 @@ func (siw *ServerInterfaceWrapper) RegisterFirstSuperadmin(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RegisterFirstSuperadmin(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListRegistrationInvites operation middleware
-func (siw *ServerInterfaceWrapper) ListRegistrationInvites(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListRegistrationInvites(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateRegistrationInvite operation middleware
-func (siw *ServerInterfaceWrapper) CreateRegistrationInvite(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateRegistrationInvite(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RevokeRegistrationInvite operation middleware
-func (siw *ServerInterfaceWrapper) RevokeRegistrationInvite(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "inviteId" -------------
-	var inviteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "inviteId", r.PathValue("inviteId"), &inviteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "inviteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeRegistrationInvite(w, r, inviteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListReports operation middleware
-func (siw *ServerInterfaceWrapper) ListReports(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListReports(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SubmitReport operation middleware
-func (siw *ServerInterfaceWrapper) SubmitReport(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SubmitReport(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ResolveReport operation middleware
-func (siw *ServerInterfaceWrapper) ResolveReport(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "reportId" -------------
-	var reportId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "reportId", r.PathValue("reportId"), &reportId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "reportId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ResolveReport(w, r, reportId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3616,912 +2062,55 @@ func (siw *ServerInterfaceWrapper) RefreshSession(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
-// ListMySites operation middleware
-func (siw *ServerInterfaceWrapper) ListMySites(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListMySites(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateSite operation middleware
-func (siw *ServerInterfaceWrapper) CreateSite(w http.ResponseWriter, r *http.Request) {
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateSite(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeleteSite operation middleware
-func (siw *ServerInterfaceWrapper) DeleteSite(w http.ResponseWriter, r *http.Request) {
+// ReadSnapshotArchive operation middleware
+func (siw *ServerInterfaceWrapper) ReadSnapshotArchive(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
+	// ------------- Path parameter "snapshotId" -------------
+	var snapshotId Identifier
 
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "snapshotId", r.PathValue("snapshotId"), &snapshotId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "snapshotId", Err: err})
 		return
 	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteSite(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReadSite operation middleware
-func (siw *ServerInterfaceWrapper) ReadSite(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadSite(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// UpdateSite operation middleware
-func (siw *ServerInterfaceWrapper) UpdateSite(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateSite(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReadSiteAiPolicy operation middleware
-func (siw *ServerInterfaceWrapper) ReadSiteAiPolicy(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadSiteAiPolicy(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListSiteDomains operation middleware
-func (siw *ServerInterfaceWrapper) ListSiteDomains(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSiteDomains(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AddSiteDomain operation middleware
-func (siw *ServerInterfaceWrapper) AddSiteDomain(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AddSiteDomain(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RemoveSiteDomain operation middleware
-func (siw *ServerInterfaceWrapper) RemoveSiteDomain(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "host" -------------
-	var host string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "host", r.PathValue("host"), &host, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "host", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RemoveSiteDomain(w, r, siteId, host)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetPrimaryDomain operation middleware
-func (siw *ServerInterfaceWrapper) SetPrimaryDomain(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "host" -------------
-	var host string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "host", r.PathValue("host"), &host, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "host", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetPrimaryDomain(w, r, siteId, host)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// VerifySiteDomain operation middleware
-func (siw *ServerInterfaceWrapper) VerifySiteDomain(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "host" -------------
-	var host string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "host", r.PathValue("host"), &host, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "host", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.VerifySiteDomain(w, r, siteId, host)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CompleteDriveAuth operation middleware
-func (siw *ServerInterfaceWrapper) CompleteDriveAuth(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CompleteDriveAuth(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// StartDriveAuth operation middleware
-func (siw *ServerInterfaceWrapper) StartDriveAuth(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StartDriveAuth(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListSiteMembers operation middleware
-func (siw *ServerInterfaceWrapper) ListSiteMembers(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSiteMembers(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AddSiteMember operation middleware
-func (siw *ServerInterfaceWrapper) AddSiteMember(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AddSiteMember(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RemoveSiteMember operation middleware
-func (siw *ServerInterfaceWrapper) RemoveSiteMember(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "userId" -------------
-	var userId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "userId", r.PathValue("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RemoveSiteMember(w, r, siteId, userId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// UpdateSiteMember operation middleware
-func (siw *ServerInterfaceWrapper) UpdateSiteMember(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "userId" -------------
-	var userId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "userId", r.PathValue("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateSiteMember(w, r, siteId, userId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// IssuePrivateAccess operation middleware
-func (siw *ServerInterfaceWrapper) IssuePrivateAccess(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IssuePrivateAccess(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RedeemPrivateAccess operation middleware
-func (siw *ServerInterfaceWrapper) RedeemPrivateAccess(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RedeemPrivateAccess(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetSitePassword operation middleware
-func (siw *ServerInterfaceWrapper) SetSitePassword(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetSitePassword(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListShareLinks operation middleware
-func (siw *ServerInterfaceWrapper) ListShareLinks(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListShareLinks(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateShareLink operation middleware
-func (siw *ServerInterfaceWrapper) CreateShareLink(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateShareLink(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RevokeShareLink operation middleware
-func (siw *ServerInterfaceWrapper) RevokeShareLink(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "linkId" -------------
-	var linkId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "linkId", r.PathValue("linkId"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "linkId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeShareLink(w, r, siteId, linkId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReadSiteStoragePolicy operation middleware
-func (siw *ServerInterfaceWrapper) ReadSiteStoragePolicy(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadSiteStoragePolicy(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// NoteVisitorQaCap operation middleware
-func (siw *ServerInterfaceWrapper) NoteVisitorQaCap(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "siteId" -------------
-	var siteId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "siteId", r.PathValue("siteId"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "siteId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.NoteVisitorQaCap(w, r, siteId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListThemeMarket operation middleware
-func (siw *ServerInterfaceWrapper) ListThemeMarket(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListThemeMarket(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SubmitTheme operation middleware
-func (siw *ServerInterfaceWrapper) SubmitTheme(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params SubmitThemeParams
+	var params ReadSnapshotArchiveParams
 
-	headers := r.Header
+	// ------------- Required query parameter "sha256" -------------
 
-	// ------------- Required header parameter "Content-Length" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Content-Length")]; found {
-		var ContentLength int
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Content-Length", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "Content-Length", valueList[0], &ContentLength, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Content-Length", Err: err})
-			return
-		}
-
-		params.ContentLength = ContentLength
+	if paramValue := r.URL.Query().Get("sha256"); paramValue != "" {
 
 	} else {
-		err := fmt.Errorf("Header parameter Content-Length is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Content-Length", Err: err})
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sha256"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "sha256", r.URL.Query(), &params.Sha256)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sha256", Err: err})
+		return
+	}
+
+	// ------------- Required query parameter "byteSize" -------------
+
+	if paramValue := r.URL.Query().Get("byteSize"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "byteSize"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "byteSize", r.URL.Query(), &params.ByteSize)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "byteSize", Err: err})
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SubmitTheme(w, r, params)
+		siw.Handler.ReadSnapshotArchive(w, r, snapshotId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4531,129 +2120,8 @@ func (siw *ServerInterfaceWrapper) SubmitTheme(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
-// WithdrawTheme operation middleware
-func (siw *ServerInterfaceWrapper) WithdrawTheme(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "themeId" -------------
-	var themeId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "themeId", r.PathValue("themeId"), &themeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "themeId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "version" -------------
-	var version Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.WithdrawTheme(w, r, themeId, version)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReadMarketThemePackage operation middleware
-func (siw *ServerInterfaceWrapper) ReadMarketThemePackage(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "themeId" -------------
-	var themeId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "themeId", r.PathValue("themeId"), &themeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "themeId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "version" -------------
-	var version Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadMarketThemePackage(w, r, themeId, version)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReadMarketThemePreview operation middleware
-func (siw *ServerInterfaceWrapper) ReadMarketThemePreview(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "themeId" -------------
-	var themeId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "themeId", r.PathValue("themeId"), &themeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "themeId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "version" -------------
-	var version Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadMarketThemePreview(w, r, themeId, version)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AllowTlsHost operation middleware
-func (siw *ServerInterfaceWrapper) AllowTlsHost(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "host" -------------
-	var host Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "host", r.PathValue("host"), &host, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "host", Err: err})
-		return
-	}
+// DiscardSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) DiscardSnapshot(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
@@ -4662,7 +2130,7 @@ func (siw *ServerInterfaceWrapper) AllowTlsHost(w http.ResponseWriter, r *http.R
 	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AllowTlsHost(w, r, host)
+		siw.Handler.DiscardSnapshot(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4672,40 +2140,17 @@ func (siw *ServerInterfaceWrapper) AllowTlsHost(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// ListUsers operation middleware
-func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
-
-	var err error
+// ExportSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) ExportSnapshot(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
 
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
 	r = r.WithContext(ctx)
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListUsersParams
-
-	// ------------- Optional query parameter "limit" -------------
-
-	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
-		return
-	}
-
-	// ------------- Optional query parameter "cursor" -------------
-
-	err = runtime.BindQueryParameter("form", true, false, "cursor", r.URL.Query(), &params.Cursor)
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListUsers(w, r, params)
+		siw.Handler.ExportSnapshot(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4715,77 +2160,17 @@ func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
-// ResetUserPassword operation middleware
-func (siw *ServerInterfaceWrapper) ResetUserPassword(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "userId" -------------
-	var userId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "userId", r.PathValue("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
-		return
-	}
+// StageSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) StageSnapshot(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
 
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
 	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ResetUserPassword(w, r, userId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetUserStatus operation middleware
-func (siw *ServerInterfaceWrapper) SetUserStatus(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "userId" -------------
-	var userId Identifier
-
-	err = runtime.BindStyledParameterWithOptions("simple", "userId", r.PathValue("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetUserStatus(w, r, userId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RegisterUser operation middleware
-func (siw *ServerInterfaceWrapper) RegisterUser(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RegisterUser(w, r)
+		siw.Handler.StageSnapshot(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4922,83 +2307,24 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("POST "+options.BaseURL+"/v1/accounts/{accountId}/password:reset", wrapper.ResetAccountPassword)
 	m.HandleFunc("PUT "+options.BaseURL+"/v1/accounts/{accountId}/permissions", wrapper.SetAccountPermissions)
 	m.HandleFunc("PUT "+options.BaseURL+"/v1/accounts/{accountId}/status", wrapper.SetAccountStatus)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/admin/sites", wrapper.ListAllSites)
-	m.HandleFunc("PUT "+options.BaseURL+"/v1/admin/sites/{siteId}/status", wrapper.SetSiteStatus)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/ai-invites", wrapper.ListAiInvites)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/ai-invites", wrapper.CreateAiInvite)
-	m.HandleFunc("DELETE "+options.BaseURL+"/v1/ai-invites/{inviteId}", wrapper.RevokeAiInvite)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/auth/options", wrapper.ReadAuthOptions)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/authorizations/check", wrapper.CheckAuthorization)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/barriers", wrapper.AcquireBarrier)
+	m.HandleFunc("DELETE "+options.BaseURL+"/v1/barriers/{barrierId}", wrapper.ReleaseBarrier)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/csrf:verify", wrapper.VerifySessionCSRF)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/drive-tokens:refresh", wrapper.RefreshDriveToken)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/hosts/{host}", wrapper.ResolveHost)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/me/ai", wrapper.ReadMyAi)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/me/ai:redeem", wrapper.RedeemAiCode)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/me/deleted-sites/{deletedSiteId}/restore", wrapper.RestoreSite)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/me/identities", wrapper.ListMyIdentities)
-	m.HandleFunc("DELETE "+options.BaseURL+"/v1/me/identities/{provider}", wrapper.UnlinkIdentity)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/me/identities/{provider}/link", wrapper.LinkIdentity)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/me/identities/{provider}/start", wrapper.StartIdentityLink)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/me/theme-submissions", wrapper.ListMyThemeSubmissions)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/oauth/{provider}:login", wrapper.OauthLogin)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/oauth/{provider}:start", wrapper.OauthStart)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/platform/media-storage", wrapper.ReadMediaStorage)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/platform/settings", wrapper.ReadPlatformSettings)
-	m.HandleFunc("PUT "+options.BaseURL+"/v1/platform/settings", wrapper.UpdatePlatformSettings)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/platform/theme-reviews", wrapper.ListThemeReviews)
-	m.HandleFunc("PUT "+options.BaseURL+"/v1/platform/theme-reviews/{themeId}/{version}", wrapper.ReviewTheme)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/platform/theme-reviews/{themeId}/{version}/package", wrapper.ReadThemeSubmissionPackage)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/preferences", wrapper.ReadPreferences)
 	m.HandleFunc("PUT "+options.BaseURL+"/v1/preferences", wrapper.UpdatePreferences)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/registration", wrapper.ReadRegistrationState)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/registration", wrapper.RegisterFirstSuperadmin)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/registration-invites", wrapper.ListRegistrationInvites)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/registration-invites", wrapper.CreateRegistrationInvite)
-	m.HandleFunc("DELETE "+options.BaseURL+"/v1/registration-invites/{inviteId}", wrapper.RevokeRegistrationInvite)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/reports", wrapper.ListReports)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/reports", wrapper.SubmitReport)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/reports/{reportId}:resolve", wrapper.ResolveReport)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/self", wrapper.ReadSelf)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/self/password:change", wrapper.ChangePassword)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/sessions", wrapper.ReadSessions)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/sessions", wrapper.CreateSession)
 	m.HandleFunc("DELETE "+options.BaseURL+"/v1/sessions/{sessionId}", wrapper.RevokeSession)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/sessions:refresh", wrapper.RefreshSession)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/sites", wrapper.ListMySites)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites", wrapper.CreateSite)
-	m.HandleFunc("DELETE "+options.BaseURL+"/v1/sites/{siteId}", wrapper.DeleteSite)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/sites/{siteId}", wrapper.ReadSite)
-	m.HandleFunc("PATCH "+options.BaseURL+"/v1/sites/{siteId}", wrapper.UpdateSite)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/sites/{siteId}/ai-policy", wrapper.ReadSiteAiPolicy)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/sites/{siteId}/domains", wrapper.ListSiteDomains)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites/{siteId}/domains", wrapper.AddSiteDomain)
-	m.HandleFunc("DELETE "+options.BaseURL+"/v1/sites/{siteId}/domains/{host}", wrapper.RemoveSiteDomain)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites/{siteId}/domains/{host}:primary", wrapper.SetPrimaryDomain)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites/{siteId}/domains/{host}:verify", wrapper.VerifySiteDomain)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites/{siteId}/drive-auth/complete", wrapper.CompleteDriveAuth)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites/{siteId}/drive-auth/start", wrapper.StartDriveAuth)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/sites/{siteId}/members", wrapper.ListSiteMembers)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites/{siteId}/members", wrapper.AddSiteMember)
-	m.HandleFunc("DELETE "+options.BaseURL+"/v1/sites/{siteId}/members/{userId}", wrapper.RemoveSiteMember)
-	m.HandleFunc("PUT "+options.BaseURL+"/v1/sites/{siteId}/members/{userId}", wrapper.UpdateSiteMember)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites/{siteId}/private-access", wrapper.IssuePrivateAccess)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites/{siteId}/private-access:redeem", wrapper.RedeemPrivateAccess)
-	m.HandleFunc("PUT "+options.BaseURL+"/v1/sites/{siteId}/private-password", wrapper.SetSitePassword)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/sites/{siteId}/share-links", wrapper.ListShareLinks)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites/{siteId}/share-links", wrapper.CreateShareLink)
-	m.HandleFunc("DELETE "+options.BaseURL+"/v1/sites/{siteId}/share-links/{linkId}", wrapper.RevokeShareLink)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/sites/{siteId}/storage-policy", wrapper.ReadSiteStoragePolicy)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/sites/{siteId}/visitor-qa-cap", wrapper.NoteVisitorQaCap)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/theme-market", wrapper.ListThemeMarket)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/theme-market", wrapper.SubmitTheme)
-	m.HandleFunc("DELETE "+options.BaseURL+"/v1/theme-market/{themeId}/{version}", wrapper.WithdrawTheme)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/theme-market/{themeId}/{version}/package", wrapper.ReadMarketThemePackage)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/theme-market/{themeId}/{version}/preview", wrapper.ReadMarketThemePreview)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/tls/hosts/{host}", wrapper.AllowTlsHost)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/users", wrapper.ListUsers)
-	m.HandleFunc("PUT "+options.BaseURL+"/v1/users/{userId}/password", wrapper.ResetUserPassword)
-	m.HandleFunc("PUT "+options.BaseURL+"/v1/users/{userId}/status", wrapper.SetUserStatus)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/users:register", wrapper.RegisterUser)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/snapshots/{snapshotId}/archive", wrapper.ReadSnapshotArchive)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/snapshots:discard", wrapper.DiscardSnapshot)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/snapshots:export", wrapper.ExportSnapshot)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/snapshots:stage", wrapper.StageSnapshot)
 
 	return m
 }
@@ -5447,485 +2773,6 @@ func (response SetAccountStatus503ApplicationProblemPlusJSONResponse) VisitSetAc
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ListAllSitesRequestObject struct {
-	Params ListAllSitesParams
-}
-
-type ListAllSitesResponseObject interface {
-	VisitListAllSitesResponse(w http.ResponseWriter) error
-}
-
-type ListAllSites200JSONResponse ListAllSitesResult
-
-func (response ListAllSites200JSONResponse) VisitListAllSitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAllSites400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAllSites400ApplicationProblemPlusJSONResponse) VisitListAllSitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAllSites401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAllSites401ApplicationProblemPlusJSONResponse) VisitListAllSitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAllSites403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAllSites403ApplicationProblemPlusJSONResponse) VisitListAllSitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAllSites404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAllSites404ApplicationProblemPlusJSONResponse) VisitListAllSitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAllSites409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAllSites409ApplicationProblemPlusJSONResponse) VisitListAllSitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAllSites429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAllSites429ApplicationProblemPlusJSONResponse) VisitListAllSitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAllSites503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAllSites503ApplicationProblemPlusJSONResponse) VisitListAllSitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSiteStatusRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	Body   *SetSiteStatusJSONRequestBody
-}
-
-type SetSiteStatusResponseObject interface {
-	VisitSetSiteStatusResponse(w http.ResponseWriter) error
-}
-
-type SetSiteStatus200JSONResponse AdminSiteResult
-
-func (response SetSiteStatus200JSONResponse) VisitSetSiteStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSiteStatus400ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSiteStatus400ApplicationProblemPlusJSONResponse) VisitSetSiteStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSiteStatus401ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSiteStatus401ApplicationProblemPlusJSONResponse) VisitSetSiteStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSiteStatus403ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSiteStatus403ApplicationProblemPlusJSONResponse) VisitSetSiteStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSiteStatus404ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSiteStatus404ApplicationProblemPlusJSONResponse) VisitSetSiteStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSiteStatus409ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSiteStatus409ApplicationProblemPlusJSONResponse) VisitSetSiteStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSiteStatus429ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSiteStatus429ApplicationProblemPlusJSONResponse) VisitSetSiteStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSiteStatus503ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSiteStatus503ApplicationProblemPlusJSONResponse) VisitSetSiteStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAiInvitesRequestObject struct {
-}
-
-type ListAiInvitesResponseObject interface {
-	VisitListAiInvitesResponse(w http.ResponseWriter) error
-}
-
-type ListAiInvites200JSONResponse ListAiInvitesResult
-
-func (response ListAiInvites200JSONResponse) VisitListAiInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAiInvites400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAiInvites400ApplicationProblemPlusJSONResponse) VisitListAiInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAiInvites401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAiInvites401ApplicationProblemPlusJSONResponse) VisitListAiInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAiInvites403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAiInvites403ApplicationProblemPlusJSONResponse) VisitListAiInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAiInvites404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAiInvites404ApplicationProblemPlusJSONResponse) VisitListAiInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAiInvites409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAiInvites409ApplicationProblemPlusJSONResponse) VisitListAiInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAiInvites429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAiInvites429ApplicationProblemPlusJSONResponse) VisitListAiInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListAiInvites503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListAiInvites503ApplicationProblemPlusJSONResponse) VisitListAiInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateAiInviteRequestObject struct {
-	Body *CreateAiInviteJSONRequestBody
-}
-
-type CreateAiInviteResponseObject interface {
-	VisitCreateAiInviteResponse(w http.ResponseWriter) error
-}
-
-type CreateAiInvite200JSONResponse CreateAiInviteResult
-
-func (response CreateAiInvite200JSONResponse) VisitCreateAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateAiInvite400ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateAiInvite400ApplicationProblemPlusJSONResponse) VisitCreateAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateAiInvite401ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateAiInvite401ApplicationProblemPlusJSONResponse) VisitCreateAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateAiInvite403ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateAiInvite403ApplicationProblemPlusJSONResponse) VisitCreateAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateAiInvite404ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateAiInvite404ApplicationProblemPlusJSONResponse) VisitCreateAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateAiInvite409ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateAiInvite409ApplicationProblemPlusJSONResponse) VisitCreateAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateAiInvite429ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateAiInvite429ApplicationProblemPlusJSONResponse) VisitCreateAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateAiInvite503ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateAiInvite503ApplicationProblemPlusJSONResponse) VisitCreateAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeAiInviteRequestObject struct {
-	InviteId Identifier `json:"inviteId"`
-}
-
-type RevokeAiInviteResponseObject interface {
-	VisitRevokeAiInviteResponse(w http.ResponseWriter) error
-}
-
-type RevokeAiInvite200JSONResponse AiInviteResult
-
-func (response RevokeAiInvite200JSONResponse) VisitRevokeAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeAiInvite400ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeAiInvite400ApplicationProblemPlusJSONResponse) VisitRevokeAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeAiInvite401ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeAiInvite401ApplicationProblemPlusJSONResponse) VisitRevokeAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeAiInvite403ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeAiInvite403ApplicationProblemPlusJSONResponse) VisitRevokeAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeAiInvite404ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeAiInvite404ApplicationProblemPlusJSONResponse) VisitRevokeAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeAiInvite409ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeAiInvite409ApplicationProblemPlusJSONResponse) VisitRevokeAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeAiInvite429ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeAiInvite429ApplicationProblemPlusJSONResponse) VisitRevokeAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeAiInvite503ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeAiInvite503ApplicationProblemPlusJSONResponse) VisitRevokeAiInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadAuthOptionsRequestObject struct {
-}
-
-type ReadAuthOptionsResponseObject interface {
-	VisitReadAuthOptionsResponse(w http.ResponseWriter) error
-}
-
-type ReadAuthOptions200JSONResponse ReadAuthOptionsResult
-
-func (response ReadAuthOptions200JSONResponse) VisitReadAuthOptionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadAuthOptions400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadAuthOptions400ApplicationProblemPlusJSONResponse) VisitReadAuthOptionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadAuthOptions401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadAuthOptions401ApplicationProblemPlusJSONResponse) VisitReadAuthOptionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadAuthOptions403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadAuthOptions403ApplicationProblemPlusJSONResponse) VisitReadAuthOptionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadAuthOptions404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadAuthOptions404ApplicationProblemPlusJSONResponse) VisitReadAuthOptionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadAuthOptions409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadAuthOptions409ApplicationProblemPlusJSONResponse) VisitReadAuthOptionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadAuthOptions429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadAuthOptions429ApplicationProblemPlusJSONResponse) VisitReadAuthOptionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadAuthOptions503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadAuthOptions503ApplicationProblemPlusJSONResponse) VisitReadAuthOptionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
 type CheckAuthorizationRequestObject struct {
 	Body *CheckAuthorizationJSONRequestBody
 }
@@ -5979,6 +2826,104 @@ func (response CheckAuthorization503ApplicationProblemPlusJSONResponse) VisitChe
 	return json.NewEncoder(w).Encode(response)
 }
 
+type AcquireBarrierRequestObject struct {
+	Body *AcquireBarrierJSONRequestBody
+}
+
+type AcquireBarrierResponseObject interface {
+	VisitAcquireBarrierResponse(w http.ResponseWriter) error
+}
+
+type AcquireBarrier200JSONResponse BarrierStatus
+
+func (response AcquireBarrier200JSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier403ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier403ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier409ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier409ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier422ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier422ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier503ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier503ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier504ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier504ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(504)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReleaseBarrierRequestObject struct {
+	BarrierId Identifier `json:"barrierId"`
+	Body      *ReleaseBarrierJSONRequestBody
+}
+
+type ReleaseBarrierResponseObject interface {
+	VisitReleaseBarrierResponse(w http.ResponseWriter) error
+}
+
+type ReleaseBarrier200JSONResponse ReleaseBarrierResult
+
+func (response ReleaseBarrier200JSONResponse) VisitReleaseBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReleaseBarrier403ApplicationProblemPlusJSONResponse Problem
+
+func (response ReleaseBarrier403ApplicationProblemPlusJSONResponse) VisitReleaseBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReleaseBarrier409ApplicationProblemPlusJSONResponse Problem
+
+func (response ReleaseBarrier409ApplicationProblemPlusJSONResponse) VisitReleaseBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type VerifySessionCSRFRequestObject struct {
 	Body *VerifySessionCSRFJSONRequestBody
 }
@@ -6026,1457 +2971,6 @@ func (response VerifySessionCSRF422ApplicationProblemPlusJSONResponse) VisitVeri
 type VerifySessionCSRF503ApplicationProblemPlusJSONResponse Problem
 
 func (response VerifySessionCSRF503ApplicationProblemPlusJSONResponse) VisitVerifySessionCSRFResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RefreshDriveTokenRequestObject struct {
-	Body *RefreshDriveTokenJSONRequestBody
-}
-
-type RefreshDriveTokenResponseObject interface {
-	VisitRefreshDriveTokenResponse(w http.ResponseWriter) error
-}
-
-type RefreshDriveToken200JSONResponse RefreshDriveTokenResult
-
-func (response RefreshDriveToken200JSONResponse) VisitRefreshDriveTokenResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RefreshDriveToken400ApplicationProblemPlusJSONResponse Problem
-
-func (response RefreshDriveToken400ApplicationProblemPlusJSONResponse) VisitRefreshDriveTokenResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RefreshDriveToken401ApplicationProblemPlusJSONResponse Problem
-
-func (response RefreshDriveToken401ApplicationProblemPlusJSONResponse) VisitRefreshDriveTokenResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RefreshDriveToken403ApplicationProblemPlusJSONResponse Problem
-
-func (response RefreshDriveToken403ApplicationProblemPlusJSONResponse) VisitRefreshDriveTokenResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RefreshDriveToken404ApplicationProblemPlusJSONResponse Problem
-
-func (response RefreshDriveToken404ApplicationProblemPlusJSONResponse) VisitRefreshDriveTokenResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RefreshDriveToken409ApplicationProblemPlusJSONResponse Problem
-
-func (response RefreshDriveToken409ApplicationProblemPlusJSONResponse) VisitRefreshDriveTokenResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RefreshDriveToken429ApplicationProblemPlusJSONResponse Problem
-
-func (response RefreshDriveToken429ApplicationProblemPlusJSONResponse) VisitRefreshDriveTokenResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RefreshDriveToken503ApplicationProblemPlusJSONResponse Problem
-
-func (response RefreshDriveToken503ApplicationProblemPlusJSONResponse) VisitRefreshDriveTokenResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveHostRequestObject struct {
-	Host string `json:"host"`
-}
-
-type ResolveHostResponseObject interface {
-	VisitResolveHostResponse(w http.ResponseWriter) error
-}
-
-type ResolveHost200JSONResponse ResolveHostResult
-
-func (response ResolveHost200JSONResponse) VisitResolveHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveHost400ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveHost400ApplicationProblemPlusJSONResponse) VisitResolveHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveHost401ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveHost401ApplicationProblemPlusJSONResponse) VisitResolveHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveHost403ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveHost403ApplicationProblemPlusJSONResponse) VisitResolveHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveHost404ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveHost404ApplicationProblemPlusJSONResponse) VisitResolveHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveHost409ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveHost409ApplicationProblemPlusJSONResponse) VisitResolveHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveHost429ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveHost429ApplicationProblemPlusJSONResponse) VisitResolveHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveHost503ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveHost503ApplicationProblemPlusJSONResponse) VisitResolveHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMyAiRequestObject struct {
-}
-
-type ReadMyAiResponseObject interface {
-	VisitReadMyAiResponse(w http.ResponseWriter) error
-}
-
-type ReadMyAi200JSONResponse MyAiResult
-
-func (response ReadMyAi200JSONResponse) VisitReadMyAiResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMyAi400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMyAi400ApplicationProblemPlusJSONResponse) VisitReadMyAiResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMyAi401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMyAi401ApplicationProblemPlusJSONResponse) VisitReadMyAiResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMyAi403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMyAi403ApplicationProblemPlusJSONResponse) VisitReadMyAiResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMyAi404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMyAi404ApplicationProblemPlusJSONResponse) VisitReadMyAiResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMyAi409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMyAi409ApplicationProblemPlusJSONResponse) VisitReadMyAiResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMyAi429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMyAi429ApplicationProblemPlusJSONResponse) VisitReadMyAiResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMyAi503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMyAi503ApplicationProblemPlusJSONResponse) VisitReadMyAiResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemAiCodeRequestObject struct {
-	Body *RedeemAiCodeJSONRequestBody
-}
-
-type RedeemAiCodeResponseObject interface {
-	VisitRedeemAiCodeResponse(w http.ResponseWriter) error
-}
-
-type RedeemAiCode200JSONResponse MyAiResult
-
-func (response RedeemAiCode200JSONResponse) VisitRedeemAiCodeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemAiCode400ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemAiCode400ApplicationProblemPlusJSONResponse) VisitRedeemAiCodeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemAiCode401ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemAiCode401ApplicationProblemPlusJSONResponse) VisitRedeemAiCodeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemAiCode403ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemAiCode403ApplicationProblemPlusJSONResponse) VisitRedeemAiCodeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemAiCode404ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemAiCode404ApplicationProblemPlusJSONResponse) VisitRedeemAiCodeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemAiCode409ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemAiCode409ApplicationProblemPlusJSONResponse) VisitRedeemAiCodeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemAiCode429ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemAiCode429ApplicationProblemPlusJSONResponse) VisitRedeemAiCodeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemAiCode503ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemAiCode503ApplicationProblemPlusJSONResponse) VisitRedeemAiCodeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RestoreSiteRequestObject struct {
-	DeletedSiteId Identifier `json:"deletedSiteId"`
-}
-
-type RestoreSiteResponseObject interface {
-	VisitRestoreSiteResponse(w http.ResponseWriter) error
-}
-
-type RestoreSite200JSONResponse SiteResult
-
-func (response RestoreSite200JSONResponse) VisitRestoreSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RestoreSite400ApplicationProblemPlusJSONResponse Problem
-
-func (response RestoreSite400ApplicationProblemPlusJSONResponse) VisitRestoreSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RestoreSite401ApplicationProblemPlusJSONResponse Problem
-
-func (response RestoreSite401ApplicationProblemPlusJSONResponse) VisitRestoreSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RestoreSite403ApplicationProblemPlusJSONResponse Problem
-
-func (response RestoreSite403ApplicationProblemPlusJSONResponse) VisitRestoreSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RestoreSite404ApplicationProblemPlusJSONResponse Problem
-
-func (response RestoreSite404ApplicationProblemPlusJSONResponse) VisitRestoreSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RestoreSite409ApplicationProblemPlusJSONResponse Problem
-
-func (response RestoreSite409ApplicationProblemPlusJSONResponse) VisitRestoreSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RestoreSite429ApplicationProblemPlusJSONResponse Problem
-
-func (response RestoreSite429ApplicationProblemPlusJSONResponse) VisitRestoreSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RestoreSite503ApplicationProblemPlusJSONResponse Problem
-
-func (response RestoreSite503ApplicationProblemPlusJSONResponse) VisitRestoreSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyIdentitiesRequestObject struct {
-}
-
-type ListMyIdentitiesResponseObject interface {
-	VisitListMyIdentitiesResponse(w http.ResponseWriter) error
-}
-
-type ListMyIdentities200JSONResponse MyIdentitiesResult
-
-func (response ListMyIdentities200JSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyIdentities400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyIdentities400ApplicationProblemPlusJSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyIdentities401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyIdentities401ApplicationProblemPlusJSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyIdentities403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyIdentities403ApplicationProblemPlusJSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyIdentities404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyIdentities404ApplicationProblemPlusJSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyIdentities409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyIdentities409ApplicationProblemPlusJSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyIdentities429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyIdentities429ApplicationProblemPlusJSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyIdentities503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyIdentities503ApplicationProblemPlusJSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UnlinkIdentityRequestObject struct {
-	Provider string `json:"provider"`
-}
-
-type UnlinkIdentityResponseObject interface {
-	VisitUnlinkIdentityResponse(w http.ResponseWriter) error
-}
-
-type UnlinkIdentity200JSONResponse MyIdentitiesResult
-
-func (response UnlinkIdentity200JSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UnlinkIdentity400ApplicationProblemPlusJSONResponse Problem
-
-func (response UnlinkIdentity400ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UnlinkIdentity401ApplicationProblemPlusJSONResponse Problem
-
-func (response UnlinkIdentity401ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UnlinkIdentity403ApplicationProblemPlusJSONResponse Problem
-
-func (response UnlinkIdentity403ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UnlinkIdentity404ApplicationProblemPlusJSONResponse Problem
-
-func (response UnlinkIdentity404ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UnlinkIdentity409ApplicationProblemPlusJSONResponse Problem
-
-func (response UnlinkIdentity409ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UnlinkIdentity429ApplicationProblemPlusJSONResponse Problem
-
-func (response UnlinkIdentity429ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UnlinkIdentity503ApplicationProblemPlusJSONResponse Problem
-
-func (response UnlinkIdentity503ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type LinkIdentityRequestObject struct {
-	Provider string `json:"provider"`
-	Body     *LinkIdentityJSONRequestBody
-}
-
-type LinkIdentityResponseObject interface {
-	VisitLinkIdentityResponse(w http.ResponseWriter) error
-}
-
-type LinkIdentity200JSONResponse MyIdentitiesResult
-
-func (response LinkIdentity200JSONResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type LinkIdentity400ApplicationProblemPlusJSONResponse Problem
-
-func (response LinkIdentity400ApplicationProblemPlusJSONResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type LinkIdentity401ApplicationProblemPlusJSONResponse Problem
-
-func (response LinkIdentity401ApplicationProblemPlusJSONResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type LinkIdentity403ApplicationProblemPlusJSONResponse Problem
-
-func (response LinkIdentity403ApplicationProblemPlusJSONResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type LinkIdentity404ApplicationProblemPlusJSONResponse Problem
-
-func (response LinkIdentity404ApplicationProblemPlusJSONResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type LinkIdentity409ApplicationProblemPlusJSONResponse Problem
-
-func (response LinkIdentity409ApplicationProblemPlusJSONResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type LinkIdentity429ApplicationProblemPlusJSONResponse Problem
-
-func (response LinkIdentity429ApplicationProblemPlusJSONResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type LinkIdentity503ApplicationProblemPlusJSONResponse Problem
-
-func (response LinkIdentity503ApplicationProblemPlusJSONResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartIdentityLinkRequestObject struct {
-	Provider string `json:"provider"`
-	Body     *StartIdentityLinkJSONRequestBody
-}
-
-type StartIdentityLinkResponseObject interface {
-	VisitStartIdentityLinkResponse(w http.ResponseWriter) error
-}
-
-type StartIdentityLink200JSONResponse OauthStartResult
-
-func (response StartIdentityLink200JSONResponse) VisitStartIdentityLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartIdentityLink400ApplicationProblemPlusJSONResponse Problem
-
-func (response StartIdentityLink400ApplicationProblemPlusJSONResponse) VisitStartIdentityLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartIdentityLink401ApplicationProblemPlusJSONResponse Problem
-
-func (response StartIdentityLink401ApplicationProblemPlusJSONResponse) VisitStartIdentityLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartIdentityLink403ApplicationProblemPlusJSONResponse Problem
-
-func (response StartIdentityLink403ApplicationProblemPlusJSONResponse) VisitStartIdentityLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartIdentityLink404ApplicationProblemPlusJSONResponse Problem
-
-func (response StartIdentityLink404ApplicationProblemPlusJSONResponse) VisitStartIdentityLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartIdentityLink409ApplicationProblemPlusJSONResponse Problem
-
-func (response StartIdentityLink409ApplicationProblemPlusJSONResponse) VisitStartIdentityLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartIdentityLink429ApplicationProblemPlusJSONResponse Problem
-
-func (response StartIdentityLink429ApplicationProblemPlusJSONResponse) VisitStartIdentityLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartIdentityLink503ApplicationProblemPlusJSONResponse Problem
-
-func (response StartIdentityLink503ApplicationProblemPlusJSONResponse) VisitStartIdentityLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyThemeSubmissionsRequestObject struct {
-}
-
-type ListMyThemeSubmissionsResponseObject interface {
-	VisitListMyThemeSubmissionsResponse(w http.ResponseWriter) error
-}
-
-type ListMyThemeSubmissions200JSONResponse ListThemeSubmissionsResult
-
-func (response ListMyThemeSubmissions200JSONResponse) VisitListMyThemeSubmissionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyThemeSubmissions400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyThemeSubmissions400ApplicationProblemPlusJSONResponse) VisitListMyThemeSubmissionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyThemeSubmissions401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyThemeSubmissions401ApplicationProblemPlusJSONResponse) VisitListMyThemeSubmissionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyThemeSubmissions403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyThemeSubmissions403ApplicationProblemPlusJSONResponse) VisitListMyThemeSubmissionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyThemeSubmissions404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyThemeSubmissions404ApplicationProblemPlusJSONResponse) VisitListMyThemeSubmissionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyThemeSubmissions409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyThemeSubmissions409ApplicationProblemPlusJSONResponse) VisitListMyThemeSubmissionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyThemeSubmissions429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyThemeSubmissions429ApplicationProblemPlusJSONResponse) VisitListMyThemeSubmissionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMyThemeSubmissions503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMyThemeSubmissions503ApplicationProblemPlusJSONResponse) VisitListMyThemeSubmissionsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthLoginRequestObject struct {
-	Provider Identifier `json:"provider"`
-	Body     *OauthLoginJSONRequestBody
-}
-
-type OauthLoginResponseObject interface {
-	VisitOauthLoginResponse(w http.ResponseWriter) error
-}
-
-type OauthLogin200JSONResponse RegisterUserResult
-
-func (response OauthLogin200JSONResponse) VisitOauthLoginResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthLogin400ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthLogin400ApplicationProblemPlusJSONResponse) VisitOauthLoginResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthLogin401ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthLogin401ApplicationProblemPlusJSONResponse) VisitOauthLoginResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthLogin403ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthLogin403ApplicationProblemPlusJSONResponse) VisitOauthLoginResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthLogin404ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthLogin404ApplicationProblemPlusJSONResponse) VisitOauthLoginResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthLogin409ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthLogin409ApplicationProblemPlusJSONResponse) VisitOauthLoginResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthLogin429ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthLogin429ApplicationProblemPlusJSONResponse) VisitOauthLoginResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthLogin503ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthLogin503ApplicationProblemPlusJSONResponse) VisitOauthLoginResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthStartRequestObject struct {
-	Provider Identifier `json:"provider"`
-	Body     *OauthStartJSONRequestBody
-}
-
-type OauthStartResponseObject interface {
-	VisitOauthStartResponse(w http.ResponseWriter) error
-}
-
-type OauthStart200JSONResponse OauthStartResult
-
-func (response OauthStart200JSONResponse) VisitOauthStartResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthStart400ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthStart400ApplicationProblemPlusJSONResponse) VisitOauthStartResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthStart401ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthStart401ApplicationProblemPlusJSONResponse) VisitOauthStartResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthStart403ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthStart403ApplicationProblemPlusJSONResponse) VisitOauthStartResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthStart404ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthStart404ApplicationProblemPlusJSONResponse) VisitOauthStartResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthStart409ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthStart409ApplicationProblemPlusJSONResponse) VisitOauthStartResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthStart429ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthStart429ApplicationProblemPlusJSONResponse) VisitOauthStartResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type OauthStart503ApplicationProblemPlusJSONResponse Problem
-
-func (response OauthStart503ApplicationProblemPlusJSONResponse) VisitOauthStartResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMediaStorageRequestObject struct {
-}
-
-type ReadMediaStorageResponseObject interface {
-	VisitReadMediaStorageResponse(w http.ResponseWriter) error
-}
-
-type ReadMediaStorage200JSONResponse MediaStorageConfig
-
-func (response ReadMediaStorage200JSONResponse) VisitReadMediaStorageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMediaStorage400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMediaStorage400ApplicationProblemPlusJSONResponse) VisitReadMediaStorageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMediaStorage401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMediaStorage401ApplicationProblemPlusJSONResponse) VisitReadMediaStorageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMediaStorage403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMediaStorage403ApplicationProblemPlusJSONResponse) VisitReadMediaStorageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMediaStorage404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMediaStorage404ApplicationProblemPlusJSONResponse) VisitReadMediaStorageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMediaStorage409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMediaStorage409ApplicationProblemPlusJSONResponse) VisitReadMediaStorageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMediaStorage429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMediaStorage429ApplicationProblemPlusJSONResponse) VisitReadMediaStorageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMediaStorage503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMediaStorage503ApplicationProblemPlusJSONResponse) VisitReadMediaStorageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadPlatformSettingsRequestObject struct {
-}
-
-type ReadPlatformSettingsResponseObject interface {
-	VisitReadPlatformSettingsResponse(w http.ResponseWriter) error
-}
-
-type ReadPlatformSettings200JSONResponse PlatformSettings
-
-func (response ReadPlatformSettings200JSONResponse) VisitReadPlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadPlatformSettings400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadPlatformSettings400ApplicationProblemPlusJSONResponse) VisitReadPlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadPlatformSettings401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadPlatformSettings401ApplicationProblemPlusJSONResponse) VisitReadPlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadPlatformSettings403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadPlatformSettings403ApplicationProblemPlusJSONResponse) VisitReadPlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadPlatformSettings404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadPlatformSettings404ApplicationProblemPlusJSONResponse) VisitReadPlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadPlatformSettings409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadPlatformSettings409ApplicationProblemPlusJSONResponse) VisitReadPlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadPlatformSettings429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadPlatformSettings429ApplicationProblemPlusJSONResponse) VisitReadPlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadPlatformSettings503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadPlatformSettings503ApplicationProblemPlusJSONResponse) VisitReadPlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdatePlatformSettingsRequestObject struct {
-	Body *UpdatePlatformSettingsJSONRequestBody
-}
-
-type UpdatePlatformSettingsResponseObject interface {
-	VisitUpdatePlatformSettingsResponse(w http.ResponseWriter) error
-}
-
-type UpdatePlatformSettings200JSONResponse PlatformSettings
-
-func (response UpdatePlatformSettings200JSONResponse) VisitUpdatePlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdatePlatformSettings400ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdatePlatformSettings400ApplicationProblemPlusJSONResponse) VisitUpdatePlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdatePlatformSettings401ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdatePlatformSettings401ApplicationProblemPlusJSONResponse) VisitUpdatePlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdatePlatformSettings403ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdatePlatformSettings403ApplicationProblemPlusJSONResponse) VisitUpdatePlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdatePlatformSettings404ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdatePlatformSettings404ApplicationProblemPlusJSONResponse) VisitUpdatePlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdatePlatformSettings409ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdatePlatformSettings409ApplicationProblemPlusJSONResponse) VisitUpdatePlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdatePlatformSettings429ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdatePlatformSettings429ApplicationProblemPlusJSONResponse) VisitUpdatePlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdatePlatformSettings503ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdatePlatformSettings503ApplicationProblemPlusJSONResponse) VisitUpdatePlatformSettingsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeReviewsRequestObject struct {
-}
-
-type ListThemeReviewsResponseObject interface {
-	VisitListThemeReviewsResponse(w http.ResponseWriter) error
-}
-
-type ListThemeReviews200JSONResponse ListThemeSubmissionsResult
-
-func (response ListThemeReviews200JSONResponse) VisitListThemeReviewsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeReviews400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeReviews400ApplicationProblemPlusJSONResponse) VisitListThemeReviewsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeReviews401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeReviews401ApplicationProblemPlusJSONResponse) VisitListThemeReviewsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeReviews403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeReviews403ApplicationProblemPlusJSONResponse) VisitListThemeReviewsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeReviews404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeReviews404ApplicationProblemPlusJSONResponse) VisitListThemeReviewsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeReviews409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeReviews409ApplicationProblemPlusJSONResponse) VisitListThemeReviewsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeReviews429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeReviews429ApplicationProblemPlusJSONResponse) VisitListThemeReviewsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeReviews503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeReviews503ApplicationProblemPlusJSONResponse) VisitListThemeReviewsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReviewThemeRequestObject struct {
-	ThemeId Identifier `json:"themeId"`
-	Version Identifier `json:"version"`
-	Body    *ReviewThemeJSONRequestBody
-}
-
-type ReviewThemeResponseObject interface {
-	VisitReviewThemeResponse(w http.ResponseWriter) error
-}
-
-type ReviewTheme200JSONResponse ThemeSubmission
-
-func (response ReviewTheme200JSONResponse) VisitReviewThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReviewTheme400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReviewTheme400ApplicationProblemPlusJSONResponse) VisitReviewThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReviewTheme401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReviewTheme401ApplicationProblemPlusJSONResponse) VisitReviewThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReviewTheme403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReviewTheme403ApplicationProblemPlusJSONResponse) VisitReviewThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReviewTheme404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReviewTheme404ApplicationProblemPlusJSONResponse) VisitReviewThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReviewTheme409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReviewTheme409ApplicationProblemPlusJSONResponse) VisitReviewThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReviewTheme429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReviewTheme429ApplicationProblemPlusJSONResponse) VisitReviewThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReviewTheme503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReviewTheme503ApplicationProblemPlusJSONResponse) VisitReviewThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadThemeSubmissionPackageRequestObject struct {
-	ThemeId Identifier `json:"themeId"`
-	Version Identifier `json:"version"`
-}
-
-type ReadThemeSubmissionPackageResponseObject interface {
-	VisitReadThemeSubmissionPackageResponse(w http.ResponseWriter) error
-}
-
-type ReadThemeSubmissionPackage200ApplicationzipResponse struct {
-	Body          io.Reader
-	ContentLength int64
-}
-
-func (response ReadThemeSubmissionPackage200ApplicationzipResponse) VisitReadThemeSubmissionPackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/zip")
-	if response.ContentLength != 0 {
-		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
-	}
-	w.WriteHeader(200)
-
-	if closer, ok := response.Body.(io.ReadCloser); ok {
-		defer closer.Close()
-	}
-	_, err := io.Copy(w, response.Body)
-	return err
-}
-
-type ReadThemeSubmissionPackage400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadThemeSubmissionPackage400ApplicationProblemPlusJSONResponse) VisitReadThemeSubmissionPackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadThemeSubmissionPackage401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadThemeSubmissionPackage401ApplicationProblemPlusJSONResponse) VisitReadThemeSubmissionPackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadThemeSubmissionPackage403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadThemeSubmissionPackage403ApplicationProblemPlusJSONResponse) VisitReadThemeSubmissionPackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadThemeSubmissionPackage404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadThemeSubmissionPackage404ApplicationProblemPlusJSONResponse) VisitReadThemeSubmissionPackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadThemeSubmissionPackage409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadThemeSubmissionPackage409ApplicationProblemPlusJSONResponse) VisitReadThemeSubmissionPackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadThemeSubmissionPackage429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadThemeSubmissionPackage429ApplicationProblemPlusJSONResponse) VisitReadThemeSubmissionPackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadThemeSubmissionPackage503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadThemeSubmissionPackage503ApplicationProblemPlusJSONResponse) VisitReadThemeSubmissionPackageResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(503)
 
@@ -7696,485 +3190,6 @@ func (response RegisterFirstSuperadmin429ApplicationProblemPlusJSONResponse) Vis
 type RegisterFirstSuperadmin503ApplicationProblemPlusJSONResponse Problem
 
 func (response RegisterFirstSuperadmin503ApplicationProblemPlusJSONResponse) VisitRegisterFirstSuperadminResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListRegistrationInvitesRequestObject struct {
-}
-
-type ListRegistrationInvitesResponseObject interface {
-	VisitListRegistrationInvitesResponse(w http.ResponseWriter) error
-}
-
-type ListRegistrationInvites200JSONResponse ListRegistrationInvitesResult
-
-func (response ListRegistrationInvites200JSONResponse) VisitListRegistrationInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListRegistrationInvites400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListRegistrationInvites400ApplicationProblemPlusJSONResponse) VisitListRegistrationInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListRegistrationInvites401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListRegistrationInvites401ApplicationProblemPlusJSONResponse) VisitListRegistrationInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListRegistrationInvites403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListRegistrationInvites403ApplicationProblemPlusJSONResponse) VisitListRegistrationInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListRegistrationInvites404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListRegistrationInvites404ApplicationProblemPlusJSONResponse) VisitListRegistrationInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListRegistrationInvites409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListRegistrationInvites409ApplicationProblemPlusJSONResponse) VisitListRegistrationInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListRegistrationInvites429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListRegistrationInvites429ApplicationProblemPlusJSONResponse) VisitListRegistrationInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListRegistrationInvites503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListRegistrationInvites503ApplicationProblemPlusJSONResponse) VisitListRegistrationInvitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateRegistrationInviteRequestObject struct {
-	Body *CreateRegistrationInviteJSONRequestBody
-}
-
-type CreateRegistrationInviteResponseObject interface {
-	VisitCreateRegistrationInviteResponse(w http.ResponseWriter) error
-}
-
-type CreateRegistrationInvite200JSONResponse CreateRegistrationInviteResult
-
-func (response CreateRegistrationInvite200JSONResponse) VisitCreateRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateRegistrationInvite400ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateRegistrationInvite400ApplicationProblemPlusJSONResponse) VisitCreateRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateRegistrationInvite401ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateRegistrationInvite401ApplicationProblemPlusJSONResponse) VisitCreateRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateRegistrationInvite403ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateRegistrationInvite403ApplicationProblemPlusJSONResponse) VisitCreateRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateRegistrationInvite404ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateRegistrationInvite404ApplicationProblemPlusJSONResponse) VisitCreateRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateRegistrationInvite409ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateRegistrationInvite409ApplicationProblemPlusJSONResponse) VisitCreateRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateRegistrationInvite429ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateRegistrationInvite429ApplicationProblemPlusJSONResponse) VisitCreateRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateRegistrationInvite503ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateRegistrationInvite503ApplicationProblemPlusJSONResponse) VisitCreateRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeRegistrationInviteRequestObject struct {
-	InviteId Identifier `json:"inviteId"`
-}
-
-type RevokeRegistrationInviteResponseObject interface {
-	VisitRevokeRegistrationInviteResponse(w http.ResponseWriter) error
-}
-
-type RevokeRegistrationInvite200JSONResponse RegistrationInviteResult
-
-func (response RevokeRegistrationInvite200JSONResponse) VisitRevokeRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeRegistrationInvite400ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeRegistrationInvite400ApplicationProblemPlusJSONResponse) VisitRevokeRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeRegistrationInvite401ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeRegistrationInvite401ApplicationProblemPlusJSONResponse) VisitRevokeRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeRegistrationInvite403ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeRegistrationInvite403ApplicationProblemPlusJSONResponse) VisitRevokeRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeRegistrationInvite404ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeRegistrationInvite404ApplicationProblemPlusJSONResponse) VisitRevokeRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeRegistrationInvite409ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeRegistrationInvite409ApplicationProblemPlusJSONResponse) VisitRevokeRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeRegistrationInvite429ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeRegistrationInvite429ApplicationProblemPlusJSONResponse) VisitRevokeRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeRegistrationInvite503ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeRegistrationInvite503ApplicationProblemPlusJSONResponse) VisitRevokeRegistrationInviteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListReportsRequestObject struct {
-}
-
-type ListReportsResponseObject interface {
-	VisitListReportsResponse(w http.ResponseWriter) error
-}
-
-type ListReports200JSONResponse ListReportsResult
-
-func (response ListReports200JSONResponse) VisitListReportsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListReports400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListReports400ApplicationProblemPlusJSONResponse) VisitListReportsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListReports401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListReports401ApplicationProblemPlusJSONResponse) VisitListReportsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListReports403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListReports403ApplicationProblemPlusJSONResponse) VisitListReportsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListReports404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListReports404ApplicationProblemPlusJSONResponse) VisitListReportsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListReports409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListReports409ApplicationProblemPlusJSONResponse) VisitListReportsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListReports429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListReports429ApplicationProblemPlusJSONResponse) VisitListReportsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListReports503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListReports503ApplicationProblemPlusJSONResponse) VisitListReportsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitReportRequestObject struct {
-	Body *SubmitReportJSONRequestBody
-}
-
-type SubmitReportResponseObject interface {
-	VisitSubmitReportResponse(w http.ResponseWriter) error
-}
-
-type SubmitReport200JSONResponse SubmitReportResult
-
-func (response SubmitReport200JSONResponse) VisitSubmitReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitReport400ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitReport400ApplicationProblemPlusJSONResponse) VisitSubmitReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitReport401ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitReport401ApplicationProblemPlusJSONResponse) VisitSubmitReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitReport403ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitReport403ApplicationProblemPlusJSONResponse) VisitSubmitReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitReport404ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitReport404ApplicationProblemPlusJSONResponse) VisitSubmitReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitReport409ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitReport409ApplicationProblemPlusJSONResponse) VisitSubmitReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitReport429ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitReport429ApplicationProblemPlusJSONResponse) VisitSubmitReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitReport503ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitReport503ApplicationProblemPlusJSONResponse) VisitSubmitReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveReportRequestObject struct {
-	ReportId Identifier `json:"reportId"`
-	Body     *ResolveReportJSONRequestBody
-}
-
-type ResolveReportResponseObject interface {
-	VisitResolveReportResponse(w http.ResponseWriter) error
-}
-
-type ResolveReport200JSONResponse ReportResult
-
-func (response ResolveReport200JSONResponse) VisitResolveReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveReport400ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveReport400ApplicationProblemPlusJSONResponse) VisitResolveReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveReport401ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveReport401ApplicationProblemPlusJSONResponse) VisitResolveReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveReport403ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveReport403ApplicationProblemPlusJSONResponse) VisitResolveReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveReport404ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveReport404ApplicationProblemPlusJSONResponse) VisitResolveReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveReport409ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveReport409ApplicationProblemPlusJSONResponse) VisitResolveReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveReport429ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveReport429ApplicationProblemPlusJSONResponse) VisitResolveReportResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResolveReport503ApplicationProblemPlusJSONResponse Problem
-
-func (response ResolveReport503ApplicationProblemPlusJSONResponse) VisitResolveReportResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(503)
 
@@ -8580,2277 +3595,22 @@ func (response RefreshSession503ApplicationProblemPlusJSONResponse) VisitRefresh
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ListMySitesRequestObject struct {
+type ReadSnapshotArchiveRequestObject struct {
+	SnapshotId Identifier `json:"snapshotId"`
+	Params     ReadSnapshotArchiveParams
 }
 
-type ListMySitesResponseObject interface {
-	VisitListMySitesResponse(w http.ResponseWriter) error
+type ReadSnapshotArchiveResponseObject interface {
+	VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error
 }
 
-type ListMySites200JSONResponse ListMySitesResult
-
-func (response ListMySites200JSONResponse) VisitListMySitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMySites400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMySites400ApplicationProblemPlusJSONResponse) VisitListMySitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMySites401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMySites401ApplicationProblemPlusJSONResponse) VisitListMySitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMySites403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMySites403ApplicationProblemPlusJSONResponse) VisitListMySitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMySites404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMySites404ApplicationProblemPlusJSONResponse) VisitListMySitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMySites409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMySites409ApplicationProblemPlusJSONResponse) VisitListMySitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMySites429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMySites429ApplicationProblemPlusJSONResponse) VisitListMySitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListMySites503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListMySites503ApplicationProblemPlusJSONResponse) VisitListMySitesResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateSiteRequestObject struct {
-	Body *CreateSiteJSONRequestBody
-}
-
-type CreateSiteResponseObject interface {
-	VisitCreateSiteResponse(w http.ResponseWriter) error
-}
-
-type CreateSite200JSONResponse SiteResult
-
-func (response CreateSite200JSONResponse) VisitCreateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateSite400ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateSite400ApplicationProblemPlusJSONResponse) VisitCreateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateSite401ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateSite401ApplicationProblemPlusJSONResponse) VisitCreateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateSite403ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateSite403ApplicationProblemPlusJSONResponse) VisitCreateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateSite404ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateSite404ApplicationProblemPlusJSONResponse) VisitCreateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateSite409ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateSite409ApplicationProblemPlusJSONResponse) VisitCreateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateSite429ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateSite429ApplicationProblemPlusJSONResponse) VisitCreateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateSite503ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateSite503ApplicationProblemPlusJSONResponse) VisitCreateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type DeleteSiteRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-}
-
-type DeleteSiteResponseObject interface {
-	VisitDeleteSiteResponse(w http.ResponseWriter) error
-}
-
-type DeleteSite200JSONResponse RemovedResult
-
-func (response DeleteSite200JSONResponse) VisitDeleteSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type DeleteSite400ApplicationProblemPlusJSONResponse Problem
-
-func (response DeleteSite400ApplicationProblemPlusJSONResponse) VisitDeleteSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type DeleteSite401ApplicationProblemPlusJSONResponse Problem
-
-func (response DeleteSite401ApplicationProblemPlusJSONResponse) VisitDeleteSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type DeleteSite403ApplicationProblemPlusJSONResponse Problem
-
-func (response DeleteSite403ApplicationProblemPlusJSONResponse) VisitDeleteSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type DeleteSite404ApplicationProblemPlusJSONResponse Problem
-
-func (response DeleteSite404ApplicationProblemPlusJSONResponse) VisitDeleteSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type DeleteSite409ApplicationProblemPlusJSONResponse Problem
-
-func (response DeleteSite409ApplicationProblemPlusJSONResponse) VisitDeleteSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type DeleteSite429ApplicationProblemPlusJSONResponse Problem
-
-func (response DeleteSite429ApplicationProblemPlusJSONResponse) VisitDeleteSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type DeleteSite503ApplicationProblemPlusJSONResponse Problem
-
-func (response DeleteSite503ApplicationProblemPlusJSONResponse) VisitDeleteSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-}
-
-type ReadSiteResponseObject interface {
-	VisitReadSiteResponse(w http.ResponseWriter) error
-}
-
-type ReadSite200JSONResponse SiteResult
-
-func (response ReadSite200JSONResponse) VisitReadSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSite400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSite400ApplicationProblemPlusJSONResponse) VisitReadSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSite401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSite401ApplicationProblemPlusJSONResponse) VisitReadSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSite403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSite403ApplicationProblemPlusJSONResponse) VisitReadSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSite404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSite404ApplicationProblemPlusJSONResponse) VisitReadSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSite409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSite409ApplicationProblemPlusJSONResponse) VisitReadSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSite429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSite429ApplicationProblemPlusJSONResponse) VisitReadSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSite503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSite503ApplicationProblemPlusJSONResponse) VisitReadSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSiteRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	Body   *UpdateSiteJSONRequestBody
-}
-
-type UpdateSiteResponseObject interface {
-	VisitUpdateSiteResponse(w http.ResponseWriter) error
-}
-
-type UpdateSite200JSONResponse SiteResult
-
-func (response UpdateSite200JSONResponse) VisitUpdateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSite400ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSite400ApplicationProblemPlusJSONResponse) VisitUpdateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSite401ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSite401ApplicationProblemPlusJSONResponse) VisitUpdateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSite403ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSite403ApplicationProblemPlusJSONResponse) VisitUpdateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSite404ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSite404ApplicationProblemPlusJSONResponse) VisitUpdateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSite409ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSite409ApplicationProblemPlusJSONResponse) VisitUpdateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSite429ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSite429ApplicationProblemPlusJSONResponse) VisitUpdateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSite503ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSite503ApplicationProblemPlusJSONResponse) VisitUpdateSiteResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteAiPolicyRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-}
-
-type ReadSiteAiPolicyResponseObject interface {
-	VisitReadSiteAiPolicyResponse(w http.ResponseWriter) error
-}
-
-type ReadSiteAiPolicy200JSONResponse SiteAiPolicy
-
-func (response ReadSiteAiPolicy200JSONResponse) VisitReadSiteAiPolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteAiPolicy400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteAiPolicy400ApplicationProblemPlusJSONResponse) VisitReadSiteAiPolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteAiPolicy401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteAiPolicy401ApplicationProblemPlusJSONResponse) VisitReadSiteAiPolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteAiPolicy403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteAiPolicy403ApplicationProblemPlusJSONResponse) VisitReadSiteAiPolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteAiPolicy404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteAiPolicy404ApplicationProblemPlusJSONResponse) VisitReadSiteAiPolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteAiPolicy409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteAiPolicy409ApplicationProblemPlusJSONResponse) VisitReadSiteAiPolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteAiPolicy429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteAiPolicy429ApplicationProblemPlusJSONResponse) VisitReadSiteAiPolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteAiPolicy503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteAiPolicy503ApplicationProblemPlusJSONResponse) VisitReadSiteAiPolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteDomainsRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-}
-
-type ListSiteDomainsResponseObject interface {
-	VisitListSiteDomainsResponse(w http.ResponseWriter) error
-}
-
-type ListSiteDomains200JSONResponse ListSiteDomainsResult
-
-func (response ListSiteDomains200JSONResponse) VisitListSiteDomainsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteDomains400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteDomains400ApplicationProblemPlusJSONResponse) VisitListSiteDomainsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteDomains401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteDomains401ApplicationProblemPlusJSONResponse) VisitListSiteDomainsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteDomains403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteDomains403ApplicationProblemPlusJSONResponse) VisitListSiteDomainsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteDomains404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteDomains404ApplicationProblemPlusJSONResponse) VisitListSiteDomainsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteDomains409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteDomains409ApplicationProblemPlusJSONResponse) VisitListSiteDomainsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteDomains429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteDomains429ApplicationProblemPlusJSONResponse) VisitListSiteDomainsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteDomains503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteDomains503ApplicationProblemPlusJSONResponse) VisitListSiteDomainsResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteDomainRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	Body   *AddSiteDomainJSONRequestBody
-}
-
-type AddSiteDomainResponseObject interface {
-	VisitAddSiteDomainResponse(w http.ResponseWriter) error
-}
-
-type AddSiteDomain200JSONResponse SiteDomainResult
-
-func (response AddSiteDomain200JSONResponse) VisitAddSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteDomain400ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteDomain400ApplicationProblemPlusJSONResponse) VisitAddSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteDomain401ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteDomain401ApplicationProblemPlusJSONResponse) VisitAddSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteDomain403ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteDomain403ApplicationProblemPlusJSONResponse) VisitAddSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteDomain404ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteDomain404ApplicationProblemPlusJSONResponse) VisitAddSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteDomain409ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteDomain409ApplicationProblemPlusJSONResponse) VisitAddSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteDomain429ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteDomain429ApplicationProblemPlusJSONResponse) VisitAddSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteDomain503ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteDomain503ApplicationProblemPlusJSONResponse) VisitAddSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteDomainRequestObject struct {
-	SiteId string `json:"siteId"`
-	Host   string `json:"host"`
-}
-
-type RemoveSiteDomainResponseObject interface {
-	VisitRemoveSiteDomainResponse(w http.ResponseWriter) error
-}
-
-type RemoveSiteDomain200JSONResponse RemovedResult
-
-func (response RemoveSiteDomain200JSONResponse) VisitRemoveSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteDomain400ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteDomain400ApplicationProblemPlusJSONResponse) VisitRemoveSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteDomain401ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteDomain401ApplicationProblemPlusJSONResponse) VisitRemoveSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteDomain403ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteDomain403ApplicationProblemPlusJSONResponse) VisitRemoveSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteDomain404ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteDomain404ApplicationProblemPlusJSONResponse) VisitRemoveSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteDomain409ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteDomain409ApplicationProblemPlusJSONResponse) VisitRemoveSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteDomain429ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteDomain429ApplicationProblemPlusJSONResponse) VisitRemoveSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteDomain503ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteDomain503ApplicationProblemPlusJSONResponse) VisitRemoveSiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetPrimaryDomainRequestObject struct {
-	SiteId string `json:"siteId"`
-	Host   string `json:"host"`
-}
-
-type SetPrimaryDomainResponseObject interface {
-	VisitSetPrimaryDomainResponse(w http.ResponseWriter) error
-}
-
-type SetPrimaryDomain200JSONResponse SiteDomainResult
-
-func (response SetPrimaryDomain200JSONResponse) VisitSetPrimaryDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetPrimaryDomain400ApplicationProblemPlusJSONResponse Problem
-
-func (response SetPrimaryDomain400ApplicationProblemPlusJSONResponse) VisitSetPrimaryDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetPrimaryDomain401ApplicationProblemPlusJSONResponse Problem
-
-func (response SetPrimaryDomain401ApplicationProblemPlusJSONResponse) VisitSetPrimaryDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetPrimaryDomain403ApplicationProblemPlusJSONResponse Problem
-
-func (response SetPrimaryDomain403ApplicationProblemPlusJSONResponse) VisitSetPrimaryDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetPrimaryDomain404ApplicationProblemPlusJSONResponse Problem
-
-func (response SetPrimaryDomain404ApplicationProblemPlusJSONResponse) VisitSetPrimaryDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetPrimaryDomain409ApplicationProblemPlusJSONResponse Problem
-
-func (response SetPrimaryDomain409ApplicationProblemPlusJSONResponse) VisitSetPrimaryDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetPrimaryDomain429ApplicationProblemPlusJSONResponse Problem
-
-func (response SetPrimaryDomain429ApplicationProblemPlusJSONResponse) VisitSetPrimaryDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetPrimaryDomain503ApplicationProblemPlusJSONResponse Problem
-
-func (response SetPrimaryDomain503ApplicationProblemPlusJSONResponse) VisitSetPrimaryDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type VerifySiteDomainRequestObject struct {
-	SiteId string `json:"siteId"`
-	Host   string `json:"host"`
-}
-
-type VerifySiteDomainResponseObject interface {
-	VisitVerifySiteDomainResponse(w http.ResponseWriter) error
-}
-
-type VerifySiteDomain200JSONResponse SiteDomainResult
-
-func (response VerifySiteDomain200JSONResponse) VisitVerifySiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type VerifySiteDomain400ApplicationProblemPlusJSONResponse Problem
-
-func (response VerifySiteDomain400ApplicationProblemPlusJSONResponse) VisitVerifySiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type VerifySiteDomain401ApplicationProblemPlusJSONResponse Problem
-
-func (response VerifySiteDomain401ApplicationProblemPlusJSONResponse) VisitVerifySiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type VerifySiteDomain403ApplicationProblemPlusJSONResponse Problem
-
-func (response VerifySiteDomain403ApplicationProblemPlusJSONResponse) VisitVerifySiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type VerifySiteDomain404ApplicationProblemPlusJSONResponse Problem
-
-func (response VerifySiteDomain404ApplicationProblemPlusJSONResponse) VisitVerifySiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type VerifySiteDomain409ApplicationProblemPlusJSONResponse Problem
-
-func (response VerifySiteDomain409ApplicationProblemPlusJSONResponse) VisitVerifySiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type VerifySiteDomain429ApplicationProblemPlusJSONResponse Problem
-
-func (response VerifySiteDomain429ApplicationProblemPlusJSONResponse) VisitVerifySiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type VerifySiteDomain503ApplicationProblemPlusJSONResponse Problem
-
-func (response VerifySiteDomain503ApplicationProblemPlusJSONResponse) VisitVerifySiteDomainResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CompleteDriveAuthRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	Body   *CompleteDriveAuthJSONRequestBody
-}
-
-type CompleteDriveAuthResponseObject interface {
-	VisitCompleteDriveAuthResponse(w http.ResponseWriter) error
-}
-
-type CompleteDriveAuth200JSONResponse OkResult
-
-func (response CompleteDriveAuth200JSONResponse) VisitCompleteDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CompleteDriveAuth400ApplicationProblemPlusJSONResponse Problem
-
-func (response CompleteDriveAuth400ApplicationProblemPlusJSONResponse) VisitCompleteDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CompleteDriveAuth401ApplicationProblemPlusJSONResponse Problem
-
-func (response CompleteDriveAuth401ApplicationProblemPlusJSONResponse) VisitCompleteDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CompleteDriveAuth403ApplicationProblemPlusJSONResponse Problem
-
-func (response CompleteDriveAuth403ApplicationProblemPlusJSONResponse) VisitCompleteDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CompleteDriveAuth404ApplicationProblemPlusJSONResponse Problem
-
-func (response CompleteDriveAuth404ApplicationProblemPlusJSONResponse) VisitCompleteDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CompleteDriveAuth409ApplicationProblemPlusJSONResponse Problem
-
-func (response CompleteDriveAuth409ApplicationProblemPlusJSONResponse) VisitCompleteDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CompleteDriveAuth429ApplicationProblemPlusJSONResponse Problem
-
-func (response CompleteDriveAuth429ApplicationProblemPlusJSONResponse) VisitCompleteDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CompleteDriveAuth503ApplicationProblemPlusJSONResponse Problem
-
-func (response CompleteDriveAuth503ApplicationProblemPlusJSONResponse) VisitCompleteDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartDriveAuthRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	Body   *StartDriveAuthJSONRequestBody
-}
-
-type StartDriveAuthResponseObject interface {
-	VisitStartDriveAuthResponse(w http.ResponseWriter) error
-}
-
-type StartDriveAuth200JSONResponse StartDriveAuthResult
-
-func (response StartDriveAuth200JSONResponse) VisitStartDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartDriveAuth400ApplicationProblemPlusJSONResponse Problem
-
-func (response StartDriveAuth400ApplicationProblemPlusJSONResponse) VisitStartDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartDriveAuth401ApplicationProblemPlusJSONResponse Problem
-
-func (response StartDriveAuth401ApplicationProblemPlusJSONResponse) VisitStartDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartDriveAuth403ApplicationProblemPlusJSONResponse Problem
-
-func (response StartDriveAuth403ApplicationProblemPlusJSONResponse) VisitStartDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartDriveAuth404ApplicationProblemPlusJSONResponse Problem
-
-func (response StartDriveAuth404ApplicationProblemPlusJSONResponse) VisitStartDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartDriveAuth409ApplicationProblemPlusJSONResponse Problem
-
-func (response StartDriveAuth409ApplicationProblemPlusJSONResponse) VisitStartDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartDriveAuth429ApplicationProblemPlusJSONResponse Problem
-
-func (response StartDriveAuth429ApplicationProblemPlusJSONResponse) VisitStartDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type StartDriveAuth503ApplicationProblemPlusJSONResponse Problem
-
-func (response StartDriveAuth503ApplicationProblemPlusJSONResponse) VisitStartDriveAuthResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteMembersRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-}
-
-type ListSiteMembersResponseObject interface {
-	VisitListSiteMembersResponse(w http.ResponseWriter) error
-}
-
-type ListSiteMembers200JSONResponse ListSiteMembersResult
-
-func (response ListSiteMembers200JSONResponse) VisitListSiteMembersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteMembers400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteMembers400ApplicationProblemPlusJSONResponse) VisitListSiteMembersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteMembers401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteMembers401ApplicationProblemPlusJSONResponse) VisitListSiteMembersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteMembers403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteMembers403ApplicationProblemPlusJSONResponse) VisitListSiteMembersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteMembers404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteMembers404ApplicationProblemPlusJSONResponse) VisitListSiteMembersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteMembers409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteMembers409ApplicationProblemPlusJSONResponse) VisitListSiteMembersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteMembers429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteMembers429ApplicationProblemPlusJSONResponse) VisitListSiteMembersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListSiteMembers503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListSiteMembers503ApplicationProblemPlusJSONResponse) VisitListSiteMembersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteMemberRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	Body   *AddSiteMemberJSONRequestBody
-}
-
-type AddSiteMemberResponseObject interface {
-	VisitAddSiteMemberResponse(w http.ResponseWriter) error
-}
-
-type AddSiteMember200JSONResponse SiteMemberResult
-
-func (response AddSiteMember200JSONResponse) VisitAddSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteMember400ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteMember400ApplicationProblemPlusJSONResponse) VisitAddSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteMember401ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteMember401ApplicationProblemPlusJSONResponse) VisitAddSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteMember403ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteMember403ApplicationProblemPlusJSONResponse) VisitAddSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteMember404ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteMember404ApplicationProblemPlusJSONResponse) VisitAddSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteMember409ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteMember409ApplicationProblemPlusJSONResponse) VisitAddSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteMember429ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteMember429ApplicationProblemPlusJSONResponse) VisitAddSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AddSiteMember503ApplicationProblemPlusJSONResponse Problem
-
-func (response AddSiteMember503ApplicationProblemPlusJSONResponse) VisitAddSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteMemberRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	UserId Identifier `json:"userId"`
-}
-
-type RemoveSiteMemberResponseObject interface {
-	VisitRemoveSiteMemberResponse(w http.ResponseWriter) error
-}
-
-type RemoveSiteMember200JSONResponse RemovedResult
-
-func (response RemoveSiteMember200JSONResponse) VisitRemoveSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteMember400ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteMember400ApplicationProblemPlusJSONResponse) VisitRemoveSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteMember401ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteMember401ApplicationProblemPlusJSONResponse) VisitRemoveSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteMember403ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteMember403ApplicationProblemPlusJSONResponse) VisitRemoveSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteMember404ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteMember404ApplicationProblemPlusJSONResponse) VisitRemoveSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteMember409ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteMember409ApplicationProblemPlusJSONResponse) VisitRemoveSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteMember429ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteMember429ApplicationProblemPlusJSONResponse) VisitRemoveSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RemoveSiteMember503ApplicationProblemPlusJSONResponse Problem
-
-func (response RemoveSiteMember503ApplicationProblemPlusJSONResponse) VisitRemoveSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSiteMemberRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	UserId Identifier `json:"userId"`
-	Body   *UpdateSiteMemberJSONRequestBody
-}
-
-type UpdateSiteMemberResponseObject interface {
-	VisitUpdateSiteMemberResponse(w http.ResponseWriter) error
-}
-
-type UpdateSiteMember200JSONResponse SiteMemberResult
-
-func (response UpdateSiteMember200JSONResponse) VisitUpdateSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSiteMember400ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSiteMember400ApplicationProblemPlusJSONResponse) VisitUpdateSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSiteMember401ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSiteMember401ApplicationProblemPlusJSONResponse) VisitUpdateSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSiteMember403ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSiteMember403ApplicationProblemPlusJSONResponse) VisitUpdateSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSiteMember404ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSiteMember404ApplicationProblemPlusJSONResponse) VisitUpdateSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSiteMember409ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSiteMember409ApplicationProblemPlusJSONResponse) VisitUpdateSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSiteMember429ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSiteMember429ApplicationProblemPlusJSONResponse) VisitUpdateSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type UpdateSiteMember503ApplicationProblemPlusJSONResponse Problem
-
-func (response UpdateSiteMember503ApplicationProblemPlusJSONResponse) VisitUpdateSiteMemberResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type IssuePrivateAccessRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-}
-
-type IssuePrivateAccessResponseObject interface {
-	VisitIssuePrivateAccessResponse(w http.ResponseWriter) error
-}
-
-type IssuePrivateAccess200JSONResponse PrivateAccessResult
-
-func (response IssuePrivateAccess200JSONResponse) VisitIssuePrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type IssuePrivateAccess400ApplicationProblemPlusJSONResponse Problem
-
-func (response IssuePrivateAccess400ApplicationProblemPlusJSONResponse) VisitIssuePrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type IssuePrivateAccess401ApplicationProblemPlusJSONResponse Problem
-
-func (response IssuePrivateAccess401ApplicationProblemPlusJSONResponse) VisitIssuePrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type IssuePrivateAccess403ApplicationProblemPlusJSONResponse Problem
-
-func (response IssuePrivateAccess403ApplicationProblemPlusJSONResponse) VisitIssuePrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type IssuePrivateAccess404ApplicationProblemPlusJSONResponse Problem
-
-func (response IssuePrivateAccess404ApplicationProblemPlusJSONResponse) VisitIssuePrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type IssuePrivateAccess409ApplicationProblemPlusJSONResponse Problem
-
-func (response IssuePrivateAccess409ApplicationProblemPlusJSONResponse) VisitIssuePrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type IssuePrivateAccess429ApplicationProblemPlusJSONResponse Problem
-
-func (response IssuePrivateAccess429ApplicationProblemPlusJSONResponse) VisitIssuePrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type IssuePrivateAccess503ApplicationProblemPlusJSONResponse Problem
-
-func (response IssuePrivateAccess503ApplicationProblemPlusJSONResponse) VisitIssuePrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemPrivateAccessRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	Body   *RedeemPrivateAccessJSONRequestBody
-}
-
-type RedeemPrivateAccessResponseObject interface {
-	VisitRedeemPrivateAccessResponse(w http.ResponseWriter) error
-}
-
-type RedeemPrivateAccess200JSONResponse PrivateAccessGrant
-
-func (response RedeemPrivateAccess200JSONResponse) VisitRedeemPrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemPrivateAccess400ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemPrivateAccess400ApplicationProblemPlusJSONResponse) VisitRedeemPrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemPrivateAccess401ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemPrivateAccess401ApplicationProblemPlusJSONResponse) VisitRedeemPrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemPrivateAccess403ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemPrivateAccess403ApplicationProblemPlusJSONResponse) VisitRedeemPrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemPrivateAccess404ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemPrivateAccess404ApplicationProblemPlusJSONResponse) VisitRedeemPrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemPrivateAccess409ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemPrivateAccess409ApplicationProblemPlusJSONResponse) VisitRedeemPrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemPrivateAccess429ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemPrivateAccess429ApplicationProblemPlusJSONResponse) VisitRedeemPrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RedeemPrivateAccess503ApplicationProblemPlusJSONResponse Problem
-
-func (response RedeemPrivateAccess503ApplicationProblemPlusJSONResponse) VisitRedeemPrivateAccessResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSitePasswordRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	Body   *SetSitePasswordJSONRequestBody
-}
-
-type SetSitePasswordResponseObject interface {
-	VisitSetSitePasswordResponse(w http.ResponseWriter) error
-}
-
-type SetSitePassword200JSONResponse SitePasswordResult
-
-func (response SetSitePassword200JSONResponse) VisitSetSitePasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSitePassword400ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSitePassword400ApplicationProblemPlusJSONResponse) VisitSetSitePasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSitePassword401ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSitePassword401ApplicationProblemPlusJSONResponse) VisitSetSitePasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSitePassword403ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSitePassword403ApplicationProblemPlusJSONResponse) VisitSetSitePasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSitePassword404ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSitePassword404ApplicationProblemPlusJSONResponse) VisitSetSitePasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSitePassword409ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSitePassword409ApplicationProblemPlusJSONResponse) VisitSetSitePasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSitePassword429ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSitePassword429ApplicationProblemPlusJSONResponse) VisitSetSitePasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetSitePassword503ApplicationProblemPlusJSONResponse Problem
-
-func (response SetSitePassword503ApplicationProblemPlusJSONResponse) VisitSetSitePasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListShareLinksRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-}
-
-type ListShareLinksResponseObject interface {
-	VisitListShareLinksResponse(w http.ResponseWriter) error
-}
-
-type ListShareLinks200JSONResponse ListShareLinksResult
-
-func (response ListShareLinks200JSONResponse) VisitListShareLinksResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListShareLinks400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListShareLinks400ApplicationProblemPlusJSONResponse) VisitListShareLinksResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListShareLinks401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListShareLinks401ApplicationProblemPlusJSONResponse) VisitListShareLinksResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListShareLinks403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListShareLinks403ApplicationProblemPlusJSONResponse) VisitListShareLinksResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListShareLinks404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListShareLinks404ApplicationProblemPlusJSONResponse) VisitListShareLinksResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListShareLinks409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListShareLinks409ApplicationProblemPlusJSONResponse) VisitListShareLinksResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListShareLinks429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListShareLinks429ApplicationProblemPlusJSONResponse) VisitListShareLinksResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListShareLinks503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListShareLinks503ApplicationProblemPlusJSONResponse) VisitListShareLinksResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateShareLinkRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	Body   *CreateShareLinkJSONRequestBody
-}
-
-type CreateShareLinkResponseObject interface {
-	VisitCreateShareLinkResponse(w http.ResponseWriter) error
-}
-
-type CreateShareLink200JSONResponse CreateShareLinkResult
-
-func (response CreateShareLink200JSONResponse) VisitCreateShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateShareLink400ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateShareLink400ApplicationProblemPlusJSONResponse) VisitCreateShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateShareLink401ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateShareLink401ApplicationProblemPlusJSONResponse) VisitCreateShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateShareLink403ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateShareLink403ApplicationProblemPlusJSONResponse) VisitCreateShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateShareLink404ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateShareLink404ApplicationProblemPlusJSONResponse) VisitCreateShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateShareLink409ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateShareLink409ApplicationProblemPlusJSONResponse) VisitCreateShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateShareLink429ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateShareLink429ApplicationProblemPlusJSONResponse) VisitCreateShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type CreateShareLink503ApplicationProblemPlusJSONResponse Problem
-
-func (response CreateShareLink503ApplicationProblemPlusJSONResponse) VisitCreateShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeShareLinkRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-	LinkId Identifier `json:"linkId"`
-}
-
-type RevokeShareLinkResponseObject interface {
-	VisitRevokeShareLinkResponse(w http.ResponseWriter) error
-}
-
-type RevokeShareLink200JSONResponse RemovedResult
-
-func (response RevokeShareLink200JSONResponse) VisitRevokeShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeShareLink400ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeShareLink400ApplicationProblemPlusJSONResponse) VisitRevokeShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeShareLink401ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeShareLink401ApplicationProblemPlusJSONResponse) VisitRevokeShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeShareLink403ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeShareLink403ApplicationProblemPlusJSONResponse) VisitRevokeShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeShareLink404ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeShareLink404ApplicationProblemPlusJSONResponse) VisitRevokeShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeShareLink409ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeShareLink409ApplicationProblemPlusJSONResponse) VisitRevokeShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeShareLink429ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeShareLink429ApplicationProblemPlusJSONResponse) VisitRevokeShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RevokeShareLink503ApplicationProblemPlusJSONResponse Problem
-
-func (response RevokeShareLink503ApplicationProblemPlusJSONResponse) VisitRevokeShareLinkResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteStoragePolicyRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-}
-
-type ReadSiteStoragePolicyResponseObject interface {
-	VisitReadSiteStoragePolicyResponse(w http.ResponseWriter) error
-}
-
-type ReadSiteStoragePolicy200JSONResponse SiteStoragePolicy
-
-func (response ReadSiteStoragePolicy200JSONResponse) VisitReadSiteStoragePolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteStoragePolicy400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteStoragePolicy400ApplicationProblemPlusJSONResponse) VisitReadSiteStoragePolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteStoragePolicy401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteStoragePolicy401ApplicationProblemPlusJSONResponse) VisitReadSiteStoragePolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteStoragePolicy403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteStoragePolicy403ApplicationProblemPlusJSONResponse) VisitReadSiteStoragePolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteStoragePolicy404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteStoragePolicy404ApplicationProblemPlusJSONResponse) VisitReadSiteStoragePolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteStoragePolicy409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteStoragePolicy409ApplicationProblemPlusJSONResponse) VisitReadSiteStoragePolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteStoragePolicy429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteStoragePolicy429ApplicationProblemPlusJSONResponse) VisitReadSiteStoragePolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadSiteStoragePolicy503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadSiteStoragePolicy503ApplicationProblemPlusJSONResponse) VisitReadSiteStoragePolicyResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type NoteVisitorQaCapRequestObject struct {
-	SiteId Identifier `json:"siteId"`
-}
-
-type NoteVisitorQaCapResponseObject interface {
-	VisitNoteVisitorQaCapResponse(w http.ResponseWriter) error
-}
-
-type NoteVisitorQaCap200JSONResponse OkResult
-
-func (response NoteVisitorQaCap200JSONResponse) VisitNoteVisitorQaCapResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type NoteVisitorQaCap400ApplicationProblemPlusJSONResponse Problem
-
-func (response NoteVisitorQaCap400ApplicationProblemPlusJSONResponse) VisitNoteVisitorQaCapResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type NoteVisitorQaCap401ApplicationProblemPlusJSONResponse Problem
-
-func (response NoteVisitorQaCap401ApplicationProblemPlusJSONResponse) VisitNoteVisitorQaCapResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type NoteVisitorQaCap403ApplicationProblemPlusJSONResponse Problem
-
-func (response NoteVisitorQaCap403ApplicationProblemPlusJSONResponse) VisitNoteVisitorQaCapResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type NoteVisitorQaCap404ApplicationProblemPlusJSONResponse Problem
-
-func (response NoteVisitorQaCap404ApplicationProblemPlusJSONResponse) VisitNoteVisitorQaCapResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type NoteVisitorQaCap409ApplicationProblemPlusJSONResponse Problem
-
-func (response NoteVisitorQaCap409ApplicationProblemPlusJSONResponse) VisitNoteVisitorQaCapResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type NoteVisitorQaCap429ApplicationProblemPlusJSONResponse Problem
-
-func (response NoteVisitorQaCap429ApplicationProblemPlusJSONResponse) VisitNoteVisitorQaCapResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type NoteVisitorQaCap503ApplicationProblemPlusJSONResponse Problem
-
-func (response NoteVisitorQaCap503ApplicationProblemPlusJSONResponse) VisitNoteVisitorQaCapResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeMarketRequestObject struct {
-}
-
-type ListThemeMarketResponseObject interface {
-	VisitListThemeMarketResponse(w http.ResponseWriter) error
-}
-
-type ListThemeMarket200JSONResponse ListThemeMarketResult
-
-func (response ListThemeMarket200JSONResponse) VisitListThemeMarketResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeMarket400ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeMarket400ApplicationProblemPlusJSONResponse) VisitListThemeMarketResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeMarket401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeMarket401ApplicationProblemPlusJSONResponse) VisitListThemeMarketResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeMarket403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeMarket403ApplicationProblemPlusJSONResponse) VisitListThemeMarketResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeMarket404ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeMarket404ApplicationProblemPlusJSONResponse) VisitListThemeMarketResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeMarket409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeMarket409ApplicationProblemPlusJSONResponse) VisitListThemeMarketResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeMarket429ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeMarket429ApplicationProblemPlusJSONResponse) VisitListThemeMarketResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListThemeMarket503ApplicationProblemPlusJSONResponse Problem
-
-func (response ListThemeMarket503ApplicationProblemPlusJSONResponse) VisitListThemeMarketResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitThemeRequestObject struct {
-	Params SubmitThemeParams
-	Body   io.Reader
-}
-
-type SubmitThemeResponseObject interface {
-	VisitSubmitThemeResponse(w http.ResponseWriter) error
-}
-
-type SubmitTheme200JSONResponse ThemeSubmission
-
-func (response SubmitTheme200JSONResponse) VisitSubmitThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitTheme400ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitTheme400ApplicationProblemPlusJSONResponse) VisitSubmitThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitTheme401ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitTheme401ApplicationProblemPlusJSONResponse) VisitSubmitThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitTheme403ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitTheme403ApplicationProblemPlusJSONResponse) VisitSubmitThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitTheme404ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitTheme404ApplicationProblemPlusJSONResponse) VisitSubmitThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitTheme409ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitTheme409ApplicationProblemPlusJSONResponse) VisitSubmitThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitTheme429ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitTheme429ApplicationProblemPlusJSONResponse) VisitSubmitThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SubmitTheme503ApplicationProblemPlusJSONResponse Problem
-
-func (response SubmitTheme503ApplicationProblemPlusJSONResponse) VisitSubmitThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type WithdrawThemeRequestObject struct {
-	ThemeId Identifier `json:"themeId"`
-	Version Identifier `json:"version"`
-}
-
-type WithdrawThemeResponseObject interface {
-	VisitWithdrawThemeResponse(w http.ResponseWriter) error
-}
-
-type WithdrawTheme200JSONResponse ThemeSubmission
-
-func (response WithdrawTheme200JSONResponse) VisitWithdrawThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type WithdrawTheme400ApplicationProblemPlusJSONResponse Problem
-
-func (response WithdrawTheme400ApplicationProblemPlusJSONResponse) VisitWithdrawThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type WithdrawTheme401ApplicationProblemPlusJSONResponse Problem
-
-func (response WithdrawTheme401ApplicationProblemPlusJSONResponse) VisitWithdrawThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type WithdrawTheme403ApplicationProblemPlusJSONResponse Problem
-
-func (response WithdrawTheme403ApplicationProblemPlusJSONResponse) VisitWithdrawThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type WithdrawTheme404ApplicationProblemPlusJSONResponse Problem
-
-func (response WithdrawTheme404ApplicationProblemPlusJSONResponse) VisitWithdrawThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type WithdrawTheme409ApplicationProblemPlusJSONResponse Problem
-
-func (response WithdrawTheme409ApplicationProblemPlusJSONResponse) VisitWithdrawThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type WithdrawTheme429ApplicationProblemPlusJSONResponse Problem
-
-func (response WithdrawTheme429ApplicationProblemPlusJSONResponse) VisitWithdrawThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type WithdrawTheme503ApplicationProblemPlusJSONResponse Problem
-
-func (response WithdrawTheme503ApplicationProblemPlusJSONResponse) VisitWithdrawThemeResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMarketThemePackageRequestObject struct {
-	ThemeId Identifier `json:"themeId"`
-	Version Identifier `json:"version"`
-}
-
-type ReadMarketThemePackageResponseObject interface {
-	VisitReadMarketThemePackageResponse(w http.ResponseWriter) error
-}
-
-type ReadMarketThemePackage200ApplicationzipResponse struct {
+type ReadSnapshotArchive200ApplicationxTarResponse struct {
 	Body          io.Reader
 	ContentLength int64
 }
 
-func (response ReadMarketThemePackage200ApplicationzipResponse) VisitReadMarketThemePackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/zip")
+func (response ReadSnapshotArchive200ApplicationxTarResponse) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/x-tar")
 	if response.ContentLength != 0 {
 		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
 	}
@@ -10863,556 +3623,174 @@ func (response ReadMarketThemePackage200ApplicationzipResponse) VisitReadMarketT
 	return err
 }
 
-type ReadMarketThemePackage400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePackage400ApplicationProblemPlusJSONResponse) VisitReadMarketThemePackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
+type ReadSnapshotArchive403Response struct {
 }
 
-type ReadMarketThemePackage401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePackage401ApplicationProblemPlusJSONResponse) VisitReadMarketThemePackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMarketThemePackage403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePackage403ApplicationProblemPlusJSONResponse) VisitReadMarketThemePackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
+func (response ReadSnapshotArchive403Response) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
+	return nil
 }
 
-type ReadMarketThemePackage404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePackage404ApplicationProblemPlusJSONResponse) VisitReadMarketThemePackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
+type ReadSnapshotArchive409Response struct {
 }
 
-type ReadMarketThemePackage409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePackage409ApplicationProblemPlusJSONResponse) VisitReadMarketThemePackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
+func (response ReadSnapshotArchive409Response) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
+	return nil
 }
 
-type ReadMarketThemePackage429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePackage429ApplicationProblemPlusJSONResponse) VisitReadMarketThemePackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
+type ReadSnapshotArchive503Response struct {
 }
 
-type ReadMarketThemePackage503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePackage503ApplicationProblemPlusJSONResponse) VisitReadMarketThemePackageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
+func (response ReadSnapshotArchive503Response) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
 	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
+	return nil
 }
 
-type ReadMarketThemePreviewRequestObject struct {
-	ThemeId Identifier `json:"themeId"`
-	Version Identifier `json:"version"`
+type DiscardSnapshotRequestObject struct {
+	Body *DiscardSnapshotJSONRequestBody
 }
 
-type ReadMarketThemePreviewResponseObject interface {
-	VisitReadMarketThemePreviewResponse(w http.ResponseWriter) error
+type DiscardSnapshotResponseObject interface {
+	VisitDiscardSnapshotResponse(w http.ResponseWriter) error
 }
 
-type ReadMarketThemePreview200ApplicationoctetStreamResponse struct {
-	Body          io.Reader
-	ContentLength int64
-}
+type DiscardSnapshot200JSONResponse SnapshotDiscardResult
 
-func (response ReadMarketThemePreview200ApplicationoctetStreamResponse) VisitReadMarketThemePreviewResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/octet-stream")
-	if response.ContentLength != 0 {
-		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
-	}
-	w.WriteHeader(200)
-
-	if closer, ok := response.Body.(io.ReadCloser); ok {
-		defer closer.Close()
-	}
-	_, err := io.Copy(w, response.Body)
-	return err
-}
-
-type ReadMarketThemePreview400ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePreview400ApplicationProblemPlusJSONResponse) VisitReadMarketThemePreviewResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMarketThemePreview401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePreview401ApplicationProblemPlusJSONResponse) VisitReadMarketThemePreviewResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMarketThemePreview403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePreview403ApplicationProblemPlusJSONResponse) VisitReadMarketThemePreviewResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMarketThemePreview404ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePreview404ApplicationProblemPlusJSONResponse) VisitReadMarketThemePreviewResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMarketThemePreview409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePreview409ApplicationProblemPlusJSONResponse) VisitReadMarketThemePreviewResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMarketThemePreview429ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePreview429ApplicationProblemPlusJSONResponse) VisitReadMarketThemePreviewResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadMarketThemePreview503ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadMarketThemePreview503ApplicationProblemPlusJSONResponse) VisitReadMarketThemePreviewResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AllowTlsHostRequestObject struct {
-	Host Identifier `json:"host"`
-}
-
-type AllowTlsHostResponseObject interface {
-	VisitAllowTlsHostResponse(w http.ResponseWriter) error
-}
-
-type AllowTlsHost200JSONResponse TlsHostResult
-
-func (response AllowTlsHost200JSONResponse) VisitAllowTlsHostResponse(w http.ResponseWriter) error {
+func (response DiscardSnapshot200JSONResponse) VisitDiscardSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type AllowTlsHost400ApplicationProblemPlusJSONResponse Problem
+type DiscardSnapshot403ApplicationProblemPlusJSONResponse Problem
 
-func (response AllowTlsHost400ApplicationProblemPlusJSONResponse) VisitAllowTlsHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AllowTlsHost401ApplicationProblemPlusJSONResponse Problem
-
-func (response AllowTlsHost401ApplicationProblemPlusJSONResponse) VisitAllowTlsHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AllowTlsHost403ApplicationProblemPlusJSONResponse Problem
-
-func (response AllowTlsHost403ApplicationProblemPlusJSONResponse) VisitAllowTlsHostResponse(w http.ResponseWriter) error {
+func (response DiscardSnapshot403ApplicationProblemPlusJSONResponse) VisitDiscardSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type AllowTlsHost404ApplicationProblemPlusJSONResponse Problem
+type DiscardSnapshot409ApplicationProblemPlusJSONResponse Problem
 
-func (response AllowTlsHost404ApplicationProblemPlusJSONResponse) VisitAllowTlsHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type AllowTlsHost409ApplicationProblemPlusJSONResponse Problem
-
-func (response AllowTlsHost409ApplicationProblemPlusJSONResponse) VisitAllowTlsHostResponse(w http.ResponseWriter) error {
+func (response DiscardSnapshot409ApplicationProblemPlusJSONResponse) VisitDiscardSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(409)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type AllowTlsHost429ApplicationProblemPlusJSONResponse Problem
-
-func (response AllowTlsHost429ApplicationProblemPlusJSONResponse) VisitAllowTlsHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
+type ExportSnapshotRequestObject struct {
+	Body *ExportSnapshotJSONRequestBody
 }
 
-type AllowTlsHost503ApplicationProblemPlusJSONResponse Problem
-
-func (response AllowTlsHost503ApplicationProblemPlusJSONResponse) VisitAllowTlsHostResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
+type ExportSnapshotResponseObject interface {
+	VisitExportSnapshotResponse(w http.ResponseWriter) error
 }
 
-type ListUsersRequestObject struct {
-	Params ListUsersParams
-}
+type ExportSnapshot200JSONResponse SnapshotExportResult
 
-type ListUsersResponseObject interface {
-	VisitListUsersResponse(w http.ResponseWriter) error
-}
-
-type ListUsers200JSONResponse ListUsersResult
-
-func (response ListUsers200JSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
+func (response ExportSnapshot200JSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ListUsers400ApplicationProblemPlusJSONResponse Problem
+type ExportSnapshot403ApplicationProblemPlusJSONResponse Problem
 
-func (response ListUsers400ApplicationProblemPlusJSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListUsers401ApplicationProblemPlusJSONResponse Problem
-
-func (response ListUsers401ApplicationProblemPlusJSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListUsers403ApplicationProblemPlusJSONResponse Problem
-
-func (response ListUsers403ApplicationProblemPlusJSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
+func (response ExportSnapshot403ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ListUsers404ApplicationProblemPlusJSONResponse Problem
+type ExportSnapshot409ApplicationProblemPlusJSONResponse Problem
 
-func (response ListUsers404ApplicationProblemPlusJSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ListUsers409ApplicationProblemPlusJSONResponse Problem
-
-func (response ListUsers409ApplicationProblemPlusJSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
+func (response ExportSnapshot409ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(409)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ListUsers429ApplicationProblemPlusJSONResponse Problem
+type ExportSnapshot422ApplicationProblemPlusJSONResponse Problem
 
-func (response ListUsers429ApplicationProblemPlusJSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
+func (response ExportSnapshot422ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ListUsers503ApplicationProblemPlusJSONResponse Problem
+type ExportSnapshot503ApplicationProblemPlusJSONResponse Problem
 
-func (response ListUsers503ApplicationProblemPlusJSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
+func (response ExportSnapshot503ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(503)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ResetUserPasswordRequestObject struct {
-	UserId Identifier `json:"userId"`
-	Body   *ResetUserPasswordJSONRequestBody
+type ExportSnapshot504ApplicationProblemPlusJSONResponse Problem
+
+func (response ExportSnapshot504ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(504)
+
+	return json.NewEncoder(w).Encode(response)
 }
 
-type ResetUserPasswordResponseObject interface {
-	VisitResetUserPasswordResponse(w http.ResponseWriter) error
+type StageSnapshotRequestObject struct {
+	Body *StageSnapshotJSONRequestBody
 }
 
-type ResetUserPassword200JSONResponse UserResult
+type StageSnapshotResponseObject interface {
+	VisitStageSnapshotResponse(w http.ResponseWriter) error
+}
 
-func (response ResetUserPassword200JSONResponse) VisitResetUserPasswordResponse(w http.ResponseWriter) error {
+type StageSnapshot200JSONResponse SnapshotStageResult
+
+func (response StageSnapshot200JSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ResetUserPassword400ApplicationProblemPlusJSONResponse Problem
+type StageSnapshot403ApplicationProblemPlusJSONResponse Problem
 
-func (response ResetUserPassword400ApplicationProblemPlusJSONResponse) VisitResetUserPasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResetUserPassword401ApplicationProblemPlusJSONResponse Problem
-
-func (response ResetUserPassword401ApplicationProblemPlusJSONResponse) VisitResetUserPasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResetUserPassword403ApplicationProblemPlusJSONResponse Problem
-
-func (response ResetUserPassword403ApplicationProblemPlusJSONResponse) VisitResetUserPasswordResponse(w http.ResponseWriter) error {
+func (response StageSnapshot403ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ResetUserPassword404ApplicationProblemPlusJSONResponse Problem
+type StageSnapshot409ApplicationProblemPlusJSONResponse Problem
 
-func (response ResetUserPassword404ApplicationProblemPlusJSONResponse) VisitResetUserPasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ResetUserPassword409ApplicationProblemPlusJSONResponse Problem
-
-func (response ResetUserPassword409ApplicationProblemPlusJSONResponse) VisitResetUserPasswordResponse(w http.ResponseWriter) error {
+func (response StageSnapshot409ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(409)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ResetUserPassword429ApplicationProblemPlusJSONResponse Problem
+type StageSnapshot422ApplicationProblemPlusJSONResponse Problem
 
-func (response ResetUserPassword429ApplicationProblemPlusJSONResponse) VisitResetUserPasswordResponse(w http.ResponseWriter) error {
+func (response StageSnapshot422ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ResetUserPassword503ApplicationProblemPlusJSONResponse Problem
+type StageSnapshot503ApplicationProblemPlusJSONResponse Problem
 
-func (response ResetUserPassword503ApplicationProblemPlusJSONResponse) VisitResetUserPasswordResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetUserStatusRequestObject struct {
-	UserId Identifier `json:"userId"`
-	Body   *SetUserStatusJSONRequestBody
-}
-
-type SetUserStatusResponseObject interface {
-	VisitSetUserStatusResponse(w http.ResponseWriter) error
-}
-
-type SetUserStatus200JSONResponse UserResult
-
-func (response SetUserStatus200JSONResponse) VisitSetUserStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetUserStatus400ApplicationProblemPlusJSONResponse Problem
-
-func (response SetUserStatus400ApplicationProblemPlusJSONResponse) VisitSetUserStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetUserStatus401ApplicationProblemPlusJSONResponse Problem
-
-func (response SetUserStatus401ApplicationProblemPlusJSONResponse) VisitSetUserStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetUserStatus403ApplicationProblemPlusJSONResponse Problem
-
-func (response SetUserStatus403ApplicationProblemPlusJSONResponse) VisitSetUserStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetUserStatus404ApplicationProblemPlusJSONResponse Problem
-
-func (response SetUserStatus404ApplicationProblemPlusJSONResponse) VisitSetUserStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetUserStatus409ApplicationProblemPlusJSONResponse Problem
-
-func (response SetUserStatus409ApplicationProblemPlusJSONResponse) VisitSetUserStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetUserStatus429ApplicationProblemPlusJSONResponse Problem
-
-func (response SetUserStatus429ApplicationProblemPlusJSONResponse) VisitSetUserStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type SetUserStatus503ApplicationProblemPlusJSONResponse Problem
-
-func (response SetUserStatus503ApplicationProblemPlusJSONResponse) VisitSetUserStatusResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RegisterUserRequestObject struct {
-	Body *RegisterUserJSONRequestBody
-}
-
-type RegisterUserResponseObject interface {
-	VisitRegisterUserResponse(w http.ResponseWriter) error
-}
-
-type RegisterUser200JSONResponse RegisterUserResult
-
-func (response RegisterUser200JSONResponse) VisitRegisterUserResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RegisterUser400ApplicationProblemPlusJSONResponse Problem
-
-func (response RegisterUser400ApplicationProblemPlusJSONResponse) VisitRegisterUserResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RegisterUser401ApplicationProblemPlusJSONResponse Problem
-
-func (response RegisterUser401ApplicationProblemPlusJSONResponse) VisitRegisterUserResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RegisterUser403ApplicationProblemPlusJSONResponse Problem
-
-func (response RegisterUser403ApplicationProblemPlusJSONResponse) VisitRegisterUserResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RegisterUser404ApplicationProblemPlusJSONResponse Problem
-
-func (response RegisterUser404ApplicationProblemPlusJSONResponse) VisitRegisterUserResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RegisterUser409ApplicationProblemPlusJSONResponse Problem
-
-func (response RegisterUser409ApplicationProblemPlusJSONResponse) VisitRegisterUserResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RegisterUser429ApplicationProblemPlusJSONResponse Problem
-
-func (response RegisterUser429ApplicationProblemPlusJSONResponse) VisitRegisterUserResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type RegisterUser503ApplicationProblemPlusJSONResponse Problem
-
-func (response RegisterUser503ApplicationProblemPlusJSONResponse) VisitRegisterUserResponse(w http.ResponseWriter) error {
+func (response StageSnapshot503ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(503)
 
@@ -11442,84 +3820,18 @@ type StrictServerInterface interface {
 	// 停用/恢复/删除子账号
 	// (PUT /v1/accounts/{accountId}/status)
 	SetAccountStatus(ctx context.Context, request SetAccountStatusRequestObject) (SetAccountStatusResponseObject, error)
-	// 列出全部站点
-	// (GET /v1/admin/sites)
-	ListAllSites(ctx context.Context, request ListAllSitesRequestObject) (ListAllSitesResponseObject, error)
-	// 下架或恢复站点
-	// (PUT /v1/admin/sites/{siteId}/status)
-	SetSiteStatus(ctx context.Context, request SetSiteStatusRequestObject) (SetSiteStatusResponseObject, error)
-	// 列出 AI 邀请码
-	// (GET /v1/ai-invites)
-	ListAiInvites(ctx context.Context, request ListAiInvitesRequestObject) (ListAiInvitesResponseObject, error)
-	// 生成 AI 邀请码
-	// (POST /v1/ai-invites)
-	CreateAiInvite(ctx context.Context, request CreateAiInviteRequestObject) (CreateAiInviteResponseObject, error)
-	// 作废 AI 邀请码
-	// (DELETE /v1/ai-invites/{inviteId})
-	RevokeAiInvite(ctx context.Context, request RevokeAiInviteRequestObject) (RevokeAiInviteResponseObject, error)
-	// 读取登录页选项
-	// (GET /v1/auth/options)
-	ReadAuthOptions(ctx context.Context, request ReadAuthOptionsRequestObject) (ReadAuthOptionsResponseObject, error)
 	// 按最新账号功能权限授权
 	// (POST /v1/authorizations/check)
 	CheckAuthorization(ctx context.Context, request CheckAuthorizationRequestObject) (CheckAuthorizationResponseObject, error)
+	// 取得可恢复的数据屏障
+	// (POST /v1/barriers)
+	AcquireBarrier(ctx context.Context, request AcquireBarrierRequestObject) (AcquireBarrierResponseObject, error)
+	// 释放屏障
+	// (DELETE /v1/barriers/{barrierId})
+	ReleaseBarrier(ctx context.Context, request ReleaseBarrierRequestObject) (ReleaseBarrierResponseObject, error)
 	// portal内部核对CSRF
 	// (POST /v1/csrf:verify)
 	VerifySessionCSRF(ctx context.Context, request VerifySessionCSRFRequestObject) (VerifySessionCSRFResponseObject, error)
-	// 内容域换取网盘短期访问令牌
-	// (POST /v1/drive-tokens:refresh)
-	RefreshDriveToken(ctx context.Context, request RefreshDriveTokenRequestObject) (RefreshDriveTokenResponseObject, error)
-	// 按域名解析站点
-	// (GET /v1/hosts/{host})
-	ResolveHost(ctx context.Context, request ResolveHostRequestObject) (ResolveHostResponseObject, error)
-	// 读取自己的平台 AI 权益
-	// (GET /v1/me/ai)
-	ReadMyAi(ctx context.Context, request ReadMyAiRequestObject) (ReadMyAiResponseObject, error)
-	// 兑换 AI 邀请码
-	// (POST /v1/me/ai:redeem)
-	RedeemAiCode(ctx context.Context, request RedeemAiCodeRequestObject) (RedeemAiCodeResponseObject, error)
-	// 恢复保留期内已删除的站点
-	// (POST /v1/me/deleted-sites/{deletedSiteId}/restore)
-	RestoreSite(ctx context.Context, request RestoreSiteRequestObject) (RestoreSiteResponseObject, error)
-	// 列出我的登录方式
-	// (GET /v1/me/identities)
-	ListMyIdentities(ctx context.Context, request ListMyIdentitiesRequestObject) (ListMyIdentitiesResponseObject, error)
-	// 解绑第三方账号
-	// (DELETE /v1/me/identities/{provider})
-	UnlinkIdentity(ctx context.Context, request UnlinkIdentityRequestObject) (UnlinkIdentityResponseObject, error)
-	// 完成绑定第三方账号
-	// (POST /v1/me/identities/{provider}/link)
-	LinkIdentity(ctx context.Context, request LinkIdentityRequestObject) (LinkIdentityResponseObject, error)
-	// 开始绑定第三方账号
-	// (POST /v1/me/identities/{provider}/start)
-	StartIdentityLink(ctx context.Context, request StartIdentityLinkRequestObject) (StartIdentityLinkResponseObject, error)
-	// 列出我提交到外观市场的外观
-	// (GET /v1/me/theme-submissions)
-	ListMyThemeSubmissions(ctx context.Context, request ListMyThemeSubmissionsRequestObject) (ListMyThemeSubmissionsResponseObject, error)
-	// 第三方登录回调
-	// (POST /v1/oauth/{provider}:login)
-	OauthLogin(ctx context.Context, request OauthLoginRequestObject) (OauthLoginResponseObject, error)
-	// 开始第三方登录
-	// (POST /v1/oauth/{provider}:start)
-	OauthStart(ctx context.Context, request OauthStartRequestObject) (OauthStartResponseObject, error)
-	// 读取媒体存储连接信息
-	// (GET /v1/platform/media-storage)
-	ReadMediaStorage(ctx context.Context, request ReadMediaStorageRequestObject) (ReadMediaStorageResponseObject, error)
-	// 读取平台设置
-	// (GET /v1/platform/settings)
-	ReadPlatformSettings(ctx context.Context, request ReadPlatformSettingsRequestObject) (ReadPlatformSettingsResponseObject, error)
-	// 更新平台设置
-	// (PUT /v1/platform/settings)
-	UpdatePlatformSettings(ctx context.Context, request UpdatePlatformSettingsRequestObject) (UpdatePlatformSettingsResponseObject, error)
-	// 列出外观市场的提交（待审核在前）
-	// (GET /v1/platform/theme-reviews)
-	ListThemeReviews(ctx context.Context, request ListThemeReviewsRequestObject) (ListThemeReviewsResponseObject, error)
-	// 审核外观提交：通过即上架，驳回需写原因
-	// (PUT /v1/platform/theme-reviews/{themeId}/{version})
-	ReviewTheme(ctx context.Context, request ReviewThemeRequestObject) (ReviewThemeResponseObject, error)
-	// 下载待审核（或任意状态）的外观包，供审核检查
-	// (GET /v1/platform/theme-reviews/{themeId}/{version}/package)
-	ReadThemeSubmissionPackage(ctx context.Context, request ReadThemeSubmissionPackageRequestObject) (ReadThemeSubmissionPackageResponseObject, error)
 	// 读自身后台偏好
 	// (GET /v1/preferences)
 	ReadPreferences(ctx context.Context, request ReadPreferencesRequestObject) (ReadPreferencesResponseObject, error)
@@ -11532,24 +3844,6 @@ type StrictServerInterface interface {
 	// 首个注册账户原子成为唯一超管
 	// (POST /v1/registration)
 	RegisterFirstSuperadmin(ctx context.Context, request RegisterFirstSuperadminRequestObject) (RegisterFirstSuperadminResponseObject, error)
-	// 列出注册邀请码
-	// (GET /v1/registration-invites)
-	ListRegistrationInvites(ctx context.Context, request ListRegistrationInvitesRequestObject) (ListRegistrationInvitesResponseObject, error)
-	// 生成注册邀请码
-	// (POST /v1/registration-invites)
-	CreateRegistrationInvite(ctx context.Context, request CreateRegistrationInviteRequestObject) (CreateRegistrationInviteResponseObject, error)
-	// 作废注册邀请码
-	// (DELETE /v1/registration-invites/{inviteId})
-	RevokeRegistrationInvite(ctx context.Context, request RevokeRegistrationInviteRequestObject) (RevokeRegistrationInviteResponseObject, error)
-	// 列出举报
-	// (GET /v1/reports)
-	ListReports(ctx context.Context, request ListReportsRequestObject) (ListReportsResponseObject, error)
-	// 访客举报站点
-	// (POST /v1/reports)
-	SubmitReport(ctx context.Context, request SubmitReportRequestObject) (SubmitReportResponseObject, error)
-	// 处理举报
-	// (POST /v1/reports/{reportId}:resolve)
-	ResolveReport(ctx context.Context, request ResolveReportRequestObject) (ResolveReportResponseObject, error)
 	// 读取当前账户
 	// (GET /v1/self)
 	ReadSelf(ctx context.Context, request ReadSelfRequestObject) (ReadSelfResponseObject, error)
@@ -11568,111 +3862,18 @@ type StrictServerInterface interface {
 	// 内部透明轮换session
 	// (POST /v1/sessions:refresh)
 	RefreshSession(ctx context.Context, request RefreshSessionRequestObject) (RefreshSessionResponseObject, error)
-	// 列出我的站点
-	// (GET /v1/sites)
-	ListMySites(ctx context.Context, request ListMySitesRequestObject) (ListMySitesResponseObject, error)
-	// 创建站点
-	// (POST /v1/sites)
-	CreateSite(ctx context.Context, request CreateSiteRequestObject) (CreateSiteResponseObject, error)
-	// 删除站点
-	// (DELETE /v1/sites/{siteId})
-	DeleteSite(ctx context.Context, request DeleteSiteRequestObject) (DeleteSiteResponseObject, error)
-	// 读取站点
-	// (GET /v1/sites/{siteId})
-	ReadSite(ctx context.Context, request ReadSiteRequestObject) (ReadSiteResponseObject, error)
-	// 修改站点
-	// (PATCH /v1/sites/{siteId})
-	UpdateSite(ctx context.Context, request UpdateSiteRequestObject) (UpdateSiteResponseObject, error)
-	// 读取站点 AI 策略
-	// (GET /v1/sites/{siteId}/ai-policy)
-	ReadSiteAiPolicy(ctx context.Context, request ReadSiteAiPolicyRequestObject) (ReadSiteAiPolicyResponseObject, error)
-	// 列出站点域名
-	// (GET /v1/sites/{siteId}/domains)
-	ListSiteDomains(ctx context.Context, request ListSiteDomainsRequestObject) (ListSiteDomainsResponseObject, error)
-	// 绑定自定义域名
-	// (POST /v1/sites/{siteId}/domains)
-	AddSiteDomain(ctx context.Context, request AddSiteDomainRequestObject) (AddSiteDomainResponseObject, error)
-	// 解绑域名
-	// (DELETE /v1/sites/{siteId}/domains/{host})
-	RemoveSiteDomain(ctx context.Context, request RemoveSiteDomainRequestObject) (RemoveSiteDomainResponseObject, error)
-	// 设为主域名
-	// (POST /v1/sites/{siteId}/domains/{host}:primary)
-	SetPrimaryDomain(ctx context.Context, request SetPrimaryDomainRequestObject) (SetPrimaryDomainResponseObject, error)
-	// 验证域名所有权
-	// (POST /v1/sites/{siteId}/domains/{host}:verify)
-	VerifySiteDomain(ctx context.Context, request VerifySiteDomainRequestObject) (VerifySiteDomainResponseObject, error)
-	// 完成网盘授权
-	// (POST /v1/sites/{siteId}/drive-auth/complete)
-	CompleteDriveAuth(ctx context.Context, request CompleteDriveAuthRequestObject) (CompleteDriveAuthResponseObject, error)
-	// 为备份目标发起网盘授权
-	// (POST /v1/sites/{siteId}/drive-auth/start)
-	StartDriveAuth(ctx context.Context, request StartDriveAuthRequestObject) (StartDriveAuthResponseObject, error)
-	// 列出站点成员
-	// (GET /v1/sites/{siteId}/members)
-	ListSiteMembers(ctx context.Context, request ListSiteMembersRequestObject) (ListSiteMembersResponseObject, error)
-	// 添加站点成员
-	// (POST /v1/sites/{siteId}/members)
-	AddSiteMember(ctx context.Context, request AddSiteMemberRequestObject) (AddSiteMemberResponseObject, error)
-	// 移除站点成员
-	// (DELETE /v1/sites/{siteId}/members/{userId})
-	RemoveSiteMember(ctx context.Context, request RemoveSiteMemberRequestObject) (RemoveSiteMemberResponseObject, error)
-	// 修改成员角色
-	// (PUT /v1/sites/{siteId}/members/{userId})
-	UpdateSiteMember(ctx context.Context, request UpdateSiteMemberRequestObject) (UpdateSiteMemberResponseObject, error)
-	// 取得进入私有站点的一次性码
-	// (POST /v1/sites/{siteId}/private-access)
-	IssuePrivateAccess(ctx context.Context, request IssuePrivateAccessRequestObject) (IssuePrivateAccessResponseObject, error)
-	// 站点域名入口兑换私有访问
-	// (POST /v1/sites/{siteId}/private-access:redeem)
-	RedeemPrivateAccess(ctx context.Context, request RedeemPrivateAccessRequestObject) (RedeemPrivateAccessResponseObject, error)
-	// 设置私有站点访问密码
-	// (PUT /v1/sites/{siteId}/private-password)
-	SetSitePassword(ctx context.Context, request SetSitePasswordRequestObject) (SetSitePasswordResponseObject, error)
-	// 列出私有站点分享链接
-	// (GET /v1/sites/{siteId}/share-links)
-	ListShareLinks(ctx context.Context, request ListShareLinksRequestObject) (ListShareLinksResponseObject, error)
-	// 新建私有站点分享链接
-	// (POST /v1/sites/{siteId}/share-links)
-	CreateShareLink(ctx context.Context, request CreateShareLinkRequestObject) (CreateShareLinkResponseObject, error)
-	// 作废分享链接
-	// (DELETE /v1/sites/{siteId}/share-links/{linkId})
-	RevokeShareLink(ctx context.Context, request RevokeShareLinkRequestObject) (RevokeShareLinkResponseObject, error)
-	// 读取站点所有者的存储上限
-	// (GET /v1/sites/{siteId}/storage-policy)
-	ReadSiteStoragePolicy(ctx context.Context, request ReadSiteStoragePolicyRequestObject) (ReadSiteStoragePolicyResponseObject, error)
-	// 记录站点当天访客提问已达上限
-	// (POST /v1/sites/{siteId}/visitor-qa-cap)
-	NoteVisitorQaCap(ctx context.Context, request NoteVisitorQaCapRequestObject) (NoteVisitorQaCapResponseObject, error)
-	// 列出外观市场里上架的外观
-	// (GET /v1/theme-market)
-	ListThemeMarket(ctx context.Context, request ListThemeMarketRequestObject) (ListThemeMarketResponseObject, error)
-	// 把外观包（zip）提交到外观市场，等平台管理员审核
-	// (POST /v1/theme-market)
-	SubmitTheme(ctx context.Context, request SubmitThemeRequestObject) (SubmitThemeResponseObject, error)
-	// 撤回或下架市场里的一个外观版本（提交者本人或平台管理员）
-	// (DELETE /v1/theme-market/{themeId}/{version})
-	WithdrawTheme(ctx context.Context, request WithdrawThemeRequestObject) (WithdrawThemeResponseObject, error)
-	// 下载市场里已上架的外观包
-	// (GET /v1/theme-market/{themeId}/{version}/package)
-	ReadMarketThemePackage(ctx context.Context, request ReadMarketThemePackageRequestObject) (ReadMarketThemePackageResponseObject, error)
-	// 读取市场里已上架外观的预览图
-	// (GET /v1/theme-market/{themeId}/{version}/preview)
-	ReadMarketThemePreview(ctx context.Context, request ReadMarketThemePreviewRequestObject) (ReadMarketThemePreviewResponseObject, error)
-	// 域名是否可以签发证书
-	// (GET /v1/tls/hosts/{host})
-	AllowTlsHost(ctx context.Context, request AllowTlsHostRequestObject) (AllowTlsHostResponseObject, error)
-	// 列出用户
-	// (GET /v1/users)
-	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
-	// 重置用户口令
-	// (PUT /v1/users/{userId}/password)
-	ResetUserPassword(ctx context.Context, request ResetUserPasswordRequestObject) (ResetUserPasswordResponseObject, error)
-	// 停用或恢复用户
-	// (PUT /v1/users/{userId}/status)
-	SetUserStatus(ctx context.Context, request SetUserStatusRequestObject) (SetUserStatusResponseObject, error)
-	// 邮箱注册并登录
-	// (POST /v1/users:register)
-	RegisterUser(ctx context.Context, request RegisterUserRequestObject) (RegisterUserResponseObject, error)
+	// 受控读取已完成域快照归档
+	// (GET /v1/snapshots/{snapshotId}/archive)
+	ReadSnapshotArchive(ctx context.Context, request ReadSnapshotArchiveRequestObject) (ReadSnapshotArchiveResponseObject, error)
+	// 删除恢复暂存或换出的旧数据目录
+	// (POST /v1/snapshots:discard)
+	DiscardSnapshot(ctx context.Context, request DiscardSnapshotRequestObject) (DiscardSnapshotResponseObject, error)
+	// 导出屏障水位的一致快照
+	// (POST /v1/snapshots:export)
+	ExportSnapshot(ctx context.Context, request ExportSnapshotRequestObject) (ExportSnapshotResponseObject, error)
+	// 暂存本域恢复归档，不改active目录
+	// (POST /v1/snapshots:stage)
+	StageSnapshot(ctx context.Context, request StageSnapshotRequestObject) (StageSnapshotResponseObject, error)
 }
 
 type StrictHandlerFunc = strictnethttp.StrictHTTPHandlerFunc
@@ -11908,170 +4109,6 @@ func (sh *strictHandler) SetAccountStatus(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// ListAllSites operation middleware
-func (sh *strictHandler) ListAllSites(w http.ResponseWriter, r *http.Request, params ListAllSitesParams) {
-	var request ListAllSitesRequestObject
-
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListAllSites(ctx, request.(ListAllSitesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListAllSites")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListAllSitesResponseObject); ok {
-		if err := validResponse.VisitListAllSitesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetSiteStatus operation middleware
-func (sh *strictHandler) SetSiteStatus(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request SetSiteStatusRequestObject
-
-	request.SiteId = siteId
-
-	var body SetSiteStatusJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SetSiteStatus(ctx, request.(SetSiteStatusRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetSiteStatus")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetSiteStatusResponseObject); ok {
-		if err := validResponse.VisitSetSiteStatusResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListAiInvites operation middleware
-func (sh *strictHandler) ListAiInvites(w http.ResponseWriter, r *http.Request) {
-	var request ListAiInvitesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListAiInvites(ctx, request.(ListAiInvitesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListAiInvites")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListAiInvitesResponseObject); ok {
-		if err := validResponse.VisitListAiInvitesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateAiInvite operation middleware
-func (sh *strictHandler) CreateAiInvite(w http.ResponseWriter, r *http.Request) {
-	var request CreateAiInviteRequestObject
-
-	var body CreateAiInviteJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CreateAiInvite(ctx, request.(CreateAiInviteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateAiInvite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateAiInviteResponseObject); ok {
-		if err := validResponse.VisitCreateAiInviteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RevokeAiInvite operation middleware
-func (sh *strictHandler) RevokeAiInvite(w http.ResponseWriter, r *http.Request, inviteId Identifier) {
-	var request RevokeAiInviteRequestObject
-
-	request.InviteId = inviteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RevokeAiInvite(ctx, request.(RevokeAiInviteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RevokeAiInvite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RevokeAiInviteResponseObject); ok {
-		if err := validResponse.VisitRevokeAiInviteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReadAuthOptions operation middleware
-func (sh *strictHandler) ReadAuthOptions(w http.ResponseWriter, r *http.Request) {
-	var request ReadAuthOptionsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadAuthOptions(ctx, request.(ReadAuthOptionsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadAuthOptions")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadAuthOptionsResponseObject); ok {
-		if err := validResponse.VisitReadAuthOptionsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // CheckAuthorization operation middleware
 func (sh *strictHandler) CheckAuthorization(w http.ResponseWriter, r *http.Request) {
 	var request CheckAuthorizationRequestObject
@@ -12103,6 +4140,70 @@ func (sh *strictHandler) CheckAuthorization(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// AcquireBarrier operation middleware
+func (sh *strictHandler) AcquireBarrier(w http.ResponseWriter, r *http.Request) {
+	var request AcquireBarrierRequestObject
+
+	var body AcquireBarrierJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcquireBarrier(ctx, request.(AcquireBarrierRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcquireBarrier")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcquireBarrierResponseObject); ok {
+		if err := validResponse.VisitAcquireBarrierResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReleaseBarrier operation middleware
+func (sh *strictHandler) ReleaseBarrier(w http.ResponseWriter, r *http.Request, barrierId Identifier) {
+	var request ReleaseBarrierRequestObject
+
+	request.BarrierId = barrierId
+
+	var body ReleaseBarrierJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReleaseBarrier(ctx, request.(ReleaseBarrierRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReleaseBarrier")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReleaseBarrierResponseObject); ok {
+		if err := validResponse.VisitReleaseBarrierResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // VerifySessionCSRF operation middleware
 func (sh *strictHandler) VerifySessionCSRF(w http.ResponseWriter, r *http.Request) {
 	var request VerifySessionCSRFRequestObject
@@ -12127,514 +4228,6 @@ func (sh *strictHandler) VerifySessionCSRF(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(VerifySessionCSRFResponseObject); ok {
 		if err := validResponse.VisitVerifySessionCSRFResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RefreshDriveToken operation middleware
-func (sh *strictHandler) RefreshDriveToken(w http.ResponseWriter, r *http.Request) {
-	var request RefreshDriveTokenRequestObject
-
-	var body RefreshDriveTokenJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RefreshDriveToken(ctx, request.(RefreshDriveTokenRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RefreshDriveToken")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RefreshDriveTokenResponseObject); ok {
-		if err := validResponse.VisitRefreshDriveTokenResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ResolveHost operation middleware
-func (sh *strictHandler) ResolveHost(w http.ResponseWriter, r *http.Request, host string) {
-	var request ResolveHostRequestObject
-
-	request.Host = host
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ResolveHost(ctx, request.(ResolveHostRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ResolveHost")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ResolveHostResponseObject); ok {
-		if err := validResponse.VisitResolveHostResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReadMyAi operation middleware
-func (sh *strictHandler) ReadMyAi(w http.ResponseWriter, r *http.Request) {
-	var request ReadMyAiRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadMyAi(ctx, request.(ReadMyAiRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadMyAi")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadMyAiResponseObject); ok {
-		if err := validResponse.VisitReadMyAiResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RedeemAiCode operation middleware
-func (sh *strictHandler) RedeemAiCode(w http.ResponseWriter, r *http.Request) {
-	var request RedeemAiCodeRequestObject
-
-	var body RedeemAiCodeJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RedeemAiCode(ctx, request.(RedeemAiCodeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RedeemAiCode")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RedeemAiCodeResponseObject); ok {
-		if err := validResponse.VisitRedeemAiCodeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RestoreSite operation middleware
-func (sh *strictHandler) RestoreSite(w http.ResponseWriter, r *http.Request, deletedSiteId Identifier) {
-	var request RestoreSiteRequestObject
-
-	request.DeletedSiteId = deletedSiteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RestoreSite(ctx, request.(RestoreSiteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RestoreSite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RestoreSiteResponseObject); ok {
-		if err := validResponse.VisitRestoreSiteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListMyIdentities operation middleware
-func (sh *strictHandler) ListMyIdentities(w http.ResponseWriter, r *http.Request) {
-	var request ListMyIdentitiesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListMyIdentities(ctx, request.(ListMyIdentitiesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListMyIdentities")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListMyIdentitiesResponseObject); ok {
-		if err := validResponse.VisitListMyIdentitiesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// UnlinkIdentity operation middleware
-func (sh *strictHandler) UnlinkIdentity(w http.ResponseWriter, r *http.Request, provider string) {
-	var request UnlinkIdentityRequestObject
-
-	request.Provider = provider
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.UnlinkIdentity(ctx, request.(UnlinkIdentityRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UnlinkIdentity")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UnlinkIdentityResponseObject); ok {
-		if err := validResponse.VisitUnlinkIdentityResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// LinkIdentity operation middleware
-func (sh *strictHandler) LinkIdentity(w http.ResponseWriter, r *http.Request, provider string) {
-	var request LinkIdentityRequestObject
-
-	request.Provider = provider
-
-	var body LinkIdentityJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.LinkIdentity(ctx, request.(LinkIdentityRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "LinkIdentity")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(LinkIdentityResponseObject); ok {
-		if err := validResponse.VisitLinkIdentityResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// StartIdentityLink operation middleware
-func (sh *strictHandler) StartIdentityLink(w http.ResponseWriter, r *http.Request, provider string) {
-	var request StartIdentityLinkRequestObject
-
-	request.Provider = provider
-
-	var body StartIdentityLinkJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.StartIdentityLink(ctx, request.(StartIdentityLinkRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "StartIdentityLink")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(StartIdentityLinkResponseObject); ok {
-		if err := validResponse.VisitStartIdentityLinkResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListMyThemeSubmissions operation middleware
-func (sh *strictHandler) ListMyThemeSubmissions(w http.ResponseWriter, r *http.Request) {
-	var request ListMyThemeSubmissionsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListMyThemeSubmissions(ctx, request.(ListMyThemeSubmissionsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListMyThemeSubmissions")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListMyThemeSubmissionsResponseObject); ok {
-		if err := validResponse.VisitListMyThemeSubmissionsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// OauthLogin operation middleware
-func (sh *strictHandler) OauthLogin(w http.ResponseWriter, r *http.Request, provider Identifier) {
-	var request OauthLoginRequestObject
-
-	request.Provider = provider
-
-	var body OauthLoginJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.OauthLogin(ctx, request.(OauthLoginRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "OauthLogin")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(OauthLoginResponseObject); ok {
-		if err := validResponse.VisitOauthLoginResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// OauthStart operation middleware
-func (sh *strictHandler) OauthStart(w http.ResponseWriter, r *http.Request, provider Identifier) {
-	var request OauthStartRequestObject
-
-	request.Provider = provider
-
-	var body OauthStartJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.OauthStart(ctx, request.(OauthStartRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "OauthStart")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(OauthStartResponseObject); ok {
-		if err := validResponse.VisitOauthStartResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReadMediaStorage operation middleware
-func (sh *strictHandler) ReadMediaStorage(w http.ResponseWriter, r *http.Request) {
-	var request ReadMediaStorageRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadMediaStorage(ctx, request.(ReadMediaStorageRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadMediaStorage")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadMediaStorageResponseObject); ok {
-		if err := validResponse.VisitReadMediaStorageResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReadPlatformSettings operation middleware
-func (sh *strictHandler) ReadPlatformSettings(w http.ResponseWriter, r *http.Request) {
-	var request ReadPlatformSettingsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadPlatformSettings(ctx, request.(ReadPlatformSettingsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadPlatformSettings")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadPlatformSettingsResponseObject); ok {
-		if err := validResponse.VisitReadPlatformSettingsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// UpdatePlatformSettings operation middleware
-func (sh *strictHandler) UpdatePlatformSettings(w http.ResponseWriter, r *http.Request) {
-	var request UpdatePlatformSettingsRequestObject
-
-	var body UpdatePlatformSettingsJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.UpdatePlatformSettings(ctx, request.(UpdatePlatformSettingsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UpdatePlatformSettings")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UpdatePlatformSettingsResponseObject); ok {
-		if err := validResponse.VisitUpdatePlatformSettingsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListThemeReviews operation middleware
-func (sh *strictHandler) ListThemeReviews(w http.ResponseWriter, r *http.Request) {
-	var request ListThemeReviewsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListThemeReviews(ctx, request.(ListThemeReviewsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListThemeReviews")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListThemeReviewsResponseObject); ok {
-		if err := validResponse.VisitListThemeReviewsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReviewTheme operation middleware
-func (sh *strictHandler) ReviewTheme(w http.ResponseWriter, r *http.Request, themeId Identifier, version Identifier) {
-	var request ReviewThemeRequestObject
-
-	request.ThemeId = themeId
-	request.Version = version
-
-	var body ReviewThemeJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReviewTheme(ctx, request.(ReviewThemeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReviewTheme")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReviewThemeResponseObject); ok {
-		if err := validResponse.VisitReviewThemeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReadThemeSubmissionPackage operation middleware
-func (sh *strictHandler) ReadThemeSubmissionPackage(w http.ResponseWriter, r *http.Request, themeId Identifier, version Identifier) {
-	var request ReadThemeSubmissionPackageRequestObject
-
-	request.ThemeId = themeId
-	request.Version = version
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadThemeSubmissionPackage(ctx, request.(ReadThemeSubmissionPackageRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadThemeSubmissionPackage")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadThemeSubmissionPackageResponseObject); ok {
-		if err := validResponse.VisitReadThemeSubmissionPackageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -12745,175 +4338,6 @@ func (sh *strictHandler) RegisterFirstSuperadmin(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RegisterFirstSuperadminResponseObject); ok {
 		if err := validResponse.VisitRegisterFirstSuperadminResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListRegistrationInvites operation middleware
-func (sh *strictHandler) ListRegistrationInvites(w http.ResponseWriter, r *http.Request) {
-	var request ListRegistrationInvitesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListRegistrationInvites(ctx, request.(ListRegistrationInvitesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListRegistrationInvites")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListRegistrationInvitesResponseObject); ok {
-		if err := validResponse.VisitListRegistrationInvitesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateRegistrationInvite operation middleware
-func (sh *strictHandler) CreateRegistrationInvite(w http.ResponseWriter, r *http.Request) {
-	var request CreateRegistrationInviteRequestObject
-
-	var body CreateRegistrationInviteJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CreateRegistrationInvite(ctx, request.(CreateRegistrationInviteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateRegistrationInvite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateRegistrationInviteResponseObject); ok {
-		if err := validResponse.VisitCreateRegistrationInviteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RevokeRegistrationInvite operation middleware
-func (sh *strictHandler) RevokeRegistrationInvite(w http.ResponseWriter, r *http.Request, inviteId Identifier) {
-	var request RevokeRegistrationInviteRequestObject
-
-	request.InviteId = inviteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RevokeRegistrationInvite(ctx, request.(RevokeRegistrationInviteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RevokeRegistrationInvite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RevokeRegistrationInviteResponseObject); ok {
-		if err := validResponse.VisitRevokeRegistrationInviteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListReports operation middleware
-func (sh *strictHandler) ListReports(w http.ResponseWriter, r *http.Request) {
-	var request ListReportsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListReports(ctx, request.(ListReportsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListReports")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListReportsResponseObject); ok {
-		if err := validResponse.VisitListReportsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SubmitReport operation middleware
-func (sh *strictHandler) SubmitReport(w http.ResponseWriter, r *http.Request) {
-	var request SubmitReportRequestObject
-
-	var body SubmitReportJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SubmitReport(ctx, request.(SubmitReportRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SubmitReport")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SubmitReportResponseObject); ok {
-		if err := validResponse.VisitSubmitReportResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ResolveReport operation middleware
-func (sh *strictHandler) ResolveReport(w http.ResponseWriter, r *http.Request, reportId Identifier) {
-	var request ResolveReportRequestObject
-
-	request.ReportId = reportId
-
-	var body ResolveReportJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ResolveReport(ctx, request.(ResolveReportRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ResolveReport")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ResolveReportResponseObject); ok {
-		if err := validResponse.VisitResolveReportResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -13097,906 +4521,26 @@ func (sh *strictHandler) RefreshSession(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// ListMySites operation middleware
-func (sh *strictHandler) ListMySites(w http.ResponseWriter, r *http.Request) {
-	var request ListMySitesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListMySites(ctx, request.(ListMySitesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListMySites")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListMySitesResponseObject); ok {
-		if err := validResponse.VisitListMySitesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateSite operation middleware
-func (sh *strictHandler) CreateSite(w http.ResponseWriter, r *http.Request) {
-	var request CreateSiteRequestObject
-
-	var body CreateSiteJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CreateSite(ctx, request.(CreateSiteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateSite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateSiteResponseObject); ok {
-		if err := validResponse.VisitCreateSiteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DeleteSite operation middleware
-func (sh *strictHandler) DeleteSite(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request DeleteSiteRequestObject
-
-	request.SiteId = siteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.DeleteSite(ctx, request.(DeleteSiteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteSite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteSiteResponseObject); ok {
-		if err := validResponse.VisitDeleteSiteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReadSite operation middleware
-func (sh *strictHandler) ReadSite(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request ReadSiteRequestObject
-
-	request.SiteId = siteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadSite(ctx, request.(ReadSiteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadSite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadSiteResponseObject); ok {
-		if err := validResponse.VisitReadSiteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// UpdateSite operation middleware
-func (sh *strictHandler) UpdateSite(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request UpdateSiteRequestObject
-
-	request.SiteId = siteId
-
-	var body UpdateSiteJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.UpdateSite(ctx, request.(UpdateSiteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UpdateSite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UpdateSiteResponseObject); ok {
-		if err := validResponse.VisitUpdateSiteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReadSiteAiPolicy operation middleware
-func (sh *strictHandler) ReadSiteAiPolicy(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request ReadSiteAiPolicyRequestObject
-
-	request.SiteId = siteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadSiteAiPolicy(ctx, request.(ReadSiteAiPolicyRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadSiteAiPolicy")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadSiteAiPolicyResponseObject); ok {
-		if err := validResponse.VisitReadSiteAiPolicyResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListSiteDomains operation middleware
-func (sh *strictHandler) ListSiteDomains(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request ListSiteDomainsRequestObject
-
-	request.SiteId = siteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListSiteDomains(ctx, request.(ListSiteDomainsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListSiteDomains")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListSiteDomainsResponseObject); ok {
-		if err := validResponse.VisitListSiteDomainsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AddSiteDomain operation middleware
-func (sh *strictHandler) AddSiteDomain(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request AddSiteDomainRequestObject
-
-	request.SiteId = siteId
-
-	var body AddSiteDomainJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.AddSiteDomain(ctx, request.(AddSiteDomainRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AddSiteDomain")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AddSiteDomainResponseObject); ok {
-		if err := validResponse.VisitAddSiteDomainResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RemoveSiteDomain operation middleware
-func (sh *strictHandler) RemoveSiteDomain(w http.ResponseWriter, r *http.Request, siteId string, host string) {
-	var request RemoveSiteDomainRequestObject
-
-	request.SiteId = siteId
-	request.Host = host
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RemoveSiteDomain(ctx, request.(RemoveSiteDomainRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RemoveSiteDomain")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RemoveSiteDomainResponseObject); ok {
-		if err := validResponse.VisitRemoveSiteDomainResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetPrimaryDomain operation middleware
-func (sh *strictHandler) SetPrimaryDomain(w http.ResponseWriter, r *http.Request, siteId string, host string) {
-	var request SetPrimaryDomainRequestObject
-
-	request.SiteId = siteId
-	request.Host = host
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SetPrimaryDomain(ctx, request.(SetPrimaryDomainRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetPrimaryDomain")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetPrimaryDomainResponseObject); ok {
-		if err := validResponse.VisitSetPrimaryDomainResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// VerifySiteDomain operation middleware
-func (sh *strictHandler) VerifySiteDomain(w http.ResponseWriter, r *http.Request, siteId string, host string) {
-	var request VerifySiteDomainRequestObject
-
-	request.SiteId = siteId
-	request.Host = host
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.VerifySiteDomain(ctx, request.(VerifySiteDomainRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "VerifySiteDomain")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(VerifySiteDomainResponseObject); ok {
-		if err := validResponse.VisitVerifySiteDomainResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CompleteDriveAuth operation middleware
-func (sh *strictHandler) CompleteDriveAuth(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request CompleteDriveAuthRequestObject
-
-	request.SiteId = siteId
-
-	var body CompleteDriveAuthJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CompleteDriveAuth(ctx, request.(CompleteDriveAuthRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CompleteDriveAuth")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CompleteDriveAuthResponseObject); ok {
-		if err := validResponse.VisitCompleteDriveAuthResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// StartDriveAuth operation middleware
-func (sh *strictHandler) StartDriveAuth(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request StartDriveAuthRequestObject
-
-	request.SiteId = siteId
-
-	var body StartDriveAuthJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.StartDriveAuth(ctx, request.(StartDriveAuthRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "StartDriveAuth")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(StartDriveAuthResponseObject); ok {
-		if err := validResponse.VisitStartDriveAuthResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListSiteMembers operation middleware
-func (sh *strictHandler) ListSiteMembers(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request ListSiteMembersRequestObject
-
-	request.SiteId = siteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListSiteMembers(ctx, request.(ListSiteMembersRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListSiteMembers")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListSiteMembersResponseObject); ok {
-		if err := validResponse.VisitListSiteMembersResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AddSiteMember operation middleware
-func (sh *strictHandler) AddSiteMember(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request AddSiteMemberRequestObject
-
-	request.SiteId = siteId
-
-	var body AddSiteMemberJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.AddSiteMember(ctx, request.(AddSiteMemberRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AddSiteMember")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AddSiteMemberResponseObject); ok {
-		if err := validResponse.VisitAddSiteMemberResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RemoveSiteMember operation middleware
-func (sh *strictHandler) RemoveSiteMember(w http.ResponseWriter, r *http.Request, siteId Identifier, userId Identifier) {
-	var request RemoveSiteMemberRequestObject
-
-	request.SiteId = siteId
-	request.UserId = userId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RemoveSiteMember(ctx, request.(RemoveSiteMemberRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RemoveSiteMember")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RemoveSiteMemberResponseObject); ok {
-		if err := validResponse.VisitRemoveSiteMemberResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// UpdateSiteMember operation middleware
-func (sh *strictHandler) UpdateSiteMember(w http.ResponseWriter, r *http.Request, siteId Identifier, userId Identifier) {
-	var request UpdateSiteMemberRequestObject
-
-	request.SiteId = siteId
-	request.UserId = userId
-
-	var body UpdateSiteMemberJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.UpdateSiteMember(ctx, request.(UpdateSiteMemberRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UpdateSiteMember")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UpdateSiteMemberResponseObject); ok {
-		if err := validResponse.VisitUpdateSiteMemberResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// IssuePrivateAccess operation middleware
-func (sh *strictHandler) IssuePrivateAccess(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request IssuePrivateAccessRequestObject
-
-	request.SiteId = siteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.IssuePrivateAccess(ctx, request.(IssuePrivateAccessRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "IssuePrivateAccess")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(IssuePrivateAccessResponseObject); ok {
-		if err := validResponse.VisitIssuePrivateAccessResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RedeemPrivateAccess operation middleware
-func (sh *strictHandler) RedeemPrivateAccess(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request RedeemPrivateAccessRequestObject
-
-	request.SiteId = siteId
-
-	var body RedeemPrivateAccessJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RedeemPrivateAccess(ctx, request.(RedeemPrivateAccessRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RedeemPrivateAccess")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RedeemPrivateAccessResponseObject); ok {
-		if err := validResponse.VisitRedeemPrivateAccessResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetSitePassword operation middleware
-func (sh *strictHandler) SetSitePassword(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request SetSitePasswordRequestObject
-
-	request.SiteId = siteId
-
-	var body SetSitePasswordJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SetSitePassword(ctx, request.(SetSitePasswordRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetSitePassword")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetSitePasswordResponseObject); ok {
-		if err := validResponse.VisitSetSitePasswordResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListShareLinks operation middleware
-func (sh *strictHandler) ListShareLinks(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request ListShareLinksRequestObject
-
-	request.SiteId = siteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListShareLinks(ctx, request.(ListShareLinksRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListShareLinks")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListShareLinksResponseObject); ok {
-		if err := validResponse.VisitListShareLinksResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateShareLink operation middleware
-func (sh *strictHandler) CreateShareLink(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request CreateShareLinkRequestObject
-
-	request.SiteId = siteId
-
-	var body CreateShareLinkJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CreateShareLink(ctx, request.(CreateShareLinkRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateShareLink")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateShareLinkResponseObject); ok {
-		if err := validResponse.VisitCreateShareLinkResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RevokeShareLink operation middleware
-func (sh *strictHandler) RevokeShareLink(w http.ResponseWriter, r *http.Request, siteId Identifier, linkId Identifier) {
-	var request RevokeShareLinkRequestObject
-
-	request.SiteId = siteId
-	request.LinkId = linkId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RevokeShareLink(ctx, request.(RevokeShareLinkRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RevokeShareLink")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RevokeShareLinkResponseObject); ok {
-		if err := validResponse.VisitRevokeShareLinkResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReadSiteStoragePolicy operation middleware
-func (sh *strictHandler) ReadSiteStoragePolicy(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request ReadSiteStoragePolicyRequestObject
-
-	request.SiteId = siteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadSiteStoragePolicy(ctx, request.(ReadSiteStoragePolicyRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadSiteStoragePolicy")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadSiteStoragePolicyResponseObject); ok {
-		if err := validResponse.VisitReadSiteStoragePolicyResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// NoteVisitorQaCap operation middleware
-func (sh *strictHandler) NoteVisitorQaCap(w http.ResponseWriter, r *http.Request, siteId Identifier) {
-	var request NoteVisitorQaCapRequestObject
-
-	request.SiteId = siteId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.NoteVisitorQaCap(ctx, request.(NoteVisitorQaCapRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "NoteVisitorQaCap")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(NoteVisitorQaCapResponseObject); ok {
-		if err := validResponse.VisitNoteVisitorQaCapResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListThemeMarket operation middleware
-func (sh *strictHandler) ListThemeMarket(w http.ResponseWriter, r *http.Request) {
-	var request ListThemeMarketRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListThemeMarket(ctx, request.(ListThemeMarketRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListThemeMarket")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListThemeMarketResponseObject); ok {
-		if err := validResponse.VisitListThemeMarketResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SubmitTheme operation middleware
-func (sh *strictHandler) SubmitTheme(w http.ResponseWriter, r *http.Request, params SubmitThemeParams) {
-	var request SubmitThemeRequestObject
-
-	request.Params = params
-
-	request.Body = r.Body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SubmitTheme(ctx, request.(SubmitThemeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SubmitTheme")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SubmitThemeResponseObject); ok {
-		if err := validResponse.VisitSubmitThemeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// WithdrawTheme operation middleware
-func (sh *strictHandler) WithdrawTheme(w http.ResponseWriter, r *http.Request, themeId Identifier, version Identifier) {
-	var request WithdrawThemeRequestObject
-
-	request.ThemeId = themeId
-	request.Version = version
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.WithdrawTheme(ctx, request.(WithdrawThemeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "WithdrawTheme")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(WithdrawThemeResponseObject); ok {
-		if err := validResponse.VisitWithdrawThemeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReadMarketThemePackage operation middleware
-func (sh *strictHandler) ReadMarketThemePackage(w http.ResponseWriter, r *http.Request, themeId Identifier, version Identifier) {
-	var request ReadMarketThemePackageRequestObject
-
-	request.ThemeId = themeId
-	request.Version = version
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadMarketThemePackage(ctx, request.(ReadMarketThemePackageRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadMarketThemePackage")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadMarketThemePackageResponseObject); ok {
-		if err := validResponse.VisitReadMarketThemePackageResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReadMarketThemePreview operation middleware
-func (sh *strictHandler) ReadMarketThemePreview(w http.ResponseWriter, r *http.Request, themeId Identifier, version Identifier) {
-	var request ReadMarketThemePreviewRequestObject
-
-	request.ThemeId = themeId
-	request.Version = version
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadMarketThemePreview(ctx, request.(ReadMarketThemePreviewRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadMarketThemePreview")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadMarketThemePreviewResponseObject); ok {
-		if err := validResponse.VisitReadMarketThemePreviewResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AllowTlsHost operation middleware
-func (sh *strictHandler) AllowTlsHost(w http.ResponseWriter, r *http.Request, host Identifier) {
-	var request AllowTlsHostRequestObject
-
-	request.Host = host
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.AllowTlsHost(ctx, request.(AllowTlsHostRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AllowTlsHost")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AllowTlsHostResponseObject); ok {
-		if err := validResponse.VisitAllowTlsHostResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListUsers operation middleware
-func (sh *strictHandler) ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams) {
-	var request ListUsersRequestObject
-
+// ReadSnapshotArchive operation middleware
+func (sh *strictHandler) ReadSnapshotArchive(w http.ResponseWriter, r *http.Request, snapshotId Identifier, params ReadSnapshotArchiveParams) {
+	var request ReadSnapshotArchiveRequestObject
+
+	request.SnapshotId = snapshotId
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListUsers(ctx, request.(ListUsersRequestObject))
+		return sh.ssi.ReadSnapshotArchive(ctx, request.(ReadSnapshotArchiveRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListUsers")
+		handler = middleware(handler, "ReadSnapshotArchive")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListUsersResponseObject); ok {
-		if err := validResponse.VisitListUsersResponse(w); err != nil {
+	} else if validResponse, ok := response.(ReadSnapshotArchiveResponseObject); ok {
+		if err := validResponse.VisitReadSnapshotArchiveResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -14004,13 +4548,11 @@ func (sh *strictHandler) ListUsers(w http.ResponseWriter, r *http.Request, param
 	}
 }
 
-// ResetUserPassword operation middleware
-func (sh *strictHandler) ResetUserPassword(w http.ResponseWriter, r *http.Request, userId Identifier) {
-	var request ResetUserPasswordRequestObject
+// DiscardSnapshot operation middleware
+func (sh *strictHandler) DiscardSnapshot(w http.ResponseWriter, r *http.Request) {
+	var request DiscardSnapshotRequestObject
 
-	request.UserId = userId
-
-	var body ResetUserPasswordJSONRequestBody
+	var body DiscardSnapshotJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -14018,18 +4560,18 @@ func (sh *strictHandler) ResetUserPassword(w http.ResponseWriter, r *http.Reques
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ResetUserPassword(ctx, request.(ResetUserPasswordRequestObject))
+		return sh.ssi.DiscardSnapshot(ctx, request.(DiscardSnapshotRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ResetUserPassword")
+		handler = middleware(handler, "DiscardSnapshot")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ResetUserPasswordResponseObject); ok {
-		if err := validResponse.VisitResetUserPasswordResponse(w); err != nil {
+	} else if validResponse, ok := response.(DiscardSnapshotResponseObject); ok {
+		if err := validResponse.VisitDiscardSnapshotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -14037,13 +4579,11 @@ func (sh *strictHandler) ResetUserPassword(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-// SetUserStatus operation middleware
-func (sh *strictHandler) SetUserStatus(w http.ResponseWriter, r *http.Request, userId Identifier) {
-	var request SetUserStatusRequestObject
+// ExportSnapshot operation middleware
+func (sh *strictHandler) ExportSnapshot(w http.ResponseWriter, r *http.Request) {
+	var request ExportSnapshotRequestObject
 
-	request.UserId = userId
-
-	var body SetUserStatusJSONRequestBody
+	var body ExportSnapshotJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -14051,18 +4591,18 @@ func (sh *strictHandler) SetUserStatus(w http.ResponseWriter, r *http.Request, u
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SetUserStatus(ctx, request.(SetUserStatusRequestObject))
+		return sh.ssi.ExportSnapshot(ctx, request.(ExportSnapshotRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetUserStatus")
+		handler = middleware(handler, "ExportSnapshot")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetUserStatusResponseObject); ok {
-		if err := validResponse.VisitSetUserStatusResponse(w); err != nil {
+	} else if validResponse, ok := response.(ExportSnapshotResponseObject); ok {
+		if err := validResponse.VisitExportSnapshotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -14070,11 +4610,11 @@ func (sh *strictHandler) SetUserStatus(w http.ResponseWriter, r *http.Request, u
 	}
 }
 
-// RegisterUser operation middleware
-func (sh *strictHandler) RegisterUser(w http.ResponseWriter, r *http.Request) {
-	var request RegisterUserRequestObject
+// StageSnapshot operation middleware
+func (sh *strictHandler) StageSnapshot(w http.ResponseWriter, r *http.Request) {
+	var request StageSnapshotRequestObject
 
-	var body RegisterUserJSONRequestBody
+	var body StageSnapshotJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -14082,18 +4622,18 @@ func (sh *strictHandler) RegisterUser(w http.ResponseWriter, r *http.Request) {
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RegisterUser(ctx, request.(RegisterUserRequestObject))
+		return sh.ssi.StageSnapshot(ctx, request.(StageSnapshotRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RegisterUser")
+		handler = middleware(handler, "StageSnapshot")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RegisterUserResponseObject); ok {
-		if err := validResponse.VisitRegisterUserResponse(w); err != nil {
+	} else if validResponse, ok := response.(StageSnapshotResponseObject); ok {
+		if err := validResponse.VisitStageSnapshotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -14104,338 +4644,217 @@ func (sh *strictHandler) RegisterUser(w http.ResponseWriter, r *http.Request) {
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
-	"Fr9eozUDAA==",
+	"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",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

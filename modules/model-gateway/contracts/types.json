@@ -946,6 +946,24 @@
     "EventEnvelope": {
       "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope"
     },
+    "SnapshotRef": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotRef"
+    },
+    "SnapshotExportRequest": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportRequest"
+    },
+    "SnapshotExportResult": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportResult"
+    },
+    "SnapshotStageResult": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotStageResult"
+    },
+    "BarrierRequest": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierRequest"
+    },
+    "BarrierStatus": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus"
+    },
     "ServiceDependencies": {
       "type": "object",
       "additionalProperties": false,
@@ -4009,7 +4027,8 @@
                   "memory",
                   "traffic-guard",
                   "jobs",
-                  "analytics"
+                  "analytics",
+                  "data-protection"
                 ],
                 "description": "生产方服务slug"
               },
@@ -4171,6 +4190,10 @@
         "runtimeRevision": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
         },
+        "maintenance": {
+          "type": "boolean",
+          "description": "当前全站维护，公开读写仍被门禁阻止"
+        },
         "publicRequestsAllowed": {
           "type": "boolean",
           "description": "维护时false；ready只表明本域安全可参与控制，不提前开放公开业务"
@@ -4182,15 +4205,21 @@
         "journalRecovered": {
           "type": "boolean",
           "description": "journal完整恢复"
+        },
+        "safePoint": {
+          "type": "boolean",
+          "description": "恢复/备份协调实际安全点，不能仅等任务调度暂停"
         }
       },
       "required": [
         "health",
         "activeDataEpoch",
         "runtimeRevision",
+        "maintenance",
         "publicRequestsAllowed",
         "initialized",
-        "journalRecovered"
+        "journalRecovered",
+        "safePoint"
       ],
       "description": "就绪响应不含secret、服务端点、IP或问答正文"
     },
@@ -5101,6 +5130,64 @@
       ],
       "description": "models.dev显式源身份，不是本站渠道ID；不从URL/名称推断。"
     },
+    "RestoreInvocationProjection": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-internal": true,
+      "description": "仅由已认证源快照Stage产生的当前target只读/费用投影；绝非新付费准入。",
+      "properties": {
+        "targetEpoch": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "invocationId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "sourceEpoch": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "executionSnapshotHash": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
+        },
+        "restoreId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "sourceBackupId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "sourceBackupEpoch": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "sourceArchiveChecksum": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
+        },
+        "sourceManifestHash": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
+        },
+        "ownerService": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "siteId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "rootOperationId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "targetEpoch",
+        "invocationId",
+        "sourceEpoch",
+        "executionSnapshotHash",
+        "restoreId",
+        "sourceBackupId",
+        "sourceBackupEpoch",
+        "sourceArchiveChecksum",
+        "sourceManifestHash",
+        "ownerService",
+        "siteId",
+        "rootOperationId"
+      ]
+    },
     "EventInvocationReconciledPayload": {
       "type": "object",
       "additionalProperties": false,
@@ -5220,6 +5307,14 @@
         "proofHash"
       ],
       "description": "只有真实fresh owner activation或认证restore回调可建立，本次纯读lookup不生产/写入marker。"
+    },
+    "SnapshotArchiveReadInput": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotArchiveReadInput",
+      "description": "本域已完成归档精确引用"
+    },
+    "SnapshotArchiveReadResult": {
+      "x-internal": true,
+      "description": "本域只读io.ReadCloser归档流及固定tar元数据；不序列化或暴露路径"
     },
     "UsageLedgerChange": {
       "type": "object",
@@ -6145,255 +6240,6 @@
         "description",
         "parameters"
       ]
-    },
-    "ChannelProbe": {
-      "type": "object",
-      "description": "添加渠道时的探测结论（不含 key 与供应方正文）",
-      "additionalProperties": false,
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "chat": {
-          "type": "boolean"
-        },
-        "tools": {
-          "type": "boolean"
-        },
-        "latencyMs": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "message": {
-          "type": "string",
-          "maxLength": 300
-        }
-      },
-      "required": [
-        "ok",
-        "chat",
-        "tools",
-        "latencyMs",
-        "message"
-      ],
-      "x-v2": true
-    },
-    "AiChannel": {
-      "type": "object",
-      "description": "用户自带的 AI 渠道；key 保存后不再回显，只有后四位",
-      "additionalProperties": false,
-      "properties": {
-        "channelId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "baseUrl": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "model": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "tasks": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 64
-          },
-          "maxItems": 1000
-        },
-        "capabilities": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 32
-          },
-          "maxItems": 1000
-        },
-        "keyLast4": {
-          "type": "string",
-          "maxLength": 4
-        },
-        "createdAt": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
-        },
-        "probe": {
-          "$ref": "#/$defs/ChannelProbe"
-        }
-      },
-      "required": [
-        "channelId",
-        "name",
-        "baseUrl",
-        "model",
-        "tasks",
-        "capabilities",
-        "keyLast4",
-        "createdAt",
-        "probe"
-      ],
-      "x-v2": true
-    },
-    "ListAiChannelsResult": {
-      "type": "object",
-      "description": "我的自带渠道",
-      "additionalProperties": false,
-      "properties": {
-        "channels": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/AiChannel"
-          },
-          "maxItems": 1000
-        }
-      },
-      "required": [
-        "channels"
-      ],
-      "x-v2": true
-    },
-    "CreateAiChannelInput": {
-      "type": "object",
-      "description": "添加自带渠道：OpenAI 兼容地址 + key + 模型名；探测通过才保存。tasks 写任务所属服务（qa、localization…），空表示全部",
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "type": "string",
-          "maxLength": 100,
-          "minLength": 1
-        },
-        "baseUrl": {
-          "type": "string",
-          "maxLength": 2048,
-          "minLength": 1
-        },
-        "apiKey": {
-          "type": "string",
-          "maxLength": 4096,
-          "minLength": 1
-        },
-        "model": {
-          "type": "string",
-          "maxLength": 200,
-          "minLength": 1
-        },
-        "tasks": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 64
-          },
-          "maxItems": 1000
-        },
-        "vision": {
-          "type": "boolean"
-        },
-        "maxInputTokens": {
-          "type": "integer",
-          "minimum": 1024,
-          "maximum": 2000000
-        },
-        "maxOutputTokens": {
-          "type": "integer",
-          "minimum": 64,
-          "maximum": 200000
-        }
-      },
-      "required": [
-        "name",
-        "baseUrl",
-        "apiKey",
-        "model"
-      ],
-      "x-v2": true
-    },
-    "AiChannelResult": {
-      "type": "object",
-      "description": "单个自带渠道",
-      "additionalProperties": false,
-      "properties": {
-        "channel": {
-          "$ref": "#/$defs/AiChannel"
-        }
-      },
-      "required": [
-        "channel"
-      ],
-      "x-v2": true
-    },
-    "RemovedResult": {
-      "type": "object",
-      "description": "删除结果",
-      "additionalProperties": false,
-      "properties": {
-        "removed": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "removed"
-      ],
-      "x-v2": true
-    },
-    "AiUsage": {
-      "type": "object",
-      "description": "站点所有者的平台 AI 额度使用情况；金额单位 USD micros",
-      "additionalProperties": false,
-      "properties": {
-        "platformAllowed": {
-          "type": "boolean"
-        },
-        "platformOwner": {
-          "type": "boolean"
-        },
-        "capMicros": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "periodStart": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
-        },
-        "spentMicros": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "heldMicros": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "unknownCount": {
-          "type": "integer",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "platformAllowed",
-        "platformOwner",
-        "capMicros",
-        "periodStart",
-        "spentMicros",
-        "heldMicros",
-        "unknownCount"
-      ],
-      "x-v2": true
-    },
-    "AiUsageResult": {
-      "type": "object",
-      "description": "额度使用情况",
-      "additionalProperties": false,
-      "properties": {
-        "usage": {
-          "$ref": "#/$defs/AiUsage"
-        }
-      },
-      "required": [
-        "usage"
-      ],
-      "x-v2": true
     }
   }
 }

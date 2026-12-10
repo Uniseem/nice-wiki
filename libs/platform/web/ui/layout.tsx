@@ -8,7 +8,7 @@ import { t } from './i18n';
 
 export function PageHeader({ title, description, actions, children }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
         <h1 className="nw-page-title text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
         {description && <p className="mt-1.5 max-w-3xl text-sm leading-6 text-muted">{description}</p>}
@@ -118,7 +118,7 @@ export function Stat({ label, value, hint, icon }: { label: ReactNode; value: Re
 export function MiniStat({ label, value, tone = 'default' }: { label: ReactNode; value: ReactNode; tone?: Tone }) {
   const color = { default: 'text-foreground', accent: 'text-accent', success: 'text-success', warning: 'text-warning', danger: 'text-danger' }[tone];
   return (
-    <div className="rounded-xl border border-border bg-surface px-4 py-3">
+    <div className="rounded-xl border border-border bg-surface-secondary/60 px-4 py-3">
       <div className="text-xs text-muted">{label}</div>
       <div className={cn('mt-1 text-2xl font-semibold tabular-nums', color)}>{value}</div>
     </div>

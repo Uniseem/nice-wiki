@@ -13,10 +13,11 @@ import (
 	"sync"
 	"time"
 
-	_ "nice-wiki/libs/platform/pgdb"
+	_ "modernc.org/sqlite"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/modules/localization/internal/gen"
 	localizationmigrations "nice-wiki/modules/localization/migrations"
 )
@@ -53,6 +54,7 @@ type LoadRuntimeResult struct {
 // control区不随业务恢复换目录替换。
 type Store struct {
 	gateway              platform.GatewayClient
+	publisher            platform.EventPublisher
 	content              *gen.ContentClient
 	sourceValidators     map[string]func(json.RawMessage) error
 	planGateway          *gen.ModelGatewayClient
@@ -107,6 +109,10 @@ func OpenStore(dataRoot string) (*Store, error) {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域业务库不可用")
 	}
 	if err := inbox.EnsureSchema(context.Background(), db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := outbox.EnsureSchema(context.Background(), db); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -264,8 +270,7 @@ func (s *Store) load(ctx context.Context) error {
 		return err
 	}
 	var defaults int64
-	// 每个站点各有一个默认语言：按站点分组后取最大个数。
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(n), 0) FROM (SELECT COUNT(*) AS n FROM languages WHERE default_language = 1 GROUP BY site_id) AS per_site`).Scan(&defaults); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM languages WHERE default_language = 1`).Scan(&defaults); err != nil {
 		return platform.NewError(platform.CodeIntegrityError, false, "默认语言记录不可读")
 	}
 	if defaults > 1 {

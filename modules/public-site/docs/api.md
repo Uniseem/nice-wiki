@@ -12,8 +12,8 @@
 | GET `/robots.txt` | `handleRobots` | `public-site.HandleRobots` | `anonymous` | `—` → 200 `string` | 机器人规则 | `DEPENDENCY_UNAVAILABLE` |
 | GET `/llms.txt` | `handleLLMsRoot` | `public-site.HandleLLMsRoot` | `anonymous` | `—` → 200 `HandleLLMsRootResult` | 根llms语言索引 | `DEPENDENCY_UNAVAILABLE` |
 | GET `/sitemap.xml` | `handleSitemapIndex` | `public-site.HandleSitemapIndex` | `anonymous` | `—` → 200 `string` | sitemap 索引 HTTP | `DEPENDENCY_UNAVAILABLE` |
-| GET `/_theme/{digest}/{file}` | `handleThemeFile` | `public-site.HandleThemeFile` | `anonymous` | `—` → 200 `application/octet-stream` | 外观样式表与预览图 | `NOT_FOUND` |
-| GET `/_theme/{digest}/assets/{file}` | `handleThemeAsset` | `public-site.HandleThemeAsset` | `anonymous` | `—` → 200 `application/octet-stream` | 外观包里的图片与字体 | `NOT_FOUND` |
+| GET `/_theme/{digest}/{file}` | `handleThemeFile` | `public-site.ServeThemeFile` | `anonymous` | `—` → 200 `application/octet-stream` | 外观样式表与预览图 | `NOT_FOUND` |
+| GET `/_theme/{digest}/assets/{file}` | `handleThemeAsset` | `public-site.ServeThemeFile` | `anonymous` | `—` → 200 `application/octet-stream` | 外观包里的图片与字体 | `NOT_FOUND` |
 | GET `/sitemap/{locale}/{shard}.xml` | `handleSitemapShard` | `public-site.HandleSitemapShard` | `anonymous` | `—` → 200 `string` | 单分片 sitemap | `VALIDATION`、`DEPENDENCY_UNAVAILABLE` |
 | POST `/v1/preview/tokens` | `issuePreviewToken` | `public-site.IssuePreviewToken` | `content.preview` | `IssuePreviewTokenRequestBody` → 200 `IssuePreviewTokenResult` | 签发草稿预览授权 | `FORBIDDEN`、`NOT_FOUND` |
 | GET `/v1/preview/{token}` | `handlePreview` | `public-site.HandlePreview` | `content.preview` | `—` → 200 `string` | 预览 HTTP 入口 | `STALE_RESULT`、`FORBIDDEN`、`DEPENDENCY_UNAVAILABLE` |
@@ -26,9 +26,15 @@
 | GET `/{locale}/llms-full.txt` | `handleLLMsFull` | `public-site.HandleLLMsFull` | `anonymous` | `—` → 200 `string` | 输出合并正文或分片索引 | `DEPENDENCY_UNAVAILABLE`、`VERSION_MISMATCH` |
 | GET `/{locale}/ask` | `handleAskShell` | `public-site.HandleAskShell` | `anonymous` | `—` → 200 `HandleAskShellResult` | 独立问答页面外壳 | `DEPENDENCY_UNAVAILABLE` |
 | GET `/{locale}/sitemap.xml` | `handleLanguageSitemap` | `public-site.HandleLanguageSitemap` | `anonymous` | `—` → 200 `string` | 每语言sitemap | `DEPENDENCY_UNAVAILABLE` |
+| POST `/v1/barriers` | `acquireBarrier` | `public-site.EnterBarrier` | `service` | `BarrierRequest` → 200 `BarrierStatus` | 公开渲染域进入安全屏障 | `DEADLINE_EXCEEDED` |
+| POST `/v1/barriers/{barrierId}:release` | `releaseBarrier` | `public-site.ReleaseBarrier` | `service` | `ReleaseBarrierRequestBody` → 200 `ReleaseBarrierResult` | 释放公开渲染维护 | `LOCKED` |
+| POST `/v1/snapshots:export` | `exportSnapshot` | `public-site.CreateSnapshot` | `service` | `SnapshotExportRequest` → 200 `SnapshotExportResult` | 创建本域一致快照 | `LOCKED`、`INTERNAL` |
 | GET `/healthz` | `health` | `public-site.Health` | `anonymous` | `—` → 200 `HealthStatus` | 本域进程存活 | `HTTP 503` |
 | GET `/readyz` | `ready` | `public-site.Ready` | `anonymous` | `—` → 200 `ServiceReadiness` | 本域启动/恢复就绪 | `HTTP 503` |
+| POST `/v1/snapshots:stage` | `stageSnapshot` | `public-site.StageSnapshot` | `service` | `SnapshotStageRequest` → 200 `SnapshotStageResult` | 暂存本域恢复归档，不改active目录 | `FORBIDDEN`、`CONFLICT`、`LOCKED`、`UNSUPPORTED_SCHEMA`、`INTEGRITY_ERROR`、`DEPENDENCY_UNAVAILABLE` |
+| POST `/v1/snapshots:discard` | `discardSnapshot` | `public-site.DiscardSnapshot` | `service` | `SnapshotDiscardRequest` → 200 `SnapshotDiscardResult` | 删除恢复暂存或换出的旧数据目录 | `FORBIDDEN`、`LOCKED` |
 | POST `/v1/public-links:resolve` | `resolvePublishedLink` | `public-site.ResolvePublishedLink` | `service` | `ResolvePublishedLinkInput` → 200 `ResolvePublishedLinkResult` | 按文档及块ID解析当前安全公开链接 | `VALIDATION`、`UNAUTHENTICATED`、`FORBIDDEN`、`VERSION_MISMATCH`、`STALE_RESULT`、`DEPENDENCY_UNAVAILABLE`、`DEADLINE_EXCEEDED` |
+| GET `/v1/snapshots/{snapshotId}/archive` | `readSnapshotArchive` | `public-site.ReadSnapshotArchive` | `superadmin` | `—` → 200 `application/x-tar` | 受控读取已完成域快照归档 | `HTTP 403`、`HTTP 409`、`HTTP 503` |
 <!-- openapi:end -->
 
 | GET `/robots.txt` | `handleRobots` | `public-site.HandleRobots` | `anonymous` | 站点级索引策略，不输出私有地址 |
@@ -47,4 +53,4 @@
 
 普通错误使用公共Problem，含requestId/code/retryable/安全detail。事件载荷遵守events.json；public字段不包括IP、提问或secret。服务deadline默认2500ms，长流程只返回accepted引用，实际进度经jobs SSE；取消停止新副作用，已提交结果由恢复日志收敛。
 
-export要求safe；discard只删本次恢复的暂存或旧目录
+屏障请求持久draining并等待真实在途安全点；export要求safe；stage只写restore/<restoreId>/staged，不动active；discard只删本次恢复的暂存或旧目录；切换在进程重启时完成（ADR0003）。

@@ -120,13 +120,14 @@ const (
 
 // Defines values for OwnerRecoveryRequestOwner.
 const (
-	Analytics    OwnerRecoveryRequestOwner = "analytics"
-	Knowledge    OwnerRecoveryRequestOwner = "knowledge"
-	Localization OwnerRecoveryRequestOwner = "localization"
-	Media        OwnerRecoveryRequestOwner = "media"
-	Memory       OwnerRecoveryRequestOwner = "memory"
-	PublicSite   OwnerRecoveryRequestOwner = "public-site"
-	Qa           OwnerRecoveryRequestOwner = "qa"
+	Analytics      OwnerRecoveryRequestOwner = "analytics"
+	DataProtection OwnerRecoveryRequestOwner = "data-protection"
+	Knowledge      OwnerRecoveryRequestOwner = "knowledge"
+	Localization   OwnerRecoveryRequestOwner = "localization"
+	Media          OwnerRecoveryRequestOwner = "media"
+	Memory         OwnerRecoveryRequestOwner = "memory"
+	PublicSite     OwnerRecoveryRequestOwner = "public-site"
+	Qa             OwnerRecoveryRequestOwner = "qa"
 )
 
 // Defines values for OwnerRecoveryResultStatus.
@@ -181,6 +182,15 @@ const (
 	Complete  UploadSessionState = "complete"
 	Expired   UploadSessionState = "expired"
 	Receiving UploadSessionState = "receiving"
+)
+
+// Defines values for CommonSchemaBarrierRequestStep.
+const (
+	Drain       CommonSchemaBarrierRequestStep = "drain"
+	Observe     CommonSchemaBarrierRequestStep = "observe"
+	Prepare     CommonSchemaBarrierRequestStep = "prepare"
+	ResumeDrain CommonSchemaBarrierRequestStep = "resume-drain"
+	Seal        CommonSchemaBarrierRequestStep = "seal"
 )
 
 // Defines values for ListAssetsParamsKind.
@@ -337,6 +347,12 @@ type AttachImageVariantsResult struct {
 	// Asset 资源元数据，不含OSpath；服务无图像处理或视频转码库
 	Asset Asset `json:"asset"`
 }
+
+// BarrierRequest 超管委托的安全屏障申请，绑定操作与截止；restore模式还要求runtime处于restore_staging 分prepare关闭新准入、drain收尾、observe原事实、seal全域CAS封口和resume-drain旧清理。seal必须完整proof，resume必须原seal hash，其余step不得附混淆控制字段。
+type BarrierRequest = CommonSchemaBarrierRequest
+
+// BarrierStatus 屏障状态及安全点；未到安全点不能导出完整快照
+type BarrierStatus = CommonSchemaBarrierStatus
 
 // BeginUploadInput 开始内容寻址可续传上传的输入
 type BeginUploadInput struct {
@@ -564,11 +580,6 @@ type ImageVariant struct {
 
 	// Width 实际像素宽
 	Width int `json:"width"`
-}
-
-// ImportAssetResult 导入完成的资源（含不可变版本引用）
-type ImportAssetResult struct {
-	Asset map[string]interface{} `json:"asset"`
 }
 
 // ListAssetGroupsResult defines model for ListAssetGroupsResult.
@@ -870,6 +881,12 @@ type ReferenceSnapshot struct {
 	} `json:"sourceWatermarks"`
 }
 
+// ReleaseBarrierResult 释放已协调完成的屏障的结果
+type ReleaseBarrierResult struct {
+	// Status 屏障状态及安全点；未到安全点不能导出完整快照
+	Status CommonSchemaBarrierStatus `json:"status"`
+}
+
 // ReleaseResourceReferencesInput 仅同材料明确aborted/rejected后按源封存；pinId未知时null，不必先重新acquire
 type ReleaseResourceReferencesInput struct {
 	// PinId 已知原pin，未知时显式null；媒体按完整source材料找到原pin或持久确认无pin
@@ -923,11 +940,17 @@ type ServiceReadiness struct {
 	// JournalRecovered journal完整恢复
 	JournalRecovered bool `json:"journalRecovered"`
 
+	// Maintenance 当前全站维护，公开读写仍被门禁阻止
+	Maintenance bool `json:"maintenance"`
+
 	// PublicRequestsAllowed 维护时false；ready只表明本域安全可参与控制，不提前开放公开业务
 	PublicRequestsAllowed bool `json:"publicRequestsAllowed"`
 
 	// RuntimeRevision 对象单调修订号
 	RuntimeRevision Revision `json:"runtimeRevision"`
+
+	// SafePoint 恢复/备份协调实际安全点，不能仅等任务调度暂停
+	SafePoint bool `json:"safePoint"`
 }
 
 // SetAssetGroupInput defines model for SetAssetGroupInput.
@@ -941,11 +964,157 @@ type SetAssetGroupResult struct {
 	Updated bool `json:"updated"`
 }
 
-// StorageUsage 存储用量：本站点已用、所有者名下站点合计已用（含上传中）、所有者的上限
-type StorageUsage struct {
-	OwnerBytes      int `json:"ownerBytes"`
-	OwnerLimitBytes int `json:"ownerLimitBytes"`
-	SiteBytes       int `json:"siteBytes"`
+// SnapshotBarrierObservation 同一区间真实进程/SQL水位；所有计数必须0才可seal，activity变化则冲突。
+type SnapshotBarrierObservation struct {
+	ActivityRevision  int    `json:"activityRevision"`
+	Business          int    `json:"business"`
+	Cleanup           int    `json:"cleanup"`
+	DrainCallbacks    int    `json:"drainCallbacks"`
+	FileOps           int    `json:"fileOps"`
+	Owner             string `json:"owner"`
+	RevisionWatermark int    `json:"revisionWatermark"`
+
+	// Work 真实SQL水位，所有未来重试/leased/quarantined活动outbox均计入。冻结收费queued job与稳定未知费用审计保留不是活动事件delivery。
+	Work SnapshotWorkState `json:"work"`
+}
+
+// SnapshotBrokerObservation 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+type SnapshotBrokerObservation struct {
+	ActiveLeases      int `json:"activeLeases"`
+	PendingDeliveries int `json:"pendingDeliveries"`
+	Revision          int `json:"revision"`
+}
+
+// SnapshotDiscardRequest 删除某次恢复的暂存目录或换出的旧数据目录
+type SnapshotDiscardRequest struct {
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
+
+	// Scope staged=未换入的暂存；before=恢复完成后换出的旧active
+	Scope interface{} `json:"scope"`
+}
+
+// SnapshotDiscardResult 丢弃结果；目录不存在视为已删除
+type SnapshotDiscardResult struct {
+	// Removed 本次是否实际删除了目录
+	Removed bool `json:"removed"`
+
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
+
+	// Scope 已处理的目录类别
+	Scope interface{} `json:"scope"`
+}
+
+// SnapshotExportRequest 指定屏障和是否含秘密的快照导出请求
+type SnapshotExportRequest = CommonSchemaSnapshotExportRequest
+
+// SnapshotExportResult 已经导出并验证的本域快照引用
+type SnapshotExportResult = CommonSchemaSnapshotExportResult
+
+// SnapshotRef 本域不可变快照描述，包含schema、哈希、大小与数据代次
+type SnapshotRef struct {
+	// ContainsSecrets SnapshotRef.containsSecrets；按类型、枚举及required约束使用
+	ContainsSecrets bool `json:"containsSecrets"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// DataSchemaVersion SnapshotRef.dataSchemaVersion；按类型、枚举及required约束使用
+	DataSchemaVersion int `json:"dataSchemaVersion"`
+
+	// Object 所属服务提供的不可变受控对象，按sha256与byteSize验证，不是任意磁盘路径
+	Object ObjectRef `json:"object"`
+
+	// Owner 对象唯一所属模块slug
+	Owner string `json:"owner"`
+
+	// RevisionWatermark 对象单调修订号
+	RevisionWatermark Revision `json:"revisionWatermark"`
+
+	// SnapshotId 系统生成的不透明 ID，不含个人信息
+	SnapshotId Identifier `json:"snapshotId"`
+}
+
+// SnapshotSealProof 14域按owner排序唯一全覆盖；协调器必须先提供可被最终复用的broker稳定零基础观察（broker前后同水位且pending/lease为0）。非jobs的VerifyGlobalSeal只核持久prepare/drain/epoch，不在本域封口后等待第二次broker回执；jobs最后重新读取真实broker，确认仍等于该基础观察，并核全部13回执与原non-jobs proof hash，由真实协调器核验，不信外部自报。
+type SnapshotSealProof struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// BrokerAfter 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+	BrokerAfter SnapshotBrokerObservation `json:"brokerAfter"`
+
+	// BrokerBefore 发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。
+	BrokerBefore SnapshotBrokerObservation `json:"brokerBefore"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// NonJobsProofHash SHA-256 小写十六进制
+	NonJobsProofHash *Hash                        `json:"nonJobsProofHash,omitempty"`
+	NonJobsSeals     *[]SnapshotSealReceipt       `json:"nonJobsSeals,omitempty"`
+	Observations     []SnapshotBarrierObservation `json:"observations"`
+}
+
+// SnapshotSealReceipt defines model for SnapshotSealReceipt.
+type SnapshotSealReceipt struct {
+	Owner string `json:"owner"`
+
+	// SealProofHash SHA-256 小写十六进制
+	SealProofHash Hash `json:"sealProofHash"`
+}
+
+// SnapshotStageRequest 把本域备份归档暂存到restore/<restoreId>/staged；不改active目录（ADR0003）
+type SnapshotStageRequest struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// Checksum SHA-256 小写十六进制
+	Checksum Hash `json:"checksum"`
+
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
+
+	// Snapshot 本域不可变快照描述，包含schema、哈希、大小与数据代次
+	Snapshot SnapshotRef `json:"snapshot"`
+
+	// TargetDataEpoch 系统生成的不透明 ID，不含个人信息
+	TargetDataEpoch Identifier `json:"targetDataEpoch"`
+}
+
+// SnapshotStageResult 本域暂存回执；live数据未变，切换在进程重启时完成
+type SnapshotStageResult struct {
+	// Checksum SHA-256 小写十六进制
+	Checksum Hash `json:"checksum"`
+
+	// ManifestHash SHA-256 小写十六进制
+	ManifestHash *Hash `json:"manifestHash,omitempty"`
+
+	// Owner 暂存所属模块slug
+	Owner string `json:"owner"`
+
+	// RestoreId 系统生成的不透明 ID，不含个人信息
+	RestoreId Identifier `json:"restoreId"`
+
+	// SnapshotId 系统生成的不透明 ID，不含个人信息
+	SnapshotId Identifier `json:"snapshotId"`
+
+	// StageId 新版生产方必给：sha256(canonical JSON [restoreId,snapshotId])；旧回执缺失时不得据此激活。
+	StageId *string `json:"stageId,omitempty"`
+
+	// Staged 暂存目录已fsync并登记
+	Staged bool `json:"staged"`
+
+	// TargetDataEpoch 系统生成的不透明 ID，不含个人信息
+	TargetDataEpoch Identifier `json:"targetDataEpoch"`
+}
+
+// SnapshotWorkState 真实SQL水位，所有未来重试/leased/quarantined活动outbox均计入。冻结收费queued job与稳定未知费用审计保留不是活动事件delivery。
+type SnapshotWorkState struct {
+	OutboxRevision int `json:"outboxRevision"`
+	PendingOutbox  int `json:"pendingOutbox"`
+	PendingWork    int `json:"pendingWork"`
+	WorkRevision   int `json:"workRevision"`
 }
 
 // Timestamp RFC3339 UTC 时间
@@ -1026,6 +1195,73 @@ type CommonSchemaAssetVersionRef struct {
 	Version Revision `json:"version"`
 }
 
+// CommonSchemaBarrierRequest 超管委托的安全屏障申请，绑定操作与截止；restore模式还要求runtime处于restore_staging 分prepare关闭新准入、drain收尾、observe原事实、seal全域CAS封口和resume-drain旧清理。seal必须完整proof，resume必须原seal hash，其余step不得附混淆控制字段。
+type CommonSchemaBarrierRequest struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// Deadline RFC3339 UTC 时间
+	Deadline Timestamp `json:"deadline"`
+
+	// ExpectedSealHash SHA-256 小写十六进制
+	ExpectedSealHash *Hash `json:"expectedSealHash,omitempty"`
+
+	// Mode BarrierRequest.mode；按类型、枚举及required约束使用
+	Mode interface{} `json:"mode"`
+
+	// OperationId 系统生成的不透明 ID，不含个人信息
+	OperationId Identifier `json:"operationId"`
+
+	// SealProof 14域按owner排序唯一全覆盖；协调器必须先提供可被最终复用的broker稳定零基础观察（broker前后同水位且pending/lease为0）。非jobs的VerifyGlobalSeal只核持久prepare/drain/epoch，不在本域封口后等待第二次broker回执；jobs最后重新读取真实broker，确认仍等于该基础观察，并核全部13回执与原non-jobs proof hash，由真实协调器核验，不信外部自报。
+	SealProof *SnapshotSealProof `json:"sealProof,omitempty"`
+
+	// Step 省略仅prepare，不会自动safe。observe纯读既有屏障事实。
+	Step  *CommonSchemaBarrierRequestStep `json:"step,omitempty"`
+	union json.RawMessage
+}
+
+// CommonSchemaBarrierRequestStep 省略仅prepare，不会自动safe。observe纯读既有屏障事实。
+type CommonSchemaBarrierRequestStep string
+
+// CommonSchemaBarrierRequest0 defines model for .
+type CommonSchemaBarrierRequest0 struct {
+	Step interface{} `json:"step,omitempty"`
+}
+
+// CommonSchemaBarrierRequest1 defines model for .
+type CommonSchemaBarrierRequest1 struct {
+	Step interface{} `json:"step"`
+}
+
+// CommonSchemaBarrierRequest2 defines model for .
+type CommonSchemaBarrierRequest2 struct {
+	Step interface{} `json:"step"`
+}
+
+// CommonSchemaBarrierStatus 屏障状态及安全点；未到安全点不能导出完整快照
+type CommonSchemaBarrierStatus struct {
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// Observation 同一区间真实进程/SQL水位；所有计数必须0才可seal，activity变化则冲突。
+	Observation *SnapshotBarrierObservation `json:"observation,omitempty"`
+
+	// Owner 对象唯一所属模块slug
+	Owner string `json:"owner"`
+
+	// RevisionWatermark 对象单调修订号
+	RevisionWatermark Revision `json:"revisionWatermark"`
+
+	// SealProofHash SHA-256 小写十六进制
+	SealProofHash *Hash `json:"sealProofHash,omitempty"`
+
+	// State 精确枚举状态，未知值拒绝
+	State interface{} `json:"state"`
+}
+
 // CommonSchemaPageInfo 分页结果状态；没有下一页时nextCursor省略
 type CommonSchemaPageInfo struct {
 	// HasMore 是否存在下一页
@@ -1033,6 +1269,30 @@ type CommonSchemaPageInfo struct {
 
 	// NextCursor 下一页签名游标，无下一页则省略
 	NextCursor *string `json:"nextCursor,omitempty"`
+}
+
+// CommonSchemaSnapshotExportRequest 指定屏障和是否含秘密的快照导出请求
+type CommonSchemaSnapshotExportRequest struct {
+	// BackupId 系统生成的不透明 ID，不含个人信息
+	BackupId Identifier `json:"backupId"`
+
+	// BarrierId 系统生成的不透明 ID，不含个人信息
+	BarrierId Identifier `json:"barrierId"`
+
+	// DataEpoch 系统生成的不透明 ID，不含个人信息
+	DataEpoch Identifier `json:"dataEpoch"`
+
+	// IncludeSecrets 超管明确选择是否导出密钥
+	IncludeSecrets bool `json:"includeSecrets"`
+}
+
+// CommonSchemaSnapshotExportResult 已经导出并验证的本域快照引用
+type CommonSchemaSnapshotExportResult struct {
+	// Checksum SHA-256 小写十六进制
+	Checksum Hash `json:"checksum"`
+
+	// Snapshot 本域不可变快照描述，包含schema、哈希、大小与数据代次
+	Snapshot SnapshotRef `json:"snapshot"`
 }
 
 // CompleteUploadRequest 完成hash/MIME验证后发布ready资源请求体
@@ -1053,11 +1313,10 @@ type ConfirmManualCleanupRequest struct {
 	ExpectedRevision Revision `json:"expectedRevision"`
 }
 
-// ImportAssetParams defines parameters for ImportAsset.
-type ImportAssetParams struct {
-	XOriginalName string     `json:"X-Original-Name"`
-	XCreatedBy    Identifier `json:"X-Created-By"`
-	ContentLength int        `json:"Content-Length"`
+// ReleaseBarrierRequest 释放屏障请求体
+type ReleaseBarrierRequest struct {
+	// ExpectedEpoch 系统生成的不透明 ID，不含个人信息
+	ExpectedEpoch Identifier `json:"expectedEpoch"`
 }
 
 // ListAssetsParams defines parameters for ListAssets.
@@ -1104,6 +1363,12 @@ type HeadAssetBytesParams struct {
 	PreviewToken *string `form:"previewToken,omitempty" json:"previewToken,omitempty"`
 }
 
+// ReadSnapshotArchiveParams defines parameters for ReadSnapshotArchive.
+type ReadSnapshotArchiveParams struct {
+	Sha256   Hash `form:"sha256" json:"sha256"`
+	ByteSize int  `form:"byteSize" json:"byteSize"`
+}
+
 // PutUploadChunkParams defines parameters for PutUploadChunk.
 type PutUploadChunkParams struct {
 	XUploadOffset int      `json:"X-Upload-Offset"`
@@ -1122,6 +1387,12 @@ type SetAssetGroupJSONRequestBody = SetAssetGroupInput
 
 // AttachImageVariantsJSONRequestBody defines body for AttachImageVariants for application/json ContentType.
 type AttachImageVariantsJSONRequestBody = AttachImageVariantsRequest
+
+// AcquireBarrierJSONRequestBody defines body for AcquireBarrier for application/json ContentType.
+type AcquireBarrierJSONRequestBody = BarrierRequest
+
+// ReleaseBarrierJSONRequestBody defines body for ReleaseBarrier for application/json ContentType.
+type ReleaseBarrierJSONRequestBody = ReleaseBarrierRequest
 
 // ProposeManualCleanupJSONRequestBody defines body for ProposeManualCleanup for application/json ContentType.
 type ProposeManualCleanupJSONRequestBody = ProposeManualCleanupInput
@@ -1146,6 +1417,15 @@ type ConfirmResourceReferencesJSONRequestBody = ConfirmResourceReferencesInput
 
 // ReleaseResourceReferencesJSONRequestBody defines body for ReleaseResourceReferences for application/json ContentType.
 type ReleaseResourceReferencesJSONRequestBody = ReleaseResourceReferencesInput
+
+// DiscardSnapshotJSONRequestBody defines body for DiscardSnapshot for application/json ContentType.
+type DiscardSnapshotJSONRequestBody = SnapshotDiscardRequest
+
+// ExportSnapshotJSONRequestBody defines body for ExportSnapshot for application/json ContentType.
+type ExportSnapshotJSONRequestBody = SnapshotExportRequest
+
+// StageSnapshotJSONRequestBody defines body for StageSnapshot for application/json ContentType.
+type StageSnapshotJSONRequestBody = SnapshotStageRequest
 
 // BeginUploadJSONRequestBody defines body for BeginUpload for application/json ContentType.
 type BeginUploadJSONRequestBody = BeginUploadInput
@@ -1221,6 +1501,204 @@ func (t *OwnerRecoveryRequest_WorkerId) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsCommonSchemaBarrierRequest0 returns the union data inside the CommonSchemaBarrierRequest as a CommonSchemaBarrierRequest0
+func (t CommonSchemaBarrierRequest) AsCommonSchemaBarrierRequest0() (CommonSchemaBarrierRequest0, error) {
+	var body CommonSchemaBarrierRequest0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCommonSchemaBarrierRequest0 overwrites any union data inside the CommonSchemaBarrierRequest as the provided CommonSchemaBarrierRequest0
+func (t *CommonSchemaBarrierRequest) FromCommonSchemaBarrierRequest0(v CommonSchemaBarrierRequest0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCommonSchemaBarrierRequest0 performs a merge with any union data inside the CommonSchemaBarrierRequest, using the provided CommonSchemaBarrierRequest0
+func (t *CommonSchemaBarrierRequest) MergeCommonSchemaBarrierRequest0(v CommonSchemaBarrierRequest0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCommonSchemaBarrierRequest1 returns the union data inside the CommonSchemaBarrierRequest as a CommonSchemaBarrierRequest1
+func (t CommonSchemaBarrierRequest) AsCommonSchemaBarrierRequest1() (CommonSchemaBarrierRequest1, error) {
+	var body CommonSchemaBarrierRequest1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCommonSchemaBarrierRequest1 overwrites any union data inside the CommonSchemaBarrierRequest as the provided CommonSchemaBarrierRequest1
+func (t *CommonSchemaBarrierRequest) FromCommonSchemaBarrierRequest1(v CommonSchemaBarrierRequest1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCommonSchemaBarrierRequest1 performs a merge with any union data inside the CommonSchemaBarrierRequest, using the provided CommonSchemaBarrierRequest1
+func (t *CommonSchemaBarrierRequest) MergeCommonSchemaBarrierRequest1(v CommonSchemaBarrierRequest1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCommonSchemaBarrierRequest2 returns the union data inside the CommonSchemaBarrierRequest as a CommonSchemaBarrierRequest2
+func (t CommonSchemaBarrierRequest) AsCommonSchemaBarrierRequest2() (CommonSchemaBarrierRequest2, error) {
+	var body CommonSchemaBarrierRequest2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCommonSchemaBarrierRequest2 overwrites any union data inside the CommonSchemaBarrierRequest as the provided CommonSchemaBarrierRequest2
+func (t *CommonSchemaBarrierRequest) FromCommonSchemaBarrierRequest2(v CommonSchemaBarrierRequest2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCommonSchemaBarrierRequest2 performs a merge with any union data inside the CommonSchemaBarrierRequest, using the provided CommonSchemaBarrierRequest2
+func (t *CommonSchemaBarrierRequest) MergeCommonSchemaBarrierRequest2(v CommonSchemaBarrierRequest2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CommonSchemaBarrierRequest) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = json.Unmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	object["barrierId"], err = json.Marshal(t.BarrierId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'barrierId': %w", err)
+	}
+
+	object["deadline"], err = json.Marshal(t.Deadline)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'deadline': %w", err)
+	}
+
+	if t.ExpectedSealHash != nil {
+		object["expectedSealHash"], err = json.Marshal(t.ExpectedSealHash)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'expectedSealHash': %w", err)
+		}
+	}
+
+	object["mode"], err = json.Marshal(t.Mode)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'mode': %w", err)
+	}
+
+	object["operationId"], err = json.Marshal(t.OperationId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'operationId': %w", err)
+	}
+
+	if t.SealProof != nil {
+		object["sealProof"], err = json.Marshal(t.SealProof)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'sealProof': %w", err)
+		}
+	}
+
+	if t.Step != nil {
+		object["step"], err = json.Marshal(t.Step)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'step': %w", err)
+		}
+	}
+	b, err = json.Marshal(object)
+	return b, err
+}
+
+func (t *CommonSchemaBarrierRequest) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["barrierId"]; found {
+		err = json.Unmarshal(raw, &t.BarrierId)
+		if err != nil {
+			return fmt.Errorf("error reading 'barrierId': %w", err)
+		}
+	}
+
+	if raw, found := object["deadline"]; found {
+		err = json.Unmarshal(raw, &t.Deadline)
+		if err != nil {
+			return fmt.Errorf("error reading 'deadline': %w", err)
+		}
+	}
+
+	if raw, found := object["expectedSealHash"]; found {
+		err = json.Unmarshal(raw, &t.ExpectedSealHash)
+		if err != nil {
+			return fmt.Errorf("error reading 'expectedSealHash': %w", err)
+		}
+	}
+
+	if raw, found := object["mode"]; found {
+		err = json.Unmarshal(raw, &t.Mode)
+		if err != nil {
+			return fmt.Errorf("error reading 'mode': %w", err)
+		}
+	}
+
+	if raw, found := object["operationId"]; found {
+		err = json.Unmarshal(raw, &t.OperationId)
+		if err != nil {
+			return fmt.Errorf("error reading 'operationId': %w", err)
+		}
+	}
+
+	if raw, found := object["sealProof"]; found {
+		err = json.Unmarshal(raw, &t.SealProof)
+		if err != nil {
+			return fmt.Errorf("error reading 'sealProof': %w", err)
+		}
+	}
+
+	if raw, found := object["step"]; found {
+		err = json.Unmarshal(raw, &t.Step)
+		if err != nil {
+			return fmt.Errorf("error reading 'step': %w", err)
+		}
+	}
+
+	return err
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// 本域进程存活
@@ -1238,9 +1716,6 @@ type ServerInterface interface {
 	// 删除分组并保留资源
 	// (DELETE /v1/asset-groups/{groupId})
 	DeleteAssetGroup(w http.ResponseWriter, r *http.Request, groupId Identifier)
-	// 内容域导入站点数据时交来的文件，一次完成声明、写入、校验与登记
-	// (POST /v1/asset-imports)
-	ImportAsset(w http.ResponseWriter, r *http.Request, params ImportAssetParams)
 	// 资源库按类别列安全元数据，引用详情独立读取
 	// (GET /v1/assets)
 	ListAssets(w http.ResponseWriter, r *http.Request, params ListAssetsParams)
@@ -1265,6 +1740,12 @@ type ServerInterface interface {
 	// 关联浏览器多宽WebP原图
 	// (PUT /v1/assets/{assetId}/variants)
 	AttachImageVariants(w http.ResponseWriter, r *http.Request, assetId Identifier)
+	// 取得可恢复的数据屏障
+	// (POST /v1/barriers)
+	AcquireBarrier(w http.ResponseWriter, r *http.Request)
+	// 释放屏障
+	// (DELETE /v1/barriers/{barrierId})
+	ReleaseBarrier(w http.ResponseWriter, r *http.Request, barrierId Identifier)
 	// 列出还没结束的人工清理计划
 	// (GET /v1/cleanup-plans)
 	ListCleanupPlans(w http.ResponseWriter, r *http.Request)
@@ -1292,9 +1773,18 @@ type ServerInterface interface {
 	// 仅明确源未提交才释放pin
 	// (POST /v1/references:release)
 	ReleaseResourceReferences(w http.ResponseWriter, r *http.Request)
-	// 读取存储用量
-	// (GET /v1/storage-usage)
-	ReadStorageUsage(w http.ResponseWriter, r *http.Request)
+	// 受控读取已完成域快照归档
+	// (GET /v1/snapshots/{snapshotId}/archive)
+	ReadSnapshotArchive(w http.ResponseWriter, r *http.Request, snapshotId Identifier, params ReadSnapshotArchiveParams)
+	// 删除恢复暂存或换出的旧数据目录
+	// (POST /v1/snapshots:discard)
+	DiscardSnapshot(w http.ResponseWriter, r *http.Request)
+	// 导出屏障水位的一致快照
+	// (POST /v1/snapshots:export)
+	ExportSnapshot(w http.ResponseWriter, r *http.Request)
+	// 暂存本域恢复归档，不改active目录
+	// (POST /v1/snapshots:stage)
+	StageSnapshot(w http.ResponseWriter, r *http.Request)
 	// 开始内容寻址可续传上传
 	// (POST /v1/uploads)
 	BeginUpload(w http.ResponseWriter, r *http.Request)
@@ -1420,102 +1910,6 @@ func (siw *ServerInterfaceWrapper) DeleteAssetGroup(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteAssetGroup(w, r, groupId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ImportAsset operation middleware
-func (siw *ServerInterfaceWrapper) ImportAsset(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ImportAssetParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "X-Original-Name" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Original-Name")]; found {
-		var XOriginalName string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Original-Name", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Original-Name", valueList[0], &XOriginalName, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Original-Name", Err: err})
-			return
-		}
-
-		params.XOriginalName = XOriginalName
-
-	} else {
-		err := fmt.Errorf("Header parameter X-Original-Name is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Original-Name", Err: err})
-		return
-	}
-
-	// ------------- Required header parameter "X-Created-By" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Created-By")]; found {
-		var XCreatedBy Identifier
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Created-By", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Created-By", valueList[0], &XCreatedBy, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Created-By", Err: err})
-			return
-		}
-
-		params.XCreatedBy = XCreatedBy
-
-	} else {
-		err := fmt.Errorf("Header parameter X-Created-By is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Created-By", Err: err})
-		return
-	}
-
-	// ------------- Required header parameter "Content-Length" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Content-Length")]; found {
-		var ContentLength int
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Content-Length", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "Content-Length", valueList[0], &ContentLength, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Content-Length", Err: err})
-			return
-		}
-
-		params.ContentLength = ContentLength
-
-	} else {
-		err := fmt.Errorf("Header parameter Content-Length is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Content-Length", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ImportAsset(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1922,6 +2316,57 @@ func (siw *ServerInterfaceWrapper) AttachImageVariants(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// AcquireBarrier operation middleware
+func (siw *ServerInterfaceWrapper) AcquireBarrier(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcquireBarrier(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReleaseBarrier operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseBarrier(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "barrierId" -------------
+	var barrierId Identifier
+
+	err = runtime.BindStyledParameterWithOptions("simple", "barrierId", r.PathValue("barrierId"), &barrierId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "barrierId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReleaseBarrier(w, r, barrierId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListCleanupPlans operation middleware
 func (siw *ServerInterfaceWrapper) ListCleanupPlans(w http.ResponseWriter, r *http.Request) {
 
@@ -2143,19 +2588,115 @@ func (siw *ServerInterfaceWrapper) ReleaseResourceReferences(w http.ResponseWrit
 	handler.ServeHTTP(w, r)
 }
 
-// ReadStorageUsage operation middleware
-func (siw *ServerInterfaceWrapper) ReadStorageUsage(w http.ResponseWriter, r *http.Request) {
+// ReadSnapshotArchive operation middleware
+func (siw *ServerInterfaceWrapper) ReadSnapshotArchive(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "snapshotId" -------------
+	var snapshotId Identifier
+
+	err = runtime.BindStyledParameterWithOptions("simple", "snapshotId", r.PathValue("snapshotId"), &snapshotId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "snapshotId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReadSnapshotArchiveParams
+
+	// ------------- Required query parameter "sha256" -------------
+
+	if paramValue := r.URL.Query().Get("sha256"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sha256"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "sha256", r.URL.Query(), &params.Sha256)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sha256", Err: err})
+		return
+	}
+
+	// ------------- Required query parameter "byteSize" -------------
+
+	if paramValue := r.URL.Query().Get("byteSize"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "byteSize"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "byteSize", r.URL.Query(), &params.ByteSize)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "byteSize", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReadSnapshotArchive(w, r, snapshotId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DiscardSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) DiscardSnapshot(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
 
-	ctx = context.WithValue(ctx, UserDelegationScopes, []string{})
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiscardSnapshot(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExportSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) ExportSnapshot(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
 
 	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReadStorageUsage(w, r)
+		siw.Handler.ExportSnapshot(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StageSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) StageSnapshot(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ServiceAssertionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StageSnapshot(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2563,7 +3104,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("GET "+options.BaseURL+"/v1/asset-groups", wrapper.ListAssetGroups)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/asset-groups", wrapper.CreateAssetGroup)
 	m.HandleFunc("DELETE "+options.BaseURL+"/v1/asset-groups/{groupId}", wrapper.DeleteAssetGroup)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/asset-imports", wrapper.ImportAsset)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/assets", wrapper.ListAssets)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/assets/unused", wrapper.ListUnusedAssets)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/assets/{assetId}", wrapper.ReadAsset)
@@ -2572,6 +3112,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("PUT "+options.BaseURL+"/v1/assets/{assetId}/group", wrapper.SetAssetGroup)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/assets/{assetId}/references", wrapper.ReadAssetReferences)
 	m.HandleFunc("PUT "+options.BaseURL+"/v1/assets/{assetId}/variants", wrapper.AttachImageVariants)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/barriers", wrapper.AcquireBarrier)
+	m.HandleFunc("DELETE "+options.BaseURL+"/v1/barriers/{barrierId}", wrapper.ReleaseBarrier)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/cleanup-plans", wrapper.ListCleanupPlans)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/cleanup-plans", wrapper.ProposeManualCleanup)
 	m.HandleFunc("DELETE "+options.BaseURL+"/v1/cleanup-plans/{planId}", wrapper.CancelManualCleanup)
@@ -2581,7 +3123,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("POST "+options.BaseURL+"/v1/references:acquire", wrapper.AcquireResourceReferences)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/references:confirm", wrapper.ConfirmResourceReferences)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/references:release", wrapper.ReleaseResourceReferences)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/storage-usage", wrapper.ReadStorageUsage)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/snapshots/{snapshotId}/archive", wrapper.ReadSnapshotArchive)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/snapshots:discard", wrapper.DiscardSnapshot)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/snapshots:export", wrapper.ExportSnapshot)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/snapshots:stage", wrapper.StageSnapshot)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/uploads", wrapper.BeginUpload)
 	m.HandleFunc("DELETE "+options.BaseURL+"/v1/uploads/{uploadId}", wrapper.AbortUpload)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/uploads/{uploadId}", wrapper.ReadUpload)
@@ -2821,87 +3366,6 @@ func (response DeleteAssetGroup422ApplicationProblemPlusJSONResponse) VisitDelet
 type DeleteAssetGroup503ApplicationProblemPlusJSONResponse Problem
 
 func (response DeleteAssetGroup503ApplicationProblemPlusJSONResponse) VisitDeleteAssetGroupResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ImportAssetRequestObject struct {
-	Params ImportAssetParams
-	Body   io.Reader
-}
-
-type ImportAssetResponseObject interface {
-	VisitImportAssetResponse(w http.ResponseWriter) error
-}
-
-type ImportAsset200JSONResponse ImportAssetResult
-
-func (response ImportAsset200JSONResponse) VisitImportAssetResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ImportAsset400ApplicationProblemPlusJSONResponse Problem
-
-func (response ImportAsset400ApplicationProblemPlusJSONResponse) VisitImportAssetResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ImportAsset401ApplicationProblemPlusJSONResponse Problem
-
-func (response ImportAsset401ApplicationProblemPlusJSONResponse) VisitImportAssetResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ImportAsset403ApplicationProblemPlusJSONResponse Problem
-
-func (response ImportAsset403ApplicationProblemPlusJSONResponse) VisitImportAssetResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ImportAsset404ApplicationProblemPlusJSONResponse Problem
-
-func (response ImportAsset404ApplicationProblemPlusJSONResponse) VisitImportAssetResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ImportAsset409ApplicationProblemPlusJSONResponse Problem
-
-func (response ImportAsset409ApplicationProblemPlusJSONResponse) VisitImportAssetResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ImportAsset429ApplicationProblemPlusJSONResponse Problem
-
-func (response ImportAsset429ApplicationProblemPlusJSONResponse) VisitImportAssetResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ImportAsset503ApplicationProblemPlusJSONResponse Problem
-
-func (response ImportAsset503ApplicationProblemPlusJSONResponse) VisitImportAssetResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(503)
 
@@ -3419,6 +3883,104 @@ func (response AttachImageVariants422ApplicationProblemPlusJSONResponse) VisitAt
 	return json.NewEncoder(w).Encode(response)
 }
 
+type AcquireBarrierRequestObject struct {
+	Body *AcquireBarrierJSONRequestBody
+}
+
+type AcquireBarrierResponseObject interface {
+	VisitAcquireBarrierResponse(w http.ResponseWriter) error
+}
+
+type AcquireBarrier200JSONResponse BarrierStatus
+
+func (response AcquireBarrier200JSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier403ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier403ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier409ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier409ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier422ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier422ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier503ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier503ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcquireBarrier504ApplicationProblemPlusJSONResponse Problem
+
+func (response AcquireBarrier504ApplicationProblemPlusJSONResponse) VisitAcquireBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(504)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReleaseBarrierRequestObject struct {
+	BarrierId Identifier `json:"barrierId"`
+	Body      *ReleaseBarrierJSONRequestBody
+}
+
+type ReleaseBarrierResponseObject interface {
+	VisitReleaseBarrierResponse(w http.ResponseWriter) error
+}
+
+type ReleaseBarrier200JSONResponse ReleaseBarrierResult
+
+func (response ReleaseBarrier200JSONResponse) VisitReleaseBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReleaseBarrier403ApplicationProblemPlusJSONResponse Problem
+
+func (response ReleaseBarrier403ApplicationProblemPlusJSONResponse) VisitReleaseBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReleaseBarrier409ApplicationProblemPlusJSONResponse Problem
+
+func (response ReleaseBarrier409ApplicationProblemPlusJSONResponse) VisitReleaseBarrierResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListCleanupPlansRequestObject struct {
 }
 
@@ -3919,79 +4481,202 @@ func (response ReleaseResourceReferences503ApplicationProblemPlusJSONResponse) V
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ReadStorageUsageRequestObject struct {
+type ReadSnapshotArchiveRequestObject struct {
+	SnapshotId Identifier `json:"snapshotId"`
+	Params     ReadSnapshotArchiveParams
 }
 
-type ReadStorageUsageResponseObject interface {
-	VisitReadStorageUsageResponse(w http.ResponseWriter) error
+type ReadSnapshotArchiveResponseObject interface {
+	VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error
 }
 
-type ReadStorageUsage200JSONResponse StorageUsage
+type ReadSnapshotArchive200ApplicationxTarResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
 
-func (response ReadStorageUsage200JSONResponse) VisitReadStorageUsageResponse(w http.ResponseWriter) error {
+func (response ReadSnapshotArchive200ApplicationxTarResponse) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/x-tar")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type ReadSnapshotArchive403Response struct {
+}
+
+func (response ReadSnapshotArchive403Response) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ReadSnapshotArchive409Response struct {
+}
+
+func (response ReadSnapshotArchive409Response) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type ReadSnapshotArchive503Response struct {
+}
+
+func (response ReadSnapshotArchive503Response) VisitReadSnapshotArchiveResponse(w http.ResponseWriter) error {
+	w.WriteHeader(503)
+	return nil
+}
+
+type DiscardSnapshotRequestObject struct {
+	Body *DiscardSnapshotJSONRequestBody
+}
+
+type DiscardSnapshotResponseObject interface {
+	VisitDiscardSnapshotResponse(w http.ResponseWriter) error
+}
+
+type DiscardSnapshot200JSONResponse SnapshotDiscardResult
+
+func (response DiscardSnapshot200JSONResponse) VisitDiscardSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ReadStorageUsage400ApplicationProblemPlusJSONResponse Problem
+type DiscardSnapshot403ApplicationProblemPlusJSONResponse Problem
 
-func (response ReadStorageUsage400ApplicationProblemPlusJSONResponse) VisitReadStorageUsageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadStorageUsage401ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadStorageUsage401ApplicationProblemPlusJSONResponse) VisitReadStorageUsageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadStorageUsage403ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadStorageUsage403ApplicationProblemPlusJSONResponse) VisitReadStorageUsageResponse(w http.ResponseWriter) error {
+func (response DiscardSnapshot403ApplicationProblemPlusJSONResponse) VisitDiscardSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ReadStorageUsage404ApplicationProblemPlusJSONResponse Problem
+type DiscardSnapshot409ApplicationProblemPlusJSONResponse Problem
 
-func (response ReadStorageUsage404ApplicationProblemPlusJSONResponse) VisitReadStorageUsageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-
-	return json.NewEncoder(w).Encode(response)
-}
-
-type ReadStorageUsage409ApplicationProblemPlusJSONResponse Problem
-
-func (response ReadStorageUsage409ApplicationProblemPlusJSONResponse) VisitReadStorageUsageResponse(w http.ResponseWriter) error {
+func (response DiscardSnapshot409ApplicationProblemPlusJSONResponse) VisitDiscardSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(409)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ReadStorageUsage429ApplicationProblemPlusJSONResponse Problem
+type ExportSnapshotRequestObject struct {
+	Body *ExportSnapshotJSONRequestBody
+}
 
-func (response ReadStorageUsage429ApplicationProblemPlusJSONResponse) VisitReadStorageUsageResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(429)
+type ExportSnapshotResponseObject interface {
+	VisitExportSnapshotResponse(w http.ResponseWriter) error
+}
+
+type ExportSnapshot200JSONResponse SnapshotExportResult
+
+func (response ExportSnapshot200JSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ReadStorageUsage503ApplicationProblemPlusJSONResponse Problem
+type ExportSnapshot403ApplicationProblemPlusJSONResponse Problem
 
-func (response ReadStorageUsage503ApplicationProblemPlusJSONResponse) VisitReadStorageUsageResponse(w http.ResponseWriter) error {
+func (response ExportSnapshot403ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ExportSnapshot409ApplicationProblemPlusJSONResponse Problem
+
+func (response ExportSnapshot409ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ExportSnapshot422ApplicationProblemPlusJSONResponse Problem
+
+func (response ExportSnapshot422ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ExportSnapshot503ApplicationProblemPlusJSONResponse Problem
+
+func (response ExportSnapshot503ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ExportSnapshot504ApplicationProblemPlusJSONResponse Problem
+
+func (response ExportSnapshot504ApplicationProblemPlusJSONResponse) VisitExportSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(504)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StageSnapshotRequestObject struct {
+	Body *StageSnapshotJSONRequestBody
+}
+
+type StageSnapshotResponseObject interface {
+	VisitStageSnapshotResponse(w http.ResponseWriter) error
+}
+
+type StageSnapshot200JSONResponse SnapshotStageResult
+
+func (response StageSnapshot200JSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StageSnapshot403ApplicationProblemPlusJSONResponse Problem
+
+func (response StageSnapshot403ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StageSnapshot409ApplicationProblemPlusJSONResponse Problem
+
+func (response StageSnapshot409ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StageSnapshot422ApplicationProblemPlusJSONResponse Problem
+
+func (response StageSnapshot422ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StageSnapshot503ApplicationProblemPlusJSONResponse Problem
+
+func (response StageSnapshot503ApplicationProblemPlusJSONResponse) VisitStageSnapshotResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(503)
 
@@ -4382,9 +5067,6 @@ type StrictServerInterface interface {
 	// 删除分组并保留资源
 	// (DELETE /v1/asset-groups/{groupId})
 	DeleteAssetGroup(ctx context.Context, request DeleteAssetGroupRequestObject) (DeleteAssetGroupResponseObject, error)
-	// 内容域导入站点数据时交来的文件，一次完成声明、写入、校验与登记
-	// (POST /v1/asset-imports)
-	ImportAsset(ctx context.Context, request ImportAssetRequestObject) (ImportAssetResponseObject, error)
 	// 资源库按类别列安全元数据，引用详情独立读取
 	// (GET /v1/assets)
 	ListAssets(ctx context.Context, request ListAssetsRequestObject) (ListAssetsResponseObject, error)
@@ -4409,6 +5091,12 @@ type StrictServerInterface interface {
 	// 关联浏览器多宽WebP原图
 	// (PUT /v1/assets/{assetId}/variants)
 	AttachImageVariants(ctx context.Context, request AttachImageVariantsRequestObject) (AttachImageVariantsResponseObject, error)
+	// 取得可恢复的数据屏障
+	// (POST /v1/barriers)
+	AcquireBarrier(ctx context.Context, request AcquireBarrierRequestObject) (AcquireBarrierResponseObject, error)
+	// 释放屏障
+	// (DELETE /v1/barriers/{barrierId})
+	ReleaseBarrier(ctx context.Context, request ReleaseBarrierRequestObject) (ReleaseBarrierResponseObject, error)
 	// 列出还没结束的人工清理计划
 	// (GET /v1/cleanup-plans)
 	ListCleanupPlans(ctx context.Context, request ListCleanupPlansRequestObject) (ListCleanupPlansResponseObject, error)
@@ -4436,9 +5124,18 @@ type StrictServerInterface interface {
 	// 仅明确源未提交才释放pin
 	// (POST /v1/references:release)
 	ReleaseResourceReferences(ctx context.Context, request ReleaseResourceReferencesRequestObject) (ReleaseResourceReferencesResponseObject, error)
-	// 读取存储用量
-	// (GET /v1/storage-usage)
-	ReadStorageUsage(ctx context.Context, request ReadStorageUsageRequestObject) (ReadStorageUsageResponseObject, error)
+	// 受控读取已完成域快照归档
+	// (GET /v1/snapshots/{snapshotId}/archive)
+	ReadSnapshotArchive(ctx context.Context, request ReadSnapshotArchiveRequestObject) (ReadSnapshotArchiveResponseObject, error)
+	// 删除恢复暂存或换出的旧数据目录
+	// (POST /v1/snapshots:discard)
+	DiscardSnapshot(ctx context.Context, request DiscardSnapshotRequestObject) (DiscardSnapshotResponseObject, error)
+	// 导出屏障水位的一致快照
+	// (POST /v1/snapshots:export)
+	ExportSnapshot(ctx context.Context, request ExportSnapshotRequestObject) (ExportSnapshotResponseObject, error)
+	// 暂存本域恢复归档，不改active目录
+	// (POST /v1/snapshots:stage)
+	StageSnapshot(ctx context.Context, request StageSnapshotRequestObject) (StageSnapshotResponseObject, error)
 	// 开始内容寻址可续传上传
 	// (POST /v1/uploads)
 	BeginUpload(ctx context.Context, request BeginUploadRequestObject) (BeginUploadResponseObject, error)
@@ -4610,34 +5307,6 @@ func (sh *strictHandler) DeleteAssetGroup(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteAssetGroupResponseObject); ok {
 		if err := validResponse.VisitDeleteAssetGroupResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ImportAsset operation middleware
-func (sh *strictHandler) ImportAsset(w http.ResponseWriter, r *http.Request, params ImportAssetParams) {
-	var request ImportAssetRequestObject
-
-	request.Params = params
-
-	request.Body = r.Body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ImportAsset(ctx, request.(ImportAssetRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ImportAsset")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ImportAssetResponseObject); ok {
-		if err := validResponse.VisitImportAssetResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4863,6 +5532,70 @@ func (sh *strictHandler) AttachImageVariants(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AttachImageVariantsResponseObject); ok {
 		if err := validResponse.VisitAttachImageVariantsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcquireBarrier operation middleware
+func (sh *strictHandler) AcquireBarrier(w http.ResponseWriter, r *http.Request) {
+	var request AcquireBarrierRequestObject
+
+	var body AcquireBarrierJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcquireBarrier(ctx, request.(AcquireBarrierRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcquireBarrier")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcquireBarrierResponseObject); ok {
+		if err := validResponse.VisitAcquireBarrierResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReleaseBarrier operation middleware
+func (sh *strictHandler) ReleaseBarrier(w http.ResponseWriter, r *http.Request, barrierId Identifier) {
+	var request ReleaseBarrierRequestObject
+
+	request.BarrierId = barrierId
+
+	var body ReleaseBarrierJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReleaseBarrier(ctx, request.(ReleaseBarrierRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReleaseBarrier")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReleaseBarrierResponseObject); ok {
+		if err := validResponse.VisitReleaseBarrierResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5148,23 +5881,119 @@ func (sh *strictHandler) ReleaseResourceReferences(w http.ResponseWriter, r *htt
 	}
 }
 
-// ReadStorageUsage operation middleware
-func (sh *strictHandler) ReadStorageUsage(w http.ResponseWriter, r *http.Request) {
-	var request ReadStorageUsageRequestObject
+// ReadSnapshotArchive operation middleware
+func (sh *strictHandler) ReadSnapshotArchive(w http.ResponseWriter, r *http.Request, snapshotId Identifier, params ReadSnapshotArchiveParams) {
+	var request ReadSnapshotArchiveRequestObject
+
+	request.SnapshotId = snapshotId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReadStorageUsage(ctx, request.(ReadStorageUsageRequestObject))
+		return sh.ssi.ReadSnapshotArchive(ctx, request.(ReadSnapshotArchiveRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReadStorageUsage")
+		handler = middleware(handler, "ReadSnapshotArchive")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReadStorageUsageResponseObject); ok {
-		if err := validResponse.VisitReadStorageUsageResponse(w); err != nil {
+	} else if validResponse, ok := response.(ReadSnapshotArchiveResponseObject); ok {
+		if err := validResponse.VisitReadSnapshotArchiveResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DiscardSnapshot operation middleware
+func (sh *strictHandler) DiscardSnapshot(w http.ResponseWriter, r *http.Request) {
+	var request DiscardSnapshotRequestObject
+
+	var body DiscardSnapshotJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DiscardSnapshot(ctx, request.(DiscardSnapshotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiscardSnapshot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DiscardSnapshotResponseObject); ok {
+		if err := validResponse.VisitDiscardSnapshotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExportSnapshot operation middleware
+func (sh *strictHandler) ExportSnapshot(w http.ResponseWriter, r *http.Request) {
+	var request ExportSnapshotRequestObject
+
+	var body ExportSnapshotJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ExportSnapshot(ctx, request.(ExportSnapshotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExportSnapshot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExportSnapshotResponseObject); ok {
+		if err := validResponse.VisitExportSnapshotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StageSnapshot operation middleware
+func (sh *strictHandler) StageSnapshot(w http.ResponseWriter, r *http.Request) {
+	var request StageSnapshotRequestObject
+
+	var body StageSnapshotJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StageSnapshot(ctx, request.(StageSnapshotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StageSnapshot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StageSnapshotResponseObject); ok {
+		if err := validResponse.VisitStageSnapshotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5358,232 +6187,288 @@ func (sh *strictHandler) ReadVideoMetadata(w http.ResponseWriter, r *http.Reques
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
-	"dLMCI84sZRe8yPchnXhHIG8pEkMHU0XHOs+zV/FlQ93BAvjg4yFWd4SxqoOq8oTYBcSpzh47Uu/p1YBI",
-	"sLYVYEil3WStPM/xzZxN52Km/iTND+M18n1AE6FMLIax9dfPj1MRtDUjxr6g0Hgm8AxFPouBMXHhPcxd",
-	"IzV/srS3tVi62+7dpUzU/buW+923W+92tzVbwOP8w73OW20tLa3417v3unt+uHf/Lv77j/fuYm9T8727",
-	"P7S3NXdTJuqn1s6utnt3e+60dd2xdDffpkxU+73mv5Kv3L/bdb+j415nd2tLT1fz7dY7loI/Nls6LLfa",
-	"2tu6/06ZqE5Ld2tPe9udNiDh1v2WH1u7e1r/1tza2kL+0my529za3k7+3dJqaWlvu9uq/b2ltaP1bkvr",
-	"3ea/99y/a/nJ0tZuudWOye3qtrS39nS2dt1vxyS33e1u/bGzrfvvPa2dnfc65b903rW040FuW9rbW+/+",
-	"iJ//P/fbOsmX2+7+dK+ZrFYPXg1Lc3NrB6ZST8/8wDJ2W5vb7ak2FiH3Ym1bmy9H+vDXdJ2SYuwLhCXJ",
-	"8XoBHwq/kz/tTVG6/nnaraeLsd4iXpR0fDIdnxA/DWcXPsIlBpyxeCJY5C9R5exOIFcdSu9QKNhRPg1d",
-	"ty2Nl69db0A7ITQyhyaGkG8rcxRBfoKQ0YLA8Pix//ePpsYbdGPfg8fXrz75D71J3mZoGzGXbg0KNV4z",
-	"brdaWlA48GNrtxj0i4vPMOB3NDnA0DaGP52rfil/s5v9F6NVnpX77BiB7tdd2YbWbrq/wLtc7Y1CUchk",
-	"kDIu3tsMbRcGugRa8LirveKBYUVc/F+9Q2hrVvycNKOdD1JyMx0PZp4doPEIRKhhE/bwFRpNZIY/iFOh",
-	"zPZncTaoAyS76F7WzuYuB3nDBcayvgnpIIb2PqLwNrHUpqVUAq1+kOaH0/F5NL4MY2o1bhHTFWpRB2fz",
-	"2HX2Vrsw38FDOOIhMAay4at3SHw9n44fotC4svZS4q24GE0fHEmTG3r87lZXuWCo7u4OWCdpSRvMp8Ts",
-	"2Zh+nrYRcM/jpB/RLKjDB/lxAgWCgiQLiP5pWaCRXSorE+TFyIsaAKJN+bujx0oa46LYLPqUlJJRMMLJ",
-	"bk1kvSFxNtjQ1qLGMKfjm+lEIn20LA5tl42v0MoZS+P/pRv/1dR447uem40P/lNX1uTZ0lXyuRK3AOST",
-	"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",
-	"7cGT/z8AH3egVR1XAQA=",
+	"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",
+	"ANcXNuwMlgEA",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

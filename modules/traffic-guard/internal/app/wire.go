@@ -11,9 +11,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/queue"
 	"nice-wiki/libs/platform/serviceauth"
-	"nice-wiki/libs/platform/sitestate"
 	trafficguard "nice-wiki/modules/traffic-guard/internal"
 	"nice-wiki/modules/traffic-guard/internal/gen"
 	"nice-wiki/modules/traffic-guard/internal/transport"
@@ -51,6 +49,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
+	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
+	if err != nil {
+		return nil, err
+	}
+	if swap.Action != platform.SwapNone {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖后续屏障与暂存函数")
+	}
 	store, err := trafficguard.OpenPolicyStore(config.DataRoot, view.DataEpoch)
 	if err != nil {
 		return nil, err
@@ -83,6 +88,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	runtimeReader := func(work context.Context) (platform.RuntimeView, error) {
 		return lifecycle.ReadRuntime(work, runtimeAuthority)
 	}
+	snapshotManager, err := trafficguard.NewTrafficSnapshotManager(store, config.DataRoot, view.DataEpoch, runtimeAuthority)
+	if err != nil {
+		return nil, err
+	}
 	budgetKey, err := lifecycle.LoadBudgetKey(config)
 	if err != nil {
 		return nil, err
@@ -92,9 +101,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		Store:                 store,
 		Identity:              identityClient,
 		Runtime:               runtimeReader,
-		WriteWindow:           platform.WriteWindowConfig{Runtime: runtimeReader, WriteWindow: lifecycle.SimpleWriteWindow(runtimeAuthority.ReadRuntimeState)},
+		WriteWindow:           platform.WriteWindowConfig{Runtime: runtimeReader, WriteWindow: snapshotManager.WriteWindow},
+		Snapshot:              snapshotManager,
 		SigningKey:            key,
 		Anchors:               anchors,
+		Jobs:                  gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key),
 		ValidateIdentityEvent: validateIdentityEvent,
 	}
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
@@ -102,7 +113,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		Anchors:         anchors,
 		Runtime:         runtimeReader,
 		OpenedDataEpoch: view.DataEpoch,
-		AdmitBusiness:   lifecycle.SimpleAdmission(runtimeAuthority.ReadRuntimeState, view.DataEpoch),
+		AdmitBusiness:   snapshotManager.AdmitBusiness,
 		AllowedCallers: map[string][]string{
 			"beginLoginAttempt":     {"identity"},
 			"finishLoginAttempt":    {"identity"},
@@ -121,9 +132,12 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			"verifyAdmission":       {"qa"},
 			"issueChallenge":        {"portal"},
 			"verifyChallenge":       {"portal"},
+			"readSnapshotArchive":   {"data-protection"},
 		},
-		ServiceActorCallers: map[string][]string{"getPolicy": {"traffic-guard"}},
-		Authorize:           apivalidate.NewIdentityAuthorizer(identityClient),
+		ServiceActorCallers:   map[string][]string{"getPolicy": {"traffic-guard"}},
+		ControllerOperations:  map[string]bool{"readSnapshotArchive": true},
+		MaintenanceOperations: map[string]bool{"readSnapshotArchive": true},
+		Authorize:             apivalidate.NewIdentityAuthorizer(identityClient),
 	}, trafficguard.NewGuardHandlers(guardRuntime))
 	if err != nil {
 		return nil, err
@@ -134,13 +148,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			paths[path] = append(paths[path], method)
 		}
 	}
-	events, err := queue.ForConfig(ctx, config)
-	if err != nil {
-		return nil, err
-	}
 	application := transport.NewApplication(config, anchors, runtimeAuthority, view.DataEpoch)
-	// 站点删除到期后清掉它的风控策略、封禁和计数。
-	application.InstallBackgroundTasks([]platform.BackgroundTask{sitestate.Task(sitestate.Config{Module: ModuleSlug, DB: store.DB(), Events: events.Consumer(), Runtime: runtimeReader})})
 	retain = true
 	application.Mount(handler, paths, func() { _ = store.Close() })
 	return application, nil
@@ -181,7 +189,7 @@ func validateConfig(config platform.ServiceConfig) error {
 }
 
 func ensureDataLayout(dataRoot string) error {
-	for _, name := range [...]string{"active", "control"} {
+	for _, name := range [...]string{"active", "control", "restore"} {
 		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
 			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
 		}

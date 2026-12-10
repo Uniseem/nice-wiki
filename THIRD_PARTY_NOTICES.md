@@ -27,8 +27,9 @@ OpenAPI、JSON Schema、RFC等链接是协议参考，未复制其实现。设�
 - katex 0.16.22（MIT，Copyright (c) 2013-2020 Khan Academy and other contributors）：公开页公式渲染与编辑器里的公式预览，来源 https://github.com/KaTeX/KaTeX/tree/v0.16.22 ，随 portal 静态文件（/_site/katex/）分发其脚本、样式、字体，不改动源码。
 
 - github.com/tiktoken-go/tokenizer v0.7.0（MIT，Copyright (c) 2023 tiktoken-go）：经2026-10-18用户明确批准，用于模型网关显式绑定编码的离线BPE；固定来源 https://github.com/tiktoken-go/tokenizer/tree/v0.7.0 ，原许可 https://github.com/tiktoken-go/tokenizer/blob/v0.7.0/LICENSE 。仅Go模块依赖，不复制实现；发布程序保留依赖原LICENSE。
+- github.com/ledongthuc/pdf v0.0.0-20260907135840-6c8c28e0e8a0（BSD-3-Clause，Copyright 2009 The Go Authors）：同次用户批准的PDF项目，实际固定版本为BSD三条款，非最初提问误称的MIT。来源 https://github.com/ledongthuc/pdf/tree/6c8c28e0e8a0 ，原许可 https://github.com/ledongthuc/pdf/blob/6c8c28e0e8a0/LICENSE 。用于有界隔离提取，仅模块依赖；保留原版权、许可与免责声明，不复制业务实现。
 
-本仓保留新批准依赖的固定原许可全文：[tokenizer MIT](docs/licenses/tiktoken-go-tokenizer-v0.7.0.LICENSE)。随二进制分发本声明和该原许可，不以链接替代应保留文本。
+本仓保留新批准依赖的固定原许可全文：[tokenizer MIT](docs/licenses/tiktoken-go-tokenizer-v0.7.0.LICENSE)、[PDF BSD三条款](docs/licenses/ledongthuc-pdf-6c8c28e0e8a0.LICENSE)。随二进制分发本声明和这些原许可，不以链接替代应保留文本。
 
 - github.com/oschwald/maxminddb-golang v1.13.1（ISC，ADR0005/D51已确认）：analytics只读取可信部署提供的本地MaxMind数据库，不下载数据库、不发送原始地址；libs/platform/geoip 用同一版本给 portal 查访客国家（语言建议的信号），只转国家代码，地址不出入口；固定来源 https://github.com/oschwald/maxminddb-golang/tree/v1.13.1 ，许可原文 https://github.com/oschwald/maxminddb-golang/blob/v1.13.1/LICENSE 。仅Go模块依赖，不复制源码；数据库内容不属于该库许可，仍由部署方自行提供合法数据。go.sum由GitLab Go工具生成。
 
@@ -44,34 +45,9 @@ OpenAPI、JSON Schema、RFC等链接是协议参考，未复制其实现。设�
 
 用户于2026-10-18明确批准仅引入MIT公开目录JSON，未复制业务代码。来源[models.dev API](https://models.dev/api.json)，固定内容版本`sha256:80a19a3c78de1a7b0eb0a72e13e44df21180f0681d6cdf1dbd4c4c345fae3fb6`，原始5806411字节，取回时间2026-10-18T07:44:00.690256Z。API数据版本以实际内容hash固定，不声称某开发分支commit生成该数据。版权Copyright (c) 2025 models.dev，许可MIT，原文见[登记许可](docs/licenses/models-dev-MIT.txt)及内置目录LICENSE，source.json保留来源与ETag。
 
-## go-git、go-billy 与 goldmark（站点导入、导出与 Git 同步）
+## go-git v5.16.3
 
-2026-10-27 起 content 域使用以下三个 Go 模块，仅作模块依赖，不复制源码：
-
-- github.com/go-git/go-git/v5 v5.16.3（Apache-2.0，Copyright 2018 Sourced Technologies, S.L.）：Git 同步在内存里克隆、提交、推送和拉取用户的仓库，不落盘、不调用 git 命令；出站 HTTP 用平台的防 SSRF 客户端。来源 https://github.com/go-git/go-git/tree/v5.16.3 ，原许可 [go-git Apache-2.0](docs/licenses/go-git-v5.16.3-Apache-2.0.txt)。版本就是 ADR0005 登记的 v5.16.3；更新的 v5.19 要求 Go 1.26，暂不升级（仓库工具链是 Go 1.25）。
-- github.com/go-git/go-billy/v5 v5.6.2（Apache-2.0）：go-git 的内存文件系统，同上用于内存仓库。来源 https://github.com/go-git/go-billy/tree/v5.6.2 ，原许可 [go-billy Apache-2.0](docs/licenses/go-billy-v5.6.2-Apache-2.0.txt)。
-- github.com/yuin/goldmark v1.8.6（MIT，Copyright (c) 2019 Yusuke Inuzuka）：导入时把 Markdown 解析成语法树再转成正文块（GFM 扩展：表格、删除线、任务列表）。来源 https://github.com/yuin/goldmark/tree/v1.8.6 ，原许可 [goldmark MIT](docs/licenses/goldmark-v1.8.6-MIT.txt)。
-
-go-git 的传递依赖（ProtonMail/go-crypto BSD-3-Clause、skeema/knownhosts MIT、kevinburke/ssh_config MIT、jbenet/go-context MIT、cyphar/filepath-securejoin BSD-3-Clause 等）以 go.sum 为准，仅随模块引入。
-
-## Rust 服务（检索 search 与公开入口 edge）
-
-仓库里 `rust/` 是 Cargo 工作区，版本以 `rust/Cargo.lock` 为准，只作依赖，不复制源码；主要依赖与许可如下（传递依赖以锁文件为准，均为 MIT 或 Apache-2.0 一类宽松许可）：
-
-- tantivy 0.22（MIT，Copyright (c) Paul Masurel）：检索服务的全文倒排索引与 BM25 打分；词项由服务自己切好（字母数字成词、中日韩取相邻双字）再交给它。来源 https://github.com/quickwit-oss/tantivy 。
-- tokio 1（MIT）、hyper 1 与 hyper-util、http-body-util（MIT）、axum 0.7（MIT）、bytes（MIT）：两个服务的异步运行时与 HTTP。
-- tokio-postgres 0.7 与 deadpool-postgres 0.14（MIT/Apache-2.0）：检索服务读写自己的 search 模式（构建、分块、pgvector 向量等）和公共事件队列。
-- unicode-normalization 0.1（MIT/Apache-2.0）：检索服务入库前的 NFKC 规范化与查询的 NFC 规范化。
-- pdf-extract 0.12（MIT，Copyright (c) Jeff Muizelaar）及其依赖 lopdf（MIT）、adobe-cmap-parser、type1-encoding-parser、pom、nom（MIT）、encoding_rs（(Apache-2.0 OR MIT) AND BSD-3-Clause）、zlib-rs（Zlib）等：检索服务读取正文附件 PDF 的文字层，仅作 crate 依赖，不复制源码。来源 https://github.com/jrmuizel/pdf-extract 。
-- serde、serde_json、anyhow、hmac、sha2、hex（MIT/Apache-2.0）：序列化、错误处理、摘要与私有摘要。
-- ed25519-dalek 2 与 curve25519-dalek（BSD-3-Clause，Copyright (c) isis agora lovecruft、Henry de Valence 等）：edge 与检索服务签发和校验与 Go 平台库相同的 Ed25519 服务断言、委托证明与 cookie。来源 https://github.com/dalek-cryptography/curve25519-dalek 。
-- maxminddb 0.24（ISC，Copyright (c) Gregory J. Oschwald）：edge 按 GeoLite2 国家库查访客国家，库文件由部署方自备，不随本仓库分发。
-- base64、time、getrandom、percent-encoding、form_urlencoded（MIT/Apache-2.0）：编码、时间格式、随机数与 URL 解析。
-- pgvector（PostgreSQL License，Copyright (c) 2021-2026 Andrew Kane）：向量类型与 HNSW 索引，随部署用的 `pgvector/pgvector:pg17` 镜像分发，不在本仓库里。
-
-## 部署镜像用到的第三方镜像
-
-编排直接使用 Docker 官方镜像：postgres 系 pgvector/pgvector:pg17（PostgreSQL License，含 pgvector）、caddy:2-alpine（Apache-2.0，Caddy 的按需证书用其自带的 on_demand_tls）、alpine 与 debian-slim（各自许可）。镜像里的软件按各自许可分发，本仓库不重新分发它们的源码。
+ADR0005已批准的版本镜像依赖，固定github.com/go-git/go-git/v5 v5.16.3，Apache-2.0；Copyright 2018 Sourced Technologies, S.L.。原许可见[固定版本许可](docs/licenses/go-git-v5.16.3-Apache-2.0.txt)，源为[官方tag](https://github.com/go-git/go-git/tree/v5.16.3)。数据保护独立WIP拟通过依赖API使用，不复制业务实现；本次main尚未引入该依赖，保留固定版本许可登记，未执行远程业务镜像同步。
 
 ## Excalidraw 与 React（后台编辑器画板）
 

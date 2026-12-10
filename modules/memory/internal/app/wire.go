@@ -13,10 +13,8 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/modelclient"
-	"nice-wiki/libs/platform/pgdb"
-	"nice-wiki/libs/platform/queue"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceauth"
-	"nice-wiki/libs/platform/sitestate"
 	"nice-wiki/modules/memory/internal/gen"
 	memoryruntime "nice-wiki/modules/memory/internal/runtime"
 	"nice-wiki/modules/memory/internal/transport"
@@ -66,12 +64,18 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
+	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
+	if err != nil {
+		return nil, err
+	}
+	if swap.Action != platform.SwapNone {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖本域屏障与持久化，尚未实现")
+	}
 
 	id := platform.NewIdentifier()
 	deadline := time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)
 	startup := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, DataEpoch: view.DataEpoch, Deadline: deadline, Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system", ExpiresAt: deadline}}
-	// 启动时的迁移和校验跨全部站点，显式用系统视角。
-	if _, err = memoryruntime.LoadRuntime(pgdb.WithSite(ctx, ""), startup, memoryruntime.LoadRuntimeInput{ServiceID: ModuleSlug, DataDirectory: config.DataRoot}); err != nil {
+	if _, err = memoryruntime.LoadRuntime(ctx, startup, memoryruntime.LoadRuntimeInput{ServiceID: ModuleSlug, DataDirectory: config.DataRoot}); err != nil {
 		return nil, err
 	}
 	fail := func(cause error) (*transport.Application, error) {
@@ -88,12 +92,18 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		if current.DataEpoch != view.DataEpoch {
 			return time.Time{}, platform.NewError(platform.CodeVersionMismatch, false, "记忆写窗口代次已变化")
 		}
+		if current.Maintenance || current.Phase != platform.PhaseRunning {
+			return time.Time{}, platform.NewError(platform.CodeLocked, true, "维护期间记忆写窗口关闭")
+		}
 		return time.Time{}, nil
 	}})
 	if err != nil {
 		return fail(err)
 	}
 	jobs := gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
+	if err = memoryruntime.ConfigurePublisher(outbox.NewEventPublisher(jobs)); err != nil {
+		return fail(err)
+	}
 	validators := map[string]func(json.RawMessage) error{}
 	for _, name := range []string{"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult", "LookupInvocationResult", "ReadTaskAssignmentsResult", "ReadProfilesResult", "JobsCreateJobResult", "JobsRequestCancelResult", "AssistantModelOutput"} {
 		validator, validationErr := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), name)
@@ -121,12 +131,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return fail(err)
 	}
-	events, err := queue.ForConfig(ctx, config)
-	if err != nil {
-		return fail(err)
-	}
-	db, purge := memoryruntime.SiteLifecycle()
-	application.SetBackgroundTasks([]platform.BackgroundTask{sitestate.Task(sitestate.Config{Module: ModuleSlug, DB: db, Events: events.Consumer(), Runtime: runtimeAuthority.ReadRuntimeState, Purge: purge})})
 	return application, nil
 }
 
@@ -150,7 +154,7 @@ func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient,
 // ensureDataLayout 建立 active/control/restore 三区；control 区不随业务
 // 恢复替换，restore 供 ADR0003 换目录协议使用。
 func ensureDataLayout(dataRoot string) error {
-	for _, name := range [...]string{"active", "control"} {
+	for _, name := range [...]string{"active", "control", "restore"} {
 		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
 			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
 		}

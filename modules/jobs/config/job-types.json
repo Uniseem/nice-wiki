@@ -30,6 +30,34 @@
       "managementPermission": "system.manage"
     },
     {
+      "type": "data-protection.backup",
+      "owner": "data-protection",
+      "executor": "data-protection.ExecuteBackup",
+      "schedule": null,
+      "managementPermission": "backup.manage"
+    },
+    {
+      "type": "data-protection.restore",
+      "owner": "data-protection",
+      "executor": "data-protection.ExecuteRestore",
+      "schedule": null,
+      "managementPermission": "backup.manage"
+    },
+    {
+      "type": "knowledge.build",
+      "owner": "knowledge",
+      "executor": "knowledge.ExecuteBuild",
+      "schedule": null,
+      "managementPermission": "knowledge.manage"
+    },
+    {
+      "type": "knowledge.extract",
+      "owner": "knowledge",
+      "executor": "knowledge.ExecuteExtraction",
+      "schedule": null,
+      "managementPermission": "knowledge.manage"
+    },
+    {
       "type": "localization.document",
       "owner": "localization",
       "executor": "localization.ExecuteTranslation",

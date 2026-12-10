@@ -7,7 +7,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 
 type Language = { tag: string; version: number; enabled: boolean; isDefault: boolean; automaticTranslation: boolean; direction: 'ltr' | 'rtl'; reflectionEnabled: boolean; batchOutputTokens: number; translationMemoryMinimumCharacters: number };
-type DocState = 'translated' | 'translating' | 'retrying' | 'stopped' | 'waiting';
+type DocState = 'translated' | 'translating' | 'retrying' | 'waiting';
 type Progress = { documents: { documentId: string; language: string; state: DocState; previous: boolean }[]; modelReady: boolean };
 type NavNode = { documentId: string; title?: string; publication: unknown };
 
@@ -19,8 +19,6 @@ const requiredEnglish = (language: Language) => !language.isDefault && /^en(-|$)
 export default function LanguagesPage() {
   const canLanguages = useHasGrant('localization.languages');
   const canTranslate = useHasGrant('localization.manage');
-  // 平台模型由站主在“模型接入”里配；站点所有者用“AI 与额度”里的自带渠道或邀请码额度。
-  const operator = useHasGrant('model.manage');
   const languages = useLoad((signal) => api<{ languages: Language[] }>('/v1/languages?includeDisabled=true', { signal }).then((result) => result.languages), []);
   const [adding, setAdding] = useState(false);
   const { busy, run } = useAction();
@@ -38,7 +36,7 @@ export default function LanguagesPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title={t('多语言')}
-        description={operator ? t('基准语言的页面直接来自文档正文；其他语言通过翻译生成。翻译会调用模型，需要先在“模型接入”里配好模型。') : t('基准语言的页面直接来自文档正文；其他语言通过翻译生成。翻译会调用模型：在“AI 与额度”里添加自带渠道或兑换 AI 邀请码即可。')}
+        description={t('基准语言的页面直接来自文档正文；其他语言通过翻译生成。翻译会调用模型，需要先在“模型接入”里配好模型。')}
         actions={canLanguages ? <Button onPress={() => setAdding(true)}><Plus />{t('添加语言')}</Button> : undefined}
       />
       {!languages.data ? <LoadingBlock lines={4} /> : (
@@ -111,7 +109,6 @@ function Translations({ base, languages }: { base: string; languages: Language[]
     return response.ok ? (await response.json()) as NavNode[] : [];
   }, [base]);
   const progress = useLoad((signal) => api<Progress>('/v1/translations/progress', { signal }), []);
-  const operator = useHasGrant('model.manage');
   const titles = useMemo(() => new Map((nodes.data ?? []).map((node) => [node.documentId, node.title ?? node.documentId])), [nodes.data]);
   const rows = (progress.data?.documents ?? []).filter((item) => item.language === target);
   const pending = rows.filter((item) => item.state !== 'translated').length;
@@ -126,18 +123,18 @@ function Translations({ base, languages }: { base: string; languages: Language[]
     return <Panel title={t('文档译文')}><EmptyBlock icon={<Globe />} title={t('还没有启用的其他语言')} description={t('先在上面启用一个非基准语言，才能翻译文档。')} /></Panel>;
   }
   const count = (state: DocState) => rows.filter((item) => item.state === state).length;
-  const labels: Record<DocState, [string, 'success' | 'accent' | 'warning' | 'danger' | 'default']> = {
-    translated: [t('已翻译'), 'success'], translating: [t('翻译中'), 'accent'], retrying: [t('稍后自动重试'), 'warning'], stopped: [t('已停止，等下次发布'), 'danger'], waiting: [t('等待翻译'), 'default'],
+  const labels: Record<DocState, [string, 'success' | 'accent' | 'warning' | 'default']> = {
+    translated: [t('已翻译'), 'success'], translating: [t('翻译中'), 'accent'], retrying: [t('稍后自动重试'), 'warning'], waiting: [t('等待翻译'), 'default'],
   };
   return (
     <Panel
       title={t('文档译文')}
       description={t('启用的语言会自动翻译每篇已发布文档，重新发布后自动更新，不需要手动操作。')}
-      actions={<SelectInput aria-label={t('目标语言')} className="w-48" options={languages.map((language) => ({ value: language.tag, label: t('{0}（{1}）', nameOf(language.tag), language.tag) }))} value={target} onChange={setTarget} />}
+      actions={<SelectInput aria-label={t('目标语言')} className="w-48" options={languages.map((language) => ({ value: language.tag, label: t('{0}（{1}）', nameOf(language.tag), language.tag) }))} value={target} onChange={setTarget} variant="primary" />}
     >
       {progress.error ? <ErrorBlock error={progress.error} onRetry={progress.reload} /> : !progress.data ? <LoadingBlock lines={3} /> : (
         <>
-          {!progress.data.modelReady && <Notice status="warning" title={t('还没有可用的翻译模型')}>{operator ? t('到“模型接入”填入 OpenRouter 密钥一键配置后，会自动开始翻译。') : t('到“AI 与额度”添加自带渠道或兑换 AI 邀请码后，会自动开始翻译。')}</Notice>}
+          {!progress.data.modelReady && <Notice status="warning" title={t('还没有可用的翻译模型')}>{t('到“模型接入”填入 OpenRouter 密钥一键配置后，会自动开始翻译。')}</Notice>}
           <div className="grid gap-3 sm:grid-cols-3">
             <MiniStat label={t('已翻译')} value={count('translated')} tone="success" />
             <MiniStat label={t('翻译中')} value={count('translating')} tone="accent" />

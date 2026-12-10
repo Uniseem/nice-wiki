@@ -1,6 +1,6 @@
 # 文档总索引
 
-当前工作先看 [STATUS.md](../STATUS.md)；多用户平台的新架构设计（已定稿）见 [architecture-v2.md](architecture-v2.md)，以下 16 服务文档在改造完成前仍描述现行实现；[全站代码审查与修复清单](review-2026-10-22.md) 汇总当前 20 项待修问题、实现位置和修复验收。
+当前工作先看 [STATUS.md](../STATUS.md)；[全站代码审查与修复清单](review-2026-10-22.md) 汇总当前 20 项待修问题、实现位置和修复验收。
 
 ## 阅读顺序
 
@@ -8,8 +8,8 @@
 2. [总架构](architecture.md)：独立服务、数据权威和部署约束。
 3. [服务地图](service-map.md)：十五域与模块入口。
 4. [公共协议](protocols.md)、[数据与一致性](consistency.md)、[依赖图](dependencies.md)、[安全与隐私](security.md)：共同规则。
-5. [界面装配](frontend.md)、[部署与运维](operations.md)：跨模块交付方式。
-6. [文档标准](documentation-standard.md)、[结构契约](structure/README.md)：文档与合同格式。
+5. [界面装配](frontend.md)、[部署与运维](operations.md)：跨模块交付方式；公开站外观（皮肤）的包结构见 [外观包标准](theme-standard.md)。
+6. [文档标准](documentation-standard.md)、[结构契约](structure/README.md)、[函数登记规则](structure/functions.md)：精确到未来文件和函数的要求。
 7. [实施计划](plan.md)、[验收规则](acceptance.md)、[决策记录](adr/README.md)：状态和执行门槛。
 
 ## 模块总文档
@@ -30,14 +30,15 @@
 | M12 | [流量风控](../modules/traffic-guard/README.md) | 机器人刷流、频率、并发、验证与封禁 |
 | M13 | [任务与事件](../modules/jobs/README.md) | 队列、事件、租约、重试、进度与定时 |
 | M14 | [统计与审计](../modules/analytics/README.md) | 匿名访问、操作审计与用量汇总 |
+| M15 | [数据保护](../modules/data-protection/README.md) | 一致备份、恢复、版本镜像与 data git 同步 |
 
 每个模块 README.md 索引 requirements / architecture / data / api / workflows / files / functions / operations / acceptance 九份子文档和四份机器契约。
 
 
-产品行为以 [需求保留矩阵](product-preservation.md) 和 [旧设计基线](product-baseline/README.md) 为准；AI上下文与缓存见 [详细规格](ai-context-and-cache.md)；公开站外观（皮肤）的包结构见 [外观包标准](theme-standard.md)；决策模型（Jev）的全站用法和文档索引见 [决策模型架构](decision-model.md)。
+产品行为以 [需求保留矩阵](product-preservation.md) 和 [旧设计基线](product-baseline/README.md) 为准；AI上下文与缓存见 [详细规格](ai-context-and-cache.md)；决策模型（Jev）的全站用法和文档索引见 [决策模型架构](decision-model.md)。
 
 工作方式见根 [AGENTS.md](../AGENTS.md)，进度只看根 [STATUS.md](../STATUS.md)。这些设计文档按需查阅，不必通读。
 
 各模块独立构建、进程入口、健康与退出的共同工程要求见 [服务启动蓝图](service-bootstrap.md)，具体文件和函数已合入每模块合同。
 
-共享组件：[平台公共库](../libs/platform/README.md)（服务身份、outbox/inbox、任务与订阅循环、模型调用、进程模板）与 [部署编排](../deploy/README.md)（单机 Compose、Caddy、服务清单、公钥表）。工程选型见 [ADR0005](adr/0005-engineering-and-deployment.md)，后台页面与接口对照见 [界面装配](frontend.md)。
+共享组件：[平台公共库](../libs/platform/README.md)（服务身份、outbox/inbox、任务与订阅循环、模型调用、恢复换目录、进程模板）与 [部署编排](../deploy/README.md)（单机 Compose、Caddy、服务清单、公钥表）。工程选型见 [ADR0005](adr/0005-engineering-and-deployment.md)，后台页面与接口对照见 [界面装配](frontend.md)。

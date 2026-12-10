@@ -1087,6 +1087,22 @@
   "id": "Kategori",
   "ar": "الفئة"
  },
+ "创建备份": {
+  "zh-Hant": "建立備份",
+  "en": "Create backup",
+  "ja": "バックアップを作成",
+  "ko": "백업 만들기",
+  "fr": "Créer une sauvegarde",
+  "de": "Sicherung erstellen",
+  "es": "Crear copia",
+  "pt": "Criar backup",
+  "ru": "Создать резервную копию",
+  "it": "Crea backup",
+  "vi": "Tạo bản sao lưu",
+  "th": "สร้างข้อมูลสำรอง",
+  "id": "Buat cadangan",
+  "ar": "إنشاء نسخة احتياطية"
+ },
  "发布页面": {
   "zh-Hant": "發佈頁面",
   "en": "Publish page",
@@ -1103,6 +1119,22 @@
   "id": "Terbitkan halaman",
   "ar": "نشر الصفحة"
  },
+ "备份": {
+  "zh-Hant": "備份",
+  "en": "Backups",
+  "ja": "バックアップ",
+  "ko": "백업",
+  "fr": "Sauvegardes",
+  "de": "Sicherungen",
+  "es": "Copias de seguridad",
+  "pt": "Backups",
+  "ru": "Резервные копии",
+  "it": "Backup",
+  "vi": "Sao lưu",
+  "th": "ข้อมูลสำรอง",
+  "id": "Cadangan",
+  "ar": "النسخ الاحتياطية"
+ },
  "建立知识索引": {
   "zh-Hant": "建立知識索引",
   "en": "Build knowledge index",
@@ -1118,6 +1150,22 @@
   "th": "สร้างดัชนีความรู้",
   "id": "Buat indeks pengetahuan",
   "ar": "إنشاء فهرس المعرفة"
+ },
+ "恢复": {
+  "zh-Hant": "恢復",
+  "en": "Restore",
+  "ja": "復元",
+  "ko": "복원",
+  "fr": "Restaurer",
+  "de": "Wiederherstellen",
+  "es": "Restaurar",
+  "pt": "Restaurar",
+  "ru": "Восстановить",
+  "it": "Ripristina",
+  "vi": "Khôi phục",
+  "th": "กู้คืน",
+  "id": "Pulihkan",
+  "ar": "استعادة"
  },
  "按天统计": {
   "zh-Hant": "按天統計",

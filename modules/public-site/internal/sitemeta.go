@@ -7,35 +7,21 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"nice-wiki/libs/platform"
 )
-
-type siteConfigEntry struct {
-	raw     json.RawMessage
-	expires time.Time
-}
 
 var siteConfigCache = struct {
 	sync.Mutex
-	entries map[string]siteConfigEntry
-}{entries: map[string]siteConfigEntry{}}
-
-// siteKey 是本次请求的站点标识，进程内缓存都按它分开，避免站点之间串内容。
-func siteKey(ctx context.Context) string {
-	if op, ok := platform.OperationContextFrom(ctx); ok {
-		return string(op.Actor.SiteID)
-	}
-	return ""
-}
+	raw     json.RawMessage
+	expires time.Time
+}{}
 
 // readSiteConfigCached 页面渲染里站点配置被好几处读取（公告、页脚、站点元信息），短缓存避免每页多次远程调用；改配置后几秒内生效。
 func readSiteConfigCached(ctx context.Context) (json.RawMessage, bool) {
-	site := siteKey(ctx)
 	siteConfigCache.Lock()
-	if entry, ok := siteConfigCache.entries[site]; ok && time.Now().Before(entry.expires) {
+	if siteConfigCache.raw != nil && time.Now().Before(siteConfigCache.expires) {
+		raw := siteConfigCache.raw
 		siteConfigCache.Unlock()
-		return entry.raw, true
+		return raw, true
 	}
 	siteConfigCache.Unlock()
 	directory, err := directoryFrom(ctx)
@@ -47,7 +33,7 @@ func readSiteConfigCached(ctx context.Context) (json.RawMessage, bool) {
 		return nil, false
 	}
 	siteConfigCache.Lock()
-	siteConfigCache.entries[site] = siteConfigEntry{raw, time.Now().Add(5 * time.Second)}
+	siteConfigCache.raw, siteConfigCache.expires = raw, time.Now().Add(5*time.Second)
 	siteConfigCache.Unlock()
 	return raw, true
 }

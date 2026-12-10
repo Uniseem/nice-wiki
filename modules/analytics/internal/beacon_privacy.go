@@ -25,7 +25,6 @@ func BindReportingTimeZone(ctx context.Context, rt *Runtime, name string, view p
 	if err != nil {
 		return platform.NewError(platform.CodeValidation, false, "可信报表时区不合法")
 	}
-	rt.reportingZone = name
 	var stored string
 	if err = rt.DB.QueryRowContext(ctx, `SELECT reporting_timezone FROM analytics_meta WHERE singleton=1`).Scan(&stored); err != nil {
 		return storageError(err)
@@ -34,6 +33,9 @@ func BindReportingTimeZone(ctx context.Context, rt *Runtime, name string, view p
 		return platform.NewError(platform.CodeVersionMismatch, false, "当前代次已有不同报表时区")
 	}
 	if stored == "" {
+		if view.Maintenance || view.Phase != platform.PhaseRunning {
+			return platform.NewError(platform.CodeLocked, true, "维护阶段不能首次绑定报表时区")
+		}
 		tx, e := rt.DB.BeginTx(ctx, nil)
 		if e != nil {
 			return storageError(e)

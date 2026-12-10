@@ -15,10 +15,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "nice-wiki/libs/platform/pgdb"
+	_ "modernc.org/sqlite" // 注册无CGO的 sqlite 驱动。
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/queue"
+	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/modules/jobs/internal/gen"
 	jobsmigrations "nice-wiki/modules/jobs/migrations"
 )
@@ -30,6 +31,28 @@ const (
 	jobEventType    = "jobs.job-state-changed.v1"
 	jobEventVersion = 1
 )
+
+// jobsWorkTables 是本域全部16张运行期业务表。schema_migrations 只在启动
+// 迁移阶段写入，不属于运行期业务工作门；nw_outbox 由平台自身登记。
+// 使用定长数组使表门数量在编译期固定为16，避免遗漏表后仍宣称全域封口。
+var jobsWorkTables = [16]string{
+	"jobs",
+	"leases",
+	"progress",
+	"job_results",
+	"events",
+	"deliveries",
+	"schedules",
+	"barriers",
+	"lease_operations",
+	"job_outcomes",
+	"job_orphans",
+	"event_sequence",
+	"consumer_offsets",
+	"event_operations",
+	"job_management_operations",
+	"schedule_operations",
+}
 
 // CreateJobInput 是内部任务提交合同；HTTP层的 dataEpoch 来自可信操作上下文，
 // 不从浏览器请求正文读取。
@@ -53,17 +76,22 @@ type SiteIDProvider func(context.Context, platform.Identifier) (string, error)
 // Store 是 jobs active 区数据库句柄。单连接保证短写事务串行执行；
 // outbox 与任务状态使用同一个 SQLite 事务。
 type Store struct {
-	db               *sql.DB
-	mu               sync.RWMutex
-	siteID           SiteIDProvider
-	closed           bool
-	leaseRuntime     LeaseRuntimeProvider
-	identity         *gen.IdentityClient
-	recovery         OwnerRecoveryChecker
-	progressMu       sync.Mutex
-	progressStreams  map[string]int
-	backgroundAdmit  platform.WorkAdmission
-	journalRecovered bool
+	db                   *sql.DB
+	mu                   sync.RWMutex
+	siteID               SiteIDProvider
+	closed               bool
+	leaseRuntime         LeaseRuntimeProvider
+	identity             *gen.IdentityClient
+	recovery             OwnerRecoveryChecker
+	progressMu           sync.Mutex
+	progressStreams      map[string]int
+	eventMu              sync.Mutex
+	eventStreams         map[string]int
+	backgroundAdmit      platform.WorkAdmission
+	backgroundEventScope func(context.Context, platform.OutboxRow) (context.Context, func(), error)
+	snapshotManager      *lifecycle.SnapshotManager
+	journalRecovered     bool
+	dataProtection       *gen.DataProtectionClient
 }
 
 var activeQueue struct {
@@ -83,9 +111,9 @@ func InstallStore(store *Store, runtime LeaseRuntimeProvider, identity *gen.Iden
 	activeQueue.Unlock()
 }
 
-// ConfigureBackgroundScope 安装后台任务共用的真实业务scope；缺失时后台保持失败关闭。
-func (s *Store) ConfigureBackgroundScope(admit platform.WorkAdmission) error {
-	if s == nil || admit == nil {
+// ConfigureBackgroundScope 安装后台任务和outbox共用的真实业务scope；缺失时后台保持失败关闭。
+func (s *Store) ConfigureBackgroundScope(admit platform.WorkAdmission, bindEventScope func(context.Context, platform.OutboxRow) (context.Context, func(), error)) error {
+	if s == nil || admit == nil || bindEventScope == nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "后台业务scope尚未完整装配")
 	}
 	s.mu.Lock()
@@ -94,6 +122,7 @@ func (s *Store) ConfigureBackgroundScope(admit platform.WorkAdmission) error {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "任务存储已关闭")
 	}
 	s.backgroundAdmit = admit
+	s.backgroundEventScope = bindEventScope
 	return nil
 }
 
@@ -132,29 +161,12 @@ func OpenDatabase(dataRoot string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := registerJobsWorkTables(context.Background(), db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	store.journalRecovered = true
 	return store, nil
-}
-
-// DB 是任务库，跟踪站点生命周期用。
-func (s *Store) DB() *sql.DB { return s.db }
-
-// PurgeSiteJobs 删掉已清除站点任务的附属记录（租约、进度、结果、终局回执、孤儿、旧事件投递）；
-// 任务行和事件行随后由站点生命周期按 site_id 清掉。
-func (s *Store) PurgeSiteJobs(ctx context.Context, site string) error {
-	for _, statement := range []string{
-		`DELETE FROM leases WHERE job_id IN (SELECT job_id FROM jobs WHERE site_id=?)`,
-		`DELETE FROM progress WHERE job_id IN (SELECT job_id FROM jobs WHERE site_id=?)`,
-		`DELETE FROM job_results WHERE job_id IN (SELECT job_id FROM jobs WHERE site_id=?)`,
-		`DELETE FROM job_outcomes WHERE job_id IN (SELECT job_id FROM jobs WHERE site_id=?)`,
-		`DELETE FROM job_orphans WHERE job_id IN (SELECT job_id FROM jobs WHERE site_id=?)`,
-		`DELETE FROM deliveries WHERE event_id IN (SELECT event_id FROM events WHERE site_id=?)`,
-	} {
-		if _, err := s.db.ExecContext(ctx, statement, site); err != nil {
-			return mapQueueDBError(err)
-		}
-	}
-	return nil
 }
 
 // Close 关闭数据库并清除当前全局安装，重复关闭安全。
@@ -228,6 +240,9 @@ func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJob
 		return CreateJobResult{}, err
 	}
 	defer work.close()
+	if work.runtime.Runtime.Maintenance || work.runtime.SafePointRequested {
+		return CreateJobResult{}, platform.NewError(platform.CodeLocked, false, "维护或屏障期间停止创建任务")
+	}
 	tx := work.tx
 	rollback := func(cause error) (CreateJobResult, error) {
 		_ = tx.Rollback()
@@ -286,7 +301,7 @@ func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJob
 		return rollback(mapQueueDBError(err))
 	}
 
-	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET trigger_event=?,target_language=?,site_id=? WHERE job_id=?`, in.Trigger, in.TargetLanguage, op.Actor.SiteID, jobID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET trigger_event=?,target_language=? WHERE job_id=?`, in.Trigger, in.TargetLanguage, jobID); err != nil {
 		return rollback(mapQueueDBError(err))
 	}
 	payload, err := json.Marshal(jobStateChangedPayload{
@@ -309,7 +324,7 @@ func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJob
 		DataEpoch:    in.DataEpoch,
 		Payload:      payload,
 	}
-	if err := queue.EnqueueEvent(tx, event); err != nil {
+	if err := outbox.EnqueueEvent(tx, event); err != nil {
 		return rollback(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -437,6 +452,9 @@ func (s *Store) runMigrations() error {
 			return platform.NewError(platform.CodeIntegrityError, false, "任务迁移版本未知")
 		}
 	}
+	if err := outbox.EnsureSchema(context.Background(), s.db); err != nil {
+		return err
+	}
 	for _, migration := range all {
 		if _, ok := applied[migration.Version]; ok {
 			continue
@@ -456,6 +474,22 @@ func (s *Store) runMigrations() error {
 		}
 		if err := tx.Commit(); err != nil {
 			return platform.NewError(platform.CodeInternal, false, "提交任务迁移失败")
+		}
+	}
+	return nil
+}
+
+// registerJobsWorkTables 在本域迁移完成后把可信业务表登记到平台统一
+// revision 与 sealed gate；表清单只来自本域已登记迁移，不接受配置自报。
+func registerJobsWorkTables(ctx context.Context, db *sql.DB) error {
+	seen := make(map[string]struct{}, len(jobsWorkTables))
+	for _, table := range jobsWorkTables {
+		if _, ok := seen[table]; ok {
+			return platform.NewError(platform.CodeIntegrityError, false, "jobs业务写门表清单重复")
+		}
+		seen[table] = struct{}{}
+		if err := outbox.RegisterWorkTable(ctx, db, table); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -484,6 +518,88 @@ func isUniqueConstraint(err error) bool {
 func isBusyError(err error) bool {
 	message := strings.ToLower(err.Error())
 	return strings.Contains(message, "database is locked") || strings.Contains(message, "busy")
+}
+
+// FailJob 在owner已经落到持久安全点后确认失败；不把超时等同没有费用。
+type FailJobInput struct {
+	JobID          platform.Identifier `json:"jobId"`
+	WorkerID       string              `json:"workerId"`
+	FencingToken   int64               `json:"fencingToken"`
+	ErrorCode      string              `json:"errorCode"`
+	PaidResultRefs []string            `json:"paidResultRefs,omitempty"`
+	DataEpoch      platform.Identifier `json:"dataEpoch"`
+}
+
+type FailJobResult struct {
+	State   string     `json:"state"`
+	RetryAt *time.Time `json:"retryAt,omitempty"`
+}
+
+func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (FailJobResult, error) {
+	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
+	if err != nil {
+		return FailJobResult{}, err
+	}
+	defer work.close()
+	job, err := work.readJobRecord(ctx, in.JobID, in.DataEpoch)
+	if err != nil {
+		return FailJobResult{}, err
+	}
+	leaseInput := StartJobInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, DataEpoch: in.DataEpoch}
+	request, _ := json.Marshal(in)
+	var result FailJobResult
+	found, err := work.terminalReplay(ctx, op, job, leaseInput, "fail", request, &result)
+	if err != nil {
+		return FailJobResult{}, err
+	}
+	if found {
+		return result, nil
+	}
+	lease, err := work.readLease(ctx, op, leaseInput)
+	if err != nil {
+		return FailJobResult{}, err
+	}
+	if lease.state != "running" && lease.state != "cancel-requested" {
+		return FailJobResult{}, leaseLost()
+	}
+	failure, err := ClassifyFailure(ctx, op, ClassifyFailureInput{ErrorCode: in.ErrorCode, Attempt: job.attempt, CancelRequested: job.cancelRequested})
+	if err != nil {
+		return FailJobResult{}, err
+	}
+	result.State = failure.TerminalState
+	if failure.TerminalState == "cancelled" {
+		_, err := ConfirmCancelled(ctx, op, work, ConfirmCancelledInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, ResultRefs: in.PaidResultRefs, DataEpoch: in.DataEpoch})
+		if err != nil {
+			return FailJobResult{}, err
+		}
+	} else {
+		if failure.Retryable {
+			retry, err := ComputeRetryAt(ctx, op, ComputeRetryAtInput{JobID: in.JobID, Attempt: job.attempt, Now: work.now})
+			if err != nil {
+				return FailJobResult{}, err
+			}
+			result.RetryAt = &retry.RetryAt
+		}
+		if err := work.mergePaidResults(ctx, in.JobID, in.PaidResultRefs, nil); err != nil {
+			return FailJobResult{}, err
+		}
+		if err := work.finishJob(ctx, job, result.State, result.RetryAt, in.ErrorCode); err != nil {
+			return FailJobResult{}, err
+		}
+		if result.State == "orphan" {
+			if _, err := work.tx.ExecContext(ctx, `INSERT INTO job_orphans(job_id,expired_fence,worker_id,next_check_at) VALUES(?,?,?,?)`,
+				job.id, in.FencingToken, in.WorkerID, work.now.Format(time.RFC3339Nano)); err != nil {
+				return FailJobResult{}, mapQueueDBError(err)
+			}
+		}
+	}
+	if err := work.saveTerminal(ctx, op, leaseInput, "fail", request, result); err != nil {
+		return FailJobResult{}, err
+	}
+	if err := work.tx.Commit(); err != nil {
+		return FailJobResult{}, mapQueueDBError(err)
+	}
+	return result, nil
 }
 
 func jobMetadataText(value *string) string {

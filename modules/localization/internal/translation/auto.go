@@ -18,7 +18,7 @@ import (
 const maximumRunningTranslations = 3
 
 // AutoTranslate 让启用的每门非基准语言自动跟上：公开树里每篇文档的当前发布修订，这门语言还没有可用译文就创建一份。
-// 全自动、后台不用管：模型还没配好时先不建（配好后下一轮自动开始）；失败的修订按退避自动重来，见 nextAttempt。
+// 全自动、后台不用管：模型还没配好时先不建（配好后下一轮自动开始）；失败或取消过的修订按退避自动重来。
 // 库里还在排队或翻译中、但本进程没在翻的（进程重启时中断的）先接着翻；同时在翻的不超过 3 份。
 func AutoTranslate(ctx context.Context, op OperationContext) error {
 	var languages, unfinished []string
@@ -133,25 +133,21 @@ func missingDescription(ctx context.Context, op OperationContext, document local
 	return strings.TrimSpace(source.Description) != "", nil
 }
 
-// maxAttempts 是同一发布修订、同一语言自动建译文的总份数上限（首次加 3 次重试）。到了就停，等下次发布或站点人员手动重试：
-// 自动翻译花的是站点所有者的钱，不能无限重来。
-const maxAttempts = 4
-
 // nextAttempt 判断这门语言是否该为这次发布修订（再）建译文：在排队、在翻或术语变更后待更新（stale）就不用；已完成且没有单元退回原文也不用。
 // 完成了但有单元退回原文（模型几次都没按格式译出）的，再建一份：已译单元沿用，只把退回的交给模型。
-// 失败或补译按次数退避（10 分钟、1 小时、6 小时，供应方或密钥短暂出问题撑得过去），总份数到 maxAttempts 为止；有人取消过的不再自动重建。
+// 失败、取消或补译都按次数退避（5 分钟起翻倍，最长 1 小时，换好密钥或模型后不用等太久）；同一修订补满 3 次仍有退回的，之后每天再补一次。
 // 返回本修订已有的译文份数作为本次尝试序号，用于幂等键（每建一份就加一，不会和之前的键重复）。
 func nextAttempt(ctx context.Context, op OperationContext, documentID, revisionID, tag string) (int, bool, error) {
 	const scope = `target_language=? AND data_epoch=? AND json_extract(publication_ref,'$.documentId')=? AND json_extract(publication_ref,'$.publishedRevisionId')=?`
-	var total, busy, done, failed, cancelled, fallback int
+	var total, busy, done, failed, fallback int
 	var lastDone, lastFailed sql.NullString
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(CASE WHEN state NOT IN('ready','review','failed','cancelled') THEN 1 END),COUNT(CASE WHEN state IN('ready','review') THEN 1 END),COUNT(CASE WHEN state='failed' THEN 1 END),COUNT(CASE WHEN state='cancelled' THEN 1 END),MAX(CASE WHEN state IN('ready','review') THEN updated_at END),MAX(CASE WHEN state='failed' THEN updated_at END) FROM translation_manifests WHERE `+scope, tag, op.DataEpoch, documentID, revisionID).Scan(&total, &busy, &done, &failed, &cancelled, &lastDone, &lastFailed); err != nil || done == 0 {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(CASE WHEN state NOT IN('ready','review','failed','cancelled') THEN 1 END),COUNT(CASE WHEN state IN('ready','review') THEN 1 END),COUNT(CASE WHEN state IN('failed','cancelled') THEN 1 END),MAX(CASE WHEN state IN('ready','review') THEN updated_at END),MAX(CASE WHEN state IN('failed','cancelled') THEN updated_at END) FROM translation_manifests WHERE `+scope, tag, op.DataEpoch, documentID, revisionID).Scan(&total, &busy, &done, &failed, &lastDone, &lastFailed); err != nil || done == 0 {
 			return language.StorageError(err)
 		}
 		return language.StorageError(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM translation_units WHERE status='fallback' AND translation_id=(SELECT translation_id FROM translation_manifests WHERE state IN('ready','review') AND `+scope+` ORDER BY updated_at DESC LIMIT 1)`, tag, op.DataEpoch, documentID, revisionID).Scan(&fallback))
 	})
-	if err != nil || busy > 0 || cancelled > 0 || done > 0 && fallback == 0 || done+failed >= maxAttempts {
+	if err != nil || busy > 0 || done > 0 && fallback == 0 {
 		return 0, false, err
 	}
 	var last time.Time
@@ -160,14 +156,22 @@ func nextAttempt(ctx context.Context, op OperationContext, documentID, revisionI
 			last = at
 		}
 	}
-	if done+failed > 0 && time.Since(last) < retryDelay(done+failed) {
-		return 0, false, nil
+	if done+failed > 0 {
+		delay := retryDelay(done + failed)
+		// 补译次数只数完成的译文（整份失败另按退避重来）。补满 3 次仍有段落退回原文的，改为每天再补一次：
+		// 不会一直花钱，翻译规则改进后卡住的段落也能自己补上。
+		if done > 3 {
+			delay = 24 * time.Hour
+		}
+		if time.Since(last) < delay {
+			return 0, false, nil
+		}
 	}
 	return total, true, nil
 }
 
 func retryDelay(failures int) time.Duration {
-	return [...]time.Duration{10 * time.Minute, time.Hour, 6 * time.Hour}[min(failures, 3)-1]
+	return min(5*time.Minute<<min(failures-1, 10), time.Hour)
 }
 
 func queryStrings(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {

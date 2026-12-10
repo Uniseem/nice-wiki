@@ -14,7 +14,6 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/queue"
 	"nice-wiki/libs/platform/worker"
 	"nice-wiki/modules/media/internal/gen"
 )
@@ -144,8 +143,25 @@ func (s *localBlobStore) cleanupWorkerFailure(ctx context.Context, op OperationC
 	return platform.JobExecutionResult{State: platform.JobCancelled, ErrorCode: platform.CodeCancelled}, nil
 }
 
+// NewCleanupWorkerClient只装配生产方schema，HTTP字段转换和租约机制统一由平台负责。
+func NewCleanupWorkerClient(client *gen.JobsClient) (platform.WorkerJobsClient, error) {
+	if client == nil {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "资源任务真实jobs客户端未装配")
+	}
+	document := []byte(gen.PayloadValidationSpec)
+	validators := make(worker.ResponseValidators, 6)
+	for _, name := range []string{"ClaimJobResult", "StartJobResult", "HeartbeatJobResult", "CheckLeaseResult", "CompleteJobResult", "FailJobResult"} {
+		validate, err := apivalidate.NewPayloadValidator(document, "Jobs"+name)
+		if err != nil {
+			return nil, err
+		}
+		validators[name] = validate
+	}
+	return worker.NewJobsClient(client, validators)
+}
+
 // NewMediaBackgroundTasks仅构造闭包，完整应用门槛失败时不会启动任何业务后台。
-func NewMediaBackgroundTasks(op OperationContext, workerJobs platform.WorkerJobsClient, events *queue.Queue) ([]platform.BackgroundTask, error) {
+func NewMediaBackgroundTasks(op OperationContext, jobs *gen.JobsClient) ([]platform.BackgroundTask, error) {
 	if op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media" {
 		return nil, platform.NewError(platform.CodeForbidden, false, "资源后台装配仅接受本域可信启动")
 	}
@@ -153,13 +169,19 @@ func NewMediaBackgroundTasks(op OperationContext, workerJobs platform.WorkerJobs
 	if err != nil {
 		return nil, err
 	}
-	if workerJobs == nil || events == nil || s.cleanupJobs == nil || s.window.Runtime == nil || s.window.WriteWindow == nil {
+	if jobs == nil || s.cleanupJobs == nil || s.window.Runtime == nil || s.window.WriteWindow == nil {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "资源后台真实客户端或窗口未装配")
 	}
-	eventClient := events.Consumer()
+	workerJobs, err := NewCleanupWorkerClient(jobs)
+	if err != nil {
+		return nil, err
+	}
+	eventClient, err := newMediaEventConsumer(jobs)
+	if err != nil {
+		return nil, err
+	}
 	eventAdmission := newMediaEventAdmission(s.window)
 	return []platform.BackgroundTask{
-		{Name: "media.ObjectOffload", Run: RunObjectOffload},
 		{Name: "media.ConsumeEvents", Run: func(ctx context.Context) error {
 			work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
 			_, err := ConsumeEvents(work, op, ConsumeEventsInput{
@@ -175,6 +197,14 @@ func NewMediaBackgroundTasks(op OperationContext, workerJobs platform.WorkerJobs
 		{Name: "media.RunWorker", Run: func(ctx context.Context) error {
 			_, err := RunWorker(ctx, op, WorkerLoopInput{MaxConcurrency: 2, Client: workerJobs})
 			return err
+		}},
+		{Name: "media.RelayOutbox", Run: func(ctx context.Context) error {
+			work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
+			return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 1000, AdmitBatch: lifecycle.SimpleAdmission(s.window.Runtime, ""), Runtime: s.window.Runtime, WriteWindow: s.window.WriteWindow, Recover: func(batchCtx context.Context) error {
+				batchOp, _ := platform.OperationContextFrom(batchCtx)
+				_, err := RelayOutbox(batchCtx, batchOp, RelayOutboxInput{BatchLimit: 100})
+				return err
+			}})
 		}},
 	}, nil
 }
@@ -286,6 +316,17 @@ func decodeReferenceChangedEvent(envelope platform.EventEnvelope) (ApplyReferenc
 		ReferenceDigest:   payload.ReferenceDigest,
 		EventId:           envelope.EventID,
 	}, nil
+}
+
+func newMediaEventConsumer(client *gen.JobsClient) (platform.EventConsumerClient, error) {
+	if client == nil {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "引用事件jobs客户端未装配")
+	}
+	validateAck, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "JobsAcknowledgeEventResult")
+	if err != nil {
+		return nil, err
+	}
+	return inbox.NewEventConsumer(client, validateAck)
 }
 
 func newMediaEventAdmission(window platform.WriteWindowConfig) platform.WorkAdmission {

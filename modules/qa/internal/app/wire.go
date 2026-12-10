@@ -11,16 +11,17 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	_ "modernc.org/sqlite"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/pgdb"
-	"nice-wiki/libs/platform/queue"
-	"nice-wiki/libs/platform/sitestate"
+	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/modules/qa/internal/events"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 	"nice-wiki/modules/qa/internal/transport"
@@ -31,15 +32,14 @@ import (
 // ModuleSlug 是本域固定的服务身份。
 const ModuleSlug = "qa"
 
-// identityEnsured 记录已经写过存储身份的站点；每个站点第一次带真实站点的请求时写一次。
-var identityEnsured sync.Map
+var identityOnce sync.Once
 
 // BuildApplication 返回可运行的 Application。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Application, error) {
 	if config.Module != ModuleSlug || !filepath.IsAbs(config.DataRoot) || config.Listen == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "本域配置不合法")
 	}
-	for _, name := range []string{"active", "control"} {
+	for _, name := range []string{"active", "control", "restore"} {
 		if err := os.MkdirAll(filepath.Join(config.DataRoot, name), 0o700); err != nil {
 			return nil, platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
 		}
@@ -56,6 +56,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 	if err != nil {
 		return nil, err
 	}
+	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
+	if err != nil {
+		return nil, err
+	}
+	if swap.Action != platform.SwapNone {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执尚未装配")
+	}
 	db, err := openDatabase(config.DataRoot)
 	if err != nil {
 		return nil, err
@@ -70,9 +77,16 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 		Runtime: func(work context.Context) (platform.RuntimeView, error) {
 			return lifecycle.ReadRuntime(work, runtimeAuthority)
 		},
-		WriteWindow: lifecycle.SimpleWriteWindow(func(work context.Context) (platform.RuntimeView, error) {
-			return lifecycle.ReadRuntime(work, runtimeAuthority)
-		}),
+		WriteWindow: func(work context.Context) (time.Time, error) {
+			current, readErr := lifecycle.ReadRuntime(work, runtimeAuthority)
+			if readErr != nil {
+				return time.Time{}, readErr
+			}
+			if current.Maintenance {
+				return time.Time{}, platform.NewError(platform.CodeLocked, false, "本域维护写窗口关闭")
+			}
+			return time.Time{}, nil
+		},
 	}
 	dep := func(name string) string { return config.Dependencies[name] }
 	runtime, err := qaruntime.NewRuntime(qaruntime.Runtime{
@@ -86,7 +100,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 		Agents:              gen.NewAgentClient(dep("agent"), ModuleSlug, key),
 		Models:              gen.NewModelGatewayClient(dep("model-gateway"), ModuleSlug, key),
 		Jobs:                gen.NewJobsClient(dep("jobs"), ModuleSlug, key),
-		Identity:            gen.NewIdentityClient(dep("identity"), ModuleSlug, key),
 		AnswerContextTokens: 4096, PreflightContextTokens: 2048,
 	})
 	if err != nil {
@@ -94,11 +107,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 	}
 	// 站点基准语言以 site-config 为准：站点初始化前读不到就留空，用到它的问答接口报依赖暂不可用；读到后不再变化。
 	siteConfig := gen.NewSiteConfigClient(dep("site-config"), ModuleSlug, key)
-	var baseLanguage sync.Map // 站点 -> 基准语言
+	var baseLanguage atomic.Value
 	withBaseLanguage := func(c context.Context, op platform.OperationContext) qaruntime.Runtime {
 		current := runtime
-		if cached, ok := baseLanguage.Load(string(op.Actor.SiteID)); ok {
-			current.BaseLanguage = cached.(string)
+		if cached, ok := baseLanguage.Load().(string); ok {
+			current.BaseLanguage = cached
 			return current
 		}
 		raw, readErr := siteConfig.ReadSiteConfig(qaruntime.ServiceReadContext(c, op))
@@ -111,7 +124,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 			readErr = qaruntime.DecodeResponse(runtime, "SiteConfigReadSiteConfigResult", raw, &site)
 		}
 		if readErr == nil && site.Config.BaseLanguage != "" {
-			baseLanguage.Store(string(op.Actor.SiteID), site.Config.BaseLanguage)
+			baseLanguage.Store(site.Config.BaseLanguage)
 			current.BaseLanguage = site.Config.BaseLanguage
 		} else if os.Getenv("NW_DEBUG") != "" {
 			fmt.Fprintf(os.Stderr, "站点基准语言暂不可读：%v\n", readErr)
@@ -130,15 +143,12 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 		ServiceActorCallers: map[string][]string{
 			"readPublicCapability": {"portal", "public-site", "site-config"}, "readCacheTranslationSource": {"localization"},
 		},
+		MaintenanceOperations: map[string]bool{"getConversation": true, "readPublicCapability": true},
 	}, transport.NewOperationHandlers(func(c context.Context) context.Context {
-		// 本域私有存储的站点身份取自该站点第一个带真实站点的请求，之后不再变化。
+		// 本域私有存储的站点身份取自首个带真实站点的请求，之后不再变化。
 		op, ok := platform.OperationContextFrom(c)
 		if ok && op.Actor.SiteID != "" && op.Actor.SiteID != "system" {
-			if _, done := identityEnsured.Load(string(op.Actor.SiteID)); !done {
-				if ensureIdentity(c, db, op.Actor.SiteID, view.DataEpoch) == nil {
-					identityEnsured.Store(string(op.Actor.SiteID), true)
-				}
-			}
+			identityOnce.Do(func() { _ = ensureIdentity(c, db, op.Actor.SiteID, view.DataEpoch) })
 		}
 		if !ok {
 			return qaruntime.WithRuntime(c, runtime)
@@ -155,44 +165,45 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 		}
 	}
 	application := NewApplication(config, anchors, runtimeAuthority, view.DataEpoch)
-	// serviceOp 后台任务以本服务身份操作某个站点的数据。
-	serviceOp := func(tick context.Context, site string) (context.Context, platform.OperationContext) {
+	// serviceOp 后台任务以本服务身份操作本站数据；还没有任何请求建立站点身份时返回 false。
+	serviceOp := func(tick context.Context) (context.Context, platform.OperationContext, bool) {
+		var site string
+		if err := db.QueryRowContext(tick, `SELECT site_id FROM qa_identity WHERE singleton=1`).Scan(&site); err != nil {
+			return nil, platform.OperationContext{}, false
+		}
 		deadline := time.Now().UTC().Add(30 * time.Second)
 		id := platform.NewIdentifier()
 		op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Deadline: deadline.Format(time.RFC3339Nano), DataEpoch: view.DataEpoch,
 			Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: site, ExpiresAt: deadline.Format(time.RFC3339Nano), Grants: []string{}}}
 		ctx := platform.WithOperationContext(tick, op)
-		return qaruntime.WithRuntime(ctx, withBaseLanguage(ctx, op)), op
+		return qaruntime.WithRuntime(ctx, withBaseLanguage(ctx, op)), op, true
 	}
 	started := time.Now().UnixNano()
-	interruptedHandled := map[string]bool{}
-	events, err := queue.ForConfig(ctx, config)
-	if err != nil {
-		return nil, err
-	}
-	application.SetBackgroundTasks([]platform.BackgroundTask{sitestate.Task(sitestate.Config{Module: ModuleSlug, DB: db, Events: events.Consumer(), Runtime: window.Runtime}), {Name: "qa.housekeeping", Run: func(work context.Context) error {
-		// 逐站点：启动后先收尾上次进程中断的轮次，之后每分钟按保留期清理过期会话、诊断记录和已终止轮次的事件。
-		// 一个站点出错不挡其他站点。
+	interruptedHandled := false
+	application.SetBackgroundTasks([]platform.BackgroundTask{{Name: "qa.outbox", Run: func(work context.Context) error {
+		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(tick context.Context) error {
+			ctx, op, ok := serviceOp(tick)
+			if !ok {
+				return nil
+			}
+			_, err := events.PublishOutbox(ctx, op, events.PublishOutboxInput{Limit: 100})
+			return err
+		}})
+	}}, {Name: "qa.housekeeping", Run: func(work context.Context) error {
+		// 启动后先收尾上次进程中断的轮次，之后每分钟按保留期清理过期会话、诊断记录和已终止轮次的事件。
 		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 60000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(tick context.Context) error {
-			sites, err := pgdb.Sites(tick, db)
-			if err != nil {
-				return err
+			ctx, op, ok := serviceOp(tick)
+			if !ok {
+				return nil
 			}
-			var errs []error
-			for _, site := range sites {
-				ctx, op := serviceOp(tick, site)
-				if !interruptedHandled[site] {
-					if err := turn.FailInterruptedTurns(ctx, op, started); err != nil {
-						errs = append(errs, err)
-						continue
-					}
-					interruptedHandled[site] = true
+			if !interruptedHandled {
+				if err := turn.FailInterruptedTurns(ctx, op, started); err != nil {
+					return err
 				}
-				if _, err := qaruntime.PruneExpiredRecords(ctx, op, qaruntime.PruneExpiredRecordsInput{Now: time.Now(), Limit: 200}); err != nil {
-					errs = append(errs, err)
-				}
+				interruptedHandled = true
 			}
-			return errors.Join(errs...)
+			_, err := qaruntime.PruneExpiredRecords(ctx, op, qaruntime.PruneExpiredRecordsInput{Now: time.Now(), Limit: 200})
+			return err
 		}})
 	}}})
 	retain = true
@@ -203,6 +214,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 // callers 为规格里每个业务接口指定调用方：访客与后台操作都经 portal，其余服务接口固定到对应服务。
 func callers(spec *openapi3.T) map[string][]string {
 	special := map[string][]string{
+		"acquireBarrier": {"data-protection"}, "releaseBarrier": {"data-protection"}, "exportSnapshot": {"data-protection"},
+		"stageSnapshot": {"data-protection"}, "discardSnapshot": {"data-protection"}, "readSnapshotArchive": {"data-protection"},
 		"readPublicCapability": {"portal", "public-site", "site-config"}, "readCacheTranslationSource": {"localization"},
 	}
 	result := map[string][]string{}
@@ -242,9 +255,7 @@ func openDatabase(dataRoot string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "问答数据库不可用")
 	}
-	// 迁移跨全部站点（包括写入单例表的模板行），显式用系统视角。
-	system := pgdb.WithSite(context.Background(), "")
-	if _, err = db.ExecContext(system, `CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL)`); err != nil {
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL)`); err != nil {
 		_ = db.Close()
 		return nil, platform.NewError(platform.CodeInternal, false, "建立迁移记录失败")
 	}
@@ -255,14 +266,14 @@ func openDatabase(dataRoot string) (*sql.DB, error) {
 	}
 	for _, migration := range all {
 		var name string
-		switch err = db.QueryRowContext(system, `SELECT name FROM schema_migrations WHERE version=?`, migration.Version).Scan(&name); {
+		switch err = db.QueryRow(`SELECT name FROM schema_migrations WHERE version=?`, migration.Version).Scan(&name); {
 		case err == nil:
 			continue
 		case !errors.Is(err, sql.ErrNoRows):
 			_ = db.Close()
 			return nil, platform.NewError(platform.CodeInternal, false, "读取迁移记录失败")
 		}
-		tx, beginErr := db.BeginTx(system, nil)
+		tx, beginErr := db.Begin()
 		if beginErr == nil {
 			_, beginErr = tx.Exec(migration.SQL)
 		}
@@ -280,6 +291,10 @@ func openDatabase(dataRoot string) (*sql.DB, error) {
 			_ = db.Close()
 			return nil, platform.NewError(platform.CodeInternal, false, "提交问答迁移失败")
 		}
+	}
+	if err := outbox.EnsureSchema(context.Background(), db); err != nil {
+		_ = db.Close()
+		return nil, err
 	}
 	return db, nil
 }

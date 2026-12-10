@@ -3,50 +3,14 @@
 
 用法：python3 scripts/dev.py up [服务...] | down | reset（清空数据）| status | logs <服务>
 """
-import json, os, shutil, signal, socket, subprocess, sys, time, glob
+import json, os, signal, socket, subprocess, sys, time, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# NW_DEV_DIR / NW_DEV_PORT_OFFSET 让同一份脚本在别处（如 NL 测试机）跑隔离实例，不碰默认的 .local/dev。
-DEV = os.environ.get("NW_DEV_DIR") or os.path.join(ROOT, ".local", "dev")
-PORT_OFFSET = int(os.environ.get("NW_DEV_PORT_OFFSET", "0"))
-# PostgreSQL 连接串，如 postgres://用户:口令@127.0.0.1:5432/库?sslmode=disable；开发时用 docker 起一个 pgvector 实例。
-DATABASE_URL = os.environ.get("NW_DEV_DATABASE_URL", "")
-# 可选：按组件分开的连接串目录（<目录>/<组件名>），用来在开发机上验证部署时“每个组件一个数据库角色”。
-DATABASE_URLS_DIR = os.environ.get("NW_DEV_DATABASE_URLS_DIR", "")
-
-
-def database_url(slug):
-    if DATABASE_URLS_DIR:
-        return open(os.path.join(DATABASE_URLS_DIR, slug)).read().strip()
-    return DATABASE_URL
-PORTS = {c: p + PORT_OFFSET for c, p in {"portal": 8080, "public-site": 8081, "identity": 8101, "site-config": 8102, "content": 8103,
+DEV = os.path.join(ROOT, ".local", "dev")
+PORTS = {"portal": 8080, "public-site": 8081, "identity": 8101, "site-config": 8102, "content": 8103,
          "media": 8104, "model-gateway": 8105, "knowledge": 8106, "qa": 8107, "localization": 8108,
-         "memory": 8109, "traffic-guard": 8110, "jobs": 8111, "analytics": 8112, "agent": 8114}.items()}
-# 进程 → 组件：宿主进程（services/<进程>）在同一进程里运行多个组件，组件各自监听、各自配置（edge、account、content、ai、search、ops 六个服务）。
-# portal、knowledge 不是 Go 组件：Rust 的 edge、search 分别监听它们的端口、沿用它们的服务身份与配置（config/portal.json、config/knowledge.json），开发时要有 cargo。
-HOSTS = {"account": ["site-config", "identity"], "content": ["content", "media", "localization", "public-site"],
-         "ai": ["model-gateway", "qa", "agent", "memory"], "ops": ["jobs", "analytics", "traffic-guard"]}
-DEFAULT_UP = ["edge", "search", "account", "ops", "content", "ai"]
-LISTEN_PORTS = {**PORTS, "search": PORTS["knowledge"], "edge": PORTS["portal"]}
-RUST = ("search", "edge")
-
-
-def components(proc):
-    return [proc] if proc in RUST else HOSTS.get(proc, [proc])
-
-
-def workdir(proc):
-    if proc in RUST:
-        return os.path.join(ROOT, "rust")
-    return os.path.join(ROOT, "services" if proc in HOSTS else "modules", proc)
-
-
-def command(proc):
-    if proc in RUST:
-        return [path("bin", proc), path("config", {"search": "knowledge"}.get(proc, proc) + ".json")]
-    if proc in HOSTS:
-        return [path("bin", proc), "--config-dir", path("config")]
-    return [path("bin", proc), "--config", path("config", proc + ".json")]
+         "memory": 8109, "traffic-guard": 8110, "jobs": 8111, "analytics": 8112, "data-protection": 8113, "agent": 8114}
+DEFAULT_UP = ["site-config", "identity", "jobs", "traffic-guard", "media", "localization", "content", "public-site", "model-gateway", "knowledge", "memory", "analytics", "data-protection", "agent", "qa", "portal"]
 
 
 def path(*parts):
@@ -58,8 +22,6 @@ def geoip():
     target = path("geoip", "dbip-country-lite.mmdb")
     if os.path.exists(target):
         return target
-    if os.environ.get("NW_DEV_NO_GEOIP"):
-        return None
     os.makedirs(path("geoip"), exist_ok=True)
     import datetime, gzip, urllib.request
     today = datetime.date.today()
@@ -80,8 +42,6 @@ def geoip():
 
 
 def setup():
-    if not DATABASE_URL:
-        sys.exit("请先设置 NW_DEV_DATABASE_URL（PostgreSQL 连接串）")
     os.makedirs(path("bin"), exist_ok=True)
     os.makedirs(path("logs"), exist_ok=True)
     services = [{"slug": s, "secretsDir": path("secrets", s)} for s in PORTS]
@@ -102,7 +62,7 @@ def setup():
                "signingKeyRef": os.path.join(sec, "signing-key.json"),
                "dependencies": {s: f"http://127.0.0.1:{p}" for s, p in PORTS.items() if s != slug},
                "allowLocalHTTP": True}
-        if slug in ("model-gateway", "identity", "content"):
+        if slug in ("model-gateway", "data-protection"):
             master = os.path.join(sec, "master-key")
             if not os.path.exists(master):
                 with open(master, "wb") as f:
@@ -111,6 +71,9 @@ def setup():
             cfg["masterKeyRef"] = master
         if slug in ("portal", "traffic-guard"):
             cfg["budgetKeyRef"] = path("secrets", "budget", "budget-key.json")
+        if slug == "data-protection":
+            cfg["backupSources"] = {m: path("data", m) for m in PORTS if m != slug}
+            cfg["backupSecretsDir"] = path("secrets")
         if slug == "analytics":
             cfg["reportingTimeZone"] = "Asia/Shanghai"
         if slug == "site-config":
@@ -126,30 +89,13 @@ def setup():
             countries = geoip()
             if countries:
                 cfg["geoipCountryDBRef"] = countries
-        # 全部组件共用一个 PostgreSQL（各组件在自己的 schema 里）；连接串含口令，只写进私有文件，配置里放文件路径。
-        dsn_file = os.path.join(sec, "database-url")
-        with open(dsn_file, "w") as f:
-            f.write(database_url(slug))
-        os.chmod(dsn_file, 0o600)
-        cfg["databaseRef"] = dsn_file
         os.makedirs(cfg["dataRoot"], exist_ok=True, mode=0o700)
         json.dump(cfg, open(path("config", f"{slug}.json"), "w"), indent=2)
-    # 入口：portal 的服务配置给 edge 用；开发时限流放宽，冒烟脚本连续写入不被挡。
-    json.dump({"listen": f"127.0.0.1:{PORTS['portal']}", "service": path("config", "portal.json"), "routes": os.path.join(ROOT, "modules", "portal", "config", "routes.json"),
-               "webDir": path("web"), "readRate": {"perSecond": 1000, "burst": 2000}, "writeRate": {"perSecond": 1000, "burst": 2000}},
-              open(path("config", "edge.json"), "w"), indent=2)
 
 
-def build(procs):
-    for s in procs:
-        if s in RUST:
-            subprocess.check_call(["cargo", "build", "--release", "-p", "nw-" + s], cwd=workdir(s))
-            target = os.environ.get("CARGO_TARGET_DIR") or os.path.join(workdir(s), "target")
-            # 先复制到临时名再换名：正在运行的旧程序占着原文件，直接覆盖会报 Text file busy。
-            shutil.copy(os.path.join(target, "release", "nw-" + s), path("bin", s + ".new"))
-            os.replace(path("bin", s + ".new"), path("bin", s))
-            continue
-        subprocess.check_call(["go", "build", "-o", path("bin", s), f"./cmd/{s}"], cwd=workdir(s))
+def build(slugs):
+    for s in slugs:
+        subprocess.check_call(["go", "build", "-o", path("bin", s), f"./cmd/{s}"], cwd=os.path.join(ROOT, "modules", s))
 
 
 def port_open(port):
@@ -178,33 +124,29 @@ def pidfile(s):
     return path("run", s + ".pid")
 
 
-def proc_env():
-    return {**os.environ, "NW_DEBUG": "1", "NW_DEBUG_STACK": "1", "NW_DEV_NO_DISK_WATERMARK": "1", "NW_ZCODE_WORKER": path("agent", "worker.mjs")}
-
-
-def up(procs):
+def up(slugs):
     setup()
-    build(procs)
-    if "edge" in procs or "ai" in procs:
+    build(slugs)
+    if "portal" in slugs or "agent" in slugs:
         build_web()
     os.makedirs(path("run"), exist_ok=True)
-    for s in procs:
+    for s in slugs:
         stop(s)
         log = open(path("logs", s + ".log"), "w")
-        p = subprocess.Popen(command(s), stdout=log, stderr=log, start_new_session=True, cwd=workdir(s), env=proc_env())
+        p = subprocess.Popen([path("bin", s), "--config", path("config", s + ".json")], stdout=log, stderr=log, start_new_session=True, cwd=os.path.join(ROOT, "modules", s), env={**os.environ, "NW_DEBUG": "1", "NW_DEBUG_STACK": "1", "NW_DEV_NO_DISK_WATERMARK": "1", "NW_WEB_DIR": path("web"), "NW_ZCODE_WORKER": path("agent", "worker.mjs")})
         open(pidfile(s), "w").write(str(p.pid))
         for _ in range(100):
             time.sleep(0.1)
-            if p.poll() is not None or all(port_open(LISTEN_PORTS[c]) for c in components(s)):
+            if p.poll() is not None or port_open(PORTS[s]):
                 break
-        print(("运行中 " if p.poll() is None else "已退出 ") + s, " ".join(f"{c}:{LISTEN_PORTS[c]}" for c in components(s)))
+        print(("运行中 " if p.poll() is None else "已退出 ") + s, f"(:{PORTS[s]})")
     if not os.path.exists(path("run", "watch.pid")):
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), "watch", *procs], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "watch", *slugs], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def stop(proc):
-    """停掉该进程已有的实例（若有），避免新进程因端口占用而悄悄失败。"""
-    f = pidfile(proc)
+def stop(slug):
+    """停掉该服务已有的进程（若有），避免新进程因端口占用而悄悄失败。"""
+    f = pidfile(slug)
     if os.path.exists(f):
         try:
             os.killpg(int(open(f).read()), signal.SIGTERM)
@@ -212,14 +154,15 @@ def stop(proc):
             pass
         os.remove(f)
         for _ in range(50):
-            if not any(port_open(LISTEN_PORTS[c]) for c in components(proc)):
+            if not port_open(PORTS[slug]):
                 break
             time.sleep(0.1)
 
 
 def start_one(s):
     log = open(path("logs", s + ".log"), "a")
-    p = subprocess.Popen(command(s), stdout=log, stderr=log, start_new_session=True, cwd=workdir(s), env=proc_env())
+    p = subprocess.Popen([path("bin", s), "--config", path("config", s + ".json")], stdout=log, stderr=log, start_new_session=True,
+                         cwd=os.path.join(ROOT, "modules", s), env={**os.environ, "NW_DEBUG": "1", "NW_DEBUG_STACK": "1", "NW_DEV_NO_DISK_WATERMARK": "1", "NW_WEB_DIR": path("web")})
     open(pidfile(s), "w").write(str(p.pid))
     return p
 
@@ -269,7 +212,7 @@ def down():
 
 
 def status():
-    for s in DEFAULT_UP:
+    for s in PORTS:
         f = pidfile(s)
         alive = False
         if os.path.exists(f):

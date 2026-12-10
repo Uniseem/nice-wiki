@@ -21,15 +21,16 @@ const (
 	moduleName    = "jobs"
 	moduleVersion = "1"
 
-	requiredBackgroundTaskCount = 5
+	requiredBackgroundTaskCount = 6
 )
 
 var requiredBackgroundTasks = map[string]bool{
-	"jobs.RequeueDue":          true,
-	"jobs.ReapExpiredLeases":   true,
-	"jobs.TickSchedules":       true,
-	"jobs.PurgeExpiredHistory": true,
-	"jobs.site-lifecycle":      true,
+	"jobs.RequeueDue":               true,
+	"jobs.ReapExpiredLeases":        true,
+	"jobs.TickSchedules":            true,
+	"jobs.RequeueExpiredDeliveries": true,
+	"jobs.PurgeExpiredHistory":      true,
+	"jobs.RelayOutbox":              true,
 }
 
 // ReadinessEvidence 由完整启动装配从 site-config 与真实本域状态联合读取；
@@ -38,6 +39,7 @@ type ReadinessEvidence struct {
 	Runtime               platform.RuntimeView
 	Initialized           bool
 	JournalRecovered      bool
+	SafePoint             bool
 	PublicRequestsAllowed bool
 }
 
@@ -248,13 +250,16 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 	if !evidence.JournalRecovered {
 		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域journal尚未完成恢复")
 	}
+	if evidence.Runtime.Maintenance && !evidence.SafePoint {
+		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域安全点证据尚未完成")
+	}
 	var activeEpoch *string
 	if evidence.Initialized {
 		value := string(app.openedEpoch)
 		activeEpoch = &value
 	}
 	publicRequestsAllowed := evidence.PublicRequestsAllowed
-	if !evidence.Initialized {
+	if !evidence.Initialized || evidence.Runtime.Maintenance || evidence.Runtime.Phase != platform.PhaseRunning {
 		publicRequestsAllowed = false
 	}
 	return gen.ServiceReadiness{
@@ -262,8 +267,10 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 		Initialized:           evidence.Initialized,
 		JournalRecovered:      evidence.JournalRecovered,
 		ActiveDataEpoch:       activeEpoch,
+		Maintenance:           evidence.Runtime.Maintenance,
 		PublicRequestsAllowed: publicRequestsAllowed,
 		RuntimeRevision:       gen.Revision(evidence.Runtime.Revision),
+		SafePoint:             evidence.SafePoint,
 	}, nil
 }
 

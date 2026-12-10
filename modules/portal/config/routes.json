@@ -174,6 +174,16 @@
     {
       "method": "GET",
       "path": "/healthz",
+      "owner": "data-protection",
+      "operationId": "health",
+      "permission": "anonymous",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "GET",
+      "path": "/healthz",
       "owner": "agent",
       "operationId": "health",
       "permission": "anonymous",
@@ -325,6 +335,16 @@
       "method": "GET",
       "path": "/readyz",
       "owner": "analytics",
+      "operationId": "ready",
+      "permission": "anonymous",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "GET",
+      "path": "/readyz",
+      "owner": "data-protection",
       "operationId": "ready",
       "permission": "anonymous",
       "admission": null,
@@ -573,26 +593,6 @@
     },
     {
       "method": "GET",
-      "path": "/v1/admin/sites",
-      "owner": "identity",
-      "operationId": "listAllSites",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/admin/sites/{siteId}/status",
-      "owner": "identity",
-      "operationId": "setSiteStatus",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
       "path": "/v1/admin/turns",
       "owner": "qa",
       "operationId": "listTurnRecords",
@@ -607,76 +607,6 @@
       "owner": "qa",
       "operationId": "readTurnRecord",
       "permission": "qa.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/ai-invites",
-      "owner": "identity",
-      "operationId": "listAiInvites",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/ai-invites",
-      "owner": "identity",
-      "operationId": "createAiInvite",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/ai-invites/{inviteId}",
-      "owner": "identity",
-      "operationId": "revokeAiInvite",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/ai/channels",
-      "owner": "model-gateway",
-      "operationId": "listAiChannels",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/ai/channels",
-      "owner": "model-gateway",
-      "operationId": "createAiChannel",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/ai/channels/{channelId}",
-      "owner": "model-gateway",
-      "operationId": "deleteAiChannel",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/ai/usage",
-      "owner": "model-gateway",
-      "operationId": "readAiUsage",
-      "permission": "account.manage",
       "admission": null,
       "timeoutMs": null,
       "streaming": false
@@ -699,6 +629,46 @@
       "permission": "site.manage",
       "admission": null,
       "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/appearance/market",
+      "owner": "site-config",
+      "operationId": "readThemeMarket",
+      "permission": "site.manage",
+      "admission": null,
+      "timeoutMs": 30000,
+      "streaming": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/appearance/market",
+      "owner": "site-config",
+      "operationId": "updateThemeMarket",
+      "permission": "site.manage",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/appearance/market/install",
+      "owner": "site-config",
+      "operationId": "installMarketTheme",
+      "permission": "site.manage",
+      "admission": null,
+      "timeoutMs": 30000,
+      "streaming": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/appearance/market/{themeId}/{version}/preview",
+      "owner": "site-config",
+      "operationId": "readMarketThemePreview",
+      "permission": "site.manage",
+      "admission": null,
+      "timeoutMs": 30000,
       "streaming": false
     },
     {
@@ -953,49 +923,9 @@
     },
     {
       "method": "GET",
-      "path": "/v1/auth/options",
-      "owner": "identity",
-      "operationId": "readAuthOptions",
-      "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/backup-runs",
-      "owner": "content",
-      "operationId": "listBackupRuns",
-      "permission": "backup.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/backup-targets",
-      "owner": "content",
-      "operationId": "listBackupTargets",
-      "permission": "backup.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/backup-targets/{targetId}",
-      "owner": "content",
-      "operationId": "deleteBackupTarget",
-      "permission": "backup.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/backup-targets/{targetId}",
-      "owner": "content",
-      "operationId": "putBackupTarget",
+      "path": "/v1/backups",
+      "owner": "data-protection",
+      "operationId": "listBackups",
       "permission": "backup.manage",
       "admission": null,
       "timeoutMs": null,
@@ -1003,12 +933,52 @@
     },
     {
       "method": "POST",
-      "path": "/v1/backup-targets/{targetId}:run",
-      "owner": "content",
-      "operationId": "runBackup",
+      "path": "/v1/backups",
+      "owner": "data-protection",
+      "operationId": "createBackup",
       "permission": "backup.manage",
       "admission": null,
-      "timeoutMs": 300000,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/backups/{backupId}",
+      "owner": "data-protection",
+      "operationId": "readBackup",
+      "permission": "backup.manage",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/backups/{backupId}/download",
+      "owner": "data-protection",
+      "operationId": "streamPortableBackup",
+      "permission": "backup.manage",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/backups/{backupId}:download",
+      "owner": "data-protection",
+      "operationId": "authorizeBackupDownload",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/backups:import",
+      "owner": "data-protection",
+      "operationId": "importPortableBackup",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": null,
       "streaming": false
     },
     {
@@ -1136,6 +1106,16 @@
       "path": "/v1/builds/{buildId}/cancel",
       "owner": "knowledge",
       "operationId": "cancelBuild",
+      "permission": "knowledge.manage",
+      "admission": null,
+      "timeoutMs": 5000,
+      "streaming": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/builds/{buildId}/diagnostics",
+      "owner": "knowledge",
+      "operationId": "redactDiagnostics",
       "permission": "knowledge.manage",
       "admission": null,
       "timeoutMs": 5000,
@@ -1602,6 +1582,16 @@
       "streaming": false
     },
     {
+      "method": "PUT",
+      "path": "/v1/git-remote",
+      "owner": "data-protection",
+      "operationId": "configureRemote",
+      "permission": "backup.manage",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
       "method": "GET",
       "path": "/v1/glossary",
       "owner": "localization",
@@ -1706,7 +1696,7 @@
       "path": "/v1/initialization",
       "owner": "site-config",
       "operationId": "initializeSite",
-      "permission": "site.manage",
+      "permission": "superadmin",
       "admission": null,
       "timeoutMs": null,
       "streaming": false
@@ -1902,6 +1892,16 @@
       "streaming": false
     },
     {
+      "method": "PUT",
+      "path": "/v1/local-backup-schedule",
+      "owner": "data-protection",
+      "operationId": "scheduleLocalBackup",
+      "permission": "backup.manage",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
       "method": "GET",
       "path": "/v1/mappings",
       "owner": "memory",
@@ -1942,101 +1942,31 @@
       "streaming": false
     },
     {
-      "method": "GET",
-      "path": "/v1/me/ai",
-      "owner": "identity",
-      "operationId": "readMyAi",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
       "method": "POST",
-      "path": "/v1/me/ai:redeem",
-      "owner": "identity",
-      "operationId": "redeemAiCode",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/me/deleted-sites/{deletedSiteId}/restore",
-      "owner": "identity",
-      "operationId": "restoreSite",
-      "permission": "account.self",
+      "path": "/v1/mirrors",
+      "owner": "data-protection",
+      "operationId": "buildMirror",
+      "permission": "backup.manage",
       "admission": null,
       "timeoutMs": null,
       "streaming": false
     },
     {
       "method": "GET",
-      "path": "/v1/me/identities",
-      "owner": "identity",
-      "operationId": "listMyIdentities",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/me/identities/{provider}",
-      "owner": "identity",
-      "operationId": "unlinkIdentity",
-      "permission": "account.self",
+      "path": "/v1/mirrors/status",
+      "owner": "data-protection",
+      "operationId": "readMirrorStatus",
+      "permission": "backup.manage",
       "admission": null,
       "timeoutMs": null,
       "streaming": false
     },
     {
       "method": "POST",
-      "path": "/v1/me/identities/{provider}/link",
-      "owner": "identity",
-      "operationId": "linkIdentity",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/me/identities/{provider}/start",
-      "owner": "identity",
-      "operationId": "startIdentityLink",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/me/theme-submissions",
-      "owner": "identity",
-      "operationId": "listMyThemeSubmissions",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/oauth/{provider}:login",
-      "owner": "identity",
-      "operationId": "oauthLogin",
-      "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/oauth/{provider}:start",
-      "owner": "identity",
-      "operationId": "oauthStart",
-      "permission": "anonymous",
+      "path": "/v1/mirrors/{mirrorId}:sync",
+      "owner": "data-protection",
+      "operationId": "syncMirror",
+      "permission": "backup.manage",
       "admission": null,
       "timeoutMs": null,
       "streaming": false
@@ -2047,56 +1977,6 @@
       "owner": "site-config",
       "operationId": "readConfigObject",
       "permission": "site.read",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/platform/settings",
-      "owner": "identity",
-      "operationId": "readPlatformSettings",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/platform/settings",
-      "owner": "identity",
-      "operationId": "updatePlatformSettings",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/platform/theme-reviews",
-      "owner": "identity",
-      "operationId": "listThemeReviews",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/platform/theme-reviews/{themeId}/{version}",
-      "owner": "identity",
-      "operationId": "reviewTheme",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/platform/theme-reviews/{themeId}/{version}/package",
-      "owner": "identity",
-      "operationId": "readThemeSubmissionPackage",
-      "permission": "system.manage",
       "admission": null,
       "timeoutMs": null,
       "streaming": false
@@ -2252,6 +2132,26 @@
       "streaming": false
     },
     {
+      "method": "POST",
+      "path": "/v1/rebuild-plans",
+      "owner": "knowledge",
+      "operationId": "estimateRebuildPlan",
+      "permission": "knowledge.manage",
+      "admission": null,
+      "timeoutMs": 180000,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/rebuild-plans/{planId}:approve",
+      "owner": "knowledge",
+      "operationId": "approveRebuildPlan",
+      "permission": "knowledge.manage",
+      "admission": null,
+      "timeoutMs": 180000,
+      "streaming": false
+    },
+    {
       "method": "GET",
       "path": "/v1/registration",
       "owner": "identity",
@@ -2273,49 +2173,29 @@
     },
     {
       "method": "GET",
-      "path": "/v1/registration-invites",
-      "owner": "identity",
-      "operationId": "listRegistrationInvites",
-      "permission": "system.manage",
+      "path": "/v1/resource-references",
+      "owner": "site-config",
+      "operationId": "listResourceReferences",
+      "permission": "site.manage",
       "admission": null,
       "timeoutMs": null,
       "streaming": false
     },
     {
       "method": "POST",
-      "path": "/v1/registration-invites",
-      "owner": "identity",
-      "operationId": "createRegistrationInvite",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/registration-invites/{inviteId}",
-      "owner": "identity",
-      "operationId": "revokeRegistrationInvite",
-      "permission": "system.manage",
+      "path": "/v1/restores",
+      "owner": "data-protection",
+      "operationId": "createRestore",
+      "permission": "superadmin",
       "admission": null,
       "timeoutMs": null,
       "streaming": false
     },
     {
       "method": "GET",
-      "path": "/v1/reports",
-      "owner": "identity",
-      "operationId": "listReports",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/reports",
-      "owner": "identity",
-      "operationId": "submitReport",
+      "path": "/v1/restores/{restoreId}/progress",
+      "owner": "data-protection",
+      "operationId": "readRestoreProgress",
       "permission": "anonymous",
       "admission": null,
       "timeoutMs": null,
@@ -2323,20 +2203,40 @@
     },
     {
       "method": "POST",
-      "path": "/v1/reports/{reportId}:resolve",
-      "owner": "identity",
-      "operationId": "resolveReport",
-      "permission": "system.manage",
+      "path": "/v1/restores/{restoreId}:abort",
+      "owner": "data-protection",
+      "operationId": "abortRestore",
+      "permission": "superadmin",
       "admission": null,
       "timeoutMs": null,
       "streaming": false
     },
     {
-      "method": "GET",
-      "path": "/v1/resource-references",
-      "owner": "site-config",
-      "operationId": "listResourceReferences",
-      "permission": "site.manage",
+      "method": "POST",
+      "path": "/v1/restores/{restoreId}:cleanup",
+      "owner": "data-protection",
+      "operationId": "cleanupRestore",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/restores/{restoreId}:continue",
+      "owner": "data-protection",
+      "operationId": "continueRestore",
+      "permission": "superadmin",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/restores:validate",
+      "owner": "data-protection",
+      "operationId": "validateRestore",
+      "permission": "superadmin",
       "admission": null,
       "timeoutMs": null,
       "streaming": false
@@ -2453,72 +2353,22 @@
     },
     {
       "method": "GET",
-      "path": "/v1/site-export",
-      "owner": "content",
-      "operationId": "exportSite",
+      "path": "/v1/settings",
+      "owner": "data-protection",
+      "operationId": "readProtectionSettings",
       "permission": "backup.manage",
       "admission": null,
-      "timeoutMs": 300000,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/site-git",
-      "owner": "content",
-      "operationId": "deleteGitRemote",
-      "permission": "site.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/site-git",
-      "owner": "content",
-      "operationId": "readGitRemote",
-      "permission": "site.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/site-git",
-      "owner": "content",
-      "operationId": "putGitRemote",
-      "permission": "site.manage",
-      "admission": null,
       "timeoutMs": null,
       "streaming": false
     },
     {
       "method": "POST",
-      "path": "/v1/site-git:pull",
-      "owner": "content",
-      "operationId": "pullGit",
-      "permission": "site.manage",
+      "path": "/v1/setup:restore",
+      "owner": "data-protection",
+      "operationId": "restoreDuringSetup",
+      "permission": "superadmin",
       "admission": null,
-      "timeoutMs": 300000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/site-git:push",
-      "owner": "content",
-      "operationId": "pushGit",
-      "permission": "site.manage",
-      "admission": null,
-      "timeoutMs": 300000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/site-import",
-      "owner": "content",
-      "operationId": "importSite",
-      "permission": "content.edit",
-      "admission": null,
-      "timeoutMs": 300000,
+      "timeoutMs": null,
       "streaming": false
     },
     {
@@ -2529,216 +2379,6 @@
       "permission": "knowledge.manage",
       "admission": null,
       "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/sites",
-      "owner": "identity",
-      "operationId": "listMySites",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/sites",
-      "owner": "identity",
-      "operationId": "createSite",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/sites/{siteId}",
-      "owner": "identity",
-      "operationId": "deleteSite",
-      "permission": "account.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/sites/{siteId}",
-      "owner": "identity",
-      "operationId": "readSite",
-      "permission": "site.read",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PATCH",
-      "path": "/v1/sites/{siteId}",
-      "owner": "identity",
-      "operationId": "updateSite",
-      "permission": "site.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/sites/{siteId}/domains",
-      "owner": "identity",
-      "operationId": "listSiteDomains",
-      "permission": "account.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/sites/{siteId}/domains",
-      "owner": "identity",
-      "operationId": "addSiteDomain",
-      "permission": "account.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/sites/{siteId}/domains/{host}",
-      "owner": "identity",
-      "operationId": "removeSiteDomain",
-      "permission": "account.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/sites/{siteId}/domains/{host}:primary",
-      "owner": "identity",
-      "operationId": "setPrimaryDomain",
-      "permission": "account.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/sites/{siteId}/domains/{host}:verify",
-      "owner": "identity",
-      "operationId": "verifySiteDomain",
-      "permission": "account.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/sites/{siteId}/drive-auth/complete",
-      "owner": "identity",
-      "operationId": "completeDriveAuth",
-      "permission": "backup.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/sites/{siteId}/drive-auth/start",
-      "owner": "identity",
-      "operationId": "startDriveAuth",
-      "permission": "backup.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/sites/{siteId}/members",
-      "owner": "identity",
-      "operationId": "listSiteMembers",
-      "permission": "account.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/sites/{siteId}/members",
-      "owner": "identity",
-      "operationId": "addSiteMember",
-      "permission": "account.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/sites/{siteId}/members/{userId}",
-      "owner": "identity",
-      "operationId": "removeSiteMember",
-      "permission": "account.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/sites/{siteId}/members/{userId}",
-      "owner": "identity",
-      "operationId": "updateSiteMember",
-      "permission": "account.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/sites/{siteId}/private-access",
-      "owner": "identity",
-      "operationId": "issuePrivateAccess",
-      "permission": "site.read",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/sites/{siteId}/private-password",
-      "owner": "identity",
-      "operationId": "setSitePassword",
-      "permission": "site.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/sites/{siteId}/share-links",
-      "owner": "identity",
-      "operationId": "listShareLinks",
-      "permission": "site.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/sites/{siteId}/share-links",
-      "owner": "identity",
-      "operationId": "createShareLink",
-      "permission": "site.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/sites/{siteId}/share-links/{linkId}",
-      "owner": "identity",
-      "operationId": "revokeShareLink",
-      "permission": "site.manage",
-      "admission": null,
-      "timeoutMs": null,
       "streaming": false
     },
     {
@@ -2802,16 +2442,6 @@
       "streaming": false
     },
     {
-      "method": "GET",
-      "path": "/v1/storage-usage",
-      "owner": "media",
-      "operationId": "readStorageUsage",
-      "permission": "media.upload",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
       "method": "PUT",
       "path": "/v1/task-assignments/{taskId}",
       "owner": "model-gateway",
@@ -2839,56 +2469,6 @@
       "permission": "memory.manage",
       "admission": null,
       "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/theme-market",
-      "owner": "identity",
-      "operationId": "listThemeMarket",
-      "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/theme-market",
-      "owner": "identity",
-      "operationId": "submitTheme",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/theme-market/{themeId}/{version}",
-      "owner": "identity",
-      "operationId": "withdrawTheme",
-      "permission": "account.self",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/theme-market/{themeId}/{version}/package",
-      "owner": "identity",
-      "operationId": "readMarketThemePackage",
-      "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/theme-market/{themeId}/{version}/preview",
-      "owner": "identity",
-      "operationId": "readMarketThemePreview",
-      "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
       "streaming": false
     },
     {
@@ -3097,46 +2677,6 @@
       "owner": "analytics",
       "operationId": "reconcileUsage",
       "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/users",
-      "owner": "identity",
-      "operationId": "listUsers",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/users/{userId}/password",
-      "owner": "identity",
-      "operationId": "resetUserPassword",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/users/{userId}/status",
-      "owner": "identity",
-      "operationId": "setUserStatus",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/users:register",
-      "owner": "identity",
-      "operationId": "registerUser",
-      "permission": "anonymous",
       "admission": null,
       "timeoutMs": null,
       "streaming": false

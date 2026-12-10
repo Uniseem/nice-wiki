@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/queue"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/modules/localization/internal/gen"
 	localizationruntime "nice-wiki/modules/localization/internal/runtime"
 )
@@ -77,8 +77,10 @@ func openLanguage(ctx context.Context, op OperationContext) (*sql.Tx, error) {
 	if view.DataEpoch != op.DataEpoch {
 		return nil, platform.NewError(platform.CodeVersionMismatch, false, "数据代次与当前站点不一致")
 	}
-	// 后台翻译用 Background 起协程、op 单独传入：事务按 op 的站点开，不能落到无站点的视角。
-	tx, err := store.DB().BeginTx(platform.WithOperationContext(ctx, op), nil)
+	if view.Maintenance || view.Phase != platform.PhaseRunning {
+		return nil, platform.NewError(platform.CodeLocked, false, "当前维护阶段不接受语言配置")
+	}
+	tx, err := store.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, platform.NormalizeIOError(err, platform.CodeInternal, true, "开始语言配置事务失败")
 	}
@@ -233,7 +235,7 @@ func enqueueLanguageChanged(tx *sql.Tx, tag string, version int, enabled bool, e
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "语言变更事件编码失败")
 	}
-	return queue.EnqueueEvent(tx, platform.EventEnvelope{
+	return outbox.EnqueueEvent(tx, platform.EventEnvelope{
 		EventID:      platform.NewIdentifier(),
 		EventType:    languageChangedEvent,
 		EventVersion: 1,

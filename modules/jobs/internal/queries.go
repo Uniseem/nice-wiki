@@ -238,7 +238,7 @@ func listJobBatch(ctx context.Context, op OperationContext, input ListJobsInput,
 	defer work.close()
 	rows, err := work.tx.QueryContext(ctx, `SELECT job_id FROM jobs WHERE data_epoch=? AND (?='' OR (created_at,job_id)<((SELECT created_at FROM jobs WHERE job_id=? AND data_epoch=?),?)) AND (?='' OR owner=?)
         AND (?='all' OR state=? OR (?='active' AND state IN ('queued','leased','running','retry-wait','cancel-requested','orphan')) OR (?='failed' AND state IN ('retry-wait','dead-letter','orphan')))
-        AND site_id=? ORDER BY created_at DESC,job_id DESC LIMIT 100`, op.DataEpoch, after, after, op.DataEpoch, after, input.Owner, input.Owner, input.State, input.State, input.State, input.State, op.Actor.SiteID)
+        ORDER BY created_at DESC,job_id DESC LIMIT 100`, op.DataEpoch, after, after, op.DataEpoch, after, input.Owner, input.Owner, input.State, input.State, input.State, input.State)
 	if err != nil {
 		return nil, mapQueueDBError(err)
 	}
@@ -272,22 +272,32 @@ func listJobBatch(ctx context.Context, op OperationContext, input ListJobsInput,
 }
 
 func listDeliveryBatch(ctx context.Context, op OperationContext, input ListDeliveriesInput, after string) ([]managementItem, error) {
-	q, err := currentEventQueue()
+	work, err := beginLeaseOperation(ctx, op, op.DataEpoch)
 	if err != nil {
 		return nil, err
 	}
-	letters, err := q.ListDeadLetters(ctx, op.Actor.SiteID, input.Producer, after, 100)
+	defer work.close()
+	rows, err := work.tx.QueryContext(ctx, `SELECT d.delivery_id,e.event_type,e.event_version,e.producer,d.consumer_id,d.attempt,d.last_error_code
+        FROM deliveries d JOIN events e ON e.event_id=d.event_id WHERE e.data_epoch=? AND d.state='dead-letter'
+        AND d.delivery_id>? AND (?='' OR e.producer=?) ORDER BY d.delivery_id LIMIT 100`, op.DataEpoch, after, input.Producer, input.Producer)
 	if err != nil {
-		return nil, err
+		return nil, mapQueueDBError(err)
 	}
-	items := make([]managementItem, 0, len(letters))
-	for _, letter := range letters {
-		summary := DeliverySummary{DeliveryID: letter.DeliveryID, EventType: letter.EventType, EventVersion: letter.EventVersion, Producer: letter.Producer, Consumer: letter.Consumer, Attempts: int64(letter.Attempts), LastErrorCode: letter.LastError}
+	defer rows.Close()
+	items := []managementItem{}
+	for rows.Next() {
+		var summary DeliverySummary
+		if err := rows.Scan(&summary.DeliveryID, &summary.EventType, &summary.EventVersion, &summary.Producer, &summary.Consumer, &summary.Attempts, &summary.LastErrorCode); err != nil {
+			return nil, mapQueueDBError(err)
+		}
 		definition, err := findEventDefinition(summary.EventType, summary.EventVersion)
 		if err != nil || definition.Producer != summary.Producer || definition.ManagementPermission == "" {
 			return nil, platform.NewError(platform.CodeIntegrityError, false, "死信生产方或版本目录不一致")
 		}
 		items = append(items, managementItem{id: summary.DeliveryID, permission: definition.ManagementPermission, delivery: summary})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapQueueDBError(err)
 	}
 	return items, nil
 }
@@ -385,6 +395,9 @@ func inspectManualRetry(ctx context.Context, op OperationContext, input RetryJob
 	if err != nil || prior != nil {
 		return retryCandidate{}, prior, err
 	}
+	if err := work.requireEventWrite(false); err != nil {
+		return retryCandidate{}, nil, err
+	}
 	if job.state != "dead-letter" || job.cancelRequested {
 		return retryCandidate{}, nil, platform.NewError(platform.CodeConflict, false, "只能人工处理未取消的失败终局")
 	}
@@ -428,6 +441,9 @@ func applyManualRetry(ctx context.Context, op OperationContext, input RetryJobIn
 	}
 	if prior != nil {
 		return *prior, nil
+	}
+	if err := work.requireEventWrite(false); err != nil {
+		return RetryJobResult{}, err
 	}
 	if job.state != "dead-letter" || job.cancelRequested || job.revision != candidate.job.revision || job.fence != candidate.job.fence {
 		return RetryJobResult{}, platform.NewError(platform.CodeConflict, false, "owner确认期间任务状态已变化")

@@ -24,17 +24,13 @@ type siteTheme struct {
 	Forced      string       // 外观只支持一种配色时为那一种，服务端直接写到 <html> 上
 }
 
-type appearanceEntry struct {
-	digest, scheme string
-	expires        time.Time
-}
-
 var (
-	appearanceCache = struct {
+	appearanceCache struct {
 		sync.Mutex
-		entries map[string]appearanceEntry
-	}{entries: map[string]appearanceEntry{}}
-	// packageCache 按“站点|摘要”缓存外观包；包内容由摘要决定，不会过期，超过上限时整体清空。
+		digest, scheme string
+		expires        time.Time
+	}
+	// packageCache 按摘要缓存外观包；包内容由摘要决定，不会过期，超过上限时整体清空。
 	packageCache = struct {
 		sync.Mutex
 		entries map[string]*theme.Package
@@ -43,13 +39,13 @@ var (
 
 const maxCachedPackages = 64
 
-// readAppearanceCached 读站点当前外观的摘要与默认明暗，和站点配置一样短缓存；改外观后几秒内生效（入口页面缓存另行清除）。
+// readAppearanceCached 读站点当前外观的摘要与默认明暗，短缓存；改外观后几秒内生效。
 func readAppearanceCached(ctx context.Context) (string, string, bool) {
-	site := siteKey(ctx)
 	appearanceCache.Lock()
-	if entry, ok := appearanceCache.entries[site]; ok && time.Now().Before(entry.expires) {
+	if time.Now().Before(appearanceCache.expires) {
+		digest, scheme := appearanceCache.digest, appearanceCache.scheme
 		appearanceCache.Unlock()
-		return entry.digest, entry.scheme, true
+		return digest, scheme, true
 	}
 	appearanceCache.Unlock()
 	directory, err := directoryFrom(ctx)
@@ -68,7 +64,7 @@ func readAppearanceCached(ctx context.Context) (string, string, bool) {
 		return "", "", false
 	}
 	appearanceCache.Lock()
-	appearanceCache.entries[site] = appearanceEntry{result.ThemeDigest, result.ColorScheme, time.Now().Add(5 * time.Second)}
+	appearanceCache.digest, appearanceCache.scheme, appearanceCache.expires = result.ThemeDigest, result.ColorScheme, time.Now().Add(5*time.Second)
 	appearanceCache.Unlock()
 	return result.ThemeDigest, result.ColorScheme, true
 }
@@ -81,7 +77,7 @@ func themePackage(ctx context.Context, digest string) *theme.Package {
 	if !theme.ValidDigest(digest) {
 		return nil
 	}
-	key := siteKey(ctx) + "|" + digest
+	key := digest
 	packageCache.Lock()
 	pkg := packageCache.entries[key]
 	packageCache.Unlock()

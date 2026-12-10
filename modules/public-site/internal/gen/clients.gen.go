@@ -331,6 +331,18 @@ func (c *ContentClient) ValidatePublications(ctx context.Context, body any) (jso
 	return c.do(ctx, http.MethodPost, "/v1/publications:validate", body, "")
 }
 
+// DataProtectionClient 调用data-protection服务（自动附服务断言）。
+type DataProtectionClient struct{ *producerClient }
+
+func NewDataProtectionClient(baseURL, issuer string, key platform.SigningKey) *DataProtectionClient {
+	return &DataProtectionClient{newProducerClient("data-protection", baseURL, issuer, key)}
+}
+
+// ServeRestoreArchive GET /v1/restores/{restoreId}/archives/{owner}（data-protection:serveRestoreArchive）。
+func (c *DataProtectionClient) ServeRestoreArchive(ctx context.Context, restoreId string, owner string) (*http.Response, error) {
+	return c.binary(ctx, http.MethodGet, "/v1/restores/"+url.PathEscape(restoreId)+"/archives/"+url.PathEscape(owner)+"", nil, "")
+}
+
 // IdentityClient 调用identity服务（自动附服务断言）。
 type IdentityClient struct{ *producerClient }
 
@@ -350,12 +362,104 @@ func NewJobsClient(baseURL, issuer string, key platform.SigningKey) *JobsClient 
 	return &JobsClient{newProducerClient("jobs", baseURL, issuer, key)}
 }
 
+// AcknowledgeEvent POST /v1/events/{eventId}:ack（jobs:acknowledgeEvent）。
+func (c *JobsClient) AcknowledgeEvent(ctx context.Context, eventId string, body any, idempotencyKey string) (json.RawMessage, error) {
+	if idempotencyKey == "" {
+		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
+	}
+	return c.do(ctx, http.MethodPost, "/v1/events/"+url.PathEscape(eventId)+":ack", body, idempotencyKey)
+}
+
+// CheckLease GET /v1/jobs/{jobId}/lease（jobs:checkLease）。
+// queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
+func (c *JobsClient) CheckLease(ctx context.Context, jobId string, queries ...url.Values) (json.RawMessage, error) {
+	requestPath := "/v1/jobs/" + url.PathEscape(jobId) + "/lease"
+	query := url.Values{}
+	for _, values := range queries {
+		for key, entries := range values {
+			query[key] = append(query[key], entries...)
+		}
+	}
+	if encoded := query.Encode(); encoded != "" {
+		requestPath += "?" + encoded
+	}
+	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+}
+
+// ClaimJob POST /v1/jobs:claim（jobs:claimJob）。
+func (c *JobsClient) ClaimJob(ctx context.Context, body any, idempotencyKey string) (json.RawMessage, error) {
+	if idempotencyKey == "" {
+		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
+	}
+	return c.do(ctx, http.MethodPost, "/v1/jobs:claim", body, idempotencyKey)
+}
+
+// CompleteJob POST /v1/jobs/{jobId}:complete（jobs:completeJob）。
+func (c *JobsClient) CompleteJob(ctx context.Context, jobId string, body any, idempotencyKey string) (json.RawMessage, error) {
+	if idempotencyKey == "" {
+		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
+	}
+	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":complete", body, idempotencyKey)
+}
+
+// CoordinateBarrier POST /v1/barriers:coordinate（jobs:coordinateBarrier）。
+func (c *JobsClient) CoordinateBarrier(ctx context.Context, body any, idempotencyKey string) (json.RawMessage, error) {
+	if idempotencyKey == "" {
+		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
+	}
+	return c.do(ctx, http.MethodPost, "/v1/barriers:coordinate", body, idempotencyKey)
+}
+
 // CreateJob POST /v1/jobs（jobs:createJob）。
 func (c *JobsClient) CreateJob(ctx context.Context, body any, idempotencyKey string) (json.RawMessage, error) {
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
 	return c.do(ctx, http.MethodPost, "/v1/jobs", body, idempotencyKey)
+}
+
+// FailJob POST /v1/jobs/{jobId}:fail（jobs:failJob）。
+func (c *JobsClient) FailJob(ctx context.Context, jobId string, body any, idempotencyKey string) (json.RawMessage, error) {
+	if idempotencyKey == "" {
+		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
+	}
+	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":fail", body, idempotencyKey)
+}
+
+// HeartbeatJob POST /v1/jobs/{jobId}:heartbeat（jobs:heartbeatJob）。
+func (c *JobsClient) HeartbeatJob(ctx context.Context, jobId string, body any, idempotencyKey string) (json.RawMessage, error) {
+	if idempotencyKey == "" {
+		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
+	}
+	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":heartbeat", body, idempotencyKey)
+}
+
+// StartJob POST /v1/jobs/{jobId}:start（jobs:startJob）。
+func (c *JobsClient) StartJob(ctx context.Context, jobId string, body any, idempotencyKey string) (json.RawMessage, error) {
+	if idempotencyKey == "" {
+		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
+	}
+	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":start", body, idempotencyKey)
+}
+
+// SubscribeEvents GET /v1/events:subscribe（jobs:subscribeEvents）。
+// queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
+func (c *JobsClient) SubscribeEvents(ctx context.Context, lastEventId string, queries ...url.Values) (platform.EventStream, error) {
+	requestPath := "/v1/events:subscribe"
+	query := url.Values{}
+	for _, values := range queries {
+		for key, entries := range values {
+			query[key] = append(query[key], entries...)
+		}
+	}
+	if encoded := query.Encode(); encoded != "" {
+		requestPath += "?" + encoded
+	}
+	reader, err := c.sse(ctx, http.MethodGet, requestPath, lastEventId)
+	if err != nil {
+		return nil, err
+	}
+	return eventEnvelopeStream{r: reader}, nil
 }
 
 // LocalizationClient 调用localization服务（自动附服务断言）。
@@ -461,6 +565,11 @@ func (c *SiteConfigClient) ReadPublicAppearance(ctx context.Context) (json.RawMe
 	return c.do(ctx, http.MethodGet, "/v1/appearance/public", nil, "")
 }
 
+// ReadRuntimeState GET /v1/runtime-state（site-config:readRuntimeState）。
+func (c *SiteConfigClient) ReadRuntimeState(ctx context.Context) (json.RawMessage, error) {
+	return c.do(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
+}
+
 // ReadSiteConfig GET /v1/config（site-config:readSiteConfig）。
 func (c *SiteConfigClient) ReadSiteConfig(ctx context.Context) (json.RawMessage, error) {
 	return c.do(ctx, http.MethodGet, "/v1/config", nil, "")
@@ -469,4 +578,9 @@ func (c *SiteConfigClient) ReadSiteConfig(ctx context.Context) (json.RawMessage,
 // ReadThemePackage GET /v1/appearance/packages/{digest}（site-config:readThemePackage）。
 func (c *SiteConfigClient) ReadThemePackage(ctx context.Context, digest string) (*http.Response, error) {
 	return c.binary(ctx, http.MethodGet, "/v1/appearance/packages/"+url.PathEscape(digest)+"", nil, "")
+}
+
+// RegisterActivation POST /v1/runtime-state/activations（site-config:registerActivation）。
+func (c *SiteConfigClient) RegisterActivation(ctx context.Context, body any) (json.RawMessage, error) {
+	return c.do(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
 }

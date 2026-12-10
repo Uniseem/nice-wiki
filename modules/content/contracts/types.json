@@ -56,6 +56,30 @@
       "$ref": "../../../contracts/common.schema.json#/$defs/ObjectRef",
       "description": "ObjectRef"
     },
+    "BarrierRequest": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierRequest",
+      "description": "BarrierRequest"
+    },
+    "BarrierStatus": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus",
+      "description": "BarrierStatus"
+    },
+    "SnapshotRef": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotRef",
+      "description": "SnapshotRef"
+    },
+    "SnapshotExportRequest": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportRequest",
+      "description": "SnapshotExportRequest"
+    },
+    "SnapshotExportResult": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportResult",
+      "description": "SnapshotExportResult"
+    },
+    "SnapshotStageResult": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotStageResult",
+      "description": "SnapshotStageResult"
+    },
     "EventEnvelope": {
       "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope",
       "description": "EventEnvelope"
@@ -4630,6 +4654,39 @@
         "queued"
       ]
     },
+    "ReleaseBarrierInput": {
+      "type": "object",
+      "description": "释放已协调完成的屏障的输入",
+      "additionalProperties": false,
+      "properties": {
+        "barrierId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "当前屏障"
+        },
+        "expectedEpoch": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "活动 epoch"
+        }
+      },
+      "required": [
+        "barrierId",
+        "expectedEpoch"
+      ]
+    },
+    "ReleaseBarrierResult": {
+      "type": "object",
+      "description": "释放已协调完成的屏障的结果",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus",
+          "description": "BarrierStatus"
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
     "PublicTreeNode": {
       "type": "object",
       "description": "仅已发布公共导航节点，无drafthead",
@@ -5467,6 +5524,20 @@
         "columns"
       ]
     },
+    "releaseBarrierRequest": {
+      "type": "object",
+      "description": "释放屏障请求体",
+      "additionalProperties": false,
+      "properties": {
+        "expectedEpoch": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "活动 epoch"
+        }
+      },
+      "required": [
+        "expectedEpoch"
+      ]
+    },
     "updateDocumentMetadataRequest": {
       "type": "object",
       "description": "修改标题/路径/SEO描述/分享图请求体",
@@ -5926,7 +5997,8 @@
                   "memory",
                   "traffic-guard",
                   "jobs",
-                  "analytics"
+                  "analytics",
+                  "data-protection"
                 ],
                 "description": "生产方服务slug"
               },
@@ -6088,6 +6160,10 @@
         "runtimeRevision": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
         },
+        "maintenance": {
+          "type": "boolean",
+          "description": "当前全站维护，公开读写仍被门禁阻止"
+        },
         "publicRequestsAllowed": {
           "type": "boolean",
           "description": "维护时false；ready只表明本域安全可参与控制，不提前开放公开业务"
@@ -6099,15 +6175,21 @@
         "journalRecovered": {
           "type": "boolean",
           "description": "journal完整恢复"
+        },
+        "safePoint": {
+          "type": "boolean",
+          "description": "恢复/备份协调实际安全点，不能仅等任务调度暂停"
         }
       },
       "required": [
         "health",
         "activeDataEpoch",
         "runtimeRevision",
+        "maintenance",
         "publicRequestsAllowed",
         "initialized",
-        "journalRecovered"
+        "journalRecovered",
+        "safePoint"
       ],
       "description": "就绪响应不含secret、服务端点、IP或问答正文"
     },
@@ -6645,6 +6727,14 @@
         "dataEpoch"
       ]
     },
+    "SnapshotArchiveReadInput": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotArchiveReadInput",
+      "description": "本域已完成归档精确引用"
+    },
+    "SnapshotArchiveReadResult": {
+      "x-internal": true,
+      "description": "本域只读io.ReadCloser归档流及固定tar元数据；不序列化或暴露路径"
+    },
     "SuggestPublicationMetadataInput": {
       "type": "object",
       "description": "首次发布前请模型建议路径名和搜索摘要",
@@ -6755,481 +6845,6 @@
         "entry",
         "body"
       ]
-    },
-    "ImportSiteResult": {
-      "type": "object",
-      "description": "一次导入的结果；导入的文档都是草稿",
-      "additionalProperties": false,
-      "properties": {
-        "format": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "documents": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "images": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "warnings": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 500
-          },
-          "maxItems": 1000
-        },
-        "failures": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 500
-          },
-          "maxItems": 1000
-        }
-      },
-      "required": [
-        "format",
-        "documents",
-        "images",
-        "warnings",
-        "failures"
-      ],
-      "x-v2": true
-    },
-    "BackupTarget": {
-      "type": "object",
-      "description": "备份目标（不含密钥）",
-      "additionalProperties": false,
-      "properties": {
-        "targetId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "kind": {
-          "type": "string",
-          "enum": [
-            "s3",
-            "webdav",
-            "gdrive",
-            "onedrive",
-            "dropbox"
-          ]
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "endpoint": {
-          "type": "string",
-          "maxLength": 1000
-        },
-        "bucket": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "region": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "pathPrefix": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "username": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "hasSecret": {
-          "type": "boolean"
-        },
-        "schedule": {
-          "type": "string",
-          "enum": [
-            "off",
-            "daily",
-            "weekly"
-          ]
-        },
-        "keep": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100
-        },
-        "lastRunAt": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "lastStatus": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "lastMessage": {
-          "type": "string",
-          "maxLength": 400
-        }
-      },
-      "required": [
-        "targetId",
-        "kind",
-        "name",
-        "endpoint",
-        "bucket",
-        "region",
-        "pathPrefix",
-        "username",
-        "hasSecret",
-        "schedule",
-        "keep",
-        "lastRunAt",
-        "lastStatus",
-        "lastMessage"
-      ],
-      "x-v2": true
-    },
-    "ListBackupTargetsResult": {
-      "type": "object",
-      "description": "本站的备份目标",
-      "additionalProperties": false,
-      "properties": {
-        "targets": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/BackupTarget"
-          },
-          "maxItems": 1000
-        }
-      },
-      "required": [
-        "targets"
-      ],
-      "x-v2": true
-    },
-    "PutBackupTargetInput": {
-      "type": "object",
-      "description": "新建或修改备份目标；secret 留空表示不改密钥",
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "type": "string",
-          "enum": [
-            "s3",
-            "webdav",
-            "gdrive",
-            "onedrive",
-            "dropbox"
-          ]
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 80,
-          "minLength": 1
-        },
-        "endpoint": {
-          "type": "string",
-          "maxLength": 1000
-        },
-        "bucket": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "region": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "pathPrefix": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "username": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "secret": {
-          "type": "string",
-          "maxLength": 2000
-        },
-        "schedule": {
-          "type": "string",
-          "enum": [
-            "off",
-            "daily",
-            "weekly"
-          ]
-        },
-        "keep": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100
-        }
-      },
-      "required": [
-        "kind",
-        "name",
-        "schedule",
-        "keep"
-      ],
-      "x-v2": true
-    },
-    "BackupRun": {
-      "type": "object",
-      "description": "一次备份的记录",
-      "additionalProperties": false,
-      "properties": {
-        "runId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "targetId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "startedAt": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "finishedAt": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "status": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "objectName": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "bytes": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "message": {
-          "type": "string",
-          "maxLength": 400
-        }
-      },
-      "required": [
-        "runId",
-        "targetId",
-        "startedAt",
-        "finishedAt",
-        "status",
-        "objectName",
-        "bytes",
-        "message"
-      ],
-      "x-v2": true
-    },
-    "StoreDriveTokenInput": {
-      "type": "object",
-      "description": "身份域在网盘授权完成后交来的长期授权",
-      "additionalProperties": false,
-      "properties": {
-        "provider": {
-          "type": "string",
-          "enum": [
-            "gdrive",
-            "onedrive",
-            "dropbox"
-          ]
-        },
-        "refreshToken": {
-          "type": "string",
-          "maxLength": 4096,
-          "minLength": 1
-        }
-      },
-      "required": [
-        "provider",
-        "refreshToken"
-      ],
-      "x-v2": true
-    },
-    "ListBackupRunsResult": {
-      "type": "object",
-      "description": "最近的备份记录",
-      "additionalProperties": false,
-      "properties": {
-        "runs": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/BackupRun"
-          },
-          "maxItems": 1000
-        }
-      },
-      "required": [
-        "runs"
-      ],
-      "x-v2": true
-    },
-    "RunBackupResult": {
-      "type": "object",
-      "description": "一次手动备份的结果",
-      "additionalProperties": false,
-      "properties": {
-        "run": {
-          "$ref": "#/$defs/BackupRun"
-        }
-      },
-      "required": [
-        "run"
-      ],
-      "x-v2": true
-    },
-    "SiteDataOk": {
-      "type": "object",
-      "description": "操作成功",
-      "additionalProperties": false,
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "ok"
-      ],
-      "x-v2": true
-    },
-    "GitRemote": {
-      "type": "object",
-      "description": "Git 同步配置（不含令牌）",
-      "additionalProperties": false,
-      "properties": {
-        "configured": {
-          "type": "boolean"
-        },
-        "url": {
-          "type": "string",
-          "maxLength": 1000
-        },
-        "branch": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "username": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "hasToken": {
-          "type": "boolean"
-        },
-        "pushOnPublish": {
-          "type": "boolean"
-        },
-        "lastPushAt": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "lastPullAt": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "lastStatus": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "lastMessage": {
-          "type": "string",
-          "maxLength": 400
-        },
-        "lastCommit": {
-          "type": "string",
-          "maxLength": 64
-        }
-      },
-      "required": [
-        "configured",
-        "url",
-        "branch",
-        "username",
-        "hasToken",
-        "pushOnPublish",
-        "lastPushAt",
-        "lastPullAt",
-        "lastStatus",
-        "lastMessage",
-        "lastCommit"
-      ],
-      "x-v2": true
-    },
-    "ReadGitRemoteResult": {
-      "type": "object",
-      "description": "Git 同步配置",
-      "additionalProperties": false,
-      "properties": {
-        "remote": {
-          "$ref": "#/$defs/GitRemote"
-        }
-      },
-      "required": [
-        "remote"
-      ],
-      "x-v2": true
-    },
-    "PutGitRemoteInput": {
-      "type": "object",
-      "description": "保存 Git 同步配置；token 留空表示不改令牌",
-      "additionalProperties": false,
-      "properties": {
-        "url": {
-          "type": "string",
-          "maxLength": 1000,
-          "minLength": 1
-        },
-        "branch": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "username": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "token": {
-          "type": "string",
-          "maxLength": 2000
-        },
-        "pushOnPublish": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "url",
-        "pushOnPublish"
-      ],
-      "x-v2": true
-    },
-    "GitSyncResult": {
-      "type": "object",
-      "description": "一次 Git 推送或拉取的结果",
-      "additionalProperties": false,
-      "properties": {
-        "commit": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "changed": {
-          "type": "boolean"
-        },
-        "files": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "message": {
-          "type": "string",
-          "maxLength": 400
-        },
-        "import": {
-          "$ref": "#/$defs/ImportSiteResult"
-        }
-      },
-      "required": [
-        "commit",
-        "changed",
-        "files",
-        "message"
-      ],
-      "x-v2": true
     }
   }
 }

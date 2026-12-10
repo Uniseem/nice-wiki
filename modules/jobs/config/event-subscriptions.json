@@ -4,8 +4,14 @@
     {
       "event": "content.publication.changed",
       "version": 1,
+      "consumer": "data-protection",
+      "handler": "data-protection.MirrorSourceRevision"
+    },
+    {
+      "event": "content.publication.changed",
+      "version": 1,
       "consumer": "knowledge",
-      "handler": "search::build::handle"
+      "handler": "knowledge.HandlePublication"
     },
     {
       "event": "content.publication.changed",
@@ -29,7 +35,7 @@
       "event": "content.publication.withdrawn",
       "version": 1,
       "consumer": "knowledge",
-      "handler": "search::build::withdraw"
+      "handler": "knowledge.RetireDocumentIndex"
     },
     {
       "event": "content.publication.withdrawn",
@@ -68,126 +74,6 @@
       "handler": "traffic-guard.ConsumeIdentityEvent"
     },
     {
-      "event": "identity.site.changed",
-      "version": 1,
-      "consumer": "analytics",
-      "handler": "sitestate.RecordSite"
-    },
-    {
-      "event": "identity.site.changed",
-      "version": 1,
-      "consumer": "content",
-      "handler": "sitestate.RecordSite"
-    },
-    {
-      "event": "identity.site.changed",
-      "version": 1,
-      "consumer": "jobs",
-      "handler": "sitestate.RecordSite"
-    },
-    {
-      "event": "identity.site.changed",
-      "version": 1,
-      "consumer": "knowledge",
-      "handler": "search::build::handle"
-    },
-    {
-      "event": "identity.site.changed",
-      "version": 1,
-      "consumer": "localization",
-      "handler": "sitestate.RecordSite"
-    },
-    {
-      "event": "identity.site.changed",
-      "version": 1,
-      "consumer": "media",
-      "handler": "sitestate.RecordSite"
-    },
-    {
-      "event": "identity.site.changed",
-      "version": 1,
-      "consumer": "memory",
-      "handler": "sitestate.RecordSite"
-    },
-    {
-      "event": "identity.site.changed",
-      "version": 1,
-      "consumer": "qa",
-      "handler": "sitestate.RecordSite"
-    },
-    {
-      "event": "identity.site.changed",
-      "version": 1,
-      "consumer": "site-config",
-      "handler": "sitestate.RecordSite"
-    },
-    {
-      "event": "identity.site.changed",
-      "version": 1,
-      "consumer": "traffic-guard",
-      "handler": "sitestate.RecordSite"
-    },
-    {
-      "event": "identity.site.purged",
-      "version": 1,
-      "consumer": "analytics",
-      "handler": "sitestate.PurgeSite"
-    },
-    {
-      "event": "identity.site.purged",
-      "version": 1,
-      "consumer": "content",
-      "handler": "sitestate.PurgeSite"
-    },
-    {
-      "event": "identity.site.purged",
-      "version": 1,
-      "consumer": "jobs",
-      "handler": "sitestate.PurgeSite"
-    },
-    {
-      "event": "identity.site.purged",
-      "version": 1,
-      "consumer": "knowledge",
-      "handler": "search::build::handle"
-    },
-    {
-      "event": "identity.site.purged",
-      "version": 1,
-      "consumer": "localization",
-      "handler": "sitestate.PurgeSite"
-    },
-    {
-      "event": "identity.site.purged",
-      "version": 1,
-      "consumer": "media",
-      "handler": "sitestate.PurgeSite"
-    },
-    {
-      "event": "identity.site.purged",
-      "version": 1,
-      "consumer": "memory",
-      "handler": "sitestate.PurgeSite"
-    },
-    {
-      "event": "identity.site.purged",
-      "version": 1,
-      "consumer": "qa",
-      "handler": "sitestate.PurgeSite"
-    },
-    {
-      "event": "identity.site.purged",
-      "version": 1,
-      "consumer": "site-config",
-      "handler": "sitestate.PurgeSite"
-    },
-    {
-      "event": "identity.site.purged",
-      "version": 1,
-      "consumer": "traffic-guard",
-      "handler": "sitestate.PurgeSite"
-    },
-    {
       "event": "invocation.reconciled",
       "version": 1,
       "consumer": "analytics",
@@ -198,6 +84,12 @@
       "version": 1,
       "consumer": "analytics",
       "handler": "analytics.ConsumeAnalyticsEvent"
+    },
+    {
+      "event": "jobs.barrier-state-changed.v1",
+      "version": 1,
+      "consumer": "data-protection",
+      "handler": "data-protection.ConsumeBarrierEvent"
     },
     {
       "event": "qa.turn.completed",

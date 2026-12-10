@@ -11,11 +11,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/pgdb"
-	"nice-wiki/libs/platform/queue"
-	"nice-wiki/libs/platform/secretbox"
 	"nice-wiki/libs/platform/serviceauth"
-	"nice-wiki/libs/platform/sitestate"
 	content "nice-wiki/modules/content/internal"
 	"nice-wiki/modules/content/internal/gen"
 	"nice-wiki/modules/content/internal/transport"
@@ -48,9 +44,16 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
+	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, runtimeView)
+	if err != nil {
+		return nil, err
+	}
+	if swap.Action != platform.SwapNone {
+		// 换目录后的 activation 回执、journal 恢复和业务资源重建尚未接入。
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖本域后续工作包")
+	}
 
-	// 启动时的迁移和本域状态读取跨全部站点，显式用系统视角。
-	store, err := content.OpenDatabase(pgdb.WithSite(ctx, ""), config.DataRoot, runtimeView.DataEpoch)
+	store, err := content.OpenDatabase(ctx, config.DataRoot, runtimeView.DataEpoch)
 	if err != nil {
 		return nil, err
 	}
@@ -83,9 +86,16 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	}
 	window := platform.WriteWindowConfig{Runtime: func(work context.Context) (platform.RuntimeView, error) {
 		return lifecycle.ReadRuntime(work, runtimeClient)
-	}, WriteWindow: lifecycle.SimpleWriteWindow(func(work context.Context) (platform.RuntimeView, error) {
-		return lifecycle.ReadRuntime(work, runtimeClient)
-	})}
+	}, WriteWindow: func(work context.Context) (time.Time, error) {
+		current, err := lifecycle.ReadRuntime(work, runtimeClient)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if current.Maintenance {
+			return time.Time{}, platform.NewError(platform.CodeLocked, false, "本域维护写窗口关闭")
+		}
+		return time.Time{}, nil
+	}}
 	application := transport.NewApplication(config, runtimeClient, runtimeView.DataEpoch, true, true, true)
 	if err = transport.RegisterReferenceRoutes(application, referenceRuntime, anchors); err != nil {
 		return nil, err
@@ -108,62 +118,39 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err = transport.RegisterPublicationRoutes(application, treeRuntime, anchors); err != nil {
 		return nil, err
 	}
-	var siteDataLoops []platform.BackgroundTask
 	if identity != nil {
 		drafts := content.DraftRuntime{Store: store, Manager: editLocks, Identity: identity, SiteConfig: gen.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key), Media: treeRuntime.Media, WriteWindow: window}
 		locks := content.EditLockRuntime{Manager: editLocks, Identity: identity, WriteWindow: window}
 		if err = transport.RegisterDraftRoutes(application, drafts, locks, treeRuntime, anchors); err != nil {
 			return nil, err
 		}
-		siteData := content.SiteData{Drafts: drafts, Locks: locks, Tree: treeRuntime, Epoch: runtimeView.DataEpoch, AllowLocal: config.AllowLocalHTTP}
-		if endpoint := config.Dependencies["media"]; endpoint != "" {
-			siteData.Media = content.NewMediaGateway(endpoint, ModuleSlug, key)
-		}
-		if endpoint := config.Dependencies["identity"]; endpoint != "" {
-			siteData.Drive = content.NewDriveGateway(endpoint, ModuleSlug, key)
-		}
-		if config.MasterKeyRef != "" {
-			if box, boxErr := secretbox.Load(config.MasterKeyRef); boxErr == nil {
-				siteData.Box = box
-			}
-		}
-		if err = transport.RegisterSiteDataRoutes(application, siteData, identity, anchors); err != nil {
-			return nil, err
-		}
-		siteDataLoops = []platform.BackgroundTask{
-			{Name: "content.scheduled-backups", Run: func(ctx context.Context) error {
-				return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 60000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(batch context.Context) error {
-					siteData.RunScheduledBackups(batch, store.Sites(batch))
-					return nil
-				}})
-			}},
-			{Name: "content.git-auto-push", Run: func(ctx context.Context) error {
-				return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 30000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(batch context.Context) error {
-					siteData.RunGitAutoPush(batch, store.Sites(batch))
-					return nil
-				}})
-			}},
-		}
 	}
+	// 屏障与快照等路由尚未实现，请求落到 404；服务本身可启动。
+	jobsClient := gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
+	relay := content.RelayRuntime{Store: store, Jobs: jobsClient, WriteWindow: window}
 	epoch := runtimeView.DataEpoch
-	events, err := queue.ForConfig(ctx, config)
-	if err != nil {
-		return nil, err
-	}
-	application.SetBackground(append(siteDataLoops, []platform.BackgroundTask{
-		sitestate.Task(sitestate.Config{Module: ModuleSlug, DB: store.DB(), Events: events.Consumer(), Runtime: window.Runtime, Purge: store.PurgeSiteFiles}),
-		{Name: "content.expire-idle-locks", Run: func(ctx context.Context) error {
-			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 5000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(batch context.Context) error {
-				for _, site := range store.Sites(batch) {
-					op := content.ServiceOperation(site, epoch)
-					if _, err := content.ExpireIdleLocks(content.WithEditLockRuntime(platform.WithOperationContext(batch, op), content.EditLockRuntime{Manager: editLocks, Identity: identity, WriteWindow: window}), op, content.ExpireIdleLocksInput{Now: time.Now().UTC()}); err != nil {
-						return err
-					}
+	application.SetBackground([]platform.BackgroundTask{
+		{Name: "content.relay-outbox", Run: func(ctx context.Context) error {
+			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(batch context.Context) error {
+				site, bound := store.SiteID(batch)
+				if !bound {
+					return nil
 				}
-				return nil
+				_, err := content.RelayOutbox(content.WithRelayRuntime(batch, relay), content.ServiceOperation(site, epoch), content.RelayOutboxInput{BatchLimit: 100})
+				return err
 			}})
 		}},
-	}...))
+		{Name: "content.expire-idle-locks", Run: func(ctx context.Context) error {
+			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 5000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(batch context.Context) error {
+				site, bound := store.SiteID(batch)
+				if !bound {
+					return nil
+				}
+				_, err := content.ExpireIdleLocks(content.WithEditLockRuntime(batch, content.EditLockRuntime{Manager: editLocks, Identity: identity, WriteWindow: window}), content.ServiceOperation(site, epoch), content.ExpireIdleLocksInput{Now: time.Now().UTC()})
+				return err
+			}})
+		}},
+	})
 	retain = true
 	application.OnShutdown(store.CloseDatabase)
 	application.OnShutdown(editLocks.CloseEditLocks)
@@ -204,7 +191,7 @@ func validateConfig(config platform.ServiceConfig) error {
 }
 
 func ensureDataLayout(dataRoot string) error {
-	for _, name := range []string{"active", "control"} {
+	for _, name := range []string{"active", "control", "restore"} {
 		path := filepath.Join(dataRoot, name)
 		if err := lifecycle.ValidatePrivatePath(path, "directory", true); err != nil {
 			return err

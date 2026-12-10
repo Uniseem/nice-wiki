@@ -874,6 +874,135 @@
         }
       }
     },
+    "/v1/builds/{buildId}/diagnostics": {
+      "get": {
+        "operationId": "redactDiagnostics",
+        "summary": "返回安全诊断",
+        "x-handler": "knowledge.RedactDiagnostics",
+        "x-permission": "knowledge.manage",
+        "x-timeout-ms": 5000,
+        "description": "可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 knowledge.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。",
+        "parameters": [
+          {
+            "name": "buildId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+              "description": "构建"
+            },
+            "description": "必须与请求体内同名对象标识一致，否则VALIDATION；不由客户端指定其他对象。"
+          },
+          {
+            "name": "includeCounts",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean",
+              "description": "计数开关"
+            },
+            "description": "计数开关"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "返回安全诊断成功；202仅accepted，不保证模型完成或收费已结算。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/RedactDiagnosticsResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "身份、租户、对象拥有者或登记权限不满足。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在、游标已过保留期或公开派生结果尚不可用。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "服务凭证、访客凭证或管理会话缺失/过期。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "本服务内部错误，事务回滚且记录脱敏requestId。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "公共Problem；错误code必须来自处理函数集合。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "serviceAssertion": [],
+            "userDelegation": []
+          }
+        ]
+      }
+    },
     "/v1/sections:read": {
       "post": {
         "operationId": "readSections",
@@ -996,6 +1125,527 @@
             "application/json": {
               "schema": {
                 "$ref": "./types.json#/$defs/ReadSectionsInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/barriers": {
+      "post": {
+        "operationId": "acquireBarrier",
+        "summary": "取得本地维护屏障",
+        "x-handler": "knowledge.AcquireBarrier",
+        "x-permission": "service",
+        "x-timeout-ms": 120000,
+        "description": "可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。service断言身份和superadmin委托；控制调用要求当前epoch与runtime阶段匹配；本地control区不随恢复替换。",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "若输入schema含idempotencyKey必须一致；同键不同hash为409。"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得本地维护屏障成功；202仅accepted，不保证模型完成或收费已结算。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/BarrierStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "身份、租户、对象拥有者或登记权限不满足。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "输入/快照/模型输出不符合已登记版本或固定字段结构。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "服务凭证、访客凭证或管理会话缺失/过期。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "本服务内部错误，事务回滚且记录脱敏requestId。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "公共Problem；错误code必须来自处理函数集合。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./types.json#/$defs/BarrierRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/barriers/{barrierId}:release": {
+      "post": {
+        "operationId": "releaseBarrier",
+        "summary": "释放已授权维护屏障",
+        "x-handler": "knowledge.ReleaseBarrier",
+        "x-permission": "service",
+        "x-timeout-ms": 120000,
+        "description": "可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。service断言身份和superadmin委托；控制调用要求当前epoch与runtime阶段匹配；本地control区不随恢复替换。",
+        "parameters": [
+          {
+            "name": "barrierId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "./types.json#/$defs/Identifier"
+            },
+            "description": "必须与请求体内同名对象标识一致，否则VALIDATION；不由客户端指定其他对象。"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "若输入schema含idempotencyKey必须一致；同键不同hash为409。"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "释放已授权维护屏障成功；202仅accepted，不保证模型完成或收费已结算。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/BarrierStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "身份、租户、对象拥有者或登记权限不满足。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "输入/快照/模型输出不符合已登记版本或固定字段结构。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "服务凭证、访客凭证或管理会话缺失/过期。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "本服务内部错误，事务回滚且记录脱敏requestId。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "公共Problem；错误code必须来自处理函数集合。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./types.json#/$defs/BarrierRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/snapshots:export": {
+      "post": {
+        "operationId": "exportSnapshot",
+        "summary": "导出安全watermark快照",
+        "x-handler": "knowledge.ExportSnapshot",
+        "x-permission": "service",
+        "x-timeout-ms": 120000,
+        "description": "可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。service断言身份和superadmin委托；控制调用要求当前epoch与runtime阶段匹配；本地control区不随恢复替换。",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "若输入schema含idempotencyKey必须一致；同键不同hash为409。"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "导出安全watermark快照成功；202仅accepted，不保证模型完成或收费已结算。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/SnapshotExportResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "身份、租户、对象拥有者或登记权限不满足。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "输入/快照/模型输出不符合已登记版本或固定字段结构。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "服务凭证、访客凭证或管理会话缺失/过期。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "本服务内部错误，事务回滚且记录脱敏requestId。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "公共Problem；错误code必须来自处理函数集合。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./types.json#/$defs/SnapshotExportRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/evidence:inspect": {
+      "post": {
+        "operationId": "inspectEvidence",
+        "summary": "快速检索员有限核查",
+        "x-handler": "knowledge.InspectEvidence",
+        "x-permission": "service",
+        "x-timeout-ms": 180000,
+        "description": "可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "若输入schema含idempotencyKey必须一致；同键不同hash为409。"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "快速检索员有限核查成功；202仅accepted，不保证模型完成或收费已结算。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/InspectEvidenceResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "贯穿取消已经生效，禁止后续业务写入与流输出。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "服务凭证、访客凭证或管理会话缺失/过期。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "身份、租户、对象拥有者或登记权限不满足。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "本服务内部错误，事务回滚且记录脱敏requestId。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "公共Problem；错误code必须来自处理函数集合。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./types.json#/$defs/InspectEvidenceInput"
               }
             }
           }
@@ -1202,6 +1852,322 @@
         }
       }
     },
+    "/v1/snapshots:stage": {
+      "post": {
+        "operationId": "stageSnapshot",
+        "summary": "暂存本域恢复归档，不改active目录",
+        "x-handler": "knowledge.StageSnapshot",
+        "x-permission": "service",
+        "x-timeout-ms": 120000,
+        "description": "暂存本域恢复归档，不改active目录（ADR0003）；参数/结果以公共schema为准",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "若输入schema含idempotencyKey必须一致；同键不同hash为409。"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "暂存本域恢复归档，不改active目录的成功回执",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotStageResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN：调用方不是data-protection或缺superadmin委托",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "LOCKED：runtime阶段或restoreId不符，或本域屏障未safe；CONFLICT：同restoreId已暂存不同checksum",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INTEGRITY_ERROR：归档hash、owner或manifest不一致；临时目录已删除；UNSUPPORTED_SCHEMA：快照schema高于本版本可迁移范围",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE：拉取归档失败或磁盘空间不足；临时目录已删除",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotStageRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/snapshots:discard": {
+      "post": {
+        "operationId": "discardSnapshot",
+        "summary": "删除恢复暂存或换出的旧数据目录",
+        "x-handler": "knowledge.DiscardSnapshot",
+        "x-permission": "service",
+        "x-timeout-ms": 120000,
+        "description": "删除恢复暂存或换出的旧数据目录（ADR0003）；参数/结果以公共schema为准",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "若输入schema含idempotencyKey必须一致；同键不同hash为409。"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            },
+            "description": "入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除恢复暂存或换出的旧数据目录的成功回执",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotDiscardResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN：调用方不是data-protection或缺superadmin委托",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "LOCKED：当前恢复阶段不允许删除该目录",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotDiscardRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/rebuild-plans": {
+      "post": {
+        "operationId": "estimateRebuildPlan",
+        "summary": "估算全量重建费用",
+        "description": "估算全量重建费用",
+        "x-handler": "knowledge.EstimateRebuildPlan",
+        "x-permission": "knowledge.manage",
+        "responses": {
+          "200": {
+            "description": "估算全量重建费用成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/EstimateRebuildPlanResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN：权限不足",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "完整源/费用/预算/CAS或依赖错误；缺事实不截断或伪造零费用",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [],
+        "security": [
+          {
+            "serviceAssertion": [],
+            "userDelegation": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./types.json#/$defs/EstimateRebuildPlanInput"
+              }
+            }
+          }
+        },
+        "x-timeout-ms": 180000
+      }
+    },
+    "/v1/rebuild-plans/{planId}:approve": {
+      "post": {
+        "operationId": "approveRebuildPlan",
+        "summary": "批准全量重建",
+        "description": "批准全量重建",
+        "x-handler": "knowledge.ApproveRebuildPlan",
+        "x-permission": "knowledge.manage",
+        "responses": {
+          "200": {
+            "description": "批准全量重建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/ApproveRebuildPlanResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION：计划过期或不符",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT：已批准",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "完整源/费用/预算/CAS或依赖错误；缺事实不截断或伪造零费用",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "planId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "计划ID"
+          }
+        ],
+        "security": [
+          {
+            "serviceAssertion": [],
+            "userDelegation": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./types.json#/$defs/ApproveRebuildPlanInput"
+              }
+            }
+          }
+        },
+        "x-timeout-ms": 180000
+      }
+    },
     "/v1/index-options": {
       "get": {
         "operationId": "readIndexOptions",
@@ -1238,6 +2204,123 @@
             "userDelegation": []
           }
         ]
+      }
+    },
+    "/v1/jobs/{jobId}/recovery": {
+      "post": {
+        "operationId": "readJobRecovery",
+        "summary": "读取原知识任务恢复证明",
+        "x-handler": "knowledge.ReadJobRecovery",
+        "x-permission": "service",
+        "x-timeout-ms": 5000,
+        "description": "仅jobs纯服务。path/body jobId一致；核原inputRef/root/epoch/worker/fence/attempt及持久取消事实，未知不重派。",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            }
+          }
+        ],
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./types.json#/$defs/ReadJobRecoveryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "真实原任务证明，paidResultRefs始终为完整数组",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./types.json#/$defs/ReadJobRecoveryResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "公共Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/snapshots/{snapshotId}/archive": {
+      "get": {
+        "operationId": "readSnapshotArchive",
+        "summary": "受控读取已完成域快照归档",
+        "x-handler": "knowledge.ReadSnapshotArchive",
+        "x-permission": "superadmin",
+        "x-data-epoch-required": true,
+        "parameters": [
+          {
+            "name": "snapshotId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+            }
+          },
+          {
+            "name": "sha256",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
+            }
+          },
+          {
+            "name": "byteSize",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 21474836480
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "完整已完成USTAR归档，接收方仍核引用hash/长度/EOF",
+            "content": {
+              "application/x-tar": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "缺data-protection服务及superadmin委托"
+          },
+          "409": {
+            "description": "完成归档引用或维护绑定不一致"
+          },
+          "503": {
+            "description": "完成归档或控制状态尚未可证明"
+          }
+        },
+        "x-internal-only": true
       }
     },
     "/v1/document-index:read": {
@@ -1828,6 +2911,9 @@
       "MediaReadAssetResult": {
         "$ref": "../../media/contracts/types.json#/$defs/ReadAssetResult"
       },
+      "JobsAcknowledgeEventResult": {
+        "$ref": "../../jobs/contracts/types.json#/$defs/AcknowledgeEventResult"
+      },
       "ContentReadPublicTreeResult": {
         "$ref": "../../content/contracts/types.json#/$defs/ReadPublicTreeResult"
       },
@@ -1894,6 +2980,7 @@
     "PublicationChangedPayload",
     "PublicationWithdrawnPayload",
     "MediaReadAssetResult",
+    "JobsAcknowledgeEventResult",
     "ContentReadPublicTreeResult",
     "GatewayTokenizeTextResult",
     "SiteConfigReadSiteConfigResult",

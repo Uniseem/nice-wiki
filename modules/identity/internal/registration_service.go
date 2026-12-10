@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/modules/identity/internal/gen"
 )
 
@@ -27,7 +28,6 @@ type RegisterFirstSuperadminInput struct {
 	AccountName          AccountName `json:"accountName"`
 	Password             Password    `json:"password"`
 	PasswordConfirmation Password    `json:"passwordConfirmation"`
-	SetupToken           string      `json:"setupToken"`
 }
 
 // SessionTokens 是注册结果需要返回给 cookie adapter 的敏感会话结果。
@@ -147,9 +147,6 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 	if !ok || runtime == nil {
 		return RegisterFirstSuperadminResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "注册依赖尚未装配")
 	}
-	if err := store.checkSetupToken(input.SetupToken); err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
 	digest, keyID, err := privateIdentityDigest(ctx, op, "registerFirstSuperadmin", input)
 	if err != nil {
 		return RegisterFirstSuperadminResult{}, err
@@ -163,6 +160,9 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 	}
 	hashed, err := HashPassword(ctx, op, HashPasswordInput{Password: input.Password})
 	if err != nil {
+		return RegisterFirstSuperadminResult{}, err
+	}
+	if err := outbox.EnsureSchema(ctx, store.db); err != nil {
 		return RegisterFirstSuperadminResult{}, err
 	}
 	store.accountMu.Lock()
@@ -208,9 +208,6 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 	if err := insertAccount(ctx, tx, account, hashed.EncodedHash); err != nil {
 		return RegisterFirstSuperadminResult{}, err
 	}
-	if err := createPlatformOwner(ctx, tx, account); err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
 	session, auth, err := insertSession(ctx, tx, account, 1, "")
 	if err != nil {
 		return RegisterFirstSuperadminResult{}, err
@@ -240,7 +237,6 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 	if err := markBootstrapCommitted(ctx, store, claim); err != nil {
 		return RegisterFirstSuperadminResult{}, err
 	}
-	store.removeSetupToken()
 	return RegisterFirstSuperadminResult{Account: account, Tokens: issued.Tokens, NextRoute: "/admin/setup"}, nil
 }
 
@@ -421,32 +417,4 @@ func (runtime RegistrationClient) ReadInitializationStatus(ctx context.Context, 
 		return InitializationStatus{}, platform.NewError(platform.CodeIntegrityError, false, "已初始化站点缺少身份归属")
 	}
 	return InitializationStatus{Initialized: *response.Initialized, SiteID: response.Coordination.SiteID}, nil
-}
-
-// createPlatformOwner 给站主建用户记录和第一个站点“主站”（站点身份就是首次注册时预留的那个）。
-func createPlatformOwner(ctx context.Context, tx *sql.Tx, account Account) error {
-	settings, err := loadSettings(ctx, tx)
-	if err != nil {
-		return err
-	}
-	userID, now := platform.NewIdentifier(), platform.Now()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO users(user_id,account_id,email,display_name,status,created_at,updated_at) VALUES(?,?,'',?,'active',?,?)`,
-		userID, account.AccountID, account.AccountName, now, now); err != nil {
-		return identityDBError()
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO user_limits(user_id,max_sites,storage_bytes,updated_at) VALUES(?,1000,?,?)`, userID, int64(1)<<40, now); err != nil {
-		return identityDBError()
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sites(site_id,slug,name,owner_user_id,status,visibility,base_language,revision,created_at,updated_at) VALUES(?,'main','主站',?,'active','public','zh-Hans',1,?,?)`,
-		account.SiteID, userID, now, now); err != nil {
-		return identityDBError()
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO site_members(site_id,user_id,role,created_at) VALUES(?,?,'owner',?)`, account.SiteID, userID, now); err != nil {
-		return identityDBError()
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO site_domains(host,site_id,kind,status,is_primary,verify_token,verified_at,created_at) VALUES(?,?,'subdomain','verified',1,'',?,?)`,
-		"main."+sitesDomainOf(settings), account.SiteID, now, now); err != nil {
-		return identityDBError()
-	}
-	return nil
 }
