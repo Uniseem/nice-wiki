@@ -47,6 +47,22 @@ func (n *Network) Ready(module string) <-chan struct{} {
 	return n.listeners[Address(module)].ready
 }
 
+// AwaitReady 等待单文件部署中刚初始化的私有服务开始监听。
+func AwaitReady(ctx context.Context, module string) error {
+	endpoint := privateListener(Address(module))
+	if endpoint == nil {
+		return nil
+	}
+	select {
+	case <-endpoint.ready:
+		return nil
+	case <-endpoint.done:
+		return net.ErrClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // ListenAndServe 让装配器选中的模块使用内存连接，公开入口继续使用真实监听地址。
 func ListenAndServe(server *http.Server) error {
 	if endpoint := privateListener(server.Addr); endpoint != nil {

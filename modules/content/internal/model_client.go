@@ -10,6 +10,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/modelclient"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -20,6 +21,8 @@ type ModelRuntime struct {
 	validateRoute func(json.RawMessage) error
 	store         *Store
 }
+
+var errPublicationModelNotConfigured = platform.NewError(platform.CodeUnsupportedCapability, false, "任务没有可用的模型档位")
 
 func NewModelRuntime(client *gen.ModelGatewayClient, store *Store) (*ModelRuntime, error) {
 	validators := map[string]func(json.RawMessage) error{}
@@ -48,6 +51,9 @@ func modelOperation(op OperationContext) OperationContext {
 // InvokeModel 按任务当前档位取一次模型完整文本。同一任务、档位和输入哈希的结果存在本域，再次请求直接复用、不再付费；
 // 网关幂等键带本次根操作，只让同一请求的重试复用原调用。
 func InvokeModel(ctx context.Context, op OperationContext, models *ModelRuntime, taskID string, inputHash Hash, messages []platform.GatewayMessage, maxOutputTokens int64) (string, error) {
+	if err := privatehttp.AwaitReady(ctx, "model-gateway"); err != nil {
+		return "", platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, true, "模型网关未就绪")
+	}
 	work := modelOperation(op)
 	call := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), work)
 	raw, err := models.routes.ResolveTaskRoute(call, map[string]string{"taskId": taskID, "costClass": work.CostClass})
@@ -55,7 +61,7 @@ func InvokeModel(ctx context.Context, op OperationContext, models *ModelRuntime,
 		// 任务没分配档位或档位不存在就是“没配 AI”，让后台提示手填；其他失败原样返回。
 		var problem *platform.Error
 		if errors.As(err, &problem) && problem.Code == platform.CodeNotFound {
-			return "", platform.NewError(platform.CodeUnsupportedCapability, false, "任务没有可用的模型档位")
+			return "", errPublicationModelNotConfigured
 		}
 		return "", err
 	}

@@ -142,8 +142,7 @@ func autoPublicationMetadata(ctx context.Context, op OperationContext, runtime T
 		name string
 		err  error
 	}{{"generate-path", pathErr}, {"generate-seo", seoErr}} {
-		var problem *platform.Error
-		if result.err == nil || errors.As(result.err, &problem) && problem.Code == platform.CodeUnsupportedCapability {
+		if result.err == nil || errors.Is(result.err, errPublicationModelNotConfigured) {
 			continue
 		}
 		fault := maintenance.FromError("content", result.name, documentID, result.err)
