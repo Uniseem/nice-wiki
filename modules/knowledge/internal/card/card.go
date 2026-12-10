@@ -63,7 +63,7 @@ func RefreshCard(ctx context.Context, op OperationContext, buildID string, docum
 	if err != nil {
 		return err
 	}
-	return saveCard(ctx, op, runtime, document, generated, "generated")
+	return saveCard(ctx, op, runtime, buildID, document, generated, "generated")
 }
 
 func (card Card) usableIn(language string) bool {
@@ -139,13 +139,16 @@ func trimList(values []string, count, runes int) []string {
 	return result
 }
 
-func saveCard(ctx context.Context, op OperationContext, runtime indexer.Runtime, document gen.PublishedRevisionRef, card Card, origin string) error {
+func saveCard(ctx context.Context, op OperationContext, runtime indexer.Runtime, buildID string, document gen.PublishedRevisionRef, card Card, origin string) error {
 	raw, err := platform.CanonicalJSON(card)
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "文档卡片无法编码")
 	}
-	_, err = runtime.DB.ExecContext(ctx, `INSERT INTO document_cards(site_id,data_epoch,document_id,source_hash,card_json,card_hash,origin,updated_at) VALUES(?,?,?,?,?,?,?,?)
+	_, err = runtime.DB.ExecContext(ctx, `INSERT INTO document_cards(site_id,data_epoch,document_id,source_hash,card_json,card_hash,origin,updated_at)
+ SELECT b.site_id,b.data_epoch,b.document_id,?,?,?,?,? FROM builds b
+ JOIN generation_watermarks w ON w.site_id=b.site_id AND w.data_epoch=b.data_epoch AND w.document_id=b.document_id AND w.space_id=b.space_id AND w.generation=b.generation
+ WHERE b.site_id=? AND b.data_epoch=? AND b.document_id=? AND b.build_id=?
  ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET source_hash=excluded.source_hash,card_json=excluded.card_json,card_hash=excluded.card_hash,origin=excluded.origin,updated_at=excluded.updated_at`,
-		op.Actor.SiteID, op.DataEpoch, document.DocumentId, document.ContentHash, string(raw), platform.HashBytes(raw), origin, platform.Now())
+		document.ContentHash, string(raw), platform.HashBytes(raw), origin, platform.Now(), op.Actor.SiteID, op.DataEpoch, document.DocumentId, buildID)
 	return platform.NormalizeIOError(err, platform.CodeInternal, false, "文档卡片保存失败")
 }

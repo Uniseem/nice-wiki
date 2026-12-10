@@ -92,7 +92,28 @@ func ReadDocumentTree(ctx context.Context, op OperationContext, input ReadDocume
 	if err != nil {
 		return ReadDocumentTreeResult{}, err
 	}
-	return ReadDocumentTreeResult{Documents: treePreorder(documents, false), TreeRevision: int(version)}, nil
+	rows, err := tx.QueryContext(ctx, `SELECT h.document_id FROM draft_heads h
+		JOIN documents d ON d.site_id=h.site_id AND d.document_id=h.document_id AND d.state='published'
+		JOIN document_metadata m ON m.site_id=h.site_id AND m.document_id=h.document_id
+		JOIN committed_revisions c ON c.site_id=h.site_id AND c.document_id=h.document_id AND c.revision_id=h.revision_id AND c.data_epoch=? AND c.state='committed'
+		JOIN draft_commit_receipts r ON r.commit_id=c.commit_id
+		WHERE h.site_id=? AND json_extract(r.result_json,'$.draft.bodyHash')<>json_extract(m.metadata_json,'$.publishedReference.contentHash')`, op.DataEpoch, op.Actor.SiteID)
+	if err != nil {
+		return ReadDocumentTreeResult{}, contentStorageError()
+	}
+	defer rows.Close()
+	pending := []Identifier{}
+	for rows.Next() {
+		var id Identifier
+		if err := rows.Scan(&id); err != nil {
+			return ReadDocumentTreeResult{}, contentStorageError()
+		}
+		pending = append(pending, id)
+	}
+	if rows.Err() != nil {
+		return ReadDocumentTreeResult{}, contentStorageError()
+	}
+	return ReadDocumentTreeResult{Documents: treePreorder(documents, false), TreeRevision: int(version), PendingUpdateDocumentIds: pending}, nil
 }
 
 type treeListCursor struct {

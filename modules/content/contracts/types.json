@@ -2495,11 +2495,20 @@
         "treeRevision": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
           "description": "一致树水位"
+        },
+        "pendingUpdateDocumentIds": {
+          "type": "array",
+          "description": "已发布且当前草稿正文哈希不同于发布版本的文档 ID",
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+          },
+          "maxItems": 10000
         }
       },
       "required": [
         "documents",
-        "treeRevision"
+        "treeRevision",
+        "pendingUpdateDocumentIds"
       ]
     },
     "ListDocumentsInput": {

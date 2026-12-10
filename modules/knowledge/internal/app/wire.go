@@ -224,10 +224,14 @@ func assembleBackgroundTasks(bind func(context.Context) context.Context, siteID,
 			_, err := events.PublishOutbox(ctx, op, events.PublishOutboxInput{Limit: 100, WorkerID: ModuleSlug})
 			return err
 		}),
-		// 层级摘要与全站概括：每分钟检查一次，满 24 小时（或从没生成过）才在后台重算。
-		batch("knowledge.overview", 60000, func(ctx context.Context, op platform.OperationContext) error {
-			return overview.RunDaily(ctx, op)
-		}),
+		{Name: "knowledge.overview", Run: func(ctx context.Context) error {
+			var runner overview.Runner
+			defer runner.Close()
+			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(work context.Context) error {
+				op := serviceOperation(work, siteID, epoch)
+				return runner.Tick(bind(platform.WithOperationContext(work, op)), op)
+			}})
+		}},
 		batch("knowledge.recovery", 60000, func(ctx context.Context, op platform.OperationContext) error {
 			if err := domainruntime.RecoverExtractionTasks(ctx, op, 100); err != nil {
 				return err

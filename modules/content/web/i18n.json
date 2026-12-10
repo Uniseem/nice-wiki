@@ -5966,5 +5966,21 @@
   "th": "สี",
   "id": "Warna",
   "ar": "اللون"
+ },
+ "待发布更新": {
+  "zh-Hant": "待發布更新",
+  "en": "Unpublished changes",
+  "ja": "未公開の変更",
+  "ko": "게시 대기 중",
+  "fr": "Modifications à publier",
+  "de": "Änderungen unveröffentlicht",
+  "es": "Cambios por publicar",
+  "pt": "Alterações por publicar",
+  "ru": "Есть неопубликованные изменения",
+  "it": "Modifiche da pubblicare",
+  "vi": "Có thay đổi chưa xuất bản",
+  "th": "มีการแก้ไขรอเผยแพร่",
+  "id": "Perubahan belum diterbitkan",
+  "ar": "تغييرات بانتظار النشر"
  }
 }

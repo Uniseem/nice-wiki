@@ -97,7 +97,7 @@ export interface paths {
         };
         /**
          * 后台读取整站文档树
-         * @description 调用函数 content.ReadDocumentTree；参数/结果以 types.json 为准。X-Operation-Id、X-Data-Epoch、服务 proof/CSRF 的验证在入口与本服务均执行。
+         * @description 读取后台文档树及待发布更新标记，两者来自同一快照。X-Operation-Id、X-Data-Epoch、服务 proof/CSRF 的验证在入口与本服务均执行。
          */
         get: operations["readDocumentTree"];
         put?: never;
@@ -1103,6 +1103,8 @@ export interface components {
             documents: components["schemas"]["DocumentMetadata"][];
             /** @description 一致树水位 */
             treeRevision: components["schemas"]["Revision"];
+            /** @description 已发布且当前草稿正文哈希不同于发布版本的文档 ID */
+            pendingUpdateDocumentIds: components["schemas"]["Identifier"][];
         };
         /** @description 旧路径→docId，移动父节点须记录所有后代301；删除410/可选redirect */
         RouteTombstone: {

@@ -67,7 +67,11 @@ func ActivateBuild(ctx context.Context, op OperationContext, input ActivateBuild
 	if err != nil && err != sql.ErrNoRows {
 		return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动代数读取失败")
 	}
-	if generation != input.ExpectedActiveGeneration || record.Build.Generation <= generation {
+	var requested int
+	if err = tx.QueryRowContext(work, `SELECT generation FROM generation_watermarks WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=?`, op.Actor.SiteID, op.DataEpoch, record.Build.Document.DocumentId, record.Build.Space.SpaceId).Scan(&requested); err != nil {
+		return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "最新请求代数读取失败")
+	}
+	if generation != input.ExpectedActiveGeneration || record.Build.Generation <= generation || record.Build.Generation != requested {
 		if _, err := tx.ExecContext(work, `UPDATE builds SET state='superseded',generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), input.BuildID); err != nil {
 			return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "过期构建写入失败")
 		}

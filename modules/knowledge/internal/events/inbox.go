@@ -52,14 +52,8 @@ func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEvents
 			if json.Unmarshal(delivery.Envelope.Payload, &payload) != nil {
 				return platform.NewError(platform.CodeValidation, false, "发布事件绑定失败")
 			}
-			result, err := HandlePublication(work, current, HandlePublicationInput{EventID: delivery.Envelope.EventID, Document: payload.Reference, Event: delivery.Envelope})
-			if err != nil {
-				return err
-			}
-			if result.BuildID == nil {
-				return inbox.ErrEventSkipped
-			}
-			return nil
+			_, err := HandlePublication(work, current, HandlePublicationInput{EventID: delivery.Envelope.EventID, Document: payload.Reference, Event: delivery.Envelope})
+			return err
 		},
 		"content.publication.withdrawn": func(work context.Context, delivery platform.EventDelivery) error {
 			current, _ := platform.OperationContextFrom(work)

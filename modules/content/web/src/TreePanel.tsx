@@ -1,3 +1,4 @@
+import { Token } from '@astryxdesign/core/Token';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core';
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRightFromSquare, ChevronDown, ChevronRight, Ellipsis, FileText, FolderArrowRight, Grip, Plus, Star, StarFill, TrashBin } from '@gravity-ui/icons';
 import { Button, cn, Dropdown, Label, SearchField, Spinner } from '@heroui/react';
@@ -10,8 +11,9 @@ import { ancestors, byOrder, flatten, liveDocs, pathPattern, sha256Hex, subtree,
 type Drop = { id: string | null; position: 'before' | 'after' | 'inside' };
 
 // 左侧文档树：搜索、展开/收起（记在本浏览器）、拖动调整层级和顺序、新建子文档、移动；底部进入回收站。
-export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, onCreate, onChanged, onRemove }: {
+export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, selected, publicPath, onSelect, onCreate, onChanged, onRemove }: {
   docs: Meta[];
+  pendingUpdateDocumentIds: string[];
   treeRevision: number;
   selected: string | null;
   publicPath: (doc: Meta) => string | null;
@@ -32,6 +34,7 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
   const canPublish = useHasGrant('content.publish');
   const canTrash = useHasGrant('content.trash', 'content.publish');
   const live = useMemo(() => liveDocs(docs), [docs]);
+  const pendingUpdates = useMemo(() => new Set(pendingUpdateDocumentIds), [pendingUpdateDocumentIds]);
   // 收藏：常用文档置顶，记在本浏览器；已删除的文档自动不再显示。
   const [starredList, setStarredList] = useStoredState<string[]>('nw-content-starred', []);
   const starred = useMemo(() => starredList.map((id) => live.find((doc) => doc.documentId === id)).filter((doc): doc is Meta => !!doc), [starredList, live]);
@@ -168,6 +171,7 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
                     <StarFill className="size-3.5 shrink-0 text-warning" />
                     <span className={cn('truncate', doc.documentId === selected && 'font-medium')}>{doc.title || t('无标题')}</span>
                   </button>
+                  {pendingUpdates.has(doc.documentId) && <Token label={t('待发布更新')} size="sm" color="orange" className="shrink-0" />}
                   <Button isIconOnly aria-label={t('取消收藏')} className="size-6 min-w-6 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100" size="sm" variant="ghost" onPress={() => toggleStar(doc.documentId)}><Star className="size-3.5" /></Button>
                 </li>
               ))}
@@ -200,6 +204,7 @@ export function TreePanel({ docs, treeRevision, selected, publicPath, onSelect, 
                       </span>
                       {doc.state === 'draft' && <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-muted">{t('草稿')}</span>}
                     </button>
+                    {pendingUpdates.has(doc.documentId) && <Token label={t('待发布更新')} size="sm" color="orange" className="shrink-0" />}
                     {!query && (
                       <span className={cn('flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100', active && 'opacity-100')}>
                         <Button isIconOnly aria-label={starredList.includes(doc.documentId) ? t('取消收藏') : t('收藏')} className="size-6 min-w-6" size="sm" variant="ghost" onPress={() => toggleStar(doc.documentId)}>

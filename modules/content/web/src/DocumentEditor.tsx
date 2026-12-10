@@ -25,7 +25,7 @@ const warningText: Record<string, string> = { 'publication.seo_missing': t('AI �
 
 // 一篇文档的编辑会话：读草稿 → 取编辑锁（别人持有时只读）→ 自动保存草稿 → 发布等操作；卸载时保存并释放锁。
 // 版式参照常见 wiki：顶栏是位置（面包屑）、保存状态和发布操作，标题作为正文的第一行，宽屏右侧显示大纲。
-export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading, publicPath, onTreeChanged, onSelect, onClosed, onReopen, ref }: {
+export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading, publicPath, onTreeChanged, onDraftSaved, onSelect, onClosed, onReopen, ref }: {
   documentId: string;
   docs: Meta[];
   treeRevision: number;
@@ -33,6 +33,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   leading: ReactNode;
   publicPath: (doc: Meta) => string | null;
   onTreeChanged: () => Promise<void>;
+  onDraftSaved: (id: string, bodyHash: string) => void;
   onSelect: (id: string | null) => void;
   onClosed: () => void;
   onReopen: () => void;
@@ -126,6 +127,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
             state.draft = result.draft;
             state.saved = sent;
             setDraftHash(result.draft.bodyHash);
+            onDraftSaved(documentId, result.draft.bodyHash);
             state.dirty = state.pending !== sent;
           }
           if (marked) {
@@ -151,7 +153,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
       }
     })();
     try { return await saving.current; } finally { saving.current = null; }
-  }, [documentId, regainLock]);
+  }, [documentId, regainLock, onDraftSaved]);
 
   const leaveBlock = useCallback(() => { if (live.current.writable) void flush(true); }, [flush]);
 

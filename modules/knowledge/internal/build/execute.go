@@ -71,6 +71,19 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 	if err = input.CheckLease(ctx); err != nil {
 		return JobExecutionResult{}, err
 	}
+	runtime, err := indexer.RuntimeFromContext(ctx)
+	if err != nil {
+		return JobExecutionResult{}, err
+	}
+	var current bool
+	if err = runtime.DB.QueryRowContext(ctx, `SELECT b.generation=w.generation FROM builds b
+		JOIN generation_watermarks w ON w.site_id=b.site_id AND w.data_epoch=b.data_epoch AND w.document_id=b.document_id AND w.space_id=b.space_id
+		WHERE b.site_id=? AND b.data_epoch=? AND b.build_id=?`, op.Actor.SiteID, op.DataEpoch, payload.BuildID).Scan(&current); err != nil {
+		return JobExecutionResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "最新请求代数读取失败")
+	}
+	if !current {
+		return retireUnpublishedBuild(ctx, op, payload.BuildID, leaseID)
+	}
 	if err = SetBuildStage(ctx, op, payload.BuildID, leaseID, "fetching"); err != nil {
 		return JobExecutionResult{}, err
 	}
@@ -86,10 +99,6 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 	if code := errorCode(err); code == platform.CodeNotFound || code == platform.CodeStaleResult {
 		return retireUnpublishedBuild(ctx, op, payload.BuildID, leaseID)
 	}
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
-	runtime, err := indexer.RuntimeFromContext(ctx)
 	if err != nil {
 		return JobExecutionResult{}, err
 	}

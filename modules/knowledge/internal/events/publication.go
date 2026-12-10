@@ -9,6 +9,7 @@ import (
 	"nice-wiki/modules/knowledge/internal/build"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
+	"nice-wiki/modules/knowledge/internal/overview"
 )
 
 type OperationContext = platform.OperationContext
@@ -60,6 +61,9 @@ func HandlePublication(ctx context.Context, op OperationContext, input HandlePub
 	_, err = tx.ExecContext(work, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,0) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=0`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId, payload.VisibilityRevision)
 	if err != nil {
 		return HandlePublicationResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "发布消费水位保存失败")
+	}
+	if err = overview.RequestRefresh(work, tx, op); err != nil {
+		return HandlePublicationResult{}, err
 	}
 	config, err := indexer.ReadConfig(work, tx, op)
 	var failure *platform.Error

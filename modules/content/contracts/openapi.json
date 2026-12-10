@@ -509,7 +509,7 @@
       "get": {
         "operationId": "readDocumentTree",
         "summary": "后台读取整站文档树",
-        "description": "调用函数 content.ReadDocumentTree；参数/结果以 types.json 为准。X-Operation-Id、X-Data-Epoch、服务 proof/CSRF 的验证在入口与本服务均执行。",
+        "description": "读取后台文档树及待发布更新标记，两者来自同一快照。X-Operation-Id、X-Data-Epoch、服务 proof/CSRF 的验证在入口与本服务均执行。",
         "x-handler": "content.ReadDocumentTree",
         "x-permission": "content.read",
         "security": [

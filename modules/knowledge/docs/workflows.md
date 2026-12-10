@@ -13,7 +13,7 @@
 
 | 事件 | 版本 | 处理函数 | 作用 |
 |---|---|---|---|
-| `content.publication.changed` | 1 | `knowledge.HandlePublication` | 消费content.publication.changed执行本域失效/任务/批准回执；不同步反向请求生产方。 |
+| `content.publication.changed` | 1 | `knowledge.HandlePublication` | 发布事件推进文档索引和全站概括的重算请求；不同步反向请求生产方。 |
 | `content.publication.withdrawn` | 1 | `knowledge.RetireDocumentIndex` | 消费content.publication.withdrawn执行本域失效/任务/批准回执；不同步反向请求生产方。 |
 
 ### 异步任务

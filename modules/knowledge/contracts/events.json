@@ -45,7 +45,7 @@
       "payloadSchema": {
         "$ref": "../../content/contracts/types.json#/$defs/PublicationChangedPayload"
       },
-      "purpose": "消费content.publication.changed执行本域失效/任务/批准回执；不同步反向请求生产方。",
+      "purpose": "发布事件推进文档索引和全站概括的重算请求；不同步反向请求生产方。",
       "delivery": "at-least-once",
       "ordering": "按生产方对象revision单调，仅接受更高版本；dataEpoch必须当前。",
       "idempotency": "inbox(eventId,payloadHash)唯一，与状态改变同事务；重复ACK。",

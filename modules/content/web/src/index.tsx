@@ -37,6 +37,17 @@ export default function ContentPage() {
 
   useEffect(() => { loadTree().catch(setError); }, [loadTree]);
 
+  const draftSaved = useCallback((id: string, draftHash: string) => {
+    setTree((current) => {
+      const doc = current?.documents.find((item) => item.documentId === id);
+      if (!current || doc?.state !== 'published' || !doc.publishedReference) return current;
+      const pending = doc.publishedReference.contentHash !== draftHash;
+      const ids = current.pendingUpdateDocumentIds;
+      if (pending === ids.includes(id)) return current;
+      return { ...current, pendingUpdateDocumentIds: pending ? [...ids, id] : ids.filter((item) => item !== id) };
+    });
+  }, []);
+
   const show = useCallback((id: string | null) => {
     setListOpen(false);
     replacePath(documentLocation(id));
@@ -98,7 +109,7 @@ export default function ContentPage() {
   if (error) return <div className="p-6"><ErrorBlock error={error} onRetry={() => { setError(null); loadTree().catch(setError); }} /></div>;
 
   const panel = tree && (
-    <TreePanel docs={tree.documents} publicPath={publicPath} selected={selected} treeRevision={tree.treeRevision} onChanged={loadTree} onCreate={create} onSelect={select} onRemove={remove} />
+    <TreePanel docs={tree.documents} pendingUpdateDocumentIds={tree.pendingUpdateDocumentIds} publicPath={publicPath} selected={selected} treeRevision={tree.treeRevision} onChanged={loadTree} onCreate={create} onSelect={select} onRemove={remove} />
   );
   const exists = !!tree && !!selected && tree.documents.some((doc) => doc.documentId === selected && (doc.state === 'draft' || doc.state === 'published'));
   const treeToggleLabel = treeOpen ? t('收起文档树') : t('展开文档树');
@@ -139,6 +150,7 @@ export default function ContentPage() {
             onClosed={() => show(null)}
             onReopen={() => { setFresh(null); setSession((value) => value + 1); }}
             onSelect={select}
+            onDraftSaved={draftSaved}
             onTreeChanged={loadTree}
           />
         ) : (

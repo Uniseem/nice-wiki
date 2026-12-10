@@ -209,7 +209,7 @@ func HandlePublication(ctx context.Context, op OperationContext, input HandlePub
 
 1. 消费公共订阅边界已校验的原信封，并核eventId/document/site/epoch/visibility与payload及信封逐字段一致
 2. 当前平台写窗口事务内最先ConsumeInbox，重复无操作；visibility水位不前进则只提交inbox
-3. 保存本域可见水位；无配置或明确停用时skipped，不捏造嵌入空间或新任务
+3. 保存本域可见水位，同事务推进全站概括请求代数；未启用嵌入配置时只接受概括重算
 4. 已启用时QueueBuild固定配置/空间及后台批准，与原inbox/水位/派发意图同事务，不反向同步回源
 5. 提交后尝试原DispatchBuild，jobs未知保留意图由恢复继续；真实当前来源在FetchPublishedSource及每次模型前再次证明
 
@@ -1750,7 +1750,7 @@ func ActivateBuild(ctx context.Context, op OperationContext, input ActivateBuild
 
 1. 读取权威验证结果且有效期≤1秒
 2. 再校验dataEpoch
-3. 文档/space锁CAS active generation
+3. 文档和空间范围内核对请求代数为最新，并按当前活动代数切换索引
 4. 成功写active及index.ready否则superseded
 5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 6. 新退役状态同时记录真实retired_at_ns供24小时GC；旧未知退役时刻不回填
@@ -8211,8 +8211,8 @@ func RefreshSiteOverview(ctx context.Context, op OperationContext, input Refresh
 **步骤**
 
 1. 只接受portal转来的管理员（knowledge.manage）
-2. 在后台自下而上重算层级摘要与全站概括
-3. 立即返回已开始
+2. 提交站点最新重算代数，由后台自下而上更新层级摘要与全站概括
+3. 立即返回已接受
 
 **错误**
 
