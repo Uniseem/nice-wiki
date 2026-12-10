@@ -1,0 +1,37 @@
+name: 主题目录
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: 验证主题并生成静态目录
+        env:
+          NICE_WIKI_BINARY_URL: ${{ vars.NICE_WIKI_BINARY_URL }}
+          NICE_WIKI_BINARY_SHA256: ${{ vars.NICE_WIKI_BINARY_SHA256 }}
+        run: |
+          curl --fail --location --proto '=https' --proto-redir '=https' "$NICE_WIKI_BINARY_URL" --output ./nice-wiki
+          printf '%s  nice-wiki\n' "$NICE_WIKI_BINARY_SHA256" | sha256sum --check --strict
+          chmod +x ./nice-wiki
+          ./nice-wiki --build-theme-market entries --theme-output public
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          path: public
+  pages:
+    if: github.event_name == 'push'
+    needs: catalog
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4

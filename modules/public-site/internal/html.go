@@ -90,7 +90,7 @@ type shell struct {
 	Theme                                         siteTheme
 	Mark                                          template.URL
 	SiteName, LogoURL, HomeURL, AskURL, SourceURL string
-	AIEnabled, HasNav                             bool
+	AIEnabled, HasNav, HasFooter                  bool
 	HeaderLinks                                   []headerLink
 	Languages                                     []languageItem
 	Config                                        string

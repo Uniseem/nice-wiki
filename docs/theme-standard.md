@@ -1,6 +1,6 @@
-# 外观包标准（schemaVersion 1）
+# 外观包标准（schemaVersion 1 和 2）
 
-外观（皮肤）决定公开站长什么样：配色、字体、正文排版、圆角、版式开关，以及一份受限的补充样式表。外观只换样式，不能带脚本、模板或外部资源；页面结构、交互岛和后台不受外观影响。单站点版与多用户版用同一套标准，同一个外观包两边都能装。
+主题定义公开站的配色、字体、排版、版式和首页区块，支持包内图片、字体及补充样式表。版本 2 增加首页布局和页面样式开关。版本 1 的已安装主题仍可直接使用。
 
 实现：校验、渲染和内置外观在 `libs/platform/theme`；theme.json 的 JSON Schema 见 [contracts/theme.schema.json](../contracts/theme.schema.json)。
 
@@ -49,7 +49,7 @@ assets/           可选，图片（png jpg webp gif avif）与字体（woff2 wo
 
 | 字段 | 必需 | 说明 |
 |---|---|---|
-| `schemaVersion` | 是 | 固定为 `1`。格式有不兼容变化时才升版本 |
+| `schemaVersion` | 是 | 既有主题用 `1`。自定义首页和文档标题、问答宽度、紧凑页脚使用 `2` |
 | `id` | 是 | 外观标识：小写字母开头，小写字母、数字、连字符，3–40 个字符。市场里同一个 id 只属于第一个发布者；内置外观的 id 保留 |
 | `version` | 是 | `主.次.修订`，如 `1.2.0`。同一 id 的每次发布版本号都要不同 |
 | `name` | 是 | 按语言写的名称（键为语言标签，如 `zh`、`zh-Hant`、`en`），每项 1–60 个字符。界面按当前语言、主语言、`en`、`zh` 的顺序取 |
@@ -67,9 +67,32 @@ assets/           可选，图片（png jpg webp gif avif）与字体（woff2 wo
 | `layout.header` | 否 | 页头：`sticky`（默认，滚动时固定在顶部）或 `static` |
 | `fonts` | 否 | 最多 8 个网页字体：`family` 字体名，`src` 指向 `assets/` 下的 woff2/woff，`weight` 如 `400` 或可变字体的 `100 900`，`style` 为 `normal`/`italic`。声明后可以在 `typography` 里用这个字体名 |
 | `stylesheet` | 否 | 只能是 `"theme.css"`。包里有 theme.css 时必须声明 |
+| `home` | 否 | 版本 2 的首页布局和区块，见下一节 |
 | `preview` | 否 | `preview.png`、`preview.jpg` 或 `preview.webp`。没有预览图时后台用配色画一张示意图 |
 
 theme.json 不接受未列出的字段。字体名列表只能用字母、数字、空格、引号（成对）、逗号、点、下划线、连字符。
+
+### 版本 2 的页面布局
+
+`layout` 可加 `articleTitle`（`plain` 或 `framed`）、`askWidth`（`normal` 或 `wide`）、`footer`（`full` 或 `compact`）。
+
+```json
+{
+  "layout": "split",
+  "image": "assets/cover.webp",
+  "imageAlt": { "zh": "首页封面", "en": "Homepage cover" },
+  "sections": [
+    { "kind": "hero", "title": { "zh": "站点导览" } },
+    { "kind": "documents", "title": { "zh": "从这里开始" }, "limit": 6 },
+    { "kind": "text", "text": { "zh": "站点介绍。" } },
+    { "kind": "links", "links": [{ "title": { "zh": "阅读文档" }, "href": "$docs" }] }
+  ]
+}
+```
+
+上面的对象写在清单的 `home` 下。版式可用 `centered`、`split` 或 `editorial`，`image` 可省略。数组顺序决定首页结构，须有一个 `hero`，最多 12 个区块。主视觉使用站点的标题、副标题、背景和已配置的入口。文档区块显示当前语言的已发布文档，可设 1–12 篇。文本与链接的标题和描述按当前语言取值。链接可以用站内绝对路径、HTTPS 或动态入口 `$docs`、`$ask`。动态入口按站点当前的文档和问答可用性展示。
+
+主题声明 `home` 后，站点在默认入口模式下显示主题首页。站长可在「站点设置 → 首页」选择始终显示首页、直接进入文档，或覆盖主题版式。
 
 ## 3 配色
 
@@ -106,7 +129,8 @@ theme.css 用来补充配色和版式开关做不到的细节，在站点默认�
 | `.nw-site-header`、`.nw-brand`、`.nw-site-footer`、`.nw-footer-brand` | 页头、站标、页脚 |
 | `.nw-reading-layout`、`.nw-sidebar`、`.nw-tree`、`#nw-toc`、`.nw-toc-link` | 文档页三栏、文档树、本页目录 |
 | `.nw-document`、`.nw-document-title`、`.nw-prose`、`.nw-adjacent` | 正文区、标题、正文排版、上一篇/下一篇 |
-| `.nw-welcome-*`、`.nw-qa-*` | 首页欢迎区、问答界面 |
+| `.nw-welcome-*`、`.nw-qa-*` | 原有首页欢迎区、问答界面 |
+| `.nw-home`、`.nw-home-hero`、`.nw-home-card`、`[data-nw-home-section]` | 版本 2 首页的整体、主视觉、链接卡与区块 |
 | `[data-theme="light"\|"dark"]` | 当前明暗 |
 
 外观不能隐藏或改写“举报此站点”、来源链接等平台必需元素；市场审核会检查。
@@ -121,12 +145,9 @@ theme.css 用来补充配色和版式开关做不到的细节，在站点默认�
 
 站点的外观选择（摘要、访客默认明暗）存在 site-config，切换后公开页缓存随即清掉。
 
-## 6 来源与市场
+## 6 主题创作、安装与收录
 
-- **内置外观**：classic（默认）、paper、forest、ocean、midnight，随程序发布，不能删除。后台可以导出任一外观的 zip，作为自己做外观的起点。
-- **上传**：站点管理员可以直接上传外观包，只装在本站，不需要审核（多用户版和单站点版相同）。
-- **外观市场**（多用户平台提供）：登录用户把外观包提交到市场，平台管理员审核通过后所有人可见；站点从市场安装时把包复制到本站，市场后来下架不影响已装的站点。市场的公开接口：
-  - `GET /v1/theme-market`：已上架外观列表（每个 id 取最新通过的版本）。
-  - `GET /v1/theme-market/{themeId}/{version}/package`：下载外观包。
-  - `GET /v1/theme-market/{themeId}/{version}/preview`：预览图。
-- **单站点版**在外观页填一个市场地址（多用户平台的地址），由站点服务端去拉列表和外观包，再按同样的规则校验安装。
+- 内置主题随程序发布，后台可导出并用作创作起点。
+- 本地主题通过后台「外观」上传 zip，预览后启用。创作样例见 [手记](../theme-market/example/README.md)。
+- 社区主题在作者独立的 GitHub 仓库发布 zip，市场通过 PR 登记仓库、版本和主题内容摘要。静态构建核验发布包并生成可部署的目录。配置及收录流程见 [市场仓库模板](../theme-market/registry/README.md)。
+- 「外观市场」支持填写静态目录的 `market.json`，也支持既有 `/v1/theme-market` 接口的市场地址。安装后，主题包由站点本地保存。

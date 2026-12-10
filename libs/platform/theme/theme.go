@@ -1,6 +1,6 @@
 // Package theme 定义站点外观包的标准结构（docs/theme-standard.md）：theme.json 加可选的 theme.css、预览图和 assets/。
 // 这里负责解析与校验压缩包、计算内容摘要、把配色/字体/版式渲染成公开站 <head> 里的样式，并内置几套外观。
-// 单站点版与多用户版共用这一份；外观只能换样式，不能带脚本或模板。
+// 单站点版与多用户版共用这一份；外观可声明页面区块、版式和样式。
 package theme
 
 import (
@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	SchemaVersion   = 1
+	SchemaVersion   = 2
 	MaxPackageBytes = 2 << 20   // 压缩包本身
 	MaxTotalBytes   = 4 << 20   // 解压后合计
 	MaxFileBytes    = 512 << 10 // 单个文件
@@ -47,6 +47,7 @@ type Manifest struct {
 	Typography    Typography         `json:"typography,omitzero"`
 	Shape         Shape              `json:"shape,omitzero"`
 	Layout        Layout             `json:"layout,omitzero"`
+	Home          *Home              `json:"home,omitempty"`
 	Fonts         []Font             `json:"fonts,omitempty"`
 	Stylesheet    string             `json:"stylesheet,omitempty"`
 	Preview       string             `json:"preview,omitempty"`
@@ -72,6 +73,9 @@ type Layout struct {
 	Sidebar      string `json:"sidebar,omitempty"`      // left | right
 	TOC          string `json:"toc,omitempty"`          // right | hidden
 	Header       string `json:"header,omitempty"`       // sticky | static
+	ArticleTitle string `json:"articleTitle,omitempty"` // plain | framed
+	AskWidth     string `json:"askWidth,omitempty"`     // normal | wide
+	Footer       string `json:"footer,omitempty"`       // full | compact
 }
 
 type Font struct {
@@ -207,6 +211,9 @@ func FromFiles(files map[string][]byte) (*Package, error) {
 	if err := decoder.Decode(&manifest); err != nil {
 		return nil, invalid("theme.json 无法解析或有未知字段（%s）", jsonProblem(err))
 	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return nil, invalid("theme.json 应包含一个清单对象")
+	}
 	if err := checkManifest(manifest, files); err != nil {
 		return nil, err
 	}
@@ -271,8 +278,8 @@ func magicMatches(ext string, data []byte) bool {
 }
 
 func checkManifest(m Manifest, files map[string][]byte) error {
-	if m.SchemaVersion != SchemaVersion {
-		return invalid("schemaVersion 必须是 %d", SchemaVersion)
+	if m.SchemaVersion != 1 && m.SchemaVersion != SchemaVersion {
+		return invalid("schemaVersion 必须是 1 或 %d", SchemaVersion)
 	}
 	if !idPattern.MatchString(m.ID) {
 		return invalid("id 只能用小写字母、数字和连字符，3–40 个字符，以字母开头")
@@ -334,8 +341,18 @@ func checkManifest(m Manifest, files map[string][]byte) error {
 		return invalid("shape.radius 只能是 none、small、medium、large")
 	}
 	l := m.Layout
-	if !oneOf(l.ContentWidth, "", "narrow", "normal", "wide") || !oneOf(l.Sidebar, "", "left", "right") || !oneOf(l.TOC, "", "right", "hidden") || !oneOf(l.Header, "", "sticky", "static") {
-		return invalid("layout 的取值不合法（contentWidth: narrow|normal|wide，sidebar: left|right，toc: right|hidden，header: sticky|static）")
+	if !oneOf(l.ContentWidth, "", "narrow", "normal", "wide") || !oneOf(l.Sidebar, "", "left", "right") || !oneOf(l.TOC, "", "right", "hidden") ||
+		!oneOf(l.Header, "", "sticky", "static") || !oneOf(l.ArticleTitle, "", "plain", "framed") ||
+		!oneOf(l.AskWidth, "", "normal", "wide") || !oneOf(l.Footer, "", "full", "compact") {
+		return invalid("layout 取值不合法")
+	}
+	if m.SchemaVersion == 1 && (m.Home != nil || l.ArticleTitle != "" || l.AskWidth != "" || l.Footer != "") {
+		return invalid("首页区块和扩展版式需要 schemaVersion 2")
+	}
+	if m.Home != nil {
+		if err := checkHome(*m.Home, files); err != nil {
+			return err
+		}
 	}
 	if len(m.Fonts) > 8 {
 		return invalid("fonts 最多 8 项")

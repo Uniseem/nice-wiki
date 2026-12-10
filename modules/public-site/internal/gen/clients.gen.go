@@ -565,6 +565,22 @@ func (c *SiteConfigClient) ReadPublicAppearance(ctx context.Context) (json.RawMe
 	return c.do(ctx, http.MethodGet, "/v1/appearance/public", nil, "")
 }
 
+// ReadPublicHome GET /v1/home/public（site-config:readPublicHome）。
+// queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
+func (c *SiteConfigClient) ReadPublicHome(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
+	requestPath := "/v1/home/public"
+	query := url.Values{}
+	for _, values := range queries {
+		for key, entries := range values {
+			query[key] = append(query[key], entries...)
+		}
+	}
+	if encoded := query.Encode(); encoded != "" {
+		requestPath += "?" + encoded
+	}
+	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+}
+
 // ReadRuntimeState GET /v1/runtime-state（site-config:readRuntimeState）。
 func (c *SiteConfigClient) ReadRuntimeState(ctx context.Context) (json.RawMessage, error) {
 	return c.do(ctx, http.MethodGet, "/v1/runtime-state", nil, "")

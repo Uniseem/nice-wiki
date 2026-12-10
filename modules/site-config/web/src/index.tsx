@@ -13,10 +13,13 @@ import { useState, type ReactNode } from 'react';
 type Target = { kind: 'external'; url: string } | { kind: 'document'; documentId: string; blockId: null } | { kind: 'qa' };
 type HeaderLink = { text: string; url: string; icon?: 'github' | 'external'; newTab?: boolean };
 
+type HomeMode = "auto" | "landing" | "document";
+type HomeLayout = "centered" | "split" | "editorial";
+
 type Config = {
   name: string; logo: AssetRef | null; favicon: AssetRef | null; themeColor: string; defaultShareImage: AssetRef | null;
   publicBaseURL: string; baseLanguage: string; titleTemplate: string; description: string; indexingEnabled: boolean;
-  home: { headerLinks?: HeaderLink[]; mainTitle: string; subtitle: string; backgroundText: string; background: { kind: string; color?: string }; overlayPercent: number; textColor: string; buttons: { buttonId: string; text: string; style: 'primary' | 'secondary'; target: Target }[]; revision: number };
+  home: { pageMode?: HomeMode; pageLayout?: HomeLayout; headerLinks?: HeaderLink[]; mainTitle: string; subtitle: string; backgroundText: string; background: { kind: string; color?: string }; overlayPercent: number; textColor: string; buttons: { buttonId: string; text: string; style: 'primary' | 'secondary'; target: Target }[]; revision: number };
   footer: { copyright: string; links: { linkId: string; text: string; target: Target }[]; icpNumber: string | null; icpLink: string | null; sourceCodeURL: string };
   banner: { announcementId: string; revisionId: string; bodyHash: string; enabled: boolean; startsAt?: string | null; endsAt?: string | null } | null;
   resourceLimits: unknown; securityPolicy: unknown; revision: number;
@@ -206,6 +209,7 @@ function MenuTab({ config, onSaved }: TabProps) {
 
 function HomeTab({ config, onSaved }: TabProps) {
   const fromConfig = (config: Config) => ({
+    pageMode: config.home.pageMode ?? ('auto' as const), pageLayout: config.home.pageLayout ?? ('theme' as const),
     mainTitle: config.home.mainTitle, subtitle: config.home.subtitle, backgroundText: config.home.backgroundText,
     mode: config.home.background?.kind === 'color' ? 'color' as const : 'theme' as const,
     color: config.home.background?.color ?? '#e6e6e6', overlayPercent: config.home.overlayPercent, textColor: config.home.textColor as 'light' | 'dark',
@@ -217,7 +221,8 @@ function HomeTab({ config, onSaved }: TabProps) {
   const themed = form.mode === 'theme';
   const save = () => run(async () => {
     const result = await api<{ config: Config }>('/v1/home', { method: 'PUT', body: {
-      home: { ...config.home, mainTitle: form.mainTitle, subtitle: form.subtitle, backgroundText: form.backgroundText,
+      home: { ...config.home, pageMode: form.pageMode, pageLayout: form.pageLayout === 'theme' ? undefined : form.pageLayout,
+        mainTitle: form.mainTitle, subtitle: form.subtitle, backgroundText: form.backgroundText,
         overlayPercent: form.overlayPercent, textColor: form.textColor,
         background: themed ? { kind: 'theme' } : { kind: 'color', color: form.color } },
       expectedRevision: config.revision, expectedHomeRevision: config.home.revision,
@@ -229,12 +234,27 @@ function HomeTab({ config, onSaved }: TabProps) {
   return (
     <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
       <fieldset disabled={busy} className="grid min-w-0 gap-6 xl:grid-cols-5">
-        <div className="flex flex-col gap-6 xl:col-span-3">
-          <Panel title={t('首页主视觉')} description={t('首页固定一屏，问答在框内滚动，入口指向第一篇已发布文档。')}>
+        <VStack gap={6} className="xl:col-span-3">
+          <Panel title={t('首页')}>
+            <FormGrid>
+              <SelectInput<HomeMode> label={t('默认入口')} value={form.pageMode} options={[
+                { value: 'auto', label: t('自动') },
+                { value: 'landing', label: t('显示首页') },
+                { value: 'document', label: t('直接阅读文档') },
+              ]} onChange={(pageMode) => setForm({ ...form, pageMode })} />
+              <SelectInput<HomeLayout | 'theme'> label={t('首页版式')} value={form.pageLayout} isDisabled={form.pageMode === 'document'} options={[
+                { value: 'theme', label: t('跟随主题') },
+                { value: 'centered', label: t('居中') },
+                { value: 'split', label: t('两栏') },
+                { value: 'editorial', label: t('杂志式') },
+              ]} onChange={(pageLayout) => setForm({ ...form, pageLayout })} />
+            </FormGrid>
+          </Panel>
+          <Panel title={t('首页主视觉')}>
             <TextInput isRequired label={t('主标题')} maxLength={160} value={form.mainTitle} onChange={(mainTitle) => setForm({ ...form, mainTitle })} />
             <TextInput label={t('副标题')} maxLength={1000} value={form.subtitle} onChange={(subtitle) => setForm({ ...form, subtitle })} />
             <TextInput description={t('显示在主标题上方的小标签，可以留空。')} label={t('背景文字')} maxLength={200} value={form.backgroundText} onChange={(backgroundText) => setForm({ ...form, backgroundText })} />
-            <RadioInput description={themed ? t('自绘 SVG 山雾背景，随浅色和深色模式切换。') : undefined} label={t('背景')} options={[{ value: 'theme', label: t('跟随主题') }, { value: 'color', label: t('纯色') }]} value={form.mode} onChange={(mode) => setForm({ ...form, mode, textColor: mode === 'color' && themed ? 'dark' : form.textColor })} />
+            <RadioInput label={t('背景')} options={[{ value: 'theme', label: t('跟随主题') }, { value: 'color', label: t('纯色') }]} value={form.mode} onChange={(mode) => setForm({ ...form, mode, textColor: mode === 'color' && themed ? 'dark' : form.textColor })} />
             {!themed && <>
               <FormGrid>
                 <ColorInput isRequired label={t('背景颜色')} value={form.color} onChange={(color) => setForm({ ...form, color })} />
@@ -244,19 +264,20 @@ function HomeTab({ config, onSaved }: TabProps) {
             </>}
           </Panel>
           <FormSaveBar busy={busy} dirty={dirty} />
-        </div>
-        <div className="xl:col-span-2">
+        </VStack>
+        <VStack className="xl:col-span-2">
           <Panel title={t('预览')}>
-            <div className="flex min-h-80 flex-col items-center justify-center rounded-2xl bg-background px-5 py-10 text-center">
-              <div className="mb-8 flex w-full justify-end gap-4 text-xs text-muted">{(config.home.headerLinks ?? []).map((link, index) => <span key={index}>{link.text}</span>)}</div>
-              <p className="text-xs text-muted">{form.backgroundText}</p>
-              <p className="mt-3 font-semibold text-foreground" style={{ fontSize: '1.75rem' }}>{form.mainTitle}</p>
-              <p className="mt-2 text-sm text-muted">{form.subtitle}</p>
-              <div className="my-6 w-full rounded-2xl border border-border bg-field px-4 py-6 text-start text-sm text-muted">{t('AI 问答')}</div>
-              <span className="rounded-xl bg-accent px-5 py-2.5 text-sm text-accent-foreground">{t('进入 wiki')}</span>
-            </div>
+            {form.pageMode === 'document' ? <Text color="secondary">{t('直接阅读文档')}</Text> : (
+              <VStack gap={3} align={form.pageLayout === 'split' || form.pageLayout === 'editorial' ? 'start' : 'center'} padding={6}
+                className="min-h-56 justify-center rounded-2xl border border-border bg-background">
+                {form.backgroundText && <Text type="supporting" color="secondary">{form.backgroundText}</Text>}
+                <Text type="supporting">{form.mainTitle}</Text>
+                {form.subtitle && <Text color="secondary">{form.subtitle}</Text>}
+                <Button label={t('进入 wiki')} variant="secondary" size="sm" isDisabled />
+              </VStack>
+            )}
           </Panel>
-        </div>
+        </VStack>
       </fieldset>
     </Form>
   );

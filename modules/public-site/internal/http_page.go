@@ -118,12 +118,8 @@ type homePage struct {
 	WelcomeStyle    template.CSS
 }
 
-// HandleHome 在公开问答可用时渲染双入口，否则直接打开第一篇已发布文档。
+// HandleHome 按站点入口偏好与主题版式呈现首页或首篇文档。
 func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHomeInput) (HandleHomeResult, error) {
-	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return HandleHomeResult{}, err
-	}
 	navigation, err := BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000})
 	if err != nil {
 		return HandleHomeResult{}, err
@@ -132,45 +128,39 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	if err != nil {
 		return HandleHomeResult{}, err
 	}
-	aiEnabled := qaAvailable(ctx, op)
-	if !aiEnabled && len(nodes) > 0 {
-		return HandleHomeResult{Status: http.StatusFound, Location: nodes[0].CanonicalPath}, nil
-	}
-	raw, err := directory.SiteConfig.ReadSiteConfig(ctx)
-	if err != nil {
-		return HandleHomeResult{}, err
-	}
-	var config struct {
-		Config struct {
-			Name string `json:"name"`
-		} `json:"config"`
-	}
-	if json.Unmarshal(raw, &config) != nil {
+	if _, ok := readSiteConfigCached(ctx); !ok {
 		return HandleHomeResult{}, dependency("站点首页配置不可读")
 	}
 	meta := loadSiteMeta(ctx)
+	aiEnabled := qaAvailable(ctx, op)
+	landing := meta.Home.PageMode == "landing" || meta.Home.PageLayout != "" || meta.Theme.Home != nil
+	if len(nodes) > 0 && (meta.Home.PageMode == "document" || (!landing && !aiEnabled)) {
+		return HandleHomeResult{Status: http.StatusFound, Location: nodes[0].CanonicalPath}, nil
+	}
 	homeBase, _ := siteForSEO(ctx)
-	head := "<title>" + html.EscapeString(config.Config.Name) + "</title>"
+	head := "<title>" + html.EscapeString(meta.Name) + "</title>"
 	if indexing, policyErr := readIndexingPolicy(ctx); policyErr == nil && !indexing {
 		head += "<meta name=\"robots\" content=\"noindex,nofollow\">"
 	}
 	if meta.Description != "" {
 		head += "<meta name=\"description\" content=\"" + html.EscapeString(meta.Description) + "\">"
 	}
-	head += strings.Replace(meta.headTags(config.Config.Name, meta.Description, "", homeBase), "og:type\" content=\"article\"", "og:type\" content=\"website\"", 1)
+	head += strings.Replace(meta.headTags(meta.Name, meta.Description, "", homeBase), "og:type\" content=\"article\"", "og:type\" content=\"website\"", 1)
 	footerHTML, sourceURL := loadFooter(ctx, op)
 	input := ComposeHTMLInput{
 		Metadata: head, Locale: in.Locale, Announcement: loadAnnouncement(ctx, op), Languages: languageLinks(ctx, "/"+in.Locale+"/", in.Locale),
 		SiteName: meta.Name, HeaderLinks: meta.Home.HeaderLinks, LogoURL: meta.Logo.url(), ThemeColor: meta.ThemeColor, Theme: meta.Theme, Footer: footerHTML, SourceCodeURL: sourceURL,
 		UIStrings: loadUIStrings(ctx, in.Locale), AIEnabled: aiEnabled,
 	}
-	if !aiEnabled {
+	if aiEnabled {
+		input.AskURL = "/" + in.Locale + "/ask"
+	}
+	if !landing && !aiEnabled && meta.Home.PageMode != "document" {
 		input.Title = uiText(in.Locale, input.UIStrings, "文档")
 		input.SafeHTML = "<p>" + html.EscapeString(uiText(in.Locale, input.UIStrings, "还没有已发布文档。")) + "</p>"
 		page, err := ComposeHTML(ctx, op, input)
 		return HandleHomeResult{Status: http.StatusOK, HTML: page.HTML}, err
 	}
-	input.AskURL = "/" + in.Locale + "/ask"
 	page := homePage{shell: newShell(input, "home")}
 	page.WelcomeTitle = strings.TrimSpace(meta.Home.MainTitle)
 	if page.WelcomeTitle == "" {
@@ -191,6 +181,10 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	}
 	if len(nodes) > 0 {
 		page.WikiURL = nodes[0].CanonicalPath
+	}
+	if landing || meta.Home.PageMode == "document" {
+		rendered, err := render("landing", buildLanding(ctx, page, meta, nodes))
+		return HandleHomeResult{Status: http.StatusOK, HTML: rendered}, err
 	}
 	rendered, err := render("home", page)
 	if err != nil {

@@ -48,16 +48,20 @@ func truncate(value string, limit int) string {
 
 // Look 是渲染公开站时挂在 <html> 上的版式开关（未设置的取默认值）。
 type Look struct {
-	ID      string
-	Sidebar string // left | right
-	TOC     string // right | hidden
-	Header  string // sticky | static
-	Schemes string // "light dark"、"light" 或 "dark"
+	ID           string
+	Sidebar      string // left | right
+	TOC          string // right | hidden
+	Header       string // sticky | static
+	Schemes      string // "light dark"、"light" 或 "dark"
+	ArticleTitle string
+	AskWidth     string
+	Footer       string
 }
 
 func (p *Package) Look() Look {
 	l := p.Manifest.Layout
-	return Look{ID: p.Manifest.ID, Sidebar: or(l.Sidebar, "left"), TOC: or(l.TOC, "right"), Header: or(l.Header, "sticky"), Schemes: strings.Join(p.Manifest.ColorSchemes, " ")}
+	return Look{ID: p.Manifest.ID, Sidebar: or(l.Sidebar, "left"), TOC: or(l.TOC, "right"), Header: or(l.Header, "sticky"), Schemes: strings.Join(p.Manifest.ColorSchemes, " "),
+		ArticleTitle: or(l.ArticleTitle, "plain"), AskWidth: or(l.AskWidth, "normal"), Footer: or(l.Footer, "full")}
 }
 
 func or(value, fallback string) string {

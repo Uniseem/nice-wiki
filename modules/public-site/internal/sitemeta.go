@@ -64,13 +64,16 @@ type siteMeta struct {
 }
 
 type homeSettings struct {
-	HeaderLinks             []headerLink `json:"headerLinks"`
-	MainTitle               string       `json:"mainTitle"`
-	Subtitle                string       `json:"subtitle"`
-	BackgroundText          string       `json:"backgroundText"`
-	TranslateBackgroundText bool         `json:"translateBackgroundText"`
-	TextColor               string       `json:"textColor"`
-	OverlayPercent          int          `json:"overlayPercent"`
+	PageMode                string            `json:"pageMode"`
+	PageLayout              string            `json:"pageLayout"`
+	Buttons                 []json.RawMessage `json:"buttons"`
+	HeaderLinks             []headerLink      `json:"headerLinks"`
+	MainTitle               string            `json:"mainTitle"`
+	Subtitle                string            `json:"subtitle"`
+	BackgroundText          string            `json:"backgroundText"`
+	TranslateBackgroundText bool              `json:"translateBackgroundText"`
+	TextColor               string            `json:"textColor"`
+	OverlayPercent          int               `json:"overlayPercent"`
 	Background              struct {
 		Kind  string `json:"kind"`
 		Color string `json:"color"`

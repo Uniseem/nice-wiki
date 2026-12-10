@@ -325,8 +325,8 @@
   }
 }
 
-html:has(body[data-page="home"]) { overflow: hidden; }
-body[data-page="home"] { height: 100dvh; min-height: 0; overflow: hidden; }
+html:has(body[data-page="home"] > .nw-welcome) { overflow: hidden; }
+body[data-page="home"]:has(> .nw-welcome) { height: 100dvh; min-height: 0; overflow: hidden; }
 body[data-page="home"] > header,
 body[data-page="home"] > [data-announcement] { flex-shrink: 0; }
 body[data-page="home"] .nw-site-header { border-color: transparent; }
@@ -567,4 +567,35 @@ body[data-page="doc"] .nw-document { animation: nw-enter .45s cubic-bezier(.2,.8
   .nw-welcome-name, .nw-welcome-choices, .nw-agent-main, body[data-page="doc"] .nw-document, .nw-qa-loading, .nw-qa-trace-label, .nw-qa-trace-item, .nw-qa-trace-node::after, .nw-qa-question, .nw-qa-empty > * { animation: none !important; }
   .nw-matrix i { animation: none; opacity: .45; }
   .nw-welcome-choice, .nw-welcome-arrow, .nw-qa-tool-collapse, .nw-qa-trace-chevron { transition: none; }
+}
+
+.nw-home { flex: 1; color: var(--nw-welcome-foreground, var(--foreground)); }
+.nw-home-hero, .nw-home-section { width: min(100%, 76rem); margin-inline: auto; padding-inline: clamp(1.25rem, 5vw, 3.5rem); }
+.nw-home-hero { display: grid; align-items: center; gap: clamp(1.5rem, 5vw, 4rem); padding-block: clamp(4rem, 10vw, 8rem); }
+.nw-home-hero-copy { display: grid; gap: 1rem; }
+.nw-home-kicker { font-size: .875rem; font-weight: 600; letter-spacing: .08em; }
+.nw-home-hero h1 { font: 650 clamp(2.6rem, 7vw, 5.8rem)/1.07 var(--font-sans); letter-spacing: -.045em; overflow-wrap: anywhere; text-wrap: balance; }
+.nw-home-summary { max-width: 42rem; font-size: clamp(1rem, 2.2vw, 1.3rem); color: var(--nw-welcome-foreground, var(--muted)); text-wrap: pretty; }
+.nw-home-aside { display: grid; align-content: center; padding: clamp(1rem, 4vw, 2rem); border: 1px solid var(--border); border-radius: var(--nw-radius-card, 1rem); background: var(--surface); }
+.nw-home-aside .nw-home-actions { margin: 0; }
+.nw-home-image { width: 100%; max-height: 31rem; object-fit: cover; border-radius: var(--nw-radius-card, 1rem); }
+.nw-home-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block-start: .75rem; }
+.nw-home[data-nw-home-layout="centered"] .nw-home-hero { text-align: center; justify-items: center; }
+.nw-home[data-nw-home-layout="centered"] :is(.nw-home-hero-copy, .nw-home-actions) { justify-items: center; justify-content: center; }
+.nw-home[data-nw-home-layout="editorial"] .nw-home-hero { border-block-end: 1px solid var(--border); align-items: end; }
+.nw-home[data-nw-home-layout="editorial"] .nw-home-section { padding-block: clamp(2.5rem, 6vw, 5rem); }
+.nw-home-section { padding-block: clamp(1.75rem, 5vw, 3rem); }
+.nw-home-section:last-child { margin-block-end: 2rem; }
+.nw-home-section h2 { margin-block-end: .75rem; font-size: clamp(1.4rem, 3vw, 2rem); font-weight: 650; }
+.nw-home-section-text { max-width: 48rem; color: var(--nw-welcome-foreground, var(--muted)); line-height: 1.65; }
+.nw-home-links-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 1rem; margin-block-start: 1.25rem; }
+.nw-home-card { display: grid; align-content: start; gap: .5rem; height: 100%; padding: 1.2rem; border: 1px solid var(--border); border-radius: var(--nw-radius-card, 1rem); color: var(--foreground); background: var(--surface); }
+.nw-home-card:hover { border-color: var(--accent); }
+.nw-home-card span { color: var(--muted); }
+[data-nw-article-title="framed"] .nw-document-title { padding: 1.25rem 1.5rem; border: 1px solid var(--border); border-radius: var(--nw-radius-card, 1rem); background: var(--surface); }
+[data-nw-ask-width="wide"] body[data-page="ask"] .nw-qa-page { --nw-qa-width: 80rem; }
+[data-nw-footer="compact"] .nw-footer-inner { display: none; }
+@media (min-width: 48rem) {
+  .nw-home[data-nw-home-layout="split"] .nw-home-hero:has(.nw-home-image, .nw-home-aside) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .nw-home[data-nw-home-layout="editorial"] .nw-home-hero:has(.nw-home-image) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 }

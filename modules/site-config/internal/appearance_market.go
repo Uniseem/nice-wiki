@@ -16,8 +16,7 @@ import (
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
-// 外观市场由多用户平台提供（docs/theme-standard.md 第 6 节）。单站点版只存市场地址，由本服务去拉列表、预览图和外观包，
-// 外观包装进本站前照上传一样完整校验；浏览器不直接访问市场（后台的内容安全策略也不允许）。
+// 外观市场可以使用独立静态目录或已有市场接口。服务端统一获取索引、预览和安装包。
 
 var marketClient = &http.Client{Timeout: 20 * time.Second}
 
@@ -39,7 +38,7 @@ func ReadThemeMarket(ctx context.Context, op platform.OperationContext, _ struct
 		return result, nil
 	}
 	// 市场拉不到时照常返回地址并说明原因，后台可以改地址。
-	raw, _, err := fetchMarket(ctx, market+"/v1/theme-market", 2<<20)
+	raw, _, err := fetchMarket(ctx, marketIndexURL(market), 2<<20)
 	var failure *platform.Error
 	if errors.As(err, &failure) {
 		result.Problem = &failure.Message
@@ -59,7 +58,7 @@ func ReadThemeMarket(ctx context.Context, op platform.OperationContext, _ struct
 	return result, nil
 }
 
-// UpdateThemeMarket 保存市场地址（多用户平台的地址，如 https://wiki.example.com）；空字符串表示不用市场。
+// UpdateThemeMarket 保存静态索引或已有市场的地址。
 func UpdateThemeMarket(ctx context.Context, op platform.OperationContext, input gen.UpdateThemeMarketInput) (gen.UpdateThemeMarketResult, error) {
 	if err := authorizeConfigWrite(op); err != nil {
 		return gen.UpdateThemeMarketResult{}, err
@@ -95,13 +94,16 @@ func ReadMarketThemePreview(ctx context.Context, op platform.OperationContext, t
 	if err != nil {
 		return nil, "", err
 	}
-	raw, header, err := fetchMarket(ctx, marketVersionURL(market, themeID, version)+"/preview", theme.MaxFileBytes)
+	raw, header, err := fetchMarket(ctx, marketVersionURL(market, themeID, version, "preview"), theme.MaxFileBytes)
 	if err != nil {
 		return nil, "", err
 	}
 	contentType := header.Get("Content-Type")
+	if strings.HasSuffix(market, "/market.json") {
+		contentType = http.DetectContentType(raw)
+	}
 	if contentType != "image/png" && contentType != "image/jpeg" && contentType != "image/webp" {
-		contentType = "application/octet-stream"
+		return nil, "", platform.NewError(platform.CodeValidation, false, "市场预览应为 PNG、JPEG 或 WebP 图片")
 	}
 	return raw, contentType, nil
 }
@@ -115,7 +117,7 @@ func InstallMarketTheme(ctx context.Context, op platform.OperationContext, input
 	if err != nil {
 		return gen.InstallThemeResult{}, err
 	}
-	raw, _, err := fetchMarket(ctx, marketVersionURL(market, input.ThemeId, input.Version)+"/package", theme.MaxPackageBytes)
+	raw, _, err := fetchMarket(ctx, marketVersionURL(market, input.ThemeId, input.Version, "package"), theme.MaxPackageBytes)
 	if err != nil {
 		return gen.InstallThemeResult{}, err
 	}
@@ -144,8 +146,22 @@ func configuredMarket(ctx context.Context) (string, error) {
 	return market, nil
 }
 
-func marketVersionURL(market, themeID, version string) string {
-	return market + "/v1/theme-market/" + url.PathEscape(themeID) + "/" + url.PathEscape(version)
+func marketIndexURL(market string) string {
+	if strings.HasSuffix(market, "/market.json") {
+		return market
+	}
+	return market + "/v1/theme-market"
+}
+
+func marketVersionURL(market, themeID, version, file string) string {
+	path := url.PathEscape(themeID) + "/" + url.PathEscape(version)
+	if base, static := strings.CutSuffix(market, "/market.json"); static {
+		if file == "preview" {
+			return base + "/previews/" + path
+		}
+		return base + "/packages/" + path + ".zip"
+	}
+	return market + "/v1/theme-market/" + path + "/" + file
 }
 
 // fetchMarket 向市场发 GET，读不超过 limit 字节。

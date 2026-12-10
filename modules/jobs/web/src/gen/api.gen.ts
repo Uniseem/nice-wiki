@@ -1338,7 +1338,7 @@ export interface components {
             /** @description 新标签页打开；省略时外链另开标签、站内链接留在当前标签 */
             newTab?: boolean;
         };
-        /** @description 仅全屏一屏hero；下方无卡片/精选/其他内容 */
+        /** @description 首页入口、版式覆盖、主视觉与菜单设置 */
         HomeConfig: {
             /** @description 默认站点名，翻译 */
             mainTitle: string;
@@ -1348,7 +1348,7 @@ export interface components {
             backgroundText: string;
             /** @description 默认false，后台可开翻译 */
             translateBackgroundText: boolean;
-            /** @description 兼容早期首页按钮；现站点首页仅显示进入 wiki 入口 */
+            /** @description 首页自定义按钮，含版本化文档、问答和外部链接 */
             buttons: components["schemas"]["HeroButton"][];
             /** @description HeroBackground */
             background: components["schemas"]["HeroBackground"];
@@ -1363,6 +1363,16 @@ export interface components {
             revision: components["schemas"]["Revision"];
             /** @description 公开站菜单栏链接，按数组顺序展示；省略表示空列表 */
             headerLinks?: components["schemas"]["HomeHeaderLink"][];
+            /**
+             * @description 自动继承主题、始终显示首页、优先打开文档
+             * @enum {string}
+             */
+            pageMode?: "auto" | "landing" | "document";
+            /**
+             * @description 站点覆盖主题首页的版式
+             * @enum {string}
+             */
+            pageLayout?: "centered" | "split" | "editorial";
         };
         /** @description 页脚链接 */
         FooterLink: {

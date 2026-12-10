@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "theme.schema.json",
-  "title": "外观包清单 theme.json（schemaVersion 1）",
+  "title": "外观包清单 theme.json（schemaVersion 1 和 2）",
   "description": "说明见 docs/theme-standard.md；校验实现在 libs/platform/theme（另核对文件存在、成对引号与样式表限制）。",
   "type": "object",
   "additionalProperties": false,
@@ -16,7 +16,10 @@
   ],
   "properties": {
     "schemaVersion": {
-      "const": 1
+      "enum": [
+        1,
+        2
+      ]
     },
     "id": {
       "type": "string",
@@ -163,6 +166,27 @@
             "sticky",
             "static"
           ]
+        },
+        "articleTitle": {
+          "type": "string",
+          "enum": [
+            "plain",
+            "framed"
+          ]
+        },
+        "askWidth": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "wide"
+          ]
+        },
+        "footer": {
+          "type": "string",
+          "enum": [
+            "full",
+            "compact"
+          ]
         }
       }
     },
@@ -207,6 +231,9 @@
         "preview.jpg",
         "preview.webp"
       ]
+    },
+    "home": {
+      "$ref": "#/$defs/Home"
     }
   },
   "$defs": {
@@ -265,6 +292,264 @@
           "$ref": "#/$defs/Color"
         }
       }
+    },
+    "Home": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layout": {
+          "type": "string",
+          "enum": [
+            "centered",
+            "split",
+            "editorial"
+          ]
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^assets/[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "imageAlt": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 20,
+          "propertyNames": {
+            "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "sections": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/HomeSection"
+          },
+          "contains": {
+            "properties": {
+              "kind": {
+                "const": "hero"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        }
+      },
+      "required": [
+        "layout",
+        "sections"
+      ]
+    },
+    "HomeSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "hero",
+            "documents",
+            "links",
+            "text"
+          ]
+        },
+        "title": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 20,
+          "propertyNames": {
+            "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "text": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 20,
+          "propertyNames": {
+            "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        },
+        "links": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/HomeLink"
+          }
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "links"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "links"
+            ],
+            "properties": {
+              "links": {
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "links": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "text"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "text"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "documents"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "limit": {
+                "const": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "HomeLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 20,
+          "propertyNames": {
+            "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "text": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 20,
+          "propertyNames": {
+            "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        },
+        "href": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^(\\$docs$|\\$ask$|https://[^/ ]+|/($|[^/]))"
+        }
+      },
+      "required": [
+        "title",
+        "href"
+      ]
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "home"
+              ]
+            },
+            {
+              "required": [
+                "layout"
+              ],
+              "properties": {
+                "layout": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "articleTitle"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "askWidth"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "footer"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
 }

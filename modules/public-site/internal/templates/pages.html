@@ -2,7 +2,7 @@
      交互（页头操作、移动端目录、AI 问答）由 /_site/site.js 里的 React 岛接管。界面文字一律经 .T 本地化。 */}}
 
 {{define "head"}}<!doctype html>
-<html lang="{{.Locale}}" dir="{{.Dir}}" data-nw-theme="{{.Theme.Look.ID}}" data-nw-sidebar="{{.Theme.Look.Sidebar}}" data-nw-toc="{{.Theme.Look.TOC}}" data-nw-header="{{.Theme.Look.Header}}" data-nw-schemes="{{.Theme.Look.Schemes}}"{{with .Theme.Forced}} class="{{.}}" data-theme="{{.}}"{{end}}>
+<html lang="{{.Locale}}" dir="{{.Dir}}" data-nw-theme="{{.Theme.Look.ID}}" data-nw-sidebar="{{.Theme.Look.Sidebar}}" data-nw-toc="{{.Theme.Look.TOC}}" data-nw-header="{{.Theme.Look.Header}}" data-nw-schemes="{{.Theme.Look.Schemes}}" data-nw-article-title="{{.Theme.Look.ArticleTitle}}" data-nw-ask-width="{{.Theme.Look.AskWidth}}" data-nw-footer="{{.Theme.Look.Footer}}"{{with .Theme.Forced}} class="{{.}}" data-theme="{{.}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -42,7 +42,7 @@
 {{end}}
 
 {{define "foot"}}
-{{if and (ne .Kind "home") (ne .Kind "ask")}}<footer class="nw-site-footer mt-auto border-t border-separator">
+{{if or .HasFooter (and (ne .Kind "home") (ne .Kind "ask"))}}<footer class="nw-site-footer mt-auto border-t border-separator">
   <div class="nw-footer-inner mx-auto w-full">
     <a class="nw-footer-brand" href="{{.HomeURL}}">{{.SiteName}}</a>
     <nav class="flex flex-wrap gap-x-8 gap-y-3 text-sm text-muted" aria-label="{{.T "文档"}}">

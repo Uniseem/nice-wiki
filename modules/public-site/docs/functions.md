@@ -1008,8 +1008,8 @@ func HandleHome(ctx context.Context, op OperationContext, in HandleHomeInput) (H
 
 **步骤**
 
-1. 读取当前语言可见的公开目录，确定第一篇已发布文档入口；打开首页不调用模型
-2. 首页固定一屏，以当前语言的空心欢迎字为背景，中间偏上显示站点名称
+1. 先处理站点选择的入口模式，再应用主题首页及站长版式覆盖。旧主题沿用现有首页或直接阅读文档。
+2. 读取当前语言可见的公开目录，确定第一篇已发布文档入口；打开首页不调用模型
 3. 提供“拥抱未来 / 使用 Agent 阅读 wiki”和“坚守传统 / 自己阅读 wiki”两种入口，分别前往整页问答与文档，两种跳转均有切换动画并尊重减少动态效果设置
 4. 保留站点品牌、语言、主题与自定义页头链接；无脚本时入口仍可正常跳转，无公开文档时不生成无效阅读链接
 
@@ -1022,7 +1022,7 @@ func HandleHome(ctx context.Context, op OperationContext, in HandleHomeInput) (H
 - 授权：permission：anonymous；rule：anonymous
 - 并发：主题配置 revision 绑定 cacheKey
 - 幂等：GET 幂等
-- 依赖：`site-config:readConfigObject`、`media:buildDeliveryManifest`、`public-site.RenderHero`、`public-site.RenderAnnouncement`
+- 依赖：`site-config:readConfigObject`、`media:buildDeliveryManifest`、`public-site.RenderHero`、`public-site.RenderAnnouncement`、`site-config:readPublicHome`
 
 ## public-site.HandleNavigation
 

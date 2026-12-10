@@ -8,7 +8,7 @@ export type Manifest = {
   id: string; version: string; name: Record<string, string>; description?: Record<string, string>; author: string; license: string; homepage?: string;
   colorSchemes: ('light' | 'dark')[]; tokens?: { light?: Palette; dark?: Palette };
   typography?: { sans?: string; body?: string }; shape?: { radius?: string }; layout?: { contentWidth?: string; sidebar?: string; toc?: string; header?: string };
-  preview?: string;
+  preview?: string; home?: { layout: string };
 };
 
 export function localized(values: Record<string, string> | undefined): string {

@@ -103,7 +103,7 @@
     },
     "HomeConfig": {
       "type": "object",
-      "description": "仅全屏一屏hero；下方无卡片/精选/其他内容",
+      "description": "首页入口、版式覆盖、主视觉与菜单设置",
       "additionalProperties": false,
       "properties": {
         "mainTitle": {
@@ -130,7 +130,7 @@
         },
         "buttons": {
           "type": "array",
-          "description": "兼容早期首页按钮；现站点首页仅显示进入 wiki 入口",
+          "description": "首页自定义按钮，含版本化文档、问答和外部链接",
           "items": {
             "$ref": "#/$defs/HeroButton",
             "description": "HeroButton"
@@ -167,6 +167,24 @@
             "$ref": "#/$defs/HomeHeaderLink"
           },
           "maxItems": 6
+        },
+        "pageMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "landing",
+            "document"
+          ],
+          "description": "自动继承主题、始终显示首页、优先打开文档"
+        },
+        "pageLayout": {
+          "type": "string",
+          "enum": [
+            "centered",
+            "split",
+            "editorial"
+          ],
+          "description": "站点覆盖主题首页的版式"
         }
       },
       "required": [
@@ -3411,6 +3429,24 @@
             "$ref": "#/$defs/HomeHeaderLink"
           },
           "maxItems": 6
+        },
+        "pageMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "landing",
+            "document"
+          ],
+          "description": "自动继承主题、始终显示首页、优先打开文档"
+        },
+        "pageLayout": {
+          "type": "string",
+          "enum": [
+            "centered",
+            "split",
+            "editorial"
+          ],
+          "description": "站点覆盖主题首页的版式"
         }
       },
       "required": [

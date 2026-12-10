@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "id": "fieldnotes",
+  "version": "1.0.0",
+  "name": { "zh": "手记", "en": "Fieldnotes" },
+  "description": { "zh": "带杂志式首页和文档导览的暖色主题。", "en": "A warm theme with an editorial homepage and document index." },
+  "author": "nice-wiki",
+  "license": "MIT",
+  "colorSchemes": ["light", "dark"],
+  "tokens": {
+    "light": { "background": "#f4f0e6", "surface": "#fdfbf5", "foreground": "#272c25", "accent": "#315c45", "accentForeground": "#ffffff", "muted": "#556257", "border": "#d6dcd2" },
+    "dark": { "background": "#202821", "surface": "#2a362d", "foreground": "#f1f1e7", "accent": "#bcddc6", "accentForeground": "#202821", "muted": "#bccabf", "border": "#465a4d" }
+  },
+  "typography": { "body": "Georgia, serif", "bodySize": 18, "lineHeight": 1.75 },
+  "shape": { "radius": "small" },
+  "layout": { "contentWidth": "wide", "articleTitle": "framed", "askWidth": "wide", "footer": "compact" },
+  "home": {
+    "layout": "editorial",
+    "sections": [
+      { "kind": "hero", "title": { "zh": "站点导览", "en": "Guide to this site" } },
+      { "kind": "documents", "title": { "zh": "从这里开始", "en": "Start here" }, "limit": 6 },
+      {
+        "kind": "links",
+        "title": { "zh": "浏览方式", "en": "Ways to explore" },
+        "links": [
+          { "title": { "zh": "浏览文档", "en": "Browse documents" }, "href": "$docs" },
+          { "title": { "zh": "询问站点助手", "en": "Ask the site assistant" }, "href": "$ask" }
+        ]
+      }
+    ]
+  },
+  "stylesheet": "theme.css"
+}

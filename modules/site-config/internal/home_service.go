@@ -855,16 +855,18 @@ type PublicHeroButton struct {
 }
 
 type PublicHome struct {
-	MainTitle               string                  `json:"mainTitle"`
-	Subtitle                string                  `json:"subtitle"`
-	BackgroundText          string                  `json:"backgroundText"`
-	TranslateBackgroundText bool                    `json:"translateBackgroundText"`
-	Buttons                 []PublicHeroButton      `json:"buttons"`
-	HeaderLinks             *[]gen.HomeHeaderLink   `json:"headerLinks,omitempty"`
-	Background              gen.HeroBackground      `json:"background"`
-	OverlayPercent          int                     `json:"overlayPercent"`
-	TextColor               gen.HomeConfigTextColor `json:"textColor"`
-	Revision                int                     `json:"revision"`
+	MainTitle               string                    `json:"mainTitle"`
+	Subtitle                string                    `json:"subtitle"`
+	BackgroundText          string                    `json:"backgroundText"`
+	TranslateBackgroundText bool                      `json:"translateBackgroundText"`
+	Buttons                 []PublicHeroButton        `json:"buttons"`
+	HeaderLinks             *[]gen.HomeHeaderLink     `json:"headerLinks,omitempty"`
+	Background              gen.HeroBackground        `json:"background"`
+	OverlayPercent          int                       `json:"overlayPercent"`
+	TextColor               gen.HomeConfigTextColor   `json:"textColor"`
+	Revision                int                       `json:"revision"`
+	PageMode                *gen.HomeConfigPageMode   `json:"pageMode,omitempty"`
+	PageLayout              *gen.HomeConfigPageLayout `json:"pageLayout,omitempty"`
 }
 
 type PublicBranding struct {
@@ -961,7 +963,7 @@ func ReadPublicHome(ctx context.Context, op platform.OperationContext, input Rea
 	}
 	home := config.Home
 	public := PublicHome{MainTitle: home.MainTitle, Subtitle: home.Subtitle, BackgroundText: home.BackgroundText, TranslateBackgroundText: home.TranslateBackgroundText, Buttons: make([]PublicHeroButton, 0, len(home.Buttons)), Background: home.Background, OverlayPercent: home.OverlayPercent, TextColor: home.TextColor, Revision: home.Revision}
-	public.HeaderLinks = home.HeaderLinks
+	public.HeaderLinks, public.PageMode, public.PageLayout = home.HeaderLinks, home.PageMode, home.PageLayout
 	runtime := s.homeDependencies()
 	var qaAvailable bool
 	qaReason, qaRead := "dependency_unavailable", false

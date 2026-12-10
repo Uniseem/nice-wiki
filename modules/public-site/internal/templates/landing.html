@@ -1,0 +1,35 @@
+{{define "landing"}}{{template "head" .}}
+<main class="nw-home" id="nw-main" data-nw-home-layout="{{.Layout}}"{{with .WelcomeStyle}} style="{{.}}"{{end}}>
+  {{range .Sections}}
+    {{if eq .Kind "hero"}}
+    <section class="nw-home-hero" data-nw-home-section="hero" aria-labelledby="nw-home-title">
+      <div class="nw-home-hero-copy">
+        {{if .Title}}<p class="nw-home-kicker">{{.Title}}</p>{{else}}{{with $.WelcomeOutline}}<p class="nw-home-kicker">{{.}}</p>{{end}}{{end}}
+        <h1 id="nw-home-title">{{$.WelcomeTitle}}</h1>
+        {{with $.WelcomeSubtitle}}<p class="nw-home-summary">{{.}}</p>{{end}}
+        {{with .Text}}<p class="nw-home-summary">{{.}}</p>{{end}}
+        {{if or (ne $.Layout "split") $.Image}}{{template "landing-actions" $}}{{end}}
+      </div>
+      {{if $.Image}}<img class="nw-home-image" src="{{$.Image}}" alt="{{$.ImageAlt}}" decoding="async">
+      {{else if and (eq $.Layout "split") $.Actions}}<aside class="nw-home-aside">{{template "landing-actions" $}}</aside>{{end}}
+    </section>
+    {{else}}
+    <section class="nw-home-section" data-nw-home-section="{{.Kind}}">
+      {{with .Title}}<h2>{{.}}</h2>{{end}}
+      {{with .Text}}<p class="nw-home-section-text">{{.}}</p>{{end}}
+      {{if .Links}}<ul class="nw-home-links-grid">
+        {{range .Links}}<li><a class="nw-home-card" href="{{.Href}}">
+          <strong>{{.Title}}</strong>
+          {{with .Text}}<span>{{.}}</span>{{end}}
+        </a></li>{{end}}
+      </ul>{{end}}
+    </section>
+    {{end}}
+  {{end}}
+</main>
+{{template "foot" .}}{{end}}
+
+
+{{define "landing-actions"}}{{if .Actions}}<nav class="nw-home-actions" aria-label="{{.T "阅读方式"}}">
+  {{range .Actions}}<a class="button {{if .Secondary}}button--outline{{else}}button--primary{{end}}" href="{{.Href}}">{{.Title}}</a>{{end}}
+</nav>{{end}}{{end}}

@@ -18,6 +18,8 @@ import (
 // siteTheme 是渲染一页需要的外观信息。
 type siteTheme struct {
 	Look        theme.Look
+	Home        *theme.Home
+	AssetBase   string
 	CSS         template.CSS // 由 theme.json 生成的内联样式
 	Stylesheet  string       // 补充样式表地址，没有为空
 	ColorScheme string       // 访客默认明暗：system | light | dark
@@ -120,7 +122,7 @@ func loadSiteTheme(ctx context.Context) siteTheme {
 		scheme = colorScheme
 	}
 	base := "/_theme/" + pkg.Digest + "/"
-	view := siteTheme{Look: pkg.Look(), CSS: template.CSS(pkg.HeadCSS(base)), ColorScheme: scheme}
+	view := siteTheme{Look: pkg.Look(), Home: pkg.Manifest.Home, AssetBase: base, CSS: template.CSS(pkg.HeadCSS(base)), ColorScheme: scheme}
 	if pkg.Manifest.Stylesheet != "" {
 		view.Stylesheet = base + pkg.Manifest.Stylesheet
 	}

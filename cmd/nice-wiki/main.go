@@ -81,6 +81,9 @@ func start(args []string) int {
 	flags.BoolVar(&settings.localHTTP, "allow-local-http", false, "允许回环 HTTP 供应方和开发 URL")
 	flags.StringVar(&settings.mcpManifest, "mcp-deployment-manifest", "", "外部 MCP 可编辑部署文件的私有清单")
 	flags.StringVar(&settings.hermesConfig, "hermes-config", "", "Hermes 维护账号与模型的私有配置文件")
+	pack := flags.String("pack-theme", "", "将主题作者目录校验并打成 zip")
+	catalog := flags.String("build-theme-market", "", "将市场 entries 目录构建成静态市场")
+	themeOutput := flags.String("theme-output", "", "主题 zip 或静态市场的输出路径")
 	licenses := flags.Bool("licenses", false, "输出内嵌运行时许可")
 	archive := flags.String("restore-archive", "", "将 tar.gz 备份解包到一个新数据目录后退出")
 	restoreSecrets := flags.String("restore-secrets-dir", "", "无密钥归档对应的原站点密钥目录")
@@ -93,6 +96,23 @@ func start(args []string) int {
 	if flags.NArg() != 0 {
 		flags.Usage()
 		return lifecycle.ExitBadConfig
+	}
+	if *pack != "" || *catalog != "" {
+		if *themeOutput == "" || (*pack != "" && *catalog != "") {
+			fmt.Fprintln(os.Stderr, "请选择一种主题命令并填 --theme-output")
+			return lifecycle.ExitBadConfig
+		}
+		var err error
+		if *pack != "" {
+			err = packTheme(*pack, *themeOutput)
+		} else {
+			err = buildThemeCatalog(*catalog, *themeOutput)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return lifecycle.ExitFailure
+		}
+		return lifecycle.ExitOK
 	}
 	if *licenses {
 		if err := printLicenses(os.Stdout); err != nil {

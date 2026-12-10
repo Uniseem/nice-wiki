@@ -1,0 +1,12 @@
+html[data-nw-theme="fieldnotes"] .nw-home-hero h1 {
+  font-family: Georgia, serif;
+  font-weight: 500;
+}
+
+html[data-nw-theme="fieldnotes"] .nw-home-kicker {
+  color: var(--accent);
+}
+
+html[data-nw-theme="fieldnotes"] .nw-home-card {
+  border-inline-start: .25rem solid var(--accent);
+}

@@ -13,7 +13,7 @@ import {
 import { useEffect, useState, type ReactNode } from 'react';
 import { downloadFile, localized, ThemeSwatch, zipBody, type Manifest } from './themes';
 
-// 站点外观（docs/theme-standard.md）：选用内置或本站装的外观、上传外观包，以及从外观市场（多用户平台）安装。
+// 站点外观（docs/theme-standard.md）：选用内置或本站装的外观、上传外观包，以及从外观市场安装。
 // 市场由本站服务端代取，浏览器不直接访问市场。
 
 type Scheme = 'system' | 'light' | 'dark';
@@ -68,6 +68,7 @@ function InstalledTab({ data, reload }: { data: Loaded; reload: () => void }) {
             <ThemeCard key={entry.digest} manifest={entry.manifest} chips={<>
               {active && <Token label={t('使用中')} color="green" />}
               {entry.builtin && <Token label={t('内置')} />}
+              {entry.manifest.home && <Token label={t('自带首页')} />}
             </>} footer={<>
               {!active && <Button label={t('使用')} size="sm" variant="primary" onClick={() => void apply(entry.digest)} isDisabled={busy} />}
               <MoreMenu label={t('更多操作')} alignment="end" size="sm" items={[
@@ -158,9 +159,9 @@ function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
   const shown = themes.filter((item) => !words || [item.themeId, localized(item.manifest.name), localized(item.manifest.description), item.publisher].join(' ').toLowerCase().includes(words));
   return (
     <VStack gap={6}>
-      <Panel title={t('外观市场地址')} description={t('填一个 nice-wiki 多用户平台的地址（如 https://wiki.example.com），本站从那里取外观列表和外观包，装之前照上传一样检查。留空表示不用市场。')}>
+      <Panel title={t('外观市场地址')} description={t('填写静态市场的 market.json 地址或兼容的市场站点地址。')}>
         <HStack wrap="wrap" align="center" gap={2}>
-          <TextInput aria-label={t('外观市场地址')} className="min-w-0 flex-1 sm:max-w-md" placeholder="https://wiki.example.com" isDisabled={saving.busy || market.loading} value={value} onChange={setAddress} />
+          <TextInput aria-label={t('外观市场地址')} className="min-w-0 flex-1 sm:max-w-md" placeholder="https://example.com/themes/market.json" isDisabled={saving.busy || market.loading} value={value} onChange={setAddress} />
           <Button label={t('保存')} isDisabled={!marketURLChanged || market.loading} variant="primary" onClick={() => void save()} isLoading={saving.busy} />
         </HStack>
         {problem && <Notice status="danger">{problem}</Notice>}
@@ -181,7 +182,7 @@ function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
                     key={item.digest} manifest={item.manifest}
                     image={item.manifest.preview ? <MarketPreview item={item} /> : undefined}
                     meta={`${item.publisher} · ${item.manifest.license} · ${fmtBytes(item.byteSize)}`}
-                    chips={active ? <Token label={t('使用中')} color="green" /> : installed && <Token label={t('已安装')} />}
+                    chips={<>{active ? <Token label={t('使用中')} color="green" /> : installed && <Token label={t('已安装')} />}{item.manifest.home && <Token label={t('自带首页')} />}</>}
                     footer={installed
                       ? !active && <Button label={t('使用')} size="sm" variant="primary" onClick={() => void apply(installed.digest)} isLoading={busy} />
                       : <Button label={older ? t('更新到 {0}', item.version) : t('安装')} size="sm" variant={older ? 'primary' : 'secondary'} onClick={() => void install(item)} isLoading={installing === item.digest} />}
