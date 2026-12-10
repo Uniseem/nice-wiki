@@ -1,0 +1,23 @@
+name: 功能提案
+description: 提议新功能或现有流程改进
+labels: [enhancement]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 谁在什么情况下需要完成什么操作，目前卡在哪里？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望实现的行为
+      description: 请描述可验证的结果。涉及已有数据、界面或接口时，可补充兼容要求。
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: 相关资料
+      description: 可补充关联 Issue、草图或参考实现。

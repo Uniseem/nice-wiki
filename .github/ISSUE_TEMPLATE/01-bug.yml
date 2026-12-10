@@ -1,0 +1,30 @@
+name: 问题报告
+description: 报告可复现的故障或行为异常
+labels: [bug]
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: 版本和环境
+      description: 填写 nice-wiki 版本、部署方式、系统架构，以及与问题相关的浏览器。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+      description: 从进入页面或运行命令开始列出步骤，使用可公开的测试数据。
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 预期和实际结果
+      description: 分别描述你预期看到的结果和实际发生的情况。
+    validations:
+      required: true
+  - type: textarea
+    id: attachments
+    attributes:
+      label: 补充信息
+      description: 可附截图或精简日志，提交前移除凭据、访客数据和机器路径。

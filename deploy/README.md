@@ -1,17 +1,17 @@
-# 部署编排
+# 分服务部署编排
 
-单机部署的唯一配置来源。决策见 [ADR0005](../docs/adr/0005-engineering-and-deployment.md)，运维要求见 [部署与运维](../docs/operations.md)。
+当前发布采用[单文件部署](single-file.md)。本页保留分服务开发和历史 Docker 部署说明。决策见 [ADR0005](../docs/adr/0005-engineering-and-deployment.md)，运维要求见 [部署与运维](../docs/operations.md)。
 
 - `docker-compose.yml`、各域 `modules/*/Dockerfile`：由 `scripts/gen_deploy.py` 生成，不要手改。
-- `release/`：发布包用的编排（拉取 ghcr.io 镜像）、说明和镜像规格 `images.tsv`，同样由 `scripts/gen_deploy.py` 生成。发版由 GitHub Actions（`.github/workflows/release.yml`）在推送 `v*` 标签时执行 `scripts/release.sh`：交叉编译、用 crane 组装并推送 amd64/arm64 镜像、打发布包，再发布到 GitHub Releases，用 Actions 自带令牌，不需要另配密钥。
+- `release/`：历史 Docker 发布包的编排（拉取 ghcr.io 镜像）、说明和镜像规格 `images.tsv`，同样由 `scripts/gen_deploy.py` 生成。
 - `caddy/Caddyfile`：只在这里终止 HTTPS，全部流量交给 portal（访客页面、后台和接口都经它代理）。
 - `config/*.json`：各服务的运行配置；`config/trust-anchors.json` 由 `nw-keys` 生成，只含公钥。
 - `init-secrets.sh`：首次部署生成各服务的签名密钥（写入 `deploy/secrets`，已被 git 忽略）。
 - `backup.sh` / `restore.sh`：整站停机备份与恢复（含全部卷，恢复用）；日常也可在后台“备份与恢复”页在线创建 tar.gz 备份（data-protection 读取各服务数据卷：先依次快照全部 SQLite 库，再复制文件，库里引用的文件一定在；不暂停写入，各库不是同一时点，备份中的保存/发布可能只进一部分。默认不含密钥，超管可勾选包含），恢复用 `restore-archive.sh <tar.gz>`。迁移服务器等需要严格一致时用 `backup.sh`。
 
-## 用发布包部署（推荐）
+## 使用已有 Docker 发布包
 
-在 GitHub Releases 下载对应架构的 `nice-wiki-<版本>-linux-<amd64|arm64>.tar.gz` 并解压，服务以 ghcr.io 上的发布镜像运行，服务器上不编译、不需要 Go：
+历史版本的 `nice-wiki-<版本>-linux-<amd64|arm64>.tar.gz` 解压后使用对应 ghcr.io 镜像。
 
 ```bash
 sh deploy/init-secrets.sh
