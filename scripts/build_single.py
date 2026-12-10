@@ -77,6 +77,8 @@ def build(output, target, cache):
         subprocess.run(["pnpm", "build"], cwd=ROOT, env=env, check=True)
         embed_node(archive, runtime)
         embed_hermes(runtime, target)
+        for name in ("Astryx-MIT.txt", "Astryx-Figtree-OFL.txt", "StyleX-MIT.txt"):
+            shutil.copyfile(ROOT / "docs" / "licenses" / name, runtime / "licenses" / name)
         version = hashlib.sha256((expected + checksum(runtime / "worker.mjs")).encode()).hexdigest()
         (runtime / "version").write_text(version + "\n", encoding="utf-8")
         shutil.copyfile(ROOT / "THIRD_PARTY_NOTICES.md", stage / "THIRD_PARTY_NOTICES.md")

@@ -1392,6 +1392,7 @@
         "media",
         "localization",
         "models",
+        "hermes",
         "memory",
         "qa",
         "knowledge",

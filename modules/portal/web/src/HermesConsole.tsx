@@ -1,6 +1,13 @@
-import { ArrowRotateLeft, FaceRobot, PaperPlane } from '@gravity-ui/icons';
-import { Button, Chip, Drawer } from '@heroui/react';
-import { api, confirmAction, ErrorBlock, errorText, fmtTime, LoadingBlock, newKey, Notice, notify, t } from '@ui';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { ArrowRotateLeft, Comments, ListCheck, PaperPlane } from '@gravity-ui/icons';
+import { api, confirmAction, ErrorBlock, errorText, fmtTime, LoadingBlock, newKey, notify, t } from '@ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 type Entry = {
@@ -34,31 +41,16 @@ const stateLabel = (state?: string) => {
 };
 const sourceLabel = (source?: Entry['source']) => source === 'chat' ? t('对话') : source === 'visitor' ? t('访客巡检') : t('信箱维护');
 
-export function HermesConsole() {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button size="sm" variant="ghost" onPress={() => setOpen(true)} aria-label={t('Hermes 对话')}>
-        <FaceRobot /><span className="hidden sm:inline">Hermes</span>
-      </Button>
-      <Drawer.Backdrop isOpen={open} onOpenChange={setOpen}>
-        <Drawer.Content placement="right">
-          <Drawer.Dialog aria-label={t('Hermes 对话')} className="flex h-full w-[min(100vw,36rem)] max-w-none flex-col p-0">
-            {open && <ConsolePanel onClose={() => setOpen(false)} />}
-          </Drawer.Dialog>
-        </Drawer.Content>
-      </Drawer.Backdrop>
-    </>
-  );
-}
+const tabs = ['chat', 'activity'] as const;
+type ConsoleTab = typeof tabs[number];
 
-function ConsolePanel({ onClose }: { onClose: () => void }) {
+export default function HermesPage() {
   const [view, setView] = useState<ConsoleView | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [text, setText] = useState('');
-  const [tab, setTab] = useState<'chat' | 'activity'>('chat');
+  const [tab, setTab] = useState<ConsoleTab>('chat');
   const [sending, setSending] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -99,7 +91,7 @@ function ConsolePanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     if (follow.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
-  }, [entries, tab]);
+  }, [entries, tab, view?.enabled]);
 
   const loadOlder = async () => {
     const first = entries[0];
@@ -150,49 +142,53 @@ function ConsolePanel({ onClose }: { onClose: () => void }) {
 
   const visible = entries.filter(entry => tab === 'activity' ? entry.kind !== 'message' && !(entry.kind === 'reply' && entry.source === 'chat')
     : entry.source === 'chat' && (entry.kind === 'message' || entry.kind === 'reply' || (entry.kind === 'run' && entry.state !== 'completed')));
+  const disabled = view?.enabled === false;
+  const tabLabels = { chat: t('对话'), activity: t('操作') };
   return (
-    <>
-      <Drawer.Header className="flex shrink-0 items-start justify-between gap-3 border-b border-separator px-5 py-4">
-        <div className="min-w-0 space-y-1">
-          <Drawer.Heading>Hermes</Drawer.Heading>
-          {view && <div className="flex flex-wrap items-center gap-2">
-            <Chip size="sm" variant="soft" color={view.status === 'ready' ? 'success' : view.status === 'running' ? 'accent' : 'default'}>{stateLabel(view.status)}</Chip>
-            {view.queued > 0 && <span className="text-xs text-muted">{t('排队 {0} 条', view.queued)}</span>}
-          </div>}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button size="sm" variant="ghost" isDisabled={!view?.enabled || view.status === 'restarting'} isPending={restarting} onPress={() => void restart()}>
-            <ArrowRotateLeft />{t('强制重启 Hermes')}
-          </Button>
-          <Button size="sm" variant="ghost" onPress={onClose}>{t('关闭')}</Button>
-        </div>
-      </Drawer.Header>
-      <div className="flex shrink-0 gap-2 border-b border-separator px-5 py-2">
-        <Button size="sm" variant={tab === 'chat' ? 'primary' : 'ghost'} onPress={() => { follow.current = true; setTab('chat'); }}>{t('对话')}</Button>
-        <Button size="sm" variant={tab === 'activity' ? 'primary' : 'ghost'} onPress={() => { follow.current = true; setTab('activity'); }}>{t('操作')}</Button>
-      </div>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-5 py-4"
-        onScroll={(event) => { const node = event.currentTarget; follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 64; }}>
-        {error != null && <ErrorBlock error={error} />}
-        {!view && !error && <LoadingBlock lines={4} />}
-        {view && !view.enabled && <Notice status="warning">{t('使用 --hermes-config 启用 Hermes。')}</Notice>}
-        {hasOlder && <Button className="mb-3" size="sm" variant="ghost" isPending={loadingOlder} onPress={() => void loadOlder()}>{t('读取更早记录')}</Button>}
-        {view && !visible.length && <p className="py-3 text-sm text-muted">{t('暂无活动')}</p>}
-        <ol className="space-y-3">
-          {visible.map(entry => <ConsoleRow key={entry.sequence} entry={entry} />)}
-        </ol>
-      </div>
-      {tab === 'chat' && <form onSubmit={send} className="flex shrink-0 items-end gap-2 border-t border-separator px-5 py-4">
-        <textarea
-          aria-label={t('输入维护消息')} placeholder={t('输入维护消息')} rows={2} maxLength={4000}
-          className="min-w-0 flex-1 resize-y rounded-md border border-separator bg-background px-3 py-2 text-sm"
-          value={text} disabled={!view?.enabled} onChange={event => setText(event.target.value)}
-        />
-        <Button type="submit" isPending={sending} isDisabled={!view?.enabled || !text.trim()}>
-          <PaperPlane />{t('发送')}
-        </Button>
-      </form>}
-    </>
+    <VStack gap={5}>
+      <HStack as="header" align="center" hAlign="between" gap={3} wrap="wrap">
+        <VStack gap={2}>
+          <Heading level={1}>Hermes</Heading>
+          {view && <HStack gap={2} align="center">
+            <StatusDot label={stateLabel(view.status)} aria-hidden variant={view.status === 'ready' ? 'success' : view.status === 'running' ? 'accent' : 'neutral'} />
+            <Text color="secondary" role="status">{stateLabel(view.status)}</Text>
+            {view.queued > 0 && <Text color="secondary">{t('排队 {0} 条', view.queued)}</Text>}
+          </HStack>}
+        </VStack>
+        <Button label={t('强制重启 Hermes')} icon={<ArrowRotateLeft />}
+          isDisabled={!view?.enabled || view.status === 'restarting'} isLoading={restarting} onClick={() => void restart()} />
+      </HStack>
+      {disabled && <Banner status="info" title={t('使用 --hermes-config 启用 Hermes。')} />}
+      <Card padding={0} className="overflow-hidden">
+        <section className="border-b border-separator px-4 sm:px-6">
+          <TabList role="tablist" value={tab} onChange={(value) => { follow.current = true; setTab(value as ConsoleTab); }}>
+            <Tab id="hermes-chat" panelId="hermes-chat-panel" value="chat" label={tabLabels.chat} icon={<Comments />} />
+            <Tab id="hermes-activity" panelId="hermes-activity-panel" value="activity" label={tabLabels.activity} icon={<ListCheck />} />
+          </TabList>
+        </section>
+        {tabs.map((item) => (
+          <section key={item} id={`hermes-${item}-panel`} role="tabpanel" aria-labelledby={`hermes-${item}`} hidden={tab !== item}>
+            {tab === item && <>
+              <section ref={scroller} className="min-h-56 max-h-[48dvh] overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"
+                onScroll={(event) => { const node = event.currentTarget; follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 64; }}>
+                {error != null && <ErrorBlock error={error} />}
+                {!view && !error && <LoadingBlock lines={4} />}
+                {hasOlder && <Button className="mb-3" size="sm" variant="ghost" label={t('读取更早记录')} isLoading={loadingOlder} onClick={() => void loadOlder()} />}
+                {view && !visible.length && <Text color="secondary">{t('暂无活动')}</Text>}
+                <ol className={item === 'chat' ? 'space-y-3' : 'divide-y divide-separator'}>
+                  {visible.map(entry => <ConsoleRow key={entry.sequence} entry={entry} />)}
+                </ol>
+              </section>
+              {item === 'chat' && <form onSubmit={send} className="flex items-end gap-3 border-t border-separator px-4 py-4 sm:px-6">
+                <TextArea label={t('输入维护消息')} placeholder={t('输入维护消息')} isLabelHidden rows={2} htmlMaxLength={4000}
+                  containerClassName="min-w-0 flex-1" width="100%" value={text} isDisabled={!view?.enabled} onChange={setText} />
+                <Button label={t('发送')} icon={<PaperPlane />} type="submit" variant="primary" isLoading={sending} isDisabled={!view?.enabled || !text.trim()} />
+              </form>}
+            </>}
+          </section>
+        ))}
+      </Card>
+    </VStack>
   );
 }
 
@@ -204,19 +200,22 @@ function appendEntries(first: Entry[], second: Entry[]): Entry[] {
 
 function ConsoleRow({ entry }: { entry: Entry }) {
   if (entry.kind === 'message' || entry.kind === 'reply') {
-    return <li className={entry.kind === 'message' ? 'ms-8 rounded-lg bg-default p-3' : 'me-8 rounded-lg border border-separator p-3'}>
-      <div className="mb-1 flex items-center justify-between gap-2 text-xs text-muted">
-        <span>{entry.kind === 'message' ? t('你') : 'Hermes'}{entry.source !== 'chat' ? ` · ${sourceLabel(entry.source)}` : ''}</span>
+    return <li className={entry.kind === 'message' ? 'ms-8 rounded-xl bg-surface-secondary px-4 py-3 sm:ms-auto sm:max-w-4/5' : 'me-8 rounded-xl border border-separator px-4 py-3 sm:me-auto sm:max-w-4/5'}>
+      <HStack hAlign="between" gap={2} className="mb-1 text-xs text-muted">
+        <Text weight="semibold" size="sm">{entry.kind === 'message' ? t('你') : 'Hermes'}{entry.source !== 'chat' ? ` · ${sourceLabel(entry.source)}` : ''}</Text>
         <time dateTime={entry.at}>{fmtTime(entry.at)}</time>
-      </div>
-      <p className="whitespace-pre-wrap break-words text-sm">{entry.text}</p>
+      </HStack>
+      <Text className="whitespace-pre-wrap break-words">{entry.text}</Text>
     </li>;
   }
-  return <li className="flex items-start justify-between gap-3 rounded-md border border-separator px-3 py-2 text-xs text-muted">
-    <span className="min-w-0">
-      <span className="font-medium text-foreground">{entry.kind === 'tool' ? entry.tool : entry.kind === 'process' ? 'Hermes' : sourceLabel(entry.source)}</span>
-      {entry.target && <span className="mt-0.5 block break-all font-mono">{entry.target}</span>}
-    </span>
-    <span className="shrink-0 text-end">{stateLabel(entry.state)}{entry.statusCode ? ` · ${entry.statusCode}` : ''}<time className="block" dateTime={entry.at}>{fmtTime(entry.at)}</time></span>
+  return <li className="flex items-start justify-between gap-3 py-3">
+    <VStack gap={1} className="min-w-0">
+      <Text weight="semibold">{entry.kind === 'tool' ? entry.tool : entry.kind === 'process' ? 'Hermes' : sourceLabel(entry.source)}</Text>
+      {entry.target && <Text color="secondary" className="break-all font-mono">{entry.target}</Text>}
+    </VStack>
+    <VStack gap={1} className="shrink-0 text-end text-xs text-muted">
+      <Text size="sm" color="secondary">{stateLabel(entry.state)}{entry.statusCode ? ` · ${entry.statusCode}` : ''}</Text>
+      <time dateTime={entry.at}>{fmtTime(entry.at)}</time>
+    </VStack>
   </li>;
 }

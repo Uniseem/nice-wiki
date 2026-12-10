@@ -14,47 +14,46 @@ type PaneOptions = {
 
 export type ResizablePane = ReturnType<typeof useResizablePane>;
 
-// 可拖动宽度的侧栏：拖边上的把手改宽度（不小于最小宽度）；继续往里拖过最小宽度与折叠宽度的中点就自动折叠，
-// 往外拖过这个阈值又展开。双击把手恢复默认宽度并展开；聚焦把手后方向键每次调 16px、回车切换折叠。
-// 拖动中在 window 上跟踪指针：侧栏折叠时把手可能随之卸载，拖动照样能继续和结束。
+// 拖动时按帧更新宽度，松手后保存。方向键每次调整 16px，双击恢复默认宽度，回车切换折叠。
 export function useResizablePane({ widthKey, initial, min, max, collapsedWidth, collapsed, onCollapsedChange }: PaneOptions) {
   const [stored, setStored] = useStoredState(widthKey, initial);
   const [live, setLive] = useState<number | null>(null);
   const stop = useRef<(() => void) | null>(null);
   const width = Math.min(max, Math.max(min, live ?? stored));
-  const threshold = (min + collapsedWidth) / 2;
   const clamp = (raw: number) => Math.min(max, Math.max(min, raw));
   const direction = (element: HTMLElement) => (getComputedStyle(element).direction === 'rtl' ? -1 : 1);
   useEffect(() => () => stop.current?.(), []);
 
   const handlers = {
     onPointerDown(event: PointerEvent<HTMLElement>) {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || !event.isPrimary || collapsed || stop.current) return;
       event.preventDefault();
       const origin = event.clientX;
       const dir = direction(event.currentTarget);
-      const start = collapsed ? collapsedWidth : width;
-      let folded = collapsed;
+      const pointerId = event.pointerId;
       let last = width;
       let moved = false;
+      let frame: number | undefined;
       const move = (next: globalThis.PointerEvent) => {
+        if (next.pointerId !== pointerId) return;
         moved = true;
-        const raw = start + (next.clientX - origin) * dir;
-        if ((raw < threshold) !== folded) {
-          folded = !folded;
-          onCollapsedChange(folded);
-        }
-        if (!folded) setLive((last = clamp(raw)));
+        last = clamp(width + (next.clientX - origin) * dir);
+        frame ??= requestAnimationFrame(() => {
+          frame = undefined;
+          setLive(last);
+        });
       };
-      const end = () => {
+      const end = (next?: globalThis.PointerEvent) => {
+        if (next && next.pointerId !== pointerId) return;
+        if (frame !== undefined) cancelAnimationFrame(frame);
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', end);
         window.removeEventListener('pointercancel', end);
         document.documentElement.classList.remove('nw-resizing');
         stop.current = null;
-        if (!folded) setStored(last);
+        if (moved) setStored(last);
         setLive(null);
-        // 侧栏折叠时把手已卸载，浏览器会把松手后的点击派给指针下的元素（比如一个链接）；拖动过就吞掉这一次点击。
+        // 松手时吞掉拖动产生的点击，避免打开指针下的链接。
         if (moved) {
           window.addEventListener('click', swallow, { capture: true, once: true });
           setTimeout(() => window.removeEventListener('click', swallow, { capture: true }));
@@ -76,9 +75,7 @@ export function useResizablePane({ widthKey, initial, min, max, collapsedWidth, 
       const step = event.key === 'ArrowRight' ? 16 : event.key === 'ArrowLeft' ? -16 : 0;
       if (!step) return;
       event.preventDefault();
-      const raw = (collapsed ? collapsedWidth : width) + step * direction(event.currentTarget);
-      if ((raw < threshold) !== collapsed) onCollapsedChange(!collapsed);
-      if (raw >= threshold) setStored(clamp(raw));
+      if (!collapsed) setStored(clamp(width + step * direction(event.currentTarget)));
     },
   };
   return { width: collapsed ? collapsedWidth : width, min, max, collapsed, dragging: live !== null, handlers };

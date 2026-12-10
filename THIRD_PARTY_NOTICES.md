@@ -10,6 +10,8 @@
 - golang.org/x/text v0.41.0（BSD-3-Clause，ADR0005已批准）：identity账号名NFC规范化、knowledge与qa文本NFKC规范化、qa语言标签BCP 47解析；仅通过模块依赖引用，不复制源码。
 
 - 前端工程（2026-10-21 用户要求改为 React + 标准 HeroUI）：仓库根一个 pnpm 工程，版本以根目录 `pnpm-lock.yaml` 为准，只作依赖打包，不复制源码。
+  - [Astryx](https://github.com/meta/astryx/tree/v0.7.17) 的 core、CLI 和 Neutral 主题 0.7.17（MIT，Copyright (c) 2026 Meta Platforms, Inc.）用于后台外壳、登录和语言设置。包附带的 Figtree 字体按 SIL OFL 1.1 分发，Copyright 2022 The Figtree Project Authors。见 [Astryx MIT](docs/licenses/Astryx-MIT.txt) 和 [Figtree OFL](docs/licenses/Astryx-Figtree-OFL.txt)。
+  - [StyleX](https://github.com/facebook/stylex) 0.19.0（MIT，Copyright Meta Platforms, Inc. and affiliates）为 Astryx 的样式依赖。见 [StyleX MIT](docs/licenses/StyleX-MIT.txt)。
   - react / react-dom 19.3.1（MIT，Copyright (c) Meta Platforms, Inc. and affiliates），来源 https://github.com/facebook/react 。
   - @heroui/react、@heroui/styles 3.2.6（package.json 声明 MIT，包内 LICENSE 文件为 Apache-2.0 文本，作者 HeroUI），来源 https://github.com/heroui-inc/heroui/tree/v3 ；后台与公开页的组件和样式。
   - react-aria、react-aria-components、@react-aria/ssr、@react-aria/utils、@internationalized/date（Apache-2.0，Copyright Adobe），HeroUI 的对等依赖，来源 https://github.com/adobe/react-spectrum 。

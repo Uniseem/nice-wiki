@@ -167,6 +167,16 @@
       "navigation": true
     },
     {
+      "key": "hermes",
+      "path": "/admin/hermes",
+      "permissions": [
+        "superadmin"
+      ],
+      "labelZH": "Hermes",
+      "labelEN": "Hermes",
+      "navigation": true
+    },
+    {
       "key": "memory",
       "path": "/admin/memory",
       "permissions": [
@@ -174,7 +184,7 @@
       ],
       "labelZH": "长期记忆",
       "labelEN": "Memory",
-      "navigation": true
+      "navigation": false
     },
     {
       "key": "qa",
@@ -195,7 +205,7 @@
       ],
       "labelZH": "知识索引",
       "labelEN": "Knowledge",
-      "navigation": true
+      "navigation": false
     },
     {
       "key": "guard",
@@ -205,7 +215,7 @@
       ],
       "labelZH": "防滥用",
       "labelEN": "Protection",
-      "navigation": true
+      "navigation": false
     },
     {
       "key": "jobs",
@@ -215,7 +225,7 @@
       ],
       "labelZH": "任务队列",
       "labelEN": "Jobs",
-      "navigation": true
+      "navigation": false
     },
     {
       "key": "analytics",
@@ -225,7 +235,7 @@
       ],
       "labelZH": "访问统计",
       "labelEN": "Analytics",
-      "navigation": true
+      "navigation": false
     },
     {
       "key": "settings",

@@ -212,6 +212,7 @@ var routeParameter = regexp.MustCompile(`\\\{[^{}]+\\\}`)
 type wikiRoute struct {
 	Method      string `json:"method"`
 	Path        string `json:"path"`
+	Owner       string `json:"owner"`
 	OperationID string `json:"operationId"`
 	Permission  string `json:"permission"`
 }
@@ -244,14 +245,36 @@ func newHermesBridge(settings settings, config hermesSettings, store *maintenanc
 	}
 	_ = json.Unmarshal([]byte(portalconfig.Routes), &catalog)
 	for _, route := range catalog.Routes {
-		if strings.HasPrefix(route.Path, "/v1/") && !strings.HasPrefix(route.Path, "/v1/hermes/") && route.Permission != "" && route.Permission != "public" &&
-			route.Permission != "anonymous" && route.Permission != "service" {
+		if hermesRouteAllowed(route) {
 			b.routes = append(b.routes, route)
 			pattern := regexp.QuoteMeta(route.Method + " " + route.Path)
 			b.allowed = append(b.allowed, regexp.MustCompile("^"+routeParameter.ReplaceAllString(pattern, "[^/]+")+"$"))
 		}
 	}
 	return b
+}
+
+// hermesRouteAllowed 同时约束工具目录和实际调用。涉及凭据及其使用地址的域按操作显式授权。
+func hermesRouteAllowed(route wikiRoute) bool {
+	if !strings.HasPrefix(route.Path, "/v1/") || route.Permission == "" ||
+		slices.Contains([]string{"anonymous", "public", "service"}, route.Permission) {
+		return false
+	}
+	switch route.Owner {
+	case "model-gateway":
+		return slices.Contains([]string{"readAdminCatalog", "readProviderCatalog", "getLedger", "getPriceBook", "queryUsage",
+			"putModel", "putProfile", "putTaskAssignment", "createConnectionProbe", "discoverProviderModels", "refreshModelCatalog",
+			"quoteCost", "reconcileCharge", "readFeeBudgetPolicy", "putFeeBudgetPolicy"}, route.OperationID)
+	case "identity":
+		return slices.Contains([]string{"readSelf", "readPreferences", "updatePreferences", "listAccounts"}, route.OperationID)
+	case "data-protection":
+		return slices.Contains([]string{"listBackups", "createBackup", "readBackup", "scheduleLocalBackup",
+			"buildMirror", "readMirrorStatus", "syncMirror"}, route.OperationID)
+	case "portal", "knowledge", "memory", "":
+		return false
+	default:
+		return route.OperationID != "issuePreviewToken"
+	}
 }
 
 func (b *hermesBridge) setRun(scope maintenance.Scope, mode, runID, source string) {
@@ -475,15 +498,15 @@ func (b *hermesBridge) callWiki(ctx context.Context, method, path string, body j
 	default:
 		return nil, platform.NewError(platform.CodeValidation, false, "管理工具请求方法不合法")
 	}
-	found := false
-	for _, route := range b.allowed {
+	var operation string
+	for index, route := range b.allowed {
 		if route.MatchString(method + " " + target.Path) {
-			found = true
+			operation = b.routes[index].OperationID
 			break
 		}
 	}
-	if !found {
-		return nil, platform.NewError(platform.CodeForbidden, false, "该路径不属于站点管理 API")
+	if operation == "" {
+		return nil, platform.NewError(platform.CodeForbidden, false, "此操作由管理员在后台完成")
 	}
 	key := platform.NewIdentifier()
 	if len(body) > 0 {
@@ -503,6 +526,23 @@ func (b *hermesBridge) callWiki(ctx context.Context, method, path string, body j
 	}
 	if !json.Valid(result) {
 		result = json.RawMessage("null")
+	}
+	if operation == "readAdminCatalog" && status == http.StatusOK {
+		var catalog struct {
+			Providers []struct {
+				ProviderID           string `json:"providerId"`
+				DisplayName          string `json:"displayName"`
+				Enabled              bool   `json:"enabled"`
+				CredentialConfigured bool   `json:"credentialConfigured"`
+			} `json:"providers"`
+			Models          json.RawMessage `json:"models"`
+			Profiles        json.RawMessage `json:"profiles"`
+			TaskAssignments json.RawMessage `json:"taskAssignments"`
+		}
+		if json.Unmarshal(result, &catalog) != nil {
+			return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "模型配置状态不可读")
+		}
+		result, _ = json.Marshal(catalog)
 	}
 	return wikiToolResult{Status: status, Body: result}, nil
 }

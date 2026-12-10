@@ -1,7 +1,14 @@
 import { Globe, Plus } from '@gravity-ui/icons';
-import { Button, Card, Chip, Form, Modal, Table } from '@heroui/react';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { Chip, Table } from '@heroui/react';
 import {
-  adminLanguage, api, confirmAction, EmptyBlock, ErrorBlock, findSiteLanguage, LoadingBlock, newKey, Notice, PageHeader, Panel, MiniStat, SelectInput, siteLanguages, SwitchInput,
+  adminLanguage, api, EmptyBlock, ErrorBlock, LoadingBlock, newKey, Notice, Panel, MiniStat, SelectInput, siteLanguages,
   useAction, useHasGrant, useLoad, t,
 } from '@ui';
 import { useEffect, useMemo, useState } from 'react';
@@ -13,9 +20,6 @@ type NavNode = { documentId: string; title?: string; publication: unknown };
 
 const names = new Intl.DisplayNames([adminLanguage()], { type: 'language' });
 const nameOf = (tag: string) => { try { return names.of(tag) ?? tag; } catch { return tag; } };
-// 站点要求：基准语言之外的英文始终启用并在发布时自动翻译（AI 决策模型只读英文），不能关。
-const requiredEnglish = (language: Language) => !language.isDefault && /^en(-|$)/i.test(language.tag);
-
 export default function LanguagesPage() {
   const canLanguages = useHasGrant('localization.languages');
   const canTranslate = useHasGrant('localization.manage');
@@ -33,74 +37,36 @@ export default function LanguagesPage() {
   const list = languages.data ?? [];
   const base = list.find((language) => language.isDefault);
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title={t('多语言')}
-        description={t('基准语言的页面直接来自文档正文；其他语言通过翻译生成。翻译会调用模型，需要先在“模型接入”里配好模型。')}
-        actions={canLanguages ? <Button onPress={() => setAdding(true)}><Plus />{t('添加语言')}</Button> : undefined}
-      />
+    <VStack gap={5}>
+      <HStack as="header" align="center" hAlign="between" gap={3} wrap="wrap">
+        <Heading level={1}>{t('多语言')}</Heading>
+        {canLanguages && <Button label={t('添加语言')} variant="primary" icon={<Plus />} onClick={() => setAdding(true)} />}
+      </HStack>
       {!languages.data ? <LoadingBlock lines={4} /> : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {list.map((language) => (
-            <Card key={language.tag} className="gap-4 p-5">
-              <div className="flex items-start justify-between gap-3">
-                <Card.Header className="gap-0.5">
-                  <Card.Title className="text-base font-semibold">{nameOf(language.tag)}</Card.Title>
-                  <Card.Description className="font-mono text-xs">{language.tag}</Card.Description>
-                </Card.Header>
-                <div className="flex flex-wrap justify-end gap-1">
-                  {language.isDefault && <Chip color="accent" size="sm" variant="soft">{t('基准语言')}</Chip>}
-                  {!language.isDefault && <Chip color={language.enabled ? 'success' : 'default'} size="sm" variant="soft">{language.enabled ? t('已启用') : t('未启用')}</Chip>}
-                  {language.direction === 'rtl' && <Chip size="sm" variant="soft">{t('从右到左')}</Chip>}
-                </div>
-              </div>
-              {language.isDefault ? (
-                <p className="text-sm leading-6 text-muted">{t('访客默认看到这个语言。文档正文就是这个语言的内容，不需要翻译。')}</p>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  <SwitchInput description={t('启用后访客可以切换到这个语言，所有已发布文档会自动翻译。')} isDisabled={busy || !canLanguages || requiredEnglish(language)} isSelected={language.enabled} label={t('对访客启用')} onChange={(value) => void setEnabled(language, value)} />
-                  {requiredEnglish(language) && <p className="text-xs leading-5 text-muted">{t('英文是站点必需语言：始终启用，发布时自动翻译；AI 判断也只读英文。')}</p>}
-                </div>
-              )}
-            </Card>
-          ))}
-        </div>
+        <Card padding={0}>
+          <ul className="divide-y divide-separator">
+            {[...list].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).map((language) => (
+              <HStack as="li" key={language.tag} padding={4} gap={3} align="center">
+                <Globe className="size-4 shrink-0 text-muted" />
+                <VStack gap={0.5} className="min-w-0 flex-1">
+                  <Text weight="semibold" maxLines={1}>{nameOf(language.tag)}</Text>
+                  <Text color="secondary" size="sm" className="font-mono">{language.tag}</Text>
+                </VStack>
+                {language.isDefault
+                  ? <Chip color="accent" size="sm" variant="soft">{t('基准语言')}</Chip>
+                  : <Switch size="sm" isDisabled={busy || !canLanguages} value={language.enabled}
+                      label={t('对访客启用')} onChange={(value) => void setEnabled(language, value)} />}
+              </HStack>
+            ))}
+          </ul>
+        </Card>
       )}
-      {canTranslate && list.filter((language) => language.enabled).length > 1 && <SuggestionPanel />}
       {canTranslate && base && <Translations base={base.tag} languages={list.filter((language) => language.enabled && !language.isDefault)} />}
       {adding && <AddLanguage existing={list.map((language) => language.tag)} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); languages.reload(); }} />}
-    </div>
+    </VStack>
   );
 }
 
-// 访客语言建议：关闭时只按浏览器语言给页首提示条；开启后由“模型接入”里的决策模型判断，用居中双语弹窗问访客一次。
-function SuggestionPanel() {
-  const policy = useLoad((signal) => api<{ enabled: boolean; version: number }>('/v1/language-suggestion-policy', { signal }), []);
-  const { busy, run } = useAction();
-  const toggle = async (enabled: boolean) => {
-    if (enabled && !(await confirmAction({ title: t('开启 AI 语言建议？'), body: t('访客打开页面时，会把浏览器语言、时区和 IP 所在国家（不含地址）交给决策模型判断一次，同样的组合只判断一次。需要先在“模型接入”里添加决策模型（如 OpenRouter 的 typesafe/jev-1.14）并生成决策档位。'), confirmLabel: t('开启'), tone: 'warning' }))) return;
-    await run(async () => {
-      const idempotencyKey = newKey();
-      await api('/v1/language-suggestion-policy', { method: 'PUT', idempotencyKey, body: { enabled, expectedVersion: policy.data!.version, idempotencyKey } });
-      policy.reload();
-    }, enabled ? t('已开启 AI 语言建议') : t('已关闭 AI 语言建议'));
-  };
-  return (
-    <Panel title={t('访客语言建议')} description={t('访客没手动选过语言时，判断他更可能想读哪种语言并提示切换；访客选过一次就不再打扰。')}>
-      {policy.error ? <ErrorBlock error={policy.error} onRetry={policy.reload} /> : !policy.data ? <LoadingBlock lines={1} /> : (
-        <SwitchInput
-          description={t('关闭时只按浏览器语言在页首给提示条；开启后由决策模型判断，浏览器是简体中文时基本不看 IP 国家（常挂代理）。')}
-          isDisabled={busy}
-          isSelected={policy.data.enabled}
-          label={t('AI 判断访客语言')}
-          onChange={(value) => void toggle(value)}
-        />
-      )}
-    </Panel>
-  );
-}
-
-// 文档译文全自动：启用的语言会自动翻译每篇已发布文档，重新发布后自动更新，失败的稍后自动重试。这里只看状态。
 function Translations({ base, languages }: { base: string; languages: Language[] }) {
   const [target, setTarget] = useState(languages[0]?.tag ?? '');
   useEffect(() => { if (!languages.some((language) => language.tag === target)) setTarget(languages[0]?.tag ?? ''); }, [languages, target]);
@@ -129,7 +95,6 @@ function Translations({ base, languages }: { base: string; languages: Language[]
   return (
     <Panel
       title={t('文档译文')}
-      description={t('启用的语言会自动翻译每篇已发布文档，重新发布后自动更新，不需要手动操作。')}
       actions={<SelectInput aria-label={t('目标语言')} className="w-48" options={languages.map((language) => ({ value: language.tag, label: t('{0}（{1}）', nameOf(language.tag), language.tag) }))} value={target} onChange={setTarget} variant="primary" />}
     >
       {progress.error ? <ErrorBlock error={progress.error} onRetry={progress.reload} /> : !progress.data ? <LoadingBlock lines={3} /> : (
@@ -171,50 +136,50 @@ function Translations({ base, languages }: { base: string; languages: Language[]
 
 // 添加语言只能从预设的站点语言里选（服务端同样只接受这些）。
 function AddLanguage({ existing, onClose, onAdded }: { existing: string[]; onClose: () => void; onAdded: () => void }) {
-  const available = siteLanguages.filter((language) => !existing.includes(language.tag));
-  const [tag, setTag] = useState(available[0]?.tag ?? '');
+  const available = siteLanguages.filter((language) => !existing.includes(language.tag))
+    .sort((a, b) => nameOf(a.tag).localeCompare(nameOf(b.tag), adminLanguage()));
+  const [tag, setTag] = useState('');
+  const selected = available.find((language) => language.tag === tag);
   const { busy, run } = useAction();
   const add = async () => {
+    if (!selected) return;
     const done = await run(async () => {
       const idempotencyKey = newKey();
       await api(`/v1/languages/${encodeURIComponent(tag)}`, {
         method: 'PUT', idempotencyKey, body: {
           expectedVersion: 0, idempotencyKey, language: {
-            tag, version: 1, enabled: false, isDefault: false, automaticTranslation: false, direction: findSiteLanguage(tag)?.direction ?? 'ltr',
+            tag, version: 1, enabled: true, isDefault: false, automaticTranslation: true, direction: selected.direction,
             reflectionEnabled: false, batchOutputTokens: 1000, translationMemoryMinimumCharacters: 20,
           },
         },
       });
       return true;
-    }, t('语言已添加（默认未启用）'));
+    }, t('语言已添加并启用'));
     if (done) onAdded();
   };
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container size="sm">
-        <Modal.Dialog>
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header><Modal.Heading>{t('添加语言')}</Modal.Heading></Modal.Header>
-          <Form className="flex flex-col" onSubmit={(event) => { event.preventDefault(); if (tag) void add(); }}>
-            <Modal.Body className="flex flex-col gap-4">
-              {available.length ? (
-                <div className="grid grid-cols-2 gap-1.5">
-                  {available.map((language) => (
-                    <Button key={language.tag} size="sm" variant={tag === language.tag ? 'primary' : 'tertiary'} onPress={() => setTag(language.tag)}>
-                      <span lang={language.tag}>{language.native}</span>
-                    </Button>
-                  ))}
-                </div>
-              ) : <p className="text-sm text-muted">{t('预设的语言都已添加。')}</p>}
-              {tag && <p className="text-sm text-muted">{t('将添加：{0}', nameOf(tag))}</p>}
-            </Modal.Body>
-            <Modal.Footer>
-              <Button variant="tertiary" onPress={onClose}>{t('取消')}</Button>
-              <Button isDisabled={!tag} isPending={busy} type="submit">{t('添加')}</Button>
-            </Modal.Footer>
-          </Form>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <Dialog isOpen onOpenChange={(open) => { if (!open && !busy) onClose(); }} purpose="form" padding={5}>
+      <VStack gap={4}>
+        <DialogHeader title={t('添加语言')} className="p-0" hasDivider={false} onOpenChange={(open) => { if (!open && !busy) onClose(); }} />
+        <form onSubmit={(event) => { event.preventDefault(); if (selected && !busy) void add(); }}>
+          <VStack gap={4}>
+            {available.length ? (
+              <Selector label={t('目标语言')} value={tag || undefined} placeholder={t('请选择')} isDisabled={busy}
+                options={available.map((language) => ({
+                  value: language.tag,
+                  label: nameOf(language.tag) === language.native ? language.native : `${nameOf(language.tag)} · ${language.native}`,
+                  description: language.tag,
+                }))}
+                description={t('添加后立即启用，并安排已发布文档的翻译。')}
+                onChange={setTag} />
+            ) : <Text color="secondary">{t('预设的语言都已添加。')}</Text>}
+            <HStack hAlign="end" gap={2}>
+              <Button label={t('取消')} isDisabled={busy} onClick={onClose} />
+              <Button label={t('添加')} variant="primary" isDisabled={!selected} isLoading={busy} type="submit" />
+            </HStack>
+          </VStack>
+        </form>
+      </VStack>
+    </Dialog>
   );
 }

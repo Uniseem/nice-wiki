@@ -1,8 +1,14 @@
-import { ArrowRight, Globe, Lock, Person } from '@gravity-ui/icons';
-import { Button, Card, Form, Spinner } from '@heroui/react';
-import { adminLanguage, api, ApiError, chosenAdminLanguage, errorText, findSiteLanguage, LanguageMenu, newKey, Notice, setAdminLanguage, siteLanguages, storeSession, TextInput, ThemeMenu, t } from '@ui';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Center } from '@astryxdesign/core/Center';
+import { Grid } from '@astryxdesign/core/Grid';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { adminLanguage, api, ApiError, CenteredSpinner, chosenAdminLanguage, errorText, findSiteLanguage, LanguageMenu, newKey, setAdminLanguage, siteLanguages, storeSession, ThemeMenu, t } from '@ui';
 import { solveChallenge } from '@ui/pow';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { ensureBaseLanguage, type Account } from './App';
 import { SiteMark, useSiteBrand } from './brand';
 
@@ -84,99 +90,70 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
     }
   });
 
-  const heading: Record<Step, [string, string]> = {
-    loading: ['', ''],
-    language: ['', ''],
-    register: [t('创建管理员账号'), t('这是站点的第一个账号，将成为唯一的超级管理员。')],
-    login: [t('登录后台'), t('使用管理员分配的账号和口令登录。')],
-    site: [t('初始化站点'), t('给站点起个名字。初始化不调用模型。')],
+  const heading: Record<Step, string> = {
+    loading: '', language: '', register: t('创建管理员账号'),
+    login: t('登录后台'), site: t('初始化站点'),
   };
+  const submitLabel = step === 'register' ? t('创建并继续') : step === 'login' ? t('登录') : t('完成初始化');
+  const canSubmit = step === 'site' ? Boolean(siteName.trim()) : Boolean(accountName.trim() && password && (step !== 'register' || confirmation === password));
 
   return (
-    <div className="relative flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-10">
-      {/* 登录页可以切换界面语言；初始化流程里语言就是站点基准语言，在选语言页和站点页换。 */}
-      <div className="absolute end-4 top-4 flex items-center gap-1">{step === 'login' && <LanguageMenu />}<ThemeMenu /></div>
-      <div className="mb-8 flex items-center gap-3">
-        <SiteMark brand={brand} className="size-10 shrink-0 rounded-xl text-lg" />
-        <div>
-          <div className="text-lg font-semibold text-foreground">{brand.name || 'nice-wiki'}</div>
-          <div className="text-xs text-muted">{t('文档站后台')}</div>
-        </div>
-      </div>
-      <Card className={step === 'language' ? 'w-full max-w-lg gap-6 p-6 sm:p-8' : 'w-full max-w-sm gap-6 p-6 sm:p-8'}>
-        {step === 'loading' ? (
-          <div className="flex justify-center py-10"><Spinner /></div>
-        ) : step === 'language' ? (
-          <LanguagePicker />
-        ) : (
-          <>
-            <Card.Header className="gap-1.5">
-              <Card.Title className="text-xl font-semibold">{heading[step][0]}</Card.Title>
-              <Card.Description className="leading-6">{heading[step][1]}</Card.Description>
-            </Card.Header>
-            <Form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-              {step === 'site' ? (
-                <>
-                  <TextInput autoFocus isRequired label={t('站点名称')} maxLength={120} placeholder={t('例如：产品文档')} value={siteName} onChange={setSiteName} />
-                  <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-secondary px-3 py-2.5">
-                    <div className="min-w-0">
-                      <div className="text-xs text-muted">{t('基准语言')}</div>
-                      <div className="text-sm font-medium text-foreground">{findSiteLanguage(adminLanguage())?.native}</div>
-                    </div>
-                    <Button size="sm" variant="ghost" onPress={() => setAdminLanguage('')}>{t('更换')}</Button>
-                  </div>
-                  <p className="text-xs leading-5 text-muted">{t('文档按这个语言写作，其他语言通过翻译生成；初始化后不能更改。后台界面也用这个语言。')}</p>
-                </>
-              ) : (
-                <>
-                  <IconField icon={<Person />}>
-                    <TextInput isRequired autoComplete="username" label={t('账号名')} value={accountName} onChange={setAccountName} />
-                  </IconField>
-                  <IconField icon={<Lock />}>
-                    <TextInput isRequired autoComplete={step === 'register' ? 'new-password' : 'current-password'} label={t('口令')} minLength={step === 'register' ? 8 : undefined} type="password" value={password} onChange={setPassword} description={step === 'register' ? t('至少 8 位，建议使用密码管理器生成。') : undefined} />
-                  </IconField>
-                  {step === 'register' && (
-                    <TextInput isRequired autoComplete="new-password" label={t('确认口令')} type="password" value={confirmation} onChange={setConfirmation} error={confirmation && confirmation !== password ? t('两次输入的口令不一致') : null} />
+    <Center role="main" axis="both" minHeight="100dvh" padding={6}>
+      <header className="absolute end-4 top-4">
+        <HStack gap={1}>{step === 'login' && <LanguageMenu />}<ThemeMenu /></HStack>
+      </header>
+      <VStack gap={4} hAlign="center" width={step === 'language' ? "min(100%, 36rem)" : "min(100%, 25rem)"}>
+        <HStack gap={2} align="center">
+          <SiteMark brand={brand} className="size-9 shrink-0 rounded-lg text-sm" />
+          <Text weight="semibold">{brand.name || 'nice-wiki'}</Text>
+        </HStack>
+        <Card padding={6} width="100%">
+          {step === 'loading' ? <CenteredSpinner /> : step === 'language' ? <LanguagePicker /> : (
+            <VStack gap={4}>
+              <Heading level={2} accessibilityLevel={1}>{heading[step]}</Heading>
+              <form onSubmit={(event) => { event.preventDefault(); if (canSubmit && !busy) void submit(); }}>
+                <VStack gap={3}>
+                  {step === 'site' ? (
+                    <>
+                      <TextInput hasAutoFocus isRequired label={t('站点名称')} placeholder={t('例如：产品文档')} value={siteName} onChange={(value) => setSiteName(value.slice(0, 120))} />
+                      <HStack gap={2} align="center">
+                        <Text color="secondary">{t('基准语言')}</Text>
+                        <Text>{findSiteLanguage(adminLanguage())?.native}</Text>
+                        <Button size="sm" variant="ghost" label={t('更换')} onClick={() => setAdminLanguage('')} />
+                      </HStack>
+                    </>
+                  ) : (
+                    <>
+                      <TextInput isRequired autoComplete="username" label={t('账号名')} value={accountName} onChange={setAccountName} />
+                      <TextInput isRequired autoComplete={step === 'register' ? 'new-password' : 'current-password'} label={t('口令')} type="password" value={password} onChange={setPassword}
+                        description={step === 'register' ? t('至少 8 位，建议使用密码管理器生成。') : undefined} />
+                      {step === 'register' && <TextInput isRequired autoComplete="new-password" label={t('确认口令')} type="password" value={confirmation}
+                        onChange={setConfirmation} status={confirmation && confirmation !== password ? { type: 'error', message: t('两次输入的口令不一致') } : undefined} />}
+                    </>
                   )}
-                </>
-              )}
-              {error && <Notice status="danger">{error}</Notice>}
-              <Button fullWidth isPending={busy} size="lg" type="submit">
-                {busy ? <Spinner color="current" size="sm" /> : step === 'site' ? <Globe /> : null}
-                {step === 'register' ? t('创建并继续') : step === 'login' ? t('登录') : t('完成初始化')}
-                {!busy && step !== 'site' && <ArrowRight className="rtl:-scale-x-100" />}
-              </Button>
-            </Form>
-          </>
-        )}
-      </Card>
-      {step === 'login' && <p className="mt-6 text-xs text-muted">{t('忘记口令请联系超级管理员重置。')}</p>}
-    </div>
+                  {error && <Banner status="error" title={error} />}
+                  <Button label={submitLabel} variant="primary" type="submit" width="100%" isLoading={busy} isDisabled={!canSubmit} />
+                </VStack>
+              </form>
+            </VStack>
+          )}
+        </Card>
+      </VStack>
+    </Center>
   );
 }
 
-// 首次进站的第一页：选站点语言。这时还不知道访客读哪种语言，标题用双语，选项用各语言自己的名字。
+// 初次进入使用双语标题，语言名称沿用各自的本族语。
 function LanguagePicker() {
   return (
-    <>
-      <Card.Header className="gap-1.5">
-        {/* i18n-ignore：选语言之前的固定双语标题 */}
-        <Card.Title className="text-xl font-semibold">选择语言 · Choose a language</Card.Title>
-        {/* i18n-ignore */}
-        <Card.Description className="leading-6">站点文档和后台都用这个语言，之后还能添加其他语言。<br />Your docs and this admin will use it. You can add more languages later.</Card.Description>
-      </Card.Header>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+    <VStack gap={4}>
+      {/* i18n-ignore：设置后台语言之前的固定双语标题 */}
+      <Heading level={2} accessibilityLevel={1}>选择语言 · Choose a language</Heading>
+      <Grid columns={{ minWidth: 120, max: 3 }} gap={2}>
         {siteLanguages.map((language) => (
-          <Button key={language.tag} fullWidth className="justify-start" variant="tertiary" onPress={() => setAdminLanguage(language.tag)}>
-            <span dir={language.direction} lang={language.tag}>{language.native}</span>
-          </Button>
+          <Button key={language.tag} width="100%" label={language.native} onClick={() => setAdminLanguage(language.tag)} />
         ))}
-      </div>
-    </>
+      </Grid>
+    </VStack>
   );
-}
-
-function IconField({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  // 图标只做视觉提示，挂在标签旁边，不改变输入框结构。
-  return <div className="relative [&_label]:ps-6"><span className="pointer-events-none absolute start-0 top-0.5 text-muted [&>svg]:size-4">{icon}</span>{children}</div>;
 }

@@ -9668,7 +9668,7 @@ func MergeProviderUsage(outcome *ProviderOutcome, usage *providerUsage, nonText 
 - 作用：ConsumeProviderFrame的实际本域生产职责
 
 ```go
-func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, currency string, outcome *ProviderOutcome, emit func(string) error) error
+func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, currency string, outcome *ProviderOutcome, emit func(string) error, safeMessage func(string) string) error
 ```
 
 **输入**

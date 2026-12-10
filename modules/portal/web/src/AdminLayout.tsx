@@ -1,10 +1,16 @@
-import { ArrowRightFromSquare, ArrowUpRightFromSquare, Bars, LayoutSideContentLeft, Person } from '@gravity-ui/icons';
-import { Button, buttonVariants, cn, Drawer, Dropdown, Label, ScrollShadow, Separator } from '@heroui/react';
-import type { Key } from '@heroui/react';
+import { AppShell } from '@astryxdesign/core/AppShell';
+import { Button } from '@astryxdesign/core/Button';
+import { Divider } from '@astryxdesign/core/Divider';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { MobileNav, MobileNavToggle } from '@astryxdesign/core/MobileNav';
+import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
+import { Text } from '@astryxdesign/core/Text';
+import { TopNav } from '@astryxdesign/core/TopNav';
+import { ArrowRightFromSquare, ArrowUpRightFromSquare, Person } from '@gravity-ui/icons';
 import { CenteredSpinner, ErrorBlock, HeaderSlotContext, LanguageMenu, navigate, Notice, ResizeHandle, ThemeMenu, useGrants, usePath, useResizablePane, useStoredState, t } from '@ui';
-import { Component, createContext, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, createContext, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Account } from './App';
-import { HermesConsole } from './HermesConsole';
 import { canOpen, legacyPath, pageFor, pages, sections, type Page } from './routes';
 import { SiteMark, useSiteBrand } from './brand';
 
@@ -14,23 +20,16 @@ export const useAccount = () => useContext(AccountContext)!;
 export function AdminLayout({ account, onSignOut }: { account: Account; onAccountChange: (account: Account) => void; onSignOut: () => void }) {
   const path = usePath();
   const grants = useGrants();
-  const [navOpen, setNavOpen] = useState(false);
   const brand = useSiteBrand();
-
-  // 必须先改口令的子账号只开放个人设置；其余按授权项显示（只是少展示，权限仍在服务端校验）。
   const visible = useMemo(() => account.mustChangePassword ? pages.filter((page) => page.key === 'me') : pages.filter((page) => canOpen(page, grants)), [account.mustChangePassword, grants]);
   const current = pageFor(path);
   const page = current && visible.includes(current) ? current : undefined;
-
-  // 宽屏侧栏可收成只有图标的窄栏，只记在本浏览器。文档页自带文档树作为主侧栏（常见 wiki 的布局），
-  // 默认收起全局导航把空间让给文档树和正文；文档页与其他页面各记各的选择。
-  const documents = page?.key === 'content';
   const [railOther, setRailOther] = useStoredState('nw-admin-rail', false);
   const [railDocuments, setRailDocuments] = useStoredState('nw-admin-rail-documents', true);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const documents = page?.key === 'content';
   const rail = documents ? railDocuments : railOther;
   const setRail = documents ? setRailDocuments : setRailOther;
-  // 侧栏边缘可以拖动改宽度，往里拖过阈值就收成图标窄栏，从窄栏往外拖又展开。
-  const sidebar = useResizablePane({ widthKey: 'nw-admin-sidebar-width', initial: 256, min: 200, max: 360, collapsedWidth: 64, collapsed: rail, onCollapsedChange: setRail });
 
   useEffect(() => {
     const moved = legacyPath(path);
@@ -38,59 +37,43 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
     if (!page && visible.length) navigate(account.mustChangePassword ? '/admin/me' : visible[0].path, true);
   }, [path, page, visible, account.mustChangePassword]);
 
-  const nav = <Navigation pages={visible} current={page} onNavigate={() => setNavOpen(false)} />;
-  // 整屏页面可以把自己的顶栏内容放进这里（见 InHeader），只留一层顶栏。
-  const [slotElement, setSlotElement] = useState<HTMLDivElement | null>(null);
+  const [slotElement, setSlotElement] = useState<HTMLElement | null>(null);
   const [claims, setClaims] = useState(0);
   const slot = useMemo(() => ({ element: slotElement, claim: (on: boolean) => setClaims((count) => count + (on ? 1 : -1)) }), [slotElement]);
+  const brandHeading = <SideNavHeading heading={brand.name || 'nice-wiki'} headingHref="/admin/dashboard"
+    icon={<SiteMark brand={brand} className="size-8 shrink-0 rounded-lg text-sm" />} />;
+  const nav = <Navigation items={visible} current={page} />;
+  const closeMobile = () => setMobileOpen(false);
 
   return (
     <AccountContext.Provider value={account}>
-      <div className="flex min-h-dvh bg-background">
-        <aside className={cn('sticky top-0 hidden h-dvh shrink-0 flex-col border-e border-separator bg-surface lg:flex', !sidebar.dragging && 'transition-[width] duration-200')} style={{ width: sidebar.width }}>
-          <Brand brand={brand} compact={rail} />
-          <ScrollShadow className={cn('flex-1 pb-4', rail ? 'px-2' : 'px-3')} hideScrollBar>
-            <Navigation compact={rail} pages={visible} current={page} onNavigate={() => setNavOpen(false)} />
-          </ScrollShadow>
-          <AccountBox account={account} compact={rail} onSignOut={onSignOut} />
-          <ResizeHandle label={t('调整侧栏宽度')} pane={sidebar} />
-        </aside>
-
-        <Drawer.Backdrop isOpen={navOpen} onOpenChange={setNavOpen}>
-          <Drawer.Content placement="left">
-            <Drawer.Dialog aria-label={t('后台导航')} className="flex h-full w-72 max-w-[85vw] flex-col p-0">
-              <Brand brand={brand} />
-              <div className="flex-1 overflow-y-auto px-3 pb-4">{nav}</div>
-              <AccountBox account={account} onSignOut={onSignOut} />
-            </Drawer.Dialog>
-          </Drawer.Content>
-        </Drawer.Backdrop>
-
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-separator bg-background/85 px-3 backdrop-blur-md sm:px-4 lg:px-8">
-            <Button isIconOnly aria-label={t('打开导航')} className="lg:hidden" size="sm" variant="ghost" onPress={() => setNavOpen(true)}><Bars /></Button>
-            <Button isIconOnly aria-label={rail ? t('展开侧栏') : t('收起侧栏')} className="hidden lg:inline-flex" size="sm" variant="ghost" onPress={() => setRail((value) => !value)}><LayoutSideContentLeft className="rtl:-scale-x-100" /></Button>
-            {!claims && (
-              <div className="flex min-w-0 items-center gap-2 text-sm">
-                {page?.section && <span className="hidden text-muted sm:inline">{page.section}</span>}
-                {page?.section && <span className="hidden text-muted sm:inline">/</span>}
-                <span className="truncate font-medium text-foreground">{page?.label ?? ''}</span>
-              </div>
-            )}
-            <div ref={setSlotElement} className={cn('@container min-w-0 items-center gap-2', claims ? 'flex flex-1' : 'hidden')} />
-            {claims > 0 && <span className="mx-1 h-5 w-px shrink-0 bg-separator" />}
-            <div className={cn('flex items-center gap-1', !claims && 'ms-auto')}>
-              <a className={buttonVariants({ size: 'sm', variant: 'ghost' })} href="/" rel="noopener" target="_blank">
-                <ArrowUpRightFromSquare />
-                <span className="hidden sm:inline">{t('查看站点')}</span>
-              </a>
-              {!account.mustChangePassword && grants.includes('superadmin') && <HermesConsole />}
+      <AppShell height="fill" variant="section"
+        sideNav={<AdminSidebar header={brandHeading} footer={<AccountBox account={account} onSignOut={onSignOut} iconOnly={rail} />} rail={rail} setRail={setRail}>{nav}</AdminSidebar>}
+        mobileNav={{ hasToggle: false, isOpen: mobileOpen, onOpenChange: setMobileOpen, content:
+          <MobileNav side="start" label={t('后台导航')} header={brandHeading}>
+            <Navigation items={visible} current={page} onSelect={closeMobile} />
+            <AccountBox account={account} onSelect={closeMobile} onSignOut={onSignOut} />
+          </MobileNav>,
+        }}
+      >
+        <header className="sticky top-0 z-30 shrink-0 border-b border-separator bg-overlay px-3 sm:px-5">
+          <TopNav
+            label={t('后台页面')}
+            className="min-h-14"
+            startContent={<HStack gap={2} align="center">
+              <MobileNavToggle label={t('打开导航')} />
+              {!claims && <Text weight="medium" color="secondary">{page?.label ?? ''}</Text>}
+              <section ref={setSlotElement} className={claims ? '@container flex min-w-0 items-center gap-2' : 'hidden'} />
+            </HStack>}
+            endContent={<HStack gap={1} align="center">
+              <Button label={t('查看站点')} href="/" target="_blank" rel="noopener" variant="ghost" size="sm" icon={<ArrowUpRightFromSquare />} />
               <LanguageMenu />
               <ThemeMenu />
-            </div>
-          </header>
-          <HeaderSlotContext.Provider value={slot}>
-          <main className={page?.bleed ? 'flex min-h-0 flex-1 flex-col' : 'mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8'}>
+            </HStack>}
+          />
+        </header>
+        <HeaderSlotContext.Provider value={slot}>
+          <section className={page?.bleed ? 'flex flex-col' : 'mx-auto w-full max-w-6xl px-4 py-6 sm:px-7 lg:px-10 lg:py-9'}>
             {account.mustChangePassword && page?.key !== 'me' && <Notice status="warning">{t('请先在个人设置里修改初始口令。')}</Notice>}
             {page && (
               <PageBoundary key={page.key}>
@@ -99,109 +82,64 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
                 </Suspense>
               </PageBoundary>
             )}
-          </main>
-          </HeaderSlotContext.Provider>
-        </div>
-      </div>
+          </section>
+        </HeaderSlotContext.Provider>
+      </AppShell>
     </AccountContext.Provider>
   );
 }
 
-function Brand({ brand, compact = false }: { brand: ReturnType<typeof useSiteBrand>; compact?: boolean }) {
+function AdminSidebar({ header, footer, rail, setRail, children }: { header: ReactNode; footer: ReactNode; rail: boolean; setRail: (value: boolean) => void; children: ReactNode }) {
+  const pane = useResizablePane({ widthKey: 'nw-admin-navigation-width', initial: 232, min: 200, max: 360, collapsedWidth: 56, collapsed: rail, onCollapsedChange: setRail });
   return (
-    <a className={cn('flex h-14 shrink-0 items-center gap-2.5', compact ? 'justify-center px-0' : 'px-5')} href="/admin/dashboard" title={compact ? brand.name || 'nice-wiki' : undefined} onClick={(event) => { event.preventDefault(); navigate('/admin/dashboard'); }}>
-      <SiteMark brand={brand} className="size-8 shrink-0 rounded-lg text-sm" />
-      <span className={cn('min-w-0', compact && 'hidden')}>
-        <span className="block truncate text-sm font-semibold text-foreground">{brand.name || 'nice-wiki'}</span>
-        <span className="block text-xs text-muted">{t('后台管理')}</span>
-      </span>
-    </a>
+    <aside className="relative h-full bg-surface-secondary" style={{ width: pane.width }}>
+      <SideNav
+        className="w-full"
+        header={header}
+        footer={footer}
+        collapsible={{ isCollapsed: rail, onCollapsedChange: setRail, buttonLabel: rail ? t('展开侧栏') : t('收起侧栏') }}
+      >{children}</SideNav>
+      {!rail && <ResizeHandle pane={pane} label={t('调整侧边栏尺寸')} className="end-0 translate-x-0 rtl:translate-x-0" />}
+    </aside>
   );
 }
 
-function Navigation({ pages: items, current, compact = false, onNavigate }: { pages: Page[]; current?: Page; compact?: boolean; onNavigate: () => void }) {
-  const nav = useRef<HTMLElement>(null);
-  // 侧栏较长时，让当前页面的条目保持在可见范围内。
-  useEffect(() => { nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); }, [current?.key]);
-  return (
-    <nav ref={nav} aria-label={t('后台页面')} className={cn('flex flex-col pt-2', compact ? 'gap-2' : 'gap-4')}>
-      {sections.map((section) => {
-        // 必须先改口令时只剩“个人设置”一页（它平时不在导航里），也显示出来，免得侧栏空着。
-        const group = items.filter((page) => (page.navigation || items.length === 1) && page.section === section);
-        if (!group.length) return null;
-        return (
-          <div key={section || 'top'} className="flex flex-col gap-0.5">
-            {section && (compact ? <Separator className="mx-auto mb-1 w-6" /> : <div className="px-3 pb-1 text-xs font-medium text-muted">{section}</div>)}
-            {group.map((page) => {
-              const Icon = page.icon;
-              const active = current?.key === page.key;
-              return (
-                <a
-                  key={page.key}
-                  aria-current={active ? 'page' : undefined}
-                  aria-label={compact ? page.label : undefined}
-                  className={cn('flex items-center gap-3 rounded-xl py-2 text-sm font-medium transition-colors', compact ? 'justify-center px-0' : 'px-3', active ? 'bg-default text-foreground' : 'text-muted hover:bg-default/70 hover:text-foreground')}
-                  href={page.path}
-                  title={compact ? page.label : undefined}
-                  onClick={(event) => {
-                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-                    event.preventDefault();
-                    navigate(page.path);
-                    onNavigate();
-                  }}
-                >
-                  <Icon className="size-4 shrink-0" />
-                  {!compact && <span className="truncate">{page.label}</span>}
-                </a>
-              );
-            })}
-          </div>
-        );
-      })}
-    </nav>
-  );
+function Navigation({ items, current, onSelect }: { items: Page[]; current?: Page; onSelect?: () => void }) {
+  return sections.map((section) => {
+    const links = items.filter((page) => (page.navigation || items.length === 1) && page.section === section);
+    if (!links.length) return null;
+    const entries = links.map((page) => (
+      <SideNavItem key={page.key} href={page.path} label={page.label} icon={<page.icon />} size="md" isSelected={current?.key === page.key}
+        className="aria-[current=page]:bg-overlay aria-[current=page]:font-semibold"
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+          event.preventDefault();
+          onSelect?.();
+          navigate(page.path);
+        }} />
+    ));
+    return section ? <SideNavSection key={section} title={section}>{entries}</SideNavSection> : entries;
+  });
 }
 
-function AccountBox({ account, compact = false, onSignOut }: { account: Account; compact?: boolean; onSignOut: () => void }) {
-  return (
-    <div className={cn('shrink-0 border-t border-separator', compact ? 'p-2' : 'p-3')}>
-      <Dropdown>
-        <Button aria-label={account.accountName} className={cn('h-auto w-full gap-3 py-2', compact ? 'justify-center px-0' : 'justify-start px-2')} variant="ghost">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-default text-sm font-semibold text-foreground">{account.accountName.slice(0, 1).toUpperCase()}</span>
-          <span className={cn('min-w-0 text-start', compact && 'hidden')}>
-            <span className="block truncate text-sm font-medium text-foreground">{account.accountName}</span>
-            <span className="block text-xs font-normal text-muted">{account.isSuperadmin ? t('超级管理员') : t('子账号')}</span>
-          </span>
-        </Button>
-        <Dropdown.Popover className="min-w-52" placement="top start">
-          <Dropdown.Menu onAction={(key: Key) => { if (key === 'me') navigate('/admin/me'); if (key === 'logout') onSignOut(); }}>
-            <Dropdown.Item id="me" textValue={t('个人设置')}>
-              <Person className="size-4 text-muted" />
-              <Label>{t('个人设置')}</Label>
-            </Dropdown.Item>
-            <Dropdown.Item id="logout" textValue={t('退出登录')} variant="danger">
-              <ArrowRightFromSquare className="size-4 rtl:-scale-x-100" />
-              <Label>{t('退出登录')}</Label>
-            </Dropdown.Item>
-          </Dropdown.Menu>
-        </Dropdown.Popover>
-      </Dropdown>
-    </div>
-  );
+function AccountBox({ account, onSignOut, onSelect, iconOnly = false }: { account: Account; onSignOut: () => void; onSelect?: () => void; iconOnly?: boolean }) {
+  return <DropdownMenu button={{ label: account.accountName, isIconOnly: iconOnly, variant: 'ghost', size: 'sm', width: '100%', icon: <Person /> }} placement="above">
+    <DropdownMenuItem label={t('个人设置')} icon={<Person />} onClick={() => { onSelect?.(); navigate('/admin/me'); }} />
+    <DropdownMenuItem label={t('退出登录')} icon={<ArrowRightFromSquare />} onClick={onSignOut} />
+  </DropdownMenu>;
 }
 
-// 单个页面出错不拖垮整个后台：显示错误和重试。
 class PageBoundary extends Component<{ children: ReactNode }, { error: unknown }> {
   state = { error: null as unknown };
   static getDerivedStateFromError(error: unknown) { return { error }; }
   render() {
     if (this.state.error) {
       return (
-        <div className="p-6">
+        <VStack padding={6} gap={3}>
           <ErrorBlock error={this.state.error} title={t('页面出错了')} onRetry={() => this.setState({ error: null })} />
-          <Separator className="my-4" />
-          <p className="text-sm text-muted">{t('如果反复出现，请刷新浏览器；仍无法使用时把错误信息发给管理员。')}</p>
-        </div>
+          <Divider />
+          <Text color="secondary">{t('如果反复出现，请刷新浏览器；仍无法使用时把错误信息发给管理员。')}</Text>
+        </VStack>
       );
     }
     return this.props.children;

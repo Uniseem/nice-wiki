@@ -1,5 +1,4 @@
-// OpenRouter 一键配置：只填一个密钥，供应方、模型、档位、任务分配，以及知识索引、防滥用和公开问答一次配好。
-// 向量用 text-embedding-3-small，其余（快速、准确、视觉）都用 DeepSeek Flash。
+// OpenRouter 一键配置：只填一个密钥，供应方、模型、档位、任务分配和公开问答一次配好。
 import { Button, Form, Modal } from '@heroui/react';
 import { api, ApiError, newKey, notify, TextInput, useAction, t } from '@ui';
 import { guardDefaults } from '@modules/traffic-guard/web/src';
@@ -9,12 +8,10 @@ import { useState } from 'react';
 export const tasks: [string, string, string][] = [
   ['qa.inspect', 'fast', t('检索核查')], ['qa.translate-question', 'accurate', t('提问翻译')], ['qa.answer', 'accurate', t('最终回答')],
   ['qa.compact', 'fast', t('对话增量压缩')],
-  ['knowledge.context', 'fast', t('检索单元背景上下文')], ['knowledge.summary', 'fast', t('文档卡片（摘要、主题、能回答的问题）')], ['knowledge.describe', 'fast', t('文字附件/视频公开元信息描述')],
+  ['knowledge.describe', 'fast', t('文字附件/视频公开元信息描述')],
   ['knowledge.describe-visual', 'vision', t('图片、画板、视频封面视觉描述')], ['knowledge.extract-attachment', 'vision', t('非文本附件内容提取')],
-  ['knowledge.embed', 'embedding', t('生成向量')], ['knowledge.rerank', 'rerank', t('召回重排')],
   ['localization.document', 'accurate', t('块级文档翻译')], ['localization.ui', 'accurate', t('站点/界面文字翻译')], ['localization.terms', 'accurate', t('首次文档术语抽取')],
   ['localization.review', 'accurate', t('可选反思润色')], ['localization.suggest', 'fast', t('语言切换建议')],
-  ['memory.overview', 'fast', t('项目概述维护')], ['memory.assistant', 'accurate', t('记忆助手')],
   ['content.slug', 'fast', t('首次发布路径名')], ['content.seo', 'fast', t('首次发布 SEO 描述')],
 ];
 
@@ -28,9 +25,8 @@ const providerId = 'openrouter';
 const baseUrl = 'https://openrouter.ai/api/v1';
 const presetModels = [
   { modelId: 'deepseek-flash', providerModelVersion: '~deepseek/deepseek-flash-latest', capabilities: ['chat', 'vision'], dimension: 0, preprocessorVersion: 'none', maxInputTokens: 1048576, maxOutputTokens: 65536 },
-  { modelId: 'text-embedding-3-small', providerModelVersion: 'openai/text-embedding-3-small', capabilities: ['embedding'], dimension: 1536, preprocessorVersion: 'none;tiktoken-go@v0.7.0;cl100k_base', maxInputTokens: 8191, maxOutputTokens: 0 },
 ];
-const tierModel: Record<string, string> = { fast: 'deepseek-flash', accurate: 'deepseek-flash', vision: 'deepseek-flash', embedding: 'text-embedding-3-small' };
+const tierModel: Record<string, string> = { fast: 'deepseek-flash', accurate: 'deepseek-flash', vision: 'deepseek-flash' };
 const costClasses = ['qa', 'background', 'admin-probe'];
 const concurrency = 32;
 const requestTimeout = 180000;
@@ -96,23 +92,6 @@ async function configure(secret: string, step: (label: string) => void): Promise
     if (!current) await put(`/v1/task-assignments/${taskId}`, { expectedVersion: 0, assignment: { taskId, tier, version: 1 } });
   }
 
-  step(t('开启知识索引'));
-  type Options = { profiles: { profileId: string; space?: unknown }[]; documents: { reference: unknown }[]; baseLanguage: string };
-  type IndexConfig = { configId: string; version: number; chunkTokens: number; overlapTokens: number };
-  const options = await api<Options>('/v1/index-options');
-  const embeddingProfile = c.profiles.find((profile) => profile.costClass === 'background' && profile.tier === 'embedding')?.profileId ?? 'background-embedding';
-  const space = options.profiles.find((profile) => profile.profileId === embeddingProfile)?.space;
-  if (!space) throw new Error(t('知识索引读不到刚配好的向量档位，请稍后重试。'));
-  const index = await api<{ config: IndexConfig }>('/v1/index-config').then((result) => result.config).catch((problem) => { if (missing(problem)) return null; throw problem; });
-  await put('/v1/index-config', {
-    expectedVersion: index?.version ?? 0, config: {
-      configId: index?.configId ?? newKey(), version: index?.version ?? 0, enabled: true, embeddingProfileId: embeddingProfile, space,
-      chunkTokens: index?.chunkTokens ?? 512, overlapTokens: index?.overlapTokens ?? 64, language: options.baseLanguage,
-    },
-  });
-  // 已发布文档补建一次索引（已是最新的直接复用）；之后每次发布自动建。
-  for (const doc of options.documents) await put('/v1/builds', { document: doc.reference, force: false }, 'POST');
-
   step(t('打开公开问答'));
   const guard = await api('/v1/policies').then(() => true).catch((problem) => { if (missing(problem)) return false; throw problem; });
   if (!guard) {
@@ -120,7 +99,7 @@ async function configure(secret: string, step: (label: string) => void): Promise
     await api('/v1/policies', { method: 'PUT', body: { siteId: self.account.siteId, expectedRevision: 0, policyJSON: guardDefaults } });
   }
   const qa = await api<{ policy: Record<string, unknown>; version: number }>('/v1/admin/policy');
-  await put('/v1/admin/policy', { expectedVersion: qa.version, policy: { ...qa.policy, enabled: true, retrievalSpace: space } });
+  await put('/v1/admin/policy', { expectedVersion: qa.version, policy: { ...qa.policy, enabled: true } });
 
   // 每个模型真实调用一次（极小的请求），把供应方的回应直接摆出来：密钥、余额、模型名、服务器出网有问题当场就能看到。
   step(t('测试连接'));
@@ -168,7 +147,7 @@ export function OpenRouterSetupDialog({ onClose, onDone }: { onClose: () => void
           <Modal.Header><Modal.Heading>{t('OpenRouter 一键配置')}</Modal.Heading></Modal.Header>
           <Form className="flex flex-col" onSubmit={(event) => { event.preventDefault(); if (secret.trim()) void submit(); }}>
             <Modal.Body className="flex flex-col gap-4">
-              <p className="text-sm leading-6 text-muted">{t('填入 OpenRouter 的 API 密钥，一次配好全部 AI，并开启知识索引、防滥用和公开问答。之后翻译和索引都会自动进行。')}</p>
+              <p className="text-sm leading-6 text-muted">{t('填入 OpenRouter API 密钥，配置翻译和公开问答。')}</p>
               <TextInput isRequired autoComplete="off" label={t('OpenRouter API 密钥')} type="password" value={secret} onChange={setSecret} />
               {current && <p className="text-sm text-muted">{t('正在{0}…', current)}</p>}
               {results && (

@@ -1610,10 +1610,10 @@ func ResolveTurnContext(ctx context.Context, op OperationContext, input ResolveT
 
 1. 读取当前policy/dataEpoch
 2. memory resolveContext taskId=qa.answer
-3. 固定mapping/versionHash
+3. 固定文档问答的上下文版本，复用旧轮次已固定的版本标识
 4. canonical hash形成本轮上下文基线
 5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-6. 输入显式携带本轮leaseId；锁外读取记忆后，在平台当前窗口和相同租约/策略版本下固定Turn.contextHash与独立memoryHash，已有不同上下文拒绝覆盖
+6. 输入显式携带本轮leaseId；在平台当前窗口和相同租约/策略版本下固定Turn.contextHash与独立memoryHash，已有不同上下文拒绝覆盖
 
 **错误**
 

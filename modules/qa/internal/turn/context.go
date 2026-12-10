@@ -45,9 +45,10 @@ func ResolveTurnContext(ctx context.Context, op OperationContext, input ResolveT
 	if err := qaruntime.CheckTurnLease(record, input.LeaseID); err != nil {
 		return ResolveTurnContextResult{}, err
 	}
-	memory, err := qaruntime.ResolveTaskMemory(ctx, op, "qa.answer", input.Language)
-	if err != nil {
-		return ResolveTurnContextResult{}, err
+	// 旧轮次沿用已登记的版本标识，多轮历史由问答自身维护。
+	memory := qaruntime.MemoryContext{TaskID: "qa.answer", Language: input.Language, VersionHash: record.MemoryHash}
+	if memory.VersionHash == "" {
+		memory.VersionHash = platform.HashBytes([]byte("published-documents"))
 	}
 	raw, _ := platform.CanonicalJSON(struct {
 		Epoch      string

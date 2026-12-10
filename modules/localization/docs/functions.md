@@ -244,7 +244,7 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 1. 拒绝空标签与长度>35；不改写大小写、脚本或私用段。第一个连字符前的原文与ar/he/fa/ur逐字相同则方向必须为rtl，其余标签必须为ltr
 2. 使用NormalizeLanguageTag校验但保持原文展示/存储；拒另一原文键代表同一规范语言。HTTP平台入口即时核权限，内部只落实admin特殊主体要求。
 3. profile只核标识声明，不探测模型，不调用档位目录
-4. 默认语言不能disabled
+4. 创建语言时自动启用，非基准语言默认开启自动翻译；更新时基准语言不能停用
 5. 按expectedVersion做CAS保存；同事务写7天原回执与localization.language.changed，不创建翻译任务
 6. 写入前核op.dataEpoch等于site-config当前active epoch和本域runtime_meta水位；local_barrier非released拒绝。缺少已核本站失败关闭，不用system代替
 7. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。

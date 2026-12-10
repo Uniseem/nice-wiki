@@ -21058,7 +21058,7 @@
         {
           "id": "model-gateway.ConsumeProviderFrame",
           "name": "ConsumeProviderFrame",
-          "signature": "func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, currency string, outcome *ProviderOutcome, emit func(string) error) error",
+          "signature": "func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, currency string, outcome *ProviderOutcome, emit func(string) error, safeMessage func(string) string) error",
           "inputs": [],
           "outputs": [],
           "purpose": "ConsumeProviderFrame的实际本域生产职责",

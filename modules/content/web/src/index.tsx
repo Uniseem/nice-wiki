@@ -16,7 +16,6 @@ export default function ContentPage() {
   const [session, setSession] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const [treeOpen, setTreeOpen] = useStoredState('nw-content-tree-open', true);
-  // 文档树边缘可以拖动改宽度，往里拖过阈值就整个收起（用工具栏的按钮重新展开）。
   const treePane = useResizablePane({ widthKey: 'nw-content-tree-width', initial: 288, min: 220, max: 480, collapsedWidth: 0, collapsed: !treeOpen, onCollapsedChange: (collapsed) => setTreeOpen(!collapsed) });
   // 刚新建的文档：打开后聚焦并选中标题，方便直接改名。
   const [fresh, setFresh] = useState<string | null>(null);

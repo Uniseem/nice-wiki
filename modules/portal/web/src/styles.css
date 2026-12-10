@@ -1,5 +1,8 @@
-/* 后台样式入口：Tailwind v4 + HeroUI v3（与 @heroui/styles 自带入口相同的分层导入，只关闭自动扫描、显式列出源码目录）。 */
-@layer theme, base, components, utilities;
+/* Tailwind 的基础重置须先于 Astryx 组件生效，后台各域共用同一套分层。 */
+@layer reset, theme, base, components, astryx-base, astryx-theme, utilities;
+
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
 
 @import "tailwindcss" source(none);
 @import "tw-animate-css";
@@ -19,8 +22,6 @@
 @source "../../../identity/web/src";
 @source "../../../localization/web/src";
 @source "../../../model-gateway/web/src";
-@source "../../../knowledge/web/src";
-@source "../../../memory/web/src";
 @source "../../../qa/web/src";
 @source "../../../traffic-guard/web/src";
 @source "../../../jobs/web/src";

@@ -42,7 +42,6 @@ const sharedTextProfiles = [
 const modelGroups = [
   { label: t('翻译模型'), detail: t('提问、文档和界面翻译'), ids: ['qa.translate-question', 'localization.document', 'localization.ui', 'localization.review'] },
   { label: t('问答模型'), ids: ['qa.answer'] },
-  { label: t('索引模型'), detail: t('文档卡片、层级摘要和检索片段背景'), ids: ['knowledge.context', 'knowledge.summary'] },
 ];
 const inherit = '@default';
 
@@ -97,7 +96,7 @@ function TextModelSettings({ catalog, loading, onChanged }: { catalog: Catalog; 
   return <section className="rounded-2xl border border-border bg-surface p-6">
     <h2 className="text-lg font-semibold">{t('文本模型')}</h2>
     <div className="mt-4 grid gap-5 sm:grid-cols-2">
-      <SelectInput className="sm:col-span-2" label={t('默认文本模型')} description={t('翻译、问答和索引默认共用这个模型。')} isDisabled={busy || loading} options={options} value={defaultModel} onChange={(value) => void setDefault(value)} />
+      <SelectInput className="sm:col-span-2" label={t('默认文本模型')} description={t('翻译和问答默认共用这个模型。')} isDisabled={busy || loading} options={options} value={defaultModel} onChange={(value) => void setDefault(value)} />
       {modelGroups.map(({ label, detail, ids }) => {
         const overrides = new Set(ids.map((id) => catalog.taskAssignments.find((item) => item.taskId === id)?.overrideModelId ?? inherit));
         const value = overrides.size === 1 ? [...overrides][0] : '';
@@ -124,7 +123,7 @@ function ModelSettingsPage({ onAdvanced }: { onAdvanced: () => void }) {
   const provider = catalog.data.providers.find((item) => item.providerId === 'openrouter');
   const ready = !!provider?.enabled && provider.credentialConfigured;
   return <div className="flex flex-col gap-6">
-    <PageHeader title={t('模型接入')} description={t('使用 OpenRouter 一键配置问答、翻译和知识索引。')} actions={<Button variant="secondary" onPress={onAdvanced}>{t('高级设置')}</Button>} />
+    <PageHeader title={t('模型接入')} description={t('使用 OpenRouter 一键配置翻译和问答。')} actions={<Button variant="secondary" onPress={onAdvanced}>{t('高级设置')}</Button>} />
     <section className="rounded-2xl border border-border bg-surface p-6">
       <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">OpenRouter</h2><p className="mt-2 text-sm text-muted">{t('首次配置使用 DeepSeek Flash 作为默认文本模型。')}</p></div><Chip color={ready ? 'success' : 'default'} variant="soft">{ready ? t('已配置') : t('未配置')}</Chip></div>
       <div className="mt-6 flex flex-wrap items-center gap-3"><Button onPress={() => setDialog('quick')}><Thunderbolt />{t('OpenRouter 一键配置')}</Button>{catalog.data.providers.some((item) => item.credentialConfigured) && <Button variant="secondary" onPress={() => setDialog('models')}><Plus />{t('添加模型')}</Button>}<a className="text-sm text-accent hover:underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">{t('获取 API 密钥')}</a></div>

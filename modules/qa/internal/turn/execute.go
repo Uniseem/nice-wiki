@@ -135,7 +135,6 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 		step(gen.Page, gen.AnswerStepStatusRunning, "阅读当前页面", "", nil)
 	}
 	var question, pageTitle string
-	var overview qaruntime.SiteOverview
 	var guide answer.AgentToolResult
 	var conversation history.Conversation
 	page := answer.RetrieveEvidenceResult{Citations: []gen.Citation{}, EvidenceText: "[]"}
@@ -144,10 +143,6 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 			var err error
 			question, err = answer.TranslateQuestion(work, op, record.Question)
 			return err
-		},
-		func(work context.Context) error {
-			overview, _ = qaruntime.ReadSiteOverview(work, op)
-			return nil
 		},
 		func(work context.Context) error {
 			guideBytes := 16000
@@ -191,7 +186,7 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	if _, err := takeState(ctx, op, turnID, lease, "generating"); err != nil {
 		return err
 	}
-	prompt, err := answerPrompt(ctx, op, question, resolved, answer.Materials{Overview: overview.Text, Page: page.EvidenceText, Evidence: "[]", Agent: true, Guide: guide.Content}, conversation)
+	prompt, err := answerPrompt(ctx, op, question, resolved, answer.Materials{Page: page.EvidenceText, Evidence: "[]", Agent: true, Guide: guide.Content}, conversation)
 	if err != nil {
 		return err
 	}

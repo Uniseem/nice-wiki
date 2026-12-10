@@ -243,7 +243,7 @@ func MergeProviderUsage(outcome *ProviderOutcome, usage *providerUsage, nonText 
 	}
 	return nil
 }
-func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, currency string, outcome *ProviderOutcome, emit func(string) error) error {
+func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, currency string, outcome *ProviderOutcome, emit func(string) error, safeMessage func(string) string) error {
 	if !utf8.Valid(raw) {
 		return platform.NewError(platform.CodeIntegrityError, false, "供应方响应不是有效UTF8")
 	}
@@ -304,8 +304,8 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 			outcome.AcceptanceProof = "not_accepted"
 		}
 		// 供应方的错误说明（如余额不足、模型不存在、隐私设置拦截）留作诊断证据并写日志；不记请求正文或密钥。
-		outcome.ProviderMessage = providerMessage(frame.Error.Message)
-		fmt.Fprintf(os.Stderr, "供应方返回错误 status=%d code=%v message=%q\n", outcome.HTTPStatus, code, outcome.ProviderMessage)
+		outcome.ProviderMessage = safeMessage(frame.Error.Message)
+		fmt.Fprintf(os.Stderr, "供应方返回错误 status=%d message=%q\n", outcome.HTTPStatus, outcome.ProviderMessage)
 		outcome.Code = platform.CodeDependencyUnavailable
 		return platform.NewError(platform.CodeDependencyUnavailable, false, "供应方明确返回错误，原费用证据保留")
 	}
@@ -314,8 +314,8 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 		bare := func(name string) string { return name[strings.LastIndex(name, "/")+1:] }
 		for _, returned := range []string{frame.Model, frame.ModelVersion} {
 			if returned != "" && returned != expectedModel && bare(returned) != bare(expectedModel) {
-				outcome.ProviderMessage = providerMessage("返回的向量模型是 " + returned)
-				fmt.Fprintf(os.Stderr, "供应方返回的向量模型与请求不一致 expected=%s returned=%s\n", expectedModel, returned)
+				outcome.ProviderMessage = safeMessage("返回的向量模型是 " + returned)
+				fmt.Fprintln(os.Stderr, "供应方返回的向量模型与请求不一致")
 				return platform.NewError(platform.CodeStaleResult, false, "返回嵌入模型版本与固定请求版本不一致")
 			}
 		}
@@ -424,6 +424,16 @@ func providerHTTPClient(connectTimeoutMs int) *http.Client {
 
 // SendProviderRequest 使用连接池执行已登记的派发，保留每次请求和流式读取的独立超时。
 func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult, provider gen.Provider, capability string, candidateIDs []string, emit func(string) error) (ProviderOutcome, error) {
+	var replacements []string
+	for _, name := range append([]string{"Authorization", "X-API-Key", "X-Goog-Api-Key"}, provider.ExtraHeaderNames...) {
+		for _, value := range request.Headers.Values(name) {
+			if value = strings.TrimPrefix(value, "Bearer "); value != "" {
+				replacements = append(replacements, value, "[已隐藏]")
+			}
+		}
+	}
+	replace := strings.NewReplacer(replacements...)
+	safeMessage := func(text string) string { return providerMessage(replace.Replace(text)) }
 	outcome := ProviderOutcome{PricingComplete: true, AcceptanceProof: "unknown"}
 	work := ctx
 	cancel := func() {}
@@ -448,8 +458,8 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 		if !sent.Load() {
 			outcome.AcceptanceProof = "not_accepted"
 		}
-		outcome.ProviderMessage = providerMessage(err.Error())
-		fmt.Fprintf(os.Stderr, "供应方请求未完成 url=%s err=%q\n", request.URL, outcome.ProviderMessage)
+		outcome.ProviderMessage = safeMessage(err.Error())
+		fmt.Fprintf(os.Stderr, "供应方请求未完成 err=%q\n", outcome.ProviderMessage)
 		return outcome, platform.NewError(platform.CodeDependencyUnavailable, false, "供应方请求未完成，原费用状态不能假定为零")
 	}
 	defer response.Body.Close()
@@ -504,7 +514,7 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 				done = true
 				return nil
 			}
-			if err := ConsumeProviderFrame([]byte(raw), EffectiveAdapter(string(provider.Adapter), capability), capability, request.ModelVersion, request.ReportedCurrency, &outcome, writeText); err != nil {
+			if err := ConsumeProviderFrame([]byte(raw), EffectiveAdapter(string(provider.Adapter), capability), capability, request.ModelVersion, request.ReportedCurrency, &outcome, writeText, safeMessage); err != nil {
 				return err
 			}
 			var terminal struct {
@@ -554,7 +564,7 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 		if len(raw) > 32<<20 {
 			return outcome, platform.NewError(platform.CodeBudgetExceeded, false, "供应方响应超过32MiB预算")
 		}
-		if err := ConsumeProviderFrame(raw, EffectiveAdapter(string(provider.Adapter), capability), capability, request.ModelVersion, request.ReportedCurrency, &outcome, writeText); err != nil {
+		if err := ConsumeProviderFrame(raw, EffectiveAdapter(string(provider.Adapter), capability), capability, request.ModelVersion, request.ReportedCurrency, &outcome, writeText, safeMessage); err != nil {
 			return outcome, err
 		}
 		if capability == "rerank" && response.StatusCode < 400 {

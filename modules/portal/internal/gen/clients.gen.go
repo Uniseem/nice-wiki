@@ -408,25 +408,28 @@ var AdminRoutes = []AdminRouteEntry{
 	{Key: "models", Path: "/admin/models", Permissions: []string{
 		"model.manage",
 	}, LabelZH: "模型接入", LabelEN: "Models", Navigation: true},
+	{Key: "hermes", Path: "/admin/hermes", Permissions: []string{
+		"superadmin",
+	}, LabelZH: "Hermes", LabelEN: "Hermes", Navigation: true},
 	{Key: "memory", Path: "/admin/memory", Permissions: []string{
 		"memory.manage",
-	}, LabelZH: "长期记忆", LabelEN: "Memory", Navigation: true},
+	}, LabelZH: "长期记忆", LabelEN: "Memory", Navigation: false},
 	{Key: "qa", Path: "/admin/qa", Permissions: []string{
 		"qa.manage",
 		"qa.debug",
 	}, LabelZH: "问答记录", LabelEN: "Q&A records", Navigation: true},
 	{Key: "knowledge", Path: "/admin/knowledge", Permissions: []string{
 		"knowledge.manage",
-	}, LabelZH: "知识索引", LabelEN: "Knowledge", Navigation: true},
+	}, LabelZH: "知识索引", LabelEN: "Knowledge", Navigation: false},
 	{Key: "guard", Path: "/admin/guard", Permissions: []string{
 		"guard.manage",
-	}, LabelZH: "防滥用", LabelEN: "Protection", Navigation: true},
+	}, LabelZH: "防滥用", LabelEN: "Protection", Navigation: false},
 	{Key: "jobs", Path: "/admin/jobs", Permissions: []string{
 		"job.manage",
-	}, LabelZH: "任务队列", LabelEN: "Jobs", Navigation: true},
+	}, LabelZH: "任务队列", LabelEN: "Jobs", Navigation: false},
 	{Key: "analytics", Path: "/admin/analytics", Permissions: []string{
 		"stats.read",
-	}, LabelZH: "访问统计", LabelEN: "Analytics", Navigation: true},
+	}, LabelZH: "访问统计", LabelEN: "Analytics", Navigation: false},
 	{Key: "settings", Path: "/admin/site", Permissions: []string{
 		"site.manage",
 	}, LabelZH: "站点设置", LabelEN: "Settings", Navigation: true},

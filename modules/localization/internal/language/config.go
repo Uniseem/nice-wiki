@@ -22,7 +22,7 @@ type SetLanguageEnabledInput = gen.SetLanguageEnabledInput
 // SetLanguageEnabledResult 与生成类型一致。
 type SetLanguageEnabledResult = gen.SetLanguageEnabledResult
 
-// PutLanguage 按原文保存语言配置。它不改写标签，不探测模型，也不创建翻译任务。
+// PutLanguage 保存语言配置。新语言立即启用，非基准语言进入自动翻译。
 func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInput) (PutLanguageResult, error) {
 	if op.Actor.Kind != "admin" {
 		return PutLanguageResult{}, platform.NewError(platform.CodeForbidden, false, "缺少语言配置权限")
@@ -35,12 +35,6 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 	}
 	if _, ok := platform.FindSiteLanguage(input.Language.Tag); !ok {
 		return PutLanguageResult{}, platform.NewError(platform.CodeValidation, false, "只能添加预设的站点语言")
-	}
-	if input.Language.IsDefault && !input.Language.Enabled {
-		return PutLanguageResult{}, platform.NewError(platform.CodeValidation, false, "默认语言不能停用")
-	}
-	if err := requireEnglishKept(input.Language.Tag, input.Language.IsDefault, input.Language.Enabled, input.Language.AutomaticTranslation); err != nil {
-		return PutLanguageResult{}, err
 	}
 	if input.Language.Version != input.ExpectedVersion+1 {
 		return PutLanguageResult{}, platform.NewError(platform.CodeVersionMismatch, false, "语言版本必须为预期版本加一")
@@ -89,6 +83,8 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 		if input.ExpectedVersion != 0 {
 			return PutLanguageResult{}, platform.NewError(platform.CodeVersionMismatch, false, "语言配置尚未创建")
 		}
+		input.Language.Enabled = true
+		input.Language.AutomaticTranslation = !input.Language.IsDefault
 		if _, err = tx.ExecContext(ctx, `INSERT INTO languages (
 			language_tag, version, enabled, default_language, translation_profile, automatic_translation,
 			direction, reflection_enabled, batch_output_tokens, translation_memory_minimum_characters,
@@ -100,6 +96,8 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 			string(op.DataEpoch), now, now); err != nil {
 			return PutLanguageResult{}, mapWriteErr(err)
 		}
+	} else if input.Language.IsDefault && !input.Language.Enabled {
+		return PutLanguageResult{}, platform.NewError(platform.CodeValidation, false, "默认语言不能停用")
 	} else if epoch != string(op.DataEpoch) {
 		return PutLanguageResult{}, platform.NewError(platform.CodeVersionMismatch, false, "语言代次已变化")
 	} else if _, err = updateLanguage(ctx, tx, input, now, op.DataEpoch); err != nil {
@@ -190,9 +188,6 @@ func SetLanguageEnabled(ctx context.Context, op OperationContext, input SetLangu
 	}
 	if !input.Enabled && existing.IsDefault {
 		return SetLanguageEnabledResult{}, platform.NewError(platform.CodeConflict, false, "默认语言不能停用")
-	}
-	if err := requireEnglishKept(existing.Tag, existing.IsDefault, input.Enabled, true); err != nil {
-		return SetLanguageEnabledResult{}, err
 	}
 	if !input.Enabled {
 		// 只结束本域未完成任务。不删除 translation_units，也不调用模型或 jobs。

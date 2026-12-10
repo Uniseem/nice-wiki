@@ -126,11 +126,7 @@ func executeDebug(ctx context.Context, op OperationContext, record gen.DebugTurn
 	if err != nil {
 		return err
 	}
-	overview, _ := qaruntime.ReadSiteOverview(ctx, op)
-	memory, err := qaruntime.ResolveTaskMemory(ctx, op, "qa.answer", input.Language)
-	if err != nil {
-		return err
-	}
+	memory := qaruntime.MemoryContext{TaskID: "qa.answer", Language: input.Language}
 	// 档位以模型接入里的任务分配为准（网关只接受与任务路线一致的档位），解析不到时才用请求里给的。
 	profile := input.ProfileId
 	if routed, err := qaruntime.ResolveTaskProfile(ctx, op, "qa.answer"); err == nil {
@@ -140,7 +136,7 @@ func executeDebug(ctx context.Context, op OperationContext, record gen.DebugTurn
 	if err != nil {
 		return err
 	}
-	prompt, err := answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: memory, Materials: answer.Materials{Evidence: "[]", Overview: overview.Text, Agent: true, Guide: guide.Content}, History: []gen.Message{}})
+	prompt, err := answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: memory, Materials: answer.Materials{Evidence: "[]", Agent: true, Guide: guide.Content}, History: []gen.Message{}})
 	if err != nil {
 		return err
 	}
