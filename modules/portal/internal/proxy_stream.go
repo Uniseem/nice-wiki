@@ -16,6 +16,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/mcpauth"
+	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/serviceauth"
 )
 
@@ -289,7 +290,14 @@ func ForwardRequest(ctx context.Context, op OperationContext, input ForwardReque
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	request = request.WithContext(platform.WithPortalProof(platform.WithOperationContext(request.Context(), op), input.Proof.Token))
-	response, err := client.Do(request)
+	var response *http.Response
+	// 单文件版的业务模块在站点初始化后启动，入口在模块开始监听后转发首个请求。
+	if parsed.Scheme == "http" && parsed.Host == privatehttp.Address(input.Route.Definition.Owner) {
+		err = privatehttp.AwaitReady(requestCtx, input.Route.Definition.Owner)
+	}
+	if err == nil {
+		response, err = client.Do(request)
+	}
 	if err != nil {
 		contextErr := requestCtx.Err()
 		cancel()
