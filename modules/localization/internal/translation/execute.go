@@ -21,6 +21,7 @@ import (
 )
 
 var errTranslationCancelled = errors.New("翻译已被取消")
+var errTranslationSuperseded = errors.New("翻译来源已被新发布替换")
 
 // executing 记着本进程里正在翻的译文，同一份不会被翻两次。
 var executing sync.Map
@@ -38,6 +39,15 @@ func ExecuteTranslation(ctx context.Context, op OperationContext, translationID 
 	defer cancel()
 	work = maintenance.WithPromptRun(work)
 	if err := runTranslation(work, op, translationID); errors.Is(err, errTranslationCancelled) || errors.Is(context.Cause(work), errTranslationCancelled) {
+		return
+	} else if errors.Is(err, errTranslationSuperseded) {
+		if err = language.WriteData(ctx, op, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE translation_manifests SET state='stale',updated_at=?
+				WHERE translation_id=? AND data_epoch=? AND state IN('queued','running')`, platform.Now(), translationID, op.DataEpoch)
+			return language.StorageError(err)
+		}); err != nil {
+			maintenance.Report(op, maintenance.FromError("localization", "retire-translation", translationID, err))
+		}
 		return
 	} else if err != nil {
 		fmt.Fprintf(os.Stderr, "翻译失败 translation=%s err=%v\n", translationID, err)
@@ -92,7 +102,7 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 	}
 	source, err := localizationruntime.FetchPublishedSnapshot(ctx, op, document)
 	if err != nil {
-		return err
+		return translationSourceError(err)
 	}
 	split, err := SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: document, Source: string(source.Body), TargetLanguage: target})
 	if err != nil {
@@ -269,6 +279,14 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 		results[index] = done
 		return err
 	})
+	if ctx.Err() == nil {
+		if _, visibilityErr := localizationruntime.CheckPublication(ctx, op, document, nil); visibilityErr != nil {
+			sourceErr := translationSourceError(visibilityErr)
+			if errors.Is(sourceErr, errTranslationSuperseded) || err == nil {
+				return sourceErr
+			}
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -335,6 +353,14 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 		_, err := tx.ExecContext(ctx, `UPDATE translation_manifests SET state=?,updated_at=? WHERE translation_id=? AND state='running'`, finished, platform.Now(), translationID)
 		return language.StorageError(err)
 	})
+}
+
+func translationSourceError(err error) error {
+	var failure *platform.Error
+	if errors.As(err, &failure) && (failure.Code == platform.CodeStaleResult || failure.Code == platform.CodeNotFound) {
+		return errTranslationSuperseded
+	}
+	return err
 }
 
 // protectedUnit 人工改过或标了保护的译文单元，不能被机器译文覆盖。

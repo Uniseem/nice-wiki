@@ -34,7 +34,8 @@ func LatestManifest(ctx context.Context, tx *sql.Tx, op OperationContext, docume
 	if completedOnly {
 		query += ` AND state IN('ready','review','stale')`
 	}
-	query += ` ORDER BY generation DESC,translation_id DESC LIMIT 1`
+	// 发布顺序优先，旧任务晚完成也只会留在自己的发布修订下。
+	query += ` ORDER BY CAST(json_extract(publication_ref,'$.revision') AS INTEGER) DESC,generation DESC,translation_id DESC LIMIT 1`
 	var m manifestWatermark
 	err := tx.QueryRowContext(ctx, query, document, target, op.DataEpoch).Scan(&m.ID, &m.Generation, &m.State)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -114,7 +115,13 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 	}
 	newest := map[string]gen.TranslationUnit{}
 	old := map[string]gen.TranslationUnit{}
-	projection, err := BuildProtectedProjection(ctx, op, source.Body, []TranslationObject{current, previous})
+	var projectionSources []TranslationObject
+	for _, object := range []TranslationObject{current, previous} {
+		if object.Translation.Document == input.Document {
+			projectionSources = append(projectionSources, object)
+		}
+	}
+	projection, err := BuildProtectedProjection(ctx, op, source.Body, projectionSources)
 	if err != nil {
 		return ReadTranslationResult{}, err
 	}
@@ -132,11 +139,11 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 	result := ReadTranslationResult{Translation: current.Translation, Units: []gen.TranslationUnit{}, Partial: len(split.FallbackBlockIds) > 0}
 	result.Translation.Document = input.Document
 	result.Translation.TargetLanguage = target
-	if current.Title != "" {
+	if current.Translation.Document == input.Document && current.Title != "" {
 		title := current.Title
 		result.Title = &title
 	}
-	if current.Description != "" {
+	if current.Translation.Document == input.Document && current.Description != "" {
 		description := current.Description
 		result.Description = &description
 	}
@@ -144,8 +151,8 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 	result.Translation.Completed = 0
 	for i, candidate := range split.Units {
 		chosen, exists := newest[candidate.UnitId]
-		if !exists || chosen.Status == "fallback" {
-			if p, found := old[candidate.UnitId]; found && p.Status != "fallback" {
+		if !exists || chosen.Status == "fallback" || chosen.SourceHash != candidate.SourceHash {
+			if p, found := old[candidate.UnitId]; found && p.Status != "fallback" && p.SourceHash == candidate.SourceHash {
 				chosen = p
 				exists = true
 			}
@@ -167,12 +174,9 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 				continue
 			}
 		}
-		if exists && chosen.Status != "fallback" {
+		if exists && chosen.Status != "fallback" && chosen.SourceHash == candidate.SourceHash {
 			if _, parseErr := ParseSlotValues(split.Templates[i].Slots, chosen.TargetText); parseErr == nil {
-				if chosen.SourceHash != candidate.SourceHash {
-					chosen.Status = "review"
-				}
-				// 沿用旧发布修订的译文时按本次请求的发布交付：新译文生成前继续显示旧译文。
+				// 相同原文块可沿用旧译文，并使用本次发布引用。
 				chosen.Document = input.Document
 				result.Units = append(result.Units, chosen)
 				result.Translation.Completed++
