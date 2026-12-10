@@ -123,6 +123,10 @@ func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildP
 	path := ""
 	body := ""
 	base := strings.TrimRight(attempt.Provider.BaseUrl, "/")
+	host := ""
+	if endpoint, err := url.Parse(base); err == nil {
+		host = strings.ToLower(endpoint.Hostname())
+	}
 	switch EffectiveAdapter(string(attempt.Provider.Adapter), string(request.Capability)) {
 	case "anthropic_messages":
 		mapped, err := MapAnthropicRequest(ctx, op, MapAnthropicRequestInput{Messages: request.Messages, ModelID: attempt.Model.ProviderModelVersion, MaximumOutputTokens: output, Images: images, Stream: true, Tools: request.Tools, ToolChoice: request.ToolChoice})
@@ -174,10 +178,14 @@ func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildP
 		if err != nil {
 			return BuildProviderRequestResult{}, err
 		}
-		// OpenRouter 上的混合推理模型（如 DeepSeek Flash）默认先“思考”，思考也占 max_tokens，
-		// 输出额度小的任务（路径名、摘要）会只剩空回复。没标“推理”能力的模型关掉思考。
-		if parsed, err := url.Parse(base); err == nil && strings.EqualFold(parsed.Hostname(), "openrouter.ai") && !slices.Contains(attempt.Model.Capabilities, "reasoning") {
-			payload["reasoning"] = map[string]any{"enabled": false}
+		if !slices.Contains(attempt.Model.Capabilities, "reasoning") {
+			switch host {
+			case "openrouter.ai":
+				payload["reasoning"] = map[string]any{"enabled": false}
+			case "api.deepseek.com":
+				// DeepSeek 默认开启思考，并要求工具续轮回传推理正文。
+				payload["thinking"] = map[string]any{"type": "disabled"}
+			}
 		}
 		raw, _ := json.Marshal(payload)
 		body = string(raw)
@@ -191,7 +199,7 @@ func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildP
 		return BuildProviderRequestResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "供应方编码请求超过32MiB预算")
 	}
 	reportedCurrency := ""
-	if parsed, err := url.Parse(base); err == nil && strings.EqualFold(parsed.Hostname(), "openrouter.ai") {
+	if host == "openrouter.ai" {
 		reportedCurrency = "USD"
 	}
 	return BuildProviderRequestResult{Method: "POST", URL: base + path, Headers: headers, Body: body, ModelVersion: attempt.Model.ProviderModelVersion, ReportedCurrency: reportedCurrency}, nil
