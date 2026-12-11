@@ -3,7 +3,6 @@ import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { ArrowDown, ArrowUp, LogoGithub, Picture, Plus, TrashBin } from '@gravity-ui/icons';
-import { Form } from '@heroui/react';
 import {
   api, assetURL, ColorInput, Details, ErrorBlock, FileButton, findSiteLanguage, FormGrid, FormSaveBar, LoadingBlock, NumberInput, PageHeader, PageTabs, Panel, RadioInput, SelectInput, SwitchInput,
   TextInput, uploadImage, useAction, useLoad, usePageTab, useUnsavedChanges, type AssetRef, t,
@@ -86,7 +85,7 @@ function BasicTab({ config, onSaved }: TabProps) {
   return (
     <div className="grid gap-6 xl:grid-cols-3">
       <Panel className="xl:col-span-2" title={t('基本信息')} description={t('显示在公开站页头、浏览器标签和搜索结果里。')}>
-        <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
+        <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
             <FormGrid>
               <TextInput isRequired label={t('站点名称')} maxLength={120} value={form.name} onChange={set('name')} />
@@ -98,7 +97,7 @@ function BasicTab({ config, onSaved }: TabProps) {
             <SwitchInput description={t('关闭后 robots.txt、sitemap 与各页面都会声明不要索引。')} isSelected={form.indexingEnabled} label={t('允许搜索引擎收录')} onChange={set('indexingEnabled')} />
             <FormSaveBar busy={busy} dirty={dirty} />
           </fieldset>
-        </Form>
+        </form>
       </Panel>
       <Panel title={t('站点信息')}>
         <Details items={[
@@ -173,7 +172,7 @@ function MenuTab({ config, onSaved }: TabProps) {
 
   return <Panel title={t('公开站菜单栏')} description={t('链接按列表顺序出现在首页、文档和问答页。')}
     actions={<Button label={t('添加链接')} icon={<Plus />} variant="secondary" isDisabled={busy || rows.length >= 6} onClick={add} />}>
-    <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
+    <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
         {!rows.length && <Text color="secondary">{t('还没有菜单链接。')}</Text>}
         {rows.map(({ key, link }, index) => (
@@ -203,7 +202,7 @@ function MenuTab({ config, onSaved }: TabProps) {
         ))}
         <FormSaveBar busy={busy} dirty={dirty} />
       </fieldset>
-    </Form>
+    </form>
   </Panel>;
 }
 
@@ -232,7 +231,7 @@ function HomeTab({ config, onSaved }: TabProps) {
   }, t('首页已保存'));
 
   return (
-    <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
+    <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
       <fieldset disabled={busy} className="grid min-w-0 gap-6 xl:grid-cols-5">
         <VStack gap={6} className="xl:col-span-3">
           <Panel title={t('首页')}>
@@ -279,7 +278,7 @@ function HomeTab({ config, onSaved }: TabProps) {
           </Panel>
         </VStack>
       </fieldset>
-    </Form>
+    </form>
   );
 }
 
@@ -335,7 +334,7 @@ function BannerForm({ config, onSaved, body }: TabProps & { body: BannerBody }) 
   return (
     <div className="grid gap-6 xl:grid-cols-3">
       <Panel className="xl:col-span-2" title={t('公告横幅')} description={t('显示在公开站每个页面顶部的一条通知，访客可以关闭。')}>
-        <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy && !invalidRange) void save(); }}>
+        <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy && !invalidRange) void save(); }}>
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
             <TextInput isRequired label={t('横幅文字')} maxLength={2000} placeholder={t('例如：v2.0 已发布，查看更新说明')} value={text} onChange={setText} />
             <TextInput description={t('点击横幅时打开的地址，可以留空。')} label={t('链接')} placeholder="https://…" type="url" value={url} onChange={setURL} />
@@ -347,7 +346,7 @@ function BannerForm({ config, onSaved, body }: TabProps & { body: BannerBody }) 
             </FormGrid>
             <FormSaveBar busy={busy} dirty={dirty} canSave={dirty && !invalidRange} />
           </fieldset>
-        </Form>
+        </form>
       </Panel>
       <Panel title={t('当前状态')}>
         {config.banner ? <Token label={config.banner.enabled ? t('展示中') : t('已关闭')} color={config.banner.enabled ? "green" : "default"} /> : <Text color="secondary">{t('还没有设置横幅。')}</Text>}
@@ -384,7 +383,7 @@ function FooterTab({ config, onSaved }: TabProps) {
   const setLink = (index: number, patch: Partial<{ text: string; url: string }>) => setForm((current) => ({ ...current, links: current.links.map((link, i) => i === index ? { ...link, ...patch } : link) }));
   return (
     <Panel title={t('页脚')} description={t('显示在公开站每个页面底部。')}>
-      <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
         <fieldset disabled={busy} className="flex min-w-0 max-w-3xl flex-col gap-5">
           <TextInput label={t('版权信息')} placeholder={t('© 2026 示例团队')} value={form.copyright} onChange={(copyright) => setForm({ ...form, copyright })} />
           <FormGrid>
@@ -405,7 +404,7 @@ function FooterTab({ config, onSaved }: TabProps) {
           </Group>
           <FormSaveBar busy={busy} dirty={dirty} />
         </fieldset>
-      </Form>
+      </form>
     </Panel>
   );
 }

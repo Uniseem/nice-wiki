@@ -1,5 +1,4 @@
-import { cn } from '@heroui/react';
-import { t } from '@ui';
+import { cn, t } from '@ui';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 

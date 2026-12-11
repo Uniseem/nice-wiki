@@ -49,7 +49,6 @@ type Application struct {
 	loginRuntime        identity.LoginRuntime
 	registrationRuntime identity.RegistrationClient
 	snapshot            *lifecycle.SnapshotManager
-	dataProtection      *gen.DataProtectionClient
 	state               atomic.Int32
 	serveStarted        atomic.Bool
 	drainOnce           sync.Once
@@ -63,9 +62,6 @@ type Application struct {
 // NewApplication 组装真实认证组并要求公共入口核对完整OpenAPI覆盖。
 // 缺其余handler明确失败；openedEpoch绑定当前打开的业务代次。
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, store *identity.Store, openedEpoch platform.Identifier, sessionRuntime identity.SessionRuntime) (*Application, error) {
-	if config.Dependencies["data-protection"] == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "缺少data-protection依赖地址")
-	}
 	snapshot, err := identity.NewSnapshotManager(store, config.DataRoot, openedEpoch, runtimeAuthority)
 	if err != nil {
 		return nil, err
@@ -74,8 +70,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		openedEpoch: openedEpoch, sessionRuntime: sessionRuntime,
 		loginRuntime:        identity.LoginRuntime{Client: gen.NewTrafficGuardClient(config.Dependencies["traffic-guard"], moduleName, sessionRuntime.Key)},
 		registrationRuntime: identity.RegistrationClient{Client: gen.NewSiteConfigClient(config.Dependencies["site-config"], moduleName, sessionRuntime.Key)},
-		snapshot:            snapshot,
-		dataProtection:      gen.NewDataProtectionClient(config.Dependencies["data-protection"], moduleName, sessionRuntime.Key)}
+		snapshot:            snapshot}
 	spec, err := gen.GetSwagger()
 	if err != nil {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "身份HTTP规格不可读取")
@@ -134,8 +129,7 @@ func (a *Application) identityContext(ctx context.Context) context.Context {
 	ctx = identity.WithLoginRuntime(ctx, a.loginRuntime)
 	ctx = identity.WithRegistrationRuntime(ctx, a.registrationRuntime)
 	ctx = identity.WithSnapshotManager(ctx, a.snapshot)
-	ctx = identity.WithSnapshotRuntime(ctx, a.runtime)
-	return identity.WithRestoreArchiveClient(ctx, a.dataProtection)
+	return identity.WithSnapshotRuntime(ctx, a.runtime)
 }
 
 func (a *Application) authorizeOperation(ctx context.Context, op OperationContext, permission, action string) error {

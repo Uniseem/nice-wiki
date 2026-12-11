@@ -1,8 +1,9 @@
 import { Button as ActionButton } from '@astryxdesign/core/Button';
+import { Drawer } from '@astryxdesign/core/Drawer';
+import { Icon } from '@astryxdesign/core/Icon';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { FolderTree } from '@gravity-ui/icons';
-import { Button, Drawer } from '@heroui/react';
 import { api, confirmLeave, ErrorBlock, errorText, navigate, notify, PageDialog, replacePath, ResizeHandle, useHasGrant, useResizablePane, useSearch, useStoredState, t } from '@ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DocumentEditor } from './DocumentEditor';
@@ -116,10 +117,8 @@ export default function ContentPage() {
   // 宽屏切换侧边文档树，窄屏打开抽屉。
   const toggle = (
     <>
-      <Button isIconOnly aria-label={t('文档列表')} className="md:hidden" size="sm" variant="ghost" onPress={() => setListOpen(true)}><FolderTree className="rtl:-scale-x-100" /></Button>
-      <Button isIconOnly aria-label={treeToggleLabel} className="hidden md:inline-flex" size="sm" variant="ghost" onPress={() => setTreeOpen((value) => !value)}>
-        <FolderTree className="rtl:-scale-x-100" />
-      </Button>
+      <ActionButton className="md:hidden" icon={<Icon icon={FolderTree} />} isIconOnly label={t('文档列表')} size="sm" variant="ghost" onClick={() => setListOpen(true)} />
+      <ActionButton className="hidden md:inline-flex" icon={<Icon icon={FolderTree} />} isIconOnly label={treeToggleLabel} size="sm" variant="ghost" onClick={() => setTreeOpen((value) => !value)} />
     </>
   );
 
@@ -131,11 +130,9 @@ export default function ContentPage() {
         </VStack>
         <ResizeHandle label={t('调整文档树宽度')} pane={treePane} />
       </aside>
-      <Drawer.Backdrop isOpen={listOpen} onOpenChange={setListOpen}>
-        <Drawer.Content placement="left">
-          <Drawer.Dialog aria-label={t('文档列表')} className="h-full w-80 max-w-[90vw] p-0">{panel}</Drawer.Dialog>
-        </Drawer.Content>
-      </Drawer.Backdrop>
+      <Drawer isOpen={listOpen} label={t('文档列表')} padding={0} side="start" width={320} onOpenChange={setListOpen}>
+        {panel}
+      </Drawer>
       <section className="@container flex min-w-0 flex-1 flex-col">
         {exists ? (
           <DocumentEditor

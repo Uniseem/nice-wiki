@@ -5648,7 +5648,7 @@ func StageSnapshot(ctx context.Context, op OperationContext, input SnapshotStage
 - 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
 - 并发：control区按restoreId串行；不锁active读写；同一时间只允许一个恢复
 - 幂等：restoreId+checksum唯一；重复调用返回已记录回执
-- 依赖：`data-protection:serveRestoreArchive`、`site-config:readRuntimeState`、`platform.SnapshotManager.Stage`
+- 依赖：`site-config:readRuntimeState`、`platform.SnapshotManager.Stage`
 
 ## model-gateway.DiscardSnapshot
 

@@ -1,6 +1,11 @@
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@astryxdesign/core/DropdownMenu';
+import { Icon } from '@astryxdesign/core/Icon';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Heading, Text } from '@astryxdesign/core/Text';
 import { Display, Globe, Magnifier, Moon, Sun } from '@gravity-ui/icons';
-import { Button, Dropdown, Label, Modal, useTheme } from '@heroui/react';
-import type { Key } from '@heroui/react';
+import { useTheme } from '@ui/theme-store';
 import { Matrix } from '@modules/qa/web/src/island/loader';
 import { rememberLanguage } from './enhance';
 
@@ -21,48 +26,60 @@ export function HeaderActions({ config, t, onAsk, onAskIntent, onSearch, onSearc
     <>
       {config.kind !== 'home' && (
         <div className="nw-header-context">
-          <Button aria-label={t('搜索文档')} className="md:min-w-44 md:justify-start" size="sm" variant="outline" onFocus={onSearchIntent} onHoverStart={onSearchIntent} onPress={onSearch}>
-            <Magnifier />
-            <span className="hidden text-muted md:inline">{t('搜索')}</span>
-            <kbd className="ms-auto hidden rounded border border-border px-1 font-sans text-[11px] leading-4 text-muted md:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>
-          </Button>
+          <Button
+            className="md:min-w-44 md:justify-start"
+            endContent={<kbd className="ms-auto hidden rounded border border-border px-1 font-sans text-[11px] leading-4 text-muted md:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>}
+            icon={<Icon icon={Magnifier} />}
+            label={t('搜索')}
+            size="sm"
+            variant="secondary"
+            onClick={onSearch}
+            onFocus={onSearchIntent}
+            onMouseEnter={onSearchIntent}
+          />
           {config.aiEnabled && config.kind !== 'ask' && (
-            <Button aria-label={t('AI 问答')} className="nw-ai-entry" size="sm" variant="outline" onFocus={onAskIntent} onHoverStart={onAskIntent} onPress={onAsk}>
-              <Matrix className="nw-ai-mark" />
-              <span className="hidden sm:inline">{t('AI 问答')}</span>
-            </Button>
+            <Button
+              className="nw-ai-entry"
+              icon={<Matrix className="nw-ai-mark" />}
+              label={t('AI 问答')}
+              size="sm"
+              variant="secondary"
+              onClick={onAsk}
+              onFocus={onAskIntent}
+              onMouseEnter={onAskIntent}
+            />
           )}
         </div>
       )}
       <div className="nw-header-settings">
         {languages.length > 1 && (
-          <Dropdown>
-            <Button aria-label={t('语言')} className="nw-header-language" size="sm" variant="ghost">
-              <Globe />
-              <span className="hidden md:inline">{current ? nativeName(current) : config.locale}</span>
-            </Button>
-            <Dropdown.Popover placement="bottom end">
-              <Dropdown.Menu
-                selectedKeys={current ? [current.tag] : []}
-                selectionMode="single"
-                onAction={(key: Key) => {
-                  const target = languages.find((language) => language.tag === key);
-                  if (!target) return;
-                  rememberLanguage(target.tag);
-                  if (!target.current) location.href = target.href;
-                }}
-              >
-                {languages.map((language) => (
-                  <Dropdown.Item key={language.tag} id={language.tag} textValue={nativeName(language)}>
-                    <Label>{nativeName(language)}</Label>
-                    <Dropdown.ItemIndicator />
-                  </Dropdown.Item>
-                ))}
-              </Dropdown.Menu>
-            </Dropdown.Popover>
-          </Dropdown>
+          <DropdownMenu
+            alignment="end"
+            button={{
+              className: 'nw-header-language',
+              icon: <Icon icon={Globe} />,
+              label: current ? nativeName(current) : config.locale,
+              size: 'sm',
+              variant: 'ghost',
+            }}
+          >
+            <DropdownMenuRadioGroup
+              label={t('语言')}
+              value={current?.tag ?? ''}
+              onChange={(key) => {
+                const target = languages.find((language) => language.tag === key);
+                if (!target) return;
+                rememberLanguage(target.tag);
+                if (!target.current) location.href = target.href;
+              }}
+            >
+              {languages.map((language) => (
+                <DropdownMenuRadioItem key={language.tag} label={nativeName(language)} value={language.tag} />
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenu>
         )}
-        {!config.forcedScheme && <ThemeSwitch t={t} defaultScheme={config.colorScheme || 'system'} />}
+        {!config.forcedScheme && <ThemeSwitch defaultScheme={config.colorScheme || 'system'} t={t} />}
       </div>
     </>
   );
@@ -75,45 +92,45 @@ export function LanguageSuggestion({ config, t, target, onClose }: { config: Con
   const stay = () => { if (current) rememberLanguage(current.tag); onClose(); };
   const go = () => { rememberLanguage(target.tag); location.href = target.href; };
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) stay(); }}>
-      <Modal.Container size="sm">
-        <Modal.Dialog>
-          <Modal.Header className="flex flex-col items-center gap-2 text-center">
-            <Globe className="size-6 text-accent" />
-            <Modal.Heading lang={target.tag}>{nativeName(target)}</Modal.Heading>
-          </Modal.Header>
-          <Modal.Body className="flex flex-col gap-1 text-center">
-            <p className="text-base font-medium" lang={target.tag}>{tt('要切换到这种语言阅读吗？')}</p>
-            <p className="text-sm text-muted">{t('要切换到这种语言阅读吗？')}</p>
-          </Modal.Body>
-          <Modal.Footer className="flex flex-col gap-2 sm:flex-row sm:justify-center">
-            <Button variant="tertiary" onPress={stay}>{t('保持当前语言')} / <span lang={target.tag}>{tt('保持当前语言')}</span></Button>
-            <Button onPress={go}><span lang={target.tag}>{tt('切换')}</span> / {t('切换')}</Button>
-          </Modal.Footer>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <Dialog isOpen padding={5} width="min(24rem, 92vw)" onOpenChange={(open) => { if (!open) stay(); }}>
+      <VStack align="center" gap={4} className="text-center">
+        <VStack align="center" gap={2}>
+          <Globe className="size-6 text-accent" />
+          <Heading level={3} accessibilityLevel={2}><span lang={target.tag}>{nativeName(target)}</span></Heading>
+        </VStack>
+        <VStack gap={1}>
+          <Text><span lang={target.tag}>{tt('要切换到这种语言阅读吗？')}</span></Text>
+          <Text color="secondary">{t('要切换到这种语言阅读吗？')}</Text>
+        </VStack>
+        <HStack gap={2} hAlign="center" wrap="wrap">
+          <Button label={`${t('保持当前语言')} / ${tt('保持当前语言')}`} variant="secondary" onClick={stay} />
+          <Button label={`${tt('切换')} / ${t('切换')}`} variant="primary" onClick={go} />
+        </HStack>
+      </VStack>
+    </Dialog>
   );
 }
 
 // 外观只支持一种配色时不渲染（服务端已写好）；访客没选过时按站点设置的默认明暗。
 function ThemeSwitch({ t, defaultScheme }: { t: Translate; defaultScheme: string }) {
   const { theme, resolvedTheme, setTheme } = useTheme(defaultScheme);
-  const options = [['light', t('浅色'), Sun], ['dark', t('深色'), Moon], ['system', t('跟随系统'), Display]] as const;
   return (
-    <Dropdown>
-      <Button isIconOnly aria-label={t('亮 / 暗')} className="nw-header-theme" size="sm" variant="ghost">{resolvedTheme === 'dark' ? <Moon /> : <Sun />}</Button>
-      <Dropdown.Popover placement="bottom end">
-        <Dropdown.Menu selectedKeys={[theme]} selectionMode="single" onAction={(key: Key) => setTheme(String(key))}>
-          {options.map(([id, label, Icon]) => (
-            <Dropdown.Item key={id} id={id} textValue={label}>
-              <Icon className="size-4 text-muted" />
-              <Label>{label}</Label>
-              <Dropdown.ItemIndicator />
-            </Dropdown.Item>
-          ))}
-        </Dropdown.Menu>
-      </Dropdown.Popover>
-    </Dropdown>
+    <DropdownMenu
+      alignment="end"
+      button={{
+        className: 'nw-header-theme',
+        icon: <Icon icon={resolvedTheme === 'dark' ? Moon : Sun} />,
+        isIconOnly: true,
+        label: t('亮 / 暗'),
+        size: 'sm',
+        variant: 'ghost',
+      }}
+    >
+      <DropdownMenuRadioGroup label={t('亮 / 暗')} value={theme} onChange={setTheme}>
+        <DropdownMenuRadioItem icon={Sun} label={t('浅色')} value="light" />
+        <DropdownMenuRadioItem icon={Moon} label={t('深色')} value="dark" />
+        <DropdownMenuRadioItem icon={Display} label={t('跟随系统')} value="system" />
+      </DropdownMenuRadioGroup>
+    </DropdownMenu>
   );
 }

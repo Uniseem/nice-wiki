@@ -111,7 +111,7 @@ package)
 		# 本机生成的公钥表和 Caddy 本地定制不属于发布包（CI 的干净检出里本来就没有）。
 		rm -f "$root/deploy/config/trust-anchors.json"
 		find "$root/deploy/caddy/conf.d" -type f ! -name README.md -exec rm -f {} +
-		cp deploy/init-secrets.sh deploy/backup.sh deploy/restore.sh deploy/restore-archive.sh "$root/deploy/"
+		cp deploy/init-secrets.sh "$root/deploy/"
 		cp deploy/release/docker-compose.yml "$root/deploy/docker-compose.yml"
 		sed "s/^NW_VERSION=.*/NW_VERSION=$tag/" deploy/.env.example >"$root/deploy/.env.example"
 		cp deploy/release/README.md "$root/README.md"

@@ -1,5 +1,7 @@
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { Brush } from '@gravity-ui/icons';
-import { Button, Modal, Spinner } from '@heroui/react';
 import { assetURL, confirmAction, errorText, uploadAsset, type AssetRef, t } from '@ui';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardHandle } from './DrawingBoard';
@@ -23,7 +25,6 @@ export function DrawingDialog({ initial, onSave, onClose }: { initial: DrawingAt
     fetch(assetURL(initial.scene)).then((response) => response.json()).then(setScene).catch((problem) => { setError(t('画板读取失败：{0}', errorText(problem))); setScene(null); });
   }, [initial]);
 
-  // 画过东西还没插入就关闭时先确认，免得误点“取消”丢掉整幅画。
   async function close() {
     if (board.current?.changed() && !(await confirmAction({ title: t('放弃这次绘制？'), body: t('还没有插入到文档，关闭后这些修改会丢失。'), confirmLabel: t('放弃并关闭'), tone: 'danger' }))) return;
     onClose();
@@ -48,28 +49,26 @@ export function DrawingDialog({ initial, onSave, onClose }: { initial: DrawingAt
   }
 
   return (
-    <Modal.Backdrop isOpen isDismissable={false} isKeyboardDismissDisabled onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container className="p-0" size="full">
-        <Modal.Dialog aria-label={t('画板')} className="flex h-dvh max-h-dvh flex-col gap-0 rounded-none p-0">
-          <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-separator px-4 py-2.5">
-            <Brush className="size-4 text-muted" />
-            <strong className="text-sm font-semibold">{t('画板')}</strong>
-            {error && <span className="text-sm text-danger">{error}</span>}
-            <span className="flex-1" />
-            <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => void close()}>{t('取消')}</Button>
-            <Button isPending={busy} size="sm" onPress={save}>{busy ? <Spinner color="current" size="sm" /> : null}{t('完成并插入')}</Button>
-          </div>
-          <div className="drawing-host min-h-0 flex-1">
-            {scene === undefined ? (
-              <div className="flex h-full items-center justify-center"><Spinner /></div>
-            ) : (
-              <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner /></div>}>
-                <DrawingBoard initial={scene as never} onReady={onReady} />
-              </Suspense>
-            )}
-          </div>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <Dialog isOpen maxHeight="100dvh" padding={0} purpose="required" width="100vw" onOpenChange={(open) => { if (!open) void close(); }}>
+      <div className="flex h-dvh max-h-dvh flex-col">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-separator px-4 py-2.5">
+          <Brush className="size-4 text-muted" />
+          <strong className="text-sm font-semibold">{t('画板')}</strong>
+          {error && <span className="text-sm text-danger">{error}</span>}
+          <span className="flex-1" />
+          <Button isDisabled={busy} label={t('取消')} size="sm" variant="ghost" onClick={() => void close()} />
+          <Button isLoading={busy} label={t('完成并插入')} size="sm" variant="primary" onClick={() => void save()} />
+        </div>
+        <div className="drawing-host min-h-0 flex-1">
+          {scene === undefined ? (
+            <div className="flex h-full items-center justify-center"><Spinner /></div>
+          ) : (
+            <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner /></div>}>
+              <DrawingBoard initial={scene as never} onReady={onReady} />
+            </Suspense>
+          )}
+        </div>
+      </div>
+    </Dialog>
   );
 }

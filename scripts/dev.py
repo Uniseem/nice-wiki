@@ -9,8 +9,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEV = os.path.join(ROOT, ".local", "dev")
 PORTS = {"portal": 8080, "public-site": 8081, "identity": 8101, "site-config": 8102, "content": 8103,
          "media": 8104, "model-gateway": 8105, "knowledge": 8106, "qa": 8107, "localization": 8108,
-         "memory": 8109, "traffic-guard": 8110, "jobs": 8111, "analytics": 8112, "data-protection": 8113, "agent": 8114}
-DEFAULT_UP = ["site-config", "identity", "jobs", "traffic-guard", "media", "localization", "content", "public-site", "model-gateway", "knowledge", "memory", "analytics", "data-protection", "agent", "qa", "portal"]
+         "memory": 8109, "traffic-guard": 8110, "jobs": 8111, "analytics": 8112, "agent": 8114}
+DEFAULT_UP = ["site-config", "identity", "jobs", "traffic-guard", "media", "localization", "content", "public-site", "model-gateway", "knowledge", "memory", "analytics", "agent", "qa", "portal"]
 
 
 def path(*parts):
@@ -62,7 +62,7 @@ def setup():
                "signingKeyRef": os.path.join(sec, "signing-key.json"),
                "dependencies": {s: f"http://127.0.0.1:{p}" for s, p in PORTS.items() if s != slug},
                "allowLocalHTTP": True}
-        if slug in ("model-gateway", "data-protection"):
+        if slug == "model-gateway":
             master = os.path.join(sec, "master-key")
             if not os.path.exists(master):
                 with open(master, "wb") as f:
@@ -71,9 +71,6 @@ def setup():
             cfg["masterKeyRef"] = master
         if slug in ("portal", "traffic-guard"):
             cfg["budgetKeyRef"] = path("secrets", "budget", "budget-key.json")
-        if slug == "data-protection":
-            cfg["backupSources"] = {m: path("data", m) for m in PORTS if m != slug}
-            cfg["backupSecretsDir"] = path("secrets")
         if slug == "analytics":
             cfg["reportingTimeZone"] = "Asia/Shanghai"
         if slug == "site-config":

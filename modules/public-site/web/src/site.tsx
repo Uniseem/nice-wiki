@@ -1,7 +1,9 @@
-import { I18nProvider } from '@heroui/react';
+import { LayerProvider } from '@astryxdesign/core/Layer';
+import { Theme } from '@astryxdesign/core/theme';
+import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { installExternalLinks } from '@ui/links';
 import { preloadQa, QaFloating, QaInline } from '@modules/qa/web/src/island';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { enhanceBackdrop } from './backdrop';
@@ -101,15 +103,33 @@ function Islands({ header, ask }: { header: HTMLElement | null; ask: HTMLElement
     else setAskOpen(true);
   };
 
+  const mode = useSyncExternalStore(
+    (notify) => {
+      const observer = new MutationObserver(notify);
+      observer.observe(document.documentElement, { attributeFilter: ['class'] });
+      return () => observer.disconnect();
+    },
+    () => (document.documentElement.classList.contains('dark') ? 'dark' : 'light'),
+  );
+
   return (
-    <I18nProvider locale={config.locale || document.documentElement.lang}>
-      {header && createPortal(<HeaderActions config={config} t={t} onAsk={onAsk} onAskIntent={ask ? undefined : preloadQa} onSearch={() => setSearchOpen(true)} onSearchIntent={() => { void loadSearch(); }} />, header)}
-      {searchUsed && <Suspense fallback={null}><Search deep={config.aiEnabled} locale={config.locale || document.documentElement.lang} open={searchOpen} t={t} onOpenChange={setSearchOpen} /></Suspense>}
-      {navUsed && <Suspense fallback={null}><MobileNav open={navOpen} t={t} onOpenChange={setNavOpen} /></Suspense>}
-      {config.aiEnabled && !ask && config.kind !== 'home' && <QaFloating documentId={config.documentId || undefined} locale={config.locale} open={askOpen} pageTitle={pageTitle(config)} t={t} onOpenChange={setAskOpen} />}
-      {config.aiEnabled && ask && createPortal(<QaInline locale={config.locale} t={t} welcome={config.welcome} />, ask)}
-      {suggested && <LanguageSuggestion config={config} t={t} target={suggested} onClose={() => setSuggested(null)} />}
-    </I18nProvider>
+    <Theme theme={neutralTheme} mode={mode}>
+      <LayerProvider>
+        {header && createPortal(
+          <Theme theme={neutralTheme} mode={mode}>
+            <div className="flex items-center gap-2">
+              <HeaderActions config={config} t={t} onAsk={onAsk} onAskIntent={ask ? undefined : preloadQa} onSearch={() => setSearchOpen(true)} onSearchIntent={() => { void loadSearch(); }} />
+            </div>
+          </Theme>,
+          header,
+        )}
+        {searchUsed && <Suspense fallback={null}><Search deep={config.aiEnabled} locale={config.locale || document.documentElement.lang} open={searchOpen} t={t} onOpenChange={setSearchOpen} /></Suspense>}
+        {navUsed && <Suspense fallback={null}><MobileNav open={navOpen} t={t} onOpenChange={setNavOpen} /></Suspense>}
+        {config.aiEnabled && !ask && config.kind !== 'home' && <QaFloating documentId={config.documentId || undefined} locale={config.locale} open={askOpen} pageTitle={pageTitle(config)} t={t} onOpenChange={setAskOpen} />}
+        {config.aiEnabled && ask && createPortal(<QaInline locale={config.locale} t={t} welcome={config.welcome} />, ask)}
+        {suggested && <LanguageSuggestion config={config} t={t} target={suggested} onClose={() => setSuggested(null)} />}
+      </LayerProvider>
+    </Theme>
   );
 }
 

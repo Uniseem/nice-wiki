@@ -17,7 +17,7 @@ const out = resolve(process.env.NW_WEB_OUT ? resolve(process.env.NW_WEB_OUT) : r
 const katexAssets = () => ({
   name: 'katex-assets',
   closeBundle() {
-    for (const name of ['ZCode-Apache-2.0.txt', 'ZCode-NOTICE.txt', 'lucide-react-1.17.0-LICENSE.txt']) {
+    for (const name of ['ZCode-Apache-2.0.txt', 'ZCode-NOTICE.txt']) {
       cpSync(resolve(root, 'docs/licenses', name), resolve(out, name));
     }
     for (const name of ['katex.min.js', 'katex.min.css', 'fonts']) {

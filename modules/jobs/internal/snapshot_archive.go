@@ -30,7 +30,7 @@ func ReadSnapshotArchive(ctx context.Context, op OperationContext, input Snapsho
 	if store == nil {
 		return SnapshotArchiveReadResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
 	}
-	manager, _, err := store.snapshotClients()
+	manager, err := store.currentSnapshotManager()
 	if err != nil {
 		return SnapshotArchiveReadResult{}, err
 	}

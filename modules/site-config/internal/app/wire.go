@@ -5,7 +5,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -100,14 +99,12 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	}
 	activeStore.ConfigureCursorKey(key)
 	jobsBase := config.Dependencies["jobs"]
-	dataProtectionBase := config.Dependencies["data-protection"]
-	if jobsBase == "" || dataProtectionBase == "" {
+	if jobsBase == "" {
 		_ = activeStore.Close()
 		_ = closeRuntime(runtimeAuthority)
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "快照与事件依赖地址未配置")
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "事件依赖地址未配置")
 	}
 	jobsClient := gen.NewJobsClient(jobsBase, ModuleSlug, key)
-	dataProtectionClient := gen.NewDataProtectionClient(dataProtectionBase, ModuleSlug, key)
 	var relayRuntime siteconfig.RelayRuntime
 	snapshotManager, err := siteconfig.NewSnapshotManager(config.DataRoot, openedEpoch, runtimeAuthority.ReadRuntimeState, activeStore, func(work context.Context) error {
 		return drainRelay(work, relayRuntime, runtimeAuthority)
@@ -129,13 +126,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	}
 	snapshotRuntime := siteconfig.SnapshotRuntime{
 		API: snapshotManager,
-		RestoreArchive: func(restoreCtx context.Context, restoreID, owner string) (io.ReadCloser, error) {
-			response, responseErr := dataProtectionClient.ServeRestoreArchive(restoreCtx, restoreID, owner)
-			if responseErr != nil {
-				return nil, responseErr
-			}
-			return response.Body, nil
-		},
 	}
 	startupOperation := platform.OperationContext{
 		RequestID:       "site-config-startup",

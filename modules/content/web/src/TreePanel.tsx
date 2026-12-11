@@ -1,9 +1,12 @@
+import { Button } from '@astryxdesign/core/Button';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { Icon } from '@astryxdesign/core/Icon';
+import { Spinner } from '@astryxdesign/core/Spinner';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core';
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRightFromSquare, ChevronDown, ChevronRight, Ellipsis, FileText, FolderArrowRight, Grip, Plus, Star, StarFill, TrashBin } from '@gravity-ui/icons';
-import { Button, cn, Dropdown, Label, SearchField, Spinner } from '@heroui/react';
-import type { Key } from '@heroui/react';
-import { api, ApiError, askText, confirmAction, EmptyBlock, errorText, fmtRelative, notify, useHasGrant, useLoad, useStoredState, t } from '@ui';
+import { api, ApiError, askText, cn, confirmAction, EmptyBlock, errorText, fmtRelative, notify, useHasGrant, useLoad, useStoredState, t } from '@ui';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MoveDialog } from './dialogs';
 import { ancestors, byOrder, flatten, liveDocs, pathPattern, sha256Hex, subtree, suggestPath, type Meta } from './types';
@@ -145,16 +148,20 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3">
         <h2 className="text-sm font-semibold text-foreground">{t('文档')}<span className="ms-1.5 text-xs font-normal text-muted">{live.length}</span></h2>
-        {canEdit && <Button isIconOnly aria-label={t('新建顶层文档')} size="sm" variant="ghost" onPress={() => create(null)}><Plus /></Button>}
+        {canEdit && <Button icon={<Icon icon={Plus} />} isIconOnly label={t('新建顶层文档')} size="sm" variant="ghost" onClick={() => create(null)} />}
       </div>
       <div className="px-3 pb-2">
-        <SearchField aria-label={t('搜索文档')} value={query} variant="secondary" onChange={setQuery}>
-          <SearchField.Group>
-            <SearchField.SearchIcon />
-            <SearchField.Input placeholder={t('搜索标题')} />
-            <SearchField.ClearButton />
-          </SearchField.Group>
-        </SearchField>
+        <TextInput
+          hasClear
+          isLabelHidden
+          label={t('搜索文档')}
+          placeholder={t('搜索标题')}
+          size="sm"
+          startIcon="search"
+          type="search"
+          value={query}
+          onChange={setQuery}
+        />
       </div>
       <nav
         ref={nav}
@@ -172,7 +179,7 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
                     <span className={cn('truncate', doc.documentId === selected && 'font-medium')}>{doc.title || t('无标题')}</span>
                   </button>
                   {pendingUpdates.has(doc.documentId) && <Token label={t('待发布更新')} size="sm" color="orange" className="shrink-0" />}
-                  <Button isIconOnly aria-label={t('取消收藏')} className="size-6 min-w-6 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100" size="sm" variant="ghost" onPress={() => toggleStar(doc.documentId)}><Star className="size-3.5" /></Button>
+                  <Button className="size-6 min-w-6 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100" icon={<Star className="size-3.5" />} isIconOnly label={t('取消收藏')} size="sm" variant="ghost" onClick={() => toggleStar(doc.documentId)} />
                 </li>
               ))}
             </ul>
@@ -184,7 +191,7 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
             icon={<FileText />}
             title={query ? t('没有匹配的文档') : t('还没有文档')}
             description={query ? t('换个关键词试试。') : t('新建第一篇文档，写完点“发布”，访客就能看到。')}
-            action={!query && canEdit ? <Button size="sm" onPress={() => create(null)}><Plus />{t('新建文档')}</Button> : undefined}
+            action={!query && canEdit ? <Button icon={<Icon icon={Plus} />} label={t('新建文档')} size="sm" variant="primary" onClick={() => create(null)} /> : undefined}
           />
         ) : (
           <ul className="flex flex-col gap-px">
@@ -207,34 +214,31 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
                     {pendingUpdates.has(doc.documentId) && <Token label={t('待发布更新')} size="sm" color="orange" className="shrink-0" />}
                     {!query && (
                       <span className={cn('flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100', active && 'opacity-100')}>
-                        <Button isIconOnly aria-label={starredList.includes(doc.documentId) ? t('取消收藏') : t('收藏')} className="size-6 min-w-6" size="sm" variant="ghost" onPress={() => toggleStar(doc.documentId)}>
-                          {starredList.includes(doc.documentId) ? <StarFill className="size-3.5 text-warning" /> : <Star className="size-3.5" />}
-                        </Button>
-                        {(canEdit || canPublish) && (<>
-                        <Dropdown>
-                          <Button isIconOnly aria-label={t('更多')} className="size-6 min-w-6" size="sm" variant="ghost"><Ellipsis className="size-3.5" /></Button>
-                          <Dropdown.Popover placement="bottom end">
-                            <Dropdown.Menu
-                              disabledKeys={edgeKeys(doc)}
-                              onAction={(key: Key) => {
-                                if (key === 'delete') void onRemove(doc);
-                                if (key === 'child') create(doc.documentId);
-                                if (key === 'move') setMoving(doc);
-                                if (key === 'up') void reorder(doc, -1);
-                                if (key === 'down') void reorder(doc, 1);
-                                if (key === 'open' && link) window.open(link, '_blank', 'noopener');
-                              }}
+                        <Button
+                          className="size-6 min-w-6"
+                          icon={starredList.includes(doc.documentId) ? <StarFill className="size-3.5 text-warning" /> : <Star className="size-3.5" />}
+                          isIconOnly
+                          label={starredList.includes(doc.documentId) ? t('取消收藏') : t('收藏')}
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => toggleStar(doc.documentId)}
+                        />
+                        {(canEdit || canPublish) && (() => {
+                          const disabled = edgeKeys(doc);
+                          return (
+                            <DropdownMenu
+                              alignment="end"
+                              button={{ className: 'size-6 min-w-6', icon: <Ellipsis className="size-3.5" />, isIconOnly: true, label: t('更多'), size: 'sm', variant: 'ghost' }}
                             >
-                              {canEdit && <Dropdown.Item id="child" textValue={t('新建子文档')}><Plus className="size-4 text-muted" /><Label>{t('新建子文档')}</Label></Dropdown.Item>}
-                              {canEdit && <Dropdown.Item id="move" textValue={t('移动到')}><FolderArrowRight className="size-4 text-muted" /><Label>{t('移动到…')}</Label></Dropdown.Item>}
-                              {canEdit && <Dropdown.Item id="up" textValue={t('上移')}><ArrowUp className="size-4 text-muted" /><Label>{t('上移')}</Label></Dropdown.Item>}
-                              {canEdit && <Dropdown.Item id="down" textValue={t('下移')}><ArrowDown className="size-4 text-muted" /><Label>{t('下移')}</Label></Dropdown.Item>}
-                              {link ? <Dropdown.Item id="open" textValue={t('查看公开页')}><ArrowUpRightFromSquare className="size-4 text-muted" /><Label>{t('查看公开页')}</Label></Dropdown.Item> : null}
-                              {canPublish && <Dropdown.Item id="delete" variant="danger" textValue={t('移入回收站')}><TrashBin className="size-4" /><Label>{t('移入回收站')}</Label></Dropdown.Item>}
-                            </Dropdown.Menu>
-                          </Dropdown.Popover>
-                        </Dropdown>
-                        </>)}
+                              {canEdit && <DropdownMenuItem icon={Plus} label={t('新建子文档')} onClick={() => create(doc.documentId)} />}
+                              {canEdit && <DropdownMenuItem icon={FolderArrowRight} label={t('移动到…')} onClick={() => setMoving(doc)} />}
+                              {canEdit && <DropdownMenuItem icon={ArrowUp} isDisabled={disabled.includes('up')} label={t('上移')} onClick={() => void reorder(doc, -1)} />}
+                              {canEdit && <DropdownMenuItem icon={ArrowDown} isDisabled={disabled.includes('down')} label={t('下移')} onClick={() => void reorder(doc, 1)} />}
+                              {link ? <DropdownMenuItem icon={ArrowUpRightFromSquare} label={t('查看公开页')} onClick={() => window.open(link, '_blank', 'noopener')} /> : null}
+                              {canPublish && <DropdownMenuItem icon={TrashBin} variant="destructive" label={t('移入回收站')} onClick={() => void onRemove(doc)} />}
+                            </DropdownMenu>
+                          );
+                        })()}
                       </span>
                     )}
                   </DocumentDragRow>
@@ -248,9 +252,7 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
       </nav>
       {canTrash && (
         <div className="border-t border-separator p-2">
-          <Button className="w-full justify-start" size="sm" variant="ghost" onPress={() => setView('trash')}>
-            <TrashBin />{t('回收站')}
-          </Button>
+          <Button className="w-full justify-start" icon={<Icon icon={TrashBin} />} label={t('回收站')} size="sm" variant="ghost" onClick={() => setView('trash')} />
         </div>
       )}
       {moving && (
@@ -397,7 +399,7 @@ function TrashList({ docs, treeRevision, onBack, onChanged }: { docs: Meta[]; tr
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 px-3 pb-2 pt-3">
-        <Button isIconOnly aria-label={t('返回文档')} size="sm" variant="ghost" onPress={onBack}><ArrowLeft className="rtl:-scale-x-100" /></Button>
+        <Button icon={<Icon icon={ArrowLeft} />} isIconOnly label={t('返回文档')} size="sm" variant="ghost" onClick={onBack} />
         <h2 className="text-sm font-semibold text-foreground">{t('回收站')}</h2>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
@@ -414,8 +416,8 @@ function TrashList({ docs, treeRevision, onBack, onChanged }: { docs: Meta[]; tr
                 <div className="truncate text-xs text-muted">{where ? t('原位置：{0}', where) : t('原位置：顶层')}</div>
                 {doc.trashedAt && <div className="text-xs text-muted">{t('删除于 {0}', fmtRelative(doc.trashedAt))}{count ? t('，含 {0} 篇子文档', count) : ''}</div>}
                 <div className="mt-2 flex gap-2">
-                  <Button isPending={busy === doc.documentId} size="sm" variant="secondary" onPress={() => restore(doc)}>{t('恢复')}</Button>
-                  {isSuperadmin && <Button isDisabled={busy === doc.documentId} size="sm" variant="danger-soft" onPress={() => purge(doc)}>{t('彻底删除')}</Button>}
+                  <Button isLoading={busy === doc.documentId} label={t('恢复')} size="sm" variant="secondary" onClick={() => restore(doc)} />
+                  {isSuperadmin && <Button isDisabled={busy === doc.documentId} label={t('彻底删除')} size="sm" variant="destructive" onClick={() => purge(doc)} />}
                 </div>
               </li>
               );

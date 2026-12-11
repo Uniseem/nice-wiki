@@ -7,7 +7,6 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { ArrowDown, ArrowUp, CirclePlay, Gear, Minus, PlugConnection, Plus, Xmark } from '@gravity-ui/icons';
-import { Form } from '@heroui/react';
 import {
   api, CheckGroupInput, EmptyBlock, ErrorBlock, FormGrid, LoadingBlock, Mono, navigate, newKey, notify, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, TextInput, useAction, useHasGrant, useLoad, usePageTab, useSearch, t,
 } from '@ui';
@@ -304,7 +303,7 @@ function DataTable({ label, columns, rows, empty }: { label: string; columns: st
 function Dialog({ title, onClose, onSubmit, busy, submitLabel, children }: { title: string; onClose: () => void; onSubmit: () => void; busy: boolean; submitLabel: string; children: ReactNode }) {
   return (
     <PageDialog title={title} onClose={() => { if (!busy) onClose(); }} width="min(38rem, 94vw)" isForm>
-      <Form onSubmit={(event) => { event.preventDefault(); if (!busy) onSubmit(); }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (!busy) onSubmit(); }}>
         <VStack gap={4}>
           {children}
           <HStack hAlign="end" gap={2}>
@@ -312,7 +311,7 @@ function Dialog({ title, onClose, onSubmit, busy, submitLabel, children }: { tit
             <Button label={submitLabel} variant="primary" isLoading={busy} type="submit" />
           </HStack>
         </VStack>
-      </Form>
+      </form>
     </PageDialog>
   );
 }

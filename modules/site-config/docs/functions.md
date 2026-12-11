@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 119 个函数：约束 44 个，参考 75 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 117 个函数：约束 43 个，参考 74 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -1463,7 +1463,7 @@ func StageSnapshot(ctx context.Context, op OperationContext, input SnapshotStage
 - 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
 - 并发：control区按restoreId串行；不锁active读写；同一时间只允许一个恢复
 - 幂等：restoreId+checksum唯一；重复调用返回已记录回执
-- 依赖：`data-protection:serveRestoreArchive`、`site-config.ReadRuntimeState`、`platform.SnapshotManager.Stage`、`site-config.WithSnapshotRuntime`
+- 依赖：`site-config.ReadRuntimeState`、`platform.SnapshotManager.Stage`、`site-config.WithSnapshotRuntime`
 
 ## site-config.DiscardSnapshot
 
@@ -2286,93 +2286,6 @@ func verifyActivationReceipt(anchors TrustAnchors, issuer string, input Register
 - 并发：纯验签，可并发
 - 幂等：同Claims与签名产生同一结果
 - 依赖：`platform.VerifyActivationReceipt`
-
-## site-config.TransitionRuntimeState
-
-- 级别：约束
-- 文件：`modules/site-config/internal/runtime_transition.go`
-- 作用：按CAS切换epoch与维护阶段
-
-```go
-func TransitionRuntimeState(ctx context.Context, op OperationContext, input RuntimeTransition) (TransitionRuntimeStateResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | 调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造 | deadline 未过期；dataEpoch 与 site-config 活动 epoch 一致；权限按资源再次检查 |
-| `input` | `RuntimeTransition` | 按CAS切换epoch与维护阶段的已声明参数 | 必须通过 types.json 对应 schema；拒绝未知字段；字节/范围/空值按 schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `TransitionRuntimeStateResult` | 按CAS切换epoch与维护阶段的完整成功值 | 无 error 时才有效；满足 types.json schema |
-| `error` | `Error` | 失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试 | FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配；VERSION_MISMATCH: expectedRevision、对象版本或 dataEpoch 已改变；LOCKED: 锁、屏障、删除 fence 或正在处理的互斥操作阻止执行；INTEGRITY_ERROR: 哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布；DEPENDENCY_UNAVAILABLE: 权威依赖、存储或密钥不可用；不可把未知状态当允许 |
-
-**步骤**
-
-1. 校验调用方为data-protection服务身份（用户授权已由data-protection核验）
-2. ValidateRuntimeTransition检查当前phase与expectedRevision
-3. control.db事务落持久迁移：begin_switch记录restoreId与targetDataEpoch；complete_restore仅在全部有状态域switched回执齐全后切dataEpoch并phase=running；complete_rollback在已换入域全部rolled-back后保持原dataEpoch并phase=running
-
-**错误**
-
-- `FORBIDDEN`：主体没有所需操作权限，或站点/资源作用域不匹配（不可重试）
-- `VERSION_MISMATCH`：expectedRevision、对象版本或 dataEpoch 已改变（不可重试）
-- `LOCKED`：锁、屏障、删除 fence 或正在处理的互斥操作阻止执行（不可重试）
-- `INTEGRITY_ERROR`：哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：权威依赖、存储或密钥不可用；不可把未知状态当允许（可重试）
-
-- 副作用：独立control.db运行状态和决定日志
-- 授权：permission：service；rule：仅data-protection服务身份；手动备份/恢复的superadmin授权与定时备份设置由data-protection核验
-- 并发：控制库全局单写事务；不能从导入快照覆盖runtimeState
-- 幂等：写请求 operationId+规范请求摘要为唯一键；同键同摘要返回已存结果，同键异摘要 CONFLICT
-- 依赖：`site-config.ValidateRuntimeTransition`
-
-## site-config.ValidateRuntimeTransition
-
-- 级别：参考
-- 文件：`modules/site-config/internal/runtime_transition.go`
-- 作用：验证维护与恢复状态迁移矩阵
-
-```go
-func ValidateRuntimeTransition(input ValidateRuntimeTransitionInput) (ValidateRuntimeTransitionResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `input` | `ValidateRuntimeTransitionInput` | 验证维护与恢复状态迁移矩阵的已声明参数 | 必须通过 types.json 对应 schema；拒绝未知字段；字节/范围/空值按 schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ValidateRuntimeTransitionResult` | 验证维护与恢复状态迁移矩阵的完整成功值 | 无 error 时才有效；满足 types.json schema |
-| `error` | `Error` | 失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试 | LOCKED: 锁、屏障、删除 fence 或正在处理的互斥操作阻止执行；VERSION_MISMATCH: expectedRevision、对象版本或 dataEpoch 已改变；INTEGRITY_ERROR: 哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布 |
-
-**步骤**
-
-1. running仅begin_backup/begin_restore；backup_barrier仅complete_backup
-2. restore_staging仅begin_switch/abort_restore/mark_blocked；begin_switch只由data-protection在StageAllDomains全部暂存完成后发起（暂存完成由data-protection核验，本函数校验restoreId/targetDataEpoch/barrierId一致）
-3. restore_switching可complete_restore/begin_rollback/mark_blocked；restore_blocked可begin_rollback或再次begin_switch；restore_rolling_back仅complete_rollback
-4. complete_restore要求14个有状态域switched到目标epoch；complete_rollback要求已换入域全部rolled-back（不得残留switched回执；从未换入的域不产生回执）；禁止未知、跳阶段或自行关维护
-
-**错误**
-
-- `LOCKED`：锁、屏障、删除 fence 或正在处理的互斥操作阻止执行（不可重试）
-- `VERSION_MISMATCH`：expectedRevision、对象版本或 dataEpoch 已改变（不可重试）
-- `INTEGRITY_ERROR`：哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布（不可重试）
-
-- 副作用：无
-- 授权：纯函数，外层必须验证调用方身份与委托
-- 并发：纯函数，输入视为不可变；可以并发调用
-- 幂等：确定性输入产生确定性输出；无持久副作用
-- 依赖：无
 
 ## site-config.RegisterActivation
 

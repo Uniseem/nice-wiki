@@ -17,7 +17,18 @@
     --separator: rgb(0 0 0 / 0.08);
     --accent: #171717;
     --accent-foreground: #fcfcfc;
+    --accent-soft: rgb(23 23 23 / 0.1);
+    --accent-soft-foreground: #171717;
     --focus: #171717;
+    --danger: #dc2626;
+    --danger-foreground: #ffffff;
+    --danger-soft: rgb(220 38 38 / 0.12);
+    --warning: #d97706;
+    --warning-foreground: #ffffff;
+    --warning-soft: rgb(217 119 6 / 0.12);
+    --success: #16a34a;
+    --success-foreground: #ffffff;
+    --success-soft: rgb(22 163 74 / 0.12);
     --surface-shadow: none;
     --field-shadow: none;
     --overlay-shadow: 0 1px 2px rgb(5 5 5 / 0.04), 0 16px 40px -16px rgb(5 5 5 / 0.18);
@@ -37,7 +48,50 @@
     --separator: rgb(252 252 252 / 0.06);
     --accent: #fcfcfc;
     --accent-foreground: #050505;
+    --accent-soft: rgb(252 252 252 / 0.12);
+    --accent-soft-foreground: #fcfcfc;
     --focus: #fcfcfc;
+    --danger: #ef4444;
+    --danger-foreground: #ffffff;
+    --danger-soft: rgb(239 68 68 / 0.18);
+    --warning: #f59e0b;
+    --warning-foreground: #050505;
+    --warning-soft: rgb(245 158 11 / 0.18);
+    --success: #22c55e;
+    --success-foreground: #050505;
+    --success-soft: rgb(34 197 94 / 0.18);
     --overlay-shadow: 0 0 0 1px rgb(252 252 252 / 0.06), 0 16px 40px -16px rgb(0 0 0 / 0.6);
   }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-secondary: var(--surface-secondary);
+  --color-surface-tertiary: var(--surface-tertiary);
+  --color-overlay: var(--overlay);
+  --color-muted: var(--muted);
+  --color-default: var(--default);
+  --color-default-foreground: var(--default-foreground);
+  --color-field-background: var(--field-background);
+  --color-border: var(--border);
+  --color-separator: var(--separator);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-foreground: var(--accent-soft-foreground);
+  --color-focus: var(--focus);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --shadow-surface: var(--surface-shadow);
+  --shadow-field: var(--field-shadow);
+  --shadow-overlay: var(--overlay-shadow);
 }

@@ -1,4 +1,5 @@
-import { Button, cn } from '@heroui/react';
+import { Button } from '@astryxdesign/core/Button';
+import { cn } from '@ui/dom';
 import { lazy, Suspense, useState } from 'react';
 import { Matrix } from './loader';
 import type { QaWelcome, Translate } from './QaChat';
@@ -14,6 +15,7 @@ const QaInlineChat = lazy(() => loadPanel().then((module) => ({ default: module.
 export function preloadQa() {
   void loadPanel();
 }
+
 // 文档页右下角的问答入口：和问答页同一种磨砂玻璃胶囊，图标是点阵标记（样式在 public-site 的 site.css）；
 // 面板代码还在下载时，按钮原地显示加载状态。documentId 是当前页面，AI 会先读它。
 export function QaFloating({ open, onOpenChange, locale, t, documentId, pageTitle }: { open: boolean; onOpenChange: (open: boolean) => void; locale: string; t: Translate; documentId?: string; pageTitle?: string }) {
@@ -21,16 +23,15 @@ export function QaFloating({ open, onOpenChange, locale, t, documentId, pageTitl
   if (open && !used) setUsed(true);
   const launcher = (pending: boolean) => (
     <Button
-      aria-label={t('AI 问答')}
       className="nw-qa-launcher fixed bottom-6 end-6 z-40 h-12 min-w-12 gap-2 px-3.5 text-[15px] sm:px-5"
-      isPending={pending}
+      icon={<Matrix className={cn('text-base', !pending && 'nw-ai-mark')} />}
+      isLoading={pending}
+      label={t('AI 问答')}
+      variant="primary"
+      onClick={() => onOpenChange(true)}
       onFocus={preloadQa}
-      onHoverStart={preloadQa}
-      onPress={() => onOpenChange(true)}
-    >
-      <Matrix className={cn('text-base', !pending && 'nw-ai-mark')} />
-      <span className="hidden sm:inline">{t('AI 问答')}</span>
-    </Button>
+      onMouseEnter={preloadQa}
+    />
   );
   return (
     <>

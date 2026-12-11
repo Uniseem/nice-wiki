@@ -34,4 +34,6 @@ single:
 	$(PYTHON) scripts/build_single.py $(if $(OUTPUT),--output "$(OUTPUT)")
 
 test:
-	@echo '未登记测试套件：ADR0006 默认不写测试；验证用 make build 与 make check'
+	@for m in $(GO_MODULES); do \
+		(cd $$m && GOFLAGS=-mod=readonly go test -p 2 ./...) || exit 1; \
+	done

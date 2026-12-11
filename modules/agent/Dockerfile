@@ -18,13 +18,13 @@ WORKDIR /src/modules/agent
 RUN CGO_ENABLED=0 go build -trimpath -o /out/agent ./cmd/agent
 
 FROM node:24-alpine
-RUN adduser -D -u 10015 agent && mkdir -p /data/agent && chown 10015:10015 /data/agent
+RUN adduser -D -u 10014 agent && mkdir -p /data/agent && chown 10014:10014 /data/agent
 COPY --from=build /out/agent /usr/local/bin/agent
 COPY --from=native /src/agent-dist/ /opt/agent/
 COPY --from=native /src/docs/licenses/ /opt/agent/licenses/
 COPY THIRD_PARTY_NOTICES.md /opt/agent/THIRD_PARTY_NOTICES.md
 ENV NW_ZCODE_WORKER=/opt/agent/worker.mjs
-USER 10015:10015
+USER 10014:10014
 EXPOSE 8114
 VOLUME ["/data/agent"]
 WORKDIR /config

@@ -1,6 +1,6 @@
+import { Dialog } from '@astryxdesign/core/Dialog';
 import { recordVisitorActivity } from '@ui/visitor';
 import { FileText, Magnifier } from '@gravity-ui/icons';
-import { Modal } from '@heroui/react';
 import { searchDocuments, transient, type SearchHit } from '@modules/qa/web/src/island/client';
 import { Matrix } from '@modules/qa/web/src/island/loader';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -82,9 +82,8 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
   const empty = nodes && !rows.length;
 
   return (
-    <Modal.Backdrop isOpen={open} onOpenChange={onOpenChange}>
-      <Modal.Container placement="top" size="lg">
-        <Modal.Dialog aria-label={t('搜索文档')} className="mt-[10vh] gap-0 overflow-hidden rounded-3xl p-0">
+    <Dialog isOpen={open} padding={0} width="min(36rem, 94vw)" onOpenChange={onOpenChange}>
+      <div className="flex flex-col overflow-hidden">
           <div className="flex items-center gap-3 border-b border-separator px-4">
             <Magnifier className="size-4 shrink-0 text-muted" />
             <input
@@ -156,8 +155,7 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
               })}
             </ul>
           )}
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+      </div>
+    </Dialog>
   );
 }

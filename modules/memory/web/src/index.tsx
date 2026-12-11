@@ -1,6 +1,12 @@
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { DialogHeader } from '@astryxdesign/core/Dialog';
+import { Drawer } from '@astryxdesign/core/Drawer';
+import { Icon } from '@astryxdesign/core/Icon';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Heading } from '@astryxdesign/core/Text';
 import { BookOpen, Pencil, Plus } from '@gravity-ui/icons';
-import { Button, Card, Chip, Drawer, Form, Tabs } from '@heroui/react';
-import { api, EmptyBlock, ErrorBlock, fmtRelative, LoadingBlock, newKey, PageHeader, TextAreaInput, TextInput, useAction, useLoad, t } from '@ui';
+import { api, EmptyBlock, ErrorBlock, fmtRelative, LoadingBlock, newKey, PageHeader, PageTabs, StatusChip, TextAreaInput, TextInput, useAction, useLoad, t } from '@ui';
 import { useState } from 'react';
 
 type Entry = {
@@ -11,7 +17,6 @@ type Entry = {
 // 记忆就是用户写的纯文本：所有启用的条目都会原样注入每次 AI 调用（问答、翻译、索引、发布时的路径和摘要），不分任务、不分语言。
 const maxBytes = 65536;
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
-// 没填标题时取正文第一行。
 const titleOf = (title: string, body: string) => title.trim() || body.trim().split('\n')[0].slice(0, 60) || t('记忆');
 
 async function sha256(text: string): Promise<string> {
@@ -31,50 +36,50 @@ export default function MemoryPage() {
     entries.reload();
   }, entry.state === 'active' ? t('已归档') : t('已恢复'));
 
+  const listContent = entries.error ? <ErrorBlock error={entries.error} onRetry={entries.reload} /> : !entries.data ? <LoadingBlock lines={4} /> : !entries.data.length ? (
+    <EmptyBlock
+      icon={<BookOpen />}
+      title={state === 'active' ? t('还没有记忆') : t('没有归档的记忆')}
+      description={state === 'active' ? t('比如“产品名统一写作 Nice Wiki”“回答保持简洁、先给结论”。') : undefined}
+      action={state === 'active' ? <Button icon={<Icon icon={Plus} />} label={t('新建记忆')} size="sm" variant="primary" onClick={() => setEditing('new')} /> : undefined}
+    />
+  ) : (
+    <div className="grid gap-4 md:grid-cols-2">
+      {[...entries.data].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((entry) => (
+        <Card key={entry.entryId} padding={5}>
+          <VStack gap={3}>
+            <Heading level={3} accessibilityLevel={2} className="truncate">{entry.title}</Heading>
+            <p className="line-clamp-6 whitespace-pre-wrap rounded-xl bg-surface-secondary px-3 py-2 text-sm leading-6 text-foreground/80">{entry.body}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {entry.readonly && <StatusChip tone="warning">{t('只读')}</StatusChip>}
+              <span className="ms-auto text-xs text-muted">{t('更新于 {0}', fmtRelative(entry.updatedAt))}</span>
+            </div>
+            <HStack gap={2}>
+              {!entry.readonly && entry.state === 'active' && <Button icon={<Icon icon={Pencil} />} label={t('编辑')} size="sm" variant="secondary" onClick={() => setEditing(entry)} />}
+              <Button isDisabled={busy} label={entry.state === 'active' ? t('归档') : t('恢复')} size="sm" variant="ghost" onClick={() => void toggleArchive(entry)} />
+            </HStack>
+          </VStack>
+        </Card>
+      ))}
+    </div>
+  );
+
   return (
-    <div className="flex flex-col gap-6">
+    <VStack gap={6}>
       <PageHeader
         title={t('长期记忆')}
         description={t('写给 AI 的背景知识和要求，纯文本即可。所有使用中的记忆都会原样放进 AI 调用（问答、知识索引等）的最前面；修改不会调用模型。')}
-        actions={<Button onPress={() => setEditing('new')}><Plus />{t('新建记忆')}</Button>}
+        actions={<Button icon={<Icon icon={Plus} />} label={t('新建记忆')} variant="primary" onClick={() => setEditing('new')} />}
       />
-      <Tabs selectedKey={state} onSelectionChange={(key) => setState(key as 'active' | 'archived')}>
-        <Tabs.ListContainer>
-          <Tabs.List aria-label={t('记忆状态')}>
-            <Tabs.Tab id="active">{t('使用中')}<Tabs.Indicator /></Tabs.Tab>
-            <Tabs.Tab id="archived">{t('已归档')}<Tabs.Indicator /></Tabs.Tab>
-          </Tabs.List>
-        </Tabs.ListContainer>
-        <Tabs.Panel className="pt-4" id={state}>
-          {entries.error ? <ErrorBlock error={entries.error} onRetry={entries.reload} /> : !entries.data ? <LoadingBlock lines={4} /> : !entries.data.length ? (
-            <EmptyBlock
-              icon={<BookOpen />}
-              title={state === 'active' ? t('还没有记忆') : t('没有归档的记忆')}
-              description={state === 'active' ? t('比如“产品名统一写作 Nice Wiki”“回答保持简洁、先给结论”。') : undefined}
-              action={state === 'active' ? <Button size="sm" onPress={() => setEditing('new')}><Plus />{t('新建记忆')}</Button> : undefined}
-            />
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2">
-              {[...entries.data].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((entry) => (
-                <Card key={entry.entryId} className="gap-3 p-5">
-                  <Card.Header className="min-w-0 gap-1">
-                    <Card.Title className="truncate text-base font-semibold">{entry.title}</Card.Title>
-                  </Card.Header>
-                  <p className="line-clamp-6 whitespace-pre-wrap rounded-xl bg-surface-secondary px-3 py-2 text-sm leading-6 text-foreground/80">{entry.body}</p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {entry.readonly && <Chip color="warning" size="sm" variant="soft">{t('只读')}</Chip>}
-                    <span className="ms-auto text-xs text-muted">{t('更新于 {0}', fmtRelative(entry.updatedAt))}</span>
-                  </div>
-                  <Card.Footer className="gap-2">
-                    {!entry.readonly && entry.state === 'active' && <Button size="sm" variant="secondary" onPress={() => setEditing(entry)}><Pencil />{t('编辑')}</Button>}
-                    <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => toggleArchive(entry)}>{entry.state === 'active' ? t('归档') : t('恢复')}</Button>
-                  </Card.Footer>
-                </Card>
-              ))}
-            </div>
-          )}
-        </Tabs.Panel>
-      </Tabs>
+      <PageTabs
+        label={t('记忆状态')}
+        value={state}
+        onChange={(next) => setState(next as 'active' | 'archived')}
+        tabs={[
+          { id: 'active', label: t('使用中'), content: listContent },
+          { id: 'archived', label: t('已归档'), content: listContent },
+        ]}
+      />
       {editing && (
         <EntryDrawer
           entry={editing === 'new' ? null : editing}
@@ -82,7 +87,7 @@ export default function MemoryPage() {
           onSaved={() => { setEditing(null); entries.reload(); }}
         />
       )}
-    </div>
+    </VStack>
   );
 }
 
@@ -116,31 +121,26 @@ function EntryDrawer({ entry, onClose, onSaved }: { entry: Entry | null; onClose
   };
 
   return (
-    <Drawer.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Drawer.Content placement="right">
-        <Drawer.Dialog className="w-full max-w-xl">
-          <Drawer.CloseTrigger aria-label={t('关闭')} />
-          <Drawer.Header><Drawer.Heading>{entry ? t('编辑记忆') : t('新建记忆')}</Drawer.Heading></Drawer.Header>
-          <Form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); if (size <= maxBytes && form.body.trim()) void save(); }}>
-            <Drawer.Body className="flex flex-col gap-4">
-              <TextInput description={t('可以不填，默认取正文第一行。')} label={t('标题')} maxLength={200} value={form.title} onChange={(title) => setForm({ ...form, title })} />
-              <TextAreaInput
-                isRequired
-                description={t('写给 AI 的内容，纯文本即可，例如产品事实、术语、回答语气和禁忌。')}
-                error={size > maxBytes ? t('超出 {0} 字节，请精简', size - maxBytes) : null}
-                label={t('正文')}
-                rows={16}
-                value={form.body}
-                onChange={(body) => setForm({ ...form, body })}
-              />
-            </Drawer.Body>
-            <Drawer.Footer>
-              <Button variant="tertiary" onPress={onClose}>{t('取消')}</Button>
-              <Button isDisabled={size > maxBytes || !form.body.trim()} isPending={busy} type="submit">{t('保存')}</Button>
-            </Drawer.Footer>
-          </Form>
-        </Drawer.Dialog>
-      </Drawer.Content>
-    </Drawer.Backdrop>
+    <Drawer isOpen label={entry ? t('编辑记忆') : t('新建记忆')} padding={5} width={560} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); if (size <= maxBytes && form.body.trim()) void save(); }}>
+        <VStack gap={4}>
+          <DialogHeader className="p-0" hasDivider={false} title={entry ? t('编辑记忆') : t('新建记忆')} onOpenChange={(open) => { if (!open) onClose(); }} />
+          <TextInput description={t('可以不填，默认取正文第一行。')} label={t('标题')} maxLength={200} value={form.title} onChange={(title) => setForm({ ...form, title })} />
+          <TextAreaInput
+            isRequired
+            description={t('写给 AI 的内容，纯文本即可，例如产品事实、术语、回答语气和禁忌。')}
+            error={size > maxBytes ? t('超出 {0} 字节，请精简', size - maxBytes) : null}
+            label={t('正文')}
+            rows={16}
+            value={form.body}
+            onChange={(body) => setForm({ ...form, body })}
+          />
+          <HStack gap={2} hAlign="end">
+            <Button label={t('取消')} variant="ghost" onClick={onClose} />
+            <Button isDisabled={size > maxBytes || !form.body.trim()} isLoading={busy} label={t('保存')} type="submit" variant="primary" />
+          </HStack>
+        </VStack>
+      </form>
+    </Drawer>
   );
 }

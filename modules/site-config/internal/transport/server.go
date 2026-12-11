@@ -143,7 +143,6 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 		"restoreConfigRevision":    http.HandlerFunc(serveRestoreConfigRevision),
 		"listResourceReferences":   http.HandlerFunc(serveListResourceReferences),
 		"readRuntimeState":         serveJSON(siteconfig.ReadRuntimeState),
-		"transitionRuntimeState":   serveJSON(siteconfig.TransitionRuntimeState),
 		"registerActivation":       serveJSON(siteconfig.RegisterActivation),
 		"acquireBarrier":           serveJSONWithSnapshot(a.snapshot, siteconfig.AcquireBarrier),
 		"releaseBarrier":           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serveReleaseBarrier(w, r, a.snapshot) }),

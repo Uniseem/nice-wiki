@@ -7,7 +7,6 @@ import (
 	"errors"
 	maxminddb "github.com/oschwald/maxminddb-golang"
 	_ "modernc.org/sqlite"
-	"net/url"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
@@ -78,7 +77,7 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 	if err := lifecycle.ValidatePrivatePath(path, "regular-file", true); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path}).String()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(3000)")
+	db, err := platform.OpenSQLite(path, platform.SQLiteOptions{})
 	if err != nil {
 		return nil, storageError(err)
 	}

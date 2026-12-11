@@ -3,7 +3,6 @@ import { PageDialog } from '@ui';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 // OpenRouter 一键配置：只填一个密钥，供应方、模型、档位、任务分配和公开问答一次配好。
-import { Form } from '@heroui/react';
 import { api, ApiError, newKey, TextInput, useAction, t } from '@ui';
 import { guardDefaults } from '@modules/traffic-guard/web/src';
 import { useState } from 'react';
@@ -123,7 +122,7 @@ export function OpenRouterSetupDialog({ onClose, onDone }: { onClose: () => void
   };
   return (
     <PageDialog title={t('OpenRouter 一键配置')} onClose={() => { if (!busy) onClose(); }} isForm>
-      <Form onSubmit={(event) => { event.preventDefault(); if (!busy && secret.trim()) void submit(); }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (!busy && secret.trim()) void submit(); }}>
         <VStack gap={4}>
           <Text color="secondary">{t('填入 OpenRouter API 密钥，配置翻译和公开问答。')}</Text>
           <TextInput isRequired autoComplete="off" label={t('OpenRouter API 密钥')} type="password" value={secret} onChange={setSecret} isDisabled={busy} />
@@ -133,7 +132,7 @@ export function OpenRouterSetupDialog({ onClose, onDone }: { onClose: () => void
             <Button label={t('接入')} variant="primary" type="submit" isLoading={busy} />
           </HStack>
         </VStack>
-      </Form>
+      </form>
     </PageDialog>
   );
 }

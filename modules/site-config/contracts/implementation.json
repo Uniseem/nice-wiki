@@ -76,12 +76,6 @@
       "mode": "sync",
       "purpose": "公开问答免费只读能力，不调用模型或连接探测",
       "failurePolicy": "保留hero及按钮，目标依赖未知仅禁用相应按钮；写入时权威引用未知关闭"
-    },
-    {
-      "module": "data-protection",
-      "mode": "sync",
-      "purpose": "仅用于恢复Stage读取本域归档及已冻结的协调端口；不读取其私有存储",
-      "failurePolicy": "返回DEPENDENCY_UNAVAILABLE并保留本域stage/屏障事实；不猜恢复完成，不伪造activation或全域封口"
     }
   ],
   "files": [
@@ -1793,7 +1787,6 @@
           "concurrency": "control区按restoreId串行；不锁active读写；同一时间只允许一个恢复",
           "idempotency": "restoreId+checksum唯一；重复调用返回已记录回执",
           "dependencies": [
-            "data-protection:serveRestoreArchive",
             "site-config.ReadRuntimeState",
             "platform.SnapshotManager.Stage",
             "site-config.WithSnapshotRuntime"
@@ -3074,178 +3067,6 @@
           "dependencies": [
             "platform.VerifyActivationReceipt"
           ],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "site-config.TransitionRuntimeState",
-          "name": "TransitionRuntimeState",
-          "signature": "func TransitionRuntimeState(ctx context.Context, op OperationContext, input RuntimeTransition) (TransitionRuntimeStateResult, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "取消与截止传播；不得携带正文到日志",
-              "constraints": [
-                "用户取消、进程退出或截止到达即停止新副作用"
-              ]
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造",
-              "constraints": [
-                "deadline 未过期",
-                "dataEpoch 与 site-config 活动 epoch 一致",
-                "权限按资源再次检查"
-              ]
-            },
-            {
-              "name": "input",
-              "type": "RuntimeTransition",
-              "description": "按CAS切换epoch与维护阶段的已声明参数",
-              "constraints": [
-                "必须通过 types.json 对应 schema",
-                "拒绝未知字段；字节/范围/空值按 schema"
-              ]
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "TransitionRuntimeStateResult",
-              "description": "按CAS切换epoch与维护阶段的完整成功值",
-              "constraints": [
-                "无 error 时才有效",
-                "满足 types.json schema"
-              ]
-            },
-            {
-              "name": "error",
-              "type": "Error",
-              "description": "失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试",
-              "constraints": [
-                "FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配",
-                "VERSION_MISMATCH: expectedRevision、对象版本或 dataEpoch 已改变",
-                "LOCKED: 锁、屏障、删除 fence 或正在处理的互斥操作阻止执行",
-                "INTEGRITY_ERROR: 哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布",
-                "DEPENDENCY_UNAVAILABLE: 权威依赖、存储或密钥不可用；不可把未知状态当允许"
-              ]
-            }
-          ],
-          "purpose": "按CAS切换epoch与维护阶段",
-          "steps": [
-            "校验调用方为data-protection服务身份（用户授权已由data-protection核验）",
-            "ValidateRuntimeTransition检查当前phase与expectedRevision",
-            "control.db事务落持久迁移：begin_switch记录restoreId与targetDataEpoch；complete_restore仅在全部有状态域switched回执齐全后切dataEpoch并phase=running；complete_rollback在已换入域全部rolled-back后保持原dataEpoch并phase=running"
-          ],
-          "errors": [
-            {
-              "code": "FORBIDDEN",
-              "when": "主体没有所需操作权限，或站点/资源作用域不匹配",
-              "retryable": false
-            },
-            {
-              "code": "VERSION_MISMATCH",
-              "when": "expectedRevision、对象版本或 dataEpoch 已改变",
-              "retryable": false
-            },
-            {
-              "code": "LOCKED",
-              "when": "锁、屏障、删除 fence 或正在处理的互斥操作阻止执行",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "when": "哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布",
-              "retryable": false
-            },
-            {
-              "code": "DEPENDENCY_UNAVAILABLE",
-              "when": "权威依赖、存储或密钥不可用；不可把未知状态当允许",
-              "retryable": true
-            }
-          ],
-          "sideEffects": [
-            "独立control.db运行状态和决定日志"
-          ],
-          "authorization": {
-            "permission": "service",
-            "rule": "仅data-protection服务身份；手动备份/恢复的superadmin授权与定时备份设置由data-protection核验"
-          },
-          "concurrency": "控制库全局单写事务；不能从导入快照覆盖runtimeState",
-          "idempotency": "写请求 operationId+规范请求摘要为唯一键；同键同摘要返回已存结果，同键异摘要 CONFLICT",
-          "dependencies": [
-            "site-config.ValidateRuntimeTransition"
-          ],
-          "resources": [],
-          "contract": "binding"
-        },
-        {
-          "id": "site-config.ValidateRuntimeTransition",
-          "name": "ValidateRuntimeTransition",
-          "signature": "func ValidateRuntimeTransition(input ValidateRuntimeTransitionInput) (ValidateRuntimeTransitionResult, error)",
-          "inputs": [
-            {
-              "name": "input",
-              "type": "ValidateRuntimeTransitionInput",
-              "description": "验证维护与恢复状态迁移矩阵的已声明参数",
-              "constraints": [
-                "必须通过 types.json 对应 schema",
-                "拒绝未知字段；字节/范围/空值按 schema"
-              ]
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "ValidateRuntimeTransitionResult",
-              "description": "验证维护与恢复状态迁移矩阵的完整成功值",
-              "constraints": [
-                "无 error 时才有效",
-                "满足 types.json schema"
-              ]
-            },
-            {
-              "name": "error",
-              "type": "Error",
-              "description": "失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试",
-              "constraints": [
-                "LOCKED: 锁、屏障、删除 fence 或正在处理的互斥操作阻止执行",
-                "VERSION_MISMATCH: expectedRevision、对象版本或 dataEpoch 已改变",
-                "INTEGRITY_ERROR: 哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布"
-              ]
-            }
-          ],
-          "purpose": "验证维护与恢复状态迁移矩阵",
-          "steps": [
-            "running仅begin_backup/begin_restore；backup_barrier仅complete_backup",
-            "restore_staging仅begin_switch/abort_restore/mark_blocked；begin_switch只由data-protection在StageAllDomains全部暂存完成后发起（暂存完成由data-protection核验，本函数校验restoreId/targetDataEpoch/barrierId一致）",
-            "restore_switching可complete_restore/begin_rollback/mark_blocked；restore_blocked可begin_rollback或再次begin_switch；restore_rolling_back仅complete_rollback",
-            "complete_restore要求14个有状态域switched到目标epoch；complete_rollback要求已换入域全部rolled-back（不得残留switched回执；从未换入的域不产生回执）；禁止未知、跳阶段或自行关维护"
-          ],
-          "errors": [
-            {
-              "code": "LOCKED",
-              "when": "锁、屏障、删除 fence 或正在处理的互斥操作阻止执行",
-              "retryable": false
-            },
-            {
-              "code": "VERSION_MISMATCH",
-              "when": "expectedRevision、对象版本或 dataEpoch 已改变",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "when": "哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布",
-              "retryable": false
-            }
-          ],
-          "sideEffects": [],
-          "authorization": "纯函数，外层必须验证调用方身份与委托",
-          "concurrency": "纯函数，输入视为不可变；可以并发调用",
-          "idempotency": "确定性输入产生确定性输出；无持久副作用",
-          "dependencies": [],
           "resources": [],
           "contract": "reference"
         },
@@ -7789,7 +7610,8 @@
     {
       "path": "modules/site-config/internal/migrations/active/0006_appearance.sql",
       "kind": "migration",
-      "purpose": "外观包与外观选择表"
+      "purpose": "外观包与外观选择表",
+      "functions": []
     }
   ],
   "jobTypes": [],

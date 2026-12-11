@@ -2,7 +2,6 @@ import { Button } from '@astryxdesign/core/Button';
 import { Token } from '@astryxdesign/core/Token';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { ClockArrowRotateLeft } from '@gravity-ui/icons';
-import { Form } from '@heroui/react';
 import { api, confirmAction, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, PageDialog, notify, errorText, SelectInput, TextAreaInput, TextInput, useLoad, t } from '@ui';
 import { useMemo, useRef, useState } from 'react';
 import { VersionDialog } from './VersionDialog';
@@ -30,7 +29,7 @@ export function SettingsDialog({ meta, onSaved, onClose }: { meta: Meta; onSaved
   };
   return (
     <PageDialog title={t('页面设置')} onClose={() => { if (!busy) onClose(); }} isForm>
-      <Form onSubmit={(event) => { event.preventDefault(); if (!invalid && !busy) void save(); }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (!invalid && !busy) void save(); }}>
         <VStack gap={4}>
           <TextInput
             description={meta.pathSegment ? pathHint : t('留空时首次发布由 AI 按标题生成英文路径，也可以现在自己填。')}
@@ -46,7 +45,7 @@ export function SettingsDialog({ meta, onSaved, onClose }: { meta: Meta; onSaved
             <Button label={t('保存')} isDisabled={invalid} type="submit" variant="primary" isLoading={busy} />
           </HStack>
         </VStack>
-      </Form>
+      </form>
     </PageDialog>
   );
 }

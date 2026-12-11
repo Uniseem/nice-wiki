@@ -12,83 +12,6 @@ import (
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
-// ValidateRuntimeTransitionInput 是验证维护与恢复状态迁移矩阵的输入。
-type ValidateRuntimeTransitionInput struct {
-	Current gen.RuntimeState      `json:"current"`
-	Command gen.RuntimeTransition `json:"command"`
-}
-
-// ValidateRuntimeTransitionResult 是迁移矩阵校验结果。
-type ValidateRuntimeTransitionResult struct {
-	Valid bool `json:"valid"`
-}
-
-// ValidateRuntimeTransition 校验 RuntimePhase 的唯一迁移矩阵；它不写控制库。
-func ValidateRuntimeTransition(input ValidateRuntimeTransitionInput) (ValidateRuntimeTransitionResult, error) {
-	if err := validateRuntimeStateShape(input.Current); err != nil {
-		return ValidateRuntimeTransitionResult{}, err
-	}
-	if input.Command.ExpectedRevision != input.Current.Revision {
-		return ValidateRuntimeTransitionResult{}, platform.NewError(platform.CodeVersionMismatch, false, "运行状态revision已变化")
-	}
-	if err := validateTransitionFields(input.Current, input.Command); err != nil {
-		return ValidateRuntimeTransitionResult{}, err
-	}
-	return ValidateRuntimeTransitionResult{Valid: true}, nil
-}
-
-// TransitionRuntimeState 按 expectedRevision 原子迁移控制库状态。
-func TransitionRuntimeState(ctx context.Context, op platform.OperationContext, input gen.RuntimeTransition) (gen.TransitionRuntimeStateResult, error) {
-	if err := checkOperationDeadline(ctx, op); err != nil {
-		return gen.TransitionRuntimeStateResult{}, err
-	}
-	if op.CallerService != "data-protection" {
-		return gen.TransitionRuntimeStateResult{}, platform.NewError(platform.CodeForbidden, false, "仅data-protection可迁移运行状态")
-	}
-	store := activeRuntimeStore()
-	if store == nil {
-		return gen.TransitionRuntimeStateResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行控制库不可用")
-	}
-	inputHash, err := hashInput(input)
-	if err != nil {
-		return gen.TransitionRuntimeStateResult{}, err
-	}
-	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return gen.TransitionRuntimeStateResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "打开运行状态事务失败")
-	}
-	defer tx.Rollback()
-	current, err := store.readStateFrom(ctx, tx)
-	if err != nil {
-		return gen.TransitionRuntimeStateResult{}, err
-	}
-	if stored, found, err := store.readOperation(ctx, tx, op.OperationID, "transition", inputHash); err != nil {
-		return gen.TransitionRuntimeStateResult{}, err
-	} else if found {
-		return gen.TransitionRuntimeStateResult{State: stored}, nil
-	}
-	if string(current.DataEpoch) != string(op.DataEpoch) {
-		return gen.TransitionRuntimeStateResult{}, platform.NewError(platform.CodeVersionMismatch, false, "运行状态dataEpoch已变化")
-	}
-	if _, err := ValidateRuntimeTransition(ValidateRuntimeTransitionInput{Current: current, Command: input}); err != nil {
-		return gen.TransitionRuntimeStateResult{}, err
-	}
-	next, err := applyTransition(current, input)
-	if err != nil {
-		return gen.TransitionRuntimeStateResult{}, err
-	}
-	if err := updateRuntimeState(ctx, tx, current, next); err != nil {
-		return gen.TransitionRuntimeStateResult{}, err
-	}
-	if err := store.writeOperation(ctx, tx, op.OperationID, "transition", inputHash, next); err != nil {
-		return gen.TransitionRuntimeStateResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return gen.TransitionRuntimeStateResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "提交运行状态事务失败")
-	}
-	return gen.TransitionRuntimeStateResult{State: next}, nil
-}
-
 // RegisterActivation 以 (restoreId,module) 唯一键登记域回执，并用 revision
 // CAS 串行化并发域回执。
 func RegisterActivation(ctx context.Context, op platform.OperationContext, input gen.RegisterActivationInput) (gen.RegisterActivationResult, error) {
@@ -179,62 +102,6 @@ func verifyActivationReceipt(anchors platform.TrustAnchors, issuer string, input
 	return nil
 }
 
-func validateTransitionFields(current gen.RuntimeState, command gen.RuntimeTransition) error {
-	if command.BarrierId == "" {
-		return platform.NewError(platform.CodeLocked, false, "迁移缺少barrierId")
-	}
-	if current.Phase == gen.Running && command.Action == gen.BeginBackup {
-		if command.RestoreId != nil || command.TargetDataEpoch != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "备份迁移包含恢复字段")
-		}
-		return nil
-	}
-	if current.Phase == gen.BackupBarrier && command.Action == gen.CompleteBackup {
-		if command.RestoreId != nil || command.TargetDataEpoch != nil || current.BarrierId == nil || command.BarrierId != *current.BarrierId {
-			return platform.NewError(platform.CodeLocked, false, "备份屏障参数不一致")
-		}
-		return nil
-	}
-	if current.Phase == gen.Running && command.Action == gen.BeginRestore {
-		if command.RestoreId == nil || command.TargetDataEpoch == nil || !platform.ValidIdentifier(*command.RestoreId) || !platform.ValidIdentifier(*command.TargetDataEpoch) || *command.TargetDataEpoch == current.DataEpoch {
-			return platform.NewError(platform.CodeValidation, false, "恢复迁移参数不合法")
-		}
-		return nil
-	}
-	if current.Phase == gen.RestoreStaging && (command.Action == gen.BeginSwitch || command.Action == gen.AbortRestore || command.Action == gen.MarkBlocked) {
-		return validateRestoreCommand(current, command)
-	}
-	if current.Phase == gen.RestoreSwitching && (command.Action == gen.CompleteRestore || command.Action == gen.BeginRollback || command.Action == gen.MarkBlocked) {
-		if command.Action == gen.CompleteRestore && !allReceiptsInState(current, gen.Switched) {
-			return platform.NewError(platform.CodeLocked, false, "全部有状态域switched回执未齐")
-		}
-		return validateRestoreCommand(current, command)
-	}
-	if current.Phase == gen.RestoreBlocked && (command.Action == gen.BeginRollback || command.Action == gen.BeginSwitch) {
-		return validateRestoreCommand(current, command)
-	}
-	if current.Phase == gen.RestoreRollingBack && command.Action == gen.CompleteRollback {
-		if !switchedReceiptsRolledBack(current) {
-			return platform.NewError(platform.CodeLocked, false, "已换入域rolled-back回执未齐")
-		}
-		return validateRestoreCommand(current, command)
-	}
-	return platform.NewError(platform.CodeLocked, false, "不允许的RuntimePhase迁移")
-}
-
-func validateRestoreCommand(current gen.RuntimeState, command gen.RuntimeTransition) error {
-	if command.RestoreId == nil || current.RestoreId == nil || *command.RestoreId != *current.RestoreId {
-		return platform.NewError(platform.CodeVersionMismatch, false, "restoreId已变化")
-	}
-	if command.TargetDataEpoch == nil || current.TargetDataEpoch == nil || *command.TargetDataEpoch != *current.TargetDataEpoch {
-		return platform.NewError(platform.CodeVersionMismatch, false, "targetDataEpoch已变化")
-	}
-	if command.BarrierId == "" || current.BarrierId == nil || command.BarrierId != *current.BarrierId {
-		return platform.NewError(platform.CodeVersionMismatch, false, "barrierId已变化")
-	}
-	return nil
-}
-
 func updateRuntimeState(ctx context.Context, tx *sql.Tx, current, next gen.RuntimeState) error {
 	requiredJSON, err := json.Marshal(next.RequiredModules)
 	if err != nil {
@@ -263,41 +130,6 @@ func boolInt(value bool) int64 {
 		return 1
 	}
 	return 0
-}
-
-func applyTransition(current gen.RuntimeState, command gen.RuntimeTransition) (gen.RuntimeState, error) {
-	next := current
-	next.Revision++
-	next.UpdatedAt = time.Now().UTC()
-	switch command.Action {
-	case gen.BeginBackup:
-		next.Phase, next.Maintenance, next.BarrierId = gen.BackupBarrier, true, &command.BarrierId
-	case gen.CompleteBackup, gen.AbortRestore:
-		next.Phase, next.Maintenance = gen.Running, false
-		next.TargetDataEpoch, next.RestoreId, next.BarrierId = nil, nil, nil
-	case gen.CompleteRestore:
-		next.DataEpoch = *current.TargetDataEpoch
-		next.Phase, next.Maintenance = gen.Running, false
-		next.TargetDataEpoch, next.RestoreId, next.BarrierId = nil, nil, nil
-	case gen.CompleteRollback:
-		next.Phase, next.Maintenance = gen.Running, false
-		next.TargetDataEpoch, next.RestoreId, next.BarrierId = nil, nil, nil
-	case gen.BeginRestore:
-		next.Phase, next.Maintenance = gen.RestoreStaging, true
-		next.RestoreId, next.TargetDataEpoch, next.BarrierId = command.RestoreId, command.TargetDataEpoch, &command.BarrierId
-	case gen.BeginSwitch:
-		next.Phase, next.Maintenance = gen.RestoreSwitching, true
-	case gen.MarkBlocked:
-		next.Phase, next.Maintenance = gen.RestoreBlocked, true
-	case gen.BeginRollback:
-		next.Phase, next.Maintenance = gen.RestoreRollingBack, true
-	default:
-		return gen.RuntimeState{}, platform.NewError(platform.CodeValidation, false, "未知RuntimeTransition action")
-	}
-	if next.Phase == gen.Running {
-		next.ActivationReceipts = []gen.ActivationReceipt{}
-	}
-	return next, validateRuntimeStateShape(next)
 }
 
 func validateActivationInput(current gen.RuntimeState, input gen.RegisterActivationInput) error {

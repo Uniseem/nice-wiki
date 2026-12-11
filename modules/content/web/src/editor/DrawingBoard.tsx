@@ -1,7 +1,7 @@
 // 画板：Excalidraw（MIT）。单独成块，由 DrawingDialog 懒加载，不用画板时不影响编辑器体积。
 import { Excalidraw, exportToSvg } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
-import { useTheme } from '@heroui/react';
+import { useTheme } from '@ui';
 import { adminLanguage } from '@ui';
 import { useEffect, useRef } from 'react';
 import { normalizeScene } from './drawing';

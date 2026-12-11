@@ -1,5 +1,5 @@
-import { I18nProvider, RouterProvider, Toast } from '@heroui/react';
-import { adminLanguage, api, ApiError, CenteredSpinner, confirmLeave, currentGrants, currentSessionId, DialogHost, errorText, findSiteLanguage, navigate, newKey, notify, onUnauthorized, refresh, replacePath, storeSession, t } from '@ui';
+import { ToastViewport } from '@astryxdesign/core/Toast';
+import { api, ApiError, CenteredSpinner, confirmLeave, currentGrants, currentSessionId, DialogHost, errorText, findSiteLanguage, navigate, newKey, notify, onUnauthorized, refresh, replacePath, storeSession, t } from '@ui';
 import { useCallback, useEffect, useState } from 'react';
 import { AdminLayout } from './AdminLayout';
 import { AuthScreen } from './AuthScreen';
@@ -16,9 +16,6 @@ export type Account = {
 
 // auth 阶段带 pending：已登录但站点还没初始化，直接进初始化向导。
 type Phase = { kind: 'loading' } | { kind: 'auth'; pending?: Account } | { kind: 'app'; account: Account };
-
-// React Aria 自带文字（日期选择等）按地区写法认语言。
-const ariaLocale: Record<string, string> = { 'zh-Hans': 'zh-CN', 'zh-Hant': 'zh-TW', pt: 'pt-BR' };
 
 // 站点初始化只写了站点配置；基准语言要在本地化域登记成默认语言，公开页才能渲染。已登录时补一次，幂等。
 export async function ensureBaseLanguage(baseLanguage?: string): Promise<void> {
@@ -81,14 +78,12 @@ export function App() {
   }, []);
 
   return (
-    <RouterProvider navigate={(path) => navigate(path)}>
-      <I18nProvider locale={ariaLocale[adminLanguage()] ?? adminLanguage()}>
-        <Toast.Provider placement="top" />
-        <DialogHost />
-        {phase.kind === 'loading' && <div className="flex min-h-dvh items-center justify-center"><CenteredSpinner /></div>}
-        {phase.kind === 'auth' && <AuthScreen pending={phase.pending} onSignedIn={enter} />}
-        {phase.kind === 'app' && <AdminLayout account={phase.account} onAccountChange={(account) => setPhase({ kind: 'app', account })} onSignOut={signOut} />}
-      </I18nProvider>
-    </RouterProvider>
+    <>
+      <ToastViewport />
+      <DialogHost />
+      {phase.kind === 'loading' && <div className="flex min-h-dvh items-center justify-center"><CenteredSpinner /></div>}
+      {phase.kind === 'auth' && <AuthScreen pending={phase.pending} onSignedIn={enter} />}
+      {phase.kind === 'app' && <AdminLayout account={phase.account} onAccountChange={(account) => setPhase({ kind: 'app', account })} onSignOut={signOut} />}
+    </>
   );
 }

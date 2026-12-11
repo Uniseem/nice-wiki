@@ -1340,7 +1340,7 @@ export interface components {
         OwnerRecoveryRequest: {
             jobId: components["schemas"]["Identifier"];
             /** @enum {string} */
-            owner: "memory" | "qa" | "knowledge" | "public-site" | "data-protection" | "localization" | "analytics" | "media";
+            owner: "memory" | "qa" | "knowledge" | "public-site" | "localization" | "analytics" | "media";
             type: string;
             inputRef: components["schemas"]["ObjectRef"];
             rootOperationId: components["schemas"]["Identifier"];

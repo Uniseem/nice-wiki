@@ -297,7 +297,7 @@ func CreateSnapshot(ctx context.Context, op OperationContext, request SnapshotEx
 	if store == nil {
 		return SnapshotExportResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
 	}
-	manager, _, err := store.snapshotClients()
+	manager, err := store.currentSnapshotManager()
 	if err != nil {
 		return SnapshotExportResult{}, err
 	}

@@ -149,9 +149,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return store.ReadLeaseRuntime(current)
 	}
 	jobs.InstallStore(store, runtimeProvider, identity, recovery, siteID)
-	if base := config.Dependencies["data-protection"]; base != "" {
-		store.ConfigureDataProtectionClient(gen.NewDataProtectionClient(base, ModuleSlug, key))
-	}
 	// self publisher按配置可选；缺失时保留outbox，不让Relay任务错误终止整个进程。
 	var publisher platform.EventPublisher
 	if selfBase := config.Dependencies[ModuleSlug]; selfBase != "" {

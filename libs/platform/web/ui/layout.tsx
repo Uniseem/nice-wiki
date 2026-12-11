@@ -10,9 +10,10 @@ import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { Chip, cn } from '@heroui/react';
+import { Token } from '@astryxdesign/core/Token';
 import { useId, type ReactNode } from 'react';
 import { errorText } from './api';
+import { cn } from './hooks';
 import { t } from './i18n';
 
 // 各后台页面共用的版式：页头、分区卡片、空状态、加载与错误。
@@ -124,8 +125,11 @@ export function Notice({ status = 'default', title, children, className }: { sta
 }
 
 type Tone = 'default' | 'accent' | 'success' | 'warning' | 'danger';
+const tokenColor: Record<Tone, 'default' | 'blue' | 'green' | 'yellow' | 'red'> = {
+  default: 'default', accent: 'blue', success: 'green', warning: 'yellow', danger: 'red',
+};
 export function StatusChip({ tone = 'default', children }: { tone?: Tone; children: ReactNode }) {
-  return <Chip color={tone} size="sm" variant="soft">{children}</Chip>;
+  return <Token color={tokenColor[tone]} label={typeof children === 'string' || typeof children === 'number' ? String(children) : ''} size="sm" endContent={typeof children === 'string' || typeof children === 'number' ? undefined : children} />;
 }
 
 export function Stat({ label, value, hint, icon }: { label: ReactNode; value: ReactNode; hint?: ReactNode; icon?: ReactNode }) {

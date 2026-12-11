@@ -8,7 +8,6 @@ require (
 	nice-wiki/modules/agent v0.0.0
 	nice-wiki/modules/analytics v0.0.0
 	nice-wiki/modules/content v0.0.0
-	nice-wiki/modules/data-protection v0.0.0
 	nice-wiki/modules/identity v0.0.0
 	nice-wiki/modules/jobs v0.0.0
 	nice-wiki/modules/knowledge v0.0.0
@@ -72,8 +71,6 @@ replace nice-wiki/modules/agent => ./modules/agent
 replace nice-wiki/modules/analytics => ./modules/analytics
 
 replace nice-wiki/modules/content => ./modules/content
-
-replace nice-wiki/modules/data-protection => ./modules/data-protection
 
 replace nice-wiki/modules/identity => ./modules/identity
 

@@ -1,13 +1,10 @@
-/* 公开站样式入口：Tailwind v4 + HeroUI v3。Go 模板与 Go 源码里的类名同样要被扫描到。 */
-@layer theme, base, components, utilities;
+/* 公开站样式入口：Tailwind v4 + Astryx。Go 模板与 Go 源码里的类名同样要被扫描到。 */
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
 
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/theme-neutral/theme.css";
 @import "tailwindcss" source(none);
 @import "tw-animate-css";
-@import "@heroui/styles/base/base.css" layer(base);
-@import "@heroui/styles/components/index.css" layer(components);
-@import "@heroui/styles/themes/default/index.css" layer(theme);
-@import "@heroui/styles/utilities";
-@import "@heroui/styles/variants";
 @import "../../../../libs/platform/web/ui/palette.css";
 @import "../../../../libs/platform/web/ui/content.css";
 
@@ -62,12 +59,88 @@
 @layer components {
   /* 导航、控件和各级标题用无衬线字，只有正文的字母和数字用 Georgia；小圆角、细边，不叠加厚重阴影。 */
   .button {
-    @apply font-medium tracking-[-0.2px];
+    @apply inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3.5 py-2 text-sm font-medium tracking-[-0.2px] transition-colors select-none cursor-pointer;
     border-radius: var(--nw-radius-control);
     font-family: var(--font-sans);
+    color: var(--foreground);
+    background: transparent;
+    border: 1px solid transparent;
+    text-decoration: none;
+  }
+  .button svg {
+    @apply size-4 shrink-0;
+  }
+  .button--sm {
+    @apply h-8 px-2.5 py-1 text-xs;
+  }
+  .button--icon-only {
+    @apply size-8 p-0;
+  }
+  .button--primary {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+  .button--primary:hover {
+    opacity: 0.9;
+  }
+  .button--secondary,
+  .button--outline {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--foreground);
+  }
+  .button--secondary:hover,
+  .button--outline:hover {
+    background: var(--surface-secondary);
+  }
+  .button--tertiary,
+  .button--ghost {
+    background: transparent;
+    color: var(--foreground);
+  }
+  .button--tertiary:hover,
+  .button--ghost:hover {
+    background: var(--default);
   }
   .card {
+    @apply flex flex-col;
     border-radius: var(--nw-radius-card);
+  }
+  .card--default {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--foreground);
+  }
+  .breadcrumbs {
+    @apply flex flex-wrap items-center gap-1.5 text-sm text-muted list-none p-0 m-0;
+  }
+  .breadcrumbs__item {
+    @apply inline-flex items-center gap-1.5 min-w-0;
+  }
+  .breadcrumbs__separator {
+    @apply inline-flex items-center text-muted/60 shrink-0;
+  }
+  .breadcrumbs__separator svg {
+    @apply size-3.5 shrink-0;
+  }
+  .breadcrumbs__link {
+    @apply transition-colors hover:text-foreground truncate;
+  }
+  .breadcrumbs__link[data-current="true"] {
+    @apply font-medium text-foreground;
+  }
+  .alert {
+    @apply flex items-start gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm text-foreground;
+  }
+  .alert--warning {
+    border-color: color-mix(in srgb, var(--warning) 40%, var(--border));
+    background: var(--warning-soft);
+  }
+  .alert__content {
+    @apply min-w-0 flex-1;
+  }
+  .alert__title {
+    @apply font-medium text-foreground;
   }
   .nw-article {
     max-width: var(--nw-content-width);
@@ -233,23 +306,23 @@
   }
 
   /* 文档页的 AI 入口（页头按钮、右下角胶囊）：和问答页同一种磨砂玻璃，细边浅影，不用实心黑块；点阵标记平时静止，悬停时转起来。 */
-  .button.nw-qa-launcher {
-    border: 1px solid var(--border);
-    background: color-mix(in srgb, var(--surface) 72%, transparent);
-    color: var(--foreground);
+  .nw-qa-launcher {
+    border: 1px solid var(--border) !important;
+    background: color-mix(in srgb, var(--surface) 72%, transparent) !important;
+    color: var(--foreground) !important;
     -webkit-backdrop-filter: blur(14px) saturate(120%);
     backdrop-filter: blur(14px) saturate(120%);
     box-shadow: 0 10px 30px -16px rgb(5 5 5 / .3);
     transition: transform .2s ease, border-color .2s, background-color .2s;
   }
-  .button.nw-ai-entry { border-color: var(--border); background: color-mix(in srgb, var(--surface) 60%, transparent); }
+  .nw-ai-entry { border-color: var(--border); background: color-mix(in srgb, var(--surface) 60%, transparent); }
   @media (hover: hover) {
-    .button.nw-qa-launcher:is(:hover, [data-hovered="true"]) {
+    .nw-qa-launcher:is(:hover, [data-hovered="true"]) {
       transform: translateY(-1px);
-      border-color: color-mix(in srgb, var(--foreground) 28%, transparent);
-      background: color-mix(in srgb, var(--surface) 90%, transparent);
+      border-color: color-mix(in srgb, var(--foreground) 28%, transparent) !important;
+      background: color-mix(in srgb, var(--surface) 90%, transparent) !important;
     }
-    .button.nw-ai-entry:is(:hover, [data-hovered="true"]) { border-color: color-mix(in srgb, var(--foreground) 28%, transparent); background: var(--surface); }
+    .nw-ai-entry:is(:hover, [data-hovered="true"]) { border-color: color-mix(in srgb, var(--foreground) 28%, transparent); background: var(--surface); }
   }
   .nw-ai-mark i { animation-play-state: paused; }
   :is(.nw-qa-launcher, .nw-ai-entry):is(:hover, [data-hovered="true"]) .nw-ai-mark i { animation-play-state: running; }
@@ -471,6 +544,7 @@ body[data-page="ask"] .nw-site-header { background: transparent; -webkit-backdro
 .nw-welcome-outline { position: absolute; z-index: -1; top: 30%; inset-inline: 5%; display: flex; justify-content: center; align-items: center; transform: translateY(-50%); pointer-events: none; user-select: none; }
 .nw-welcome-outline span { display: block; max-width: 100%; font-size: clamp(3rem, 18vw, 16.25rem); font-weight: 650; line-height: 1.3; letter-spacing: -.055em; white-space: nowrap; color: transparent; -webkit-text-stroke: 1px color-mix(in srgb, var(--foreground) 19%, transparent); }
 .nw-welcome-name { position: absolute; top: 30%; inset-inline: 7%; transform: translateY(-50%); text-align: center; font-family: var(--font-sans); font-size: clamp(2.5rem, 6.5vw, 6rem); font-weight: 600; line-height: 1.2; letter-spacing: -.03em; overflow-wrap: anywhere; text-wrap: balance; text-shadow: 0 0 24px var(--background); animation: nw-welcome-name-in .8s cubic-bezier(.2,.8,.2,1) both; }
+.nw-welcome-name h1 { font-size: inherit; font-weight: inherit; line-height: inherit; letter-spacing: inherit; color: inherit; margin: 0; }
 .nw-welcome-choices { position: absolute; top: 62%; inset-inline: max(8%, calc((100% - 45rem) / 2)); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(2rem, 7vw, 6rem); animation: nw-welcome-choices-in .8s .16s cubic-bezier(.2,.8,.2,1) both; }
 .nw-welcome-choice { display: flex; min-width: 0; flex-direction: column; gap: .75rem; padding-block: 1.5rem; border-top: 1px solid var(--border); transition: border-color .2s, transform .2s, opacity .2s; }
 .nw-welcome-choice-title { display: flex; align-items: center; justify-content: space-between; gap: .75rem; font-size: clamp(1.25rem, 2.2vw, 1.75rem); font-weight: 500; letter-spacing: -.025em; text-wrap: balance; }

@@ -5537,7 +5537,6 @@
             "identity.restoreArchiveClientFromContext",
             "identity.snapshotManagerFromContext",
             "identity.snapshotRefToLifecycle",
-            "data-protection:serveRestoreArchive",
             "site-config:readRuntimeState",
             "platform.SnapshotManager.Stage"
           ],

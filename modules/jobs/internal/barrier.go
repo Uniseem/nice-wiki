@@ -78,26 +78,6 @@ func (s *Store) ConfigureSnapshotManager(manager *lifecycle.SnapshotManager) err
 	return nil
 }
 
-func (s *Store) ConfigureDataProtectionClient(client *gen.DataProtectionClient) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	s.dataProtection = client
-	s.mu.Unlock()
-}
-
-func (s *Store) snapshotClients() (*lifecycle.SnapshotManager, *gen.DataProtectionClient, error) {
-	manager, err := s.currentSnapshotManager()
-	if err != nil {
-		return nil, nil, err
-	}
-	s.mu.RLock()
-	client := s.dataProtection
-	s.mu.RUnlock()
-	return manager, client, nil
-}
-
 type BarrierRequest = gen.BarrierRequest
 type BarrierStatus = gen.BarrierStatus
 type CoordinateBarrierInput struct{ Request BarrierRequest }
@@ -147,7 +127,7 @@ func runBarrierStep(ctx context.Context, op OperationContext, request BarrierReq
 	if store == nil || op.CallerService != "data-protection" {
 		return gen.BarrierStatus{}, platform.NewError(platform.CodeForbidden, false, "仅data-protection可以管理jobs屏障")
 	}
-	manager, _, err := store.snapshotClients()
+	manager, err := store.currentSnapshotManager()
 	if err != nil {
 		return gen.BarrierStatus{}, err
 	}
@@ -210,7 +190,7 @@ func ReleaseBarrier(ctx context.Context, op OperationContext, in ReleaseBarrierI
 	if in.DataEpoch != op.DataEpoch {
 		return ReleaseBarrierResult{}, platform.NewError(platform.CodeVersionMismatch, false, "解除屏障代次不符")
 	}
-	manager, _, err := store.snapshotClients()
+	manager, err := store.currentSnapshotManager()
 	if err != nil {
 		return ReleaseBarrierResult{}, err
 	}

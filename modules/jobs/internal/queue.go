@@ -92,7 +92,6 @@ type Store struct {
 	backgroundEventScope func(context.Context, platform.OutboxRow) (context.Context, func(), error)
 	snapshotManager      *lifecycle.SnapshotManager
 	journalRecovered     bool
-	dataProtection       *gen.DataProtectionClient
 }
 
 var activeQueue struct {

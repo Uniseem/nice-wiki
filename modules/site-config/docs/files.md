@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 49 个：手写 32、UI 1、生成 3、配置 6、迁移 7。函数 119 个：约束 44，参考 75。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 49 个：手写 32、UI 1、生成 3、配置 6、迁移 7。函数 117 个：约束 43，参考 74。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -14,7 +14,7 @@
 | `modules/site-config/internal/runtime_state_service.go` | 手写 | 读取独立控制库权威运行状态 | `site-config.ReadRuntimeState` |
 | `modules/site-config/internal/snapshot_service.go` | 手写 | 本域快照公共端口装配与真实库存回调 | `site-config.observeSiteWork`（参考）、`site-config.sealSiteWork`（参考）、`site-config.resumeSiteWork`（参考）、`site-config.observeSiteWorkFacts`（参考）、`site-config.drainSiteConfigReferences`（参考）、`site-config.NewSnapshotManager`（参考） |
 | `modules/site-config/internal/runtime_store.go` | 手写 | 打开独立control.db与active/site-config.db并持久化运行状态、激活回执、业务索引与操作幂等记录 | `site-config.ConfigureActivationVerifier`（参考）、`site-config.RuntimeStore.ConfigureActivationVerifier`（参考）、`site-config.RuntimeStore.activationVerifierAnchors`（参考）、`site-config.OpenRuntimeStore`（参考）、`site-config.OpenActiveStore`（参考）、`site-config.ActiveStore.OutboxStore`（参考）、`site-config.registerSiteConfigWorkTables`（参考）、`site-config.ValidateActiveReady`（参考）、`site-config.RuntimeStore.ReadRuntimeView`（参考） |
-| `modules/site-config/internal/runtime_transition.go` | 手写 | 按CAS切换epoch与维护阶段 | `site-config.verifyActivationReceipt`（参考）、`site-config.TransitionRuntimeState`、`site-config.ValidateRuntimeTransition`（参考）、`site-config.RegisterActivation` |
+| `modules/site-config/internal/runtime_transition.go` | 手写 | 按CAS切换epoch与维护阶段 | `site-config.verifyActivationReceipt`（参考）、`site-config.RegisterActivation` |
 | `modules/site-config/internal/write_epoch.go` | 手写 | 所有业务写入执行epoch与屏障检查 | `site-config.CheckWriteEpoch`（参考） |
 | `modules/site-config/internal/migrations/migrations.go` | 手写 | 内嵌本域control.db只追加SQL迁移并校验编号连续 | `site-config.All`（参考） |
 | `modules/site-config/internal/migrations/0001_control.sql` | 迁移 | 初始control.db表：runtime_state、activation_receipts、runtime_operation_receipts与schema_migrations | 无 |

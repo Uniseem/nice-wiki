@@ -8,7 +8,6 @@ import { List, ListItem } from '@astryxdesign/core/List';
 // 供应方接入与模型获取，参照 opencode（MIT，https://github.com/anomalyco/opencode）的做法：
 // 先从 models.dev 目录里选供应方、只填密钥；再从供应方拉取账号可用的模型勾选添加。未复制其源码。
 import { ArrowLeft } from '@gravity-ui/icons';
-import { Form, ScrollShadow } from '@heroui/react';
 import { api, ErrorBlock, FormGrid, LoadingBlock, newKey, Notice, NumberInput, SelectInput, TextInput, useAction, useLoad, t } from '@ui';
 import { useMemo, useState, type ReactNode } from 'react';
 
@@ -49,12 +48,12 @@ const hostOf = (url: string) => { try { return new URL(url).host; } catch { retu
 function Shell({ title, onClose, children, footer, onSubmit }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; onSubmit?: () => void }) {
   return (
     <PageDialog title={title} onClose={onClose} width="min(44rem, 94vw)" isForm={!!onSubmit}>
-      <Form className="min-h-0" onSubmit={(event) => { event.preventDefault(); onSubmit?.(); }}>
+      <form className="min-h-0" onSubmit={(event) => { event.preventDefault(); onSubmit?.(); }}>
         <VStack gap={4}>
           {children}
           <HStack hAlign="end" wrap="wrap" gap={2}>{footer}</HStack>
         </VStack>
-      </Form>
+      </form>
     </PageDialog>
   );
 }
@@ -115,10 +114,10 @@ export function ConnectProviderDialog({ existing, onClose, onConnected }: { exis
       <Shell footer={<Button label={t('取消')} variant="ghost" onClick={onClose} />} title={t('接入供应方')} onClose={onClose}>
         <SearchField placeholder={t('搜索供应方，如 百炼、DeepSeek、OpenRouter')} value={query} onChange={setQuery} />
         {directory.error ? <ErrorBlock error={directory.error} onRetry={directory.reload} /> : !directory.data ? <LoadingBlock lines={4} /> : (
-          <ScrollShadow className="-mx-1 max-h-[55dvh] px-1">
+          <div className="-mx-1 max-h-[55dvh] overflow-y-auto px-1">
             {list.popular.length > 0 && <Group items={list.popular} label={t('常用')} onPick={choose} />}
             <Group items={list.rest} label={query ? t('找到 {0} 个', list.rest.length) : t('全部')} onPick={choose} />
-          </ScrollShadow>
+          </div>
         )}
         <Button label={t('自定义供应方')} variant="secondary" onClick={() => choose('custom')} />
       </Shell>
@@ -255,7 +254,7 @@ export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged,
           ) : (
             <Notice status="warning" title={t('没拿到供应方的模型列表')}>{t('{0}。下面是目录里这家供应方的模型，账号不一定都能用；也可以手动添加。', discovery.data.listProblem ?? t('供应方没有返回列表'))}</Notice>
           )}
-          <ScrollShadow className="-mx-1 max-h-[45dvh] px-1">
+          <div className="-mx-1 max-h-[45dvh] overflow-y-auto px-1">
             {!visible.length ? <Text as="p" color="secondary" justify="center">{t('没有匹配的模型。')}</Text> : (
               <List aria-label={t('模型')} hasDividers>
                 {visible.map((model) => {
@@ -285,7 +284,7 @@ export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged,
                 })}
               </List>
             )}
-          </ScrollShadow>
+          </div>
         </>
       )}
     </Shell>

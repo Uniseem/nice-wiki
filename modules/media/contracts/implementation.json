@@ -7223,7 +7223,6 @@
           "concurrency": "control区按restoreId串行；不锁active读写；同一时间只允许一个恢复",
           "idempotency": "restoreId+checksum唯一；重复调用返回已记录回执",
           "dependencies": [
-            "data-protection:serveRestoreArchive",
             "site-config:readRuntimeState",
             "platform.SnapshotManager.Stage"
           ],

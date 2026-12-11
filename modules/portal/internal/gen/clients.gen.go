@@ -442,7 +442,4 @@ var AdminRoutes = []AdminRouteEntry{
 	{Key: "accounts", Path: "/admin/accounts", Permissions: []string{
 		"account.manage",
 	}, LabelZH: "账号权限", LabelEN: "Accounts", Navigation: false},
-	{Key: "backup", Path: "/admin/backup", Permissions: []string{
-		"backup.manage",
-	}, LabelZH: "备份恢复", LabelEN: "Backup", Navigation: true},
 }

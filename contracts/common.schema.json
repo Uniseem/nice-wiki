@@ -1402,8 +1402,7 @@
         "analytics",
         "settings",
         "appearance",
-        "accounts",
-        "backup"
+        "accounts"
       ],
       "default": "dashboard"
     },
@@ -2029,7 +2028,6 @@
             "qa",
             "knowledge",
             "public-site",
-            "data-protection",
             "localization",
             "analytics",
             "media"

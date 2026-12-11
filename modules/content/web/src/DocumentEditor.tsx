@@ -4,9 +4,9 @@ import { Button as ActionButton } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { HStack } from '@astryxdesign/core/Layout';
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
-import { Button, Spinner } from '@heroui/react';
 import type { Editor as TiptapEditor } from '@tiptap/react';
 import { api, ApiError, confirmAction, errorText, fmtDateTime, fmtRelative, fmtTime, newKey, Notice, notify, setNavigationGuard, useHasGrant, useStoredState, t } from '@ui';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
@@ -435,15 +435,15 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
       {conflict && (
         <Notice className="mb-6" status="danger" title={t('这篇文档在别处保存了更新的内容')}>
           <span className="flex flex-wrap items-center gap-2">{t('可能在另一个标签页或窗口里编辑过，这里的修改没能保存。需要的话先复制内容，再重新打开文档。')}
-            <Button size="sm" variant="secondary" onPress={() => { live.current.dirty = false; onReopen(); }}>{t('重新打开')}</Button>
+            <ActionButton label={t('重新打开')} size="sm" variant="secondary" onClick={() => { live.current.dirty = false; onReopen(); }} />
           </span>
         </Notice>
       )}
       {lock === 'readonly' && (
         <Notice className="mb-6" status="warning" title={t('只读：{0} 正在编辑这篇文档', holder)}>
           <span className="flex flex-wrap items-center gap-2">{t('对方离开或保存后锁会自动释放，届时重新打开即可编辑。')}
-            <Button size="sm" variant="secondary" onPress={onReopen}><Lock />{t('重新尝试')}</Button>
-            {isSuperadmin && <Button size="sm" variant="danger-soft" onPress={forceUnlock}>{t('强制解锁')}</Button>}
+            <ActionButton icon={<Icon icon={Lock} />} label={t('重新尝试')} size="sm" variant="secondary" onClick={onReopen} />
+            {isSuperadmin && <ActionButton label={t('强制解锁')} size="sm" variant="destructive" onClick={forceUnlock} />}
           </span>
         </Notice>
       )}
@@ -586,7 +586,7 @@ function SaveIndicator({ state }: { state: SaveState }) {
   const base = 'hidden items-center gap-1 whitespace-nowrap text-xs text-muted @xl:inline-flex';
   switch (state.kind) {
     case 'dirty': return <span className={base}>{t('未保存')}</span>;
-    case 'saving': return <span className={base}><Spinner color="current" size="sm" />{t('保存中')}</span>;
+    case 'saving': return <span className={base}><Spinner size="sm" />{t('保存中')}</span>;
     case 'saved': return <span className={base} title={t('已保存 {0}', fmtTime(state.at))}><CircleCheck className="size-3.5 text-success" />{t('已保存')}</span>;
     case 'error': return <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-danger" title={state.message}><CircleExclamation className="size-3.5" />{t('保存失败')}</span>;
     default: return null;

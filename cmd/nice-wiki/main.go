@@ -21,7 +21,6 @@ import (
 	"nice-wiki/modules/agent"
 	"nice-wiki/modules/analytics"
 	"nice-wiki/modules/content"
-	"nice-wiki/modules/data-protection"
 	"nice-wiki/modules/identity"
 	"nice-wiki/modules/jobs"
 	"nice-wiki/modules/knowledge"
@@ -39,7 +38,7 @@ import (
 var bootstrapServices = []platform.ServiceSpec{siteconfig.Service(), identity.Service(), jobs.Service(), trafficguard.Service()}
 var siteServices = []platform.ServiceSpec{
 	media.Service(), localization.Service(), content.Service(), publicsite.Service(), modelgateway.Service(), knowledge.Service(),
-	memory.Service(), analytics.Service(), dataprotection.Service(), agent.Service(), qa.Service(), portal.Service(),
+	memory.Service(), analytics.Service(), agent.Service(), qa.Service(), portal.Service(),
 }
 
 func main() {
@@ -85,8 +84,6 @@ func start(args []string) int {
 	catalog := flags.String("build-theme-market", "", "将市场 entries 目录构建成静态市场")
 	themeOutput := flags.String("theme-output", "", "主题 zip 或静态市场的输出路径")
 	licenses := flags.Bool("licenses", false, "输出内嵌运行时许可")
-	archive := flags.String("restore-archive", "", "将 tar.gz 备份解包到一个新数据目录后退出")
-	restoreSecrets := flags.String("restore-secrets-dir", "", "无密钥归档对应的原站点密钥目录")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return lifecycle.ExitOK
@@ -119,14 +116,6 @@ func start(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return lifecycle.ExitFailure
 		}
-		return lifecycle.ExitOK
-	}
-	if *archive != "" {
-		if err := restoreArchive(*archive, settings.directory, *restoreSecrets); err != nil {
-			fmt.Fprintln(os.Stderr, "恢复备份失败：", err)
-			return lifecycle.ExitFailure
-		}
-		fmt.Fprintln(os.Stdout, "备份已恢复到", settings.directory)
 		return lifecycle.ExitOK
 	}
 	if err := settings.normalize(); err != nil {

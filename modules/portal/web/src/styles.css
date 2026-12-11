@@ -1,16 +1,11 @@
 /* Tailwind 的基础重置须先于 Astryx 组件生效，后台各域共用同一套分层。 */
-@layer reset, theme, base, components, astryx-base, astryx-theme, utilities;
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
 
 @import "@astryxdesign/core/reset.css";
 @import "@astryxdesign/core/astryx.css";
 
 @import "tailwindcss" source(none);
 @import "tw-animate-css";
-@import "@heroui/styles/base/base.css" layer(base);
-@import "@heroui/styles/components/index.css" layer(components);
-@import "@heroui/styles/themes/default/index.css" layer(theme);
-@import "@heroui/styles/utilities";
-@import "@heroui/styles/variants";
 @import "../../../../libs/platform/web/ui/palette.css";
 @import "../../../../libs/platform/web/ui/content.css";
 
@@ -26,7 +21,6 @@
 @source "../../../traffic-guard/web/src";
 @source "../../../jobs/web/src";
 @source "../../../analytics/web/src";
-@source "../../../data-protection/web/src";
 @source "../../../../libs/platform/web/ui";
 
 @theme {

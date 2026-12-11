@@ -11,14 +11,15 @@ const citationId = 'citation\\.[0-9a-f]{8,64}';
 function markCitations(text: string): string {
   // 模型偶尔把点写成冒号；只统一标识写法，是否有真实来源仍由refs白名单决定。
   text = text.replace(/\bcitation[.:]([0-9a-f]{8,64})\b/gi, (_, hash: string) => `citation.${hash.toLowerCase()}`);
-  // 逐字输出时，引用前缀也可能尚未写完，避免先露出[[citation再跳成编号。
+  // 逐字输出时，引用前缀也可能尚未写完，避免先露出[[citation或[[裸十六进制ID再跳成编号。
   const start = text.lastIndexOf('[[');
   if (start >= 0) {
     const pending = text.slice(start + 2).toLowerCase();
-    if ('citation.'.startsWith(pending) || 'citation:'.startsWith(pending) || /^citation[.:][0-9a-f]*$/.test(pending)) text = text.slice(0, start);
+    if ('citation.'.startsWith(pending) || 'citation:'.startsWith(pending) || /^citation[.:][0-9a-f]*$/.test(pending) || /^[0-9a-f]{1,64}$/.test(pending)) text = text.slice(0, start);
   }
   return text
     .replace(/<\/?sup>/gi, '')
+    .replace(/\[\[[0-9a-f]{16,64}\]\]/gi, '')
     .replace(new RegExp(`\\[\\[?[^\\]\\n]*\\]?\\]\\((${citationId})\\)`, 'g'), '⟦$1⟧')
     .replace(new RegExp(`\\[\\[?(${citationId})\\]?\\]`, 'g'), '⟦$1⟧')
     .replace(new RegExp(`[(（](${citationId})[)）]`, 'g'), '⟦$1⟧')

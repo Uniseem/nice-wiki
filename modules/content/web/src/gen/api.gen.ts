@@ -540,26 +540,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/objects/{objectId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 经对象API读取私有文件而不共享目录
-         * @description 调用函数 content.ReadContentObject；参数/结果以 types.json 为准。X-Operation-Id、X-Data-Epoch、服务 proof/CSRF 的验证在入口与本服务均执行。
-         */
-        get: operations["readContentObject"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/public-tree": {
         parameters: {
             query?: never;
@@ -2057,13 +2037,6 @@ export interface components {
             watermark: components["schemas"]["Revision"];
             /** @description PageInfo */
             pageInfo: components["schemas"]["PageInfo"];
-        };
-        /** @description 经对象API读取私有文件而不共享目录的结果 */
-        ReadContentObjectResult: {
-            /** @description ObjectRef */
-            object: components["schemas"]["types_ObjectRef"];
-            /** @description 内部只读stream */
-            bodyHandle: string;
         };
         /** @description 仅已发布公共导航节点，无drafthead */
         PublicTreeNode: {
@@ -4703,59 +4676,6 @@ export interface operations {
             };
             /** @description 公共失败关闭错误 */
             503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    readContentObject: {
-        parameters: {
-            query?: {
-                version?: string;
-                expectedHash?: string;
-            };
-            header?: never;
-            path: {
-                /** @description 路径中的objectId；合并到 handler input，不能跨站点 */
-                objectId: components["schemas"]["Identifier"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 经对象API读取私有文件而不共享目录的成功回执 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReadContentObjectResult"];
-                };
-            };
-            /** @description FORBIDDEN：主体没有所需操作权限，或站点/资源作用域不匹配 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description NOT_FOUND：资源不存在或在当前主体作用域中不可见 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description INTEGRITY_ERROR：哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布 */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,5 +1,4 @@
-import { Modal } from '@heroui/react';
-import { t } from '@ui';
+import { PageDialog, t } from '@ui';
 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const mod = mac ? '⌘' : 'Ctrl';
@@ -33,29 +32,23 @@ const groups: { title: string; items: [string, string[]][] }[] = [
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container size="lg">
-        <Modal.Dialog>
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header><Modal.Heading>{t('快捷键')}</Modal.Heading></Modal.Header>
-          <Modal.Body className="grid gap-6 sm:grid-cols-2">
-            {groups.map((group) => (
-              <section key={group.title} className={group.title === t('Markdown 输入') ? 'sm:col-span-2' : undefined}>
-                <h3 className="mb-2 text-xs font-medium text-muted">{group.title}</h3>
-                <dl className={group.title === t('Markdown 输入') ? 'grid gap-x-8 sm:grid-cols-2' : 'flex flex-col'}>
-                  {group.items.map(([label, keys]) => (
-                    <div key={label} className="flex items-center justify-between gap-3 border-b border-separator py-1.5 text-sm last:border-b-0">
-                      <dt className="text-foreground">{label}</dt>
-                      <dd className="flex shrink-0 gap-1">{keys.map((key) => <kbd key={key} className="min-w-6 rounded-md border border-border bg-surface-secondary px-1.5 text-center font-sans text-xs leading-5 text-muted">{key}</kbd>)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-            ))}
-            <p className="text-xs text-muted sm:col-span-2">{t('标题、列表、引用等在行首打出符号再按空格即可转换；加粗等用符号把文字包住。')}</p>
-          </Modal.Body>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <PageDialog title={t('快捷键')} width="min(42rem, 94vw)" onClose={onClose}>
+      <div className="grid gap-6 sm:grid-cols-2">
+        {groups.map((group) => (
+          <section key={group.title} className={group.title === t('Markdown 输入') ? 'sm:col-span-2' : undefined}>
+            <h3 className="mb-2 text-xs font-medium text-muted">{group.title}</h3>
+            <dl className={group.title === t('Markdown 输入') ? 'grid gap-x-8 sm:grid-cols-2' : 'flex flex-col'}>
+              {group.items.map(([label, keys]) => (
+                <div key={label} className="flex items-center justify-between gap-3 border-b border-separator py-1.5 text-sm last:border-b-0">
+                  <dt className="text-foreground">{label}</dt>
+                  <dd className="flex shrink-0 gap-1">{keys.map((key) => <kbd key={key} className="min-w-6 rounded-md border border-border bg-surface-secondary px-1.5 text-center font-sans text-xs leading-5 text-muted">{key}</kbd>)}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+        <p className="text-xs text-muted sm:col-span-2">{t('标题、列表、引用等在行首打出符号再按空格即可转换；加粗等用符号把文字包住。')}</p>
+      </div>
+    </PageDialog>
   );
 }

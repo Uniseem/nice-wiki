@@ -76,19 +76,10 @@ func (s settings) configure(modules []string) (map[string]platform.ServiceConfig
 		if module == "portal" || module == "traffic-guard" {
 			config.BudgetKeyRef = budgetRef
 		}
-		if module == "model-gateway" || module == "data-protection" {
+		if module == "model-gateway" {
 			config.MasterKeyRef = filepath.Join(entry.SecretsDir, "master-key")
 			if err = ensureMasterKey(config.MasterKeyRef); err != nil {
 				return nil, err
-			}
-		}
-		if module == "data-protection" {
-			config.BackupSecretsDir = secrets
-			config.BackupSources = make(map[string]string, len(modules)-1)
-			for name, dir := range dataDirectories {
-				if name != module {
-					config.BackupSources[name] = dir
-				}
 			}
 		}
 		configs[module] = config

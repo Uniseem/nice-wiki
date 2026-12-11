@@ -1,5 +1,4 @@
-import { cn } from '@heroui/react';
-import { api, assetURL } from '@ui';
+import { api, assetURL, cn } from '@ui';
 import markSVG from '@ui/mark.svg?raw';
 import { useEffect, useState } from 'react';
 

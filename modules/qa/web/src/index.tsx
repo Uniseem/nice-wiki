@@ -5,7 +5,6 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Comments, PaperPlane } from '@gravity-ui/icons';
-import { Form } from '@heroui/react';
 import {
   adminLanguage, api, ApiError, EmptyBlock, ErrorBlock, errorText, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, newKey, Notice, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, SwitchInput, TextAreaInput, TextInput,
   navigate, useAction, useCursorPagination, useHasGrant, useLoad, usePageTab, useUnsavedChanges, t,
@@ -76,7 +75,7 @@ function PolicyTab() {
     current.setData({ policy: saved, version: saved.version });
   }, t('策略已保存'));
   return (
-    <Form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
+    <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-6">
         {guardMissing.data && (
           <Notice status="warning" title={t('防滥用策略还没有保存')}>
@@ -99,7 +98,7 @@ function PolicyTab() {
         </Panel>
         <FormSaveBar busy={busy} dirty={dirty} />
       </fieldset>
-    </Form>
+    </form>
   );
 }
 
@@ -192,11 +191,11 @@ function DebugTab() {
   return (
     <div className="grid gap-6 xl:grid-cols-5">
       <Panel className="xl:col-span-2" title={t('试问')} description={t('用已发布的文档试问，查看模型回答和引用。')}>
-        <Form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
+        <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
           <TextAreaInput isRequired label={t('问题')} maxLength={500} placeholder={t('例如：如何安装？')} rows={4} value={question} onChange={setQuestion} />
           <p className="text-xs text-muted">{t('使用“模型接入”里为问答回答分配的后台档位。')}</p>
           <div className="flex justify-end"><Button label={state.running ? t('诊断中…') : t('试问')} type="submit" variant="primary" isDisabled={!question.trim()} isLoading={state.running} icon={<PaperPlane />} /></div>
-        </Form>
+        </form>
       </Panel>
       <Panel className="xl:col-span-3" title={t('结果')}>
         {!state.status && <p className="text-sm text-muted">{t('回答、引用和失败原因会显示在这里。')}</p>}

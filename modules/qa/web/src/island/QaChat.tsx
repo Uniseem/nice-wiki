@@ -5,8 +5,8 @@ import { useStreamingText } from '@astryxdesign/core/hooks';
 import { Icon } from '@astryxdesign/core/Icon';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
-import { ArrowUpIcon as ArrowUp, FileTextIcon as FileText, PlusIcon as Plus, SquareIcon as Stop, ThumbsDownIcon as ThumbsDown, ThumbsUpIcon as ThumbsUp } from 'lucide-react';
-import { cn, ScrollShadow } from '@heroui/react';
+import { ArrowUp, FileText, Plus, Square as Stop, ThumbsDown, ThumbsUp } from '@gravity-ui/icons';
+import { cn } from '@ui/dom';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { cancelTurn, followTurn, QaError, resetConversation, sendFeedback, startTurn, transient, verifyHuman, type Citation, type StreamEvent, type TurnInfo } from './client';
 import { Activity, finishSteps, mergeStep, type StepView } from './Activity';
@@ -206,16 +206,16 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
   return (
     <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', fullPage && 'nw-qa-page', className)} data-empty={!messages.length}>
       <div className="nw-qa-thread relative flex min-h-0 flex-1 flex-col">
-        <ScrollShadow ref={scroller} className="nw-qa-scroll min-h-0 flex-1 px-4 py-4" onScroll={check}>
+        <div ref={scroller} className="nw-qa-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4" onScroll={check}>
           {!messages.length && (
             fullPage ? <div className="nw-qa-empty">
               <h1>{t('从一个问题开始')}</h1>
               {welcome?.description && <p className="nw-qa-intro">{welcome.description}</p>}
               <div className="nw-qa-starters">
-                {['这个站点有哪些内容？', '我应该从哪里开始？'].map(text => <button key={text} type="button" onClick={() => { void ask(t(text)); }}>{t(text)}<ArrowUp size={16} aria-hidden /></button>)}
+                {['这个站点有哪些内容？', '我应该从哪里开始？'].map(text => <button key={text} type="button" onClick={() => { void ask(t(text)); }}>{t(text)}<ArrowUp width={16} height={16} aria-hidden /></button>)}
               </div>
               {!!welcome?.topics.length && <nav className="nw-qa-topics" aria-label={t('文档')}>
-                {welcome.topics.map(topic => <a key={topic.href} href={topic.href}><FileText size={18} aria-hidden /><span>{topic.title}</span></a>)}
+                {welcome.topics.map(topic => <a key={topic.href} href={topic.href}><FileText width={18} height={18} aria-hidden /><span>{topic.title}</span></a>)}
               </nav>}
             </div> : <div className="flex h-full items-center justify-center py-10 text-center"><p className="max-w-64 text-[15px] text-muted">{t('问问这个站点的文档…')}</p></div>
           )}
@@ -231,7 +231,7 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
               </li>
             ))}
           </ol>
-        </ScrollShadow>
+        </div>
         {behind && (
           <Button label={t('回到最新')} className="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-overlay"
             size="sm" icon={<Icon icon="arrowDown" />} onClick={latest} />

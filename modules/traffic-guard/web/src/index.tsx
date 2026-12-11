@@ -1,9 +1,10 @@
-import { Button as ActionButton } from '@astryxdesign/core/Button';
-import { VStack } from '@astryxdesign/core/Layout';
+import { Button } from '@astryxdesign/core/Button';
+import { Icon } from '@astryxdesign/core/Icon';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
 import { Ban as BanIcon, Shield } from '@gravity-ui/icons';
-import { Button, Chip, Form, Modal, Table } from '@heroui/react';
 import {
-  api, ApiError, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, Mono, newKey, NumberInput, PageHeader, PageTabs, Panel, SelectInput, shortId, SwitchInput, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t,
+  api, ApiError, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, Mono, newKey, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, shortId, StatusChip, SwitchInput, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t,
 } from '@ui';
 import { useEffect, useState } from 'react';
 import type { components } from '@modules/model-gateway/web/src/gen/api.gen';
@@ -29,7 +30,6 @@ const tokenLimits = {
   siteTokens: t('全站 Token 上限'),
 } as const;
 const banState: Record<string, { label: string; tone: 'danger' | 'default' }> = { active: { label: t('生效中'), tone: 'danger' }, expired: { label: t('已过期'), tone: 'default' }, revoked: { label: t('已撤销'), tone: 'default' } };
-const durations = [{ value: '3600', label: t('1 小时') }, { value: '86400', label: t('1 天') }, { value: '604800', label: t('7 天') }, { value: '2592000', label: t('30 天') }];
 
 export default function GuardPage() {
   const [tab, setTab] = usePageTab('policy', ['policy', 'tokens', 'bans', 'events']);
@@ -40,7 +40,7 @@ export default function GuardPage() {
   return (
     <VStack gap={6}>
       <PageHeader title={t('防滥用')} actions={tab === 'bans' && (
-        <ActionButton label={t('新建禁令')} variant="primary" icon={<BanIcon />} onClick={() => setBanTarget('')} />
+        <Button icon={<Icon icon={BanIcon} />} label={t('新建禁令')} variant="primary" onClick={() => setBanTarget('')} />
       )} />
       <PageTabs label={t('防滥用')} value={tab} onChange={setTab} tabs={[
         { id: 'policy', label: t('准入策略'), content: <PolicyTab /> },
@@ -84,7 +84,7 @@ function TokenLimitTab() {
     loaded.setData(result.policy);
   }, t('策略已保存'));
   return (
-    <Form onSubmit={(event) => { event.preventDefault(); if (dirty && valid && !busy) void save(); }}>
+    <form onSubmit={(event) => { event.preventDefault(); if (dirty && valid && !busy) void save(); }}>
       <VStack gap={6}>
         <Panel title={t('Token 限流')} description={t('合计所有访客模型调用的输入和输出 Token。留空的上限不限。')}>
           <VStack gap={4}>
@@ -107,7 +107,7 @@ function TokenLimitTab() {
         </Panel>
         <FormSaveBar busy={busy} dirty={dirty} canSave={dirty && valid} label={t('保存策略')} />
       </VStack>
-    </Form>
+    </form>
   );
 }
 
@@ -115,7 +115,6 @@ function PolicyTab() {
   const loaded = useLoad(async (signal) => {
     const [self, current] = await Promise.all([
       api<{ account: { siteId: string } }>('/v1/self', { signal }),
-      // 还没保存过策略时给出默认值，保存后版本从 0 起。
       api<{ policyJSON: Policy; revision: number }>('/v1/policies', { signal }).catch((problem) => {
         if (problem instanceof ApiError && problem.status === 404) return { policyJSON: guardDefaults as Policy, revision: 0 };
         throw problem;
@@ -139,7 +138,7 @@ function PolicyTab() {
     loaded.setData({ siteId, revision, policyJSON: policy });
   }, t('策略已保存'));
   return (
-    <Form onSubmit={(event) => { event.preventDefault(); if ((dirty || loaded.data!.revision === 0) && !busy) void save(); }}>
+    <form onSubmit={(event) => { event.preventDefault(); if ((dirty || loaded.data!.revision === 0) && !busy) void save(); }}>
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-6">
         <Panel title={t('提问频率与并发')} description={!loaded.data.revision ? t('还没有保存过，下面是默认值。') : undefined}>
           <FormGrid columns={3}>
@@ -157,7 +156,7 @@ function PolicyTab() {
         </Panel>
         <FormSaveBar busy={busy} dirty={dirty} canSave={loaded.data.revision === 0 || dirty} label={t('保存策略')} />
       </fieldset>
-    </Form>
+    </form>
   );
 }
 
@@ -171,30 +170,30 @@ function BansTab({ bans, error, reload }: { bans?: Ban[]; error: unknown; reload
   if (!bans) return <LoadingBlock lines={4} />;
   if (!bans.length) return <EmptyBlock icon={<Shield />} title={t('没有禁令')} description={t('输入 IP 和时长即可封禁，也可以从可疑事件中选择。')} />;
   return (
-    <Table>
-      <Table.ScrollContainer>
-        <Table.Content aria-label={t('禁令')} className="min-w-[640px]">
-          <Table.Header>
-            <Table.Column isRowHeader>IP</Table.Column>
-            <Table.Column>{t('原因')}</Table.Column>
-            <Table.Column>{t('状态')}</Table.Column>
-            <Table.Column>{t('到期')}</Table.Column>
-            <Table.Column className="text-end">{t('操作')}</Table.Column>
-          </Table.Header>
-          <Table.Body>
-            {bans.map((ban) => (
-              <Table.Row key={ban.banId} id={ban.banId}>
-                <Table.Cell><Mono>{ban.ip || shortId(ban.subjectRef, 16)}</Mono></Table.Cell>
-                <Table.Cell>{ban.reasonCode === 'abuse' ? t('滥用') : t('人工')}</Table.Cell>
-                <Table.Cell><Chip color={banState[ban.state]?.tone ?? 'default'} size="sm" variant="soft">{banState[ban.state]?.label ?? ban.state}</Chip></Table.Cell>
-                <Table.Cell>{fmtDateTime(ban.expiresAt)}</Table.Cell>
-                <Table.Cell className="text-end">{ban.state === 'active' && <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => revoke(ban)}>{t('撤销')}</Button>}</Table.Cell>
-              </Table.Row>
-            ))}
-          </Table.Body>
-        </Table.Content>
-      </Table.ScrollContainer>
-    </Table>
+    <div className="overflow-x-auto">
+      <Table hasHover>
+        <TableHeader>
+          <TableRow>
+            <TableHeaderCell>IP</TableHeaderCell>
+            <TableHeaderCell>{t('原因')}</TableHeaderCell>
+            <TableHeaderCell>{t('状态')}</TableHeaderCell>
+            <TableHeaderCell>{t('到期')}</TableHeaderCell>
+            <TableHeaderCell className="text-end">{t('操作')}</TableHeaderCell>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {bans.map((ban) => (
+            <TableRow key={ban.banId}>
+              <TableCell><Mono>{ban.ip || shortId(ban.subjectRef, 16)}</Mono></TableCell>
+              <TableCell>{ban.reasonCode === 'abuse' ? t('滥用') : t('人工')}</TableCell>
+              <TableCell><StatusChip tone={banState[ban.state]?.tone ?? 'default'}>{banState[ban.state]?.label ?? ban.state}</StatusChip></TableCell>
+              <TableCell>{fmtDateTime(ban.expiresAt)}</TableCell>
+              <TableCell className="text-end">{ban.state === 'active' && <Button isDisabled={busy} label={t('撤销')} size="sm" variant="ghost" onClick={() => void revoke(ban)} />}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }
 
@@ -204,30 +203,30 @@ function EventsTab({ onBan }: { onBan: (subjectRef: string) => void }) {
   if (!events.data) return <LoadingBlock lines={4} />;
   if (!events.data.length) return <EmptyBlock icon={<Shield />} title={t('暂无可疑事件')} description={t('被限流、要求验证或拒绝的请求会记在这里。')} />;
   return (
-    <Table>
-      <Table.ScrollContainer>
-        <Table.Content aria-label={t('可疑事件')} className="min-w-[640px]">
-          <Table.Header>
-            <Table.Column isRowHeader>{t('时间')}</Table.Column>
-            <Table.Column>{t('动作')}</Table.Column>
-            <Table.Column>{t('处置')}</Table.Column>
-            <Table.Column>{t('网络标识')}</Table.Column>
-            <Table.Column className="text-end">{t('操作')}</Table.Column>
-          </Table.Header>
-          <Table.Body>
-            {events.data.map((event) => (
-              <Table.Row key={event.eventId} id={event.eventId}>
-                <Table.Cell><span title={fmtDateTime(event.occurredAt)}>{fmtRelative(event.occurredAt)}</span></Table.Cell>
-                <Table.Cell>{event.action}</Table.Cell>
-                <Table.Cell><Chip color={event.decision === 'deny' ? 'danger' : 'warning'} size="sm" variant="soft">{event.decision}</Chip></Table.Cell>
-                <Table.Cell><Mono>{event.ip || shortId(event.networkKey, 16)}</Mono></Table.Cell>
-                <Table.Cell className="text-end">{/^[0-9a-f]{64}$/.test(event.networkKey) && <Button size="sm" variant="tertiary" onPress={() => onBan(event.ip)}><BanIcon />{t('封禁')}</Button>}</Table.Cell>
-              </Table.Row>
-            ))}
-          </Table.Body>
-        </Table.Content>
-      </Table.ScrollContainer>
-    </Table>
+    <div className="overflow-x-auto">
+      <Table hasHover>
+        <TableHeader>
+          <TableRow>
+            <TableHeaderCell>{t('时间')}</TableHeaderCell>
+            <TableHeaderCell>{t('动作')}</TableHeaderCell>
+            <TableHeaderCell>{t('处置')}</TableHeaderCell>
+            <TableHeaderCell>{t('网络标识')}</TableHeaderCell>
+            <TableHeaderCell className="text-end">{t('操作')}</TableHeaderCell>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {events.data.map((event) => (
+            <TableRow key={event.eventId}>
+              <TableCell><span title={fmtDateTime(event.occurredAt)}>{fmtRelative(event.occurredAt)}</span></TableCell>
+              <TableCell>{event.action}</TableCell>
+              <TableCell><StatusChip tone={event.decision === 'deny' ? 'danger' : 'warning'}>{event.decision}</StatusChip></TableCell>
+              <TableCell><Mono>{event.ip || shortId(event.networkKey, 16)}</Mono></TableCell>
+              <TableCell className="text-end">{/^[0-9a-f]{64}$/.test(event.networkKey) && <Button icon={<Icon icon={BanIcon} />} label={t('封禁')} size="sm" variant="ghost" onClick={() => onBan(event.ip)} />}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }
 
@@ -245,27 +244,21 @@ function BanDialog({ subjectRef, onClose, onSaved }: { subjectRef: string; onClo
     if (done) onSaved();
   };
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container size="md">
-        <Modal.Dialog>
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header><Modal.Heading>{t('新建禁令')}</Modal.Heading></Modal.Header>
-          <Form className="flex flex-col" onSubmit={(event) => { event.preventDefault(); if (valid) void submit(); }}>
-            <Modal.Body className="flex flex-col gap-4">
-              <TextInput isRequired label="IP" value={ref} onChange={setRef} />
-              <FormGrid>
-                <NumberInput label={t('时长（分钟）')} minValue={1} maxValue={43200} value={Number(ttl) / 60} onChange={(value)=>setTtl(String(Math.round(value * 60)))} />
-                <SelectInput label={t('原因')} options={[{ value: 'abuse', label: t('滥用') }, { value: 'manual', label: t('人工') }]} value={reason} onChange={setReason} />
-              </FormGrid>
-              <p className="text-sm text-muted">{t('禁令只限制 AI 问答，不影响阅读文档。')}</p>
-            </Modal.Body>
-            <Modal.Footer>
-              <Button variant="tertiary" onPress={onClose}>{t('取消')}</Button>
-              <Button isDisabled={!valid} isPending={busy} type="submit" variant="danger">{t('封禁')}</Button>
-            </Modal.Footer>
-          </Form>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <PageDialog isForm title={t('新建禁令')} onClose={onClose}>
+      <form onSubmit={(event) => { event.preventDefault(); if (valid) void submit(); }}>
+        <VStack gap={4}>
+          <TextInput isRequired label="IP" value={ref} onChange={setRef} />
+          <FormGrid>
+            <NumberInput label={t('时长（分钟）')} minValue={1} maxValue={43200} value={Number(ttl) / 60} onChange={(value) => setTtl(String(Math.round(value * 60)))} />
+            <SelectInput label={t('原因')} options={[{ value: 'abuse', label: t('滥用') }, { value: 'manual', label: t('人工') }]} value={reason} onChange={setReason} />
+          </FormGrid>
+          <p className="text-sm text-muted">{t('禁令只限制 AI 问答，不影响阅读文档。')}</p>
+          <HStack gap={2} hAlign="end">
+            <Button label={t('取消')} variant="ghost" onClick={onClose} />
+            <Button isDisabled={!valid} isLoading={busy} label={t('封禁')} type="submit" variant="destructive" />
+          </HStack>
+        </VStack>
+      </form>
+    </PageDialog>
   );
 }

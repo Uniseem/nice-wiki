@@ -1,9 +1,13 @@
-// 首屏前套上明暗主题（与 HeroUI useTheme 同一个 localStorage 键），避免先白后黑的闪烁。
+// 首屏前套上明暗主题，避免先白后黑的闪烁。
 (function () {
   try {
-    var theme = localStorage.getItem('heroui-theme') || 'system';
+    var theme = localStorage.getItem('nw-theme') || localStorage.getItem('heroui-theme') || 'dark';
     if (theme === 'system') theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    document.documentElement.classList.add(theme);
-    document.documentElement.setAttribute('data-theme', theme);
-  } catch (e) { /* 存储不可用时跟随默认浅色 */ }
+    var root = document.documentElement;
+    root.classList.remove('light', 'dark');
+    root.classList.add(theme);
+    root.setAttribute('data-theme', theme);
+    root.style.colorScheme = theme;
+    root.style.backgroundColor = theme === 'dark' ? '#17191b' : '#e6e6e6';
+  } catch (e) { /* 存储不可用时跟随默认暗色 */ }
 })();

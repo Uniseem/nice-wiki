@@ -308,7 +308,7 @@ func openIdentityControl(dataRoot string) (*sql.DB, error) {
 		}
 	}
 	path := filepath.Join(controlRoot, "control.db")
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(3000)")
+	db, err := platform.OpenSQLite(path, platform.SQLiteOptions{})
 	if err != nil {
 		return nil, identityDBError()
 	}

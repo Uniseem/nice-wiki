@@ -1,6 +1,5 @@
-import { cn } from '@heroui/react';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { useStoredState } from './hooks';
+import { cn, useStoredState } from './hooks';
 
 type PaneOptions = {
   widthKey: string; // 宽度记在本浏览器

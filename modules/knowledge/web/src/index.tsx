@@ -1,6 +1,8 @@
+import { Button } from '@astryxdesign/core/Button';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
 import { Database } from '@gravity-ui/icons';
-import { Button, Chip, Form, ProgressBar, Table } from '@heroui/react';
-import { api, codeMeaning, confirmAction, EmptyBlock, ErrorBlock, fmtRelative, FormGrid, LoadingBlock, newKey, Notice, NumberInput, PageHeader, Panel, SelectInput, SwitchInput, useAction, useLoad, t } from '@ui';
+import { api, codeMeaning, confirmAction, EmptyBlock, ErrorBlock, fmtRelative, FormGrid, LoadingBlock, newKey, Notice, NumberInput, PageHeader, Panel, SelectInput, StatusChip, SwitchInput, useAction, useLoad, t } from '@ui';
 import { useEffect, useMemo, useState } from 'react';
 
 type ProfileOption = { profileId: string; label: string; tier: string; usable: boolean; space?: unknown };
@@ -35,8 +37,6 @@ export default function KnowledgePage() {
     return () => clearInterval(timer);
   }, [running, builds.reload]);
 
-  // 每篇文档只看“当前发布版本 + 当前向量空间”的构建：旧版本或换模型前的索引不算数。
-  // 同一版本有多条时，生效的优先，其次进行中的，最后才是失败/取消的。
   const latest = useMemo(() => {
     const current = new Map((options.data?.documents ?? []).map((doc) => [doc.documentId, (doc.reference as { publishedRevisionId?: string } | null)?.publishedRevisionId]));
     const space = JSON.stringify(config.data?.space ?? null);
@@ -81,7 +81,6 @@ export default function KnowledgePage() {
     }, t('已提交索引任务'));
   };
 
-  // 全站概括每天自动重算；这里可以立即重算（在后台进行，几分钟后刷新查看）。
   const refreshOverview = () => run(async () => {
     const idempotencyKey = newKey();
     await api('/v1/site-overview:refresh', { method: 'POST', idempotencyKey, body: { idempotencyKey } });
@@ -96,7 +95,6 @@ export default function KnowledgePage() {
   if (options.error && !options.data) return <ErrorBlock error={options.error} onRetry={options.reload} />;
   const o = options.data;
   const embeddingProfiles = o?.profiles.filter((profile) => profile.tier === 'embedding') ?? [];
-  // 任务里的文档可能已撤回或删除，不在已发布列表里。
   const titleOf = (id: string) => o?.documents.find((doc) => doc.documentId === id)?.title ?? t('已撤回或删除的文档');
   const enabled = !!config.data?.enabled;
 
@@ -109,7 +107,7 @@ export default function KnowledgePage() {
           {o.modelsState === 'ready' && !embeddingProfiles.length && <Notice status="warning" title={t('还没有向量档位')}>{t('先在“模型接入”里添加带“向量”能力的模型，并生成档位。')}</Notice>}
           <div className="grid gap-6 xl:grid-cols-5">
             <Panel className="xl:col-span-2" title={t('入库配置')} description={t('切块越小检索越精细，但块数更多、调用次数更多。')}>
-              <Form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void saveConfig(); }}>
+              <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void saveConfig(); }}>
                 <SelectInput
                   isRequired
                   label={t('嵌入档位')}
@@ -122,96 +120,94 @@ export default function KnowledgePage() {
                   <NumberInput label={t('块间重叠（词元）')} maxValue={128} minValue={0} step={16} value={form.overlapTokens} onChange={(overlapTokens) => setForm({ ...form, overlapTokens })} />
                 </FormGrid>
                 <SwitchInput description={t('关闭后不再为文档建立新索引。')} isSelected={form.enabled} label={t('启用入库')} onChange={(value) => setForm({ ...form, enabled: value })} />
-                <div className="flex justify-end"><Button isPending={busy} type="submit">{t('保存配置')}</Button></div>
-              </Form>
+                <div className="flex justify-end"><Button isLoading={busy} label={t('保存配置')} type="submit" variant="primary" /></div>
+              </form>
             </Panel>
             <Panel
               className="xl:col-span-3"
               title={t('已发布文档')}
               description={enabled ? t('为文档建立或刷新索引。') : t('保存并启用入库配置后才能建立索引。')}
-              actions={o.documents.length > 0 ? <Button isDisabled={busy || !enabled} size="sm" variant="secondary" onPress={() => build(o.documents)}>{t('全部建立索引')}</Button> : undefined}
+              actions={o.documents.length > 0 ? <Button isDisabled={busy || !enabled} label={t('全部建立索引')} size="sm" variant="secondary" onClick={() => void build(o.documents)} /> : undefined}
             >
               {!o.documents.length ? <EmptyBlock icon={<Database />} title={t('还没有已发布文档')} description={t('发布文档后再来建立索引。')} /> : (
-                <Table variant="secondary">
-                  <Table.ScrollContainer>
-                    <Table.Content aria-label={t('已发布文档')} className="min-w-[480px]">
-                      <Table.Header>
-                        <Table.Column isRowHeader>{t('文档')}</Table.Column>
-                        <Table.Column>{t('当前版本的索引')}</Table.Column>
-                        <Table.Column className="text-end">{t('操作')}</Table.Column>
-                      </Table.Header>
-                      <Table.Body>
-                        {o.documents.map((doc) => {
-                          const last = latest.get(doc.documentId);
-                          const state = last ? stateText[last.state] ?? { label: last.state, tone: 'default' as const } : null;
-                          return (
-                            <Table.Row key={doc.documentId} id={doc.documentId}>
-                              <Table.Cell>{doc.title}</Table.Cell>
-                              <Table.Cell>
-                                {state ? <Chip color={state.tone} size="sm" variant="soft">{state.label}</Chip> : <span className="text-sm text-muted">{t('未建立')}</span>}
-                                {last?.failureCode && <span className="mt-1 block text-xs text-danger" title={last.failureCode}>{codeMeaning(last.failureCode)}</span>}
-                              </Table.Cell>
-                              <Table.Cell className="text-end"><Button isDisabled={busy || !enabled} size="sm" variant="secondary" onPress={() => build([doc])}>{t('建立索引')}</Button></Table.Cell>
-                            </Table.Row>
-                          );
-                        })}
-                      </Table.Body>
-                    </Table.Content>
-                  </Table.ScrollContainer>
-                </Table>
+                <div className="overflow-x-auto">
+                  <Table hasHover>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHeaderCell>{t('文档')}</TableHeaderCell>
+                        <TableHeaderCell>{t('当前版本的索引')}</TableHeaderCell>
+                        <TableHeaderCell className="text-end">{t('操作')}</TableHeaderCell>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {o.documents.map((doc) => {
+                        const last = latest.get(doc.documentId);
+                        const state = last ? stateText[last.state] ?? { label: last.state, tone: 'default' as const } : null;
+                        return (
+                          <TableRow key={doc.documentId}>
+                            <TableCell>{doc.title}</TableCell>
+                            <TableCell>
+                              {state ? <StatusChip tone={state.tone}>{state.label}</StatusChip> : <span className="text-sm text-muted">{t('未建立')}</span>}
+                              {last?.failureCode && <span className="mt-1 block text-xs text-danger" title={last.failureCode}>{codeMeaning(last.failureCode)}</span>}
+                            </TableCell>
+                            <TableCell className="text-end"><Button isDisabled={busy || !enabled} label={t('建立索引')} size="sm" variant="secondary" onClick={() => void build([doc])} /></TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
               )}
             </Panel>
           </div>
           <Panel
             title={t('全站概括')}
             description={o.siteOverviewUpdatedAt ? t('每天由各文档的层级摘要自下而上合成，AI 问答每次都会参考。生成于 {0}。', fmtRelative(o.siteOverviewUpdatedAt)) : t('每天由各文档的层级摘要自下而上合成，AI 问答每次都会参考。')}
-            actions={<Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => void refreshOverview()}>{t('立即重新生成')}</Button>}
+            actions={<Button isDisabled={busy} label={t('立即重新生成')} size="sm" variant="ghost" onClick={() => void refreshOverview()} />}
           >
             {o.siteOverview ? <p className="max-h-96 overflow-auto whitespace-pre-wrap rounded-xl bg-surface-secondary px-4 py-3 text-sm leading-6 text-foreground/90">{o.siteOverview}</p> : <p className="py-4 text-center text-sm text-muted">{t('还没有生成。建好索引后会自动生成，也可以点“立即重新生成”。')}</p>}
           </Panel>
-          <Panel title={t('索引任务')} description={running ? t('有任务在进行，每 5 秒自动刷新。') : t('最近 50 个任务。')} actions={<Button size="sm" variant="tertiary" onPress={builds.reload}>{t('刷新')}</Button>}>
+          <Panel title={t('索引任务')} description={running ? t('有任务在进行，每 5 秒自动刷新。') : t('最近 50 个任务。')} actions={<Button label={t('刷新')} size="sm" variant="ghost" onClick={builds.reload} />}>
             {builds.error ? <ErrorBlock error={builds.error} onRetry={builds.reload} /> : !builds.data ? <LoadingBlock lines={3} /> : !builds.data.length ? (
               <p className="py-4 text-center text-sm text-muted">{t('暂无任务。')}</p>
             ) : (
-              <Table variant="secondary">
-                <Table.ScrollContainer>
-                  <Table.Content aria-label={t('索引任务')} className="min-w-[640px]">
-                    <Table.Header>
-                      <Table.Column isRowHeader>{t('文档')}</Table.Column>
-                      <Table.Column>{t('状态')}</Table.Column>
-                      <Table.Column>{t('进度')}</Table.Column>
-                      <Table.Column className="text-end">{t('操作')}</Table.Column>
-                    </Table.Header>
-                    <Table.Body>
-                      {builds.data.map((item) => {
-                        const state = stateText[item.state] ?? { label: item.state, tone: 'default' as const };
-                        const percent = item.totalChunks ? Math.round((item.completedChunks / item.totalChunks) * 100) : 0;
-                        return (
-                          <Table.Row key={item.buildId} id={item.buildId}>
-                            <Table.Cell>
-                              <span className="block">{titleOf(item.document.documentId)}</span>
-                              {item.createdAt && <span className="text-xs text-muted">{fmtRelative(item.createdAt)}</span>}
-                            </Table.Cell>
-                            <Table.Cell>
-                              <Chip color={state.tone} size="sm" variant="soft">{state.label}</Chip>
-                              {item.failureCode && <span className="mt-1 block text-xs text-danger" title={item.failureCode}>{codeMeaning(item.failureCode)}</span>}
-                            </Table.Cell>
-                            <Table.Cell>
-                              <div className="flex min-w-40 items-center gap-2">
-                                <ProgressBar aria-label={t('索引进度')} className="flex-1" color={item.state === 'failed' ? 'danger' : 'accent'} size="sm" value={percent}>
-                                  <ProgressBar.Track><ProgressBar.Fill /></ProgressBar.Track>
-                                </ProgressBar>
-                                <span className="text-xs tabular-nums text-muted">{item.completedChunks}/{item.totalChunks}</span>
-                              </div>
-                            </Table.Cell>
-                            <Table.Cell className="text-end">{!terminal.has(item.state) && <Button isDisabled={busy} size="sm" variant="tertiary" onPress={() => cancel(item)}>{t('取消')}</Button>}</Table.Cell>
-                          </Table.Row>
-                        );
-                      })}
-                    </Table.Body>
-                  </Table.Content>
-                </Table.ScrollContainer>
-              </Table>
+              <div className="overflow-x-auto">
+                <Table hasHover>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHeaderCell>{t('文档')}</TableHeaderCell>
+                      <TableHeaderCell>{t('状态')}</TableHeaderCell>
+                      <TableHeaderCell>{t('进度')}</TableHeaderCell>
+                      <TableHeaderCell className="text-end">{t('操作')}</TableHeaderCell>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {builds.data.map((item) => {
+                      const state = stateText[item.state] ?? { label: item.state, tone: 'default' as const };
+                      const percent = item.totalChunks ? Math.round((item.completedChunks / item.totalChunks) * 100) : 0;
+                      return (
+                        <TableRow key={item.buildId}>
+                          <TableCell>
+                            <span className="block">{titleOf(item.document.documentId)}</span>
+                            {item.createdAt && <span className="text-xs text-muted">{fmtRelative(item.createdAt)}</span>}
+                          </TableCell>
+                          <TableCell>
+                            <StatusChip tone={state.tone}>{state.label}</StatusChip>
+                            {item.failureCode && <span className="mt-1 block text-xs text-danger" title={item.failureCode}>{codeMeaning(item.failureCode)}</span>}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex min-w-40 items-center gap-2">
+                              <div className="flex-1"><ProgressBar isLabelHidden label={t('索引进度')} value={percent} variant={item.state === 'failed' ? 'error' : 'accent'} /></div>
+                              <span className="text-xs tabular-nums text-muted">{item.completedChunks}/{item.totalChunks}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-end">{!terminal.has(item.state) && <Button isDisabled={busy} label={t('取消')} size="sm" variant="ghost" onClick={() => void cancel(item)} />}</TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </Panel>
         </>

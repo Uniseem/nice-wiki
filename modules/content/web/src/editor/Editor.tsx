@@ -8,7 +8,7 @@ import { Placeholder } from '@tiptap/extensions';
 import type { ResolvedPos } from '@tiptap/pm/model';
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type Editor as TiptapEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { cn, ScrollShadow, toast } from '@heroui/react';
+import { cn, notify } from '@ui';
 import { captureVideoPoster, errorText, uploadAsset, uploadImage, t } from '@ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type MutableRefObject, type ReactNode } from 'react';
 import { internalHref, type JSONNode } from '../convert';
@@ -130,8 +130,8 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
     const current = editorRef.current;
     if (!current) return;
     const label = kindLabel[kind];
-    if (kind === 'video' && file.size > videoLimit) { toast.danger(t('视频超过 500MB'), { description: t('请压缩后再上传。') }); return; }
-    const id = toast(t('正在上传{0}', label), { description: file.name, isLoading: true, timeout: 0 });
+    if (kind === 'video' && file.size > videoLimit) { notify.error(t('视频超过 500MB'), t('请压缩后再上传。')); return; }
+    notify.info(t('正在上传{0}', label), file.name);
     try {
       const asset = kind === 'image' ? await uploadImage(file) : await uploadAsset(file, kind);
       const poster = kind === 'video' ? await captureVideoPoster(file) : null;
@@ -139,9 +139,9 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
         : kind === 'video' ? { type: 'video', attrs: { source: { kind: 'uploaded', asset }, title: file.name.replace(/\.[^.]+$/, '').slice(0, 500), description: '', poster, widthPercent: null } }
         : { type: 'attachment', attrs: { asset, displayName: file.name.slice(0, 255) } };
       insertBlock(current, content);
-      toast.update(id, t('{0}已插入', label), { description: file.name, isLoading: false, timeout: 2500, variant: 'success' });
+      notify.success(t('{0}已插入', label), file.name);
     } catch (problem) {
-      toast.update(id, t('{0}上传失败', label), { description: errorText(problem), isLoading: false, timeout: 8000, variant: 'danger' });
+      notify.error(t('{0}上传失败', label), errorText(problem));
     }
   }, []);
 
@@ -307,7 +307,7 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
           {editable && <SelectionMenu actions={actions} editor={editor} contextOpen={contextOpen} />}
           {slash && items.length > 0 && (
             <div className="absolute z-30 w-72 overflow-hidden rounded-2xl border border-border bg-overlay p-1.5 shadow-overlay" role="listbox" aria-label={t('插入块')} style={{ left: Math.max(0, Math.min(slash.left, (wrapper.current?.clientWidth ?? 600) - 296)), top: slash.top }}>
-              <ScrollShadow className="max-h-80">
+              <div className="max-h-80 overflow-y-auto">
                 {items.map((command, index) => (
                   <button
                     key={command.id}
@@ -326,7 +326,7 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
                     </span>
                   </button>
                 ))}
-              </ScrollShadow>
+              </div>
             </div>
           )}
         </div>

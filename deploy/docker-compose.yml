@@ -247,41 +247,6 @@ services:
       - ./config/trust-anchors.json:/run/secrets/trust-anchors.json:ro
       - analytics-data:/data/analytics
 
-  data-protection:
-    build:
-      context: ..
-      dockerfile: modules/data-protection/Dockerfile
-    image: nice-wiki/data-protection:${NW_VERSION:-dev}
-    restart: unless-stopped
-    user: "0:0"
-    networks: [internal]
-    environment:
-      GOMEMLIMIT: ${GOMEMLIMIT:-256MiB}
-    volumes:
-      - ./config/data-protection.json:/config/data-protection.json:ro
-      - ./secrets/data-protection/signing-key.json:/run/secrets/signing-key.json:ro
-      - ./secrets/data-protection/signing.pem:/run/secrets/signing.pem:ro
-      - ./config/trust-anchors.json:/run/secrets/trust-anchors.json:ro
-      - data-protection-data:/data/data-protection
-      - ./secrets/data-protection/master-key:/run/secrets/master-key:ro
-      - backups:/backups
-      - ./secrets:/backup-secrets:ro
-      - portal-data:/sources/portal:ro
-      - public-site-data:/sources/public-site:ro
-      - identity-data:/sources/identity:ro
-      - site-config-data:/sources/site-config:ro
-      - content-data:/sources/content:ro
-      - media-data:/sources/media:ro
-      - model-gateway-data:/sources/model-gateway:ro
-      - knowledge-data:/sources/knowledge:ro
-      - qa-data:/sources/qa:ro
-      - localization-data:/sources/localization:ro
-      - memory-data:/sources/memory:ro
-      - traffic-guard-data:/sources/traffic-guard:ro
-      - jobs-data:/sources/jobs:ro
-      - analytics-data:/sources/analytics:ro
-      - agent-data:/sources/agent:ro
-
   agent:
     build:
       context: ..
@@ -328,8 +293,6 @@ volumes:
   traffic-guard-data:
   jobs-data:
   analytics-data:
-  data-protection-data:
   agent-data:
-  backups:
   caddy-data:
   caddy-config:

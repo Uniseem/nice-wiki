@@ -1,9 +1,11 @@
 import { DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@astryxdesign/core/DropdownMenu';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Display, Globe, Moon, Sun } from '@gravity-ui/icons';
-import { useTheme } from '@heroui/react';
 import { adminLanguage, setAdminLanguage, t } from './i18n';
 import { siteLanguages } from './languages';
+import { useTheme } from './theme-store';
+
+export { setAppTheme, useTheme, type ThemeChoice } from './theme-store';
 
 // 后台和公开站共用保存在浏览器里的主题偏好。
 export function ThemeMenu({ size = 'sm' }: { size?: 'sm' | 'md' }) {

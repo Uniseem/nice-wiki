@@ -5,7 +5,6 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
-import { Form } from '@heroui/react';
 import { api, ApiError, confirmAction, currentSessionId, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, Notice, PageHeader, PageTabs, Panel, storeSession, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t } from '@ui';
 import { useEffect, useState } from 'react';
 import { useAccount } from './AdminLayout';
@@ -94,7 +93,7 @@ export default function Profile() {
   const passwordForm = (
     <Panel className="max-w-lg" description={t('至少 8 位。修改后其他设备上的登录会失效。')}>
       {done ? <Notice status="success" title={t('口令已修改')}>{t('正在重新进入后台…')}</Notice> : (
-        <Form onSubmit={(event) => { event.preventDefault(); if (canSave && !busy) void run(changePassword); }}>
+        <form onSubmit={(event) => { event.preventDefault(); if (canSave && !busy) void run(changePassword); }}>
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
             <TextInput isRequired autoComplete="current-password" label={t('旧口令')} type="password" value={oldPassword} onChange={setOldPassword} />
             <TextInput isRequired autoComplete="new-password" label={t('新口令')} minLength={8} type="password" value={newPassword} onChange={setNewPassword}
@@ -106,7 +105,7 @@ export default function Profile() {
               <Button label={t('修改口令')} variant="primary" icon={<Icon icon={KeyIcon} />} isDisabled={!canSave} isLoading={busy} type="submit" />
             </HStack>
           </fieldset>
-        </Form>
+        </form>
       )}
     </Panel>
   );

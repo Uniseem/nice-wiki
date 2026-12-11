@@ -1,12 +1,19 @@
-import { Checkbox, CheckboxGroup, cn, Description, FieldError, Input, Label, NumberField, Radio, RadioGroup, TextField } from '@heroui/react';
 import { Button } from '@astryxdesign/core/Button';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
+import { Field } from '@astryxdesign/core/Field';
+import { VStack } from '@astryxdesign/core/Layout';
+import { NumberInput as AstryxNumberInput } from '@astryxdesign/core/NumberInput';
+import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Switch } from '@astryxdesign/core/Switch';
 import { TextArea } from '@astryxdesign/core/TextArea';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { TextInput as AstryxTextInput } from '@astryxdesign/core/TextInput';
+import { useId, useRef, type ReactNode } from 'react';
+import { cn } from './hooks';
 import { t } from './i18n';
 
-// 表单控件共用标签、说明和字段校验状态。
+// 表单控件共用标签、说明和字段校验状态，全部基于 Astryx 组件。
 
 type Variant = 'primary' | 'secondary';
 type Common = {
@@ -20,49 +27,70 @@ type Common = {
   'aria-label'?: string;
 };
 
-// React Aria 的原生校验只在失焦/提交时刷新显示，而自定义错误期间不记录原生结果；
-// 错误消失后会残留旧提示（如“请填写此字段”）。错误消失时补发一次 change，让它按当前值重新提交。
-function useRecommit<T extends HTMLElement>(error: string | null | undefined) {
-  const ref = useRef<T>(null);
-  const had = useRef(false);
-  useEffect(() => {
-    if (had.current && !error) ref.current?.dispatchEvent(new Event('change'));
-    had.current = !!error;
-  }, [error]);
-  return ref;
+function labelText(label: ReactNode | undefined, fallback?: string): string {
+  if (typeof label === 'string') return label;
+  if (typeof label === 'number') return String(label);
+  return fallback ?? '';
 }
 
-export function TextInput({ label, description, error, isRequired, isDisabled, className, variant = 'secondary', value, onChange, placeholder, type, maxLength, minLength, pattern, autoComplete, autoFocus, isReadOnly, name, onBlur, validate, ...rest }: Common & {
+export function TextInput({ label, description, error, isRequired, isDisabled, className, value, onChange, placeholder, type = 'text', maxLength, minLength, pattern, autoComplete, autoFocus, isReadOnly, name, onBlur, validate, ...rest }: Common & {
   value: string; onChange: (value: string) => void; placeholder?: string; type?: 'text' | 'password' | 'email' | 'url' | 'search' | 'tel' | 'datetime-local';
   maxLength?: number; minLength?: number; pattern?: string; autoComplete?: string; autoFocus?: boolean; isReadOnly?: boolean; name?: string;
   onBlur?: () => void; validate?: (value: string) => string | null | undefined;
 }) {
-  const input = useRecommit<HTMLInputElement>(error);
+  const fieldId = useId();
+  const validationError = error || (value && validate ? validate(value) : null) || undefined;
+  const descText = typeof description === 'string' ? description : undefined;
+  if (type === 'datetime-local') {
+    return (
+      <Field inputID={fieldId} label={labelText(label, rest['aria-label'])} isLabelHidden={!label} description={descText}
+        isRequired={isRequired} isDisabled={isDisabled}
+        status={validationError ? { type: 'error', message: validationError } : undefined}
+        className={cn('w-full', className)}>
+        <input
+          id={fieldId}
+          aria-label={rest['aria-label'] ?? labelText(label)}
+          autoComplete={autoComplete}
+          autoFocus={autoFocus}
+          className="h-9 w-full rounded-lg border border-border bg-field-background px-3 text-sm text-foreground outline-none focus:border-focus"
+          disabled={isDisabled}
+          maxLength={maxLength}
+          minLength={minLength}
+          name={name}
+          pattern={pattern}
+          placeholder={placeholder}
+          readOnly={isReadOnly}
+          required={isRequired}
+          type="datetime-local"
+          value={value}
+          onBlur={onBlur}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </Field>
+    );
+  }
   return (
-    <TextField
-      aria-label={rest['aria-label']}
+    <AstryxTextInput
       autoComplete={autoComplete}
-      autoFocus={autoFocus}
-      className={cn('w-full', className)}
+      containerClassName={cn('w-full', className)}
+      description={descText}
+      hasAutoFocus={autoFocus}
+      htmlName={name}
       isDisabled={isDisabled}
-      isInvalid={error ? true : undefined}
+      isLabelHidden={!label}
       isReadOnly={isReadOnly}
       isRequired={isRequired}
-      maxLength={maxLength}
-      minLength={minLength}
-      name={name}
-      pattern={pattern}
+      label={labelText(label, rest['aria-label'])}
+      placeholder={placeholder}
+      status={validationError ? { type: 'error', message: validationError } : undefined}
       type={type}
-      validate={validate}
       value={value}
       onBlur={onBlur}
-      onChange={onChange}
-    >
-      {label && <Label>{label}</Label>}
-      <Input ref={input} placeholder={placeholder} variant={variant} />
-      {description && <Description>{description}</Description>}
-      <FieldError>{error || undefined}</FieldError>
-    </TextField>
+      onChange={(next) => {
+        if (maxLength && next.length > maxLength) return;
+        onChange(next);
+      }}
+    />
   );
 }
 
@@ -77,33 +105,27 @@ export function TextAreaInput({ label, description, error, isRequired, isDisable
   );
 }
 
-export function NumberInput({ label, description, error, isRequired, isDisabled, className, variant = 'secondary', value, onChange, minValue, maxValue, step, formatOptions, ...rest }: Common & {
+export function NumberInput({ label, description, error, isRequired, isDisabled, className, value, onChange, minValue, maxValue, step, formatOptions, ...rest }: Common & {
   value: number; onChange: (value: number) => void; minValue?: number; maxValue?: number; step?: number; formatOptions?: Intl.NumberFormatOptions;
 }) {
+  const formatter = formatOptions ? new Intl.NumberFormat(undefined, formatOptions) : undefined;
   return (
-    <NumberField
-      aria-label={rest['aria-label']}
-      className={cn('w-full', className)}
-      formatOptions={formatOptions}
+    <AstryxNumberInput
+      containerClassName={cn('w-full', className)}
+      description={typeof description === 'string' ? description : undefined}
+      formatValue={formatter ? (next) => formatter.format(next) : undefined}
+      hasNumberSteppers
       isDisabled={isDisabled}
-      isInvalid={error ? true : undefined}
+      isLabelHidden={!label}
       isRequired={isRequired}
-      maxValue={maxValue}
-      minValue={minValue}
+      label={labelText(label, rest['aria-label'])}
+      max={maxValue}
+      min={minValue}
+      status={error ? { type: 'error', message: error } : undefined}
       step={step}
       value={value}
-      variant={variant}
       onChange={(next) => onChange(typeof next === 'number' && Number.isFinite(next) ? next : (minValue ?? 0))}
-    >
-      {label && <Label>{label}</Label>}
-      <NumberField.Group>
-        <NumberField.DecrementButton />
-        <NumberField.Input />
-        <NumberField.IncrementButton />
-      </NumberField.Group>
-      {description && <Description>{description}</Description>}
-      <FieldError>{error || undefined}</FieldError>
-    </NumberField>
+    />
   );
 }
 
@@ -128,43 +150,45 @@ export function SwitchInput({ label, description, isSelected, onChange, isDisabl
     isDisabled={isDisabled} value={isSelected} size={size === 'lg' ? 'md' : size} onChange={onChange} />;
 }
 
-export function CheckInput({ children, description, isSelected, onChange, isDisabled, className, variant = 'secondary', ...rest }: {
+export function CheckInput({ children, description, isSelected, onChange, isDisabled, className, ...rest }: {
   children?: ReactNode; description?: ReactNode; isSelected: boolean; onChange: (value: boolean) => void; isDisabled?: boolean; className?: string; variant?: Variant; 'aria-label'?: string;
 }) {
   return (
-    <Checkbox aria-label={rest['aria-label']} className={className} isDisabled={isDisabled} isSelected={isSelected} variant={variant} onChange={onChange}>
-      <Checkbox.Content>
-        <Checkbox.Control>
-          <Checkbox.Indicator />
-        </Checkbox.Control>
-        {children}
-      </Checkbox.Content>
-      {description && <Description>{description}</Description>}
-    </Checkbox>
+    <CheckboxInput
+      className={className}
+      description={typeof description === 'string' ? description : undefined}
+      isDisabled={isDisabled}
+      isLabelHidden={!children}
+      label={labelText(children, rest['aria-label'])}
+      value={isSelected}
+      onChange={onChange}
+    />
   );
 }
 
-export function CheckGroupInput<V extends string>({ label, description, value, onChange, options, isDisabled, className, columns = 2 }: {
+export function CheckGroupInput<V extends string>({ label, description, value, onChange, options, isDisabled, className }: {
   label?: ReactNode; description?: ReactNode; value: V[]; onChange: (value: V[]) => void; options: Option<V>[]; isDisabled?: boolean; className?: string; columns?: 1 | 2 | 3;
 }) {
   return (
-    <CheckboxGroup className={cn('flex flex-col gap-2', className)} isDisabled={isDisabled} value={value} onChange={(next) => onChange(next as V[])}>
-      {label && <Label>{label}</Label>}
-      {description && <Description>{description}</Description>}
-      <div className={cn('grid gap-x-6 gap-y-2', columns === 1 ? 'grid-cols-1' : columns === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3')}>
-        {options.map((option) => (
-          <Checkbox key={option.value} isDisabled={option.disabled} value={option.value} variant="secondary">
-            <Checkbox.Content>
-              <Checkbox.Control>
-                <Checkbox.Indicator />
-              </Checkbox.Control>
-              {option.label}
-            </Checkbox.Content>
-            {option.description && <Description>{option.description}</Description>}
-          </Checkbox>
-        ))}
-      </div>
-    </CheckboxGroup>
+    <CheckboxList
+      containerClassName={className}
+      description={typeof description === 'string' ? description : undefined}
+      isDisabled={isDisabled}
+      isLabelHidden={!label}
+      label={labelText(label)}
+      value={value}
+      onChange={(next) => onChange(next as V[])}
+    >
+      {options.map((option) => (
+        <CheckboxListItem
+          key={option.value}
+          description={option.description}
+          isDisabled={option.disabled}
+          label={option.label}
+          value={option.value}
+        />
+      ))}
+    </CheckboxList>
   );
 }
 
@@ -172,21 +196,26 @@ export function RadioInput<V extends string>({ label, description, value, onChan
   label?: ReactNode; description?: ReactNode; value: V; onChange: (value: V) => void; options: Option<V>[]; isDisabled?: boolean; className?: string; orientation?: 'horizontal' | 'vertical';
 }) {
   return (
-    <RadioGroup className={className} isDisabled={isDisabled} orientation={orientation} value={value} variant="secondary" onChange={(next) => onChange(next as V)}>
-      {label && <Label>{label}</Label>}
-      {description && <Description>{description}</Description>}
+    <RadioList
+      containerClassName={className}
+      description={typeof description === 'string' ? description : undefined}
+      isDisabled={isDisabled}
+      isLabelHidden={!label}
+      label={labelText(label)}
+      orientation={orientation}
+      value={value}
+      onChange={(next) => onChange(next as V)}
+    >
       {options.map((option) => (
-        <Radio key={option.value} isDisabled={option.disabled} value={option.value}>
-          <Radio.Content>
-            <Radio.Control>
-              <Radio.Indicator />
-            </Radio.Control>
-            {option.label}
-          </Radio.Content>
-          {option.description && <Description>{option.description}</Description>}
-        </Radio>
+        <RadioListItem
+          key={option.value}
+          description={option.description}
+          isDisabled={option.disabled}
+          label={option.label}
+          value={option.value}
+        />
       ))}
-    </RadioGroup>
+    </RadioList>
   );
 }
 
@@ -220,10 +249,18 @@ export function FileButton({ accept, onFile, children, isDisabled, isPending, va
 export function ColorInput({ label, description, value, onChange, placeholder = '#2563EB', isRequired, isDisabled, className }: {
   label: string; description?: ReactNode; value: string; onChange: (value: string) => void; placeholder?: string; isRequired?: boolean; isDisabled?: boolean; className?: string;
 }) {
+  const fieldId = useId();
   const valid = /^#[0-9A-Fa-f]{6}$/.test(value);
   return (
-    <div className={cn('flex flex-col gap-1', className)}>
-      <Label>{label}</Label>
+    <Field
+      className={cn('w-full', className)}
+      description={typeof description === 'string' ? description : undefined}
+      inputID={fieldId}
+      isDisabled={isDisabled}
+      isRequired={isRequired}
+      label={label}
+      status={value && !valid ? { type: 'error', message: t('请输入 #RRGGBB 格式，例如 #2563EB') } : undefined}
+    >
       <div className="flex items-start gap-2">
         <label className="relative size-9 shrink-0 cursor-pointer overflow-hidden rounded-xl border border-border shadow-field" style={{ background: valid ? value : 'transparent' }} title={t('选择颜色')}>
           <input aria-label={t('{0}：选择颜色', label)} className="absolute inset-0 cursor-pointer opacity-0" disabled={isDisabled} type="color" value={valid ? value : '#000000'} onChange={(event) => onChange(event.target.value.toUpperCase())} />
@@ -231,7 +268,6 @@ export function ColorInput({ label, description, value, onChange, placeholder = 
         <TextInput
           aria-label={label}
           className="min-w-0 flex-1"
-          error={value && !valid ? t('请输入 #RRGGBB 格式，例如 #2563EB') : null}
           isDisabled={isDisabled}
           isRequired={isRequired}
           placeholder={placeholder}
@@ -239,11 +275,10 @@ export function ColorInput({ label, description, value, onChange, placeholder = 
           onChange={(next) => onChange(next.trim())}
         />
       </div>
-      {description && <Description>{description}</Description>}
-    </div>
+    </Field>
   );
 }
 
 export function FormGrid({ children, className, columns = 2 }: { children: ReactNode; className?: string; columns?: 1 | 2 | 3 }) {
-  return <div className={cn('grid gap-4', columns === 2 && 'sm:grid-cols-2', columns === 3 && 'sm:grid-cols-2 lg:grid-cols-3', className)}>{children}</div>;
+  return <VStack className={cn('!grid gap-4', columns === 2 && 'sm:grid-cols-2', columns === 3 && 'sm:grid-cols-2 lg:grid-cols-3', className)}>{children}</VStack>;
 }

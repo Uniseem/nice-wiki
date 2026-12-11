@@ -1,8 +1,11 @@
-import { Button as ActionButton } from '@astryxdesign/core/Button';
+import { Button } from '@astryxdesign/core/Button';
+import { DialogHeader } from '@astryxdesign/core/Dialog';
+import { Drawer } from '@astryxdesign/core/Drawer';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
 import { ArrowsRotateRight, ClockArrowRotateLeft, ListCheck } from '@gravity-ui/icons';
-import { Button, Chip, Drawer, Form, Modal, ProgressBar, Table } from '@heroui/react';
-import { api, apiClient, confirmAction, Details, EmptyBlock, ErrorBlock, findSiteLanguage, fmtDateTime, fmtRelative, LoadingBlock, Mono, newKey, notify, Notice, PageHeader, PageTabs, SelectInput, SwitchInput, TextInput, useAction, useCursorPagination, useLoad, usePageTab, t } from '@ui';
+import { api, apiClient, confirmAction, Details, EmptyBlock, ErrorBlock, findSiteLanguage, fmtDateTime, fmtRelative, LoadingBlock, Mono, newKey, notify, Notice, PageDialog, PageHeader, PageTabs, SelectInput, StatusChip, SwitchInput, TextInput, useAction, useCursorPagination, useLoad, usePageTab, t } from '@ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { components } from './gen/api.gen';
 import { ConfigureProgressAPI, ReconnectProgress, type ProgressEvent } from './progress';
@@ -18,17 +21,17 @@ const states: Record<string, { label: string; tone: 'default' | 'accent' | 'succ
   queued: { label: t('排队中'), tone: 'default' }, leased: { label: t('已领取'), tone: 'accent' }, running: { label: t('运行中'), tone: 'accent' }, 'retry-wait': { label: t('等待重试'), tone: 'warning' },
   'dead-letter': { label: t('死信'), tone: 'danger' }, 'cancel-requested': { label: t('取消中'), tone: 'warning' }, cancelled: { label: t('已取消'), tone: 'default' }, succeeded: { label: t('成功'), tone: 'success' }, orphan: { label: t('无主'), tone: 'warning' },
 };
-const categories = [{ value: 'all', label: t('全部') }, { value: 'localization', label: t('翻译') }, { value: 'knowledge', label: t('知识索引') }, { value: 'media', label: t('资源') }, { value: 'memory', label: t('长期记忆') }, { value: 'analytics', label: t('统计') }, { value: 'data-protection', label: t('备份') }, { value: 'content', label: t('文档') }, { value: 'public-site', label: t('公开站') }, { value: 'qa', label: t('问答记录') }];
+const categories = [{ value: 'all', label: t('全部') }, { value: 'localization', label: t('翻译') }, { value: 'knowledge', label: t('知识索引') }, { value: 'media', label: t('资源') }, { value: 'memory', label: t('长期记忆') }, { value: 'analytics', label: t('统计') }, { value: 'content', label: t('文档') }, { value: 'public-site', label: t('公开站') }, { value: 'qa', label: t('问答记录') }];
 const jobNames: Record<string, string> = {
- 'analytics.aggregate-daily': t('按天统计'), 'analytics.aggregate-hourly': t('按小时统计'), 'analytics.aggregate-usage': t('用量统计'), 'analytics.reconcile-usage': t('用量对账'),
- 'data-protection.backup': t('创建备份'), 'data-protection.restore': t('恢复'), 'knowledge.build': t('建立知识索引'), 'knowledge.extract': t('附件提取'),
- 'localization.document': t('文档翻译'), 'localization.ui': t('界面翻译'), 'media.cleanup': t('资源清理'), 'memory.assistant': t('记忆助手'), 'memory.overview': t('全站概括'),
- 'public-site.render-publication': t('发布页面'), 'qa.compact': t('长对话压缩'), 'qa.turn': t('访客问答'),
+  'analytics.aggregate-daily': t('按天统计'), 'analytics.aggregate-hourly': t('按小时统计'), 'analytics.aggregate-usage': t('用量统计'), 'analytics.reconcile-usage': t('用量对账'),
+  'knowledge.build': t('建立知识索引'), 'knowledge.extract': t('附件提取'),
+  'localization.document': t('文档翻译'), 'localization.ui': t('界面翻译'), 'media.cleanup': t('资源清理'), 'memory.assistant': t('记忆助手'), 'memory.overview': t('全站概括'),
+  'public-site.render-publication': t('发布页面'), 'qa.compact': t('长对话压缩'), 'qa.turn': t('访客问答'),
 };
 function JobContext({ job }: { job: Job }) { return <span className="block text-xs text-muted">{job.trigger === 'language-added' ? t('新增语言：{0}', findSiteLanguage(job.targetLanguage ?? '')?.native ?? job.targetLanguage ?? '') : job.trigger === 'schedule' ? t('定时调度') : job.trigger || '—'}{job.createdAt && <time className="ms-2">{fmtDateTime(job.createdAt)}</time>}</span>; }
 
 const terminal = new Set(['succeeded', 'cancelled', 'dead-letter']);
-const stateChip = (state: string) => <Chip color={states[state]?.tone ?? 'default'} size="sm" variant="soft">{states[state]?.label ?? state}</Chip>;
+const stateChip = (state: string) => <StatusChip tone={states[state]?.tone ?? 'default'}>{states[state]?.label ?? state}</StatusChip>;
 
 export default function JobsPage() {
   const [tab, setTab] = usePageTab('jobs', ['jobs', 'deliveries', 'schedules']);
@@ -68,65 +71,64 @@ function JobsTab() {
       <HStack align="end" wrap="wrap" gap={3}>
         <SelectInput className="w-40" label={t('状态')} options={[{ value: 'active', label: t('活动') }, { value: 'failed', label: t('失败') }, { value: 'dead-letter', label: t('死信') }, { value: 'all', label: t('全部') }]} value={state} onChange={(value) => { setState(value); reset(); }} variant="primary" />
         <SelectInput className="w-48" label={t('分类')} options={categories} value={owner} onChange={(value) => { setOwner(value); reset(); }} variant="primary" />
-        <ActionButton label={t('刷新')} isLoading={list.loading} variant="secondary" icon={<ArrowsRotateRight />} onClick={list.reload} />
+        <Button icon={<ArrowsRotateRight />} isLoading={list.loading} label={t('刷新')} variant="secondary" onClick={list.reload} />
       </HStack>
       {list.error ? <ErrorBlock error={list.error} onRetry={list.reload} /> : !jobs || list.loading ? <LoadingBlock lines={5} /> : !jobs.length ? (
         <EmptyBlock icon={<ListCheck />} title={t('当前筛选下没有任务')} />
       ) : (
-        <Table>
-          <Table.ScrollContainer>
-            <Table.Content aria-label={t('任务列表')} className="min-w-[680px]">
-              <Table.Header>
-                <Table.Column isRowHeader>{t('任务')}</Table.Column>
-                <Table.Column>{t('状态')}</Table.Column>
-                <Table.Column>{t('进度')}</Table.Column>
-                <Table.Column>{t('尝试')}</Table.Column>
-                <Table.Column className="text-end">{t('操作')}</Table.Column>
-              </Table.Header>
-              <Table.Body>
-                {jobs.map((job) => {
-                  const progress = job.progress;
-                  const percent = progress && progress.totalUnits > 0 ? Math.round((progress.completedUnits / progress.totalUnits) * 100) : null;
-                  return (
-                    <Table.Row key={job.jobId} id={job.jobId}>
-                      <Table.Cell>
-                        <span className="block font-medium">{jobNames[job.type] ?? job.type}</span><JobContext job={job} />
-                        <Mono className="text-[11px]">{job.jobId}</Mono>
-                      </Table.Cell>
-                      <Table.Cell>{stateChip(job.state)}{job.lastErrorCode && <span className="ms-2 text-xs text-danger">{job.lastErrorCode}</span>}</Table.Cell>
-                      <Table.Cell>
-                        {progress ? (
-                          <div className="flex min-w-36 flex-col gap-1">
-                            <span className="text-xs text-muted">{progress.phase}</span>
-                            {percent !== null && <ProgressBar aria-label={t('进度')} size="sm" value={percent}><ProgressBar.Track><ProgressBar.Fill /></ProgressBar.Track></ProgressBar>}
-                          </div>
-                        ) : <span className="text-xs text-muted">—</span>}
-                      </Table.Cell>
-                      <Table.Cell className="tabular-nums">{job.attempt}</Table.Cell>
-                      <Table.Cell className="text-end">
-                        <span className="inline-flex gap-2">
-                          {job.state === 'dead-letter' && <Button isDisabled={busy} size="sm" variant="secondary" onPress={() => retry(job)}>{t('重试')}</Button>}
-                          <Button size="sm" variant="tertiary" onPress={() => setSelected(job)}>{t('详情')}</Button>
-                        </span>
-                      </Table.Cell>
-                    </Table.Row>
-                  );
-                })}
-              </Table.Body>
-            </Table.Content>
-          </Table.ScrollContainer>
-        </Table>
+        <div className="overflow-x-auto">
+          <Table hasHover>
+            <TableHeader>
+              <TableRow>
+                <TableHeaderCell>{t('任务')}</TableHeaderCell>
+                <TableHeaderCell>{t('状态')}</TableHeaderCell>
+                <TableHeaderCell>{t('进度')}</TableHeaderCell>
+                <TableHeaderCell>{t('尝试')}</TableHeaderCell>
+                <TableHeaderCell className="text-end">{t('操作')}</TableHeaderCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {jobs.map((job) => {
+                const progress = job.progress;
+                const percent = progress && progress.totalUnits > 0 ? Math.round((progress.completedUnits / progress.totalUnits) * 100) : null;
+                return (
+                  <TableRow key={job.jobId}>
+                    <TableCell>
+                      <span className="block font-medium">{jobNames[job.type] ?? job.type}</span><JobContext job={job} />
+                      <Mono className="text-[11px]">{job.jobId}</Mono>
+                    </TableCell>
+                    <TableCell>{stateChip(job.state)}{job.lastErrorCode && <span className="ms-2 text-xs text-danger">{job.lastErrorCode}</span>}</TableCell>
+                    <TableCell>
+                      {progress ? (
+                        <div className="flex min-w-36 flex-col gap-1">
+                          <span className="text-xs text-muted">{progress.phase}</span>
+                          {percent !== null && <ProgressBar isLabelHidden label={t('进度')} value={percent} />}
+                        </div>
+                      ) : <span className="text-xs text-muted">—</span>}
+                    </TableCell>
+                    <TableCell><span className="tabular-nums">{job.attempt}</span></TableCell>
+                    <TableCell className="text-end">
+                      <span className="inline-flex gap-2">
+                        {job.state === 'dead-letter' && <Button isDisabled={busy} label={t('重试')} size="sm" variant="secondary" onClick={() => void retry(job)} />}
+                        <Button label={t('详情')} size="sm" variant="ghost" onClick={() => setSelected(job)} />
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
       )}
       {(hasPrevious || list.data?.pageInfo.hasMore) && <HStack hAlign="end" gap={2}>
-        {hasPrevious && <ActionButton label={t('上一页')} size="sm" isDisabled={list.loading} onClick={previous} />}
-        {list.data?.pageInfo.hasMore && <ActionButton label={t('下一页')} size="sm" isDisabled={list.loading} onClick={() => next(list.data?.pageInfo.nextCursor)} />}
+        {hasPrevious && <Button isDisabled={list.loading} label={t('上一页')} size="sm" variant="secondary" onClick={previous} />}
+        {list.data?.pageInfo.hasMore && <Button isDisabled={list.loading} label={t('下一页')} size="sm" variant="secondary" onClick={() => next(list.data?.pageInfo.nextCursor)} />}
       </HStack>}
       {selected && <JobDrawer job={selected} onClose={() => setSelected(null)} onChanged={list.reload} />}
     </VStack>
   );
 }
 
-// 任务详情：读取最新状态并连接进度流（断开按 1/2/4/8/16 秒退避重连，任务结束后停止）。
 function JobDrawer({ job, onClose, onChanged }: { job: Job; onClose: () => void; onChanged: () => void }) {
   const detail = useLoad((signal) => api<JobDetail>(`/v1/jobs/${encodeURIComponent(job.jobId)}`, { signal }), [job.jobId]);
   const [events, setEvents] = useState<ProgressEvent[]>([]);
@@ -155,39 +157,34 @@ function JobDrawer({ job, onClose, onChanged }: { job: Job; onClose: () => void;
 
   const state = detail.data?.state ?? job.state;
   return (
-    <Drawer.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Drawer.Content placement="right">
-        <Drawer.Dialog className="w-full max-w-lg">
-          <Drawer.CloseTrigger aria-label={t('关闭')} />
-          <Drawer.Header><Drawer.Heading>{job.owner} · {job.type}</Drawer.Heading></Drawer.Header>
-          <Drawer.Body className="flex flex-col gap-5">
-            <Details items={[
-              [t('任务 ID'), <Mono>{job.jobId}</Mono>],
-              [t('触发事件'), <JobContext job={job} />],
-              [t('状态'), stateChip(state)],
-              [t('修订'), `#${detail.data?.revision ?? job.revision}`],
-              [t('尝试次数'), String(job.attempt)],
-              ...(job.lastErrorCode ? [[t('最近错误'), <span className="text-danger">{job.lastErrorCode}</span>] as [string, ReactNode]] : []),
-              ...(detail.data?.resultRefs.length ? [[t('结果引用'), <span className="flex flex-col gap-1">{detail.data.resultRefs.map((ref) => <Mono key={ref}>{ref}</Mono>)}</span>] as [string, ReactNode]] : []),
-            ]} />
-            {!terminal.has(state) && <div><Button isPending={busy} variant="danger-soft" onPress={cancel}>{t('请求取消')}</Button></div>}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between"><span className="text-sm font-medium">{t('进度')}</span><span className="text-xs text-muted">{stream}</span></div>
-              {!events.length ? <p className="text-sm text-muted">{t('尚无保留的进度检查点。')}</p> : (
-                <ol ref={list} className="flex max-h-80 flex-col divide-y divide-separator overflow-y-auto rounded-xl border border-border">
-                  {events.map((event) => (
-                    <li key={event.seq} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                      <span className="truncate">{event.phase}</span>
-                      <span className="tabular-nums text-muted">{event.totalUnits > 0 ? `${event.completedUnits}/${event.totalUnits}` : event.completedUnits}</span>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </div>
-          </Drawer.Body>
-        </Drawer.Dialog>
-      </Drawer.Content>
-    </Drawer.Backdrop>
+    <Drawer isOpen label={`${job.owner} · ${job.type}`} padding={5} width={520} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <VStack gap={5}>
+        <DialogHeader className="p-0" hasDivider={false} title={`${job.owner} · ${job.type}`} onOpenChange={(open) => { if (!open) onClose(); }} />
+        <Details items={[
+          [t('任务 ID'), <Mono>{job.jobId}</Mono>],
+          [t('触发事件'), <JobContext job={job} />],
+          [t('状态'), stateChip(state)],
+          [t('修订'), `#${detail.data?.revision ?? job.revision}`],
+          [t('尝试次数'), String(job.attempt)],
+          ...(job.lastErrorCode ? [[t('最近错误'), <span className="text-danger">{job.lastErrorCode}</span>] as [string, ReactNode]] : []),
+          ...(detail.data?.resultRefs.length ? [[t('结果引用'), <span className="flex flex-col gap-1">{detail.data.resultRefs.map((ref) => <Mono key={ref}>{ref}</Mono>)}</span>] as [string, ReactNode]] : []),
+        ]} />
+        {!terminal.has(state) && <div><Button isLoading={busy} label={t('请求取消')} variant="destructive" onClick={() => void cancel()} /></div>}
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between"><span className="text-sm font-medium">{t('进度')}</span><span className="text-xs text-muted">{stream}</span></div>
+          {!events.length ? <p className="text-sm text-muted">{t('尚无保留的进度检查点。')}</p> : (
+            <ol ref={list} className="flex max-h-80 flex-col divide-y divide-separator overflow-y-auto rounded-xl border border-border">
+              {events.map((event) => (
+                <li key={event.seq} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                  <span className="truncate">{event.phase}</span>
+                  <span className="tabular-nums text-muted">{event.totalUnits > 0 ? `${event.completedUnits}/${event.totalUnits}` : event.completedUnits}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </VStack>
+    </Drawer>
   );
 }
 
@@ -202,30 +199,30 @@ function DeliveriesTab() {
   if (!deliveries.data) return <LoadingBlock lines={4} />;
   if (!deliveries.data.length) return <EmptyBlock icon={<ListCheck />} title={t('没有死信投递')} description={t('事件多次投递失败后会停在这里，修好原因后可以重放。')} />;
   return (
-    <Table>
-      <Table.ScrollContainer>
-        <Table.Content aria-label={t('死信投递')} className="min-w-[640px]">
-          <Table.Header>
-            <Table.Column isRowHeader>{t('事件')}</Table.Column>
-            <Table.Column>{t('来源 → 接收方')}</Table.Column>
-            <Table.Column>{t('尝试')}</Table.Column>
-            <Table.Column>{t('最近错误')}</Table.Column>
-            <Table.Column className="text-end">{t('操作')}</Table.Column>
-          </Table.Header>
-          <Table.Body>
-            {deliveries.data.map((delivery) => (
-              <Table.Row key={delivery.deliveryId} id={delivery.deliveryId}>
-                <Table.Cell><span className="font-medium">{delivery.eventType}</span><span className="text-xs text-muted"> v{delivery.eventVersion}</span></Table.Cell>
-                <Table.Cell>{delivery.producer} → {delivery.consumer}</Table.Cell>
-                <Table.Cell className="tabular-nums">{delivery.attempts}</Table.Cell>
-                <Table.Cell><span className="text-xs text-danger">{delivery.lastErrorCode}</span></Table.Cell>
-                <Table.Cell className="text-end"><Button isDisabled={busy} size="sm" variant="secondary" onPress={() => replay(delivery)}>{t('重放')}</Button></Table.Cell>
-              </Table.Row>
-            ))}
-          </Table.Body>
-        </Table.Content>
-      </Table.ScrollContainer>
-    </Table>
+    <div className="overflow-x-auto">
+      <Table hasHover>
+        <TableHeader>
+          <TableRow>
+            <TableHeaderCell>{t('事件')}</TableHeaderCell>
+            <TableHeaderCell>{t('来源 → 接收方')}</TableHeaderCell>
+            <TableHeaderCell>{t('尝试')}</TableHeaderCell>
+            <TableHeaderCell>{t('最近错误')}</TableHeaderCell>
+            <TableHeaderCell className="text-end">{t('操作')}</TableHeaderCell>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {deliveries.data.map((delivery) => (
+            <TableRow key={delivery.deliveryId}>
+              <TableCell><span className="font-medium">{delivery.eventType}</span><span className="text-xs text-muted"> v{delivery.eventVersion}</span></TableCell>
+              <TableCell>{delivery.producer} → {delivery.consumer}</TableCell>
+              <TableCell><span className="tabular-nums">{delivery.attempts}</span></TableCell>
+              <TableCell><span className="text-xs text-danger">{delivery.lastErrorCode}</span></TableCell>
+              <TableCell className="text-end"><Button isDisabled={busy} label={t('重放')} size="sm" variant="secondary" onClick={() => void replay(delivery)} /></TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }
 
@@ -237,30 +234,30 @@ function SchedulesTab() {
   if (!schedules.data.length) return <EmptyBlock icon={<ClockArrowRotateLeft />} title={t('当前没有定时任务')} />;
   return (
     <>
-      <Table>
-        <Table.ScrollContainer>
-          <Table.Content aria-label={t('定时调度')} className="min-w-[640px]">
-            <Table.Header>
-              <Table.Column isRowHeader>{t('任务')}</Table.Column>
-              <Table.Column>{t('周期')}</Table.Column>
-              <Table.Column>{t('状态')}</Table.Column>
-              <Table.Column>{t('下次运行')}</Table.Column>
-              <Table.Column className="text-end">{t('操作')}</Table.Column>
-            </Table.Header>
-            <Table.Body>
-              {schedules.data.map((schedule) => (
-                <Table.Row key={schedule.scheduleId} id={schedule.scheduleId}>
-                  <Table.Cell><span className="font-medium">{schedule.owner} · {schedule.type}</span></Table.Cell>
-                  <Table.Cell><Mono>{schedule.cron}</Mono> <span className="text-xs text-muted">{schedule.timezone}</span></Table.Cell>
-                  <Table.Cell><Chip color={schedule.enabled ? 'success' : 'default'} size="sm" variant="soft">{schedule.enabled ? t('启用') : t('停用')}</Chip></Table.Cell>
-                  <Table.Cell><span title={fmtDateTime(schedule.nextAt)}>{fmtRelative(schedule.nextAt)}</span></Table.Cell>
-                  <Table.Cell className="text-end"><Button size="sm" variant="tertiary" onPress={() => setEditing(schedule)}>{t('编辑')}</Button></Table.Cell>
-                </Table.Row>
-              ))}
-            </Table.Body>
-          </Table.Content>
-        </Table.ScrollContainer>
-      </Table>
+      <div className="overflow-x-auto">
+        <Table hasHover>
+          <TableHeader>
+            <TableRow>
+              <TableHeaderCell>{t('任务')}</TableHeaderCell>
+              <TableHeaderCell>{t('周期')}</TableHeaderCell>
+              <TableHeaderCell>{t('状态')}</TableHeaderCell>
+              <TableHeaderCell>{t('下次运行')}</TableHeaderCell>
+              <TableHeaderCell className="text-end">{t('操作')}</TableHeaderCell>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {schedules.data.map((schedule) => (
+              <TableRow key={schedule.scheduleId}>
+                <TableCell><span className="font-medium">{schedule.owner} · {schedule.type}</span></TableCell>
+                <TableCell><Mono>{schedule.cron}</Mono> <span className="text-xs text-muted">{schedule.timezone}</span></TableCell>
+                <TableCell><StatusChip tone={schedule.enabled ? 'success' : 'default'}>{schedule.enabled ? t('启用') : t('停用')}</StatusChip></TableCell>
+                <TableCell><span title={fmtDateTime(schedule.nextAt)}>{fmtRelative(schedule.nextAt)}</span></TableCell>
+                <TableCell className="text-end"><Button label={t('编辑')} size="sm" variant="ghost" onClick={() => setEditing(schedule)} /></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
       {editing && <ScheduleDialog schedule={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); schedules.reload(); }} />}
     </>
   );
@@ -277,25 +274,19 @@ function ScheduleDialog({ schedule, onClose, onSaved }: { schedule: Schedule; on
     if (done) onSaved();
   };
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Container size="sm">
-        <Modal.Dialog>
-          <Modal.CloseTrigger aria-label={t('关闭')} />
-          <Modal.Header><Modal.Heading>{t('编辑定时：{0} · {1}', schedule.owner, schedule.type)}</Modal.Heading></Modal.Header>
-          <Form className="flex flex-col" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-            <Modal.Body className="flex flex-col gap-4">
-              <TextInput isRequired description={t('5 字段 cron，例如 0 3 * * * 表示每天 03:00。')} label={t('周期')} maxLength={200} value={form.cron} onChange={(cron) => setForm({ ...form, cron })} />
-              <TextInput isRequired description={t('IANA 时区，例如 Asia/Shanghai。')} label={t('时区')} maxLength={64} value={form.timezone} onChange={(timezone) => setForm({ ...form, timezone })} />
-              <SwitchInput isSelected={form.enabled} label={t('启用')} onChange={(enabled) => setForm({ ...form, enabled })} />
-              <Notice status="default">{t('错过的运行时刻会合并为最近一次。')}</Notice>
-            </Modal.Body>
-            <Modal.Footer>
-              <Button variant="tertiary" onPress={onClose}>{t('取消')}</Button>
-              <Button isPending={busy} type="submit">{t('保存')}</Button>
-            </Modal.Footer>
-          </Form>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <PageDialog isForm title={t('编辑定时：{0} · {1}', schedule.owner, schedule.type)} width="min(26rem, 94vw)" onClose={onClose}>
+      <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        <VStack gap={4}>
+          <TextInput isRequired description={t('5 字段 cron，例如 0 3 * * * 表示每天 03:00。')} label={t('周期')} maxLength={200} value={form.cron} onChange={(cron) => setForm({ ...form, cron })} />
+          <TextInput isRequired description={t('IANA 时区，例如 Asia/Shanghai。')} label={t('时区')} maxLength={64} value={form.timezone} onChange={(timezone) => setForm({ ...form, timezone })} />
+          <SwitchInput isSelected={form.enabled} label={t('启用')} onChange={(enabled) => setForm({ ...form, enabled })} />
+          <Notice status="default">{t('错过的运行时刻会合并为最近一次。')}</Notice>
+          <HStack gap={2} hAlign="end">
+            <Button label={t('取消')} variant="ghost" onClick={onClose} />
+            <Button isLoading={busy} label={t('保存')} type="submit" variant="primary" />
+          </HStack>
+        </VStack>
+      </form>
+    </PageDialog>
   );
 }

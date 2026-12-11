@@ -1,4 +1,4 @@
-import { cn } from '@heroui/react';
+import { cn } from '@ui/dom';
 
 // 加载指示：3×3 点阵按顺时针逐格点亮，和首页背景的点阵同一种质感；大小随字号缩放（样式在 public-site 的 site.css）。
 export function Matrix({ className }: { className?: string }) {

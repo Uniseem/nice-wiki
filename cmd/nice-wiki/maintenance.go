@@ -279,9 +279,6 @@ func hermesRouteAllowed(route wikiRoute) bool {
 			"quoteCost", "reconcileCharge", "readFeeBudgetPolicy", "putFeeBudgetPolicy"}, route.OperationID)
 	case "identity":
 		return slices.Contains([]string{"readSelf", "readPreferences", "updatePreferences", "listAccounts"}, route.OperationID)
-	case "data-protection":
-		return slices.Contains([]string{"listBackups", "createBackup", "readBackup", "scheduleLocalBackup",
-			"buildMirror", "readMirrorStatus", "syncMirror"}, route.OperationID)
 	case "portal", "knowledge", "memory", "":
 		return false
 	default:

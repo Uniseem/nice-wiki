@@ -7,7 +7,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 {{.Head}}
-<script>(function(){try{var t={{.Theme.Forced}}||localStorage.getItem('heroui-theme')||{{.Theme.ColorScheme}}||'system';if(t==='system')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(t);e.setAttribute('data-theme',t)}catch(e){}})()</script>
+<style>html.dark{background:#17191b;color-scheme:dark}html.light{background:#e6e6e6;color-scheme:light}</style>
+<script>(function(){try{var t={{.Theme.Forced}}||localStorage.getItem('nw-theme')||localStorage.getItem('heroui-theme')||{{.Theme.ColorScheme}}||'dark';if(t==='system')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(t);e.setAttribute('data-theme',t);e.style.colorScheme=t;e.style.backgroundColor=t==='dark'?'#17191b':'#e6e6e6'}catch(e){}})()</script>
 <link rel="stylesheet" href="{{asset "site.css"}}">
 {{with .Theme.CSS}}<style>{{.}}</style>{{end}}
 {{with .Theme.Stylesheet}}<link rel="stylesheet" href="{{.}}">{{end}}
@@ -135,7 +136,8 @@
 {{define "status"}}<!doctype html>
 <html lang="{{.Locale}}" dir="{{.Dir}}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>{{.Title}}</title>
-<script>(function(){try{var t=localStorage.getItem('heroui-theme')||'system';if(t==='system')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.classList.add(t)}catch(e){}})()</script>
+<style>html.dark{background:#17191b;color-scheme:dark}html.light{background:#e6e6e6;color-scheme:light}</style>
+<script>(function(){try{var t=localStorage.getItem('nw-theme')||localStorage.getItem('heroui-theme')||'dark';if(t==='system')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(t);e.setAttribute('data-theme',t);e.style.colorScheme=t;e.style.backgroundColor=t==='dark'?'#17191b':'#e6e6e6'}catch(e){}})()</script>
 <link rel="stylesheet" href="{{asset "site.css"}}"></head>
 <body class="flex min-h-dvh items-center justify-center bg-background px-4 text-foreground antialiased">
 <main class="card card--default w-full max-w-md items-center gap-3 p-8 text-center">
