@@ -18,36 +18,35 @@ import (
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
-// NewEventHandlers 仅交给统一NewServiceHandler；身份、epoch、schema与路径值已在入口建立。
-// 其余业务handler未完成时，不以本组映射冒充完整Application。
+// 统一入口已校验服务身份、代次和结构。流式响应另行处理。
+func jobResponse(status int, run apivalidate.Operation) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		op, _ := platform.OperationContextFrom(r.Context())
+		result, err := run(r, op)
+		writeEventResponse(w, op.RequestID, result, err, status)
+	})
+}
+
+func jobBody[I any](status int, invalid string, run func(*http.Request, OperationContext, I) (any, error)) http.Handler {
+	return jobResponse(status, func(r *http.Request, op OperationContext) (any, error) {
+		var input I
+		if json.NewDecoder(r.Body).Decode(&input) != nil {
+			return nil, platform.NewError(platform.CodeValidation, false, "%s", invalid)
+		}
+		return run(r, op, input)
+	})
+}
+
 func NewEventHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"publishEvent": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input PublishEventInput
-			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "事件请求绑定失败"), 0)
-				return
-			}
-			result, err := PublishEvent(r.Context(), op, input)
-			writeEventResponse(w, op.RequestID, result, err, http.StatusAccepted)
+		"publishEvent": jobResponse(http.StatusAccepted, apivalidate.Body(PublishEvent, "事件请求绑定失败", nil)),
+		"acknowledgeEvent": jobBody(http.StatusOK, "事件确认请求绑定失败", func(r *http.Request, op OperationContext, body struct {
+			ConsumerID string `json:"consumerId"`
+		}) (any, error) {
+			return AcknowledgeEvent(r.Context(), op, AcknowledgeEventInput{EventID: r.PathValue("eventId"), ConsumerID: body.ConsumerID, DataEpoch: op.DataEpoch})
 		}),
-		"acknowledgeEvent": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var body struct {
-				ConsumerID string `json:"consumerId"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "事件确认请求绑定失败"), 0)
-				return
-			}
-			result, err := AcknowledgeEvent(r.Context(), op, AcknowledgeEventInput{EventID: r.PathValue("eventId"), ConsumerID: body.ConsumerID, DataEpoch: op.DataEpoch})
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
-		}),
-		"replayDelivery": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := ReplayDelivery(r.Context(), op, ReplayDeliveryInput{DeliveryID: r.PathValue("deliveryId")})
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+		"replayDelivery": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+			return ReplayDelivery(r.Context(), op, ReplayDeliveryInput{DeliveryID: r.PathValue("deliveryId")})
 		}),
 		"subscribeEvents": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -75,42 +74,23 @@ func writeEventResponse(w http.ResponseWriter, requestID platform.Identifier, re
 // NewManagementHandlers 只交统一完整ServiceHandler；不自行验签或重做schema。
 func NewManagementHandlers(key platform.SigningKey) map[string]http.Handler {
 	return map[string]http.Handler{
-		"cancelJob": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var body struct{}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "取消请求正文不可读"), 0)
-				return
-			}
-			result, err := RequestCancel(r.Context(), op, RequestCancelInput{
+		"cancelJob": jobBody(http.StatusOK, "取消请求正文不可读", func(r *http.Request, op OperationContext, body struct{}) (any, error) {
+			return RequestCancel(r.Context(), op, RequestCancelInput{
 				JobID: r.PathValue("jobId"), Actor: op.Actor, DataEpoch: op.DataEpoch,
 			})
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
 		}),
-		"listJobs": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
+		"listJobs": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
 			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 			input := ListJobsInput{Page: ManagementPageRequest{Limit: limit, Cursor: r.URL.Query().Get("cursor")}, State: r.URL.Query().Get("state"), Owner: r.URL.Query().Get("owner")}
-			result, err := ListJobs(WithManagementKey(r.Context(), key), op, input)
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+			return ListJobs(WithManagementKey(r.Context(), key), op, input)
 		}),
-		"listDeliveries": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
+		"listDeliveries": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
 			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 			input := ListDeliveriesInput{Page: ManagementPageRequest{Limit: limit, Cursor: r.URL.Query().Get("cursor")}, Producer: r.URL.Query().Get("producer")}
-			result, err := ListDeliveries(WithManagementKey(r.Context(), key), op, input)
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+			return ListDeliveries(WithManagementKey(r.Context(), key), op, input)
 		}),
-		"retryJob": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input RetryJobInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil || input.JobID != r.PathValue("jobId") {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "任务重试路径与正文不一致"), 0)
-				return
-			}
-			result, err := RetryJob(r.Context(), op, input)
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
-		}),
+		"retryJob": jobResponse(http.StatusOK, apivalidate.Body(RetryJob, "任务重试路径与正文不一致",
+			apivalidate.MatchPath("jobId", "任务重试路径与正文不一致", func(in *RetryJobInput) string { return in.JobID }))),
 	}
 }
 

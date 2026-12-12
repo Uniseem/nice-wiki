@@ -14,7 +14,6 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
@@ -406,30 +405,7 @@ func readRouteCandidate(ctx context.Context, snapshot *availabilitySnapshot, mod
 // NewProfileHandlers 只绑定真实档位写入，统一授权与严格schema由公共入口完成。
 func NewProfileHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"putProfile": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			op, ok := platform.OperationContextFrom(r.Context())
-			if !ok {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeUnauthenticated, false, "缺少可信服务操作上下文"), platform.NewIdentifier()))
-				return
-			}
-			var input PutProfileInput
-			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "档位配置输入不可读"), op.RequestID))
-				return
-			}
-			if r.PathValue("profileId") != input.Profile.ProfileId || (r.Header.Get("Idempotency-Key") != "" && r.Header.Get("Idempotency-Key") != input.IdempotencyKey) {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "档位路径或幂等头与正文不一致"), op.RequestID))
-				return
-			}
-			result, err := PutProfile(r.Context(), op, input)
-			if err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			_ = json.NewEncoder(w).Encode(result)
-		}),
+		"putProfile": gatewayruntime.CatalogWrite(http.StatusOK, PutProfile, "profileId", "档位", "档位配置输入不可读",
+			func(in *PutProfileInput) (string, string) { return in.Profile.ProfileId, in.IdempotencyKey }),
 	}
 }

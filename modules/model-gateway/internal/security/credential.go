@@ -283,57 +283,10 @@ func NewCredentialHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
 		"listProviderCredentials":      credentialPoolHandler(false),
 		"setProviderCredentialEnabled": credentialPoolHandler(true),
-		"putCredential": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			op, ok := platform.OperationContextFrom(r.Context())
-			if !ok {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeUnauthenticated, false, "缺少可信服务操作上下文"), platform.NewIdentifier()))
-				return
-			}
-			var input PutCredentialInput
-			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "凭据输入不可读"), op.RequestID))
-				return
-			}
-			if r.PathValue("providerId") != input.ProviderId || (r.Header.Get("Idempotency-Key") != "" && r.Header.Get("Idempotency-Key") != input.IdempotencyKey) {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "凭据路径或幂等头与正文不一致"), op.RequestID))
-				return
-			}
-			result, err := PutCredential(r.Context(), op, input)
-			if err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(result)
-		}),
-		"rotateCredential": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			op, ok := platform.OperationContextFrom(r.Context())
-			if !ok {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeUnauthenticated, false, "缺少可信服务操作上下文"), platform.NewIdentifier()))
-				return
-			}
-			var input RotateCredentialInput
-			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "凭据输入不可读"), op.RequestID))
-				return
-			}
-			if r.PathValue("providerId") != input.ProviderId || (r.Header.Get("Idempotency-Key") != "" && r.Header.Get("Idempotency-Key") != input.IdempotencyKey) {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "凭据路径或幂等头与正文不一致"), op.RequestID))
-				return
-			}
-			result, err := RotateCredential(r.Context(), op, input)
-			if err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			_ = json.NewEncoder(w).Encode(result)
-		}),
+		"putCredential": gatewayruntime.CatalogWrite(http.StatusCreated, PutCredential, "providerId", "凭据", "凭据输入不可读",
+			func(in *PutCredentialInput) (string, string) { return in.ProviderId, in.IdempotencyKey }),
+		"rotateCredential": gatewayruntime.CatalogWrite(http.StatusOK, RotateCredential, "providerId", "凭据", "凭据输入不可读",
+			func(in *RotateCredentialInput) (string, string) { return in.ProviderId, in.IdempotencyKey }),
 	}
 }
 

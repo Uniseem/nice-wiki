@@ -372,70 +372,33 @@ func (work *leaseOperation) countActiveLeases(ctx context.Context, in ClaimJobIn
 // NewLeaseHandlers 只做统一鉴权与严格结构校验之后的字段装配。
 func NewLeaseHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"claimJob": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input ClaimJobInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "领取请求绑定失败"), 0)
-				return
-			}
+		"claimJob": jobBody(http.StatusOK, "领取请求绑定失败", func(r *http.Request, op OperationContext, input ClaimJobInput) (any, error) {
 			input.DataEpoch = op.DataEpoch
-			result, err := ClaimJob(r.Context(), op, input)
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+			return ClaimJob(r.Context(), op, input)
 		}),
-		"startJob": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input StartJobInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "启动请求绑定失败"), 0)
-				return
-			}
+		"startJob": jobBody(http.StatusOK, "启动请求绑定失败", func(r *http.Request, op OperationContext, input StartJobInput) (any, error) {
 			input.JobID = r.PathValue("jobId")
 			input.DataEpoch = op.DataEpoch
-			result, err := StartJob(r.Context(), op, input)
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+			return StartJob(r.Context(), op, input)
 		}),
-		"heartbeatJob": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input HeartbeatJobInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "续租请求绑定失败"), 0)
-				return
-			}
+		"heartbeatJob": jobBody(http.StatusOK, "续租请求绑定失败", func(r *http.Request, op OperationContext, input HeartbeatJobInput) (any, error) {
 			input.JobID = r.PathValue("jobId")
 			input.DataEpoch = op.DataEpoch
-			result, err := HeartbeatJob(r.Context(), op, input)
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+			return HeartbeatJob(r.Context(), op, input)
 		}),
-		"checkLease": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
+		"checkLease": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
 			fence, _ := strconv.ParseInt(r.URL.Query().Get("fencingToken"), 10, 64)
-			result, err := CheckLease(r.Context(), op, CheckLeaseInput{JobID: r.PathValue("jobId"), WorkerID: r.URL.Query().Get("workerId"), FencingToken: fence, DataEpoch: op.DataEpoch})
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+			return CheckLease(r.Context(), op, CheckLeaseInput{JobID: r.PathValue("jobId"), WorkerID: r.URL.Query().Get("workerId"), FencingToken: fence, DataEpoch: op.DataEpoch})
 		}),
-		"completeJob": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input CompleteJobInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "完成请求绑定失败"), 0)
-				return
-			}
+		"completeJob": jobBody(http.StatusOK, "完成请求绑定失败", func(r *http.Request, op OperationContext, input CompleteJobInput) (any, error) {
 			input.JobID = r.PathValue("jobId")
 			input.DataEpoch = op.DataEpoch
-			result, err := CompleteJob(r.Context(), op, input)
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+			return CompleteJob(r.Context(), op, input)
 		}),
-		"failJob": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input FailJobInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "失败请求绑定失败"), 0)
-				return
-			}
+		"failJob": jobBody(http.StatusOK, "失败请求绑定失败", func(r *http.Request, op OperationContext, input FailJobInput) (any, error) {
 			input.JobID = r.PathValue("jobId")
 			input.DataEpoch = op.DataEpoch
-			result, err := FailJob(r.Context(), op, input)
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+			return FailJob(r.Context(), op, input)
 		}),
 	}
 }

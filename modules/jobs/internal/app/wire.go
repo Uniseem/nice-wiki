@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"sort"
 	"time"
 
@@ -131,25 +132,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	}
 
 	handlers := jobs.NewManagementHandlers(key)
-	for id, handler := range jobs.NewEventHandlers() {
-		handlers[id] = handler
-	}
-	for id, handler := range jobs.NewLeaseHandlers() {
-		handlers[id] = handler
-	}
-	for id, handler := range jobs.NewQueueHandlers() {
-		handlers[id] = handler
-	}
-	for id, handler := range jobs.NewProgressHandlers() {
-		handlers[id] = handler
-	}
-	for id, handler := range jobs.NewScheduleHandlers() {
-		handlers[id] = handler
-	}
+	maps.Copy(handlers, jobs.NewEventHandlers())
+	maps.Copy(handlers, jobs.NewLeaseHandlers())
+	maps.Copy(handlers, jobs.NewQueueHandlers())
+	maps.Copy(handlers, jobs.NewProgressHandlers())
+	maps.Copy(handlers, jobs.NewScheduleHandlers())
 	application := transport.NewApplication(config, anchors, runtimeAuthority, openedDataEpoch)
-	for id, handler := range application.ControlHandlers() {
-		handlers[id] = handler
-	}
+	maps.Copy(handlers, application.ControlHandlers())
 	queueCallers := make([]string, 0)
 	queueOwners := make(map[string]bool)
 	scheduleOwners := make([]string, 0)

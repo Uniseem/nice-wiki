@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/catalog/bundled"
 	"nice-wiki/modules/model-gateway/internal/gen"
@@ -367,30 +367,10 @@ func listProviderModels(ctx context.Context, op OperationContext, providerID, ad
 
 // NewDiscoveryHandlers 绑定供应方目录与模型拉取两个只读后台接口。
 func NewDiscoveryHandlers() map[string]http.Handler {
-	handlers := make(map[string]http.Handler, 2)
-	for _, operationID := range []string{"readProviderCatalog", "discoverProviderModels"} {
-		handlers[operationID] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			op, ok := platform.OperationContextFrom(r.Context())
-			if !ok {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeUnauthenticated, false, "缺少可信服务操作上下文"), platform.NewIdentifier()))
-				return
-			}
-			var result any
-			var err error
-			if operationID == "readProviderCatalog" {
-				result, err = ReadProviderCatalog(r.Context(), op, ReadProviderCatalogInput{})
-			} else {
-				result, err = DiscoverProviderModels(r.Context(), op, DiscoverProviderModelsInput{ProviderId: r.PathValue("providerId")})
-			}
-			if err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			_ = json.NewEncoder(w).Encode(result)
-		})
+	return map[string]http.Handler{
+		"readProviderCatalog": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Read(ReadProviderCatalog, nil)),
+		"discoverProviderModels": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Read(DiscoverProviderModels, func(r *http.Request) DiscoverProviderModelsInput {
+			return DiscoverProviderModelsInput{ProviderId: r.PathValue("providerId")}
+		})),
 	}
-	return handlers
 }

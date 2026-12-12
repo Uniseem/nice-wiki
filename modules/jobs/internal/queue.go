@@ -309,23 +309,14 @@ func hashCreateJobInput(in CreateJobInput) (_ platform.Hash, _ []byte, caught er
 // NewQueueHandlers只做已通过统一边界的请求绑定，不以本组映射冒充完整服务。
 func NewQueueHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"readJob": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := ReadJob(r.Context(), op, ReadJobInput{JobID: r.PathValue("jobId"), Actor: op.Actor, DataEpoch: op.DataEpoch})
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+		"readJob": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+			return ReadJob(r.Context(), op, ReadJobInput{JobID: r.PathValue("jobId"), Actor: op.Actor, DataEpoch: op.DataEpoch})
 		}),
-		"createJob": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input gen.CreateJobRequestBody
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "任务提交请求绑定失败"), 0)
-				return
-			}
-			result, err := CreateJob(r.Context(), op, CreateJobInput{
+		"createJob": jobBody(http.StatusAccepted, "任务提交请求绑定失败", func(r *http.Request, op OperationContext, input gen.CreateJobRequestBody) (any, error) {
+			return CreateJob(r.Context(), op, CreateJobInput{
 				Owner: input.Owner, Type: input.Type, InputRef: input.InputRef,
 				DedupeKey: input.DedupeKey, DataEpoch: op.DataEpoch, NotBefore: input.NotBefore, Trigger: jobMetadataText(input.Trigger), TargetLanguage: jobMetadataText(input.TargetLanguage),
 			})
-			writeEventResponse(w, op.RequestID, result, err, http.StatusAccepted)
 		}),
 	}
 }

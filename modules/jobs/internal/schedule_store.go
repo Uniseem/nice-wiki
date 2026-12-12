@@ -177,35 +177,19 @@ func ListSchedules(ctx context.Context, op OperationContext, input ListSchedules
 // NewScheduleHandlers 绑定已有的定时管理路由。其余接口仍由统一入口失败关闭。
 func NewScheduleHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"createSchedule": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var body gen.CreateScheduleRequestBody
-			if json.NewDecoder(r.Body).Decode(&body) != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "定时创建请求绑定失败"), 0)
-				return
-			}
-			result, err := CreateSchedule(r.Context(), op, CreateScheduleInput{
+		"createSchedule": jobBody(http.StatusOK, "定时创建请求绑定失败", func(r *http.Request, op OperationContext, body gen.CreateScheduleRequestBody) (any, error) {
+			return CreateSchedule(r.Context(), op, CreateScheduleInput{
 				Owner: body.Owner, Type: body.Type, InputRef: body.InputRef, Cron: body.Cron, Timezone: body.Timezone, DataEpoch: op.DataEpoch,
 			})
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
 		}),
-		"updateSchedule": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var body gen.UpdateScheduleRequestBody
-			if json.NewDecoder(r.Body).Decode(&body) != nil {
-				writeEventResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "定时修改请求绑定失败"), 0)
-				return
-			}
-			result, err := UpdateSchedule(r.Context(), op, UpdateScheduleInput{
+		"updateSchedule": jobBody(http.StatusOK, "定时修改请求绑定失败", func(r *http.Request, op OperationContext, body gen.UpdateScheduleRequestBody) (any, error) {
+			return UpdateSchedule(r.Context(), op, UpdateScheduleInput{
 				ScheduleID: r.PathValue("scheduleId"), ExpectedRevision: int64(body.ExpectedRevision),
 				Cron: body.Cron, Timezone: body.Timezone, Enabled: body.Enabled, DataEpoch: op.DataEpoch,
 			})
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
 		}),
-		"listSchedules": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := ListSchedules(r.Context(), op, ListSchedulesInput{})
-			writeEventResponse(w, op.RequestID, result, err, http.StatusOK)
+		"listSchedules": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+			return ListSchedules(r.Context(), op, ListSchedulesInput{})
 		}),
 	}
 }

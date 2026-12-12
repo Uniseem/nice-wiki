@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/outbox"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
@@ -330,82 +330,24 @@ func availabilityReadError(err error) (caught error) {
 // NewTaskAvailabilityHandlers 提供真实任务配置映射，完整服务仍须统一边界核全表。
 func NewTaskAvailabilityHandlers(authorize TaskAssignmentAuthorizer) map[string]http.Handler {
 	return map[string]http.Handler{
-		"putTaskAssignment": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			op, ok := platform.OperationContextFrom(r.Context())
-			if !ok {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeUnauthenticated, false, "缺少可信服务操作上下文"), platform.NewIdentifier()))
-				return
-			}
-			var input PutTaskAssignmentInput
-			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "任务分配输入不可读"), op.RequestID))
-				return
-			}
-			if r.PathValue("taskId") != input.Assignment.TaskId || (r.Header.Get("Idempotency-Key") != "" && r.Header.Get("Idempotency-Key") != input.IdempotencyKey) {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "任务分配路径或幂等头与正文不一致"), op.RequestID))
-				return
-			}
-			result, err := PutTaskAssignment(r.Context(), op, input)
-			if err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			_ = json.NewEncoder(w).Encode(result)
-		}),
-		"readTaskAssignments": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			op, ok := platform.OperationContextFrom(r.Context())
-			if !ok {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeUnauthenticated, false, "缺少可信服务操作上下文"), platform.NewIdentifier()))
-				return
-			}
+		"putTaskAssignment": gatewayruntime.CatalogWrite(http.StatusOK, PutTaskAssignment, "taskId", "任务分配", "任务分配输入不可读",
+			func(in *PutTaskAssignmentInput) (string, string) { return in.Assignment.TaskId, in.IdempotencyKey }),
+		"readTaskAssignments": gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
 			if op.Actor.Kind == "admin" {
 				if authorize == nil {
-					_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeDependencyUnavailable, false, "任务配置当前授权尚未装配"), op.RequestID))
-					return
+					return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "任务配置当前授权尚未装配")
 				}
 				if err := authorize(r.Context(), op, "superadmin", "model-gateway:readTaskAssignments"); err != nil {
-					_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-					return
+					return nil, err
 				}
 			}
 			var input ReadTaskAssignmentsInput
-			if query := r.URL.Query(); query.Has("taskId") {
-				taskID := query.Get("taskId")
-				input.TaskId = &taskID
+			if q := r.URL.Query(); q.Has("taskId") {
+				id := q.Get("taskId")
+				input.TaskId = &id
 			}
-			result, err := ReadTaskAssignments(r.Context(), op, input)
-			if err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			_ = json.NewEncoder(w).Encode(result)
+			return ReadTaskAssignments(r.Context(), op, input)
 		}),
-		"readTaskAvailability": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			op, ok := platform.OperationContextFrom(r.Context())
-			if !ok {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeUnauthenticated, false, "缺少可信服务操作上下文"), platform.NewIdentifier()))
-				return
-			}
-			var input ReadTaskAvailabilityInput
-			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "任务配置读取输入不可读"), op.RequestID))
-				return
-			}
-			result, err := ReadTaskAvailability(r.Context(), op, input)
-			if err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			_ = json.NewEncoder(w).Encode(result)
-		}),
+		"readTaskAvailability": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Body(ReadTaskAvailability, "任务配置读取输入不可读", nil)),
 	}
 }

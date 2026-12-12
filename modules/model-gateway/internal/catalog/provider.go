@@ -18,7 +18,6 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
@@ -405,45 +404,10 @@ func boolInt(value bool) int {
 
 // NewCatalogHandlers 绑定既有供应方和模型保存入口，启停沿配置enabled字段写入。
 func NewCatalogHandlers() map[string]http.Handler {
-	handlers := make(map[string]http.Handler, 2)
-	for _, operationID := range []string{"putProvider", "putModel"} {
-		handlers[operationID] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			op, ok := platform.OperationContextFrom(r.Context())
-			if !ok {
-				_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeUnauthenticated, false, "缺少可信服务操作上下文"), platform.NewIdentifier()))
-				return
-			}
-			var result any
-			var err error
-			switch operationID {
-			case "putProvider":
-				var input PutProviderInput
-				if json.NewDecoder(r.Body).Decode(&input) != nil {
-					err = platform.NewError(platform.CodeValidation, false, "供应方输入不可读")
-				} else if r.PathValue("providerId") != input.Provider.ProviderId || (r.Header.Get("Idempotency-Key") != "" && r.Header.Get("Idempotency-Key") != input.IdempotencyKey) {
-					err = platform.NewError(platform.CodeValidation, false, "供应方路径或幂等头与正文不一致")
-				} else {
-					result, err = PutProvider(r.Context(), op, input)
-				}
-			case "putModel":
-				var input PutModelInput
-				if json.NewDecoder(r.Body).Decode(&input) != nil {
-					err = platform.NewError(platform.CodeValidation, false, "模型输入不可读")
-				} else if r.PathValue("modelId") != input.Model.ModelId || (r.Header.Get("Idempotency-Key") != "" && r.Header.Get("Idempotency-Key") != input.IdempotencyKey) {
-					err = platform.NewError(platform.CodeValidation, false, "模型路径或幂等头与正文不一致")
-				} else {
-					result, err = PutModel(r.Context(), op, input)
-				}
-			}
-			if err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			_ = json.NewEncoder(w).Encode(result)
-		})
+	return map[string]http.Handler{
+		"putProvider": gatewayruntime.CatalogWrite(http.StatusOK, PutProvider, "providerId", "供应方", "供应方输入不可读",
+			func(in *PutProviderInput) (string, string) { return in.Provider.ProviderId, in.IdempotencyKey }),
+		"putModel": gatewayruntime.CatalogWrite(http.StatusOK, PutModel, "modelId", "模型", "模型输入不可读",
+			func(in *PutModelInput) (string, string) { return in.Model.ModelId, in.IdempotencyKey }),
 	}
-	return handlers
 }
