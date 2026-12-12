@@ -410,33 +410,23 @@ type ValidateHomeLinksResult struct {
 }
 
 // ValidateHomeLinks 只读取免费权威，不获取pin、不触发模型或资源处理。
-func ValidateHomeLinks(ctx context.Context, op platform.OperationContext, input ValidateHomeLinksInput) (_ ValidateHomeLinksResult, caught error) {
+func ValidateHomeLinks(ctx context.Context, op platform.OperationContext, input ValidateHomeLinksInput) (result ValidateHomeLinksResult, caught error) {
 	defer try.Return(&caught)
 	documents, uses := try.Pair(validateHomeStructure(input.Home))
 	s := currentActiveStore()
 	try.RejectIf(s == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	runtime := s.homeDependencies()
-	result := ValidateHomeLinksResult{DocumentRefs: []gen.PublishedRevisionRef{}, AssetIDs: []string{}}
+	result = ValidateHomeLinksResult{DocumentRefs: []gen.PublishedRevisionRef{}, AssetIDs: []string{}}
 	for _, target := range documents {
-		resolved, err := resolveHomeDocument(ctx, op, runtime, input.SiteID, input.Language, homeLinkValue{Kind: "document", DocumentID: target.DocumentID, BlockID: target.BlockID})
-		if err != nil {
-			return result, err
-		}
-		if !resolved.Visible {
-			return result, platform.NewError(platform.CodeNotFound, false, "首页文档目标、语言或锚点当前不可公开")
-		}
+		resolved := try.Value(resolveHomeDocument(ctx, op, runtime, input.SiteID, input.Language, homeLinkValue{Kind: "document", DocumentID: target.DocumentID, BlockID: target.BlockID}))
+		try.RejectIf(!resolved.Visible, platform.CodeNotFound, false, "首页文档目标、语言或锚点当前不可公开")
 		result.DocumentRefs = append(result.DocumentRefs, *resolved.Publication)
 	}
 	remoteCtx, _ := homeServiceContext(ctx, op, input.SiteID)
 	seen := map[string]bool{}
 	for _, use := range uses {
-		if runtime.Media == nil {
-			return result, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体资源客户端未装配")
-		}
-		raw, err := runtime.Media.ReadAsset(remoteCtx, use.Asset.AssetId, url.Values{"version": []string{strconv.Itoa(use.Asset.Version)}})
-		if err != nil {
-			return result, err
-		}
+		try.RejectIf(runtime.Media == nil, platform.CodeDependencyUnavailable, true, "媒体资源客户端未装配")
+		raw := try.Value(runtime.Media.ReadAsset(remoteCtx, use.Asset.AssetId, url.Values{"version": []string{strconv.Itoa(use.Asset.Version)}}))
 		var response struct {
 			Asset struct {
 				Ref      gen.AssetVersionRef `json:"ref"`
@@ -446,17 +436,11 @@ func ValidateHomeLinks(ctx context.Context, op platform.OperationContext, input 
 				Animated bool                `json:"animated"`
 			} `json:"asset"`
 		}
-		if json.Unmarshal(raw, &response) != nil {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "媒体资源响应损坏")
-		}
+		try.RejectIf(json.Unmarshal(raw, &response) != nil, platform.CodeIntegrityError, false, "媒体资源响应损坏")
 		asset := response.Asset
-		if asset.SiteID != input.SiteID || asset.Ref != use.Asset || asset.State != "ready" {
-			return result, platform.NewError(platform.CodeValidation, false, "首页资源不属于本站、版本不符或尚未ready")
-		}
+		try.RejectIf(asset.SiteID != input.SiteID || asset.Ref != use.Asset || asset.State != "ready", platform.CodeValidation, false, "首页资源不属于本站、版本不符或尚未ready")
 		if strings.HasPrefix(use.Asset.MediaType, "video/") {
-			if asset.Kind != "video" {
-				return result, platform.NewError(platform.CodeValidation, false, "首页视频资源种类不符")
-			}
+			try.RejectIf(asset.Kind != "video", platform.CodeValidation, false, "首页视频资源种类不符")
 		} else if asset.Kind != "image" {
 			return result, platform.NewError(platform.CodeValidation, false, "首页图片资源种类不符")
 		}
@@ -466,9 +450,7 @@ func ValidateHomeLinks(ctx context.Context, op platform.OperationContext, input 
 			}
 			value, _ := input.Home.Background.MarshalJSON()
 			_ = json.Unmarshal(value, &background)
-			if (background.Kind == "animation" && !asset.Animated) || (background.Kind == "image" && asset.Animated) {
-				return result, platform.NewError(platform.CodeValidation, false, "首页动图声明与资源权威不符")
-			}
+			try.RejectIf((background.Kind == "animation" && !asset.Animated) || (background.Kind == "image" && asset.Animated), platform.CodeValidation, false, "首页动图声明与资源权威不符")
 		}
 		if !seen[asset.Ref.AssetId] {
 			result.AssetIDs = append(result.AssetIDs, asset.Ref.AssetId)

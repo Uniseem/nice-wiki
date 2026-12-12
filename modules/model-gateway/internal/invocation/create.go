@@ -23,7 +23,7 @@ import (
 type CreateInvocationInput = gen.CreateInvocationInput
 type CreateInvocationResult = gen.CreateInvocationResult
 
-func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvocationInput) (_ CreateInvocationResult, caught error) {
+func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvocationInput) (result CreateInvocationResult, caught error) {
 	defer try.Return(&caught)
 	task, exists := gen.AITaskCatalog[input.TaskId]
 	try.RejectIf(!exists || task.Owner != op.CallerService || op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService, platform.CodeForbidden, false, "模型任务只允许目录owner纯服务执行")
@@ -34,7 +34,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 	try.RejectIf(options.SiteID == "" || op.Actor.SiteID != options.SiteID, platform.CodeForbidden, false, "新调用必须绑定当前实际站点")
 	canonical := CanonicalInvocationInput(op, input)
 	read := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
-	var result CreateInvocationResult
+
 	replay, err := gatewayruntime.ReplayExecutionReceipt(read, op, "model-gateway.CreateInvocation", input.IdempotencyKey, canonical, &result)
 	if err != nil {
 		read.Close()
@@ -43,12 +43,12 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 	if replay {
 		record, err := gatewayruntime.ReadInvocationRecord(read, op, result.Invocation.InvocationId)
 		read.Close()
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 		result.Invocation = record.Invocation
 		if record.Invocation.State == "accepted" || record.Invocation.State == "reserved" {
-			try.Value(StartAcceptedInvocation(ctx, options, record))
+			if _, err := StartAcceptedInvocation(ctx, options, record); err != nil {
+				return CreateInvocationResult{}, err
+			}
 		}
 		return result, nil
 	}
@@ -57,155 +57,95 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 		return result, err
 	}
 	read.Close()
-	if err := gatewayruntime.CheckLanguageSuggestionApproval(ctx, op, input); err != nil {
-		return result, err
+	try.Check(gatewayruntime.CheckLanguageSuggestionApproval(ctx, op, input))
+	if options.Tasks == nil {
+		return CreateInvocationResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "模型调用任务组未装配")
 	}
-	try.RejectIf(options.Tasks == nil, platform.CodeDependencyUnavailable, false, "模型调用任务组未装配")
 	var binding *gatewayruntime.FeeScopeBinding
 	if op.CostClass == platform.CostClassQA {
-		if input.AdmissionPermit == nil || input.AdmissionPermit.Token == "" {
-			return result, platform.NewError(platform.CodeForbidden, false, "QA模型消费缺少guard已消费签名")
-		}
-		verified, err := serviceauth.VerifyAdmissionPermit(options.Anchors, input.AdmissionPermit.Token)
-		if err != nil {
-			return result, err
-		}
+		try.RejectIf(input.AdmissionPermit == nil || input.AdmissionPermit.Token == "", platform.CodeForbidden, false, "QA模型消费缺少guard已消费签名")
+		verified := try.Value(serviceauth.VerifyAdmissionPermit(options.Anchors, input.AdmissionPermit.Token))
 		raw, _ := platform.CanonicalJSON(input.AdmissionPermit)
 		actual, _ := platform.CanonicalJSON(verified)
-		if string(raw) != string(actual) || verified.RequestID != op.RootOperationID || verified.DataEpoch != op.DataEpoch || (verified.Action != "qa.ask" && verified.Action != "qa.followup") {
-			return result, platform.NewError(platform.CodeForbidden, false, "QA原根、代际或付费动作与签名不一致")
-		}
+		try.RejectIf(string(raw) != string(actual) || verified.RequestID != op.RootOperationID || verified.DataEpoch != op.DataEpoch || (verified.Action != "qa.ask" && verified.Action != "qa.followup"), platform.CodeForbidden, false, "QA原根、代际或付费动作与签名不一致")
 		expiry, _ := platform.ParseTimestamp(verified.ExpiresAt)
 		binding = &gatewayruntime.FeeScopeBinding{RootOperationID: op.RootOperationID, AdmissionID: verified.AdmissionID, SessionBudgetScope: verified.SessionBudgetScope, NetworkBudgetScope: verified.NetworkBudgetScope, DataEpoch: op.DataEpoch, ExpiresAt: expiry}
 	} else if input.AdmissionPermit != nil {
 		return result, platform.NewError(platform.CodeForbidden, false, "后台费用不能冒用QA访客准入")
 	}
 	route, err := routing.ResolveRoute(ctx, op, routing.ResolveRouteInput{TaskId: input.TaskId, CostClass: op.CostClass})
-	if err != nil {
-		return result, err
-	}
-	if route.Resolved.Profile.ProfileId != input.ProfileId {
-		return result, platform.NewError(platform.CodeStaleResult, false, "模型档位与当前任务固定路线不一致")
-	}
+	try.Check(err)
+	try.RejectIf(route.Resolved.Profile.ProfileId != input.ProfileId, platform.CodeStaleResult, false, "模型档位与当前任务固定路线不一致")
 	capability := string(input.Capability)
 	if capability == "translation" {
 		capability = "chat"
 	}
-	if !slices.Contains(route.Resolved.RequiredCapabilities, capability) {
-		return result, platform.NewError(platform.CodeValidation, false, "请求能力不属于任务当前路线")
-	}
+	try.RejectIf(!slices.Contains(route.Resolved.RequiredCapabilities, capability), platform.CodeValidation, false, "请求能力不属于任务当前路线")
 	versions, err := provider.AuthorizeImages(ctx, op, input.Messages)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	fixed := gatewayruntime.FixedRoute{Version: route.RouteVersion, Assignment: &route.Resolved.Assignment, RequiredCapabilities: route.Resolved.RequiredCapabilities, Fallback: route.Resolved.Fallback, AssetVersions: versions, Candidates: make([]gatewayruntime.FixedCandidate, 0, len(route.Candidates))}
 	for index, candidate := range route.Candidates {
 		if index == 0 && input.ExpectedEmbeddingSpace != nil {
-			space, err := catalog.ModelEmbeddingSpace(candidate.Model)
-			if err != nil {
-				return result, err
-			}
+			space := try.Value(catalog.ModelEmbeddingSpace(candidate.Model))
 			expected := input.ExpectedEmbeddingSpace
-			if expected.SpaceId != space.SpaceID || expected.Provider != space.Provider || expected.ModelVersion != space.ModelVersion || expected.Dimensions != space.Dimensions || expected.PreprocessingVersion != space.PreprocessingVersion {
-				return result, platform.NewError(platform.CodeStaleResult, false, "接受前嵌入主模型空间与请求固定空间不一致")
-			}
+			try.RejectIf(expected.SpaceId != space.SpaceID || expected.Provider != space.Provider || expected.ModelVersion != space.ModelVersion || expected.Dimensions != space.Dimensions || expected.PreprocessingVersion != space.PreprocessingVersion, platform.CodeStaleResult, false, "接受前嵌入主模型空间与请求固定空间不一致")
 		}
-		price, err := billing.ReadPriceSnapshot(ctx, op, candidate.Model.ModelId, time.Now().UTC(), true)
-		if err != nil {
-			return result, err
-		}
+		price := try.Value(billing.ReadPriceSnapshot(ctx, op, candidate.Model.ModelId, time.Now().UTC(), true))
 		fixed.Candidates = append(fixed.Candidates, gatewayruntime.FixedCandidate{Model: candidate.Model, CredentialVersion: candidate.CredentialVersion, Price: price})
 	}
 	tx, err := gatewayruntime.BeginExecution(ctx, op, true)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	defer tx.Close()
 	replay, err = gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.CreateInvocation", input.IdempotencyKey, canonical, &result)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	if replay {
 		record, err := gatewayruntime.ReadInvocationRecord(tx, op, result.Invocation.InvocationId)
 		tx.Close()
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 		if record.Invocation.State == "accepted" || record.Invocation.State == "reserved" {
-			try.Value(StartAcceptedInvocation(ctx, options, record))
+			if _, err := StartAcceptedInvocation(ctx, options, record); err != nil {
+				return CreateInvocationResult{}, err
+			}
 		}
 		result.Invocation = record.Invocation
 		return result, nil
 	}
-	if err := RequireInvocationLookupTracking(tx, op); err != nil {
-		return result, err
-	}
+	try.Check(RequireInvocationLookupTracking(tx, op))
 	currentRoute, err := catalog.SelectCandidatesInTransaction(tx.Context, op, tx.Tx, routing.ResolveRouteInput{TaskId: input.TaskId, CostClass: op.CostClass})
-	if err != nil {
-		return result, err
-	}
-	if currentRoute.RouteVersion != route.RouteVersion || (input.ExpectedRouteVersion != nil && *input.ExpectedRouteVersion != currentRoute.RouteVersion) {
-		return result, platform.NewError(platform.CodeStaleResult, false, "实际接受事务完整路线不同于原固定/批准路线")
-	}
+	try.Check(err)
+	try.RejectIf(currentRoute.RouteVersion != route.RouteVersion || (input.ExpectedRouteVersion != nil && *input.ExpectedRouteVersion != currentRoute.RouteVersion), platform.CodeStaleResult, false, "实际接受事务完整路线不同于原固定/批准路线")
 	if input.ExpectedPriceSnapshots != nil {
 		expected := *input.ExpectedPriceSnapshots
-		if len(expected) != len(route.Candidates) {
-			return result, platform.NewError(platform.CodeStaleResult, false, "批准报价未完整覆盖实际有序候选")
-		}
+		try.RejectIf(len(expected) != len(route.Candidates), platform.CodeStaleResult, false, "批准报价未完整覆盖实际有序候选")
 		seen := map[string]bool{}
 		for i, item := range expected {
-			if seen[item.ModelId] {
-				return result, platform.NewError(platform.CodeValidation, false, "批准报价模型身份不能重复")
-			}
+			try.RejectIf(seen[item.ModelId], platform.CodeValidation, false, "批准报价模型身份不能重复")
 			seen[item.ModelId] = true
-			if item.ModelId != route.Candidates[i].Model.ModelId || item.PriceSnapshotId != fixed.Candidates[i].Price.PriceSnapshotId {
-				return result, platform.NewError(platform.CodeStaleResult, false, "批准模型/价目与实际候选顺序不同")
-			}
+			try.RejectIf(item.ModelId != route.Candidates[i].Model.ModelId || item.PriceSnapshotId != fixed.Candidates[i].Price.PriceSnapshotId, platform.CodeStaleResult, false, "批准模型/价目与实际候选顺序不同")
 		}
 	}
 	var profileVersion, assignmentVersion int
-	if err := tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM profiles WHERE profile_id=? AND data_epoch=?`, route.Resolved.Profile.ProfileId, op.DataEpoch).Scan(&profileVersion); err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
-	if err := tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM task_assignments WHERE task_id=? AND data_epoch=?`, input.TaskId, op.DataEpoch).Scan(&assignmentVersion); err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
-	if profileVersion != route.Resolved.Profile.Version || assignmentVersion != route.Resolved.Assignment.Version {
-		return result, platform.NewError(platform.CodeStaleResult, false, "模型路线读取期间配置已变化")
-	}
+	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM profiles WHERE profile_id=? AND data_epoch=?`, route.Resolved.Profile.ProfileId, op.DataEpoch).Scan(&profileVersion), gatewayruntime.ExecutionStorageError)
+	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM task_assignments WHERE task_id=? AND data_epoch=?`, input.TaskId, op.DataEpoch).Scan(&assignmentVersion), gatewayruntime.ExecutionStorageError)
+	try.RejectIf(profileVersion != route.Resolved.Profile.Version || assignmentVersion != route.Resolved.Assignment.Version, platform.CodeStaleResult, false, "模型路线读取期间配置已变化")
 	for index, candidate := range route.Candidates {
-		price, e := billing.ReadPriceSnapshotInTransaction(tx.Context, op, tx.Tx, candidate.Model.ModelId, time.Now().UTC(), true)
-		if e != nil {
-			return result, e
-		}
-		if price.PriceSnapshotId != fixed.Candidates[index].Price.PriceSnapshotId {
-			return result, platform.NewError(platform.CodeStaleResult, false, "接受事务实际价目已变化，不能挪用旧报价")
-		}
+		price := try.Value(billing.ReadPriceSnapshotInTransaction(tx.Context, op, tx.Tx, candidate.Model.ModelId, time.Now().UTC(), true))
+		try.RejectIf(price.PriceSnapshotId != fixed.Candidates[index].Price.PriceSnapshotId, platform.CodeStaleResult, false, "接受事务实际价目已变化，不能挪用旧报价")
 	}
 	selectedKeys := make(map[string]int)
 	for index, candidate := range route.Candidates {
 		var modelVersion int
-		if err := tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM models WHERE model_id=? AND data_epoch=?`, candidate.Model.ModelId, op.DataEpoch).Scan(&modelVersion); err != nil {
-			return result, gatewayruntime.ExecutionStorageError(err)
-		}
+		try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM models WHERE model_id=? AND data_epoch=?`, candidate.Model.ModelId, op.DataEpoch).Scan(&modelVersion), gatewayruntime.ExecutionStorageError)
 		provider, err := ReadDispatchProvider(tx, op, candidate.Model.ProviderId)
-		if err != nil {
-			return result, err
-		}
-		if modelVersion != candidate.Model.Version || provider.Version != candidate.ProviderVersion || provider.CredentialVersion != candidate.CredentialVersion {
-			return result, platform.NewError(platform.CodeStaleResult, false, "模型/渠道/凭据在固定路线期间变化")
-		}
+		try.Check(err)
+		try.RejectIf(modelVersion != candidate.Model.Version || provider.Version != candidate.ProviderVersion || provider.CredentialVersion != candidate.CredentialVersion, platform.CodeStaleResult, false, "模型/渠道/凭据在固定路线期间变化")
 		if index == 0 {
-			if err := ValidateInputModel(input, candidate.Model, string(provider.Adapter)); err != nil {
-				return result, err
-			}
+			try.Check(ValidateInputModel(input, candidate.Model, string(provider.Adapter)))
 		}
 		keyVersion, chosen := selectedKeys[provider.ProviderId]
 		if !chosen {
 			keyVersion, err = gatewayruntime.SelectProviderCredential(tx, op, provider.ProviderId, nil, true)
-			if err != nil {
-				return result, err
-			}
+			try.Check(err)
 			selectedKeys[provider.ProviderId] = keyVersion
 		}
 		provider.CredentialVersion = keyVersion
@@ -213,9 +153,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 		fixed.Candidates[index].Provider = provider
 	}
 	deadline, err := platform.ParseTimestamp(op.Deadline)
-	if err != nil {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "可信原调用截止损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "可信原调用截止损坏")
 	now := time.Now().UTC()
 	id := platform.NewIdentifier()
 	if binding != nil {
@@ -570,10 +508,10 @@ func ReadLegacyTextResult(tx *gatewayruntime.ExecutionTransaction, record gatewa
 type CancelInvocationInput = gen.CancelInvocationInput
 type CancelInvocationResult = gen.CancelInvocationResult
 
-func CancelInvocation(ctx context.Context, op OperationContext, input CancelInvocationInput) (_ CancelInvocationResult, caught error) {
+func CancelInvocation(ctx context.Context, op OperationContext, input CancelInvocationInput) (result CancelInvocationResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
-	var result CancelInvocationResult
+
 	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.CancelInvocation", input.IdempotencyKey, input, &result)
 	if err != nil {
 		tx.Close()
@@ -605,20 +543,14 @@ func CancelInvocation(ctx context.Context, op OperationContext, input CancelInvo
 	}
 	tx.Close()
 	options, err := gatewayruntime.ExecutionDependencies()
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	if options.Tasks != nil {
 		options.Tasks.Cancel(input.InvocationId)
 	}
 	if record.CancelRequested {
-		if _, err := FinishCancelledInvocation(ctx, op, record); err != nil {
-			return result, err
-		}
+		try.Value(FinishCancelledInvocation(ctx, op, record))
 	}
 	current, err := ReadExecutionRecord(ctx, op, input.InvocationId)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	return CancelInvocationResult{Invocation: current.Invocation}, nil
 }

@@ -757,7 +757,7 @@ type homeResolvedDocument struct {
 	Reason           string                    `json:"reason"`
 }
 
-func resolveHomeDocument(ctx context.Context, op platform.OperationContext, runtime HomeRuntime, siteID, language string, target homeLinkValue) (_ homeResolvedDocument, caught error) {
+func resolveHomeDocument(ctx context.Context, op platform.OperationContext, runtime HomeRuntime, siteID, language string, target homeLinkValue) (result homeResolvedDocument, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(runtime.PublicLinks == nil, platform.CodeDependencyUnavailable, true, "公开链接权威未装配")
 	remoteCtx, _ := homeServiceContext(ctx, op, siteID)
@@ -766,14 +766,10 @@ func resolveHomeDocument(ctx context.Context, op platform.OperationContext, runt
 		Language   string  `json:"language"`
 		BlockID    *string `json:"blockId"`
 	}{target.DocumentID, language, target.BlockID}))
-	var result homeResolvedDocument
-	if decodeConfigJSON(raw, &result) != nil {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "公开链接响应损坏")
-	}
+
+	try.RejectIf(decodeConfigJSON(raw, &result) != nil, platform.CodeIntegrityError, false, "公开链接响应损坏")
 	if result.Visible {
-		if result.Reason != "available" || result.Href == nil || !safeHomeRelativeHref(*result.Href, target.BlockID) || result.Publication == nil || result.Publication.DocumentId != target.DocumentID || result.Publication.DataEpoch != op.DataEpoch || !platform.ValidIdentifier(result.Publication.PublishedRevisionId) || !platform.ValidHash(result.Publication.ContentHash) || result.Publication.SchemaVersion < 1 || result.Publication.Revision < 1 || result.ResolvedLanguage == nil || *result.ResolvedLanguage != language {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "公开链接响应缺少匹配的当前引用")
-		}
+		try.RejectIf(result.Reason != "available" || result.Href == nil || !safeHomeRelativeHref(*result.Href, target.BlockID) || result.Publication == nil || result.Publication.DocumentId != target.DocumentID || result.Publication.DataEpoch != op.DataEpoch || !platform.ValidIdentifier(result.Publication.PublishedRevisionId) || !platform.ValidHash(result.Publication.ContentHash) || result.Publication.SchemaVersion < 1 || result.Publication.Revision < 1 || result.ResolvedLanguage == nil || *result.ResolvedLanguage != language, platform.CodeIntegrityError, false, "公开链接响应缺少匹配的当前引用")
 	} else if result.Href != nil || result.Publication != nil || result.ResolvedLanguage != nil || (result.Reason != "unavailable" && result.Reason != "anchor_missing" && result.Reason != "language_unavailable") {
 		return result, platform.NewError(platform.CodeIntegrityError, false, "公开链接不可见结果不符")
 	}

@@ -461,7 +461,7 @@ func ReadCatalogSource(ctx context.Context, op OperationContext) (_ CatalogSourc
 	return CatalogSource{Snapshot: snapshot, Normalized: normalized, Origin: "bundled", SourceHash: metadata.SHA256, DownloadedNS: retrieved.UnixNano(), Fallback: "bundled"}, nil
 }
 
-func RefreshModelCatalog(ctx context.Context, op OperationContext, input RefreshModelCatalogInput) (_ RefreshModelCatalogResult, caught error) {
+func RefreshModelCatalog(ctx context.Context, op OperationContext, input RefreshModelCatalogInput) (result RefreshModelCatalogResult, caught error) {
 	defer try.Return(&caught)
 	background := op.CallerService == "model-gateway" && op.Actor.Kind == "service" && op.Actor.SubjectID == "model-gateway"
 	if !background {
@@ -469,21 +469,17 @@ func RefreshModelCatalog(ctx context.Context, op OperationContext, input Refresh
 	}
 	try.RejectIf(input.SourceUrl != "https://models.dev/api.json", platform.CodeValidation, false, "公开目录来源必须固定models.dev/api.json")
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
-	var result RefreshModelCatalogResult
+
 	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.RefreshModelCatalog", input.IdempotencyKey, input, &result)
 	tx.Close()
 	if err != nil || replay {
 		return result, err
 	}
 	source, err := ReadCatalogSource(ctx, op)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	snapshot, normalized := source.Snapshot, source.Normalized
 	write, err := gatewayruntime.BeginExecution(ctx, op, true)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	defer write.Close()
 	replay, err = gatewayruntime.ReplayExecutionReceipt(write, op, "model-gateway.RefreshModelCatalog", input.IdempotencyKey, input, &result)
 	if err != nil || replay {
@@ -492,9 +488,7 @@ func RefreshModelCatalog(ctx context.Context, op OperationContext, input Refresh
 	var previousHash, previousOrigin, previousSourceHash string
 	var previousVersion int
 	rows, err := write.Tx.QueryContext(write.Context, `SELECT version,normalized_hash,source,source_hash FROM model_catalog_downloads WHERE data_epoch=? ORDER BY version DESC LIMIT 1`, op.DataEpoch)
-	if err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	if rows.Next() {
 		if err := rows.Scan(&previousVersion, &previousHash, &previousOrigin, &previousSourceHash); err != nil {
 			rows.Close()
@@ -503,38 +497,28 @@ func RefreshModelCatalog(ctx context.Context, op OperationContext, input Refresh
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	hash := platform.HashBytes(normalized)
-	if source.Fallback != "" && previousVersion > 0 && (previousHash != hash || previousOrigin != source.Origin || previousSourceHash != source.SourceHash) {
-		return result, platform.NewError(platform.CodeVersionMismatch, true, "降级目录选定后最近源已改变，不能覆盖较新真实源")
-	}
+	try.RejectIf(source.Fallback != "" && previousVersion > 0 && (previousHash != hash || previousOrigin != source.Origin || previousSourceHash != source.SourceHash), platform.CodeVersionMismatch, true, "降级目录选定后最近源已改变，不能覆盖较新真实源")
 	result.CatalogVersion = previousVersion
 	if previousHash != hash || previousOrigin != source.Origin || previousSourceHash != source.SourceHash {
 		inserted, err := write.Tx.ExecContext(write.Context, `INSERT INTO model_catalog_downloads(data_epoch,source,source_hash,normalized_hash,normalized_json,downloaded_ns) VALUES(?,?,?,?,?,?)`, op.DataEpoch, source.Origin, source.SourceHash, hash, normalized, source.DownloadedNS)
-		if err != nil {
-			return result, gatewayruntime.ExecutionStorageError(err)
-		}
+		try.Map(err, gatewayruntime.ExecutionStorageError)
 		version, err := inserted.LastInsertId()
-		if err != nil || version > 9007199254740991 {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "公开目录版本不可表示")
-		}
+		try.RejectIf(err != nil || version > 9007199254740991, platform.CodeIntegrityError, false, "公开目录版本不可表示")
 		result.CatalogVersion = int(version)
 	}
 	updated, preserved, err := ApplyCatalogSnapshot(write, op, snapshot, source.Origin)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	result.Source = source.Origin
 	result.SourceVersion = "sha256:" + source.SourceHash
 	result.Fallback = source.Fallback
 	result.Updated = updated
 	result.PreservedOverrides = preserved
-	if err := gatewayruntime.SaveExecutionReceipt(write, op, "model-gateway.RefreshModelCatalog", input.IdempotencyKey, input, result); err != nil {
-		return result, err
+	try.Check(gatewayruntime.SaveExecutionReceipt(write, op, "model-gateway.RefreshModelCatalog", input.IdempotencyKey, input, result))
+	if err := write.Commit(); err != nil {
+		return RefreshModelCatalogResult{}, err
 	}
-	try.Check(write.Commit())
 	return result, nil
 }
 

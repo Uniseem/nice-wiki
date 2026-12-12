@@ -135,10 +135,10 @@ type DeleteConversationInput struct {
 }
 type DeleteConversationResult = gen.DeleteConversationResult
 
-func DeleteConversation(ctx context.Context, op OperationContext, input DeleteConversationInput) (_ DeleteConversationResult, caught error) {
+func DeleteConversation(ctx context.Context, op OperationContext, input DeleteConversationInput) (result DeleteConversationResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
-	var result DeleteConversationResult
+
 	replay, err := qaruntime.ReplayReceipt(tx, op, "qa.DeleteConversation", input.IdempotencyKey, input, &result)
 	if err != nil {
 		tx.Close()
@@ -170,45 +170,32 @@ func DeleteConversation(ctx context.Context, op OperationContext, input DeleteCo
 	err = rows.Err()
 	rows.Close()
 	tx.Close()
-	if err != nil {
-		return result, qaruntime.StorageError(err)
-	}
+	try.Map(err, qaruntime.StorageError)
 	for _, id := range ids {
-		cancelled, err := turn.CancelTurn(ctx, op, turn.CancelTurnInput{TurnId: id, Reason: "conversation_deleted", IdempotencyKey: "qa.delete-turn." + id})
-		if err != nil {
-			return result, err
-		}
+		cancelled := try.Value(turn.CancelTurn(ctx, op, turn.CancelTurnInput{TurnId: id, Reason: "conversation_deleted", IdempotencyKey: "qa.delete-turn." + id}))
 		if string(cancelled.Turn.State) == "cancelled" {
 			result.CancelledTurns++
 		}
 	}
 	tx, err = qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	defer tx.Close()
 	replay, err = qaruntime.ReplayReceipt(tx, op, "qa.DeleteConversation", input.IdempotencyKey, input, &result)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	if replay {
 		return result, nil
 	}
-	if _, err := qaruntime.ReadConversation(tx, op, input.ConversationId, true); err != nil {
-		return result, err
-	}
+	try.Value(qaruntime.ReadConversation(tx, op, input.ConversationId, true))
 	var active int
-	if err := tx.Tx.QueryRowContext(tx.Context, `SELECT COUNT(*) FROM turns WHERE conversation_id=? AND state IN ('admitted','queued','retrieving','generating')`, input.ConversationId).Scan(&active); err != nil {
-		return result, qaruntime.StorageError(err)
-	}
-	if active != 0 {
-		return result, platform.NewError(platform.CodeConflict, false, "会话在清理期间又创建了活动轮次")
-	}
-	if err := qaruntime.RedactConversation(tx, input.ConversationId, "deleted"); err != nil {
-		return result, err
-	}
+	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT COUNT(*) FROM turns WHERE conversation_id=? AND state IN ('admitted','queued','retrieving','generating')`, input.ConversationId).Scan(&active), qaruntime.StorageError)
+	try.RejectIf(active != 0, platform.CodeConflict, false, "会话在清理期间又创建了活动轮次")
+	try.Check(qaruntime.RedactConversation(tx, input.ConversationId, "deleted"))
 	result.Deleted = true
-	try.Check(qaruntime.SaveReceipt(tx, op, "qa.DeleteConversation", input.IdempotencyKey, input, result))
-	try.Check(tx.Commit())
+	if err := qaruntime.SaveReceipt(tx, op, "qa.DeleteConversation", input.IdempotencyKey, input, result); err != nil {
+		return DeleteConversationResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return DeleteConversationResult{}, err
+	}
 	return result, nil
 }

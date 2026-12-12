@@ -34,7 +34,7 @@ type SniffAssetTypeResult struct {
 const maxMetadataBytes = 16 << 20
 
 // SniffAssetType 只读取容器和尺寸元数据，不解码像素、视频帧或执行浏览器内容。
-func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTypeInput) (_ SniffAssetTypeResult, caught error) {
+func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTypeInput) (result SniffAssetTypeResult, caught error) {
 	defer try.Return(&caught)
 	s, ok := currentBlobStore().(*localBlobStore)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")
@@ -45,7 +45,7 @@ func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTy
 	file := reader.(*os.File)
 	info, err := file.Stat()
 	try.Detail(err, mapMediaDBError, "读取上传大小失败")
-	result := SniffAssetTypeResult{Kind: string(record.session.Kind)}
+	result = SniffAssetTypeResult{Kind: string(record.session.Kind)}
 	// 附件始终以二进制下载交付，文件扩展和浏览器声明都不授予执行能力。
 	if result.Kind == "attachment" {
 		result.MediaType = "application/octet-stream"
@@ -59,20 +59,14 @@ func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTy
 	head = head[:n]
 	ext := strings.ToLower(filepath.Ext(record.session.OriginalName))
 	if result.Kind == "drawing_scene" {
-		if ext != ".excalidraw" && ext != ".json" {
-			return result, invalidMedia("画板场景须使用excalidraw或json扩展")
-		}
-		if !bytes.HasPrefix(bytes.TrimSpace(head), []byte("{")) {
-			return result, invalidMedia("画板场景不是JSON对象")
-		}
+		try.RejectIf(ext != ".excalidraw" && ext != ".json", platform.CodeValidation, false, "画板场景须使用excalidraw或json扩展")
+		try.RejectIf(!bytes.HasPrefix(bytes.TrimSpace(head), []byte("{")), platform.CodeValidation, false, "画板场景不是JSON对象")
 		result.MediaType = "application/vnd.excalidraw+json"
 		return result, nil
 	}
 	trimmed := bytes.TrimSpace(head)
 	if ext == ".svg" || result.Kind == "drawing_svg" || bytes.HasPrefix(trimmed, []byte("<svg")) || bytes.HasPrefix(trimmed, []byte("<?xml")) {
-		if ext != ".svg" || (result.Kind != "image" && result.Kind != "drawing_svg") {
-			return result, invalidMedia("SVG签名、类别与扩展不一致")
-		}
+		try.RejectIf(ext != ".svg" || (result.Kind != "image" && result.Kind != "drawing_svg"), platform.CodeValidation, false, "SVG签名、类别与扩展不一致")
 		result.MediaType = "image/svg+xml"
 		return result, nil
 	}
@@ -80,15 +74,11 @@ func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTy
 	var width, height int
 	switch {
 	case kind == "image/png":
-		if ext != ".png" {
-			return result, invalidMedia("PNG签名与扩展不一致")
-		}
+		try.RejectIf(ext != ".png", platform.CodeValidation, false, "PNG签名与扩展不一致")
 		result.MediaType = kind
 		width, height, result.Animated, err = inspectPNG(ctx, file, info.Size())
 	case kind == "image/jpeg":
-		if ext != ".jpg" && ext != ".jpeg" && ext != ".jpe" {
-			return result, invalidMedia("JPEG签名与扩展不一致")
-		}
+		try.RejectIf(ext != ".jpg" && ext != ".jpeg" && ext != ".jpe", platform.CodeValidation, false, "JPEG签名与扩展不一致")
 		result.MediaType = kind
 		var config image.Config
 		config, _, err = image.DecodeConfig(io.LimitReader(chunkContextReader{ctx, file}, maxMetadataBytes))
@@ -100,15 +90,11 @@ func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTy
 			}
 		}
 	case kind == "image/gif":
-		if ext != ".gif" {
-			return result, invalidMedia("GIF签名与扩展不一致")
-		}
+		try.RejectIf(ext != ".gif", platform.CodeValidation, false, "GIF签名与扩展不一致")
 		result.MediaType = kind
 		width, height, result.Animated, err = inspectGIF(ctx, file, info.Size())
 	case len(head) >= 12 && string(head[:4]) == "RIFF" && string(head[8:12]) == "WEBP":
-		if ext != ".webp" {
-			return result, invalidMedia("WebP签名与扩展不一致")
-		}
+		try.RejectIf(ext != ".webp", platform.CodeValidation, false, "WebP签名与扩展不一致")
 		result.MediaType = "image/webp"
 		width, height, result.Animated, err = inspectWebP(ctx, file, info.Size())
 	case len(head) >= 12 && string(head[4:8]) == "ftyp":
@@ -118,23 +104,17 @@ func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTy
 			break
 		}
 		if avif {
-			if ext != ".avif" && ext != ".avifs" {
-				return result, invalidMedia("AVIF签名与扩展不一致")
-			}
+			try.RejectIf(ext != ".avif" && ext != ".avifs", platform.CodeValidation, false, "AVIF签名与扩展不一致")
 			result.MediaType = "image/avif"
 			result.Animated = animated
 			width, height, err = inspectBMFF(ctx, file, info.Size(), true)
 		} else {
-			if result.Kind != "video" || ext != ".mp4" {
-				return result, invalidMedia("MP4签名、类别与扩展不一致")
-			}
+			try.RejectIf(result.Kind != "video" || ext != ".mp4", platform.CodeValidation, false, "MP4签名、类别与扩展不一致")
 			result.MediaType = "video/mp4"
 			_, _, err = inspectBMFF(ctx, file, info.Size(), false)
 		}
 	case len(head) >= 4 && bytes.Equal(head[:4], []byte{0x1a, 0x45, 0xdf, 0xa3}):
-		if result.Kind != "video" || ext != ".webm" {
-			return result, invalidMedia("WebM签名、类别与扩展不一致")
-		}
+		try.RejectIf(result.Kind != "video" || ext != ".webm", platform.CodeValidation, false, "WebM签名、类别与扩展不一致")
 		result.MediaType = "video/webm"
 		err = inspectWebM(ctx, file, info.Size())
 	default:
@@ -151,16 +131,10 @@ func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTy
 		return result, invalidMedia("资源容器或尺寸元数据损坏")
 	}
 	if result.Kind == "video" {
-		if !strings.HasPrefix(result.MediaType, "video/") {
-			return result, invalidMedia("视频类别与字节格式不一致")
-		}
+		try.RejectIf(!strings.HasPrefix(result.MediaType, "video/"), platform.CodeValidation, false, "视频类别与字节格式不一致")
 	} else {
-		if !strings.HasPrefix(result.MediaType, "image/") {
-			return result, invalidMedia("图片类别与字节格式不一致")
-		}
-		if width < 1 || height < 1 || width > 100000 || height > 100000 {
-			return result, invalidMedia("图片尺寸不受支持")
-		}
+		try.RejectIf(!strings.HasPrefix(result.MediaType, "image/"), platform.CodeValidation, false, "图片类别与字节格式不一致")
+		try.RejectIf(width < 1 || height < 1 || width > 100000 || height > 100000, platform.CodeValidation, false, "图片尺寸不受支持")
 		result.Width = &width
 		result.Height = &height
 	}

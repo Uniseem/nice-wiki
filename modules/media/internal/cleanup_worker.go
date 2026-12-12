@@ -322,7 +322,7 @@ func (s *localBlobStore) decideCleanupExecution(ctx context.Context, op Operatio
 }
 
 // finishCleanupExecutionLocked 只收敛已持久决定；调用方持完整asset锁与store互斥。
-func (s *localBlobStore) finishCleanupExecutionLocked(ctx context.Context, op OperationContext, approval cleanupApprovalRecord, expected cleanupExecutionRecord) (_ ExecuteManualCleanupResult, caught error) {
+func (s *localBlobStore) finishCleanupExecutionLocked(ctx context.Context, op OperationContext, approval cleanupApprovalRecord, expected cleanupExecutionRecord) (result ExecuteManualCleanupResult, caught error) {
 	defer try.Return(&caught)
 	record, found := try.Pair(s.readCleanupExecution(ctx, s.db, approval))
 	try.RejectIf(!found || record.Material != expected.Material, platform.CodeIntegrityError, false, "待恢复人工删除决定缺失或改变")
@@ -353,49 +353,28 @@ func (s *localBlobStore) finishCleanupExecutionLocked(ctx context.Context, op Op
 	tx, err := s.db.BeginTx(ctx, nil)
 	try.Detail(err, mapMediaDBError, "开始完成删除事务失败")
 	defer tx.Rollback()
-	result := ExecuteManualCleanupResult{DeletedAssetIds: make([]Identifier, 0, len(record.Decisions)), BlockedAssetIds: []Identifier{}}
+	result = ExecuteManualCleanupResult{DeletedAssetIds: make([]Identifier, 0, len(record.Decisions)), BlockedAssetIds: []Identifier{}}
 	for _, decision := range record.Decisions {
 		asset := decision.Asset
 		asset.State = gen.AssetState("deleted")
 		asset.Revision++
-		raw, err := platform.CanonicalJSON(asset)
-		if err != nil {
-			return result, err
-		}
+		raw := try.Value(platform.CanonicalJSON(asset))
 		changed, err := tx.ExecContext(ctx, `UPDATE assets SET state='deleted',asset_json=?,updated_at=? WHERE asset_id=? AND site_id=? AND state='delete_pending'`, string(raw), platform.Now(), asset.Ref.AssetId, op.Actor.SiteID)
-		if err != nil {
-			return result, mapMediaDBError(err, "提交资源已删除状态失败")
-		}
+		try.Detail(err, mapMediaDBError, "提交资源已删除状态失败")
 		count, err := changed.RowsAffected()
-		if err != nil || count != 1 {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "已决定删除的资产状态竞争")
-		}
+		try.RejectIf(err != nil || count != 1, platform.CodeIntegrityError, false, "已决定删除的资产状态竞争")
 		changed, err = tx.ExecContext(ctx, `DELETE FROM manual_cleanup_marks WHERE asset_id=? AND plan_id=? AND deletion_fence=? AND reference_generation=?`, asset.Ref.AssetId, plan.PlanId, decision.Mark.DeletionFence, decision.Mark.ReferenceGeneration)
-		if err != nil {
-			return result, mapMediaDBError(err, "完成删除精确标记失败")
-		}
+		try.Detail(err, mapMediaDBError, "完成删除精确标记失败")
 		count, err = changed.RowsAffected()
-		if err != nil || count != 1 {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "删除决定精确标记缺失")
-		}
-		if err := PublishAssetEvent(ctx, op, PublishAssetEventInput{Tx: tx, Asset: asset, EventID: platform.NewIdentifier(), OccurredAt: platform.Now(), ReferenceGeneration: decision.Mark.ReferenceGeneration}); err != nil {
-			return result, err
-		}
+		try.RejectIf(err != nil || count != 1, platform.CodeIntegrityError, false, "删除决定精确标记缺失")
+		try.Check(PublishAssetEvent(ctx, op, PublishAssetEventInput{Tx: tx, Asset: asset, EventID: platform.NewIdentifier(), OccurredAt: platform.Now(), ReferenceGeneration: decision.Mark.ReferenceGeneration}))
 		result.DeletedAssetIds = append(result.DeletedAssetIds, asset.Ref.AssetId)
 	}
-	if err := s.updateCleanupState(ctx, tx, op, plan, "deleted"); err != nil {
-		return result, err
-	}
+	try.Check(s.updateCleanupState(ctx, tx, op, plan, "deleted"))
 	raw, err := platform.CanonicalJSON(result)
-	if err != nil {
-		return result, err
-	}
-	if err := platform.Exec(ctx, tx, `UPDATE manual_cleanup_executions SET result_json=?,result_hash=? WHERE plan_id=? AND approval_hash=? AND result_json IS NULL`, string(raw), platform.HashBytes(raw), plan.PlanId, approval.Hash); err != nil {
-		return result, mapMediaDBError(err, "保存人工删除原成功结果失败")
-	}
-	if err := tx.Commit(); err != nil {
-		return result, mapMediaDBError(err, "提交人工删除结果未知，保留决定")
-	}
+	try.Check(err)
+	try.Detail(platform.Exec(ctx, tx, `UPDATE manual_cleanup_executions SET result_json=?,result_hash=? WHERE plan_id=? AND approval_hash=? AND result_json IS NULL`, string(raw), platform.HashBytes(raw), plan.PlanId, approval.Hash), mapMediaDBError, "保存人工删除原成功结果失败")
+	try.Detail(tx.Commit(), mapMediaDBError, "提交人工删除结果未知，保留决定")
 	return result, nil
 }
 

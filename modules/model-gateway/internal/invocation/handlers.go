@@ -169,7 +169,7 @@ func (s *invocationEventStream) Close() error { s.cancel(); return nil }
 var _ platform.JSONEventStream = (*invocationEventStream)(nil)
 
 // CreateProbeInvocation只接受本域已验证的超管诊断，不进入公开AI任务/档位入口。
-func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.CreateConnectionProbeInput, model gen.Model) (_ gen.CreateConnectionProbeResult, caught error) {
+func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.CreateConnectionProbeInput, model gen.Model) (result gen.CreateConnectionProbeResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "连接探测须当前超管明确批准")
 	op.CostClass = platform.CostClassAdminProbe
@@ -178,7 +178,7 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 		Actor, Site, Epoch, Root string
 	}{input, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.RootOperationID}
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
-	var result gen.CreateConnectionProbeResult
+
 	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.CreateConnectionProbe", input.IdempotencyKey, canonical, &result)
 	if err != nil {
 		tx.Close()
@@ -187,17 +187,12 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 	if replay {
 		record, e := gatewayruntime.ReadInvocationRecord(tx, op, result.Invocation.InvocationId)
 		tx.Close()
-		if e != nil {
-			return result, e
-		}
+		try.Check(e)
 		options, e := gatewayruntime.ExecutionDependencies()
-		if e != nil {
-			return result, e
-		}
+		try.Check(e)
 		if record.Invocation.State == "accepted" || record.Invocation.State == "reserved" {
-			if _, e = StartAcceptedInvocation(ctx, options, record); e != nil {
-				return result, e
-			}
+			_, e = StartAcceptedInvocation(ctx, options, record)
+			try.Check(e)
 		}
 		result.Invocation = record.Invocation
 		return result, nil
@@ -207,66 +202,40 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 		return result, err
 	}
 	tx.Close()
-	if !model.Enabled || model.ModelId != input.ModelId || model.ProviderId != input.ProviderId {
-		return result, platform.NewError(platform.CodeUnsupportedCapability, false, "诊断模型须当前启用且属于选定渠道")
-	}
+	try.RejectIf(!model.Enabled || model.ModelId != input.ModelId || model.ProviderId != input.ProviderId, platform.CodeUnsupportedCapability, false, "诊断模型须当前启用且属于选定渠道")
 	price, err := billing.ReadPriceSnapshot(ctx, op, model.ModelId, time.Now().UTC(), true)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	options, err := gatewayruntime.ExecutionDependencies()
-	if err != nil {
-		return result, err
-	}
-	if options.Tasks == nil {
-		return result, platform.NewError(platform.CodeDependencyUnavailable, false, "诊断任务生命周期尚未装配")
-	}
+	try.Check(err)
+	try.RejectIf(options.Tasks == nil, platform.CodeDependencyUnavailable, false, "诊断任务生命周期尚未装配")
 	tx, err = gatewayruntime.BeginExecution(ctx, op, true)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	defer tx.Close()
 	replay, err = gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.CreateConnectionProbe", input.IdempotencyKey, canonical, &result)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	if replay {
 		record, e := gatewayruntime.ReadInvocationRecord(tx, op, result.Invocation.InvocationId)
 		tx.Close()
-		if e != nil {
-			return result, e
-		}
+		try.Check(e)
 		if record.Invocation.State == "accepted" || record.Invocation.State == "reserved" {
-			if _, e = StartAcceptedInvocation(ctx, options, record); e != nil {
-				return result, e
-			}
+			_, e = StartAcceptedInvocation(ctx, options, record)
+			try.Check(e)
 		}
 		result.Invocation = record.Invocation
 		return result, nil
 	}
-	if err = RequireInvocationLookupTracking(tx, op); err != nil {
-		return result, err
-	}
+	err = RequireInvocationLookupTracking(tx, op)
+	try.Check(err)
 	var version int
 	var enabled bool
 	err = tx.Tx.QueryRowContext(tx.Context, `SELECT version,enabled FROM models WHERE model_id=? AND data_epoch=?`, model.ModelId, op.DataEpoch).Scan(&version, &enabled)
-	if err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
-	if version != model.Version || !enabled {
-		return result, platform.NewError(platform.CodeStaleResult, false, "诊断模型在批准期间已变化")
-	}
+	try.Map(err, gatewayruntime.ExecutionStorageError)
+	try.RejectIf(version != model.Version || !enabled, platform.CodeStaleResult, false, "诊断模型在批准期间已变化")
 	provider, err := ReadDispatchProvider(tx, op, input.ProviderId)
-	if err != nil {
-		return result, err
-	}
-	if !provider.Enabled && input.CredentialVersion == nil {
-		return result, platform.NewError(platform.CodeDependencyUnavailable, false, "诊断渠道尚未启用或没有真实凭据")
-	}
+	try.Check(err)
+	try.RejectIf(!provider.Enabled && input.CredentialVersion == nil, platform.CodeDependencyUnavailable, false, "诊断渠道尚未启用或没有真实凭据")
 	provider.CredentialVersion, err = gatewayruntime.SelectProviderCredential(tx, op, provider.ProviderId, input.CredentialVersion, false)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	request := gen.CreateInvocationInput{IdempotencyKey: input.IdempotencyKey, Messages: []gen.GatewayMessage{}, Texts: []string{}, CandidateIds: []string{}}
 	// 一个供应方可同时挂对话和向量模型（向量走 /embeddings），按模型能力选探测方式。
 	adapter := string(provider.Adapter)
@@ -297,13 +266,9 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 		request.MaximumOutputTokens = 16
 		request.Messages = []gen.GatewayMessage{{Role: "user", Content: "OK"}}
 	}
-	if !slices.Contains(model.Capabilities, string(request.Capability)) {
-		return result, platform.NewError(platform.CodeUnsupportedCapability, false, "所选模型没有诊断适配器需要的明确能力")
-	}
+	try.RejectIf(!slices.Contains(model.Capabilities, string(request.Capability)), platform.CodeUnsupportedCapability, false, "所选模型没有诊断适配器需要的明确能力")
 	deadline, err := platform.ParseTimestamp(op.Deadline)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	now := time.Now().UTC()
 	if bound := now.Add(30 * time.Second); deadline.After(bound) {
 		deadline = bound
@@ -326,13 +291,10 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 	fixed := gatewayruntime.FixedRoute{Version: "admin-probe-v1", Candidates: []gatewayruntime.FixedCandidate{{Model: model, Provider: provider, CredentialVersion: provider.CredentialVersion, Price: price}}, RequiredCapabilities: []string{string(request.Capability)}, AssetVersions: map[string]int{}, Fallback: false}
 	routeRaw, _ := platform.CanonicalJSON(fixed)
 	record := gatewayruntime.InvocationRecord{Invocation: gen.Invocation{InvocationId: id, RootOperationId: op.RootOperationID, CostClass: gen.CostClass(op.CostClass), State: "accepted", Deadline: deadline, PriceSnapshotId: price.PriceSnapshotId, Attempts: []gen.Attempt{}}, Request: request, Operation: op, Route: routeRaw, Probe: &policy, CreatedNS: now.UnixNano()}
-	if err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO connection_probes(invocation_id,provider_id,model_id,data_epoch,created_ns) VALUES(?,?,?,?,?)`, id, input.ProviderId, input.ModelId, op.DataEpoch, record.CreatedNS); err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
+	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO connection_probes(invocation_id,provider_id,model_id,data_epoch,created_ns) VALUES(?,?,?,?,?)`, id, input.ProviderId, input.ModelId, op.DataEpoch, record.CreatedNS)
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	accepted, err := AcceptPreparedInvocation(ctx, op, tx, record, fixed, requestRaw, policyRaw, "model-gateway.CreateConnectionProbe", input.IdempotencyKey, canonical, options)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	result.Invocation = accepted.Invocation
 	return result, nil
 }

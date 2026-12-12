@@ -70,7 +70,7 @@ func readPublicRouteSnapshot(ctx context.Context, tx *sql.Tx, op OperationContex
 	}
 	return ReadPublicTreeResult{Nodes: nodes, TreeRevision: int(revision)}, nil
 }
-func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePublicPathInput) (_ ResolvePublicPathResult, caught error) {
+func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePublicPathInput) (result ResolvePublicPathResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService), platform.CodeForbidden, false, "公开路径仅供已登记服务只读")
 	try.RejectIf(!strings.HasPrefix(input.Path, "/") || input.Path == "/" || len(input.Path) > 2048, platform.CodeValidation, false, "公开路径不符合规范")
@@ -81,7 +81,7 @@ func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePu
 	tx := try.Value(beginTreeRead(ctx, op, runtime))
 	defer tx.Rollback()
 	tree := try.Value(readPublicRouteSnapshot(ctx, tx, op, runtime))
-	result := ResolvePublicPathResult{State: "not_found", RouteRevision: tree.TreeRevision}
+	result = ResolvePublicPathResult{State: "not_found", RouteRevision: tree.TreeRevision}
 	current := map[string]gen.PublicTreeNode{}
 	for _, node := range tree.Nodes {
 		current[node.DocumentId] = node
@@ -99,21 +99,15 @@ func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePu
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, nil
 	}
-	if err != nil {
-		return result, contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	var state, documentID, epoch string
 	var target sql.NullString
 	err = tx.QueryRowContext(ctx, `SELECT status,document_id,target_document_id,data_epoch FROM redirect_manifest_entries WHERE site_id=? AND manifest_revision=? AND old_path=?`, op.Actor.SiteID, manifest, input.Path).Scan(&state, &documentID, &target, &epoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, nil
 	}
-	if err != nil {
-		return result, contentStorageError()
-	}
-	if epoch != op.DataEpoch {
-		return result, platform.NewError(platform.CodeVersionMismatch, false, "旧路径决定不是当前代次")
-	}
+	try.Replace(err, contentStorageError)
+	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "旧路径决定不是当前代次")
 	// 删除时记下的“已删除”：文档后来恢复并重新发布到了别的路径，旧地址就跳过去，不再报已删除。
 	if node, ok := current[documentID]; ok && state == "gone" && node.CanonicalPath != input.Path {
 		state = "redirect"
@@ -122,9 +116,7 @@ func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePu
 		result.State = "gone"
 		return result, nil
 	}
-	if state != "redirect" {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "旧路径决定状态损坏")
-	}
+	try.RejectIf(state != "redirect", platform.CodeIntegrityError, false, "旧路径决定状态损坏")
 	if target.Valid {
 		documentID = target.String
 	}
@@ -133,9 +125,7 @@ func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePu
 		result.State = "gone"
 		return result, nil
 	}
-	if node.CanonicalPath == input.Path {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "旧路径决定存在自环")
-	}
+	try.RejectIf(node.CanonicalPath == input.Path, platform.CodeIntegrityError, false, "旧路径决定存在自环")
 	id, path := node.DocumentId, node.CanonicalPath
 	result.State = "redirect"
 	result.DocumentId = &id

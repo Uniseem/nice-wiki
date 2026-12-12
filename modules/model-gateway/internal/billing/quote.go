@@ -394,63 +394,41 @@ func CheckFeeBudgets(tx *gatewayruntime.ExecutionTransaction, record gatewayrunt
 	}
 	return nil
 }
-func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInput) (_ ReserveCostResult, caught error) {
+func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInput) (result ReserveCostResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
 	defer tx.Close()
-	var result ReserveCostResult
+
 	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.ReserveCost", input.IdempotencyKey, input, &result)
 	if err != nil || replay {
 		return result, err
 	}
 	record, err := gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	var attempt gatewayruntime.AttemptRecord
 	if input.PreparedAttempt != nil {
 		attempt = *input.PreparedAttempt
-		if attempt.Attempt.AttemptId != input.AttemptID || attempt.Attempt.InvocationId != input.InvocationID || attempt.Attempt.Ordinal != len(record.Invocation.Attempts)+1 || attempt.LeaseID != record.LeaseID || record.LeaseUntilNS <= time.Now().UnixNano() {
-			return result, platform.NewError(platform.CodeStaleResult, false, "准备尝试与当前序列不一致")
-		}
+		try.RejectIf(attempt.Attempt.AttemptId != input.AttemptID || attempt.Attempt.InvocationId != input.InvocationID || attempt.Attempt.Ordinal != len(record.Invocation.Attempts)+1 || attempt.LeaseID != record.LeaseID || record.LeaseUntilNS <= time.Now().UnixNano(), platform.CodeStaleResult, false, "准备尝试与当前序列不一致")
 		record.ActiveAttemptID = input.AttemptID
 	} else {
 		attempt, err = gatewayruntime.ReadAttemptRecord(tx, input.AttemptID)
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 	}
-	if record.ActiveAttemptID != input.AttemptID || attempt.Attempt.InvocationId != input.InvocationID || string(attempt.Attempt.State) != "reserved" || record.CancelRequested {
-		return result, platform.NewError(platform.CodeStaleResult, false, "预留不属于当前未取消尝试")
-	}
+	try.RejectIf(record.ActiveAttemptID != input.AttemptID || attempt.Attempt.InvocationId != input.InvocationID || string(attempt.Attempt.State) != "reserved" || record.CancelRequested, platform.CodeStaleResult, false, "预留不属于当前未取消尝试")
 	maximum, err := ComputeUsageCost(attempt.Price, attempt.InputTokenBudget, attempt.OutputTokenBudget)
-	if err != nil {
-		return result, err
-	}
-	if input.PricingKnown != (maximum != nil) || (maximum == nil) != (input.MaximumCost == nil) || (maximum != nil && *maximum != *input.MaximumCost) {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "费用预留与固定价目估算不一致")
-	}
-	if record.Operation.CostClass == platform.CostClassQA && record.Binding == nil {
-		return result, platform.NewError(platform.CodeForbidden, false, "QA费用缺少已验证许可范围")
-	}
+	try.Check(err)
+	try.RejectIf(input.PricingKnown != (maximum != nil) || (maximum == nil) != (input.MaximumCost == nil) || (maximum != nil && *maximum != *input.MaximumCost), platform.CodeIntegrityError, false, "费用预留与固定价目估算不一致")
+	try.RejectIf(record.Operation.CostClass == platform.CostClassQA && record.Binding == nil, platform.CodeForbidden, false, "QA费用缺少已验证许可范围")
 	now := time.Now().UTC()
-	if err := checkQATokenLimit(tx, record, attempt.InputTokenBudget+attempt.OutputTokenBudget, now); err != nil {
-		return result, err
-	}
-	if err := CheckFeeBudgets(tx, record, maximum, now); err != nil {
-		return result, err
-	}
+	try.Check(checkQATokenLimit(tx, record, attempt.InputTokenBudget+attempt.OutputTokenBudget, now))
+	try.Check(CheckFeeBudgets(tx, record, maximum, now))
 	if input.PreparedAttempt != nil {
 		attemptRaw, _ := platform.CanonicalJSON(attempt.Attempt)
 		modelRaw, _ := platform.CanonicalJSON(attempt.Model)
 		providerRaw, _ := platform.CanonicalJSON(attempt.Provider)
 		priceRaw, _ := platform.CanonicalJSON(attempt.Price)
-		if err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO invocation_attempts(attempt_id,invocation_id,ordinal,attempt_json,model_json,provider_json,credential_version,price_snapshot_json,lease_id,lease_until_ns,input_token_budget,output_token_budget) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, input.AttemptID, input.InvocationID, attempt.Attempt.Ordinal, attemptRaw, modelRaw, providerRaw, attempt.CredentialVersion, priceRaw, attempt.LeaseID, attempt.LeaseUntilNS, attempt.InputTokenBudget, attempt.OutputTokenBudget); err != nil {
-			return result, gatewayruntime.ExecutionStorageError(err)
-		}
-		if err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO credential_references(attempt_id,provider_id,credential_version,data_epoch) VALUES(?,?,?,?)`, input.AttemptID, attempt.Provider.ProviderId, attempt.CredentialVersion, op.DataEpoch); err != nil {
-			return result, gatewayruntime.ExecutionStorageError(err)
-		}
+		try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO invocation_attempts(attempt_id,invocation_id,ordinal,attempt_json,model_json,provider_json,credential_version,price_snapshot_json,lease_id,lease_until_ns,input_token_budget,output_token_budget) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, input.AttemptID, input.InvocationID, attempt.Attempt.Ordinal, attemptRaw, modelRaw, providerRaw, attempt.CredentialVersion, priceRaw, attempt.LeaseID, attempt.LeaseUntilNS, attempt.InputTokenBudget, attempt.OutputTokenBudget), gatewayruntime.ExecutionStorageError)
+		try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO credential_references(attempt_id,provider_id,credential_version,data_epoch) VALUES(?,?,?,?)`, input.AttemptID, attempt.Provider.ProviderId, attempt.CredentialVersion, op.DataEpoch), gatewayruntime.ExecutionStorageError)
 		record.Invocation.Attempts = append(record.Invocation.Attempts, attempt.Attempt)
 	}
 	id := "reservation." + input.AttemptID
@@ -459,44 +437,32 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 		amount = maximum.Micros
 	}
 	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO reservations(reservation_id,invocation_id,maximum_micro_usd,held_micro_usd,state,version,pricing_known,unknown_usage_count,attempt_id) VALUES(?,?,?,?,'held',1,?,?,?)`, id, input.InvocationID, amount, amount, maximum != nil, 0, input.AttemptID)
-	if err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	session, network := "", ""
 	if record.Binding != nil {
 		session = record.Binding.SessionBudgetScope
 		network = record.Binding.NetworkBudgetScope
 	}
 	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO fee_commitments(reservation_id,attempt_id,site_id,data_epoch,cost_class,profile_id,root_operation_id,session_scope,network_scope,created_ns,state,amount_micro_usd,pricing_known) VALUES(?,?,?,?,?,?,?,?,?,?,'held',?,?)`, id, input.AttemptID, op.Actor.SiteID, op.DataEpoch, op.CostClass, record.Profile.ProfileId, op.RootOperationID, session, network, now.UnixNano(), amount, maximum != nil)
-	if err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	attempt.Attempt.ReservationId = id
-	if err := gatewayruntime.SaveAttemptRecord(tx, attempt); err != nil {
-		return result, err
-	}
+	try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
 	record.Invocation.ReservationId = &id
 	record.Invocation.PriceSnapshotId = attempt.Price.PriceSnapshotId
 	priceJSON, _ := platform.CanonicalJSON(attempt.Price)
-	if err := platform.Exec(tx.Context, tx.Tx, `UPDATE invocations SET price_snapshot_json=? WHERE invocation_id=?`, priceJSON, input.InvocationID); err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE invocations SET price_snapshot_json=? WHERE invocation_id=?`, priceJSON, input.InvocationID), gatewayruntime.ExecutionStorageError)
 	record.Invocation.State = gen.InvocationState("reserved")
 	for i := range record.Invocation.Attempts {
 		if record.Invocation.Attempts[i].AttemptId == input.AttemptID {
 			record.Invocation.Attempts[i] = attempt.Attempt
 		}
 	}
-	if err := gatewayruntime.SaveInvocationRecord(tx, record); err != nil {
-		return result, err
-	}
+	try.Check(gatewayruntime.SaveInvocationRecord(tx, record))
 	result.Reservation, err = ReadReservation(tx, id)
-	if err != nil {
-		return result, err
+	try.Check(err)
+	try.Check(gatewayruntime.SaveExecutionReceipt(tx, op, "model-gateway.ReserveCost", input.IdempotencyKey, input, result))
+	if err := tx.Commit(); err != nil {
+		return ReserveCostResult{}, err
 	}
-	if err := gatewayruntime.SaveExecutionReceipt(tx, op, "model-gateway.ReserveCost", input.IdempotencyKey, input, result); err != nil {
-		return result, err
-	}
-	try.Check(tx.Commit())
 	return result, nil
 }

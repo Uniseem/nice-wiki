@@ -159,7 +159,7 @@ func CommitConfigHead(ctx context.Context, op platform.OperationContext, input C
 
 // RecoverConfigJournal 在业务入口开放前只回放明确COMMITTED决定。
 // PREPARED仅有初始化commit决定时留待Resume，其余写隔离标记。
-func RecoverConfigJournal(ctx context.Context, op platform.OperationContext, input RecoverConfigJournalInput) (_ RecoverConfigJournalResult, caught error) {
+func RecoverConfigJournal(ctx context.Context, op platform.OperationContext, input RecoverConfigJournalInput) (result RecoverConfigJournalResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "site-config" || op.Actor.Kind != "service", platform.CodeForbidden, false, "配置恢复仅允许本域受控启动")
 	store := currentActiveStore()
@@ -175,73 +175,45 @@ func RecoverConfigJournal(ctx context.Context, op platform.OperationContext, inp
 		records = append(records, record)
 	}
 	sort.Slice(records, func(i, j int) bool { return records[i].Object.Version < records[j].Object.Version })
-	result := RecoverConfigJournalResult{}
+	result = RecoverConfigJournalResult{}
 	committed := map[string]bool{}
 	for i, record := range records {
-		if record.ExpectedRevision != gen.Revision(i) || record.Object.Version != gen.Revision(i+1) {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "配置COMMITTED决定水位不连续")
-		}
-		config, err := readConfigDocument(store.activeRoot, record)
-		if err != nil {
-			return result, err
-		}
+		try.RejectIf(record.ExpectedRevision != gen.Revision(i) || record.Object.Version != gen.Revision(i+1), platform.CodeIntegrityError, false, "配置COMMITTED决定水位不连续")
+		config := try.Value(readConfigDocument(store.activeRoot, record))
 		prepared, err := readConfigRecord(configRecordPath(store.activeRoot, record.RevisionID, "PREPARED"))
-		if err != nil || prepared.State != "PREPARED" || prepared.SiteID != record.SiteID || prepared.Object != record.Object {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "配置COMMITTED缺少一致的PREPARED")
-		}
+		try.RejectIf(err != nil || prepared.State != "PREPARED" || prepared.SiteID != record.SiteID || prepared.Object != record.Object, platform.CodeIntegrityError, false, "配置COMMITTED缺少一致的PREPARED")
 		tx, err := store.db.BeginTx(ctx, nil)
-		if err != nil {
-			return result, platform.NewError(platform.CodeDependencyUnavailable, true, "打开配置恢复事务失败")
-		}
+		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开配置恢复事务失败")
 		if err := store.applyConfigCommit(ctx, tx, record, config); err != nil {
 			tx.Rollback()
 			return result, err
 		}
-		if err := tx.Commit(); err != nil {
-			return result, platform.NewError(platform.CodeDependencyUnavailable, true, "提交配置恢复水位失败")
-		}
+		try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "提交配置恢复水位失败")
 		committed[record.RevisionID] = true
 		result.CommittedCount++
 	}
 	if len(records) > 0 {
-		if err := writeConfigHead(store.activeRoot, records[len(records)-1]); err != nil {
-			return result, err
-		}
+		try.Check(writeConfigHead(store.activeRoot, records[len(records)-1]))
 	}
 	paths, err = configJournalPaths(store.activeRoot, "PREPARED")
-	if err != nil {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "配置PREPARED路径不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "配置PREPARED路径不合法")
 	for _, path := range paths {
 		record, err := readConfigRecord(path)
-		if err != nil {
-			return result, err
-		}
-		if record.State != "PREPARED" {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "配置PREPARED阶段不合法")
-		}
+		try.Check(err)
+		try.RejectIf(record.State != "PREPARED", platform.CodeIntegrityError, false, "配置PREPARED阶段不合法")
 		if committed[record.RevisionID] {
 			continue
 		}
 		var pending int
 		err = store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM config_operations o JOIN initialization_decisions d ON d.operation_id=o.operation_id WHERE o.revision_id=? AND d.decision='commit' AND o.site_id=? AND o.data_epoch=?`, record.RevisionID, record.SiteID, op.DataEpoch).Scan(&pending)
-		if err != nil {
-			return result, platform.NewError(platform.CodeDependencyUnavailable, true, "读取配置准备决定失败")
-		}
+		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取配置准备决定失败")
 		if pending == 0 {
-			raw, err := canonicalConfigJSON(record)
-			if err != nil {
-				return result, err
-			}
-			if err := writeConfigFile(filepath.Join(store.activeRoot, "quarantine", "config", record.RevisionID+".json"), raw, true); err != nil {
-				return result, err
-			}
+			raw := try.Value(canonicalConfigJSON(record))
+			try.Check(writeConfigFile(filepath.Join(store.activeRoot, "quarantine", "config", record.RevisionID+".json"), raw, true))
 			result.QuarantinedCount++
 		}
 	}
-	if err := store.verifyConfigHead(ctx); err != nil {
-		return result, err
-	}
+	try.Check(store.verifyConfigHead(ctx))
 	store.stateMu.Lock()
 	store.configRecovered = true
 	store.stateMu.Unlock()

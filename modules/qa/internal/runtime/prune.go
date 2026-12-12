@@ -35,22 +35,15 @@ func RedactConversation(tx *Transaction, id, state string) error {
 	return StorageError(err)
 }
 
-func PruneExpiredRecords(ctx context.Context, op OperationContext, input PruneExpiredRecordsInput) (_ PruneExpiredRecordsResult, caught error) {
+func PruneExpiredRecords(ctx context.Context, op OperationContext, input PruneExpiredRecordsInput) (result PruneExpiredRecordsResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(BeginWrite(ctx, op))
 	defer tx.Close()
-	result := PruneExpiredRecordsResult{}
-	policy, err := ReadPolicy(tx)
-	if err != nil {
-		return result, err
-	}
-	if err := platform.Exec(tx.Context, tx.Tx, `DELETE FROM qa_receipts WHERE created_ns<=?`, input.Now.Add(-time.Duration(policy.RecordRetentionDays)*24*time.Hour).UnixNano()); err != nil {
-		return result, StorageError(err)
-	}
+	result = PruneExpiredRecordsResult{}
+	policy := try.Value(ReadPolicy(tx))
+	try.Map(platform.Exec(tx.Context, tx.Tx, `DELETE FROM qa_receipts WHERE created_ns<=?`, input.Now.Add(-time.Duration(policy.RecordRetentionDays)*24*time.Hour).UnixNano()), StorageError)
 	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT conversation_id,expires_at FROM conversations c WHERE site_id=? AND data_epoch=? AND state='active' AND NOT EXISTS(SELECT 1 FROM turns t WHERE t.conversation_id=c.conversation_id AND t.state IN ('admitted','queued','retrieving','generating')) ORDER BY expires_at,conversation_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, input.Limit)
-	if err != nil {
-		return result, StorageError(err)
-	}
+	try.Map(err, StorageError)
 	ids := make([]string, 0)
 	for rows.Next() {
 		var id, expiresRaw string
@@ -69,19 +62,13 @@ func PruneExpiredRecords(ctx context.Context, op OperationContext, input PruneEx
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return result, StorageError(err)
-	}
+	try.Map(err, StorageError)
 	for _, id := range ids {
-		if err := RedactConversation(tx, id, "expired"); err != nil {
-			return result, err
-		}
+		try.Check(RedactConversation(tx, id, "expired"))
 		result.DeletedConversations++
 	}
 	rows, err = tx.Tx.QueryContext(tx.Context, `SELECT debug_id FROM debug_turns WHERE site_id=? AND data_epoch=? AND expires_ns<=? ORDER BY expires_ns,debug_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, input.Now.UnixNano(), input.Limit)
-	if err != nil {
-		return result, StorageError(err)
-	}
+	try.Map(err, StorageError)
 	ids = make([]string, 0)
 	for rows.Next() {
 		var id string
@@ -93,27 +80,19 @@ func PruneExpiredRecords(ctx context.Context, op OperationContext, input PruneEx
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return result, StorageError(err)
-	}
+	try.Map(err, StorageError)
 	for _, id := range ids {
-		if err := platform.Exec(tx.Context, tx.Tx, `DELETE FROM debug_events WHERE debug_id=?`, id); err != nil {
-			return result, StorageError(err)
-		}
-		if err := platform.Exec(tx.Context, tx.Tx, `DELETE FROM debug_turns WHERE debug_id=?`, id); err != nil {
-			return result, StorageError(err)
-		}
+		try.Map(platform.Exec(tx.Context, tx.Tx, `DELETE FROM debug_events WHERE debug_id=?`, id), StorageError)
+		try.Map(platform.Exec(tx.Context, tx.Tx, `DELETE FROM debug_turns WHERE debug_id=?`, id), StorageError)
 		result.DeletedDebug++
 	}
 	deleted, err := tx.Tx.ExecContext(tx.Context, `DELETE FROM turn_events WHERE rowid IN (SELECT e.rowid FROM turn_events e JOIN turns t ON t.turn_id=e.turn_id WHERE t.site_id=? AND t.data_epoch=? AND t.state IN ('completed','cancelled','failed','invalidated') AND t.terminal_ns>0 AND t.terminal_ns<=? ORDER BY e.created_ns,e.turn_id,e.sequence LIMIT ?)`, op.Actor.SiteID, op.DataEpoch, input.Now.Add(-24*time.Hour).UnixNano(), input.Limit)
-	if err != nil {
-		return result, StorageError(err)
-	}
+	try.Map(err, StorageError)
 	count, err := deleted.RowsAffected()
-	if err != nil {
-		return result, StorageError(err)
-	}
+	try.Map(err, StorageError)
 	result.DeletedEvents = int(count)
-	try.Check(tx.Commit())
+	if err := tx.Commit(); err != nil {
+		return PruneExpiredRecordsResult{}, err
+	}
 	return result, nil
 }

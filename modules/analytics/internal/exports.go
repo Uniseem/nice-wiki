@@ -363,7 +363,7 @@ func RecoverExports(ctx context.Context, op OperationContext) (caught error) {
 }
 
 // PurgeExports保留过期幂等墓碑，旧操作不会因清文件又获得新的24小时授权。
-func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput) (_ PurgeExportsResult, caught error) {
+func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput) (result PurgeExportsResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	now, err := time.Parse(time.RFC3339Nano, in.Now)
@@ -377,15 +377,11 @@ func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput
 		try.Map(rows.Scan(&id), storageError)
 		ids = append(ids, id)
 	}
-	result := PurgeExportsResult{}
+	result = PurgeExportsResult{}
 	for _, id := range ids {
-		if !exportObjectNameValid(id) {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "导出journal对象ID不合法")
-		}
+		try.RejectIf(!exportObjectNameValid(id), platform.CodeIntegrityError, false, "导出journal对象ID不合法")
 		work, _, cancel, e := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), rt.Window)
-		if e != nil {
-			return result, e
-		}
+		try.Check(e)
 		for _, suffix := range []string{".csv.part", ".csv"} {
 			path := filepath.Join(rt.Root, "active", "exports", id+suffix)
 			if e = lifecycle.ValidatePrivatePath(path, "regular-file", true); e != nil {
@@ -406,13 +402,9 @@ func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput
 			e = syncDirectory(filepath.Join(rt.Root, "active", "exports"), rt.Root)
 		}
 		cancel()
-		if e != nil {
-			return result, storageError(e)
-		}
+		try.Map(e, storageError)
 		work, _, tx, done, e := beginWrite(ctx, op)
-		if e != nil {
-			return result, e
-		}
+		try.Check(e)
 		e = platform.Exec(work, tx, `UPDATE export_runs SET state='expired',object_ref='',result_json='' WHERE export_id=? AND data_epoch=?`, id, rt.Epoch)
 		if e == nil {
 			_, e = advanceWatermark(work, tx, "export-retention")
@@ -422,9 +414,7 @@ func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput
 		}
 		_ = tx.Rollback()
 		done()
-		if e != nil {
-			return result, storageError(e)
-		}
+		try.Map(e, storageError)
 		result.Deleted++
 	}
 	return result, nil

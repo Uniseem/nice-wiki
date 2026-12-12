@@ -25,7 +25,7 @@ type RecoverBuildLeasesResult struct {
 }
 
 // RecoverBuildLeases 只续派原意图或隔离失效来源；原jobs孤立任务由owner恢复证明决策，不造新dedupe绕过。
-func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverBuildLeasesInput) (_ RecoverBuildLeasesResult, caught error) {
+func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverBuildLeasesInput) (result RecoverBuildLeasesResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service", platform.CodeForbidden, false, "只允许本域后台恢复构建")
 	now := try.Value(platform.ParseTimestamp(input.Now))
@@ -44,42 +44,31 @@ func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverB
 		try.IO(rows.Scan(&value.id, &value.state, &value.cancelled, &value.lease), platform.CodeInternal, false, "构建恢复扫描失败")
 		candidates = append(candidates, value)
 	}
-	result := RecoverBuildLeasesResult{}
+	result = RecoverBuildLeasesResult{}
 	for _, candidate := range candidates {
 		if candidate.cancelled == 0 && candidate.lease != "" {
 			expires, err := platform.ParseTimestamp(candidate.lease)
-			if err != nil {
-				return result, platform.NewError(platform.CodeIntegrityError, false, "持久租约到期时间损坏")
-			}
+			try.RejectIf(err != nil, platform.CodeIntegrityError, false, "持久租约到期时间损坏")
 			if expires.After(now) {
 				continue
 			}
 		}
 		if candidate.cancelled != 0 {
-			if err := indexer.CancelBuildSideEffects(ctx, op, candidate.id); err != nil {
-				return result, err
-			}
+			try.Check(indexer.CancelBuildSideEffects(ctx, op, candidate.id))
 			continue
 		}
 		read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err != nil {
-			return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "恢复来源读取失败")
-		}
+		try.IO(err, platform.CodeInternal, false, "恢复来源读取失败")
 		record, err := indexer.ReadBuildRecord(ctx, read, op, candidate.id)
 		_ = read.Rollback()
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 		_, _, err = indexer.ValidatePublication(ctx, op, runtime.Content, runtime.ValidatePublicationResult, record.Build.Document)
 		if err != nil {
 			var stale *platform.Error
 			if !errors.As(err, &stale) || stale.Code != platform.CodeStaleResult {
 				return result, err
 			}
-			work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
-			if err != nil {
-				return result, err
-			}
+			work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 			updated, err := tx.ExecContext(work, `UPDATE builds SET state='superseded',generation_state='retired',retired_at_ns=?,cancelled=1,lease_id='',lease_until='' WHERE build_id=? AND site_id=? AND data_epoch=? AND state NOT IN ('active','failed','cancelled','superseded') AND lease_until=?`, time.Now().UTC().UnixNano(), candidate.id, op.Actor.SiteID, op.DataEpoch, candidate.lease)
 			if err != nil {
 				tx.Rollback()
@@ -103,28 +92,22 @@ func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverB
 			}
 			_ = tx.Rollback()
 			cancel()
-			if err != nil {
-				return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "恢复隔离提交失败")
-			}
+			try.IO(err, platform.CodeInternal, false, "恢复隔离提交失败")
 			if count > 0 {
 				result.Superseded++
-				if err = indexer.CancelBuildSideEffects(ctx, op, candidate.id); err != nil {
-					return result, err
-				}
+				err = indexer.CancelBuildSideEffects(ctx, op, candidate.id)
+				try.Check(err)
 			}
 			continue
 		}
 		if candidate.state == "pending" || candidate.state == "dispatching" {
-			if err = build.DispatchBuild(ctx, op, candidate.id); err != nil {
-				return result, err
-			}
+			err = build.DispatchBuild(ctx, op, candidate.id)
+			try.Check(err)
 			// 只有真实已保存job引用才记续派；DispatchBuild并发取消的no-op不计成功。
 			var state string
 			var job sql.NullString
 			err = runtime.DB.QueryRowContext(ctx, `SELECT dispatch_state,job_id FROM build_dispatches WHERE build_id=?`, candidate.id).Scan(&state, &job)
-			if err != nil {
-				return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "恢复派发回执读取失败")
-			}
+			try.IO(err, platform.CodeInternal, false, "恢复派发回执读取失败")
 			if state == "dispatched" && job.Valid && job.String != "" {
 				result.Requeued++
 			}

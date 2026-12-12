@@ -56,15 +56,13 @@ type ArchivePreviousRetriesInput struct {
 type ArchivePreviousRetriesResult struct{ Count int64 }
 
 // ReapExpiredLeases 先隔离失效执行权，再在事务外向owner确认持久阶段。
-func ReapExpiredLeases(ctx context.Context, op OperationContext, in ReapExpiredLeasesInput) (_ ReapExpiredLeasesResult, caught error) {
+func ReapExpiredLeases(ctx context.Context, op OperationContext, in ReapExpiredLeasesInput) (result ReapExpiredLeasesResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "jobs", platform.CodeForbidden, false, "仅jobs后台可以回收租约")
 	candidates, count := try.Pair(collectOrphans(ctx, op, in))
-	result := ReapExpiredLeasesResult{Count: int64(count)}
+	result = ReapExpiredLeasesResult{Count: int64(count)}
 	store := currentStore()
-	if store == nil {
-		return result, platform.NewError(platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
 	store.mu.RLock()
 	checker := store.recovery
 	store.mu.RUnlock()
@@ -77,9 +75,7 @@ func ReapExpiredLeases(ctx context.Context, op OperationContext, in ReapExpiredL
 			continue
 		}
 		changed, err := reconcileOrphan(ctx, op, candidate, recovery)
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 		if changed {
 			result.Count++
 		}
