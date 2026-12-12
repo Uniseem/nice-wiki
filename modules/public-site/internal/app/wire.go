@@ -3,15 +3,12 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/serviceauth"
 	publicsite "nice-wiki/modules/public-site/internal"
 	"nice-wiki/modules/public-site/internal/gen"
 	"nice-wiki/modules/public-site/internal/transport"
@@ -26,14 +23,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err := validateConfig(config); err != nil {
 		return nil, err
 	}
-	if err := ensureDataLayout(config.DataRoot); err != nil {
+	if err := lifecycle.EnsurePrivateDataLayout(config.DataRoot); err != nil {
 		return nil, err
 	}
-	anchors, err := loadTrustAnchors(config.TrustAnchorRef)
-	if err != nil {
-		return nil, err
-	}
-	key, err := loadSigningKey(config.SigningKeyRef)
+	anchors, key, err := lifecycle.LoadServiceReferences(config)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +64,7 @@ func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient,
 	if err := validateConfig(config); err != nil {
 		return nil, err
 	}
-	key, err := loadSigningKey(config.SigningKeyRef)
+	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
 	if err != nil {
 		return nil, err
 	}
@@ -171,47 +164,4 @@ func requireEndpoint(raw string) error {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "权威依赖地址不可用")
 	}
 	return nil
-}
-
-func ensureDataLayout(dataRoot string) error {
-	for _, name := range []string{"active", "control", "restore"} {
-		path := filepath.Join(dataRoot, name)
-		if err := lifecycle.ValidatePrivatePath(path, "directory", true); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(path, 0o700); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
-		}
-		if err := lifecycle.ValidatePrivatePath(path, "directory", false); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func loadTrustAnchors(ref string) (platform.TrustAnchors, error) {
-	raw, err := os.ReadFile(ref)
-	if err != nil {
-		return platform.TrustAnchors{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不可读")
-	}
-	var anchors platform.TrustAnchors
-	if err = json.Unmarshal(raw, &anchors); err != nil || len(anchors.Services) == 0 {
-		return platform.TrustAnchors{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不合法")
-	}
-	return anchors, nil
-}
-
-func loadSigningKey(ref string) (platform.SigningKey, error) {
-	raw, err := os.ReadFile(ref)
-	if err != nil {
-		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可读")
-	}
-	var key platform.SigningKey
-	if err = json.Unmarshal(raw, &key); err != nil || key.KeyID == "" || !filepath.IsAbs(key.PrivateKeyRef) {
-		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不合法")
-	}
-	if _, err = serviceauth.LoadSigningKey(key); err != nil {
-		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名私钥不可用")
-	}
-	return key, nil
 }

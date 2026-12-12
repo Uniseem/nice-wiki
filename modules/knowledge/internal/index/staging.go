@@ -37,14 +37,16 @@ func NewIndexRuntime(runtime Runtime) (Runtime, error) {
 		return Runtime{}, err
 	}
 	runtime.ValidatePublicationResult = validator
-	runtime.Validators = map[string]func(json.RawMessage) error{}
-	for _, name := range []string{"MemoryResolveContextResult", "GatewayReadModelsResult", "GatewayReadProfilesResult", "GatewayReadTaskAssignmentsResult", "GatewayTokenizeTextResult", "GatewayQuoteCostResult", "GatewayResolveTaskRouteResult", "JobsReadJobResult", "JobsCreateJobResult", "JobsCancelJobResult", "JobsAcknowledgeEventResult", "ContentReadPublishedRevisionResult", "ContentReadPublicTreeResult", "MediaReadAssetResult", "PublicationChangedPayload", "PublicationWithdrawnPayload"} {
-		validate, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), name)
-		if err != nil {
-			return Runtime{}, err
-		}
-		runtime.Validators[name] = validate
+	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+		"MemoryResolveContextResult", "GatewayReadModelsResult", "GatewayReadProfilesResult", "GatewayReadTaskAssignmentsResult",
+		"GatewayTokenizeTextResult", "GatewayQuoteCostResult", "GatewayResolveTaskRouteResult", "JobsReadJobResult",
+		"JobsCreateJobResult", "JobsCancelJobResult", "JobsAcknowledgeEventResult", "ContentReadPublishedRevisionResult",
+		"ContentReadPublicTreeResult", "MediaReadAssetResult", "PublicationChangedPayload", "PublicationWithdrawnPayload",
+	)
+	if err != nil {
+		return Runtime{}, err
 	}
+	runtime.Validators = validators
 	return runtime, nil
 }
 func WithIndexRuntime(ctx context.Context, runtime Runtime) context.Context {

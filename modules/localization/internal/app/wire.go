@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -39,18 +37,24 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
 	}
-	if err := ensureDataLayout(config.DataRoot); err != nil {
+	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
 		return nil, err
 	}
-	anchors, err := loadTrustAnchors(config.TrustAnchorRef)
+	if config.TrustAnchorRef == "" {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不可用")
+	}
+	anchors, err := lifecycle.LoadTrustAnchors(config.TrustAnchorRef)
 	if err != nil {
 		return nil, err
 	}
-	key, err := loadSigningKey(config.SigningKeyRef)
+	if config.SigningKeyRef == "" {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可用")
+	}
+	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
 	if err != nil {
 		return nil, err
 	}
-	runtimeAuthority, err := newRuntimeClient(config, key)
+	runtimeAuthority, err := lifecycle.NewSiteConfigClient(config, key)
 	if err != nil {
 		return nil, err
 	}
@@ -95,13 +99,12 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			_ = store.Close()
 		}
 	}()
-	validators := modelclient.GatewayResponseValidators{}
-	for _, name := range []string{"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult", "LookupInvocationResult"} {
-		validator, validationErr := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), name)
-		if validationErr != nil {
-			return nil, validationErr
-		}
-		validators[name] = validator
+	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+		"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult",
+		"LookupInvocationResult",
+	)
+	if err != nil {
+		return nil, err
 	}
 	rawGateway := gen.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
 	gateway, gatewayErr := modelclient.NewGatewayClient(rawGateway, validators)
@@ -113,24 +116,20 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err = localizationruntime.ConfigureExecutionAdapters(gateway, publisher); err != nil {
 		return nil, err
 	}
-	planValidators := map[string]func(json.RawMessage) error{}
-	for _, name := range []string{"GatewayResolveTaskRouteResult", "GatewayEstimateTokensResult", "GatewayQuoteCostResult", "JobsCreateJobResult"} {
-		validator, validationErr := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), name)
-		if validationErr != nil {
-			return nil, validationErr
-		}
-		planValidators[name] = validator
+	planValidators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+		"GatewayResolveTaskRouteResult", "GatewayEstimateTokensResult", "GatewayQuoteCostResult", "JobsCreateJobResult",
+	)
+	if err != nil {
+		return nil, err
 	}
 	if err = localizationruntime.ConfigurePlanAdapters(rawGateway, jobsClient, planValidators); err != nil {
 		return nil, err
 	}
-	sourceValidators := map[string]func(json.RawMessage) error{}
-	for _, name := range []string{"ContentDocumentBody", "ContentReadPublishedRevisionResult", "ContentValidatePublicationsResult", "ContentReadPublicTreeResult"} {
-		validator, validationErr := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), name)
-		if validationErr != nil {
-			return nil, validationErr
-		}
-		sourceValidators[name] = validator
+	sourceValidators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+		"ContentDocumentBody", "ContentReadPublishedRevisionResult", "ContentValidatePublicationsResult", "ContentReadPublicTreeResult",
+	)
+	if err != nil {
+		return nil, err
 	}
 	if err = localizationruntime.ConfigureSourceClient(gen.NewContentClient(config.Dependencies["content"], ModuleSlug, key), sourceValidators, key); err != nil {
 		return nil, err
@@ -228,66 +227,12 @@ func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient,
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
 	}
-	key, err := loadSigningKey(config.SigningKeyRef)
+	if config.SigningKeyRef == "" {
+		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可用")
+	}
+	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
 	if err != nil {
 		return nil, err
 	}
-	return newRuntimeClient(config, key)
-}
-
-func newRuntimeClient(config platform.ServiceConfig, key platform.SigningKey) (platform.SiteConfigClient, error) {
-	baseURL := config.Dependencies["site-config"]
-	if baseURL == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "缺少site-config依赖地址")
-	}
 	return lifecycle.NewSiteConfigClient(config, key)
-}
-
-// ensureDataLayout 建立 active/control/restore 三区；control 区不随业务
-// 恢复替换，restore 供 ADR0003 换目录协议使用。
-func ensureDataLayout(dataRoot string) error {
-	if !filepath.IsAbs(dataRoot) {
-		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
-	}
-	for _, name := range [...]string{"active", "control", "restore"} {
-		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
-		}
-	}
-	return nil
-}
-
-// loadTrustAnchors 读取公钥表；文件内容不进入日志。
-func loadTrustAnchors(ref string) (platform.TrustAnchors, error) {
-	if ref == "" {
-		return platform.TrustAnchors{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不可用")
-	}
-	raw, err := os.ReadFile(ref)
-	if err != nil {
-		return platform.TrustAnchors{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不可读")
-	}
-	var anchors platform.TrustAnchors
-	if err := json.Unmarshal(raw, &anchors); err != nil || len(anchors.Services) == 0 {
-		return platform.TrustAnchors{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不合法")
-	}
-	return anchors, nil
-}
-
-// loadSigningKey 读取签名密钥引用并验证私钥可解析；私钥只驻留内存。
-func loadSigningKey(ref string) (platform.SigningKey, error) {
-	if ref == "" {
-		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可用")
-	}
-	raw, err := os.ReadFile(ref)
-	if err != nil {
-		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可读")
-	}
-	var key platform.SigningKey
-	if err := json.Unmarshal(raw, &key); err != nil || key.KeyID == "" || !filepath.IsAbs(key.PrivateKeyRef) {
-		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不合法")
-	}
-	if _, err := serviceauth.LoadSigningKey(key); err != nil {
-		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名私钥不可用")
-	}
-	return key, nil
 }

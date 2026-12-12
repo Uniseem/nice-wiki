@@ -176,62 +176,26 @@ func openLocalBlobStore(activeRoot string, openedEpoch Identifier) (*localBlobSt
 		_ = db.Close()
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "媒体数据库打开后身份已变化")
 	}
-	document := []byte(gen.PayloadValidationSpec)
-	store.validateAsset, err = apivalidate.NewPayloadValidator(document, "Asset")
+	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+		"Asset", "UploadSession", "AcquireResourceReferencesResult", "AcquireResourceReferencesInput",
+		"ReferenceSourceDecision", "ContentReferencePage", "SiteConfigReferencePage", "ReferenceSnapshot",
+		"CleanupPlan", "CleanupApproval", "CleanupJobReceipt",
+	)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	store.validateUpload, err = apivalidate.NewPayloadValidator(document, "UploadSession")
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	store.validatePin, err = apivalidate.NewPayloadValidator(document, "AcquireResourceReferencesResult")
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	store.validateReferenceInput, err = apivalidate.NewPayloadValidator(document, "AcquireResourceReferencesInput")
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	store.validateDecision, err = apivalidate.NewPayloadValidator(document, "ReferenceSourceDecision")
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	store.validateContentPage, err = apivalidate.NewPayloadValidator(document, "ContentReferencePage")
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	store.validateConfigPage, err = apivalidate.NewPayloadValidator(document, "SiteConfigReferencePage")
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	store.validateSnapshot, err = apivalidate.NewPayloadValidator(document, "ReferenceSnapshot")
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	store.validateCleanupPlan, err = apivalidate.NewPayloadValidator(document, "CleanupPlan")
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	store.validateCleanupApproval, err = apivalidate.NewPayloadValidator(document, "CleanupApproval")
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	store.validateCleanupJobReceipt, err = apivalidate.NewPayloadValidator(document, "CleanupJobReceipt")
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
+	store.validateAsset = validators["Asset"]
+	store.validateUpload = validators["UploadSession"]
+	store.validatePin = validators["AcquireResourceReferencesResult"]
+	store.validateReferenceInput = validators["AcquireResourceReferencesInput"]
+	store.validateDecision = validators["ReferenceSourceDecision"]
+	store.validateContentPage = validators["ContentReferencePage"]
+	store.validateConfigPage = validators["SiteConfigReferencePage"]
+	store.validateSnapshot = validators["ReferenceSnapshot"]
+	store.validateCleanupPlan = validators["CleanupPlan"]
+	store.validateCleanupApproval = validators["CleanupApproval"]
+	store.validateCleanupJobReceipt = validators["CleanupJobReceipt"]
 	if err := store.runMigrations(); err != nil {
 		_ = db.Close()
 		return nil, err

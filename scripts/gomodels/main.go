@@ -82,7 +82,16 @@ func references(root string, mark func(string)) error {
 
 // 联合类型的显式转换只保留源码或接口声明引用的分支。
 func conversion(name string) bool {
-	return strings.HasPrefix(name, "As") || strings.HasPrefix(name, "From") || strings.HasPrefix(name, "Merge")
+	switch name {
+	case "Discriminator", "ValueByDiscriminator":
+		return true
+	}
+	for _, prefix := range []string{"As", "From", "Merge"} {
+		if suffix, ok := strings.CutPrefix(name, prefix); ok && ast.IsExported(suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func prune(root string) error {

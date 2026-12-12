@@ -117,22 +117,8 @@ func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx,
 
 func (a *Application) serviceHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"health": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			status, err := Health(r.Context(), a)
-			if err != nil {
-				writeProblem(w, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, status)
-		}),
-		"ready": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			status, err := Ready(r.Context(), a)
-			if err != nil {
-				writeProblem(w, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, status)
-		}),
+		"health":                   apivalidate.Probe(a, Health),
+		"ready":                    apivalidate.Probe(a, Ready),
 		"readSiteConfig":           serveJSON(siteconfig.ReadSiteConfig),
 		"updateSiteConfig":         serveJSON(siteconfig.UpdateSiteConfig),
 		"updateHome":               serveJSON(siteconfig.UpdateHome),
@@ -582,10 +568,6 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 		readiness.RuntimeRevision = state.Revision
 	}
 	return readiness, nil
-}
-
-func writeProblem(w http.ResponseWriter, err error) {
-	_ = problem.WriteProblem(w, problem.FromError(err, platform.NewIdentifier()))
 }
 
 // BackgroundTasks 仅返回已装配闭包；统一进程模板在完整构造成功后启动与停止。

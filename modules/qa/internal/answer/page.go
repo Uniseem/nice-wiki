@@ -3,10 +3,16 @@ package answer
 import (
 	"context"
 	"strings"
-	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
 )
+
+type ReadDocumentsInput struct {
+	TurnID        string
+	DocumentIDs   []string
+	Language      string
+	MaximumTokens int
+}
 
 // ReadCurrentPage 从当前发布正文预读访客所在页面，不依赖索引；分页后仍可按nextOffset继续读。
 func ReadCurrentPage(ctx context.Context, op OperationContext, input ReadDocumentsInput) (RetrieveEvidenceResult, string, error) {
@@ -126,17 +132,4 @@ func writeChildren(out *strings.Builder, node pageNode, indent string) {
 	for _, child := range node.Content {
 		writePageText(out, child, indent)
 	}
-}
-
-// clipTokens 按网关估算口径把文本截到预算以内，截断时在字符边界处切。
-func clipTokens(text string, budget int) (string, bool) {
-	estimate := platform.EstimateInputTokens(len(text), 0)
-	if estimate <= budget {
-		return text, false
-	}
-	cut := len(text) * budget / estimate
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut], true
 }

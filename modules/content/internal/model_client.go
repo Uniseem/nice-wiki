@@ -25,15 +25,14 @@ type ModelRuntime struct {
 var errPublicationModelNotConfigured = platform.NewError(platform.CodeUnsupportedCapability, false, "任务没有可用的模型档位")
 
 func NewModelRuntime(client *gen.ModelGatewayClient, store *Store) (*ModelRuntime, error) {
-	validators := map[string]func(json.RawMessage) error{}
-	for _, name := range []string{"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult", "LookupInvocationResult", "GatewayResolveTaskRouteResult"} {
-		validator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), name)
-		if err != nil {
-			return nil, err
-		}
-		validators[name] = validator
+	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+		"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult",
+		"LookupInvocationResult", "GatewayResolveTaskRouteResult",
+	)
+	if err != nil {
+		return nil, err
 	}
-	gateway, err := modelclient.NewGatewayClient(client, modelclient.GatewayResponseValidators{"CreateInvocationResult": validators["CreateInvocationResult"], "CancelInvocationResult": validators["CancelInvocationResult"], "StreamEvent": validators["StreamEvent"], "GetInvocationResult": validators["GetInvocationResult"], "LookupInvocationResult": validators["LookupInvocationResult"]})
+	gateway, err := modelclient.NewGatewayClient(client, validators)
 	if err != nil {
 		return nil, err
 	}

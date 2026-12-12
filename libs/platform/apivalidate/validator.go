@@ -437,26 +437,36 @@ func ServeJSONEventStream(ctx context.Context, w http.ResponseWriter, stream pla
 // NewPayloadValidator 复用内嵌自包含规格校验持久消息载荷；不会联网取引用。
 // schema错误在启动时失败，载荷错误只返回安全说明，不回显取值。
 func NewPayloadValidator(document []byte, schemaName string) (func(json.RawMessage) error, error) {
+	validators, err := NewPayloadValidators(document, schemaName)
+	return validators[schemaName], err
+}
+
+// NewPayloadValidators 在一次装配中只解析一次规格，每个载荷仍按自己的 schema 校验。
+func NewPayloadValidators(document []byte, names ...string) (map[string]func(json.RawMessage) error, error) {
 	loader := openapi3.NewLoader()
 	spec, err := loader.LoadFromData(document)
 	if err != nil || spec.Components == nil {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "消息载荷规格不可读")
 	}
 	stripUnsupportedKeywords(spec)
-	ref := spec.Components.Schemas[schemaName]
-	if ref == nil || ref.Value == nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "消息载荷schema未登记")
-	}
-	if err := ref.Value.Validate(context.Background()); err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "消息载荷schema不合法")
-	}
-	return func(raw json.RawMessage) error {
-		var value any
-		if json.Unmarshal(raw, &value) != nil || ref.Value.VisitJSON(value) != nil {
-			return platform.NewError(platform.CodeValidation, false, "消息载荷不符合登记schema")
+	validators := make(map[string]func(json.RawMessage) error, len(names))
+	for _, schemaName := range names {
+		ref := spec.Components.Schemas[schemaName]
+		if ref == nil || ref.Value == nil {
+			return nil, platform.NewError(platform.CodeIntegrityError, false, "消息载荷schema未登记")
 		}
-		return nil
-	}, nil
+		if err := ref.Value.Validate(context.Background()); err != nil {
+			return nil, platform.NewError(platform.CodeIntegrityError, false, "消息载荷schema不合法")
+		}
+		validators[schemaName] = func(raw json.RawMessage) error {
+			var value any
+			if json.Unmarshal(raw, &value) != nil || ref.Value.VisitJSON(value) != nil {
+				return platform.NewError(platform.CodeValidation, false, "消息载荷不符合登记schema")
+			}
+			return nil
+		}
+	}
+	return validators, nil
 }
 
 // stripUnsupportedKeywords 去掉 kin-openapi（OpenAPI 3.0）不认识的 if/then/else：它们只用于文档层面的
@@ -648,4 +658,23 @@ func WriteJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// StatusMux 将领域探针的结果按原有 DTO 写出，探针不经过业务路由。
+func StatusMux[A, H, R any](app *A, health func(context.Context, *A) (H, error), ready func(context.Context, *A) (R, error)) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", Probe(app, health))
+	mux.HandleFunc("GET /readyz", Probe(app, ready))
+	return mux
+}
+
+func Probe[A, T any](app *A, read func(context.Context, *A) (T, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		result, err := read(r.Context(), app)
+		if err != nil {
+			_ = problem.WriteProblem(w, problem.FromError(err, platform.NewIdentifier()))
+			return
+		}
+		WriteJSON(w, http.StatusOK, result)
+	}
 }

@@ -37,27 +37,18 @@ type modelRuntimeKey struct{}
 
 // NewModelRuntime 仅从生产方 schema 构造严格公共网关适配。
 func NewModelRuntime(raw *gen.ModelGatewayClient, db *sql.DB, window platform.WriteWindowConfig) (ModelRuntime, error) {
-	validators := modelclient.GatewayResponseValidators{}
-	for _, name := range []string{"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult", "LookupInvocationResult"} {
-		validator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), name)
-		if err != nil {
-			return ModelRuntime{}, err
-		}
-		validators[name] = validator
+	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+		"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult",
+		"LookupInvocationResult", "GatewayTokenizeTextResult", "GatewayQueryUsageResult",
+	)
+	if err != nil {
+		return ModelRuntime{}, err
 	}
 	gateway, err := modelclient.NewGatewayClient(raw, validators)
 	if err != nil {
 		return ModelRuntime{}, err
 	}
-	tokenization, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "GatewayTokenizeTextResult")
-	if err != nil {
-		return ModelRuntime{}, err
-	}
-	usage, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "GatewayQueryUsageResult")
-	if err != nil {
-		return ModelRuntime{}, err
-	}
-	return ModelRuntime{Raw: raw, ValidateUsage: usage, ValidateTokenization: tokenization, Gateway: gateway, DB: db, WriteWindow: window}, nil
+	return ModelRuntime{Raw: raw, ValidateUsage: validators["GatewayQueryUsageResult"], ValidateTokenization: validators["GatewayTokenizeTextResult"], Gateway: gateway, DB: db, WriteWindow: window}, nil
 }
 func WithModelRuntime(ctx context.Context, runtime ModelRuntime) context.Context {
 	return context.WithValue(ctx, modelRuntimeKey{}, runtime)

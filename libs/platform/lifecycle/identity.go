@@ -98,3 +98,43 @@ func LoadBudgetKey(config platform.ServiceConfig) (platform.SigningKey, error) {
 	}
 	return key, nil
 }
+
+// LoadServiceReferences 读取分服务启动使用的信任锚和签名引用。
+// 保留依赖未就绪的错误语义，调用方仍负责本域身份匹配。
+func LoadServiceReferences(config platform.ServiceConfig) (platform.TrustAnchors, platform.SigningKey, error) {
+	anchors, err := LoadTrustAnchors(config.TrustAnchorRef)
+	if err != nil {
+		return anchors, platform.SigningKey{}, err
+	}
+	key, err := LoadSigningReference(config.SigningKeyRef)
+	return anchors, key, err
+}
+
+// LoadTrustAnchors 校验服务公钥表，缺失时保留可重试的启动错误。
+func LoadTrustAnchors(ref string) (platform.TrustAnchors, error) {
+	raw, err := os.ReadFile(ref)
+	if err != nil {
+		return platform.TrustAnchors{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不可读")
+	}
+	var anchors platform.TrustAnchors
+	if err := json.Unmarshal(raw, &anchors); err != nil || len(anchors.Services) == 0 {
+		return platform.TrustAnchors{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不合法")
+	}
+	return anchors, nil
+}
+
+// LoadSigningReference 验证引用与私钥，私钥字节只驻留在鉴权缓存内。
+func LoadSigningReference(ref string) (platform.SigningKey, error) {
+	raw, err := os.ReadFile(ref)
+	if err != nil {
+		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可读")
+	}
+	var key platform.SigningKey
+	if err := json.Unmarshal(raw, &key); err != nil || key.KeyID == "" || !filepath.IsAbs(key.PrivateKeyRef) {
+		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不合法")
+	}
+	if _, err := serviceauth.LoadSigningKey(key); err != nil {
+		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名私钥不可用")
+	}
+	return key, nil
+}

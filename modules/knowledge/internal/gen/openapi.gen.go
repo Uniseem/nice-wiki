@@ -8,7 +8,7 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
+
 	"fmt"
 	"net/url"
 	"path"
@@ -90,25 +90,6 @@ type AssetRef struct {
 	Sha256 Hash `json:"sha256"`
 }
 
-// AssetVersionRef 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖
-type AssetVersionRef = CommonSchemaAssetVersionRef
-
-// AttachmentBlock Tiptap attachment节点
-type AttachmentBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// Asset 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖
-		Asset AssetVersionRef `json:"asset"`
-
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-
-		// DisplayName 文件卡片文字，默认media原始文件名
-		DisplayName string `json:"displayName"`
-	} `json:"attrs"`
-	Type interface{} `json:"type"`
-}
-
 // Block 16类Tiptap块完整联合体；schema版本在DocumentBody，不含未知attrs/原始HTML
 type Block struct {
 	union json.RawMessage
@@ -125,38 +106,6 @@ type BlockRef struct {
 	// Document 不可变发布修订引用；document/revision/contentHash/schema/dataEpoch共同验证
 	Document PublishedRevisionRef `json:"document"`
 }
-
-// BulletListBlock Tiptap bulletList节点
-type BulletListBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-	} `json:"attrs"`
-
-	// Content 无序项
-	Content []ListItem  `json:"content"`
-	Type    interface{} `json:"type"`
-}
-
-// CalloutBlock Tiptap callout节点
-type CalloutBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-
-		// Kind 提示框
-		Kind CalloutBlockAttrsKind `json:"kind"`
-	} `json:"attrs"`
-
-	// Content 提示框子块，纯文本提取附类型
-	Content []Block     `json:"content"`
-	Type    interface{} `json:"type"`
-}
-
-// CalloutBlockAttrsKind 提示框
-type CalloutBlockAttrsKind string
 
 // CancelBuildInput 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。
 type CancelBuildInput struct {
@@ -245,55 +194,6 @@ type Chunk struct {
 	TokenCount int `json:"tokenCount"`
 }
 
-// CodeBlock Tiptap codeBlock节点
-type CodeBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-
-		// Language 自动plain null
-		Language *string `json:"language"`
-	} `json:"attrs"`
-
-	// Content 最多一个text节点
-	Content []struct {
-		// Text 代码原文，不翻译，保留换行
-		Text string      `json:"text"`
-		Type interface{} `json:"type"`
-	} `json:"content"`
-	Type interface{} `json:"type"`
-}
-
-// Column 单栏
-type Column struct {
-	// Attrs 列属性
-	Attrs struct {
-		// ColumnId 系统生成的不透明 ID，不含个人信息
-		ColumnId Identifier `json:"columnId"`
-	} `json:"attrs"`
-
-	// Content 任意块但不得含columns后代
-	Content []Block     `json:"content"`
-	Type    interface{} `json:"type"`
-}
-
-// ColumnsBlock Tiptap columns节点
-type ColumnsBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-
-		// WidthRatios 2–4栏比例
-		WidthRatios []float32 `json:"widthRatios"`
-	} `json:"attrs"`
-
-	// Content 2–4栏
-	Content []Column    `json:"content"`
-	Type    interface{} `json:"type"`
-}
-
 // CreateBuildInput 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。
 type CreateBuildInput struct {
 	// Document 不可变发布修订引用；document/revision/contentHash/schema/dataEpoch共同验证
@@ -331,16 +231,6 @@ type CreateQueryEmbeddingInput struct {
 type CreateQueryEmbeddingResult struct {
 	// Embedding 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。
 	Embedding QueryEmbedding `json:"embedding"`
-}
-
-// DividerBlock Tiptap horizontalRule节点
-type DividerBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-	} `json:"attrs"`
-	Type interface{} `json:"type"`
 }
 
 // DocumentChunks 一篇文档按文内顺序的分块
@@ -391,31 +281,6 @@ type DocumentIndexEntry struct {
 // DocumentIndexEntryKind 文档或分区
 type DocumentIndexEntryKind string
 
-// DrawingBlock Tiptap drawing节点
-type DrawingBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-
-		// Caption 有序行内内容
-		Caption []InlineNode `json:"caption"`
-
-		// DarkSVG 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖
-		DarkSVG AssetVersionRef `json:"darkSVG"`
-
-		// LightSVG 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖
-		LightSVG AssetVersionRef `json:"lightSVG"`
-
-		// Scene 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖
-		Scene AssetVersionRef `json:"scene"`
-
-		// WidthPercent 自然宽null
-		WidthPercent *int `json:"widthPercent"`
-	} `json:"attrs"`
-	Type interface{} `json:"type"`
-}
-
 // EmbeddingSpace 供应方、模型版本、维度与预处理版本共同定义空间；不同空间不得比相似度
 type EmbeddingSpace struct {
 	// Dimensions 向量维度正整数
@@ -452,61 +317,8 @@ type GetBuildResult struct {
 // Hash SHA-256 小写十六进制
 type Hash = string
 
-// HeadingBlock Tiptap heading节点
-type HeadingBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// Align 正文格式 2 的段落对齐
-		Align *HeadingBlockAttrsAlign `json:"align,omitempty"`
-
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-
-		// Level 正文仅H2/H3/H4；不折叠
-		Level HeadingBlockAttrsLevel `json:"level"`
-	} `json:"attrs"`
-
-	// Content 有序行内内容
-	Content []InlineNode `json:"content"`
-	Type    interface{}  `json:"type"`
-}
-
-// HeadingBlockAttrsAlign 正文格式 2 的段落对齐
-type HeadingBlockAttrsAlign string
-
-// HeadingBlockAttrsLevel 正文仅H2/H3/H4；不折叠
-type HeadingBlockAttrsLevel int
-
 // Identifier 系统生成的不透明 ID，不含个人信息
 type Identifier = string
-
-// ImageBlock Tiptap image节点
-type ImageBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// Alt auto null
-		Alt *string `json:"alt"`
-
-		// AltSource 来源
-		AltSource ImageBlockAttrsAltSource `json:"altSource"`
-
-		// Asset 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖
-		Asset AssetVersionRef `json:"asset"`
-
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-
-		// Caption 有序行内内容
-		Caption []InlineNode `json:"caption"`
-
-		// WidthPercent 自然宽null
-		WidthPercent *int `json:"widthPercent"`
-	} `json:"attrs"`
-	Type interface{} `json:"type"`
-}
-
-// ImageBlockAttrsAltSource 来源
-type ImageBlockAttrsAltSource string
 
 // IndexBuild 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。
 type IndexBuild struct {
@@ -568,11 +380,6 @@ type IndexConfig struct {
 	Version int `json:"version"`
 }
 
-// InlineNode Tiptap受控行内联合体，未知节点不静默丢弃
-type InlineNode struct {
-	union json.RawMessage
-}
-
 // ListBuildsResult 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。
 type ListBuildsResult struct {
 	// Builds 状态记录
@@ -581,67 +388,6 @@ type ListBuildsResult struct {
 	// NextCursor 下一页
 	NextCursor *string `json:"nextCursor,omitempty"`
 }
-
-// ListItem 列表项；可嵌套列表但受深度限制
-type ListItem struct {
-	// Attrs 列表项属性
-	Attrs struct {
-		// ItemId 系统生成的不透明 ID，不含个人信息
-		ItemId Identifier `json:"itemId"`
-	} `json:"attrs"`
-
-	// Content 列表项有序子块，首项paragraph
-	Content []Block     `json:"content"`
-	Type    interface{} `json:"type"`
-}
-
-// MathBlock Tiptap mathBlock节点
-type MathBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-
-		// Latex LaTeX源码；不翻译；只含公式页加载KaTeX
-		Latex string `json:"latex"`
-	} `json:"attrs"`
-	Type interface{} `json:"type"`
-}
-
-// OrderedListBlock Tiptap orderedList节点
-type OrderedListBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-
-		// Start 编号起始
-		Start int `json:"start"`
-	} `json:"attrs"`
-
-	// Content 有序项
-	Content []ListItem  `json:"content"`
-	Type    interface{} `json:"type"`
-}
-
-// ParagraphBlock Tiptap paragraph节点
-type ParagraphBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// Align 正文格式 2 的段落对齐
-		Align *ParagraphBlockAttrsAlign `json:"align,omitempty"`
-
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-	} `json:"attrs"`
-
-	// Content 有序行内内容
-	Content []InlineNode `json:"content"`
-	Type    interface{}  `json:"type"`
-}
-
-// ParagraphBlockAttrsAlign 正文格式 2 的段落对齐
-type ParagraphBlockAttrsAlign string
 
 // PublishedRevisionRef 不可变发布修订引用；document/revision/contentHash/schema/dataEpoch共同验证
 type PublishedRevisionRef struct {
@@ -701,19 +447,6 @@ type QueryEmbedding struct {
 
 	// VectorHash SHA-256 小写十六进制
 	VectorHash Hash `json:"vectorHash"`
-}
-
-// QuoteBlock Tiptap blockquote节点
-type QuoteBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-	} `json:"attrs"`
-
-	// Content 引用有序子块
-	Content []Block     `json:"content"`
-	Type    interface{} `json:"type"`
 }
 
 // ReadDocumentChunksInput 按文档读取全部分块
@@ -899,304 +632,8 @@ type SearchResult struct {
 	Truncated bool `json:"truncated"`
 }
 
-// TableBlock Tiptap table节点
-type TableBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-	} `json:"attrs"`
-
-	// Content 最多200行、30逻辑列
-	Content []TableRow  `json:"content"`
-	Type    interface{} `json:"type"`
-}
-
-// TableCell 表格单元格，grid覆盖必须无洞无重叠
-type TableCell struct {
-	// Attrs 完整表格cell属性
-	Attrs struct {
-		// BackgroundColor 继承null
-		BackgroundColor *string `json:"backgroundColor"`
-
-		// CellId 系统生成的不透明 ID，不含个人信息
-		CellId Identifier `json:"cellId"`
-
-		// Colspan 列跨度
-		Colspan int `json:"colspan"`
-
-		// Colwidth auto null
-		Colwidth *[]int `json:"colwidth"`
-
-		// Rowspan 行跨度
-		Rowspan int `json:"rowspan"`
-	} `json:"attrs"`
-
-	// Content cell正文有序块
-	Content []Block `json:"content"`
-
-	// Type 标准Tiptap单元格
-	Type TableCellType `json:"type"`
-}
-
-// TableCellType 标准Tiptap单元格
-type TableCellType string
-
-// TableRow 表格行
-type TableRow struct {
-	// Attrs 行属性
-	Attrs struct {
-		// RowId 系统生成的不透明 ID，不含个人信息
-		RowId Identifier `json:"rowId"`
-	} `json:"attrs"`
-
-	// Content 仅起始cell，上一行rowspan可覆盖
-	Content []TableCell `json:"content"`
-	Type    interface{} `json:"type"`
-}
-
-// TaskItem 任务项
-type TaskItem struct {
-	// Attrs 任务项属性
-	Attrs struct {
-		// Checked 勾选
-		Checked bool `json:"checked"`
-
-		// ItemId 系统生成的不透明 ID，不含个人信息
-		ItemId Identifier `json:"itemId"`
-	} `json:"attrs"`
-
-	// Content 首项paragraph及嵌套任务
-	Content []Block     `json:"content"`
-	Type    interface{} `json:"type"`
-}
-
-// TaskListBlock Tiptap taskList节点
-type TaskListBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-	} `json:"attrs"`
-
-	// Content 任务列表
-	Content []TaskItem  `json:"content"`
-	Type    interface{} `json:"type"`
-}
-
 // Timestamp RFC3339 UTC 时间
 type Timestamp = time.Time
-
-// VideoBlock Tiptap video节点
-type VideoBlock struct {
-	// Attrs 完整块属性
-	Attrs struct {
-		// BlockId 系统生成的不透明 ID，不含个人信息
-		BlockId Identifier `json:"blockId"`
-
-		// Description 用户说明或抓取公开简介
-		Description string `json:"description"`
-
-		// Poster 浏览器截帧/自传/平台本地封面，暂无null
-		Poster *AssetVersionRef `json:"poster"`
-
-		// Source 统一视频组件来源
-		Source VideoBlock_Attrs_Source `json:"source"`
-
-		// Title 用户填写或公开信息标题
-		Title string `json:"title"`
-
-		// WidthPercent 自然宽null
-		WidthPercent *int `json:"widthPercent"`
-	} `json:"attrs"`
-	Type interface{} `json:"type"`
-}
-
-// VideoBlock_Attrs_Source 统一视频组件来源
-type VideoBlock_Attrs_Source struct {
-	union json.RawMessage
-}
-
-// CommonSchemaAssetVersionRef 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖
-type CommonSchemaAssetVersionRef struct {
-	// AssetId 系统生成的不透明 ID，不含个人信息
-	AssetId Identifier `json:"assetId"`
-
-	// ByteSize 字节数
-	ByteSize int `json:"byteSize"`
-
-	// MediaType 嗅探确认MIME
-	MediaType string `json:"mediaType"`
-
-	// Sha256 SHA-256 小写十六进制
-	Sha256 Hash `json:"sha256"`
-
-	// Version 对象单调修订号
-	Version Revision `json:"version"`
-}
-
-// AsParagraphBlock returns the union data inside the Block as a ParagraphBlock
-func (t Block) AsParagraphBlock() (ParagraphBlock, error) {
-	var body ParagraphBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsHeadingBlock returns the union data inside the Block as a HeadingBlock
-func (t Block) AsHeadingBlock() (HeadingBlock, error) {
-	var body HeadingBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsQuoteBlock returns the union data inside the Block as a QuoteBlock
-func (t Block) AsQuoteBlock() (QuoteBlock, error) {
-	var body QuoteBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsDividerBlock returns the union data inside the Block as a DividerBlock
-func (t Block) AsDividerBlock() (DividerBlock, error) {
-	var body DividerBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsBulletListBlock returns the union data inside the Block as a BulletListBlock
-func (t Block) AsBulletListBlock() (BulletListBlock, error) {
-	var body BulletListBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsOrderedListBlock returns the union data inside the Block as a OrderedListBlock
-func (t Block) AsOrderedListBlock() (OrderedListBlock, error) {
-	var body OrderedListBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsTaskListBlock returns the union data inside the Block as a TaskListBlock
-func (t Block) AsTaskListBlock() (TaskListBlock, error) {
-	var body TaskListBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsTableBlock returns the union data inside the Block as a TableBlock
-func (t Block) AsTableBlock() (TableBlock, error) {
-	var body TableBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsCodeBlock returns the union data inside the Block as a CodeBlock
-func (t Block) AsCodeBlock() (CodeBlock, error) {
-	var body CodeBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsMathBlock returns the union data inside the Block as a MathBlock
-func (t Block) AsMathBlock() (MathBlock, error) {
-	var body MathBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsCalloutBlock returns the union data inside the Block as a CalloutBlock
-func (t Block) AsCalloutBlock() (CalloutBlock, error) {
-	var body CalloutBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsImageBlock returns the union data inside the Block as a ImageBlock
-func (t Block) AsImageBlock() (ImageBlock, error) {
-	var body ImageBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsAttachmentBlock returns the union data inside the Block as a AttachmentBlock
-func (t Block) AsAttachmentBlock() (AttachmentBlock, error) {
-	var body AttachmentBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsDrawingBlock returns the union data inside the Block as a DrawingBlock
-func (t Block) AsDrawingBlock() (DrawingBlock, error) {
-	var body DrawingBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsVideoBlock returns the union data inside the Block as a VideoBlock
-func (t Block) AsVideoBlock() (VideoBlock, error) {
-	var body VideoBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// AsColumnsBlock returns the union data inside the Block as a ColumnsBlock
-func (t Block) AsColumnsBlock() (ColumnsBlock, error) {
-	var body ColumnsBlock
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-func (t Block) Discriminator() (string, error) {
-	var discriminator struct {
-		Discriminator string `json:"type"`
-	}
-	err := json.Unmarshal(t.union, &discriminator)
-	return discriminator.Discriminator, err
-}
-
-func (t Block) ValueByDiscriminator() (interface{}, error) {
-	discriminator, err := t.Discriminator()
-	if err != nil {
-		return nil, err
-	}
-	switch discriminator {
-	case "attachment":
-		return t.AsAttachmentBlock()
-	case "blockquote":
-		return t.AsQuoteBlock()
-	case "bulletList":
-		return t.AsBulletListBlock()
-	case "callout":
-		return t.AsCalloutBlock()
-	case "codeBlock":
-		return t.AsCodeBlock()
-	case "columns":
-		return t.AsColumnsBlock()
-	case "drawing":
-		return t.AsDrawingBlock()
-	case "heading":
-		return t.AsHeadingBlock()
-	case "horizontalRule":
-		return t.AsDividerBlock()
-	case "image":
-		return t.AsImageBlock()
-	case "mathBlock":
-		return t.AsMathBlock()
-	case "orderedList":
-		return t.AsOrderedListBlock()
-	case "paragraph":
-		return t.AsParagraphBlock()
-	case "table":
-		return t.AsTableBlock()
-	case "taskList":
-		return t.AsTaskListBlock()
-	case "video":
-		return t.AsVideoBlock()
-	default:
-		return nil, errors.New("unknown discriminator value: " + discriminator)
-	}
-}
 
 func (t Block) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
@@ -1204,26 +641,6 @@ func (t Block) MarshalJSON() ([]byte, error) {
 }
 
 func (t *Block) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-func (t InlineNode) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *InlineNode) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-func (t VideoBlock_Attrs_Source) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *VideoBlock_Attrs_Source) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

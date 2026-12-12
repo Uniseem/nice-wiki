@@ -34,9 +34,6 @@ const (
 	False ResolvePublishedLinkResult1Visible = false
 )
 
-// AssetVersionRef 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖
-type AssetVersionRef = CommonSchemaAssetVersionRef
-
 // Hash SHA-256 小写十六进制
 type Hash = string
 
@@ -170,24 +167,6 @@ type ServiceReadiness struct {
 
 	// SafePoint 恢复/备份协调实际安全点，不能仅等任务调度暂停
 	SafePoint bool `json:"safePoint"`
-}
-
-// CommonSchemaAssetVersionRef 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖
-type CommonSchemaAssetVersionRef struct {
-	// AssetId 系统生成的不透明 ID，不含个人信息
-	AssetId Identifier `json:"assetId"`
-
-	// ByteSize 字节数
-	ByteSize int `json:"byteSize"`
-
-	// MediaType 嗅探确认MIME
-	MediaType string `json:"mediaType"`
-
-	// Sha256 SHA-256 小写十六进制
-	Sha256 Hash `json:"sha256"`
-
-	// Version 对象单调修订号
-	Version Revision `json:"version"`
 }
 
 // TypesLanguageTag 规范 BCP47 语言 tag；大小写按语言/脚本/区域规范，不代表需要模型验证

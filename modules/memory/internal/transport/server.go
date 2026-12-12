@@ -155,25 +155,6 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 	}, nil
 }
 
-func (a *Application) registerHealthRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		status, err := Health(r.Context(), a)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		apivalidate.WriteJSON(w, http.StatusOK, status)
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		readiness, err := Ready(r.Context(), a)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		apivalidate.WriteJSON(w, http.StatusOK, readiness)
-	})
-}
-
 func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
 func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
 

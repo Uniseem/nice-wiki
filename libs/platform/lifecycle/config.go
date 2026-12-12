@@ -407,3 +407,33 @@ func splitListen(listen string) (int, error) {
 	}
 	return port, nil
 }
+
+// EnsureDataLayout 建立业务、控制和恢复目录，不打开服务私有存储。
+func EnsureDataLayout(dataRoot string) error {
+	if !filepath.IsAbs(dataRoot) {
+		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
+	}
+	for _, name := range [...]string{"active", "control", "restore"} {
+		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
+			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
+		}
+	}
+	return nil
+}
+
+// EnsurePrivateDataLayout 在建目录前后分别核对私有路径。
+func EnsurePrivateDataLayout(dataRoot string) error {
+	for _, name := range []string{"active", "control", "restore"} {
+		path := filepath.Join(dataRoot, name)
+		if err := ValidatePrivatePath(path, "directory", true); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
+		}
+		if err := ValidatePrivatePath(path, "directory", false); err != nil {
+			return err
+		}
+	}
+	return nil
+}

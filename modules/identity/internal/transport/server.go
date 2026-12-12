@@ -177,22 +177,8 @@ func (a *Application) operationHandlers() map[string]http.Handler {
 		"exportSnapshot":  jsonOperation(a, identity.ExportSnapshot),
 		"stageSnapshot":   jsonOperation(a, identity.StageSnapshot),
 		"discardSnapshot": jsonOperation(a, identity.DiscardSnapshot),
-		"health": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			result, err := Health(r.Context(), a)
-			if err != nil {
-				writeProblem(w, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"ready": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			result, err := Ready(r.Context(), a)
-			if err != nil {
-				writeProblem(w, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
+		"health":          apivalidate.Probe(a, Health),
+		"ready":           apivalidate.Probe(a, Ready),
 	}
 	handlers["listAccounts"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := a.identityContext(r.Context())
@@ -285,26 +271,6 @@ func (a *Application) Drain(ctx context.Context) error    { return Drain(ctx, a)
 func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
 
 var _ platform.BackgroundApplication = (*Application)(nil)
-
-// registerHealthRoutes 匿名可访问；不暴露路径、端点或secret。
-func (a *Application) registerHealthRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		status, err := Health(r.Context(), a)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		apivalidate.WriteJSON(w, http.StatusOK, status)
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		readiness, err := Ready(r.Context(), a)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		apivalidate.WriteJSON(w, http.StatusOK, readiness)
-	})
-}
 
 // Serve 运行独立HTTP服务；ctx 取消触发的停止由进程模板调用 Shutdown
 // 完成，Serve 只在监听结束后返回。

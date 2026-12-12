@@ -5,7 +5,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -37,7 +36,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	catalog.AllowLoopbackHTTP = config.AllowLocalHTTP
-	if err := ensureDataLayout(config.DataRoot); err != nil {
+	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
 		return nil, err
 	}
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
@@ -45,7 +44,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 
-	runtimeAuthority, err := newRuntimeClient(config, key)
+	runtimeAuthority, err := lifecycle.NewSiteConfigClient(config, key)
 	if err != nil {
 		return nil, err
 	}
@@ -83,13 +82,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err := taskGroup.SetAdmission(lifecycle.SimpleAdmission(runtimeAuthority.ReadRuntimeState, runtimeView.DataEpoch)); err != nil {
 		return nil, err
 	}
-	validators := make(map[string]func(json.RawMessage) error)
-	for _, name := range []string{"MediaReadAssetResult", "LanguageSuggestionApprovalResult", "SiteInitializationStatusResult", "GatewaySiteConfigResult"} {
-		validator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), name)
-		if err != nil {
-			return nil, err
-		}
-		validators[name] = validator
+	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+		"MediaReadAssetResult", "LanguageSuggestionApprovalResult", "SiteInitializationStatusResult", "GatewaySiteConfigResult",
+	)
+	if err != nil {
+		return nil, err
 	}
 	siteClient := gen.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	siteID, err := ReadGatewaySiteID(ctx, siteClient, runtimeView.DataEpoch, validators["GatewaySiteConfigResult"])
@@ -240,14 +237,6 @@ func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient,
 	if err != nil {
 		return nil, err
 	}
-	return newRuntimeClient(config, key)
-}
-
-func newRuntimeClient(config platform.ServiceConfig, key platform.SigningKey) (platform.SiteConfigClient, error) {
-	baseURL := config.Dependencies["site-config"]
-	if baseURL == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "缺少site-config依赖地址")
-	}
 	return lifecycle.NewSiteConfigClient(config, key)
 }
 
@@ -264,15 +253,6 @@ func validateConfig(config platform.ServiceConfig) error {
 	for _, dependency := range []string{"identity", "site-config", "media", "jobs"} {
 		if config.Dependencies == nil || config.Dependencies[dependency] == "" {
 			return platform.NewError(platform.CodeDependencyUnavailable, true, "缺少本域启动依赖地址")
-		}
-	}
-	return nil
-}
-
-func ensureDataLayout(dataRoot string) error {
-	for _, name := range []string{"active", "control", "restore"} {
-		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
 		}
 	}
 	return nil

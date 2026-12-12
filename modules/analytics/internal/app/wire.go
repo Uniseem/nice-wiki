@@ -11,8 +11,6 @@ import (
 	"nice-wiki/libs/platform/worker"
 	analytics "nice-wiki/modules/analytics/internal"
 	"nice-wiki/modules/analytics/internal/gen"
-	"os"
-	"path/filepath"
 	"time"
 
 	"nice-wiki/libs/platform"
@@ -32,7 +30,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
 	}
-	if err := ensureDataLayout(config.DataRoot); err != nil {
+	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
 		return nil, err
 	}
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
@@ -40,7 +38,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 
-	runtimeAuthority, err := newRuntimeClient(config, key)
+	runtimeAuthority, err := lifecycle.NewSiteConfigClient(config, key)
 	if err != nil {
 		return nil, err
 	}
@@ -170,29 +168,7 @@ func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient,
 	if err != nil {
 		return nil, err
 	}
-	return newRuntimeClient(config, key)
-}
-
-// newRuntimeClient 只通过 site-config 的版本化HTTP接口读取运行权威。
-func newRuntimeClient(config platform.ServiceConfig, key platform.SigningKey) (platform.SiteConfigClient, error) {
-	baseURL := config.Dependencies["site-config"]
-	if baseURL == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "缺少site-config依赖地址")
-	}
 	return lifecycle.NewSiteConfigClient(config, key)
-}
-
-// ensureDataLayout 建立 active/control/restore 三区；control区不随业务恢复替换。
-func ensureDataLayout(dataRoot string) error {
-	if !filepath.IsAbs(dataRoot) {
-		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
-	}
-	for _, name := range [...]string{"active", "control", "restore"} {
-		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
-		}
-	}
-	return nil
 }
 
 // readSiteIdentity只消费生产方严格完整响应中的真实siteId，不自行生成站点身份。

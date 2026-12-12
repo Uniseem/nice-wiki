@@ -61,8 +61,7 @@ func NewApplication(config platform.ServiceConfig, runtime platform.SiteConfigCl
 		restoreControlReady: restoreControlReady,
 		businessReady:       businessReady,
 	}
-	mux := http.NewServeMux()
-	application.registerStatusRoutes(mux)
+	mux := apivalidate.StatusMux(application, Health, Ready)
 	application.router = apivalidate.NewPathRouter(mux)
 	application.httpServer = &http.Server{
 		Addr:              config.Listen,
@@ -197,25 +196,6 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 		JournalRecovered:      app.journalRecovered,
 		SafePoint:             true,
 	}, nil
-}
-
-func (a *Application) registerStatusRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		status, err := Health(r.Context(), a)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		apivalidate.WriteJSON(w, http.StatusOK, status)
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		readiness, err := Ready(r.Context(), a)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		apivalidate.WriteJSON(w, http.StatusOK, readiness)
-	})
 }
 
 func writeProblem(w http.ResponseWriter, err error) {

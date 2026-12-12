@@ -14,7 +14,6 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/privatehttp"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
@@ -89,22 +88,8 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 // ControlHandlers 提供完整 OpenAPI 工厂所需的 health/ready 映射。
 func (a *Application) ControlHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"health": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			status, err := Health(r.Context(), a)
-			if err != nil {
-				writeProblem(w, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, status)
-		}),
-		"ready": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			readiness, err := Ready(r.Context(), a)
-			if err != nil {
-				writeProblem(w, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, readiness)
-		}),
+		"health": apivalidate.Probe(a, Health),
+		"ready":  apivalidate.Probe(a, Ready),
 	}
 }
 
@@ -273,8 +258,4 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 		RuntimeRevision:       gen.Revision(evidence.Runtime.Revision),
 		SafePoint:             evidence.SafePoint,
 	}, nil
-}
-
-func writeProblem(w http.ResponseWriter, err error) {
-	_ = problem.WriteProblem(w, problem.FromError(err, platform.NewIdentifier()))
 }

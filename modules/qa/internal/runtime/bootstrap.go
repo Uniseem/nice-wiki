@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -71,16 +70,25 @@ type runtimeKey struct{}
 
 // NewRuntime 固定所有使用的生产方响应校验器；未知响应不当作成功。
 func NewRuntime(runtime Runtime) (Runtime, error) {
-	runtime.Validators = make(map[string]func(json.RawMessage) error)
-	for _, name := range []string{"KnowledgeReadDocumentChunksResult", "LocalizationReadTranslationResult", "QaEquivalenceDecision", "QaCacheReuseDecision", "ContentPublicationChanged", "ContentPublicationWithdrawn", "KnowledgeIndexRetired", "MemoryContextChanged", "JobsRequestCancelResult", "GuardQueueSessionAdmissionResult", "QaDebugTurn", "QaCompaction", "QaQuestionPlan", "QaPlannerDecision", "GuardReportQuestionSignalsResult", "PublicResolvePublishedLinkResult", "QaPolicy", "QaCacheEntry", "QaTurn", "QaCitations", "GuardValidatePermitResult", "GuardConsumeAdmissionResult", "GuardReleasePermitResult", "GuardRenewPermitResult", "SiteConfigReadSiteConfigResult", "ContentValidatePublicationsResult", "ContentReadPublishedRevisionResult", "ContentReadPublicTreeResult", "KnowledgeCreateQueryEmbeddingResult", "KnowledgeSearchResult", "KnowledgeReadSectionsResult", "KnowledgeReadDocumentIndexResult", "KnowledgeReadSiteOverviewResult", "MemoryResolveContextResult", "ModelTaskAvailabilityResult", "CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult", "LookupInvocationResult", "LocalizationCachedAnswerTranslationResult"} {
-		validator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), name)
-		if err != nil {
-			return Runtime{}, err
-		}
-		runtime.Validators[name] = validator
+	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+		"KnowledgeReadDocumentChunksResult", "LocalizationReadTranslationResult", "QaEquivalenceDecision", "QaCacheReuseDecision",
+		"ContentPublicationChanged", "ContentPublicationWithdrawn", "KnowledgeIndexRetired", "MemoryContextChanged",
+		"JobsRequestCancelResult", "GuardQueueSessionAdmissionResult", "QaDebugTurn", "QaCompaction",
+		"QaQuestionPlan", "QaPlannerDecision", "GuardReportQuestionSignalsResult", "PublicResolvePublishedLinkResult",
+		"QaPolicy", "QaCacheEntry", "QaTurn", "QaCitations",
+		"GuardValidatePermitResult", "GuardConsumeAdmissionResult", "GuardReleasePermitResult", "GuardRenewPermitResult",
+		"SiteConfigReadSiteConfigResult", "ContentValidatePublicationsResult", "ContentReadPublishedRevisionResult", "ContentReadPublicTreeResult",
+		"KnowledgeCreateQueryEmbeddingResult", "KnowledgeSearchResult", "KnowledgeReadSectionsResult", "KnowledgeReadDocumentIndexResult",
+		"KnowledgeReadSiteOverviewResult", "MemoryResolveContextResult", "ModelTaskAvailabilityResult", "CreateInvocationResult",
+		"CancelInvocationResult", "StreamEvent", "GetInvocationResult", "LookupInvocationResult",
+		"LocalizationCachedAnswerTranslationResult",
+	)
+	if err != nil {
+		return Runtime{}, err
 	}
+	runtime.Validators = validators
 	if runtime.Models != nil {
-		gateway, err := modelclient.NewGatewayClient(runtime.Models, modelclient.GatewayResponseValidators{"CreateInvocationResult": runtime.Validators["CreateInvocationResult"], "CancelInvocationResult": runtime.Validators["CancelInvocationResult"], "StreamEvent": runtime.Validators["StreamEvent"], "GetInvocationResult": runtime.Validators["GetInvocationResult"], "LookupInvocationResult": runtime.Validators["LookupInvocationResult"]})
+		gateway, err := modelclient.NewGatewayClient(runtime.Models, validators)
 		if err != nil {
 			return Runtime{}, err
 		}
@@ -525,182 +533,6 @@ func resolveDocumentLink(ctx context.Context, op OperationContext, document gen.
 	return resolvedLink{*resolved.Href, resolved.Title}, nil
 }
 
-// EnglishBlocks 读一篇已发布文档当前的英文译文，按块 ID 返回还原后的纯文本（含子块文本）；给决策模型筛选材料用。
-// 还没译好、用原文顶替的块不返回。
-func EnglishBlocks(ctx context.Context, op OperationContext, document gen.PublishedRevisionRef) (map[string]string, error) {
-	runtime, err := FromContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if runtime.Localization == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "译文权威未装配")
-	}
-	raw, err := runtime.Localization.ReadTranslation(ServiceReadContext(ctx, op), map[string]any{"document": document, "targetLanguage": "en"})
-	if err != nil {
-		return nil, err
-	}
-	var result struct {
-		Units []struct {
-			UnitID        string `json:"unitId"`
-			ParentBlockID string `json:"parentBlockId"`
-			Status        string `json:"status"`
-		} `json:"units"`
-		Body textNode `json:"body"`
-	}
-	if err := DecodeResponse(runtime, "LocalizationReadTranslationResult", raw, &result); err != nil {
-		return nil, err
-	}
-	fallback := map[string]bool{}
-	for _, unit := range result.Units {
-		if unit.Status == "fallback" {
-			fallback[unit.UnitID] = true
-			if unit.ParentBlockID != "" {
-				fallback[unit.ParentBlockID] = true
-			}
-		}
-	}
-	blocks := map[string]string{}
-	result.Body.collect(blocks)
-	for id := range fallback {
-		delete(blocks, id)
-	}
-	return blocks, nil
-}
-
-// textNode 是正文树节点里取纯文本需要的部分。
-type textNode struct {
-	Type  string `json:"type"`
-	Attrs struct {
-		BlockID string `json:"blockId"`
-	} `json:"attrs"`
-	Text    string     `json:"text"`
-	Content []textNode `json:"content"`
-}
-
-// collect 返回节点的纯文本（行内文本直接相连，子块之间换行），并把每个带块 ID 的节点的文本记进 blocks。
-func (n textNode) collect(blocks map[string]string) string {
-	var text strings.Builder
-	text.WriteString(n.Text)
-	for _, child := range n.Content {
-		part := child.collect(blocks)
-		if child.Type != "text" && text.Len() > 0 && part != "" {
-			text.WriteString("\n")
-		}
-		text.WriteString(part)
-	}
-	if n.Attrs.BlockID != "" {
-		blocks[n.Attrs.BlockID] = text.String()
-	}
-	return text.String()
-}
-
-// DocumentIndexEntry 是文档索引视图的一个选项：一篇文档或一个折叠后的分区。
-type DocumentIndexEntry struct {
-	Kind        string   `json:"kind"`
-	DocumentID  string   `json:"documentId"`
-	DocumentIDs []string `json:"documentIds"`
-	Title       string   `json:"title"`
-	Path        string   `json:"path"`
-	Text        string   `json:"text"`
-	Level       int      `json:"level"`
-}
-
-// ReadDocumentIndex 从知识索引读路由视图（按预算压缩过的文档卡片）；root 非空时只看该分区。
-// 重要度取近期问答引用各文档的次数，常被引用的文档保留更多细节。
-func ReadDocumentIndex(ctx context.Context, op OperationContext, root string) ([]DocumentIndexEntry, error) {
-	runtime, err := FromContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if runtime.Knowledge == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "知识索引权威未装配")
-	}
-	importance, err := citedDocuments(ctx, op)
-	if err != nil {
-		return nil, err
-	}
-	type weight struct {
-		DocumentID string `json:"documentId"`
-		Weight     int    `json:"weight"`
-	}
-	weights := make([]weight, 0, len(importance))
-	for id, count := range importance {
-		weights = append(weights, weight{id, count})
-	}
-	request := map[string]any{"budgetTokens": 12000, "maxOptions": 120, "importance": weights}
-	if root != "" {
-		request["rootDocumentId"] = root
-	}
-	raw, err := runtime.Knowledge.ReadDocumentIndex(ServiceReadContext(ctx, op), request)
-	if err != nil {
-		return nil, err
-	}
-	var result struct {
-		Entries []DocumentIndexEntry `json:"entries"`
-	}
-	if err := DecodeResponse(runtime, "KnowledgeReadDocumentIndexResult", raw, &result); err != nil {
-		return nil, err
-	}
-	return result.Entries, nil
-}
-
-// ReadSiteOverview 读知识服务每天由层级摘要合成的全站概括；还没生成时为空字符串。
-func ReadSiteOverview(ctx context.Context, op OperationContext) (SiteOverview, error) {
-	runtime, err := FromContext(ctx)
-	if err != nil {
-		return SiteOverview{}, err
-	}
-	if runtime.Knowledge == nil {
-		return SiteOverview{}, platform.NewError(platform.CodeDependencyUnavailable, false, "知识索引权威未装配")
-	}
-	raw, err := runtime.Knowledge.ReadSiteOverview(ServiceReadContext(ctx, op), map[string]any{})
-	if err != nil {
-		return SiteOverview{}, err
-	}
-	var result struct {
-		Overview        string `json:"overview"`
-		EnglishOverview string `json:"englishOverview"`
-	}
-	if err := DecodeResponse(runtime, "KnowledgeReadSiteOverviewResult", raw, &result); err != nil {
-		return SiteOverview{}, err
-	}
-	return SiteOverview{Text: result.Overview, English: result.EnglishOverview}, nil
-}
-
-// SiteOverview 是全站概括（基准语言及兼容的英文版）。
-type SiteOverview struct {
-	Text    string
-	English string
-}
-
-// citedDocuments 数近 500 轮已完成问答里各文档被引用的次数。
-func citedDocuments(ctx context.Context, op OperationContext) (map[string]int, error) {
-	tx, err := BeginRead(ctx, op)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT citations_json FROM turns WHERE site_id=? AND data_epoch=? AND state='completed' ORDER BY created_ns DESC LIMIT 500`, op.Actor.SiteID, op.DataEpoch)
-	if err != nil {
-		return nil, StorageError(err)
-	}
-	defer rows.Close()
-	counts := map[string]int{}
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return nil, StorageError(err)
-		}
-		var citations []gen.Citation
-		if json.Unmarshal(raw, &citations) == nil {
-			for _, citation := range citations {
-				counts[string(citation.Document.DocumentId)]++
-			}
-		}
-	}
-	return counts, StorageError(rows.Err())
-}
-
 // MemoryContext 是单一task/语言已渲染注入文本；字节数不包含JSON元数据。
 type MemoryContext struct {
 	TaskID          string `json:"taskId"`
@@ -709,31 +541,6 @@ type MemoryContext struct {
 	VersionHash     string `json:"versionHash"`
 	MappingRevision int    `json:"mappingRevision"`
 	ByteSize        int    `json:"byteSize"`
-}
-
-func ResolveTaskMemory(ctx context.Context, op OperationContext, task, language string) (MemoryContext, error) {
-	runtime, err := FromContext(ctx)
-	if err != nil {
-		return MemoryContext{}, err
-	}
-	if runtime.Memory == nil {
-		return MemoryContext{}, platform.NewError(platform.CodeDependencyUnavailable, false, "任务记忆权威尚未装配")
-	}
-	raw, err := runtime.Memory.ResolveContext(ServiceReadContext(ctx, op), struct {
-		TaskID   string `json:"taskId"`
-		Language string `json:"language"`
-	}{task, language})
-	if err != nil {
-		return MemoryContext{}, err
-	}
-	var result MemoryContext
-	if err := DecodeResponse(runtime, "MemoryResolveContextResult", raw, &result); err != nil {
-		return MemoryContext{}, err
-	}
-	if result.TaskID != task || result.Language != language || result.ByteSize != len(result.Text) || result.ByteSize > 5120 {
-		return MemoryContext{}, platform.NewError(platform.CodeIntegrityError, false, "任务记忆身份或UTF8预算不一致")
-	}
-	return result, nil
 }
 
 // QueryEmbedding 只保存knowledge返回的完整空间和原MG调用引用。

@@ -4,9 +4,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,7 +11,6 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/serviceauth"
 	mediaDomain "nice-wiki/modules/media/internal"
 	"nice-wiki/modules/media/internal/gen"
 	"nice-wiki/modules/media/internal/transport"
@@ -37,21 +33,17 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
 	}
-	if err := ensureDataLayout(config.DataRoot); err != nil {
+	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
 		return nil, err
 	}
-	anchors, err := loadTrustAnchors(config.TrustAnchorRef)
-	if err != nil {
-		return nil, err
-	}
-	key, err := loadSigningKey(config.SigningKeyRef)
+	anchors, key, err := lifecycle.LoadServiceReferences(config)
 	if err != nil {
 		return nil, err
 	}
 	if err := validateDependencyEndpoints(config); err != nil {
 		return nil, err
 	}
-	runtimeClient, err := newRuntimeClient(config, key)
+	runtimeClient, err := lifecycle.NewSiteConfigClient(config, key)
 	if err != nil {
 		return nil, err
 	}
@@ -138,17 +130,9 @@ func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient,
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
 	}
-	key, err := loadSigningKey(config.SigningKeyRef)
+	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
 	if err != nil {
 		return nil, err
-	}
-	return newRuntimeClient(config, key)
-}
-
-func newRuntimeClient(config platform.ServiceConfig, key platform.SigningKey) (platform.SiteConfigClient, error) {
-	baseURL := strings.TrimSpace(config.Dependencies["site-config"])
-	if baseURL == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "缺少site-config依赖地址")
 	}
 	return lifecycle.NewSiteConfigClient(config, key)
 }
@@ -160,48 +144,4 @@ func validateDependencyEndpoints(config platform.ServiceConfig) error {
 		}
 	}
 	return nil
-}
-
-// ensureDataLayout 建立 active/control/restore 三区；control 区不随业务
-// 恢复替换，restore 区供平台换目录协议使用。
-func ensureDataLayout(dataRoot string) error {
-	if !filepath.IsAbs(dataRoot) {
-		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
-	}
-	for _, name := range [...]string{"active", "control", "restore"} {
-		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
-		}
-	}
-	return nil
-}
-
-// loadTrustAnchors 读取服务公钥表；引用不可读或内容不完整时阻止启动。
-func loadTrustAnchors(ref string) (platform.TrustAnchors, error) {
-	raw, err := os.ReadFile(ref)
-	if err != nil {
-		return platform.TrustAnchors{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不可读")
-	}
-	var anchors platform.TrustAnchors
-	if err := json.Unmarshal(raw, &anchors); err != nil || len(anchors.Services) == 0 {
-		return platform.TrustAnchors{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不合法")
-	}
-	return anchors, nil
-}
-
-// loadSigningKey 只读取签名密钥引用并验证私钥可解析，私钥内容不进入
-// 日志或配置结构的序列化结果。
-func loadSigningKey(ref string) (platform.SigningKey, error) {
-	raw, err := os.ReadFile(ref)
-	if err != nil {
-		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可读")
-	}
-	var key platform.SigningKey
-	if err := json.Unmarshal(raw, &key); err != nil || key.KeyID == "" || !filepath.IsAbs(key.PrivateKeyRef) {
-		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不合法")
-	}
-	if _, err := serviceauth.LoadSigningKey(key); err != nil {
-		return platform.SigningKey{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名私钥不可用")
-	}
-	return key, nil
 }

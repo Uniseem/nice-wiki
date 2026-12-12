@@ -144,13 +144,6 @@ type AssetKind string
 // AssetState 状态
 type AssetState string
 
-// AssetGroup defines model for AssetGroup.
-type AssetGroup struct {
-	AssetCount int    `json:"assetCount"`
-	GroupId    string `json:"groupId"`
-	Name       string `json:"name"`
-}
-
 // AssetReference 引用源版本单调，当前与历史区分
 type AssetReference struct {
 	// Asset 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖
