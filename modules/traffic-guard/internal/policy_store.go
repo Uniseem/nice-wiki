@@ -18,6 +18,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceauth"
 	"nice-wiki/libs/platform/try"
@@ -127,23 +128,18 @@ func (s *PolicyStore) RunMigrations() (caught error) {
 	for version, name := range applied {
 		try.RejectIf(version < 1 || version > int64(len(all)) || all[version-1].Name != name, platform.CodeIntegrityError, false, "本域已应用迁移超出迁移集")
 	}
-	for _, migration := range all {
-		if _, ok := applied[migration.Version]; ok {
+	for _, step := range all {
+		if _, ok := applied[step.Version]; ok {
 			continue
 		}
 		tx, err := s.db.Begin()
 		try.RejectIf(err != nil, platform.CodeInternal, false, "开始本域迁移事务失败")
-		if _, err := tx.Exec(migration.SQL); err != nil {
+		if err := migration.Install(context.Background(), tx, step, "本域"); err != nil {
 			_ = tx.Rollback()
-			return platform.NewError(platform.CodeIntegrityError, false, "执行本域迁移失败")
-		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			migration.Version, migration.Name, platform.Now()); err != nil {
-			_ = tx.Rollback()
-			return platform.NewError(platform.CodeInternal, false, "登记本域迁移失败")
+			return err
 		}
 		try.RejectIf(tx.Commit() != nil, platform.CodeInternal, false, "提交本域迁移失败")
-		s.AppliedMigrations = migration.Version
+		s.AppliedMigrations = step.Version
 	}
 	if s.AppliedMigrations == 0 {
 		s.AppliedMigrations = int64(len(all))

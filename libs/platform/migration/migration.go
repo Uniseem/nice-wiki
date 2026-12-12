@@ -1,4 +1,4 @@
-// Package migration 校验各服务自行内嵌的 SQL 迁移，不访问业务库。
+// Package migration 校验并在调用服务指定的数据库中执行本域内嵌 SQL 迁移。
 package migration
 
 import (
@@ -22,6 +22,15 @@ type Migration struct {
 // Load 按编号升序返回目录内全部迁移，并校验编号从1起连续且不重复；
 // 无法解析的文件名视为打包错误。
 func Load(files fs.FS, dir string) ([]Migration, error) {
+	return load(files, dir, false)
+}
+
+// LoadFour 保留只允许四位编号的存储格式。
+func LoadFour(files fs.FS) ([]Migration, error) {
+	return load(files, ".", true)
+}
+
+func load(files fs.FS, dir string, fourDigits bool) ([]Migration, error) {
 	entries, err := fs.ReadDir(files, dir)
 	if err != nil {
 		return nil, fmt.Errorf("读取迁移目录失败: %w", err)
@@ -32,7 +41,7 @@ func Load(files fs.FS, dir string) ([]Migration, error) {
 			continue
 		}
 		match := namePattern.FindStringSubmatch(entry.Name())
-		if match == nil {
+		if match == nil || fourDigits && len(match[1]) != 4 {
 			return nil, fmt.Errorf("迁移文件名不合法: %s", entry.Name())
 		}
 		version, err := strconv.ParseInt(match[1], 10, 64)

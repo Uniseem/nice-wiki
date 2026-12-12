@@ -17,6 +17,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
@@ -243,64 +244,13 @@ func (s *Store) registerLeaseRecovery(ctx context.Context) error {
 
 // runMigrations 按编号执行 migrations/ 内嵌的只追加迁移；首个迁移自建
 // schema_migrations，已应用版本超出迁移集或名称不符时拒绝启动。
-func (s *Store) runMigrations(ctx context.Context) error {
-	if err := checkContext(ctx); err != nil {
-		return err
-	}
+func (s *Store) runMigrations(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
+	try.Check(checkContext(ctx))
 	all, err := localizationmigrations.All()
-	if err != nil {
-		return (platform.NewError(platform.CodeIntegrityError, false, "本域迁移集不合法"))
-	}
-	applied := map[int64]string{}
-	rows, err := s.db.QueryContext(ctx, `SELECT version, name FROM schema_migrations`)
-	if err != nil {
-		if !strings.Contains(err.Error(), "no such table") {
-			return (platform.NewError(platform.CodeIntegrityError, false, "读取本域迁移记录失败"))
-		}
-	} else {
-		for rows.Next() {
-			var version int64
-			var name string
-			if err := rows.Scan(&version, &name); err != nil {
-				_ = rows.Close()
-				return (platform.NewError(platform.CodeIntegrityError, false, "本域迁移记录损坏"))
-			}
-			applied[version] = name
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return (platform.NewError(platform.CodeIntegrityError, false, "读取本域迁移记录失败"))
-		}
-		_ = rows.Close()
-	}
-	for version, name := range applied {
-		if version < 1 || version > int64(len(all)) || all[version-1].Name != name {
-			return (platform.NewError(platform.CodeIntegrityError, false, "本域迁移版本未知"))
-		}
-	}
-	for _, migration := range all {
-		if _, ok := applied[migration.Version]; ok {
-			continue
-		}
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return (platform.NewError(platform.CodeInternal, true, "开始本域迁移事务失败"))
-		}
-		if err := platform.Exec(ctx, tx, migration.SQL); err != nil {
-			_ = tx.Rollback()
-			return (platform.NewError(platform.CodeIntegrityError, false, "执行本域迁移失败"))
-		}
-		if err := platform.Exec(ctx, tx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			migration.Version, migration.Name, string(platform.Now())); err != nil {
-			_ = tx.Rollback()
-			return (platform.NewError(platform.CodeInternal, false, "登记本域迁移失败"))
-		}
-		if err := tx.Commit(); err != nil {
-			return (platform.NewError(platform.CodeInternal, false, "提交本域迁移失败"))
-		}
-	}
-	s.appliedMigrations = int64(len(all))
-	return nil
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域迁移集不合法")
+	pending := try.Value(migration.Pending(ctx, s.db, "本域", all))
+	return migration.Apply(ctx, s.db, pending, "本域")
 }
 
 func validateSchema(ctx context.Context, db *sql.DB) (caught error) {

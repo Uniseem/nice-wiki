@@ -21,6 +21,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
@@ -212,45 +213,16 @@ func (s *localBlobStore) Close() error {
 // schema_migrations，已应用版本超出迁移集或名称不符时拒绝启动。
 func (s *localBlobStore) runMigrations() (caught error) {
 	defer try.Return(&caught)
+	ctx := context.Background()
 	all, err := mediamigrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "媒体迁移集不合法")
-	applied := map[int64]string{}
-	rows, err := s.db.Query(`SELECT version, name FROM schema_migrations`)
-	if err != nil {
-		try.RejectIf(!strings.Contains(err.Error(), "no such table"), platform.CodeIntegrityError, false, "读取媒体迁移记录失败")
-	} else {
-		for rows.Next() {
-			var version int64
-			var name string
-			if err := rows.Scan(&version, &name); err != nil {
-				_ = rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "媒体迁移记录损坏")
-			}
-			applied[version] = name
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return platform.NewError(platform.CodeIntegrityError, false, "读取媒体迁移记录失败")
-		}
-		_ = rows.Close()
-	}
-	for version, name := range applied {
-		try.RejectIf(version < 1 || version > int64(len(all)) || all[version-1].Name != name, platform.CodeIntegrityError, false, "媒体迁移版本未知")
-	}
-	for _, migration := range all {
-		if _, ok := applied[migration.Version]; ok {
-			continue
-		}
+	pending := try.Value(migration.Pending(ctx, s.db, "媒体", all))
+	for _, step := range pending {
 		tx, err := s.db.Begin()
 		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "开始媒体迁移事务失败")
-		if _, err := tx.Exec(migration.SQL); err != nil {
+		if err := migration.Install(ctx, tx, step, "媒体"); err != nil {
 			_ = tx.Rollback()
-			return platform.NewError(platform.CodeIntegrityError, false, "执行媒体迁移失败")
-		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			migration.Version, migration.Name, platform.Now()); err != nil {
-			_ = tx.Rollback()
-			return platform.NewError(platform.CodeInternal, false, "登记媒体迁移失败")
+			return err
 		}
 		try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "提交媒体迁移失败")
 	}

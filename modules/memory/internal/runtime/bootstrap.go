@@ -17,6 +17,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
@@ -232,19 +233,15 @@ func runMigrations(ctx context.Context, db *sql.DB, all []memorymigrations.Migra
 	for version, name := range applied {
 		try.RejectIf(version < 1 || version > int64(len(all)) || all[version-1].Name != name, platform.CodeIntegrityError, false, "本域迁移版本未知")
 	}
-	for _, migration := range all {
-		if _, ok := applied[migration.Version]; ok {
+	for _, step := range all {
+		if _, ok := applied[step.Version]; ok {
 			continue
 		}
 		tx, err := db.BeginTx(ctx, nil)
 		try.Detail(err, mapDatabaseError, "开始本域迁移失败")
-		if err := platform.Exec(ctx, tx, migration.SQL); err != nil {
+		if err := migration.Install(ctx, tx, step, "本域"); err != nil {
 			_ = tx.Rollback()
-			return platform.NewError(platform.CodeIntegrityError, false, "执行本域迁移失败")
-		}
-		if err := platform.Exec(ctx, tx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`, migration.Version, migration.Name, platform.Now()); err != nil {
-			_ = tx.Rollback()
-			return platform.NewError(platform.CodeInternal, false, "登记本域迁移失败")
+			return err
 		}
 		try.Detail(tx.Commit(), mapDatabaseError, "提交本域迁移失败")
 	}

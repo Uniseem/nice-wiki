@@ -20,6 +20,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/maintenance"
+	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
@@ -338,50 +339,12 @@ func acceptedJob(jobID, operationID platform.Identifier) CreateJobResult {
 // schema_migrations；数据库出现迁移集之外或名称不符的版本时拒绝启动。
 func (s *Store) runMigrations() (caught error) {
 	defer try.Return(&caught)
+	ctx := context.Background()
 	all, err := jobsmigrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "任务迁移集不合法")
-	applied := map[int64]string{}
-	rows, err := s.db.Query(`SELECT version, name FROM schema_migrations`)
-	if err != nil {
-		try.RejectIf(!strings.Contains(err.Error(), "no such table"), platform.CodeIntegrityError, false, "读取任务迁移记录失败")
-	} else {
-		for rows.Next() {
-			var version int64
-			var name string
-			if err := rows.Scan(&version, &name); err != nil {
-				_ = rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "任务迁移记录损坏")
-			}
-			applied[version] = name
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return platform.NewError(platform.CodeIntegrityError, false, "读取任务迁移记录失败")
-		}
-		_ = rows.Close()
-	}
-	for version, name := range applied {
-		try.RejectIf(version < 1 || version > int64(len(all)) || all[version-1].Name != name, platform.CodeIntegrityError, false, "任务迁移版本未知")
-	}
-	try.Check(outbox.EnsureSchema(context.Background(), s.db))
-	for _, migration := range all {
-		if _, ok := applied[migration.Version]; ok {
-			continue
-		}
-		tx, err := s.db.Begin()
-		try.RejectIf(err != nil, platform.CodeInternal, true, "开始任务迁移事务失败")
-		if _, err := tx.Exec(migration.SQL); err != nil {
-			_ = tx.Rollback()
-			return platform.NewError(platform.CodeIntegrityError, false, "执行任务迁移失败")
-		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			migration.Version, migration.Name, platform.Now()); err != nil {
-			_ = tx.Rollback()
-			return platform.NewError(platform.CodeInternal, false, "登记任务迁移失败")
-		}
-		try.RejectIf(tx.Commit() != nil, platform.CodeInternal, false, "提交任务迁移失败")
-	}
-	return nil
+	pending := try.Value(migration.Pending(ctx, s.db, "任务", all))
+	try.Check(outbox.EnsureSchema(ctx, s.db))
+	return migration.Apply(ctx, s.db, pending, "任务")
 }
 
 func mapQueueDBError(err error) (caught error) {

@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
@@ -235,58 +235,11 @@ func (s *Store) Close() error {
 func (s *Store) runMigrations() (caught error) {
 	defer try.Return(&caught)
 	try.Check(outbox.EnsureSchema(context.Background(), s.db))
+	ctx := context.Background()
 	all, err := gatewaymigrations.All()
-	if err != nil {
-		return (platform.NewError(platform.CodeIntegrityError, false, "模型网关迁移集不合法"))
-	}
-	applied := map[int64]string{}
-	rows, err := s.db.Query(`SELECT version, name FROM schema_migrations`)
-	if err != nil {
-		if !strings.Contains(err.Error(), "no such table") {
-			return (platform.NewError(platform.CodeIntegrityError, false, "读取模型网关迁移记录失败"))
-		}
-	} else {
-		for rows.Next() {
-			var version int64
-			var name string
-			if err := rows.Scan(&version, &name); err != nil {
-				_ = rows.Close()
-				return (platform.NewError(platform.CodeIntegrityError, false, "模型网关迁移记录损坏"))
-			}
-			applied[version] = name
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return (platform.NewError(platform.CodeIntegrityError, false, "读取模型网关迁移记录失败"))
-		}
-		_ = rows.Close()
-	}
-	for version, name := range applied {
-		if version < 1 || version > int64(len(all)) || all[version-1].Name != name {
-			return (platform.NewError(platform.CodeIntegrityError, false, "模型网关迁移版本未知"))
-		}
-	}
-	for _, migration := range all {
-		if _, ok := applied[migration.Version]; ok {
-			continue
-		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return (platform.NewError(platform.CodeInternal, true, "开始模型网关迁移事务失败"))
-		}
-		if _, err := tx.Exec(migration.SQL); err != nil {
-			_ = tx.Rollback()
-			return (platform.NewError(platform.CodeIntegrityError, false, "执行模型网关迁移失败"))
-		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			migration.Version, migration.Name, string(platform.Now())); err != nil {
-			_ = tx.Rollback()
-			return (platform.NewError(platform.CodeInternal, false, "登记模型网关迁移失败"))
-		}
-		if err := tx.Commit(); err != nil {
-			return (platform.NewError(platform.CodeInternal, false, "提交模型网关迁移失败"))
-		}
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "模型网关迁移集不合法")
+	pending := try.Value(migration.Pending(ctx, s.db, "模型网关", all))
+	try.Check(migration.Apply(ctx, s.db, pending, "模型网关"))
 	if _, err := s.db.Exec(`INSERT OR IGNORE INTO runtime_meta (singleton, data_epoch, updated_at) VALUES (1, '', ?)`, string(platform.Now())); err != nil {
 		return platform.NewError(platform.CodeInternal, false, "初始化模型网关运行水位失败")
 	}
