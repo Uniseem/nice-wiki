@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/audit"
 )
 
 // CheckPrivacyFieldsInput 是日志与导出字段名核对输入。只含字段名，不含字段值。
@@ -76,7 +77,7 @@ func CheckPrivacyFields(ctx context.Context, op OperationContext, in CheckPrivac
 // RedactAuditMetadata只输出固定动作的安全结构化元数据。
 // metadata采用严格白名单JSON对象；未知字段拒绝，原文不进入输出。
 func RedactAuditMetadata(ctx context.Context, op OperationContext, in RedactAuditMetadataInput) (RedactAuditMetadataResult, error) {
-	if _, ok := auditActionProducer[in.Action]; !ok {
+	if _, ok := audit.Producer(in.Action); !ok {
 		return RedactAuditMetadataResult{}, platform.NewError(platform.CodeForbidden, false, "审计动作未登记")
 	}
 	if len(in.Metadata) > 2048 {

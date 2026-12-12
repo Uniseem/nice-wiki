@@ -85,7 +85,7 @@ func Record(module string, op platform.OperationContext, method, operationID str
 	}
 	e := value.(*emitter)
 	action := e.module + "." + operationID
-	if !knownActions[action] || readLike[action] {
+	if producers[action] == "" || readLike[action] {
 		return
 	}
 	resource := "site"
@@ -228,4 +228,10 @@ func debug(format string, args ...any) {
 	if os.Getenv("NW_DEBUG") != "" {
 		fmt.Fprintf(os.Stderr, format+"\n", args...)
 	}
+}
+
+// Producer 只返回合同中登记的审计动作所属服务。
+func Producer(action string) (string, bool) {
+	owner, ok := producers[action]
+	return owner, ok
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/audit"
 	"nice-wiki/libs/platform/inbox"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ func AppendAudit(ctx context.Context, op OperationContext, in AppendAuditInput) 
 	if err != nil {
 		return AppendAuditResult{}, err
 	}
-	producer, ok := auditActionProducer[in.Action]
+	producer, ok := audit.Producer(in.Action)
 	if !ok || producer != op.CallerService {
 		return AppendAuditResult{}, platform.NewError(platform.CodeForbidden, false, "审计动作不属于该生产者")
 	}
