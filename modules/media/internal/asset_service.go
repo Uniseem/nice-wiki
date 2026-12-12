@@ -340,7 +340,7 @@ type BuildDeliveryManifestInput struct {
 type BuildDeliveryManifestResult = gen.BuildDeliveryManifestResult
 
 // BuildDeliveryManifest 给公开页返回按 sha 寻址的不可变资源地址；资源必须就绪且与引用的 sha/版本一致。
-func BuildDeliveryManifest(r *http.Request, op OperationContext, input BuildDeliveryManifestInput) (_ BuildDeliveryManifestResult, caught error) {
+func BuildDeliveryManifest(ctx context.Context, op OperationContext, input BuildDeliveryManifestInput) (_ BuildDeliveryManifestResult, caught error) {
 	defer try.Return(&caught)
 	s, ok := currentBlobStore().(*localBlobStore)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体存储未装配")
@@ -352,7 +352,7 @@ func BuildDeliveryManifest(r *http.Request, op OperationContext, input BuildDeli
 	items := make([]gen.DeliveryItem, 0, len(input.Assets))
 	for _, ref := range input.Assets {
 		var site, sha, state, assetJSON string
-		err := s.db.QueryRowContext(r.Context(), `SELECT site_id,sha256,state,asset_json FROM assets WHERE asset_id=?`, ref.AssetId).Scan(&site, &sha, &state, &assetJSON)
+		err := s.db.QueryRowContext(ctx, `SELECT site_id,sha256,state,asset_json FROM assets WHERE asset_id=?`, ref.AssetId).Scan(&site, &sha, &state, &assetJSON)
 		try.RejectIf(errors.Is(err, sql.ErrNoRows) || (err == nil && (site != op.Actor.SiteID || state != "ready" || sha != ref.Sha256)), platform.CodeStaleResult, false, "引用的资源不存在或已变化")
 		try.Detail(err, mapMediaDBError, "读取资源失败")
 		item := gen.DeliveryItem{Asset: ref, Url: "/v1/assets/" + ref.AssetId + "/bytes?sha=" + sha, CachePolicy: policy, ContentDisposition: gen.DeliveryItemContentDisposition("inline"), Variants: []gen.ImageVariant{}}
@@ -367,7 +367,7 @@ func BuildDeliveryManifest(r *http.Request, op OperationContext, input BuildDeli
 	}
 	// 公开站为已发布页面要的清单：登记这些版本（连同变体）已经公开，匿名读取才放行。
 	if input.PublishedReference != nil && input.PreviewId == nil && op.Actor.Kind == "service" && op.CallerService == "public-site" {
-		try.Check(s.markPublic(r.Context(), items))
+		try.Check(s.markPublic(ctx, items))
 	}
 	return BuildDeliveryManifestResult{Manifest: gen.DeliveryManifest{Items: items, PublishedReference: input.PublishedReference, PreviewId: input.PreviewId, ExpiresAt: time.Now().UTC().Add(10 * time.Minute)}}, nil
 }

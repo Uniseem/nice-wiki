@@ -86,9 +86,6 @@ func bindTags(value reflect.Value, r *http.Request, query url.Values) error {
 		if jsonName == "" && field.Name != "" {
 			jsonName = strings.ToLower(field.Name[:1]) + field.Name[1:]
 		}
-		if field.Tag.Get("json") != "" {
-			continue
-		}
 		if path == "" && name == "" {
 			if r.PathValue(jsonName) != "" {
 				path = jsonName
@@ -97,7 +94,7 @@ func bindTags(value reflect.Value, r *http.Request, query url.Values) error {
 			}
 		}
 		if path == "" && name == "" {
-			if target.Kind() == reflect.Struct {
+			if target.Kind() == reflect.Struct && target.Type() != reflect.TypeFor[platform.OperationContext]() && target.Type() != reflect.TypeFor[platform.AuthContext]() {
 				if err := bindTags(target, r, query); err != nil {
 					return err
 				}
@@ -149,6 +146,22 @@ func assignQuery(target reflect.Value, raw []string) error {
 		return platform.NewError(platform.CodeValidation, false, "请求参数类型不支持")
 	}
 	return nil
+}
+
+// Handler 处理已完成公共入口校验的操作，并统一 JSON 响应。
+func Handler(status int, noStore bool, run Operation) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		op, ok := platform.OperationContextFrom(r.Context())
+		if !ok {
+			WriteResult(w, op, status, nil, platform.NewError(platform.CodeUnauthenticated, false, "缺少可信服务操作上下文"))
+			return
+		}
+		if noStore {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		result, err := run(r, op)
+		WriteResult(w, op, status, result, err)
+	})
 }
 
 func MatchPath[I any](param, message string, id func(*I) string) func(*http.Request, *I) error {

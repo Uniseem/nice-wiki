@@ -3,7 +3,6 @@ package transport
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -69,15 +68,9 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 			i.AssetId = r.PathValue("assetId")
 			return nil
 		})),
-		"readAssetBytes": assetBytes(false),
-		"headAssetBytes": assetBytes(true),
-		"buildDeliveryManifest": ok(func(r *http.Request, op platform.OperationContext) (any, error) {
-			var input media.BuildDeliveryManifestInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				return nil, platform.NewError(platform.CodeValidation, false, "交付清单请求无法转换")
-			}
-			return media.BuildDeliveryManifest(r, op, input)
-		}),
+		"readAssetBytes":            assetBytes(false),
+		"headAssetBytes":            assetBytes(true),
+		"buildDeliveryManifest":     ok(api.Body(media.BuildDeliveryManifest, "交付清单请求无法转换")),
 		"acquireResourceReferences": private(api.Body(media.AcquireResourceReferences, "引用预留参数无法转换", nil)),
 		"confirmResourceReferences": private(api.Body(media.ConfirmResourceReferences, "确认引用参数无法转换", nil)),
 		"releaseResourceReferences": private(api.Body(media.ReleaseResourceReferences, "释放引用参数无法转换", nil)),
@@ -96,19 +89,8 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 	}
 }
 
-func respond(run api.Operation, noStore bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		op, _ := platform.OperationContextFrom(r.Context())
-		result, err := run(r, op)
-		if err != nil {
-			writeRequestProblem(w, r, err)
-			return
-		}
-		if noStore {
-			w.Header().Set("Cache-Control", "no-store")
-		}
-		api.WriteJSON(w, http.StatusOK, result)
-	}
+func respond(run api.Operation, noStore bool) http.Handler {
+	return api.Handler(http.StatusOK, noStore, run)
 }
 
 func assetBytes(head bool) http.HandlerFunc {
