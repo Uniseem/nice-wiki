@@ -92,9 +92,7 @@ func OpenDatabase(dataDirectory string) (_ *Store, caught error) {
 		_ = directory.Close()
 		try.Map(e, mapDatabaseError)
 	}
-	dsn := "file:" + filepath.Join(cleanRoot, "active", databaseName) +
-		"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(3000)"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := platform.OpenSQLite(filepath.Join(cleanRoot, "active", databaseName), platform.SQLiteOptions{})
 	try.RejectIf(err != nil, platform.CodeInternal, false, "打开模型网关数据库失败")
 	db.SetMaxOpenConns(1)
 	store := &Store{db: db, dataDirectory: cleanRoot}
@@ -234,7 +232,6 @@ func (s *Store) Close() error {
 // schema_migrations），并初始化运行水位单例；跨服务事件表由平台建立。
 func (s *Store) runMigrations() (caught error) {
 	defer try.Return(&caught)
-	try.Check(outbox.EnsureSchema(context.Background(), s.db))
 	ctx := context.Background()
 	all, err := gatewaymigrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "模型网关迁移集不合法")
@@ -243,7 +240,6 @@ func (s *Store) runMigrations() (caught error) {
 	if _, err := s.db.Exec(`INSERT OR IGNORE INTO runtime_meta (singleton, data_epoch, updated_at) VALUES (1, '', ?)`, string(platform.Now())); err != nil {
 		return platform.NewError(platform.CodeInternal, false, "初始化模型网关运行水位失败")
 	}
-	// 跨服务事件只写平台 nw_outbox，由平台转发循环经 jobs 投递（ADR0005）。
 	try.Check(outbox.EnsureSchema(context.Background(), s.db))
 	s.catalogVersion = int64(len(all))
 	return nil

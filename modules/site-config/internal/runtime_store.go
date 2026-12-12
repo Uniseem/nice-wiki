@@ -22,6 +22,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
@@ -88,11 +89,6 @@ type ActiveStore struct {
 	journalHash      platform.Hash
 	closeOnce        sync.Once
 	closeErr         error
-}
-
-type activeMigration struct {
-	Version   int64
-	Name, SQL string
 }
 
 var activeMigrationNamePattern = regexp.MustCompile(`^([0-9]{4})_[a-z0-9_]+\.sql$`)
@@ -220,53 +216,13 @@ func (s *ActiveStore) runActiveMigrations(ctx context.Context) (caught error) {
 	defer try.Return(&caught)
 	all, err := loadActiveMigrations()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "active迁移集不合法")
-	applied := map[int64]string{}
-	rows, err := s.db.QueryContext(ctx, `SELECT version, name FROM schema_migrations`)
-	try.RejectIf(err != nil && !isMissingTable(err), platform.CodeIntegrityError, false, "读取active迁移记录失败")
-	if err == nil {
-		for rows.Next() {
-			var version int64
-			var name string
-			if err := rows.Scan(&version, &name); err != nil {
-				rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "active迁移记录损坏")
-			}
-			applied[version] = name
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "读取active迁移记录失败")
-		}
-		rows.Close()
-	}
-	for version, name := range applied {
-		try.RejectIf(version < 1 || version > int64(len(all)) || all[version-1].Name != name, platform.CodeIntegrityError, false, "active迁移版本或名称不匹配")
-	}
-	for _, item := range all {
-		if _, ok := applied[item.Version]; ok {
-			continue
-		}
-		tx, err := s.db.BeginTx(ctx, nil)
-		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "开始active迁移事务失败")
-		if err := platform.Exec(ctx, tx, item.SQL); err != nil {
-			_ = tx.Rollback()
-			return platform.NewError(platform.CodeIntegrityError, false, "active迁移执行失败")
-		}
-		if err := platform.Exec(ctx, tx,
-			`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			item.Version, item.Name, string(platform.Now())); err != nil {
-			_ = tx.Rollback()
-			return platform.NewError(platform.CodeIntegrityError, false, "登记active迁移失败")
-		}
-		try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "提交active迁移失败")
-	}
-	return nil
+	pending := try.Value(migration.Pending(ctx, s.db, "active", all))
+	return migration.Apply(ctx, s.db, pending, "active")
 }
-
-func loadActiveMigrations() (_ []activeMigration, caught error) {
+func loadActiveMigrations() (_ []migration.Migration, caught error) {
 	defer try.Return(&caught)
 	entries := try.Value(activeMigrationFiles.ReadDir("migrations/active"))
-	all := make([]activeMigration, 0, len(entries))
+	all := make([]migration.Migration, 0, len(entries))
 	for _, entry := range entries {
 		match := activeMigrationNamePattern.FindStringSubmatch(entry.Name())
 		if match == nil {
@@ -274,7 +230,7 @@ func loadActiveMigrations() (_ []activeMigration, caught error) {
 		}
 		version := try.Value(strconv.ParseInt(match[1], 10, 64))
 		raw := try.Value(activeMigrationFiles.ReadFile("migrations/active/" + entry.Name()))
-		all = append(all, activeMigration{Version: version, Name: entry.Name(), SQL: string(raw)})
+		all = append(all, migration.Migration{Version: version, Name: entry.Name(), SQL: string(raw)})
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Version < all[j].Version })
 	for i, item := range all {
@@ -458,50 +414,9 @@ func (s *RuntimeStore) runMigrations(ctx context.Context) (caught error) {
 	defer try.Return(&caught)
 	all, err := migrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "运行控制库迁移集不合法")
-	applied := map[int64]string{}
-	rows, err := s.db.QueryContext(ctx, `SELECT version, name FROM schema_migrations`)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		try.RejectIf(!isMissingTable(err), platform.CodeIntegrityError, false, "读取运行控制库迁移记录失败")
-	} else if err == nil {
-		for rows.Next() {
-			var version int64
-			var name string
-			if err := rows.Scan(&version, &name); err != nil {
-				rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "运行控制库迁移记录损坏")
-			}
-			applied[version] = name
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return platform.NewError(platform.CodeIntegrityError, false, "读取运行控制库迁移记录失败")
-		}
-		rows.Close()
-	}
-	for version := range applied {
-		try.RejectIf(version < 1 || version > int64(len(all)), platform.CodeIntegrityError, false, "运行控制库迁移版本超出迁移集")
-	}
-	for _, item := range all {
-		if _, ok := applied[item.Version]; ok {
-			continue
-		}
-		tx, err := s.db.BeginTx(ctx, nil)
-		try.RejectIf(err != nil, platform.CodeInternal, false, "开始运行控制库迁移事务失败")
-		if err := platform.Exec(ctx, tx, item.SQL); err != nil {
-			_ = tx.Rollback()
-			return platform.NewError(platform.CodeIntegrityError, false, "运行控制库迁移执行失败")
-		}
-		if err := platform.Exec(ctx, tx,
-			`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			item.Version, item.Name, string(platform.Now())); err != nil {
-			_ = tx.Rollback()
-			return platform.NewError(platform.CodeInternal, false, "登记运行控制库迁移失败")
-		}
-		try.RejectIf(tx.Commit() != nil, platform.CodeInternal, false, "提交运行控制库迁移失败")
-	}
-	return nil
+	pending := try.Value(migration.Pending(ctx, s.db, "运行控制库", all))
+	return migration.Apply(ctx, s.db, pending, "运行控制库")
 }
-
 func (s *RuntimeStore) ensureInitialState(ctx context.Context) (caught error) {
 	defer try.Return(&caught)
 	modules, err := json.Marshal(requiredRuntimeModules)

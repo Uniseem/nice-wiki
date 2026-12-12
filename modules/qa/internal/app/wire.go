@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
@@ -190,8 +190,7 @@ func callers(spec *openapi3.T) map[string][]string {
 }
 
 func openDatabase(dataRoot string) (*sql.DB, error) {
-	dsn := "file:" + filepath.Join(dataRoot, "active", "qa.db") + "?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(3000)"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := platform.OpenSQLite(filepath.Join(dataRoot, "active", "qa.db"), platform.SQLiteOptions{})
 	if err != nil {
 		return nil, platform.NewError(platform.CodeInternal, false, "打开问答数据库失败")
 	}
@@ -200,42 +199,34 @@ func openDatabase(dataRoot string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "问答数据库不可用")
 	}
-	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL)`); err != nil {
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT)`); err != nil {
 		_ = db.Close()
 		return nil, platform.NewError(platform.CodeInternal, false, "建立迁移记录失败")
+	}
+	// 旧版本登记表没有时间列，只在新库创建完整表，旧库按现状补齐。
+	var hasAppliedAt int
+	if err = db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('schema_migrations') WHERE name='applied_at'`).Scan(&hasAppliedAt); err != nil {
+		_ = db.Close()
+		return nil, platform.NewError(platform.CodeIntegrityError, false, "读取迁移记录失败")
+	}
+	if hasAppliedAt == 0 {
+		if _, err = db.Exec(`ALTER TABLE schema_migrations ADD COLUMN applied_at TEXT`); err != nil {
+			_ = db.Close()
+			return nil, platform.NewError(platform.CodeInternal, false, "补齐迁移记录失败")
+		}
 	}
 	all, err := migrations.All()
 	if err != nil {
 		_ = db.Close()
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "问答迁移集不合法")
 	}
-	for _, migration := range all {
-		var name string
-		switch err = db.QueryRow(`SELECT name FROM schema_migrations WHERE version=?`, migration.Version).Scan(&name); {
-		case err == nil:
-			continue
-		case !errors.Is(err, sql.ErrNoRows):
-			_ = db.Close()
-			return nil, platform.NewError(platform.CodeInternal, false, "读取迁移记录失败")
-		}
-		tx, beginErr := db.Begin()
-		if beginErr == nil {
-			_, beginErr = tx.Exec(migration.SQL)
-		}
-		if beginErr == nil {
-			_, beginErr = tx.Exec(`INSERT INTO schema_migrations(version,name) VALUES(?,?)`, migration.Version, migration.Name)
-		}
-		if beginErr != nil {
-			if tx != nil {
-				_ = tx.Rollback()
-			}
-			_ = db.Close()
-			return nil, platform.NewError(platform.CodeInternal, false, "执行问答迁移失败")
-		}
-		if err = tx.Commit(); err != nil {
-			_ = db.Close()
-			return nil, platform.NewError(platform.CodeInternal, false, "提交问答迁移失败")
-		}
+	pending, err := migration.Pending(context.Background(), db, "问答", all)
+	if err == nil {
+		err = migration.Apply(context.Background(), db, pending, "问答")
+	}
+	if err != nil {
+		_ = db.Close()
+		return nil, err
 	}
 	if err := outbox.EnsureSchema(context.Background(), db); err != nil {
 		_ = db.Close()

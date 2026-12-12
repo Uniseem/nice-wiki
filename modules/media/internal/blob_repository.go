@@ -216,16 +216,7 @@ func (s *localBlobStore) runMigrations() (caught error) {
 	all, err := mediamigrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "媒体迁移集不合法")
 	pending := try.Value(migration.Pending(ctx, s.db, "媒体", all))
-	for _, step := range pending {
-		tx, err := s.db.Begin()
-		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "开始媒体迁移事务失败")
-		if err := migration.Install(ctx, tx, step, "媒体"); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-		try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "提交媒体迁移失败")
-	}
-	return nil
+	return migration.Apply(ctx, s.db, pending, "媒体")
 }
 
 // sqlExecer 是事务与数据库共用的写入面。

@@ -15,6 +15,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/identity/migrations"
@@ -94,48 +95,9 @@ func (s *Store) RunMigrations() (caught error) {
 	defer try.Return(&caught)
 	all, err := migrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "迁移集不合法")
-	applied := map[int64]string{}
-	rows, err := s.db.Query(`SELECT version, name FROM schema_migrations`)
-	if err != nil {
-		// 首个迁移自举schema_migrations表，缺表视为空集。
-		try.RejectIf(!strings.Contains(err.Error(), "no such table"), platform.CodeIntegrityError, false, "读取迁移记录失败")
-	} else {
-		for rows.Next() {
-			var version int64
-			var name string
-			if err := rows.Scan(&version, &name); err != nil {
-				rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "迁移记录损坏")
-			}
-			applied[version] = name
-		}
-		rows.Close()
-		try.RejectIf(rows.Err() != nil, platform.CodeIntegrityError, false, "迁移记录读取失败")
-	}
-	for version := range applied {
-		try.RejectIf(version < 1 || version > int64(len(all)), platform.CodeIntegrityError, false, "已应用迁移版本超出迁移集")
-	}
-	for _, item := range all {
-		if _, done := applied[item.Version]; done {
-			continue
-		}
-		tx, err := s.db.Begin()
-		try.RejectIf(err != nil, platform.CodeInternal, false, "开始迁移事务失败")
-		if _, err := tx.Exec(item.SQL); err != nil {
-			tx.Rollback()
-			return platform.NewError(platform.CodeIntegrityError, false, "迁移执行失败")
-		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			item.Version, item.Name, string(platform.Now())); err != nil {
-			tx.Rollback()
-			return platform.NewError(platform.CodeInternal, false, "登记迁移失败")
-		}
-		try.RejectIf(tx.Commit() != nil, platform.CodeInternal, false, "提交迁移失败")
-		s.AppliedMigrations = item.Version
-	}
-	if s.AppliedMigrations == 0 {
-		s.AppliedMigrations = int64(len(all))
-	}
+	pending := try.Value(migration.Pending(context.Background(), s.db, "身份", all))
+	try.Check(migration.Apply(context.Background(), s.db, pending, "身份"))
+	s.AppliedMigrations = int64(len(all))
 	return nil
 }
 

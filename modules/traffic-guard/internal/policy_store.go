@@ -105,45 +105,9 @@ func (s *PolicyStore) RunMigrations() (caught error) {
 	try.RejectIf(s == nil || s.db == nil, platform.CodeValidation, false, "本域业务库句柄缺失")
 	all, err := guardmigrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域迁移集不合法")
-	applied := map[int64]string{}
-	rows, err := s.db.Query(`SELECT version, name FROM schema_migrations`)
-	if err != nil {
-		try.RejectIf(!strings.Contains(err.Error(), "no such table"), platform.CodeIntegrityError, false, "读取本域迁移记录失败")
-	} else {
-		for rows.Next() {
-			var version int64
-			var name string
-			if err := rows.Scan(&version, &name); err != nil {
-				_ = rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "本域迁移记录损坏")
-			}
-			applied[version] = name
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return platform.NewError(platform.CodeIntegrityError, false, "读取本域迁移记录失败")
-		}
-		_ = rows.Close()
-	}
-	for version, name := range applied {
-		try.RejectIf(version < 1 || version > int64(len(all)) || all[version-1].Name != name, platform.CodeIntegrityError, false, "本域已应用迁移超出迁移集")
-	}
-	for _, step := range all {
-		if _, ok := applied[step.Version]; ok {
-			continue
-		}
-		tx, err := s.db.Begin()
-		try.RejectIf(err != nil, platform.CodeInternal, false, "开始本域迁移事务失败")
-		if err := migration.Install(context.Background(), tx, step, "本域"); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-		try.RejectIf(tx.Commit() != nil, platform.CodeInternal, false, "提交本域迁移失败")
-		s.AppliedMigrations = step.Version
-	}
-	if s.AppliedMigrations == 0 {
-		s.AppliedMigrations = int64(len(all))
-	}
+	pending := try.Value(migration.Pending(context.Background(), s.db, "本域", all))
+	try.Check(migration.Apply(context.Background(), s.db, pending, "本域"))
+	s.AppliedMigrations = int64(len(all))
 	return nil
 }
 

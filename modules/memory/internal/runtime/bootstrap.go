@@ -209,43 +209,8 @@ func openSQLite(path string, ctx context.Context) (*sql.DB, error) {
 // 已应用版本超出迁移集或名称不符时拒绝启动，每个迁移与登记在同一事务提交。
 func runMigrations(ctx context.Context, db *sql.DB, all []memorymigrations.Migration) (caught error) {
 	defer try.Return(&caught)
-	applied := map[int64]string{}
-	if rows, err := db.QueryContext(ctx, `SELECT version, name FROM schema_migrations`); err != nil {
-		if !strings.Contains(err.Error(), "no such table") {
-			return mapDatabaseError(err, "读取迁移记录失败")
-		}
-	} else {
-		for rows.Next() {
-			var version int64
-			var name string
-			if err := rows.Scan(&version, &name); err != nil {
-				_ = rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "迁移记录损坏")
-			}
-			applied[version] = name
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return mapDatabaseError(err, "读取迁移记录失败")
-		}
-		_ = rows.Close()
-	}
-	for version, name := range applied {
-		try.RejectIf(version < 1 || version > int64(len(all)) || all[version-1].Name != name, platform.CodeIntegrityError, false, "本域迁移版本未知")
-	}
-	for _, step := range all {
-		if _, ok := applied[step.Version]; ok {
-			continue
-		}
-		tx, err := db.BeginTx(ctx, nil)
-		try.Detail(err, mapDatabaseError, "开始本域迁移失败")
-		if err := migration.Install(ctx, tx, step, "本域"); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-		try.Detail(tx.Commit(), mapDatabaseError, "提交本域迁移失败")
-	}
-	return nil
+	pending := try.Value(migration.Pending(ctx, db, "本域", all))
+	return migration.Apply(ctx, db, pending, "本域")
 }
 
 func (s *Store) loadRuntimeState(ctx context.Context, dataEpoch, siteID platform.Identifier) (_ int64, caught error) {
