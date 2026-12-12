@@ -451,23 +451,6 @@ func rewriteColonRoutes(spec *openapi3.T) func(*http.Request) *http.Request {
 	}
 }
 
-// NewRequestValidator 用本域生成代码 gen.GetSwagger() 返回的规格构建请求校验中间件。
-// 路径、查询、请求头参数与请求体按规格校验（additionalProperties:false 拒绝未知字段，
-// 长度、范围、枚举与必填按 schema），失败返回 VALIDATION Problem，字段问题只给位置与
-// schema 关键字，不回显取值。服务身份、委托与运行代次由 opctx.BuildOperationContext
-// 校验，这里不重复；规格未登记的路径交给后续路由返回 404/405。
-func NewRequestValidator(spec *openapi3.T) (_ func(http.Handler) http.Handler, caught error) {
-	defer try.Return(&caught)
-	router := try.Value(requestRouter(spec))
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if route, params, err := router.FindRoute(r); err != nil || validateRequest(w, r, r.URL, route, params) {
-				next.ServeHTTP(w, r)
-			}
-		})
-	}, nil
-}
-
 func requestRouter(spec *openapi3.T) (_ routers.Router, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(spec == nil, platform.CodeValidation, false, "接口规格缺失")

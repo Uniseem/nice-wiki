@@ -57,7 +57,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	siteID := try.Value(ReadGatewaySiteID(ctx, siteClient, runtimeView.DataEpoch, validators["GatewaySiteConfigResult"]))
 	mediaClient := serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key)
-	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Jobs: serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Validators: validators, WriteWindow: func(work context.Context) (platform.RuntimeView, error) {
+	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Validators: validators, WriteWindow: func(work context.Context) (platform.RuntimeView, error) {
 		view, err := runtimeAuthority.ReadRuntimeState(work)
 		if err == nil && view.DataEpoch != runtimeView.DataEpoch {
 			return platform.RuntimeView{}, platform.NewError(platform.CodeStaleResult, false, "模型写窗口代际已变化")

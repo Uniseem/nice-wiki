@@ -11,7 +11,6 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/modelclient"
-	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/gen"
@@ -57,9 +56,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		return fail(err)
 	}
 	jobs := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
-	if err = memoryruntime.ConfigurePublisher(outbox.NewEventPublisher(jobs)); err != nil {
-		return fail(err)
-	}
 	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult",
 		"LookupInvocationResult", "ReadTaskAssignmentsResult", "ReadProfilesResult", "JobsCreateJobResult",

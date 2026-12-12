@@ -47,7 +47,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	spec, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	identityClient := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
-	validateIdentityEvent := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "IdentityChanged"))
 	runtimeReader := lifecycle.CachedRuntime(runtimeAuthority)
 	admission := lifecycle.NewAdmission(ModuleSlug, runtimeReader, view.DataEpoch)
 	budgetKey := try.Value(lifecycle.LoadBudgetKey(config))
@@ -58,10 +57,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		Runtime:     runtimeReader,
 		WriteWindow: admission.WriteRuntime,
 
-		SigningKey:            key,
-		Anchors:               anchors,
-		Jobs:                  serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key),
-		ValidateIdentityEvent: validateIdentityEvent,
+		SigningKey: key,
+		Anchors:    anchors,
 	}
 	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self:            ModuleSlug,

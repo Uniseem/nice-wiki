@@ -16,7 +16,6 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -579,11 +578,6 @@ func runtimeIdentifier(value *gen.Identifier) platform.Identifier {
 		return ""
 	}
 	return *value
-}
-
-func isMissingTable(err error) bool {
-	return err != nil && (errors.Is(err, sql.ErrNoRows) ||
-		strings.Contains(err.Error(), "no such table"))
 }
 
 func boolInt(value bool) int64 {

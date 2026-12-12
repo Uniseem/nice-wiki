@@ -2,20 +2,17 @@
 package assistant
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
 	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/entry"
 	"nice-wiki/modules/memory/internal/gen"
-	"nice-wiki/modules/memory/internal/proposal"
 	memoryruntime "nice-wiki/modules/memory/internal/runtime"
 )
 
@@ -316,140 +313,6 @@ func CancelRunTransaction(ctx context.Context, tx *sql.Tx, op OperationContext, 
 		}
 	}
 	return run, nil
-}
-
-type CommitAssistantProposalsInput struct {
-	RunId                    string
-	Proposals                []gen.MemoryProposal
-	ExpectedSourceGeneration int
-	LeaseId                  string
-	Job                      platform.JobExecutionInput
-	InvocationId             string
-}
-type CommitAssistantProposalsResult struct {
-	Run      gen.AssistantRun `json:"run"`
-	Accepted int              `json:"accepted"`
-}
-
-func CommitAssistantProposals(ctx context.Context, op OperationContext, input CommitAssistantProposalsInput) (CommitAssistantProposalsResult, error) {
-	if _, err := CheckJobBinding(ctx, op, input.RunId, input.Job); err != nil {
-		return CommitAssistantProposalsResult{}, err
-	}
-	var result CommitAssistantProposalsResult
-	err := memoryruntime.Write(ctx, op, "memory.CommitAssistantProposals", input.RunId, input.RunId, &result, func(s *memoryruntime.Store, tx *sql.Tx) (caught error) {
-		defer try.Return(&caught)
-		run := gen.AssistantRun{RunId: input.RunId, ProposalIds: []string{}}
-		var invocation sql.NullString
-		var ids []byte
-		try.Map(tx.QueryRowContext(ctx, `SELECT source_generation,state,actor_id,invocation_id,proposal_ids_json FROM assistant_runs WHERE site_id=? AND run_id=?`, op.Actor.SiteID, input.RunId).Scan(&run.SourceGeneration, &run.State, &run.ActorId, &invocation, &ids), memoryruntime.DBError)
-		try.RejectIf(json.Unmarshal(ids, &run.ProposalIds) != nil, platform.CodeIntegrityError, false, "助手提议索引损坏")
-		if invocation.Valid {
-			run.InvocationId = &invocation.String
-		}
-		if run.State == "cancelled" || run.State == "completed" || run.State == "superseded" || run.State == "review" {
-			result.Run = run
-			return nil
-		}
-		var generation int
-		try.Map(tx.QueryRowContext(ctx, `SELECT memory_generation FROM runtime_state WHERE id=1`).Scan(&generation), memoryruntime.DBError)
-		superseded := generation != input.ExpectedSourceGeneration || run.SourceGeneration != input.ExpectedSourceGeneration
-		for _, p := range input.Proposals {
-			if p.EntryId != nil {
-				e := try.Value(s.ReadEntryObject(ctx, tx, op.Actor.SiteID, *p.EntryId, nil))
-				if p.ExpectedEntryVersion == nil || e.Version != *p.ExpectedEntryVersion || e.Readonly {
-					superseded = true
-				}
-			}
-		}
-		if superseded {
-			run.State = "superseded"
-		} else {
-			for _, p := range input.Proposals {
-				raw, _ := platform.CanonicalJSON(p)
-				try.Map(platform.Exec(ctx, tx, `INSERT INTO proposals(site_id,proposal_id,run_id,kind,state,payload_hash,expected_entry_version,approval_revision,payload_json) VALUES(?,?,?,?,'pending',?,?,0,?)`, op.Actor.SiteID, p.ProposalId, input.RunId, p.Kind, p.PayloadHash, p.ExpectedEntryVersion, raw), memoryruntime.DBError)
-				run.ProposalIds = append(run.ProposalIds, p.ProposalId)
-			}
-			run.State = "review"
-			result.Accepted = len(input.Proposals)
-		}
-		run.InvocationId = &input.InvocationId
-		ids, _ = json.Marshal(run.ProposalIds)
-		err := platform.Exec(ctx, tx, `UPDATE assistant_runs SET state=?,invocation_id=?,proposal_ids_json=? WHERE site_id=? AND run_id=?`, run.State, input.InvocationId, ids, op.Actor.SiteID, input.RunId)
-		result.Run = run
-		return memoryruntime.DBError(err)
-	})
-	return result, err
-}
-
-type RunAssistantInput struct {
-	RunId    string                     `json:"runId"`
-	Messages []platform.GatewayMessage  `json:"messages"`
-	LeaseId  string                     `json:"leaseId"`
-	Job      platform.JobExecutionInput `json:"-"`
-}
-type RunAssistantResult struct {
-	Run       gen.AssistantRun     `json:"run"`
-	Proposals []gen.MemoryProposal `json:"proposals"`
-}
-
-func CheckJobBinding(ctx context.Context, op OperationContext, runID string, job platform.JobExecutionInput) (memoryruntime.AssistantInputRecord, error) {
-	record, err := memoryruntime.AssistantInput(ctx, runID)
-	if err != nil {
-		return record, err
-	}
-	if record.DispatchState == "cancelled" {
-		return record, platform.NewError(platform.CodeCancelled, false, "助手任务已取消")
-	}
-	if op.CallerService != "memory" || op.Actor.Kind != "service" || op.Actor.SubjectID != "memory" || op.Actor.SiteID != record.SiteID || op.RootOperationID != record.Operation.RootOperationID || op.OperationID != record.Operation.OperationID || op.DataEpoch != record.Operation.DataEpoch || op.CostClass != platform.CostClassAdminProbe || job.JobType != "memory.assistant" || job.InputRef != record.Ref || job.DataEpoch != op.DataEpoch || (record.JobID != "" && record.JobID != job.JobID) || job.CheckLease == nil {
-		return record, platform.NewError(platform.CodeForbidden, false, "助手任务输入或租约绑定不匹配")
-	}
-	if err = job.CheckLease(ctx); err != nil {
-		return record, err
-	}
-	return record, nil
-}
-func RunAssistant(ctx context.Context, op OperationContext, input RunAssistantInput) (_ RunAssistantResult, caught error) {
-	defer try.Return(&caught)
-	record := try.Value(CheckJobBinding(ctx, op, input.RunId, input.Job))
-	state, generation := try.Pair(memoryruntime.CurrentAssistantState(ctx, op.Actor.SiteID, input.RunId))
-	if state == "review" || state == "completed" || state == "superseded" {
-		return RunAssistantResult{Run: gen.AssistantRun{RunId: input.RunId, SourceGeneration: record.Snapshot.SourceGeneration, ActorId: record.Operation.Actor.SubjectID, State: gen.AssistantRunState(state), ProposalIds: []string{}}, Proposals: []gen.MemoryProposal{}}, nil
-	}
-	if generation != record.Snapshot.SourceGeneration {
-		committed, err := CommitAssistantProposals(ctx, op, CommitAssistantProposalsInput{RunId: input.RunId, ExpectedSourceGeneration: record.Snapshot.SourceGeneration, Job: input.Job})
-		return RunAssistantResult{Run: committed.Run, Proposals: []gen.MemoryProposal{}}, err
-	}
-	// 原始不可变输入为唯一来源；任务参数中的messages不能改写批准时的正文。
-	outcome := try.Value(memoryruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{Request: record.Snapshot.Request, IDempotencyKey: record.Operation.OperationID + ":assistant", Stream: false}))
-	try.RejectIf(outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil, platform.CodeDependencyUnavailable, false, "助手完整输出尚未持久化，保留原调用待查询")
-	text := *outcome.CurrentSnapshot.Output.Text
-	try.Check(memoryruntime.ValidateForeign("AssistantModelOutput", []byte(text)))
-	d := json.NewDecoder(bytes.NewBufferString(text))
-	d.DisallowUnknownFields()
-	var decoded struct {
-		Proposals []gen.MemoryProposal `json:"proposals"`
-	}
-	try.RejectIf(d.Decode(&decoded) != nil || d.Decode(new(any)) != io.EOF || decoded.Proposals == nil || len(decoded.Proposals) > 256, platform.CodeIntegrityError, false, "助手候选不符合封闭JSON格式")
-	byID := map[string]gen.MemoryEntry{}
-	for _, e := range record.Snapshot.Entries {
-		byID[e.EntryId] = e
-	}
-	for i := range decoded.Proposals {
-		p := &decoded.Proposals[i]
-		p.ProposalId = platform.NewIdentifier()
-		p.RunId = input.RunId
-		p.State = "pending"
-		p.ApprovedBy = nil
-		p.ApprovalRevision = 0
-		if p.EntryId != nil {
-			e, ok := byID[*p.EntryId]
-			try.RejectIf(!ok || e.Readonly || p.ExpectedEntryVersion == nil || *p.ExpectedEntryVersion != e.Version, platform.CodeIntegrityError, false, "助手修改了未选中、只读或已变化的记忆")
-		}
-		checked := try.Value(proposal.ValidateProposal(ctx, op, proposal.ValidateProposalInput{Proposal: *p, SourceGeneration: record.Snapshot.SourceGeneration}))
-		p.PayloadHash = checked.ProposalHash
-	}
-	committed := try.Value(CommitAssistantProposals(ctx, op, CommitAssistantProposalsInput{RunId: input.RunId, Proposals: decoded.Proposals, ExpectedSourceGeneration: record.Snapshot.SourceGeneration, LeaseId: input.LeaseId, Job: input.Job, InvocationId: outcome.InvocationID}))
-	return RunAssistantResult{Run: committed.Run, Proposals: decoded.Proposals}, nil
 }
 
 type BuildAssistantPromptInput struct {

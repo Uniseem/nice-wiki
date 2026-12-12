@@ -70,14 +70,6 @@ type RevisionRecoveryGate interface {
 	EnterRecovery(ctx context.Context) (release func() error, err error)
 }
 
-// RevisionRecoveryGateFunc 将函数适配为 RevisionRecoveryGate。
-type RevisionRecoveryGateFunc func(context.Context) (func() error, error)
-
-// EnterRecovery 实现 RevisionRecoveryGate。
-func (f RevisionRecoveryGateFunc) EnterRecovery(ctx context.Context) (func() error, error) {
-	return f(ctx)
-}
-
 // RevisionRecoveryState 提供本域私有事务状态的只读检查及隔离写入。
 // 它不提供写 head 的方法，恢复函数因此不能擅自推进 head。
 type RevisionRecoveryState interface {

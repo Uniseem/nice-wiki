@@ -18,7 +18,6 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/migration"
-	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/gen"
@@ -63,7 +62,6 @@ type Store struct {
 	writeMu    sync.Mutex
 	window     platform.WriteWindowConfig
 	gateway    platform.GatewayClient
-	publisher  platform.EventPublisher
 	jobs       *gen.JobsClient
 	gatewayRaw *gen.ModelGatewayClient
 	validators map[string]func(json.RawMessage) error
@@ -502,19 +500,7 @@ type journalEntry struct {
 	At        string `json:"at"`
 }
 
-type InvokeModelInput = platform.InvokeModelRequest
-type InvokeModelResult = platform.InvokeModelOutcome
-
-// InvokeModel 只装配一次网关调用，取消、续读与费用语义由平台统一实现。
-func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInput) (InvokeModelResult, error) {
-	s := CurrentStore()
-	if s == nil || s.gateway == nil {
-		return InvokeModelResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "记忆模型客户端未装配")
-	}
-	return modelclient.InvokeModel(ctx, s.gateway, op, input)
-}
-
-// ConfigureGateway 注入平台真实模型客户端，不保存供应方凭据。
+// ConfigureGateway 仅用于取消已存在的助手调用。
 func ConfigureGateway(client platform.GatewayClient) error {
 	s := CurrentStore()
 	if s == nil {

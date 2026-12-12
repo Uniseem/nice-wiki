@@ -14,7 +14,6 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/modelclient"
-	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceauth"
 	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
@@ -75,8 +74,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	rawGateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
 	gateway := try.Value(modelclient.NewGatewayClient(rawGateway, validators))
 	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
-	publisher := outbox.NewEventPublisher(jobsClient)
-	try.Check(localizationruntime.ConfigureExecutionAdapters(gateway, publisher))
+	try.Check(localizationruntime.ConfigureExecutionAdapters(gateway))
 	planValidators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"GatewayResolveTaskRouteResult", "GatewayEstimateTokensResult", "GatewayQuoteCostResult", "JobsCreateJobResult",
 	))

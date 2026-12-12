@@ -55,7 +55,6 @@ type LoadRuntimeResult struct {
 // control区不随业务恢复换目录替换。
 type Store struct {
 	gateway              platform.GatewayClient
-	publisher            platform.EventPublisher
 	content              *gen.ContentClient
 	sourceValidators     map[string]func(json.RawMessage) error
 	planGateway          *gen.ModelGatewayClient
@@ -311,11 +310,6 @@ func (s *Store) recoverJournal() (caught error) {
 	}
 	s.journalRecovered = true
 	return nil
-}
-
-// JournalRecovered 供Ready与后续恢复协调读取，不暴露journal正文。
-func (s *Store) JournalRecovered() bool {
-	return s != nil && s.journalRecovered
 }
 
 // Close flush决定日志并关闭全部句柄；重复关闭返回同一结果。

@@ -301,22 +301,3 @@ func SaveContextManifest(ctx context.Context, op platform.OperationContext, id, 
 	err = platform.Exec(ctx, s.db, `INSERT INTO context_snapshots(site_id,snapshot_id,task_id,language,mapping_revision,manifest_hash,body_hash,byte_size,created_at,manifest_json) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM runtime_state WHERE id=1 AND data_epoch=?) ON CONFLICT(site_id,snapshot_id) DO NOTHING`, op.Actor.SiteID, id, task, language, revision, versionHash, bodyHash, size, platform.Now(), raw, op.DataEpoch)
 	return DBError(err)
 }
-
-// ConfigurePublisher 注入已绑定服务身份的 jobs 发布适配器。
-func ConfigurePublisher(publisher platform.EventPublisher) error {
-	s := CurrentStore()
-	if s == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "记忆存储未打开")
-	}
-	s.publisher = publisher
-	return nil
-}
-
-// RelayBatch 使用平台当前运行态/安全写窗口，只装配本域参数。
-func RelayBatch(ctx context.Context, limit int) (platform.RelayBatchResult, error) {
-	s := CurrentStore()
-	if s == nil || s.publisher == nil {
-		return platform.RelayBatchResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "记忆事件发布器未装配")
-	}
-	return outbox.RunRelayBatch(ctx, outbox.NewStore(s.db), s.publisher, platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: s.window})
-}

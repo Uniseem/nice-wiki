@@ -113,69 +113,6 @@ func ReadAssistantInput(ctx context.Context, q Queryer, runID string) (Assistant
 	return r, nil
 }
 
-// DispatchAssistantInputs 固定原始任务/root，远程成功后才把本地待投递行置submitted。
-func DispatchAssistantInputs(ctx context.Context, limit int) (_ int, caught error) {
-	defer try.Return(&caught)
-	s := CurrentStore()
-	try.RejectIf(s == nil || s.jobs == nil, platform.CodeDependencyUnavailable, true, "助手任务客户端未装配")
-	ids := []string{}
-	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT run_id FROM assistant_inputs WHERE dispatch_state='pending' ORDER BY run_id LIMIT ?`, limit)) {
-		try.Map(queryErr, DBError)
-		var id string
-		try.Map(rows.Scan(&id), DBError)
-		ids = append(ids, id)
-	}
-	count := 0
-	for _, id := range ids {
-		r, err := ReadAssistantInput(ctx, s.db, id)
-		if err != nil {
-			return count, err
-		}
-		op := r.Operation
-		op.CallerService = "memory"
-		op.Actor = platform.AuthContext{Kind: "service", SubjectID: "memory", SiteID: r.SiteID, ExpiresAt: time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano), Grants: []string{}}
-		op.Deadline = op.Actor.ExpiresAt
-		work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
-		raw, err := s.jobs.CreateJob(work, struct {
-			Owner string             `json:"owner"`
-			Type  string             `json:"type"`
-			Ref   platform.ObjectRef `json:"inputRef"`
-			Key   string             `json:"dedupeKey"`
-		}{"memory", "memory.assistant", r.Ref, id}, id)
-		if err != nil {
-			return count, err
-		}
-		var receipt struct {
-			Job struct {
-				JobID string `json:"jobId"`
-			} `json:"job"`
-		}
-		if ValidateForeign("JobsCreateJobResult", raw) != nil || json.Unmarshal(raw, &receipt) != nil || !platform.ValidIdentifier(receipt.Job.JobID) {
-			return count, platform.NewError(platform.CodeIntegrityError, false, "助手任务接收回执损坏")
-		}
-		var result struct{ Saved bool }
-		err = Write(work, op, "memory.DispatchAssistantInput", id, map[string]any{"runId": id, "jobId": receipt.Job.JobID}, &result, func(_ *Store, tx *sql.Tx) error {
-			err := platform.Exec(work, tx, `UPDATE assistant_inputs SET job_id=?,dispatch_state='submitted' WHERE run_id=? AND data_epoch=? AND dispatch_state='pending'`, receipt.Job.JobID, id, op.DataEpoch)
-			result.Saved = err == nil
-			return DBError(err)
-		})
-		if err != nil {
-			return count, err
-		}
-		count++
-	}
-	return count, nil
-}
-
-// AssistantInput 读取本域不可变任务输入，供平台执行器装配可信上下文。
-func AssistantInput(ctx context.Context, id string) (AssistantInputRecord, error) {
-	s := CurrentStore()
-	if s == nil {
-		return AssistantInputRecord{}, platform.NewError(platform.CodeDependencyUnavailable, true, "记忆存储未打开")
-	}
-	return ReadAssistantInput(ctx, s.db, id)
-}
-
 // ReplayReceipt 让收费任务创建的原结果重放不依赖再次查询模型配置。
 func ReplayReceipt(ctx context.Context, op OperationContext, functionID, key string, input, result any) (_ bool, caught error) {
 	defer try.Return(&caught)
@@ -215,16 +152,6 @@ func ConfigureValidators(validators map[string]func(json.RawMessage) error) erro
 	}
 	s.validators = validators
 	return nil
-}
-func CurrentAssistantState(ctx context.Context, site, run string) (string, int, error) {
-	s := CurrentStore()
-	if s == nil {
-		return "", 0, platform.NewError(platform.CodeDependencyUnavailable, true, "记忆存储未打开")
-	}
-	var state string
-	var generation int
-	err := s.db.QueryRowContext(ctx, `SELECT r.state,s.memory_generation FROM assistant_runs r CROSS JOIN runtime_state s WHERE r.site_id=? AND r.run_id=? AND s.id=1`, site, run).Scan(&state, &generation)
-	return state, generation, DBError(err)
 }
 
 // DispatchAssistantCancellations 恢复原任务/root取消，不推算费用或创建新模型调用。

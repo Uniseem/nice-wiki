@@ -35,7 +35,6 @@ type ExecutionOptions struct {
 	LanguageApprovals LanguageApprovalClient
 	WriteWindow       platform.WriteWindowConfig
 	Anchors           platform.TrustAnchors
-	Jobs              *gen.JobsClient
 	Tasks             InvocationTaskGroup
 	Media             *gen.MediaClient
 	MediaBytes        MediaBytesClient
