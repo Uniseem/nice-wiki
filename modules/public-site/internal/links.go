@@ -292,8 +292,7 @@ func anchorMissing(ctx context.Context, client *gen.ContentClient, ref gen.Publi
 	}
 	err = verifyPublishedBody(envelope.Body, ref)
 	try.Check(err)
-	counts, err := blockIDCounts(envelope.Body)
-	try.Check(err)
+	counts := try.Value(blockIDCounts(envelope.Body))
 	for id, count := range counts {
 		if count > 1 || !platform.ValidIdentifier(id) {
 			return false, dependency("公开正文块标识无法核验")

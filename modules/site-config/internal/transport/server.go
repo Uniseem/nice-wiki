@@ -63,7 +63,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	application := &Application{config: config, anchors: anchors, runtime: runtimeAuthority, active: activeStore, relay: relayRuntime, openedEpoch: openedEpoch}
 	spec, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域HTTP规格不可读")
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
+	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self: moduleName, Anchors: anchors, Runtime: runtimeAuthority.ReadRuntimeState, OpenedDataEpoch: openedEpoch,
 		AdmitBusiness:  admission.AdmitBusiness,
 		AllowedCallers: serviceCallers(),
@@ -80,8 +80,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		MaintenanceOperations: map[string]bool{"readRuntimeState": true, "readInitializationStatus": true,
 			"updateSiteConfig": true, "updateHome": true, "updateBranding": true, "updateFooter": true, "updateBanner": true, "restoreConfigRevision": true, "readHomeReferenceDecision": true},
 		Authorize: authorize,
-	}, application.serviceHandlers())
-	try.Check(err)
+	}, application.serviceHandlers()))
 	application.httpServer = &http.Server{Addr: config.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
 	if !startBackgroundTasks {
 		return application, nil

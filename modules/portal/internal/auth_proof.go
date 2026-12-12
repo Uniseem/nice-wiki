@@ -83,8 +83,7 @@ func BuildInternalProof(ctx context.Context, op OperationContext, input BuildInt
 		BodyHash:       input.RequestDigest,
 		ExpiresAt:      input.ExpiresAt,
 	}
-	token, err := serviceauth.SignDelegation(key, claims)
-	try.Check(err)
+	token := try.Value(serviceauth.SignDelegation(key, claims))
 	return BuildInternalProofResult{Proof: InternalProof{
 		Token:         token,
 		Audience:      input.Route.Definition.Owner,

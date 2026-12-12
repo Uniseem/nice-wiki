@@ -62,8 +62,7 @@ func CreateBan(ctx context.Context, op OperationContext, in CreateBanInput) (_ C
 	peer, err := netip.ParseAddr(in.IP)
 	try.RejectIf(err != nil || peer.Zone() != "", platform.CodeValidation, false, "请输入单个IPv4或IPv6地址")
 	in.IP = peer.Unmap().String()
-	t, err := beginGuardTransaction(ctx, op, true)
-	try.Check(err)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	var result CreateBanResult
 	if found, err := readGuardReceipt(t, "ban.create", in, &result); err != nil {
@@ -78,18 +77,15 @@ func CreateBan(ctx context.Context, op OperationContext, in CreateBanInput) (_ C
 	try.RejectIf(ttl < 1 || ttl > 2592000 || (in.ReasonCode != "manual" && in.ReasonCode != "abuse"), platform.CodeValidation, false, "INVALID_BAN")
 	result, err = createIPBan(t, in.IP, ttl, in.ReasonCode)
 	try.Check(err)
-	err = saveGuardReceipt(t, "ban.create", in, result)
-	try.Check(err)
-	err = t.commit()
-	try.Check(err)
+	try.Check(saveGuardReceipt(t, "ban.create", in, result))
+	try.Check(t.commit())
 	return result, nil
 }
 
 func RevokeBan(ctx context.Context, op OperationContext, in RevokeBanInput) (_ RevokeBanResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(authorizeGuardManagement(ctx, op, "revokeBan"))
-	t, err := beginGuardTransaction(ctx, op, true)
-	try.Check(err)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	var result RevokeBanResult
 	if found, err := readGuardReceipt(t, "ban.revoke", in, &result); err != nil {
@@ -99,19 +95,16 @@ func RevokeBan(ctx context.Context, op OperationContext, in RevokeBanInput) (_ R
 	}
 	var state string
 	var revision int64
-	err = t.tx.QueryRowContext(t.ctx, `SELECT state,revision FROM guard_bans WHERE ban_id=? AND site_id=? AND data_epoch=?`, in.BanID, t.site, op.DataEpoch).Scan(&state, &revision)
+	err := t.tx.QueryRowContext(t.ctx, `SELECT state,revision FROM guard_bans WHERE ban_id=? AND site_id=? AND data_epoch=?`, in.BanID, t.site, op.DataEpoch).Scan(&state, &revision)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "禁令不存在")
 	try.Replace(err, loginDBError)
 	try.RejectIf(revision != in.ExpectedRevision || state != "active" || revision == 9223372036854775807, platform.CodeVersionMismatch, false, "禁令状态或修订已变化")
 	result = RevokeBanResult{Revision: revision + 1, State: "revoked"}
 	_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_bans SET state='revoked',revision=? WHERE ban_id=? AND site_id=? AND data_epoch=? AND revision=?`, result.Revision, in.BanID, t.site, op.DataEpoch, revision)
 	try.Replace(err, loginDBError)
-	err = saveGuardReceipt(t, "ban.revoke", in, result)
-	try.Check(err)
-	err = enqueueGuardEvent(t, "traffic-guard.ban-changed.v1", in.BanID, result.Revision, map[string]any{"banId": in.BanID, "banRevision": result.Revision, "state": result.State})
-	try.Check(err)
-	err = t.commit()
-	try.Check(err)
+	try.Check(saveGuardReceipt(t, "ban.revoke", in, result))
+	try.Check(enqueueGuardEvent(t, "traffic-guard.ban-changed.v1", in.BanID, result.Revision, map[string]any{"banId": in.BanID, "banRevision": result.Revision, "state": result.State}))
+	try.Check(t.commit())
 	return result, nil
 }
 
@@ -168,16 +161,13 @@ func bindAdmissionIP(ctx context.Context, op OperationContext, subject, raw stri
 	peer, err := netip.ParseAddr(raw)
 	try.RejectIf(err != nil || peer.Zone() != "", platform.CodeValidation, false, "准入连接地址不合法")
 	ip := peer.Unmap().String()
-	t, err := beginGuardTransaction(ctx, op, true)
-	try.Check(err)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_subjects SET ip=? WHERE site_id=? AND data_epoch=? AND subject_key=?`, ip, t.site, op.DataEpoch, subject)
 	try.Replace(err, loginDBError)
 	var banned int
-	err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND ip=? AND state='active' AND expires_at_ns>?`, t.site, op.DataEpoch, ip, t.now.UnixNano()).Scan(&banned)
-	try.Replace(err, loginDBError)
-	err = t.commit()
-	try.Check(err)
+	try.Replace(t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND ip=? AND state='active' AND expires_at_ns>?`, t.site, op.DataEpoch, ip, t.now.UnixNano()).Scan(&banned), loginDBError)
+	try.Check(t.commit())
 	try.RejectIf(banned > 0, platform.CodeForbidden, false, "该IP的AI功能暂被封禁")
 	return ip, nil
 }
@@ -192,8 +182,7 @@ func storeAdmissionIP(ctx context.Context, op OperationContext, admissionID, ip 
 	changed, _ := result.RowsAffected()
 	try.RejectIf(changed != 1, platform.CodeConflict, false, "本次准入已绑定其他连接IP")
 	var banned int
-	err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND ip=? AND state='active' AND expires_at_ns>?`, t.site, op.DataEpoch, ip, t.now.UnixNano()).Scan(&banned)
-	try.Replace(err, loginDBError)
+	try.Replace(t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND ip=? AND state='active' AND expires_at_ns>?`, t.site, op.DataEpoch, ip, t.now.UnixNano()).Scan(&banned), loginDBError)
 	if banned > 0 {
 		err = revokeIPPermits(t, ip)
 		try.Check(err)
@@ -261,8 +250,7 @@ func DeriveSubject(ctx context.Context, op OperationContext, in DeriveSubjectInp
 	}
 	subject, session, err := deriveSessionScopes(runtime, op.Actor.SiteID, material, expectedSubject)
 	try.Check(err)
-	t, err := beginGuardTransaction(ctx, op, true)
-	try.Check(err)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	if sessionID != "" {
 		var stored string

@@ -203,9 +203,8 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	})
 	schema, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域HTTP合同不可读")
-	router, err := apivalidate.NewServiceHandler(schema, platform.ServiceBoundaryConfig{Self: "knowledge", Anchors: anchors, Runtime: lifecycle.CachedRuntime(authority), OpenedDataEpoch: epoch, Authorize: authorize, MaxBodyBytes: 2 << 20, AllowedCallers: map[string][]string{
-		"readIndexConfig": {"portal"}, "putIndexConfig": {"portal"}, "readIndexOptions": {"portal"}, "createBuild": {"portal"}, "cancelBuild": {"portal"}, "listBuilds": {"portal"}, "getBuild": {"portal"}, "redactDiagnostics": {"portal"}, "estimateRebuildPlan": {"portal"}, "approveRebuildPlan": {"portal"}, "searchKnowledge": {"qa"}, "readSections": {"qa"}, "readDocumentIndex": {"qa"}, "readDocumentChunks": {"qa"}, "readSiteOverview": {"qa"}, "refreshSiteOverview": {"portal"}, "createQueryEmbedding": {"qa"}, "readJobRecovery": {"jobs"}}, ServiceActorCallers: map[string][]string{"searchKnowledge": {"qa"}, "readSections": {"qa"}, "readDocumentIndex": {"qa"}, "readDocumentChunks": {"qa"}, "readSiteOverview": {"qa"}, "createQueryEmbedding": {"qa"}, "readJobRecovery": {"jobs"}}, MaintenanceOperations: map[string]bool{"readJobRecovery": true}}, handlers)
-	try.Check(err)
+	router := try.Value(apivalidate.NewServiceHandler(schema, platform.ServiceBoundaryConfig{Self: "knowledge", Anchors: anchors, Runtime: lifecycle.CachedRuntime(authority), OpenedDataEpoch: epoch, Authorize: authorize, MaxBodyBytes: 2 << 20, AllowedCallers: map[string][]string{
+		"readIndexConfig": {"portal"}, "putIndexConfig": {"portal"}, "readIndexOptions": {"portal"}, "createBuild": {"portal"}, "cancelBuild": {"portal"}, "listBuilds": {"portal"}, "getBuild": {"portal"}, "redactDiagnostics": {"portal"}, "estimateRebuildPlan": {"portal"}, "approveRebuildPlan": {"portal"}, "searchKnowledge": {"qa"}, "readSections": {"qa"}, "readDocumentIndex": {"qa"}, "readDocumentChunks": {"qa"}, "readSiteOverview": {"qa"}, "refreshSiteOverview": {"portal"}, "createQueryEmbedding": {"qa"}, "readJobRecovery": {"jobs"}}, ServiceActorCallers: map[string][]string{"searchKnowledge": {"qa"}, "readSections": {"qa"}, "readDocumentIndex": {"qa"}, "readDocumentChunks": {"qa"}, "readSiteOverview": {"qa"}, "createQueryEmbedding": {"qa"}, "readJobRecovery": {"jobs"}}, MaintenanceOperations: map[string]bool{"readJobRecovery": true}}, handlers))
 	present := map[string]bool{}
 	for _, task := range tasks {
 		if task.Run != nil {
@@ -271,11 +270,9 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 	defer try.Return(&caught)
 	work, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
-	view, err := lifecycle.ReadRuntime(work, app.runtime)
-	try.Check(err)
+	view := try.Value(lifecycle.ReadRuntime(work, app.runtime))
 	try.RejectIf(!app.prepared || app.draining.Load() || view.DataEpoch != app.epoch, platform.CodeDependencyUnavailable, false, "本域应用或当前代次尚未就绪")
-	err = app.db.PingContext(work)
-	try.IO(err, platform.CodeDependencyUnavailable, false, "本域私有存储不可用")
+	try.IO(app.db.PingContext(work), platform.CodeDependencyUnavailable, false, "本域私有存储不可用")
 	health, _ := Health(work, app)
 	ready := health.Readiness(view, &app.epoch, true)
 	ready.RuntimeRevision = view.Revision

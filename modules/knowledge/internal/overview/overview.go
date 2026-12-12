@@ -79,14 +79,11 @@ func publicTreeHash(nodes []card.TreeNode) string {
 func RefreshSiteOverview(ctx context.Context, op OperationContext, input RefreshSiteOverviewInput) (_ RefreshSiteOverviewResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(admin.AuthorizeAdmin(op))
-	work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
-	try.Check(err)
+	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
-	err = RequestRefresh(work, tx, op)
-	try.Check(err)
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "索引重算请求提交失败")
+	try.Check(RequestRefresh(work, tx, op))
+	try.IO(tx.Commit(), platform.CodeInternal, false, "索引重算请求提交失败")
 	return RefreshSiteOverviewResult{Accepted: true}, nil
 }
 
@@ -112,14 +109,12 @@ type refreshedOverview struct {
 // refresh 自底向上核对输入。叶子只按正文哈希和标题判断；父节点同时纳入直接子摘要。
 func refresh(ctx context.Context, op OperationContext) (_ string, _ *refreshedOverview, caught error) {
 	defer try.Return(&caught)
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	try.Check(err)
-	nodes, err := card.PublishedTree(ctx, op, runtime)
-	try.Check(err)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
+	nodes := try.Value(card.PublishedTree(ctx, op, runtime))
 	sourceHash := publicTreeHash(nodes)
 	var currentHash, currentTree string
 	result := &refreshedOverview{}
-	err = runtime.DB.QueryRowContext(ctx, `SELECT input_hash,source_tree_hash,overview,overview_en,updated_at FROM site_overview WHERE site_id=? AND data_epoch=?`,
+	err := runtime.DB.QueryRowContext(ctx, `SELECT input_hash,source_tree_hash,overview,overview_en,updated_at FROM site_overview WHERE site_id=? AND data_epoch=?`,
 		op.Actor.SiteID, op.DataEpoch).Scan(&currentHash, &currentTree, &result.overview, &result.english, &result.updatedAt)
 	if err != nil {
 		return sourceHash, nil, platform.NormalizeIOError(err, platform.CodeInternal, false, "全站概括不可读")
@@ -159,7 +154,8 @@ func refresh(ctx context.Context, op OperationContext) (_ string, _ *refreshedOv
 		return sourceHash, nil, err
 	}
 	result.summaries = make(map[string]storedSummary, len(nodes))
-	summarize := func(work context.Context, id string) (storedSummary, error) {
+	summarize := func(work context.Context, id string) (_ storedSummary, caught error) {
+		defer try.Return(&caught)
 		below := []child{}
 		for _, kid := range children[id] {
 			if text := result.summaries[kid].summary; text != "" {
@@ -172,10 +168,7 @@ func refresh(ctx context.Context, op OperationContext) (_ string, _ *refreshedOv
 		if previous := result.previous[id]; previous.hash == hash {
 			return previous, nil
 		}
-		text, err := documentText(work, op, node.Reference)
-		if err != nil {
-			return storedSummary{}, err
-		}
+		text := try.Value(documentText(work, op, node.Reference))
 		if strings.TrimSpace(text) == "" && len(below) == 0 {
 			return storedSummary{hash: hash}, nil
 		}
@@ -379,14 +372,12 @@ func readRefreshState(ctx context.Context, db *sql.DB, op OperationContext) (ref
 // checkTree 只给公开树实际变动补一个请求。已有发布任务时由它读取最新目录。
 func checkTree(ctx context.Context, op OperationContext, runtime indexer.Runtime) (caught error) {
 	defer try.Return(&caught)
-	nodes, err := card.PublishedTree(ctx, op, runtime)
-	try.Check(err)
+	nodes := try.Value(card.PublishedTree(ctx, op, runtime))
 	hash := publicTreeHash(nodes)
-	work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
-	try.Check(err)
+	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
-	_, err = tx.ExecContext(work, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at,source_tree_hash,requested_generation)
+	_, err := tx.ExecContext(work, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at,source_tree_hash,requested_generation)
 		VALUES(?,?,'','','','',?,'',1) ON CONFLICT(site_id,data_epoch) DO UPDATE SET checked_at=excluded.checked_at,
 		requested_generation=site_overview.requested_generation+CASE
 			WHEN site_overview.requested_generation=site_overview.completed_generation

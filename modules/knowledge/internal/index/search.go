@@ -103,20 +103,16 @@ func RequestEmbeddings(ctx context.Context, op OperationContext, input RequestEm
 	tx, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Map(err, storageError)
 	defer tx.Rollback()
-	record, err := ReadBuildRecord(ctx, tx, op, input.BuildID)
-	try.Check(err)
+	record := try.Value(ReadBuildRecord(ctx, tx, op, input.BuildID))
 	try.RejectIf(record.LeaseID != input.LeaseID || !record.LeaseUntil.After(time.Now()) || record.Build.Space != input.Space, platform.CodeStaleResult, false, "嵌入构建租约或空间已变化")
-	chunks, err := ReadChunks(ctx, tx, input.BuildID)
-	try.Check(err)
+	chunks := try.Value(ReadChunks(ctx, tx, input.BuildID))
 	byID := make(map[string]gen.Chunk)
 	for _, chunk := range chunks {
 		byID[chunk.ChunkId] = chunk
 	}
 	_ = tx.Rollback()
-	catalog, err := ReadModelCatalog(ctx, op, runtime)
-	try.Check(err)
-	_, selectedModel, err := EmbeddingProfile(catalog, record.EmbeddingProfileID, op.CostClass, input.Space)
-	try.Check(err)
+	catalog := try.Value(ReadModelCatalog(ctx, op, runtime))
+	_, selectedModel := try.Pair(EmbeddingProfile(catalog, record.EmbeddingProfileID, op.CostClass, input.Space))
 	texts := make([]string, 0, len(input.ChunkIDs))
 	hashes := make([]string, 0, len(input.ChunkIDs))
 	tokens := 0
@@ -146,10 +142,8 @@ func RequestEmbeddings(ctx context.Context, op OperationContext, input RequestEm
 	ctx, err = modelruntime.WithModelOwner(ctx, input.BuildID)
 	try.Check(err)
 	expected := &platform.EmbeddingSpace{SpaceID: input.Space.SpaceId, Provider: input.Space.Provider, ModelVersion: input.Space.ModelVersion, Dimensions: int64(input.Space.Dimensions), PreprocessingVersion: input.Space.PreprocessingVersion}
-	outcome, err := modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: "embedding." + platform.HashBytes([]byte(strings.Join(input.ChunkIDs, "\x00"))), Request: platform.CreateInvocationInput{TaskID: "knowledge.embed", ProfileID: record.EmbeddingProfileID, Capability: platform.CapabilityEmbedding, ExpectedEmbeddingSpace: expected, Texts: texts, MaximumOutputTokens: 0, IDempotencyKey: "build." + platform.HashBytes(binding)}})
-	try.Check(err)
-	output, err := modelruntime.CompletedOutput(outcome, platform.CapabilityEmbedding)
-	try.Check(err)
+	outcome := try.Value(modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: "embedding." + platform.HashBytes([]byte(strings.Join(input.ChunkIDs, "\x00"))), Request: platform.CreateInvocationInput{TaskID: "knowledge.embed", ProfileID: record.EmbeddingProfileID, Capability: platform.CapabilityEmbedding, ExpectedEmbeddingSpace: expected, Texts: texts, MaximumOutputTokens: 0, IDempotencyKey: "build." + platform.HashBytes(binding)}}))
+	output := try.Value(modelruntime.CompletedOutput(outcome, platform.CapabilityEmbedding))
 	try.RejectIf(output.EmbeddingSpace == nil || len(output.Vectors) != len(input.ChunkIDs), platform.CodeIntegrityError, false, "分块嵌入数量或空间缺失")
 	space := output.EmbeddingSpace
 	try.RejectIf(space.SpaceID != input.Space.SpaceId || space.Provider != input.Space.Provider || space.ModelVersion != input.Space.ModelVersion || space.Dimensions != int64(input.Space.Dimensions) || space.PreprocessingVersion != input.Space.PreprocessingVersion, platform.CodeIntegrityError, false, "分块嵌入空间不一致")
@@ -220,8 +214,7 @@ func BuildLexicalIndex(ctx context.Context, op OperationContext, input BuildLexi
 	defer cancel()
 	defer tx.Rollback()
 	try.RejectIf(record.Language != input.Language, platform.CodeIntegrityError, false, "词项索引语言不匹配")
-	chunks, err := ReadChunks(work, tx, input.BuildID)
-	try.Check(err)
+	chunks := try.Value(ReadChunks(work, tx, input.BuildID))
 	for _, chunk := range chunks {
 		frequency := make(map[string]int)
 		terms := TokenizeText(RetrievalText(chunk))
@@ -248,20 +241,17 @@ func RetrievalText(value gen.Chunk) string {
 // ResolveTaskMemory 只读原任务完整记忆，空文字保留真实版本而不生成替代内容。
 func ResolveTaskMemory(ctx context.Context, op OperationContext, taskID, language string) (_ platform.MemoryContext, caught error) {
 	defer try.Return(&caught)
-	runtime, err := RuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(RuntimeFromContext(ctx))
 	validate := runtime.Validators["MemoryResolveContextResult"]
 	try.RejectIf(runtime.Memory == nil || validate == nil, platform.CodeDependencyUnavailable, false, "任务记忆权威未装配")
 	service := op
 	service.CallerService = "knowledge"
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
-	raw, err := runtime.Memory.ResolveContext(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
+	raw := try.Value(runtime.Memory.ResolveContext(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
 		TaskID   string `json:"taskId"`
 		Language string `json:"language"`
-	}{taskID, language})
-	try.Check(err)
-	err = validate(raw)
-	try.Check(err)
+	}{taskID, language}))
+	try.Check(validate(raw))
 	var result platform.MemoryContext
 	try.RejectIf(json.Unmarshal(raw, &result) != nil || result.TaskID != taskID || result.Language != language || result.ByteSize != int64(len(result.Text)), platform.CodeIntegrityError, false, "完整任务记忆来源或字节数不一致")
 	return result, nil

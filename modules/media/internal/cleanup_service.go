@@ -60,18 +60,16 @@ func (s *localBlobStore) readCleanupAsset(ctx context.Context, q sqlExecer, site
 	return asset, int(fence.Int64), int(generation.Int64), nil
 }
 
-func cleanupRequestHash(op OperationContext, kind string, input any) (Hash, error) {
-	raw, err := platform.CanonicalJSON(struct {
+func cleanupRequestHash(op OperationContext, kind string, input any) (_ Hash, caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(platform.CanonicalJSON(struct {
 		Kind   string     `json:"kind"`
 		Caller string     `json:"caller"`
 		Actor  string     `json:"actor"`
 		Site   Identifier `json:"siteId"`
 		Epoch  Identifier `json:"dataEpoch"`
 		Input  any        `json:"input"`
-	}{kind, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, input})
-	if err != nil {
-		return "", err
-	}
+	}{kind, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, input}))
 	return platform.HashBytes(raw), nil
 }
 
@@ -113,9 +111,8 @@ func (s *localBlobStore) readCleanupReceipt(ctx context.Context, q sqlExecer, op
 
 func writeCleanupReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, requestHash Hash, kind string, planID Identifier, value any) (caught error) {
 	defer try.Return(&caught)
-	raw, err := platform.CanonicalJSON(value)
-	try.Check(err)
-	_, err = tx.ExecContext(ctx, `INSERT INTO manual_cleanup_receipts(operation_id,request_hash,kind,plan_id,result_json,result_hash,created_at) VALUES(?,?,?,?,?,?,?)`, op.OperationID, requestHash, kind, planID, string(raw), platform.HashBytes(raw), platform.Now())
+	raw := try.Value(platform.CanonicalJSON(value))
+	_, err := tx.ExecContext(ctx, `INSERT INTO manual_cleanup_receipts(operation_id,request_hash,kind,plan_id,result_json,result_hash,created_at) VALUES(?,?,?,?,?,?,?)`, op.OperationID, requestHash, kind, planID, string(raw), platform.HashBytes(raw), platform.Now())
 	try.Detail(err, mapMediaDBError, "写入人工清理原回执失败")
 	return nil
 }
@@ -191,8 +188,7 @@ func ProposeManualCleanup(ctx context.Context, op OperationContext, input Propos
 	}
 	now := time.Now().UTC()
 	plan := gen.CleanupPlan{PlanId: platform.NewIdentifier(), Assets: assets, HistoryAffectedDocumentIds: historyIDs, ReferenceGeneration: maxGeneration, ConfirmationHash: platform.HashBytes(material), NotBefore: now.Add(24 * time.Hour), State: gen.CleanupPlanState("proposed"), Revision: 0}
-	rawPlan, err := platform.CanonicalJSON(plan)
-	try.Check(err)
+	rawPlan := try.Value(platform.CanonicalJSON(plan))
 	try.RejectIf(s.validateCleanupPlan(rawPlan) != nil, platform.CodeValidation, false, "精确人工计划超出登记预算")
 	if _, err := tx.ExecContext(work, `INSERT INTO manual_cleanup_plans(plan_id,data_epoch,site_id,created_by,revision,state,confirmation_hash,plan_json,plan_hash,created_at,updated_at) VALUES(?,?,?,?,?,'proposed',?,?,?,?,?)`, plan.PlanId, op.DataEpoch, op.Actor.SiteID, op.Actor.SubjectID, plan.Revision, plan.ConfirmationHash, string(rawPlan), platform.HashBytes(rawPlan), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)); err != nil {
 		return ProposeManualCleanupResult{}, mapMediaDBError(err, "保存人工清理计划失败")
@@ -305,8 +301,7 @@ func CancelManualCleanup(ctx context.Context, op OperationContext, input CancelM
 	if found, err := s.readCleanupReceipt(work, tx, op, hash, "cancel", &original); found || err != nil {
 		return original, err
 	}
-	current, err := s.readCleanupPlan(work, tx, op, input.PlanId)
-	try.Check(err)
+	current := try.Value(s.readCleanupPlan(work, tx, op, input.PlanId))
 	try.RejectIf(!slices.Equal(current.Assets, plan.Assets), platform.CodeIntegrityError, false, "锁定后计划资产集合改变")
 	try.Check(s.cancelCleanupPlan(work, tx, op, current))
 	result := CancelManualCleanupResult{Cancelled: true}
@@ -356,8 +351,7 @@ func (s *localBlobStore) cancelCleanupPlan(ctx context.Context, tx *sql.Tx, op O
 		try.RejectIf(asset.Ref != expected || string(asset.State) != "delete_pending" || fence != markFence || generation != markGeneration, platform.CodeIntegrityError, false, "计划标记与待删除资源或对象水位不符")
 		try.Check(advanceReferenceGeneration(ctx, tx, expected.AssetId, true))
 		asset.State = gen.AssetStateReady
-		raw, err := platform.CanonicalJSON(asset)
-		try.Check(err)
+		raw := try.Value(platform.CanonicalJSON(asset))
 		changed, err := tx.ExecContext(ctx, `UPDATE assets SET state='ready',asset_json=?,updated_at=? WHERE asset_id=? AND site_id=? AND state='delete_pending'`, string(raw), platform.Now(), expected.AssetId, op.Actor.SiteID)
 		try.Detail(err, mapMediaDBError, "解除计划资源删除状态失败")
 		count, err := changed.RowsAffected()
@@ -635,8 +629,7 @@ func ConfirmManualCleanup(ctx context.Context, op OperationContext, input Confir
 		try.RejectIf(string(plan.State) != "proposed", platform.CodeConflict, false, "只有原提案可以接受人工确认")
 		try.RejectIf(plan.Revision != input.ExpectedRevision || plan.ConfirmationHash != input.ConfirmationHash, platform.CodeVersionMismatch, false, "原提案修订或精确摘要不符")
 		try.RejectIf(len(plan.HistoryAffectedDocumentIds) > 0 && !input.AcknowledgeHistoryLoss, platform.CodeForbidden, false, "必须明确接受历史资源缺失风险")
-		scans, err := s.scanCleanupConfirmation(ctx, op, plan)
-		try.Check(err)
+		scans := try.Value(s.scanCleanupConfirmation(ctx, op, plan))
 		record, err = s.approveCleanupPlan(ctx, op, hash, input, plan, scans)
 		try.Check(err)
 	}
@@ -677,8 +670,7 @@ func (s *localBlobStore) blockCleanupProposal(ctx context.Context, op OperationC
 	tx, err := s.db.BeginTx(work, nil)
 	try.Detail(err, mapMediaDBError, "开始阻断清理提案失败")
 	defer tx.Rollback()
-	current, err := s.readCleanupPlan(work, tx, op, plan.PlanId)
-	try.Check(err)
+	current := try.Value(s.readCleanupPlan(work, tx, op, plan.PlanId))
 	try.RejectIf(current.Revision != plan.Revision || string(current.State) != "proposed", platform.CodeConflict, false, "原清理提案状态已变化")
 	try.RejectIf(plan.Revision == 9007199254740991, platform.CodeLocked, false, "计划修订已耗尽")
 	try.Check(s.updateCleanupState(work, tx, op, current, "blocked"))
@@ -713,8 +705,7 @@ func (s *localBlobStore) approveCleanupPlan(ctx context.Context, op OperationCon
 	if original, found, err := s.readCleanupApproval(work, tx, op, hash, input); found || err != nil {
 		return original, err
 	}
-	current, err := s.readCleanupPlan(work, tx, op, plan.PlanId)
-	try.Check(err)
+	current := try.Value(s.readCleanupPlan(work, tx, op, plan.PlanId))
 	try.RejectIf(current.Revision != plan.Revision || string(current.State) != "proposed" || current.ConfirmationHash != plan.ConfirmationHash || !slices.Equal(current.Assets, plan.Assets), platform.CodeVersionMismatch, false, "人工确认期间原计划已变化")
 	try.RejectIf(current.Revision > 9007199254740989, platform.CodeLocked, false, "计划修订不足以完成批准与等待")
 	now := time.Now().UTC()
@@ -741,12 +732,10 @@ func (s *localBlobStore) approveCleanupPlan(ctx context.Context, op OperationCon
 	try.Check(s.updateCleanupState(work, tx, op, current, "confirmed"))
 	approval.Plan.State = gen.CleanupPlanState("confirmed")
 	approval.Plan.Revision++
-	raw, err := platform.CanonicalJSON(approval)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(approval))
 	try.RejectIf(len(raw) > 16<<20 || s.validateCleanupApproval(raw) != nil, platform.CodeIntegrityError, false, "人工批准对象超出持久预算或不符合唯一schema")
 	record := cleanupApprovalRecord{Approval: approval, Raw: string(raw), Hash: platform.HashBytes(raw), JobInput: cleanupJobRequest(approval, string(raw))}
-	jobRaw, err := platform.CanonicalJSON(record.JobInput)
-	try.Check(err)
+	jobRaw := try.Value(platform.CanonicalJSON(record.JobInput))
 	if _, err := tx.ExecContext(work, `INSERT INTO manual_cleanup_approvals(plan_id,operation_id,request_hash,approval_json,approval_hash,job_input_json,job_input_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`, plan.PlanId, op.OperationID, hash, string(raw), record.Hash, string(jobRaw), platform.HashBytes(jobRaw), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)); err != nil {
 		return cleanupApprovalRecord{}, mapMediaDBError(err, "保存人工批准与固定任务输入失败")
 	}
@@ -811,11 +800,9 @@ func (s *localBlobStore) completeCleanupApproval(ctx context.Context, op Operati
 	tx, err := s.db.BeginTx(work, nil)
 	try.Detail(err, mapMediaDBError, "开始人工确认任务回执事务失败")
 	defer tx.Rollback()
-	current, found, err := s.readCleanupApproval(work, tx, op, hash, input)
-	try.Check(err)
+	current, found := try.Pair(s.readCleanupApproval(work, tx, op, hash, input))
 	try.RejectIf(!found || current.Hash != record.Hash, platform.CodeIntegrityError, false, "人工批准原桥接缺失或改变")
-	raw, err := platform.CanonicalJSON(receipt)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(receipt))
 	if current.Receipt != nil {
 		original, _ := platform.CanonicalJSON(current.Receipt)
 		try.RejectIf(string(original) != string(raw), platform.CodeIntegrityError, false, "同人工批准出现不同任务回执")
@@ -837,8 +824,7 @@ func (s *localBlobStore) completeCleanupApproval(ctx context.Context, op Operati
 	plan.State = gen.CleanupPlanState("waiting")
 	plan.Revision++
 	result := ConfirmManualCleanupResult{Plan: plan}
-	resultRaw, err := platform.CanonicalJSON(result)
-	try.Check(err)
+	resultRaw := try.Value(platform.CanonicalJSON(result))
 	if _, err := tx.ExecContext(work, `UPDATE manual_cleanup_approvals SET result_json=?,result_hash=?,updated_at=? WHERE plan_id=? AND operation_id=? AND approval_hash=?`, string(resultRaw), platform.HashBytes(resultRaw), platform.Now(), input.PlanId, op.OperationID, record.Hash); err != nil {
 		return ConfirmManualCleanupResult{}, mapMediaDBError(err, "保存人工确认原成功结果失败")
 	}
@@ -880,8 +866,7 @@ func (s *localBlobStore) recheckAssetListingPage(ctx context.Context, op Operati
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Detail(err, mapMediaDBError, "开始未引用列表最终快照失败")
 	defer tx.Rollback()
-	revision, err := readAssetListingRevision(ctx, tx)
-	try.Check(err)
+	revision := try.Value(readAssetListingRevision(ctx, tx))
 	try.RejectIf(revision != page.Revision, platform.CodeVersionMismatch, true, "回源期间资源列表水位改变，请重新分页")
 	for _, listed := range page.Assets {
 		asset, fence, generation := try.Triple(s.readCleanupAsset(ctx, tx, op.Actor.SiteID, listed.Asset.Ref.AssetId))
@@ -899,10 +884,8 @@ func ListUnusedAssets(ctx context.Context, op OperationContext, input ListUnused
 	if input.Page.Limit == 0 {
 		input.Page.Limit = 20
 	}
-	position, scope, err := s.readAssetListingCursor(op, input, true)
-	try.Check(err)
-	page, err := s.readAssetListingPage(ctx, op, input, position, true)
-	try.Check(err)
+	position, scope := try.Pair(s.readAssetListingCursor(op, input, true))
+	page := try.Value(s.readAssetListingPage(ctx, op, input, position, true))
 	result := ListUnusedAssetsResult{Assets: make([]gen.Asset, 0, len(page.Assets)), HistoryAffectedDocumentIds: []Identifier{}}
 	history := make(map[Identifier]bool)
 	for _, listed := range page.Assets {

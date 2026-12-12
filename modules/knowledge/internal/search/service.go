@@ -57,11 +57,9 @@ type Runtime struct {
 type runtimeKey struct{}
 type snapshotKey struct{}
 
-func NewSearchRuntime(runtime Runtime) (Runtime, error) {
-	validator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "ContentValidatePublicationsResult")
-	if err != nil {
-		return Runtime{}, err
-	}
+func NewSearchRuntime(runtime Runtime) (_ Runtime, caught error) {
+	defer try.Return(&caught)
+	validator := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "ContentValidatePublicationsResult"))
 	runtime.ValidatePublicationResult = validator
 	return runtime, nil
 }
@@ -98,10 +96,8 @@ func Retrieve(ctx context.Context, op OperationContext, input RetrieveInput) (_ 
 	runtime, err := searchRuntime(ctx)
 	try.Check(err)
 	try.RejectIf(input.Space != runtime.Space || input.Language != runtime.Language, platform.CodeIntegrityError, false, "查询不是当前基准语言和空间")
-	query, err := NormalizeQuery(ctx, op, NormalizeQueryInput{Query: input.Query, Language: input.Language})
-	try.Check(err)
-	snapshot, err := activeSnapshot(ctx, op)
-	try.Check(err)
+	query := try.Value(NormalizeQuery(ctx, op, NormalizeQueryInput{Query: input.Query, Language: input.Language}))
+	snapshot := try.Value(activeSnapshot(ctx, op))
 	ctx = context.WithValue(ctx, snapshotKey{}, snapshot)
 	// 问答按文档路由选出的文档：只在这些文档里检索。
 	documents := map[string]bool{}
@@ -110,8 +106,7 @@ func Retrieve(ctx context.Context, op OperationContext, input RetrieveInput) (_ 
 			documents[string(id)] = true
 		}
 	}
-	lexical, err := SearchLexical(ctx, op, SearchLexicalInput{Normalized: query.Normalized, Language: input.Language, Limit: 80, Documents: documents})
-	try.Check(err)
+	lexical := try.Value(SearchLexical(ctx, op, SearchLexicalInput{Normalized: query.Normalized, Language: input.Language, Limit: 80, Documents: documents}))
 	vector := SearchVectorResult{Candidates: make([]gen.Candidate, 0)}
 	if !input.LexicalOnly {
 		var embedding []float64
@@ -132,16 +127,14 @@ func Retrieve(ctx context.Context, op OperationContext, input RetrieveInput) (_ 
 	}
 	fused, err := FuseCandidates(ctx, op, FuseCandidatesInput{Lexical: lexical.Candidates, Vector: vector.Candidates, Limit: 40})
 	try.Check(err)
-	visible, err := ValidateCandidates(ctx, op, ValidateCandidatesInput{Candidates: fused.Candidates})
-	try.Check(err)
+	visible := try.Value(ValidateCandidates(ctx, op, ValidateCandidatesInput{Candidates: fused.Candidates}))
 	candidates := visible.Candidates
 	// 访客全文搜索要求不重排（SkipRerank）：按关键词与向量融合后的排名直接选材，省一次模型调用。
 	if len(candidates) > 0 && runtime.RerankEnabled && (input.SkipRerank == nil || !*input.SkipRerank) {
 		reranked := try.Value(RerankCandidates(ctx, op, RerankCandidatesInput{Query: query.Normalized, Candidates: candidates, ProfileID: runtime.RerankProfileID}))
 		candidates = reranked.Candidates
 	}
-	selected, err := SelectContext(ctx, op, SelectContextInput{Candidates: candidates, MaximumTokens: input.MaximumTokens, MaximumChunks: 8})
-	try.Check(err)
+	selected := try.Value(SelectContext(ctx, op, SelectContextInput{Candidates: candidates, MaximumTokens: input.MaximumTokens, MaximumChunks: 8}))
 	visible, err = ValidateCandidates(ctx, op, ValidateCandidatesInput{Candidates: selected.Candidates})
 	try.Check(err)
 	return RetrieveResult{Result: gen.SearchResult{Candidates: visible.Candidates, Space: snapshot.Space, IndexVersionHash: snapshot.VersionHash, Degraded: input.LexicalOnly, Truncated: selected.Truncated || len(visible.Candidates) < len(selected.Candidates)}}, nil
@@ -358,27 +351,21 @@ func ValidateSectionSources(ctx context.Context, op OperationContext, chunks []g
 			continue
 		} // 旧无path索引沿原证据映射兼容，不猜新叶路径。
 		if value.Asset != nil {
-			leaf, err := source.ReadExtractionSourceView(ctx, op, value)
-			try.Check(err)
-			err = ValidateSourceRange(value, leaf)
-			try.Check(err)
+			leaf := try.Value(source.ReadExtractionSourceView(ctx, op, value))
+			try.Check(ValidateSourceRange(value, leaf))
 			continue
 		}
 		key := publicationKey(value.Document)
 		leaves, found := views[key]
 		if !found {
-			runtime, err := indexer.RuntimeFromContext(ctx)
-			try.Check(err)
+			runtime := try.Value(indexer.RuntimeFromContext(ctx))
 			documentRaw, _ := platform.CanonicalJSON(value.Document)
 			var body []byte
-			err = runtime.DB.QueryRowContext(ctx, `SELECT s.body_json FROM build_sources s JOIN builds b ON b.build_id=s.build_id WHERE b.site_id=? AND b.data_epoch=? AND b.document_json=? ORDER BY b.generation DESC LIMIT 1`, op.Actor.SiteID, op.DataEpoch, documentRaw).Scan(&body)
-			try.IO(err, platform.CodeIntegrityError, false, "精确证据源快照不可读")
+			try.IO(runtime.DB.QueryRowContext(ctx, `SELECT s.body_json FROM build_sources s JOIN builds b ON b.build_id=s.build_id WHERE b.site_id=? AND b.data_epoch=? AND b.document_json=? ORDER BY b.generation DESC LIMIT 1`, op.Actor.SiteID, op.DataEpoch, documentRaw).Scan(&body), platform.CodeIntegrityError, false, "精确证据源快照不可读")
 			try.RejectIf(len(body) > 16<<20 || platform.HashBytes(body) != value.Document.ContentHash, platform.CodeIntegrityError, false, "证据原文hash不一致")
-			original, err := source.CollectSourceLeaves(body, value.Document)
-			try.Check(err)
+			original := try.Value(source.CollectSourceLeaves(body, value.Document))
 			// 旧索引按文本节点逐个切叶，路径与合并叶不重叠，两种都能查到。
-			legacy, err := source.CollectLegacySourceLeaves(body, value.Document)
-			try.Check(err)
+			legacy := try.Value(source.CollectLegacySourceLeaves(body, value.Document))
 			leaves = map[string]source.SourceLeaf{}
 			for _, leaf := range append(original, legacy...) {
 				leaves[leaf.Path] = leaf

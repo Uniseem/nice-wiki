@@ -531,11 +531,9 @@ func resolveTaskRoute(ctx context.Context, op OperationContext, taskID string) (
 }
 
 // ResolveTaskProfile 向模型网关解析某任务在当前费用类别下的档位，不创建调用或费用。
-func ResolveTaskProfile(ctx context.Context, op OperationContext, taskID string) (string, error) {
-	route, err := resolveTaskRoute(ctx, op, taskID)
-	if err != nil {
-		return "", err
-	}
+func ResolveTaskProfile(ctx context.Context, op OperationContext, taskID string) (_ string, caught error) {
+	defer try.Return(&caught)
+	route := try.Value(resolveTaskRoute(ctx, op, taskID))
 	return route.Resolved.Profile.ProfileID, nil
 }
 

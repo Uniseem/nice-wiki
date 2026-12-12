@@ -37,8 +37,7 @@ func FetchPublishedSource(ctx context.Context, op OperationContext, input FetchP
 	try.Check(err)
 	_ = read.Rollback()
 	closeRead()
-	canonical, err := ReadPublishedBody(ctx, op, record.Build.Document)
-	try.Check(err)
+	canonical := try.Value(ReadPublishedBody(ctx, op, record.Build.Document))
 	work, tx, current, cancel, err := indexer.BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
 	try.Check(err)
 	defer cancel()
@@ -147,11 +146,9 @@ const mergedLeafPrefix = "group:"
 // 同一稳定块里的文字（被加粗、链接等拆开的多个文本节点，以及图片替代文字、视频题名简介）合成一个叶，句子不再被格式拆碎；
 // 同一节（到下一个标题为止）里相邻的短块再合并，直到约 mergedLeafBytes，避免短段落、列表项、表格单元格各自成块。
 // 合并叶以第一个块为来源块（引用锚点指向它），文字用换行连接，偏移是合并文字内的字节位置。
-func CollectSourceLeaves(body []byte, document gen.PublishedRevisionRef) ([]SourceLeaf, error) {
-	pieces, headings, err := collectTextNodes(body, document)
-	if err != nil {
-		return nil, err
-	}
+func CollectSourceLeaves(body []byte, document gen.PublishedRevisionRef) (_ []SourceLeaf, caught error) {
+	defer try.Return(&caught)
+	pieces, headings := try.Pair(collectTextNodes(body, document))
 	type blockText struct {
 		block      gen.BlockRef
 		first      string
@@ -296,10 +293,8 @@ func ListExtractableAssets(ctx context.Context, op OperationContext, input ListE
 		}
 		checked[key] = true
 		try.RejectIf(len(checked) > 100, platform.CodeValidation, false, "每篇文档最多提取100个资源")
-		raw, err := runtime.Media.ReadAsset(platform.WithOperationContext(ctx, op), ref.AssetID, url.Values{"version": {strconv.FormatInt(ref.Version, 10)}})
-		try.Check(err)
-		err = runtime.Validators["MediaReadAssetResult"](raw)
-		try.Check(err)
+		raw := try.Value(runtime.Media.ReadAsset(platform.WithOperationContext(ctx, op), ref.AssetID, url.Values{"version": {strconv.FormatInt(ref.Version, 10)}}))
+		try.Check(runtime.Validators["MediaReadAssetResult"](raw))
 		var authority struct {
 			Asset struct {
 				Ref    AssetVersionRef `json:"ref"`
@@ -404,15 +399,13 @@ func BuildMaterialBlocks(ctx context.Context, op OperationContext, leaf SourceLe
 // ReadExtractionSourceView 只读同发布/原块/资源hash的不可变机器提取原文；不冒充人工正文。
 func ReadExtractionSourceView(ctx context.Context, op OperationContext, value gen.Chunk) (_ SourceLeaf, caught error) {
 	defer try.Return(&caught)
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	document, _ := platform.CanonicalJSON(value.Document)
 	block, _ := platform.CanonicalJSON(value.Block)
 	asset, _ := platform.CanonicalJSON(value.Asset)
 	var text, hash string
 	var start int
-	err = runtime.DB.QueryRowContext(ctx, `SELECT source_text,source_hash,source_start FROM extraction_source_views WHERE site_id=? AND data_epoch=? AND publication_json=? AND block_json=? AND asset_json=? AND source_path=?`, op.Actor.SiteID, op.DataEpoch, document, block, asset, *value.SourcePath).Scan(&text, &hash, &start)
-	try.IO(err, platform.CodeNotFound, false, "精确资源提取原文视图不存在")
+	try.IO(runtime.DB.QueryRowContext(ctx, `SELECT source_text,source_hash,source_start FROM extraction_source_views WHERE site_id=? AND data_epoch=? AND publication_json=? AND block_json=? AND asset_json=? AND source_path=?`, op.Actor.SiteID, op.DataEpoch, document, block, asset, *value.SourcePath).Scan(&text, &hash, &start), platform.CodeNotFound, false, "精确资源提取原文视图不存在")
 	try.RejectIf(len(text) > 8<<20 || start < 0 || platform.HashBytes([]byte(text)) != hash, platform.CodeIntegrityError, false, "资源提取原文视图hash或范围损坏")
 	return SourceLeaf{Block: value.Block, Path: *value.SourcePath, Text: text, BlockStart: start}, nil
 }

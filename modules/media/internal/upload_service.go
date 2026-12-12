@@ -310,14 +310,11 @@ func CompleteUpload(ctx context.Context, op OperationContext, input CompleteUplo
 	try.RejectIf(record.session.State != gen.Receiving || !record.session.ExpiresAt.After(time.Now()), platform.CodeConflict, false, "上传已结束或到期")
 	try.RejectIf(record.session.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "上传revision已变化")
 	try.RejectIf(record.session.ReceivedBytes != record.session.ExpectedBytes, platform.CodeConflict, false, "上传字节尚未收齐")
-	root, err := s.openMediaRoot()
-	try.Check(err)
+	root := try.Value(s.openMediaRoot())
 	defer root.Close()
-	file, err := s.reconcileUploadFile(work, op, root, record, true)
-	try.Check(err)
+	file := try.Value(s.reconcileUploadFile(work, op, root, record, true))
 	file.Close()
-	digest, err := HashUpload(work, op, HashUploadInput{UploadID: input.UploadId})
-	try.Check(err)
+	digest := try.Value(HashUpload(work, op, HashUploadInput{UploadID: input.UploadId}))
 	if digest.SHA256 != record.session.ExpectedSha256 || digest.ByteSize != record.session.ExpectedBytes {
 		return CompleteUploadResult{}, s.rejectCompletion(ctx, op, input, record, hash, platform.NewError(platform.CodeIntegrityError, false, "上传完整SHA或长度与声明不一致"))
 	}

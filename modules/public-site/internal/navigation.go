@@ -37,15 +37,12 @@ func BuildNavigation(ctx context.Context, op platform.OperationContext, in Build
 	defer try.Return(&caught)
 	directory, err := directoryFrom(ctx)
 	try.Check(err)
-	site, err := readSiteSnapshot(ctx, directory.SiteConfig)
-	try.Check(err)
-	languages, err := readLanguageSnapshot(ctx, directory.Localization)
-	try.Check(err)
+	site := try.Value(readSiteSnapshot(ctx, directory.SiteConfig))
+	languages := try.Value(readLanguageSnapshot(ctx, directory.Localization))
 	if _, ok := languages.versions[in.Locale]; !ok {
 		return BuildNavigationResult{}, platform.NewError(platform.CodeValidation, false, "LOCALE_UNSUPPORTED")
 	}
-	raw, err := directory.Content.ReadPublicTree(ctx)
-	try.Check(err)
+	raw := try.Value(directory.Content.ReadPublicTree(ctx))
 	var tree struct {
 		Nodes []struct {
 			DocumentID         string                   `json:"documentId"`
@@ -117,8 +114,7 @@ func BuildNavigation(ctx context.Context, op platform.OperationContext, in Build
 	}
 	err = confirmWatermarks(ctx, directory, site, languages)
 	try.Check(err)
-	again, err := readTree(ctx, directory.Content)
-	try.Check(err)
+	again := try.Value(readTree(ctx, directory.Content))
 	if again.revision != tree.TreeRevision {
 		return BuildNavigationResult{}, stale()
 	}

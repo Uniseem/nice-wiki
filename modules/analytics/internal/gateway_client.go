@@ -59,8 +59,7 @@ func FetchUsagePage(ctx context.Context, op OperationContext, in UsageGatewayFet
 		if len(result.Pages) == 0 && upper == 0 {
 			upper = page.Watermark
 		}
-		err = validateUsageGatewayPage(page, gateway.SiteID, upper, through)
-		try.Check(err)
+		try.Check(validateUsageGatewayPage(page, gateway.SiteID, upper, through))
 		try.RejectIf(page.NextCursor != "" && (page.NextCursor == cursor || seen[page.NextCursor]), platform.CodeIntegrityError, false, "费用统计分页游标重复")
 		result.Pages = append(result.Pages, page)
 		through = page.ThroughRevision

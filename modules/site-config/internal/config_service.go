@@ -46,19 +46,15 @@ func UpdateSiteConfig(ctx context.Context, op platform.OperationContext, input g
 		Input gen.UpdateSiteConfigInput `json:"input"`
 	}{"settings", input})
 	try.Check(err)
-	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash})
-	try.Check(err)
+	receipt := try.Value(ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash}))
 	if receipt.State == "committed" {
 		config, err := store.readConfigOperationResult(ctx, op, requestHash, receipt.ResultRevision)
 		return gen.UpdateSiteConfigResult{Config: config}, err
 	}
 	// 维护白名单只为旧成功回执读取开放；任何候选读取/持久化和
 	// PREPARED文件IO之前，新操作与未完成操作先失败关闭。
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return gen.UpdateSiteConfigResult{}, err
-	}
-	normalized, err := NormalizeBaseURL(NormalizeBaseURLInput{URL: input.PublicBaseURL, AllowLocalHTTP: localHTTP})
-	try.Check(err)
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
+	normalized := try.Value(NormalizeBaseURL(NormalizeBaseURLInput{URL: input.PublicBaseURL, AllowLocalHTTP: localHTTP}))
 	input.PublicBaseURL = normalized.Normalized
 	var candidate configCandidate
 	if receipt.State == "in_progress" {
@@ -67,9 +63,7 @@ func UpdateSiteConfig(ctx context.Context, op platform.OperationContext, input g
 			materialInput := gen.UpdateSiteConfigInput{PublicBaseURL: candidate.Config.PublicBaseURL, TitleTemplate: candidate.Config.TitleTemplate, Description: candidate.Config.Description,
 				IndexingEnabled: candidate.Config.IndexingEnabled, ResourceLimits: candidate.Config.ResourceLimits, SecurityPolicy: candidate.Config.SecurityPolicy, ExpectedRevision: candidate.Config.Revision - 1}
 			try.RejectIf(materialInput != input, platform.CodeIntegrityError, false, "配置候选材料与原始设置字段不一致")
-			if _, err := ValidateSiteConfig(ValidateSiteConfigInput{Config: candidate.Config, AllowLocalHTTP: localHTTP}); err != nil {
-				return gen.UpdateSiteConfigResult{}, err
-			}
+			try.Value(ValidateSiteConfig(ValidateSiteConfigInput{Config: candidate.Config, AllowLocalHTTP: localHTTP}))
 		}
 	} else {
 		current := try.Value(store.loadCurrentConfig(ctx, op))
@@ -78,18 +72,15 @@ func UpdateSiteConfig(ctx context.Context, op platform.OperationContext, input g
 		config.PublicBaseURL, config.TitleTemplate, config.Description = input.PublicBaseURL, input.TitleTemplate, input.Description
 		config.IndexingEnabled, config.ResourceLimits, config.SecurityPolicy = input.IndexingEnabled, input.ResourceLimits, input.SecurityPolicy
 		config.Revision, config.UpdatedAt = config.Revision+1, time.Now().UTC()
-		if _, err := ValidateSiteConfig(ValidateSiteConfigInput{Config: config, AllowLocalHTTP: localHTTP}); err != nil {
-			return gen.UpdateSiteConfigResult{}, err
-		}
+		try.Value(ValidateSiteConfig(ValidateSiteConfigInput{Config: config, AllowLocalHTTP: localHTTP}))
 		candidate, err = store.reserveConfigCandidate(ctx, op, "settings", requestHash, config)
 	}
 	try.Check(err)
 	try.RejectIf(candidate.Config.SiteId != op.Actor.SiteID || candidate.Config.Revision != input.ExpectedRevision+1, platform.CodeIntegrityError, false, "配置候选材料与原始请求不一致")
 	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
 	try.Check(err)
-	committed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash,
-		ChangedSections: []string{"identity", "seo", "limits", "security"}})
-	try.Check(err)
+	committed := try.Value(CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash,
+		ChangedSections: []string{"identity", "seo", "limits", "security"}}))
 	return gen.UpdateSiteConfigResult{Config: committed.Config}, nil
 }
 
@@ -129,11 +120,9 @@ func (s *ActiveStore) loadCurrentConfig(ctx context.Context, op platform.Operati
 }
 
 // readCurrentConfig 共享读取聚合权威边界；调用方持有configMu及只读事务。
-func (s *ActiveStore) readCurrentConfig(ctx context.Context, op platform.OperationContext, tx *sql.Tx) (gen.SiteConfig, configJournalRecord, error) {
-	siteID, revision, revisionID, err := s.readConfigWatermark(ctx, op, tx)
-	if err != nil {
-		return gen.SiteConfig{}, configJournalRecord{}, err
-	}
+func (s *ActiveStore) readCurrentConfig(ctx context.Context, op platform.OperationContext, tx *sql.Tx) (_ gen.SiteConfig, _ configJournalRecord, caught error) {
+	defer try.Return(&caught)
+	siteID, revision, revisionID := try.Triple(s.readConfigWatermark(ctx, op, tx))
 	return s.readConfigAtWatermark(ctx, op, tx, siteID, revision, revisionID)
 }
 
@@ -183,8 +172,7 @@ func (s *ActiveStore) readConfigOperationResult(ctx context.Context, op platform
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开配置原始结果事务失败")
 	defer tx.Rollback()
-	siteID, current, _, err := s.readConfigWatermark(ctx, op, tx)
-	try.Check(err)
+	siteID, current, _ := try.Triple(s.readConfigWatermark(ctx, op, tx))
 	try.RejectIf(current < *revision, platform.CodeIntegrityError, false, "配置回执超出已完成水位")
 	var revisionID string
 	try.RejectIf(tx.QueryRowContext(ctx, `SELECT revision_id FROM config_revision_index WHERE site_id=? AND revision=?`, siteID, *revision).Scan(&revisionID) != nil, platform.CodeIntegrityError, false, "配置原始结果权威索引缺失")
@@ -236,11 +224,9 @@ type ValidateSiteConfigResult struct {
 }
 
 // NormalizeBaseURL 将受信能力传给平台统一URL/IDNA边界，不手造URL解析机制。
-func NormalizeBaseURL(input NormalizeBaseURLInput) (NormalizeBaseURLResult, error) {
-	normalized, err := lifecycle.NormalizePublicURL(input.URL, input.AllowLocalHTTP)
-	if err != nil {
-		return NormalizeBaseURLResult{}, err
-	}
+func NormalizeBaseURL(input NormalizeBaseURLInput) (_ NormalizeBaseURLResult, caught error) {
+	defer try.Return(&caught)
+	normalized := try.Value(lifecycle.NormalizePublicURL(input.URL, input.AllowLocalHTTP))
 	return NormalizeBaseURLResult{Normalized: normalized}, nil
 }
 
@@ -248,16 +234,12 @@ func NormalizeBaseURL(input NormalizeBaseURLInput) (NormalizeBaseURLResult, erro
 func ValidateSiteConfig(input ValidateSiteConfigInput) (_ ValidateSiteConfigResult, caught error) {
 	defer try.Return(&caught)
 	config := input.Config
-	if _, err := NormalizeBaseURL(NormalizeBaseURLInput{URL: config.PublicBaseURL, AllowLocalHTTP: input.AllowLocalHTTP}); err != nil {
-		return ValidateSiteConfigResult{}, err
-	}
+	try.Value(NormalizeBaseURL(NormalizeBaseURLInput{URL: config.PublicBaseURL, AllowLocalHTTP: input.AllowLocalHTTP}))
 	language := try.Value(ValidateLanguageTag(ValidateLanguageTagInput{Language: config.BaseLanguage}))
 	try.RejectIf(language.Canonical != config.BaseLanguage, platform.CodeValidation, false, "配置基准语言必须使用规范tag")
 	template := strings.NewReplacer("{title}", "", "{site}", "").Replace(config.TitleTemplate)
 	try.RejectIf(strings.ContainsAny(template, "{}"), platform.CodeValidation, false, "标题模板只允许title/site占位符")
-	if _, _, err := validateHomeStructure(config.Home); err != nil {
-		return ValidateSiteConfigResult{}, err
-	}
+	try.Pair(validateHomeStructure(config.Home))
 	ids := map[string]bool{}
 	for _, link := range config.Footer.Links {
 		try.RejectIf(ids[link.LinkId], platform.CodeValidation, false, "页脚链接ID重复")

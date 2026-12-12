@@ -29,9 +29,7 @@ type eventRecord struct {
 // PublishEvent 只在完整信封、全部consumer投递与回执durable后确认生产方outbox。
 func PublishEvent(ctx context.Context, op OperationContext, in PublishEventInput) (_ PublishEventResult, caught error) {
 	defer try.Return(&caught)
-	if _, err := ValidateEnvelope(ctx, op, ValidateEnvelopeInput{Event: in.Event}); err != nil {
-		return PublishEventResult{}, err
-	}
+	try.Value(ValidateEnvelope(ctx, op, ValidateEnvelopeInput{Event: in.Event}))
 	work := try.Value(beginLeaseOperation(ctx, op, in.Event.DataEpoch))
 	defer work.close()
 	encoded, hash := encodeEvent(in.Event)

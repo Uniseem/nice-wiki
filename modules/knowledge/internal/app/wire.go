@@ -31,22 +31,17 @@ const ModuleSlug = "knowledge"
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与知识域不一致")
-	anchors, key, err := lifecycle.LoadServiceIdentity(config)
-	try.Check(err)
+	anchors, key := try.Pair(lifecycle.LoadServiceIdentity(config))
 	for _, name := range []string{"site-config", "content", "media", "jobs", "model-gateway", "memory", "identity"} {
 		try.RejectIf(config.Dependencies[name] == "", platform.CodeDependencyUnavailable, false, "本域必需权威地址未配置")
 	}
 	try.Check(lifecycle.EnsurePrivateDataLayout(config.DataRoot))
-	authority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	try.Check(err)
+	authority, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
 	operation := serviceOperation(ctx, "system", view.DataEpoch)
 	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
-	validateSite, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "SiteConfigReadSiteConfigResult")
-	try.Check(err)
-	raw, err := siteClient.ReadSiteConfig(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), operation))
-	try.Check(err)
-	err = validateSite(raw)
-	try.Check(err)
+	validateSite := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "SiteConfigReadSiteConfigResult"))
+	raw := try.Value(siteClient.ReadSiteConfig(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), operation)))
+	try.Check(validateSite(raw))
 	var site struct {
 		Config struct {
 			SiteID       string `json:"siteId"`
@@ -55,8 +50,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	}
 	try.RejectIf(json.Unmarshal(raw, &site) != nil, platform.CodeIntegrityError, false, "站点配置权威不可读")
 	operation.Actor.SiteID = site.Config.SiteID
-	db, err := indexer.OpenRepository(ctx, config.DataRoot, site.Config.SiteID, view.DataEpoch)
-	try.Check(err)
+	db := try.Value(indexer.OpenRepository(ctx, config.DataRoot, site.Config.SiteID, view.DataEpoch))
 	retain := false
 	defer func() {
 		if !retain {
@@ -65,10 +59,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	}()
 	window := lifecycle.CachedRuntime(authority)
 	gateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
-	model, err := modelruntime.NewModelRuntime(gateway, db, window)
-	try.Check(err)
-	indexes, err := indexer.NewIndexRuntime(indexer.Runtime{DB: db, DataRoot: config.DataRoot, Gateway: gateway, InferenceClient: model.Gateway, Memory: serviceclient.NewMemoryClient(config.Dependencies["memory"], ModuleSlug, key), Jobs: serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Media: serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key), Content: serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), BaseLanguage: site.Config.BaseLanguage, WriteWindow: window})
-	try.Check(err)
+	model := try.Value(modelruntime.NewModelRuntime(gateway, db, window))
+	indexes := try.Value(indexer.NewIndexRuntime(indexer.Runtime{DB: db, DataRoot: config.DataRoot, Gateway: gateway, InferenceClient: model.Gateway, Memory: serviceclient.NewMemoryClient(config.Dependencies["memory"], ModuleSlug, key), Jobs: serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Media: serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key), Content: serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), BaseLanguage: site.Config.BaseLanguage, WriteWindow: window}))
 	executors := platform.JobExecutorRegistry{
 		"knowledge.build": func(work context.Context, input platform.JobExecutionInput) (platform.JobExecutionResult, error) {
 			op, ok := platform.OperationContextFrom(work)
@@ -85,8 +77,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			return extract.ExecuteExtraction(work, op, input)
 		},
 	}
-	workers, err := domainruntime.NewWorkerRuntime(indexes.Jobs, executors, window)
-	try.Check(err)
+	workers := try.Value(domainruntime.NewWorkerRuntime(indexes.Jobs, executors, window))
 	bind := func(work context.Context) context.Context {
 		work = indexer.WithIndexRuntime(work, indexes)
 		work = modelruntime.WithModelRuntime(work, model)
@@ -95,11 +86,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		return bindSearchRuntime(work, db, indexes)
 	}
 	startup := bind(platform.WithOperationContext(ctx, operation))
-	_, err = domainruntime.LoadRuntime(startup, operation, domainruntime.LoadRuntimeInput{DataDirectory: config.DataRoot, ServiceID: ModuleSlug})
-	try.Check(err)
+	try.Value(domainruntime.LoadRuntime(startup, operation, domainruntime.LoadRuntimeInput{DataDirectory: config.DataRoot, ServiceID: ModuleSlug}))
 	tasks := assembleBackgroundTasks(bind, site.Config.SiteID, view.DataEpoch, window)
-	application, err := transport.NewApplication(config, anchors, authority, view.DataEpoch, db, bind, apivalidate.NewIdentityAuthorizer(serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)), tasks)
-	try.Check(err)
+	application := try.Value(transport.NewApplication(config, anchors, authority, view.DataEpoch, db, bind, apivalidate.NewIdentityAuthorizer(serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)), tasks))
 	retain = true
 	return application, nil
 }
@@ -168,13 +157,10 @@ func assembleBackgroundTasks(bind func(context.Context) context.Context, siteID,
 				return runner.Tick(bind(platform.WithOperationContext(work, op)), op)
 			}})
 		}},
-		batch("knowledge.recovery", 60000, func(ctx context.Context, op platform.OperationContext) error {
-			if err := domainruntime.RecoverExtractionTasks(ctx, op, 100); err != nil {
-				return err
-			}
-			if _, err := domainruntime.RecoverBuildLeases(ctx, op, domainruntime.RecoverBuildLeasesInput{Now: platform.Now(), Limit: 100}); err != nil {
-				return err
-			}
+		batch("knowledge.recovery", 60000, func(ctx context.Context, op platform.OperationContext) (caught error) {
+			defer try.Return(&caught)
+			try.Check(domainruntime.RecoverExtractionTasks(ctx, op, 100))
+			try.Value(domainruntime.RecoverBuildLeases(ctx, op, domainruntime.RecoverBuildLeasesInput{Now: platform.Now(), Limit: 100}))
 			return build.RetryFailedBuilds(ctx, op)
 		}),
 		batch("knowledge.gc", 60000, func(ctx context.Context, op platform.OperationContext) error {

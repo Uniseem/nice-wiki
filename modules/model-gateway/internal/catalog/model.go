@@ -140,8 +140,7 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (_ 
 	var blocked bool
 	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked), availabilityReadError)
 	try.RejectIf(blocked, platform.CodeLocked, false, "模型配置屏障尚未释放")
-	validation, err := ValidateModel(ctx, op, ValidateModelInput{Model: input.Model})
-	try.Check(err)
+	validation := try.Value(ValidateModel(ctx, op, ValidateModelInput{Model: input.Model}))
 	var providerEpoch string
 	if err := tx.QueryRowContext(ctx, `SELECT data_epoch FROM providers WHERE provider_id = ?`, input.Model.ProviderId).Scan(&providerEpoch); errors.Is(err, sql.ErrNoRows) {
 		return PutModelResult{}, platform.NewError(platform.CodeNotFound, false, "模型供应方不存在")
@@ -291,13 +290,12 @@ func ReadInputBudgetModel(ctx context.Context, op OperationContext, modelID stri
 	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "媒体预算模型未装配")
-	snapshot, err := beginAvailabilitySnapshot(ctx, op, store)
-	try.Check(err)
+	snapshot := try.Value(beginAvailabilitySnapshot(ctx, op, store))
 	defer snapshot.tx.Rollback()
 	var model Model
 	var raw []byte
 	var epoch string
-	err = snapshot.tx.QueryRowContext(ctx, `SELECT model_id,capabilities_json,max_input_tokens,data_epoch FROM models WHERE model_id=? AND enabled=1`, modelID).Scan(&model.ModelId, &raw, &model.MaxInputTokens, &epoch)
+	err := snapshot.tx.QueryRowContext(ctx, `SELECT model_id,capabilities_json,max_input_tokens,data_epoch FROM models WHERE model_id=? AND enabled=1`, modelID).Scan(&model.ModelId, &raw, &model.MaxInputTokens, &epoch)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "媒体预算模型不存在或已停用")
 	try.Map(err, availabilityReadError)
 	try.RejectIf(epoch != snapshot.epoch, platform.CodeVersionMismatch, false, "媒体预算模型代际已变化")
@@ -440,12 +438,11 @@ func ReadCatalogSource(ctx context.Context, op OperationContext) (_ CatalogSourc
 	if !errors.As(err, &failure) || failure.Code != platform.CodeDependencyUnavailable {
 		return CatalogSource{}, err
 	}
-	tx, e := gatewayruntime.BeginExecution(ctx, op, false)
-	try.Check(e)
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	var source CatalogSource
 	var normalizedHash string
 	var size int64
-	e = tx.Tx.QueryRowContext(tx.Context, `SELECT source,source_hash,normalized_hash,substr(normalized_json,1,10485761),length(normalized_json),downloaded_ns FROM model_catalog_downloads WHERE data_epoch=? ORDER BY version DESC LIMIT 1`, op.DataEpoch).Scan(&source.Origin, &source.SourceHash, &normalizedHash, &source.Normalized, &size, &source.DownloadedNS)
+	e := tx.Tx.QueryRowContext(tx.Context, `SELECT source,source_hash,normalized_hash,substr(normalized_json,1,10485761),length(normalized_json),downloaded_ns FROM model_catalog_downloads WHERE data_epoch=? ORDER BY version DESC LIMIT 1`, op.DataEpoch).Scan(&source.Origin, &source.SourceHash, &normalizedHash, &source.Normalized, &size, &source.DownloadedNS)
 	tx.Close()
 	if e == nil {
 		try.RejectIf(size > 10<<20 || size < 1, platform.CodeBudgetExceeded, false, "持久模型目录规范事实超过10MiB")
@@ -460,8 +457,7 @@ func ReadCatalogSource(ctx context.Context, op OperationContext) (_ CatalogSourc
 	}
 	raw, metadata, e := bundled.ReadSnapshot()
 	try.Check(e)
-	snapshot, e := NormalizeModelCatalog(raw)
-	try.Check(e)
+	snapshot := try.Value(NormalizeModelCatalog(raw))
 	normalized, e := platform.CanonicalJSON(snapshot)
 	try.RejectIf(e != nil, platform.CodeIntegrityError, false, "编译目录规范事实不能编码")
 	try.RejectIf(len(normalized) > 10<<20, platform.CodeBudgetExceeded, false, "编译目录规范事实超过10MiB")

@@ -61,11 +61,9 @@ type challengeRecord struct {
 func IssueChallenge(ctx context.Context, op OperationContext, in IssueChallengeInput) (_ IssueChallengeResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "挑战仅接受可信入口")
-	t, err := beginGuardTransaction(ctx, op, true)
-	try.Check(err)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
-	policy, _, err := readGuardPolicy(t)
-	try.Check(err)
+	policy, _ := try.Pair(readGuardPolicy(t))
 	switch in.Method {
 	case loginChallengeMethod:
 	case "pow":
@@ -79,15 +77,12 @@ func IssueChallenge(ctx context.Context, op OperationContext, in IssueChallengeI
 	encoded, _ := platform.CanonicalJSON(in)
 	digest := platform.HashBytes(encoded)
 	var id string
-	err = t.tx.QueryRowContext(t.ctx, `SELECT challenge_id FROM guard_challenges WHERE site_id=? AND data_epoch=? AND subject_key=? AND request_id=?`, t.site, op.DataEpoch, in.SubjectKey, in.RequestID).Scan(&id)
+	err := t.tx.QueryRowContext(t.ctx, `SELECT challenge_id FROM guard_challenges WHERE site_id=? AND data_epoch=? AND subject_key=? AND request_id=?`, t.site, op.DataEpoch, in.SubjectKey, in.RequestID).Scan(&id)
 	if err == nil {
-		row, err := readChallengeRecord(t, id)
-		try.Check(err)
+		row := try.Value(readChallengeRecord(t, id))
 		try.RejectIf(row.inputHash != digest, platform.CodeConflict, false, "同挑战请求已绑定其他方式")
-		err = checkIssuedChallenge(row, t.now)
-		try.Check(err)
-		nonce, err := challengeNonce(t.runtime, t.site, op.DataEpoch, row)
-		try.Check(err)
+		try.Check(checkIssuedChallenge(row, t.now))
+		nonce := try.Value(challengeNonce(t.runtime, t.site, op.DataEpoch, row))
 		return challengeResult(t.runtime, row, nonce), nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -120,8 +115,7 @@ func IssueChallenge(ctx context.Context, op OperationContext, in IssueChallengeI
 	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_challenges(challenge_id,site_id,data_epoch,subject_key,session_key,request_id,input_hash,method,difficulty,nonce_hash,expires_at_ns,created_at_ns,state)
   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'issued')`, row.id, t.site, op.DataEpoch, row.subject, row.session, row.request, row.inputHash, row.method, row.difficulty, row.nonceHash, row.expires, row.created)
 	try.Replace(err, loginDBError)
-	err = t.commit()
-	try.Check(err)
+	try.Check(t.commit())
 	return challengeResult(t.runtime, row, nonce), nil
 }
 
@@ -133,10 +127,8 @@ func VerifyChallenge(ctx context.Context, op OperationContext, in VerifyChalleng
 	try.Check(err)
 	try.RejectIf(row.subject != in.SubjectKey, platform.CodeForbidden, false, "挑战不属于当前匿名主体")
 	try.RejectIf(row.method == loginChallengeMethod, platform.CodeValidation, false, "登录挑战只能随登录请求提交")
-	err = checkIssuedChallenge(row, time.Now().UTC())
-	try.Check(err)
-	nonce, err := challengeNonce(runtime, site, op.DataEpoch, row)
-	try.Check(err)
+	try.Check(checkIssuedChallenge(row, time.Now().UTC()))
+	nonce := try.Value(challengeNonce(runtime, site, op.DataEpoch, row))
 	valid := false
 	if row.method == "pow" {
 		proof := try.Value(VerifyPoW(ctx, op, VerifyPoWInput{nonce, in.Proof, row.difficulty}))
@@ -160,10 +152,8 @@ func VerifyChallenge(ctx context.Context, op OperationContext, in VerifyChalleng
 	t, err := beginGuardTransaction(ctx, op, true)
 	try.Check(err)
 	defer t.close()
-	current, err := readChallengeRecord(t, row.id)
-	try.Check(err)
-	err = checkIssuedChallenge(current, t.now)
-	try.Check(err)
+	current := try.Value(readChallengeRecord(t, row.id))
+	try.Check(checkIssuedChallenge(current, t.now))
 	if !valid {
 		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_challenges SET attempts=attempts+1 WHERE challenge_id=? AND site_id=? AND data_epoch=? AND state='issued' AND attempts=?`, row.id, t.site, op.DataEpoch, current.attempts)
 		try.Replace(err, loginDBError)
@@ -190,8 +180,7 @@ func VerifyChallenge(ctx context.Context, op OperationContext, in VerifyChalleng
 	expiry := expires.Format(time.RFC3339Nano)
 	token, err := serviceauth.SignGuardSession(t.runtime.SigningKey, platform.GuardSessionClaims{SubjectID: subject, SiteID: t.site, DataEpoch: op.DataEpoch, ExpiresAt: expiry, SessionID: sessionID})
 	try.Check(err)
-	err = t.commit()
-	try.Check(err)
+	try.Check(t.commit())
 	return VerifyChallengeResult{PassedToken: token, ExpiresAt: expiry}, nil
 }
 
@@ -217,14 +206,12 @@ func checkIssuedChallenge(row challengeRecord, now time.Time) (caught error) {
 	try.RejectIf(row.attempts >= 5, platform.CodeConflict, false, "挑战失败次数已满，请取得新挑战")
 	return nil
 }
-func challengeNonce(runtime GuardRuntime, site, epoch string, row challengeRecord) (string, error) {
+func challengeNonce(runtime GuardRuntime, site, epoch string, row challengeRecord) (_ string, caught error) {
+	defer try.Return(&caught)
 	payload, _ := platform.CanonicalJSON(map[string]string{"challengeId": row.id, "siteId": site, "dataEpoch": epoch, "subjectKey": row.subject, "requestId": row.request, "method": row.method})
 	keys := append([]platform.SigningKey{runtime.BudgetKey}, runtime.PreviousBudgetKeys...)
 	for _, key := range keys {
-		nonce, err := serviceauth.PrivateOperationDigest(key, "guard.challenge.v1", payload)
-		if err != nil {
-			return "", err
-		}
+		nonce := try.Value(serviceauth.PrivateOperationDigest(key, "guard.challenge.v1", payload))
 		if row.nonceHash == "" || platform.HashBytes([]byte(nonce)) == row.nonceHash {
 			return nonce, nil
 		}

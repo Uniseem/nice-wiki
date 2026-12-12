@@ -56,20 +56,16 @@ type credentialWriteResult struct {
 }
 
 // PutCredential 加密保存新密钥，可加入轮询池或替换最新条目。
-func PutCredential(ctx context.Context, op OperationContext, input PutCredentialInput) (PutCredentialResult, error) {
-	result, err := writeCredential(ctx, op, credentialCommand{ProviderID: input.ProviderId, Secret: input.Secret, ExpectedVersion: input.ExpectedVersion, IdempotencyKey: input.IdempotencyKey, Append: input.Append != nil && *input.Append, Label: credentialLabel(input.Label)})
-	if err != nil {
-		return PutCredentialResult{}, err
-	}
+func PutCredential(ctx context.Context, op OperationContext, input PutCredentialInput) (_ PutCredentialResult, caught error) {
+	defer try.Return(&caught)
+	result := try.Value(writeCredential(ctx, op, credentialCommand{ProviderID: input.ProviderId, Secret: input.Secret, ExpectedVersion: input.ExpectedVersion, IdempotencyKey: input.IdempotencyKey, Append: input.Append != nil && *input.Append, Label: credentialLabel(input.Label)}))
 	return PutCredentialResult{CredentialVersion: result.Version, Fingerprint: result.Fingerprint}, nil
 }
 
 // RotateCredential切换新版本；只有全部真实原引用释放后才销毁旧密文并保留审计。
-func RotateCredential(ctx context.Context, op OperationContext, input RotateCredentialInput) (RotateCredentialResult, error) {
-	result, err := writeCredential(ctx, op, credentialCommand{ProviderID: input.ProviderId, Secret: input.NewSecret, ExpectedVersion: input.ExpectedVersion, IdempotencyKey: input.IdempotencyKey, Rotate: true})
-	if err != nil {
-		return RotateCredentialResult{}, err
-	}
+func RotateCredential(ctx context.Context, op OperationContext, input RotateCredentialInput) (_ RotateCredentialResult, caught error) {
+	defer try.Return(&caught)
+	result := try.Value(writeCredential(ctx, op, credentialCommand{ProviderID: input.ProviderId, Secret: input.NewSecret, ExpectedVersion: input.ExpectedVersion, IdempotencyKey: input.IdempotencyKey, Rotate: true}))
 	return RotateCredentialResult{CredentialVersion: result.Version, RetiredVersion: result.RetiredVersion}, nil
 }
 
@@ -85,7 +81,7 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 	if input.Rotate {
 		functionID = "model-gateway.RotateCredential"
 	}
-	digest, err := credentialDigest(masterKey, "receipt", struct {
+	digest := try.Value(credentialDigest(masterKey, "receipt", struct {
 		CallerService   string `json:"callerService"`
 		DataEpoch       string `json:"dataEpoch"`
 		FunctionID      string `json:"functionId"`
@@ -94,8 +90,7 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 		Secret          string `json:"secret"`
 		Append          bool   `json:"append,omitempty"`
 		Label           string `json:"label,omitempty"`
-	}{op.CallerService, op.DataEpoch, functionID, input.ProviderID, input.ExpectedVersion, input.Secret, input.Append, input.Label})
-	try.Check(err)
+	}{op.CallerService, op.DataEpoch, functionID, input.ProviderID, input.ExpectedVersion, input.Secret, input.Append, input.Label}))
 	result := credentialWriteResult{Version: input.ExpectedVersion + 1, RetiredVersion: input.ExpectedVersion}
 	var receiptResult any
 	if input.Rotate {
@@ -240,14 +235,12 @@ func credentialDigest(key []byte, purpose string, value any) (string, error) {
 	return hex.EncodeToString(mac.Sum(nil)), nil
 }
 
-func credentialFingerprint(key []byte, providerID, secret string) (string, error) {
-	digest, err := credentialDigest(key, "fingerprint", struct {
+func credentialFingerprint(key []byte, providerID, secret string) (_ string, caught error) {
+	defer try.Return(&caught)
+	digest := try.Value(credentialDigest(key, "fingerprint", struct {
 		ProviderID string `json:"providerId"`
 		Secret     string `json:"secret"`
-	}{providerID, secret})
-	if err != nil {
-		return "", err
-	}
+	}{providerID, secret}))
 	suffix := ""
 	if utf8.RuneCountInString(secret) > 8 {
 		start := len(secret)
@@ -365,17 +358,13 @@ func credentialLabel(label *string) string {
 }
 
 // ListProviderCredentials 返回当前密钥池的管理状态。
-func ListProviderCredentials(ctx context.Context, op OperationContext, providerID string) (gen.ListProviderCredentialsResult, error) {
+func ListProviderCredentials(ctx context.Context, op OperationContext, providerID string) (_ gen.ListProviderCredentialsResult, caught error) {
+	defer try.Return(&caught)
 	var result gen.ListProviderCredentialsResult
-	if err := requireCredentialAdmin(op); err != nil {
-		return result, err
-	}
-	tx, err := gatewayruntime.BeginExecution(ctx, op, false)
-	if err != nil {
-		return result, err
-	}
+	try.Check(requireCredentialAdmin(op))
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	defer tx.Close()
-	err = tx.Tx.QueryRowContext(tx.Context, `SELECT version,credential_version FROM providers WHERE provider_id=? AND data_epoch=?`, providerID, op.DataEpoch).Scan(&result.ProviderVersion, &result.CredentialVersion)
+	err := tx.Tx.QueryRowContext(tx.Context, `SELECT version,credential_version FROM providers WHERE provider_id=? AND data_epoch=?`, providerID, op.DataEpoch).Scan(&result.ProviderVersion, &result.CredentialVersion)
 	if err != nil {
 		return result, credentialPoolError(err)
 	}
@@ -400,15 +389,11 @@ func ListProviderCredentials(ctx context.Context, op OperationContext, providerI
 }
 
 // SetProviderCredentialEnabled 更新密钥参与轮询的状态和供应方版本。
-func SetProviderCredentialEnabled(ctx context.Context, op OperationContext, providerID string, credentialVersion int, input gen.SetProviderCredentialEnabledInput) (gen.ProviderCredentialStatus, error) {
+func SetProviderCredentialEnabled(ctx context.Context, op OperationContext, providerID string, credentialVersion int, input gen.SetProviderCredentialEnabledInput) (_ gen.ProviderCredentialStatus, caught error) {
+	defer try.Return(&caught)
 	var result gen.ProviderCredentialStatus
-	if err := requireCredentialAdmin(op); err != nil {
-		return result, err
-	}
-	tx, err := gatewayruntime.BeginExecution(ctx, op, true)
-	if err != nil {
-		return result, err
-	}
+	try.Check(requireCredentialAdmin(op))
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
 	defer tx.Close()
 	const function = "model-gateway.SetProviderCredentialEnabled"
 	canonical := struct {

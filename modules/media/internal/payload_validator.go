@@ -66,9 +66,7 @@ func ValidateAssetPayload(ctx context.Context, op OperationContext, input Valida
 	}
 	raw, err := io.ReadAll(io.LimitReader(chunkContextReader{ctx, reader}, limit+1))
 	try.Detail(err, mapMediaDBError, "读取画板场景失败")
-	if _, err := ValidateDrawingScene(ctx, op, ValidateDrawingSceneInput{Scene: json.RawMessage(raw)}); err != nil {
-		return ValidateAssetPayloadResult{}, err
-	}
+	try.Value(ValidateDrawingScene(ctx, op, ValidateDrawingSceneInput{Scene: json.RawMessage(raw)}))
 	return ValidateAssetPayloadResult{Valid: true}, nil
 }
 

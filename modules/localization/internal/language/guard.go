@@ -83,11 +83,9 @@ func rejectHeldBarrier(ctx context.Context, tx *sql.Tx) (caught error) {
 	return nil
 }
 
-func digestInput(value any) (platform.Hash, error) {
-	raw, err := platform.CanonicalJSON(value)
-	if err != nil {
-		return "", err
-	}
+func digestInput(value any) (_ platform.Hash, caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(platform.CanonicalJSON(value))
 	return platform.HashBytes(raw), nil
 }
 
@@ -141,9 +139,8 @@ func scanLanguage(row rowScanner) (_ gen.Language, _ string, caught error) {
 	var epoch, direction string
 	var enabled, isDefault, automatic, reflection int
 	var profile sql.NullString
-	err := row.Scan(&item.Tag, &item.Version, &enabled, &isDefault, &profile, &automatic, &direction,
-		&reflection, &item.BatchOutputTokens, &item.TranslationMemoryMinimumCharacters, &epoch)
-	try.Check(err)
+	try.Check(row.Scan(&item.Tag, &item.Version, &enabled, &isDefault, &profile, &automatic, &direction,
+		&reflection, &item.BatchOutputTokens, &item.TranslationMemoryMinimumCharacters, &epoch))
 	try.RejectIf((enabled != 0 && enabled != 1) || (isDefault != 0 && isDefault != 1) || (automatic != 0 && automatic != 1) || (reflection != 0 && reflection != 1), platform.CodeInternal, false, "语言配置记录损坏")
 	try.RejectIf(direction != string(gen.Ltr) && direction != string(gen.Rtl), platform.CodeInternal, false, "语言方向记录损坏")
 	item.Enabled = enabled == 1
@@ -232,54 +229,41 @@ func finishTx(tx *sql.Tx) error {
 }
 
 // ReadData 固定本域已核代次与屏障下的一致快照，不向调用方泄露其他域资源。
-func ReadData(ctx context.Context, op OperationContext, read func(*sql.Tx) error) error {
-	tx, err := openLanguage(ctx, op)
-	if err != nil {
-		return err
-	}
+func ReadData(ctx context.Context, op OperationContext, read func(*sql.Tx) error) (caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(openLanguage(ctx, op))
 	defer tx.Rollback()
-	if err = rejectHeldBarrier(ctx, tx); err != nil {
-		return err
-	}
+	try.Check(rejectHeldBarrier(ctx, tx))
 	return read(tx)
 }
 
 // WriteData 在本域代次和已释放屏障下执行无独立回执的内部事务。
 func WriteData(ctx context.Context, op OperationContext, write func(*sql.Tx) error) (caught error) {
 	defer try.Return(&caught)
-	tx, err := openLanguage(ctx, op)
-	try.Check(err)
+	tx := try.Value(openLanguage(ctx, op))
 	defer tx.Rollback()
-	err = rejectHeldBarrier(ctx, tx)
-	try.Check(err)
-	err = write(tx)
-	try.Check(err)
+	try.Check(rejectHeldBarrier(ctx, tx))
+	try.Check(write(tx))
 	return finishTx(tx)
 }
 
 // Mutate 复用既有语言写入的七天回执和事务；业务CAS、审计事件由用例写在同一事务。
 func Mutate[I, R any](ctx context.Context, op OperationContext, functionID, key string, input I, result *R, write func(*sql.Tx) error) (caught error) {
 	defer try.Return(&caught)
-	tx, err := openLanguage(ctx, op)
-	try.Check(err)
+	tx := try.Value(openLanguage(ctx, op))
 	defer tx.Rollback()
-	digest, err := digestInput(struct {
+	digest := try.Value(digestInput(struct {
 		Epoch string `json:"epoch"`
 		Input I      `json:"input"`
-	}{op.DataEpoch, input})
-	try.Check(err)
-	raw, found, err := readReceipt(ctx, tx, op, functionID, key, digest)
-	try.Check(err)
+	}{op.DataEpoch, input}))
+	raw, found := try.Pair(readReceipt(ctx, tx, op, functionID, key, digest))
 	if found {
 		try.RejectIf(json.Unmarshal(raw, result) != nil, platform.CodeIntegrityError, false, "本地化原回执损坏")
 		return nil
 	}
-	err = rejectHeldBarrier(ctx, tx)
-	try.Check(err)
-	err = write(tx)
-	try.Check(err)
-	err = writeReceipt(ctx, tx, op, functionID, key, digest, result)
-	try.Check(err)
+	try.Check(rejectHeldBarrier(ctx, tx))
+	try.Check(write(tx))
+	try.Check(writeReceipt(ctx, tx, op, functionID, key, digest, result))
 	return finishTx(tx)
 }
 

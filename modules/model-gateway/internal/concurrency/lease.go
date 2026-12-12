@@ -30,13 +30,10 @@ type ReleaseProviderSlotResult struct {
 func AcquireProviderSlot(ctx context.Context, op OperationContext, input AcquireProviderSlotInput) (_ AcquireProviderSlotResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.LeaseSeconds != 30, platform.CodeValidation, false, "供应方租约固定30秒")
-	tx, err := gatewayruntime.BeginExecution(ctx, op, true)
-	try.Check(err)
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
 	defer tx.Close()
-	record, err := gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID)
-	try.Check(err)
-	attempt, err := gatewayruntime.ReadAttemptRecord(tx, record.ActiveAttemptID)
-	try.Check(err)
+	record := try.Value(gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID))
+	attempt := try.Value(gatewayruntime.ReadAttemptRecord(tx, record.ActiveAttemptID))
 	try.RejectIf(attempt.Provider.ProviderId != input.ProviderID || record.CancelRequested || attempt.Attempt.State != "reserved", platform.CodeStaleResult, false, "槽位不属于当前待派发尝试")
 	now := time.Now().UTC()
 	if _, err := tx.Tx.ExecContext(tx.Context, `DELETE FROM provider_slots WHERE expires_ns<=?`, now.UnixNano()); err != nil {
@@ -44,7 +41,7 @@ func AcquireProviderSlot(ctx context.Context, op OperationContext, input Acquire
 	}
 	var existing string
 	var expires int64
-	err = tx.Tx.QueryRowContext(tx.Context, `SELECT lease_id,expires_ns FROM provider_slots WHERE provider_id=? AND invocation_id=? AND data_epoch=?`, input.ProviderID, input.InvocationID, op.DataEpoch).Scan(&existing, &expires)
+	err := tx.Tx.QueryRowContext(tx.Context, `SELECT lease_id,expires_ns FROM provider_slots WHERE provider_id=? AND invocation_id=? AND data_epoch=?`, input.ProviderID, input.InvocationID, op.DataEpoch).Scan(&existing, &expires)
 	if err == nil {
 		return AcquireProviderSlotResult{LeaseID: existing, ExpiresAt: time.Unix(0, expires).UTC()}, nil
 	}
@@ -71,14 +68,11 @@ func AcquireProviderSlot(ctx context.Context, op OperationContext, input Acquire
 }
 func ReleaseProviderSlot(ctx context.Context, op OperationContext, input ReleaseProviderSlotInput) (_ ReleaseProviderSlotResult, caught error) {
 	defer try.Return(&caught)
-	tx, err := gatewayruntime.BeginFinalization(ctx, op)
-	try.Check(err)
+	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	defer tx.Close()
-	if _, err := gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID); err != nil {
-		return ReleaseProviderSlotResult{}, err
-	}
+	try.Value(gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID))
 	var invocationID string
-	err = tx.Tx.QueryRowContext(tx.Context, `SELECT invocation_id FROM provider_slots WHERE lease_id=?`, input.LeaseID).Scan(&invocationID)
+	err := tx.Tx.QueryRowContext(tx.Context, `SELECT invocation_id FROM provider_slots WHERE lease_id=?`, input.LeaseID).Scan(&invocationID)
 	if err == sql.ErrNoRows {
 		return ReleaseProviderSlotResult{Released: true}, nil
 	}

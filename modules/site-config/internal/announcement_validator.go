@@ -21,11 +21,9 @@ type ValidateAnnouncementBodyResult struct {
 }
 
 // ValidateAnnouncementBody 只接受 schemaVersion=1 的纯文本和已有链接种类。
-func ValidateAnnouncementBody(input ValidateAnnouncementBodyInput) (ValidateAnnouncementBodyResult, error) {
-	raw, err := canonicalAnnouncementBody(input.Body)
-	if err != nil {
-		return ValidateAnnouncementBodyResult{}, err
-	}
+func ValidateAnnouncementBody(input ValidateAnnouncementBodyInput) (_ ValidateAnnouncementBodyResult, caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(canonicalAnnouncementBody(input.Body))
 	return ValidateAnnouncementBodyResult{Valid: true, Hash: platform.HashBytes(raw)}, nil
 }
 

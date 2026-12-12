@@ -155,13 +155,12 @@ type ReadDebugTurnResult = gen.ReadDebugTurnResult
 func ReadDebugTurn(ctx context.Context, op OperationContext, input ReadDebugTurnInput) (_ ReadDebugTurnResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(qaruntime.RequireAdmin(op, "qa.debug"))
-	tx, err := qaruntime.BeginRead(ctx, op)
-	try.Check(err)
+	tx := try.Value(qaruntime.BeginRead(ctx, op))
 	defer tx.Close()
 	var raw []byte
 	var actor string
 	var expires int64
-	err = tx.Tx.QueryRowContext(tx.Context, `SELECT debug_json,actor_id,expires_ns FROM debug_turns WHERE debug_id=? AND site_id=? AND data_epoch=?`, input.DebugID, op.Actor.SiteID, op.DataEpoch).Scan(&raw, &actor, &expires)
+	err := tx.Tx.QueryRowContext(tx.Context, `SELECT debug_json,actor_id,expires_ns FROM debug_turns WHERE debug_id=? AND site_id=? AND data_epoch=?`, input.DebugID, op.Actor.SiteID, op.DataEpoch).Scan(&raw, &actor, &expires)
 	try.RejectIf(err == sql.ErrNoRows, platform.CodeNotFound, false, "隔离诊断不存在")
 	try.Map(err, qaruntime.StorageError)
 	try.RejectIf(actor != op.Actor.SubjectID && !slices.Contains(op.Actor.Grants, "model.manage"), platform.CodeForbidden, false, "只能读取自己创建的隔离诊断")

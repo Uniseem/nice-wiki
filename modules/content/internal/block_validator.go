@@ -69,13 +69,9 @@ func (state *blockTreeValidation) visit(node map[string]any, depth int) (caught 
 		children := node["content"].([]any)
 		try.RejectIf(children[0].(map[string]any)["type"] != "paragraph", platform.CodeValidation, false, "列表项首块必须为段落")
 	case "table":
-		if _, err := ValidateTableGrid(ValidateTableGridInput{Table: node}); err != nil {
-			return err
-		}
+		try.Value(ValidateTableGrid(ValidateTableGridInput{Table: node}))
 	case "columns":
-		if _, err := ValidateColumns(ValidateColumnsInput{Columns: node}); err != nil {
-			return err
-		}
+		try.Value(ValidateColumns(ValidateColumnsInput{Columns: node}))
 	case "image", "drawing":
 		try.Check(validateInlineNodes(attrs["caption"].([]any), state.version))
 	}

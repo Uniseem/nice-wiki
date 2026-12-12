@@ -103,12 +103,9 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 	try.Check(err)
 	source, err := localizationruntime.FetchPublishedSnapshot(ctx, op, document)
 	try.Map(err, translationSourceError)
-	split, err := SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: document, Source: string(source.Body), TargetLanguage: target})
-	try.Check(err)
-	route, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document")
-	try.Check(err)
-	prompt, err := maintenance.UsePrompt(ctx, documentPromptName)
-	try.Check(err)
+	split := try.Value(SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: document, Source: string(source.Body), TargetLanguage: target}))
+	route := try.Value(localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document"))
+	prompt := try.Value(maintenance.UsePrompt(ctx, documentPromptName))
 	memory := platform.MemoryContext{TaskID: "localization.document", Language: target, VersionHash: platform.HashBytes(nil)}
 	// 这篇文档上一份完成的译文里，原文没变的单元直接沿用，只把新增或改过的单元交给模型。
 	// 人工改过或受保护的单元（及受保护整块下新出现的单元）不交给模型，规则同 PlanIncrementalTranslation。
@@ -321,12 +318,11 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 			description = strings.TrimSpace(unit.TargetText)
 		}
 	}
-	return language.WriteData(ctx, op, func(tx *sql.Tx) error {
+	return language.WriteData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		// 最后一批调用期间被取消的，不再写出结果。
 		var state string
-		if err := tx.QueryRowContext(ctx, `SELECT state FROM translation_manifests WHERE translation_id=?`, translationID).Scan(&state); err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(tx.QueryRowContext(ctx, `SELECT state FROM translation_manifests WHERE translation_id=?`, translationID).Scan(&state), language.StorageError)
 		if state != "running" {
 			return errTranslationCancelled
 		}
@@ -341,9 +337,7 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 			Translation: gen.Translation{TranslationId: translationID, Document: document, TargetLanguage: target, State: gen.TranslationState(finished), Total: len(translated), Completed: len(translated), MemoryVersionHash: memory.VersionHash},
 			SourceTree:  split.SourceTree, Units: translated,
 		}
-		if _, err := WriteObject(ctx, tx, op, object, 0); err != nil {
-			return err
-		}
+		try.Value(WriteObject(ctx, tx, op, object, 0))
 		_, err := tx.ExecContext(ctx, `UPDATE translation_manifests SET state=?,updated_at=? WHERE translation_id=? AND state='running'`, finished, platform.Now(), translationID)
 		return language.StorageError(err)
 	})
@@ -627,9 +621,7 @@ func CheckInlineTokens(source, target string) (caught error) {
 			shape = append(shape, InlineSlot{Index: number})
 			i++
 		}
-		if _, err := ParseSlotValues(shape, target); err != nil {
-			return err
-		}
+		try.Value(ParseSlotValues(shape, target))
 	}
 	return nil
 }

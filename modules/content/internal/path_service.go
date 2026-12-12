@@ -24,9 +24,7 @@ type PlanOldPathRedirectsResult struct {
 // PlanOldPathRedirects只规划精确已知旧路径，不提交manifest，也不将未知已发布路径当空。
 func PlanOldPathRedirects(input PlanOldPathRedirectsInput) (_ PlanOldPathRedirectsResult, caught error) {
 	defer try.Return(&caught)
-	if _, err := EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: input.Documents}); err != nil {
-		return PlanOldPathRedirectsResult{}, err
-	}
+	try.Value(EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: input.Documents}))
 	index := make(map[Identifier]gen.DocumentMetadata, len(input.Documents))
 	for _, document := range input.Documents {
 		index[document.DocumentId] = document

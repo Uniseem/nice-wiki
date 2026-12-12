@@ -42,10 +42,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Ap
 	try.RejectIf(os.MkdirAll(directory, 0700) != nil, platform.CodeInternal, false, "建立 Agent 运行目录失败")
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
 	try.Check(err)
-	authority, err := lifecycle.NewSiteConfigClient(config, key)
-	try.Check(err)
-	view, err := lifecycle.ReadRuntime(ctx, authority)
-	try.Check(err)
+	authority := try.Value(lifecycle.NewSiteConfigClient(config, key))
+	view := try.Value(lifecycle.ReadRuntime(ctx, authority))
 	worker := config.AgentWorker
 	if worker == "" {
 		worker = os.Getenv("NW_ZCODE_WORKER")
@@ -56,15 +54,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Ap
 	worker, err = filepath.Abs(worker)
 	try.RejectIf(err != nil, platform.CodeValidation, false, "Agent 运行文件位置无效")
 	a := &Application{manager: zcode.NewManager(config.AgentExecutable, worker, directory), authority: authority, epoch: view.DataEpoch}
-	spec, err := gen.GetSwagger()
-	try.Check(err)
+	spec := try.Value(gen.GetSwagger())
 	handlers := map[string]http.Handler{"health": http.HandlerFunc(a.Health), "ready": http.HandlerFunc(a.Ready), "startAgentRun": http.HandlerFunc(a.StartRun), "readAgentEvents": http.HandlerFunc(a.ReadEvents), "replyAgentRequest": http.HandlerFunc(a.Reply), "cancelAgentRun": http.HandlerFunc(a.Cancel)}
 	callers := map[string][]string{}
 	for _, name := range []string{"startAgentRun", "readAgentEvents", "replyAgentRequest", "cancelAgentRun"} {
 		callers[name] = []string{"qa"}
 	}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: ModuleSlug, Anchors: anchors, Runtime: lifecycle.CachedRuntime(authority), OpenedDataEpoch: view.DataEpoch, AllowedCallers: callers, MaxBodyBytes: 64 << 20, MaintenanceOperations: map[string]bool{"readAgentEvents": true, "replyAgentRequest": true, "cancelAgentRun": true}}, handlers)
-	try.Check(err)
+	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: ModuleSlug, Anchors: anchors, Runtime: lifecycle.CachedRuntime(authority), OpenedDataEpoch: view.DataEpoch, AllowedCallers: callers, MaxBodyBytes: 64 << 20, MaintenanceOperations: map[string]bool{"readAgentEvents": true, "replyAgentRequest": true, "cancelAgentRun": true}}, handlers))
 	a.server = &http.Server{Addr: config.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
 	return a, nil
 }

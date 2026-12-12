@@ -255,11 +255,9 @@ func UpdatePolicy(ctx context.Context, op OperationContext, in UpdatePolicyInput
 	defer try.Return(&caught)
 	try.RejectIf(in.SiteID != op.Actor.SiteID || in.DataEpoch != op.DataEpoch, platform.CodeForbidden, false, "策略作用域必须匹配可信站点")
 	try.Check(authorizeGuardManagement(ctx, op, "updatePolicy"))
-	validated, err := ValidatePolicy(ctx, op, ValidatePolicyInput{in.PolicyJSON})
-	try.Check(err)
+	validated := try.Value(ValidatePolicy(ctx, op, ValidatePolicyInput{in.PolicyJSON}))
 	in.PolicyJSON = validated.NormalizedJSON
-	t, err := beginGuardTransaction(ctx, op, true)
-	try.Check(err)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	var result UpdatePolicyResult
 	if found, err := readGuardReceipt(t, "policy.update", in, &result); err != nil {
@@ -269,7 +267,7 @@ func UpdatePolicy(ctx context.Context, op OperationContext, in UpdatePolicyInput
 	}
 	var revision int64
 	var epoch string
-	err = t.tx.QueryRowContext(t.ctx, `SELECT revision,data_epoch FROM guard_policy WHERE site_id=?`, t.site).Scan(&revision, &epoch)
+	err := t.tx.QueryRowContext(t.ctx, `SELECT revision,data_epoch FROM guard_policy WHERE site_id=?`, t.site).Scan(&revision, &epoch)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return UpdatePolicyResult{}, loginDBError()
 	}
@@ -287,10 +285,8 @@ func UpdatePolicy(ctx context.Context, op OperationContext, in UpdatePolicyInput
 	try.Replace(err, loginDBError)
 	err = saveGuardReceipt(t, "policy.update", in, result)
 	try.Check(err)
-	err = enqueueGuardEvent(t, "traffic-guard.policy-changed.v1", t.site, result.Revision, map[string]any{"policyRevision": result.Revision, "changedBy": op.Actor.SubjectID})
-	try.Check(err)
-	err = t.commit()
-	try.Check(err)
+	try.Check(enqueueGuardEvent(t, "traffic-guard.policy-changed.v1", t.site, result.Revision, map[string]any{"policyRevision": result.Revision, "changedBy": op.Actor.SubjectID}))
+	try.Check(t.commit())
 	return result, nil
 }
 

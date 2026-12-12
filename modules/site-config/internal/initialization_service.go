@@ -27,8 +27,7 @@ func ReadInitializationStatus(ctx context.Context, op platform.OperationContext,
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开初始化读取事务失败")
 	defer tx.Rollback()
-	state, initialized, err := store.ReadInitializationRecord(ctx, tx)
-	try.Check(err)
+	state, initialized := try.Pair(store.ReadInitializationRecord(ctx, tx))
 	result := gen.ReadInitializationStatusResult{
 		Initialized: initialized,
 		State: gen.PublicInitializationState{
@@ -82,9 +81,7 @@ func InitializeSite(ctx context.Context, op platform.OperationContext, input gen
 	operationID, siteID := op.OperationID, op.Actor.SiteID
 	preparing := gen.InitializationState{OperationId: &operationID, SiteId: &siteID, Phase: gen.InitializationStatePhasePreparing,
 		Decision: gen.None, Revision: state.Revision, UpdatedAt: prepared.Config.UpdatedAt}
-	if _, err := PersistInitializationDecision(ctx, op, PersistInitializationDecisionInput{State: preparing, Decision: "commit", ExpectedRevision: state.Revision, PreparedConfig: &prepared.Config, RequestHash: requestHash}); err != nil {
-		return gen.InitializeSiteResult{}, err
-	}
+	try.Value(PersistInitializationDecision(ctx, op, PersistInitializationDecisionInput{State: preparing, Decision: "commit", ExpectedRevision: state.Revision, PreparedConfig: &prepared.Config, RequestHash: requestHash}))
 	resumed, err := store.resumeInitializationLocked(ctx, op, op.OperationID)
 	return gen.InitializeSiteResult{State: resumed}, err
 }
@@ -322,16 +319,12 @@ func PersistInitializationDecision(ctx context.Context, op platform.OperationCon
 		return PersistInitializationDecisionResult{}, err
 	} else if found {
 		var actorID, siteID, epoch, originalHash string
-		err := tx.QueryRowContext(ctx, `SELECT actor_id,site_id,data_epoch,request_hash FROM config_operations WHERE operation_id=?`, *state.OperationId).Scan(&actorID, &siteID, &epoch, &originalHash)
-		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "初始化决定缺少原始身份回执")
+		try.RejectIf(tx.QueryRowContext(ctx, `SELECT actor_id,site_id,data_epoch,request_hash FROM config_operations WHERE operation_id=?`, *state.OperationId).Scan(&actorID, &siteID, &epoch, &originalHash) != nil, platform.CodeIntegrityError, false, "初始化决定缺少原始身份回执")
 		try.RejectIf(actorID != op.Actor.SubjectID || siteID != *input.State.SiteId || epoch != op.DataEpoch || originalHash != input.RequestHash, platform.CodeConflict, false, "初始化operationId被不同请求或主体复用")
 		return PersistInitializationDecisionResult{State: state}, nil
 	}
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return PersistInitializationDecisionResult{}, err
-	}
-	current, initialized, err := store.ReadInitializationRecord(ctx, tx)
-	try.Check(err)
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
+	current, initialized := try.Pair(store.ReadInitializationRecord(ctx, tx))
 	try.RejectIf(current.Revision != input.ExpectedRevision || input.State.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "初始化revision已改变")
 	try.RejectIf(initialized || current.Decision == gen.Commit, platform.CodeConflict, false, "已有不可反悔的初始化commit决定")
 	try.RejectIf(current.SiteId != nil && *current.SiteId != *input.State.SiteId, platform.CodeConflict, false, "初始化站点已被保留")

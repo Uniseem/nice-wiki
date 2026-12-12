@@ -191,13 +191,11 @@ func TokenizeSource(ctx context.Context, op OperationContext, input TokenizeSour
 	service := op
 	service.CallerService = "knowledge"
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
-	raw, err := runtime.Raw.TokenizeText(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
+	raw := try.Value(runtime.Raw.TokenizeText(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
 		ModelID string `json:"modelId"`
 		Text    string `json:"text"`
-	}{input.ModelID, input.Text})
-	try.Check(err)
-	err = runtime.ValidateTokenization(raw)
-	try.Check(err)
+	}{input.ModelID, input.Text}))
+	try.Check(runtime.ValidateTokenization(raw))
 	var result struct {
 		Space            gen.EmbeddingSpace `json:"embeddingSpace"`
 		TokenizerVersion string             `json:"tokenizerVersion"`

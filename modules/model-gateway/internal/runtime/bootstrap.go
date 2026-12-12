@@ -76,8 +76,7 @@ func OpenDatabase(dataDirectory string) (_ *Store, caught error) {
 		}
 	}
 	databasePath := filepath.Join(cleanRoot, "active", databaseName)
-	err = lifecycle.ValidatePrivatePath(databasePath, "regular-file", true)
-	try.Check(err)
+	try.Check(lifecycle.ValidatePrivatePath(databasePath, "regular-file", true))
 	created, createErr := os.OpenFile(databasePath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	fresh := createErr == nil
 	try.RejectIf(createErr != nil && !errors.Is(createErr, os.ErrExist), platform.CodeDependencyUnavailable, true, "建立模型网关私有库失败")
@@ -187,8 +186,7 @@ func (s *Store) SetDataEpoch(ctx context.Context, dataEpoch platform.Identifier)
 	try.Check(err)
 	defer tx.Rollback()
 	var current string
-	err = tx.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_meta WHERE singleton=1`).Scan(&current)
-	try.Map(err, mapDatabaseError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_meta WHERE singleton=1`).Scan(&current), mapDatabaseError)
 	try.RejectIf(current != "" && current != dataEpoch, platform.CodeStaleResult, false, "启动不能重基既有业务代际，必须经过验证的恢复迁移")
 	if current == "" {
 		var raw []byte

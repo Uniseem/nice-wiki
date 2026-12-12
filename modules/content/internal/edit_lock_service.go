@@ -186,11 +186,9 @@ func (manager *EditLockManager) ExpireLeases(ctx context.Context, op OperationCo
 }
 
 // AcquireSaveFence在提交前持同doc mutex重查真实文档/delete/隔离与当前租约。
-func (manager *EditLockManager) AcquireSaveFence(ctx context.Context, op OperationContext, input DraftFenceInput) (*SaveFenceGuard, error) {
-	guard, err := manager.AcquireDocumentFence(ctx, op, input.DocumentID)
-	if err != nil {
-		return nil, err
-	}
+func (manager *EditLockManager) AcquireSaveFence(ctx context.Context, op OperationContext, input DraftFenceInput) (_ *SaveFenceGuard, caught error) {
+	defer try.Return(&caught)
+	guard := try.Value(manager.AcquireDocumentFence(ctx, op, input.DocumentID))
 	if err := requireEditableDocument(guard.state); err != nil {
 		guard.ReleaseFence()
 		return nil, err

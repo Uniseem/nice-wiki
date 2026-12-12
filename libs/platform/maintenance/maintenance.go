@@ -95,11 +95,9 @@ func NewStore(db *sql.DB) (*Store, error) {
 	return store, store.upgradeIncidents()
 }
 
-func (s *Store) upgradeIncidents() error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
+func (s *Store) upgradeIncidents() (caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(s.db.Begin())
 	defer tx.Rollback()
 	var version int
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version >= 1 {
@@ -107,24 +105,16 @@ func (s *Store) upgradeIncidents() error {
 	}
 	const oldVisitor = `resolution='' AND (category GLOB 'qa/answer-turn/*' OR category GLOB 'qa/startTurn/*'
 		OR category GLOB 'qa/*Conversation/*' OR category GLOB 'qa/cancelTurn/*' OR category GLOB 'qa/searchDocuments/*')`
-	if _, err := tx.Exec(`INSERT INTO visitor_faults(site_id,data_epoch,category,total,first_seen,last_seen)
+	try.Value(tx.Exec(`INSERT INTO visitor_faults(site_id,data_epoch,category,total,first_seen,last_seen)
 		SELECT site_id,data_epoch,'qa-execution',COUNT(*),unixepoch(),unixepoch() FROM incidents WHERE ` + oldVisitor + `
-		GROUP BY site_id,data_epoch ON CONFLICT(site_id,data_epoch,category) DO UPDATE SET total=total+excluded.total,last_seen=excluded.last_seen`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM incidents WHERE ` + oldVisitor); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`UPDATE incidents SET category=category||'/'||json_extract(fault,'$.details.document.documentId')
+		GROUP BY site_id,data_epoch ON CONFLICT(site_id,data_epoch,category) DO UPDATE SET total=total+excluded.total,last_seen=excluded.last_seen`))
+	try.Value(tx.Exec(`DELETE FROM incidents WHERE ` + oldVisitor))
+	try.Value(tx.Exec(`UPDATE incidents SET category=category||'/'||json_extract(fault,'$.details.document.documentId')
 		||'/'||json_extract(fault,'$.details.document.publishedRevisionId') WHERE resolution=''
 		AND (category GLOB 'localization/translate-document/*' OR category GLOB 'localization/schedule-translation/*')
 		AND category NOT GLOB 'localization/*/*/*/*'
-		AND json_extract(fault,'$.details.document.documentId')<>'' AND json_extract(fault,'$.details.document.publishedRevisionId')<>''`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec("PRAGMA user_version=1"); err != nil {
-		return err
-	}
+		AND json_extract(fault,'$.details.document.documentId')<>'' AND json_extract(fault,'$.details.document.publishedRevisionId')<>''`))
+	try.Value(tx.Exec("PRAGMA user_version=1"))
 	return tx.Commit()
 }
 
@@ -476,19 +466,15 @@ func (s *Store) flushVisitors(ctx context.Context) error {
 	return nil
 }
 
-func (s *Store) saveVisitorCounts(ctx context.Context, counts map[visitorKey]visitorCount) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
+func (s *Store) saveVisitorCounts(ctx context.Context, counts map[visitorKey]visitorCount) (caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(s.db.BeginTx(ctx, nil))
 	defer tx.Rollback()
 	for key, delta := range counts {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO visitor_faults(site_id,data_epoch,category,total,first_seen,last_seen)
+		try.Value(tx.ExecContext(ctx, `INSERT INTO visitor_faults(site_id,data_epoch,category,total,first_seen,last_seen)
 			VALUES(?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,category) DO UPDATE SET
 			total=total+excluded.total,first_seen=MIN(first_seen,excluded.first_seen),last_seen=MAX(last_seen,excluded.last_seen)`,
-			key.SiteID, key.DataEpoch, key.category, delta.count, delta.first, delta.last); err != nil {
-			return err
-		}
+			key.SiteID, key.DataEpoch, key.category, delta.count, delta.first, delta.last))
 	}
 	return tx.Commit()
 }
@@ -496,12 +482,11 @@ func (s *Store) saveVisitorCounts(ctx context.Context, counts map[visitorKey]vis
 // ClaimVisitorReview 领取当前汇总。额度随信箱落库，在进程重启后继续生效。
 func (s *Store) ClaimVisitorReview(ctx context.Context, scope Scope) (_ []VisitorSummary, caught error) {
 	defer try.Return(&caught)
-	tx, err := s.db.BeginTx(ctx, nil)
-	try.Check(err)
+	tx := try.Value(s.db.BeginTx(ctx, nil))
 	defer tx.Rollback()
 	now := time.Now()
 	var next int64
-	err = tx.QueryRowContext(ctx, `SELECT next_at FROM visitor_review_window WHERE site_id=?`, scope.SiteID).Scan(&next)
+	err := tx.QueryRowContext(ctx, `SELECT next_at FROM visitor_review_window WHERE site_id=?`, scope.SiteID).Scan(&next)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -530,13 +515,9 @@ func (s *Store) ClaimVisitorReview(ctx context.Context, scope Scope) (_ []Visito
 	if len(results) == 0 {
 		return nil, nil
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO visitor_review_window(site_id,next_at) VALUES(?,?)
-		ON CONFLICT(site_id) DO UPDATE SET next_at=excluded.next_at`, scope.SiteID, now.Add(VisitorReviewInterval).Unix()); err != nil {
-		return nil, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE visitor_faults SET reviewed=total WHERE site_id IN(?, 'system') AND data_epoch=? AND total>reviewed`,
-		scope.SiteID, scope.DataEpoch); err != nil {
-		return nil, err
-	}
+	try.Value(tx.ExecContext(ctx, `INSERT INTO visitor_review_window(site_id,next_at) VALUES(?,?)
+		ON CONFLICT(site_id) DO UPDATE SET next_at=excluded.next_at`, scope.SiteID, now.Add(VisitorReviewInterval).Unix()))
+	try.Value(tx.ExecContext(ctx, `UPDATE visitor_faults SET reviewed=total WHERE site_id IN(?, 'system') AND data_epoch=? AND total>reviewed`,
+		scope.SiteID, scope.DataEpoch))
 	return results, tx.Commit()
 }

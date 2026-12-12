@@ -65,21 +65,17 @@ type localMinute struct {
 
 // ValidateCron 只接受合同写明的五字段子集：分、时、日、月、周。
 // 周只接受星号；步长、列表、范围、名称、秒字段和宏一律拒绝，不选用某种cron方言补全。
-func ValidateCron(ctx context.Context, op OperationContext, in ValidateCronInput) (ValidateCronResult, error) {
-	_, normalized, err := compileCron(in.Expression, in.Timezone)
-	if err != nil {
-		return ValidateCronResult{}, err
-	}
+func ValidateCron(ctx context.Context, op OperationContext, in ValidateCronInput) (_ ValidateCronResult, caught error) {
+	defer try.Return(&caught)
+	_, normalized := try.Pair(compileCron(in.Expression, in.Timezone))
 	return ValidateCronResult{Normalized: normalized}, nil
 }
 
 // NextFireAt 从after之后的下一UTC分钟起，最多检查366天。
 // 按请求时区的本地时间匹配；同一本地分钟的夏令时重复只承认第一次，缺失的本地时间不会被走到。
-func NextFireAt(ctx context.Context, op OperationContext, in NextFireAtInput) (NextFireAtResult, error) {
-	schedule, _, err := compileCron(in.Expression, in.Timezone)
-	if err != nil {
-		return NextFireAtResult{}, err
-	}
+func NextFireAt(ctx context.Context, op OperationContext, in NextFireAtInput) (_ NextFireAtResult, caught error) {
+	defer try.Return(&caught)
+	schedule, _ := try.Pair(compileCron(in.Expression, in.Timezone))
 	start := in.After.UTC().Truncate(time.Minute).Add(time.Minute)
 	seen := primeLocalMinutes(schedule.loc, start)
 	for i := 0; i < maxCronMinutes; i++ {
@@ -208,11 +204,9 @@ func observeLocalMinute(seen map[localMinute]struct{}, loc *time.Location, utc t
 
 // latestCronMatch 在notBefore到now之间取最后一次匹配的UTC分钟，搜索不超过366天。
 // 早于窗口、但本身就是下一次已存触发点的时刻，仍可回退为最后到期tick。
-func latestCronMatch(expression, timezone string, notBefore, now time.Time) (time.Time, bool, error) {
-	schedule, _, err := compileCron(expression, timezone)
-	if err != nil {
-		return time.Time{}, false, err
-	}
+func latestCronMatch(expression, timezone string, notBefore, now time.Time) (_ time.Time, _ bool, caught error) {
+	defer try.Return(&caught)
+	schedule, _ := try.Pair(compileCron(expression, timezone))
 	if notBefore.After(now) {
 		return time.Time{}, false, nil
 	}

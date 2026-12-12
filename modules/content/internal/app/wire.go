@@ -46,8 +46,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "内容服务 HTTP 规格不可读")
 	window := lifecycle.CachedRuntime(runtimeClient)
 	application := transport.NewApplication(config, runtimeClient, runtimeView.DataEpoch, true, true, true)
-	treeRuntime, err := content.NewTreeRuntime(spec, store, identity, key, window)
-	try.Check(err)
+	treeRuntime := try.Value(content.NewTreeRuntime(spec, store, identity, key, window))
 	if endpoint := config.Dependencies["media"]; endpoint != "" {
 		treeRuntime.Media = serviceclient.NewMediaClient(endpoint, ModuleSlug, key)
 	}

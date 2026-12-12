@@ -658,13 +658,11 @@ func (s *ActiveStore) finishAnnouncementCommit(ctx context.Context, tx *sql.Tx, 
 	if config.Banner == nil {
 		return nil
 	}
-	previous, err := s.previousBanner(ctx, tx, record)
-	try.Check(err)
+	previous := try.Value(s.previousBanner(ctx, tx, record))
 	if sameBannerProjection(previous, config.Banner) {
 		return nil
 	}
-	body, exists, err := readRegularConfigFile(announcementBodyPath(s.activeRoot, string(config.Banner.AnnouncementId), string(config.Banner.RevisionId)))
-	try.Check(err)
+	body, exists := try.Pair(readRegularConfigFile(announcementBodyPath(s.activeRoot, string(config.Banner.AnnouncementId), string(config.Banner.RevisionId))))
 	try.RejectIf(!exists || platform.HashBytes(body) != config.Banner.BodyHash, platform.CodeIntegrityError, false, "公告正文与配置引用不一致")
 	var expected *gen.Identifier
 	if previous != nil && previous.AnnouncementId == config.Banner.AnnouncementId {
@@ -673,6 +671,6 @@ func (s *ActiveStore) finishAnnouncementCommit(ctx context.Context, tx *sql.Tx, 
 	}
 	object := gen.ObjectRef{Owner: "site-config", ObjectId: config.Banner.RevisionId, Version: 1, Sha256: config.Banner.BodyHash, ByteSize: len(body), MediaType: "application/json"}
 	scoped := context.WithValue(ctx, announcementCommitKey{}, announcementCommitScope{tx: tx, record: record, config: config})
-	_, err = CommitAnnouncementHead(scoped, platform.OperationContext{OperationID: record.OperationID, DataEpoch: record.DataEpoch}, CommitAnnouncementHeadInput{AnnouncementId: config.Banner.AnnouncementId, Object: object, ExpectedDraftRevisionId: expected})
+	_, err := CommitAnnouncementHead(scoped, platform.OperationContext{OperationID: record.OperationID, DataEpoch: record.DataEpoch}, CommitAnnouncementHeadInput{AnnouncementId: config.Banner.AnnouncementId, Object: object, ExpectedDraftRevisionId: expected})
 	return err
 }

@@ -69,11 +69,9 @@ func runInterfaceTranslation(ctx context.Context, op OperationContext, target st
 	}
 }
 
-func translateInterface(ctx context.Context, op OperationContext, target string, missing []gen.InterfaceString) error {
-	route, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.ui")
-	if err != nil {
-		return err
-	}
+func translateInterface(ctx context.Context, op OperationContext, target string, missing []gen.InterfaceString) (caught error) {
+	defer try.Return(&caught)
+	route := try.Value(localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.ui"))
 	var batches [][]gen.InterfaceString
 	for batch := range slices.Chunk(missing, 32) {
 		batches = append(batches, batch)
@@ -315,11 +313,9 @@ func ReadInterfaceCatalog(ctx context.Context, op OperationContext, input ReadIn
 		defer try.Return(&caught)
 		tag, err := EnabledLanguage(ctx, tx, input.Language)
 		try.Check(err)
-		err = tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&result.Generation)
-		try.Map(err, language.StorageError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&result.Generation), language.StorageError)
 		// 未安装源字典不能凭版本号伪造304。
-		_, err = SourceCatalog(ctx, tx)
-		try.Check(err)
+		try.Value(SourceCatalog(ctx, tx))
 		if input.KnownGeneration != nil && *input.KnownGeneration == result.Generation {
 			result.NotModified = true
 			return nil
@@ -340,12 +336,10 @@ func PutInterfaceString(ctx context.Context, op OperationContext, input PutInter
 	var result PutInterfaceStringResult
 	err := language.Mutate(ctx, op, "localization.PutInterfaceString", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
-		target, err := EnabledLanguage(ctx, tx, input.Language)
-		try.Check(err)
-		_, err = ValidateInSnapshot(ctx, tx, []gen.InterfaceString{input.String})
-		try.Check(err)
+		target := try.Value(EnabledLanguage(ctx, tx, input.Language))
+		try.Value(ValidateInSnapshot(ctx, tx, []gen.InterfaceString{input.String}))
 		var current int
-		err = tx.QueryRowContext(ctx, `SELECT version FROM interface_catalog WHERE language=? AND key=? AND data_epoch=?`, target, input.String.Key, op.DataEpoch).Scan(&current)
+		err := tx.QueryRowContext(ctx, `SELECT version FROM interface_catalog WHERE language=? AND key=? AND data_epoch=?`, target, input.String.Key, op.DataEpoch).Scan(&current)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return language.StorageError(err)
 		}
@@ -357,15 +351,13 @@ func PutInterfaceString(ctx context.Context, op OperationContext, input PutInter
 		_, err = tx.ExecContext(ctx, `UPDATE domain_versions SET catalog_generation=catalog_generation+1 WHERE singleton=1`)
 		try.Map(err, language.StorageError)
 		var generation int
-		err = tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&generation)
-		try.Map(err, language.StorageError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&generation), language.StorageError)
 		placeholders, _ := json.Marshal(value.Placeholders)
 		saved, err := tx.ExecContext(ctx, `INSERT INTO interface_catalog(language,key,source_hash,value_text,placeholders,generation,origin,protected,version,data_epoch,updated_at) VALUES(?,?,?,?,?,?,'human',1,?,?,?) ON CONFLICT(language,key) DO UPDATE SET source_hash=excluded.source_hash,value_text=excluded.value_text,placeholders=excluded.placeholders,generation=excluded.generation,origin='human',protected=1,version=excluded.version,updated_at=excluded.updated_at WHERE interface_catalog.data_epoch=excluded.data_epoch`, target, value.Key, value.SourceHash, value.Value, string(placeholders), generation, value.Version, op.DataEpoch, platform.Now())
 		try.Map(err, language.StorageError)
 		changed, _ := saved.RowsAffected()
 		try.RejectIf(changed != 1, platform.CodeVersionMismatch, false, "界面字符串属于不同数据代次")
-		merged, err := ReadMerged(ctx, tx, op, target)
-		try.Check(err)
+		merged := try.Value(ReadMerged(ctx, tx, op, target))
 		raw, _ := platform.CanonicalJSON(merged)
 		result.String = value
 		return language.EmitReference(tx, op, "interface-catalog.changed", "interface-catalog", generation, map[string]any{"language": target, "generation": generation, "catalogHash": platform.HashBytes(raw), "dataEpoch": op.DataEpoch})

@@ -432,11 +432,9 @@ func (s *RuntimeStore) Close() error {
 }
 
 // ReadRuntimeView 读取供 platform lifecycle 使用的脱敏运行摘要。
-func (s *RuntimeStore) ReadRuntimeView(ctx context.Context) (platform.RuntimeView, error) {
-	state, err := s.ReadRuntimeState(ctx)
-	if err != nil {
-		return platform.RuntimeView{}, err
-	}
+func (s *RuntimeStore) ReadRuntimeView(ctx context.Context) (_ platform.RuntimeView, caught error) {
+	defer try.Return(&caught)
+	state := try.Value(s.ReadRuntimeState(ctx))
 	return platform.RuntimeView{
 		Revision:        platform.Revision(state.Revision),
 		BarrierID:       runtimeIdentifier(state.BarrierId),
@@ -580,8 +578,7 @@ func (s *RuntimeStore) readStateFrom(ctx context.Context, q queryer) (_ gen.Runt
 		UpdatedAt:       parsedAt.UTC(),
 	}
 	try.Check(validateRuntimeStateShape(state))
-	receipts, err := s.readReceipts(ctx, q, state.RestoreId)
-	try.Check(err)
+	receipts := try.Value(s.readReceipts(ctx, q, state.RestoreId))
 	state.ActivationReceipts = receipts
 	return state, nil
 }

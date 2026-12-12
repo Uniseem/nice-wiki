@@ -31,19 +31,14 @@ type SaveDraftResult = gen.SaveDraftResult
 
 func ReadDraft(ctx context.Context, op OperationContext, input ReadDraftInput) (_ ReadDraftResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := draftRuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(draftRuntimeFromContext(ctx))
 	try.RejectIf(runtime.Identity == nil, platform.CodeDependencyUnavailable, true, "草稿读取授权未装配")
-	_, err = authorizeEditLock(ctx, op, runtime.Identity, "content.read", "readDraft", input.DocumentId)
-	try.Check(err)
-	metadata, draft, err := runtime.Store.readDraftSnapshot(ctx, op, input.DocumentId)
-	try.Check(err)
+	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.read", "readDraft", input.DocumentId))
+	metadata, draft := try.Pair(runtime.Store.readDraftSnapshot(ctx, op, input.DocumentId))
 	fileStore := runtime.Store.ConfigureRevisionStorage(RevisionStorageConfig{})
-	body, err := ReadRevisionBody(WithRevisionFileStore(ctx, fileStore), op, ReadRevisionBodyInput{DocumentID: input.DocumentId, RevisionID: draft.RevisionId, ExpectedHash: &draft.BodyHash})
-	try.Check(err)
+	body := try.Value(ReadRevisionBody(WithRevisionFileStore(ctx, fileStore), op, ReadRevisionBodyInput{DocumentID: input.DocumentId, RevisionID: draft.RevisionId, ExpectedHash: &draft.BodyHash}))
 	// IO结束后才短暂取同doc guard，返回当前租约且不据旧回执复活锁。
-	guard, err := runtime.Manager.AcquireDocumentFence(ctx, op, input.DocumentId)
-	try.Check(err)
+	guard := try.Value(runtime.Manager.AcquireDocumentFence(ctx, op, input.DocumentId))
 	defer guard.ReleaseFence()
 	try.RejectIf(guard.state.Quarantined, platform.CodeIntegrityError, false, "草稿文档已隔离")
 	try.RejectIf(guard.state.State == "purged", platform.CodeNotFound, false, "文档已永久清空")
@@ -80,12 +75,10 @@ func SaveDraft(ctx context.Context, op OperationContext, input SaveDraftInput) (
 	runtime, err := draftRuntimeFromContext(ctx)
 	try.Check(err)
 	try.RejectIf(runtime.Identity == nil || runtime.SiteConfig == nil || runtime.Media == nil, platform.CodeDependencyUnavailable, true, "草稿保存授权、站点或媒体依赖未装配")
-	_, err = authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "saveDraft", input.DocumentId)
-	try.Check(err)
-	canonical, err := CanonicalizeBody(CanonicalizeBodyInput{Body: input.Body})
-	try.Check(err)
+	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "saveDraft", input.DocumentId))
+	canonical := try.Value(CanonicalizeBody(CanonicalizeBodyInput{Body: input.Body}))
 	// 持久请求摘要只含正文hash，原正文只写不可变文件。
-	digest, err := draftRequestDigest("save", struct {
+	digest := try.Value(draftRequestDigest("save", struct {
 		DocumentID      Identifier
 		BodyHash        Hash
 		ExpectedHead    Identifier
@@ -93,10 +86,8 @@ func SaveDraft(ctx context.Context, op OperationContext, input SaveDraftInput) (
 		LeaseID         Identifier
 		Fence           int
 		Boot            Identifier
-	}{input.DocumentId, canonical.ContentHash, input.ExpectedDraftRevisionId, input.ExpectedDraftVersion, input.LeaseId, input.FencingToken, input.ServerBootId})
-	try.Check(err)
-	record, found, err := runtime.Store.readDraftOperation(ctx, op, "save", digest)
-	try.Check(err)
+	}{input.DocumentId, canonical.ContentHash, input.ExpectedDraftRevisionId, input.ExpectedDraftVersion, input.LeaseId, input.FencingToken, input.ServerBootId}))
+	record, found := try.Pair(runtime.Store.readDraftOperation(ctx, op, "save", digest))
 	var limit int64
 	if !found {
 		_, limit, err = readDraftSiteConfig(ctx, op, runtime)
@@ -104,8 +95,7 @@ func SaveDraft(ctx context.Context, op OperationContext, input SaveDraftInput) (
 		try.RejectIf(int64(len(canonical.UTF8)) > limit, platform.CodeValidation, false, "正文超过当前站点大小上限")
 		plan, err := planDraftSave(ctx, op, runtime, input, canonical.ContentHash)
 		try.Check(err)
-		work, cancel, err := draftWriteContext(ctx, op, runtime)
-		try.Check(err)
+		work, cancel := try.Pair(draftWriteContext(ctx, op, runtime))
 		record, err = runtime.Store.prepareDraftOperation(work, op, draftOperation{Action: "save", RequestHash: digest, Plan: plan})
 		cancel()
 		try.Check(err)
@@ -172,8 +162,7 @@ func finishDraftSaveFailure(ctx context.Context, op OperationContext, runtime Dr
 	}
 	err = isolateAbortedDraft(ctx, op, runtime, terminal)
 	try.Check(err)
-	err = releaseDraftPin(ctx, op, runtime, terminal)
-	try.Check(err)
+	try.Check(releaseDraftPin(ctx, op, runtime, terminal))
 	return SaveDraftResult{}, cause
 }
 
@@ -192,10 +181,8 @@ func planDraftSave(ctx context.Context, op OperationContext, runtime DraftRuntim
 	ids, err := ValidateBlockTree(ctx, op, ValidateBlockTreeInput{DocumentID: input.DocumentId, Body: input.Body})
 	try.Check(err)
 	revision := platform.NewIdentifier()
-	refs, err := CollectResourceReferences(CollectResourceReferencesInput{DocumentID: input.DocumentId, RevisionID: revision, SourceVersion: int(referenceVersion + 1), Body: input.Body, Kind: "current_draft"})
-	try.Check(err)
-	mediaRefs, digest, err := draftMediaReferences(refs.References)
-	try.Check(err)
+	refs := try.Value(CollectResourceReferences(CollectResourceReferencesInput{DocumentID: input.DocumentId, RevisionID: revision, SourceVersion: int(referenceVersion + 1), Body: input.Body, Kind: "current_draft"}))
+	mediaRefs, digest := try.Pair(draftMediaReferences(refs.References))
 	head := input.ExpectedDraftRevisionId
 	return draftOperationPlan{DocumentID: input.DocumentId, RevisionID: revision, BodyHash: bodyHash, ExpectedHead: &head, ExpectedDraftVersion: input.ExpectedDraftVersion, ExpectedReferenceVersion: referenceVersion, SourceVersion: int(referenceVersion + 1), Fence: fence, BlockIDs: ids.BlockIDs, References: refs.References, MediaReferences: mediaRefs, ReferenceDigest: digest}, nil
 }
@@ -223,7 +210,8 @@ type draftMediaReference struct {
 	ExpiresAt        *time.Time          `json:"expiresAt"`
 }
 
-func draftMediaReferences(refs []gen.ResourceReference) ([]draftMediaReference, Hash, error) {
+func draftMediaReferences(refs []gen.ResourceReference) (_ []draftMediaReference, _ Hash, caught error) {
+	defer try.Return(&caught)
 	result := make([]draftMediaReference, 0, len(refs))
 	for _, ref := range refs {
 		key, _ := platform.CanonicalJSON(struct {
@@ -246,10 +234,7 @@ func draftMediaReferences(refs []gen.ResourceReference) ([]draftMediaReference, 
 		}
 		return a.Asset.Sha256 < b.Asset.Sha256
 	})
-	raw, err := platform.CanonicalJSON(result)
-	if err != nil {
-		return nil, "", err
-	}
+	raw := try.Value(platform.CanonicalJSON(result))
 	return result, platform.HashBytes(raw), nil
 }
 

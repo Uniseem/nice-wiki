@@ -31,8 +31,7 @@ func HandleLLMsIndex(ctx context.Context, op platform.OperationContext, in Handl
 	if !enabled {
 		return HandleLLMsIndexResult{Status: 404, Text: ""}, nil
 	}
-	index, err := BuildLLMsIndex(ctx, op, BuildLLMsIndexInput{in.Locale, string(in.DataEpoch), publishedBodyLimit})
-	try.Check(err)
+	index := try.Value(BuildLLMsIndex(ctx, op, BuildLLMsIndexInput{in.Locale, string(in.DataEpoch), publishedBodyLimit}))
 	if enabled, err = readIndexingPolicy(ctx); err != nil {
 		return HandleLLMsIndexResult{}, err
 	} else if !enabled {
@@ -177,27 +176,22 @@ func HandleLLMsRoot(ctx context.Context, op platform.OperationContext, in Handle
 	} else if !enabled {
 		return HandleLLMsRootResult{Status: 404}, nil
 	}
-	directory, err := directoryFrom(ctx)
-	try.Check(err)
-	site, err := readSiteSnapshot(ctx, directory.SiteConfig)
-	try.Check(err)
-	languages, err := readLanguageSnapshot(ctx, directory.Localization)
-	try.Check(err)
+	directory := try.Value(directoryFrom(ctx))
+	site := try.Value(readSiteSnapshot(ctx, directory.SiteConfig))
+	languages := try.Value(readLanguageSnapshot(ctx, directory.Localization))
 	tags := make([]string, 0, len(languages.versions))
 	for tag := range languages.versions {
 		tags = append(tags, tag)
 	}
 	sort.Strings(tags)
-	base, err := parsePublicBase(site.publicBaseURL)
-	try.Check(err)
+	base := try.Value(parsePublicBase(site.publicBaseURL))
 	var output strings.Builder
 	output.WriteString("# 文档语言索引\n\n")
 	for _, tag := range tags {
 		prefix := strings.TrimRight(base.String(), "/") + "/" + url.PathEscape(tag)
 		output.WriteString("- [" + tag + "](" + prefix + "/llms.txt) · [完整正文](" + prefix + "/llms-full.txt)\n")
 	}
-	err = confirmWatermarks(ctx, directory, site, languages)
-	try.Check(err)
+	try.Check(confirmWatermarks(ctx, directory, site, languages))
 	return HandleLLMsRootResult{Status: 200, Text: output.String()}, nil
 }
 

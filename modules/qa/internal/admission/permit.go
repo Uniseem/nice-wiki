@@ -35,8 +35,7 @@ func ValidateAdmission(ctx context.Context, op OperationContext, input ValidateA
 	request := struct {
 		RequestID string `json:"requestId"`
 	}{op.RootOperationID}
-	raw, err := runtime.Guard.ConsumeAdmission(qaruntime.ServiceReadContext(ctx, op), permit.AdmissionID, request, op.OperationID+":consume")
-	try.Check(err)
+	raw := try.Value(runtime.Guard.ConsumeAdmission(qaruntime.ServiceReadContext(ctx, op), permit.AdmissionID, request, op.OperationID+":consume"))
 	var consumed struct {
 		Consumed bool                     `json:"consumed"`
 		Permit   platform.AdmissionPermit `json:"permit"`

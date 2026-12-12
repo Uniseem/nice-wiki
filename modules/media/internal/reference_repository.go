@@ -167,8 +167,7 @@ func (s *localBlobStore) acquireReferencePin(ctx context.Context, op OperationCo
 	result := AcquireResourceReferencesResult{Pin: gen.ReferencePin{PinId: platform.NewIdentifier(), Assets: assets, ExpiresAt: now.Add(24 * time.Hour), DeletionFence: maximumFence}}
 	inputRaw, err := platform.CanonicalJSON(input)
 	try.Check(err)
-	resultRaw, err := platform.CanonicalJSON(result)
-	try.Check(err)
+	resultRaw := try.Value(platform.CanonicalJSON(result))
 	_, err = tx.ExecContext(work, `INSERT INTO reference_sources(source_service,data_epoch,source_operation_id,site_id,source_object_id,source_revision_id,source_version,reference_digest,binding_hash,input_json,state,pin_id,expires_at,result_json,result_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)`, op.CallerService, op.DataEpoch, input.SourceOperationId, input.SiteId, input.SourceObjectId, input.SourceRevisionId, input.SourceVersion, input.ReferenceDigest, bindingHash, string(inputRaw), result.Pin.PinId, result.Pin.ExpiresAt.Format(time.RFC3339Nano), string(resultRaw), platform.HashBytes(resultRaw), now.Format(time.RFC3339Nano))
 	try.Detail(err, mapMediaDBError, "保存完整引用来源及原pin失败")
 	for i, asset := range assets {
@@ -376,8 +375,7 @@ func (s *localBlobStore) confirmReferencePin(ctx context.Context, op OperationCo
 	tx, err := s.db.BeginTx(ctx, nil)
 	try.Detail(err, mapMediaDBError, "开始引用确认事务失败")
 	defer tx.Rollback()
-	current, found, err := s.readReferenceRecord(ctx, tx, op, material.SourceOperationId)
-	try.Check(err)
+	current, found := try.Pair(s.readReferenceRecord(ctx, tx, op, material.SourceOperationId))
 	try.RejectIf(!found || current.BindingHash != record.BindingHash || current.PinID != record.PinID, platform.CodeIntegrityError, false, "确认期间来源绑定改变")
 	try.RejectIf(current.State == "sealed", platform.CodeIntegrityError, false, "封存来源与已核COMMITTED决定矛盾")
 	if current.State == "confirmed" {
@@ -387,9 +385,7 @@ func (s *localBlobStore) confirmReferencePin(ctx context.Context, op OperationCo
 	try.RejectIf(current.Input == nil, platform.CodeIntegrityError, false, "待确认来源缺完整引用集合")
 	try.Check(s.cancelReferenceCleanupPlans(ctx, tx, op, material.SiteId, current.Assets, locked, plans))
 	for _, asset := range current.Assets {
-		if _, err := s.readReferenceAsset(ctx, tx, material.SiteId, asset); err != nil {
-			return ConfirmResourceReferencesResult{}, err
-		}
+		try.Value(s.readReferenceAsset(ctx, tx, material.SiteId, asset))
 	}
 	var headOperation, headRevision, headDigest, sourceState, sourceSite, sourceObject, sourceRevision, sourceDigest string
 	var headVersion, sourceVersion int
@@ -461,8 +457,7 @@ func (s *localBlobStore) releaseReferencePin(ctx context.Context, op OperationCo
 	tx, err := s.db.BeginTx(ctx, nil)
 	try.Detail(err, mapMediaDBError, "开始来源封存事务失败")
 	defer tx.Rollback()
-	current, present, err := s.readReferenceRecord(ctx, tx, op, material.SourceOperationId)
-	try.Check(err)
+	current, present := try.Pair(s.readReferenceRecord(ctx, tx, op, material.SourceOperationId))
 	try.RejectIf(present != found || (present && (current.BindingHash != bindingHash || current.PinID != record.PinID)), platform.CodeConflict, false, "来源封存期间绑定改变")
 	try.RejectIf(present && current.State == "confirmed", platform.CodeConflict, false, "已确认的当前或历史引用不得释放")
 	if present && current.State == "sealed" {
@@ -584,10 +579,8 @@ func (s *localBlobStore) commitReferenceEvent(ctx context.Context, op OperationC
 	tx, err := s.db.BeginTx(ctx, nil)
 	try.Detail(err, mapMediaDBError, "开始引用事件事务失败")
 	defer tx.Rollback()
-	fresh, err := inbox.ClaimInboxBeforeWrite(ctx, tx, envelope, tx.Commit)
-	try.Check(err)
-	record, found, err := s.readReferenceRecord(ctx, tx, op, material.SourceOperationId)
-	try.Check(err)
+	fresh := try.Value(inbox.ClaimInboxBeforeWrite(ctx, tx, envelope, tx.Commit))
+	record, found := try.Pair(s.readReferenceRecord(ctx, tx, op, material.SourceOperationId))
 	try.RejectIf(found && record.BindingHash != binding, platform.CodeIntegrityError, false, "来源操作已经绑定其他完整材料")
 	if found && record.Input != nil {
 		match := try.Value(referenceInputsEqual(*record.Input, material))
@@ -598,22 +591,18 @@ func (s *localBlobStore) commitReferenceEvent(ctx context.Context, op OperationC
 		try.Detail(tx.Commit(), mapMediaDBError, "确认重复引用事件失败")
 		return ApplyReferenceEventResult{Applied: false, Generation: generation}, nil
 	}
-	head, hasHead, err := readReferenceHead(ctx, tx, op, material.SiteId, material.SourceObjectId)
-	try.Check(err)
+	head, hasHead := try.Pair(readReferenceHead(ctx, tx, op, material.SiteId, material.SourceObjectId))
 	var currentCount int
 	try.Detail(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM reference_entries e JOIN reference_sources s ON s.pin_id=e.pin_id WHERE s.source_service=? AND s.data_epoch=? AND s.site_id=? AND s.source_object_id=? AND e.kind='current'`, op.CallerService, op.DataEpoch, material.SiteId, material.SourceObjectId).Scan(&currentCount), mapMediaDBError, "读取当前引用完整性失败")
 	try.RejectIf(!hasHead && currentCount != 0, platform.CodeIntegrityError, false, "没有对象水位却存在当前引用")
-	sealed, err := referenceRevisionSealed(ctx, tx, op, material.SiteId, material.SourceObjectId, material.SourceRevisionId)
-	try.Check(err)
-	apply, repair, err := referenceEventDecision(record, found, head, hasHead, sealed, material.SourceVersion)
-	try.Check(err)
+	sealed := try.Value(referenceRevisionSealed(ctx, tx, op, material.SiteId, material.SourceObjectId, material.SourceRevisionId))
+	apply, repair := try.Pair(referenceEventDecision(record, found, head, hasHead, sealed, material.SourceVersion))
 	if repair {
 		try.Check(s.repairConfirmedReferenceEvent(ctx, tx, op, material, record, assets, locked, plans, hasHead, head))
 	} else if apply {
 		try.Check(s.writeReferenceEventSnapshot(ctx, tx, op, material, binding, assets, affected, locked, plans, record, found, hasHead, head))
 	}
-	generation, err := objectReferenceGeneration(ctx, tx, op, material.SiteId, material.SourceObjectId)
-	try.Check(err)
+	generation := try.Value(objectReferenceGeneration(ctx, tx, op, material.SiteId, material.SourceObjectId))
 	try.Detail(tx.Commit(), mapMediaDBError, "提交引用事件失败")
 	return ApplyReferenceEventResult{Applied: apply, Generation: generation}, nil
 }
@@ -755,8 +744,7 @@ func referenceRevisionSealed(ctx context.Context, q sqlExecer, op OperationConte
 func objectReferenceGeneration(ctx context.Context, q sqlExecer, op OperationContext, siteID, objectID Identifier) (_ int, caught error) {
 	defer try.Return(&caught)
 	var generation sql.NullInt64
-	err := q.QueryRowContext(ctx, `SELECT MAX(o.reference_generation) FROM reference_entries e JOIN reference_sources s ON s.pin_id=e.pin_id JOIN reference_objects o ON o.asset_id=e.asset_id WHERE s.source_service=? AND s.data_epoch=? AND s.site_id=? AND s.source_object_id=?`, op.CallerService, op.DataEpoch, siteID, objectID).Scan(&generation)
-	try.Detail(err, mapMediaDBError, "读取对象引用水位失败")
+	try.Detail(q.QueryRowContext(ctx, `SELECT MAX(o.reference_generation) FROM reference_entries e JOIN reference_sources s ON s.pin_id=e.pin_id JOIN reference_objects o ON o.asset_id=e.asset_id WHERE s.source_service=? AND s.data_epoch=? AND s.site_id=? AND s.source_object_id=?`, op.CallerService, op.DataEpoch, siteID, objectID).Scan(&generation), mapMediaDBError, "读取对象引用水位失败")
 	if !generation.Valid {
 		return 0, nil
 	}
@@ -777,9 +765,7 @@ func (s *localBlobStore) writeReferenceEventSnapshot(ctx context.Context, tx *sq
 func (s *localBlobStore) confirmPendingReferenceEvent(ctx context.Context, tx *sql.Tx, op OperationContext, material AcquireResourceReferencesInput, record referenceRecord, assets, affected []gen.AssetVersionRef, hasHead bool, head referenceHeadView) (caught error) {
 	defer try.Return(&caught)
 	for _, asset := range assets {
-		if _, err := s.readReferenceAsset(ctx, tx, material.SiteId, asset); err != nil {
-			return err
-		}
+		try.Value(s.readReferenceAsset(ctx, tx, material.SiteId, asset))
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE reference_entries SET kind='history' WHERE kind='current' AND pin_id IN (SELECT pin_id FROM reference_sources WHERE source_service=? AND data_epoch=? AND site_id=? AND source_object_id=?)`, op.CallerService, op.DataEpoch, material.SiteId, material.SourceObjectId); err != nil {
 		return mapMediaDBError(err, "保留旧当前引用为历史失败")

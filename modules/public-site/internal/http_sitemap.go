@@ -39,12 +39,9 @@ func HandleSitemapIndex(ctx context.Context, op platform.OperationContext, in Ha
 	} else if !enabled {
 		return HandleSitemapIndexResult{Status: 404}, nil
 	}
-	directory, err := directoryFrom(ctx)
-	try.Check(err)
-	site, err := readSiteSnapshot(ctx, directory.SiteConfig)
-	try.Check(err)
-	languages, err := readLanguageSnapshot(ctx, directory.Localization)
-	try.Check(err)
+	directory := try.Value(directoryFrom(ctx))
+	site := try.Value(readSiteSnapshot(ctx, directory.SiteConfig))
+	languages := try.Value(readLanguageSnapshot(ctx, directory.Localization))
 	tags := make([]string, 0, len(languages.versions))
 	for tag := range languages.versions {
 		tags = append(tags, tag)
@@ -57,8 +54,7 @@ func HandleSitemapIndex(ctx context.Context, op platform.OperationContext, in Ha
 			locations = append(locations, strings.TrimRight(site.publicBaseURL, "/")+"/sitemap/"+url.PathEscape(tag)+fmt.Sprintf("/%d.xml", shard))
 		}
 	}
-	err = confirmWatermarks(ctx, directory, site, languages)
-	try.Check(err)
+	try.Check(confirmWatermarks(ctx, directory, site, languages))
 	return HandleSitemapIndexResult{Status: 200, Xml: sitemapIndexXML(locations)}, nil
 }
 
@@ -134,21 +130,16 @@ func readIndexingPolicy(ctx context.Context) (bool, error) {
 // HandleRobots 显式列出 AI 爬虫；禁索引时所有主体均 Disallow，不输出私有服务地址。
 func HandleRobots(ctx context.Context, op platform.OperationContext, in HandleRobotsInput) (_ HandleRobotsResult, caught error) {
 	defer try.Return(&caught)
-	directory, err := directoryFrom(ctx)
-	try.Check(err)
-	site, err := readSiteSnapshot(ctx, directory.SiteConfig)
-	try.Check(err)
-	languages, err := readLanguageSnapshot(ctx, directory.Localization)
-	try.Check(err)
-	enabled, err := readIndexingPolicy(ctx)
-	try.Check(err)
+	directory := try.Value(directoryFrom(ctx))
+	site := try.Value(readSiteSnapshot(ctx, directory.SiteConfig))
+	languages := try.Value(readLanguageSnapshot(ctx, directory.Localization))
+	enabled := try.Value(readIndexingPolicy(ctx))
 	tags := make([]string, 0, len(languages.versions))
 	for tag := range languages.versions {
 		tags = append(tags, tag)
 	}
 	sort.Strings(tags)
-	base, err := parsePublicBase(site.publicBaseURL)
-	try.Check(err)
+	base := try.Value(parsePublicBase(site.publicBaseURL))
 	prefix := strings.TrimRight(base.EscapedPath(), "/")
 	var output strings.Builder
 	for _, agent := range []string{"*", "GPTBot", "ChatGPT-User", "ClaudeBot", "PerplexityBot"} {
@@ -166,8 +157,7 @@ func HandleRobots(ctx context.Context, op platform.OperationContext, in HandleRo
 			output.WriteString("Sitemap: " + strings.TrimRight(site.publicBaseURL, "/") + "/" + url.PathEscape(tag) + "/sitemap.xml\n")
 		}
 	}
-	err = confirmWatermarks(ctx, directory, site, languages)
-	try.Check(err)
+	try.Check(confirmWatermarks(ctx, directory, site, languages))
 	return HandleRobotsResult{Status: 200, Text: output.String()}, nil
 }
 

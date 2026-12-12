@@ -28,13 +28,12 @@ type LoadSignalsResult struct {
 // LoadSignals 在同一快照中读取匿名信号；已过期ban不依赖异步sweeper才失效。
 func LoadSignals(ctx context.Context, op OperationContext, in LoadSignalsInput) (_ LoadSignalsResult, caught error) {
 	defer try.Return(&caught)
-	t, err := beginGuardTransaction(ctx, op, false)
-	try.Check(err)
+	t := try.Value(beginGuardTransaction(ctx, op, false))
 	defer t.close()
 	var session, verdict string
 	var passedUntil, suspiciousUntil int64
 	var count, level int
-	err = t.tx.QueryRowContext(t.ctx, `SELECT session_key,model_verdict,challenge_passed_until_ns,questions_since_challenge,challenge_level,suspicious_until_ns
+	err := t.tx.QueryRowContext(t.ctx, `SELECT session_key,model_verdict,challenge_passed_until_ns,questions_since_challenge,challenge_level,suspicious_until_ns
   FROM guard_subjects WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, in.SubjectKey).Scan(&session, &verdict, &passedUntil, &count, &level, &suspiciousUntil)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "匿名主体不存在")
 	try.Replace(err, loginDBError)
@@ -59,12 +58,10 @@ func LoadSignals(ctx context.Context, op OperationContext, in LoadSignalsInput) 
 	if verdict == "abuse" && !result.ActiveBan {
 		result.ModelVerdict = "normal"
 	}
-	err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_risk_events WHERE site_id=? AND data_epoch=? AND action=? AND occurred_at_ns>?
-  AND network_key IN (SELECT network_key FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?)`, t.site, op.DataEpoch, in.Action, now.Add(-10*time.Minute).UnixNano(), t.site, op.DataEpoch, in.SubjectKey).Scan(&result.Denials10m)
-	try.Replace(err, loginDBError)
+	try.Replace(t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_risk_events WHERE site_id=? AND data_epoch=? AND action=? AND occurred_at_ns>?
+  AND network_key IN (SELECT network_key FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?)`, t.site, op.DataEpoch, in.Action, now.Add(-10*time.Minute).UnixNano(), t.site, op.DataEpoch, in.SubjectKey).Scan(&result.Denials10m), loginDBError)
 	var similarity sql.NullInt64
-	err = t.tx.QueryRowContext(t.ctx, `SELECT MAX(similarity_score) FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND session_key=? AND occurred_at_ns>?`, t.site, op.DataEpoch, session, now.Add(-10*time.Minute).UnixNano()).Scan(&similarity)
-	try.Replace(err, loginDBError)
+	try.Replace(t.tx.QueryRowContext(t.ctx, `SELECT MAX(similarity_score) FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND session_key=? AND occurred_at_ns>?`, t.site, op.DataEpoch, session, now.Add(-10*time.Minute).UnixNano()).Scan(&similarity), loginDBError)
 	if similarity.Valid {
 		value := similarity.Int64
 		result.SimilarityScore = &value
@@ -128,8 +125,7 @@ func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQu
 	try.Replace(err, loginDBError)
 	result = ReportQuestionSignalsResult{Decision: "allow", BanExpiresAt: ""}
 	var attacks int
-	err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(DISTINCT question_operation_id) FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND ip=? AND model_verdict='abuse' AND occurred_at_ns>?`, t.site, op.DataEpoch, ip, t.now.Add(-10*time.Minute).UnixNano()).Scan(&attacks)
-	try.Replace(err, loginDBError)
+	try.Replace(t.tx.QueryRowContext(t.ctx, `SELECT COUNT(DISTINCT question_operation_id) FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND ip=? AND model_verdict='abuse' AND occurred_at_ns>?`, t.site, op.DataEpoch, ip, t.now.Add(-10*time.Minute).UnixNano()).Scan(&attacks), loginDBError)
 	if in.ModelVerdict == "abuse" && attacks >= 3 {
 		_, err = createIPBan(t, ip, 600, "abuse")
 		try.Check(err)
@@ -138,8 +134,7 @@ func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQu
 	}
 	signals, err := LoadSignals(t.ctx, op, LoadSignalsInput{subject, "qa.ask", t.now.UnixMilli()})
 	try.Check(err)
-	policy, _, err := readGuardPolicy(t)
-	try.Check(err)
+	policy, _ := try.Pair(readGuardPolicy(t))
 	// 站点没开挑战时没有可通过的挑战，视同已通过（与准入判定一致），否则每个问题都会被要求验证。
 	verdict := signals.ModelVerdict
 	if verdict == "abuse" && attacks < 3 {
@@ -171,7 +166,6 @@ func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQu
 	err = saveGuardReceipt(t, "signals.report", in, result)
 	try.Check(err)
 	t.op.OperationID = originalOperation
-	err = t.commit()
-	try.Check(err)
+	try.Check(t.commit())
 	return result, nil
 }

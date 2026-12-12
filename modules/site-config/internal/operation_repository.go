@@ -59,11 +59,9 @@ func (s *ActiveStore) readConfigCandidate(ctx context.Context, q ReadTransaction
 	var storedKind, hash, revisionID string
 	var raw sql.NullString
 	var revision int
-	err := q.QueryRowContext(ctx, `SELECT m.kind,m.config_hash,CASE WHEN length(CAST(m.config_json AS BLOB))<=? THEN m.config_json ELSE NULL END,m.config_revision,o.revision_id FROM config_operation_materials m JOIN config_operations o ON o.operation_id=m.operation_id WHERE m.operation_id=?`, maxConfigFileBytes, operationID).Scan(&storedKind, &hash, &raw, &revision, &revisionID)
-	try.RejectIf(err != nil || !raw.Valid || storedKind != kind || platform.HashBytes([]byte(raw.String)) != hash, platform.CodeIntegrityError, false, "配置操作候选材料缺失或hash不一致")
+	try.RejectIf(q.QueryRowContext(ctx, `SELECT m.kind,m.config_hash,CASE WHEN length(CAST(m.config_json AS BLOB))<=? THEN m.config_json ELSE NULL END,m.config_revision,o.revision_id FROM config_operation_materials m JOIN config_operations o ON o.operation_id=m.operation_id WHERE m.operation_id=?`, maxConfigFileBytes, operationID).Scan(&storedKind, &hash, &raw, &revision, &revisionID) != nil || !raw.Valid || storedKind != kind || platform.HashBytes([]byte(raw.String)) != hash, platform.CodeIntegrityError, false, "配置操作候选材料缺失或hash不一致")
 	object := gen.ObjectRef{Owner: "site-config", ObjectId: revisionID, Version: revision, Sha256: hash, ByteSize: len(raw.String), MediaType: "application/json"}
-	config, err := decodeConfigDocument([]byte(raw.String), object)
-	try.Check(err)
+	config := try.Value(decodeConfigDocument([]byte(raw.String), object))
 	return configCandidate{Config: config, RevisionID: revisionID}, nil
 }
 
@@ -85,11 +83,8 @@ func (s *ActiveStore) reserveConfigCandidate(ctx context.Context, op platform.Op
 	siteID, current, _, err := s.readConfigWatermark(ctx, op, tx)
 	try.Check(err)
 	try.RejectIf(siteID != config.SiteId || current+1 != config.Revision, platform.CodeVersionMismatch, false, "配置候选CAS已变化")
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return configCandidate{}, err
-	}
-	raw, err := canonicalConfigJSON(configDocument{SchemaVersion: configSchemaVersion, Config: config})
-	try.Check(err)
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
+	raw := try.Value(canonicalConfigJSON(configDocument{SchemaVersion: configSchemaVersion, Config: config}))
 	try.RejectIf(len(raw) > maxConfigFileBytes, platform.CodeValidation, false, "配置候选材料超过16MiB上限")
 	revisionID := configRevisionID(op.DataEpoch, config.SiteId, op.OperationID)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO config_operations(operation_id,actor_id,site_id,data_epoch,request_hash,state,revision_id) VALUES(?,?,?,?,?,'in_progress',?)`, op.OperationID, op.Actor.SubjectID, config.SiteId, op.DataEpoch, requestHash, revisionID); err != nil {
@@ -223,15 +218,11 @@ func ListResourceReferences(ctx context.Context, op platform.OperationContext, i
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开资源引用事务失败")
 	defer tx.Rollback()
 
-	siteID, watermark, currentRevisionID, err := store.readConfigWatermark(ctx, op, tx)
-	try.Check(err)
+	siteID, watermark, currentRevisionID := try.Triple(store.readConfigWatermark(ctx, op, tx))
 	try.RejectIf(op.Actor.SiteID != siteID, platform.CodeForbidden, false, "资源引用站点与受信主体不一致")
-	if _, _, err := store.readConfigAtWatermark(ctx, op, tx, siteID, watermark, currentRevisionID); err != nil {
-		return ListResourceReferencesResult{}, err
-	}
+	try.Pair(store.readConfigAtWatermark(ctx, op, tx, siteID, watermark, currentRevisionID))
 
-	revisions, err := store.listCommittedRevisions(siteID, op.DataEpoch)
-	try.Check(err)
+	revisions := try.Value(store.listCommittedRevisions(siteID, op.DataEpoch))
 	references := make([]gen.AssetReference, 0)
 	for _, historical := range revisions {
 		try.RejectIf(historical.ConfigRevision > watermark, platform.CodeIntegrityError, false, "资源引用历史超过当前水位")
@@ -297,15 +288,14 @@ func ListResourceReferences(ctx context.Context, op platform.OperationContext, i
 	if input.AssetID != nil {
 		filter = string(*input.AssetID)
 	}
-	binding, err := platform.CanonicalJSON(struct {
+	binding := try.Value(platform.CanonicalJSON(struct {
 		Caller    string `json:"caller"`
 		Actor     string `json:"actor"`
 		SiteID    string `json:"siteId"`
 		DataEpoch string `json:"dataEpoch"`
 		AssetID   string `json:"assetId"`
 		Limit     int    `json:"limit"`
-	}{op.CallerService, op.Actor.SubjectID, siteID, op.DataEpoch, filter, limit})
-	try.Check(err)
+	}{op.CallerService, op.Actor.SubjectID, siteID, op.DataEpoch, filter, limit}))
 	cursorScope := "site-config.resource-references.v1:" + string(platform.HashBytes(binding))
 	offset := 0
 	if input.Page.Cursor != "" {
@@ -342,8 +332,7 @@ func ListResourceReferences(ctx context.Context, op platform.OperationContext, i
 	if pageInfo.HasMore {
 		next, err := json.Marshal(ResourceReferenceCursor{Watermark: watermark, After: positionOf(references[end-1])})
 		try.RejectIf(err != nil, platform.CodeInternal, false, "资源引用游标无法编码")
-		token, err := serviceauth.SignCursor(key, cursorScope, next)
-		try.Check(err)
+		token := try.Value(serviceauth.SignCursor(key, cursorScope, next))
 		pageInfo.NextCursor = &token
 	}
 	return ListResourceReferencesResult{References: page, Watermark: watermark, PageInfo: pageInfo}, nil

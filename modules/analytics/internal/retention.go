@@ -29,8 +29,7 @@ func PurgeBeacons(ctx context.Context, op OperationContext, in PurgeBeaconsInput
 	_, err = tx.ExecContext(work, `DELETE FROM visitor_activities WHERE activity_id IN (SELECT activity_id FROM visitor_activities WHERE data_epoch=? AND occurred_at<? ORDER BY occurred_at LIMIT ?)`, op.DataEpoch, now.UTC().AddDate(0, 0, -30).Format(analyticsTimeLayout), limit)
 	try.Map(err, storageError)
 	var zone string
-	err = tx.QueryRowContext(work, `SELECT reporting_timezone FROM analytics_meta WHERE singleton=1`).Scan(&zone)
-	try.Map(err, storageError)
+	try.Map(tx.QueryRowContext(work, `SELECT reporting_timezone FROM analytics_meta WHERE singleton=1`).Scan(&zone), storageError)
 	var location *time.Location
 	if zone != "" {
 		location, err = time.LoadLocation(zone)

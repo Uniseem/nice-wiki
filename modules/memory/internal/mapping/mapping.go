@@ -45,8 +45,7 @@ func PutMapping(ctx context.Context, op OperationContext, input PutMappingInput)
 		e, err := s.ReadEntryObject(ctx, tx, op.Actor.SiteID, m.EntryId, nil)
 		try.Check(err)
 		try.RejectIf(e.Language != m.Language && e.Language != "und", platform.CodeValidation, false, "映射语言与记忆条目不相容")
-		projection, err := memorycontext.ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, &m, nil)
-		try.Check(err)
+		projection := try.Value(memorycontext.ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, &m, nil))
 		var other string
 		err = tx.QueryRowContext(ctx, `SELECT mapping_id FROM task_mappings WHERE site_id=? AND task_id=? AND entry_id=? AND language=? AND deleted=0 AND mapping_id<>?`, op.Actor.SiteID, m.TaskId, m.EntryId, m.Language, m.MappingId).Scan(&other)
 		try.RejectIf(err == nil, platform.CodeConflict, false, "同任务、条目与语言映射已存在")
@@ -106,11 +105,9 @@ func ListMappings(ctx context.Context, op OperationContext, input ListMappingsIn
 	try.Check(memoryruntime.RequireManager(op))
 	try.Check(memoryruntime.ValidateTask(input.TaskId))
 	result := ListMappingsResult{Mappings: []gen.TaskMapping{}}
-	err := memoryruntime.ReadSnapshot(ctx, func(_ *memoryruntime.Store, tx *sql.Tx) error {
-		list, err := memorycontext.ReadMappings(ctx, tx, op.Actor.SiteID)
-		if err != nil {
-			return err
-		}
+	err := memoryruntime.ReadSnapshot(ctx, func(_ *memoryruntime.Store, tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
+		list := try.Value(memorycontext.ReadMappings(ctx, tx, op.Actor.SiteID))
 		for _, m := range list {
 			if m.TaskId == input.TaskId && (input.Language == nil || m.Language == *input.Language) {
 				result.Mappings = append(result.Mappings, m)
@@ -156,8 +153,7 @@ func ReorderMappings(ctx context.Context, op OperationContext, input ReorderMapp
 		}
 		b, err := memorycontext.ReadTaskBudget(ctx, tx, op.Actor.SiteID, input.TaskId)
 		try.Check(err)
-		_, err = memorycontext.ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, nil, &b)
-		try.Check(err)
+		try.Value(memorycontext.ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, nil, &b))
 		result.MappingRevision, err = advance(ctx, tx)
 		try.Check(err)
 		return memorycontext.EmitContextChanged(ctx, tx, op, []string{input.TaskId})

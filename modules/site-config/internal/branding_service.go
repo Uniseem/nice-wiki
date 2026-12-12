@@ -36,7 +36,8 @@ type brandingAssetUse struct {
 }
 
 // brandingReferenceMaterial 复用首页引用结构；空切片仍参与 digest，以便媒体签发空 pin。
-func brandingReferenceMaterial(config gen.SiteConfig, revisionID string) ([]homeResourceReference, string, error) {
+func brandingReferenceMaterial(config gen.SiteConfig, revisionID string) (_ []homeResourceReference, _ string, caught error) {
+	defer try.Return(&caught)
 	sourceID := referenceSourceObjectID("branding", config.SiteId)
 	uses := []struct {
 		id    string
@@ -67,10 +68,7 @@ func brandingReferenceMaterial(config gen.SiteConfig, revisionID string) ([]home
 		}
 		return left.Asset.Sha256 < right.Asset.Sha256
 	})
-	raw, err := platform.CanonicalJSON(references)
-	if err != nil {
-		return nil, "", err
-	}
+	raw := try.Value(platform.CanonicalJSON(references))
 	return references, platform.HashBytes(raw), nil
 }
 
@@ -166,8 +164,7 @@ func UpdateBranding(ctx context.Context, op platform.OperationContext, input gen
 	requestRaw, err := platform.CanonicalJSON(brandingRequest{Kind: "branding", Input: input})
 	try.Check(err)
 	requestHash := platform.HashBytes(requestRaw)
-	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash})
-	try.Check(err)
+	receipt := try.Value(ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash}))
 	if receipt.State == "committed" {
 		config, err := store.readConfigOperationResult(ctx, op, requestHash, receipt.ResultRevision)
 		return gen.UpdateBrandingResult{Config: config}, err
@@ -179,9 +176,7 @@ func UpdateBranding(ctx context.Context, op platform.OperationContext, input gen
 		store.configMu.Unlock()
 		try.Check(decisionErr)
 		if decided {
-			if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-				return gen.UpdateBrandingResult{}, err
-			}
+			try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 			record := try.Value(readConfigRecord(configRecordPath(store.activeRoot, intent.SourceRevisionID, "COMMITTED")))
 			completed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: record.Object, ExpectedRevision: record.ExpectedRevision, RequestHash: requestHash, ChangedSections: record.ChangedSections})
 			return gen.UpdateBrandingResult{Config: completed.Config}, err
@@ -190,9 +185,7 @@ func UpdateBranding(ctx context.Context, op platform.OperationContext, input gen
 			return gen.UpdateBrandingResult{}, homeTerminatedError(intent)
 		}
 	}
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return gen.UpdateBrandingResult{}, err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	try.Check(validateBrandingInput(input))
 	var candidate configCandidate
 	if receipt.State == "in_progress" {
@@ -247,18 +240,14 @@ func UpdateBanner(ctx context.Context, op platform.OperationContext, input gen.U
 	validated, err := ValidateAnnouncementBody(ValidateAnnouncementBodyInput{Body: input.Body})
 	try.Check(err)
 	try.Check(validateBannerWindow(input))
-	requestRaw, err := platform.CanonicalJSON(bannerRequest{Kind: "banner", Input: input})
-	try.Check(err)
+	requestRaw := try.Value(platform.CanonicalJSON(bannerRequest{Kind: "banner", Input: input}))
 	requestHash := platform.HashBytes(requestRaw)
-	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash})
-	try.Check(err)
+	receipt := try.Value(ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash}))
 	if receipt.State == "committed" {
 		config, err := store.readConfigOperationResult(ctx, op, requestHash, receipt.ResultRevision)
 		return gen.UpdateBannerResult{Config: config}, err
 	}
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	var candidate configCandidate
 	var current gen.SiteConfig
 	if receipt.State == "in_progress" {
@@ -290,13 +279,10 @@ func UpdateBanner(ctx context.Context, op platform.OperationContext, input gen.U
 		id := current.Banner.RevisionId
 		expected = &id
 	}
-	if _, err := CommitAnnouncementHead(ctx, op, CommitAnnouncementHeadInput{AnnouncementId: candidate.Config.Banner.AnnouncementId, Object: writtenBody.Object, ExpectedDraftRevisionId: expected}); err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
+	try.Value(CommitAnnouncementHead(ctx, op, CommitAnnouncementHeadInput{AnnouncementId: candidate.Config.Banner.AnnouncementId, Object: writtenBody.Object, ExpectedDraftRevisionId: expected}))
 	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
 	try.Check(err)
-	committed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: []string{"banner"}})
-	try.Check(err)
+	committed := try.Value(CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: []string{"banner"}}))
 	return gen.UpdateBannerResult{Config: committed.Config}, nil
 }
 
@@ -362,15 +348,12 @@ func UpdateFooter(ctx context.Context, op platform.OperationContext, input gen.U
 	requestRaw, err := platform.CanonicalJSON(footerRequest{Kind: "footer", Input: input})
 	try.Check(err)
 	requestHash := platform.HashBytes(requestRaw)
-	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash})
-	try.Check(err)
+	receipt := try.Value(ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash}))
 	if receipt.State == "committed" {
 		config, err := store.readConfigOperationResult(ctx, op, requestHash, receipt.ResultRevision)
 		return gen.UpdateFooterResult{Config: config}, err
 	}
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return gen.UpdateFooterResult{}, err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	try.Check(validateFooterUpdate(input.Footer))
 	var candidate configCandidate
 	if receipt.State == "in_progress" {
@@ -387,16 +370,13 @@ func UpdateFooter(ctx context.Context, op platform.OperationContext, input gen.U
 		store.stateMu.RLock()
 		localHTTP := store.allowLocalHTTP
 		store.stateMu.RUnlock()
-		if _, err := ValidateSiteConfig(ValidateSiteConfigInput{Config: config, AllowLocalHTTP: localHTTP}); err != nil {
-			return gen.UpdateFooterResult{}, err
-		}
+		try.Value(ValidateSiteConfig(ValidateSiteConfigInput{Config: config, AllowLocalHTTP: localHTTP}))
 		candidate, err = store.reserveConfigCandidate(ctx, op, "footer", requestHash, config)
 	}
 	try.Check(err)
 	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
 	try.Check(err)
-	committed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: []string{"footer"}})
-	try.Check(err)
+	committed := try.Value(CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: []string{"footer"}}))
 	return gen.UpdateFooterResult{Config: committed.Config}, nil
 }
 
@@ -454,8 +434,7 @@ func ReadConfigObject(ctx context.Context, op platform.OperationContext, input R
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开配置对象读取事务失败")
 	defer tx.Rollback()
-	siteID, current, _, err := store.readConfigWatermark(ctx, op, tx)
-	try.Check(err)
+	siteID, current, _ := try.Triple(store.readConfigWatermark(ctx, op, tx))
 	_, record, raw, err := store.readIndexedConfig(ctx, tx, input.ObjectId)
 	if err != nil {
 		if result, ok := store.readAnnouncementObject(input); ok {

@@ -108,8 +108,7 @@ func AdoptClaimedJob(ctx context.Context, job platform.ClaimedJob) (_ OperationC
 	control.Deadline = controlDeadline.Format(time.RFC3339Nano)
 	control.Actor.ExpiresAt = control.Deadline
 	// 只保存真实claim控制事实；执行仍返回原批准截止，过期任务绝不续获付费权限。
-	work, tx, cancel, err := BeginIndexWrite(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), control), control)
-	try.Check(err)
+	work, tx, cancel := try.Triple(BeginIndexWrite(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), control), control))
 	defer cancel()
 	defer tx.Rollback()
 	current, currentState, currentOperation, _, currentCancel, err := ApprovedJobInput(work, tx, job.JobType, job.InputRef.ObjectID)
@@ -144,10 +143,8 @@ func AdoptClaimedJob(ctx context.Context, job platform.ClaimedJob) (_ OperationC
 	adoptedCount, err := adopted.RowsAffected()
 	try.Map(err, storageError)
 	try.RejectIf(adoptedCount != 1, platform.CodeStaleResult, false, "原任务拥有者作用域CAS已变化")
-	err = SaveExecutionMirror(work, tx, job, job.ExpiresAt, cancelled)
-	try.Check(err)
-	err = tx.Commit()
-	try.Map(err, storageError)
+	try.Check(SaveExecutionMirror(work, tx, job, job.ExpiresAt, cancelled))
+	try.Map(tx.Commit(), storageError)
 	return op, nil
 }
 
@@ -270,21 +267,17 @@ func ReadPaidResultRefs(ctx context.Context, tx *sql.Tx, op OperationContext, ob
 func CommitExecutionResult(ctx context.Context, tx *sql.Tx, op OperationContext, jobType, objectID, leaseID string, body any) (_ platform.JobExecutionResult, caught error) {
 	defer try.Return(&caught)
 	var jobID string
-	err := tx.QueryRowContext(ctx, `SELECT job_id FROM execution_records WHERE site_id=? AND data_epoch=? AND job_type=? AND object_id=?`, op.Actor.SiteID, op.DataEpoch, jobType, objectID).Scan(&jobID)
-	try.IO(err, platform.CodeDependencyUnavailable, false, "最终业务状态缺原任务拥有者记录")
-	record, err := LoadExecutionRecord(ctx, tx, jobID)
-	try.Check(err)
+	try.IO(tx.QueryRowContext(ctx, `SELECT job_id FROM execution_records WHERE site_id=? AND data_epoch=? AND job_type=? AND object_id=?`, op.Actor.SiteID, op.DataEpoch, jobType, objectID).Scan(&jobID), platform.CodeDependencyUnavailable, false, "最终业务状态缺原任务拥有者记录")
+	record := try.Value(LoadExecutionRecord(ctx, tx, jobID))
 	try.RejectIf(record.Operation.OperationID != op.OperationID || record.Operation.RootOperationID != op.RootOperationID || ExecutionLeaseID(jobID, record.Fence) != leaseID || record.CancelRequested || !record.LeaseUntil.After(time.Now()), platform.CodeStaleResult, false, "最终结果的原任务写资格已失效")
-	raw, err := platform.CanonicalJSON(body)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(body))
 	try.RejectIf(len(raw) > 16<<20, platform.CodeBudgetExceeded, false, "完整最终任务结果超过16MiB持久读取预算")
 	ref := platform.ObjectRef{Owner: "knowledge", ObjectID: objectID + ".result", Version: record.InputRef.Version, SHA256: platform.HashBytes(raw), MediaType: "application/json", ByteSize: int64(len(raw))}
 	if record.ResultRef != nil {
 		try.RejectIf(*record.ResultRef != ref, platform.CodeConflict, false, "原任务已保存不同最终结果")
 		return platform.JobExecutionResult{State: platform.JobSucceeded, ResultRef: record.ResultRef, PaidResultRefs: record.PaidRefs}, nil
 	}
-	paid, err := ReadPaidResultRefs(ctx, tx, op, objectID)
-	try.Check(err)
+	paid := try.Value(ReadPaidResultRefs(ctx, tx, op, objectID))
 	refRaw, _ := platform.CanonicalJSON(ref)
 	paidRaw, _ := platform.CanonicalJSON(paid)
 	changed, err := tx.ExecContext(ctx, `UPDATE execution_records SET state='completed',result_json=?,result_ref_json=?,paid_refs_json=? WHERE job_id=? AND site_id=? AND data_epoch=? AND worker_id=? AND fence=? AND result_ref_json IS NULL`, raw, refRaw, paidRaw, jobID, op.Actor.SiteID, op.DataEpoch, record.WorkerID, record.Fence)
@@ -305,14 +298,12 @@ func CommitExecutionResult(ctx context.Context, tx *sql.Tx, op OperationContext,
 // RecordExecutionCancellation 持久jobs真实取消观察；只关原fence写资格，不宣称在途费用已结算。
 func RecordExecutionCancellation(ctx context.Context, op OperationContext, job platform.ClaimedJob) (caught error) {
 	defer try.Return(&caught)
-	work, tx, cancel, err := BeginIndexWrite(ctx, op)
-	try.Check(err)
+	work, tx, cancel := try.Triple(BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
-	record, err := LoadExecutionRecord(work, tx, job.JobID)
-	try.Check(err)
+	record := try.Value(LoadExecutionRecord(work, tx, job.JobID))
 	try.RejectIf(record.Fence != job.FencingToken || record.WorkerID != job.WorkerID || record.Attempt != job.Attempt || record.InputRef != job.InputRef || record.JobType != job.JobType || record.Operation.RootOperationID != job.RootOperationID || record.Operation.OperationID != job.OperationID || record.Operation.Actor.SiteID != op.Actor.SiteID || record.Operation.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "取消观察与原任务拥有者不一致")
-	_, err = tx.ExecContext(work, `UPDATE execution_records SET cancel_requested=1 WHERE job_id=? AND fence=? AND worker_id=? AND data_epoch=?`, job.JobID, job.FencingToken, job.WorkerID, op.DataEpoch)
+	_, err := tx.ExecContext(work, `UPDATE execution_records SET cancel_requested=1 WHERE job_id=? AND fence=? AND worker_id=? AND data_epoch=?`, job.JobID, job.FencingToken, job.WorkerID, op.DataEpoch)
 	try.Map(err, storageError)
 	dispatch, object, key, state := "build_dispatches", "builds", "build_id", "cancelled"
 	if job.JobType == "knowledge.extract" {

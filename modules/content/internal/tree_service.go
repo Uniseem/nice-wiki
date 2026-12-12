@@ -42,12 +42,10 @@ type TreeRuntime struct {
 }
 type treeRuntimeKey struct{}
 
-func NewTreeRuntime(spec *openapi3.T, store *Store, identity *gen.IdentityClient, key platform.SigningKey, window platform.WriteWindowConfig) (TreeRuntime, error) {
-	check, err := apivalidate.SchemaValidators(spec, "ResourceReference", "DocumentMetadata",
-		"MoveDocumentResult", "ReorderChildrenResult", "UpdateDocumentMetadataResult", "PublishDocumentResult", "WithdrawDocumentResult")
-	if err != nil {
-		return TreeRuntime{}, err
-	}
+func NewTreeRuntime(spec *openapi3.T, store *Store, identity *gen.IdentityClient, key platform.SigningKey, window platform.WriteWindowConfig) (_ TreeRuntime, caught error) {
+	defer try.Return(&caught)
+	check := try.Value(apivalidate.SchemaValidators(spec, "ResourceReference", "DocumentMetadata",
+		"MoveDocumentResult", "ReorderChildrenResult", "UpdateDocumentMetadataResult", "PublishDocumentResult", "WithdrawDocumentResult"))
 	return TreeRuntime{
 		Reference: ReferenceRuntime{Store: store, Identity: identity, SigningKey: key,
 			validateReference: check["ResourceReference"], validateMetadata: check["DocumentMetadata"]},
@@ -79,15 +77,11 @@ func authorizeTree(ctx context.Context, op OperationContext, runtime TreeRuntime
 
 func ReadDocumentTree(ctx context.Context, op OperationContext, input ReadDocumentTreeInput) (_ ReadDocumentTreeResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
-	err = authorizeTree(ctx, op, runtime, "content.read", "readDocumentTree")
-	try.Check(err)
-	tx, err := beginTreeRead(ctx, op, runtime)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
+	try.Check(authorizeTree(ctx, op, runtime, "content.read", "readDocumentTree"))
+	tx := try.Value(beginTreeRead(ctx, op, runtime))
 	defer tx.Rollback()
-	version, documents, err := readTreeSnapshot(ctx, tx, op, runtime)
-	try.Check(err)
+	version, documents := try.Pair(readTreeSnapshot(ctx, tx, op, runtime))
 	rows, err := tx.QueryContext(ctx, `SELECT h.document_id FROM draft_heads h
 		JOIN documents d ON d.site_id=h.site_id AND d.document_id=h.document_id AND d.state='published'
 		JOIN document_metadata m ON m.site_id=h.site_id AND m.document_id=h.document_id
@@ -116,14 +110,12 @@ type treeListCursor struct {
 
 func ListDocuments(ctx context.Context, op OperationContext, input ListDocumentsInput) (_ ListDocumentsResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
 	permission := "content.read"
 	if input.State == "trash" {
 		permission = "content.publish"
 	}
-	err = authorizeTree(ctx, op, runtime, permission, "listDocuments")
-	try.Check(err)
+	try.Check(authorizeTree(ctx, op, runtime, permission, "listDocuments"))
 	if input.Page.Limit == 0 {
 		input.Page.Limit = 20
 	}
@@ -138,14 +130,11 @@ func ListDocuments(ctx context.Context, op OperationContext, input ListDocuments
 		raw := try.Value(serviceauth.VerifyCursor(runtime.Reference.SigningKey, scope, input.Page.Cursor))
 		try.RejectIf(decodeStorageJSON(raw, &position) != nil || position.TreeRevision < 0 || position.SourceRevision < 1 || position.Offset < 1 || position.Offset > 10000, platform.CodeValidation, false, "文档列表游标载荷不可用")
 	}
-	tx, err := beginTreeRead(ctx, op, runtime)
-	try.Check(err)
+	tx := try.Value(beginTreeRead(ctx, op, runtime))
 	defer tx.Rollback()
-	version, documents, err := readTreeSnapshot(ctx, tx, op, runtime)
-	try.Check(err)
+	version, documents := try.Pair(readTreeSnapshot(ctx, tx, op, runtime))
 	var sourceRevision int64
-	err = tx.QueryRowContext(ctx, `SELECT revision FROM reference_scan_state WHERE singleton=1`).Scan(&sourceRevision)
-	try.Replace(err, contentStorageError)
+	try.Replace(tx.QueryRowContext(ctx, `SELECT revision FROM reference_scan_state WHERE singleton=1`).Scan(&sourceRevision), contentStorageError)
 	try.RejectIf(input.Page.Cursor != "" && (position.TreeRevision != version || position.SourceRevision != sourceRevision), platform.CodeVersionMismatch, true, "文档树或元数据来源水位已变化，请从第一页重读")
 	_ = tx.Rollback()
 	ordered := treePreorder(documents, true)
@@ -182,17 +171,14 @@ func readTreeSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, runt
 	try.Replace(tx.QueryRowContext(ctx, `SELECT data_epoch,site_id FROM store_identity WHERE singleton=1`).Scan(&epoch, &site), contentStorageError)
 	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "文档树持久代次已变化")
 	try.RejectIf(site.Valid && site.String != op.Actor.SiteID, platform.CodeForbidden, false, "文档树持久站点不匹配")
-	version, documents, err := readCreationTree(ctx, tx, op.Actor.SiteID, runtime.Reference.validateMetadata)
-	try.Check(err)
+	version, documents := try.Pair(readCreationTree(ctx, tx, op.Actor.SiteID, runtime.Reference.validateMetadata))
 	try.RejectIf(len(documents) > 10000, platform.CodeDependencyUnavailable, true, "完整文档树超过登记预算")
-	_, err = EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents})
+	_, err := EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents})
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "持久文档树结构损坏")
 	var inconsistent int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents d LEFT JOIN draft_heads h ON h.site_id=d.site_id AND h.document_id=d.document_id LEFT JOIN document_metadata m ON m.site_id=d.site_id AND m.document_id=d.document_id WHERE d.site_id=? AND d.state<>'purged' AND (h.document_id IS NULL OR json_extract(m.metadata_json,'$.draftRevisionId') IS NOT h.revision_id OR NOT EXISTS(SELECT 1 FROM committed_revisions c JOIN draft_commit_receipts r ON r.commit_id=c.commit_id WHERE c.site_id=h.site_id AND c.document_id=h.document_id AND c.revision_id=h.revision_id AND c.data_epoch=?))`, op.Actor.SiteID, op.DataEpoch).Scan(&inconsistent)
-	try.Replace(err, contentStorageError)
+	try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents d LEFT JOIN draft_heads h ON h.site_id=d.site_id AND h.document_id=d.document_id LEFT JOIN document_metadata m ON m.site_id=d.site_id AND m.document_id=d.document_id WHERE d.site_id=? AND d.state<>'purged' AND (h.document_id IS NULL OR json_extract(m.metadata_json,'$.draftRevisionId') IS NOT h.revision_id OR NOT EXISTS(SELECT 1 FROM committed_revisions c JOIN draft_commit_receipts r ON r.commit_id=c.commit_id WHERE c.site_id=h.site_id AND c.document_id=h.document_id AND c.revision_id=h.revision_id AND c.data_epoch=?))`, op.Actor.SiteID, op.DataEpoch).Scan(&inconsistent), contentStorageError)
 	try.RejectIf(inconsistent != 0, platform.CodeIntegrityError, false, "文档树共享head或已提交资格缺失")
-	err = validateTreeSiblings(documents)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "持久同父节点顺序或路径冲突")
+	try.RejectIf(validateTreeSiblings(documents) != nil, platform.CodeIntegrityError, false, "持久同父节点顺序或路径冲突")
 	return version, documents, nil
 }
 
@@ -286,22 +272,18 @@ func treePreorder(documents []gen.DocumentMetadata, includeInactive bool) []gen.
 	return result
 }
 
-func MoveDocument(ctx context.Context, op OperationContext, input MoveDocumentInput) (MoveDocumentResult, error) {
-	raw, err := executeTreeMutation(ctx, op, "move", input, input.ExpectedTreeRevision)
-	if err != nil {
-		return MoveDocumentResult{}, err
-	}
+func MoveDocument(ctx context.Context, op OperationContext, input MoveDocumentInput) (_ MoveDocumentResult, caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(executeTreeMutation(ctx, op, "move", input, input.ExpectedTreeRevision))
 	var result MoveDocumentResult
 	if decodeStorageJSON(raw, &result) != nil {
 		return result, platform.NewError(platform.CodeIntegrityError, false, "移动文档原回执损坏")
 	}
 	return result, nil
 }
-func ReorderChildren(ctx context.Context, op OperationContext, input ReorderChildrenInput) (ReorderChildrenResult, error) {
-	raw, err := executeTreeMutation(ctx, op, "reorder", input, input.ExpectedTreeRevision)
-	if err != nil {
-		return ReorderChildrenResult{}, err
-	}
+func ReorderChildren(ctx context.Context, op OperationContext, input ReorderChildrenInput) (_ ReorderChildrenResult, caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(executeTreeMutation(ctx, op, "reorder", input, input.ExpectedTreeRevision))
 	var result ReorderChildrenResult
 	if decodeStorageJSON(raw, &result) != nil {
 		return result, platform.NewError(platform.CodeIntegrityError, false, "重排文档原回执损坏")
@@ -326,24 +308,19 @@ func readTreeReceipt(ctx context.Context, q creationQuery, op OperationContext, 
 
 func executeTreeMutation(ctx context.Context, op OperationContext, action string, input any, expected int) (_ json.RawMessage, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
 	operation := "moveDocument"
 	if action == "reorder" {
 		operation = "reorderChildren"
 	}
-	err = authorizeTree(ctx, op, runtime, "content.edit", operation)
-	try.Check(err)
-	err = runtime.Reference.Store.checkRevisionScope(ctx, op)
-	try.Check(err)
-	digest, err := draftRequestDigest("tree."+action, input)
-	try.Check(err)
+	try.Check(authorizeTree(ctx, op, runtime, "content.edit", operation))
+	try.Check(runtime.Reference.Store.checkRevisionScope(ctx, op))
+	digest := try.Value(draftRequestDigest("tree."+action, input))
 	if raw, found, err := readTreeReceipt(ctx, runtime.Reference.Store.db, op, action, digest, runtime); err != nil || found {
 		return raw, err
 	}
 	try.RejectIf(runtime.WriteWindow == nil, platform.CodeDependencyUnavailable, true, "文档树当前写窗口尚未装配")
-	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)
-	try.Check(err)
+	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow))
 	defer cancel()
 	try.RejectIf(view.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "树操作当前写窗口代次已变化")
 	runtime.Reference.Store.mu.Lock()
@@ -354,8 +331,7 @@ func executeTreeMutation(ctx context.Context, op OperationContext, action string
 	if raw, found, err := readTreeReceipt(work, tx, op, action, digest, runtime); err != nil || found {
 		return raw, err
 	}
-	version, documents, err := readTreeSnapshot(work, tx, op, runtime)
-	try.Check(err)
+	version, documents := try.Pair(readTreeSnapshot(work, tx, op, runtime))
 	try.RejectIf(version != int64(expected) || version >= maxEditFence, platform.CodeVersionMismatch, false, "文档树版本已变化或耗尽")
 	var changed []gen.DocumentMetadata
 	var redirects []gen.RouteTombstone
@@ -418,10 +394,8 @@ func executeTreeMutation(ctx context.Context, op OperationContext, action string
 		ChangedDocumentIDs []Identifier `json:"changedDocumentIds"`
 		DataEpoch          Identifier   `json:"dataEpoch"`
 	}{op.Actor.SiteID, version + 1, ids, op.DataEpoch})
-	err = outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "content.tree.changed", EventVersion: 1, Producer: "content", SubjectID: op.Actor.SiteID, Revision: version + 1, OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: payload})
-	try.Check(err)
-	err = tx.Commit()
-	try.Replace(err, contentStorageError)
+	try.Check(outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "content.tree.changed", EventVersion: 1, Producer: "content", SubjectID: op.Actor.SiteID, Revision: version + 1, OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: payload}))
+	try.Replace(tx.Commit(), contentStorageError)
 	return raw, nil
 }
 
@@ -437,9 +411,7 @@ func planTreeMove(documents []gen.DocumentMetadata, input MoveDocumentInput, rev
 	}
 	try.RejectIf(moving == nil, platform.CodeNotFound, false, "拟移动文档不存在")
 	try.RejectIf(moving.State != "draft" && moving.State != "published", platform.CodeLocked, false, "只能移动活动文档")
-	if _, err := EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents, MovingID: &input.DocumentId, ParentID: input.NewParentId}); err != nil {
-		return nil, nil, err
-	}
+	try.Value(EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents, MovingID: &input.DocumentId, ParentID: input.NewParentId}))
 	if input.NewParentId != nil {
 		for _, document := range documents {
 			try.RejectIf(document.DocumentId == *input.NewParentId && document.State != "draft" && document.State != "published", platform.CodeLocked, false, "拟父文档不是活动文档")
@@ -484,8 +456,7 @@ func planTreeMove(documents []gen.DocumentMetadata, input MoveDocumentInput, rev
 			candidate[i] = *moving
 		}
 	}
-	err = validateTreeSiblings(candidate)
-	try.Check(err)
+	try.Check(validateTreeSiblings(candidate))
 	if moving.PathSegment != nil {
 		_, err = validatePathSnapshot(ValidatePathSegmentInput{Segment: *moving.PathSegment, ParentId: moving.ParentId, DocumentId: moving.DocumentId, Documents: candidate})
 		try.Check(err)

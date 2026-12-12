@@ -190,17 +190,15 @@ func managementPage(ctx context.Context, op OperationContext, kind string, filte
 	return position, scope, nil
 }
 
-func finishManagementPage(ctx context.Context, scope string, items []managementItem, limit int) (ManagementPageInfo, error) {
+func finishManagementPage(ctx context.Context, scope string, items []managementItem, limit int) (_ ManagementPageInfo, caught error) {
+	defer try.Return(&caught)
 	page := ManagementPageInfo{HasMore: len(items) > limit}
 	if !page.HasMore {
 		return page, nil
 	}
 	key, _ := ctx.Value(managementKeyContext{}).(platform.SigningKey)
 	raw, _ := json.Marshal(managementCursor{ID: items[limit-1].id})
-	cursor, err := serviceauth.SignCursor(key, scope, raw)
-	if err != nil {
-		return ManagementPageInfo{}, err
-	}
+	cursor := try.Value(serviceauth.SignCursor(key, scope, raw))
 	page.NextCursor = cursor
 	return page, nil
 }
@@ -363,8 +361,7 @@ func applyManualRetry(ctx context.Context, op OperationContext, input RetryJobIn
 		return RetryJobResult{}, platform.NewError(platform.CodeConflict, false, "失败终局已被其他操作处理")
 	}
 	try.Check(work.enqueueState(job.id, job.owner, job.epoch, state, job.revision+1))
-	summary, err := readJobSummary(ctx, work, job.id)
-	try.Check(err)
+	summary := try.Value(readJobSummary(ctx, work, job.id))
 	result := RetryJobResult{Job: summary}
 	encoded, _ := json.Marshal(result)
 	if _, err := work.tx.ExecContext(ctx, `INSERT INTO job_management_operations(caller,data_epoch,operation_id,request_hash,result_json,created_at) VALUES(?,?,?,?,?,?)`,
@@ -422,18 +419,15 @@ type ReadJobResult = gen.ReadJobResult
 // ReadJob 在最新功能授权下读取同一代次的安全状态及已有结果引用。
 func ReadJob(ctx context.Context, op OperationContext, in ReadJobInput) (_ ReadJobResult, caught error) {
 	defer try.Return(&caught)
-	authorized, err := authorizeJobRead(ctx, op, in.JobID)
-	try.Check(err)
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	try.Check(err)
+	authorized := try.Value(authorizeJobRead(ctx, op, in.JobID))
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	job, err := work.readJobRecord(ctx, in.JobID, in.DataEpoch)
-	try.Check(err)
+	job := try.Value(work.readJobRecord(ctx, in.JobID, in.DataEpoch))
 	try.RejectIf(job.owner != authorized.owner || job.jobType != authorized.jobType || job.epoch != authorized.epoch, platform.CodeConflict, false, "任务授权作用域已变化")
 	result := ReadJobResult{State: job.state, Revision: int(job.revision), ResultRefs: []string{}}
 	var primary string
 	var refs []byte
-	err = work.tx.QueryRowContext(ctx, `SELECT result_ref,paid_result_refs_json FROM job_results WHERE job_id=?`, in.JobID).Scan(&primary, &refs)
+	err := work.tx.QueryRowContext(ctx, `SELECT result_ref,paid_result_refs_json FROM job_results WHERE job_id=?`, in.JobID).Scan(&primary, &refs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, nil
 	}
@@ -526,11 +520,10 @@ func authorizeJobRead(ctx context.Context, op OperationContext, jobID string) (_
 	}
 	db, siteProvider := store.db, store.siteID
 	store.mu.RUnlock()
-	siteID, err := siteProvider(ctx, op.DataEpoch)
-	try.Check(err)
+	siteID := try.Value(siteProvider(ctx, op.DataEpoch))
 	try.RejectIf(siteID == "" || op.Actor.SubjectID != op.CallerService || op.Actor.SiteID != siteID, platform.CodeForbidden, false, "任务读取身份不属于当前站点")
 	job := jobRecord{id: jobID}
-	err = db.QueryRowContext(ctx, `SELECT owner,type,data_epoch FROM jobs WHERE job_id=?`, jobID).Scan(&job.owner, &job.jobType, &job.epoch)
+	err := db.QueryRowContext(ctx, `SELECT owner,type,data_epoch FROM jobs WHERE job_id=?`, jobID).Scan(&job.owner, &job.jobType, &job.epoch)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "任务不存在")
 	try.Map(err, mapQueueDBError)
 	try.RejectIf(job.owner != op.CallerService, platform.CodeForbidden, false, "只能读取本服务所属任务")

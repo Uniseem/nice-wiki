@@ -124,11 +124,9 @@ func (c *Client) Binary(ctx context.Context, method, path string, body any, key 
 	return c.request(ctx, method, path, "application/octet-stream", body, key, "")
 }
 
-func (c *Client) stream(ctx context.Context, method, path, lastID string) (*sseReader, error) {
-	resp, err := c.request(ctx, method, path, "text/event-stream", nil, "", lastID)
-	if err != nil {
-		return nil, err
-	}
+func (c *Client) stream(ctx context.Context, method, path, lastID string) (_ *sseReader, caught error) {
+	defer try.Return(&caught)
+	resp := try.Value(c.request(ctx, method, path, "text/event-stream", nil, "", lastID))
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64<<10), maxSSEFrameBytes+1024)
 	return &sseReader{scanner: scanner, resp: resp}, nil
@@ -241,26 +239,20 @@ func (s jsonEventStream) Next(ctx context.Context) (_ platform.SSEFrame, caught 
 
 func (s jsonEventStream) Close() error { return s.r.resp.Body.Close() }
 
-func (c *Client) Events(ctx context.Context, method, path, lastID string) (platform.EventStream, error) {
-	reader, err := c.stream(ctx, method, path, lastID)
-	if err != nil {
-		return nil, err
-	}
+func (c *Client) Events(ctx context.Context, method, path, lastID string) (_ platform.EventStream, caught error) {
+	defer try.Return(&caught)
+	reader := try.Value(c.stream(ctx, method, path, lastID))
 	return eventEnvelopeStream{reader}, nil
 }
 
-func (c *Client) ModelEvents(ctx context.Context, method, path, lastID string) (platform.ModelEventStream, error) {
-	reader, err := c.stream(ctx, method, path, lastID)
-	if err != nil {
-		return nil, err
-	}
+func (c *Client) ModelEvents(ctx context.Context, method, path, lastID string) (_ platform.ModelEventStream, caught error) {
+	defer try.Return(&caught)
+	reader := try.Value(c.stream(ctx, method, path, lastID))
 	return modelEventStream{reader}, nil
 }
 
-func (c *Client) JSONEvents(ctx context.Context, method, path, lastID string) (platform.JSONEventStream, error) {
-	reader, err := c.stream(ctx, method, path, lastID)
-	if err != nil {
-		return nil, err
-	}
+func (c *Client) JSONEvents(ctx context.Context, method, path, lastID string) (_ platform.JSONEventStream, caught error) {
+	defer try.Return(&caught)
+	reader := try.Value(c.stream(ctx, method, path, lastID))
 	return jsonEventStream{reader}, nil
 }

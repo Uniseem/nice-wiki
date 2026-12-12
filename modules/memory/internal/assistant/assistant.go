@@ -236,10 +236,9 @@ func CreateAssistantRun(ctx context.Context, op OperationContext, input CreateAs
 			try.RejectIf(total > 16384, platform.CodeValidation, false, "助手固定正文输入超过16384字节")
 			entries = append(entries, e)
 		}
-		prompt, err := BuildAssistantPrompt(ctx, op, BuildAssistantPromptInput{RunId: runID, Instruction: input.Instruction, Entries: entries})
-		try.Check(err)
+		prompt := try.Value(BuildAssistantPrompt(ctx, op, BuildAssistantPromptInput{RunId: runID, Instruction: input.Instruction, Entries: entries}))
 		result.Run = gen.AssistantRun{RunId: runID, SourceGeneration: generation, State: "queued", ActorId: op.Actor.SubjectID, ProposalIds: []string{}}
-		_, err = tx.ExecContext(ctx, `INSERT INTO assistant_runs(site_id,run_id,source_generation,state,actor_id,proposal_ids_json) VALUES(?,?,?,'queued',?,'[]')`, op.Actor.SiteID, runID, generation, op.Actor.SubjectID)
+		_, err := tx.ExecContext(ctx, `INSERT INTO assistant_runs(site_id,run_id,source_generation,state,actor_id,proposal_ids_json) VALUES(?,?,?,'queued',?,'[]')`, op.Actor.SiteID, runID, generation, op.Actor.SubjectID)
 		try.Map(err, memoryruntime.DBError)
 		taskOp := op
 		taskOp.CostClass = platform.CostClassAdminProbe
@@ -428,10 +427,8 @@ func CheckJobBinding(ctx context.Context, op OperationContext, runID string, job
 }
 func RunAssistant(ctx context.Context, op OperationContext, input RunAssistantInput) (_ RunAssistantResult, caught error) {
 	defer try.Return(&caught)
-	record, err := CheckJobBinding(ctx, op, input.RunId, input.Job)
-	try.Check(err)
-	state, generation, err := memoryruntime.CurrentAssistantState(ctx, op.Actor.SiteID, input.RunId)
-	try.Check(err)
+	record := try.Value(CheckJobBinding(ctx, op, input.RunId, input.Job))
+	state, generation := try.Pair(memoryruntime.CurrentAssistantState(ctx, op.Actor.SiteID, input.RunId))
 	if state == "review" || state == "completed" || state == "superseded" {
 		return RunAssistantResult{Run: gen.AssistantRun{RunId: input.RunId, SourceGeneration: record.Snapshot.SourceGeneration, ActorId: record.Operation.Actor.SubjectID, State: gen.AssistantRunState(state), ProposalIds: []string{}}, Proposals: []gen.MemoryProposal{}}, nil
 	}
@@ -440,12 +437,10 @@ func RunAssistant(ctx context.Context, op OperationContext, input RunAssistantIn
 		return RunAssistantResult{Run: committed.Run, Proposals: []gen.MemoryProposal{}}, err
 	}
 	// 原始不可变输入为唯一来源；任务参数中的messages不能改写批准时的正文。
-	outcome, err := memoryruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{Request: record.Snapshot.Request, IDempotencyKey: record.Operation.OperationID + ":assistant", Stream: false})
-	try.Check(err)
+	outcome := try.Value(memoryruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{Request: record.Snapshot.Request, IDempotencyKey: record.Operation.OperationID + ":assistant", Stream: false}))
 	try.RejectIf(outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil, platform.CodeDependencyUnavailable, false, "助手完整输出尚未持久化，保留原调用待查询")
 	text := *outcome.CurrentSnapshot.Output.Text
-	err = memoryruntime.ValidateForeign("AssistantModelOutput", []byte(text))
-	try.Check(err)
+	try.Check(memoryruntime.ValidateForeign("AssistantModelOutput", []byte(text)))
 	d := json.NewDecoder(bytes.NewBufferString(text))
 	d.DisallowUnknownFields()
 	var decoded struct {
@@ -470,8 +465,7 @@ func RunAssistant(ctx context.Context, op OperationContext, input RunAssistantIn
 		checked := try.Value(proposal.ValidateProposal(ctx, op, proposal.ValidateProposalInput{Proposal: *p, SourceGeneration: record.Snapshot.SourceGeneration}))
 		p.PayloadHash = checked.ProposalHash
 	}
-	committed, err := CommitAssistantProposals(ctx, op, CommitAssistantProposalsInput{RunId: input.RunId, Proposals: decoded.Proposals, ExpectedSourceGeneration: record.Snapshot.SourceGeneration, LeaseId: input.LeaseId, Job: input.Job, InvocationId: outcome.InvocationID})
-	try.Check(err)
+	committed := try.Value(CommitAssistantProposals(ctx, op, CommitAssistantProposalsInput{RunId: input.RunId, Proposals: decoded.Proposals, ExpectedSourceGeneration: record.Snapshot.SourceGeneration, LeaseId: input.LeaseId, Job: input.Job, InvocationId: outcome.InvocationID}))
 	return RunAssistantResult{Run: committed.Run, Proposals: decoded.Proposals}, nil
 }
 

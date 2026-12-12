@@ -24,10 +24,8 @@ type ReadReferenceDecisionResult = gen.ReadReferenceDecisionResult
 func ReadReferenceDecision(ctx context.Context, op OperationContext, input ReadReferenceDecisionInput) (_ ReadReferenceDecisionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media", platform.CodeForbidden, false, "资源来源决定仅允许media纯服务读取")
-	runtime, err := referenceRuntimeFromContext(ctx)
-	try.Check(err)
-	err = runtime.Store.checkRevisionScope(ctx, op)
-	try.Check(err)
+	runtime := try.Value(referenceRuntimeFromContext(ctx))
+	try.Check(runtime.Store.checkRevisionScope(ctx, op))
 	tx, err := runtime.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, contentStorageError)
 	defer tx.Rollback()
@@ -119,11 +117,9 @@ func commitPublicationAlone(ctx context.Context, op OperationContext, input Comm
 		return decodeCommitReceipt(raw, found, err)
 	}
 	bound := bindPublicationTx(withPublicationFacts(work, publicationFacts{accountName: account, schemaVersion: schema, referenceDigest: referenceDigest, referencesPinned: referencesPinned}), tx)
-	published, err := applyPublication(bound, tx, op, input)
-	try.Check(err)
+	published := try.Value(applyPublication(bound, tx, op, input))
 	result := CommitPublicationResult{Reference: published.Reference, History: published.History}
-	err = insertPublicationReceipt(work, tx, op, "commit", digest, result)
-	try.Check(err)
+	try.Check(insertPublicationReceipt(work, tx, op, "commit", digest, result))
 	if err = tx.Commit(); err != nil {
 		if raw, found, readErr := readPublicationReceipt(ctx, runtime.Reference.Store.db, op, "commit", digest, runtime); readErr != nil || found {
 			return decodeCommitReceipt(raw, found, readErr)
@@ -160,22 +156,18 @@ func applyPublication(ctx context.Context, tx *sql.Tx, op OperationContext, inpu
 	try.RejectIf(input.Draft.DocumentId != input.Metadata.DocumentId || !platform.ValidHash(input.Draft.BodyHash), platform.CodeIntegrityError, false, "发布草稿与元数据文档不一致")
 	runtime, err := treeRuntimeFromContext(ctx)
 	try.Check(err)
-	treeRevision, documents, err := readTreeSnapshot(ctx, tx, op, runtime)
-	try.Check(err)
-	current, err := publicationDocument(documents, input.Metadata.DocumentId)
-	try.Check(err)
+	treeRevision, documents := try.Pair(readTreeSnapshot(ctx, tx, op, runtime))
+	current := try.Value(publicationDocument(documents, input.Metadata.DocumentId))
 	try.RejectIf(current.Revision != input.ExpectedRevision || int64(current.Revision) >= maxEditFence || int64(current.VisibilityRevision) >= maxEditFence || treeRevision >= maxEditFence, platform.CodeVersionMismatch, false, "发布修订已变化或水位耗尽")
 	try.RejectIf(current.ShareImage != nil, platform.CodeDependencyUnavailable, true, "分享图发布依赖精确metadata资源引用与pin生产链，当前未装配")
-	draft, referenceVersion, err := loadSharedDraft(ctx, tx, op, current.DocumentId)
-	try.Check(err)
+	draft, referenceVersion := try.Pair(loadSharedDraft(ctx, tx, op, current.DocumentId))
 	try.RejectIf(draft.RevisionId != input.Draft.RevisionId || draft.DraftVersion != input.Draft.DraftVersion || draft.BodyHash != input.Draft.BodyHash || current.DraftRevisionId != input.Draft.RevisionId, platform.CodeVersionMismatch, false, "只能发布当前共享草稿")
 	metadata := *current
 	metadata.PathSegment = input.Metadata.PathSegment
 	metadata.SeoDescription = input.Metadata.SeoDescription
 	metadata.SeoDescriptionSource = input.Metadata.SeoDescriptionSource
 	try.RejectIf(metadata.PathSegment == nil, platform.CodeValidation, false, "发布缺少英文路径，请人工填写")
-	_, err = ValidatePathSegment(ctx, op, ValidatePathSegmentInput{Segment: *metadata.PathSegment, ParentId: metadata.ParentId, DocumentId: metadata.DocumentId, Documents: documents})
-	try.Check(err)
+	try.Value(ValidatePathSegment(ctx, op, ValidatePathSegmentInput{Segment: *metadata.PathSegment, ParentId: metadata.ParentId, DocumentId: metadata.DocumentId, Documents: documents}))
 	var redirects []gen.RouteTombstone
 	if !sameIdentifierPointer(current.PathSegment, metadata.PathSegment) && publicationEverPublic(*current) {
 		planned := try.Value(PlanOldPathRedirects(PlanOldPathRedirectsInput{DocumentId: metadata.DocumentId, Documents: documents, TreeRevision: int(treeRevision + 1)}))
@@ -194,21 +186,16 @@ func applyPublication(ctx context.Context, tx *sql.Tx, op OperationContext, inpu
 			next[i] = metadata
 		}
 	}
-	err = ensurePublishedAncestorPaths(next, metadata.DocumentId)
-	try.Check(err)
-	err = casPublicationIdentity(ctx, tx, op, treeRevision, metadata, current.Revision, string(current.State))
-	try.Check(err)
-	err = insertPublicationSnapshot(ctx, tx, op, reference, draft.RevisionId, metadata.VisibilityRevision)
-	try.Check(err)
+	try.Check(ensurePublishedAncestorPaths(next, metadata.DocumentId))
+	try.Check(casPublicationIdentity(ctx, tx, op, treeRevision, metadata, current.Revision, string(current.State)))
+	try.Check(insertPublicationSnapshot(ctx, tx, op, reference, draft.RevisionId, metadata.VisibilityRevision))
 	operation := gen.Publish
 	if historyOperationFrom(ctx) == gen.Rollback {
 		operation = gen.Rollback
 	}
 	history := gen.HistoryEntry{HistoryId: platform.NewIdentifier(), AuthorAccountId: op.Actor.SubjectID, AuthorAccountName: facts.accountName, CreatedAt: publishedAt, CommitMirrorState: gen.HistoryEntryCommitMirrorStatePending, Operation: operation, Reference: reference}
-	err = insertPublicationHistory(ctx, tx, op, metadata.DocumentId, history)
-	try.Check(err)
-	_, sourceVersion, err := copyPublishedReferences(ctx, tx, op, metadata.DocumentId, draft.RevisionId, reference.PublishedRevisionId, referenceVersion)
-	try.Check(err)
+	try.Check(insertPublicationHistory(ctx, tx, op, metadata.DocumentId, history))
+	_, sourceVersion := try.Pair(copyPublishedReferences(ctx, tx, op, metadata.DocumentId, draft.RevisionId, reference.PublishedRevisionId, referenceVersion))
 	if len(redirects) > 0 {
 		_, err = commitRedirectManifest(ctx, tx, op, redirects, next)
 		try.Check(err)
@@ -217,10 +204,8 @@ func applyPublication(ctx context.Context, tx *sql.Tx, op OperationContext, inpu
 	try.Check(err)
 	occurred := platform.Timestamp(publishedAt.Format(time.RFC3339Nano))
 	changed := publicationChangedPayload{SiteID: op.Actor.SiteID, Reference: reference, VisibilityRevision: metadata.VisibilityRevision, AuthorAccountID: op.Actor.SubjectID, OccurredAt: occurred}
-	err = enqueuePublication(ctx, op, metadata.VisibilityRevision, &changed, nil, metadata.DocumentId, sourceVersion, listed)
-	try.Check(err)
-	err = enqueueTreeChanged(ctx, tx, op, treeRevision+1, []Identifier{metadata.DocumentId})
-	try.Check(err)
+	try.Check(enqueuePublication(ctx, op, metadata.VisibilityRevision, &changed, nil, metadata.DocumentId, sourceVersion, listed))
+	try.Check(enqueueTreeChanged(ctx, tx, op, treeRevision+1, []Identifier{metadata.DocumentId}))
 	return PublishDocumentResult{Reference: reference, History: history, Warnings: []string{}}, nil
 }
 
@@ -257,16 +242,13 @@ func casPublicationIdentity(ctx context.Context, tx *sql.Tx, op OperationContext
 	defer try.Return(&caught)
 	binding, err := tx.ExecContext(ctx, `UPDATE store_identity SET site_id=? WHERE singleton=1 AND data_epoch=? AND (site_id IS NULL OR site_id=?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SiteID)
 	try.Replace(err, contentStorageError)
-	err = onePublicationRow(binding, "发布站点或代次已变化")
-	try.Check(err)
+	try.Check(onePublicationRow(binding, "发布站点或代次已变化"))
 	updated, err := tx.ExecContext(ctx, `INSERT INTO content_tree_state(site_id,revision) VALUES(?,1) ON CONFLICT(site_id) DO UPDATE SET revision=revision+1 WHERE revision=?`, op.Actor.SiteID, treeRevision)
 	try.Replace(err, contentStorageError)
-	err = onePublicationRow(updated, "发布树CAS失败")
-	try.Check(err)
+	try.Check(onePublicationRow(updated, "发布树CAS失败"))
 	updated, err = tx.ExecContext(ctx, `UPDATE documents SET state=?,revision=? WHERE site_id=? AND document_id=? AND revision=? AND state=?`, string(metadata.State), metadata.Revision, op.Actor.SiteID, metadata.DocumentId, expectedRevision, previousState)
 	try.Replace(err, contentStorageError)
-	err = onePublicationRow(updated, "发布文档CAS失败")
-	try.Check(err)
+	try.Check(onePublicationRow(updated, "发布文档CAS失败"))
 	raw, err := json.Marshal(metadata)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "发布元数据无法编码")
 	_, err = tx.ExecContext(ctx, `UPDATE document_metadata SET metadata_json=? WHERE site_id=? AND document_id=?`, string(raw), op.Actor.SiteID, metadata.DocumentId)
@@ -302,14 +284,11 @@ func insertPublicationHistory(ctx context.Context, tx *sql.Tx, op OperationConte
 // preparePublicationPin在本地SQL锁之外确认非空引用。空集合不调用媒体，也不造空pin。
 func preparePublicationPin(ctx context.Context, op OperationContext, runtime TreeRuntime, documentID, revisionID Identifier, expectedRevision int, manualPath, manualSEO *string) (_ Hash, _ bool, caught error) {
 	defer try.Return(&caught)
-	metadata, refs, sourceVersion, err := readPublicationPinMaterial(ctx, runtime.Reference.Store.db, op, documentID, revisionID)
-	try.Check(err)
-	_, err = publicationDocument([]gen.DocumentMetadata{metadata}, documentID)
-	try.Check(err)
+	metadata, refs, sourceVersion := try.Triple(readPublicationPinMaterial(ctx, runtime.Reference.Store.db, op, documentID, revisionID))
+	try.Value(publicationDocument([]gen.DocumentMetadata{metadata}, documentID))
 	try.RejectIf(metadata.Revision != expectedRevision || int64(metadata.Revision) >= maxEditFence || int64(metadata.VisibilityRevision) >= maxEditFence, platform.CodeVersionMismatch, false, "发布修订已变化或水位耗尽")
 	try.RejectIf(metadata.ShareImage != nil, platform.CodeDependencyUnavailable, true, "分享图发布依赖精确metadata资源引用与pin生产链，当前未装配")
-	prepared, err := PreparePublicationMetadata(ctx, op, PreparePublicationMetadataInput{Metadata: metadata, ManualPathSegment: manualPath, ManualSEO: manualSEO})
-	try.Check(err)
+	prepared := try.Value(PreparePublicationMetadata(ctx, op, PreparePublicationMetadataInput{Metadata: metadata, ManualPathSegment: manualPath, ManualSEO: manualSEO}))
 	try.RejectIf(prepared.Metadata.PathSegment == nil, platform.CodeValidation, false, "发布缺少英文路径，请人工填写")
 	return pinPublicationReferences(ctx, op, runtime, documentID, revisionID, sourceVersion, refs)
 }
@@ -444,22 +423,17 @@ func copyPublishedReferences(ctx context.Context, tx *sql.Tx, op OperationContex
 	return refs, sourceVersion, nil
 }
 
-func enqueuePublication(ctx context.Context, op OperationContext, visibility int, changed *publicationChangedPayload, withdrawn *publicationWithdrawnPayload, documentID Identifier, sourceVersion int, refs []gen.ResourceReference) error {
+func enqueuePublication(ctx context.Context, op OperationContext, visibility int, changed *publicationChangedPayload, withdrawn *publicationWithdrawnPayload, documentID Identifier, sourceVersion int, refs []gen.ResourceReference) (caught error) {
+	defer try.Return(&caught)
 	if refs == nil {
 		refs = []gen.ResourceReference{}
 	}
-	if len(refs) > 10000 {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "发布资源引用超过事件登记上限")
-	}
+	try.RejectIf(len(refs) > 10000, platform.CodeDependencyUnavailable, true, "发布资源引用超过事件登记上限")
 	if changed != nil {
-		if _, err := PublishContentEvent(ctx, op, PublishContentEventInput{Changed: changed, EventID: platform.NewIdentifier(), Revision: visibility}); err != nil {
-			return err
-		}
+		try.Value(PublishContentEvent(ctx, op, PublishContentEventInput{Changed: changed, EventID: platform.NewIdentifier(), Revision: visibility}))
 	}
 	if withdrawn != nil {
-		if _, err := PublishContentEvent(ctx, op, PublishContentEventInput{Withdrawn: withdrawn, EventID: platform.NewIdentifier(), Revision: visibility}); err != nil {
-			return err
-		}
+		try.Value(PublishContentEvent(ctx, op, PublishContentEventInput{Withdrawn: withdrawn, EventID: platform.NewIdentifier(), Revision: visibility}))
 	}
 	return nil
 }
@@ -622,7 +596,6 @@ func PublishContentEvent(ctx context.Context, op OperationContext, input Publish
 	}
 	raw, err := json.Marshal(payload)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "发布事件载荷无法编码")
-	err = outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: input.EventID, EventType: eventType, EventVersion: 1, Producer: "content", SubjectID: subject, Revision: revision, OccurredAt: occurred, DataEpoch: op.DataEpoch, Payload: raw})
-	try.Check(err)
+	try.Check(outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: input.EventID, EventType: eventType, EventVersion: 1, Producer: "content", SubjectID: subject, Revision: revision, OccurredAt: occurred, DataEpoch: op.DataEpoch, Payload: raw}))
 	return PublishContentEventResult{Queued: true}, nil
 }

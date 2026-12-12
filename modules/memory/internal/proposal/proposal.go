@@ -53,25 +53,20 @@ func ApproveProposal(ctx context.Context, op OperationContext, input ApproveProp
 	var result ApproveProposalResult
 	err := memoryruntime.Write(ctx, op, "memory.ApproveProposal", input.IdempotencyKey, input, &result, func(s *memoryruntime.Store, tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
-		p, err := ReadProposal(ctx, tx, op.Actor.SiteID, input.ProposalId)
-		try.Check(err)
+		p := try.Value(ReadProposal(ctx, tx, op.Actor.SiteID, input.ProposalId))
 		try.RejectIf(p.State != "pending", platform.CodeConflict, false, "只有待审阅提议可以批准")
 		try.RejectIf(p.ApprovalRevision != input.ExpectedApprovalRevision || p.PayloadHash != input.ExpectedPayloadHash, platform.CodeVersionMismatch, false, "提议版本或摘要已变化")
 		var generation int
 		var runState string
-		err = tx.QueryRowContext(ctx, `SELECT source_generation,state FROM assistant_runs WHERE site_id=? AND run_id=?`, op.Actor.SiteID, p.RunId).Scan(&generation, &runState)
-		try.Map(err, memoryruntime.DBError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT source_generation,state FROM assistant_runs WHERE site_id=? AND run_id=?`, op.Actor.SiteID, p.RunId).Scan(&generation, &runState), memoryruntime.DBError)
 		try.RejectIf(runState != "review", platform.CodeVersionMismatch, false, "助手候选已失效或尚未完成")
-		checked, err := ValidateProposal(ctx, op, ValidateProposalInput{Proposal: p, SourceGeneration: generation})
-		try.Check(err)
+		checked := try.Value(ValidateProposal(ctx, op, ValidateProposalInput{Proposal: p, SourceGeneration: generation}))
 		try.RejectIf(checked.ProposalHash != p.PayloadHash, platform.CodeIntegrityError, false, "提议持久摘要不一致")
 		p.State = "approved"
 		p.ApprovedBy = &op.Actor.SubjectID
 		p.ApprovalRevision++
-		err = SaveProposal(ctx, tx, op, p)
-		try.Check(err)
-		err = memoryruntime.Emit(tx, op, "memory.proposal.approved", p.ProposalId, p.ApprovalRevision, map[string]any{"proposalId": p.ProposalId, "proposalHash": p.PayloadHash, "approvalRevision": p.ApprovalRevision, "approvedBy": op.Actor.SubjectID, "kind": p.Kind, "dataEpoch": op.DataEpoch})
-		try.Check(err)
+		try.Check(SaveProposal(ctx, tx, op, p))
+		try.Check(memoryruntime.Emit(tx, op, "memory.proposal.approved", p.ProposalId, p.ApprovalRevision, map[string]any{"proposalId": p.ProposalId, "proposalHash": p.PayloadHash, "approvalRevision": p.ApprovalRevision, "approvedBy": op.Actor.SubjectID, "kind": p.Kind, "dataEpoch": op.DataEpoch}))
 		if p.Kind == "glossary" {
 			enqueued, err := EnqueueGlossaryCommand(ctx, tx, op, p)
 			result.Proposal = enqueued.Proposal
@@ -207,8 +202,7 @@ func EnqueueGlossaryCommand(ctx context.Context, tx *sql.Tx, op OperationContext
 	_, err = tx.ExecContext(ctx, `INSERT INTO proposal_commands(site_id,command_id,proposal_id,payload_hash,state,command_json) VALUES(?,?,?,?,'pending',?)`, op.Actor.SiteID, commandID, p.ProposalId, p.PayloadHash, raw)
 	try.Map(err, memoryruntime.DBError)
 	p.State = "applying"
-	err = SaveProposal(ctx, tx, op, p)
-	try.Check(err)
+	try.Check(SaveProposal(ctx, tx, op, p))
 	return EnqueueGlossaryCommandResult{CommandId: commandID, Proposal: p}, nil
 }
 

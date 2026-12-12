@@ -387,10 +387,8 @@ func (c *gatewayClient) CreateInference(ctx context.Context, key string, input p
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, false, "模型调用缺可信操作上下文")
 	input, err := normalizeGatewayInput(key, input)
 	try.Check(err)
-	raw, err := c.raw.CreateInference(ctx, input)
-	try.Check(err)
-	invocation, err := c.decodeInvocation("CreateInvocationResult", raw)
-	try.Check(err)
+	raw := try.Value(c.raw.CreateInference(ctx, input))
+	invocation := try.Value(c.decodeInvocation("CreateInvocationResult", raw))
 	try.RejectIf(invocation.RootOperationID != op.RootOperationID || invocation.CostClass != op.CostClass, platform.CodeIntegrityError, false, "模型调用根操作或费用归属不匹配")
 	return invocation, nil
 }
@@ -410,11 +408,9 @@ func (c *gatewayClient) CancelInference(ctx context.Context, key, id, reason str
 	return nil
 }
 
-func (c *gatewayClient) ResumeInference(ctx context.Context, id string, after int64) (platform.ModelEventStream, error) {
-	source, err := c.raw.ResumeInference(ctx, id, "", url.Values{"afterSequence": {strconv.FormatInt(after, 10)}, "limit": {"100"}})
-	if err != nil {
-		return nil, err
-	}
+func (c *gatewayClient) ResumeInference(ctx context.Context, id string, after int64) (_ platform.ModelEventStream, caught error) {
+	defer try.Return(&caught)
+	source := try.Value(c.raw.ResumeInference(ctx, id, "", url.Values{"afterSequence": {strconv.FormatInt(after, 10)}, "limit": {"100"}}))
 	raw, ok := source.(interface {
 		NextRaw(context.Context) (json.RawMessage, error)
 	})
@@ -510,8 +506,7 @@ func (c *gatewayClient) LookupInference(ctx context.Context, key string, input p
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, false, "模型查找缺原可信操作")
 	input, err := normalizeGatewayInput(key, input)
 	try.Check(err)
-	raw, err := rawClient.LookupInference(ctx, input)
-	try.Check(err)
+	raw := try.Value(rawClient.LookupInference(ctx, input))
 	snapshot, err := c.decodeGatewaySnapshot("LookupInvocationResult", raw)
 	if err != nil {
 		return snapshot, err

@@ -387,9 +387,7 @@ func FinishCancelledInvocation(ctx context.Context, op OperationContext, record 
 			tx.Close()
 			try.Check(err)
 			if reservation.State == "held" {
-				if _, err := billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: record.Invocation.InvocationId, AttemptID: attempt.Attempt.AttemptId, Reason: "cancel_after_dispatch", ProviderRequestID: attempt.Attempt.ProviderRequestId}); err != nil {
-					return "", err
-				}
+				try.Value(billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: record.Invocation.InvocationId, AttemptID: attempt.Attempt.AttemptId, Reason: "cancel_after_dispatch", ProviderRequestID: attempt.Attempt.ProviderRequestId}))
 			}
 		}
 	}
@@ -488,9 +486,7 @@ func FinishInterruptedInvocation(ctx context.Context, op OperationContext, id, s
 		if attempt.DispatchedNS == 0 {
 			try.Check(ReleaseUnacceptedAttempt(ctx, op, id, attempt.Attempt.AttemptId))
 		} else {
-			if _, err := billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: id, AttemptID: attempt.Attempt.AttemptId, Reason: "local_evidence_unavailable", ProviderRequestID: attempt.Attempt.ProviderRequestId}); err != nil {
-				return err
-			}
+			try.Value(billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: id, AttemptID: attempt.Attempt.AttemptId, Reason: "local_evidence_unavailable", ProviderRequestID: attempt.Attempt.ProviderRequestId}))
 			state = "charge_unknown"
 		}
 	}

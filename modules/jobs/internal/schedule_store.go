@@ -145,8 +145,7 @@ func UpdateSchedule(ctx context.Context, op OperationContext, in UpdateScheduleI
 	row.nextAt = nextAt
 	row.revision++
 	try.Check(enqueueScheduleChanged(work, row))
-	revision, err := scheduleRevision(row.revision)
-	try.Check(err)
+	revision := try.Value(scheduleRevision(row.revision))
 	result := UpdateScheduleResult{Revision: revision, NextAt: nextAt}
 	try.Check(saveScheduleReceipt(ctx, work, op, requestHash, result))
 	try.Map(work.tx.Commit(), mapQueueDBError)
@@ -167,10 +166,8 @@ func ListSchedules(ctx context.Context, op OperationContext, input ListSchedules
 	items := make([]gen.Schedule, 0)
 	for rows.Next() {
 		try.RejectIf(len(items) == maxScheduleList, platform.CodeValidation, false, "定时列表超过结果上限")
-		item, err := scanSchedule(rows)
-		try.Check(err)
-		_, err = scheduleRevision(item.revision)
-		try.Check(err)
+		item := try.Value(scanSchedule(rows))
+		try.Value(scheduleRevision(item.revision))
 		items = append(items, gen.Schedule{
 			Owner: item.owner, Type: item.jobType, InputRef: item.inputRef, Cron: item.cron, Timezone: item.timezone,
 			DataEpoch: item.dataEpoch, ScheduleId: item.id, Revision: gen.Revision(item.revision), NextAt: item.nextAt, Enabled: item.enabled,
@@ -333,20 +330,17 @@ func persistSchedule(ctx context.Context, work *leaseOperation, row scheduleRow)
 	try.RejectIf(count >= maxSchedulesPerEpoch, platform.CodeValidation, false, "定时数量已达每站点上限")
 	refJSON, err := json.Marshal(row.inputRef)
 	try.RejectIf(err != nil, platform.CodeValidation, false, "定时输入不可编码")
-	_, err = work.tx.ExecContext(ctx, `INSERT INTO schedules (
+	try.Value(work.tx.ExecContext(ctx, `INSERT INTO schedules (
 		schedule_id, owner, cron, timezone, revision, enabled, next_fire_at, last_tick, job_type, input_ref, data_epoch
 	) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
 		row.id, row.owner, row.cron, row.timezone, row.revision, boolInt(row.enabled), row.nextAt.UTC().Format(time.RFC3339Nano),
-		row.jobType, string(refJSON), row.dataEpoch)
-	try.Check(err)
+		row.jobType, string(refJSON), row.dataEpoch))
 	return enqueueScheduleChanged(work, row)
 }
 
-func lookupSchedule(ctx context.Context, op OperationContext, epoch platform.Identifier, id string) (scheduleRow, bool, error) {
-	work, err := beginLeaseOperation(ctx, op, epoch)
-	if err != nil {
-		return scheduleRow{}, false, err
-	}
+func lookupSchedule(ctx context.Context, op OperationContext, epoch platform.Identifier, id string) (_ scheduleRow, _ bool, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, epoch))
 	defer work.close()
 	return readSchedule(ctx, work.tx, id)
 }
@@ -455,11 +449,9 @@ func scheduleHash(value any) (platform.Hash, error) {
 	return platform.HashBytes(raw), nil
 }
 
-func scheduleCreateResult(row scheduleRow) (CreateScheduleResult, error) {
-	revision, err := scheduleRevision(row.revision)
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
+func scheduleCreateResult(row scheduleRow) (_ CreateScheduleResult, caught error) {
+	defer try.Return(&caught)
+	revision := try.Value(scheduleRevision(row.revision))
 	return CreateScheduleResult{ScheduleId: row.id, Revision: revision}, nil
 }
 

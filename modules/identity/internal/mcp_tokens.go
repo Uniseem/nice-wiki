@@ -98,9 +98,8 @@ func CreateMCPToken(ctx context.Context, op OperationContext, input CreateMCPTok
 
 func RevokeMCPToken(ctx context.Context, op OperationContext, input RevokeMCPTokenInput) (_ RevokeMCPTokenResult, caught error) {
 	defer try.Return(&caught)
-	store, err := mcpTokenStore(ctx, op)
-	try.Check(err)
-	_, err = store.db.ExecContext(ctx, `DELETE FROM mcp_tokens WHERE token_id=? AND site_id=? AND data_epoch=?`, input.TokenId, op.Actor.SiteID, op.DataEpoch)
+	store := try.Value(mcpTokenStore(ctx, op))
+	_, err := store.db.ExecContext(ctx, `DELETE FROM mcp_tokens WHERE token_id=? AND site_id=? AND data_epoch=?`, input.TokenId, op.Actor.SiteID, op.DataEpoch)
 	try.Replace(err, mcpStoreError)
 	return RevokeMCPTokenResult{Revoked: true}, nil
 }

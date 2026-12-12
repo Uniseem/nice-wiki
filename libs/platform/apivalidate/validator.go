@@ -457,11 +457,9 @@ func rewriteColonRoutes(spec *openapi3.T) func(*http.Request) *http.Request {
 // 长度、范围、枚举与必填按 schema），失败返回 VALIDATION Problem，字段问题只给位置与
 // schema 关键字，不回显取值。服务身份、委托与运行代次由 opctx.BuildOperationContext
 // 校验，这里不重复；规格未登记的路径交给后续路由返回 404/405。
-func NewRequestValidator(spec *openapi3.T) (func(http.Handler) http.Handler, error) {
-	router, err := requestRouter(spec)
-	if err != nil {
-		return nil, err
-	}
+func NewRequestValidator(spec *openapi3.T) (_ func(http.Handler) http.Handler, caught error) {
+	defer try.Return(&caught)
+	router := try.Value(requestRouter(spec))
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			route, params, err := router.FindRoute(r)

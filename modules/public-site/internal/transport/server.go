@@ -436,7 +436,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 	callers["resolvePublishedLink"] = []string{"site-config", "qa"}
 	callers["issuePreviewToken"] = []string{"portal"}
 	callers["handlePreview"] = []string{"portal"}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
+	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self:                moduleName,
 		Anchors:             anchors,
 		Runtime:             app.runtime.ReadRuntimeState,
@@ -444,8 +444,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 		Authorize:           apivalidate.NewIdentityAuthorizer(directory.Identity),
 		AllowedCallers:      callers,
 		ServiceActorCallers: map[string][]string{"resolvePublishedLink": {"site-config", "qa"}},
-	}, handlers)
-	try.Check(err)
+	}, handlers))
 	router := apivalidate.NewPathRouter(app.httpServer.Handler)
 	for _, r := range mounted {
 		router.Handle(r.method, r.path, handler)

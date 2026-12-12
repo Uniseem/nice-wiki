@@ -37,8 +37,7 @@ func CreateExport(ctx context.Context, op OperationContext, in CreateExportInput
 	rt.exportMu.Lock()
 	defer rt.exportMu.Unlock()
 	try.RejectIf(in.Kind != "pages" && in.Kind != "audits" && in.Kind != "usage", platform.CodeValidation, false, "导出类型未登记")
-	interval, err := ValidateDateRange(ctx, op, ValidateDateRangeInput{From: in.From, To: in.To, MaxDays: 366})
-	try.Check(err)
+	interval := try.Value(ValidateDateRange(ctx, op, ValidateDateRangeInput{From: in.From, To: in.To, MaxDays: 366}))
 	begin, _ := time.Parse(time.RFC3339Nano, interval.FromUTC)
 	end, _ := time.Parse(time.RFC3339Nano, interval.ToUTC)
 	if in.Kind == "pages" {
@@ -110,10 +109,8 @@ func CreateExport(ctx context.Context, op OperationContext, in CreateExportInput
 	try.Check(err)
 	err = file.Sync()
 	try.Map(err, storageError)
-	err = file.Close()
-	try.Map(err, storageError)
-	err = syncDirectory(filepath.Dir(path), rt.Root)
-	try.Check(err)
+	try.Map(file.Close(), storageError)
+	try.Check(syncDirectory(filepath.Dir(path), rt.Root))
 	ref := platform.ObjectRef{Owner: "analytics", ObjectID: id, Version: 1, SHA256: hex.EncodeToString(writer.Hash.Sum(nil)), MediaType: "text/csv", ByteSize: writer.Bytes}
 	result := CreateExportResult{ExportID: id, ObjectRef: ref, ExpiresAt: expiry, Kind: in.Kind, Watermark: watermark}
 	refRaw, _ := platform.CanonicalJSON(ref)
@@ -217,18 +214,13 @@ func installPreparedExport(ctx context.Context, op OperationContext, rt *Runtime
 	part := final + ".part"
 	try.Check(lifecycle.ValidatePrivatePath(final, "regular-file", true))
 	if _, err := os.Lstat(final); errors.Is(err, os.ErrNotExist) {
-		file, e := verifyExportFile(part, ref)
-		try.Check(e)
+		file := try.Value(verifyExportFile(part, ref))
 		_ = file.Close()
-		work, _, cancel, e := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), rt.Window)
-		try.Check(e)
+		work, _, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), rt.Window))
 		defer cancel()
-		e = work.Err()
-		try.Map(e, storageError)
-		e = os.Rename(part, final)
-		try.Map(e, storageError)
-		e = syncDirectory(filepath.Dir(final), rt.Root)
-		try.Check(e)
+		try.Map(work.Err(), storageError)
+		try.Map(os.Rename(part, final), storageError)
+		try.Check(syncDirectory(filepath.Dir(final), rt.Root))
 	} else if err != nil {
 		return storageError(err)
 	}
@@ -240,8 +232,7 @@ func installPreparedExport(ctx context.Context, op OperationContext, rt *Runtime
 	defer tx.Rollback()
 	_, err = tx.ExecContext(work, `UPDATE export_runs SET state='ready' WHERE export_id=? AND state='prepared' AND data_epoch=?`, id, rt.Epoch)
 	try.Map(err, storageError)
-	_, err = advanceWatermark(work, tx, "exports")
-	try.Check(err)
+	try.Value(advanceWatermark(work, tx, "exports"))
 	return storageError(tx.Commit())
 }
 
@@ -273,13 +264,12 @@ func verifyExportFile(path string, ref platform.ObjectRef) (_ *os.File, caught e
 // OpenExport只读受控同actor/站点/代次/类型且未过期的不可变CSV，返回前核完整长度hash。
 func OpenExport(ctx context.Context, op OperationContext, id, kind string) (_ *os.File, _ platform.ObjectRef, caught error) {
 	defer try.Return(&caught)
-	rt, err := runtimeFrom(ctx, op)
-	try.Check(err)
+	rt := try.Value(runtimeFrom(ctx, op))
 	try.RejectIf(!exportObjectNameValid(id), platform.CodeNotFound, false, "导出不存在")
 	rt.exportMu.Lock()
 	defer rt.exportMu.Unlock()
 	var actor, storedKind, epoch, expiry, state, raw string
-	err = rt.DB.QueryRowContext(ctx, `SELECT actor_id,kind,data_epoch,expires_at,state,object_ref FROM export_runs WHERE export_id=?`, id).Scan(&actor, &storedKind, &epoch, &expiry, &state, &raw)
+	err := rt.DB.QueryRowContext(ctx, `SELECT actor_id,kind,data_epoch,expires_at,state,object_ref FROM export_runs WHERE export_id=?`, id).Scan(&actor, &storedKind, &epoch, &expiry, &state, &raw)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "导出不存在")
 	try.Map(err, storageError)
 	try.RejectIf(actor != op.Actor.SubjectID || epoch != op.DataEpoch || storedKind != kind, platform.CodeForbidden, false, "导出主体代次或类型与授权路由不同")
@@ -349,9 +339,8 @@ func RecoverExports(ctx context.Context, op OperationContext) (caught error) {
 			err = lifecycle.ValidatePrivatePath(path, "regular-file", true)
 			try.Check(err)
 			if _, e := os.Lstat(path); e == nil {
-				work, _, cancel, e := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), rt.Window)
-				try.Check(e)
-				e = work.Err()
+				work, _, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), rt.Window))
+				e := work.Err()
 				if e == nil {
 					e = os.Remove(path)
 				}

@@ -87,14 +87,13 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	for id := range handlers {
 		limits[id] = 16 << 10
 	}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
+	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self: moduleName, Anchors: anchors, OpenedDataEpoch: openedEpoch, AllowedCallers: callers,
 		AdmitBusiness: admission.AdmitBusiness, OperationBodyLimits: limits,
 		MaintenanceOperations: maintenanceOperations,
 		Runtime:               lifecycle.CachedRuntime(runtimeAuthority),
 		Authorize:             application.authorizeOperation,
-	}, handlers)
-	try.Check(err)
+	}, handlers))
 	application.httpServer = &http.Server{Addr: config.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
 	return application, nil
 }

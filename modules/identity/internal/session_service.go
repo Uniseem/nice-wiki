@@ -73,8 +73,7 @@ func ReadSessions(ctx context.Context, op OperationContext, input ReadSessionsIn
 	readTx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话列表快照不可用")
 	defer readTx.Rollback()
-	snapshot, err := readSessionSnapshot(ctx, readTx, op.Actor.SessionID)
-	try.Check(err)
+	snapshot := try.Value(readSessionSnapshot(ctx, readTx, op.Actor.SessionID))
 	try.RejectIf(snapshot.Session.AccountID != op.Actor.SubjectID || snapshot.Session.SiteID != op.Actor.SiteID || snapshot.Status != "active" ||
 		op.Actor.SessionRevision <= 0 || snapshot.Session.Revision != op.Actor.SessionRevision, platform.CodeUnauthenticated, false, "账户当前会话不匹配")
 	try.Check(validateSessionSnapshot(snapshot, op.DataEpoch, true))
@@ -190,15 +189,13 @@ func IssueSessionTokens(ctx context.Context, op OperationContext, input IssueSes
 		expires = absolute.Truncate(time.Second)
 	}
 	try.RejectIf(!now.Before(expires), platform.CodeUnauthenticated, false, "会话绝对期限已到")
-	secrets, err := serviceauth.GenerateSessionSecrets()
-	try.Check(err)
-	token, err := serviceauth.SignSessionAccess(runtime.Key, platform.SessionAccessClaims{
+	secrets := try.Value(serviceauth.GenerateSessionSecrets())
+	token := try.Value(serviceauth.SignSessionAccess(runtime.Key, platform.SessionAccessClaims{
 		SessionID: input.Session.SessionID, AccountID: input.Session.AccountID, SiteID: input.Session.SiteID,
 		CredentialRevision: input.Session.CredentialRevision, PermissionRevision: input.Session.PermissionRevision,
 		SessionRevision: input.Session.Revision, AuthEpoch: authEpoch, DataEpoch: op.DataEpoch,
 		IssuedAt: now.Unix(), ExpiresAt: expires.Unix(), TokenID: secrets.AccessNonce,
-	})
-	try.Check(err)
+	}))
 	var familyID, oldDigest string
 	var familyRevision platform.Revision
 	var revoked sql.NullString
@@ -272,10 +269,8 @@ func RefreshSession(ctx context.Context, op OperationContext, input RefreshSessi
 		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话刷新摘要不可读")
 		revokeOp := op
 		revokeOp.Actor = platform.AuthContext{Kind: "service", SubjectID: accountID, SiteID: siteID}
-		if _, err := RevokeSessionFamily(WithIdentityTransaction(ctx, tx), revokeOp,
-			RevokeSessionFamilyInput{FamilyID: familyID, Reason: "refresh_reuse"}); err != nil {
-			return RefreshSessionResult{}, err
-		}
+		try.Value(RevokeSessionFamily(WithIdentityTransaction(ctx, tx), revokeOp,
+			RevokeSessionFamilyInput{FamilyID: familyID, Reason: "refresh_reuse"}))
 		try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "旧会话凭据撤销提交失败")
 		return RefreshSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "会话刷新凭据已被消费")
 	}
@@ -284,8 +279,7 @@ func RefreshSession(ctx context.Context, op OperationContext, input RefreshSessi
 	try.Check(err)
 	try.Check(validateSessionSnapshot(snapshot, op.DataEpoch, false))
 	try.RejectIf(snapshot.Status != "active", platform.CodeUnauthenticated, false, "账户不可登录")
-	auth, err := sessionAuthContext(ctx, tx, snapshot)
-	try.Check(err)
+	auth := try.Value(sessionAuthContext(ctx, tx, snapshot))
 	changed, err := tx.ExecContext(ctx, `UPDATE sessions SET permission_revision = ?, revision = revision + 1 WHERE session_id = ? AND revision = ? AND revoked_at IS NULL`,
 		snapshot.CurrentPermissionRevision, snapshot.Session.SessionID, snapshot.Session.Revision)
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话轮换水位写入失败")
@@ -293,9 +287,8 @@ func RefreshSession(ctx context.Context, op OperationContext, input RefreshSessi
 	try.RejectIf(err != nil || count != 1, platform.CodeConflict, false, "会话版本已变化")
 	snapshot.Session.Revision++
 	snapshot.Session.PermissionRevision = snapshot.CurrentPermissionRevision
-	issued, err := IssueSessionTokens(WithIdentityTransaction(ctx, tx), op,
-		IssueSessionTokensInput{Session: snapshot.Session, Auth: auth})
-	try.Check(err)
+	issued := try.Value(IssueSessionTokens(WithIdentityTransaction(ctx, tx), op,
+		IssueSessionTokensInput{Session: snapshot.Session, Auth: auth}))
 	try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "会话刷新提交失败")
 	return RefreshSessionResult{Tokens: issued.Tokens}, nil
 }
@@ -378,8 +371,7 @@ func insertSession(ctx context.Context, tx *sql.Tx, account Account, credentialR
 		session.SessionID, session.AccountID, session.SiteID, session.CredentialRevision, session.PermissionRevision,
 		session.IssuedAt, session.ExpiresAt, session.AbsoluteExpiresAt, session.DeviceLabel, session.RestrictedToPasswordChange)
 	try.Replace(err, identityDBError)
-	mapped, err := MapFunctionGrants(MapFunctionGrantsInput{Permissions: toFunctionPermissions(account.Permissions), IsSuperadmin: account.IsSuperadmin})
-	try.Check(err)
+	mapped := try.Value(MapFunctionGrants(MapFunctionGrantsInput{Permissions: toFunctionPermissions(account.Permissions), IsSuperadmin: account.IsSuperadmin}))
 	grants := mapped.Grants
 	if account.MustChangePassword {
 		grants = []string{"account.self"}
@@ -394,10 +386,8 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 	defer try.Return(&caught)
 	ctx, op, err := anonymousIdentityOperation(ctx, op)
 	try.Check(err)
-	normalized, err := NormalizeAccountName(NormalizeAccountNameInput{AccountName: input.AccountName})
-	try.Check(err)
-	attempt, err := beginIdentityLogin(ctx, op, normalized.Normalized, "login", input.ChallengeID, input.ChallengeProof)
-	try.Check(err)
+	normalized := try.Value(NormalizeAccountName(NormalizeAccountNameInput{AccountName: input.AccountName}))
+	attempt := try.Value(beginIdentityLogin(ctx, op, normalized.Normalized, "login", input.ChallengeID, input.ChallengeProof))
 	outcomeSent := false
 	defer func() {
 		if !outcomeSent {
@@ -406,8 +396,7 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 	}()
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "会话存储尚未装配")
-	digest, keyID, err := privateIdentityDigest(ctx, op, "createSession", input)
-	try.Check(err)
+	digest, keyID := try.Pair(privateIdentityDigest(ctx, op, "createSession", input))
 	readTx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, identityDBError)
 	var receipt sensitiveOperationReceipt
@@ -427,9 +416,7 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 		Scan(&accountID, &siteID, &passwordHash, &credentialRevision, &status)
 	readTx.Rollback()
 	if errors.Is(err, sql.ErrNoRows) {
-		if _, err := VerifyPassword(VerifyPasswordInput{Password: input.Password, EncodedHash: dummyPasswordHash}); err != nil {
-			return CreateSessionResult{}, err
-		}
+		try.Value(VerifyPassword(VerifyPasswordInput{Password: input.Password, EncodedHash: dummyPasswordHash}))
 		outcomeSent = true
 		try.Check(finishIdentityLogin(ctx, op, attempt, "rejected"))
 		return CreateSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "账号或口令不正确")
@@ -449,8 +436,7 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 	}
 	runtime := registrationRuntimeFromContext(ctx)
 	try.RejectIf(runtime == nil, platform.CodeDependencyUnavailable, true, "初始化状态客户端尚未装配")
-	initialization, err := runtime.ReadInitializationStatus(ctx, op)
-	try.Check(err)
+	initialization := try.Value(runtime.ReadInitializationStatus(ctx, op))
 	try.RejectIf(initialization.SiteID != nil && *initialization.SiteID != siteID, platform.CodeIntegrityError, false, "站点配置与账号归属不一致")
 	outcomeSent = true
 	try.Check(finishIdentityLogin(ctx, op, attempt, "authenticated"))
@@ -462,8 +448,7 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 	if found {
 		return CreateSessionResult{}, sensitiveReplayError()
 	}
-	account, err := readAccount(ctx, tx, accountID, siteID)
-	try.Check(err)
+	account := try.Value(readAccount(ctx, tx, accountID, siteID))
 	var currentRevision platform.Revision
 	try.Replace(tx.QueryRowContext(ctx, `SELECT credential_revision FROM credentials WHERE account_id=?`, accountID).Scan(&currentRevision), identityDBError)
 	try.RejectIf(account.Status != AccountStatusActive || currentRevision != credentialRevision, platform.CodeUnauthenticated, false, "账号或口令不正确")
@@ -472,10 +457,8 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 			return CreateSessionResult{}, identityDBError()
 		}
 	}
-	session, auth, err := insertSession(ctx, tx, account, credentialRevision, input.DeviceLabel)
-	try.Check(err)
-	issued, err := IssueSessionTokens(WithIdentityTransaction(ctx, tx), op, IssueSessionTokensInput{Session: session, Auth: auth})
-	try.Check(err)
+	session, auth := try.Pair(insertSession(ctx, tx, account, credentialRevision, input.DeviceLabel))
+	issued := try.Value(IssueSessionTokens(WithIdentityTransaction(ctx, tx), op, IssueSessionTokensInput{Session: session, Auth: auth}))
 	receipt = sensitiveOperationReceipt{AccountID: accountID, SessionID: session.SessionID, CredentialRevision: credentialRevision}
 	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt))
 	try.Replace(tx.Commit(), identityDBError)
@@ -526,11 +509,8 @@ func ReadPreferences(ctx context.Context, op OperationContext, input ReadPrefere
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, identityDBError)
 	defer tx.Rollback()
-	if _, _, err := readActorAccount(ctx, op, tx, "portal.use", "identity:readPreferences"); err != nil {
-		return ReadPreferencesResult{}, err
-	}
-	preferences, _, err := readPreferenceRecord(ctx, tx, op.Actor.SubjectID)
-	try.Check(err)
+	try.Pair(readActorAccount(ctx, op, tx, "portal.use", "identity:readPreferences"))
+	preferences, _ := try.Pair(readPreferenceRecord(ctx, tx, op.Actor.SubjectID))
 	return ReadPreferencesResult{Preferences: preferences}, nil
 }
 
@@ -543,18 +523,15 @@ func UpdatePreferences(ctx context.Context, op OperationContext, input UpdatePre
 	tx, err := store.db.BeginTx(ctx, nil)
 	try.Replace(err, identityDBError)
 	defer tx.Rollback()
-	_, account, err := readActorAccount(ctx, op, tx, "portal.use", "identity:updatePreferences")
-	try.Check(err)
+	_, account := try.Pair(readActorAccount(ctx, op, tx, "portal.use", "identity:updatePreferences"))
 	var result UpdatePreferencesResult
-	found, err := readIdentityReceipt(ctx, op, tx, digest, keyID, &result)
-	try.Check(err)
+	found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &result))
 	if found {
 		return result, nil
 	}
 	try.RejectIf(input.Preferences.Revision != input.ExpectedRevision, platform.CodeValidation, false, "偏好输入版本必须等于expectedRevision")
 	try.Check(validatePreferenceSelection(input.Preferences, account))
-	current, exists, err := readPreferenceRecord(ctx, tx, op.Actor.SubjectID)
-	try.Check(err)
+	current, exists := try.Pair(readPreferenceRecord(ctx, tx, op.Actor.SubjectID))
 	try.RejectIf(current.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "偏好版本已变化")
 	result.Preferences = input.Preferences
 	result.Preferences.Revision = current.Revision + 1
@@ -590,11 +567,9 @@ func readPreferenceRecord(ctx context.Context, query sessionQueryer, accountID s
 }
 
 // validatePreferenceSelection 只核目标页当前权限；允许的locale/key已由公共入口校验。
-func validatePreferenceSelection(preferences PortalPreferences, account Account) error {
-	mapped, err := MapFunctionGrants(MapFunctionGrantsInput{Permissions: toFunctionPermissions(account.Permissions), IsSuperadmin: account.IsSuperadmin})
-	if err != nil {
-		return err
-	}
+func validatePreferenceSelection(preferences PortalPreferences, account Account) (caught error) {
+	defer try.Return(&caught)
+	mapped := try.Value(MapFunctionGrants(MapFunctionGrantsInput{Permissions: toFunctionPermissions(account.Permissions), IsSuperadmin: account.IsSuperadmin}))
 	for _, route := range gen.AdminRoutes {
 		if route.Key != preferences.DefaultRoute {
 			continue

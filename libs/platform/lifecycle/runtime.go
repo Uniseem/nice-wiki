@@ -207,12 +207,9 @@ func (c *siteConfigClient) ReadRuntimeState(ctx context.Context) (_ platform.Run
 // OpenRuntime 在业务库打开前读取站点权威，并检查私有目录的维护状态。
 func OpenRuntime(ctx context.Context, config platform.ServiceConfig, key platform.SigningKey) (_ platform.SiteConfigClient, _ platform.RuntimeView, caught error) {
 	defer try.Return(&caught)
-	client, err := NewSiteConfigClient(config, key)
-	try.Check(err)
-	view, err := ReadRuntime(ctx, client)
-	try.Check(err)
-	err = CheckDataRoot(config, view)
-	try.Check(err)
+	client := try.Value(NewSiteConfigClient(config, key))
+	view := try.Value(ReadRuntime(ctx, client))
+	try.Check(CheckDataRoot(config, view))
 	return client, view, nil
 }
 

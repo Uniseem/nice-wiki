@@ -156,19 +156,16 @@ func SaveRecoveredExtraction(ctx context.Context, tx *sql.Tx, op OperationContex
 	if resolution.Artifact == nil {
 		return nil
 	}
-	raw, err := platform.CanonicalJSON(resolution.Artifact)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(resolution.Artifact))
 	var original []byte
 	var hash string
-	err = tx.QueryRowContext(ctx, `SELECT result_json,result_hash FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=?`, op.Actor.SiteID, op.DataEpoch, resolution.PreviousID, resolution.ModelStepKey).Scan(&original, &hash)
-	try.IO(err, platform.CodeInternal, false, "原paid免费恢复来源不可读")
+	try.IO(tx.QueryRowContext(ctx, `SELECT result_json,result_hash FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=?`, op.Actor.SiteID, op.DataEpoch, resolution.PreviousID, resolution.ModelStepKey).Scan(&original, &hash), platform.CodeInternal, false, "原paid免费恢复来源不可读")
 	try.RejectIf(hash != resolution.ModelResultHash || platform.HashBytes(original) != hash, platform.CodeStaleResult, false, "免费恢复期间原paid输出变化")
-	_, err = tx.ExecContext(ctx, `INSERT INTO extraction_recovered_results(extraction_id,artifact_json,artifact_hash,model_step_key,model_result_hash,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(extraction_id) DO NOTHING`, resolution.PreviousID, raw, platform.HashBytes(raw), resolution.ModelStepKey, hash, platform.Now())
+	_, err := tx.ExecContext(ctx, `INSERT INTO extraction_recovered_results(extraction_id,artifact_json,artifact_hash,model_step_key,model_result_hash,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(extraction_id) DO NOTHING`, resolution.PreviousID, raw, platform.HashBytes(raw), resolution.ModelStepKey, hash, platform.Now())
 	try.IO(err, platform.CodeInternal, false, "原paid免费恢复结果保存失败")
 	var saved []byte
 	var savedHash string
-	err = tx.QueryRowContext(ctx, `SELECT artifact_json,artifact_hash FROM extraction_recovered_results WHERE extraction_id=?`, resolution.PreviousID).Scan(&saved, &savedHash)
-	try.IO(err, platform.CodeInternal, false, "原paid免费恢复回执不可读")
+	try.IO(tx.QueryRowContext(ctx, `SELECT artifact_json,artifact_hash FROM extraction_recovered_results WHERE extraction_id=?`, resolution.PreviousID).Scan(&saved, &savedHash), platform.CodeInternal, false, "原paid免费恢复回执不可读")
 	try.RejectIf(savedHash != platform.HashBytes(raw) || savedHash != platform.HashBytes(saved), platform.CodeConflict, false, "原paid免费恢复已有不同结果")
 	return nil
 }

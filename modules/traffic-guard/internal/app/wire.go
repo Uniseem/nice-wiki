@@ -47,12 +47,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	spec, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	identityClient := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
-	validateIdentityEvent, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "IdentityChanged")
-	try.Check(err)
+	validateIdentityEvent := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "IdentityChanged"))
 	runtimeReader := lifecycle.CachedRuntime(runtimeAuthority)
 	admission := lifecycle.NewAdmission(ModuleSlug, runtimeReader, view.DataEpoch)
-	budgetKey, err := lifecycle.LoadBudgetKey(config)
-	try.Check(err)
+	budgetKey := try.Value(lifecycle.LoadBudgetKey(config))
 	guardRuntime := trafficguard.GuardRuntime{
 		BudgetKey:   budgetKey,
 		Store:       store,
@@ -65,7 +63,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		Jobs:                  serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key),
 		ValidateIdentityEvent: validateIdentityEvent,
 	}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
+	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self:            ModuleSlug,
 		Anchors:         anchors,
 		Runtime:         runtimeReader,
@@ -93,8 +91,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		ServiceActorCallers: map[string][]string{"getPolicy": {"traffic-guard"}},
 
 		Authorize: apivalidate.NewIdentityAuthorizer(identityClient),
-	}, trafficguard.NewGuardHandlers(guardRuntime))
-	try.Check(err)
+	}, trafficguard.NewGuardHandlers(guardRuntime)))
 	paths := map[string][]string{}
 	for path, item := range spec.Paths.Map() {
 		for method := range item.Operations() {

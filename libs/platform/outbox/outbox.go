@@ -341,9 +341,8 @@ func RunRelayBatch(ctx context.Context, store platform.OutboxStore, client platf
 	scoped, releaseScope := try.Pair(config.AdmitBatch(ctx))
 	defer releaseScope()
 	ctx = scoped
-	work, view, cancel, err := relayWriteContext(ctx, config)
-	try.Check(err)
-	_, err = store.DiscardOtherEpochs(work, view.DataEpoch)
+	work, view, cancel := try.Triple(relayWriteContext(ctx, config))
+	_, err := store.DiscardOtherEpochs(work, view.DataEpoch)
 	cancel()
 	try.Check(err)
 	work, _, cancel, err = relayWriteContext(ctx, config)

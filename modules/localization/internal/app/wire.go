@@ -37,15 +37,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
 	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
 	try.RejectIf(config.TrustAnchorRef == "", platform.CodeDependencyUnavailable, true, "服务身份信任锚不可用")
-	anchors, err := lifecycle.LoadTrustAnchors(config.TrustAnchorRef)
-	try.Check(err)
+	anchors := try.Value(lifecycle.LoadTrustAnchors(config.TrustAnchorRef))
 	try.RejectIf(config.SigningKeyRef == "", platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可用")
-	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
-	try.Check(err)
-	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	try.Check(err)
-	store, err := localizationruntime.OpenStore(config.DataRoot)
-	try.Check(err)
+	key := try.Value(lifecycle.LoadSigningReference(config.SigningKeyRef))
+	runtimeAuthority, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
+	store := try.Value(localizationruntime.OpenStore(config.DataRoot))
 	loadInput := localizationruntime.NewLoadRuntimeInput(ModuleSlug, config.DataRoot, store)
 	startupOperation := platform.OperationContext{
 		RequestID:       platform.NewIdentifier(),
@@ -72,29 +68,23 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			_ = store.Close()
 		}
 	}()
-	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+	validators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult",
 		"LookupInvocationResult",
-	)
-	try.Check(err)
+	))
 	rawGateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
 	gateway := try.Value(modelclient.NewGatewayClient(rawGateway, validators))
 	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	publisher := outbox.NewEventPublisher(jobsClient)
-	err = localizationruntime.ConfigureExecutionAdapters(gateway, publisher)
-	try.Check(err)
-	planValidators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+	try.Check(localizationruntime.ConfigureExecutionAdapters(gateway, publisher))
+	planValidators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"GatewayResolveTaskRouteResult", "GatewayEstimateTokensResult", "GatewayQuoteCostResult", "JobsCreateJobResult",
-	)
-	try.Check(err)
-	err = localizationruntime.ConfigurePlanAdapters(rawGateway, jobsClient, planValidators)
-	try.Check(err)
-	sourceValidators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+	))
+	try.Check(localizationruntime.ConfigurePlanAdapters(rawGateway, jobsClient, planValidators))
+	sourceValidators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"ContentDocumentBody", "ContentReadPublishedRevisionResult", "ContentValidatePublicationsResult", "ContentReadPublicTreeResult",
-	)
-	try.Check(err)
-	err = localizationruntime.ConfigureSourceClient(serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), sourceValidators, key)
-	try.Check(err)
+	))
+	try.Check(localizationruntime.ConfigureSourceClient(serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), sourceValidators, key))
 	spec, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
@@ -104,7 +94,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			handlers[id] = handler
 		}
 	}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
+	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self:            ModuleSlug,
 		Anchors:         anchors,
 		Runtime:         lifecycle.CachedRuntime(runtimeAuthority),
@@ -123,8 +113,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			"putGlossaryTerm":      {"portal"}, "deleteGlossaryTerm": {"portal"}, "listGlossary": {"portal"}, "rollbackAutomaticGlossaryBatch": {"portal"}, "applyApprovedGlossaryProposal": {"memory"},
 			"saveLanguagePreference": {"public-site"}, "suggestLanguage": {"portal"}, "readTranslation": {"public-site", "qa"}, "listTranslationTitles": {"public-site"}, "listTranslationProgress": {"portal"}, "createTranslation": {"portal"}, "cancelTranslation": {"portal"}, "readTranslationUnits": {"portal"}, "editTranslationUnit": {"portal"}, "setUnitProtection": {"portal"}, "putInterfaceString": {"portal"}, "readInterfaceCatalog": {"portal", "public-site"}, "requestInterfaceTranslation": {"portal"},
 		},
-	}, handlers)
-	try.Check(err)
+	}, handlers))
 	paths := map[string][]string{}
 	for path, item := range spec.Paths.Map() {
 		for method := range item.Operations() {

@@ -317,8 +317,7 @@ func ChangePassword(ctx context.Context, op OperationContext, input ChangePasswo
 	verified, err := VerifyPassword(VerifyPasswordInput{Password: input.OldPassword, EncodedHash: passwordHash})
 	try.Check(err)
 	try.RejectIf(!verified.Valid, platform.CodeUnauthenticated, false, "原口令不正确")
-	hashed, err := HashPassword(ctx, op, HashPasswordInput{Password: input.NewPassword})
-	try.Check(err)
+	hashed := try.Value(HashPassword(ctx, op, HashPasswordInput{Password: input.NewPassword}))
 	try.Check(outbox.EnsureSchema(ctx, store.db))
 	store.accountMu.Lock()
 	defer store.accountMu.Unlock()
@@ -347,20 +346,13 @@ func ChangePassword(ctx context.Context, op OperationContext, input ChangePasswo
 		return ChangePasswordResult{}, platform.NewError(platform.CodeConflict, false, "账户版本已变化")
 	}
 	inner := WithIdentityTransaction(ctx, tx)
-	if _, err := RevokeOtherSessions(inner, op, RevokeOtherSessionsInput{AccountID: account.AccountID, KeepSessionID: op.Actor.SessionID}); err != nil {
-		return ChangePasswordResult{}, err
-	}
-	current, err := readSessionSnapshot(ctx, tx, op.Actor.SessionID)
-	try.Check(err)
-	auth, err := sessionAuthContext(ctx, tx, current)
-	try.Check(err)
-	issued, err := IssueSessionTokens(inner, op, IssueSessionTokensInput{Session: current.Session, Auth: auth})
-	try.Check(err)
-	if _, err := PublishIdentityEvent(inner, op, PublishIdentityEventInput{EventID: platform.NewIdentifier(), Event: IdentityChanged{
+	try.Value(RevokeOtherSessions(inner, op, RevokeOtherSessionsInput{AccountID: account.AccountID, KeepSessionID: op.Actor.SessionID}))
+	current := try.Value(readSessionSnapshot(ctx, tx, op.Actor.SessionID))
+	auth := try.Value(sessionAuthContext(ctx, tx, current))
+	issued := try.Value(IssueSessionTokens(inner, op, IssueSessionTokensInput{Session: current.Session, Auth: auth}))
+	try.Value(PublishIdentityEvent(inner, op, PublishIdentityEventInput{EventID: platform.NewIdentifier(), Event: IdentityChanged{
 		AccountID: account.AccountID, SiteID: account.SiteID, PermissionRevision: account.PermissionRevision,
-		CredentialRevision: input.ExpectedCredentialRevision + 1, Reason: "password", OccurredAt: account.UpdatedAt}}); err != nil {
-		return ChangePasswordResult{}, err
-	}
+		CredentialRevision: input.ExpectedCredentialRevision + 1, Reason: "password", OccurredAt: account.UpdatedAt}}))
 	receipt = sensitiveOperationReceipt{AccountID: account.AccountID, SessionID: op.Actor.SessionID, CredentialRevision: input.ExpectedCredentialRevision + 1}
 	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt))
 	try.Check(commitAccountWrite(ctx, op, store, tx))
@@ -495,11 +487,10 @@ func RevokeSessionFamily(ctx context.Context, op OperationContext, input RevokeS
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话撤销失败")
 	count, err := changed.RowsAffected()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "会话撤销计数不可读")
-	_, err = PublishIdentityEvent(ctx, op, PublishIdentityEventInput{EventID: platform.NewIdentifier(),
+	try.Value(PublishIdentityEvent(ctx, op, PublishIdentityEventInput{EventID: platform.NewIdentifier(),
 		Event: IdentityChanged{AccountID: accountID, SiteID: siteID,
 			PermissionRevision: permissionRevision, CredentialRevision: credentialRevision,
-			Reason: "session", OccurredAt: now}})
-	try.Check(err)
+			Reason: "session", OccurredAt: now}}))
 	return RevokeSessionFamilyResult{Count: count}, nil
 }
 
@@ -566,9 +557,7 @@ func RevokeSession(ctx context.Context, op OperationContext, input RevokeSession
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeForbidden, false, "会话不属于当前账户")
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话权威不可读")
 	if familyID.Valid {
-		if _, err := RevokeSessionFamily(WithIdentityTransaction(ctx, tx), op, RevokeSessionFamilyInput{FamilyID: familyID.String, Reason: "logout"}); err != nil {
-			return RevokeSessionResult{}, err
-		}
+		try.Value(RevokeSessionFamily(WithIdentityTransaction(ctx, tx), op, RevokeSessionFamilyInput{FamilyID: familyID.String, Reason: "logout"}))
 	} else {
 		now := platform.Now()
 		changed, err := tx.ExecContext(ctx, `UPDATE sessions SET revoked_at = ?, revision = revision + 1

@@ -60,10 +60,8 @@ func PublishDocument(ctx context.Context, op OperationContext, input PublishDocu
 	if raw, found, err := readPublicationReceipt(work, tx, op, "publish", digest, runtime); err != nil || found {
 		return decodePublishReceipt(raw, found, err)
 	}
-	treeRevision, documents, err := readTreeSnapshot(work, tx, op, runtime)
-	try.Check(err)
-	current, err := publicationDocument(documents, input.DocumentId)
-	try.Check(err)
+	treeRevision, documents := try.Pair(readTreeSnapshot(work, tx, op, runtime))
+	current := try.Value(publicationDocument(documents, input.DocumentId))
 	try.RejectIf(current.Revision != input.ExpectedRevision || int64(current.Revision) >= maxEditFence || treeRevision >= maxEditFence, platform.CodeVersionMismatch, false, "发布修订已变化或水位耗尽")
 	if autoPath && current.PathSegment != nil {
 		path = nil
@@ -71,15 +69,12 @@ func PublishDocument(ctx context.Context, op OperationContext, input PublishDocu
 		unique := uniqueSiblingPath(*path, current.ParentId, current.DocumentId, documents)
 		path = &unique
 	}
-	prepared, err := PreparePublicationMetadata(work, op, PreparePublicationMetadataInput{Metadata: *current, Body: body.Body, ManualPathSegment: path, ManualSEO: input.ManualSEO, GeneratedSEO: generatedSEO})
-	try.Check(err)
+	prepared := try.Value(PreparePublicationMetadata(work, op, PreparePublicationMetadataInput{Metadata: *current, Body: body.Body, ManualPathSegment: path, ManualSEO: input.ManualSEO, GeneratedSEO: generatedSEO}))
 	try.RejectIf(prepared.Metadata.PathSegment == nil, platform.CodeValidation, false, "发布缺少英文路径，请人工填写")
 	bound := bindPublicationTx(withPublicationFacts(work, publicationFacts{accountName: account, schemaVersion: schema, referenceDigest: referenceDigest, referencesPinned: referencesPinned}), tx)
-	committed, err := CommitPublication(bound, op, CommitPublicationInput{Metadata: prepared.Metadata, Draft: DraftRevision{DocumentId: input.DocumentId, RevisionId: input.DraftRevisionId, DraftVersion: input.ExpectedDraftVersion, BodyHash: body.Object.Sha256}, ExpectedRevision: input.ExpectedRevision, Operation: string(gen.Publish)})
-	try.Check(err)
+	committed := try.Value(CommitPublication(bound, op, CommitPublicationInput{Metadata: prepared.Metadata, Draft: DraftRevision{DocumentId: input.DocumentId, RevisionId: input.DraftRevisionId, DraftVersion: input.ExpectedDraftVersion, BodyHash: body.Object.Sha256}, ExpectedRevision: input.ExpectedRevision, Operation: string(gen.Publish)}))
 	result := PublishDocumentResult{Reference: committed.Reference, History: committed.History, Warnings: prepared.Warnings}
-	err = insertPublicationReceipt(work, tx, op, "publish", digest, result)
-	try.Check(err)
+	try.Check(insertPublicationReceipt(work, tx, op, "publish", digest, result))
 	if err = tx.Commit(); err != nil {
 		if raw, found, readErr := readPublicationReceipt(ctx, runtime.Reference.Store.db, op, "publish", digest, runtime); readErr != nil || found {
 			return decodePublishReceipt(raw, found, readErr)
@@ -92,18 +87,14 @@ func PublishDocument(ctx context.Context, op OperationContext, input PublishDocu
 // WithdrawDocument立即取消公开引用并提高失效水位，保留共享草稿和历史。
 func WithdrawDocument(ctx context.Context, op OperationContext, input WithdrawDocumentInput) (_ WithdrawDocumentResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
-	_, err = authorizePublication(ctx, op, runtime, "withdrawDocument", input.DocumentId)
-	try.Check(err)
-	digest, err := draftRequestDigest("publication.withdraw", input)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
+	try.Value(authorizePublication(ctx, op, runtime, "withdrawDocument", input.DocumentId))
+	digest := try.Value(draftRequestDigest("publication.withdraw", input))
 	if raw, found, err := readPublicationReceipt(ctx, runtime.Reference.Store.db, op, "withdraw", digest, runtime); err != nil || found {
 		return decodeWithdrawReceipt(raw, found, err)
 	}
 	try.RejectIf(runtime.WriteWindow == nil, platform.CodeDependencyUnavailable, true, "发布当前写窗口尚未装配")
-	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)
-	try.Check(err)
+	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow))
 	defer cancel()
 	try.RejectIf(view.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "撤回写窗口代次已变化")
 	runtime.Reference.Store.mu.Lock()
@@ -114,8 +105,7 @@ func WithdrawDocument(ctx context.Context, op OperationContext, input WithdrawDo
 	if raw, found, err := readPublicationReceipt(work, tx, op, "withdraw", digest, runtime); err != nil || found {
 		return decodeWithdrawReceipt(raw, found, err)
 	}
-	treeRevision, documents, err := readTreeSnapshot(work, tx, op, runtime)
-	try.Check(err)
+	treeRevision, documents := try.Pair(readTreeSnapshot(work, tx, op, runtime))
 	var current *gen.DocumentMetadata
 	for i := range documents {
 		if documents[i].DocumentId == input.DocumentId {
@@ -133,22 +123,16 @@ func WithdrawDocument(ctx context.Context, op OperationContext, input WithdrawDo
 	metadata.State = gen.DocumentMetadataStateDraft
 	metadata.Revision++
 	metadata.VisibilityRevision++
-	err = casPublicationIdentity(work, tx, op, treeRevision, metadata, current.Revision, string(current.State))
-	try.Check(err)
-	err = archivePublishedReferences(work, tx, op, metadata.DocumentId)
-	try.Check(err)
-	refs, sourceVersion, err := listPublicationReferences(work, tx, op, metadata.DocumentId)
-	try.Check(err)
+	try.Check(casPublicationIdentity(work, tx, op, treeRevision, metadata, current.Revision, string(current.State)))
+	try.Check(archivePublishedReferences(work, tx, op, metadata.DocumentId))
+	refs, sourceVersion := try.Pair(listPublicationReferences(work, tx, op, metadata.DocumentId))
 	bound := bindPublicationTx(work, tx)
 	occurred := platform.Now()
 	withdrawn := publicationWithdrawnPayload{SiteID: op.Actor.SiteID, DocumentID: metadata.DocumentId, Revision: metadata.Revision, VisibilityRevision: metadata.VisibilityRevision, DataEpoch: op.DataEpoch, Reason: "withdrawn", OccurredAt: occurred}
-	err = enqueuePublication(bound, op, metadata.VisibilityRevision, nil, &withdrawn, metadata.DocumentId, sourceVersion, refs)
-	try.Check(err)
-	err = enqueueTreeChanged(bound, tx, op, treeRevision+1, []Identifier{metadata.DocumentId})
-	try.Check(err)
+	try.Check(enqueuePublication(bound, op, metadata.VisibilityRevision, nil, &withdrawn, metadata.DocumentId, sourceVersion, refs))
+	try.Check(enqueueTreeChanged(bound, tx, op, treeRevision+1, []Identifier{metadata.DocumentId}))
 	result := WithdrawDocumentResult{Metadata: metadata, VisibilityRevision: metadata.VisibilityRevision}
-	err = insertPublicationReceipt(work, tx, op, "withdraw", digest, result)
-	try.Check(err)
+	try.Check(insertPublicationReceipt(work, tx, op, "withdraw", digest, result))
 	if err = tx.Commit(); err != nil {
 		if raw, found, readErr := readPublicationReceipt(ctx, runtime.Reference.Store.db, op, "withdraw", digest, runtime); readErr != nil || found {
 			return decodeWithdrawReceipt(raw, found, readErr)

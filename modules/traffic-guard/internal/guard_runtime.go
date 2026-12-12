@@ -208,8 +208,7 @@ func ConsumeIdentityEvent(ctx context.Context, op OperationContext, in ConsumeId
 	t, err := beginGuardTransaction(ctx, op, true)
 	try.Check(err)
 	defer t.close()
-	claimed, err := inbox.ClaimInboxBeforeWrite(ctx, t.tx, in.Event, t.commit)
-	try.Check(err)
+	claimed := try.Value(inbox.ClaimInboxBeforeWrite(ctx, t.tx, in.Event, t.commit))
 	if claimed {
 		_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_identity_revisions(site_id,data_epoch,account_id,permission_revision) VALUES(?,?,?,?)
    ON CONFLICT(site_id,data_epoch,account_id) DO UPDATE SET permission_revision=MAX(guard_identity_revisions.permission_revision,excluded.permission_revision)`, t.site, op.DataEpoch, payload.AccountID, payload.PermissionRevision)

@@ -151,14 +151,12 @@ func (s *Store) prepareDraftOperation(ctx context.Context, op OperationContext, 
 	return record, nil
 }
 
-func draftRequestDigest(action string, input any) (Hash, error) {
-	raw, err := platform.CanonicalJSON(struct {
+func draftRequestDigest(action string, input any) (_ Hash, caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(platform.CanonicalJSON(struct {
 		Action string `json:"action"`
 		Input  any    `json:"input"`
-	}{action, input})
-	if err != nil {
-		return "", err
-	}
+	}{action, input}))
 	return platform.HashBytes(raw), nil
 }
 
@@ -259,8 +257,7 @@ func (t *draftCommitTransaction) validateDraftTransaction(ctx context.Context, i
 	var prepared WriteRevisionFileResult
 	try.RejectIf(decodeStorageJSON(preparedRaw, &prepared) != nil || prepState != "prepared" || !sameStoredDraft(prepared.Draft, input.Draft) || !sameJournalIdentity(prepared.Journal, input.Journal) || record.Plan.DocumentID != input.Draft.DocumentId || record.Plan.RevisionID != input.Draft.RevisionId || record.Plan.BodyHash != input.Draft.BodyHash || !sameIdentifierPointer(record.Plan.ExpectedHead, input.ExpectedHead) || record.Plan.ExpectedDraftVersion != input.ExpectedDraftVersion, platform.CodeIntegrityError, false, "草稿准备或固定材料不一致")
 	var epoch, site string
-	err = t.tx.QueryRowContext(ctx, `SELECT data_epoch,site_id FROM store_identity WHERE singleton=1`).Scan(&epoch, &site)
-	try.Replace(err, contentStorageError)
+	try.Replace(t.tx.QueryRowContext(ctx, `SELECT data_epoch,site_id FROM store_identity WHERE singleton=1`).Scan(&epoch, &site), contentStorageError)
 	try.RejectIf(epoch != op.DataEpoch || site != op.Actor.SiteID, platform.CodeVersionMismatch, false, "草稿持久站点或代次已变化")
 	if record.Action == "create" {
 		return t.validateCreateTransaction(ctx)
@@ -276,12 +273,10 @@ func (t *draftCommitTransaction) validateDraftTransaction(ctx context.Context, i
 	try.RejectIf(fence != record.Plan.Fence.ExpectedDeleteFence, platform.CodeVersionMismatch, false, "保存文档删除fence已变化")
 	try.RejectIf(referenceVersion != record.Plan.ExpectedReferenceVersion, platform.CodeVersionMismatch, false, "文档引用水位已变化")
 	// guard一直持有同doc mutex；纯内存再核只覆盖短SQL内自然到期。
-	err = t.store.runtime.Manager.matchEditLease(t.guard.cell, op, record.Plan.Fence, time.Now().UTC())
-	try.Check(err)
+	try.Check(t.store.runtime.Manager.matchEditLease(t.guard.cell, op, record.Plan.Fence, time.Now().UTC()))
 	var head Identifier
 	var version int
-	err = t.tx.QueryRowContext(ctx, `SELECT revision_id,draft_version FROM draft_heads WHERE site_id=? AND document_id=?`, site, input.Draft.DocumentId).Scan(&head, &version)
-	try.Replace(err, contentStorageError)
+	try.Replace(t.tx.QueryRowContext(ctx, `SELECT revision_id,draft_version FROM draft_heads WHERE site_id=? AND document_id=?`, site, input.Draft.DocumentId).Scan(&head, &version), contentStorageError)
 	try.RejectIf(input.ExpectedHead == nil || head != *input.ExpectedHead || version != input.ExpectedDraftVersion, platform.CodeVersionMismatch, false, "共享草稿head或版本已变化")
 	return nil
 }

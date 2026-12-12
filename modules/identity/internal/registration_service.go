@@ -113,11 +113,9 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 	defer try.Return(&caught)
 	ctx, op, err := anonymousIdentityOperation(ctx, op)
 	try.Check(err)
-	normalized, err := NormalizeAccountName(NormalizeAccountNameInput{AccountName: input.AccountName})
-	try.Check(err)
+	normalized := try.Value(NormalizeAccountName(NormalizeAccountNameInput{AccountName: input.AccountName}))
 	try.RejectIf(subtle.ConstantTimeCompare([]byte(input.Password), []byte(input.PasswordConfirmation)) != 1, platform.CodeValidation, false, "两次口令不一致")
-	attempt, err := beginIdentityLogin(ctx, op, normalized.Normalized, "bootstrap", "", "")
-	try.Check(err)
+	attempt := try.Value(beginIdentityLogin(ctx, op, normalized.Normalized, "bootstrap", "", ""))
 	outcomeSent := false
 	defer func() {
 		if !outcomeSent {
@@ -127,24 +125,19 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 	store, ok := identityStoreFromContext(ctx)
 	runtime := registrationRuntimeFromContext(ctx)
 	try.RejectIf(!ok || runtime == nil, platform.CodeDependencyUnavailable, true, "注册依赖尚未装配")
-	digest, keyID, err := privateIdentityDigest(ctx, op, "registerFirstSuperadmin", input)
-	try.Check(err)
-	initialized, err := runtime.ReadInitializationStatus(ctx, op)
-	try.Check(err)
+	digest, keyID := try.Pair(privateIdentityDigest(ctx, op, "registerFirstSuperadmin", input))
+	initialized := try.Value(runtime.ReadInitializationStatus(ctx, op))
 	try.RejectIf(initialized.Initialized || initialized.SiteID != nil, platform.CodeConflict, false, "站点已有初始化身份，不能重新注册")
-	hashed, err := HashPassword(ctx, op, HashPasswordInput{Password: input.Password})
-	try.Check(err)
+	hashed := try.Value(HashPassword(ctx, op, HashPasswordInput{Password: input.Password}))
 	try.Check(outbox.EnsureSchema(ctx, store.db))
 	store.accountMu.Lock()
 	defer store.accountMu.Unlock()
-	claim, err := reserveBootstrap(ctx, op, store, digest, keyID)
-	try.Check(err)
+	claim := try.Value(reserveBootstrap(ctx, op, store, digest, keyID))
 	tx, err := store.db.BeginTx(ctx, nil)
 	try.Replace(err, identityDBError)
 	defer tx.Rollback()
 	var receipt sensitiveOperationReceipt
-	found, err := readIdentityReceipt(ctx, op, tx, digest, keyID, &receipt)
-	try.Check(err)
+	found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &receipt))
 	if found {
 		tx.Rollback()
 		try.Check(markBootstrapCommitted(ctx, store, claim))
@@ -160,17 +153,13 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 		Permissions: selectedPermissionNames(nil), Status: AccountStatusActive, Revision: 1, PermissionRevision: 1,
 		CreatedAt: claim.ClaimedAt, UpdatedAt: platform.Now()}
 	try.Check(insertAccount(ctx, tx, account, hashed.EncodedHash))
-	session, auth, err := insertSession(ctx, tx, account, 1, "")
-	try.Check(err)
+	session, auth := try.Pair(insertSession(ctx, tx, account, 1, ""))
 	inner := WithIdentityTransaction(ctx, tx)
-	issued, err := IssueSessionTokens(inner, op, IssueSessionTokensInput{Session: session, Auth: auth})
-	try.Check(err)
+	issued := try.Value(IssueSessionTokens(inner, op, IssueSessionTokensInput{Session: session, Auth: auth}))
 	eventOp := op
 	eventOp.Actor = platform.AuthContext{Kind: "service", SubjectID: account.AccountID, SiteID: account.SiteID}
-	if _, err := PublishIdentityEvent(inner, eventOp, PublishIdentityEventInput{EventID: platform.NewIdentifier(), Event: IdentityChanged{
-		AccountID: account.AccountID, SiteID: account.SiteID, PermissionRevision: 1, CredentialRevision: 1, Reason: "permissions", OccurredAt: account.UpdatedAt}}); err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Value(PublishIdentityEvent(inner, eventOp, PublishIdentityEventInput{EventID: platform.NewIdentifier(), Event: IdentityChanged{
+		AccountID: account.AccountID, SiteID: account.SiteID, PermissionRevision: 1, CredentialRevision: 1, Reason: "permissions", OccurredAt: account.UpdatedAt}}))
 	receipt = sensitiveOperationReceipt{AccountID: account.AccountID, SessionID: session.SessionID, CredentialRevision: 1}
 	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt))
 	outcomeSent = true
@@ -235,8 +224,7 @@ func readBootstrapClaim(ctx context.Context, control *sql.DB) (bootstrapClaim, b
 
 func reserveBootstrap(ctx context.Context, op OperationContext, store *Store, digest, keyID string) (_ bootstrapClaim, caught error) {
 	defer try.Return(&caught)
-	claim, found, err := readBootstrapClaim(ctx, store.control)
-	try.Check(err)
+	claim, found := try.Pair(readBootstrapClaim(ctx, store.control))
 	if found {
 		try.RejectIf(claim.OperationID != op.OperationID || claim.CallerService != op.CallerService || claim.RequestDigest != digest ||
 			claim.DigestKeyID != keyID || claim.DataEpoch != op.DataEpoch || claim.ActorID != op.Actor.SubjectID || claim.ActorSiteID != op.Actor.SiteID, platform.CodeConflict, false, "首次注册已由另一不可逆决定保留")
@@ -244,7 +232,7 @@ func reserveBootstrap(ctx context.Context, op OperationContext, store *Store, di
 	}
 	claim = bootstrapClaim{OperationID: op.OperationID, CallerService: op.CallerService, ActorID: op.Actor.SubjectID, ActorSiteID: op.Actor.SiteID,
 		RequestDigest: digest, DigestKeyID: keyID, DataEpoch: op.DataEpoch, AccountID: platform.NewIdentifier(), SiteID: platform.NewIdentifier(), ClaimedAt: platform.Now(), State: "reserved"}
-	_, err = store.control.ExecContext(ctx, `INSERT INTO bootstrap_claim(singleton,schema_version,operation_id,caller_service,actor_id,actor_site_id,
+	_, err := store.control.ExecContext(ctx, `INSERT INTO bootstrap_claim(singleton,schema_version,operation_id,caller_service,actor_id,actor_site_id,
         request_digest,digest_key_id,data_epoch,account_id,site_id,claimed_at,state) VALUES(1,1,?,?,?,?,?,?,?,?,?,?,?)`,
 		claim.OperationID, claim.CallerService, claim.ActorID, claim.ActorSiteID, claim.RequestDigest, claim.DigestKeyID, claim.DataEpoch,
 		claim.AccountID, claim.SiteID, claim.ClaimedAt, claim.State)

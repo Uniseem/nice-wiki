@@ -29,10 +29,7 @@ func StartTurn(ctx context.Context, op OperationContext, input StartTurnInput) (
 	// 业务幂等只看访客提交的内容：准入是入口每次按原根交来的短期凭据（续租还会改到期时间），不算业务输入。
 	request := input
 	request.Admission = gen.AdmissionPermit{}
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return result, err
-	}
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	replay, err := qaruntime.ReplayReceipt(tx, op, "qa.StartTurn", input.IdempotencyKey, request, &result)
 	tx.Close()
 	if err != nil || replay {
@@ -163,10 +160,8 @@ func ResolveTurnContext(ctx context.Context, op OperationContext, input ResolveT
 	tx, err := qaruntime.BeginWrite(ctx, op)
 	try.Check(err)
 	defer tx.Close()
-	current, err := qaruntime.ReadTurn(tx, op, input.TurnID, false)
-	try.Check(err)
-	activePolicy, err := qaruntime.ReadPolicy(tx)
-	try.Check(err)
+	current := try.Value(qaruntime.ReadTurn(tx, op, input.TurnID, false))
+	activePolicy := try.Value(qaruntime.ReadPolicy(tx))
 	try.RejectIf(activePolicy.Version != policy.Version, platform.CodeStaleResult, false, "问答上下文读取期间策略已变化")
 	try.Check(qaruntime.CheckTurnLease(current, input.LeaseID))
 	try.RejectIf(current.MemoryHash != "" && (current.MemoryHash != memory.VersionHash || current.Turn.ContextHash != hash), platform.CodeStaleResult, false, "该轮已经固定了其他上下文版本")

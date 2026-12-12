@@ -30,12 +30,10 @@ type TaskSecret struct {
 func SealTaskSecret(raw []byte, keyRef string, binding TaskSecretBinding) (_ TaskSecret, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(len(raw) > maxTaskSecretBytes, platform.CodeBudgetExceeded, false, "任务秘密超过64KiB")
-	aad, err := taskSecretAAD(binding)
-	try.Check(err)
-	aead, err := taskSecretCipher(keyRef)
-	try.Check(err)
+	aad := try.Value(taskSecretAAD(binding))
+	aead := try.Value(taskSecretCipher(keyRef))
 	nonce := make([]byte, aead.NonceSize())
-	_, err = io.ReadFull(rand.Reader, nonce)
+	_, err := io.ReadFull(rand.Reader, nonce)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "任务秘密随机源不可用")
 	return TaskSecret{Nonce: nonce, Ciphertext: aead.Seal(nil, nonce, raw, aad)}, nil
 }

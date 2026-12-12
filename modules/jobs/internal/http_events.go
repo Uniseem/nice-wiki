@@ -224,12 +224,11 @@ func (stream *eventSubscription) Close() error {
 
 func (stream *eventSubscription) nextDelivery(ctx context.Context) (_ platform.EventEnvelope, _ int64, _ bool, caught error) {
 	defer try.Return(&caught)
-	work, err := beginLeaseOperation(ctx, stream.op, stream.op.DataEpoch)
-	try.Check(err)
+	work := try.Value(beginLeaseOperation(ctx, stream.op, stream.op.DataEpoch))
 	defer work.close()
 	var id, eventID, retryAt string
 	var revision int64
-	err = work.tx.QueryRowContext(ctx, `SELECT d.delivery_id,d.event_id,d.revision,d.retry_at FROM deliveries d JOIN events e ON e.event_id=d.event_id
+	err := work.tx.QueryRowContext(ctx, `SELECT d.delivery_id,d.event_id,d.revision,d.retry_at FROM deliveries d JOIN events e ON e.event_id=d.event_id
 		WHERE d.consumer_id=? AND d.state='queued' AND e.data_epoch=? AND julianday(d.retry_at)<=julianday(?)
 		AND NOT EXISTS(SELECT 1 FROM deliveries prior JOIN events previous ON previous.event_id=prior.event_id
 			WHERE prior.consumer_id=d.consumer_id AND previous.data_epoch=e.data_epoch AND previous.producer=e.producer
@@ -244,8 +243,7 @@ func (stream *eventSubscription) nextDelivery(ctx context.Context) (_ platform.E
 	if visibleAt.After(work.now) {
 		return platform.EventEnvelope{}, 0, false, nil
 	}
-	record, err := work.readEventRecord(ctx, eventID)
-	try.Check(err)
+	record := try.Value(work.readEventRecord(ctx, eventID))
 	try.RejectIf(!consumerHasEvent(stream.consumer, record.envelope.EventType, record.envelope.EventVersion), platform.CodeForbidden, false, "持久投递不在消费者登记范围")
 	updated, err := work.tx.ExecContext(ctx, `UPDATE deliveries SET state='delivering',lease_expires_at=?,revision=revision+1
 		WHERE delivery_id=? AND consumer_id=? AND state='queued' AND revision=?`, work.now.Add(30*time.Second).Format(time.RFC3339Nano), id, stream.consumer, revision)

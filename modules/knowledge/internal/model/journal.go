@@ -52,19 +52,16 @@ func beginModelWrite(ctx context.Context, op OperationContext, runtime ModelRunt
 func BeginModelStep(ctx context.Context, op OperationContext, runtime ModelRuntime, key, semantic string, request platform.CreateInvocationInput) (_ string, _ InvokeModelResult, _ bool, caught error) {
 	defer try.Return(&caught)
 	request.AdmissionPermit = nil
-	legacyRaw, err := platform.CanonicalJSON(struct {
+	legacyRaw := try.Value(platform.CanonicalJSON(struct {
 		Request         platform.CreateInvocationInput
 		Root, CostClass string
-	}{request, op.RootOperationID, op.CostClass})
-	try.Check(err)
+	}{request, op.RootOperationID, op.CostClass}))
 	request.IDempotencyKey = "" // 实际RPC字段由公共网关适配改为持久原key，内部临时hash不属于请求语义。
-	raw, err := platform.CanonicalJSON(struct {
+	raw := try.Value(platform.CanonicalJSON(struct {
 		Request         platform.CreateInvocationInput
 		Root, CostClass string
-	}{request, op.RootOperationID, op.CostClass})
-	try.Check(err)
-	work, tx, cancel, err := beginModelWrite(ctx, op, runtime)
-	try.Check(err)
+	}{request, op.RootOperationID, op.CostClass}))
+	work, tx, cancel := try.Triple(beginModelWrite(ctx, op, runtime))
 	defer cancel()
 	defer tx.Rollback()
 	owner := runtime.OwnerID
@@ -72,7 +69,7 @@ func BeginModelStep(ctx context.Context, op OperationContext, runtime ModelRunti
 		owner = op.RootOperationID
 	}
 	var resolved string
-	err = tx.QueryRowContext(work, `SELECT step_key FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND semantic_key=?`, op.Actor.SiteID, op.DataEpoch, owner, semantic).Scan(&resolved)
+	err := tx.QueryRowContext(work, `SELECT step_key FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND semantic_key=?`, op.Actor.SiteID, op.DataEpoch, owner, semantic).Scan(&resolved)
 	if err == sql.ErrNoRows {
 		err = tx.QueryRowContext(work, `SELECT step_key FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND semantic_key='' AND operation_id=? AND input_hash IN (?,?)`, op.Actor.SiteID, op.DataEpoch, owner, op.OperationID, platform.HashBytes(raw), platform.HashBytes(legacyRaw)).Scan(&resolved)
 		if err == nil {
@@ -98,10 +95,9 @@ func BeginModelStep(ctx context.Context, op OperationContext, runtime ModelRunti
 		durable := request
 		durable.IDempotencyKey = resolved
 		durable.AdmissionPermit = nil
-		requestRaw, err := platform.CanonicalJSON(durable)
-		try.Check(err)
+		requestRaw := try.Value(platform.CanonicalJSON(durable))
 		try.RejectIf(len(requestRaw) > 16<<20, platform.CodeBudgetExceeded, false, "原背景模型完整请求超过16MiB读取预算")
-		_, err = tx.ExecContext(work, `UPDATE model_steps SET request_json=?,request_hash=? WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=? AND dispatch_started=0 AND request_json IS NULL`, requestRaw, platform.HashBytes(requestRaw), op.Actor.SiteID, op.DataEpoch, owner, resolved, op.OperationID)
+		_, err := tx.ExecContext(work, `UPDATE model_steps SET request_json=?,request_hash=? WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=? AND dispatch_started=0 AND request_json IS NULL`, requestRaw, platform.HashBytes(requestRaw), op.Actor.SiteID, op.DataEpoch, owner, resolved, op.OperationID)
 		try.IO(err, platform.CodeInternal, false, "原背景模型请求冻结失败")
 	}
 	var original InvokeModelResult
@@ -113,8 +109,7 @@ func BeginModelStep(ctx context.Context, op OperationContext, runtime ModelRunti
 			original = observed
 		}
 	}
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "模型步骤意图提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "模型步骤意图提交失败")
 	return resolved, original, len(result) > 0 && (state == "failed" || state == "cancelled" || (state == "completed" && HasCompleteResult(original))), nil
 }
 
@@ -126,8 +121,7 @@ func SaveModelProgress(ctx context.Context, op OperationContext, runtime ModelRu
 	}
 	invocation := event.Invocation
 	try.RejectIf(invocation.RootOperationID != op.RootOperationID || invocation.CostClass != op.CostClass, platform.CodeIntegrityError, false, "模型调用原根或费用类别不一致")
-	work, tx, cancel, err := beginModelWrite(ctx, op, runtime)
-	try.Check(err)
+	work, tx, cancel := try.Triple(beginModelWrite(ctx, op, runtime))
 	defer cancel()
 	defer tx.Rollback()
 	owner := runtime.OwnerID
@@ -135,13 +129,11 @@ func SaveModelProgress(ctx context.Context, op OperationContext, runtime ModelRu
 		owner = op.RootOperationID
 	}
 	var stored sql.NullString
-	err = tx.QueryRowContext(work, `SELECT invocation_id FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, owner, key, op.OperationID).Scan(&stored)
-	try.IO(err, platform.CodeInternal, false, "模型引用原意图不存在")
+	try.IO(tx.QueryRowContext(work, `SELECT invocation_id FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, owner, key, op.OperationID).Scan(&stored), platform.CodeInternal, false, "模型引用原意图不存在")
 	try.RejectIf(stored.Valid && stored.String != "" && stored.String != invocation.InvocationID, platform.CodeIntegrityError, false, "模型步骤出现不同调用引用")
-	_, err = tx.ExecContext(work, `UPDATE model_steps SET invocation_id=?,state=CASE WHEN result_json IS NULL THEN 'running' ELSE state END WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=?`, invocation.InvocationID, op.Actor.SiteID, op.DataEpoch, owner, key, op.OperationID)
+	_, err := tx.ExecContext(work, `UPDATE model_steps SET invocation_id=?,state=CASE WHEN result_json IS NULL THEN 'running' ELSE state END WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=?`, invocation.InvocationID, op.Actor.SiteID, op.DataEpoch, owner, key, op.OperationID)
 	try.IO(err, platform.CodeInternal, false, "模型调用引用保存失败")
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "模型调用引用提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "模型调用引用提交失败")
 	return nil
 }
 
@@ -152,12 +144,10 @@ func CompleteModelStep(ctx context.Context, op OperationContext, runtime ModelRu
 	if outcome.Events == nil {
 		outcome.Events = []platform.StreamEvent{}
 	}
-	raw, err := platform.CanonicalJSON(outcome)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(outcome))
 	observation := raw
 	try.RejectIf(len(raw) > 16<<20, platform.CodeBudgetExceeded, false, "模型原结果超出私有读取预算")
-	work, tx, cancel, err := beginModelWrite(ctx, op, runtime)
-	try.Check(err)
+	work, tx, cancel := try.Triple(beginModelWrite(ctx, op, runtime))
 	defer cancel()
 	defer tx.Rollback()
 	owner := runtime.OwnerID
@@ -167,8 +157,7 @@ func CompleteModelStep(ctx context.Context, op OperationContext, runtime ModelRu
 	var invocation sql.NullString
 	var storedHash string
 	var storedResult []byte
-	err = tx.QueryRowContext(work, `SELECT invocation_id,result_hash,result_json FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, owner, key, op.OperationID).Scan(&invocation, &storedHash, &storedResult)
-	try.IO(err, platform.CodeInternal, false, "模型结果原意图不存在")
+	try.IO(tx.QueryRowContext(work, `SELECT invocation_id,result_hash,result_json FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, owner, key, op.OperationID).Scan(&invocation, &storedHash, &storedResult), platform.CodeInternal, false, "模型结果原意图不存在")
 	try.RejectIf(invocation.Valid && invocation.String != "" && invocation.String != outcome.InvocationID, platform.CodeIntegrityError, false, "模型步骤调用引用冲突")
 	if storedHash != "" && storedHash != platform.HashBytes(raw) {
 		var prior InvokeModelResult
@@ -199,10 +188,9 @@ func CompleteModelStep(ctx context.Context, op OperationContext, runtime ModelRu
 		}
 	}
 	projected := ModelObservationState(outcome)
-	_, err = tx.ExecContext(work, `UPDATE model_steps SET invocation_id=?,state=?,result_json=?,result_hash=?,observation_json=?,observation_hash=?,not_accepted_json=NULL,not_accepted_hash='' WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=?`, outcome.InvocationID, projected, raw, platform.HashBytes(raw), observation, platform.HashBytes(observation), op.Actor.SiteID, op.DataEpoch, owner, key, op.OperationID)
+	_, err := tx.ExecContext(work, `UPDATE model_steps SET invocation_id=?,state=?,result_json=?,result_hash=?,observation_json=?,observation_hash=?,not_accepted_json=NULL,not_accepted_hash='' WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=?`, outcome.InvocationID, projected, raw, platform.HashBytes(raw), observation, platform.HashBytes(observation), op.Actor.SiteID, op.DataEpoch, owner, key, op.OperationID)
 	try.IO(err, platform.CodeInternal, false, "模型原结果保存失败")
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "模型原结果提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "模型原结果提交失败")
 	return nil
 }
 
@@ -221,8 +209,7 @@ func MarkModelDispatch(ctx context.Context, op OperationContext, runtime ModelRu
 	count, err := changed.RowsAffected()
 	try.IO(err, platform.CodeInternal, false, "原模型派发事实不可读")
 	try.RejectIf(count != 1, platform.CodeStaleResult, false, "原模型派发意图已失效")
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "原模型派发事实提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "原模型派发事实提交失败")
 	return nil
 }
 
@@ -342,16 +329,13 @@ func RecordModelNonAcceptance(ctx context.Context, op OperationContext, runtime 
 	metadata.Deadline = deadline.UTC().Format(time.RFC3339Nano)
 	metadata.Actor.ExpiresAt = metadata.Deadline
 	proof := ModelNonAcceptance{1, platform.CodeInvocationNotAccepted, runtime.OwnerID, key, inputHash, op.OperationID, op.RootOperationID, op.Actor.SiteID, op.DataEpoch, platform.Now()}
-	raw, err := platform.CanonicalJSON(proof)
-	try.Check(err)
-	work, tx, closeWrite, err := beginModelWrite(platform.WithPortalProof(control, ""), metadata, runtime)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(proof))
+	work, tx, closeWrite := try.Triple(beginModelWrite(platform.WithPortalProof(control, ""), metadata, runtime))
 	defer closeWrite()
 	defer tx.Rollback()
-	_, err = tx.ExecContext(work, `UPDATE model_steps SET state='not_accepted',not_accepted_json=?,not_accepted_hash=? WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=? AND input_hash=? AND (invocation_id IS NULL OR invocation_id='') AND result_json IS NULL`, raw, platform.HashBytes(raw), op.Actor.SiteID, op.DataEpoch, runtime.OwnerID, key, op.OperationID, inputHash)
+	_, err := tx.ExecContext(work, `UPDATE model_steps SET state='not_accepted',not_accepted_json=?,not_accepted_hash=? WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=? AND input_hash=? AND (invocation_id IS NULL OR invocation_id='') AND result_json IS NULL`, raw, platform.HashBytes(raw), op.Actor.SiteID, op.DataEpoch, runtime.OwnerID, key, op.OperationID, inputHash)
 	try.IO(err, platform.CodeInternal, false, "原键未接受专用观察保存失败")
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "原键未接受专用观察提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "原键未接受专用观察提交失败")
 	return nil
 }
 
@@ -482,10 +466,8 @@ func RootFeesFinal(ctx context.Context, op OperationContext, rootID string) (_ b
 	service.RootOperationID = rootID
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
 	until := time.Now().UTC().Format(time.RFC3339Nano)
-	raw, err := runtime.Raw.QueryUsage(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), url.Values{"rootOperationId": {rootID}, "from": {"1970-01-01T00:00:00Z"}, "until": {until}})
-	try.Check(err)
-	err = runtime.ValidateUsage(raw)
-	try.Check(err)
+	raw := try.Value(runtime.Raw.QueryUsage(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), url.Values{"rootOperationId": {rootID}, "from": {"1970-01-01T00:00:00Z"}, "until": {until}}))
+	try.Check(runtime.ValidateUsage(raw))
 	type money struct {
 		Currency string `json:"currency"`
 		Micros   int64  `json:"micros"`

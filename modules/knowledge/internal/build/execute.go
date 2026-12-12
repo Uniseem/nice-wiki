@@ -303,8 +303,7 @@ func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJ
 			}
 			try.RejectIf(approved == nil && origin.Supported, platform.CodeConflict, false, "资源不在全量重建原明批计划内")
 		}
-		accepted, err := extract.CreateExtraction(ctx, op, extract.CreateExtractionInput{ApprovedPlan: approved, BuildID: payload.BuildID, LeaseID: leaseID, Asset: asset, Source: origin, ExtractorVersion: version, IDempotencyKey: "source." + platform.HashBytes([]byte(origin.Block.BlockId+asset.SHA256))})
-		try.Check(err)
+		accepted := try.Value(extract.CreateExtraction(ctx, op, extract.CreateExtractionInput{ApprovedPlan: approved, BuildID: payload.BuildID, LeaseID: leaseID, Asset: asset, Source: origin, ExtractorVersion: version, IDempotencyKey: "source." + platform.HashBytes([]byte(origin.Block.BlockId+asset.SHA256))}))
 		// 此等待不领取孩子，也不建立本地续租；专用extract平台worker负责独立执行。
 		var artifact extract.ExtractionArtifact
 		for {
@@ -376,10 +375,8 @@ func retireUnpublishedBuild(ctx context.Context, op OperationContext, buildID, l
 	_, err = tx.ExecContext(work, `UPDATE builds SET state='superseded',generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), buildID)
 	try.IO(err, platform.CodeInternal, false, "过期构建写入失败")
 	record.Build.State = gen.IndexBuildState("superseded")
-	result, err := indexer.CommitExecutionResult(work, tx, op, "knowledge.build", buildID, leaseID, record.Build)
-	try.Check(err)
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "过期构建提交失败")
+	result := try.Value(indexer.CommitExecutionResult(work, tx, op, "knowledge.build", buildID, leaseID, record.Build))
+	try.IO(tx.Commit(), platform.CodeInternal, false, "过期构建提交失败")
 	return result, nil
 }
 
@@ -475,20 +472,16 @@ func ReuseEmbeddingBatch(ctx context.Context, op OperationContext, buildID, leas
 // CheckEmbeddingPlan 只在没有原模型阶段时核冻结声明，已经派发的原语义仍只找回原key。
 func CheckEmbeddingPlan(ctx context.Context, op OperationContext, buildID string, ids []string, space gen.EmbeddingSpace, plan EmbeddingPlan) (caught error) {
 	defer try.Return(&caught)
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	binding := strings.Join(ids, "\x00")
 	semantic := "embedding." + platform.HashBytes([]byte(binding))
 	var existing int
-	err = runtime.DB.QueryRowContext(ctx, `SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND semantic_key=? AND dispatch_started=1`, op.Actor.SiteID, op.DataEpoch, buildID, semantic).Scan(&existing)
-	try.IO(err, platform.CodeInternal, false, "原嵌入语义阶段不可读")
+	try.IO(runtime.DB.QueryRowContext(ctx, `SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND semantic_key=? AND dispatch_started=1`, op.Actor.SiteID, op.DataEpoch, buildID, semantic).Scan(&existing), platform.CodeInternal, false, "原嵌入语义阶段不可读")
 	if existing > 0 {
 		return nil
 	}
-	catalog, err := indexer.ReadModelCatalog(ctx, op, runtime)
-	try.Check(err)
-	profile, model, err := indexer.EmbeddingProfile(catalog, plan.Profile.ProfileID, op.CostClass, space)
-	try.Check(err)
+	catalog := try.Value(indexer.ReadModelCatalog(ctx, op, runtime))
+	profile, model := try.Pair(indexer.EmbeddingProfile(catalog, plan.Profile.ProfileID, op.CostClass, space))
 	oldRaw, _ := platform.CanonicalJSON([]any{plan.Profile, plan.Model})
 	currentRaw, _ := platform.CanonicalJSON([]any{profile, model})
 	try.RejectIf(string(oldRaw) != string(currentRaw), platform.CodeConflict, false, "原嵌入批准模型计划已变化，保留原分组不另开付费")

@@ -22,10 +22,8 @@ func ReadQueueSiteID(ctx context.Context, client *gen.SiteConfigClient, epoch st
 	deadline, _ := work.Deadline()
 	id := platform.NewIdentifier()
 	op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, DataEpoch: epoch, Deadline: deadline.UTC().Format(time.RFC3339Nano), Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug}}
-	raw, err := client.ReadSiteConfig(platform.WithOperationContext(work, op))
-	try.Check(err)
-	err = validate(raw)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "当前站点配置响应不符合合同")
+	raw := try.Value(client.ReadSiteConfig(platform.WithOperationContext(work, op)))
+	try.RejectIf(validate(raw) != nil, platform.CodeIntegrityError, false, "当前站点配置响应不符合合同")
 	var result struct {
 		Config struct {
 			SiteID string `json:"siteId"`

@@ -695,11 +695,9 @@ func quarantineInvalidJournalMarker(ctx context.Context, store RevisionRecoveryS
 	return nil
 }
 
-func syncDirectory(path string) error {
-	directory, err := os.Open(path)
-	if err != nil {
-		return err
-	}
+func syncDirectory(path string) (caught error) {
+	defer try.Return(&caught)
+	directory := try.Value(os.Open(path))
 	if err := directory.Sync(); err != nil {
 		_ = directory.Close()
 		return err
@@ -742,26 +740,19 @@ var revisionWriteGate = make(chan struct{}, 1)
 // WriteRevisionFile只准备不可变正文，业务head/ledger/refs/outbox仍由提交事务负责。
 func WriteRevisionFile(ctx context.Context, op OperationContext, input WriteRevisionFileInput) (_ WriteRevisionFileResult, caught error) {
 	defer try.Return(&caught)
-	canonical, err := CanonicalizeBody(CanonicalizeBodyInput{Body: input.Body})
-	try.Check(err)
-	store, err := revisionFileStoreFromContext(ctx)
-	try.Check(err)
-	root, path, err := revisionFileLocation(store, op, input.DocumentID, input.RevisionID)
-	try.Check(err)
-	digest, err := revisionPreparationDigest(op, input, canonical.ContentHash)
-	try.Check(err)
+	canonical := try.Value(CanonicalizeBody(CanonicalizeBodyInput{Body: input.Body}))
+	store := try.Value(revisionFileStoreFromContext(ctx))
+	root, path := try.Pair(revisionFileLocation(store, op, input.DocumentID, input.RevisionID))
+	digest := try.Value(revisionPreparationDigest(op, input, canonical.ContentHash))
 	select {
 	case revisionWriteGate <- struct{}{}:
 	case <-ctx.Done():
 		return WriteRevisionFileResult{}, checkContextOnly(ctx)
 	}
 	defer func() { <-revisionWriteGate }()
-	record, found, err := store.FindRevisionPreparation(ctx, op, digest)
-	try.Check(err)
+	record, found := try.Pair(store.FindRevisionPreparation(ctx, op, digest))
 	if !found {
-		if _, err := ValidateBlockTree(ctx, op, ValidateBlockTreeInput{Body: input.Body, DocumentID: input.DocumentID}); err != nil {
-			return WriteRevisionFileResult{}, err
-		}
+		try.Value(ValidateBlockTree(ctx, op, ValidateBlockTreeInput{Body: input.Body, DocumentID: input.DocumentID}))
 		limit := store.RevisionMaxDocumentBytes()
 		try.RejectIf(limit < 1024 || limit > maxBodyBytes, platform.CodeDependencyUnavailable, true, "正文站点大小配置不可用")
 		try.RejectIf(int64(len(canonical.UTF8)) > limit, platform.CodeValidation, false, "正文超过当前站点大小上限")
@@ -796,25 +787,22 @@ func WriteRevisionFile(ctx context.Context, op OperationContext, input WriteRevi
 	if err := persistPreparedRevision(ctx, op, store, root, path, record.Result, []byte(canonical.UTF8)); err != nil {
 		return WriteRevisionFileResult{}, quarantineRevisionMaterial(ctx, op, store, input, err)
 	}
-	work, cancel, err := newRevisionWriteWindow(ctx, op, store)
-	try.Check(err)
-	err = store.MarkRevisionPrepared(work, op, record.Result.Journal.CommitID)
+	work, cancel := try.Pair(newRevisionWriteWindow(ctx, op, store))
+	err := store.MarkRevisionPrepared(work, op, record.Result.Journal.CommitID)
 	cancel()
 	try.Check(err)
 	return record.Result, nil
 }
 
-func revisionPreparationDigest(op OperationContext, input WriteRevisionFileInput, bodyHash Hash) (Hash, error) {
-	raw, err := platform.CanonicalJSON(struct {
+func revisionPreparationDigest(op OperationContext, input WriteRevisionFileInput, bodyHash Hash) (_ Hash, caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(platform.CanonicalJSON(struct {
 		Caller, Actor, Site, Epoch, Action string
 		DocumentID, RevisionID             Identifier
 		ExpectedHead                       *Identifier
 		ExpectedDraftVersion               gen.Revision
 		BodyHash                           Hash
-	}{op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, "content.WriteRevisionFile.v1", input.DocumentID, input.RevisionID, input.ExpectedHead, input.ExpectedDraftVersion, bodyHash})
-	if err != nil {
-		return "", err
-	}
+	}{op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, "content.WriteRevisionFile.v1", input.DocumentID, input.RevisionID, input.ExpectedHead, input.ExpectedDraftVersion, bodyHash}))
 	return platform.HashBytes(raw), nil
 }
 
@@ -875,8 +863,7 @@ func persistPreparedRevision(ctx context.Context, op OperationContext, store Rev
 	try.RejectIf(file.Sync() != nil, platform.CodeDependencyUnavailable, true, "正文临时文件不可持久化")
 	try.RejectIf(file.Close() != nil, platform.CodeDependencyUnavailable, true, "正文临时文件不可关闭")
 	// 文件IO之后再取当前窗口，旧epoch或关闭屏障不执行rename。
-	final, release, err := newRevisionWriteWindow(ctx, op, store)
-	try.Check(err)
+	final, release := try.Pair(newRevisionWriteWindow(ctx, op, store))
 	defer release()
 	try.Check(checkContextOnly(final))
 	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", true))

@@ -36,13 +36,12 @@ func BuildOperationContext(r *http.Request, anchors platform.TrustAnchors, self 
 	bodyHash, err := hashRequestBody(r)
 	try.Check(err)
 	token := strings.TrimPrefix(r.Header.Get(platform.HeaderAuthorization), platform.AssertionScheme)
-	claims, err := serviceauth.VerifyAssertion(anchors, token, platform.AssertionExpectation{
+	claims := try.Value(serviceauth.VerifyAssertion(anchors, token, platform.AssertionExpectation{
 		Audience: self,
 		Method:   r.Method,
 		Path:     r.URL.Path,
 		BodyHash: bodyHash,
-	})
-	try.Check(err)
+	}))
 	op := platform.OperationContext{
 		RequestID:     requestID(r),
 		OperationID:   operationID(r),

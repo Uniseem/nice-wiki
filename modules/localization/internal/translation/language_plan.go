@@ -121,12 +121,11 @@ func EstimateLanguagePlan(ctx context.Context, op OperationContext, input Estima
 	defer try.Return(&caught)
 	try.Check(language.RequireAdministrator(op))
 	try.RejectIf(op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "语言估价只接受后台费用类别")
-	normalized, err := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.Language})
-	try.Check(err)
+	normalized := try.Value(language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.Language}))
 	var config gen.Language
 	var glossaryGeneration, catalogGeneration int64
 	var interfaceData interfacePlanData
-	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
 		var readErr error
 		config, readErr = language.LanguageForTag(ctx, op, tx, normalized.Tag)
@@ -145,15 +144,12 @@ func EstimateLanguagePlan(ctx context.Context, op OperationContext, input Estima
 		return readErr
 	})
 	try.Check(err)
-	documentRoute, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document")
-	try.Check(err)
-	interfaceRoute, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.ui")
-	try.Check(err)
+	documentRoute := try.Value(localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document"))
+	interfaceRoute := try.Value(localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.ui"))
 	expectedProfile := string(*config.ProfileId)
 	try.RejectIf(documentRoute.ProfileID != expectedProfile || interfaceRoute.ProfileID != expectedProfile ||
 		documentRoute.ModelID != interfaceRoute.ModelID || documentRoute.ModelSnapshotHash != interfaceRoute.ModelSnapshotHash, platform.CodeDependencyUnavailable, true, "翻译任务路由与语言档位或单一保守报价不一致")
-	tree, err := localizationruntime.ReadPublicTree(ctx, op)
-	try.Check(err)
+	tree := try.Value(localizationruntime.ReadPublicTree(ctx, op))
 	sort.Slice(tree.Documents, func(i, j int) bool { return tree.Documents[i].DocumentID < tree.Documents[j].DocumentID })
 	snapshot := languagePlanSnapshot{
 		Language:            normalized.Tag,
@@ -186,10 +182,8 @@ func EstimateLanguagePlan(ctx context.Context, op OperationContext, input Estima
 	try.Check(err)
 	snapshot.InterfaceOutputTokens, err = conservativeOutputTokens(snapshot.InterfaceKeyCount, snapshot.BatchOutputTokens)
 	try.Check(err)
-	documentQuote, err := localizationruntime.QuotePlanCost(ctx, op, documentRoute.ModelID, snapshot.DocumentInputTokens, snapshot.DocumentOutputTokens)
-	try.Check(err)
-	interfaceQuote, err := localizationruntime.QuotePlanCost(ctx, op, interfaceRoute.ModelID, snapshot.InterfaceInputTokens, snapshot.InterfaceOutputTokens)
-	try.Check(err)
+	documentQuote := try.Value(localizationruntime.QuotePlanCost(ctx, op, documentRoute.ModelID, snapshot.DocumentInputTokens, snapshot.DocumentOutputTokens))
+	interfaceQuote := try.Value(localizationruntime.QuotePlanCost(ctx, op, interfaceRoute.ModelID, snapshot.InterfaceInputTokens, snapshot.InterfaceOutputTokens))
 	snapshot.Quote, err = combineLanguagePlanQuotes(documentQuote, interfaceQuote)
 	try.Check(err)
 	snapshotRaw, err := platform.CanonicalJSON(snapshot)
@@ -215,20 +209,15 @@ func ApproveLanguagePlan(ctx context.Context, op OperationContext, input Approve
 	defer try.Return(&caught)
 	try.Check(language.RequireAdministrator(op))
 	try.RejectIf(op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "语言计划批准只接受后台费用类别")
-	plan, approved, err := checkLanguagePlanForApproval(ctx, op, input)
-	try.Check(err)
+	plan, approved := try.Pair(checkLanguagePlanForApproval(ctx, op, input))
 	if approved != nil {
 		return *approved, nil
 	}
-	approvalOp, workCtx, cancel, err := selectApprovalOperation(ctx, op, plan)
-	try.Check(err)
+	approvalOp, workCtx, cancel := try.Triple(selectApprovalOperation(ctx, op, plan))
 	defer cancel()
-	err = checkLanguagePlanRevisions(workCtx, approvalOp, plan)
-	try.Check(err)
-	err = ensureLanguagePlanJobs(workCtx, approvalOp, &plan)
-	try.Check(err)
-	jobs, err := loadLanguagePlanJobs(workCtx, approvalOp, plan.PlanID)
-	try.Check(err)
+	try.Check(checkLanguagePlanRevisions(workCtx, approvalOp, plan))
+	try.Check(ensureLanguagePlanJobs(workCtx, approvalOp, &plan))
+	jobs := try.Value(loadLanguagePlanJobs(workCtx, approvalOp, plan.PlanID))
 	accepted := map[string]gen.AcceptedJob{}
 	for _, job := range jobs {
 		if job.State == "accepted" {
@@ -247,7 +236,7 @@ func ApproveLanguagePlan(ctx context.Context, op OperationContext, input Approve
 	}
 	var result ApproveLanguagePlanResult
 	idempotencyKey := "approve." + plan.PlanID
-	err = language.Mutate(workCtx, approvalOp, "localization.ApproveLanguagePlan", idempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
+	err := language.Mutate(workCtx, approvalOp, "localization.ApproveLanguagePlan", idempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
 		current := try.Value(loadLanguagePlan(workCtx, approvalOp, tx, plan.PlanID))
 		try.RejectIf(current.QuoteHash != platform.Hash(input.QuoteHash) || current.Snapshot.Language != plan.Snapshot.Language, platform.CodeValidation, false, "语言计划hash或语言不一致")
@@ -258,9 +247,7 @@ func ApproveLanguagePlan(ctx context.Context, op OperationContext, input Approve
 		try.RejectIf(current.State != "pending" || current.ApprovalStartedAt == "", platform.CodeConflict, false, "语言计划不处于可批准状态")
 		try.RejectIf(current.ApprovalStartedAt == "" || !sameApprovalOperation(workCtx, approvalOp, current.ApprovalOperation), platform.CodeConflict, false, "语言计划批准scope已变化")
 		try.Check(checkLanguagePlanLocalState(workCtx, approvalOp, tx, current))
-		if _, updateErr := language.EnableLanguageForPlan(workCtx, approvalOp, tx, current.Snapshot.Language, current.Snapshot.LanguageVersion); updateErr != nil {
-			return updateErr
-		}
+		try.Value(language.EnableLanguageForPlan(workCtx, approvalOp, tx, current.Snapshot.Language, current.Snapshot.LanguageVersion))
 		documentJobs := 0
 		var interfaceJob *gen.AcceptedJob
 		for _, job := range jobs {
@@ -303,22 +290,19 @@ func ApproveLanguagePlan(ctx context.Context, op OperationContext, input Approve
 
 func estimateDocumentPlan(ctx context.Context, op OperationContext, target string, document localizationruntime.PublicTreeDocument, modelID string, minimumCharacters int) (_ languagePlanDocument, caught error) {
 	defer try.Return(&caught)
-	source, err := localizationruntime.FetchPublishedSnapshot(ctx, op, document.Reference)
-	try.Check(err)
-	sourceLanguage, err := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: source.SourceLanguage})
-	try.Check(err)
+	source := try.Value(localizationruntime.FetchPublishedSnapshot(ctx, op, document.Reference))
+	sourceLanguage := try.Value(language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: source.SourceLanguage}))
 	result := languagePlanDocument{DocumentID: document.DocumentID, Reference: source.Reference}
 	if sourceLanguage.Tag == target {
 		return result, nil
 	}
-	split, err := SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{
+	split := try.Value(SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{
 		Document:       source.Reference,
 		Source:         string(source.Body),
 		TargetLanguage: target,
-	})
-	try.Check(err)
+	}))
 	texts := []string{}
-	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
 		for _, unit := range split.Units {
 			try.RejectIf(unit.SourceText == nil, platform.CodeDependencyUnavailable, false, "语言计划缺少待估单元原文")
@@ -341,12 +325,10 @@ func estimateDocumentPlan(ctx context.Context, op OperationContext, target strin
 	return result, err
 }
 
-func readInterfacePlan(ctx context.Context, op OperationContext, tx *sql.Tx, target string) (interfacePlanData, error) {
+func readInterfacePlan(ctx context.Context, op OperationContext, tx *sql.Tx, target string) (_ interfacePlanData, caught error) {
+	defer try.Return(&caught)
 	var result interfacePlanData
-	source, err := interfacecatalog.SourceCatalog(ctx, tx)
-	if err != nil {
-		return result, err
-	}
+	source := try.Value(interfacecatalog.SourceCatalog(ctx, tx))
 	keys := make([]string, 0, len(source))
 	for key := range source {
 		keys = append(keys, key)
@@ -357,9 +339,7 @@ func readInterfacePlan(ctx context.Context, op OperationContext, tx *sql.Tx, tar
 		ordered = append(ordered, source[key])
 	}
 	sourceRaw, err := platform.CanonicalJSON(ordered)
-	if err != nil {
-		return result, platform.NewError(platform.CodeInternal, false, "界面源目录编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "界面源目录编码失败")
 	result.SourceHash = platform.HashBytes(sourceRaw)
 	if err = tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&result.CatalogGeneration); err != nil {
 		return result, language.StorageError(err)
@@ -645,8 +625,7 @@ func ensureLanguagePlanJobs(ctx context.Context, op OperationContext, plan *stor
 		current, err := loadLanguagePlan(ctx, op, tx, plan.PlanID)
 		try.Check(err)
 		try.RejectIf(current.State != "pending", platform.CodeConflict, false, "语言计划已不能创建任务")
-		err = checkLanguagePlanLocalState(ctx, op, tx, current)
-		try.Check(err)
+		try.Check(checkLanguagePlanLocalState(ctx, op, tx, current))
 		now := string(platform.Now())
 		if current.ApprovalStartedAt == "" {
 			operationRaw, encodeErr := platform.CanonicalJSON(op)

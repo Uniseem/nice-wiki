@@ -329,24 +329,18 @@ type HandleRootRedirectResult struct {
 // HandleRootRedirect 只由根路由调用；显式前缀页不会进入偏好选择。
 func HandleRootRedirect(ctx context.Context, op platform.OperationContext, in HandleRootRedirectInput) (_ HandleRootRedirectResult, caught error) {
 	defer try.Return(&caught)
-	directory, err := directoryFrom(ctx)
-	try.Check(err)
-	site, err := readSiteSnapshot(ctx, directory.SiteConfig)
-	try.Check(err)
-	languages, err := readLanguageSnapshot(ctx, directory.Localization)
-	try.Check(err)
+	directory := try.Value(directoryFrom(ctx))
+	site := try.Value(readSiteSnapshot(ctx, directory.SiteConfig))
+	languages := try.Value(readLanguageSnapshot(ctx, directory.Localization))
 	tags := make([]string, 0, len(languages.versions))
 	for tag := range languages.versions {
 		tags = append(tags, tag)
 	}
 	sort.Strings(tags)
-	selected, err := SelectLocale(ctx, op, SelectLocaleInput{Available: tags, Fallback: site.baseLanguage, LanguageCookie: in.LanguageCookie, AcceptLanguage: in.AcceptLanguage})
-	try.Check(err)
-	base, err := parsePublicBase(site.publicBaseURL)
-	try.Check(err)
+	selected := try.Value(SelectLocale(ctx, op, SelectLocaleInput{Available: tags, Fallback: site.baseLanguage, LanguageCookie: in.LanguageCookie, AcceptLanguage: in.AcceptLanguage}))
+	base := try.Value(parsePublicBase(site.publicBaseURL))
 	location := strings.TrimRight(base.EscapedPath(), "/") + "/" + url.PathEscape(selected.Selected) + "/"
-	err = confirmWatermarks(ctx, directory, site, languages)
-	try.Check(err)
+	try.Check(confirmWatermarks(ctx, directory, site, languages))
 	return HandleRootRedirectResult{302, location, []Header{{"Vary", "Accept-Language, Cookie"}, {"Cache-Control", "no-store"}}}, nil
 }
 
@@ -369,17 +363,14 @@ func CheckPublication(ctx context.Context, op platform.OperationContext, in Chec
 	try.RejectIf(in.DataEpoch != string(op.DataEpoch), platform.CodeVersionMismatch, false, "EPOCH_MISMATCH")
 	directory, err := directoryFrom(ctx)
 	try.Check(err)
-	tree, err := readTree(ctx, directory.Content)
-	try.Check(err)
-	node, found, err := findDocument(tree, in.DocumentID)
-	try.Check(err)
+	tree := try.Value(readTree(ctx, directory.Content))
+	node, found := try.Pair(findDocument(tree, in.DocumentID))
 	try.RejectIf(!found, platform.CodeNotFound, false, "NOT_PUBLISHED")
 	try.RejectIf(string(node.reference.DataEpoch) != in.DataEpoch, platform.CodeVersionMismatch, false, "EPOCH_MISMATCH")
 	if in.ExpectedRevision != nil && node.reference.Revision != *in.ExpectedRevision {
 		return CheckPublicationResult{}, stale()
 	}
-	raw, err := directory.Content.ValidatePublications(ctx, map[string]any{"refs": []gen.PublishedRevisionRef{node.reference}})
-	try.Check(err)
+	raw := try.Value(directory.Content.ValidatePublications(ctx, map[string]any{"refs": []gen.PublishedRevisionRef{node.reference}}))
 	if err = confirmValidation(raw, node, op); err == errWithdrawn {
 		return CheckPublicationResult{}, platform.NewError(platform.CodeNotFound, false, "NOT_PUBLISHED")
 	} else if err != nil {

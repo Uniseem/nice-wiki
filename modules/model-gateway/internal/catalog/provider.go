@@ -92,8 +92,7 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 	try.Check(err)
 	defer cancel()
 	try.Check(requireSuperadmin(op))
-	validated, err := ValidateProvider(operationCtx, op, ValidateProviderInput{Provider: input.Provider})
-	try.Check(err)
+	validated := try.Value(ValidateProvider(operationCtx, op, ValidateProviderInput{Provider: input.Provider}))
 	try.RejectIf(input.ExpectedVersion < 0 || input.IdempotencyKey == "" || !validBoundedString(input.IdempotencyKey, 65536), platform.CodeValidation, false, "供应方保存幂等参数不合法")
 	try.RejectIf(input.ExpectedVersion >= 9007199254740991 || input.Provider.Version != input.ExpectedVersion+1, platform.CodeVersionMismatch, false, "供应方版本必须为预期版本加一")
 	store := gatewayruntime.CurrentStore()
@@ -360,11 +359,9 @@ func normalizeProviderURL(raw string) (_ string, caught error) {
 	return u.String(), nil
 }
 
-func hashJSON(value any) (platform.Hash, error) {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return "", err
-	}
+func hashJSON(value any) (_ platform.Hash, caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(json.Marshal(value))
 	sum := sha256.Sum256(raw)
 	return platform.Hash(hex.EncodeToString(sum[:])), nil
 }

@@ -43,13 +43,12 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 	tx, err := openLanguage(ctx, op)
 	try.Check(err)
 	defer func() { _ = tx.Rollback() }()
-	inputHash, err := digestInput(struct {
+	inputHash := try.Value(digestInput(struct {
 		CallerService   string              `json:"callerService"`
 		DataEpoch       platform.Identifier `json:"dataEpoch"`
 		Language        gen.Language        `json:"language"`
 		ExpectedVersion int                 `json:"expectedVersion"`
-	}{op.CallerService, op.DataEpoch, input.Language, input.ExpectedVersion})
-	try.Check(err)
+	}{op.CallerService, op.DataEpoch, input.Language, input.ExpectedVersion}))
 	if raw, found, err := readReceipt(ctx, tx, op, putLanguageFunctionID, input.IdempotencyKey, inputHash); err != nil {
 		return PutLanguageResult{}, err
 	} else if found {
@@ -60,8 +59,7 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 	try.Check(rejectHeldBarrier(ctx, tx))
 	try.Check(rejectLanguageAlias(ctx, tx, input.Language.Tag))
 	try.Check(rejectOtherDefault(ctx, tx, input.Language.Tag, input.Language.IsDefault))
-	_, epoch, found, err := loadLanguage(ctx, tx, input.Language.Tag)
-	try.Check(err)
+	_, epoch, found := try.Triple(loadLanguage(ctx, tx, input.Language.Tag))
 	now := string(platform.Now())
 	if !found {
 		try.RejectIf(input.ExpectedVersion != 0, platform.CodeVersionMismatch, false, "语言配置尚未创建")
@@ -228,8 +226,7 @@ func EnableLanguageForPlan(ctx context.Context, op OperationContext, tx *sql.Tx,
 	existing.Enabled = true
 	existing.AutomaticTranslation = true
 	existing.Version = expectedVersion + 1
-	err = enqueueLanguageChanged(tx, existing.Tag, existing.Version, true, op.DataEpoch)
-	try.Check(err)
+	try.Check(enqueueLanguageChanged(tx, existing.Tag, existing.Version, true, op.DataEpoch))
 	return existing, nil
 }
 
@@ -263,8 +260,7 @@ func LanguageForTag(ctx context.Context, op OperationContext, tx *sql.Tx, tag st
 			found = item
 		}
 	}
-	err = rows.Err()
-	try.IO(err, platform.CodeInternal, false, "语言配置不可读")
+	try.IO(rows.Err(), platform.CodeInternal, false, "语言配置不可读")
 	try.RejectIf(found.Tag == "", platform.CodeNotFound, false, "语言配置不存在")
 	return found, nil
 }

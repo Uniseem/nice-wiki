@@ -47,8 +47,7 @@ func ReadSnapshot(ctx context.Context, fn func(*Store, *sql.Tx) error) (caught e
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Map(err, DBError)
 	defer tx.Rollback()
-	err = fn(s, tx)
-	try.Check(err)
+	try.Check(fn(s, tx))
 	return DBError(tx.Commit())
 }
 
@@ -60,13 +59,11 @@ func Write(ctx context.Context, op platform.OperationContext, functionID, key st
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	try.RejectIf(s.window == nil, platform.CodeDependencyUnavailable, true, "记忆安全写窗口未装配")
-	work, view, cancel, err := lifecycle.NewWriteContext(ctx, s.window)
-	try.Check(err)
+	work, view, cancel := try.Triple(lifecycle.NewWriteContext(ctx, s.window))
 	defer cancel()
 	try.RejectIf(view.DataEpoch != op.DataEpoch || s.dataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "记忆数据代次已变化")
 	var state string
-	err = s.controlDB.QueryRowContext(work, "SELECT barrier_state FROM control_state WHERE id=1").Scan(&state)
-	try.Map(err, DBError)
+	try.Map(s.controlDB.QueryRowContext(work, "SELECT barrier_state FROM control_state WHERE id=1").Scan(&state), DBError)
 	try.RejectIf(state != "released", platform.CodeLocked, false, "记忆屏障阻止新写入")
 	raw, err := platform.CanonicalJSON(input)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "记忆请求不可编码")
@@ -145,8 +142,7 @@ func (s *Store) ReadEntryObject(ctx context.Context, q Queryer, siteID, id strin
 	raw, err := os.ReadFile(path)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "记忆对象不可读")
 	try.RejectIf(platform.HashBytes(raw) != ref.Sha256, platform.CodeIntegrityError, false, "记忆对象摘要不一致")
-	entry, err := decodeEntry(raw)
-	try.Check(err)
+	entry := try.Value(decodeEntry(raw))
 	try.RejectIf(entry.EntryId != id || entry.Version != v || entry.BodyHash != bodyHash || platform.HashBytes([]byte(entry.Body)) != bodyHash, platform.CodeIntegrityError, false, "记忆权威正文与提交不一致")
 	entry.FileRef = ref
 	return entry, nil
@@ -198,8 +194,7 @@ func (s *Store) SaveEntryObject(ctx context.Context, q Queryer, site string, ent
 	try.RejectIf(err != nil, platform.CodeInternal, false, "记忆 Markdown 编码失败")
 	raw := append(append(append([]byte("---\n"), encoded...), []byte("\n---\n")...), []byte(entry.Body)...)
 	directory := filepath.Join(s.objectsRoot, entry.EntryId)
-	err = os.MkdirAll(directory, 0700)
-	try.Map(err, DBError)
+	try.Map(os.MkdirAll(directory, 0700), DBError)
 	parent, openErr := os.Open(s.objectsRoot)
 	try.Map(openErr, DBError)
 	err = parent.Sync()

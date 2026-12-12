@@ -296,11 +296,9 @@ func (s *localBlobStore) isolatedPath(prefix, uploadID Identifier, sha256Hash Ha
 	return filepath.Join(s.root, "isolated", prefix+"-"+uploadID+"-"+sha256Hash)
 }
 
-func syncDirectory(path string) error {
-	directory, err := os.Open(path)
-	if err != nil {
-		return err
-	}
+func syncDirectory(path string) (caught error) {
+	defer try.Return(&caught)
+	directory := try.Value(os.Open(path))
 	defer directory.Close()
 	return directory.Sync()
 }
@@ -328,9 +326,7 @@ func hashFile(path string) (_ Hash, _ int64, caught error) {
 			return "", 0, errors.New("文件读取结果不合法")
 		}
 		if readSize > 0 {
-			if _, err := hasher.Write(buffer[:readSize]); err != nil {
-				return "", 0, err
-			}
+			try.Value(hasher.Write(buffer[:readSize]))
 			size += int64(readSize)
 		}
 		if readErr != nil {
@@ -393,11 +389,9 @@ func writeUploadRow(ctx context.Context, exec sqlExecer, record storedUpload, in
 	return nil
 }
 
-func (s *localBlobStore) OpenUpload(ctx context.Context, uploadID Identifier) (ioReadCloser, error) {
-	root, err := s.openMediaRoot()
-	if err != nil {
-		return nil, err
-	}
+func (s *localBlobStore) OpenUpload(ctx context.Context, uploadID Identifier) (_ ioReadCloser, caught error) {
+	defer try.Return(&caught)
+	root := try.Value(s.openMediaRoot())
 	defer root.Close()
 	return openMediaRegular(root, s.root, "uploads/"+uploadID+".part", os.O_RDONLY)
 }
@@ -465,8 +459,7 @@ func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, 
 	try.Detail(tx.QueryRowContext(work, `SELECT COUNT(CASE WHEN state='receiving' THEN 1 END),COALESCE(SUM(expected_bytes),0) FROM upload_sessions WHERE site_id=? AND state IN ('receiving','blocked')`, op.Actor.SiteID).Scan(&receivingCount, &receivingBytes), mapMediaDBError, "读取上传预留失败")
 	try.Detail(tx.QueryRowContext(work, `SELECT COALESCE(SUM(byte_size),0) FROM assets WHERE site_id=? AND state='ready'`, op.Actor.SiteID).Scan(&readyBytes), mapMediaDBError, "读取站点存储用量失败")
 	try.RejectIf(session.ExpectedBytes > quota.MaxUploadBytes || receivingCount >= quota.MaxUploadConcurrency || receivingBytes+readyBytes > quota.SiteStorageBytes-int64(session.ExpectedBytes), platform.CodeConflict, false, "站点上传资源配额已满")
-	root, err := s.openMediaRoot()
-	try.Check(err)
+	root := try.Value(s.openMediaRoot())
 	defer root.Close()
 	name := "uploads/" + session.UploadId + ".part"
 	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -514,8 +507,7 @@ func (s *localBlobStore) AbortUpload(ctx context.Context, siteID, uploadID Ident
 	tx, err := s.db.BeginTx(ctx, nil)
 	try.Detail(err, mapMediaDBError, "开始取消上传事务失败")
 	defer func() { _ = tx.Rollback() }()
-	record, exists, err := readUploadRow(ctx, tx, uploadID, s.validateUpload)
-	try.Check(err)
+	record, exists := try.Pair(readUploadRow(ctx, tx, uploadID, s.validateUpload))
 	try.RejectIf(!exists, platform.CodeNotFound, false, "上传不存在")
 	try.RejectIf(record.session.SiteId != siteID, platform.CodeForbidden, false, "上传不属于当前站点")
 	if record.session.State == gen.Aborted || record.session.State == gen.Expired {

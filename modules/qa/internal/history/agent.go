@@ -163,8 +163,7 @@ func SaveAgentTurn(ctx context.Context, op OperationContext, turnID string, turn
 	defer try.Return(&caught)
 	raw, err := json.Marshal(turn)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本轮工具消息无法保存")
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	try.Check(err)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE messages SET agent_messages_json=? WHERE message_id=?`, raw, "question."+turnID); err != nil {
 		return qaruntime.StorageError(err)

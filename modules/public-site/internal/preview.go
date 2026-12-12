@@ -41,16 +41,13 @@ type ValidatePreviewTokenResult struct {
 func IssuePreviewToken(ctx context.Context, op platform.OperationContext, in IssuePreviewTokenInput) (_ IssuePreviewTokenResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "admin" || op.Actor.SessionID == "", platform.CodeUnauthenticated, false, "需要当前后台会话")
-	directory, err := directoryFrom(ctx)
-	try.Check(err)
+	directory := try.Value(directoryFrom(ctx))
 	if directory.Identity == nil {
 		return IssuePreviewTokenResult{}, dependency("即时授权客户端未装配")
 	}
 	authorize := apivalidate.NewIdentityAuthorizer(directory.Identity)
-	err = authorize(ctx, op, "content.preview", "public-site:issuePreviewToken")
-	try.Check(err)
-	raw, err := directory.Content.CreatePreviewGrant(ctx, map[string]any{"documentId": in.DocumentID, "draftRevisionId": in.DraftRevisionID})
-	try.Check(err)
+	try.Check(authorize(ctx, op, "content.preview", "public-site:issuePreviewToken"))
+	raw := try.Value(directory.Content.CreatePreviewGrant(ctx, map[string]any{"documentId": in.DocumentID, "draftRevisionId": in.DraftRevisionID}))
 	var result struct {
 		Grant *struct {
 			PreviewID       string    `json:"previewId"`

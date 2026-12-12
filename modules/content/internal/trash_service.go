@@ -77,10 +77,8 @@ func isActive(d gen.DocumentMetadata) bool {
 // TrashDocument 把文档（可含子树）移入回收站；已发布的先撤回公开，并按选择留下 410 或跳转。
 func TrashDocument(ctx context.Context, op OperationContext, input TrashDocumentInput) (_ TrashDocumentResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
-	_, err = authorizePublication(ctx, op, runtime, "trashDocument", input.DocumentId)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
+	try.Value(authorizePublication(ctx, op, runtime, "trashDocument", input.DocumentId))
 	work, tx, version, documents, done, err := writeTreeTx(ctx, op, runtime)
 	try.Check(err)
 	defer done()
@@ -112,8 +110,7 @@ func TrashDocument(ctx context.Context, op OperationContext, input TrashDocument
 	}
 	collect(root.DocumentId)
 	try.RejectIf(input.ReplacementDocumentId != nil && slices.Contains(order, *input.ReplacementDocumentId), platform.CodeValidation, false, "替代文档不能在被删除的子树内")
-	paths, err := canonicalDocumentPaths(documents)
-	try.Check(err)
+	paths := try.Value(canonicalDocumentPaths(documents))
 	pathOf := map[Identifier]string{}
 	for p, id := range paths {
 		pathOf[id] = p
@@ -162,10 +159,8 @@ func TrashDocument(ctx context.Context, op OperationContext, input TrashDocument
 	}
 	stored, err := commitRedirectManifest(work, tx, op, tombstones, next)
 	try.Check(err)
-	err = enqueueTreeChanged(bound, tx, op, revision, order)
-	try.Check(err)
-	err = tx.Commit()
-	try.Replace(err, contentStorageError)
+	try.Check(enqueueTreeChanged(bound, tx, op, revision, order))
+	try.Replace(tx.Commit(), contentStorageError)
 	if stored == nil {
 		stored = []gen.RouteTombstone{}
 	}
@@ -175,10 +170,8 @@ func TrashDocument(ctx context.Context, op OperationContext, input TrashDocument
 // RestoreDocument 把回收站里的文档恢复为草稿，放到指定父节点下并重新指定路径。
 func RestoreDocument(ctx context.Context, op OperationContext, input RestoreDocumentInput) (_ RestoreDocumentResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
-	_, err = authorizePublication(ctx, op, runtime, "restoreDocument", input.DocumentId)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
+	try.Value(authorizePublication(ctx, op, runtime, "restoreDocument", input.DocumentId))
 	work, tx, version, documents, done, err := writeTreeTx(ctx, op, runtime)
 	try.Check(err)
 	defer done()
@@ -234,21 +227,17 @@ func RestoreDocument(ctx context.Context, op OperationContext, input RestoreDocu
 	}
 	err = casPublicationIdentity(work, tx, op, version, metadata, current.Revision, string(current.State))
 	try.Check(err)
-	err = enqueueTreeChanged(bindPublicationTx(work, tx), tx, op, version+1, []Identifier{metadata.DocumentId})
-	try.Check(err)
-	err = tx.Commit()
-	try.Replace(err, contentStorageError)
+	try.Check(enqueueTreeChanged(bindPublicationTx(work, tx), tx, op, version+1, []Identifier{metadata.DocumentId}))
+	try.Replace(tx.Commit(), contentStorageError)
 	return RestoreDocumentResult{Metadata: metadata, MissingAssets: []Identifier{}}, nil
 }
 
 // PurgeDocuments 只有超管能彻底删除回收站文档：元数据留下 purged 墓碑，正文文件由后续清理回收。
 func PurgeDocuments(ctx context.Context, op OperationContext, input PurgeDocumentsInput) (_ PurgeDocumentsResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "只有超级管理员能彻底删除")
-	_, err = authorizePublication(ctx, op, runtime, "purgeDocuments", "")
-	try.Check(err)
+	try.Value(authorizePublication(ctx, op, runtime, "purgeDocuments", ""))
 	ids := slices.Clone(input.DocumentIds)
 	sort.Strings(ids)
 	sum := platform.HashBytes([]byte(strings.Join(ids, ",")))
@@ -274,10 +263,8 @@ func PurgeDocuments(ctx context.Context, op OperationContext, input PurgeDocumen
 	}
 	err = releasePurgedReferences(work, tx, op, ids)
 	try.Check(err)
-	err = enqueueTreeChanged(bindPublicationTx(work, tx), tx, op, revision, ids)
-	try.Check(err)
-	err = tx.Commit()
-	try.Replace(err, contentStorageError)
+	try.Check(enqueueTreeChanged(bindPublicationTx(work, tx), tx, op, revision, ids))
+	try.Replace(tx.Commit(), contentStorageError)
 	return PurgeDocumentsResult{PurgedIds: ids}, nil
 }
 
@@ -304,8 +291,7 @@ func releasePurgedReferences(ctx context.Context, tx *sql.Tx, op OperationContex
 			References        []draftMediaReference `json:"references"`
 		}{"content", platform.HashBytes([]byte("purge:" + id)), op.Actor.SiteID, id, revision, version + 1, digest, empty})
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "彻底删除的资源事件载荷无法编码")
-		err = outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "content.resources.changed", EventVersion: 2, Producer: "content", SubjectID: id, Revision: int64(version + 1), OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: payload})
-		try.Check(err)
+		try.Check(outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "content.resources.changed", EventVersion: 2, Producer: "content", SubjectID: id, Revision: int64(version + 1), OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: payload}))
 		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO purged_reference_releases(site_id,document_id) VALUES(?,?)`, op.Actor.SiteID, id)
 		try.Replace(err, contentStorageError)
 	}
@@ -337,8 +323,7 @@ func releasePurgedBacklog(ctx context.Context, op OperationContext, runtime Rela
 	}
 	err = releasePurgedReferences(work, tx, op, ids)
 	try.Check(err)
-	err = tx.Commit()
-	try.Replace(err, contentStorageError)
+	try.Replace(tx.Commit(), contentStorageError)
 	return nil
 }
 

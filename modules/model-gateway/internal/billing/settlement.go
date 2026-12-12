@@ -213,17 +213,14 @@ func UsageDigest(input RecordUsageInput) string {
 func RecordUsage(ctx context.Context, op OperationContext, input RecordUsageInput) (_ RecordUsageResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.UsageHash != UsageDigest(input), platform.CodeIntegrityError, false, "供应方用量摘要与脱敏证据不一致")
-	tx, err := gatewayruntime.BeginFinalization(ctx, op)
-	try.Check(err)
+	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	defer tx.Close()
-	record, err := gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID)
-	try.Check(err)
-	attempt, err := gatewayruntime.ReadAttemptRecord(tx, input.AttemptID)
-	try.Check(err)
+	record := try.Value(gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID))
+	attempt := try.Value(gatewayruntime.ReadAttemptRecord(tx, input.AttemptID))
 	try.RejectIf(attempt.Attempt.InvocationId != record.Invocation.InvocationId || attempt.DispatchedNS == 0, platform.CodeForbidden, false, "未派发尝试不能接受供应方用量")
 	var previousHash, previousAttempt string
 	var previous []byte
-	err = tx.Tx.QueryRowContext(tx.Context, `SELECT usage_hash,attempt_id,usage_json FROM invocation_usage WHERE provider_id=? AND provider_request_id=?`, attempt.Provider.ProviderId, input.ProviderRequestID).Scan(&previousHash, &previousAttempt, &previous)
+	err := tx.Tx.QueryRowContext(tx.Context, `SELECT usage_hash,attempt_id,usage_json FROM invocation_usage WHERE provider_id=? AND provider_request_id=?`, attempt.Provider.ProviderId, input.ProviderRequestID).Scan(&previousHash, &previousAttempt, &previous)
 	if err == nil {
 		if previousHash == input.UsageHash && previousAttempt == input.AttemptID {
 			return RecordUsageResult{Accepted: true, Duplicate: true}, nil

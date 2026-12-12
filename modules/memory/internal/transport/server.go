@@ -67,8 +67,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		callers[id] = []string{"portal"}
 	}
 	callers["resolveContext"] = []string{"qa", "knowledge", "localization", "memory", "content"}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, OpenedDataEpoch: openedEpoch, Runtime: runtimeAuthority.ReadRuntimeState, AllowedCallers: callers, Authorize: authorize}, application.operationHandlers())
-	try.Check(err)
+	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, OpenedDataEpoch: openedEpoch, Runtime: runtimeAuthority.ReadRuntimeState, AllowedCallers: callers, Authorize: authorize}, application.operationHandlers()))
 	application.httpServer = &http.Server{
 		Addr:              config.Listen,
 		Handler:           handler,

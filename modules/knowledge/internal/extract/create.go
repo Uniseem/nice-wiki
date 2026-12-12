@@ -96,8 +96,7 @@ func CreateExtraction(ctx context.Context, op OperationContext, input CreateExtr
 	cacheKey := platform.HashBytes(append(append([]byte{}, resourceRaw...), planRaw...))
 	semanticRaw, _ := platform.CanonicalJSON([]any{input.Asset.SHA256, input.Asset.MediaType, input.Asset.ByteSize, plan.TaskID, plan.ExtractorVersion})
 	intentKey := "semantic-v1:" + platform.HashBytes(semanticRaw)
-	resolution, err := InspectFailedExtraction(ctx, op, input.BuildID, intentKey, input.Source, plan)
-	try.Check(err)
+	resolution := try.Value(InspectFailedExtraction(ctx, op, input.BuildID, intentKey, input.Source, plan))
 	work, tx, _, cancel, err := indexer.BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
 	try.Check(err)
 	defer cancel()
@@ -194,11 +193,9 @@ func CreateExtraction(ctx context.Context, op OperationContext, input CreateExtr
 	}
 	err = tx.Commit()
 	try.IO(err, platform.CodeInternal, false, "原提取接受提交失败")
-	value, err := ReadExtraction(ctx, op, id, input.Source)
-	try.Check(err)
+	value := try.Value(ReadExtraction(ctx, op, id, input.Source))
 	// 原已提交意图可续派；只用其原input/root/key，不把未知派发换成新任务。
-	err = DispatchExtraction(ctx, op, id)
-	try.Check(err)
+	try.Check(DispatchExtraction(ctx, op, id))
 	return CreateExtractionResult{Extraction: value.Extraction}, nil
 }
 
@@ -256,17 +253,14 @@ func PrepareExtractionPlan(ctx context.Context, op OperationContext, origin sour
 // ReadExtraction 原已付费文本只变更当前授权来源视图，不改原结果及原模型证明。
 func ReadExtraction(ctx context.Context, op OperationContext, id string, origin source.AssetSource) (_ ExtractionArtifact, caught error) {
 	defer try.Return(&caught)
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	var raw []byte
 	var hash, site, epoch, state, version string
-	err = runtime.DB.QueryRowContext(ctx, `SELECT COALESCE(r.artifact_json,e.result_json),COALESCE(r.artifact_hash,e.result_hash),e.site_id,e.data_epoch,e.state,e.plan_json FROM extractions e LEFT JOIN extraction_recovered_results r ON r.extraction_id=e.extraction_id WHERE e.extraction_id=?`, id).Scan(&raw, &hash, &site, &epoch, &state, &version)
-	try.IO(err, platform.CodeNotFound, false, "原提取不存在")
+	try.IO(runtime.DB.QueryRowContext(ctx, `SELECT COALESCE(r.artifact_json,e.result_json),COALESCE(r.artifact_hash,e.result_hash),e.site_id,e.data_epoch,e.state,e.plan_json FROM extractions e LEFT JOIN extraction_recovered_results r ON r.extraction_id=e.extraction_id WHERE e.extraction_id=?`, id).Scan(&raw, &hash, &site, &epoch, &state, &version), platform.CodeNotFound, false, "原提取不存在")
 	try.RejectIf(site != op.Actor.SiteID || epoch != op.DataEpoch, platform.CodeForbidden, false, "原提取不属于本站同代")
 	originRaw, _ := platform.CanonicalJSON(origin)
 	var authorized int
-	err = runtime.DB.QueryRowContext(ctx, `SELECT count(*) FROM extraction_origins o JOIN builds b ON b.build_id=o.build_id WHERE o.extraction_id=? AND o.source_json=? AND b.site_id=? AND b.data_epoch=?`, id, originRaw, op.Actor.SiteID, op.DataEpoch).Scan(&authorized)
-	try.IO(err, platform.CodeInternal, false, "原提取授权关联不可读")
+	try.IO(runtime.DB.QueryRowContext(ctx, `SELECT count(*) FROM extraction_origins o JOIN builds b ON b.build_id=o.build_id WHERE o.extraction_id=? AND o.source_json=? AND b.site_id=? AND b.data_epoch=?`, id, originRaw, op.Actor.SiteID, op.DataEpoch).Scan(&authorized), platform.CodeInternal, false, "原提取授权关联不可读")
 	try.RejectIf(authorized == 0, platform.CodeForbidden, false, "原提取没有该精确发布资源授权")
 
 	var plan ExtractionPlan
@@ -379,9 +373,7 @@ func ExtractImageDescription(ctx context.Context, op OperationContext, input Ext
 	default:
 		return ExtractImageDescriptionResult{}, platform.NewError(platform.CodeUnsupportedCapability, false, "该资源没有声明的原生视觉输入格式")
 	}
-	if _, err := DownloadExtractionAsset(ctx, op, input.Source); err != nil {
-		return ExtractImageDescriptionResult{}, err
-	}
+	try.Value(DownloadExtractionAsset(ctx, op, input.Source))
 	extraction := try.Value(DescribeResource(ctx, op, input.ExtractionID, input.Source, input.Memory, "knowledge.describe-visual", "vision", platform.CapabilityVision, "", []platform.GatewayPart{{Kind: "image", Image: &input.Asset}}, 800))
 	return ExtractImageDescriptionResult{Extraction: extraction}, nil
 }
@@ -432,11 +424,9 @@ func ExtractPdfText(ctx context.Context, op OperationContext, input ExtractPdfTe
 
 // RunPDFParserChild 必须在任何服务配置、数据库或密钥加载之前由main调用。
 func RunPDFParserChild() (bool, error) {
-	return lifecycle.RunParserChild("pdf-text-v1", func(raw []byte) ([]byte, error) {
-		parsed, err := ParsePDFPages(raw)
-		if err != nil {
-			return nil, err
-		}
+	return lifecycle.RunParserChild("pdf-text-v1", func(raw []byte) (_ []byte, caught error) {
+		defer try.Return(&caught)
+		parsed := try.Value(ParsePDFPages(raw))
 		return json.Marshal(parsed)
 	})
 }

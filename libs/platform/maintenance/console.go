@@ -122,11 +122,10 @@ func (c *Console) Send(ctx context.Context, scope Scope, id, text string) (caugh
 	try.RejectIf(c == nil || !c.enabled, platform.CodeDependencyUnavailable, false, "本站尚未启用 Hermes")
 	text = strings.TrimSpace(text)
 	try.RejectIf(!platform.ValidIdentifier(id) || text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > ConsoleMessageLimit, platform.CodeValidation, false, "请输入 1 至 4000 个字符的维护消息")
-	tx, err := c.store.db.BeginTx(ctx, nil)
-	try.Check(err)
+	tx := try.Value(c.store.db.BeginTx(ctx, nil))
 	defer tx.Rollback()
 	var previous string
-	err = tx.QueryRowContext(ctx, `SELECT text FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND message_id=?`,
+	err := tx.QueryRowContext(ctx, `SELECT text FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND message_id=?`,
 		scope.SiteID, scope.DataEpoch, id).Scan(&previous)
 	if err == nil {
 		try.RejectIf(previous != text, platform.CodeConflict, false, "消息标识已经用于其他内容")
@@ -140,13 +139,10 @@ func (c *Console) Send(ctx context.Context, scope Scope, id, text string) (caugh
 		scope.SiteID, scope.DataEpoch).Scan(&pending)
 	try.Check(err)
 	try.RejectIf(pending >= consoleQueueSize, platform.CodeBudgetExceeded, true, "维护消息队列已满")
-	_, err = tx.ExecContext(ctx, `INSERT INTO hermes_console_messages(site_id,data_epoch,message_id,text,state,created_at) VALUES(?,?,?,?,'queued',?)`,
-		scope.SiteID, scope.DataEpoch, id, text, platform.Now())
-	try.Check(err)
-	_, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "message", Source: "chat", State: "queued", Text: text})
-	try.Check(err)
-	err = tx.Commit()
-	try.Check(err)
+	try.Value(tx.ExecContext(ctx, `INSERT INTO hermes_console_messages(site_id,data_epoch,message_id,text,state,created_at) VALUES(?,?,?,?,'queued',?)`,
+		scope.SiteID, scope.DataEpoch, id, text, platform.Now()))
+	try.Value(insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "message", Source: "chat", State: "queued", Text: text}))
+	try.Check(tx.Commit())
 	c.store.notify()
 	return nil
 }
@@ -182,16 +178,13 @@ func (c *Console) Claim(ctx context.Context, scope Scope) (ConsoleMessage, error
 // InterruptOrphanedChat 重启 Wiki 后关闭上次执行中断的轮次，保留尚未领取的消息。
 func (c *Console) InterruptOrphanedChat(ctx context.Context, scope Scope) (caught error) {
 	defer try.Return(&caught)
-	tx, err := c.store.db.BeginTx(ctx, nil)
-	try.Check(err)
+	tx := try.Value(c.store.db.BeginTx(ctx, nil))
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO hermes_console_events(site_id,data_epoch,event_key,run_id,kind,source,text,tool,target,state,status_code,created_at)
+	try.Value(tx.ExecContext(ctx, `INSERT INTO hermes_console_events(site_id,data_epoch,event_key,run_id,kind,source,text,tool,target,state,status_code,created_at)
 		SELECT site_id,data_epoch,'',message_id,'run','chat','','','','interrupted',0,? FROM hermes_console_messages
-		WHERE site_id=? AND data_epoch=? AND state='running'`, platform.Now(), scope.SiteID, scope.DataEpoch)
-	try.Check(err)
-	_, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state='interrupted' WHERE site_id=? AND data_epoch=? AND state='running'`,
-		scope.SiteID, scope.DataEpoch)
-	try.Check(err)
+		WHERE site_id=? AND data_epoch=? AND state='running'`, platform.Now(), scope.SiteID, scope.DataEpoch))
+	try.Value(tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state='interrupted' WHERE site_id=? AND data_epoch=? AND state='running'`,
+		scope.SiteID, scope.DataEpoch))
 	return tx.Commit()
 }
 
@@ -228,10 +221,9 @@ func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state,
 	_, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: runID, Kind: "run", Source: source, State: state})
 	try.Check(err)
 	// 定期收缩工具流水，保留管理员对话及轮次结果。
-	_, err = tx.ExecContext(ctx, `DELETE FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'
+	try.Value(tx.ExecContext(ctx, `DELETE FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'
 		AND sequence<(SELECT sequence FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'
-		ORDER BY sequence DESC LIMIT 1 OFFSET 2000)`, scope.SiteID, scope.DataEpoch, scope.SiteID, scope.DataEpoch)
-	try.Check(err)
+		ORDER BY sequence DESC LIMIT 1 OFFSET 2000)`, scope.SiteID, scope.DataEpoch, scope.SiteID, scope.DataEpoch))
 	return tx.Commit()
 }
 
@@ -245,13 +237,11 @@ type consoleWriter interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-func insertConsoleEntry(ctx context.Context, db consoleWriter, scope Scope, key string, entry ConsoleEntry) (bool, error) {
-	result, err := db.ExecContext(ctx, `INSERT INTO hermes_console_events(site_id,data_epoch,event_key,run_id,kind,source,text,tool,target,state,status_code,created_at)
+func insertConsoleEntry(ctx context.Context, db consoleWriter, scope Scope, key string, entry ConsoleEntry) (_ bool, caught error) {
+	defer try.Return(&caught)
+	result := try.Value(db.ExecContext(ctx, `INSERT INTO hermes_console_events(site_id,data_epoch,event_key,run_id,kind,source,text,tool,target,state,status_code,created_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, scope.SiteID, scope.DataEpoch, key, entry.RunID, entry.Kind, entry.Source,
-		entry.Text, entry.Tool, entry.Target, entry.State, entry.StatusCode, platform.Now())
-	if err != nil {
-		return false, err
-	}
+		entry.Text, entry.Tool, entry.Target, entry.State, entry.StatusCode, platform.Now()))
 	n, err := result.RowsAffected()
 	return n == 1, err
 }
@@ -317,13 +307,11 @@ func (s *Store) DraftPrompt(ctx context.Context, name, body string) (PromptVersi
 // ActivatePrompt 使用当前版本作并发比较。启用任一历史版本即为回滚。
 func (s *Store) ActivatePrompt(ctx context.Context, name string, expected, version int) (_ PromptVersion, caught error) {
 	defer try.Return(&caught)
-	selected, err := s.Prompt(ctx, name, &version)
-	try.Check(err)
-	tx, err := s.db.BeginTx(ctx, nil)
-	try.Check(err)
+	selected := try.Value(s.Prompt(ctx, name, &version))
+	tx := try.Value(s.db.BeginTx(ctx, nil))
 	defer tx.Rollback()
 	current := 0
-	err = tx.QueryRowContext(ctx, "SELECT version FROM active_prompts WHERE name=?", name).Scan(&current)
+	err := tx.QueryRowContext(ctx, "SELECT version FROM active_prompts WHERE name=?", name).Scan(&current)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return PromptVersion{}, err
 	}

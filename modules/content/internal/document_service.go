@@ -21,15 +21,11 @@ type CreateDocumentResult = gen.CreateDocumentResult
 
 func CreateDocument(ctx context.Context, op OperationContext, input CreateDocumentInput) (_ CreateDocumentResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := draftRuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(draftRuntimeFromContext(ctx))
 	try.RejectIf(runtime.Identity == nil || runtime.SiteConfig == nil, platform.CodeDependencyUnavailable, true, "创建文档授权或站点配置未装配")
-	_, err = authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "createDocument", op.Actor.SiteID)
-	try.Check(err)
-	digest, err := draftRequestDigest("create", input)
-	try.Check(err)
-	record, found, err := runtime.Store.readDraftOperation(ctx, op, "create", digest)
-	try.Check(err)
+	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "createDocument", op.Actor.SiteID))
+	digest := try.Value(draftRequestDigest("create", input))
+	record, found := try.Pair(runtime.Store.readDraftOperation(ctx, op, "create", digest))
 	if found && record.State == "committed" {
 		var result CreateDocumentResult
 		if decodeStorageJSON(record.Result, &result) != nil {
@@ -41,10 +37,8 @@ func CreateDocument(ctx context.Context, op OperationContext, input CreateDocume
 	if !found {
 		language, _, err := readDraftSiteConfig(ctx, op, runtime)
 		try.Check(err)
-		plan, err := runtime.Store.planDocumentCreation(ctx, op, input, language, body)
-		try.Check(err)
-		work, cancel, err := draftWriteContext(ctx, op, runtime)
-		try.Check(err)
+		plan := try.Value(runtime.Store.planDocumentCreation(ctx, op, input, language, body))
+		work, cancel := try.Pair(draftWriteContext(ctx, op, runtime))
 		record, err = runtime.Store.prepareDraftOperation(work, op, draftOperation{Action: "create", RequestHash: digest, Plan: plan})
 		cancel()
 		try.Check(err)
@@ -58,18 +52,14 @@ func CreateDocument(ctx context.Context, op OperationContext, input CreateDocume
 	}
 	try.RejectIf(record.State != "pending", platform.CodeConflict, false, "创建文档意图已终止")
 	// 重试先复用持久IDs与CAS快照，不重新生成文档或初始语言。
-	_, limit, err := readDraftSiteConfig(ctx, op, runtime)
-	try.Check(err)
-	draft, err := executeDraftCommit(ctx, op, runtime, record, body, limit)
-	try.Check(err)
+	_, limit := try.Pair(readDraftSiteConfig(ctx, op, runtime))
+	draft := try.Value(executeDraftCommit(ctx, op, runtime, record, body, limit))
 	return CreateDocumentResult{Metadata: *record.Plan.Metadata, Draft: draft}, nil
 }
 
-func draftWriteContext(ctx context.Context, op OperationContext, runtime DraftRuntime) (context.Context, context.CancelFunc, error) {
-	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)
-	if err != nil {
-		return nil, nil, err
-	}
+func draftWriteContext(ctx context.Context, op OperationContext, runtime DraftRuntime) (_ context.Context, _ context.CancelFunc, caught error) {
+	defer try.Return(&caught)
+	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow))
 	if view.DataEpoch != op.DataEpoch || runtime.Store.epoch != op.DataEpoch {
 		cancel()
 		return nil, nil, platform.NewError(platform.CodeVersionMismatch, false, "草稿安全窗口代次已变化")
@@ -104,8 +94,7 @@ func (s *Store) planDocumentCreation(ctx context.Context, op OperationContext, i
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, contentStorageError)
 	defer tx.Rollback()
-	treeRevision, documents, err := readCreationTree(ctx, tx, op.Actor.SiteID, nil)
-	try.Check(err)
+	treeRevision, documents := try.Pair(readCreationTree(ctx, tx, op.Actor.SiteID, nil))
 	id, revision := platform.NewIdentifier(), platform.NewIdentifier()
 	metadata := gen.DocumentMetadata{DocumentId: id, SiteId: op.Actor.SiteID, ParentId: input.ParentId, Title: input.Title, SourceLanguage: language, SeoDescriptionSource: "pending", State: "draft", Revision: 1, VisibilityRevision: 0, DraftRevisionId: revision}
 	siblings := make([]gen.DocumentMetadata, 0)
@@ -146,10 +135,8 @@ func (s *Store) planDocumentCreation(ctx context.Context, op OperationContext, i
 		try.RejectIf(!parentFound, platform.CodeNotFound, false, "父文档不存在")
 	}
 	documents = append(documents, metadata)
-	_, err = EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents})
-	try.Check(err)
-	canonical, err := CanonicalizeBody(CanonicalizeBodyInput{Body: body})
-	try.Check(err)
+	try.Value(EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents}))
+	canonical := try.Value(CanonicalizeBody(CanonicalizeBodyInput{Body: body}))
 	return draftOperationPlan{DocumentID: id, RevisionID: revision, BodyHash: canonical.ContentHash, Metadata: &metadata, ExpectedTreeRevision: treeRevision, ExpectedReferenceVersion: 0, SourceVersion: 1, BlockIDs: []Identifier{}, References: []gen.ResourceReference{}, MediaReferences: []draftMediaReference{}}, nil
 }
 
@@ -229,15 +216,14 @@ func (t *draftCommitTransaction) validateCreateTransaction(ctx context.Context) 
 	defer try.Return(&caught)
 	plan := t.store.record.Plan
 	site := t.request.Operation.Actor.SiteID
-	version, documents, err := readCreationTree(ctx, t.tx, site, nil)
-	try.Check(err)
+	version, documents := try.Pair(readCreationTree(ctx, t.tx, site, nil))
 	try.RejectIf(version != plan.ExpectedTreeRevision || version >= maxEditFence, platform.CodeVersionMismatch, false, "创建文档时站点树版本已变化")
 	for _, document := range documents {
 		try.RejectIf(document.DocumentId == plan.DocumentID, platform.CodeConflict, false, "创建文档ID已存在")
 		try.RejectIf(plan.Metadata.ParentId != nil && document.DocumentId == *plan.Metadata.ParentId && document.State != "draft" && document.State != "published", platform.CodeLocked, false, "创建文档父节点已删除")
 	}
 	documents = append(documents, *plan.Metadata)
-	_, err = EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents})
+	_, err := EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents})
 	return err
 }
 
@@ -276,20 +262,15 @@ type UpdateDocumentMetadataResult = gen.UpdateDocumentMetadataResult
 // UpdateDocumentMetadata只提交已明确的编辑分支；manifest/资源引用变更未知时失败关闭。
 func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input UpdateDocumentMetadataInput) (_ UpdateDocumentMetadataResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
-	err = authorizeTree(ctx, op, runtime, "content.edit", "updateDocumentMetadata")
-	try.Check(err)
-	err = runtime.Reference.Store.checkRevisionScope(ctx, op)
-	try.Check(err)
-	digest, err := draftRequestDigest("metadata.update", input)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
+	try.Check(authorizeTree(ctx, op, runtime, "content.edit", "updateDocumentMetadata"))
+	try.Check(runtime.Reference.Store.checkRevisionScope(ctx, op))
+	digest := try.Value(draftRequestDigest("metadata.update", input))
 	if result, found, err := readMetadataReceipt(ctx, runtime.Reference.Store.db, op, digest, runtime); err != nil || found {
 		return result, err
 	}
 	try.RejectIf(runtime.WriteWindow == nil, platform.CodeDependencyUnavailable, true, "元数据当前写窗口尚未装配")
-	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)
-	try.Check(err)
+	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow))
 	defer cancel()
 	try.RejectIf(view.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "元数据写窗口代次已变化")
 	runtime.Reference.Store.mu.Lock()
@@ -300,8 +281,7 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 	if result, found, err := readMetadataReceipt(work, tx, op, digest, runtime); err != nil || found {
 		return result, err
 	}
-	treeRevision, documents, err := readTreeSnapshot(work, tx, op, runtime)
-	try.Check(err)
+	treeRevision, documents := try.Pair(readTreeSnapshot(work, tx, op, runtime))
 	var current *gen.DocumentMetadata
 	for i := range documents {
 		if documents[i].DocumentId == input.DocumentId {
@@ -367,10 +347,8 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 		ChangedDocumentIDs []Identifier `json:"changedDocumentIds"`
 		DataEpoch          Identifier   `json:"dataEpoch"`
 	}{op.Actor.SiteID, treeRevision + 1, []Identifier{input.DocumentId}, op.DataEpoch})
-	err = outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "content.tree.changed", EventVersion: 1, Producer: "content", SubjectID: op.Actor.SiteID, Revision: treeRevision + 1, OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: payload})
-	try.Check(err)
-	err = tx.Commit()
-	try.Replace(err, contentStorageError)
+	try.Check(outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "content.tree.changed", EventVersion: 1, Producer: "content", SubjectID: op.Actor.SiteID, Revision: treeRevision + 1, OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: payload}))
+	try.Replace(tx.Commit(), contentStorageError)
 	return result, nil
 }
 

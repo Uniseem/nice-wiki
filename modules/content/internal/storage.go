@@ -72,8 +72,7 @@ func initializeDatabase(ctx context.Context, path string, epoch Identifier) (cau
 	try.Replace(err, contentStorageError)
 	defer os.RemoveAll(stage)
 	candidate := filepath.Join(stage, "content.db")
-	store, err := openDatabase(ctx, candidate, epoch, true)
-	try.Check(err)
+	store := try.Value(openDatabase(ctx, candidate, epoch, true))
 	try.Replace(store.CloseDatabase(), contentStorageError)
 	try.Replace(os.Link(candidate, path), contentStorageError)
 	try.Replace(syncDirectory(root), contentStorageError)
@@ -214,8 +213,7 @@ func (s *Store) findRevisionPreparation(ctx context.Context, op OperationContext
 	try.Check(decodePreparation(raw, &row, op))
 	state, found, err := s.preparationJournalState(ctx, row.result.Journal)
 	try.Check(err)
-	committed, err := s.hasCommittedReceipt(ctx, row.commitID)
-	try.Check(err)
+	committed := try.Value(s.hasCommittedReceipt(ctx, row.commitID))
 	try.RejectIf(!found && (row.state == "prepared" || row.state == "committed" || committed), platform.CodeIntegrityError, false, "正文持久准备或提交决定缺少匹配日志")
 	if row.state == "quarantined" || (found && state == "quarantined") {
 		row.state = "quarantined"
@@ -411,10 +409,8 @@ func (s *Store) RecoverDatabaseJournal(ctx context.Context) (caught error) {
 	op := OperationContext{RequestID: platform.NewIdentifier(), OperationID: platform.NewIdentifier(), CallerService: "content", Actor: platform.AuthContext{Kind: "service", SubjectID: "content", SiteID: site.String}, DataEpoch: s.epoch, Deadline: time.Now().Add(30 * time.Second).UTC().Format(time.RFC3339Nano)}
 	recovery := RevisionRecoveryStore{ActiveRoot: s.root, SiteID: site.String, DataEpoch: s.epoch, State: s, ExclusiveStartup: true}
 	try.Check(s.validatePreparedJournalCoverage(work, recovery))
-	_, err := RecoverPreparedCommits(WithRevisionRecoveryStore(work, recovery), op, RecoverPreparedCommitsInput{})
-	try.Check(err)
-	entries, invalid, err := scanCommitJournal(ctx, recovery, path)
-	try.Check(err)
+	try.Value(RecoverPreparedCommits(WithRevisionRecoveryStore(work, recovery), op, RecoverPreparedCommitsInput{}))
+	entries, invalid := try.Pair(scanCommitJournal(ctx, recovery, path))
 	try.RejectIf(invalid, platform.CodeIntegrityError, false, "正文恢复日志不合法")
 	for _, entry := range entries {
 		if entry.journal.State != "quarantined" && entry.journal.State != "aborted" {

@@ -218,8 +218,7 @@ func (s *localBlobStore) blockCleanupExecution(ctx context.Context, op Operation
 	} else if found {
 		return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeConflict, false, "清理已存在持久删除决定")
 	}
-	plan, err := s.readCleanupPlan(work, tx, op, approval.Approval.Plan.PlanId)
-	try.Check(err)
+	plan := try.Value(s.readCleanupPlan(work, tx, op, approval.Approval.Plan.PlanId))
 	try.RejectIf(!cleanupWaitingEqual(plan, approval), platform.CodeConflict, false, "阻断时原waiting计划已变化")
 	try.RejectIf(plan.Revision == 9007199254740991, platform.CodeLocked, false, "计划修订已耗尽")
 	try.Check(s.updateCleanupState(work, tx, op, plan, "blocked"))
@@ -242,8 +241,7 @@ func (s *localBlobStore) decideCleanupExecution(ctx context.Context, op Operatio
 	if record, found, err := s.readCleanupExecution(work, tx, approval); found || err != nil {
 		return record, err
 	}
-	plan, err := s.readCleanupPlan(work, tx, op, approval.Approval.Plan.PlanId)
-	try.Check(err)
+	plan := try.Value(s.readCleanupPlan(work, tx, op, approval.Approval.Plan.PlanId))
 	try.RejectIf(!cleanupWaitingEqual(plan, approval) || time.Now().UTC().Before(plan.NotBefore), platform.CodeConflict, false, "最终决定前waiting计划或保护期限已变化")
 	try.RejectIf(plan.Revision == 9007199254740991, platform.CodeLocked, false, "计划修订不足以完成删除")
 	var markCount int
@@ -457,9 +455,7 @@ func (s *localBlobStore) recoverCleanupExecutionsLocked(ctx context.Context) (ca
 		}
 		a := approval.Approval
 		op := OperationContext{CallerService: "media", OperationID: a.OperationId, RootOperationID: a.RootOperationId, DataEpoch: a.DataEpoch, Actor: platform.AuthContext{Kind: "service", SubjectID: "media", SiteID: a.SiteId}}
-		if _, err := s.finishCleanupExecutionLocked(ctx, op, approval, record); err != nil {
-			return err
-		}
+		try.Value(s.finishCleanupExecutionLocked(ctx, op, approval, record))
 	}
 	return nil
 }

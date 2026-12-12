@@ -441,8 +441,7 @@ func GetPriceBook(ctx context.Context, op OperationContext, input GetPriceBookIn
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin", platform.CodeForbidden, false, "价目管理读取要求当前后台账户")
 	effectiveAt, err := platform.ParseTimestamp(input.EffectiveAt)
 	try.RejectIf(err != nil, platform.CodeValidation, false, "价目读取时刻不可用")
-	snapshot, err := billing.ReadPriceSnapshot(ctx, op, input.ModelId, effectiveAt, false)
-	try.Check(err)
+	snapshot := try.Value(billing.ReadPriceSnapshot(ctx, op, input.ModelId, effectiveAt, false))
 	return GetPriceBookResult{PriceSnapshot: snapshot}, nil
 }
 

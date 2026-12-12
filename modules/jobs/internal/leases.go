@@ -153,9 +153,7 @@ func HeartbeatJob(ctx context.Context, op OperationContext, in HeartbeatJobInput
 			return HeartbeatJobResult{}, leaseLost()
 		}
 		if in.Progress != nil {
-			if _, err := AppendProgress(ctx, op, work.tx, AppendProgressInput{JobID: in.JobID, ProgressCheckpoint: *in.Progress}); err != nil {
-				return HeartbeatJobResult{}, err
-			}
+			try.Value(AppendProgress(ctx, op, work.tx, AppendProgressInput{JobID: in.JobID, ProgressCheckpoint: *in.Progress}))
 		}
 		try.Check(work.saveReceipt(ctx, op, "heartbeat", request, result))
 	}
@@ -167,15 +165,11 @@ func HeartbeatJob(ctx context.Context, op OperationContext, in HeartbeatJobInput
 }
 
 // CheckLease 仅返回执行权是否仍有效；owner写回仍须在自己的CAS中核对fence。
-func CheckLease(ctx context.Context, op OperationContext, in CheckLeaseInput) (CheckLeaseResult, error) {
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return CheckLeaseResult{}, err
-	}
+func CheckLease(ctx context.Context, op OperationContext, in CheckLeaseInput) (_ CheckLeaseResult, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	if _, err := work.readLease(ctx, op, in); err != nil {
-		return CheckLeaseResult{}, err
-	}
+	try.Value(work.readLease(ctx, op, in))
 	return CheckLeaseResult{Valid: true}, nil
 }
 

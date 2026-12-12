@@ -154,11 +154,9 @@ func writeChunkStage(ctx context.Context, root *os.Root, input BinaryChunk) (_ I
 	return id, nil
 }
 
-func (s *localBlobStore) reconcileUploadFile(ctx context.Context, op OperationContext, root *os.Root, record storedUpload, verify bool) (*os.File, error) {
-	file, err := openMediaRegular(root, s.root, "uploads/"+record.session.UploadId+".part", os.O_RDWR)
-	if err != nil {
-		return nil, err
-	}
+func (s *localBlobStore) reconcileUploadFile(ctx context.Context, op OperationContext, root *os.Root, record storedUpload, verify bool) (_ *os.File, caught error) {
+	defer try.Return(&caught)
+	file := try.Value(openMediaRegular(root, s.root, "uploads/"+record.session.UploadId+".part", os.O_RDWR))
 	info, err := file.Stat()
 	if err != nil || info.Size() < int64(record.session.ReceivedBytes) {
 		file.Close()
@@ -236,8 +234,7 @@ func PutUploadChunk(ctx context.Context, op OperationContext, input PutUploadChu
 	try.Check(err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	previous, found, err := s.readChunkOperation(ctx, s.db, op.OperationID)
-	try.Check(err)
+	previous, found := try.Pair(s.readChunkOperation(ctx, s.db, op.OperationID))
 	if found {
 		try.RejectIf(previous.RequestHash != hash || previous.ActorID != op.Actor.SubjectID || previous.SiteID != op.Actor.SiteID || previous.DataEpoch != op.DataEpoch || previous.UploadID != input.UploadId, platform.CodeConflict, false, "operationId已绑定不同上传分块")
 		if previous.State == "COMMITTED" {
@@ -250,25 +247,20 @@ func PutUploadChunk(ctx context.Context, op OperationContext, input PutUploadChu
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return PutUploadChunkResult{}, mapMediaDBError(err, "读取上传操作绑定失败")
 	}
-	work, cancel, err := s.mediaWriteContext(ctx, op)
-	try.Check(err)
+	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
-	record, exists, err := readUploadRow(work, s.db, input.UploadId, s.validateUpload)
-	try.Check(err)
+	record, exists := try.Pair(readUploadRow(work, s.db, input.UploadId, s.validateUpload))
 	try.RejectIf(!exists, platform.CodeNotFound, false, "上传不存在")
 	try.RejectIf(record.session.SiteId != op.Actor.SiteID || record.createdBy != op.Actor.SubjectID, platform.CodeForbidden, false, "只能写入本人同站点上传")
 	try.RejectIf(record.dataEpoch == "" || record.dataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "上传创建代次未知或已变化")
 	try.RejectIf(record.session.State != gen.Receiving || !record.session.ExpiresAt.After(time.Now()), platform.CodeConflict, false, "上传已结束或到期")
 	try.RejectIf(record.session.Revision != input.ExpectedRevision || record.session.ReceivedBytes != input.Chunk.Offset, platform.CodeVersionMismatch, false, "上传offset或revision已变化")
 	try.RejectIf(input.Chunk.Length < 1 || input.Chunk.Length > maxChunkBytes || input.Chunk.Offset > record.session.ExpectedBytes-input.Chunk.Length || input.Chunk.Reader == nil, platform.CodeValidation, false, "分块长度超过上传声明或流缺失")
-	root, err := s.openMediaRoot()
-	try.Check(err)
+	root := try.Value(s.openMediaRoot())
 	defer root.Close()
 	// 有界读 length+1；长度或 SHA 不符不留下 PREPARED，也不改上传文件。
-	stageID, err := writeChunkStage(work, root, input.Chunk)
-	try.Check(err)
-	prepareCtx, prepareCancel, err := s.mediaWriteContext(ctx, op)
-	try.Check(err)
+	stageID := try.Value(writeChunkStage(work, root, input.Chunk))
+	prepareCtx, prepareCancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer prepareCancel()
 	var prepared sql.Result
 	if !found {
@@ -283,8 +275,7 @@ func PutUploadChunk(ctx context.Context, op OperationContext, input PutUploadChu
 	file, err := s.reconcileUploadFile(prepareCtx, op, root, record, false)
 	try.Check(err)
 	defer file.Close()
-	stage, err := openMediaRegular(root, s.root, chunkStageName(stageID), os.O_RDONLY)
-	try.Check(err)
+	stage := try.Value(openMediaRegular(root, s.root, chunkStageName(stageID), os.O_RDONLY))
 	defer stage.Close()
 	if _, err := file.Seek(int64(input.Chunk.Offset), io.SeekStart); err != nil {
 		return PutUploadChunkResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "定位上传写入水位失败")
@@ -294,8 +285,7 @@ func PutUploadChunk(ctx context.Context, op OperationContext, input PutUploadChu
 	try.Detail(err, mapMediaDBError, "追加上传分块失败")
 	try.RejectIf(count != int64(input.Chunk.Length) || Hash(hex.EncodeToString(hasher.Sum(nil))) != input.Chunk.SHA256, platform.CodeIntegrityError, false, "分块暂存材料已变化")
 	try.RejectIf(file.Sync() != nil, platform.CodeDependencyUnavailable, true, "持久化上传分块失败")
-	committed, err := s.commitChunk(ctx, op, input, record, hash)
-	try.Check(err)
+	committed := try.Value(s.commitChunk(ctx, op, input, record, hash))
 	_ = root.Remove(chunkStageName(stageID))
 	return PutUploadChunkResult{Upload: committed}, nil
 }

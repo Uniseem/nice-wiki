@@ -46,10 +46,8 @@ func ResolveContext(ctx context.Context, op OperationContext, input ResolveConte
 		try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "记忆快照数据代次已变化")
 		entries, err := s.ReadAllEntries(ctx, tx, op.Actor.SiteID)
 		try.Check(err)
-		mappings, err := ReadMappings(ctx, tx, op.Actor.SiteID)
-		try.Check(err)
-		budget, err := ReadTaskBudget(ctx, tx, op.Actor.SiteID, input.TaskId)
-		try.Check(err)
+		mappings := try.Value(ReadMappings(ctx, tx, op.Actor.SiteID))
+		budget := try.Value(ReadTaskBudget(ctx, tx, op.Actor.SiteID, input.TaskId))
 		selected := SelectContextEntries(entries, mappings, input.TaskId, input.Language)
 		rendered, err = RenderContext(ctx, op, RenderContextInput{Entries: selected.Entries, TaskId: input.TaskId, Language: input.Language, MappingRevision: revision, Budget: budget})
 		try.Check(err)
@@ -58,8 +56,7 @@ func ResolveContext(ctx context.Context, op OperationContext, input ResolveConte
 	})
 	try.Check(err)
 	// 派生清单与业务快照分开保存；清单只引用已经核验的不可变修订。
-	err = memoryruntime.SaveContextManifest(ctx, op, rendered.Manifest.SnapshotId, input.TaskId, input.Language, rendered.Manifest.MappingRevision, rendered.Manifest.VersionHash, rendered.Manifest.BodyHash, rendered.Manifest.ByteSize, rendered.Manifest)
-	try.Check(err)
+	try.Check(memoryruntime.SaveContextManifest(ctx, op, rendered.Manifest.SnapshotId, input.TaskId, input.Language, rendered.Manifest.MappingRevision, rendered.Manifest.VersionHash, rendered.Manifest.BodyHash, rendered.Manifest.ByteSize, rendered.Manifest))
 	return result, nil
 }
 
@@ -188,18 +185,16 @@ type SelectContextEntriesResult struct {
 	MappingIds []string          `json:"mappingIds"`
 }
 
-func ReadMappings(ctx context.Context, q memoryruntime.Queryer, site string) ([]gen.TaskMapping, error) {
+func ReadMappings(ctx context.Context, q memoryruntime.Queryer, site string) (_ []gen.TaskMapping, caught error) {
+	defer try.Return(&caught)
 	rows, err := q.QueryContext(ctx, `SELECT mapping_id,task_id,entry_id,order_value,enabled,language,revision FROM task_mappings WHERE site_id=? AND deleted=0 ORDER BY order_value,mapping_id`, site)
-	if err != nil {
-		return nil, memoryruntime.DBError(err)
-	}
+	try.Map(err, memoryruntime.DBError)
 	defer rows.Close()
 	list := []gen.TaskMapping{}
 	for rows.Next() {
 		var m gen.TaskMapping
-		if err = rows.Scan(&m.MappingId, &m.TaskId, &m.EntryId, &m.Order, &m.Enabled, &m.Language, &m.Revision); err != nil {
-			return nil, memoryruntime.DBError(err)
-		}
+		err = rows.Scan(&m.MappingId, &m.TaskId, &m.EntryId, &m.Order, &m.Enabled, &m.Language, &m.Revision)
+		try.Map(err, memoryruntime.DBError)
 		list = append(list, m)
 	}
 	return list, memoryruntime.DBError(rows.Err())
@@ -248,12 +243,10 @@ func ListTaskBudgets(ctx context.Context, op OperationContext, input ListTaskBud
 		return ListTaskBudgetsResult{}, err
 	}
 	result := ListTaskBudgetsResult{Budgets: []gen.TaskBudget{}}
-	err := memoryruntime.ReadSnapshot(ctx, func(_ *memoryruntime.Store, tx *sql.Tx) error {
+	err := memoryruntime.ReadSnapshot(ctx, func(_ *memoryruntime.Store, tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		for _, task := range memoryruntime.TaskIDs {
-			b, err := ReadTaskBudget(ctx, tx, op.Actor.SiteID, task)
-			if err != nil {
-				return err
-			}
+			b := try.Value(ReadTaskBudget(ctx, tx, op.Actor.SiteID, task))
 			result.Budgets = append(result.Budgets, b)
 		}
 		return nil
@@ -268,14 +261,12 @@ func PutTaskBudget(ctx context.Context, op OperationContext, input PutTaskBudget
 	var result PutTaskBudgetResult
 	err := memoryruntime.Write(ctx, op, "memory.PutTaskBudget", input.IdempotencyKey, input, &result, func(s *memoryruntime.Store, tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
-		current, err := ReadTaskBudget(ctx, tx, op.Actor.SiteID, input.Budget.TaskId)
-		try.Check(err)
+		current := try.Value(ReadTaskBudget(ctx, tx, op.Actor.SiteID, input.Budget.TaskId))
 		try.RejectIf(current.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "任务预算版本已变化")
 		next := input.Budget
 		next.Revision = current.Revision + 1
-		_, err = ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, nil, &next)
-		try.Check(err)
-		_, err = tx.ExecContext(ctx, `INSERT INTO task_budgets(site_id,task_id,maximum_bytes,maximum_entries,revision) VALUES(?,?,?,?,?) ON CONFLICT(site_id,task_id) DO UPDATE SET maximum_bytes=excluded.maximum_bytes,maximum_entries=excluded.maximum_entries,revision=excluded.revision`, op.Actor.SiteID, next.TaskId, next.MaximumBytes, next.MaximumEntries, next.Revision)
+		try.Value(ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, nil, &next))
+		_, err := tx.ExecContext(ctx, `INSERT INTO task_budgets(site_id,task_id,maximum_bytes,maximum_entries,revision) VALUES(?,?,?,?,?) ON CONFLICT(site_id,task_id) DO UPDATE SET maximum_bytes=excluded.maximum_bytes,maximum_entries=excluded.maximum_entries,revision=excluded.revision`, op.Actor.SiteID, next.TaskId, next.MaximumBytes, next.MaximumEntries, next.Revision)
 		try.Map(err, memoryruntime.DBError)
 		_, err = tx.ExecContext(ctx, `UPDATE runtime_state SET memory_generation=memory_generation+1,updated_at=? WHERE id=1`, platform.Now())
 		try.Map(err, memoryruntime.DBError)

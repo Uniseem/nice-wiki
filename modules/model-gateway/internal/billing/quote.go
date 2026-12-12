@@ -89,11 +89,9 @@ func beginPriceSnapshot(ctx context.Context, op OperationContext) (_ *sql.Tx, ca
 }
 
 // ReadPriceSnapshot 每次共用一个SQL快照；未知不当作零价格或已登记历史。
-func ReadPriceSnapshot(ctx context.Context, op OperationContext, modelID string, effectiveAt time.Time, allowUnknown bool) (PriceSnapshot, error) {
-	tx, err := beginPriceSnapshot(ctx, op)
-	if err != nil {
-		return PriceSnapshot{}, err
-	}
+func ReadPriceSnapshot(ctx context.Context, op OperationContext, modelID string, effectiveAt time.Time, allowUnknown bool) (_ PriceSnapshot, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(beginPriceSnapshot(ctx, op))
 	defer tx.Rollback()
 	return ReadPriceSnapshotInTransaction(ctx, op, tx, modelID, effectiveAt, allowUnknown)
 }

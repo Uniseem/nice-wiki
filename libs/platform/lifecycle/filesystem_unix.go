@@ -11,11 +11,9 @@ import (
 )
 
 // OpenFileNoFollow 只读打开最终路径，拒绝符号链接；调用方继续校验打开前后的文件身份。
-func OpenFileNoFollow(path string) (*os.File, error) {
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
+func OpenFileNoFollow(path string) (_ *os.File, caught error) {
+	defer try.Return(&caught)
+	fd := try.Value(syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0))
 	return os.NewFile(uintptr(fd), path), nil
 }
 

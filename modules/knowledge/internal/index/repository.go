@@ -135,11 +135,10 @@ func ReadConfig(ctx context.Context, tx *sql.Tx, op OperationContext) (_ gen.Ind
 
 func ReadOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function, key string, input any, result any) (_ bool, caught error) {
 	defer try.Return(&caught)
-	raw, err := platform.CanonicalJSON(input)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(input))
 	var hash string
 	var stored []byte
-	err = tx.QueryRowContext(ctx, `SELECT input_hash,result_json FROM operation_receipts WHERE site_id=? AND data_epoch=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key).Scan(&hash, &stored)
+	err := tx.QueryRowContext(ctx, `SELECT input_hash,result_json FROM operation_receipts WHERE site_id=? AND data_epoch=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key).Scan(&hash, &stored)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
@@ -150,11 +149,9 @@ func ReadOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, 
 }
 func SaveOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function, key string, input, result any) (caught error) {
 	defer try.Return(&caught)
-	raw, err := platform.CanonicalJSON(input)
-	try.Check(err)
-	stored, err := json.Marshal(result)
-	try.Check(err)
-	_, err = tx.ExecContext(ctx, `INSERT INTO operation_receipts(site_id,data_epoch,actor_id,function_id,idempotency_key,input_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key, platform.HashBytes(raw), stored, platform.Now())
+	raw := try.Value(platform.CanonicalJSON(input))
+	stored := try.Value(json.Marshal(result))
+	_, err := tx.ExecContext(ctx, `INSERT INTO operation_receipts(site_id,data_epoch,actor_id,function_id,idempotency_key,input_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key, platform.HashBytes(raw), stored, platform.Now())
 	try.Map(err, storageError)
 	return nil
 }
@@ -451,14 +448,10 @@ func ReadModelCatalog(ctx context.Context, op OperationContext, runtime Runtime)
 	}
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
 	work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service)
-	modelsRaw, err := runtime.Gateway.ReadModels(work)
-	try.Check(err)
-	err = runtime.Validators["GatewayReadModelsResult"](modelsRaw)
-	try.Check(err)
-	profilesRaw, err := runtime.Gateway.ReadProfiles(work)
-	try.Check(err)
-	err = runtime.Validators["GatewayReadProfilesResult"](profilesRaw)
-	try.Check(err)
+	modelsRaw := try.Value(runtime.Gateway.ReadModels(work))
+	try.Check(runtime.Validators["GatewayReadModelsResult"](modelsRaw))
+	profilesRaw := try.Value(runtime.Gateway.ReadProfiles(work))
+	try.Check(runtime.Validators["GatewayReadProfilesResult"](profilesRaw))
 	var models struct {
 		Models []ModelDeclaration `json:"models"`
 	}

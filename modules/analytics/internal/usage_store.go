@@ -30,10 +30,8 @@ func ProjectUsage(ctx context.Context, op OperationContext, in UsageProjectionIn
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	result, err := ProjectUsageTx(work, op, tx, in)
-	try.Check(err)
-	err = tx.Commit()
-	try.Map(err, storageError)
+	result := try.Value(ProjectUsageTx(work, op, tx, in))
+	try.Map(tx.Commit(), storageError)
 	return result, nil
 }
 
@@ -48,8 +46,7 @@ func ProjectUsageTx(ctx context.Context, op OperationContext, tx *sql.Tx, in Usa
 	try.RejectIf(in.DataEpoch != rt.Epoch, platform.CodeVersionMismatch, false, "费用投影当前代次不匹配")
 	var site, epoch string
 	var schema int
-	err = tx.QueryRowContext(ctx, `SELECT schema_version,site_id,data_epoch FROM analytics_meta WHERE singleton=1`).Scan(&schema, &site, &epoch)
-	try.Map(err, storageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT schema_version,site_id,data_epoch FROM analytics_meta WHERE singleton=1`).Scan(&schema, &site, &epoch), storageError)
 	try.RejectIf(site != rt.SiteID || epoch != rt.Epoch, platform.CodeVersionMismatch, false, "费用投影持久站点或代次已变化")
 	try.RejectIf(schema != 7, platform.CodeUnsupportedSchema, false, "完整费用投影要求schemaVersion7")
 	result := ProjectUsageResult{}
@@ -62,8 +59,7 @@ func ProjectUsageTx(ctx context.Context, op OperationContext, tx *sql.Tx, in Usa
 		raw, e := platform.CanonicalJSON(change)
 		try.RejectIf(e != nil, platform.CodeIntegrityError, false, "完整账项事实不能规范编码")
 		fact := usageStoredFact{Kind: "ledger", EntityID: change.LedgerEntryID, EntityRevision: change.LedgerRevision, ChangeRevision: change.ChangeRevision, SiteID: change.SiteID, SourceDataEpoch: change.SourceDataEpoch, Hash: platform.HashBytes(raw), JSON: string(raw)}
-		fresh, e := recordUsageFact(ctx, tx, epoch, fact)
-		try.Check(e)
+		fresh := try.Value(recordUsageFact(ctx, tx, epoch, fact))
 		if fresh {
 			applied := try.Value(projectUsageLedger(ctx, tx, epoch, change, fact))
 			recorded = true
@@ -82,8 +78,7 @@ func ProjectUsageTx(ctx context.Context, op OperationContext, tx *sql.Tx, in Usa
 		raw, e := platform.CanonicalJSON(observation)
 		try.RejectIf(e != nil, platform.CodeIntegrityError, false, "完整未入账观察不能规范编码")
 		fact := usageStoredFact{Kind: observation.Kind, EntityID: observation.EntityID, EntityRevision: observation.EntityRevision, ChangeRevision: observation.ChangeRevision, SiteID: observation.Origin.SiteID, SourceDataEpoch: observation.Origin.SourceDataEpoch, Hash: platform.HashBytes(raw), JSON: string(raw)}
-		fresh, e := recordUsageFact(ctx, tx, epoch, fact)
-		try.Check(e)
+		fresh := try.Value(recordUsageFact(ctx, tx, epoch, fact))
 		if fresh {
 			applied := try.Value(projectUsageObservation(ctx, tx, epoch, observation, fact))
 			recorded = true
@@ -274,22 +269,18 @@ func validateUsageEventReference(ref usageEventReference, siteID string, changes
 // QueryUsageStatistics只汇总本域已有已知账项投影，水位与未对账状态明确返回。
 func QueryUsageStatistics(ctx context.Context, op OperationContext, in QueryUsageStatisticsInput) (_ QueryUsageStatisticsResult, caught error) {
 	defer try.Return(&caught)
-	rt, err := runtimeFrom(ctx, op)
-	try.Check(err)
+	rt := try.Value(runtimeFrom(ctx, op))
 	var complete int
-	err = rt.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM aggregation_watermarks WHERE source='usage-v2-complete'`).Scan(&complete)
-	try.Map(err, storageError)
+	try.Map(rt.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM aggregation_watermarks WHERE source='usage-v2-complete'`).Scan(&complete), storageError)
 	try.RejectIf(complete != 1, platform.CodeDependencyUnavailable, true, "完整费用上界及未入账负债尚未投影，不把已入账部分或0当全站费用")
-	interval, err := ValidateDateRange(ctx, op, ValidateDateRangeInput{From: in.From, To: in.To, MaxDays: 366})
-	try.Check(err)
+	interval := try.Value(ValidateDateRange(ctx, op, ValidateDateRangeInput{From: in.From, To: in.To, MaxDays: 366}))
 	begin, _ := time.Parse(time.RFC3339Nano, interval.FromUTC)
 	end, _ := time.Parse(time.RFC3339Nano, interval.ToUTC)
 	tx, err := rt.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Map(err, storageError)
 	defer tx.Rollback()
 	result := QueryUsageStatisticsResult{Entries: []UsageEntry{}}
-	err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM aggregation_watermarks WHERE source='usage'),0),coalesce((SELECT updated_at FROM aggregation_watermarks WHERE source='usage-reconciled'),'')`).Scan(&result.Watermark, &result.LastReconciledAt)
-	try.Map(err, storageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM aggregation_watermarks WHERE source='usage'),0),coalesce((SELECT updated_at FROM aggregation_watermarks WHERE source='usage-reconciled'),'')`).Scan(&result.Watermark, &result.LastReconciledAt), storageError)
 	rows, err := tx.QueryContext(ctx, `SELECT ledger_entry_id,ledger_revision,operation_id,cost_class,amount_micros,currency,state,occurred_at FROM usage_projection_v2 WHERE occurred_at>=? AND occurred_at<? AND (?='' OR cost_class=?) AND data_epoch=? ORDER BY occurred_at,ledger_entry_id LIMIT 10001`, begin.Format(analyticsTimeLayout), end.Format(analyticsTimeLayout), in.CostClass, in.CostClass, rt.Epoch)
 	try.Map(err, storageError)
 	defer rows.Close()

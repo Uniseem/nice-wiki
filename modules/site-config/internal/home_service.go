@@ -163,13 +163,11 @@ func homeReferenceMaterial(config gen.SiteConfig, revisionID string) (_ []homeRe
 // saveReferenceIntent 把首页或品牌候选写入同一张决定表；来源对象按种类分开。
 func saveReferenceIntent(ctx context.Context, op platform.OperationContext, tx *sql.Tx, kind string, config gen.SiteConfig, revisionID string) (caught error) {
 	defer try.Return(&caught)
-	references, digest, err := referenceMaterial(kind, config, revisionID)
-	try.Check(err)
+	references, digest := try.Pair(referenceMaterial(kind, config, revisionID))
 	sourceID := referenceSourceObjectID(kind, config.SiteId)
 	try.RejectIf(sourceID == "", platform.CodeIntegrityError, false, "资源引用候选种类不合法")
-	raw, err := platform.CanonicalJSON(references)
-	try.Check(err)
-	_, err = tx.ExecContext(ctx, `INSERT INTO home_reference_decisions(operation_id,root_operation_id,site_id,data_epoch,source_object_id,source_revision_id,source_version,reference_digest,references_json,decision,phase,created_at)
+	raw := try.Value(platform.CanonicalJSON(references))
+	_, err := tx.ExecContext(ctx, `INSERT INTO home_reference_decisions(operation_id,root_operation_id,site_id,data_epoch,source_object_id,source_revision_id,source_version,reference_digest,references_json,decision,phase,created_at)
         VALUES(?,?,?,?,?,?,?,?,?,'pending','acquire_pending',?)`, op.OperationID, op.RootOperationID, config.SiteId, op.DataEpoch,
 		sourceID, revisionID, config.Revision, digest, string(raw), config.UpdatedAt.UTC().Format(time.RFC3339Nano))
 	if err != nil {
@@ -276,11 +274,9 @@ func validateHomePin(intent homeReferenceIntent, pin homeReferencePin) (caught e
 }
 
 // committedHomeReference 复用集中IO边界，只将明确存在且核完整的COMMITTED当不可反悔决定。
-func (s *ActiveStore) committedHomeReference(ctx context.Context, intent homeReferenceIntent) (bool, error) {
-	paths, err := configJournalPaths(s.activeRoot, "COMMITTED")
-	if err != nil {
-		return false, err
-	}
+func (s *ActiveStore) committedHomeReference(ctx context.Context, intent homeReferenceIntent) (_ bool, caught error) {
+	defer try.Return(&caught)
+	paths := try.Value(configJournalPaths(s.activeRoot, "COMMITTED"))
 	path := configRecordPath(s.activeRoot, intent.SourceRevisionID, "COMMITTED")
 	found := false
 	for _, candidate := range paths {
@@ -480,9 +476,7 @@ func (s *ActiveStore) settleHomeReference(ctx context.Context, op platform.Opera
 	defer try.Return(&caught)
 	try.RejectIf(intent.Decision == "pending", platform.CodeConflict, false, "首页引用尚未决定，不能确认或释放")
 	try.RejectIf(intent.Decision == "committed" && intent.Pin == nil, platform.CodeIntegrityError, false, "已提交首页缺少持久pin材料")
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	client := s.homeDependencies().Media
 	try.RejectIf(client == nil, platform.CodeDependencyUnavailable, true, "媒体引用客户端未装配")
 	var raw json.RawMessage
@@ -550,9 +544,7 @@ func RecoverHomeReferences(ctx context.Context, op platform.OperationContext, in
 	try.RejectIf(s == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return RecoverHomeReferencesResult{}, err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	var epoch string
 	try.RejectIf(s.db.QueryRowContext(ctx, `SELECT data_epoch FROM site_config_state WHERE singleton=1`).Scan(&epoch) != nil, platform.CodeDependencyUnavailable, true, "首页活动代次不可读")
 	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "首页恢复不属于当前打开代次")
@@ -616,8 +608,7 @@ func UpdateHome(ctx context.Context, op platform.OperationContext, input gen.Upd
 	}{"home", input})
 	try.Check(err)
 	requestHash := platform.HashBytes(requestRaw)
-	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash})
-	try.Check(err)
+	receipt := try.Value(ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash}))
 	if receipt.State == "committed" {
 		config, err := s.readConfigOperationResult(ctx, op, requestHash, receipt.ResultRevision)
 		return gen.UpdateHomeResult{Config: config}, err
@@ -630,9 +621,7 @@ func UpdateHome(ctx context.Context, op platform.OperationContext, input gen.Upd
 		try.Check(decisionErr)
 		if decided {
 			// 已有不可反悔文件决定只补齐SQL/head，不重做当前可见性/ready或pin过期策略。
-			if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-				return gen.UpdateHomeResult{}, err
-			}
+			try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 			record := try.Value(readConfigRecord(configRecordPath(s.activeRoot, intent.SourceRevisionID, "COMMITTED")))
 			completed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: record.Object, ExpectedRevision: record.ExpectedRevision, RequestHash: requestHash, ChangedSections: record.ChangedSections})
 			return gen.UpdateHomeResult{Config: completed.Config}, err
@@ -642,9 +631,7 @@ func UpdateHome(ctx context.Context, op platform.OperationContext, input gen.Upd
 		}
 	}
 	// 旧成功只读重放；其余候选IO/新pin/新提交先核写窗口。
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return gen.UpdateHomeResult{}, err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	try.RejectIf(input.Home.Revision != input.ExpectedHomeRevision, platform.CodeVersionMismatch, false, "首页材料revision与expectedHomeRevision不一致")
 	s.stateMu.RLock()
 	localHTTP := s.allowLocalHTTP
@@ -662,15 +649,11 @@ func UpdateHome(ctx context.Context, op platform.OperationContext, input gen.Upd
 		config.Home = input.Home
 		config.Home.Revision = input.ExpectedHomeRevision + 1
 		config.Revision, config.UpdatedAt = current.Revision+1, time.Now().UTC()
-		if _, err := ValidateSiteConfig(ValidateSiteConfigInput{Config: config, AllowLocalHTTP: localHTTP}); err != nil {
-			return gen.UpdateHomeResult{}, err
-		}
+		try.Value(ValidateSiteConfig(ValidateSiteConfigInput{Config: config, AllowLocalHTTP: localHTTP}))
 		candidate = configCandidate{Config: config}
 	}
 	try.Check(err)
-	if _, err := ValidateHomeLinks(ctx, op, ValidateHomeLinksInput{Home: candidate.Config.Home, SiteID: candidate.Config.SiteId, Language: candidate.Config.BaseLanguage}); err != nil {
-		return gen.UpdateHomeResult{}, err
-	}
+	try.Value(ValidateHomeLinks(ctx, op, ValidateHomeLinksInput{Home: candidate.Config.Home, SiteID: candidate.Config.SiteId, Language: candidate.Config.BaseLanguage}))
 	if receipt.State != "in_progress" {
 		candidate, err = s.reserveConfigCandidate(ctx, op, "home", requestHash, candidate.Config)
 		try.Check(err)
@@ -944,9 +927,7 @@ func (s *ActiveStore) RecoverHomeReferenceState(ctx context.Context, op platform
 		intent := try.Value(s.readHomeReferenceIntent(ctx, s.db, id))
 		try.RejectIf(intent.DataEpoch != epoch, platform.CodeVersionMismatch, false, "首页引用决定不属于活动代次")
 		if committed[configRecordPath(s.activeRoot, intent.SourceRevisionID, "COMMITTED")] {
-			if _, err := s.verifyHomeCommittedReference(ctx, intent); err != nil {
-				return err
-			}
+			try.Value(s.verifyHomeCommittedReference(ctx, intent))
 		} else if intent.Decision == "committed" {
 			return platform.NewError(platform.CodeIntegrityError, false, "首页提交决定缺少权威文件")
 		}

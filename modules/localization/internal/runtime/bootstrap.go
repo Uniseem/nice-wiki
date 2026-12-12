@@ -485,8 +485,7 @@ func (s *Store) ReserveObjectGeneration(key string, minimum int) (_ int, caught 
 	try.RejectIf(err != nil, platform.CodeInternal, false, "译文代数日志编码失败")
 	_, err = s.journal.Write(append(raw, '\n'))
 	try.RejectIf(err != nil, platform.CodeInternal, false, "译文代数日志写入失败")
-	err = s.journal.Sync()
-	try.RejectIf(err != nil, platform.CodeInternal, false, "译文代数日志同步失败")
+	try.RejectIf(s.journal.Sync() != nil, platform.CodeInternal, false, "译文代数日志同步失败")
 	s.objectGenerations[key] = generation
 	return generation, nil
 }

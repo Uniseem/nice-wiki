@@ -39,23 +39,20 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		try.RejectIf(config.Dependencies[dependency] == "", platform.CodeDependencyUnavailable, true, "本域必需依赖尚未配置")
 	}
 	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
-	anchors, key, err := lifecycle.LoadServiceReferences(config)
-	try.Check(err)
-	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	try.Check(err)
+	anchors, key := try.Pair(lifecycle.LoadServiceReferences(config))
+	runtimeAuthority, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
 
 	id := platform.NewIdentifier()
 	deadline := time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)
 	startup := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, DataEpoch: view.DataEpoch, Deadline: deadline, Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system", ExpiresAt: deadline}}
-	_, err = memoryruntime.LoadRuntime(ctx, startup, memoryruntime.LoadRuntimeInput{ServiceID: ModuleSlug, DataDirectory: config.DataRoot})
-	try.Check(err)
+	try.Value(memoryruntime.LoadRuntime(ctx, startup, memoryruntime.LoadRuntimeInput{ServiceID: ModuleSlug, DataDirectory: config.DataRoot}))
 	fail := func(cause error) (*transport.Application, error) {
 		if store := memoryruntime.CurrentStore(); store != nil {
 			_ = store.Close()
 		}
 		return nil, cause
 	}
-	err = memoryruntime.ConfigureWrites(lifecycle.NewAdmission(ModuleSlug, runtimeAuthority.ReadRuntimeState, view.DataEpoch).Runtime)
+	err := memoryruntime.ConfigureWrites(lifecycle.NewAdmission(ModuleSlug, runtimeAuthority.ReadRuntimeState, view.DataEpoch).Runtime)
 	if err != nil {
 		return fail(err)
 	}

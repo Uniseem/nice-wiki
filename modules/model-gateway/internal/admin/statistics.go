@@ -93,20 +93,17 @@ type storedUsageChange struct {
 func ReadUsageStatisticsPage(ctx context.Context, op OperationContext, input ReadUsageStatisticsPageInput) (_ ReadUsageStatisticsPageResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "analytics" || op.Actor.Kind != "service" || op.Actor.SubjectID != "analytics", platform.CodeForbidden, false, "安全统计账页只允许analytics纯服务")
-	options, err := gatewayruntime.ExecutionDependencies()
-	try.Check(err)
+	options := try.Value(gatewayruntime.ExecutionDependencies())
 	try.RejectIf(options.SiteID == "", platform.CodeDependencyUnavailable, false, "网关当前真实站点尚未装配")
 	try.RejectIf(op.Actor.SiteID != options.SiteID, platform.CodeForbidden, false, "安全统计站点不是当前实际站点")
-	runtime, err := ledgerRuntime(ctx, op)
-	try.Check(err)
+	runtime := try.Value(ledgerRuntime(ctx, op))
 	work, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()
-	tx, err := beginAdminSnapshot(work, op)
-	try.Check(err)
+	tx := try.Value(beginAdminSnapshot(work, op))
 	defer tx.Rollback()
 	var format int
 	var trackingEpoch, trackingKind, trackingHash string
-	err = tx.QueryRowContext(work, `SELECT format_version,data_epoch,proof_kind,proof_hash FROM invocation_lookup_tracking WHERE singleton=1`).Scan(&format, &trackingEpoch, &trackingKind, &trackingHash)
+	err := tx.QueryRowContext(work, `SELECT format_version,data_epoch,proof_kind,proof_hash FROM invocation_lookup_tracking WHERE singleton=1`).Scan(&format, &trackingEpoch, &trackingKind, &trackingHash)
 	try.RejectIf(err == sql.ErrNoRows, platform.CodeDependencyUnavailable, false, "完整财务来源尚缺真实首次创建或认证恢复证明")
 	try.Map(err, adminStorageError)
 	try.RejectIf(format != 1 || trackingEpoch != op.DataEpoch || !slices.Contains([]string{"fresh_activation", "verified_restore"}, trackingKind) || !platform.ValidHash(trackingHash), platform.CodeIntegrityError, false, "完整财务来源tracking证据损坏")
@@ -121,8 +118,7 @@ func ReadUsageStatisticsPage(ctx context.Context, op OperationContext, input Rea
 	binding := platform.HashBytes(bindingRaw)
 	scope := "model-gateway.statistics.v2:" + binding
 	var current int64
-	err = tx.QueryRowContext(work, `SELECT coalesce(max(sequence),0) FROM usage_statistics_timeline`).Scan(&current)
-	try.Map(err, adminStorageError)
+	try.Map(tx.QueryRowContext(work, `SELECT coalesce(max(sequence),0) FROM usage_statistics_timeline`).Scan(&current), adminStorageError)
 	upper := input.Watermark
 	if upper == 0 {
 		upper = current
@@ -134,8 +130,7 @@ func ReadUsageStatisticsPage(ctx context.Context, op OperationContext, input Rea
 	}
 	try.RejectIf(cursor.Upper > current || cursor.Since < 0 || cursor.Upper < cursor.Since, platform.CodeStaleResult, false, "统计历史上界不存在或已不相容")
 	var missing bool
-	err = tx.QueryRowContext(work, `SELECT EXISTS(SELECT 1 FROM usage_statistics_timeline t LEFT JOIN usage_statistics_changes l ON t.kind='ledger' AND l.change_revision=t.source_revision LEFT JOIN usage_observation_changes o ON t.kind='observation' AND o.revision=t.source_revision WHERE t.sequence<=? AND (coalesce(l.site_id,o.site_id,'')='' OR coalesce(l.source_epoch,o.source_epoch,'')=''))`, cursor.Upper).Scan(&missing)
-	try.Map(err, adminStorageError)
+	try.Map(tx.QueryRowContext(work, `SELECT EXISTS(SELECT 1 FROM usage_statistics_timeline t LEFT JOIN usage_statistics_changes l ON t.kind='ledger' AND l.change_revision=t.source_revision LEFT JOIN usage_observation_changes o ON t.kind='observation' AND o.revision=t.source_revision WHERE t.sequence<=? AND (coalesce(l.site_id,o.site_id,'')='' OR coalesce(l.source_epoch,o.source_epoch,'')=''))`, cursor.Upper).Scan(&missing), adminStorageError)
 	try.RejectIf(missing, platform.CodeDependencyUnavailable, false, "历史费用/无账项观察缺真实站点与来源代次，不能过滤成空页")
 	rows, err := tx.QueryContext(work, `SELECT t.sequence,t.kind,coalesce(l.entry_id,o.entity_id),coalesce(l.ledger_revision,o.entity_revision),coalesce(l.snapshot_json,o.snapshot_json),coalesce(l.observed_at,o.observed_at),coalesce(o.kind,''),coalesce(o.deleted,0) FROM usage_statistics_timeline t LEFT JOIN usage_statistics_changes l ON t.kind='ledger' AND l.change_revision=t.source_revision LEFT JOIN usage_observation_changes o ON t.kind='observation' AND o.revision=t.source_revision WHERE coalesce(l.site_id,o.site_id)=? AND t.sequence>? AND t.sequence<=? ORDER BY t.sequence LIMIT ?`, options.SiteID, cursor.Through, cursor.Upper, limit+1)
 	try.Map(err, adminStorageError)
@@ -182,8 +177,7 @@ func ReadUsageStatisticsPage(ctx context.Context, op OperationContext, input Rea
 				try.Check(err)
 				cache[stored.AttemptID] = lineage
 			}
-			change, e := validateUsageChange(stored, lineage, r.Change, r.Version, r.Observed)
-			try.Check(e)
+			change := try.Value(validateUsageChange(stored, lineage, r.Change, r.Version, r.Observed))
 			result.Changes = append(result.Changes, change)
 		} else {
 			return ReadUsageStatisticsPageResult{}, platform.NewError(platform.CodeIntegrityError, false, "未知统计timeline种类")
@@ -238,11 +232,9 @@ func readStatisticsLineage(ctx context.Context, op OperationContext, tx *sql.Tx,
 		}
 	}
 	try.RejectIf(!matched, platform.CodeIntegrityError, false, "统计attempt冻结模型/渠道/价目与原路线不同")
-	hash, err := gatewayruntime.ModelSnapshotHash(attempt.Model)
-	try.Check(err)
+	hash := try.Value(gatewayruntime.ModelSnapshotHash(attempt.Model))
 	var executionHash string
-	err = tx.QueryRowContext(ctx, `SELECT execution_hash FROM invocations WHERE invocation_id=?`, record.Invocation.InvocationId).Scan(&executionHash)
-	try.Map(err, adminStorageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT execution_hash FROM invocations WHERE invocation_id=?`, record.Invocation.InvocationId).Scan(&executionHash), adminStorageError)
 	return statisticsLineage{Record: record, Attempt: attempt, ModelHash: hash, ExecutionHash: executionHash}, nil
 }
 

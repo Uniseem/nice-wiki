@@ -39,22 +39,19 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	identityBase := config.Dependencies["identity"]
 	try.RejectIf(identityBase == "", platform.CodeDependencyUnavailable, true, "任务管理缺少identity地址")
 	identity := serviceclient.NewIdentityClient(identityBase, ModuleSlug, key)
-	store, err := jobs.OpenDatabase(config.DataRoot)
-	try.Check(err)
+	store := try.Value(jobs.OpenDatabase(config.DataRoot))
 	storeOwnedByApplication := false
 	defer func() {
 		if !storeOwnedByApplication {
 			_ = store.Close()
 		}
 	}()
-	siteValidator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "QueueSiteConfigResult")
-	try.Check(err)
+	siteValidator := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "QueueSiteConfigResult"))
 	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	siteID := func(ctx context.Context, epoch platform.Identifier) (string, error) {
 		return ReadQueueSiteID(ctx, siteClient, string(epoch), siteValidator)
 	}
-	recovery, err := NewOwnerRecoveryChecker(config, key, siteID)
-	try.Check(err)
+	recovery := try.Value(NewOwnerRecoveryChecker(config, key, siteID))
 	admission := lifecycle.NewAdmission(ModuleSlug, lifecycle.CachedRuntime(runtimeAuthority), openedDataEpoch)
 	jobs.InstallStore(store, admission, identity, recovery, siteID)
 	// self publisher按配置可选；缺失时保留outbox，不让Relay任务错误终止整个进程。
@@ -189,7 +186,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	sort.Strings(consumerCallers)
 	readJobCallers := append([]string{"portal"}, queueCallers...)
 	createScheduleCallers := append([]string{"portal"}, scheduleOwners...)
-	router, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
+	router := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self:            ModuleSlug,
 		Anchors:         anchors,
 		Runtime:         lifecycle.CachedRuntime(runtimeAuthority),
@@ -219,8 +216,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		},
 		MaintenanceOperations: map[string]bool{"heartbeatJob": true, "checkLease": true, "completeJob": true, "failJob": true},
 		Authorize:             apivalidate.NewIdentityAuthorizer(identity),
-	}, handlers)
-	try.Check(err)
+	}, handlers))
 	readiness := func(work context.Context) (_ transport.ReadinessEvidence, caught error) {
 		defer try.Return(&caught)
 		runtimeView := try.Value(lifecycle.ReadRuntime(work, runtimeAuthority))
@@ -249,8 +245,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			JournalRecovered: journalRecovered, SafePoint: safePoint, PublicRequestsAllowed: publicRequestsAllowed,
 		}, nil
 	}
-	err = application.Install(router, store, backgroundTasks, readiness)
-	try.Check(err)
+	try.Check(application.Install(router, store, backgroundTasks, readiness))
 	storeOwnedByApplication = true
 	return application, nil
 }

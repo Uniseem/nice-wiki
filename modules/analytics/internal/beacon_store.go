@@ -18,11 +18,9 @@ import (
 )
 
 // FlushBeacons只报告真实新增行；漏数无后续访问时也独立持久化。
-func FlushBeacons(ctx context.Context, op OperationContext, in FlushBeaconsInput) (FlushBeaconsResult, error) {
-	rt, err := runtimeFrom(ctx, op)
-	if err != nil {
-		return FlushBeaconsResult{}, err
-	}
+func FlushBeacons(ctx context.Context, op OperationContext, in FlushBeaconsInput) (_ FlushBeaconsResult, caught error) {
+	defer try.Return(&caught)
+	rt := try.Value(runtimeFrom(ctx, op))
 	rt.flushMu.Lock()
 	defer rt.flushMu.Unlock()
 	rt.mu.Lock()
@@ -138,8 +136,7 @@ func BindReportingTimeZone(ctx context.Context, rt *Runtime, name string, view p
 	location, err := time.LoadLocation(name)
 	try.RejectIf(err != nil, platform.CodeValidation, false, "可信报表时区不合法")
 	var stored string
-	err = rt.DB.QueryRowContext(ctx, `SELECT reporting_timezone FROM analytics_meta WHERE singleton=1`).Scan(&stored)
-	try.Map(err, storageError)
+	try.Map(rt.DB.QueryRowContext(ctx, `SELECT reporting_timezone FROM analytics_meta WHERE singleton=1`).Scan(&stored), storageError)
 	try.RejectIf(stored != "" && stored != name, platform.CodeVersionMismatch, false, "当前代次已有不同报表时区")
 	if stored == "" {
 		try.RejectIf(view.Maintenance || view.Phase != platform.PhaseRunning, platform.CodeLocked, true, "维护阶段不能首次绑定报表时区")
@@ -182,11 +179,9 @@ func ValidateBeacon(ctx context.Context, op OperationContext, in ValidateBeaconI
 // IngestBeacon 只接收可信入口的随机访客标识、地址与设备信息，排入有界内存队列。
 func IngestBeacon(ctx context.Context, op OperationContext, in IngestBeaconInput) (_ IngestBeaconResult, caught error) {
 	defer try.Return(&caught)
-	rt, err := runtimeFrom(ctx, op)
-	try.Check(err)
+	rt := try.Value(runtimeFrom(ctx, op))
 	try.RejectIf(in.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "匿名访问正文代次不符")
-	_, err = ValidateBeacon(ctx, op, ValidateBeaconInput{BeaconID: in.BeaconID, DocumentID: in.DocumentID, Locale: in.Locale, EventType: in.EventType, Status: in.Status, ElapsedMs: in.ElapsedMs, ReferrerDomain: in.ReferrerDomain})
-	try.Check(err)
+	try.Value(ValidateBeacon(ctx, op, ValidateBeaconInput{BeaconID: in.BeaconID, DocumentID: in.DocumentID, Locale: in.Locale, EventType: in.EventType, Status: in.Status, ElapsedMs: in.ElapsedMs, ReferrerDomain: in.ReferrerDomain}))
 	rt.mu.Lock()
 	minute := time.Now().Unix() / 60
 	if rt.rateMinute != minute {
@@ -200,20 +195,16 @@ func IngestBeacon(ctx context.Context, op OperationContext, in IngestBeaconInput
 	}
 	rt.rateCount++
 	rt.mu.Unlock()
-	crawler, err := ClassifyCrawler(ctx, op, ClassifyCrawlerInput{UserAgent: in.UserAgent})
-	try.Check(err)
+	crawler := try.Value(ClassifyCrawler(ctx, op, ClassifyCrawlerInput{UserAgent: in.UserAgent}))
 	if crawler.KnownCrawler {
 		return IngestBeaconResult{}, nil
 	}
 	try.RejectIf(rt.CountingLocation == nil, platform.CodeDependencyUnavailable, false, "可信报表时区未配置")
 	now := time.Now().UTC()
 	try.RejectIf(!platform.ValidIdentifier(in.VisitorID), platform.CodeValidation, false, "访客标识不合法")
-	peer, err := trustedPeer(in.PeerAddress)
-	try.Check(err)
-	country, err := LookupCountry(ctx, op, LookupCountryInput{PeerAddress: in.PeerAddress})
-	try.Check(err)
-	bucket, err := BucketLatency(ctx, op, BucketLatencyInput{ElapsedMs: in.ElapsedMs})
-	try.Check(err)
+	peer := try.Value(trustedPeer(in.PeerAddress))
+	country := try.Value(LookupCountry(ctx, op, LookupCountryInput{PeerAddress: in.PeerAddress}))
+	bucket := try.Value(BucketLatency(ctx, op, BucketLatencyInput{ElapsedMs: in.ElapsedMs}))
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if len(rt.queue) >= 4096 {
@@ -238,8 +229,7 @@ func RecordCrawlerAccess(ctx context.Context, op OperationContext, in RecordCraw
 	defer cancel()
 	defer tx.Rollback()
 	try.RejectIf(rt.CountingLocation == nil, platform.CodeDependencyUnavailable, false, "可信报表时区未配置")
-	raw, err := platform.CanonicalJSON(in)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(in))
 	digest := platform.HashBytes(raw)
 	var result RecordCrawlerAccessResult
 	found, err := readReceipt(work, tx, op, "analytics.RecordCrawlerAccess", digest, &result)
@@ -302,20 +292,17 @@ func ClassifyCrawler(ctx context.Context, op OperationContext, in ClassifyCrawle
 // LookupCountry 仅查询启动装配的离线数据库；无库或无命中返回ZZ。
 func LookupCountry(ctx context.Context, op OperationContext, in LookupCountryInput) (_ LookupCountryResult, caught error) {
 	defer try.Return(&caught)
-	rt, err := runtimeFrom(ctx, op)
-	try.Check(err)
+	rt := try.Value(runtimeFrom(ctx, op))
 	if rt.GeoIP == nil {
 		return LookupCountryResult{CountryCode: "ZZ"}, nil
 	}
-	addr, err := trustedPeer(in.PeerAddress)
-	try.Check(err)
+	addr := try.Value(trustedPeer(in.PeerAddress))
 	var record struct {
 		Country struct {
 			ISOCode string `maxminddb:"iso_code"`
 		} `maxminddb:"country"`
 	}
-	err = rt.GeoIP.Lookup(net.IP(addr.AsSlice()), &record)
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "离线国家数据库不可读")
+	try.RejectIf(rt.GeoIP.Lookup(net.IP(addr.AsSlice()), &record) != nil, platform.CodeDependencyUnavailable, true, "离线国家数据库不可读")
 	code := record.Country.ISOCode
 	if len(code) != 2 || code[0] < 'A' || code[0] > 'Z' || code[1] < 'A' || code[1] > 'Z' {
 		code = "ZZ"

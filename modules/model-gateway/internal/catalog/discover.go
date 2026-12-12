@@ -121,11 +121,9 @@ func directoryProtocol(entry *directoryProvider) (string, string) {
 }
 
 // ReadProviderCatalog 列出可直接接入的供应方：热门在前，其余按名称。
-func ReadProviderCatalog(ctx context.Context, op OperationContext, input ReadProviderCatalogInput) (ReadProviderCatalogResult, error) {
-	providers, err := loadDirectory()
-	if err != nil {
-		return ReadProviderCatalogResult{}, err
-	}
+func ReadProviderCatalog(ctx context.Context, op OperationContext, input ReadProviderCatalogInput) (_ ReadProviderCatalogResult, caught error) {
+	defer try.Return(&caught)
+	providers := try.Value(loadDirectory())
 	rank := make(map[string]int, len(popularProviders))
 	for i, id := range popularProviders {
 		rank[id] = i + 1

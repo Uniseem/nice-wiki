@@ -222,14 +222,12 @@ func readAgentDocument(ctx context.Context, op OperationContext, arguments agent
 	try.RejectIf(arguments.Revision != "" && document.Reference.PublishedRevisionId != arguments.Revision, platform.CodeStaleResult, false, "正文版本已变化，请从当前版本重新阅读")
 	document, err = qaruntime.ReadPublishedDocument(ctx, op, document.Reference)
 	try.Check(err)
-	page, citations, err := buildAgentDocumentPage(document, arguments, input)
-	try.Check(err)
+	page, citations := try.Pair(buildAgentDocumentPage(document, arguments, input))
 	if arguments.OutlineOnly {
 		raw, _ := json.Marshal(page)
 		return AgentToolResult{Content: string(raw), Title: document.Metadata.Title}, nil
 	}
-	checked, err := qaruntime.ValidateCitations(ctx, op, citations, input.Language)
-	try.Check(err)
+	checked := try.Value(qaruntime.ValidateCitations(ctx, op, citations, input.Language))
 	raw, _ := json.Marshal(page)
 	title := document.Metadata.Title
 	if len(checked) > 0 {

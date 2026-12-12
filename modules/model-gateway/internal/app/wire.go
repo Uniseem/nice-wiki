@@ -36,11 +36,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
 	try.Check(err)
 
-	runtimeAuthority, runtimeView, err := lifecycle.OpenRuntime(ctx, config, key)
-	try.Check(err)
+	runtimeAuthority, runtimeView := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
 
-	store, err := gatewayruntime.OpenDatabase(config.DataRoot)
-	try.Check(err)
+	store := try.Value(gatewayruntime.OpenDatabase(config.DataRoot))
 	gatewayruntime.InstallStore(store, config.MasterKeyRef)
 	if err = store.SetDataEpoch(ctx, runtimeView.DataEpoch); err != nil {
 		_ = store.Close()
@@ -54,13 +52,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	}()
 	taskGroup, err := lifecycle.NewTaskGroup(ctx, 256, lifecycle.SimpleAdmission(runtimeAuthority.ReadRuntimeState, runtimeView.DataEpoch))
 	try.Check(err)
-	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+	validators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"MediaReadAssetResult", "LanguageSuggestionApprovalResult", "SiteInitializationStatusResult", "GatewaySiteConfigResult",
-	)
-	try.Check(err)
+	))
 	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
-	siteID, err := ReadGatewaySiteID(ctx, siteClient, runtimeView.DataEpoch, validators["GatewaySiteConfigResult"])
-	try.Check(err)
+	siteID := try.Value(ReadGatewaySiteID(ctx, siteClient, runtimeView.DataEpoch, validators["GatewaySiteConfigResult"]))
 	mediaClient := serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key)
 	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Jobs: serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Validators: validators, WriteWindow: func(work context.Context) (platform.RuntimeView, error) {
 		view, err := runtimeAuthority.ReadRuntimeState(work)
@@ -94,8 +90,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	for operationID, handler := range invocation.NewExecutionHandlers() {
 		handlers[operationID] = handler
 	}
-	ledgerHandlers, err := admin.NewLedgerHandlers(key)
-	try.Check(err)
+	ledgerHandlers := try.Value(admin.NewLedgerHandlers(key))
 	for operationID, handler := range ledgerHandlers {
 		handlers[operationID] = handler
 	}
@@ -126,7 +121,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	for operationID, handler := range security.NewCredentialHandlers() {
 		handlers[operationID] = handler
 	}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
+	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self:            ModuleSlug,
 		Anchors:         anchors,
 		Runtime:         lifecycle.CachedRuntime(runtimeAuthority),
@@ -170,8 +165,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			"readFeeBudgetPolicy":          {"portal"},
 			"putFeeBudgetPolicy":           {"portal"},
 		},
-	}, handlers)
-	try.Check(err)
+	}, handlers))
 	application := transport.NewApplication(config, anchors, runtimeAuthority, runtimeView.DataEpoch, true, true, true)
 	retain = true
 	initialized := func(work context.Context) (bool, error) {

@@ -48,9 +48,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 		}
 		result.Invocation = record.Invocation
 		if record.Invocation.State == "accepted" || record.Invocation.State == "reserved" {
-			if _, err := StartAcceptedInvocation(ctx, options, record); err != nil {
-				return CreateInvocationResult{}, err
-			}
+			try.Value(StartAcceptedInvocation(ctx, options, record))
 		}
 		return result, nil
 	}
@@ -134,9 +132,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 			return result, err
 		}
 		if record.Invocation.State == "accepted" || record.Invocation.State == "reserved" {
-			if _, err := StartAcceptedInvocation(ctx, options, record); err != nil {
-				return CreateInvocationResult{}, err
-			}
+			try.Value(StartAcceptedInvocation(ctx, options, record))
 		}
 		result.Invocation = record.Invocation
 		return result, nil
@@ -253,9 +249,7 @@ func AcceptPreparedInvocation(ctx context.Context, op OperationContext, tx *gate
 	}
 	requestHash, _ := platform.CanonicalJSON(canonical)
 	_, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO invocations(invocation_id,request_hash,root_operation_id,cost_class,state,deadline,price_snapshot_json,data_epoch,updated_at,owner_service,site_id,created_at,invocation_json,invocation_hash,request_json,operation_json,route_json,profile_json,fee_binding_json,active_attempt_id,created_ns,execution_hash,create_command_key) VALUES(?,?,?,?,'accepted',?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?,?,?)`, id, platform.HashBytes(requestHash), op.RootOperationID, op.CostClass, deadline.UTC().Format(time.RFC3339Nano), priceRaw, op.DataEpoch, platform.Now(), op.CallerService, op.Actor.SiteID, now.Format(time.RFC3339Nano), raw, platform.HashBytes(raw), requestRaw, operationRaw, record.Route, profileRaw, bindingRaw, record.CreatedNS, gatewayruntime.ExecutionSnapshotHash(requestRaw, operationRaw, record.Route, profileRaw, record.Binding, record.CreatedNS, op.CallerService, op.Actor.SiteID, op.DataEpoch), key)
-	if err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	for _, candidate := range fixed.Candidates {
 		if _, err := tx.Tx.ExecContext(tx.Context, `INSERT OR IGNORE INTO route_credential_refs(invocation_id,provider_id,credential_version,data_epoch) VALUES(?,?,?,?)`, id, candidate.Provider.ProviderId, candidate.CredentialVersion, op.DataEpoch); err != nil {
 			return result, gatewayruntime.ExecutionStorageError(err)
@@ -266,9 +260,7 @@ func AcceptPreparedInvocation(ctx context.Context, op OperationContext, tx *gate
 			}
 		}
 	}
-	if err := gatewayruntime.SaveInvocationEvent(tx, &record, gatewayruntime.StreamEvent{Event: "accepted", Invocation: &record.Invocation}); err != nil {
-		return result, err
-	}
+	try.Check(gatewayruntime.SaveInvocationEvent(tx, &record, gatewayruntime.StreamEvent{Event: "accepted", Invocation: &record.Invocation}))
 	payload := struct {
 		ID        string `json:"invocationId"`
 		Root      string `json:"rootOperationId"`
@@ -276,9 +268,7 @@ func AcceptPreparedInvocation(ctx context.Context, op OperationContext, tx *gate
 		State     string `json:"state"`
 		Epoch     string `json:"dataEpoch"`
 	}{id, op.RootOperationID, op.CostClass, "accepted", op.DataEpoch}
-	if err := gatewayruntime.EnqueueExecutionEvent(tx, op, "invocation.accepted", id, 1, payload); err != nil {
-		return result, err
-	}
+	try.Check(gatewayruntime.EnqueueExecutionEvent(tx, op, "invocation.accepted", id, 1, payload))
 	result.Invocation = record.Invocation
 	if err := gatewayruntime.SaveExecutionReceipt(tx, op, function, key, canonical, result); err != nil {
 		return result, err
@@ -347,9 +337,7 @@ func ValidateInvocationPayload(input CreateInvocationInput) (caught error) {
 			for _, part := range *message.Parts {
 				if part.Kind != "text" {
 					try.RejectIf(input.Capability != "vision" || message.Role != "user", platform.CodeUnsupportedCapability, false, "非文本媒体只允许vision用户消息")
-					if _, err := provider.MediaPartAsset(part); err != nil {
-						return err
-					}
+					try.Value(provider.MediaPartAsset(part))
 				}
 			}
 		}
@@ -442,8 +430,7 @@ func LookupInvocation(ctx context.Context, op OperationContext, input LookupInvo
 	found := try.Value(gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.CreateInvocation", input.IdempotencyKey, canonical, &receipt))
 	if !found {
 		var orphan bool
-		err := tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM invocations WHERE owner_service=? AND site_id=? AND data_epoch=? AND create_command_key=?)`, op.CallerService, op.Actor.SiteID, op.DataEpoch, input.IdempotencyKey).Scan(&orphan)
-		try.Map(err, gatewayruntime.ExecutionStorageError)
+		try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM invocations WHERE owner_service=? AND site_id=? AND data_epoch=? AND create_command_key=?)`, op.CallerService, op.Actor.SiteID, op.DataEpoch, input.IdempotencyKey).Scan(&orphan), gatewayruntime.ExecutionStorageError)
 		try.RejectIf(orphan, platform.CodeIntegrityError, false, "创建键已有原调用但完整回执缺失，禁止重新收费")
 		var previous bool
 		try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM invocations i JOIN restored_epoch_sources s ON s.source_epoch=i.data_epoch WHERE i.owner_service=? AND i.site_id=? AND i.create_command_key=? AND s.target_epoch=?)`, op.CallerService, op.Actor.SiteID, input.IdempotencyKey, op.DataEpoch).Scan(&previous), gatewayruntime.ExecutionStorageError)
@@ -584,11 +571,9 @@ func ReadLegacyTextResult(tx *gatewayruntime.ExecutionTransaction, record gatewa
 type CancelInvocationInput = gen.CancelInvocationInput
 type CancelInvocationResult = gen.CancelInvocationResult
 
-func CancelInvocation(ctx context.Context, op OperationContext, input CancelInvocationInput) (CancelInvocationResult, error) {
-	tx, err := gatewayruntime.BeginFinalization(ctx, op)
-	if err != nil {
-		return CancelInvocationResult{}, err
-	}
+func CancelInvocation(ctx context.Context, op OperationContext, input CancelInvocationInput) (_ CancelInvocationResult, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	var result CancelInvocationResult
 	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.CancelInvocation", input.IdempotencyKey, input, &result)
 	if err != nil {

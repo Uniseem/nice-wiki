@@ -11,6 +11,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	content "nice-wiki/modules/content/internal"
 )
 
@@ -56,7 +57,8 @@ func page(r request) content.ReferencePageRequest {
 }
 
 // RegisterRoutes 在同一份规格上登记内容服务，用户权限按资源状态在领域入口即时校验。
-func RegisterRoutes(app *Application, spec *openapi3.T, tree content.TreeRuntime, drafts content.DraftRuntime, anchors platform.TrustAnchors) error {
+func RegisterRoutes(app *Application, spec *openapi3.T, tree content.TreeRuntime, drafts content.DraftRuntime, anchors platform.TrustAnchors) (caught error) {
+	defer try.Return(&caught)
 	handlers := map[string]http.Handler{}
 	callers := map[string][]string{}
 	portal := []string{"portal"}
@@ -157,10 +159,7 @@ func RegisterRoutes(app *Application, spec *openapi3.T, tree content.TreeRuntime
 		// 平台先验证后台会话，已登记的写入和管理入口在访问数据前按资源即时核权。
 		Authorize: authorizeOperation,
 	}
-	handler, err := apivalidate.NewServiceHandler(spec, config, handlers)
-	if err != nil {
-		return err
-	}
+	handler := try.Value(apivalidate.NewServiceHandler(spec, config, handlers))
 	for path, item := range spec.Paths.Map() {
 		for method, op := range item.Operations() {
 			if handlers[op.OperationID] != nil {

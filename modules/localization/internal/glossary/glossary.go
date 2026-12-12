@@ -55,12 +55,11 @@ func NormalizeTerm(ctx context.Context, op OperationContext, t gen.GlossaryTerm)
 func PutGlossaryTerm(ctx context.Context, op OperationContext, input PutGlossaryTermInput) (_ PutGlossaryTermResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(language.RequireAdministrator(op))
-	normalized, err := NormalizeTerm(ctx, op, input.Term)
-	try.Check(err)
+	normalized := try.Value(NormalizeTerm(ctx, op, input.Term))
 	normalized.Source = "manual"
 	normalized.ExtractionBatchId = nil
 	var result PutGlossaryTermResult
-	err = language.Mutate(ctx, op, "localization.PutGlossaryTerm", input.IdempotencyKey, input, &result, func(tx *sql.Tx) error {
+	err := language.Mutate(ctx, op, "localization.PutGlossaryTerm", input.IdempotencyKey, input, &result, func(tx *sql.Tx) error {
 		var err error
 		result.Term, result.Generation, err = StoreTerm(ctx, tx, op, normalized, input.ExpectedVersion)
 		return err
@@ -126,12 +125,10 @@ func DeleteGlossaryTerm(ctx context.Context, op OperationContext, input DeleteGl
 	var result DeleteGlossaryTermResult
 	err := language.Mutate(ctx, op, "localization.DeleteGlossaryTerm", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
-		t, err := scanTerm(tx.QueryRowContext(ctx, `SELECT `+termColumns+` FROM glossary WHERE term_id=? AND deleted=0 AND data_epoch=?`, input.TermId, op.DataEpoch))
-		try.Check(err)
+		t := try.Value(scanTerm(tx.QueryRowContext(ctx, `SELECT `+termColumns+` FROM glossary WHERE term_id=? AND deleted=0 AND data_epoch=?`, input.TermId, op.DataEpoch)))
 		try.RejectIf(t.Version != input.ExpectedVersion, platform.CodeVersionMismatch, false, "术语版本已变化")
-		generation, err := AdvanceGeneration(ctx, tx)
-		try.Check(err)
-		_, err = tx.ExecContext(ctx, `UPDATE glossary SET deleted=1,version=version+1,generation=?,updated_at=? WHERE term_id=? AND version=? AND data_epoch=? AND deleted=0`, generation, platform.Now(), t.TermId, t.Version, op.DataEpoch)
+		generation := try.Value(AdvanceGeneration(ctx, tx))
+		_, err := tx.ExecContext(ctx, `UPDATE glossary SET deleted=1,version=version+1,generation=?,updated_at=? WHERE term_id=? AND version=? AND data_epoch=? AND deleted=0`, generation, platform.Now(), t.TermId, t.Version, op.DataEpoch)
 		try.Map(err, language.StorageError)
 		result = DeleteGlossaryTermResult{Deleted: true, Generation: generation}
 		return PublishChange(ctx, tx, op, t.SourceLanguage, t.TargetLanguage, generation, []string{t.TermId}, string(t.Source))
@@ -213,8 +210,7 @@ func ListGlossary(ctx context.Context, op OperationContext, input ListGlossaryIn
 			t := try.Value(scanTerm(rows))
 			result.Terms = append(result.Terms, t)
 		}
-		err = rows.Err()
-		try.Map(err, language.StorageError)
+		try.Map(rows.Err(), language.StorageError)
 		if len(result.Terms) > input.Limit {
 			result.Terms = result.Terms[:input.Limit]
 			cursor.Last = result.Terms[len(result.Terms)-1].TermId
@@ -235,11 +231,10 @@ func ApplyApprovedGlossaryProposal(ctx context.Context, op OperationContext, inp
 	defer try.Return(&caught)
 	p := input.Proposal
 	try.RejectIf(op.CallerService != "memory" || op.Actor.Kind != "service" || op.Actor.SubjectID != "memory" || p.ApprovalRevision < 1 || !platform.ValidIdentifier(p.ApprovedBy) || input.IdempotencyKey != p.ProposalId, platform.CodeForbidden, false, "术语命令缺少可信memory人工批准")
-	term, err := NormalizeTerm(ctx, op, p.Term)
-	try.Check(err)
+	term := try.Value(NormalizeTerm(ctx, op, p.Term))
 	try.RejectIf(term.Source != "manual", platform.CodeForbidden, false, "人工批准命令不能声明自动术语")
 	var result ApplyApprovedGlossaryProposalResult
-	err = language.Mutate(ctx, op, "localization.ApplyApprovedGlossaryProposal", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
+	err := language.Mutate(ctx, op, "localization.ApplyApprovedGlossaryProposal", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
 		rawTerm, _ := platform.CanonicalJSON(p.Term)
 		var digest, state, by, epoch, site, root string

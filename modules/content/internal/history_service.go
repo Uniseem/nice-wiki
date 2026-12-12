@@ -40,10 +40,8 @@ type historyCursor struct {
 
 func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRevisionHistoryInput) (_ ReadRevisionHistoryResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
-	err = authorizeTree(ctx, op, runtime, "content.publish", "readRevisionHistory")
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
+	try.Check(authorizeTree(ctx, op, runtime, "content.publish", "readRevisionHistory"))
 	if input.Page.Limit == 0 {
 		input.Page.Limit = 20
 	}
@@ -58,16 +56,13 @@ func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRev
 		raw := try.Value(serviceauth.VerifyCursor(runtime.Reference.SigningKey, scope, input.Page.Cursor))
 		try.RejectIf(json.Unmarshal(raw, &position) != nil || position.Offset < 1 || position.Watermark < 1, platform.CodeValidation, false, "历史游标不合法")
 	}
-	tx, err := beginTreeRead(ctx, op, runtime)
-	try.Check(err)
+	tx := try.Value(beginTreeRead(ctx, op, runtime))
 	defer tx.Rollback()
 	var revision int64
-	err = tx.QueryRowContext(ctx, `SELECT revision FROM reference_scan_state WHERE singleton=1`).Scan(&revision)
-	try.Replace(err, contentStorageError)
+	try.Replace(tx.QueryRowContext(ctx, `SELECT revision FROM reference_scan_state WHERE singleton=1`).Scan(&revision), contentStorageError)
 	try.RejectIf(position.Watermark != 0 && position.Watermark != revision, platform.CodeStaleResult, false, "发布历史已变化，请重新读取")
 	var exists int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents WHERE site_id=? AND document_id=? AND state<>'purged'`, op.Actor.SiteID, input.DocumentId).Scan(&exists)
-	try.Replace(err, contentStorageError)
+	try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents WHERE site_id=? AND document_id=? AND state<>'purged'`, op.Actor.SiteID, input.DocumentId).Scan(&exists), contentStorageError)
 	try.RejectIf(exists != 1, platform.CodeNotFound, false, "历史所属文档不存在")
 	rows, err := tx.QueryContext(ctx, `SELECT history_id,reference_json,author_account_id,author_account_name,created_at,commit_mirror_state,git_commit_id,operation FROM publication_history WHERE site_id=? AND document_id=? ORDER BY created_at DESC,history_id DESC LIMIT ? OFFSET ?`, op.Actor.SiteID, input.DocumentId, input.Page.Limit+1, position.Offset)
 	try.Replace(err, contentStorageError)
@@ -118,15 +113,13 @@ func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRev
 // ReadHistoricalRevision 读取某条发布历史当时的正文，供后台查看历史版本、与当前版本对比；只读。
 func ReadHistoricalRevision(ctx context.Context, op OperationContext, input ReadHistoricalRevisionInput) (_ ReadHistoricalRevisionResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
-	err = authorizeTree(ctx, op, runtime, "content.publish", "readHistoricalRevision")
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
+	try.Check(authorizeTree(ctx, op, runtime, "content.publish", "readHistoricalRevision"))
 	var entry gen.HistoryEntry
 	var raw []byte
 	var when, mirror, operation string
 	var commit sql.NullString
-	err = runtime.Reference.Store.db.QueryRowContext(ctx, `SELECT history_id,reference_json,author_account_id,author_account_name,created_at,commit_mirror_state,git_commit_id,operation FROM publication_history WHERE site_id=? AND document_id=? AND history_id=?`, op.Actor.SiteID, input.DocumentId, input.HistoryId).
+	err := runtime.Reference.Store.db.QueryRowContext(ctx, `SELECT history_id,reference_json,author_account_id,author_account_name,created_at,commit_mirror_state,git_commit_id,operation FROM publication_history WHERE site_id=? AND document_id=? AND history_id=?`, op.Actor.SiteID, input.DocumentId, input.HistoryId).
 		Scan(&entry.HistoryId, &raw, &entry.AuthorAccountId, &entry.AuthorAccountName, &when, &mirror, &commit, &operation)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "指定发布历史不存在")
 	try.Replace(err, contentStorageError)
@@ -138,17 +131,15 @@ func ReadHistoricalRevision(ctx context.Context, op OperationContext, input Read
 	if commit.Valid {
 		entry.GitCommitId = &commit.String
 	}
-	body, err := readHistoricalBody(ctx, op, runtime, input.DocumentId, string(entry.Reference.PublishedRevisionId))
-	try.Check(err)
+	body := try.Value(readHistoricalBody(ctx, op, runtime, input.DocumentId, string(entry.Reference.PublishedRevisionId)))
 	return ReadHistoricalRevisionResult{Entry: entry, Body: body}, nil
 }
 
 func readHistoricalBody(ctx context.Context, op OperationContext, runtime TreeRuntime, documentID, publishedID string) (_ DocumentBody, caught error) {
 	defer try.Return(&caught)
-	tx, err := beginTreeRead(ctx, op, runtime)
-	try.Check(err)
+	tx := try.Value(beginTreeRead(ctx, op, runtime))
 	var draft, hash, epoch string
-	err = tx.QueryRowContext(ctx, `SELECT p.draft_revision_id,p.content_hash,p.data_epoch FROM publication_snapshots p WHERE p.site_id=? AND p.document_id=? AND p.published_revision_id=? AND EXISTS(SELECT 1 FROM publication_history h WHERE h.site_id=p.site_id AND h.document_id=p.document_id AND h.published_revision_id=p.published_revision_id)`, op.Actor.SiteID, documentID, publishedID).Scan(&draft, &hash, &epoch)
+	err := tx.QueryRowContext(ctx, `SELECT p.draft_revision_id,p.content_hash,p.data_epoch FROM publication_snapshots p WHERE p.site_id=? AND p.document_id=? AND p.published_revision_id=? AND EXISTS(SELECT 1 FROM publication_history h WHERE h.site_id=p.site_id AND h.document_id=p.document_id AND h.published_revision_id=p.published_revision_id)`, op.Actor.SiteID, documentID, publishedID).Scan(&draft, &hash, &epoch)
 	tx.Rollback()
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "指定发布历史不存在")
 	try.Replace(err, contentStorageError)
@@ -217,18 +208,12 @@ func historyBlockMap(body DocumentBody) (map[string]historyBlock, error) {
 }
 func DiffRevisions(ctx context.Context, op OperationContext, input DiffRevisionsInput) (_ DiffRevisionsResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
-	err = authorizeTree(ctx, op, runtime, "content.publish", "diffRevisions")
-	try.Check(err)
-	leftBody, err := readHistoricalBody(ctx, op, runtime, input.DocumentId, input.LeftRevisionId)
-	try.Check(err)
-	rightBody, err := readHistoricalBody(ctx, op, runtime, input.DocumentId, input.RightRevisionId)
-	try.Check(err)
-	left, err := historyBlockMap(leftBody)
-	try.Check(err)
-	right, err := historyBlockMap(rightBody)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
+	try.Check(authorizeTree(ctx, op, runtime, "content.publish", "diffRevisions"))
+	leftBody := try.Value(readHistoricalBody(ctx, op, runtime, input.DocumentId, input.LeftRevisionId))
+	rightBody := try.Value(readHistoricalBody(ctx, op, runtime, input.DocumentId, input.RightRevisionId))
+	left := try.Value(historyBlockMap(leftBody))
+	right := try.Value(historyBlockMap(rightBody))
 	result := DiffRevisionsResult{AddedBlockIds: []string{}, RemovedBlockIds: []string{}, ChangedBlockIds: []string{}, MovedBlockIds: []string{}}
 	for id, before := range left {
 		after, ok := right[id]
@@ -267,23 +252,18 @@ type RollbackPublishedRevisionResult = gen.RollbackPublishedRevisionResult
 // 历史本身不被改写。需要先能取得该文档的编辑锁（别人正在编辑时返回 LOCKED）。
 func RollbackPublishedRevision(ctx context.Context, op OperationContext, input RollbackPublishedRevisionInput) (_ RollbackPublishedRevisionResult, caught error) {
 	defer try.Return(&caught)
-	tree, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
-	drafts, err := draftRuntimeFromContext(ctx)
-	try.Check(err)
-	accountName, err := authorizePublication(ctx, op, tree, "rollbackPublishedRevision", input.DocumentId)
-	try.Check(err)
+	tree := try.Value(treeRuntimeFromContext(ctx))
+	drafts := try.Value(draftRuntimeFromContext(ctx))
+	accountName := try.Value(authorizePublication(ctx, op, tree, "rollbackPublishedRevision", input.DocumentId))
 	var publishedID string
-	err = drafts.Store.db.QueryRowContext(ctx, `SELECT published_revision_id FROM publication_history WHERE site_id=? AND document_id=? AND history_id=?`, op.Actor.SiteID, input.DocumentId, input.HistoryId).Scan(&publishedID)
+	err := drafts.Store.db.QueryRowContext(ctx, `SELECT published_revision_id FROM publication_history WHERE site_id=? AND document_id=? AND history_id=?`, op.Actor.SiteID, input.DocumentId, input.HistoryId).Scan(&publishedID)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "指定发布历史不存在")
 	try.Replace(err, contentStorageError)
 	body, err := readHistoricalBody(ctx, op, tree, input.DocumentId, publishedID)
 	try.Check(err)
-	metadata, draft, err := drafts.Store.readDraftSnapshot(ctx, op, input.DocumentId)
-	try.Check(err)
+	metadata, draft := try.Pair(drafts.Store.readDraftSnapshot(ctx, op, input.DocumentId))
 	try.RejectIf(int(metadata.Revision) != input.ExpectedRevision, platform.CodeVersionMismatch, false, "文档修订已变化")
-	snapshot, err := drafts.Manager.AcquireLease(ctx, op, AcquireLeaseInput{DocumentID: input.DocumentId, TabID: platform.NewIdentifier(), AccountName: accountName})
-	try.Check(err)
+	snapshot := try.Value(drafts.Manager.AcquireLease(ctx, op, AcquireLeaseInput{DocumentID: input.DocumentId, TabID: platform.NewIdentifier(), AccountName: accountName}))
 	try.RejectIf(!snapshot.Writable || snapshot.Lease == nil, platform.CodeLocked, false, "其他人正在编辑该文档，无法回滚")
 	release := func() {
 		_, _ = drafts.Manager.ReleaseLease(ctx, op, ReleaseEditLockInput{DocumentId: input.DocumentId, LeaseId: snapshot.Lease.LeaseId, ServerBootId: snapshot.ServerBootID})
@@ -294,8 +274,7 @@ func RollbackPublishedRevision(ctx context.Context, op OperationContext, input R
 	try.Check(err)
 	fresh, _, err := drafts.Store.readDraftSnapshot(ctx, op, input.DocumentId)
 	try.Check(err)
-	published, err := PublishDocument(context.WithValue(ctx, historyOperationKey{}, gen.Rollback), op, PublishDocumentInput{DocumentId: input.DocumentId, DraftRevisionId: saved.Draft.RevisionId, ExpectedDraftVersion: saved.Draft.DraftVersion, ExpectedRevision: fresh.Revision})
-	try.Check(err)
+	published := try.Value(PublishDocument(context.WithValue(ctx, historyOperationKey{}, gen.Rollback), op, PublishDocumentInput{DocumentId: input.DocumentId, DraftRevisionId: saved.Draft.RevisionId, ExpectedDraftVersion: saved.Draft.DraftVersion, ExpectedRevision: fresh.Revision}))
 	return RollbackPublishedRevisionResult{Reference: published.Reference, History: published.History, MissingAssets: []Identifier{}}, nil
 }
 
@@ -315,37 +294,28 @@ type ReadDraftCheckpointResult = gen.ReadDraftCheckpointResult
 // CreateDraftCheckpoint 记录两个已保存草稿之间的区块变更，正文由原草稿快照保留。
 func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID Identifier, input CreateDraftCheckpointRequest) (_ CreateDraftCheckpointResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := draftRuntimeFromContext(ctx)
-	try.Check(err)
-	account, err := authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "createDraftCheckpoint", documentID)
-	try.Check(err)
-	bodies, err := checkpointBodies(ctx, op, runtime, documentID, input.BaseRevisionId, input.DraftRevisionId)
-	try.Check(err)
-	changed, err := checkpointChanges(bodies[0].blocks, bodies[1].blocks)
-	try.Check(err)
-	work, cancel, err := draftWriteContext(ctx, op, runtime)
-	try.Check(err)
+	runtime := try.Value(draftRuntimeFromContext(ctx))
+	account := try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "createDraftCheckpoint", documentID))
+	bodies := try.Value(checkpointBodies(ctx, op, runtime, documentID, input.BaseRevisionId, input.DraftRevisionId))
+	changed := try.Value(checkpointChanges(bodies[0].blocks, bodies[1].blocks))
+	work, cancel := try.Pair(draftWriteContext(ctx, op, runtime))
 	defer cancel()
-	state, err := runtime.Store.ReadDocumentEditState(work, op, documentID)
-	try.Check(err)
-	fence, err := runtime.Manager.AcquireSaveFence(work, op, DraftFenceInput{DocumentID: documentID, LeaseID: input.LeaseId,
-		FencingToken: int64(input.FencingToken), ServerBootID: input.ServerBootId, ExpectedDeleteFence: state.DeleteFence})
-	try.Check(err)
+	state := try.Value(runtime.Store.ReadDocumentEditState(work, op, documentID))
+	fence := try.Value(runtime.Manager.AcquireSaveFence(work, op, DraftFenceInput{DocumentID: documentID, LeaseID: input.LeaseId,
+		FencingToken: int64(input.FencingToken), ServerBootID: input.ServerBootId, ExpectedDeleteFence: state.DeleteFence}))
 	defer fence.ReleaseFence()
-	_, head, err := runtime.Store.readDraftSnapshot(work, op, documentID)
-	try.Check(err)
+	_, head := try.Pair(runtime.Store.readDraftSnapshot(work, op, documentID))
 	try.RejectIf(head.RevisionId != input.DraftRevisionId, platform.CodeVersionMismatch, false, "区块历史所用的草稿版本已变化")
 	if len(changed) == 0 {
 		return CreateDraftCheckpointResult{}, nil
 	}
 	var baseVersion int
-	err = runtime.Store.db.QueryRowContext(work, `SELECT json_extract(r.result_json,'$.draft.draftVersion') FROM committed_revisions c
+	try.Replace(runtime.Store.db.QueryRowContext(work, `SELECT json_extract(r.result_json,'$.draft.draftVersion') FROM committed_revisions c
 		JOIN draft_commit_receipts r ON r.commit_id=c.commit_id WHERE c.site_id=? AND c.document_id=? AND c.data_epoch=? AND c.revision_id=?`,
-		op.Actor.SiteID, documentID, op.DataEpoch, input.BaseRevisionId).Scan(&baseVersion)
-	try.Replace(err, contentStorageError)
+		op.Actor.SiteID, documentID, op.DataEpoch, input.BaseRevisionId).Scan(&baseVersion), contentStorageError)
 	try.RejectIf(baseVersion >= head.DraftVersion, platform.CodeValidation, false, "区块历史起点须早于当前草稿")
 	encoded, _ := json.Marshal(changed)
-	_, err = runtime.Store.db.ExecContext(work, `INSERT INTO draft_checkpoints(site_id,data_epoch,document_id,draft_revision_id,
+	_, err := runtime.Store.db.ExecContext(work, `INSERT INTO draft_checkpoints(site_id,data_epoch,document_id,draft_revision_id,
 		base_revision_id,draft_version,block_ids_json,author_account_id,author_account_name,created_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,document_id,draft_revision_id) DO NOTHING`,
 		op.Actor.SiteID, op.DataEpoch, documentID, head.RevisionId, input.BaseRevisionId, head.DraftVersion,
@@ -357,7 +327,8 @@ func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID 
 const checkpointColumns = `draft_revision_id,base_revision_id,draft_version,block_ids_json,author_account_name,created_at`
 
 // ListDraftCheckpoints 按草稿版本倒序返回区块历史摘要。
-func ListDraftCheckpoints(ctx context.Context, op OperationContext, documentID, blockID Identifier, beforeVersion, limit int) (ListDraftCheckpointsResult, error) {
+func ListDraftCheckpoints(ctx context.Context, op OperationContext, documentID, blockID Identifier, beforeVersion, limit int) (_ ListDraftCheckpointsResult, caught error) {
+	defer try.Return(&caught)
 	result := ListDraftCheckpointsResult{Checkpoints: []gen.TypesDraftCheckpoint{}}
 	runtime, err := readCheckpointRuntime(ctx, op, documentID, "listDraftCheckpoints")
 	if err != nil {
@@ -382,10 +353,7 @@ func ListDraftCheckpoints(ctx context.Context, op OperationContext, documentID, 
 			result.HasMore = true
 			break
 		}
-		entry, err := scanCheckpoint(rows)
-		if err != nil {
-			return ListDraftCheckpointsResult{}, err
-		}
+		entry := try.Value(scanCheckpoint(rows))
 		result.Checkpoints = append(result.Checkpoints, entry)
 	}
 	if rows.Err() != nil {

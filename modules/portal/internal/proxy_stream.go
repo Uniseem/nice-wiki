@@ -78,11 +78,10 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 	if requestHasSession && isWrite && route.Definition.Permission.Permission != "anonymous" {
 		// 合同只定义 X-CSRF-Token 请求头，由 identity 核对其与会话绑定；
 		// 没有可供双提交比对的独立 CSRF cookie，不再拿请求头与自身比较。
-		_, err := VerifyCSRF(WithProxyRuntime(withOrigin(ctx, origin), runtime), op, VerifyCSRFInput{
+		try.Value(VerifyCSRF(WithProxyRuntime(withOrigin(ctx, origin), runtime), op, VerifyCSRFInput{
 			Supplied: runtime.Request.Header.Get("X-CSRF-Token"),
 			Cookies:  SessionCookies{SessionToken: cookieValue(runtime.Request, "nw_sid")},
-		})
-		try.Check(err)
+		}))
 	}
 
 	if authentication == "refreshSession" {
@@ -189,9 +188,7 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 		}
 	}
 	forwarded := try.Value(ForwardRequest(WithProxyRuntime(ctx, runtime), op, ForwardRequestInput{Route: route, Request: validated.Envelope, Proof: proof}))
-	if _, err := StreamResponse(ctx, op, StreamResponseInput{Upstream: forwarded.Response, WriterHandle: platform.NewIdentifier(), Route: route, CurrentSessionID: currentSessionID}); err != nil {
-		return ProxyRequestResult{}, err
-	}
+	try.Value(StreamResponse(ctx, op, StreamResponseInput{Upstream: forwarded.Response, WriterHandle: platform.NewIdentifier(), Route: route, CurrentSessionID: currentSessionID}))
 	return ProxyRequestResult{Status: forwarded.Response.Status, Owner: route.Definition.Owner}, nil
 }
 
@@ -350,9 +347,7 @@ func copyFlushing(writer http.ResponseWriter, body io.Reader) (caught error) {
 	for {
 		n, readErr := body.Read(buffer)
 		if n > 0 {
-			if _, err := writer.Write(buffer[:n]); err != nil {
-				return err
-			}
+			try.Value(writer.Write(buffer[:n]))
 			try.Check(controller.Flush())
 		}
 		if errors.Is(readErr, io.EOF) {
@@ -483,8 +478,7 @@ func adaptAuthenticationResponse(response *http.Response, operation string) (_ [
 		tokens = result.CurrentSessionTokens
 	}
 	try.RejectIf(result.NextRoute != nil && *result.NextRoute != "/admin/me" && *result.NextRoute != "/admin/setup" && *result.NextRoute != "/admin", platform.CodeIntegrityError, false, "身份返回路由不在白名单")
-	cookies, err := authenticationCookies(*tokens)
-	try.Check(err)
+	cookies := try.Value(authenticationCookies(*tokens))
 	browser := browserAuthenticationResult{
 		Session: BrowserSession{SessionID: tokens.SessionID, Auth: *tokens.Auth,
 			MustChangePassword: *tokens.MustChangePassword, ExpiresAt: tokens.ExpiresAt, CSRFToken: tokens.CSRFToken},

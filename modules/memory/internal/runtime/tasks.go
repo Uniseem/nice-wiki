@@ -279,12 +279,10 @@ func DispatchAssistantCancellations(ctx context.Context, limit int) (caught erro
 			try.RejectIf(ValidateForeign("JobsCreateJobResult", raw) != nil || json.Unmarshal(raw, &result) != nil, platform.CodeIntegrityError, false, "助手任务接收回执损坏")
 			jobID = result.Job.ID
 		}
-		raw, err := s.jobs.CancelJob(work, jobID, struct{}{}, id+":cancel")
-		try.Check(err)
+		raw := try.Value(s.jobs.CancelJob(work, jobID, struct{}{}, id+":cancel"))
 		try.RejectIf(ValidateForeign("JobsRequestCancelResult", raw) != nil, platform.CodeIntegrityError, false, "助手任务取消回执损坏")
 		var invocation sql.NullString
-		err = s.db.QueryRowContext(work, `SELECT invocation_id FROM assistant_runs WHERE site_id=? AND run_id=?`, r.SiteID, id).Scan(&invocation)
-		try.Map(err, DBError)
+		try.Map(s.db.QueryRowContext(work, `SELECT invocation_id FROM assistant_runs WHERE site_id=? AND run_id=?`, r.SiteID, id).Scan(&invocation), DBError)
 		if invocation.Valid && s.gateway != nil {
 			err = s.gateway.CancelInference(work, id+":cancel", invocation.String, "记忆助手已取消")
 			try.Check(err)

@@ -24,18 +24,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	defer try.Return(&caught)
 	try.Check(validateConfig(config))
 	try.Check(lifecycle.EnsurePrivateDataLayout(config.DataRoot))
-	anchors, key, err := lifecycle.LoadServiceReferences(config)
-	try.Check(err)
-	err = requireEndpoints(config)
-	try.Check(err)
-	runtimeClient, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	try.Check(err)
+	anchors, key := try.Pair(lifecycle.LoadServiceReferences(config))
+	try.Check(requireEndpoints(config))
+	runtimeClient, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
 	clients := assembleClients(config, key)
-	err = clients.ready()
-	try.Check(err)
+	try.Check(clients.ready())
 	application := transport.NewApplication(config, runtimeClient, view.DataEpoch, true, true, true)
-	err = transport.BindRoutes(application, anchors, clients.directory())
-	try.Check(err)
+	try.Check(transport.BindRoutes(application, anchors, clients.directory()))
 	return application, nil
 }
 

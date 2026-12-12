@@ -83,11 +83,9 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 			_ = db.Close()
 		}
 	}()
-	err = db.PingContext(ctx)
-	try.Map(err, storageError)
+	try.Map(db.PingContext(ctx), storageError)
 	var version int
-	err = db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version)
-	try.Map(err, storageError)
+	try.Map(db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version), storageError)
 	try.RejectIf(version > 7, platform.CodeUnsupportedSchema, false, "统计schema高于当前版本")
 	if version == 0 {
 		var tables int
@@ -127,8 +125,7 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		try.Map(e, storageError)
 		_, e = tx.ExecContext(ctx, `PRAGMA user_version=3`)
 		try.Map(e, storageError)
-		e = tx.Commit()
-		try.Map(e, storageError)
+		try.Map(tx.Commit(), storageError)
 	}
 	if version < 4 {
 		var old int64
@@ -143,8 +140,7 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		try.Map(e, storageError)
 		_, e = tx.ExecContext(ctx, `PRAGMA user_version=4`)
 		try.Map(e, storageError)
-		e = tx.Commit()
-		try.Map(e, storageError)
+		try.Map(tx.Commit(), storageError)
 	}
 	if version < 5 {
 		var old int64
@@ -159,16 +155,14 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		try.Map(e, storageError)
 		_, e = tx.ExecContext(ctx, `PRAGMA user_version=5`)
 		try.Map(e, storageError)
-		e = tx.Commit()
-		try.Map(e, storageError)
+		try.Map(tx.Commit(), storageError)
 	}
 	if version < 6 {
 		tx, e := db.BeginTx(ctx, nil)
 		try.Map(e, storageError)
 		defer tx.Rollback()
 		var old int64
-		e = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM usage_projection)+(SELECT count(*) FROM daily_usage)+(SELECT count(*) FROM aggregation_watermarks WHERE source LIKE 'usage%')`).Scan(&old)
-		try.Map(e, storageError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM usage_projection)+(SELECT count(*) FROM daily_usage)+(SELECT count(*) FROM aggregation_watermarks WHERE source LIKE 'usage%')`).Scan(&old), storageError)
 		try.RejectIf(old != 0, platform.CodeUnsupportedSchema, false, "旧费用投影缺完整V2权威来源，须先明确隔离或迁移，不静默升级")
 		_, e = tx.ExecContext(ctx, migrations.UsageStatisticsV2)
 		try.Map(e, storageError)
@@ -176,8 +170,7 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		try.Map(e, storageError)
 		_, e = tx.ExecContext(ctx, `PRAGMA user_version=6`)
 		try.Map(e, storageError)
-		e = tx.Commit()
-		try.Map(e, storageError)
+		try.Map(tx.Commit(), storageError)
 	}
 	if version < 7 {
 		tx, e := db.BeginTx(ctx, nil)
@@ -185,20 +178,16 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		defer tx.Rollback()
 		_, e = tx.ExecContext(ctx, migrations.Visitors)
 		try.Map(e, storageError)
-		e = tx.Commit()
-		try.Map(e, storageError)
+		try.Map(tx.Commit(), storageError)
 	}
 	_, err = db.ExecContext(ctx, `INSERT OR IGNORE INTO analytics_meta(singleton,schema_version,site_id,data_epoch) VALUES(1,7,?,?)`, siteID, epoch)
 	try.Map(err, storageError)
 	var storedSite, storedEpoch string
-	err = db.QueryRowContext(ctx, `SELECT schema_version,site_id,data_epoch FROM analytics_meta WHERE singleton=1`).Scan(&version, &storedSite, &storedEpoch)
-	try.Map(err, storageError)
+	try.Map(db.QueryRowContext(ctx, `SELECT schema_version,site_id,data_epoch FROM analytics_meta WHERE singleton=1`).Scan(&version, &storedSite, &storedEpoch), storageError)
 	try.RejectIf(version != 7, platform.CodeUnsupportedSchema, false, "统计schema标记未知")
 	try.RejectIf(storedSite != siteID || storedEpoch != epoch, platform.CodeVersionMismatch, false, "统计站点或代次与运行权威不符")
-	err = inbox.EnsureSchema(ctx, db)
-	try.Check(err)
-	err = outbox.EnsureSchema(ctx, db)
-	try.Check(err)
+	try.Check(inbox.EnsureSchema(ctx, db))
+	try.Check(outbox.EnsureSchema(ctx, db))
 	geoPath := filepath.Join(root, "control", "geoip.mmdb")
 	var geo *maxminddb.Reader
 	if _, e := os.Lstat(geoPath); e == nil {

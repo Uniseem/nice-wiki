@@ -49,8 +49,7 @@ func (s *localBlobStore) cleanupWorkerOperation(ctx context.Context, claimed pla
 func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) (_ WorkerLoopResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media", platform.CodeForbidden, false, "领取循环仅供本域受信启动")
-	s, err := cleanupStore(op, false)
-	try.Check(err)
+	s := try.Value(cleanupStore(op, false))
 	try.RejectIf(input.Client == nil || s.window == nil, platform.CodeDependencyUnavailable, true, "任务租约客户端或运行权威未装配")
 	var completed, failed atomic.Int64
 	config := platform.WorkerConfig{Owner: "media", JobTypes: []string{"media.cleanup"}, MaxConcurrency: input.MaxConcurrency, Runtime: s.window, OperationContext: s.cleanupWorkerOperation}
@@ -79,7 +78,7 @@ func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) 
 		completed.Add(1)
 		return platform.JobExecutionResult{State: platform.JobSucceeded}, nil
 	}}
-	err = worker.RunWorkerLoop(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op), input.Client, config, executors)
+	err := worker.RunWorkerLoop(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op), input.Client, config, executors)
 	return WorkerLoopResult{completed.Load(), failed.Load()}, err
 }
 
@@ -100,15 +99,11 @@ func (s *localBlobStore) cleanupWorkerFailure(ctx context.Context, op OperationC
 	tx, err := s.db.BeginTx(proofCtx, &sql.TxOptions{ReadOnly: true})
 	try.Detail(err, mapMediaDBError, "开始安全取消只读证明失败")
 	defer tx.Rollback()
-	approval, found, err := s.loadCleanupApproval(proofCtx, tx, job.InputRef.ObjectID)
-	try.Check(err)
+	approval, found := try.Pair(s.loadCleanupApproval(proofCtx, tx, job.InputRef.ObjectID))
 	try.RejectIf(!found, platform.CodeIntegrityError, false, "安全取消证明缺原批准")
 	try.Check(checkCleanupJobBinding(op, approval, job))
-	if _, err := s.readCleanupPlan(proofCtx, tx, op, job.InputRef.ObjectID); err != nil {
-		return platform.JobExecutionResult{}, err
-	}
-	record, decided, err := s.readCleanupExecution(proofCtx, tx, approval)
-	try.Check(err)
+	try.Value(s.readCleanupPlan(proofCtx, tx, op, job.InputRef.ObjectID))
+	record, decided := try.Pair(s.readCleanupExecution(proofCtx, tx, approval))
 	try.Detail(tx.Rollback(), mapMediaDBError, "结束安全取消只读证明失败")
 	if decided && record.Result != nil {
 		return platform.JobExecutionResult{State: platform.JobSucceeded}, nil
@@ -227,9 +222,8 @@ func handleReferenceChangedEvent(ctx context.Context, delivery platform.EventDel
 	defer try.Return(&caught)
 	op, ok := platform.OperationContextFrom(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "引用事件缺少可信操作上下文")
-	input, err := decodeReferenceChangedEvent(delivery.Envelope)
-	try.Check(err)
-	_, err = ApplyReferenceEvent(ctx, op, input)
+	input := try.Value(decodeReferenceChangedEvent(delivery.Envelope))
+	_, err := ApplyReferenceEvent(ctx, op, input)
 	return err
 }
 
@@ -268,11 +262,9 @@ func newMediaEventConsumer(client *gen.JobsClient) (_ platform.EventConsumerClie
 }
 
 func newMediaEventAdmission(window platform.WriteWindowConfig) platform.WorkAdmission {
-	return func(ctx context.Context) (context.Context, func(), error) {
-		work, _, cancel, err := lifecycle.NewWriteContext(ctx, window)
-		if err != nil {
-			return nil, nil, err
-		}
+	return func(ctx context.Context) (_ context.Context, _ func(), caught error) {
+		defer try.Return(&caught)
+		work, _, cancel := try.Triple(lifecycle.NewWriteContext(ctx, window))
 		return work, cancel, nil
 	}
 }
@@ -300,8 +292,7 @@ func AttachImageVariants(ctx context.Context, op OperationContext, input AttachI
 	tx, err := s.db.BeginTx(work, nil)
 	try.Detail(err, mapMediaDBError, "开始变体事务失败")
 	defer tx.Rollback()
-	asset, err := s.loadReadyAsset(work, tx, op.Actor.SiteID, input.AssetId)
-	try.Check(err)
+	asset := try.Value(s.loadReadyAsset(work, tx, op.Actor.SiteID, input.AssetId))
 	try.RejectIf(asset.Kind != gen.AssetKind("image") || asset.Animated || asset.Width == nil, platform.CodeValidation, false, "只有静态图片可以有尺寸变体")
 	try.RejectIf(asset.Ref != input.Original || asset.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "资源版本已变化")
 	for _, variant := range input.Variants {

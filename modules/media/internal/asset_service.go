@@ -107,18 +107,16 @@ func assetListingStore(op OperationContext) (_ *localBlobStore, caught error) {
 	return s, nil
 }
 
-func (s *localBlobStore) readAssetListingCursor(op OperationContext, input ListAssetsInput, unused bool) (assetListingCursor, string, error) {
-	material, err := platform.CanonicalJSON(struct {
+func (s *localBlobStore) readAssetListingCursor(op OperationContext, input ListAssetsInput, unused bool) (_ assetListingCursor, _ string, caught error) {
+	defer try.Return(&caught)
+	material := try.Value(platform.CanonicalJSON(struct {
 		Caller, ActorKind, Actor, Site, Epoch, Session string
 		SessionRevision, PermissionRevision            int64
 		Limit                                          int
 		Kind                                           *gen.AssetKind
 		GroupID                                        *string
 		Unused                                         bool
-	}{op.CallerService, op.Actor.Kind, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.Actor.SessionID, op.Actor.SessionRevision, op.Actor.PermissionRevision, input.Page.Limit, input.Kind, input.GroupID, unused})
-	if err != nil {
-		return assetListingCursor{}, "", err
-	}
+	}{op.CallerService, op.Actor.Kind, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.Actor.SessionID, op.Actor.SessionRevision, op.Actor.PermissionRevision, input.Page.Limit, input.Kind, input.GroupID, unused}))
 	scope := "media.assets.v2:" + platform.HashBytes(material)
 	position := assetListingCursor{SchemaVersion: 1}
 	if input.Page.Cursor != "" {
@@ -153,8 +151,7 @@ func (s *localBlobStore) readAssetListingPage(ctx context.Context, op OperationC
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Detail(err, mapMediaDBError, "开始资源列表快照失败")
 	defer tx.Rollback()
-	revision, err := readAssetListingRevision(ctx, tx)
-	try.Check(err)
+	revision := try.Value(readAssetListingRevision(ctx, tx))
 	try.RejectIf(input.Page.Cursor != "" && position.LocalRevision != revision, platform.CodeVersionMismatch, true, "资源列表水位已变化，请从第一页重新读取")
 	kind := ""
 	if input.Kind != nil {
@@ -231,10 +228,8 @@ func ListAssets(ctx context.Context, op OperationContext, input ListAssetsInput)
 	if input.Page.Limit == 0 {
 		input.Page.Limit = 20
 	}
-	position, scope, err := s.readAssetListingCursor(op, input, false)
-	try.Check(err)
-	page, err := s.readAssetListingPage(ctx, op, input, position, false)
-	try.Check(err)
+	position, scope := try.Pair(s.readAssetListingCursor(op, input, false))
+	page := try.Value(s.readAssetListingPage(ctx, op, input, position, false))
 	result := ListAssetsResult{Assets: make([]gen.Asset, 0, len(page.Assets))}
 	for _, listed := range page.Assets {
 		result.Assets = append(result.Assets, listed.Asset)
@@ -285,11 +280,9 @@ func openAssetBytes(r *http.Request, op OperationContext, assetID Identifier) (_
 }
 
 // ServeAssetBytes 输出不可变资源字节，支持单个 Range；head 为 true 时只写响应头。
-func ServeAssetBytes(w http.ResponseWriter, r *http.Request, op OperationContext, assetID Identifier, head bool) error {
-	file, ref, public, err := openAssetBytes(r, op, assetID)
-	if err != nil {
-		return err
-	}
+func ServeAssetBytes(w http.ResponseWriter, r *http.Request, op OperationContext, assetID Identifier, head bool) (caught error) {
+	defer try.Return(&caught)
+	file, ref, public := try.Triple(openAssetBytes(r, op, assetID))
 	defer file.Close()
 	etag := `"` + ref.Sha256 + `"`
 	byteRange := ByteRange{Start: 0, End: int64(ref.ByteSize) - 1, Total: int64(ref.ByteSize)}
@@ -465,16 +458,13 @@ func CreateAssetGroup(ctx context.Context, op OperationContext, input CreateAsse
 	try.Detail(err, mapMediaDBError, "开始分组事务失败")
 	defer tx.Rollback()
 	var count int
-	err = tx.QueryRowContext(work, `SELECT COUNT(*) FROM asset_groups WHERE site_id=?`, op.Actor.SiteID).Scan(&count)
-	try.Detail(err, mapMediaDBError, "读取分组数量失败")
+	try.Detail(tx.QueryRowContext(work, `SELECT COUNT(*) FROM asset_groups WHERE site_id=?`, op.Actor.SiteID).Scan(&count), mapMediaDBError, "读取分组数量失败")
 	try.RejectIf(count >= 200, platform.CodeBudgetExceeded, false, "最多200个资源分组")
 	g := AssetGroup{GroupID: platform.NewIdentifier(), Name: input.Name}
 	_, err = tx.ExecContext(work, `INSERT INTO asset_groups VALUES(?,?,?,?) ON CONFLICT(site_id,name) DO NOTHING`, g.GroupID, op.Actor.SiteID, g.Name, platform.Now())
 	try.Detail(err, mapMediaDBError, "创建资源分组失败")
-	err = tx.QueryRowContext(work, `SELECT group_id FROM asset_groups WHERE site_id=? AND name=?`, op.Actor.SiteID, g.Name).Scan(&g.GroupID)
-	try.Detail(err, mapMediaDBError, "读取新分组失败")
-	err = tx.Commit()
-	try.Detail(err, mapMediaDBError, "提交分组失败")
+	try.Detail(tx.QueryRowContext(work, `SELECT group_id FROM asset_groups WHERE site_id=? AND name=?`, op.Actor.SiteID, g.Name).Scan(&g.GroupID), mapMediaDBError, "读取新分组失败")
+	try.Detail(tx.Commit(), mapMediaDBError, "提交分组失败")
 	return CreateAssetGroupResult{Group: g}, nil
 }
 
@@ -490,8 +480,7 @@ func DeleteAssetGroup(ctx context.Context, op OperationContext, input DeleteAsse
 	try.Detail(err, mapMediaDBError, "移出分组失败")
 	_, err = tx.ExecContext(work, `DELETE FROM asset_groups WHERE site_id=? AND group_id=?`, op.Actor.SiteID, input.GroupID)
 	try.Detail(err, mapMediaDBError, "删除分组失败")
-	err = tx.Commit()
-	try.Detail(err, mapMediaDBError, "提交删除分组失败")
+	try.Detail(tx.Commit(), mapMediaDBError, "提交删除分组失败")
 	return DeleteAssetGroupResult{Deleted: true}, nil
 }
 
@@ -513,8 +502,7 @@ func SetAssetGroup(ctx context.Context, op OperationContext, input SetAssetGroup
 	try.Detail(err, mapMediaDBError, "移动资源失败")
 	changed, _ := result.RowsAffected()
 	try.RejectIf(changed == 0, platform.CodeNotFound, false, "资源不存在或不可移动")
-	err = tx.Commit()
-	try.Detail(err, mapMediaDBError, "提交移动资源失败")
+	try.Detail(tx.Commit(), mapMediaDBError, "提交移动资源失败")
 	return SetAssetGroupResult{Updated: true}, nil
 }
 
@@ -591,8 +579,7 @@ func (s *localBlobStore) migrateLibraryNames(ctx context.Context) (caught error)
 		}
 		e = os.Rename(old, target)
 		try.Detail(e, mapMediaDBError, "迁移资源文件名失败")
-		e = syncDirectory(directory)
-		try.Check(e)
+		try.Check(syncDirectory(directory))
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ package events
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/runtime"
 )
 
@@ -17,10 +18,8 @@ type PublishOutboxResult struct {
 	Pending   int64 `json:"pending"`
 }
 
-func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutboxInput) (PublishOutboxResult, error) {
-	batch, err := runtime.RelayBatch(ctx, input.Limit)
-	if err != nil {
-		return PublishOutboxResult{}, err
-	}
+func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutboxInput) (_ PublishOutboxResult, caught error) {
+	defer try.Return(&caught)
+	batch := try.Value(runtime.RelayBatch(ctx, input.Limit))
 	return PublishOutboxResult{Published: batch.Relayed, Pending: batch.Pending}, nil
 }

@@ -116,8 +116,7 @@ func (e *emitter) store(item fact) (caught error) {
 	defer try.Return(&caught)
 	raw, err := json.Marshal(item)
 	try.Check(err)
-	temp, err := os.CreateTemp(e.spool, ".pending-")
-	try.Check(err)
+	temp := try.Value(os.CreateTemp(e.spool, ".pending-"))
 	defer os.Remove(temp.Name())
 	if _, err = temp.Write(raw); err == nil {
 		err = temp.Sync()

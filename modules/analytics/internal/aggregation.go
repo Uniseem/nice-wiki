@@ -19,17 +19,14 @@ func AggregateHourly(ctx context.Context, op OperationContext, in AggregateHourl
 	defer try.Return(&caught)
 	hour, err := time.Parse(time.RFC3339Nano, in.Hour)
 	try.RejectIf(err != nil || !hour.Equal(hour.UTC().Truncate(time.Hour)) || hour.Add(time.Hour).After(time.Now().UTC()), platform.CodeValidation, false, "聚合小时必须为已封闭UTC整点")
-	err = checkAggregateLease(ctx, in.Execution)
-	try.Check(err)
+	try.Check(checkAggregateLease(ctx, in.Execution))
 	work, _, tx, cancel, err := beginWrite(ctx, op)
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	err = verifyAggregateLease(work, tx, op, in.Execution)
-	try.Check(err)
+	try.Check(verifyAggregateLease(work, tx, op, in.Execution))
 	var previous AggregateHourlyResult
-	found, source, err := readAggregate(work, tx, "hourly", hour.UTC().Format(analyticsTimeLayout), in.SourceWatermark, &previous)
-	try.Check(err)
+	found, source := try.Pair(readAggregate(work, tx, "hourly", hour.UTC().Format(analyticsTimeLayout), in.SourceWatermark, &previous))
 	if found {
 		return previous, nil
 	}
@@ -101,18 +98,15 @@ func AggregateDaily(ctx context.Context, op OperationContext, in AggregateDailyI
 	try.RejectIf(in.Timezone != loc.String(), platform.CodeValidation, false, "任务日界线与可信部署时区不同")
 	day, err := time.ParseInLocation("2006-01-02", in.Day, loc)
 	try.RejectIf(err != nil || day.AddDate(0, 0, 1).After(time.Now()), platform.CodeValidation, false, "日聚合尚未封闭")
-	err = checkAggregateLease(ctx, in.Execution)
-	try.Check(err)
+	try.Check(checkAggregateLease(ctx, in.Execution))
 	work, _, tx, cancel, err := beginWrite(ctx, op)
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	err = verifyAggregateLease(work, tx, op, in.Execution)
-	try.Check(err)
+	try.Check(verifyAggregateLease(work, tx, op, in.Execution))
 	var previous AggregateDailyResult
 	key := in.Day + "/" + in.Timezone
-	found, source, err := readAggregate(work, tx, "daily", key, in.SourceWatermark, &previous)
-	try.Check(err)
+	found, source := try.Pair(readAggregate(work, tx, "daily", key, in.SourceWatermark, &previous))
 	if found {
 		return previous, nil
 	}
@@ -126,8 +120,7 @@ func AggregateDaily(ctx context.Context, op OperationContext, in AggregateDailyI
 	_, err = tx.ExecContext(work, `INSERT INTO daily_page_dimensions SELECT ?,?,document_id,locale,source_domain,country_code,count(*),count(DISTINCT daily_visitor_hash),? FROM beacon_inbox WHERE occurred_at>=? AND occurred_at<? AND event_type='page-view' AND data_epoch=? GROUP BY document_id,locale,source_domain,country_code`, in.Day, in.Timezone, op.DataEpoch, day.UTC().Format(analyticsTimeLayout), day.AddDate(0, 0, 1).UTC().Format(analyticsTimeLayout), op.DataEpoch)
 	try.Map(err, storageError)
 	var count int64
-	err = tx.QueryRowContext(work, `SELECT count(*) FROM daily_page_dimensions WHERE day=? AND timezone=?`, in.Day, in.Timezone).Scan(&count)
-	try.Map(err, storageError)
+	try.Map(tx.QueryRowContext(work, `SELECT count(*) FROM daily_page_dimensions WHERE day=? AND timezone=?`, in.Day, in.Timezone).Scan(&count), storageError)
 	try.RejectIf(count > 100000, platform.CodeBudgetExceeded, false, "日报维度超过预算")
 	revision, err := advanceWatermark(work, tx, "pages")
 	if err == nil {
@@ -214,10 +207,8 @@ type JobSubmitter interface {
 // SchedulePageAggregates选择真实变动的已封闭周期；每分钟有界推进，不补造来源水位。
 func SchedulePageAggregates(ctx context.Context, op OperationContext) (caught error) {
 	defer try.Return(&caught)
-	rt, err := runtimeFrom(ctx, op)
-	try.Check(err)
-	err = admitAggregateScheduling(ctx, rt)
-	try.Check(err)
+	rt := try.Value(runtimeFrom(ctx, op))
+	try.Check(admitAggregateScheduling(ctx, rt))
 	try.RejectIf(rt.CountingLocation == nil, platform.CodeDependencyUnavailable, false, "可信报表时区未配置")
 	now := time.Now()
 	hour := now.UTC().Truncate(time.Hour).Add(-time.Hour)
@@ -302,8 +293,7 @@ func ensureAggregateIntent(ctx context.Context, op OperationContext, kind, key, 
 	hash := platform.HashBytes(raw)
 	id := "aggregate-input." + hash
 	ref := platform.ObjectRef{Owner: "analytics", ObjectID: id, Version: 1, SHA256: hash, MediaType: "application/json", ByteSize: int64(len(raw))}
-	refRaw, err := platform.CanonicalJSON(ref)
-	try.Check(err)
+	refRaw := try.Value(platform.CanonicalJSON(ref))
 	operation := "aggregate-operation." + hash
 	result, err := tx.ExecContext(work, `INSERT OR IGNORE INTO aggregate_jobs(input_id,job_type,period_key,source_watermark,input_json,input_hash,input_ref,operation_id,root_operation_id,data_epoch) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, "analytics.aggregate-"+kind, key, source, string(raw), hash, string(refRaw), operation, operation, rt.Epoch)
 	try.Map(err, storageError)
@@ -402,8 +392,7 @@ func backgroundOperation(ctx context.Context, rt *Runtime, operation, root strin
 func aggregateJobOperation(ctx context.Context, rt *Runtime, job platform.ClaimedJob) (_ OperationContext, caught error) {
 	defer try.Return(&caught)
 	var operation, root, ref, kind, epoch, id string
-	err := rt.DB.QueryRowContext(ctx, `SELECT operation_id,root_operation_id,input_ref,job_type,data_epoch,job_id FROM aggregate_jobs WHERE input_id=?`, job.InputRef.ObjectID).Scan(&operation, &root, &ref, &kind, &epoch, &id)
-	try.Map(err, storageError)
+	try.Map(rt.DB.QueryRowContext(ctx, `SELECT operation_id,root_operation_id,input_ref,job_type,data_epoch,job_id FROM aggregate_jobs WHERE input_id=?`, job.InputRef.ObjectID).Scan(&operation, &root, &ref, &kind, &epoch, &id), storageError)
 	expected, _ := platform.CanonicalJSON(job.InputRef)
 	try.RejectIf(ref != string(expected) || epoch != rt.Epoch || job.DataEpoch != epoch || operation != job.OperationID || root != job.RootOperationID || kind != job.JobType || (id != "" && id != job.JobID), platform.CodeConflict, false, "领取任务与原不可变业务输入不同")
 	_, cancel, op := backgroundOperation(ctx, rt, operation, root, 30*time.Minute)

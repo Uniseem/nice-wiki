@@ -41,10 +41,9 @@ const cardInstruction = "从下一条消息的文档资料提炼导航卡片。�
 // 卡片只是路由辅助，调用方忽略它的失败，索引照常上线。
 func RefreshCard(ctx context.Context, op OperationContext, buildID string, document gen.PublishedRevisionRef, chunks []gen.Chunk) (caught error) {
 	defer try.Return(&caught)
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	var sourceHash, raw string
-	err = runtime.DB.QueryRowContext(ctx, `SELECT source_hash,card_json FROM document_cards WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, document.DocumentId).Scan(&sourceHash, &raw)
+	err := runtime.DB.QueryRowContext(ctx, `SELECT source_hash,card_json FROM document_cards WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, document.DocumentId).Scan(&sourceHash, &raw)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return platform.NormalizeIOError(err, platform.CodeInternal, false, "文档卡片不可读")
 	}
@@ -57,8 +56,7 @@ func RefreshCard(ctx context.Context, op OperationContext, buildID string, docum
 	text := documentText(chunks)
 	ctx, err = modelruntime.WithModelOwner(ctx, buildID)
 	try.Check(err)
-	generated, err := writeCard(ctx, op, runtime, document, title, text)
-	try.Check(err)
+	generated := try.Value(writeCard(ctx, op, runtime, document, title, text))
 	return saveCard(ctx, op, runtime, buildID, document, generated, "generated")
 }
 
@@ -157,10 +155,8 @@ func publishedTree(ctx context.Context, op OperationContext, runtime indexer.Run
 	service := op
 	service.CallerService = "knowledge"
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
-	raw, err := runtime.Content.ReadPublicTree(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service))
-	try.Check(err)
-	err = runtime.Validators["ContentReadPublicTreeResult"](raw)
-	try.Check(err)
+	raw := try.Value(runtime.Content.ReadPublicTree(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service)))
+	try.Check(runtime.Validators["ContentReadPublicTreeResult"](raw))
 	var tree struct {
 		Nodes []treeNode `json:"nodes"`
 	}
@@ -176,11 +172,9 @@ func PublishedTree(ctx context.Context, op OperationContext, runtime indexer.Run
 	return publishedTree(ctx, op, runtime)
 }
 
-func documentTitle(ctx context.Context, op OperationContext, runtime indexer.Runtime, documentID string) (string, error) {
-	nodes, err := publishedTree(ctx, op, runtime)
-	if err != nil {
-		return "", err
-	}
+func documentTitle(ctx context.Context, op OperationContext, runtime indexer.Runtime, documentID string) (_ string, caught error) {
+	defer try.Return(&caught)
+	nodes := try.Value(publishedTree(ctx, op, runtime))
 	for _, node := range nodes {
 		if node.DocumentID == documentID {
 			return node.Title, nil
@@ -231,10 +225,8 @@ func ReadDocumentIndex(ctx context.Context, op OperationContext, input ReadDocum
 	try.RejectIf(op.Actor.Kind != "service" || op.CallerService != "qa", platform.CodeForbidden, false, "文档索引只给问答服务读取")
 	runtime, err := indexer.RuntimeFromContext(ctx)
 	try.Check(err)
-	nodes, err := publishedTree(ctx, op, runtime)
-	try.Check(err)
-	cards, err := readCards(ctx, op, runtime)
-	try.Check(err)
+	nodes := try.Value(publishedTree(ctx, op, runtime))
+	cards := try.Value(readCards(ctx, op, runtime))
 	for _, node := range nodes {
 		if value := cards[node.DocumentID]; value != nil && value.sourceHash != node.Reference.ContentHash {
 			delete(cards, node.DocumentID)

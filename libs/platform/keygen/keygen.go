@@ -57,11 +57,9 @@ const (
 )
 
 // FromFile 读取部署清单并准备密钥。
-func FromFile(servicesPath, anchorsPath string, rotate bool, delegationCount int, budgetDir string) error {
-	listing, err := readServices(servicesPath)
-	if err != nil {
-		return err
-	}
+func FromFile(servicesPath, anchorsPath string, rotate bool, delegationCount int, budgetDir string) (caught error) {
+	defer try.Return(&caught)
+	listing := try.Value(readServices(servicesPath))
 	return Ensure(listing.Services, anchorsPath, rotate, delegationCount, budgetDir)
 }
 
@@ -88,9 +86,7 @@ func Ensure(services []Service, anchorsPath string, rotate bool, delegationCount
 			return usageError("创建预算密钥目录失败")
 		}
 		if len(existingKeyIDs(budgetDir, "budget-")) == 0 {
-			if _, err := writeKeyPair(filepath.Join(budgetDir, "budget-"+newKeyID("budget")+".pem")); err != nil {
-				return err
-			}
+			try.Value(writeKeyPair(filepath.Join(budgetDir, "budget-"+newKeyID("budget")+".pem")))
 		}
 	}
 	sortAnchors(&anchors)
@@ -99,7 +95,8 @@ func Ensure(services []Service, anchorsPath string, rotate bool, delegationCount
 
 // ensureServiceKeys 扫描服务secret目录；已存在signing-*.pem不覆盖，
 // 从未生成或--rotate时新增keyId；公钥全部登记，旧公钥保留过渡期。
-func ensureServiceKeys(service Service, rotate bool, anchors *trustAnchorsFile) error {
+func ensureServiceKeys(service Service, rotate bool, anchors *trustAnchorsFile) (caught error) {
+	defer try.Return(&caught)
 	if service.Slug == "" || service.SecretsDir == "" {
 		return usageError("服务清单条目缺少slug或secretsDir")
 	}
@@ -109,17 +106,12 @@ func ensureServiceKeys(service Service, rotate bool, anchors *trustAnchorsFile) 
 	existing := existingKeyIDs(service.SecretsDir, keyFilePrefix)
 	if len(existing) == 0 || rotate {
 		keyID := newKeyID(service.Slug)
-		if _, err := writeKeyPair(filepath.Join(service.SecretsDir, keyFilePrefix+keyID+".pem")); err != nil {
-			return err
-		}
+		try.Value(writeKeyPair(filepath.Join(service.SecretsDir, keyFilePrefix+keyID+".pem")))
 		existing = append(existing, keyID)
 	}
 	anchors.Services = dropSlug(anchors.Services, service.Slug)
 	for _, keyID := range existing {
-		publicKey, err := readPublicKey(filepath.Join(service.SecretsDir, keyFilePrefix+keyID+".pem"))
-		if err != nil {
-			return err
-		}
+		publicKey := try.Value(readPublicKey(filepath.Join(service.SecretsDir, keyFilePrefix+keyID+".pem")))
 		anchors.Services = append(anchors.Services, anchorEntry{Slug: service.Slug, KeyID: keyID, PublicKey: publicKey})
 	}
 	return nil
@@ -127,7 +119,8 @@ func ensureServiceKeys(service Service, rotate bool, anchors *trustAnchorsFile) 
 
 // ensureDelegationKeys 维护portal委托密钥；数量达到配置后不再生成，
 // --rotate新增keyId；既有公钥保留一个过渡期，总数不超过上限。
-func ensureDelegationKeys(services []Service, rotate bool, delegationCount int, anchors *trustAnchorsFile) error {
+func ensureDelegationKeys(services []Service, rotate bool, delegationCount int, anchors *trustAnchorsFile) (caught error) {
+	defer try.Return(&caught)
 	portalDir := ""
 	for _, service := range services {
 		if service.Slug == "portal" {
@@ -143,9 +136,7 @@ func ensureDelegationKeys(services []Service, rotate bool, delegationCount int, 
 	existing := existingKeyIDs(portalDir, delegationPrefix)
 	if len(existing) < delegationCount || rotate {
 		keyID := newKeyID("portal-delegation")
-		if _, err := writeKeyPair(filepath.Join(portalDir, delegationPrefix+keyID+".pem")); err != nil {
-			return err
-		}
+		try.Value(writeKeyPair(filepath.Join(portalDir, delegationPrefix+keyID+".pem")))
 		existing = append(existing, keyID)
 	}
 	registered := map[string]bool{}
@@ -161,10 +152,7 @@ func ensureDelegationKeys(services []Service, rotate bool, delegationCount int, 
 		if registered[keyID] {
 			continue
 		}
-		publicKey, err := readPublicKey(filepath.Join(portalDir, delegationPrefix+keyID+".pem"))
-		if err != nil {
-			return err
-		}
+		publicKey := try.Value(readPublicKey(filepath.Join(portalDir, delegationPrefix+keyID+".pem")))
 		registered[keyID] = true
 		kept = append(kept, anchorKey{KeyID: keyID, PublicKey: publicKey})
 	}

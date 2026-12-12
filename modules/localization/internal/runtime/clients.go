@@ -66,13 +66,11 @@ func ResolvePlanTaskRoute(ctx context.Context, op OperationContext, taskID strin
 	defer try.Return(&caught)
 	store, _ := LanguageGateway()
 	try.RejectIf(store == nil || store.planGateway == nil, platform.CodeDependencyUnavailable, true, "模型任务路由未装配")
-	raw, err := store.planGateway.ResolveTaskRoute(SourceOperation(ctx, op), struct {
+	raw := try.Value(store.planGateway.ResolveTaskRoute(SourceOperation(ctx, op), struct {
 		TaskID    string `json:"taskId"`
 		CostClass string `json:"costClass"`
-	}{taskID, op.CostClass})
-	try.Check(err)
-	err = validatePlanPayload("GatewayResolveTaskRouteResult", raw)
-	try.Check(err)
+	}{taskID, op.CostClass}))
+	try.Check(validatePlanPayload("GatewayResolveTaskRouteResult", raw))
 	var response struct {
 		Resolved struct {
 			Profile struct {
@@ -121,14 +119,12 @@ func EstimatePlanTextTokens(ctx context.Context, op OperationContext, modelID st
 		if len(chunks) == 0 {
 			return nil
 		}
-		raw, err := store.planGateway.EstimateTokens(SourceOperation(ctx, op), struct {
+		raw := try.Value(store.planGateway.EstimateTokens(SourceOperation(ctx, op), struct {
 			ModelID  string                    `json:"modelId"`
 			Texts    []string                  `json:"texts"`
 			Messages []platform.GatewayMessage `json:"messages"`
-		}{modelID, chunks, []platform.GatewayMessage{}})
-		try.Check(err)
-		err = validatePlanPayload("GatewayEstimateTokensResult", raw)
-		try.Check(err)
+		}{modelID, chunks, []platform.GatewayMessage{}}))
+		try.Check(validatePlanPayload("GatewayEstimateTokensResult", raw))
 		var response struct {
 			InputTokens      int64  `json:"inputTokens"`
 			EstimatorVersion string `json:"estimatorVersion"`
@@ -163,14 +159,12 @@ func QuotePlanCost(ctx context.Context, op OperationContext, modelID string, inp
 	defer try.Return(&caught)
 	store, _ := LanguageGateway()
 	try.RejectIf(store == nil || store.planGateway == nil, platform.CodeDependencyUnavailable, true, "免费费用报价未装配")
-	raw, err := store.planGateway.QuoteCost(SourceOperation(ctx, op), struct {
+	raw := try.Value(store.planGateway.QuoteCost(SourceOperation(ctx, op), struct {
 		ModelID             string `json:"modelId"`
 		InputTokens         int64  `json:"inputTokens"`
 		MaximumOutputTokens int64  `json:"maximumOutputTokens"`
-	}{modelID, inputTokens, maximumOutputTokens})
-	try.Check(err)
-	err = validatePlanPayload("GatewayQuoteCostResult", raw)
-	try.Check(err)
+	}{modelID, inputTokens, maximumOutputTokens}))
+	try.Check(validatePlanPayload("GatewayQuoteCostResult", raw))
 	var result gen.QuoteCostResult
 	try.RejectIf(json.Unmarshal(raw, &result) != nil || result.PriceSnapshot.ModelId != modelID ||
 		(result.PricingKnown && result.MaximumCost == nil) || (!result.PricingKnown && result.MaximumCost != nil), platform.CodeIntegrityError, false, "免费费用报价回执不合法")
@@ -182,10 +176,8 @@ func CreatePlanJob(ctx context.Context, op OperationContext, input any, idempote
 	defer try.Return(&caught)
 	store, _ := LanguageGateway()
 	try.RejectIf(store == nil || store.planJobs == nil, platform.CodeDependencyUnavailable, true, "本地化计划任务端口未装配")
-	raw, err := store.planJobs.CreateJob(SourceOperation(ctx, op), input, idempotencyKey)
-	try.Check(err)
-	err = validatePlanPayload("JobsCreateJobResult", raw)
-	try.Check(err)
+	raw := try.Value(store.planJobs.CreateJob(SourceOperation(ctx, op), input, idempotencyKey))
+	try.Check(validatePlanPayload("JobsCreateJobResult", raw))
 	var response struct {
 		Job gen.AcceptedJob `json:"job"`
 	}
@@ -274,10 +266,8 @@ func ReadPublicTree(ctx context.Context, op OperationContext) (_ PublicTreeSnaps
 	defer try.Return(&caught)
 	store, _ := LanguageGateway()
 	try.RejectIf(store == nil || store.content == nil || store.sourceValidators["ContentReadPublicTreeResult"] == nil, platform.CodeDependencyUnavailable, true, "本地化公开树客户端未装配")
-	raw, err := store.content.ReadPublicTree(SourceOperation(ctx, op))
-	try.Check(err)
-	err = ValidateSourcePayload("ContentReadPublicTreeResult", raw)
-	try.Check(err)
+	raw := try.Value(store.content.ReadPublicTree(SourceOperation(ctx, op)))
+	try.Check(ValidateSourcePayload("ContentReadPublicTreeResult", raw))
 	var response struct {
 		Nodes []struct {
 			DocumentID string                   `json:"documentId"`
@@ -304,10 +294,8 @@ func readPublishedSnapshot(ctx context.Context, op OperationContext, documentID 
 	if expected != nil {
 		query.Set("publishedRevisionId", expected.PublishedRevisionId)
 	}
-	raw, err := store.content.ReadPublishedRevision(SourceOperation(ctx, op), documentID, query)
-	try.Check(err)
-	err = ValidateSourcePayload("ContentReadPublishedRevisionResult", raw)
-	try.Check(err)
+	raw := try.Value(store.content.ReadPublishedRevision(SourceOperation(ctx, op), documentID, query))
+	try.Check(ValidateSourcePayload("ContentReadPublishedRevisionResult", raw))
 	var response struct {
 		Metadata struct {
 			SiteId         string  `json:"siteId"`
@@ -333,12 +321,10 @@ func CheckPublication(ctx context.Context, op OperationContext, document gen.Pub
 	defer try.Return(&caught)
 	store, _ := LanguageGateway()
 	try.RejectIf(store == nil || store.content == nil, platform.CodeDependencyUnavailable, true, "本地化发布校验客户端未装配")
-	raw, err := store.content.ValidatePublications(SourceOperation(ctx, op), struct {
+	raw := try.Value(store.content.ValidatePublications(SourceOperation(ctx, op), struct {
 		Refs []gen.PublishedRevisionRef `json:"refs"`
-	}{[]gen.PublishedRevisionRef{document}})
-	try.Check(err)
-	err = ValidateSourcePayload("ContentValidatePublicationsResult", raw)
-	try.Check(err)
+	}{[]gen.PublishedRevisionRef{document}}))
+	try.Check(ValidateSourcePayload("ContentValidatePublicationsResult", raw))
 	var result struct {
 		Validations []struct {
 			Reference  gen.PublishedRevisionRef `json:"reference"`

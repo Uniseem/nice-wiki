@@ -74,9 +74,7 @@ func UpdateAppearance(ctx context.Context, op platform.OperationContext, input g
 	defer try.Return(&caught)
 	try.Check(authorizeConfigWrite(op))
 	store := try.Value(appearanceStore())
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return gen.Appearance{}, err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	id := ""
 	if pkg := theme.Builtin(input.ThemeDigest); pkg != nil {
 		id = pkg.Manifest.ID
@@ -112,9 +110,7 @@ func installPackage(ctx context.Context, op platform.OperationContext, pkg *them
 	if theme.Reserved(pkg.Manifest.ID) {
 		return gen.InstallThemeResult{}, platform.NewError(platform.CodeValidation, false, "外观 id「%s」和内置外观重复，请在 theme.json 里换一个 id", pkg.Manifest.ID)
 	}
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return gen.InstallThemeResult{}, err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	var count int
 	try.Map(store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM theme_packages WHERE digest <> ?`, pkg.Digest).Scan(&count), appearanceStorageError)
 	if count >= maxInstalledThemes {
@@ -136,9 +132,7 @@ func DeleteTheme(ctx context.Context, op platform.OperationContext, digest strin
 	try.RejectIf(theme.Builtin(digest) != nil, platform.CodeValidation, false, "内置外观不能删除")
 	current := try.Value(store.readAppearance(ctx))
 	try.RejectIf(current.ThemeDigest == digest, platform.CodeConflict, false, "正在使用的外观不能删除，先换成别的外观")
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return gen.DeleteThemeResult{}, err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	if _, err := store.db.ExecContext(ctx, `DELETE FROM theme_packages WHERE digest = ?`, digest); err != nil {
 		return gen.DeleteThemeResult{}, appearanceStorageError(err)
 	}
@@ -154,14 +148,12 @@ func ReadPublicAppearance(ctx context.Context, op platform.OperationContext, _ s
 }
 
 // ReadThemePackage 按摘要返回外观包 zip（内置外观现打包）。
-func ReadThemePackage(ctx context.Context, op platform.OperationContext, digest string) ([]byte, error) {
+func ReadThemePackage(ctx context.Context, op platform.OperationContext, digest string) (_ []byte, caught error) {
+	defer try.Return(&caught)
 	if pkg := theme.Builtin(digest); pkg != nil {
 		return pkg.Zip(), nil
 	}
-	store, err := appearanceStore()
-	if err != nil {
-		return nil, err
-	}
+	store := try.Value(appearanceStore())
 	var raw []byte
 	if err := store.db.QueryRowContext(ctx, `SELECT package FROM theme_packages WHERE digest = ?`, digest).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
 		return nil, platform.NewError(platform.CodeNotFound, false, "外观包不存在")
@@ -247,9 +239,7 @@ func UpdateThemeMarket(ctx context.Context, op platform.OperationContext, input 
 		parsed, err := url.Parse(market)
 		try.RejectIf(err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "", platform.CodeValidation, false, "市场地址要写成 https://域名 的形式")
 	}
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return gen.UpdateThemeMarketResult{}, err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	pkg := theme.Default()
 	if _, err := store.db.ExecContext(ctx, `INSERT INTO site_appearance(id, theme_id, theme_digest, color_scheme, market_url, updated_at) VALUES(1, ?, ?, 'system', ?, ?)
 		ON CONFLICT(id) DO UPDATE SET market_url = excluded.market_url`, pkg.Manifest.ID, pkg.Digest, market, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {

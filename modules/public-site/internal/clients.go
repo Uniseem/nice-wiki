@@ -32,10 +32,8 @@ type LoadPublishedBundleResult struct {
 // 当前只实现不丢失格式的纯文本译文子集，本函数完整翻译合同仍为partial。
 func LoadPublishedBundle(ctx context.Context, op platform.OperationContext, in LoadPublishedBundleInput) (_ LoadPublishedBundleResult, caught error) {
 	defer try.Return(&caught)
-	directory, err := directoryFrom(ctx)
-	try.Check(err)
-	raw, err := directory.Content.ReadPublishedRevision(ctx, in.Publication.DocumentId, url.Values{"publishedRevisionId": []string{in.Publication.PublishedRevisionId}})
-	try.Check(err)
+	directory := try.Value(directoryFrom(ctx))
+	raw := try.Value(directory.Content.ReadPublishedRevision(ctx, in.Publication.DocumentId, url.Values{"publishedRevisionId": []string{in.Publication.PublishedRevisionId}}))
 	var envelope struct {
 		Reference gen.PublishedRevisionRef `json:"reference"`
 		Body      json.RawMessage          `json:"body"`
@@ -52,10 +50,8 @@ func LoadPublishedBundle(ctx context.Context, op platform.OperationContext, in L
 	if !samePublication(envelope.Reference, in.Publication) {
 		return LoadPublishedBundleResult{}, stale()
 	}
-	err = verifyPublishedBody(envelope.Body, in.Publication)
-	try.Check(err)
-	parsed, err := ParseTiptapDocument(ctx, op, ParseTiptapDocumentInput{envelope.Body, publishedBodyLimit})
-	try.Check(err)
+	try.Check(verifyPublishedBody(envelope.Body, in.Publication))
+	parsed := try.Value(ParseTiptapDocument(ctx, op, ParseTiptapDocumentInput{envelope.Body, publishedBodyLimit}))
 	result := LoadPublishedBundleResult{Document: parsed.Document, Title: envelope.Metadata.Title, UpdatedAt: *envelope.Metadata.LastPublishedAt, MediaRefs: parsed.MediaRefs, UntranslatedBlockIDs: []string{}, Publication: in.Publication, SourceLanguage: envelope.Metadata.SourceLanguage}
 	if envelope.Metadata.SEODescription != nil {
 		result.Description = *envelope.Metadata.SEODescription
@@ -145,8 +141,7 @@ func LoadPublishedBundle(ctx context.Context, op platform.OperationContext, in L
 		}
 	}
 	revision := in.Publication.Revision
-	checked, err := CheckPublication(ctx, op, CheckPublicationInput{in.Publication.DocumentId, in.Locale, &revision, string(op.DataEpoch)})
-	try.Check(err)
+	checked := try.Value(CheckPublication(ctx, op, CheckPublicationInput{in.Publication.DocumentId, in.Locale, &revision, string(op.DataEpoch)}))
 	if !samePublication(checked.Publication, in.Publication) {
 		return LoadPublishedBundleResult{}, stale()
 	}

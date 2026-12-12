@@ -17,6 +17,7 @@ import (
 	"github.com/alecthomas/chroma/v2/styles"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // 页面模板（templates/pages.html）：HeroUI v3 组件类 + Tailwind 工具类，样式表由前端构建产出到 /_site/site.css。
@@ -192,11 +193,9 @@ func newShell(in ComposeHTMLInput, kind string) shell {
 }
 
 // buildTree 按导航顺序组装文档树；当前文档的祖先默认展开。
-func buildTree(nodes []NavigationNode, current string) ([]treeNode, error) {
-	ordered, err := navigationOrder(nodes)
-	if err != nil {
-		return nil, err
-	}
+func buildTree(nodes []NavigationNode, current string) (_ []treeNode, caught error) {
+	defer try.Return(&caught)
+	ordered := try.Value(navigationOrder(nodes))
 	children := map[string][]NavigationNode{}
 	byID := map[string]NavigationNode{}
 	for _, node := range ordered {
@@ -263,11 +262,9 @@ func render(name string, data any) (string, error) {
 }
 
 // ComposeHTML 正文、导航及目录由 Go 完整输出，脚本只增强交互。
-func ComposeHTML(ctx context.Context, op platform.OperationContext, in ComposeHTMLInput) (ComposeHTMLResult, error) {
-	tree, err := buildTree(in.Navigation, in.DocumentID)
-	if err != nil {
-		return ComposeHTMLResult{}, err
-	}
+func ComposeHTML(ctx context.Context, op platform.OperationContext, in ComposeHTMLInput) (_ ComposeHTMLResult, caught error) {
+	defer try.Return(&caught)
+	tree := try.Value(buildTree(in.Navigation, in.DocumentID))
 	page := docPage{shell: newShell(in, "doc"), Tree: tree, Title: in.Title, Body: template.HTML(in.SafeHTML), Untranslated: in.Untranslated}
 	page.HasNav = len(tree) > 0
 	if strings.Contains(in.SafeHTML, "class=\"code-block\"") {

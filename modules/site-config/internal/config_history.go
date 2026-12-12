@@ -140,15 +140,13 @@ func ReadConfigHistory(ctx context.Context, op platform.OperationContext, input 
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开配置历史事务失败")
 	defer tx.Rollback()
-	siteID, _, _, err := store.readConfigWatermark(ctx, op, tx)
-	try.Check(err)
-	binding, err := platform.CanonicalJSON(struct {
+	siteID, _, _ := try.Triple(store.readConfigWatermark(ctx, op, tx))
+	binding := try.Value(platform.CanonicalJSON(struct {
 		Actor string `json:"actor"`
 		Site  string `json:"site"`
 		Epoch string `json:"epoch"`
 		Limit int    `json:"limit"`
-	}{op.Actor.SubjectID, siteID, op.DataEpoch, limit})
-	try.Check(err)
+	}{op.Actor.SubjectID, siteID, op.DataEpoch, limit}))
 	scope := "site-config.history.v1:" + platform.HashBytes(binding)
 	before := int(^uint(0) >> 1)
 	if input.Page.Cursor != "" {
@@ -157,8 +155,7 @@ func ReadConfigHistory(ctx context.Context, op platform.OperationContext, input 
 		try.RejectIf(decodeConfigJSON(raw, &position) != nil || position.BeforeRevision < 1, platform.CodeValidation, false, "历史分页游标载荷不可用")
 		before = position.BeforeRevision
 	}
-	revisions, err := store.listCommittedRevisions(siteID, op.DataEpoch)
-	try.Check(err)
+	revisions := try.Value(store.listCommittedRevisions(siteID, op.DataEpoch))
 	selected := make([]historyRevision, 0)
 	for _, revision := range revisions {
 		if revision.ConfigRevision < before {
@@ -189,8 +186,7 @@ func ReadConfigHistory(ctx context.Context, op platform.OperationContext, input 
 	if result.PageInfo.HasMore {
 		raw, err := json.Marshal(historyCursor{BeforeRevision: page[len(page)-1].ConfigRevision})
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "历史游标无法编码")
-		cursor, err := serviceauth.SignCursor(key, scope, raw)
-		try.Check(err)
+		cursor := try.Value(serviceauth.SignCursor(key, scope, raw))
 		result.PageInfo.NextCursor = &cursor
 	}
 	return result, nil
@@ -230,15 +226,12 @@ func RestoreConfigRevision(ctx context.Context, op platform.OperationContext, in
 	requestRaw, err := platform.CanonicalJSON(restoreRequest{Kind: "restore", Input: input})
 	try.Check(err)
 	requestHash := platform.HashBytes(requestRaw)
-	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash})
-	try.Check(err)
+	receipt := try.Value(ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash}))
 	if receipt.State == "committed" {
 		config, err := store.readConfigOperationResult(ctx, op, requestHash, receipt.ResultRevision)
 		return gen.RestoreConfigRevisionResult{Config: config}, err
 	}
-	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return gen.RestoreConfigRevisionResult{}, err
-	}
+	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	updatedAt := time.Now().UTC()
 	var candidate configCandidate
 	var sections []string
@@ -253,8 +246,7 @@ func RestoreConfigRevision(ctx context.Context, op platform.OperationContext, in
 		same := try.Value(sameCanonical(rebuilt, candidate.Config))
 		try.RejectIf(!same || candidate.Config.Revision != input.ExpectedRevision+1, platform.CodeIntegrityError, false, "恢复候选与原始历史修订不一致")
 	}
-	uses, err := restoredMediaUses(rebuilt)
-	try.Check(err)
+	uses := try.Value(restoredMediaUses(rebuilt))
 	try.Check(validateMediaAssets(ctx, op, rebuilt.SiteId, uses))
 	if receipt.State != "in_progress" {
 		candidate, err = store.reserveConfigCandidate(ctx, op, "restore", requestHash, rebuilt)
@@ -262,8 +254,7 @@ func RestoreConfigRevision(ctx context.Context, op platform.OperationContext, in
 	}
 	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
 	try.Check(err)
-	committed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: sections})
-	try.Check(err)
+	committed := try.Value(CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: sections}))
 	return gen.RestoreConfigRevisionResult{Config: committed.Config}, nil
 }
 

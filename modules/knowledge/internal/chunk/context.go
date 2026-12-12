@@ -44,8 +44,7 @@ func EnrichChunkContext(ctx context.Context, op OperationContext, input EnrichCh
 	_ = initial.Rollback()
 	closeInitial()
 	try.RejectIf(platform.HashBytes([]byte(input.DocumentText)) != record.Build.Document.ContentHash || input.Memory.TaskID != "knowledge.context" || input.Memory.Language != record.Language || input.Memory.ByteSize != int64(len(input.Memory.Text)), platform.CodeIntegrityError, false, "整篇固定来源或任务记忆不一致")
-	route, err := indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.context")
-	try.Check(err)
+	route := try.Value(indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.context"))
 	profile := route.Profile
 	assignment := route.Assignment
 	snapshots := []string{}
@@ -54,8 +53,7 @@ func EnrichChunkContext(ctx context.Context, op OperationContext, input EnrichCh
 	}
 	try.RejectIf(len(snapshots) == 0, platform.CodeDependencyUnavailable, false, "上下文策略缺MG模型快照证明")
 	plan := ContextPlan{Document: record.Build.Document, Memory: input.Memory, Profile: profile, Assignment: assignment, ModelSnapshots: snapshots}
-	err = FreezeContextPlan(ctx, op, input.BuildID, input.LeaseID, plan)
-	try.Check(err)
+	try.Check(FreezeContextPlan(ctx, op, input.BuildID, input.LeaseID, plan))
 	binding, _ := platform.CanonicalJSON(plan)
 	result := EnrichChunkContextResult{Prefixes: make([]string, len(input.Chunks)), PrefixContextHashes: make([]string, len(input.Chunks)), ModelSnapshotHashes: make([]string, len(input.Chunks)), ContextVersionHash: platform.HashBytes(binding)}
 	missing := []gen.Chunk{}
@@ -116,13 +114,10 @@ func EnrichChunkContext(ctx context.Context, op OperationContext, input EnrichCh
 		messages = append(messages, platform.GatewayMessage{Role: "system", Content: input.Memory.Text})
 	}
 	messages = append(messages, platform.GatewayMessage{Role: "user", Content: input.Context}, platform.GatewayMessage{Role: "user", Content: string(batch)})
-	outcome, err := modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: ContextSemanticKey(input.Chunks), Request: platform.CreateInvocationInput{ExpectedRouteVersion: route.RouteVersion, TaskID: "knowledge.context", ProfileID: profile.ProfileID, Capability: platform.CapabilityChat, MaximumOutputTokens: maximumOutput, IDempotencyKey: "context." + platform.HashBytes(step), Messages: messages}})
-	try.Check(err)
-	snapshot, err := modelruntime.WinningModelSnapshot(outcome)
-	try.Check(err)
+	outcome := try.Value(modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: ContextSemanticKey(input.Chunks), Request: platform.CreateInvocationInput{ExpectedRouteVersion: route.RouteVersion, TaskID: "knowledge.context", ProfileID: profile.ProfileID, Capability: platform.CapabilityChat, MaximumOutputTokens: maximumOutput, IDempotencyKey: "context." + platform.HashBytes(step), Messages: messages}}))
+	snapshot := try.Value(modelruntime.WinningModelSnapshot(outcome))
 	actualContextHash := ContextResultHash(record.Build.Document.ContentHash, input.Memory, snapshot)
-	prefixes, err := ReadContextPrefixes(outcome, missing)
-	try.Check(err)
+	prefixes := try.Value(ReadContextPrefixes(outcome, missing))
 	work, tx, _, cancel, err := indexer.BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
 	try.Check(err)
 	defer cancel()
@@ -204,8 +199,7 @@ func ClaimContextIntents(ctx context.Context, tx *sql.Tx, op OperationContext, b
 		_, err := tx.ExecContext(ctx, `INSERT INTO chunk_context_intents(site_id,data_epoch,context_hash,source_hash,build_id,root_operation_id,operation_id,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash, buildID, op.RootOperationID, op.OperationID, platform.Now())
 		try.IO(err, platform.CodeInternal, false, "背景原意图保存失败")
 		var owner, root, operation string
-		err = tx.QueryRowContext(ctx, `SELECT build_id,root_operation_id,operation_id FROM chunk_context_intents WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=?`, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash).Scan(&owner, &root, &operation)
-		try.IO(err, platform.CodeInternal, false, "背景原意图读取失败")
+		try.IO(tx.QueryRowContext(ctx, `SELECT build_id,root_operation_id,operation_id FROM chunk_context_intents WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=?`, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash).Scan(&owner, &root, &operation), platform.CodeInternal, false, "背景原意图读取失败")
 		if owner != buildID || root != op.RootOperationID || operation != op.OperationID {
 			// 计费暂停时，原意图所属构建已失败或取消就由本构建接手，不再永远等一个不会来的结果。
 			var state string

@@ -61,8 +61,7 @@ func QueryAudits(ctx context.Context, op OperationContext, in QueryAuditsInput) 
 	try.IO(err, platform.CodeInternal, true, "开始审计快照失败")
 	defer tx.Rollback()
 	var anchor int64
-	err = tx.QueryRowContext(ctx, "SELECT coalesce(max(last_seq),0) FROM audit_anchors").Scan(&anchor)
-	try.Map(err, storageError)
+	try.Map(tx.QueryRowContext(ctx, "SELECT coalesce(max(last_seq),0) FROM audit_anchors").Scan(&anchor), storageError)
 	cursor := auditCursor{Binding: binding, Anchor: anchor, After: anchor, Expires: time.Now().UTC().Add(15 * time.Minute).Unix()}
 	if in.Cursor == "" {
 		err = tx.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM audit_records").Scan(&cursor.Upper)
@@ -247,19 +246,15 @@ type QaTotals struct {
 // QueryContentGaps使用完整可信日历日，正文仍由qa自己的当前权限页面读取。
 func QueryContentGaps(ctx context.Context, op OperationContext, in QueryContentGapsInput) (_ QueryContentGapsResult, caught error) {
 	defer try.Return(&caught)
-	rt, err := runtimeFrom(ctx, op)
-	try.Check(err)
+	rt := try.Value(runtimeFrom(ctx, op))
 	try.RejectIf(rt.Authorize == nil, platform.CodeDependencyUnavailable, true, "问答资源权限客户端未装配")
-	err = rt.Authorize(ctx, op, "qa.manage", "")
-	try.Check(err)
+	try.Check(rt.Authorize(ctx, op, "qa.manage", ""))
 	pageInput := QueryPageStatisticsInput{From: in.From, To: in.To, Granularity: "day", Actor: op.Actor, DataEpoch: op.DataEpoch}
-	begin, end, _, err := pageInterval(ctx, op, rt, pageInput)
-	try.Check(err)
+	begin, end, _ := try.Triple(pageInterval(ctx, op, rt, pageInput))
 	tx, err := rt.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Map(err, storageError)
 	defer tx.Rollback()
-	pages, err := readPageSnapshot(ctx, tx, op, pageInput, begin, end, rt.CountingLocation)
-	try.Check(err)
+	pages := try.Value(readPageSnapshot(ctx, tx, op, pageInput, begin, end, rt.CountingLocation))
 	totals := map[string]StatisticRow{}
 	for _, row := range pages.Rows {
 		key := row.DocumentID + "\x00" + row.Locale

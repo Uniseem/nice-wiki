@@ -36,12 +36,10 @@ func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInpu
 	try.IO(err, platform.CodeInternal, false, "索引启动快照失败")
 	defer tx.Rollback()
 	var site, epoch string
-	err = tx.QueryRowContext(ctx, `SELECT site_id,data_epoch FROM index_identity WHERE singleton=1`).Scan(&site, &epoch)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "索引存储身份缺失")
+	try.RejectIf(tx.QueryRowContext(ctx, `SELECT site_id,data_epoch FROM index_identity WHERE singleton=1`).Scan(&site, &epoch) != nil, platform.CodeIntegrityError, false, "索引存储身份缺失")
 	try.RejectIf(site != op.Actor.SiteID || epoch != op.DataEpoch, platform.CodeStaleResult, false, "索引启动代次或站点不一致")
 	var integrity string
-	err = tx.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&integrity)
-	try.RejectIf(err != nil || integrity != "ok", platform.CodeIntegrityError, false, "索引私有库不可用")
+	try.RejectIf(tx.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&integrity) != nil || integrity != "ok", platform.CodeIntegrityError, false, "索引私有库不可用")
 	rows, err := tx.QueryContext(ctx, `SELECT build_id,generation,document_id,space_id FROM active_indexes WHERE site_id=? AND data_epoch=? ORDER BY document_id,space_id`, site, epoch)
 	try.IO(err, platform.CodeInternal, false, "活动清单读取失败")
 	type pointer struct {

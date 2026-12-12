@@ -32,12 +32,10 @@ func CreateTranslation(ctx context.Context, op OperationContext, input CreateTra
 func createTranslation(ctx context.Context, op OperationContext, input CreateTranslationInput) (_ CreateTranslationResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.Document.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "发布引用不属于当前数据代次")
-	source, err := localizationruntime.FetchPublishedSnapshot(ctx, op, input.Document)
-	try.Check(err)
-	split, err := SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: input.Document, Source: string(source.Body), TargetLanguage: input.TargetLanguage})
-	try.Check(err)
+	source := try.Value(localizationruntime.FetchPublishedSnapshot(ctx, op, input.Document))
+	split := try.Value(SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: input.Document, Source: string(source.Body), TargetLanguage: input.TargetLanguage}))
 	var result CreateTranslationResult
-	err = language.Mutate(ctx, op, "localization.CreateTranslation", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
+	err := language.Mutate(ctx, op, "localization.CreateTranslation", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
 		target := try.Value(interfacecatalog.EnabledLanguage(ctx, tx, input.TargetLanguage))
 		try.RejectIf(target == source.SourceLanguage, platform.CodeValidation, false, "目标语言与源语言相同，不需要翻译")
@@ -139,8 +137,7 @@ func AutoTranslate(ctx context.Context, op OperationContext) (caught error) {
 	// 模型配置和正文就绪后开始处理。
 	try.Check(privatehttp.AwaitReady(ctx, "content"))
 	try.Check(privatehttp.AwaitReady(ctx, "model-gateway"))
-	tree, err := localizationruntime.ReadPublicTree(ctx, op)
-	try.Check(err)
+	tree := try.Value(localizationruntime.ReadPublicTree(ctx, op))
 	route, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document")
 	if err != nil || route.Concurrency == 0 {
 		return nil
@@ -325,12 +322,11 @@ func ListTranslationProgress(ctx context.Context, op OperationContext, input Lis
 // documentStates 按当前发布修订给出每篇公开文档在每门自动翻译语言下的译文状态，和 AutoTranslate 的判断一致。
 func documentStates(ctx context.Context, op OperationContext, filter string) (_ []DocumentTranslation, caught error) {
 	defer try.Return(&caught)
-	tree, err := localizationruntime.ReadPublicTree(ctx, op)
-	try.Check(err)
+	tree := try.Value(localizationruntime.ReadPublicTree(ctx, op))
 	var languages []string
 	states := map[string]string{}
 	completed := map[string]bool{}
-	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
 		var err error
 		languages, err = queryStrings(ctx, tx, `SELECT language_tag FROM languages WHERE enabled=1 AND default_language=0 AND data_epoch=? ORDER BY language_tag`, op.DataEpoch)

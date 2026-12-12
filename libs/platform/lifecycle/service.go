@@ -246,9 +246,7 @@ func LoadBudgetKey(config platform.ServiceConfig) (_ platform.SigningKey, caught
 	}
 	try.Check(readIdentityConfig(config.BudgetKeyRef, &key))
 	try.RejectIf(key.KeyID == "" || !filepath.IsAbs(key.PrivateKeyRef), platform.CodeIntegrityError, false, "预算密钥材料不完整")
-	if _, err := serviceauth.LoadSigningKey(key); err != nil {
-		return platform.SigningKey{}, err
-	}
+	try.Value(serviceauth.LoadSigningKey(key))
 	return key, nil
 }
 
@@ -577,9 +575,7 @@ func ValidateTrustedProxyCIDRs(cidrs []string) (caught error) {
 func validateConfig(config platform.ServiceConfig) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(config.Module == "", platform.CodeValidation, false, "缺少服务slug")
-	if _, err := splitListen(config.Listen); err != nil {
-		return err
-	}
+	try.Value(splitListen(config.Listen))
 	try.RejectIf(!filepath.IsAbs(config.DataRoot), platform.CodeValidation, false, "数据根必须为绝对路径")
 	try.RejectIf(config.TrustAnchorRef == "" || config.SigningKeyRef == "", platform.CodeValidation, false, "缺少公钥表或私钥引用")
 	try.RejectIf(config.DelegationKeyRef != "" && !filepath.IsAbs(config.DelegationKeyRef), platform.CodeValidation, false, "委托私钥引用必须为绝对路径")

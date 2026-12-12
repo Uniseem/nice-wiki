@@ -100,8 +100,7 @@ func AcquireConcurrency(ctx context.Context, op OperationContext, in AcquireConc
 	try.Replace(err, loginDBError)
 	_, err = t.tx.ExecContext(t.ctx, `DELETE FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, session, in.RequestID)
 	try.Replace(err, loginDBError)
-	err = t.commit()
-	try.Check(err)
+	try.Check(t.commit())
 	return AcquireConcurrencyResult{admissionID, expires.Format(time.RFC3339Nano)}, nil
 }
 
@@ -110,8 +109,7 @@ func RenewPermit(ctx context.Context, op OperationContext, in RenewPermitInput) 
 	t, err := beginGuardTransaction(ctx, op, true)
 	try.Check(err)
 	defer t.close()
-	row, err := readPermitRecord(t, in.AdmissionID)
-	try.Check(err)
+	row := try.Value(readPermitRecord(t, in.AdmissionID))
 	try.RejectIf(in.CallerService != op.CallerService || row.owner != op.CallerService || row.requestID != op.RootOperationID, platform.CodeForbidden, false, "续租请求不属于原根和拥有者")
 	try.RejectIf(row.state != "active" || row.expires <= t.now.UnixNano() || row.hardDeadline <= t.now.UnixNano(), platform.CodeStaleResult, false, "许可已终止或到期，不能复活")
 	if row.owner == "qa" {
@@ -119,8 +117,7 @@ func RenewPermit(ctx context.Context, op OperationContext, in RenewPermitInput) 
 		banned, _ := try.Pair(CheckBan(t, row.networks))
 		try.RejectIf(banned, platform.CodeForbidden, false, "该网络AI功能暂被限制")
 	}
-	policy, policyRevision, err := readGuardPolicy(t)
-	try.Check(err)
+	policy, policyRevision := try.Pair(readGuardPolicy(t))
 	var siteCount, subjectCount, sessionCount int
 	if t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*),COALESCE(SUM(subject_key=? AND owner_caller=?),0),COALESCE(SUM(session_key=? AND owner_caller='qa'),0) FROM guard_permits WHERE site_id=? AND data_epoch=? AND state='active' AND expires_at_ns>?`, row.subject, row.owner, row.session, t.site, op.DataEpoch, t.now.UnixNano()).Scan(&siteCount, &subjectCount, &sessionCount) != nil {
 		return RenewPermitResult{}, loginDBError()
@@ -130,8 +127,7 @@ func RenewPermit(ctx context.Context, op OperationContext, in RenewPermitInput) 
 		Expires int64 `json:"expires"`
 	}
 	receiptInput := struct{ AdmissionID string }{in.AdmissionID}
-	found, err := readGuardReceipt(t, "permit.renew", receiptInput, &receipt)
-	try.Check(err)
+	found := try.Value(readGuardReceipt(t, "permit.renew", receiptInput, &receipt))
 	if !found {
 		receipt.Expires = t.now.Add(30 * time.Second).UnixNano()
 		if receipt.Expires > row.hardDeadline {
@@ -162,12 +158,10 @@ func ReleasePermit(ctx context.Context, op OperationContext, in ReleasePermitInp
 	t, err := beginGuardTransaction(ctx, op, true)
 	try.Check(err)
 	defer t.close()
-	row, err := readPermitRecord(t, in.AdmissionID)
-	try.Check(err)
+	row := try.Value(readPermitRecord(t, in.AdmissionID))
 	try.RejectIf(in.CallerService != op.CallerService || row.owner != op.CallerService || row.requestID != op.RootOperationID, platform.CodeForbidden, false, "仅原拥有者可释放许可")
 	var result ReleasePermitResult
-	found, err := readGuardReceipt(t, "permit.release", in, &result)
-	try.Check(err)
+	found := try.Value(readGuardReceipt(t, "permit.release", in, &result))
 	if found {
 		return result, nil
 	}
@@ -178,8 +172,7 @@ func ReleasePermit(ctx context.Context, op OperationContext, in ReleasePermitInp
 	}
 	err = saveGuardReceipt(t, "permit.release", in, result)
 	try.Check(err)
-	err = t.commit()
-	try.Check(err)
+	try.Check(t.commit())
 	return result, nil
 }
 

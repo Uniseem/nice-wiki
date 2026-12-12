@@ -30,15 +30,13 @@ func openAIToolCalls(calls *[]gen.GatewayToolCall) []map[string]any {
 	return result
 }
 
-func mapOpenAIChatPayload(request gen.CreateInvocationInput, model string, maximum int, images map[string][]byte) (map[string]any, error) {
+func mapOpenAIChatPayload(request gen.CreateInvocationInput, model string, maximum int, images map[string][]byte) (_ map[string]any, caught error) {
+	defer try.Return(&caught)
 	messages := make([]map[string]any, 0, len(request.Messages))
 	for _, message := range request.Messages {
 		var content any = message.Content
 		if message.Parts != nil {
-			parts, err := ProviderContent(message, images, "openai")
-			if err != nil {
-				return nil, err
-			}
+			parts := try.Value(ProviderContent(message, images, "openai"))
 			content = parts
 		}
 		item := map[string]any{"role": message.Role, "content": content}

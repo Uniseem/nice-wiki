@@ -162,16 +162,13 @@ func CheckExtractionPlan(ctx context.Context, op OperationContext, payload Extra
 	if payload.Plan.TaskID == "" {
 		return nil
 	}
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	var steps int
-	err = runtime.DB.QueryRowContext(ctx, `SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND dispatch_started=1`, op.Actor.SiteID, op.DataEpoch, payload.ExtractionID).Scan(&steps)
-	try.IO(err, platform.CodeInternal, false, "原提取模型阶段不可读")
+	try.IO(runtime.DB.QueryRowContext(ctx, `SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND dispatch_started=1`, op.Actor.SiteID, op.DataEpoch, payload.ExtractionID).Scan(&steps), platform.CodeInternal, false, "原提取模型阶段不可读")
 	if steps > 0 {
 		return nil
 	}
-	current, err := PrepareExtractionPlan(ctx, op, payload.Source, payload.Plan.ExtractorVersion, payload.Plan.Memory.Language)
-	try.Check(err)
+	current := try.Value(PrepareExtractionPlan(ctx, op, payload.Source, payload.Plan.ExtractorVersion, payload.Plan.Memory.Language))
 	current.ExpectedPriceSnapshots = payload.Plan.ExpectedPriceSnapshots
 	current.PriceQuotes = payload.Plan.PriceQuotes
 	oldRaw, _ := platform.CanonicalJSON(payload.Plan)
@@ -229,8 +226,7 @@ func DispatchExtraction(ctx context.Context, op OperationContext, id string) (ca
 		DedupeKey string             `json:"dedupeKey"`
 	}{"knowledge", "knowledge.extract", original.InputRef, key}, key)
 	try.Check(err)
-	err = runtime.Validators["JobsCreateJobResult"](raw)
-	try.Check(err)
+	try.Check(runtime.Validators["JobsCreateJobResult"](raw))
 	var accepted struct {
 		Job struct {
 			JobID       string `json:"jobId"`
@@ -238,15 +234,13 @@ func DispatchExtraction(ctx context.Context, op OperationContext, id string) (ca
 		} `json:"job"`
 	}
 	try.RejectIf(json.Unmarshal(raw, &accepted) != nil || accepted.Job.OperationID != original.Operation.OperationID, platform.CodeIntegrityError, false, "提取任务原operation回执不一致")
-	save, finish, cancel, err := indexer.BeginIndexWrite(ctx, op)
-	try.Check(err)
+	save, finish, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer finish.Rollback()
 	// RPC期间取消仍保留真实job引用；后续原任务清理/owner证明不能丢失已接受任务。
 	_, err = finish.ExecContext(save, `UPDATE extraction_dispatches SET job_id=?,jobs_operation_id=?,dispatch_state='dispatched',updated_at=? WHERE extraction_id=? AND dispatch_state='dispatching'`, accepted.Job.JobID, accepted.Job.OperationID, platform.Now(), id)
 	try.IO(err, platform.CodeInternal, false, "真实提取任务引用保存失败")
-	err = finish.Commit()
-	try.IO(err, platform.CodeInternal, false, "真实提取任务引用提交失败")
+	try.IO(finish.Commit(), platform.CodeInternal, false, "真实提取任务引用提交失败")
 	return nil
 }
 
@@ -270,8 +264,7 @@ func ReadExtractionJobState(ctx context.Context, op OperationContext, id string)
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: site, ExpiresAt: op.Deadline, Grants: []string{}}
 	raw, err := runtime.Jobs.ReadJob(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), original.JobID)
 	try.Check(err)
-	err = runtime.Validators["JobsReadJobResult"](raw)
-	try.Check(err)
+	try.Check(runtime.Validators["JobsReadJobResult"](raw))
 	var result struct {
 		State string `json:"state"`
 	}
@@ -387,12 +380,9 @@ func DescribeResource(ctx context.Context, op OperationContext, id string, origi
 	binding, _ := platform.CanonicalJSON([]any{"resource-description-v1", origin.Asset, task, profileID, memory.VersionHash, memory.MappingRevision, text})
 	ctx, err = modelruntime.WithModelOwner(ctx, id)
 	try.Check(err)
-	outcome, err := modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: "resource-description." + origin.Asset.SHA256, Request: platform.CreateInvocationInput{ExpectedRouteVersion: routeVersion, ExpectedPriceSnapshots: prices, TaskID: task, ProfileID: profileID, Capability: capability, Messages: messages, MaximumOutputTokens: limit, IDempotencyKey: "extract." + platform.HashBytes(binding)}})
-	try.Check(err)
-	snapshot, err := modelruntime.WinningModelSnapshot(outcome)
-	try.Check(err)
-	value, err := DescriptionText(outcome)
-	try.Check(err)
+	outcome := try.Value(modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: "resource-description." + origin.Asset.SHA256, Request: platform.CreateInvocationInput{ExpectedRouteVersion: routeVersion, ExpectedPriceSnapshots: prices, TaskID: task, ProfileID: profileID, Capability: capability, Messages: messages, MaximumOutputTokens: limit, IDempotencyKey: "extract." + platform.HashBytes(binding)}}))
+	snapshot := try.Value(modelruntime.WinningModelSnapshot(outcome))
+	value := try.Value(DescriptionText(outcome))
 	hash := platform.HashBytes([]byte(value))
 	asset := platform.AssetRef{AssetID: origin.Asset.AssetID, SHA256: origin.Asset.SHA256, MediaType: origin.Asset.MediaType, ByteSize: origin.Asset.ByteSize}
 	return Extraction{ExtractionID: id, Asset: &asset, SourceBlock: &origin.Block, ExtractorVersion: "resource-description-v1", State: "ready", Text: &value, ContentHash: &hash, ModelSnapshotHash: &snapshot, PageCount: 0}, nil

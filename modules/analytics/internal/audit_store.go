@@ -101,10 +101,8 @@ func appendTrustedAudit(ctx context.Context, op OperationContext, fact trustedAu
 	}
 	result, err := insertAuditRecord(work, op, tx, record, fact.Historical, envelope, digest)
 	try.Check(err)
-	_, err = advanceWatermark(work, tx, "audits")
-	try.Check(err)
-	err = tx.Commit()
-	try.Map(err, storageError)
+	try.Value(advanceWatermark(work, tx, "audits"))
+	try.Map(tx.Commit(), storageError)
 	return result, true, nil
 }
 
@@ -196,9 +194,7 @@ type AuditRecordedPayload struct {
 
 func normalizeAuditFact(ctx context.Context, op OperationContext, origin string, payload AuditRecordedPayload, historical bool) (_ AuditRecord, caught error) {
 	defer try.Return(&caught)
-	if _, err := ValidateAudit(ctx, op, ValidateAuditInput{VerifiedOrigin: origin, Historical: historical, AuditID: payload.AuditID, ActorID: payload.ActorID, Action: payload.Action, ResourceID: payload.ResourceID, ResultCode: payload.ResultCode, OccurredAt: payload.OccurredAt}); err != nil {
-		return AuditRecord{}, err
-	}
+	try.Value(ValidateAudit(ctx, op, ValidateAuditInput{VerifiedOrigin: origin, Historical: historical, AuditID: payload.AuditID, ActorID: payload.ActorID, Action: payload.Action, ResourceID: payload.ResourceID, ResultCode: payload.ResultCode, OccurredAt: payload.OccurredAt}))
 	try.RejectIf(payload.ActorKind != "admin" && payload.ActorKind != "visitor" && payload.ActorKind != "service" || !platform.ValidIdentifier(payload.SourceOperationID), platform.CodeValidation, false, "原审计主体类别或操作引用不合法")
 	safe := try.Value(RedactAuditMetadata(ctx, op, RedactAuditMetadataInput{Action: payload.Action, Metadata: payload.Metadata}))
 	at, _ := time.Parse(time.RFC3339Nano, payload.OccurredAt)

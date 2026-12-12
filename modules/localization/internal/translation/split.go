@@ -76,8 +76,7 @@ func SplitTranslationUnits(ctx context.Context, op OperationContext, input Split
 	try.RejectIf(!versionOK || string(version) != strconv.Itoa(input.Document.SchemaVersion), platform.CodeIntegrityError, false, "源正文schemaVersion与发布引用不匹配")
 	canonical, err := platform.CanonicalJSON(tree)
 	try.RejectIf(err != nil || platform.HashBytes(canonical) != input.Document.ContentHash, platform.CodeIntegrityError, false, "源树摘要与发布引用不一致")
-	target, err := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.TargetLanguage})
-	try.Check(err)
+	target := try.Value(language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.TargetLanguage}))
 	result := SplitTranslationUnitsResult{Units: []gen.TranslationUnit{}, Templates: []UnitTemplate{}, SourceTree: canonical, FallbackBlockIds: []string{}}
 	ids := map[string]bool{}
 	fallback := map[string]bool{}
@@ -154,9 +153,7 @@ func SplitTranslationUnits(ctx context.Context, op OperationContext, input Split
 				rowAttrs, _ := row["attrs"].(map[string]any)
 				rowID, _ := rowAttrs["rowId"].(string)
 				try.RejectIf(rowID == "", platform.CodeIntegrityError, false, "超大表格缺少稳定行标识")
-				if _, err := addUnit(row, AppendPath(path, "content", strconv.Itoa(i)), rowID, blockID); err != nil {
-					return err
-				}
+				try.Value(addUnit(row, AppendPath(path, "content", strconv.Itoa(i)), rowID, blockID))
 			}
 			return nil
 		}
@@ -166,8 +163,7 @@ func SplitTranslationUnits(ctx context.Context, op OperationContext, input Split
 		}
 		return nil
 	}
-	err = walk(tree, []string{})
-	try.Check(err)
+	try.Check(walk(tree, []string{}))
 	var contextText strings.Builder
 	for _, u := range result.Units {
 		contextText.WriteString(u.UnitId)
@@ -446,10 +442,8 @@ func ReadTranslationUnits(ctx context.Context, op OperationContext, input ReadTr
 		return language.StorageError(tx.QueryRowContext(ctx, `SELECT glossary_generation FROM domain_versions WHERE singleton=1`).Scan(&glossary))
 	})
 	try.Check(err)
-	source, err := localizationruntime.FetchCurrentPublishedSnapshot(ctx, op, object.Translation.Document.DocumentId)
-	try.Check(err)
-	split, err := SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: source.Reference, Source: string(source.Body), TargetLanguage: object.Translation.TargetLanguage})
-	try.Check(err)
+	source := try.Value(localizationruntime.FetchCurrentPublishedSnapshot(ctx, op, object.Translation.Document.DocumentId))
+	split := try.Value(SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: source.Reference, Source: string(source.Body), TargetLanguage: object.Translation.TargetLanguage}))
 	binding := struct {
 		Site, Subject, Session, Epoch, Translation, Target string
 		SessionRevision, PermissionRevision                int64
@@ -458,8 +452,7 @@ func ReadTranslationUnits(ctx context.Context, op OperationContext, input ReadTr
 	}{op.Actor.SiteID, op.Actor.SubjectID, op.Actor.SessionID, op.DataEpoch, input.TranslationId, object.Translation.TargetLanguage, op.Actor.SessionRevision, op.Actor.PermissionRevision, source.Reference, object.Translation.Generation, glossary, limit}
 	bindingBytes, _ := platform.CanonicalJSON(binding)
 	scope := "localization.units.v1:" + platform.HashBytes(bindingBytes)
-	key, err := localizationruntime.CursorKey()
-	try.Check(err)
+	key := try.Value(localizationruntime.CursorKey())
 	cursor := unitsCursor{ExpiresAt: time.Now().UTC().Add(10 * time.Minute).Unix()}
 	start := 0
 	if input.Page.Cursor != nil {
@@ -530,8 +523,7 @@ func ReadTranslationUnits(ctx context.Context, op OperationContext, input ReadTr
 		next := try.Value(serviceauth.SignCursor(key, scope, raw))
 		result.PageInfo.NextCursor = &next
 	}
-	_, err = localizationruntime.CheckPublication(ctx, op, source.Reference, &source.VisibilityRevision)
-	try.Check(err)
+	try.Value(localizationruntime.CheckPublication(ctx, op, source.Reference, &source.VisibilityRevision))
 	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
 		var generation, g int

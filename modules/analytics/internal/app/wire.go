@@ -31,17 +31,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
 	try.Check(err)
 
-	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	try.Check(err)
+	runtimeAuthority, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
 	try.RejectIf(config.Dependencies["identity"] == "", platform.CodeDependencyUnavailable, false, "identity授权地址未配置")
 	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	site := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
-	validator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsSiteConfigResult")
-	try.Check(err)
-	siteID, err := readSiteIdentity(ctx, site, view.DataEpoch, validator)
-	try.Check(err)
-	store, err := analytics.OpenStore(ctx, config.DataRoot, siteID, view.DataEpoch, key)
-	try.Check(err)
+	validator := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsSiteConfigResult"))
+	siteID := try.Value(readSiteIdentity(ctx, site, view.DataEpoch, validator))
+	store := try.Value(analytics.OpenStore(ctx, config.DataRoot, siteID, view.DataEpoch, key))
 	if err = analytics.BindReportingTimeZone(ctx, store, config.ReportingTimeZone, view); err != nil {
 		_ = store.Close()
 		return nil, err
@@ -137,10 +133,8 @@ func readSiteIdentity(ctx context.Context, client *gen.SiteConfigClient, epoch s
 	deadline, _ := work.Deadline()
 	id := platform.NewIdentifier()
 	op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug}, DataEpoch: epoch, Deadline: deadline.UTC().Format(time.RFC3339Nano)}
-	raw, err := client.ReadSiteConfig(platform.WithOperationContext(work, op))
-	try.Check(err)
-	err = validate(raw)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "站点配置响应不符合生产合同")
+	raw := try.Value(client.ReadSiteConfig(platform.WithOperationContext(work, op)))
+	try.RejectIf(validate(raw) != nil, platform.CodeIntegrityError, false, "站点配置响应不符合生产合同")
 	var result struct {
 		Config struct {
 			SiteID string `json:"siteId"`

@@ -77,17 +77,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		DataEpoch:       openedEpoch,
 		Actor:           platform.AuthContext{Kind: "service", SubjectID: ModuleSlug},
 	}
-	if _, err := siteconfig.RecoverAnnouncementJournal(ctx, startupOperation, siteconfig.RecoverAnnouncementJournalInput{}); err != nil {
-		return nil, err
-	}
-	if _, err := siteconfig.RecoverConfigJournal(ctx, startupOperation, siteconfig.RecoverConfigJournalInput{}); err != nil {
-		return nil, err
-	}
+	try.Value(siteconfig.RecoverAnnouncementJournal(ctx, startupOperation, siteconfig.RecoverAnnouncementJournalInput{}))
+	try.Value(siteconfig.RecoverConfigJournal(ctx, startupOperation, siteconfig.RecoverConfigJournalInput{}))
 	initialization := try.Value(siteconfig.ReadInitializationStatus(ctx, startupOperation, siteconfig.ReadInitializationStatusInput{}))
 	if !view.Maintenance && initialization.Coordination != nil && initialization.Coordination.Decision == gen.Commit && initialization.Coordination.Phase != gen.InitializationStatePhaseCompleted {
-		if _, err := siteconfig.ResumeInitialization(ctx, startupOperation, gen.ResumeInitializationInput{OperationId: *initialization.Coordination.OperationId}); err != nil {
-			return nil, err
-		}
+		try.Value(siteconfig.ResumeInitialization(ctx, startupOperation, gen.ResumeInitializationInput{OperationId: *initialization.Coordination.OperationId}))
 	}
 	try.Check(activeStore.RecoverHomeReferenceState(ctx, startupOperation))
 	identityBase := config.Dependencies["identity"]

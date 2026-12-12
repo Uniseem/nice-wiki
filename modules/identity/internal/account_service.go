@@ -39,9 +39,7 @@ func CreateAccount(ctx context.Context, op OperationContext, input CreateAccount
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "仅超管可以创建账户")
 	normalized := try.Value(NormalizeAccountName(NormalizeAccountNameInput{AccountName: input.AccountName}))
-	if _, err := MapFunctionGrants(MapFunctionGrantsInput{Permissions: input.Permissions}); err != nil {
-		return CreateAccountResult{}, err
-	}
+	try.Value(MapFunctionGrants(MapFunctionGrantsInput{Permissions: input.Permissions}))
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "账户存储尚未装配")
 	digest, keyID := try.Pair(privateIdentityDigest(ctx, op, "createAccount", input))
@@ -53,16 +51,13 @@ func CreateAccount(ctx context.Context, op OperationContext, input CreateAccount
 	try.Replace(err, identityDBError)
 	defer tx.Rollback()
 	var result CreateAccountResult
-	found, err := readIdentityReceipt(ctx, op, tx, digest, keyID, &result)
-	try.Check(err)
+	found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &result))
 	if found {
 		try.Replace(tx.Rollback(), identityDBError)
 		try.Check(syncAccountIndex(ctx, op, store))
 		return result, nil
 	}
-	if _, _, err := readActorAccount(ctx, op, tx, "superadmin", "identity:createAccount"); err != nil {
-		return CreateAccountResult{}, err
-	}
+	try.Pair(readActorAccount(ctx, op, tx, "superadmin", "identity:createAccount"))
 	var count int
 	try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts`).Scan(&count), identityDBError)
 	try.RejectIf(count >= maxIndexedAccounts, platform.CodeRateLimited, false, "账户数量已达上限")
@@ -71,11 +66,9 @@ func CreateAccount(ctx context.Context, op OperationContext, input CreateAccount
 		Permissions: selectedPermissionNames(input.Permissions), MustChangePassword: true, Status: AccountStatusActive,
 		Revision: 1, PermissionRevision: 1, CreatedAt: now, UpdatedAt: now}
 	try.Check(insertAccount(ctx, tx, account, encoded.EncodedHash))
-	if _, err := PublishIdentityEvent(WithIdentityTransaction(ctx, tx), op, PublishIdentityEventInput{
+	try.Value(PublishIdentityEvent(WithIdentityTransaction(ctx, tx), op, PublishIdentityEventInput{
 		EventID: platform.NewIdentifier(), Event: IdentityChanged{AccountID: account.AccountID, SiteID: account.SiteID,
-			PermissionRevision: 1, CredentialRevision: 1, Reason: "permissions", OccurredAt: now}}); err != nil {
-		return CreateAccountResult{}, err
-	}
+			PermissionRevision: 1, CredentialRevision: 1, Reason: "permissions", OccurredAt: now}}))
 	result.Account = account
 	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, result))
 	try.Check(commitAccountWrite(ctx, op, store, tx))
@@ -90,8 +83,7 @@ func ReadSelf(ctx context.Context, op OperationContext, input ReadSelfInput) (_ 
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, identityDBError)
 	defer tx.Rollback()
-	snapshot, account, err := readActorAccount(ctx, op, tx, "account.self", "identity:readSelf")
-	try.Check(err)
+	snapshot, account := try.Pair(readActorAccount(ctx, op, tx, "account.self", "identity:readSelf"))
 	return ReadSelfResult{Account: account, CredentialRevision: snapshot.CurrentCredentialRevision}, nil
 }
 
@@ -217,9 +209,7 @@ type accountIndexDecision struct {
 func commitAccountWrite(ctx context.Context, op OperationContext, store *Store, tx *sql.Tx) (caught error) {
 	defer try.Return(&caught)
 	authority := try.Value(readAccountAuthorityQuery(ctx, tx))
-	if _, _, err := encodeAccountIndex(WriteAccountIndexInput{Accounts: authority.accounts, Revision: authority.revision}); err != nil {
-		return err
-	}
+	try.Pair(encodeAccountIndex(WriteAccountIndexInput{Accounts: authority.accounts, Revision: authority.revision}))
 	id := try.Value(store.AppendDecision("identity.account-index", accountIndexDecision{DataEpoch: op.DataEpoch}))
 	try.Replace(tx.Commit(), identityDBError)
 	try.Check(syncAccountIndex(ctx, op, store))
@@ -439,9 +429,7 @@ func SetAccountStatus(ctx context.Context, op OperationContext, input SetAccount
 		return result, nil
 	}
 	account := try.Value(readManagedAccount(ctx, op, work.tx, input.AccountID))
-	if _, err := AssertSuperadminImmutable(AssertSuperadminImmutableInput{Account: account, RequestedStatus: input.Status}); err != nil {
-		return SetAccountStatusResult{}, err
-	}
+	try.Value(AssertSuperadminImmutable(AssertSuperadminImmutableInput{Account: account, RequestedStatus: input.Status}))
 	try.RejectIf(account.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "账户版本已变化")
 	if account.Status == input.Status {
 		result.Account = account
@@ -459,9 +447,7 @@ func SetAccountStatus(ctx context.Context, op OperationContext, input SetAccount
 	account.Revision++
 	account.PermissionRevision++
 	account.UpdatedAt = now
-	if _, err := RevokeAllSessions(WithIdentityTransaction(ctx, work.tx), op, RevokeAllSessionsInput{AccountID: account.AccountID, Reason: "status"}); err != nil {
-		return SetAccountStatusResult{}, err
-	}
+	try.Value(RevokeAllSessions(WithIdentityTransaction(ctx, work.tx), op, RevokeAllSessionsInput{AccountID: account.AccountID, Reason: "status"}))
 	result.Account = account
 	try.Check(work.commitAccountManagement(ctx, op, result, true))
 	return result, nil
@@ -470,9 +456,7 @@ func SetAccountStatus(ctx context.Context, op OperationContext, input SetAccount
 // SetAccountPermissions 只改变既有功能选择；旧access/委托立即失效，refresh可升级。
 func SetAccountPermissions(ctx context.Context, op OperationContext, input SetAccountPermissionsInput) (_ SetAccountPermissionsResult, caught error) {
 	defer try.Return(&caught)
-	if _, err := MapFunctionGrants(MapFunctionGrantsInput{Permissions: input.Permissions}); err != nil {
-		return SetAccountPermissionsResult{}, err
-	}
+	try.Value(MapFunctionGrants(MapFunctionGrantsInput{Permissions: input.Permissions}))
 	names := selectedPermissionNames(input.Permissions)
 	sort.Strings(names)
 	input.Permissions = toFunctionPermissions(names)
@@ -515,10 +499,8 @@ func SetAccountPermissions(ctx context.Context, op OperationContext, input SetAc
 	account.UpdatedAt = now
 	var credentialRevision platform.Revision
 	try.Replace(work.tx.QueryRowContext(ctx, `SELECT credential_revision FROM credentials WHERE account_id=?`, account.AccountID).Scan(&credentialRevision), identityDBError)
-	if _, err := PublishIdentityEvent(WithIdentityTransaction(ctx, work.tx), op, PublishIdentityEventInput{EventID: platform.NewIdentifier(), Event: IdentityChanged{
-		AccountID: account.AccountID, SiteID: account.SiteID, PermissionRevision: account.PermissionRevision, CredentialRevision: credentialRevision, Reason: "permissions", OccurredAt: now}}); err != nil {
-		return SetAccountPermissionsResult{}, err
-	}
+	try.Value(PublishIdentityEvent(WithIdentityTransaction(ctx, work.tx), op, PublishIdentityEventInput{EventID: platform.NewIdentifier(), Event: IdentityChanged{
+		AccountID: account.AccountID, SiteID: account.SiteID, PermissionRevision: account.PermissionRevision, CredentialRevision: credentialRevision, Reason: "permissions", OccurredAt: now}}))
 	result.Account = account
 	try.Check(work.commitAccountManagement(ctx, op, result, true))
 	return result, nil
@@ -557,8 +539,7 @@ func ResetAccountPassword(ctx context.Context, op OperationContext, input ResetA
 	try.RejectIf(account.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "账户版本已变化")
 	hashed, err := HashPassword(ctx, op, HashPasswordInput{Password: input.InitialPassword})
 	try.Check(err)
-	work, err := beginAccountManagement(ctx, op, store, digest, keyID, "identity:resetAccountPassword")
-	try.Check(err)
+	work := try.Value(beginAccountManagement(ctx, op, store, digest, keyID, "identity:resetAccountPassword"))
 	defer work.closeAccountManagement()
 	found, err = work.replayAccountManagement(ctx, op, &result)
 	try.Check(err)
@@ -585,9 +566,7 @@ func ResetAccountPassword(ctx context.Context, op OperationContext, input ResetA
 	account.MustChangePassword = true
 	account.Revision++
 	account.UpdatedAt = now
-	if _, err := RevokeAllSessions(WithIdentityTransaction(ctx, work.tx), op, RevokeAllSessionsInput{AccountID: account.AccountID, Reason: "admin_reset"}); err != nil {
-		return ResetAccountPasswordResult{}, err
-	}
+	try.Value(RevokeAllSessions(WithIdentityTransaction(ctx, work.tx), op, RevokeAllSessionsInput{AccountID: account.AccountID, Reason: "admin_reset"}))
 	result.Account = account
 	try.Check(work.commitAccountManagement(ctx, op, result, true))
 	return result, nil

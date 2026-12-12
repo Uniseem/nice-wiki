@@ -71,14 +71,11 @@ func validateLedgerCoverage(ctx context.Context, op OperationContext, tx *sql.Tx
 	var missing bool
 	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_entries l LEFT JOIN invocations i ON i.invocation_id=l.invocation_id WHERE i.invocation_id IS NULL) OR EXISTS(SELECT 1 FROM reservations r LEFT JOIN invocations i ON i.invocation_id=r.invocation_id WHERE i.invocation_id IS NULL)`).Scan(&missing), adminStorageError)
 	try.RejectIf(missing, platform.CodeIntegrityError, false, "账本或预留引用的调用权威行缺失")
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_entries l LEFT JOIN invocations i ON i.invocation_id=l.invocation_id WHERE i.invocation_id IS NULL OR i.owner_service IS NULL OR i.owner_service='' OR i.site_id IS NULL OR i.site_id='' OR i.created_at IS NULL OR i.created_at='' OR i.data_epoch='' OR l.created_at='' OR length(i.price_snapshot_json)=0)`).Scan(&missing)
-	try.Map(err, adminStorageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_entries l LEFT JOIN invocations i ON i.invocation_id=l.invocation_id WHERE i.invocation_id IS NULL OR i.owner_service IS NULL OR i.owner_service='' OR i.site_id IS NULL OR i.site_id='' OR i.created_at IS NULL OR i.created_at='' OR i.data_epoch='' OR l.created_at='' OR length(i.price_snapshot_json)=0)`).Scan(&missing), adminStorageError)
 	try.RejectIf(missing, platform.CodeDependencyUnavailable, false, "历史账本缺必要调用归属、时间或固定价目，不能推断为空")
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM reservations r LEFT JOIN invocations i ON i.invocation_id=r.invocation_id WHERE i.invocation_id IS NULL OR i.owner_service IS NULL OR i.owner_service='' OR i.site_id IS NULL OR i.site_id='' OR i.created_at IS NULL OR i.created_at='' OR i.data_epoch='' OR length(i.price_snapshot_json)=0)`).Scan(&missing)
-	try.Map(err, adminStorageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM reservations r LEFT JOIN invocations i ON i.invocation_id=r.invocation_id WHERE i.invocation_id IS NULL OR i.owner_service IS NULL OR i.owner_service='' OR i.site_id IS NULL OR i.site_id='' OR i.created_at IS NULL OR i.created_at='' OR i.data_epoch='' OR length(i.price_snapshot_json)=0)`).Scan(&missing), adminStorageError)
 	try.RejectIf(missing, platform.CodeDependencyUnavailable, false, "历史预留缺必要调用归属、时间或固定价目，不能忽略其占用")
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_invalid_timestamps)`).Scan(&missing)
-	try.Map(err, adminStorageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_invalid_timestamps)`).Scan(&missing), adminStorageError)
 	try.RejectIf(missing, platform.CodeIntegrityError, false, "账本时刻不符合UTC持久格式，不能用于分页筛选")
 	return nil
 }
@@ -398,8 +395,7 @@ func NewLedgerHandlers(key platform.SigningKey) (_ map[string]http.Handler, caug
 	defer try.Return(&caught)
 	spec, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "账本内嵌规格不可读")
-	validators, err := apivalidate.SchemaValidators(spec, "PriceSnapshot")
-	try.Check(err)
+	validators := try.Value(apivalidate.SchemaValidators(spec, "PriceSnapshot"))
 	runtime := ledgerReadRuntime{Key: key, ValidatePrice: validators["PriceSnapshot"]}
 	handlers := map[string]http.Handler{}
 	for _, operation := range []string{"getLedger", "queryUsage", "readUsageStatisticsPage"} {

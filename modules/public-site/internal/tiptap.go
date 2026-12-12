@@ -62,11 +62,9 @@ func ParseTiptapDocument(ctx context.Context, op platform.OperationContext, in P
 	try.RejectIf(int64(len(in.Document)) > in.MaxBytes, platform.CodeValidation, false, "BODY_TOO_LARGE")
 	validate, err := documentValidator()
 	try.Check(err)
-	err = validate(in.Document)
-	try.Check(err)
+	try.Check(validate(in.Document))
 	var document TiptapDocument
-	err = json.Unmarshal(in.Document, &document)
-	try.RejectIf(err != nil, platform.CodeValidation, false, "INVALID_DOCUMENT")
+	try.RejectIf(json.Unmarshal(in.Document, &document) != nil, platform.CodeValidation, false, "INVALID_DOCUMENT")
 	headings := make([]Heading, 0)
 	assets := make([]AssetVersionRef, 0)
 	seenIDs := make(map[string]bool)
@@ -77,11 +75,9 @@ func ParseTiptapDocument(ctx context.Context, op platform.OperationContext, in P
 		switch item := value.(type) {
 		case map[string]any:
 			if id, ok := item["assetId"].(string); ok {
-				raw, err := json.Marshal(item)
-				try.Check(err)
+				raw := try.Value(json.Marshal(item))
 				var asset AssetVersionRef
-				err = json.Unmarshal(raw, &asset)
-				try.Check(err)
+				try.Check(json.Unmarshal(raw, &asset))
 				key := id + ":" + asset.SHA256
 				if !seenAssets[key] {
 					seenAssets[key] = true
@@ -200,19 +196,18 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 	tr := func(key string) string { return uiText(in.Locale, catalog, key) }
 	var render func(TiptapNode) (string, error)
 	var children func(TiptapNode) (string, error)
-	children = func(node TiptapNode) (string, error) {
+	children = func(node TiptapNode) (_ string, caught error) {
+		defer try.Return(&caught)
 		var output strings.Builder
 		for _, child := range node.Content {
-			markup, err := render(child)
-			if err != nil {
-				return "", err
-			}
+			markup := try.Value(render(child))
 			output.WriteString(markup)
 		}
 		return output.String(), nil
 	}
 	// 图注是行内内容数组，和正文行内节点一样渲染；显示宽度与编辑器一致，作为最大宽度。
-	figure := func(node TiptapNode, inner string) (string, error) {
+	figure := func(node TiptapNode, inner string) (_ string, caught error) {
+		defer try.Return(&caught)
 		style := ""
 		if width := attrInt(node.Attrs, "widthPercent"); width > 0 && width < 100 {
 			style = fmt.Sprintf(" style=\"max-width:%d%%\"", width)
@@ -221,10 +216,7 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 		if items, ok := node.Attrs["caption"].([]any); ok && len(items) > 0 {
 			var inline []TiptapNode
 			if raw, err := json.Marshal(items); err == nil && json.Unmarshal(raw, &inline) == nil {
-				markup, err := children(TiptapNode{Content: inline})
-				if err != nil {
-					return "", err
-				}
+				markup := try.Value(children(TiptapNode{Content: inline}))
 				if markup != "" {
 					caption = "<figcaption>" + markup + "</figcaption>"
 				}
@@ -530,13 +522,11 @@ func RenderTiptapMarkdown(ctx context.Context, op platform.OperationContext, in 
 	}
 	var render func(TiptapNode) (string, error)
 	var children func(TiptapNode) (string, error)
-	children = func(node TiptapNode) (string, error) {
+	children = func(node TiptapNode) (_ string, caught error) {
+		defer try.Return(&caught)
 		var output strings.Builder
 		for _, child := range node.Content {
-			text, err := render(child)
-			if err != nil {
-				return "", err
-			}
+			text := try.Value(render(child))
 			output.WriteString(text)
 		}
 		return output.String(), nil

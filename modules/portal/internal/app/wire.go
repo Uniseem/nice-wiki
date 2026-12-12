@@ -53,8 +53,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	application.SetSiteLoader(func(work context.Context) (platform.Identifier, error) {
 		return readSiteIdentity(work, config, key, view.DataEpoch)
 	})
-	budgetKey, err := lifecycle.LoadBudgetKey(config)
-	try.Check(err)
+	budgetKey := try.Value(lifecycle.LoadBudgetKey(config))
 	application.SetBudgetKey(budgetKey)
 	if config.GeoIPCountryDBRef != "" {
 		countries := try.Value(geoip.Open(config.GeoIPCountryDBRef))
@@ -102,7 +101,8 @@ type catalogFile struct {
 	Routes  []catalogRoute `json:"routes"`
 }
 
-func loadRouteRegistry() (portal.RouteRegistry, error) {
+func loadRouteRegistry() (_ portal.RouteRegistry, caught error) {
+	defer try.Return(&caught)
 	var file catalogFile
 	decoder := json.NewDecoder(strings.NewReader(portalconfig.Routes))
 	decoder.DisallowUnknownFields()
@@ -145,10 +145,7 @@ func loadRouteRegistry() (portal.RouteRegistry, error) {
 			MaxBodyBytes: maxBody, Streaming: route.Streaming, AllowedHeaders: []string{}, Admission: admission,
 		})
 	}
-	compiled, err := portal.CompileRouteRegistry(portal.CompileRouteRegistryInput{Definitions: definitions})
-	if err != nil {
-		return portal.RouteRegistry{}, err
-	}
+	compiled := try.Value(portal.CompileRouteRegistry(portal.CompileRouteRegistryInput{Definitions: definitions}))
 	return compiled.Registry, nil
 }
 

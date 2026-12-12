@@ -243,8 +243,7 @@ type RerankCandidatesResult struct {
 // RerankCandidates 最多对前二十项重排，尾项保持次序。每个 attempt 独立交网关。
 func RerankCandidates(ctx context.Context, op OperationContext, input RerankCandidatesInput) (_ RerankCandidatesResult, caught error) {
 	defer try.Return(&caught)
-	_, err := searchRuntime(ctx)
-	try.Check(err)
+	try.Value(searchRuntime(ctx))
 	result := RerankCandidatesResult{Candidates: append([]gen.Candidate{}, input.Candidates...), Degraded: true}
 	if len(input.Candidates) == 0 {
 		return result, nil
@@ -336,8 +335,7 @@ func requestRerank(ctx context.Context, op OperationContext, input RerankCandida
 		output := try.Value(modelruntime.CompletedOutput(outcome, platform.CapabilityRerank))
 		return output.CandidateIDs, nil
 	}
-	text, err := modelruntime.CompletedText(outcome, 65536)
-	try.Check(err)
+	text := try.Value(modelruntime.CompletedText(outcome, 65536))
 	var numbers []int
 	if json.Unmarshal([]byte(strings.Trim(strings.TrimSpace(text), "`json\n ")), &numbers) != nil {
 		return []string{}, nil

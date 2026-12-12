@@ -77,19 +77,13 @@ func UpdateEntry(ctx context.Context, op OperationContext, input UpdateEntryInpu
 }
 func PersistVersion(ctx context.Context, s *memoryruntime.Store, tx *sql.Tx, op OperationContext, e gen.MemoryEntry, previous *int) (_ gen.MemoryEntry, caught error) {
 	defer try.Return(&caught)
-	normalized, err := ValidateEntry(e)
-	try.Check(err)
+	normalized := try.Value(ValidateEntry(e))
 	normalized.UpdatedAt = time.Now().UTC()
-	projection, err := memorycontext.ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, &normalized, nil, nil)
-	try.Check(err)
-	saved, err := s.SaveEntryObject(ctx, tx, op.Actor.SiteID, normalized)
-	try.Check(err)
-	err = memoryruntime.InsertEntryVersion(ctx, tx, op, saved, previous)
-	try.Check(err)
-	err = memoryruntime.Emit(tx, op, "memory.entry.changed", saved.EntryId, saved.Version, map[string]any{"entryId": saved.EntryId, "version": saved.Version, "bodyHash": saved.BodyHash, "affectedTaskIds": projection.AffectedTaskIds})
-	try.Check(err)
-	err = memorycontext.EmitContextChanged(ctx, tx, op, projection.AffectedTaskIds)
-	try.Check(err)
+	projection := try.Value(memorycontext.ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, &normalized, nil, nil))
+	saved := try.Value(s.SaveEntryObject(ctx, tx, op.Actor.SiteID, normalized))
+	try.Check(memoryruntime.InsertEntryVersion(ctx, tx, op, saved, previous))
+	try.Check(memoryruntime.Emit(tx, op, "memory.entry.changed", saved.EntryId, saved.Version, map[string]any{"entryId": saved.EntryId, "version": saved.Version, "bodyHash": saved.BodyHash, "affectedTaskIds": projection.AffectedTaskIds}))
+	try.Check(memorycontext.EmitContextChanged(ctx, tx, op, projection.AffectedTaskIds))
 	return saved, nil
 }
 func ArchiveEntry(ctx context.Context, op OperationContext, input ArchiveEntryInput) (ArchiveEntryResult, error) {

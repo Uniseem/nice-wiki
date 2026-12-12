@@ -122,11 +122,10 @@ func ReadServerAccountIndex(ctx context.Context, op OperationContext, input Read
 	// 只在索引缺失或结构完整但水位落后于权威表时重建；损坏索引在
 	// 上面的读取阶段已经返回INTEGRITY_ERROR，不把未知状态当作允许。
 	try.RejectIf(!missing && index.Revision > authority.revision, platform.CodeIntegrityError, false, "账号索引revision领先权威记录")
-	rebuilt, err := WriteAccountIndex(ctx, op, WriteAccountIndexInput{
+	rebuilt := try.Value(WriteAccountIndex(ctx, op, WriteAccountIndexInput{
 		Accounts: authority.accounts,
 		Revision: authority.revision,
-	})
-	try.Check(err)
+	}))
 	return ReadServerAccountIndexResult{Index: rebuilt.Index}, nil
 }
 
@@ -471,9 +470,7 @@ func ObserveSuperadminResetFile(ctx context.Context, op OperationContext, input 
 		return ObserveSuperadminResetFileResult{}, err
 	}
 	op.OperationID = candidate.CandidateID
-	if _, err := applySuperadminResetLocked(ctx, op, ApplySuperadminResetInput{Candidate: *candidate}); err != nil {
-		return ObserveSuperadminResetFileResult{}, err
-	}
+	try.Value(applySuperadminResetLocked(ctx, op, ApplySuperadminResetInput{Candidate: *candidate}))
 	return ObserveSuperadminResetFileResult{Candidate: candidate}, nil
 }
 
@@ -498,8 +495,7 @@ func applySuperadminResetLocked(ctx context.Context, op OperationContext, input 
 	try.Map(ctx.Err(), identityContextError)
 	resetOp := superadminResetOperation(op, account, input.Candidate.FileHash)
 	try.Check(outbox.EnsureSchema(ctx, store.db))
-	digest, keyID, err := privateIdentityDigest(ctx, resetOp, "applySuperadminReset", superadminResetDigestInput{FileHash: input.Candidate.FileHash})
-	try.Check(err)
+	digest, keyID := try.Pair(privateIdentityDigest(ctx, resetOp, "applySuperadminReset", superadminResetDigestInput{FileHash: input.Candidate.FileHash}))
 	hashed, err := HashPassword(ctx, resetOp, HashPasswordInput{Password: input.Candidate.Password})
 	if err != nil {
 		try.RejectIf(isCode(err, platform.CodeValidation), platform.CodeIntegrityError, false, "重置口令与口令规则不一致")
@@ -580,11 +576,9 @@ func lookupSuperadminReset(ctx context.Context, store *Store, op OperationContex
 	readTx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, identityDBError)
 	defer readTx.Rollback()
-	account, err := readUniqueSuperadmin(ctx, readTx)
-	try.Check(err)
+	account := try.Value(readUniqueSuperadmin(ctx, readTx))
 	resetOp := superadminResetOperation(op, account, fileHash)
-	found, err := readSuperadminResetReceipt(ctx, readTx, resetOp)
-	try.Check(err)
+	found := try.Value(readSuperadminResetReceipt(ctx, readTx, resetOp))
 	return account, found, nil
 }
 
@@ -624,11 +618,9 @@ func readSuperadminResetFile(dataRoot string) (_ *ServerResetCandidate, _ bool, 
 	}, false, nil
 }
 
-func superadminResetPath(dataRoot string) (string, error) {
-	dir, err := resetControlDir(dataRoot)
-	if err != nil {
-		return "", err
-	}
+func superadminResetPath(dataRoot string) (_ string, caught error) {
+	defer try.Return(&caught)
+	dir := try.Value(resetControlDir(dataRoot))
 	return filepath.Join(dir, superadminResetFileName), nil
 }
 
@@ -690,11 +682,9 @@ func commitSuperadminReset(ctx context.Context, store *Store, op OperationContex
 	tx, err := store.db.BeginTx(ctx, nil)
 	try.Replace(err, identityDBError)
 	defer tx.Rollback()
-	current, err := readUniqueSuperadmin(ctx, tx)
-	try.Check(err)
+	current := try.Value(readUniqueSuperadmin(ctx, tx))
 	try.RejectIf(current.AccountID != account.AccountID || current.SiteID != account.SiteID, platform.CodeIntegrityError, false, "唯一超管权威已变化")
-	found, err := readSuperadminResetReceipt(ctx, tx, op)
-	try.Check(err)
+	found := try.Value(readSuperadminResetReceipt(ctx, tx, op))
 	if found {
 		return true, nil
 	}
@@ -720,9 +710,7 @@ func commitSuperadminReset(ctx context.Context, store *Store, op OperationContex
 	if n, err := changed.RowsAffected(); err != nil || n != 1 {
 		return false, platform.NewError(platform.CodeIntegrityError, false, "唯一超管权威无法更新")
 	}
-	if _, err := RevokeAllSessions(WithIdentityTransaction(ctx, tx), op, RevokeAllSessionsInput{AccountID: account.AccountID, Reason: "server_reset"}); err != nil {
-		return false, err
-	}
+	try.Value(RevokeAllSessions(WithIdentityTransaction(ctx, tx), op, RevokeAllSessionsInput{AccountID: account.AccountID, Reason: "server_reset"}))
 	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, ApplySuperadminResetResult{Completed: true}))
 	try.Replace(tx.Commit(), identityDBError)
 	return false, nil
@@ -784,11 +772,9 @@ func NewBackgroundTasks(store *Store, siteConfig platform.SiteConfigClient, admi
 
 // runSuperadminResetObserver 先用只读发现取得唯一超管所属站点，再把真实
 // identity 操作放入公共恢复循环；业务文件读取和凭据写入仅在本批准入期间执行。
-func runSuperadminResetObserver(ctx context.Context, store *Store, admission *lifecycle.Admission, dataEpoch platform.Identifier) error {
-	siteID, err := waitForIdentitySite(ctx, store, superadminResetInterval)
-	if err != nil {
-		return err
-	}
+func runSuperadminResetObserver(ctx context.Context, store *Store, admission *lifecycle.Admission, dataEpoch platform.Identifier) (caught error) {
+	defer try.Return(&caught)
+	siteID := try.Value(waitForIdentitySite(ctx, store, superadminResetInterval))
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -811,11 +797,9 @@ func runSuperadminResetObserver(ctx context.Context, store *Store, admission *li
 
 // runOutboxRelay 只负责把单批RelayOutbox交给公共恢复循环调度；
 // 轮询、批次准入、运行权威与写窗口均由platform实现。
-func runOutboxRelay(ctx context.Context, store *Store, siteConfig platform.SiteConfigClient, admission *lifecycle.Admission, publisher platform.EventPublisher, dataEpoch platform.Identifier) error {
-	siteID, err := waitForIdentitySite(ctx, store, outboxRelayInterval)
-	if err != nil {
-		return err
-	}
+func runOutboxRelay(ctx context.Context, store *Store, siteConfig platform.SiteConfigClient, admission *lifecycle.Admission, publisher platform.EventPublisher, dataEpoch platform.Identifier) (caught error) {
+	defer try.Return(&caught)
+	siteID := try.Value(waitForIdentitySite(ctx, store, outboxRelayInterval))
 	if ctx.Err() != nil {
 		return nil
 	}

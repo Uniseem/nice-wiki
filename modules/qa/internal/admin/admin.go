@@ -194,7 +194,6 @@ func PutQaPolicy(ctx context.Context, op OperationContext, input PutQaPolicyInpu
 	result := PutQaPolicyResult{Policy: next}
 	err = qaruntime.SaveReceipt(tx, op, "qa.PutQaPolicy", input.IdempotencyKey, input, result)
 	try.Check(err)
-	err = tx.Commit()
-	try.Check(err)
+	try.Check(tx.Commit())
 	return result, nil
 }

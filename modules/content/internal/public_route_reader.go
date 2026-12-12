@@ -77,13 +77,10 @@ func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePu
 	for _, segment := range strings.Split(input.Path[1:], "/") {
 		try.RejectIf(!pathSegmentPattern.MatchString(segment), platform.CodeValidation, false, "公开路径包含非规范段")
 	}
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
-	tx, err := beginTreeRead(ctx, op, runtime)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
+	tx := try.Value(beginTreeRead(ctx, op, runtime))
 	defer tx.Rollback()
-	tree, err := readPublicRouteSnapshot(ctx, tx, op, runtime)
-	try.Check(err)
+	tree := try.Value(readPublicRouteSnapshot(ctx, tx, op, runtime))
 	result := ResolvePublicPathResult{State: "not_found", RouteRevision: tree.TreeRevision}
 	current := map[string]gen.PublicTreeNode{}
 	for _, node := range tree.Nodes {
@@ -98,7 +95,7 @@ func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePu
 		}
 	}
 	var manifest int64
-	err = tx.QueryRowContext(ctx, `SELECT revision FROM redirect_manifest_heads WHERE site_id=?`, op.Actor.SiteID).Scan(&manifest)
+	err := tx.QueryRowContext(ctx, `SELECT revision FROM redirect_manifest_heads WHERE site_id=?`, op.Actor.SiteID).Scan(&manifest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, nil
 	}
@@ -165,8 +162,7 @@ func ValidatePublications(ctx context.Context, op OperationContext, input Valida
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService), platform.CodeForbidden, false, "发布可见性仅允许已登记的纯服务读取")
 	runtime, err := treeRuntimeFromContext(ctx)
 	try.Map(err, publicationDependency)
-	err = runtime.Reference.Store.checkRevisionScope(ctx, op)
-	try.Map(err, publicationDependency)
+	try.Map(runtime.Reference.Store.checkRevisionScope(ctx, op), publicationDependency)
 	tx, err := runtime.Reference.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, contentStorageError)
 	defer tx.Rollback()
@@ -260,8 +256,7 @@ func ReadPublishedRevision(ctx context.Context, op OperationContext, input ReadP
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publishedRevisionCaller(op.CallerService), platform.CodeNotFound, false, "公开正文不存在")
 	runtime, err := treeRuntimeFromContext(ctx)
 	try.Map(err, publicationReadError)
-	err = runtime.Reference.Store.checkRevisionScope(ctx, op)
-	try.Map(err, publicationReadError)
+	try.Map(runtime.Reference.Store.checkRevisionScope(ctx, op), publicationReadError)
 	tx, err := runtime.Reference.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, contentStorageError)
 	current, stored, err := loadVisiblePublication(ctx, tx, op, runtime, input.DocumentId)
@@ -272,8 +267,7 @@ func ReadPublishedRevision(ctx context.Context, op OperationContext, input ReadP
 	try.Map(err, publicationReadError)
 	try.RejectIf(len(checked.Validations) != 1 || !checked.Validations[0].Visible || !checked.Validations[0].MatchesCurrent, platform.CodeNotFound, false, "公开正文不存在")
 	files := runtime.Reference.Store.ConfigureRevisionStorage(RevisionStorageConfig{})
-	body, err := ReadRevisionBody(WithRevisionFileStore(ctx, files), op, ReadRevisionBodyInput{DocumentID: input.DocumentId, RevisionID: stored.draftRevisionID, ExpectedHash: &current.PublishedReference.ContentHash})
-	try.Check(err)
+	body := try.Value(ReadRevisionBody(WithRevisionFileStore(ctx, files), op, ReadRevisionBodyInput{DocumentID: input.DocumentId, RevisionID: stored.draftRevisionID, ExpectedHash: &current.PublishedReference.ContentHash}))
 	confirm, err := runtime.Reference.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, contentStorageError)
 	again, againStored, err := loadVisiblePublication(ctx, confirm, op, runtime, input.DocumentId)
@@ -346,15 +340,12 @@ const previewLifetime = 30 * time.Minute
 // CreatePreviewGrant 给当前管理员签发草稿预览授权；草稿必须是文档当前共享草稿。
 func CreatePreviewGrant(ctx context.Context, op OperationContext, input CreatePreviewGrantInput) (_ CreatePreviewGrantResult, caught error) {
 	defer try.Return(&caught)
-	runtime, err := draftRuntimeFromContext(ctx)
-	try.Check(err)
-	_, err = authorizeEditLock(ctx, op, runtime.Identity, "content.preview", "createPreviewGrant", input.DocumentId)
-	try.Check(err)
-	_, draft, err := runtime.Store.readDraftSnapshot(ctx, op, input.DocumentId)
-	try.Check(err)
+	runtime := try.Value(draftRuntimeFromContext(ctx))
+	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.preview", "createPreviewGrant", input.DocumentId))
+	_, draft := try.Pair(runtime.Store.readDraftSnapshot(ctx, op, input.DocumentId))
 	try.RejectIf(draft.RevisionId != input.DraftRevisionId, platform.CodeVersionMismatch, false, "预览的草稿已不是当前草稿")
 	raw := make([]byte, 32)
-	_, err = rand.Read(raw)
+	_, err := rand.Read(raw)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "生成预览令牌失败")
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	grant := gen.PreviewGrant{PreviewId: platform.NewIdentifier(), DocumentId: input.DocumentId, DraftRevisionId: input.DraftRevisionId,

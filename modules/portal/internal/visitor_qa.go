@@ -16,11 +16,9 @@ import (
 )
 
 // visitorSubject 与 traffic-guard 的匿名主体推导一致：没有访客证明时按网络预算作用域区分。
-func visitorSubject(key platform.SigningKey, site platform.Identifier, network platform.Hash) (platform.Identifier, error) {
-	payload, err := platform.CanonicalJSON(map[string]string{"siteId": site, "sessionId": "anonymous:" + network})
-	if err != nil {
-		return "", err
-	}
+func visitorSubject(key platform.SigningKey, site platform.Identifier, network platform.Hash) (_ platform.Identifier, caught error) {
+	defer try.Return(&caught)
+	payload := try.Value(platform.CanonicalJSON(map[string]string{"siteId": site, "sessionId": "anonymous:" + network}))
 	return serviceauth.PrivateOperationDigest(key, "guard.subject.v1", payload)
 }
 

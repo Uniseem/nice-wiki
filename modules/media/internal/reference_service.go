@@ -96,8 +96,9 @@ func canonicalReferenceInput(op OperationContext, input AcquireResourceReference
 	return input, bindingHash, assets, nil
 }
 
-func referenceBindingHash(op OperationContext, input AcquireResourceReferencesInput) (Hash, error) {
-	raw, err := platform.CanonicalJSON(struct {
+func referenceBindingHash(op OperationContext, input AcquireResourceReferencesInput) (_ Hash, caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(platform.CanonicalJSON(struct {
 		SourceService string       `json:"sourceService"`
 		DataEpoch     Identifier   `json:"dataEpoch"`
 		SiteID        Identifier   `json:"siteId"`
@@ -106,10 +107,7 @@ func referenceBindingHash(op OperationContext, input AcquireResourceReferencesIn
 		OperationID   Identifier   `json:"sourceOperationId"`
 		Version       gen.Revision `json:"sourceVersion"`
 		Digest        Hash         `json:"referenceDigest"`
-	}{op.CallerService, op.DataEpoch, input.SiteId, input.SourceObjectId, input.SourceRevisionId, input.SourceOperationId, input.SourceVersion, input.ReferenceDigest})
-	if err != nil {
-		return "", err
-	}
+	}{op.CallerService, op.DataEpoch, input.SiteId, input.SourceObjectId, input.SourceRevisionId, input.SourceOperationId, input.SourceVersion, input.ReferenceDigest}))
 	return platform.HashBytes(raw), nil
 }
 
@@ -136,12 +134,10 @@ func ConfirmResourceReferences(ctx context.Context, op OperationContext, input C
 		try.Check(readReferenceResolution(ctx, s.db, op, record, "confirm"))
 		return ConfirmResourceReferencesResult{Confirmed: true}, nil
 	}
-	decision, err := s.readReferenceDecision(ctx, op, record.Material)
-	try.Check(err)
+	decision := try.Value(s.readReferenceDecision(ctx, op, record.Material))
 	try.RejectIf(string(decision.State) != "committed", platform.CodeDependencyUnavailable, true, "来源尚无可确认COMMITTED决定，保留pin")
 	try.RejectIf(record.State == "sealed", platform.CodeIntegrityError, false, "已封存来源与COMMITTED决定矛盾")
-	work, cancel, err := s.mediaWriteContext(ctx, op)
-	try.Check(err)
+	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
 	return s.confirmReferencePin(work, op, record)
 }
@@ -193,11 +189,9 @@ func ReadAssetReferences(ctx context.Context, op OperationContext, input ReadAss
 	tx, err := s.db.BeginTx(ctx, nil)
 	try.Detail(err, mapMediaDBError, "开始引用快照读取失败")
 	defer tx.Rollback()
-	current, _, actualGeneration, err := s.readCleanupAsset(ctx, tx, op.Actor.SiteID, input.AssetId)
-	try.Check(err)
+	current, _, actualGeneration := try.Triple(s.readCleanupAsset(ctx, tx, op.Actor.SiteID, input.AssetId))
 	try.RejectIf(current.Ref != asset.Ref || actualGeneration != generation, platform.CodeVersionMismatch, false, "回源期间资源引用水位改变")
-	pending, err := s.pendingAssetReferences(ctx, tx, op, asset.Ref)
-	try.Check(err)
+	pending := try.Value(s.pendingAssetReferences(ctx, tx, op, asset.Ref))
 	snapshot := gen.ReferenceSnapshot{AssetId: input.AssetId, CurrentReferences: []gen.AssetReference{}, HistoryReferences: []gen.AssetReference{}, ReferenceGeneration: generation}
 	// 水位仅为本次完整权威读取的证明，不能作为未来删除时跳过回源的授权。
 	snapshot.SourceWatermarks = append(snapshot.SourceWatermarks, struct {
@@ -248,8 +242,7 @@ func ReadAssetReferences(ctx context.Context, op OperationContext, input ReadAss
 			return strings.Compare(string(x), string(y))
 		})
 	}
-	raw, err := platform.CanonicalJSON(snapshot)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(snapshot))
 	try.RejectIf(s.validateSnapshot(raw) != nil, platform.CodeDependencyUnavailable, true, "完整引用快照超出登记预算")
 	return ReadAssetReferencesResult{Snapshot: snapshot}, nil
 }

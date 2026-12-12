@@ -65,12 +65,11 @@ func ReadLatestProbes(ctx context.Context, op OperationContext, tx *sql.Tx, prov
 func ReadConnectionProbe(ctx context.Context, op OperationContext, providerID string, invocationID string) (_ gen.ConnectionProbeSummary, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "连接测试仅供后台超管读取")
-	tx, err := gatewayruntime.BeginExecution(ctx, op, false)
-	try.Check(err)
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	defer tx.Close()
 	var modelID string
 	var created int64
-	err = tx.Tx.QueryRowContext(tx.Context, `SELECT model_id,created_ns FROM connection_probes WHERE invocation_id=? AND provider_id=? AND data_epoch=?`, invocationID, providerID, op.DataEpoch).Scan(&modelID, &created)
+	err := tx.Tx.QueryRowContext(tx.Context, `SELECT model_id,created_ns FROM connection_probes WHERE invocation_id=? AND provider_id=? AND data_epoch=?`, invocationID, providerID, op.DataEpoch).Scan(&modelID, &created)
 	try.RejectIf(err == sql.ErrNoRows, platform.CodeNotFound, false, "连接测试不存在")
 	try.Map(err, adminStorageError)
 	return readProbeSummary(tx, op, providerID, invocationID, modelID, created)
@@ -86,13 +85,12 @@ func readProbeSummary(execution *gatewayruntime.ExecutionTransaction, op Operati
 	summary := gen.ConnectionProbeSummary{Invocation: record.Invocation, ModelId: modelID, ProviderVersion: candidate.Provider.Version, ModelVersion: candidate.Model.Version, CredentialVersion: candidate.CredentialVersion, CreatedAt: time.Unix(0, created).UTC()}
 	try.RejectIf(len(record.Invocation.Attempts) > 1, platform.CodeIntegrityError, false, "单次连接诊断出现多个收费尝试")
 	if len(record.Invocation.Attempts) == 1 {
-		attempt, err := gatewayruntime.ReadAttemptRecord(execution, record.Invocation.Attempts[0].AttemptId)
-		try.Check(err)
+		attempt := try.Value(gatewayruntime.ReadAttemptRecord(execution, record.Invocation.Attempts[0].AttemptId))
 		listed := record.Invocation.Attempts[0]
 		try.RejectIf(attempt.Attempt.InvocationId != id || attempt.Attempt.Ordinal != listed.Ordinal || attempt.Model.ModelId != modelID ||
 			attempt.Model.Version != candidate.Model.Version || attempt.Provider.ProviderId != providerID || attempt.CredentialVersion != candidate.CredentialVersion, platform.CodeIntegrityError, false, "最近诊断原attempt与原调用不同")
 		var responded int64
-		err = execution.Tx.QueryRowContext(execution.Context, `SELECT recorded_ns FROM attempt_evidence WHERE attempt_id=?`, attempt.Attempt.AttemptId).Scan(&responded)
+		err := execution.Tx.QueryRowContext(execution.Context, `SELECT recorded_ns FROM attempt_evidence WHERE attempt_id=?`, attempt.Attempt.AttemptId).Scan(&responded)
 		if err != nil && err != sql.ErrNoRows {
 			return gen.ConnectionProbeSummary{}, adminStorageError(err)
 		}
@@ -192,11 +190,9 @@ func ReadUsageObservation(ctx context.Context, op OperationContext, tx *sql.Tx, 
 	normalized, _ := platform.CanonicalJSON(stored)
 	original, e := platform.CanonicalJSON(json.RawMessage(raw))
 	try.RejectIf(e != nil || platform.HashBytes(normalized) != platform.HashBytes(original), platform.CodeIntegrityError, false, "统计观察包含不能损失的信息")
-	record, err := gatewayruntime.ReadStatisticsInvocationRecord(&gatewayruntime.ExecutionTransaction{Tx: tx, Context: ctx}, op, origin.InvocationID)
-	try.Check(err)
+	record := try.Value(gatewayruntime.ReadStatisticsInvocationRecord(&gatewayruntime.ExecutionTransaction{Tx: tx, Context: ctx}, op, origin.InvocationID))
 	var hash string
-	err = tx.QueryRowContext(ctx, `SELECT execution_hash FROM invocations WHERE invocation_id=?`, origin.InvocationID).Scan(&hash)
-	try.Map(err, adminStorageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT execution_hash FROM invocations WHERE invocation_id=?`, origin.InvocationID).Scan(&hash), adminStorageError)
 	try.RejectIf(hash != origin.ExecutionHash || origin.OperationID != record.Operation.OperationID || origin.RootOperationID != record.Operation.RootOperationID || origin.OwnerService != record.Operation.CallerService || origin.SiteID != record.Operation.Actor.SiteID || origin.SourceDataEpoch != record.Operation.DataEpoch || origin.CostClass != record.Operation.CostClass || revision < 1 || version < 1 || !platform.ValidIdentifier(entity), platform.CodeIntegrityError, false, "安全观察原完整来源与冻结调用不同")
 	at, e := platform.ParseTimestamp(observed)
 	try.RejectIf(e != nil, platform.CodeIntegrityError, false, "安全观察真实时刻损坏")

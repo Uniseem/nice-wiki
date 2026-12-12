@@ -387,11 +387,9 @@ func (f *deploymentFiles) open(name string) (*os.Root, error) {
 	return root, nil
 }
 
-func (f *deploymentFiles) read(name string) (deploymentFile, error) {
-	root, err := f.open(name)
-	if err != nil {
-		return deploymentFile{}, err
-	}
+func (f *deploymentFiles) read(name string) (_ deploymentFile, caught error) {
+	defer try.Return(&caught)
+	root := try.Value(f.open(name))
 	defer root.Close()
 	entry, _, err := readDeploymentFile(root, name)
 	return entry, err

@@ -87,10 +87,8 @@ func CancelBuildSideEffects(ctx context.Context, op OperationContext, buildID st
 	if job.Valid {
 		try.RejectIf(runtime.Jobs == nil || runtime.Validators["JobsCancelJobResult"] == nil, platform.CodeDependencyUnavailable, false, "任务取消生产方未装配")
 		key := "knowledge.cancel.job." + platform.HashBytes([]byte(buildID))
-		raw, err := runtime.Jobs.CancelJob(work, job.String, struct{}{}, key)
-		try.Check(err)
-		err = runtime.Validators["JobsCancelJobResult"](raw)
-		try.Check(err)
+		raw := try.Value(runtime.Jobs.CancelJob(work, job.String, struct{}{}, key))
+		try.Check(runtime.Validators["JobsCancelJobResult"](raw))
 		var result struct {
 			State string `json:"state"`
 		}
@@ -114,8 +112,7 @@ func CancelBuildSideEffects(ctx context.Context, op OperationContext, buildID st
 	// pending尚未RPC的意图与已请求取消的任务均停止新派发；未知模型结果仍原样保留。
 	_, err = update.ExecContext(write, `UPDATE build_dispatches SET dispatch_state='cancelled',updated_at=? WHERE build_id=? AND cancel_requested=1 AND dispatch_state<>'dispatching'`, platform.Now(), buildID)
 	try.Map(err, storageError)
-	err = update.Commit()
-	try.Map(err, storageError)
+	try.Map(update.Commit(), storageError)
 	return nil
 }
 
@@ -204,10 +201,8 @@ func CancelExtractionSideEffects(ctx context.Context, op OperationContext, id st
 	work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service)
 	if original.JobID != "" {
 		try.RejectIf(runtime.Jobs == nil || runtime.Validators["JobsCancelJobResult"] == nil, platform.CodeDependencyUnavailable, false, "提取取消生产方未装配")
-		raw, err := runtime.Jobs.CancelJob(work, original.JobID, struct{}{}, "knowledge.cancel.extract."+id)
-		try.Check(err)
-		err = runtime.Validators["JobsCancelJobResult"](raw)
-		try.Check(err)
+		raw := try.Value(runtime.Jobs.CancelJob(work, original.JobID, struct{}{}, "knowledge.cancel.extract."+id))
+		try.Check(runtime.Validators["JobsCancelJobResult"](raw))
 		var response struct {
 			State string `json:"state"`
 		}
@@ -229,8 +224,7 @@ func CancelExtractionSideEffects(ctx context.Context, op OperationContext, id st
 	defer tx.Rollback()
 	_, err = tx.ExecContext(save, `UPDATE extraction_dispatches SET dispatch_state='cancelled',updated_at=? WHERE extraction_id=? AND cancel_requested=1 AND dispatch_state<>'dispatching'`, platform.Now(), id)
 	try.Map(err, storageError)
-	err = tx.Commit()
-	try.Map(err, storageError)
+	try.Map(tx.Commit(), storageError)
 	return nil
 }
 
@@ -258,8 +252,7 @@ func RetireDocumentIndex(ctx context.Context, op OperationContext, input RetireD
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	consumed, err := ConsumeInbox(work, op, ConsumeInboxInput{Event: input.Event}, tx)
-	try.Check(err)
+	consumed := try.Value(ConsumeInbox(work, op, ConsumeInboxInput{Event: input.Event}, tx))
 	if consumed.Duplicate {
 		_ = tx.Rollback()
 		cancel()
@@ -338,7 +331,6 @@ func RetireDocumentIndex(ctx context.Context, op OperationContext, input RetireD
 	err = tx.Commit()
 	try.Map(err, storageError)
 	cancel()
-	err = CancelDocumentSideEffects(ctx, op, input.DocumentID)
-	try.Check(err)
+	try.Check(CancelDocumentSideEffects(ctx, op, input.DocumentID))
 	return RetireDocumentIndexResult{Retired: count}, nil
 }

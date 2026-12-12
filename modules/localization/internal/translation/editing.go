@@ -54,16 +54,14 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 	defer try.Return(&caught)
 	// 公开站点读访客要看的译文；问答只读英文译文，给决策模型筛选材料用。
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || (op.CallerService != "public-site" && op.CallerService != "qa"), platform.CodeForbidden, false, "公开译文只接受公开站点和问答服务读取")
-	source, err := localizationruntime.FetchPublishedSnapshot(ctx, op, input.Document)
-	try.Check(err)
-	split, err := SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: input.Document, Source: string(source.Body), TargetLanguage: input.TargetLanguage})
-	try.Check(err)
+	source := try.Value(localizationruntime.FetchPublishedSnapshot(ctx, op, input.Document))
+	split := try.Value(SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: input.Document, Source: string(source.Body), TargetLanguage: input.TargetLanguage}))
 	var latest, prior manifestWatermark
 	var selected []manifestWatermark
 	var current, previous TranslationObject
 	var glossary int
 	target := ""
-	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
 		var err error
 		target, err = interfacecatalog.EnabledLanguage(ctx, tx, input.TargetLanguage)
@@ -107,8 +105,7 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 			projectionSources = append(projectionSources, object)
 		}
 	}
-	projection, err := BuildProtectedProjection(ctx, op, source.Body, projectionSources)
-	try.Check(err)
+	projection := try.Value(BuildProtectedProjection(ctx, op, source.Body, projectionSources))
 	for _, id := range split.FallbackBlockIds {
 		try.RejectIf(projection.Whole[id] || projection.Rows[id], platform.CodeDependencyUnavailable, false, "受保护块超出可恢复模板范围，保留既有译文等待人工处理")
 	}
@@ -181,8 +178,7 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 		key := "translation.partial"
 		result.NoticeKey = &key
 	}
-	_, err = localizationruntime.CheckPublication(ctx, op, input.Document, &source.VisibilityRevision)
-	try.Check(err)
+	try.Value(localizationruntime.CheckPublication(ctx, op, input.Document, &source.VisibilityRevision))
 	// 远程IO之后再核本地精确水位，不能把新旧片段混装成新成功结果。
 	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
@@ -218,8 +214,7 @@ func EditTranslationUnit(ctx context.Context, op OperationContext, input EditTra
 	var result EditTranslationUnitResult
 	err := language.Mutate(ctx, op, "localization.EditTranslationUnit", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
-		object, err := ReadObject(ctx, tx, op, input.TranslationId)
-		try.Check(err)
+		object := try.Value(ReadObject(ctx, tx, op, input.TranslationId))
 		found := -1
 		for i := range object.Units {
 			if object.Units[i].UnitId == input.UnitId {
@@ -231,8 +226,7 @@ func EditTranslationUnit(ctx context.Context, op OperationContext, input EditTra
 		unit := &object.Units[found]
 		try.RejectIf(unit.Version != input.ExpectedVersion, platform.CodeVersionMismatch, false, "译文单元版本已变化")
 		try.RejectIf(unit.SourceText == nil, platform.CodeDependencyUnavailable, false, "译文单元缺少来源，不能核验插值")
-		err = CheckInlineTokens(*unit.SourceText, input.TargetText)
-		try.Check(err)
+		try.Check(CheckInlineTokens(*unit.SourceText, input.TargetText))
 		unit.TargetText = input.TargetText
 		unit.TargetHash = platform.HashBytes([]byte(input.TargetText))
 		unit.Version++
@@ -241,10 +235,9 @@ func EditTranslationUnit(ctx context.Context, op OperationContext, input EditTra
 		unit.Protected = true
 		unit.Status = "normal"
 		unit.PreviousTargetText = nil
-		saved, err := WriteObject(ctx, tx, op, object, object.Translation.Generation)
-		try.Check(err)
+		saved := try.Value(WriteObject(ctx, tx, op, object, object.Translation.Generation))
 		result.Unit = saved.Units[found]
-		_, err = tx.ExecContext(ctx, `UPDATE translation_jobs SET human_generation=human_generation+1,state=CASE WHEN state IN('queued','running') THEN 'superseded' ELSE state END,updated_at=? WHERE job_id=? AND data_epoch=?`, platform.Now(), input.TranslationId, op.DataEpoch)
+		_, err := tx.ExecContext(ctx, `UPDATE translation_jobs SET human_generation=human_generation+1,state=CASE WHEN state IN('queued','running') THEN 'superseded' ELSE state END,updated_at=? WHERE job_id=? AND data_epoch=?`, platform.Now(), input.TranslationId, op.DataEpoch)
 		return language.StorageError(err)
 	})
 	return result, err
@@ -256,8 +249,7 @@ func SetUnitProtection(ctx context.Context, op OperationContext, input SetUnitPr
 	var result SetUnitProtectionResult
 	err := language.Mutate(ctx, op, "localization.SetUnitProtection", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
-		object, err := ReadObject(ctx, tx, op, input.TranslationId)
-		try.Check(err)
+		object := try.Value(ReadObject(ctx, tx, op, input.TranslationId))
 		found := -1
 		for i := range object.Units {
 			if object.Units[i].UnitId == input.UnitId {
@@ -271,10 +263,9 @@ func SetUnitProtection(ctx context.Context, op OperationContext, input SetUnitPr
 		unit.Protected = input.Protected
 		unit.Version++
 		unit.HumanGeneration++
-		saved, err := WriteObject(ctx, tx, op, object, object.Translation.Generation)
-		try.Check(err)
+		saved := try.Value(WriteObject(ctx, tx, op, object, object.Translation.Generation))
 		result.Unit = saved.Units[found]
-		_, err = tx.ExecContext(ctx, `UPDATE translation_jobs SET human_generation=human_generation+1,state=CASE WHEN state IN('queued','running') THEN 'superseded' ELSE state END,updated_at=? WHERE job_id=? AND data_epoch=?`, platform.Now(), input.TranslationId, op.DataEpoch)
+		_, err := tx.ExecContext(ctx, `UPDATE translation_jobs SET human_generation=human_generation+1,state=CASE WHEN state IN('queued','running') THEN 'superseded' ELSE state END,updated_at=? WHERE job_id=? AND data_epoch=?`, platform.Now(), input.TranslationId, op.DataEpoch)
 		return language.StorageError(err)
 	})
 	return result, err
@@ -390,8 +381,7 @@ func RestoreSourceTree(source json.RawMessage, templates []UnitTemplate, transla
 	}
 	raw, err := platform.CanonicalJSON(tree)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "译文树还原编码失败")
-	err = localizationruntime.ValidateSourcePayload("ContentDocumentBody", raw)
-	try.Check(err)
+	try.Check(localizationruntime.ValidateSourcePayload("ContentDocumentBody", raw))
 	return raw, nil
 }
 func ParseSlotValues(slots []InlineSlot, target string) (_ []string, caught error) {

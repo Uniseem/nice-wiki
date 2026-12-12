@@ -62,32 +62,22 @@ func AcquireEditLock(ctx context.Context, op OperationContext, input AcquireEdit
 func RenewEditLock(ctx context.Context, op OperationContext, input RenewEditLockInput) (_ RenewEditLockResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(editLockRuntimeFromContext(ctx))
-	if _, err := authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "renewEditLock", input.DocumentId); err != nil {
-		return RenewEditLockResult{}, err
-	}
+	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "renewEditLock", input.DocumentId))
 	snapshot := try.Value(runtime.Manager.RenewLease(ctx, op, input))
 	return RenewEditLockResult{Lease: *snapshot.Lease, IdleWarning: snapshot.Lease.IdleWarningAt != nil}, nil
 }
-func ReleaseEditLock(ctx context.Context, op OperationContext, input ReleaseEditLockInput) (ReleaseEditLockResult, error) {
-	runtime, err := editLockRuntimeFromContext(ctx)
-	if err != nil {
-		return ReleaseEditLockResult{}, err
-	}
-	if _, err := authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "releaseEditLock", input.DocumentId); err != nil {
-		return ReleaseEditLockResult{}, err
-	}
-	_, err = runtime.Manager.ReleaseLease(ctx, op, input)
+func ReleaseEditLock(ctx context.Context, op OperationContext, input ReleaseEditLockInput) (_ ReleaseEditLockResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(editLockRuntimeFromContext(ctx))
+	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "releaseEditLock", input.DocumentId))
+	_, err := runtime.Manager.ReleaseLease(ctx, op, input)
 	return ReleaseEditLockResult{Released: err == nil}, err
 }
-func ForceReleaseEditLock(ctx context.Context, op OperationContext, input ForceReleaseEditLockInput) (ForceReleaseEditLockResult, error) {
-	runtime, err := editLockRuntimeFromContext(ctx)
-	if err != nil {
-		return ForceReleaseEditLockResult{}, err
-	}
-	if _, err := authorizeEditLock(ctx, op, runtime.Identity, "superadmin", "forceReleaseEditLock", input.DocumentId); err != nil {
-		return ForceReleaseEditLockResult{}, err
-	}
-	_, err = runtime.Manager.ForceReleaseLease(ctx, op, input)
+func ForceReleaseEditLock(ctx context.Context, op OperationContext, input ForceReleaseEditLockInput) (_ ForceReleaseEditLockResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(editLockRuntimeFromContext(ctx))
+	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "superadmin", "forceReleaseEditLock", input.DocumentId))
+	_, err := runtime.Manager.ForceReleaseLease(ctx, op, input)
 	return ForceReleaseEditLockResult{Released: err == nil}, err
 }
 func ExpireIdleLocks(ctx context.Context, op OperationContext, input ExpireIdleLocksInput) (_ ExpireIdleLocksResult, caught error) {
@@ -179,8 +169,7 @@ func (manager *EditLockManager) executeEditLock(ctx context.Context, op Operatio
 	manager.life.RLock()
 	defer manager.life.RUnlock()
 	try.RejectIf(manager.closed, platform.CodeLocked, false, "编辑leader已关闭")
-	cell, err := manager.lockEditCell(work, op, command.documentID)
-	try.Check(err)
+	cell := try.Value(manager.lockEditCell(work, op, command.documentID))
 	cell.mu.Lock()
 	defer cell.mu.Unlock()
 	try.Check(manager.resolvePendingEditLock(work, cell))
@@ -197,8 +186,7 @@ func (manager *EditLockManager) executeEditLock(ctx context.Context, op Operatio
 	if command.action == "expire" {
 		now = command.now
 	}
-	snapshot, err := manager.planEditLock(op, command, state, candidate, now)
-	try.Check(err)
+	snapshot := try.Value(manager.planEditLock(op, command, state, candidate, now))
 	resultHash, err := manager.store.commitEditLock(work, key, state, snapshot, previous)
 	if err != nil {
 		// SQL提交的返回可能丢失；保留候选并关闭该doc保存，后续只按真实回执解决。
@@ -316,9 +304,7 @@ func (s *Store) commitEditLock(ctx context.Context, key editLockReceiptKey, stat
 	defer tx.Rollback()
 	// 同doc已被mutex串行且只有单leader；此处只补两个不同doc复用全局scope/op的冲突检查。
 	// 同doc原回执已在锁内读取，found=true不会到达本事务，不添加候选回放分支。
-	if _, _, err := s.readEditLockReceipt(ctx, tx, key); err != nil {
-		return "", err
-	}
+	try.Pair(s.readEditLockReceipt(ctx, tx, key))
 	// 与生命周期提交共用doc mutex，并在本次短事务再核权威行和隔离。
 	var revision, deleteFence int64
 	var lifecycleState string

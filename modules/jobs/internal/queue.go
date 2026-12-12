@@ -449,8 +449,7 @@ func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (_ FailJ
 	failure := try.Value(ClassifyFailure(ctx, op, ClassifyFailureInput{ErrorCode: in.ErrorCode, Attempt: job.attempt, CancelRequested: job.cancelRequested}))
 	result.State = failure.TerminalState
 	if failure.TerminalState == "cancelled" {
-		_, err := ConfirmCancelled(ctx, op, work, ConfirmCancelledInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, ResultRefs: in.PaidResultRefs, DataEpoch: in.DataEpoch})
-		try.Check(err)
+		try.Value(ConfirmCancelled(ctx, op, work, ConfirmCancelledInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, ResultRefs: in.PaidResultRefs, DataEpoch: in.DataEpoch}))
 	} else {
 		try.Check(work.mergePaidResults(ctx, in.JobID, in.PaidResultRefs, nil))
 		try.Check(work.finishJob(ctx, job, result.State, result.RetryAt, in.ErrorCode))
@@ -562,11 +561,10 @@ func (work *leaseOperation) terminalReplay(ctx context.Context, op OperationCont
 	if job.fence != in.FencingToken {
 		return false, leaseLost()
 	}
-	prior, err := work.receipt(ctx, op, kind, request)
-	try.Check(err)
+	prior := try.Value(work.receipt(ctx, op, kind, request))
 	var storedKind, workerID, hash string
 	var outcome []byte
-	err = work.tx.QueryRowContext(ctx, `SELECT operation_kind,worker_id,request_hash,result_json FROM job_outcomes WHERE job_id=? AND fencing_token=?`, in.JobID, in.FencingToken).
+	err := work.tx.QueryRowContext(ctx, `SELECT operation_kind,worker_id,request_hash,result_json FROM job_outcomes WHERE job_id=? AND fencing_token=?`, in.JobID, in.FencingToken).
 		Scan(&storedKind, &workerID, &hash, &outcome)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, mapQueueDBError(err)

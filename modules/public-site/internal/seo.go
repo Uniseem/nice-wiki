@@ -33,17 +33,14 @@ func BuildCanonical(ctx context.Context, op platform.OperationContext, in BuildC
 	defer try.Return(&caught)
 	_ = ctx
 	_ = op
-	base, err := parsePublicBase(in.BaseURL)
-	try.Check(err)
+	base := try.Value(parsePublicBase(in.BaseURL))
 	try.RejectIf(!validEncodedPath(in.CanonicalPath), platform.CodeValidation, false, "规范路径不合法")
-	joined, err := joinBaseOnce(base.EscapedPath(), in.CanonicalPath)
-	try.Check(err)
+	joined := try.Value(joinBaseOnce(base.EscapedPath(), in.CanonicalPath))
 	absolute := *base
 	absolute.RawQuery = ""
 	absolute.Fragment = ""
 	absolute.ForceQuery = false
-	err = setEncodedPath(&absolute, joined)
-	try.RejectIf(err != nil, platform.CodeValidation, false, "规范路径不合法")
+	try.RejectIf(setEncodedPath(&absolute, joined) != nil, platform.CodeValidation, false, "规范路径不合法")
 	try.RejectIf(absolute.RawQuery != "" || absolute.Fragment != "" || absolute.User != nil, platform.CodeValidation, false, "规范地址含查询或来源信息")
 	return BuildCanonicalResult{CanonicalURL: absolute.String()}, nil
 }
@@ -58,8 +55,7 @@ func parsePublicBase(raw string) (_ *url.URL, caught error) {
 		basePath = "/"
 	}
 	try.RejectIf(basePath != "/" && !validEncodedPath(basePath), platform.CodeValidation, false, "公开基址不合法")
-	err = setEncodedPath(parsed, basePath)
-	try.RejectIf(err != nil, platform.CodeValidation, false, "公开基址不合法")
+	try.RejectIf(setEncodedPath(parsed, basePath) != nil, platform.CodeValidation, false, "公开基址不合法")
 	return parsed, nil
 }
 

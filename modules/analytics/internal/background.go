@@ -138,9 +138,7 @@ func RunRetentionBackground(ctx context.Context, rt *Runtime) error {
 		}
 		hour := now.Format("2006-01-02T15")
 		if lastHour != hour {
-			if _, err := PurgeExports(call, op, PurgeExportsInput{Now: now.Format(analyticsTimeLayout)}); err != nil {
-				return err
-			}
+			try.Value(PurgeExports(call, op, PurgeExportsInput{Now: now.Format(analyticsTimeLayout)}))
 			lastHour = hour
 		}
 		day := now.Format("2006-01-02")
@@ -284,15 +282,12 @@ func ConsumeAnalyticsEvent(ctx context.Context, op OperationContext, in ConsumeA
 	if !claimed {
 		return ConsumeAnalyticsEventResult{}, storageError(tx.Commit())
 	}
-	err = validateUsageEventReference(ref, rt.SiteID, projection.Changes, projection.Observations)
-	try.Check(err)
-	_, err = ProjectUsageTx(work, op, tx, projection)
-	try.Check(err)
+	try.Check(validateUsageEventReference(ref, rt.SiteID, projection.Changes, projection.Observations))
+	try.Value(ProjectUsageTx(work, op, tx, projection))
 	// 此水位只描述已持久的完整V2来源范围，不启用仍读V1表的统计查询。
 	_, err = tx.ExecContext(work, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES('usage-v2-events',?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at WHERE excluded.revision>aggregation_watermarks.revision`, snapshot.Watermark, time.Now().UTC().Format(analyticsTimeLayout))
 	try.Map(err, storageError)
-	err = tx.Commit()
-	try.Map(err, storageError)
+	try.Map(tx.Commit(), storageError)
 	return ConsumeAnalyticsEventResult{Accepted: true}, nil
 }
 
@@ -322,8 +317,7 @@ func ProjectQaTurn(ctx context.Context, op OperationContext, input EventDelivery
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	claimed, err := inbox.ClaimInbox(tx, event)
-	try.Check(err)
+	claimed := try.Value(inbox.ClaimInbox(tx, event))
 	if !claimed {
 		return EventHandled{}, storageError(tx.Commit())
 	}

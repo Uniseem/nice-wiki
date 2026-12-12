@@ -233,11 +233,9 @@ func checkDraftCommitIOContext(ctx context.Context) error {
 	}
 }
 
-func draftCommitDigest(input CommitDraftJournalInput) (Hash, error) {
-	data, err := platform.CanonicalJSON(input)
-	if err != nil {
-		return "", err
-	}
+func draftCommitDigest(input CommitDraftJournalInput) (_ Hash, caught error) {
+	defer try.Return(&caught)
+	data := try.Value(platform.CanonicalJSON(input))
 	digest := sha256.Sum256(data)
 	return Hash(hex.EncodeToString(digest[:])), nil
 }

@@ -85,12 +85,11 @@ func EstimateRebuildPlan(ctx context.Context, op OperationContext, input Estimat
 	defer try.Return(&caught)
 	try.Check(admin.AuthorizeAdmin(op))
 	try.RejectIf(op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "全量估价只解析可信后台任务策略")
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	var previous []byte
 	var inputHash string
 	inputRaw, _ := platform.CanonicalJSON(input)
-	err = runtime.DB.QueryRowContext(ctx, `SELECT result_json,input_hash FROM rebuild_plans WHERE site_id=? AND data_epoch=? AND actor_id=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, op.OperationID).Scan(&previous, &inputHash)
+	err := runtime.DB.QueryRowContext(ctx, `SELECT result_json,input_hash FROM rebuild_plans WHERE site_id=? AND data_epoch=? AND actor_id=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, op.OperationID).Scan(&previous, &inputHash)
 	if err == nil {
 		var result EstimateRebuildPlanResult
 		if inputHash != platform.HashBytes(inputRaw) {
@@ -106,8 +105,7 @@ func EstimateRebuildPlan(ctx context.Context, op OperationContext, input Estimat
 	}
 	snapshot, err := PrepareRebuildSnapshot(ctx, op, string(input.Reason))
 	try.Check(err)
-	raw, err := platform.CanonicalJSON(snapshot)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(snapshot))
 	try.RejectIf(len(raw) > 16<<20, platform.CodeBudgetExceeded, false, "完整重建策略超过16MiB持久预算")
 	result := EstimateRebuildPlanResult{PlanID: platform.NewIdentifier(), DocumentCount: int64(len(snapshot.Documents)), ChunkCount: snapshot.ChunkCount, ChunkCountKnown: snapshot.ChunkCountKnown, Quote: snapshot.Quote, QuoteHash: platform.HashBytes(raw), ExpiresAt: time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339Nano)}
 	resultRaw, _ := platform.CanonicalJSON(result)
@@ -141,12 +139,10 @@ func ApproveRebuildPlan(ctx context.Context, op OperationContext, input ApproveR
 	defer try.Return(&caught)
 	try.Check(admin.AuthorizeAdmin(op))
 	try.RejectIf(op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "重建批准只接受可信后台费用类别")
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	var raw, approved []byte
 	var hash, expires, site, epoch, owner string
-	err = runtime.DB.QueryRowContext(ctx, `SELECT snapshot_json,snapshot_hash,expires_at,site_id,data_epoch,actor_id,approved_result_json FROM rebuild_plans WHERE plan_id=?`, input.PlanId).Scan(&raw, &hash, &expires, &site, &epoch, &owner, &approved)
-	try.IO(err, platform.CodeNotFound, false, "重建计划不存在")
+	try.IO(runtime.DB.QueryRowContext(ctx, `SELECT snapshot_json,snapshot_hash,expires_at,site_id,data_epoch,actor_id,approved_result_json FROM rebuild_plans WHERE plan_id=?`, input.PlanId).Scan(&raw, &hash, &expires, &site, &epoch, &owner, &approved), platform.CodeNotFound, false, "重建计划不存在")
 	try.RejectIf(site != op.Actor.SiteID || epoch != op.DataEpoch || owner != op.Actor.SubjectID, platform.CodeForbidden, false, "重建计划不属于当前管理员及本站同代")
 	try.RejectIf(hash != platform.HashBytes(raw) || hash != input.QuoteHash, platform.CodeConflict, false, "重建估价摘要不一致")
 	var snapshot RebuildSnapshot
@@ -160,18 +156,15 @@ func ApproveRebuildPlan(ctx context.Context, op OperationContext, input ApproveR
 	}
 	until, err := platform.ParseTimestamp(expires)
 	try.RejectIf(err != nil || !until.After(time.Now()), platform.CodeValidation, false, "重建估价已过期")
-	current, err := PrepareRebuildSnapshot(ctx, op, snapshot.Reason)
-	try.Check(err)
+	current := try.Value(PrepareRebuildSnapshot(ctx, op, snapshot.Reason))
 	currentRaw, _ := platform.CanonicalJSON(current)
 	try.RejectIf(platform.HashBytes(currentRaw) != hash, platform.CodeConflict, false, "源修订、模型、记忆、价格或可复用结果变化，请重新估价")
-	work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
-	try.Check(err)
+	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
 	var savedHash string
 	var savedResult []byte
-	err = tx.QueryRowContext(work, `SELECT snapshot_hash,approved_result_json FROM rebuild_plans WHERE plan_id=?`, input.PlanId).Scan(&savedHash, &savedResult)
-	try.IO(err, platform.CodeInternal, false, "批准CAS来源不可读")
+	try.IO(tx.QueryRowContext(work, `SELECT snapshot_hash,approved_result_json FROM rebuild_plans WHERE plan_id=?`, input.PlanId).Scan(&savedHash, &savedResult), platform.CodeInternal, false, "批准CAS来源不可读")
 	try.RejectIf(savedHash != hash, platform.CodeConflict, false, "批准前计划已变化")
 	if len(savedResult) > 0 {
 		var result ApproveRebuildPlanResult
@@ -180,18 +173,16 @@ func ApproveRebuildPlan(ctx context.Context, op OperationContext, input ApproveR
 		}
 		return result, nil
 	}
-	config, err := indexer.ReadConfig(work, tx, op)
-	try.Check(err)
+	config := try.Value(indexer.ReadConfig(work, tx, op))
 	a, _ := platform.CanonicalJSON(config)
 	b, _ := platform.CanonicalJSON(snapshot.Config)
 	try.RejectIf(string(a) != string(b) || !until.After(time.Now()), platform.CodeConflict, false, "批准前配置变化或计划到期")
 	ids := []string{}
 	for _, document := range snapshot.Documents {
-		value, err := QueueBuild(work, tx, op, config, document.Document, true)
-		try.Check(err)
+		value := try.Value(QueueBuild(work, tx, op, config, document.Document, true))
 		ids = append(ids, value.BuildId)
 		policyRaw, _ := platform.CanonicalJSON(document.Policy)
-		_, err = tx.ExecContext(work, `INSERT INTO build_execution_plans(build_id,phase,plan_json,plan_hash) VALUES(?,'rebuild_approval',?,?)`, value.BuildId, policyRaw, platform.HashBytes(policyRaw))
+		_, err := tx.ExecContext(work, `INSERT INTO build_execution_plans(build_id,phase,plan_json,plan_hash) VALUES(?,'rebuild_approval',?,?)`, value.BuildId, policyRaw, platform.HashBytes(policyRaw))
 		try.IO(err, platform.CodeInternal, false, "原重建批准策略保存失败")
 	}
 	result := ApproveRebuildPlanResult{BuildJobs: len(ids)}
@@ -220,10 +211,8 @@ func ApproveRebuildPlan(ctx context.Context, op OperationContext, input ApproveR
 func ReadRebuildDocuments(ctx context.Context, op OperationContext, runtime indexer.Runtime) (_ []gen.PublishedRevisionRef, _ int64, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(runtime.Content == nil || runtime.Validators["ContentReadPublicTreeResult"] == nil, platform.CodeDependencyUnavailable, false, "公开树权威未装配")
-	raw, err := runtime.Content.ReadPublicTree(platform.WithOperationContext(ctx, op))
-	try.Check(err)
-	err = runtime.Validators["ContentReadPublicTreeResult"](raw)
-	try.Check(err)
+	raw := try.Value(runtime.Content.ReadPublicTree(platform.WithOperationContext(ctx, op)))
+	try.Check(runtime.Validators["ContentReadPublicTreeResult"](raw))
 	var result struct {
 		Nodes []struct {
 			Reference gen.PublishedRevisionRef `json:"reference"`
@@ -300,8 +289,7 @@ func CheckRebuildApproval(ctx context.Context, op OperationContext, buildID stri
 	for i, value := range expected.Resources {
 		origins[i] = value.Source
 	}
-	current, err := PrepareRebuildPolicy(ctx, op, runtime, config, origins)
-	try.Check(err)
+	current := try.Value(PrepareRebuildPolicy(ctx, op, runtime, config, origins))
 	expected.Embedding.Prices = nil
 	expected.Context.Prices = nil
 	expected.Embedding.PriceQuotes = nil
@@ -570,17 +558,14 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 func ReadRebuildSource(ctx context.Context, op OperationContext, runtime indexer.Runtime, document gen.PublishedRevisionRef) (_ []byte, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(runtime.Content == nil || runtime.Validators["ContentReadPublishedRevisionResult"] == nil, platform.CodeDependencyUnavailable, false, "估价正文权威未装配")
-	raw, err := runtime.Content.ReadPublishedRevision(platform.WithOperationContext(ctx, op), document.DocumentId, url.Values{"publishedRevisionId": {document.PublishedRevisionId}})
-	try.Check(err)
-	err = runtime.Validators["ContentReadPublishedRevisionResult"](raw)
-	try.Check(err)
+	raw := try.Value(runtime.Content.ReadPublishedRevision(platform.WithOperationContext(ctx, op), document.DocumentId, url.Values{"publishedRevisionId": {document.PublishedRevisionId}}))
+	try.Check(runtime.Validators["ContentReadPublishedRevisionResult"](raw))
 	var result struct {
 		Reference gen.PublishedRevisionRef `json:"reference"`
 		Body      json.RawMessage          `json:"body"`
 	}
 	try.RejectIf(json.Unmarshal(raw, &result) != nil || result.Reference != document, platform.CodeIntegrityError, false, "估价正文权威引用不一致")
-	canonical, err := platform.CanonicalJSON(result.Body)
-	try.Check(err)
+	canonical := try.Value(platform.CanonicalJSON(result.Body))
 	try.RejectIf(len(canonical) > 16<<20 || platform.HashBytes(canonical) != document.ContentHash, platform.CodeIntegrityError, false, "估价正文hash不一致")
 	try.RejectIf(utf8.RuneCount(canonical) > 65536, platform.CodeBudgetExceeded, false, "完整发布上下文超过固定模型消息预算，不截断估价")
 	return canonical, nil
@@ -596,14 +581,12 @@ func FreezeRebuildRoutePrices(ctx context.Context, op OperationContext, runtime 
 	service.CallerService = "knowledge"
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
 	for _, model := range route.Models {
-		raw, err := runtime.Gateway.QuoteCost(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
+		raw := try.Value(runtime.Gateway.QuoteCost(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
 			ModelID             string `json:"modelId"`
 			InputTokens         int64  `json:"inputTokens"`
 			MaximumOutputTokens int64  `json:"maximumOutputTokens"`
-		}{model.ModelID, int64(model.MaximumInputTokens), output})
-		try.Check(err)
-		err = runtime.Validators["GatewayQuoteCostResult"](raw)
-		try.Check(err)
+		}{model.ModelID, int64(model.MaximumInputTokens), output}))
+		try.Check(runtime.Validators["GatewayQuoteCostResult"](raw))
 		var quote struct {
 			PriceSnapshot struct {
 				ID      string `json:"priceSnapshotId"`
@@ -612,8 +595,7 @@ func FreezeRebuildRoutePrices(ctx context.Context, op OperationContext, runtime 
 		}
 		try.RejectIf(json.Unmarshal(raw, &quote) != nil || quote.PriceSnapshot.ModelID != model.ModelID || quote.PriceSnapshot.ID == "", platform.CodeIntegrityError, false, "真实报价价格快照来源不一致")
 		route.Prices = append(route.Prices, platform.ExpectedPriceSnapshot{ModelID: model.ModelID, PriceSnapshotID: quote.PriceSnapshot.ID})
-		canonical, err := platform.CanonicalJSON(raw)
-		try.Check(err)
+		canonical := try.Value(platform.CanonicalJSON(raw))
 		route.PriceQuotes[model.ModelID] = canonical
 	}
 	return nil

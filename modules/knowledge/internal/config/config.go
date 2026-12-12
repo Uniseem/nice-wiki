@@ -63,10 +63,8 @@ func PutIndexConfig(ctx context.Context, op OperationContext, input PutIndexConf
 	_, err = tx.ExecContext(work, `INSERT INTO index_config(site_id,data_epoch,config_id,version,config_json) VALUES(?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET version=excluded.version,config_json=excluded.config_json WHERE index_config.data_epoch=excluded.data_epoch AND index_config.version=?`, op.Actor.SiteID, op.DataEpoch, next.ConfigId, next.Version, raw, version)
 	try.IO(err, platform.CodeInternal, false, "配置写入失败")
 	result := PutIndexConfigResult{Config: next}
-	err = indexer.SaveOperationReceipt(work, tx, op, "PutIndexConfig", input.IdempotencyKey, input, result)
-	try.Check(err)
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "配置提交失败")
+	try.Check(indexer.SaveOperationReceipt(work, tx, op, "PutIndexConfig", input.IdempotencyKey, input, result))
+	try.IO(tx.Commit(), platform.CodeInternal, false, "配置提交失败")
 	return result, nil
 }
 
@@ -77,8 +75,7 @@ func ReadIndexConfig(ctx context.Context, op OperationContext, input ReadIndexCo
 	tx, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.IO(err, platform.CodeInternal, false, "配置读取失败")
 	defer tx.Rollback()
-	config, err := indexer.ReadConfig(ctx, tx, op)
-	try.Check(err)
+	config := try.Value(indexer.ReadConfig(ctx, tx, op))
 	return ReadIndexConfigResult{Config: config, Version: config.Version}, nil
 }
 

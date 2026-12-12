@@ -105,8 +105,7 @@ func SignAssertion(key platform.SigningKey, claims platform.AssertionClaims) (_ 
 	case expiresAt.Sub(issuedAt) <= 0 || expiresAt.Sub(issuedAt) > AssertionTTL:
 		return "", platform.NewError(platform.CodeValidation, false, "断言有效期必须大于0且不超过60秒")
 	}
-	privateKey, err := LoadSigningKey(key)
-	try.Check(err)
+	privateKey := try.Value(LoadSigningKey(key))
 	header, err := json.Marshal(map[string]string{"alg": algEdDSA, "kid": key.KeyID, "typ": "JWT"})
 	try.RejectIf(err != nil, platform.CodeInternal, false, "断言头编码失败")
 	payload, err := json.Marshal(claims)
@@ -402,11 +401,9 @@ func validBudgetScopes(claims platform.AssertionClaims) bool {
 }
 
 // ResolveVisitorAddress 复用唯一可信代理链；结果只可在内存转交受签名内部请求。
-func ResolveVisitorAddress(remoteAddr, forwardedFor string, trustedProxyCIDRs []string) (string, error) {
-	peer, err := privateNetworkPeer(remoteAddr, forwardedFor, trustedProxyCIDRs)
-	if err != nil {
-		return "", err
-	}
+func ResolveVisitorAddress(remoteAddr, forwardedFor string, trustedProxyCIDRs []string) (_ string, caught error) {
+	defer try.Return(&caught)
+	peer := try.Value(privateNetworkPeer(remoteAddr, forwardedFor, trustedProxyCIDRs))
 	return peer.String(), nil
 }
 
@@ -472,10 +469,8 @@ func signGuardClaims(key platform.SigningKey, purpose string, claims any) (_ str
 	defer try.Return(&caught)
 	private, err := LoadSigningKey(key)
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "风控签名密钥不可用")
-	header, err := platform.CanonicalJSON(map[string]string{"alg": algEdDSA, "kid": key.KeyID, "typ": purpose})
-	try.Check(err)
-	payload, err := platform.CanonicalJSON(claims)
-	try.Check(err)
+	header := try.Value(platform.CanonicalJSON(map[string]string{"alg": algEdDSA, "kid": key.KeyID, "typ": purpose}))
+	payload := try.Value(platform.CanonicalJSON(claims))
 	input := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
 	return input + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(private, []byte(input))), nil
 }

@@ -248,11 +248,9 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	return nil
 }
 
-func saveAgentCounters(ctx context.Context, op OperationContext, turnID, lease string, rounds, calls int) error {
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return err
-	}
+func saveAgentCounters(ctx context.Context, op OperationContext, turnID, lease string, rounds, calls int) (caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE turns SET rounds=?,tool_calls=? WHERE turn_id=? AND lease_id=?`, rounds, calls, turnID, lease); err != nil {
 		return qaruntime.StorageError(err)
@@ -261,11 +259,9 @@ func saveAgentCounters(ctx context.Context, op OperationContext, turnID, lease s
 }
 
 // takeLease 取得执行租约并进入新状态；轮次已终止则放弃执行。
-func takeLease(ctx context.Context, op OperationContext, turnID, lease, state string) (qaruntime.TurnRecord, error) {
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return qaruntime.TurnRecord{}, err
-	}
+func takeLease(ctx context.Context, op OperationContext, turnID, lease, state string) (_ qaruntime.TurnRecord, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	record, err := qaruntime.ReadTurn(tx, op, turnID, false)
 	if err != nil {
@@ -286,11 +282,9 @@ func takeLease(ctx context.Context, op OperationContext, turnID, lease, state st
 	return record, tx.Commit()
 }
 
-func renewLease(ctx context.Context, op OperationContext, turnID, lease string) error {
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return err
-	}
+func renewLease(ctx context.Context, op OperationContext, turnID, lease string) (caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	until := time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)
 	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE turns SET lease_until=? WHERE turn_id=? AND lease_id=?`, until, turnID, lease); err != nil {
@@ -341,11 +335,9 @@ func recordInvocation(ctx context.Context, op OperationContext, turnID string, i
 	return tx.Commit()
 }
 
-func takeState(ctx context.Context, op OperationContext, turnID, lease, state string) (qaruntime.TurnRecord, error) {
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return qaruntime.TurnRecord{}, err
-	}
+func takeState(ctx context.Context, op OperationContext, turnID, lease, state string) (_ qaruntime.TurnRecord, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	record, err := qaruntime.ReadTurn(tx, op, turnID, false)
 	if err != nil {
@@ -367,11 +359,9 @@ func answerPrompt(ctx context.Context, op OperationContext, question string, res
 }
 
 // saveModelText 保留本轮问题快照；原生历史重放使用独立的agent_messages_json。
-func saveModelText(ctx context.Context, op OperationContext, turnID, text string) error {
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return err
-	}
+func saveModelText(ctx context.Context, op OperationContext, turnID, text string) (caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE messages SET model_text=? WHERE message_id=?`, text, "question."+turnID); err != nil {
 		return qaruntime.StorageError(err)
@@ -500,18 +490,15 @@ func CompleteTurn(ctx context.Context, op OperationContext, input CompleteTurnIn
 	try.Check(qaruntime.CheckTurnLease(record, input.LeaseID))
 	citations, err := qaruntime.ValidateCitations(ctx, op, input.Citations, record.Language)
 	try.Check(err)
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	try.Check(err)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
-	current, err := qaruntime.ReadTurn(tx, op, input.TurnID, false)
-	try.Check(err)
+	current := try.Value(qaruntime.ReadTurn(tx, op, input.TurnID, false))
 	if current.State == "completed" {
 		tx.Close()
 		return replayCompletedTurn(ctx, op, current, input)
 	}
 	try.Check(qaruntime.CheckTurnLease(current, input.LeaseID))
-	conversation, err := qaruntime.ReadConversation(tx, op, current.Turn.ConversationId, false)
-	try.Check(err)
+	conversation := try.Value(qaruntime.ReadConversation(tx, op, current.Turn.ConversationId, false))
 	try.RejectIf(conversation.VisitorSubject != current.SubjectID, platform.CodeIntegrityError, false, "答案会话拥有者不一致")
 	var ordinal int
 	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT COALESCE(MAX(ordinal)+1,0) FROM messages WHERE conversation_id=?`, conversation.ConversationId).Scan(&ordinal), qaruntime.StorageError)
@@ -563,10 +550,9 @@ func replayCompletedTurn(ctx context.Context, op OperationContext, record qarunt
 	hashInput.LeaseID = ""
 	canonical, _ := platform.CanonicalJSON(hashInput)
 	try.RejectIf(record.CompletionHash != platform.HashBytes(canonical), platform.CodeConflict, false, "已完成轮次不能覆盖为其他答案")
-	tx, err := qaruntime.BeginRead(ctx, op)
-	try.Check(err)
+	tx := try.Value(qaruntime.BeginRead(ctx, op))
 	var message gen.Message
-	err = tx.Tx.QueryRowContext(tx.Context, `SELECT message_id,ordinal,role,text,turn_id,revision FROM messages WHERE message_id=?`, "answer."+input.TurnID).Scan(&message.MessageId, &message.Ordinal, &message.Role, &message.Text, &message.TurnId, &message.Revision)
+	err := tx.Tx.QueryRowContext(tx.Context, `SELECT message_id,ordinal,role,text,turn_id,revision FROM messages WHERE message_id=?`, "answer."+input.TurnID).Scan(&message.MessageId, &message.Ordinal, &message.Role, &message.Text, &message.TurnId, &message.Revision)
 	tx.Close()
 	try.RejectIf(err == sql.ErrNoRows, platform.CodeIntegrityError, false, "完成终态缺少原答案消息")
 	try.Map(err, qaruntime.StorageError)
