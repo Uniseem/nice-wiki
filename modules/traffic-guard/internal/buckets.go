@@ -10,11 +10,9 @@ import (
 )
 
 type ConsumeBucketsInput struct {
-	SubjectKey string
-	Action     string
-	Cost       int64
-	NowMs      int64
-	DataEpoch  string
+	SubjectKey, Action string
+	Cost, NowMs        int64
+	DataEpoch          string
 }
 type ConsumeBucketsResult struct {
 	Allowed      bool  `json:"allowed"`
@@ -87,8 +85,7 @@ func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsI
 		}
 		if current.tokens < required {
 			result.Allowed = false
-			retry := ((required-current.tokens)*60 + current.rate - 1) / current.rate
-			if retry > result.RetryAfterMs {
+			if retry := ((required-current.tokens)*60 + current.rate - 1) / current.rate; retry > result.RetryAfterMs {
 				result.RetryAfterMs = retry
 			}
 		}
@@ -111,10 +108,8 @@ func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsI
 }
 
 type RefillBucketInput struct {
-	TokensMilli   int64
-	Capacity      int64
-	ElapsedMs     int64
-	RatePerMinute int64
+	TokensMilli, Capacity    int64
+	ElapsedMs, RatePerMinute int64
 }
 type RefillBucketResult struct{ TokensMilli int64 }
 
@@ -132,8 +127,7 @@ func RefillBucket(ctx context.Context, op OperationContext, in RefillBucketInput
 	if tokens > capacity {
 		tokens = capacity
 	}
-	refill := elapsed * in.RatePerMinute / 60
-	if refill > capacity-tokens {
+	if refill := elapsed * in.RatePerMinute / 60; refill > capacity-tokens {
 		tokens = capacity
 	} else {
 		tokens += refill

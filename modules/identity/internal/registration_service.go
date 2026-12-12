@@ -137,8 +137,7 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 	try.Replace(err, identityDBError)
 	defer tx.Rollback()
 	var receipt sensitiveOperationReceipt
-	found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &receipt))
-	if found {
+	if found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &receipt)); found {
 		tx.Rollback()
 		try.Check(markBootstrapCommitted(ctx, store, claim))
 		try.Check(syncAccountIndex(ctx, op, store))
@@ -194,17 +193,15 @@ func mapRegistrationDependencyError(err error) error {
 }
 
 type bootstrapClaim struct {
-	OperationID   string
-	CallerService string
-	ActorID       string
-	ActorSiteID   string
-	RequestDigest string
-	DigestKeyID   string
-	DataEpoch     string
-	AccountID     string
-	SiteID        string
-	ClaimedAt     string
-	State         string
+	OperationID       string
+	CallerService     string
+	ActorID           string
+	ActorSiteID       string
+	RequestDigest     string
+	DigestKeyID       string
+	DataEpoch         string
+	AccountID, SiteID string
+	ClaimedAt, State  string
 }
 
 func readBootstrapClaim(ctx context.Context, control *sql.DB) (bootstrapClaim, bool, error) {

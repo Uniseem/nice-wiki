@@ -53,8 +53,7 @@ func (state *blockTreeValidation) visit(node map[string]any, depth int) (caught 
 			try.RejectIf(len(state.ids) > 10000, platform.CodeValidation, false, "正文节点总数超过10000")
 		}
 	}
-	kind := node["type"].(string)
-	switch kind {
+	switch kind := node["type"].(string); kind {
 	case "paragraph", "heading":
 		if _, hasAlignment := attrs["align"]; hasAlignment && state.version < 2 {
 			return platform.NewError(platform.CodeValidation, false, "段落对齐需要正文格式 2")
@@ -85,8 +84,7 @@ func (state *blockTreeValidation) visit(node map[string]any, depth int) (caught 
 func validateInlineNodes(nodes []any, version int) (caught error) {
 	defer try.Return(&caught)
 	for _, value := range nodes {
-		node := value.(map[string]any)
-		switch node["type"] {
+		switch node := value.(map[string]any); node["type"] {
 		case "text":
 			try.RejectIf(strings.ContainsRune(node["text"].(string), 0), platform.CodeValidation, false, "行内文本不能包含NUL")
 			seen := map[string]bool{}
@@ -97,8 +95,7 @@ func validateInlineNodes(nodes []any, version int) (caught error) {
 				try.RejectIf(seen[kind], platform.CodeValidation, false, "同种行内格式不能重复")
 				seen[kind] = true
 				if kind == "link" {
-					target := mark["attrs"].(map[string]any)["target"].(map[string]any)
-					if target["kind"] == "external" {
+					if target := mark["attrs"].(map[string]any)["target"].(map[string]any); target["kind"] == "external" {
 						try.Check(validateContentLink(target["href"].(string)))
 					}
 				}
@@ -374,8 +371,7 @@ func EnsureTreeAcyclic(input EnsureTreeAcyclicInput) (_ EnsureTreeAcyclicResult,
 		document := input.Documents[current]
 		try.RejectIf(input.ParentID != nil && document.DocumentId == *input.ParentID, platform.CodeValidation, false, "文档不能移入自身后代")
 		result.Descendants = append(result.Descendants, document.DocumentId)
-		height := depths[current] - depths[movingIndex] + 1
-		if height > subtreeHeight {
+		if height := depths[current] - depths[movingIndex] + 1; height > subtreeHeight {
 			subtreeHeight = height
 		}
 		pending = append(pending, children[document.DocumentId]...)

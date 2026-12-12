@@ -64,8 +64,7 @@ func appendTrustedAudit(ctx context.Context, op OperationContext, fact trustedAu
 	defer tx.Rollback()
 	newInbox := false
 	if envelope != nil {
-		claimed := try.Value(inbox.ClaimInbox(tx, *envelope))
-		if !claimed {
+		if claimed := try.Value(inbox.ClaimInbox(tx, *envelope)); !claimed {
 			err = tx.Commit()
 			try.Map(err, storageError)
 			return AppendAuditResult{}, false, nil

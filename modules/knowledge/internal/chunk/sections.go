@@ -347,8 +347,7 @@ func SplitChunks(ctx context.Context, op OperationContext, input SplitChunksInpu
 			result.Chunks = append(result.Chunks, gen.Chunk{ChunkId: "chunk." + platform.HashBytes(encoded), Document: input.Document, Block: source.Block, Ordinal: cursor.Ordinal + len(result.Chunks), ChunkHash: platform.HashBytes([]byte(text)), Text: text, TokenCount: last - first, ByteStart: source.SourceOffsets[startByte], ByteEnd: endOffset, SourceOffsets: append([]int{}, source.SourceOffsets[startByte:endByte]...), SourcePath: sourcePath, Asset: source.Asset})
 			nextToken := max(first+1, last-input.OverlapTokens)
 			for nextToken < last {
-				at := source.TokenEnds[nextToken-1]
-				if at == len(source.Normalized) || utf8.RuneStart(source.Normalized[at]) {
+				if at := source.TokenEnds[nextToken-1]; at == len(source.Normalized) || utf8.RuneStart(source.Normalized[at]) {
 					break
 				}
 				nextToken++

@@ -227,8 +227,7 @@ func (manager *EditLockManager) planEditLock(op OperationContext, command editLo
 		candidate.lease.ExpiresAt = now.Add(2 * time.Minute)
 		changed, cause := try.Pair(refreshEditLease(candidate, now))
 		if candidate.lease.IdleWarningAt != nil {
-			deadline := candidate.lease.IdleWarningAt.Add(2 * time.Minute)
-			if deadline.Before(candidate.lease.ExpiresAt) {
+			if deadline := candidate.lease.IdleWarningAt.Add(2 * time.Minute); deadline.Before(candidate.lease.ExpiresAt) {
 				candidate.lease.ExpiresAt = deadline
 			}
 		}
@@ -266,8 +265,7 @@ func (manager *EditLockManager) resolvePendingEditLock(ctx context.Context, cell
 		return nil
 	}
 	pending := cell.pending
-	result, found := try.Pair(manager.store.readEditLockReceipt(ctx, manager.store.db, pending.key))
-	if found {
+	if result, found := try.Pair(manager.store.readEditLockReceipt(ctx, manager.store.db, pending.key)); found {
 		raw, err := json.Marshal(result)
 		try.RejectIf(err != nil || platform.HashBytes(raw) != pending.resultHash, platform.CodeIntegrityError, false, "编辑提交回执与待确认候选不一致")
 		cell.fence, cell.exhausted, cell.lease = pending.candidate.fence, pending.candidate.exhausted, pending.candidate.lease

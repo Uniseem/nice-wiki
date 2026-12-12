@@ -10,9 +10,8 @@ import (
 )
 
 type ToolResult struct {
-	Content string
-	Title   string
-	IsError bool
+	Content, Title string
+	IsError        bool
 }
 
 type Config struct {
@@ -32,10 +31,9 @@ type Config struct {
 }
 
 type Result struct {
-	Output    platform.ModelOutput
-	Messages  []platform.GatewayMessage
-	Rounds    int
-	ToolCalls int
+	Output            platform.ModelOutput
+	Messages          []platform.GatewayMessage
+	Rounds, ToolCalls int
 }
 
 // Run 保持工具调用与结果成对，工具只在完整响应后执行；重读复用本轮材料，重复空转后收尾。

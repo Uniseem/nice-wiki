@@ -20,15 +20,13 @@ type SecretHeader struct {
 	Value string `json:"value"`
 }
 type SealedHeader struct {
-	RefID             string
-	Name              string
+	RefID, Name       string
 	Nonce, Ciphertext []byte
 }
 
 // SecretHeaderName只允许应用请求头，不允许覆盖路由、cookie或主认证。
 func SecretHeaderName(name string) bool {
-	lower := strings.ToLower(name)
-	switch lower {
+	switch lower := strings.ToLower(name); lower {
 	case "host", "content-length", "transfer-encoding", "cookie", "set-cookie", "authorization", "proxy-authorization", "connection", "upgrade", "te", "trailer", "content-type", "accept", "x-api-key", "x-goog-api-key", "anthropic-version", "forwarded", "x-forwarded-host", "x-forwarded-for", "x-forwarded-proto", "x-real-ip", "range", "expect", "accept-encoding", "content-encoding", "idempotency-key", "x-request-id":
 		return false
 	}

@@ -192,10 +192,9 @@ func ReadUsageStatisticsPage(ctx context.Context, op OperationContext, input Rea
 }
 
 type statisticsLineage struct {
-	Record        gatewayruntime.InvocationRecord
-	Attempt       gatewayruntime.AttemptRecord
-	ModelHash     string
-	ExecutionHash string
+	Record                   gatewayruntime.InvocationRecord
+	Attempt                  gatewayruntime.AttemptRecord
+	ModelHash, ExecutionHash string
 }
 
 // readStatisticsLineage只核原调用/原attempt冻结材料，绝不查当前models/providers补历史。

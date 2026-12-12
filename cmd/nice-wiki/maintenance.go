@@ -88,15 +88,14 @@ func openMaintenance(root string) (*sql.DB, *maintenance.Store, error) {
 }
 
 type wikiClient struct {
-	config      hermesSettings
-	url, origin string
-	host        string
-	proxyPeer   string
-	client      *http.Client
-	mu          sync.Mutex
-	cookies     map[string]*http.Cookie
-	csrf        string
-	signedAt    time.Time
+	config            hermesSettings
+	url, origin, host string
+	proxyPeer         string
+	client            *http.Client
+	mu                sync.Mutex
+	cookies           map[string]*http.Cookie
+	csrf              string
+	signedAt          time.Time
 }
 
 func newWikiClient(s settings, config hermesSettings) *wikiClient {
@@ -230,20 +229,19 @@ type wikiRoute struct {
 }
 
 type hermesBridge struct {
-	config      hermesSettings
-	store       *maintenance.Store
-	wiki        *wikiClient
-	token       string
-	client      *http.Client
-	routes      []wikiRoute
-	allowed     []*regexp.Regexp
-	scopeMu     sync.RWMutex
-	scope       maintenance.Scope
-	mode        string
-	visitorCall bool
-	runID       string
-	source      string
-	console     *maintenance.Console
+	config        hermesSettings
+	store         *maintenance.Store
+	wiki          *wikiClient
+	token         string
+	client        *http.Client
+	routes        []wikiRoute
+	allowed       []*regexp.Regexp
+	scopeMu       sync.RWMutex
+	scope         maintenance.Scope
+	mode          string
+	visitorCall   bool
+	runID, source string
+	console       *maintenance.Console
 }
 
 func newHermesBridge(settings settings, config hermesSettings, store *maintenance.Store, console *maintenance.Console) *hermesBridge {

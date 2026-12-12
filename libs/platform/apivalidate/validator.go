@@ -197,8 +197,7 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 			}
 		}
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		request := r.WithContext(ctx)
-		if validateRequest(recorder, request, routed.URL, route, params) {
+		if request := r.WithContext(ctx); validateRequest(recorder, request, routed.URL, route, params) {
 			serveScoped(recorder, request, config, handler, op.RequestID)
 		}
 		audit.Record(config.Self, op, r.Method, id, params, recorder.status)
@@ -462,8 +461,7 @@ func NewRequestValidator(spec *openapi3.T) (_ func(http.Handler) http.Handler, c
 	router := try.Value(requestRouter(spec))
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			route, params, err := router.FindRoute(r)
-			if err != nil || validateRequest(w, r, r.URL, route, params) {
+			if route, params, err := router.FindRoute(r); err != nil || validateRequest(w, r, r.URL, route, params) {
 				next.ServeHTTP(w, r)
 			}
 		})

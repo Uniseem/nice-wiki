@@ -27,12 +27,11 @@ const (
 
 // Store 是本域active区业务库与control区决定日志的句柄。
 type Store struct {
-	db        *sql.DB
-	control   *sql.DB
-	dataRoot  string
-	accountMu sync.Mutex
-	journal   *os.File
-	jmu       sync.Mutex
+	db, control *sql.DB
+	dataRoot    string
+	accountMu   sync.Mutex
+	journal     *os.File
+	jmu         sync.Mutex
 	// JournalRecovered 本次启动恢复后是否已无未完成决定。
 	JournalRecovered bool
 	// AppliedMigrations 本次启动后已应用的迁移数。

@@ -95,26 +95,22 @@ func configChangedSections(previous, next gen.SiteConfig) (_ []string, caught er
 	if previous.Name != next.Name || previous.ThemeColor != next.ThemeColor || !sameAssetRef(previous.Logo, next.Logo) || !sameAssetRef(previous.Favicon, next.Favicon) || !sameAssetRef(previous.DefaultShareImage, next.DefaultShareImage) {
 		sections = append(sections, "branding")
 	}
-	homeSame := try.Value(sameCanonical(previous.Home, next.Home))
-	if !homeSame {
+	if homeSame := try.Value(sameCanonical(previous.Home, next.Home)); !homeSame {
 		sections = append(sections, "home")
 	}
 	if previous.TitleTemplate != next.TitleTemplate || previous.Description != next.Description || previous.IndexingEnabled != next.IndexingEnabled {
 		sections = append(sections, "seo")
 	}
-	securitySame := try.Value(sameCanonical(previous.SecurityPolicy, next.SecurityPolicy))
-	if !securitySame {
+	if securitySame := try.Value(sameCanonical(previous.SecurityPolicy, next.SecurityPolicy)); !securitySame {
 		sections = append(sections, "security")
 	}
-	limitsSame := try.Value(sameCanonical(previous.ResourceLimits, next.ResourceLimits))
-	if !limitsSame {
+	if limitsSame := try.Value(sameCanonical(previous.ResourceLimits, next.ResourceLimits)); !limitsSame {
 		sections = append(sections, "limits")
 	}
 	if previous.BaseLanguage != next.BaseLanguage {
 		sections = append(sections, "language")
 	}
-	footerSame := try.Value(sameCanonical(previous.Footer, next.Footer))
-	if !footerSame {
+	if footerSame := try.Value(sameCanonical(previous.Footer, next.Footer)); !footerSame {
 		sections = append(sections, "footer")
 	}
 	if !sameBannerProjection(previous.Banner, next.Banner) {

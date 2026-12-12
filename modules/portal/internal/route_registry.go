@@ -91,8 +91,7 @@ func ResolveRoute(input ResolveRouteInput) (_ ResolveRouteResult, caught error) 
 		if definition.Method != method {
 			continue
 		}
-		parameters, matched := matchTemplate(definition.PathTemplate, decoded)
-		if matched {
+		if parameters, matched := matchTemplate(definition.PathTemplate, decoded); matched {
 			return ResolveRouteResult{Route: ResolvedRoute{
 				Definition:   definition,
 				RelativePath: input.EscapedPath,
@@ -244,8 +243,7 @@ func matchTemplate(template, decodedPath string) ([]RouteParameter, bool) {
 			names = append(names, name)
 		}
 		pattern += "$"
-		matched, err := regexp.MatchString(pattern, pathSegments[i])
-		if err != nil || !matched {
+		if matched, err := regexp.MatchString(pattern, pathSegments[i]); err != nil || !matched {
 			return nil, false
 		}
 		if len(names) > 0 {
@@ -275,17 +273,14 @@ type (
 )
 
 type PermissionRequirement struct {
-	Permission string
-	ResourceID *string
-	SiteID     string
-	Action     string
+	Permission     string
+	ResourceID     *string
+	SiteID, Action string
 }
 
 type RouteDefinition struct {
-	RouteID             string
-	Method              string
-	PathTemplate        string
-	Owner               string
+	RouteID, Method     string
+	PathTemplate, Owner string
 	UpstreamOperationID string
 	Permission          PermissionRequirement
 	TimeoutMS           int
@@ -303,9 +298,8 @@ type RouteRegistry struct {
 type CompileRouteRegistryInput struct{ Definitions []RouteDefinition }
 type CompileRouteRegistryResult struct{ Registry RouteRegistry }
 type ResolveRouteInput struct {
-	Registry    RouteRegistry
-	Method      string
-	EscapedPath string
+	Registry            RouteRegistry
+	Method, EscapedPath string
 }
 type RouteParameter struct{ Name, Value string }
 type ResolvedRoute struct {
@@ -321,20 +315,18 @@ type HeaderEntry struct {
 }
 type HeaderMap struct{ Entries []HeaderEntry }
 type IncomingRequest struct {
-	Method      string
-	EscapedPath string
-	Headers     HeaderMap
-	BodyHandle  string
+	Method, EscapedPath string
+	Headers             HeaderMap
+	BodyHandle          string
 }
 type RequestLimits struct{ BodyBytes, HeaderBytes, QueryBytes int64 }
 type ValidatedEnvelope struct {
-	RequestID        Identifier
-	OperationID      Identifier
-	ExpectedRevision *Revision
-	Headers          HeaderMap
-	BodyHandle       string
-	BodyDigest       Hash
-	BodyBytes        int64
+	RequestID, OperationID Identifier
+	ExpectedRevision       *Revision
+	Headers                HeaderMap
+	BodyHandle             string
+	BodyDigest             Hash
+	BodyBytes              int64
 }
 type ValidateEnvelopeInput struct {
 	Request IncomingRequest
@@ -348,8 +340,7 @@ type NormalizeForwardHeadersInput struct {
 type NormalizeForwardHeadersResult struct{ Headers HeaderMap }
 type SessionCookies struct{ SessionToken, CSRFCookie string }
 type AssertSameOriginInput struct {
-	Origin            string
-	Host              string
+	Origin, Host      string
 	ConfiguredOrigins []string
 }
 type AssertSameOriginResult struct{ Accepted bool }
@@ -364,11 +355,10 @@ type ResolveAuthContextInput struct {
 }
 type ResolveAuthContextResult struct{ Auth AuthContext }
 type InternalProof struct {
-	Token         string
-	Audience      string
-	ExpiresAt     Timestamp
-	RequestDigest Hash
-	Nonce         Identifier
+	Token, Audience string
+	ExpiresAt       Timestamp
+	RequestDigest   Hash
+	Nonce           Identifier
 }
 type BuildInternalProofInput struct {
 	Auth          AuthContext
@@ -403,9 +393,8 @@ type StreamResponseInput struct {
 }
 type StreamResponseResult struct{ Accepted bool }
 type ProxyRequestInput struct {
-	Method        string
-	RawPath       string
-	ContentLength int64
+	Method, RawPath string
+	ContentLength   int64
 }
 type ProxyRequestResult struct {
 	Status int

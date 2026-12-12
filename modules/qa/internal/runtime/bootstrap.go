@@ -234,29 +234,24 @@ func ReadConversation(t *Transaction, op OperationContext, id string, owner bool
 
 // TurnRecord 包含仅本域执行需要的原问题、许可与费用引用，管理投影按需筛选。
 type TurnRecord struct {
-	Turn              gen.Turn
-	SubjectID         string
-	Language          string
-	Question          string
-	CanonicalQuestion string
-	MemoryHash        string
-	Answer            string
-	Citations         []gen.Citation
-	Permit            platform.AdmissionPermit
-	Operation         platform.OperationContext
-	State             string
-	LeaseID           string
-	LeaseUntil        string
-	CancelRequested   bool
-	Redacted          bool
-	CreatedAt         string
-	CreatedNS         int64
-	TerminalNS        int64
-	AnswerKind        string
-	CompletionHash    string
-	JobID             string
-	InvocationIDs     []string
-	Plan              *QuestionPlan
+	Turn                  gen.Turn
+	SubjectID, Language   string
+	Question              string
+	CanonicalQuestion     string
+	MemoryHash, Answer    string
+	Citations             []gen.Citation
+	Permit                platform.AdmissionPermit
+	Operation             platform.OperationContext
+	State, LeaseID        string
+	LeaseUntil            string
+	CancelRequested       bool
+	Redacted              bool
+	CreatedAt             string
+	CreatedNS, TerminalNS int64
+	AnswerKind            string
+	CompletionHash, JobID string
+	InvocationIDs         []string
+	Plan                  *QuestionPlan
 }
 
 func ReadTurn(t *Transaction, op OperationContext, id string, owner bool) (_ TurnRecord, caught error) {

@@ -51,8 +51,7 @@ type ConsoleView struct {
 }
 
 type ConsoleMessage struct {
-	ID   string
-	Text string
+	ID, Text string
 }
 
 var activeConsole atomic.Pointer[Console]

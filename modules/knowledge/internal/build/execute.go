@@ -41,8 +41,7 @@ func runBuild(ctx context.Context, op OperationContext, input JobExecutionInput,
 	try.RejectIf(json.Unmarshal(execution.Input, &payload) != nil || payload.BuildID != execution.ObjectID || payload.Document.DataEpoch != op.DataEpoch, platform.CodeIntegrityError, false, "原构建完整任务输入损坏")
 	try.RejectIf(input.CheckLease == nil, platform.CodeDependencyUnavailable, false, "原构建缺权威租约检查")
 	var approval RebuildPolicy
-	approved := try.Value(ReadBuildPlan(ctx, op, payload.BuildID, "rebuild_approval", &approval))
-	if approved {
+	if approved := try.Value(ReadBuildPlan(ctx, op, payload.BuildID, "rebuild_approval", &approval)); approved {
 		ctx = try.Value(modelruntime.WithModelExpectations(ctx, map[string]modelruntime.ModelExpectation{"knowledge.embed": {RouteVersion: approval.Embedding.RouteVersion, Prices: approval.Embedding.Prices}, "knowledge.context": {RouteVersion: approval.Context.RouteVersion, Prices: approval.Context.Prices}}))
 	}
 	ctx = try.Value(modelruntime.WithModelLease(ctx, func(work context.Context) error {
@@ -88,8 +87,7 @@ func runBuild(ctx context.Context, op OperationContext, input JobExecutionInput,
 	if !found {
 		try.Check(SetBuildStage(ctx, op, payload.BuildID, leaseID, "chunking"))
 		var memory platform.MemoryContext
-		exists := try.Value(ReadBuildPlan(ctx, op, payload.BuildID, "context_memory", &memory))
-		if !exists {
+		if exists := try.Value(ReadBuildPlan(ctx, op, payload.BuildID, "context_memory", &memory)); !exists {
 			memory = try.Value(indexer.ResolveTaskMemory(ctx, op, "knowledge.context", payload.Config.Language))
 			try.Check(FreezeBuildPlan(ctx, op, payload.BuildID, leaseID, "context_memory", memory))
 		}

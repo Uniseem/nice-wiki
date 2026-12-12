@@ -12,27 +12,22 @@ import (
 )
 
 type AcquireConcurrencyInput struct {
-	SubjectKey string
-	Action     string
-	RequestID  string
-	DataEpoch  string
+	SubjectKey, Action   string
+	RequestID, DataEpoch string
 }
 type AcquireConcurrencyResult struct {
-	AdmissionID string
-	ExpiresAt   string
+	AdmissionID, ExpiresAt string
 }
 type RenewPermitInput struct {
-	AdmissionID   string
-	CallerService string
-	DataEpoch     string
+	AdmissionID, CallerService string
+	DataEpoch                  string
 }
 type RenewPermitResult struct {
 	Permit platform.AdmissionPermit `json:"permit"`
 }
 type ReleasePermitInput struct {
-	AdmissionID   string
-	CallerService string
-	DataEpoch     string
+	AdmissionID, CallerService string
+	DataEpoch                  string
 }
 type ReleasePermitResult struct {
 	Released bool `json:"released"`
@@ -126,8 +121,7 @@ func RenewPermit(ctx context.Context, op OperationContext, in RenewPermitInput) 
 		Expires int64 `json:"expires"`
 	}
 	receiptInput := struct{ AdmissionID string }{in.AdmissionID}
-	found := try.Value(readGuardReceipt(t, "permit.renew", receiptInput, &receipt))
-	if !found {
+	if found := try.Value(readGuardReceipt(t, "permit.renew", receiptInput, &receipt)); !found {
 		receipt.Expires = t.now.Add(30 * time.Second).UnixNano()
 		if receipt.Expires > row.hardDeadline {
 			receipt.Expires = row.hardDeadline
@@ -160,8 +154,7 @@ func ReleasePermit(ctx context.Context, op OperationContext, in ReleasePermitInp
 	row := try.Value(readPermitRecord(t, in.AdmissionID))
 	try.RejectIf(in.CallerService != op.CallerService || row.owner != op.CallerService || row.requestID != op.RootOperationID, platform.CodeForbidden, false, "仅原拥有者可释放许可")
 	var result ReleasePermitResult
-	found := try.Value(readGuardReceipt(t, "permit.release", in, &result))
-	if found {
+	if found := try.Value(readGuardReceipt(t, "permit.release", in, &result)); found {
 		return result, nil
 	}
 	result.Released = true
@@ -230,11 +223,9 @@ type SignPermitResult struct {
 	Permit platform.AdmissionPermit
 }
 type ValidatePermitInput struct {
-	Token          string
-	ExpectedAction string
-	CallerService  string
-	DataEpoch      string
-	RequestID      string
+	Token, ExpectedAction    string
+	CallerService, DataEpoch string
+	RequestID                string
 }
 type ValidatePermitResult struct {
 	AdmissionID string

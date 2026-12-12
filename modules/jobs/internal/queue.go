@@ -38,8 +38,7 @@ const (
 // 不从浏览器请求正文读取。
 type CreateJobInput struct {
 	Trigger, TargetLanguage string
-	Owner                   string
-	Type                    string
+	Owner, Type             string
 	InputRef                ObjectRef
 	DedupeKey               string
 	DataEpoch               platform.Identifier
@@ -264,9 +263,8 @@ func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJob
 }
 
 type storedJob struct {
-	JobID       platform.Identifier
-	OperationID platform.Identifier
-	InputHash   platform.Hash
+	JobID, OperationID platform.Identifier
+	InputHash          platform.Hash
 }
 
 func findByDedupe(ctx context.Context, tx *sql.Tx, owner, epoch, dedupeKey string) (storedJob, bool, error) {
@@ -429,8 +427,7 @@ func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (_ FailJ
 	leaseInput := StartJobInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, DataEpoch: in.DataEpoch}
 	request, _ := json.Marshal(in)
 	var result FailJobResult
-	found := try.Value(work.terminalReplay(ctx, op, job, leaseInput, "fail", request, &result))
-	if found {
+	if found := try.Value(work.terminalReplay(ctx, op, job, leaseInput, "fail", request, &result)); found {
 		return result, nil
 	}
 	lease := try.Value(work.readLease(ctx, op, leaseInput))
@@ -493,15 +490,11 @@ type CompleteJobInput struct {
 type CompleteJobResult = gen.CompleteJobResult
 
 type jobRecord struct {
-	id              string
-	owner           string
-	jobType         string
-	epoch           string
-	state           string
-	revision        int64
-	attempt         int64
-	fence           int64
-	cancelRequested bool
+	id, owner, jobType string
+	epoch, state       string
+	revision, attempt  int64
+	fence              int64
+	cancelRequested    bool
 }
 
 // CompleteJob 只提交owner已经持久的不可变引用，不运行或重新计算领域任务。
@@ -513,8 +506,7 @@ func CompleteJob(ctx context.Context, op OperationContext, in CompleteJobInput) 
 	leaseInput := StartJobInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, DataEpoch: in.DataEpoch}
 	request, _ := json.Marshal(in)
 	var result CompleteJobResult
-	found := try.Value(work.terminalReplay(ctx, op, job, leaseInput, "complete", request, &result))
-	if found {
+	if found := try.Value(work.terminalReplay(ctx, op, job, leaseInput, "complete", request, &result)); found {
 		return result, nil
 	}
 	lease := try.Value(work.readLease(ctx, op, leaseInput))

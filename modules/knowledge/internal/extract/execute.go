@@ -286,8 +286,7 @@ func DescribeResource(ctx context.Context, op OperationContext, id string, origi
 	runtime, err := indexer.RuntimeFromContext(ctx)
 	try.Check(err)
 	try.RejectIf(memory.TaskID != task || memory.Language != runtime.BaseLanguage || memory.ByteSize != int64(len(memory.Text)), platform.CodeIntegrityError, false, "资源任务记忆来源不一致")
-	var profileID string
-	var routeVersion string
+	var profileID, routeVersion string
 	var prices []platform.ExpectedPriceSnapshot
 	if plan, ok := ctx.Value(extractionPlanKey{}).(ExtractionPlan); ok {
 		try.RejectIf(plan.Profile == nil || plan.TaskID != task || plan.Memory != memory, platform.CodeIntegrityError, false, "资源描述不是原冻结任务计划")

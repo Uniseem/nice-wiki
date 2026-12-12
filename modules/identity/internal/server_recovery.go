@@ -449,9 +449,8 @@ type ApplySuperadminResetResult struct {
 }
 
 type superadminResetAccount struct {
-	AccountID platform.Identifier
-	SiteID    platform.Identifier
-	Status    AccountStatus
+	AccountID, SiteID platform.Identifier
+	Status            AccountStatus
 }
 
 type superadminResetDigestInput struct {
@@ -681,8 +680,7 @@ func commitSuperadminReset(ctx context.Context, store *Store, op OperationContex
 	defer tx.Rollback()
 	current := try.Value(readUniqueSuperadmin(ctx, tx))
 	try.RejectIf(current.AccountID != account.AccountID || current.SiteID != account.SiteID, platform.CodeIntegrityError, false, "唯一超管权威已变化")
-	found := try.Value(readSuperadminResetReceipt(ctx, tx, op))
-	if found {
+	if found := try.Value(readSuperadminResetReceipt(ctx, tx, op)); found {
 		return true, nil
 	}
 	var revision platform.Revision

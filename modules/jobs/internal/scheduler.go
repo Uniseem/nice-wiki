@@ -254,14 +254,11 @@ type TickSchedulesResult struct {
 }
 
 type dueSchedule struct {
-	id       string
-	owner    string
-	jobType  string
-	inputRef string
-	cron     string
-	timezone string
-	revision int64
-	nextAt   time.Time
+	id, owner         string
+	jobType, inputRef string
+	cron, timezone    string
+	revision          int64
+	nextAt            time.Time
 }
 
 // TickSchedules 在维护或安全点期间不生成新tick。到期项只合并最后一次，

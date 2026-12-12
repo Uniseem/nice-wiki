@@ -63,23 +63,20 @@ type languagePlanSnapshot struct {
 }
 
 type storedLanguagePlan struct {
-	PlanID             string
-	Language           string
-	SiteID             string
-	DataEpoch          string
-	ActorID            string
-	OperationID        string
-	Snapshot           languagePlanSnapshot
-	SnapshotHash       platform.Hash
-	Result             EstimateLanguagePlanResult
-	QuoteHash          platform.Hash
-	ExpiresAt          platform.Timestamp
-	State              string
-	ApprovalStartedAt  string
-	ApprovalOperation  OperationContext
-	ApprovalJSON       []byte
-	ApprovedResult     *ApproveLanguagePlanResult
-	ApprovedResultJSON []byte
+	PlanID, Language     string
+	SiteID, DataEpoch    string
+	ActorID, OperationID string
+	Snapshot             languagePlanSnapshot
+	SnapshotHash         platform.Hash
+	Result               EstimateLanguagePlanResult
+	QuoteHash            platform.Hash
+	ExpiresAt            platform.Timestamp
+	State                string
+	ApprovalStartedAt    string
+	ApprovalOperation    OperationContext
+	ApprovalJSON         []byte
+	ApprovedResult       *ApproveLanguagePlanResult
+	ApprovedResultJSON   []byte
 }
 
 type languagePlanJobPayload struct {
@@ -98,15 +95,13 @@ type languagePlanJobPayload struct {
 }
 
 type storedLanguagePlanJob struct {
-	Kind        string
-	DocumentID  string
-	InputRef    platform.ObjectRef
-	InputJSON   []byte
-	InputHash   platform.Hash
-	DedupeKey   string
-	State       string
-	JobID       string
-	OperationID string
+	Kind, DocumentID string
+	InputRef         platform.ObjectRef
+	InputJSON        []byte
+	InputHash        platform.Hash
+	DedupeKey, State string
+	JobID            string
+	OperationID      string
 }
 
 type interfacePlanData struct {
@@ -431,8 +426,7 @@ func planRouteFromRuntime(route localizationruntime.PlanTaskRoute) languagePlanR
 }
 
 func checkedInt(value int64) int {
-	maxInt := int64(^uint(0) >> 1)
-	if value < 0 || value > maxInt {
+	if maxInt := int64(^uint(0) >> 1); value < 0 || value > maxInt {
 		return int(maxInt)
 	}
 	return int(value)

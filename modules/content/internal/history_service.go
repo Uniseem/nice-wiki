@@ -140,8 +140,7 @@ func readHistoricalBody(ctx context.Context, op OperationContext, runtime TreeRu
 }
 
 type historyBlock struct {
-	Hash     string
-	Position string
+	Hash, Position string
 }
 
 func historyBlockMap(body DocumentBody) (map[string]historyBlock, error) {
@@ -421,8 +420,7 @@ func checkpointBodies(ctx context.Context, op OperationContext, runtime DraftRun
 					ID string `json:"blockId"`
 				} `json:"attrs"`
 			}
-			raw, err := node.MarshalJSON()
-			if err != nil || json.Unmarshal(raw, &info) != nil || info.Attrs.ID == "" {
+			if raw, err := node.MarshalJSON(); err != nil || json.Unmarshal(raw, &info) != nil || info.Attrs.ID == "" {
 				return revisions, platform.NewError(platform.CodeIntegrityError, false, "草稿区块缺少稳定标识")
 			}
 			revisions[index].blocks = append(revisions[index].blocks, checkpointBlock{info.Attrs.ID, node})
@@ -462,8 +460,7 @@ func checkpointChanges(before, after []checkpointBlock) (_ []string, caught erro
 		}
 		rank++
 		want := try.Value(HashBlock(HashBlockInput{Block: old}))
-		got := try.Value(HashBlock(HashBlockInput{Block: block.node}))
-		if want.BlockHash != got.BlockHash {
+		if got := try.Value(HashBlock(HashBlockInput{Block: block.node})); want.BlockHash != got.BlockHash {
 			changed[block.id] = true
 		}
 	}

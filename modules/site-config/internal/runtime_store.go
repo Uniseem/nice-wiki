@@ -71,18 +71,17 @@ var activeBusinessStore struct {
 // ActiveStore 是 site-config active 区私有数据库与不可变正文目录的句柄。
 // 数据库保存索引、水位及独立持久初始化决定，正文文件仍是权威数据。
 type ActiveStore struct {
-	db               *sql.DB
-	activeRoot       string
-	configMu         sync.Mutex
-	settingsMu       sync.Mutex
-	initializationMu sync.Mutex
-	publicBaseURL    string
-	allowLocalHTTP   bool
-	homeRecovered    bool
-	homeRuntime      HomeRuntime
-	configRecovered  bool
-	cursorKey        platform.SigningKey
-	cursorReady      bool
+	db                   *sql.DB
+	activeRoot           string
+	configMu, settingsMu sync.Mutex
+	initializationMu     sync.Mutex
+	publicBaseURL        string
+	allowLocalHTTP       bool
+	homeRecovered        bool
+	homeRuntime          HomeRuntime
+	configRecovered      bool
+	cursorKey            platform.SigningKey
+	cursorReady          bool
 
 	stateMu          sync.RWMutex
 	journalRecovered bool
@@ -92,9 +91,8 @@ type ActiveStore struct {
 }
 
 type activeMigration struct {
-	Version int64
-	Name    string
-	SQL     string
+	Version   int64
+	Name, SQL string
 }
 
 var activeMigrationNamePattern = regexp.MustCompile(`^([0-9]{4})_[a-z0-9_]+\.sql$`)

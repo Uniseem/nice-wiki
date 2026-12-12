@@ -426,8 +426,7 @@ func ValidatePrivatePath(path, kind string, allowMissing bool) (caught error) {
 		}
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "私有权威路径不可读取")
 		try.RejectIf(info.Mode()&os.ModeSymlink != 0, platform.CodeIntegrityError, false, "私有权威路径包含符号链接")
-		leaf := index == len(parts)-1
-		if !leaf || kind == "directory" {
+		if leaf := index == len(parts)-1; !leaf || kind == "directory" {
 			try.RejectIf(!info.IsDir(), platform.CodeIntegrityError, false, "私有目录链包含非目录")
 		} else {
 			try.RejectIf(!info.Mode().IsRegular(), platform.CodeIntegrityError, false, "私有权威不是正规文件")
@@ -438,9 +437,8 @@ func ValidatePrivatePath(path, kind string, allowMissing bool) (caught error) {
 }
 
 type flagSet struct {
-	configPath string
-	dataDir    string
-	listen     string
+	configPath, dataDir string
+	listen              string
 }
 
 // parseFlags 只接受--config/--data-dir/--listen，未知参数拒绝。
@@ -509,8 +507,7 @@ func applyEnv(env []string, config *platform.ServiceConfig) error {
 		if !found || !strings.HasPrefix(name, envPrefix) {
 			continue
 		}
-		key := strings.TrimPrefix(name, envPrefix)
-		switch key {
+		switch key := strings.TrimPrefix(name, envPrefix); key {
 		case "MODULE":
 			config.Module = value
 		case "LISTEN":

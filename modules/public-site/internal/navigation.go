@@ -23,9 +23,8 @@ type NavigationNode struct {
 	SEODescription  string    `json:"seoDescription"`
 }
 type BuildNavigationInput struct {
-	Locale    string
-	DataEpoch string
-	MaxNodes  int64
+	Locale, DataEpoch string
+	MaxNodes          int64
 }
 type BuildNavigationResult struct {
 	Tree     []NavigationNode `json:"tree"`
@@ -114,8 +113,7 @@ func BuildNavigation(ctx context.Context, op platform.OperationContext, in Build
 	}
 	err = confirmWatermarks(ctx, directory, site, languages)
 	try.Check(err)
-	again := try.Value(readTree(ctx, directory.Content))
-	if again.revision != tree.TreeRevision {
+	if again := try.Value(readTree(ctx, directory.Content)); again.revision != tree.TreeRevision {
 		return BuildNavigationResult{}, stale()
 	}
 	return BuildNavigationResult{ordered, tree.TreeRevision}, nil
@@ -207,17 +205,14 @@ func BuildBreadcrumbs(ctx context.Context, op platform.OperationContext, in Buil
 
 // Heading 是 AST 标题节点。目录锚点取 BlockID，标签取 Text。
 type Heading struct {
-	Level   int
-	Text    string
-	Anchor  string
-	BlockID string
+	Level                 int
+	Text, Anchor, BlockID string
 }
 
 // TOCItem 是正文目录项。
 type TOCItem struct {
-	Level  int
-	Label  string
-	Anchor string
+	Level         int
+	Label, Anchor string
 }
 
 // BuildTOCInput 是生成稳定锚点目录的输入。
@@ -269,8 +264,7 @@ func BuildTOC(ctx context.Context, op platform.OperationContext, in BuildTOCInpu
 }
 
 type HandleNavigationInput struct {
-	Locale    string
-	DataEpoch string
+	Locale, DataEpoch string
 }
 type HandleNavigationResult struct {
 	Status int              `json:"status"`

@@ -163,8 +163,7 @@ func BindReportingTimeZone(ctx context.Context, rt *Runtime, name string, view p
 func ValidateBeacon(ctx context.Context, op OperationContext, in ValidateBeaconInput) (_ ValidateBeaconResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(in.EventType != "page-view" && in.EventType != "navigation-click" && in.EventType != "qa-ask" && in.EventType != "search", platform.CodeValidation, false, "访问类型未登记")
-	domain := in.ReferrerDomain
-	if domain != "" {
+	if domain := in.ReferrerDomain; domain != "" {
 		try.RejectIf(len(domain) > 253 || strings.ContainsAny(domain, "/:?#@\\\r\n\t ") || net.ParseIP(domain) != nil, platform.CodeValidation, false, "来源必须为域名")
 		for _, label := range strings.Split(domain, ".") {
 			try.RejectIf(len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-', platform.CodeValidation, false, "来源域名不合法")
@@ -183,8 +182,7 @@ func IngestBeacon(ctx context.Context, op OperationContext, in IngestBeaconInput
 	try.RejectIf(in.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "匿名访问正文代次不符")
 	try.Value(ValidateBeacon(ctx, op, ValidateBeaconInput{BeaconID: in.BeaconID, DocumentID: in.DocumentID, Locale: in.Locale, EventType: in.EventType, Status: in.Status, ElapsedMs: in.ElapsedMs, ReferrerDomain: in.ReferrerDomain}))
 	rt.mu.Lock()
-	minute := time.Now().Unix() / 60
-	if rt.rateMinute != minute {
+	if minute := time.Now().Unix() / 60; rt.rateMinute != minute {
 		rt.rateMinute = minute
 		rt.rateCount = 0
 	}
@@ -320,8 +318,7 @@ func trustedPeer(peer string) (netip.Addr, error) {
 
 // RedactAuditMetadataInput 是严格安全JSON元数据输入。
 type RedactAuditMetadataInput struct {
-	Action   string
-	Metadata string
+	Action, Metadata string
 }
 
 // RedactAuditMetadataResult 是允许输出的元数据。失败时 SafeMetadata 保持空串。

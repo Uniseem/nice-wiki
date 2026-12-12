@@ -106,8 +106,7 @@ func readDraftOperationFrom(ctx context.Context, query draftOperationQuery, op O
 		}
 		if action == "create" {
 			expected, _ := json.Marshal(record.Plan.Metadata)
-			actual, _ := json.Marshal(full.Metadata)
-			if string(expected) != string(actual) {
+			if actual, _ := json.Marshal(full.Metadata); string(expected) != string(actual) {
 				return record, false, platform.NewError(platform.CodeIntegrityError, false, "创建文档原始元数据回执矛盾")
 			}
 		}

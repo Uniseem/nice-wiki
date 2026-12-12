@@ -561,8 +561,7 @@ func (s *localBlobStore) loadCleanupApproval(ctx context.Context, q sqlExecer, p
 		if platform.HashBytes([]byte(receiptRaw.String)) != receiptHash.String || s.validateCleanupJobReceipt(json.RawMessage(receiptRaw.String)) != nil || json.Unmarshal([]byte(receiptRaw.String), record.Receipt) != nil || record.Receipt.Job.OperationId != a.OperationId {
 			return record, true, platform.NewError(platform.CodeIntegrityError, false, "人工清理任务原回执损坏")
 		}
-		encoded, err := platform.CanonicalJSON(record.Receipt)
-		if err != nil || string(encoded) != receiptRaw.String {
+		if encoded, err := platform.CanonicalJSON(record.Receipt); err != nil || string(encoded) != receiptRaw.String {
 			return record, true, platform.NewError(platform.CodeIntegrityError, false, "人工清理任务原回执非规范")
 		}
 	}
@@ -802,8 +801,7 @@ func (s *localBlobStore) completeCleanupApproval(ctx context.Context, op Operati
 		return *current.Result, nil
 	}
 	try.Detail(platform.Exec(work, tx, `UPDATE manual_cleanup_approvals SET job_receipt_json=?,job_receipt_hash=?,updated_at=? WHERE plan_id=? AND operation_id=? AND approval_hash=?`, string(raw), platform.HashBytes(raw), platform.Now(), input.PlanId, op.OperationID, record.Hash), mapMediaDBError, "保存人工清理任务原回执失败")
-	pendingErr := s.checkCleanupApprovalPending(work, tx, op, current)
-	if pendingErr != nil {
+	if pendingErr := s.checkCleanupApprovalPending(work, tx, op, current); pendingErr != nil {
 		// 迟到任务成功也不能恢复已取消计划；仅保留真实任务回执。
 		try.Detail(tx.Commit(), mapMediaDBError, "提交迟到任务原回执失败")
 		return ConfirmManualCleanupResult{}, pendingErr

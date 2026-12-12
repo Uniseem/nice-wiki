@@ -20,12 +20,11 @@ type AssistantSnapshot struct {
 	Request          platform.CreateInvocationInput `json:"request"`
 }
 type AssistantInputRecord struct {
-	SiteID        string
-	Operation     platform.OperationContext
-	Snapshot      AssistantSnapshot
-	Ref           platform.ObjectRef
-	JobID         string
-	DispatchState string
+	SiteID               string
+	Operation            platform.OperationContext
+	Snapshot             AssistantSnapshot
+	Ref                  platform.ObjectRef
+	JobID, DispatchState string
 }
 
 func ConfigureAssistantClients(jobs *gen.JobsClient, gateway *gen.ModelGatewayClient) error {

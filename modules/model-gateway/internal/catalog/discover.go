@@ -56,13 +56,12 @@ type directoryModel struct {
 }
 
 type directoryProvider struct {
-	Name    string                    `json:"name"`
-	API     string                    `json:"api"`
-	NPM     string                    `json:"npm"`
-	Env     []string                  `json:"env"`
-	Models  map[string]directoryModel `json:"models"`
-	adapter string
-	baseURL string
+	Name             string                    `json:"name"`
+	API              string                    `json:"api"`
+	NPM              string                    `json:"npm"`
+	Env              []string                  `json:"env"`
+	Models           map[string]directoryModel `json:"models"`
+	adapter, baseURL string
 }
 
 var directory struct {

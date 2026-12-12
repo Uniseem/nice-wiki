@@ -34,17 +34,15 @@ func AgentTools() []platform.GatewayTool {
 }
 
 type AgentToolInput struct {
-	TurnID       string
-	Language     string
-	Policy       gen.TypesQaPolicy
-	MaximumBytes int
+	TurnID, Language string
+	Policy           gen.TypesQaPolicy
+	MaximumBytes     int
 }
 
 type AgentToolResult struct {
-	Content   string
-	Citations []gen.Citation
-	Title     string
-	Version   string
+	Content        string
+	Citations      []gen.Citation
+	Title, Version string
 }
 
 func decodeAgentArguments(raw string, target any) (caught error) {
@@ -246,8 +244,7 @@ func buildAgentDocumentPage(document qaruntime.PublishedDocument, arguments agen
 	headings := []pageIndexHeading{}
 	var visit func(pageNode)
 	visit = func(node pageNode) {
-		id, _ := node.Attrs["blockId"].(string)
-		if id != "" {
+		if id, _ := node.Attrs["blockId"].(string); id != "" {
 			var text strings.Builder
 			writePageText(&text, node, "")
 			value := []rune(strings.TrimSpace(text.String()) + "\n\n")
@@ -304,8 +301,7 @@ func buildAgentDocumentPage(document qaruntime.PublishedDocument, arguments agen
 		return page, nil, platform.NewError(platform.CodeBudgetExceeded, false, "本轮可读正文窗口不足")
 	}
 	for len(page.Outline) > 0 {
-		raw, _ := json.Marshal(page)
-		if len(raw) <= maximumBytes/3 {
+		if raw, _ := json.Marshal(page); len(raw) <= maximumBytes/3 {
 			break
 		}
 		page.Outline, page.OutlineTruncated = page.Outline[:len(page.Outline)-1], true
@@ -332,8 +328,7 @@ func buildAgentDocumentPage(document qaruntime.PublishedDocument, arguments agen
 			trial := page
 			trial.Sections = append(append([]agentSection{}, page.Sections...), section)
 			trial.Next = &middle
-			raw, _ := json.Marshal(trial)
-			if len(raw) <= maximumBytes {
+			if raw, _ := json.Marshal(trial); len(raw) <= maximumBytes {
 				low = middle
 			} else {
 				high = middle - 1

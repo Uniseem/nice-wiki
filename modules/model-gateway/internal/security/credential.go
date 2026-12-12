@@ -40,19 +40,16 @@ type RotateCredentialInput = gen.RotateCredentialInput
 type RotateCredentialResult = gen.RotateCredentialResult
 
 type credentialCommand struct {
-	ProviderID      string
-	Secret          string
-	ExpectedVersion int
-	IdempotencyKey  string
-	Rotate          bool
-	Append          bool
-	Label           string
+	ProviderID, Secret string
+	ExpectedVersion    int
+	IdempotencyKey     string
+	Rotate, Append     bool
+	Label              string
 }
 
 type credentialWriteResult struct {
-	Version        int
-	RetiredVersion int
-	Fingerprint    string
+	Version, RetiredVersion int
+	Fingerprint             string
 }
 
 // PutCredential 加密保存新密钥，可加入轮询池或替换最新条目。

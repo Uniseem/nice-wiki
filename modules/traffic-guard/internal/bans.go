@@ -205,15 +205,12 @@ func createIPBan(t *guardTransaction, ip string, ttl int64, reason string) (resu
 }
 
 type DeriveSubjectInput struct {
-	VisitorToken string
-	SiteID       string
-	KeyEpoch     string
+	VisitorToken, SiteID string
+	KeyEpoch             string
 }
 type DeriveSubjectResult struct {
-	SubjectKey string
-	NetworkKey string
-	SessionKey string
-	SessionID  string
+	SubjectKey, NetworkKey string
+	SessionKey, SessionID  string
 }
 
 // DeriveSubject 不重新解析代理链；只用公共入口已签名的30日网络预算作用域。

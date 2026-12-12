@@ -28,8 +28,7 @@ func RunPageBackground(ctx context.Context, rt *Runtime) error {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			err := run(work)
-			if err != nil {
+			if err := run(work); err != nil {
 				select {
 				case errors <- err:
 				default:
@@ -136,13 +135,11 @@ func RunRetentionBackground(ctx context.Context, rt *Runtime) error {
 				break
 			}
 		}
-		hour := now.Format("2006-01-02T15")
-		if lastHour != hour {
+		if hour := now.Format("2006-01-02T15"); lastHour != hour {
 			try.Value(PurgeExports(call, op, PurgeExportsInput{Now: now.Format(analyticsTimeLayout)}))
 			lastHour = hour
 		}
-		day := now.Format("2006-01-02")
-		if lastAudit != day {
+		if day := now.Format("2006-01-02"); lastAudit != day {
 			result := try.Value(PurgeAuditHistory(call, op, PurgeAuditHistoryInput{Now: now.Format(analyticsTimeLayout), RetentionDays: 180}))
 			if result.Deleted < 10000 {
 				lastAudit = day
@@ -304,8 +301,7 @@ func ProjectQaTurn(ctx context.Context, op OperationContext, input EventDelivery
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	claimed := try.Value(inbox.ClaimInbox(tx, event))
-	if !claimed {
+	if claimed := try.Value(inbox.ClaimInbox(tx, event)); !claimed {
 		return EventHandled{}, storageError(tx.Commit())
 	}
 	var old qaTurnProjection

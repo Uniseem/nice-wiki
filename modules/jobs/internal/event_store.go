@@ -34,12 +34,10 @@ func PublishEvent(ctx context.Context, op OperationContext, in PublishEventInput
 	defer work.close()
 	encoded, hash := encodeEvent(in.Event)
 	var result PublishEventResult
-	found := try.Value(work.eventReceipt(ctx, op, "publish", encoded, &result))
-	if found {
+	if found := try.Value(work.eventReceipt(ctx, op, "publish", encoded, &result)); found {
 		return result, nil
 	}
-	prior, err := work.readEventRecord(ctx, in.Event.EventID)
-	if err == nil {
+	if prior, err := work.readEventRecord(ctx, in.Event.EventID); err == nil {
 		try.RejectIf(prior.hash != hash, platform.CodeConflict, false, "事件ID已绑定不同信封")
 		result = PublishEventResult{Accepted: true, EventId: in.Event.EventID}
 	} else {
@@ -231,23 +229,18 @@ type RequeueExpiredDeliveriesInput struct {
 	DataEpoch platform.Identifier
 }
 type RequeueExpiredDeliveriesResult struct {
-	Requeued     int64
-	DeadLettered int64
+	Requeued, DeadLettered int64
 }
 
 type deliveryRecord struct {
-	id             string
-	eventID        string
-	consumer       string
-	epoch          string
-	producer       string
-	name           string
-	version        int
-	state          string
-	attempt        int64
-	revision       int64
-	seq            int64
-	leaseExpiresAt sql.NullString
+	id, eventID       string
+	consumer, epoch   string
+	producer, name    string
+	version           int
+	state             string
+	attempt, revision int64
+	seq               int64
+	leaseExpiresAt    sql.NullString
 }
 
 func (work *leaseOperation) readDeliveryRecord(ctx context.Context, deliveryID string, eventID string, consumer string) (_ deliveryRecord, caught error) {
@@ -276,8 +269,7 @@ func AcknowledgeEvent(ctx context.Context, op OperationContext, in AcknowledgeEv
 	try.RejectIf(!consumerHasEvent(in.ConsumerID, delivery.name, delivery.version), platform.CodeForbidden, false, "消费者未登记该事件版本")
 	request, _ := json.Marshal(in)
 	var result AcknowledgeEventResult
-	found := try.Value(work.eventReceipt(ctx, op, "ack", request, &result))
-	if found {
+	if found := try.Value(work.eventReceipt(ctx, op, "ack", request, &result)); found {
 		return result, nil
 	}
 	if delivery.state != "acknowledged" {
@@ -384,8 +376,7 @@ func ReplayDelivery(ctx context.Context, op OperationContext, in ReplayDeliveryI
 		Site       string `json:"site"`
 	}{in.DeliveryID, op.Actor.SubjectID, op.Actor.SiteID})
 	var result ReplayDeliveryResult
-	found := try.Value(work.eventReceipt(ctx, op, "replay", request, &result))
-	if found {
+	if found := try.Value(work.eventReceipt(ctx, op, "replay", request, &result)); found {
 		return result, nil
 	}
 	try.RejectIf(delivery.state != "dead-letter", platform.CodeConflict, false, "只能重放死信投递")

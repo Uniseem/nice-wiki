@@ -473,8 +473,7 @@ func ExtractVideoMetadata(ctx context.Context, op OperationContext, input Extrac
 		ref := node.Attrs.Source.Asset
 		extraction.Asset = &platform.AssetRef{AssetID: ref.AssetID, SHA256: ref.SHA256, MediaType: ref.MediaType, ByteSize: ref.ByteSize}
 	}
-	value := strings.TrimSpace(node.Attrs.Title + "\n" + node.Attrs.Description)
-	if value != "" {
+	if value := strings.TrimSpace(node.Attrs.Title + "\n" + node.Attrs.Description); value != "" {
 		hash := platform.HashBytes([]byte(value))
 		extraction.State = "ready"
 		extraction.Text = &value
@@ -499,8 +498,7 @@ func FindVideoBlock(raw json.RawMessage, blockID string) (json.RawMessage, bool,
 		return canonical, true, err
 	}
 	for _, child := range node.Content {
-		found, ok, err := FindVideoBlock(child, blockID)
-		if err != nil || ok {
+		if found, ok, err := FindVideoBlock(child, blockID); err != nil || ok {
 			return found, ok, err
 		}
 	}

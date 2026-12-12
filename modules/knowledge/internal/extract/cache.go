@@ -12,12 +12,11 @@ import (
 )
 
 type FailedExtractionResolution struct {
-	PreviousID      string
-	Replace         bool
-	Blocked         bool
-	Artifact        *ExtractionArtifact
-	ModelStepKey    string
-	ModelResultHash string
+	PreviousID       string
+	Replace, Blocked bool
+	Artifact         *ExtractionArtifact
+	ModelStepKey     string
+	ModelResultHash  string
 }
 
 // InspectFailedExtraction 在新明确批准构建关联原意图之前锁外免费观察；同构建永远保持原owner。
@@ -114,8 +113,7 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 		return result, nil
 	} // 专用时点未接受也不允许新owner绕过可能晚接受的原RPC。
 	if plan.TaskID != "" {
-		final := try.Value(modelruntime.RootFeesFinal(ctx, op, original.Operation.RootOperationID))
-		if !final {
+		if final := try.Value(modelruntime.RootFeesFinal(ctx, op, original.Operation.RootOperationID)); !final {
 			return result, nil
 		}
 	}

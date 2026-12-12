@@ -95,8 +95,7 @@ type BuildSourceBlocksResult struct {
 }
 type SourceLeaf struct {
 	Block      gen.BlockRef
-	Path       string
-	Text       string
+	Path, Text string
 	BlockStart int
 }
 
@@ -150,11 +149,9 @@ func CollectSourceLeaves(body []byte, document gen.PublishedRevisionRef) (_ []So
 	defer try.Return(&caught)
 	pieces, headings := try.Pair(collectTextNodes(body, document))
 	type blockText struct {
-		block      gen.BlockRef
-		first      string
-		last       string
-		text       string
-		newSection bool
+		block             gen.BlockRef
+		first, last, text string
+		newSection        bool
 	}
 	blocks := []blockText{}
 	for _, piece := range pieces {

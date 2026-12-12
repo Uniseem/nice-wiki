@@ -206,18 +206,14 @@ type protectedField struct {
 	Human  bool
 }
 type slotField struct {
-	Key     string
-	Anchor  string
-	Shape   string
-	Indices []int
+	Key, Anchor, Shape string
+	Indices            []int
 }
 type ProtectedProjection struct {
-	Tree   any
-	Fields map[string]protectedField
-	Shapes map[string]string
-	Units  map[string]bool
-	Whole  map[string]bool
-	Rows   map[string]bool
+	Tree               any
+	Fields             map[string]protectedField
+	Shapes             map[string]string
+	Units, Whole, Rows map[string]bool
 }
 
 var sourceNodeIDAttributes = map[string]string{"paragraph": "blockId", "heading": "blockId", "blockquote": "blockId", "horizontalRule": "blockId", "bulletList": "blockId", "orderedList": "blockId", "taskList": "blockId", "table": "blockId", "codeBlock": "blockId", "mathBlock": "blockId", "callout": "blockId", "image": "blockId", "attachment": "blockId", "drawing": "blockId", "video": "blockId", "columns": "blockId", "listItem": "itemId", "taskItem": "itemId", "tableRow": "rowId", "tableCell": "cellId", "tableHeader": "cellId", "column": "columnId"}
@@ -228,8 +224,7 @@ func ProtectedAnchorShape(root any) string {
 	shape = func(value any, anchored bool) any {
 		switch node := value.(type) {
 		case map[string]any:
-			kind, _ := node["type"].(string)
-			if !anchored && sourceNodeIDAttributes[kind] != "" {
+			if kind, _ := node["type"].(string); !anchored && sourceNodeIDAttributes[kind] != "" {
 				return nil
 			}
 			result := map[string]any{}

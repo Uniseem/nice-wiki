@@ -175,8 +175,7 @@ type OperationContext = platform.OperationContext
 
 // Conversation 是一轮回答前的对话上下文：增量摘要，以及摘要之后按顺序的全部原样消息（不含本轮）。
 type Conversation struct {
-	ID           string
-	Summary      string
+	ID, Summary  string
 	SummaryHash  string
 	SummaryUntil int
 	Generation   int

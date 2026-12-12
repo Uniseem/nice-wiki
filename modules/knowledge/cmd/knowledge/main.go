@@ -9,8 +9,7 @@ import (
 )
 
 func main() {
-	handled, err := knowledge.RunParserChild()
-	if handled {
+	if handled, err := knowledge.RunParserChild(); handled {
 		if err != nil {
 			os.Exit(1)
 		}

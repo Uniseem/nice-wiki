@@ -282,8 +282,7 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 		}
 		if runID == "" && time.Since(scopeChecked) > 10*time.Second {
 			scopeChecked = time.Now()
-			value, err := bridge.wiki.scope(ctx)
-			if err != nil {
+			if value, err := bridge.wiki.scope(ctx); err != nil {
 				scope = maintenance.Scope{}
 				bridge.console.SetStatus("unavailable")
 			} else {

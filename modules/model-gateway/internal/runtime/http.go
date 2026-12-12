@@ -34,8 +34,7 @@ func CatalogHandler(status int, run apivalidate.Operation) http.Handler {
 func CatalogWrite[I, O any](status int, run apivalidate.Business[I, O], path, label, invalid string, keys func(*I) (id, idempotencyKey string)) http.Handler {
 	return CatalogHandler(status, apivalidate.Body(run, invalid, func(r *http.Request, input *I) error {
 		id, expected := keys(input)
-		key := r.Header.Get("Idempotency-Key")
-		if r.PathValue(path) != id || key != "" && key != expected {
+		if key := r.Header.Get("Idempotency-Key"); r.PathValue(path) != id || key != "" && key != expected {
 			return platform.NewError(platform.CodeValidation, false, "%s路径或幂等头与正文不一致", label)
 		}
 		return nil

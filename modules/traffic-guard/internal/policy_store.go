@@ -221,8 +221,7 @@ func readPolicyJournal(name string) ([]policyJournalEntry, error) {
 
 // GetPolicy 的站点和代次只来自可信上下文，不接受GET请求自选站点。
 type GetPolicyInput struct {
-	SiteID    string
-	DataEpoch string
+	SiteID, DataEpoch string
 }
 type GetPolicyResult struct {
 	PolicyJSON GuardPolicy `json:"policyJSON"`

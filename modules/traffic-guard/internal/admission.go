@@ -313,8 +313,7 @@ func EvaluateAdmission(ctx context.Context, op OperationContext, in EvaluateAdmi
 	defer t.close()
 	t.op.OperationID = op.RootOperationID
 	var binding struct{}
-	found := try.Value(readGuardReceipt(t, "admission.input", in, &binding))
-	if !found {
+	if found := try.Value(readGuardReceipt(t, "admission.input", in, &binding)); !found {
 		err = saveGuardReceipt(t, "admission.input", in, binding)
 		try.Check(err)
 	}
@@ -407,10 +406,8 @@ func recordAdmissionDenial(t *guardTransaction, request, action, reason string, 
 }
 
 type ConsumeAdmissionInput struct {
-	AdmissionID   string
-	RequestID     string
-	CallerService string
-	DataEpoch     string
+	AdmissionID, RequestID   string
+	CallerService, DataEpoch string
 }
 type ConsumeAdmissionResult struct {
 	Consumed bool                     `json:"consumed"`
@@ -446,13 +443,12 @@ func ConsumeAdmission(ctx context.Context, op OperationContext, in ConsumeAdmiss
 }
 
 type ComputeRiskInput struct {
-	Denials10m           int64
-	ChallengePassed      bool
-	ActiveBan            bool
-	ExactRepeatCount     int64
-	SimilarityScore      *int64
-	RegularIntervalCount int64
-	ModelVerdict         string
+	Denials10m                 int64
+	ChallengePassed, ActiveBan bool
+	ExactRepeatCount           int64
+	SimilarityScore            *int64
+	RegularIntervalCount       int64
+	ModelVerdict               string
 }
 type ComputeRiskResult struct {
 	Decision   string `json:"decision"`
@@ -482,9 +478,8 @@ func ComputeRisk(ctx context.Context, op OperationContext, in ComputeRiskInput) 
 
 type ClassifyActionInput struct{ Action string }
 type ClassifyActionResult struct {
-	Action          string
-	OwnerCaller     string
-	RequiresAIProof bool
+	Action, OwnerCaller string
+	RequiresAIProof     bool
 }
 
 // ClassifyAction 的动作由portal已登记路由产生；在本域映射拥有者与问答专属保护。

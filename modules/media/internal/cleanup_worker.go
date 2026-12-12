@@ -475,8 +475,7 @@ func (s *localBlobStore) confirmDeletedAssetLocked(ctx context.Context, asset ge
 			expected.State = gen.AssetState("deleted")
 			expected.Revision++
 			a, _ := platform.CanonicalJSON(asset)
-			b, _ := platform.CanonicalJSON(expected)
-			if string(a) == string(b) {
+			if b, _ := platform.CanonicalJSON(expected); string(a) == string(b) {
 				return nil
 			}
 		}

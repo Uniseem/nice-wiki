@@ -308,14 +308,12 @@ func ValidateDrawingScene(ctx context.Context, op OperationContext, input Valida
 	var text strings.Builder
 	for _, element := range scene.Elements {
 		if element.FrameID != nil {
-			frame, found := elements[*element.FrameID]
-			if !found || frame.Type != "frame" || frame.ID == element.ID {
+			if frame, found := elements[*element.FrameID]; !found || frame.Type != "frame" || frame.ID == element.ID {
 				return ValidateDrawingSceneResult{}, invalidMedia("画板frame引用不存在或类型不匹配")
 			}
 		}
 		if element.ContainerID != nil {
-			container, found := elements[*element.ContainerID]
-			if !found || container.ID == element.ID {
+			if container, found := elements[*element.ContainerID]; !found || container.ID == element.ID {
 				return ValidateDrawingSceneResult{}, invalidMedia("画板文字容器不存在")
 			}
 		}

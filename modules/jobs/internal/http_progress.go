@@ -23,31 +23,26 @@ type StreamProgressInput struct {
 }
 type StreamProgressResult struct{ Stream platform.JSONEventStream }
 type progressRow struct {
-	seq       int64
-	phase     string
-	completed int64
-	total     int64
-	created   sql.NullString
+	seq              int64
+	phase            string
+	completed, total int64
+	created          sql.NullString
 }
 type progressRead struct {
-	store    *Store
-	frame    platform.SSEFrame
-	after    int64
-	found    bool
-	terminal bool
-	more     bool
+	store                 *Store
+	frame                 platform.SSEFrame
+	after                 int64
+	found, terminal, more bool
 }
 type progressStream struct {
-	store    *Store
-	op       OperationContext
-	jobID    string
-	actorKey string
-	ctx      context.Context
-	cancel   context.CancelFunc
-	mu       sync.Mutex
-	after    int64
-	initial  bool
-	closed   bool
+	store           *Store
+	op              OperationContext
+	jobID, actorKey string
+	ctx             context.Context
+	cancel          context.CancelFunc
+	mu              sync.Mutex
+	after           int64
+	initial, closed bool
 }
 
 // StreamProgress 打开前核当前具体业务权限和续接范围；不把有限数组伪装成SSE。

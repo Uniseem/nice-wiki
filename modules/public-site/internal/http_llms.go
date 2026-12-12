@@ -15,8 +15,7 @@ import (
 )
 
 type HandleLLMsIndexInput struct {
-	Locale    string
-	DataEpoch string
+	Locale, DataEpoch string
 }
 type HandleLLMsIndexResult struct {
 	Status int
@@ -41,8 +40,7 @@ func HandleLLMsIndex(ctx context.Context, op platform.OperationContext, in Handl
 }
 
 type HandleLLMsFullInput struct {
-	Locale    string
-	DataEpoch string
+	Locale, DataEpoch string
 }
 type HandleLLMsFullResult struct {
 	Status int
@@ -54,8 +52,7 @@ const llmsFullLimit = 4 << 20
 // HandleLLMsFull 把本语言全部公开文档的 Markdown 正文按导航顺序拼成一份文本；禁索引时 404，总量超限时报错而不是截断。
 func HandleLLMsFull(ctx context.Context, op platform.OperationContext, in HandleLLMsFullInput) (_ HandleLLMsFullResult, caught error) {
 	defer try.Return(&caught)
-	enabled := try.Value(readIndexingPolicy(ctx))
-	if !enabled {
+	if enabled := try.Value(readIndexingPolicy(ctx)); !enabled {
 		return HandleLLMsFullResult{Status: 404}, nil
 	}
 	navigation := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))
@@ -196,9 +193,8 @@ func HandleLLMsRoot(ctx context.Context, op platform.OperationContext, in Handle
 }
 
 type BuildLLMsIndexInput struct {
-	Locale    string
-	DataEpoch string
-	MaxBytes  int64
+	Locale, DataEpoch string
+	MaxBytes          int64
 }
 type BuildLLMsIndexResult struct {
 	Text           string

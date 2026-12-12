@@ -83,10 +83,9 @@ type managementCursor struct {
 }
 type managementKeyContext struct{}
 type managementItem struct {
-	id         string
-	permission string
-	job        JobSummary
-	delivery   DeliverySummary
+	id, permission string
+	job            JobSummary
+	delivery       DeliverySummary
 }
 type retryCandidate struct {
 	job     jobRecord
@@ -310,8 +309,7 @@ func inspectManualRetry(ctx context.Context, op OperationContext, input RetryJob
 	defer work.close()
 	job := try.Value(work.readJobRecord(ctx, input.JobID, op.DataEpoch))
 	try.RejectIf(job.owner != authorized.owner || job.jobType != authorized.jobType || job.epoch != authorized.epoch, platform.CodeConflict, false, "任务授权作用域已变化")
-	prior, err := readRetryReceipt(ctx, op, work, input)
-	if err != nil || prior != nil {
+	if prior, err := readRetryReceipt(ctx, op, work, input); err != nil || prior != nil {
 		return retryCandidate{}, prior, err
 	}
 	try.RejectIf(job.state != "dead-letter" || job.cancelRequested, platform.CodeConflict, false, "只能人工处理未取消的失败终局")
@@ -332,8 +330,7 @@ func applyManualRetry(ctx context.Context, op OperationContext, input RetryJobIn
 	defer work.close()
 	job := try.Value(work.readJobRecord(ctx, input.JobID, op.DataEpoch))
 	try.RejectIf(job.owner != candidate.job.owner || job.jobType != candidate.job.jobType || job.epoch != candidate.job.epoch, platform.CodeConflict, false, "任务授权作用域已变化")
-	prior := try.Value(readRetryReceipt(ctx, op, work, input))
-	if prior != nil {
+	if prior := try.Value(readRetryReceipt(ctx, op, work, input)); prior != nil {
 		return *prior, nil
 	}
 	try.RejectIf(job.state != "dead-letter" || job.cancelRequested || job.revision != candidate.job.revision || job.fence != candidate.job.fence, platform.CodeConflict, false, "owner确认期间任务状态已变化")
@@ -536,10 +533,9 @@ type ObjectRef = gen.ObjectRef
 
 // ValidateJobSpecInput 是任务入口的纯校验输入。
 type ValidateJobSpecInput struct {
-	Owner     string
-	Type      string
-	InputRef  ObjectRef
-	DataEpoch platform.Identifier
+	Owner, Type string
+	InputRef    ObjectRef
+	DataEpoch   platform.Identifier
 }
 
 // ValidateJobSpecResult 是任务入口校验结果。

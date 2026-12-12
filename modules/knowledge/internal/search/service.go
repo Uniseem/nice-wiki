@@ -31,12 +31,11 @@ type SnapshotRow struct {
 	Vector []float64
 }
 type Snapshot struct {
-	SiteID      string
-	DataEpoch   string
-	Language    string
-	Space       gen.EmbeddingSpace
-	VersionHash string
-	Rows        []SnapshotRow
+	SiteID, DataEpoch string
+	Language          string
+	Space             gen.EmbeddingSpace
+	VersionHash       string
+	Rows              []SnapshotRow
 }
 type SnapshotReader interface {
 	ReadActiveSnapshot(context.Context, OperationContext, gen.EmbeddingSpace) (Snapshot, error)
@@ -45,14 +44,13 @@ type SnapshotReader interface {
 // Runtime 只由服务装配传入，不能从 HTTP 输入建立。
 // Rerank 必须装配网关持久调用链，不能直接访问模型供应方。
 type Runtime struct {
-	Store                     SnapshotReader
-	Content                   *gen.ContentClient
-	ValidatePublicationResult func(json.RawMessage) error
-	Space                     gen.EmbeddingSpace
-	Language                  string
-	EmbeddingProfileID        string
-	RerankProfileID           string
-	RerankEnabled             bool
+	Store                        SnapshotReader
+	Content                      *gen.ContentClient
+	ValidatePublicationResult    func(json.RawMessage) error
+	Space                        gen.EmbeddingSpace
+	Language, EmbeddingProfileID string
+	RerankProfileID              string
+	RerankEnabled                bool
 }
 type runtimeKey struct{}
 type snapshotKey struct{}
@@ -310,8 +308,7 @@ func ValidateCandidates(ctx context.Context, op OperationContext, input Validate
 	for _, candidate := range input.Candidates {
 		ref := candidate.Chunk.Document
 		try.RejectIf(ref.DataEpoch != op.DataEpoch || candidate.Chunk.Block.Document != ref, platform.CodeStaleResult, false, "候选来源代次不匹配")
-		key := publicationKey(ref)
-		if !seen[key] {
+		if key := publicationKey(ref); !seen[key] {
 			seen[key] = true
 			refs = append(refs, ref)
 		}

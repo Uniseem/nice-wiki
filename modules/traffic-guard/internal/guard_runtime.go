@@ -23,8 +23,7 @@ type GuardRuntime struct {
 	Identity              platform.AuthorizationClient
 	WriteWindow           platform.WriteWindowConfig
 	Runtime               func(context.Context) (platform.RuntimeView, error)
-	SigningKey            platform.SigningKey
-	BudgetKey             platform.SigningKey
+	SigningKey, BudgetKey platform.SigningKey
 	PreviousBudgetKeys    []platform.SigningKey
 	Anchors               platform.TrustAnchors
 	ValidateIdentityEvent func(json.RawMessage) error
@@ -35,8 +34,7 @@ type guardRuntimeKey struct{}
 type guardTransactionKey struct{}
 type guardAuthorizationKey struct{}
 type guardAuthorizationMark struct {
-	operationID string
-	action      string
+	operationID, action string
 }
 
 func WithGuardRuntime(ctx context.Context, runtime GuardRuntime) context.Context {
@@ -207,8 +205,7 @@ func ConsumeIdentityEvent(ctx context.Context, op OperationContext, in ConsumeId
 	t, err := beginGuardTransaction(ctx, op, true)
 	try.Check(err)
 	defer t.close()
-	claimed := try.Value(inbox.ClaimInboxBeforeWrite(ctx, t.tx, in.Event, t.commit))
-	if claimed {
+	if claimed := try.Value(inbox.ClaimInboxBeforeWrite(ctx, t.tx, in.Event, t.commit)); claimed {
 		err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_identity_revisions(site_id,data_epoch,account_id,permission_revision) VALUES(?,?,?,?)
    ON CONFLICT(site_id,data_epoch,account_id) DO UPDATE SET permission_revision=MAX(guard_identity_revisions.permission_revision,excluded.permission_revision)`, t.site, op.DataEpoch, payload.AccountID, payload.PermissionRevision)
 		try.Replace(err, loginDBError)

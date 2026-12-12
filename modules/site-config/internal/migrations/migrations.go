@@ -19,9 +19,8 @@ var namePattern = regexp.MustCompile(`^([0-9]{4})_[a-z0-9_]+\.sql$`)
 
 // Migration 是一份内嵌的控制库迁移。
 type Migration struct {
-	Version int64
-	Name    string
-	SQL     string
+	Version   int64
+	Name, SQL string
 }
 
 // All 按编号升序返回迁移，并拒绝缺号、重复号和不符合命名约定的文件。

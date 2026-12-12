@@ -17,29 +17,26 @@ import (
 )
 
 type AgentAnswerInput struct {
-	TurnID       string
-	TaskID       string
-	ProfileID    string
-	Language     string
-	Policy       gen.TypesQaPolicy
-	Prompt       BuildAnswerPromptResult
-	Citations    []gen.Citation
-	State        string
-	DisableTools bool
-	OnModelStart func(context.Context, int) error
-	OnModelDone  func(context.Context, int, platform.ModelOutput) error
-	OnToolRound  func(context.Context, platform.ModelOutput) error
-	OnToolStart  func(context.Context, platform.GatewayToolCall) error
-	OnToolDone   func(context.Context, platform.GatewayToolCall, modelagent.ToolResult) error
+	TurnID, TaskID string
+	ProfileID      string
+	Language       string
+	Policy         gen.TypesQaPolicy
+	Prompt         BuildAnswerPromptResult
+	Citations      []gen.Citation
+	State          string
+	DisableTools   bool
+	OnModelStart   func(context.Context, int) error
+	OnModelDone    func(context.Context, int, platform.ModelOutput) error
+	OnToolRound    func(context.Context, platform.ModelOutput) error
+	OnToolStart    func(context.Context, platform.GatewayToolCall) error
+	OnToolDone     func(context.Context, platform.GatewayToolCall, modelagent.ToolResult) error
 }
 
 type AgentAnswerResult struct {
-	State     string
-	Text      string
-	Citations []gen.Citation
-	Messages  []platform.GatewayMessage
-	Rounds    int
-	ToolCalls int
+	State, Text       string
+	Citations         []gen.Citation
+	Messages          []platform.GatewayMessage
+	Rounds, ToolCalls int
 }
 
 // GenerateAgentAnswer 装配本域工具与问答费用身份；通用循环、参数完整性和窗口管理交平台。
@@ -140,11 +137,9 @@ type BuildAnswerPromptInput struct {
 
 // Materials 是本轮交给回答模型的资料：全站概括、当前页预读、检索片段和实时阅读指南。
 type Materials struct {
-	Overview string
-	Page     string
-	Evidence string
-	Agent    bool
-	Guide    string
+	Overview, Page, Evidence string
+	Agent                    bool
+	Guide                    string
 }
 type BuildAnswerPromptResult struct {
 	Messages            []platform.GatewayMessage `json:"messages"`
@@ -388,9 +383,8 @@ func writeChildren(out *strings.Builder, node pageNode, indent string) {
 }
 
 type pageIndexHeading struct {
-	outline agentOutline
-	level   int
-	block   int
+	outline      agentOutline
+	level, block int
 }
 
 type pageIndexNode struct {
@@ -452,8 +446,7 @@ func renderPageIndexOutline(page agentDocumentPage, headings []pageIndexHeading,
 		if next < len(nodes) {
 			page.NextOutlineOffset = &next
 		}
-		raw, _ := json.Marshal(page)
-		if len(raw) <= maximumBytes && (next == len(nodes) || len(page.Outline) > 0) {
+		if raw, _ := json.Marshal(page); len(raw) <= maximumBytes && (next == len(nodes) || len(page.Outline) > 0) {
 			return page, nil, nil
 		}
 		if len(page.Outline) == 0 {

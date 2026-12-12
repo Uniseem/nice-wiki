@@ -129,8 +129,7 @@ func ReadRuntime(ctx context.Context, client platform.SiteConfigClient) (_ platf
 	defer try.Return(&caught)
 	try.RejectIf(client == nil, platform.CodeValidation, false, "site-config客户端缺失")
 	if cached, ok := runtimeCache.Load(client); ok {
-		entry := cached.(cacheEntry)
-		if time.Since(entry.readAt) < runtimeCacheTTL {
+		if entry := cached.(cacheEntry); time.Since(entry.readAt) < runtimeCacheTTL {
 			return entry.view, nil
 		}
 	}
@@ -257,9 +256,8 @@ func CheckDataRoot(config platform.ServiceConfig, view platform.RuntimeView) (ca
 			Mode        string    `json:"mode"`
 			Deadline    time.Time `json:"deadline"`
 		}
-		Epoch     string
-		InputHash string
-		Status    struct{ Owner, State, BarrierID string }
+		Epoch, InputHash string
+		Status           struct{ Owner, State, BarrierID string }
 	}
 	try.RejectIf(err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &record) != nil, platform.CodeIntegrityError, false, "旧版维护记录损坏")
 	payload, err := platform.CanonicalJSON(map[string]any{"Request": record.Input, "Epoch": record.Epoch})

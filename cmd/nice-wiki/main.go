@@ -174,8 +174,7 @@ func start(args []string) int {
 
 type settings struct {
 	listen, directory, publicURL string
-	hermesConfig                 string
-	mcpManifest                  string
+	hermesConfig, mcpManifest    string
 	trustedProxyCIDRs            []string
 	localHTTP                    bool
 }
@@ -235,8 +234,7 @@ func runModules(parent context.Context, network *privatehttp.Network, configs ma
 			started--
 		}
 		for range started {
-			exit := <-done
-			if exit.code != lifecycle.ExitOK && code == lifecycle.ExitOK {
+			if exit := <-done; exit.code != lifecycle.ExitOK && code == lifecycle.ExitOK {
 				code = exit.code
 			}
 		}

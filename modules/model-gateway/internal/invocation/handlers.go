@@ -374,8 +374,7 @@ func FinishCancelledInvocation(ctx context.Context, op OperationContext, record 
 	if record.ActiveAttemptID != "" {
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		attempt := try.Value(ReadExecutionAttempt(work, op, record.ActiveAttemptID))
-		if attempt.DispatchedNS == 0 {
+		if attempt := try.Value(ReadExecutionAttempt(work, op, record.ActiveAttemptID)); attempt.DispatchedNS == 0 {
 			try.Check(ReleaseUnacceptedAttempt(ctx, op, record.Invocation.InvocationId, attempt.Attempt.AttemptId))
 		} else {
 			tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))

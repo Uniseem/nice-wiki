@@ -116,8 +116,7 @@ type AttemptRecord struct {
 
 // InstallExecutionOptions 只装配公共门禁及真实客户端，不执行请求或读取秘密。
 func InstallExecutionOptions(options ExecutionOptions) {
-	store := CurrentStore()
-	if store != nil {
+	if store := CurrentStore(); store != nil {
 		store.mu.Lock()
 		store.execution = options
 		store.mu.Unlock()

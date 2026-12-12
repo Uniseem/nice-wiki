@@ -59,8 +59,7 @@ func ProjectUsageTx(ctx context.Context, op OperationContext, tx *sql.Tx, in Usa
 		raw, e := platform.CanonicalJSON(change)
 		try.RejectIf(e != nil, platform.CodeIntegrityError, false, "完整账项事实不能规范编码")
 		fact := usageStoredFact{Kind: "ledger", EntityID: change.LedgerEntryID, EntityRevision: change.LedgerRevision, ChangeRevision: change.ChangeRevision, SiteID: change.SiteID, SourceDataEpoch: change.SourceDataEpoch, Hash: platform.HashBytes(raw), JSON: string(raw)}
-		fresh := try.Value(recordUsageFact(ctx, tx, epoch, fact))
-		if fresh {
+		if fresh := try.Value(recordUsageFact(ctx, tx, epoch, fact)); fresh {
 			applied := try.Value(projectUsageLedger(ctx, tx, epoch, change, fact))
 			recorded = true
 			result.Applied = result.Applied || applied
@@ -78,8 +77,7 @@ func ProjectUsageTx(ctx context.Context, op OperationContext, tx *sql.Tx, in Usa
 		raw, e := platform.CanonicalJSON(observation)
 		try.RejectIf(e != nil, platform.CodeIntegrityError, false, "完整未入账观察不能规范编码")
 		fact := usageStoredFact{Kind: observation.Kind, EntityID: observation.EntityID, EntityRevision: observation.EntityRevision, ChangeRevision: observation.ChangeRevision, SiteID: observation.Origin.SiteID, SourceDataEpoch: observation.Origin.SourceDataEpoch, Hash: platform.HashBytes(raw), JSON: string(raw)}
-		fresh := try.Value(recordUsageFact(ctx, tx, epoch, fact))
-		if fresh {
+		if fresh := try.Value(recordUsageFact(ctx, tx, epoch, fact)); fresh {
 			applied := try.Value(projectUsageObservation(ctx, tx, epoch, observation, fact))
 			recorded = true
 			result.Applied = result.Applied || applied
@@ -400,10 +398,9 @@ type UsageStatisticsPageReader interface {
 
 // UsageGateway只由启动装配；ValidatePage由生成的生产方V2 schema构建。
 type UsageGateway struct {
-	Reader       UsageStatisticsPageReader
-	ValidatePage func(json.RawMessage) error
-	SiteID       string
-	DataEpoch    string
+	Reader            UsageStatisticsPageReader
+	ValidatePage      func(json.RawMessage) error
+	SiteID, DataEpoch string
 }
 
 // UsageGatewayFetchInput总是从AfterRevision开始收齐固定上界，不接受半途游标作为完整结果。

@@ -23,30 +23,27 @@ import (
 
 // Runtime只由可信启动装配；公开请求不能构造句柄、站点或密钥。
 type Runtime struct {
-	Consumer            platform.EventConsumerClient
-	UsageGateway        *UsageGateway
-	Jobs                platform.WorkerJobsClient
-	Submitter           JobSubmitter
-	ValidateCreateJob   func(json.RawMessage) error
-	GeoIP               *maxminddb.Reader
-	DB                  *sql.DB
-	Root, Epoch, SiteID string
-	Key                 platform.SigningKey
-	Window              platform.WriteWindowConfig
-	Authorize           func(context.Context, OperationContext, string, string) error
-	ValidateEvent       func(string, int, json.RawMessage) error
-	Publisher           platform.EventPublisher
-	mu                  sync.Mutex
-	flushMu             sync.Mutex
-	exportMu            sync.Mutex
-	queue               []beaconRow
-	dropped             int64
-	rateMinute          int64
-	rateCount           int
-	salts               map[string][]byte
-	CountingLocation    *time.Location
-	closeOnce           sync.Once
-	closeErr            error
+	Consumer              platform.EventConsumerClient
+	UsageGateway          *UsageGateway
+	Jobs                  platform.WorkerJobsClient
+	Submitter             JobSubmitter
+	ValidateCreateJob     func(json.RawMessage) error
+	GeoIP                 *maxminddb.Reader
+	DB                    *sql.DB
+	Root, Epoch, SiteID   string
+	Key                   platform.SigningKey
+	Window                platform.WriteWindowConfig
+	Authorize             func(context.Context, OperationContext, string, string) error
+	ValidateEvent         func(string, int, json.RawMessage) error
+	Publisher             platform.EventPublisher
+	mu, flushMu, exportMu sync.Mutex
+	queue                 []beaconRow
+	dropped, rateMinute   int64
+	rateCount             int
+	salts                 map[string][]byte
+	CountingLocation      *time.Location
+	closeOnce             sync.Once
+	closeErr              error
 }
 type analyticsRuntimeKey struct{}
 type beaconRow struct {

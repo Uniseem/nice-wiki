@@ -119,8 +119,7 @@ func OpenDatabase(dataDirectory string) (_ *Store, caught error) {
 		}
 		_ = certificate.Close()
 		if e == nil {
-			directory, openErr := os.Open(filepath.Dir(birthPath))
-			if openErr != nil {
+			if directory, openErr := os.Open(filepath.Dir(birthPath)); openErr != nil {
 				e = openErr
 			} else {
 				e = directory.Sync()

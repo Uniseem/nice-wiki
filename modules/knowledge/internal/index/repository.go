@@ -235,8 +235,7 @@ func ReadBuildRecord(ctx context.Context, tx *sql.Tx, op OperationContext, id st
 	defer try.Return(&caught)
 	var record BuildRecord
 	var document, space []byte
-	var site, epoch, leaseUntil string
-	var state, failureCode string
+	var site, epoch, leaseUntil, state, failureCode string
 	var cancelled int
 	err := tx.QueryRowContext(ctx, `SELECT site_id,data_epoch,document_json,space_json,language,embedding_profile_id,state,generation,lease_id,lease_until,cancelled,completed_chunks,total_chunks,failure_code,manifest_hash FROM builds WHERE build_id=?`, id).Scan(&site, &epoch, &document, &space, &record.Language, &record.EmbeddingProfileID, &state, &record.Build.Generation, &record.LeaseID, &leaseUntil, &cancelled, &record.Build.CompletedChunks, &record.Build.TotalChunks, &failureCode, &record.ManifestHash)
 	try.RejectIf(err == sql.ErrNoRows, platform.CodeNotFound, false, "构建不存在")

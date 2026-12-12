@@ -23,10 +23,9 @@ import (
 const exportByteLimit int64 = 32 << 20
 
 type exportWriter struct {
-	File  *os.File
-	Hash  hash.Hash
-	Bytes int64
-	Rows  int64
+	File        *os.File
+	Hash        hash.Hash
+	Bytes, Rows int64
 }
 
 // CreateExport生成当前权限已核验的固定快照CSV；明确持久状态不假装文件与SQLite同一事务。

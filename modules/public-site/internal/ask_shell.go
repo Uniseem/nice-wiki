@@ -16,14 +16,12 @@ import (
 )
 
 type HandleAskShellInput struct {
-	Locale    string
-	DataEpoch string
+	Locale, DataEpoch string
 }
 
 type HandleAskShellResult struct {
-	Status   int
-	HTML     string
-	Location string
+	Status         int
+	HTML, Location string
 }
 
 type askPage struct {

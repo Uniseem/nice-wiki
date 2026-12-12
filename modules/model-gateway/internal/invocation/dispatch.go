@@ -142,8 +142,7 @@ func DispatchInvocation(ctx context.Context, op OperationContext, input Dispatch
 		}
 	}
 	if code == "" && record.Request.Capability == "embedding" {
-		space, err := catalog.ModelEmbeddingSpace(attempt.Model)
-		if err != nil {
+		if space, err := catalog.ModelEmbeddingSpace(attempt.Model); err != nil {
 			code = ErrorCode(err)
 		} else if outcome.Output == nil || len(outcome.Output.Vectors) != len(record.Request.Texts) {
 			code = platform.CodeIntegrityError
@@ -219,8 +218,7 @@ func ReadAttemptEvidence(tx *gatewayruntime.ExecutionTransaction, id string) (pr
 	if platform.HashBytes(raw) != hash || json.Unmarshal(raw, &result) != nil {
 		return result, platform.NewError(platform.CodeIntegrityError, false, "供应方脱敏证据损坏")
 	}
-	canonical, err := platform.CanonicalJSON(result)
-	if err != nil || platform.HashBytes(canonical) != hash {
+	if canonical, err := platform.CanonicalJSON(result); err != nil || platform.HashBytes(canonical) != hash {
 		return result, platform.NewError(platform.CodeIntegrityError, false, "供应方证据含未知或不完整字段，不能损失信息读取")
 	}
 	return result, nil

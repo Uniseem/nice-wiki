@@ -21,8 +21,7 @@ const (
 
 // ValidateCronInput 是严格定时表达式校验输入。
 type ValidateCronInput struct {
-	Expression string
-	Timezone   string
+	Expression, Timezone string
 }
 
 // ValidateCronResult 只返回规范化后的五字段表达式。
@@ -32,9 +31,8 @@ type ValidateCronResult struct {
 
 // NextFireAtInput 从给定时刻之后计算下一次触发。
 type NextFireAtInput struct {
-	Expression string
-	Timezone   string
-	After      time.Time
+	Expression, Timezone string
+	After                time.Time
 }
 
 // NextFireAtResult 是下一次触发的UTC时刻。
@@ -48,19 +46,14 @@ type cronField struct {
 }
 
 type cronSchedule struct {
-	minute cronField
-	hour   cronField
-	day    cronField
-	month  cronField
-	loc    *time.Location
+	minute, hour, day, month cronField
+	loc                      *time.Location
 }
 
 type localMinute struct {
-	year   int
-	month  time.Month
-	day    int
-	hour   int
-	minute int
+	year              int
+	month             time.Month
+	day, hour, minute int
 }
 
 // ValidateCron 只接受合同写明的五字段子集：分、时、日、月、周。
@@ -221,8 +214,7 @@ func latestCronMatch(expression, timezone string, notBefore, now time.Time) (_ t
 		if candidate.After(end) || candidate.After(now) {
 			break
 		}
-		first := observeLocalMinute(seen, schedule.loc, candidate)
-		if !first || candidate.Before(lower) {
+		if first := observeLocalMinute(seen, schedule.loc, candidate); !first || candidate.Before(lower) {
 			continue
 		}
 		if schedule.match(candidate.In(schedule.loc)) {
@@ -242,8 +234,7 @@ func latestCronMatch(expression, timezone string, notBefore, now time.Time) (_ t
 
 func minuteIsFirstMatch(schedule cronSchedule, instant time.Time) bool {
 	instant = instant.UTC().Truncate(time.Minute)
-	seen := primeLocalMinutes(schedule.loc, instant)
-	if !observeLocalMinute(seen, schedule.loc, instant) {
+	if seen := primeLocalMinutes(schedule.loc, instant); !observeLocalMinute(seen, schedule.loc, instant) {
 		return false
 	}
 	return schedule.match(instant.In(schedule.loc))

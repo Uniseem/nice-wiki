@@ -74,8 +74,7 @@ func Write(ctx context.Context, op platform.OperationContext, functionID, key st
 	var prior []byte
 	var hash, expiry string
 	err = tx.QueryRowContext(work, `SELECT input_hash,result_json,expires_at FROM memory_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND key_hash=? AND data_epoch=?`, op.Actor.SiteID, op.Actor.SubjectID, functionID, platform.HashBytes([]byte(key)), op.DataEpoch).Scan(&hash, &prior, &expiry)
-	expires, _ := platform.ParseTimestamp(expiry)
-	if err == nil && expires.After(time.Now()) {
+	if expires, _ := platform.ParseTimestamp(expiry); err == nil && expires.After(time.Now()) {
 		try.RejectIf(hash != digest, platform.CodeConflict, false, "同幂等键的记忆请求不同")
 		err = json.Unmarshal(prior, result)
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "记忆原结果损坏")
@@ -174,8 +173,7 @@ func decodeEntry(raw []byte) (gen.MemoryEntry, error) {
 	if d.Decode(new(any)) != io.EOF {
 		return bad()
 	}
-	canonical, err := platform.CanonicalJSON(h)
-	if err != nil || !bytes.Equal(canonical, header) {
+	if canonical, err := platform.CanonicalJSON(h); err != nil || !bytes.Equal(canonical, header) {
 		return bad()
 	}
 	// 规范重编码同时拒绝重复字段、缺字段以及非规范转义；正文只在分隔线后出现。

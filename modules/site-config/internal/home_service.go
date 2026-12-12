@@ -70,22 +70,19 @@ type homeReferencePin struct {
 }
 
 type homeReferenceIntent struct {
-	OperationID      string
-	RootOperationID  string
-	ActorID          string
-	RequestHash      string
-	Kind             string
-	SiteID           string
-	DataEpoch        string
-	SourceObjectID   string
-	SourceRevisionID string
-	SourceVersion    int
-	ReferenceDigest  string
-	References       []homeResourceReference
-	Decision         string
-	Phase            string
-	Pin              *homeReferencePin
-	FailureCode      string
+	OperationID          string
+	RootOperationID      string
+	ActorID, RequestHash string
+	Kind, SiteID         string
+	DataEpoch            string
+	SourceObjectID       string
+	SourceRevisionID     string
+	SourceVersion        int
+	ReferenceDigest      string
+	References           []homeResourceReference
+	Decision, Phase      string
+	Pin                  *homeReferencePin
+	FailureCode          string
 }
 
 type ReadHomeReferenceDecisionInput struct {
@@ -182,8 +179,7 @@ func saveReferenceIntent(ctx context.Context, op platform.OperationContext, tx *
 
 func (s *ActiveStore) readHomeReferenceIntent(ctx context.Context, q ReadTransaction, operationID string) (homeReferenceIntent, error) {
 	intent := homeReferenceIntent{OperationID: operationID}
-	var references sql.NullString
-	var pin, pinHash, failure, kind sql.NullString
+	var references, pin, pinHash, failure, kind sql.NullString
 	err := q.QueryRowContext(ctx, `SELECT h.root_operation_id,o.actor_id,o.request_hash,h.site_id,h.data_epoch,h.source_object_id,h.source_revision_id,h.source_version,h.reference_digest,
         CASE WHEN length(CAST(h.references_json AS BLOB))<=? THEN h.references_json ELSE NULL END,h.decision,h.phase,
         CASE WHEN h.pin_json IS NULL OR length(CAST(h.pin_json AS BLOB))<=? THEN h.pin_json ELSE NULL END,h.pin_hash,h.failure_code,m.kind
@@ -824,8 +820,7 @@ func ReadPublicHome(ctx context.Context, op platform.OperationContext, input Rea
 		projected := PublicHeroButton{ButtonID: button.ButtonId, Text: button.Text, Style: button.Style, Kind: target.Kind}
 		switch target.Kind {
 		case "document":
-			resolved, err := resolveHomeDocument(ctx, op, runtime, config.SiteId, language, target)
-			if err != nil {
+			if resolved, err := resolveHomeDocument(ctx, op, runtime, config.SiteId, language, target); err != nil {
 				disablePublicHomeButton(&projected, "dependency_unavailable")
 			} else if !resolved.Visible {
 				reason := "target_unavailable"

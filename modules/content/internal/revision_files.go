@@ -89,12 +89,10 @@ type RevisionRecoveryState interface {
 // RevisionRecoveryStore 是启动时注入的正文恢复依赖。
 // ActiveRoot 必须是本域 active 数据根；JournalPath 为空时使用其下的标准路径。
 type RevisionRecoveryStore struct {
-	ActiveRoot  string
-	JournalPath string
-	SiteID      Identifier
-	DataEpoch   Identifier
-	Gate        RevisionRecoveryGate
-	State       RevisionRecoveryState
+	ActiveRoot, JournalPath string
+	SiteID, DataEpoch       Identifier
+	Gate                    RevisionRecoveryGate
+	State                   RevisionRecoveryState
 
 	// ExclusiveStartup 只适用于尚未接入外部 safe 屏障的单进程启动阶段。
 	// 正式屏障恢复应提供 Gate；未设置 Gate 且此字段为 false 时拒绝恢复。
@@ -230,9 +228,8 @@ type journalEntry struct {
 // entryRecovery 是一条提交在恢复时的有效状态：committed 表示已有 COMMITTED
 // 记录或已提交 receipt；pending 表示 journal 仍停在 PREPARED。
 type entryRecovery struct {
-	journal   CommitJournal
-	committed bool
-	pending   bool
+	journal            CommitJournal
+	committed, pending bool
 }
 
 func recoveryStoreFromContext(ctx context.Context) (RevisionRecoveryStore, bool) {

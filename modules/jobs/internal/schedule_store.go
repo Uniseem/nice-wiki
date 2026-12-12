@@ -25,12 +25,10 @@ const (
 
 // CreateScheduleInput 是创建定时的内部输入。dataEpoch只来自可信操作上下文。
 type CreateScheduleInput struct {
-	Owner     string
-	Type      string
-	InputRef  ObjectRef
-	Cron      string
-	Timezone  string
-	DataEpoch platform.Identifier
+	Owner, Type    string
+	InputRef       ObjectRef
+	Cron, Timezone string
+	DataEpoch      platform.Identifier
 }
 
 // CreateScheduleResult 与生成的创建结果一致。
@@ -40,8 +38,7 @@ type CreateScheduleResult = gen.CreateScheduleResult
 type UpdateScheduleInput struct {
 	ScheduleID       string
 	ExpectedRevision int64
-	Cron             string
-	Timezone         string
+	Cron, Timezone   string
 	Enabled          bool
 	DataEpoch        platform.Identifier
 }
@@ -56,16 +53,14 @@ type ListSchedulesInput struct{}
 type ListSchedulesResult = gen.ListSchedulesResult
 
 type scheduleRow struct {
-	id        string
-	owner     string
-	jobType   string
-	inputRef  ObjectRef
-	cron      string
-	timezone  string
-	revision  int64
-	enabled   bool
-	nextAt    time.Time
-	dataEpoch string
+	id, owner      string
+	jobType        string
+	inputRef       ObjectRef
+	cron, timezone string
+	revision       int64
+	enabled        bool
+	nextAt         time.Time
+	dataEpoch      string
 }
 
 type scheduleChangedPayload struct {
@@ -121,8 +116,7 @@ func UpdateSchedule(ctx context.Context, op OperationContext, in UpdateScheduleI
 	}))
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	prior := try.Value(readScheduleReceipt(ctx, work, op, requestHash))
-	if prior != nil {
+	if prior := try.Value(readScheduleReceipt(ctx, work, op, requestHash)); prior != nil {
 		var result UpdateScheduleResult
 		try.RejectIf(json.Unmarshal(prior, &result) != nil, platform.CodeIntegrityError, false, "定时回执损坏")
 		return result, nil
@@ -236,8 +230,7 @@ func createAdminSchedule(ctx context.Context, op OperationContext, in CreateSche
 	}))
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	prior := try.Value(readScheduleReceipt(ctx, work, op, requestHash))
-	if prior != nil {
+	if prior := try.Value(readScheduleReceipt(ctx, work, op, requestHash)); prior != nil {
 		var result CreateScheduleResult
 		try.RejectIf(json.Unmarshal(prior, &result) != nil, platform.CodeIntegrityError, false, "定时回执损坏")
 		return result, nil

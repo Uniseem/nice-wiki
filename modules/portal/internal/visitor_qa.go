@@ -140,10 +140,8 @@ func analyticsVisitor(runtime *ProxyRuntime) (_ string, caught error) {
 		return serviceauth.PrivateOperationDigest(runtime.DelegationKey, "portal.analytics-visitor.v1", []byte(runtime.SiteID+":"+id))
 	}
 	if cookie, err := runtime.Request.Cookie("nw_visitor"); err == nil {
-		parts := strings.Split(cookie.Value, ".")
-		if len(parts) == 2 && platform.ValidIdentifier(parts[0]) {
-			expected := try.Value(sign(parts[0]))
-			if hmac.Equal([]byte(expected), []byte(parts[1])) {
+		if parts := strings.Split(cookie.Value, "."); len(parts) == 2 && platform.ValidIdentifier(parts[0]) {
+			if expected := try.Value(sign(parts[0])); hmac.Equal([]byte(expected), []byte(parts[1])) {
 				return parts[0], nil
 			}
 		}

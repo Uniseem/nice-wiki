@@ -11,18 +11,16 @@ import (
 )
 
 type LoadSignalsInput struct {
-	SubjectKey string
-	Action     string
-	NowMs      int64
+	SubjectKey, Action string
+	NowMs              int64
 }
 type LoadSignalsResult struct {
-	Denials10m           int64
-	ChallengePassed      bool
-	ActiveBan            bool
-	ExactRepeatCount     int64
-	SimilarityScore      *int64
-	RegularIntervalCount int64
-	ModelVerdict         string
+	Denials10m                 int64
+	ChallengePassed, ActiveBan bool
+	ExactRepeatCount           int64
+	SimilarityScore            *int64
+	RegularIntervalCount       int64
+	ModelVerdict               string
 }
 
 // LoadSignals 在同一快照中读取匿名信号；已过期ban不依赖异步sweeper才失效。

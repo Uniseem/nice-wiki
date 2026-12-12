@@ -24,11 +24,10 @@ const (
 )
 
 type ClaimJobInput struct {
-	JobTypes  []string `json:"jobTypes,omitempty"`
-	Owner     string
-	WorkerID  string
-	Limit     int
-	DataEpoch platform.Identifier
+	JobTypes        []string `json:"jobTypes,omitempty"`
+	Owner, WorkerID string
+	Limit           int
+	DataEpoch       platform.Identifier
 }
 
 type ClaimJobResult = gen.ClaimJobResult
@@ -68,8 +67,7 @@ func ClaimJob(ctx context.Context, op OperationContext, in ClaimJobInput) (_ Cla
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
 	request, _ := json.Marshal(in)
-	prior := try.Value(work.receipt(ctx, op, "claim", request))
-	if prior != nil {
+	if prior := try.Value(work.receipt(ctx, op, "claim", request)); prior != nil {
 		var result ClaimJobResult
 		try.RejectIf(json.Unmarshal(prior, &result) != nil, platform.CodeIntegrityError, false, "任务领取回执损坏")
 		return result, nil
@@ -253,10 +251,9 @@ func (work *leaseOperation) readLease(ctx context.Context, op OperationContext, 
 }
 
 type claimCandidate struct {
-	claimed   gen.ClaimedJob
-	revision  int64
-	notBefore time.Time
-	createdAt time.Time
+	claimed              gen.ClaimedJob
+	revision             int64
+	notBefore, createdAt time.Time
 }
 
 func (work *leaseOperation) claimCandidates(ctx context.Context, in ClaimJobInput) (_ []claimCandidate, caught error) {
@@ -430,8 +427,7 @@ func RequestCancel(ctx context.Context, op OperationContext, in RequestCancelInp
 	job := try.Value(work.readJobRecord(ctx, in.JobID, in.DataEpoch))
 	try.RejectIf(job.owner != authorized.owner || job.jobType != authorized.jobType || job.epoch != authorized.epoch, platform.CodeConflict, false, "任务授权作用域已变化")
 	request, _ := json.Marshal(in)
-	prior := try.Value(work.receipt(ctx, op, "cancel", request))
-	if prior != nil {
+	if prior := try.Value(work.receipt(ctx, op, "cancel", request)); prior != nil {
 		var result RequestCancelResult
 		try.RejectIf(json.Unmarshal(prior, &result) != nil, platform.CodeIntegrityError, false, "任务取消回执损坏")
 		return result, nil

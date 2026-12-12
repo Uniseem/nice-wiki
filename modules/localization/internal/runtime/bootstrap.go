@@ -35,9 +35,8 @@ type OperationContext = platform.OperationContext
 // LoadRuntimeInput 是启动加载的封闭输入；store 仅供BuildApplication复用，
 // 不属于HTTP或JSON业务字段。
 type LoadRuntimeInput struct {
-	ServiceID     string
-	DataDirectory string
-	store         *Store
+	ServiceID, DataDirectory string
+	store                    *Store
 }
 
 // NewLoadRuntimeInput 构造启动输入；传入store时由调用方负责最终关闭。

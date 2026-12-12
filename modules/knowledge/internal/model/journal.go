@@ -170,8 +170,7 @@ func CompleteModelStep(ctx context.Context, op OperationContext, runtime ModelRu
 					after, _ := platform.CanonicalJSON(outcome.CurrentSnapshot.Output)
 					try.RejectIf(string(before) != string(after), platform.CodeIntegrityError, false, "原调用完整付费输出不可被对账改写")
 				} else if outcome.CurrentSnapshot != nil && outcome.CurrentSnapshot.Output != nil {
-					output := outcome.CurrentSnapshot.Output
-					if output.Text != nil {
+					if output := outcome.CurrentSnapshot.Output; output.Text != nil {
 						oldText, err := CompletedText(prior, 65536)
 						try.RejectIf(err != nil || oldText != *output.Text, platform.CodeIntegrityError, false, "原完整文字与当前输出不一致")
 					} else {
@@ -514,8 +513,7 @@ func OwnerFeesFinal(ctx context.Context, op OperationContext, objectID, rootID s
 		roots[original.RootOperationID] = true
 	}
 	for root := range roots {
-		final := try.Value(RootFeesFinal(ctx, op, root))
-		if !final {
+		if final := try.Value(RootFeesFinal(ctx, op, root)); !final {
 			return false, nil
 		}
 	}

@@ -102,8 +102,7 @@ type child struct {
 
 type refreshedOverview struct {
 	inputHash, overview, english, updatedAt string
-	summaries                               map[string]storedSummary
-	previous                                map[string]storedSummary
+	summaries, previous                     map[string]storedSummary
 }
 
 // refresh 自底向上核对输入。叶子只按正文哈希和标题判断；父节点同时纳入直接子摘要。
@@ -346,9 +345,8 @@ func RequestRefresh(ctx context.Context, tx *sql.Tx, op OperationContext) error 
 }
 
 type refreshState struct {
-	requested int64
-	completed int64
-	checkedAt time.Time
+	requested, completed int64
+	checkedAt            time.Time
 }
 
 func readRefreshState(ctx context.Context, db *sql.DB, op OperationContext) (refreshState, error) {

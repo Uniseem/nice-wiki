@@ -70,20 +70,18 @@ type ForceReleaseEditLockInput struct {
 
 // EditLockSnapshot持久于原回执；仅execute完成通知/审计事务后才返回成功。
 type EditLockSnapshot struct {
-	SiteID       Identifier
-	DocumentID   Identifier
-	ServerBootID Identifier
-	FencingToken int64
-	Lease        *gen.EditLease
-	Writable     bool
-	Changed      bool
-	Cause        string
+	SiteID            Identifier
+	DocumentID        Identifier
+	ServerBootID      Identifier
+	FencingToken      int64
+	Lease             *gen.EditLease
+	Writable, Changed bool
+	Cause             string
 }
 
 // DraftFenceInput必须由实际保存输入和先前持久文档快照取得。
 type DraftFenceInput struct {
-	DocumentID          Identifier
-	LeaseID             Identifier
+	DocumentID, LeaseID Identifier
 	FencingToken        int64
 	ServerBootID        Identifier
 	ExpectedDeleteFence int64
@@ -310,8 +308,7 @@ func (manager *EditLockManager) CloseEditLocks() error {
 	}
 	manager.closed = true
 	lockErr := syscall.Flock(int(manager.leader.Fd()), syscall.LOCK_UN)
-	closeErr := manager.leader.Close()
-	if lockErr != nil || closeErr != nil {
+	if closeErr := manager.leader.Close(); lockErr != nil || closeErr != nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "编辑leader释放失败")
 	}
 	return nil

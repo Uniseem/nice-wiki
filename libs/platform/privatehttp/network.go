@@ -129,12 +129,10 @@ func (a address) Network() string { return "in-process" }
 func (a address) String() string  { return string(a) }
 
 type listener struct {
-	addr      address
-	incoming  chan net.Conn
-	done      chan struct{}
-	ready     chan struct{}
-	startOnce sync.Once
-	closeOnce sync.Once
+	addr                 address
+	incoming             chan net.Conn
+	done, ready          chan struct{}
+	startOnce, closeOnce sync.Once
 }
 
 func (l *listener) Addr() net.Addr { return l.addr }

@@ -321,9 +321,8 @@ func (s *ActiveStore) marketURL(ctx context.Context) (string, error) {
 }
 
 type homeDocumentTarget struct {
-	ButtonID   gen.Identifier
-	DocumentID gen.Identifier
-	BlockID    *gen.Identifier
+	ButtonID, DocumentID gen.Identifier
+	BlockID              *gen.Identifier
 }
 
 type homeAssetUse struct {
@@ -373,8 +372,7 @@ func validateHomeStructure(home gen.HomeConfig) (_ []homeDocumentTarget, _ []hom
 	for _, button := range home.Buttons {
 		try.RejectIf(ids[button.ButtonId], platform.CodeValidation, false, "hero按钮ID重复")
 		ids[button.ButtonId] = true
-		target := try.Value(decodeHomeTarget(button.Target))
-		switch target.Kind {
+		switch target := try.Value(decodeHomeTarget(button.Target)); target.Kind {
 		case "document":
 			documents = append(documents, homeDocumentTarget{ButtonID: button.ButtonId, DocumentID: target.DocumentID, BlockID: target.BlockID})
 		case "external":

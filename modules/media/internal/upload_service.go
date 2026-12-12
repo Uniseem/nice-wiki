@@ -86,8 +86,7 @@ func BeginUpload(ctx context.Context, op OperationContext, input BeginUploadInpu
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体上传存储未装配")
 	try.RejectIf(op.DataEpoch != store.openedEpoch, platform.CodeVersionMismatch, false, "上传不属于已打开活动代次")
 	requestHash := try.Value(hashBeginUploadRequest(op, input))
-	original, found := try.Pair(store.replayBeginUpload(ctx, op, store.db, requestHash))
-	if found {
+	if original, found := try.Pair(store.replayBeginUpload(ctx, op, store.db, requestHash)); found {
 		return BeginUploadResult{Upload: original}, nil
 	}
 	work, cancel := try.Pair(store.mediaWriteContext(ctx, op))

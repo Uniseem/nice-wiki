@@ -23,8 +23,7 @@ type IssuePreviewTokenResult struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 type ValidatePreviewTokenInput struct {
-	PreviewID string
-	Token     string
+	PreviewID, Token string
 }
 type PreviewMetadata struct {
 	DocumentID      string `json:"documentId"`
@@ -79,8 +78,7 @@ func ValidatePreviewToken(ctx context.Context, op platform.OperationContext, in 
 }
 
 type HandlePreviewInput struct {
-	PreviewID string
-	Token     string
+	PreviewID, Token string
 }
 type HandlePreviewResult struct {
 	Status  int
@@ -105,9 +103,8 @@ func previewNotice(locale string) string {
 }
 
 type RenderPreviewInput struct {
-	PreviewID    string
-	PreviewToken string
-	Snapshot     ValidatePreviewTokenResult
+	PreviewID, PreviewToken string
+	Snapshot                ValidatePreviewTokenResult
 }
 type RenderPreviewResult struct{ HTML string }
 

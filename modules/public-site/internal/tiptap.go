@@ -78,8 +78,7 @@ func ParseTiptapDocument(ctx context.Context, op platform.OperationContext, in P
 				raw := try.Value(json.Marshal(item))
 				var asset AssetVersionRef
 				try.Check(json.Unmarshal(raw, &asset))
-				key := id + ":" + asset.SHA256
-				if !seenAssets[key] {
+				if key := id + ":" + asset.SHA256; !seenAssets[key] {
 					seenAssets[key] = true
 					assets = append(assets, asset)
 				}
@@ -216,8 +215,7 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 		if items, ok := node.Attrs["caption"].([]any); ok && len(items) > 0 {
 			var inline []TiptapNode
 			if raw, err := json.Marshal(items); err == nil && json.Unmarshal(raw, &inline) == nil {
-				markup := try.Value(children(TiptapNode{Content: inline}))
-				if markup != "" {
+				if markup := try.Value(children(TiptapNode{Content: inline})); markup != "" {
 					caption = "<figcaption>" + markup + "</figcaption>"
 				}
 			}
@@ -269,8 +267,7 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 						continue
 					}
 				case "link":
-					href := markHref(mark, in.Links)
-					if href != "" {
+					if href := markHref(mark, in.Links); href != "" {
 						text = "<a href=\"" + html.EscapeString(href) + "\"" + externalLinkAttributes(href) + ">" + text + "</a>"
 					} else {
 						text = "<span class=\"link-unavailable\" title=\"" + html.EscapeString(tr("目标暂不可用")) + "\">" + text + "</span>"
@@ -326,8 +323,7 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 			}
 			delivery, ok := media(value)
 			if node.Type == "video" {
-				source, _ := node.Attrs["source"].(map[string]any)
-				if attrString(source, "kind") == "platform" {
+				if source, _ := node.Attrs["source"].(map[string]any); attrString(source, "kind") == "platform" {
 					poster, hasPoster := media(node.Attrs["poster"])
 					picture := ""
 					if hasPoster {
@@ -339,8 +335,7 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 					if safeLink(href) {
 						link = "<a href=\"" + html.EscapeString(href) + "\" target=\"_blank\" rel=\"noopener noreferrer\">" + html.EscapeString(tr("打开视频")) + "</a>"
 					}
-					embed := attrString(snapshot, "embedURL")
-					if safeLink(embed) && strings.HasPrefix(embed, "https://") {
+					if embed := attrString(snapshot, "embedURL"); safeLink(embed) && strings.HasPrefix(embed, "https://") {
 						link = "<button type=\"button\" data-embed=\"" + html.EscapeString(embed) + "\" data-title=\"" + html.EscapeString(label) + "\">" + html.EscapeString(tr("点击播放")) + "</button>" + link
 					}
 					return "<figure" + idAttribute + " class=\"platform-video\">" + picture + "<figcaption>" + html.EscapeString(label) + "</figcaption>" + link + "</figure>", nil
@@ -553,8 +548,7 @@ func RenderTiptapMarkdown(ctx context.Context, op platform.OperationContext, in 
 				case "highlight":
 					text = "==" + text + "=="
 				case "link":
-					href := markHref(mark, in.Links)
-					if href != "" {
+					if href := markHref(mark, in.Links); href != "" {
 						text = "[" + text + "](" + markdownDestination(href) + ")"
 					}
 				default:
@@ -704,10 +698,8 @@ func markHref(mark TiptapMark, links map[string]string) string {
 	if target == nil {
 		return ""
 	}
-	kind, _ := target["kind"].(string)
-	if kind == "external" {
-		href, _ := target["href"].(string)
-		if safeLink(href) {
+	if kind, _ := target["kind"].(string); kind == "external" {
+		if href, _ := target["href"].(string); safeLink(href) {
 			return href
 		}
 		return ""

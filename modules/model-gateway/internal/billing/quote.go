@@ -334,10 +334,9 @@ func CheckFeeBudgets(tx *gatewayruntime.ExecutionTransaction, record gatewayrunt
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).UnixNano()
 	hour := now.Truncate(time.Hour).UnixNano()
 	type budget struct {
-		Limit int64
-		Scope string
-		Value string
-		Start int64
+		Limit        int64
+		Scope, Value string
+		Start        int64
 	}
 	budgets := []budget{}
 	if record.Probe != nil {

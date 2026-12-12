@@ -51,8 +51,7 @@ func CreateAccount(ctx context.Context, op OperationContext, input CreateAccount
 	try.Replace(err, identityDBError)
 	defer tx.Rollback()
 	var result CreateAccountResult
-	found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &result))
-	if found {
+	if found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &result)); found {
 		try.Replace(tx.Rollback(), identityDBError)
 		try.Check(syncAccountIndex(ctx, op, store))
 		return result, nil
@@ -329,10 +328,9 @@ func ListAccounts(ctx context.Context, op OperationContext, input ListAccountsIn
 }
 
 type accountManagementOperation struct {
-	store  *Store
-	tx     *sql.Tx
-	digest string
-	keyID  string
+	store         *Store
+	tx            *sql.Tx
+	digest, keyID string
 }
 
 // beginAccountManagement 为管理写入建立同一权威事务；超管标志取账户row。
@@ -369,8 +367,7 @@ func requireAccountManagement(ctx context.Context, op OperationContext, query se
 // replayAccountManagement 只回放安全原结果，派生索引从当前权威重建，不重做旧业务。
 func (work *accountManagementOperation) replayAccountManagement(ctx context.Context, op OperationContext, result any) (_ bool, caught error) {
 	defer try.Return(&caught)
-	found, err := readIdentityReceipt(ctx, op, work.tx, work.digest, work.keyID, result)
-	if err != nil || !found {
+	if found, err := readIdentityReceipt(ctx, op, work.tx, work.digest, work.keyID, result); err != nil || !found {
 		return found, err
 	}
 	try.Replace(work.tx.Rollback(), identityDBError)
@@ -404,8 +401,7 @@ func SetAccountStatus(ctx context.Context, op OperationContext, input SetAccount
 	work := try.Value(beginAccountManagement(ctx, op, store, digest, keyID, "identity:setAccountStatus"))
 	defer work.closeAccountManagement()
 	var result SetAccountStatusResult
-	found := try.Value(work.replayAccountManagement(ctx, op, &result))
-	if found {
+	if found := try.Value(work.replayAccountManagement(ctx, op, &result)); found {
 		return result, nil
 	}
 	account := try.Value(readManagedAccount(ctx, op, work.tx, input.AccountID))
@@ -446,8 +442,7 @@ func SetAccountPermissions(ctx context.Context, op OperationContext, input SetAc
 	work := try.Value(beginAccountManagement(ctx, op, store, digest, keyID, "identity:setAccountPermissions"))
 	defer work.closeAccountManagement()
 	var result SetAccountPermissionsResult
-	found := try.Value(work.replayAccountManagement(ctx, op, &result))
-	if found {
+	if found := try.Value(work.replayAccountManagement(ctx, op, &result)); found {
 		return result, nil
 	}
 	account := try.Value(readManagedAccount(ctx, op, work.tx, input.AccountID))

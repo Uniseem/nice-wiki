@@ -15,9 +15,8 @@ var namePattern = regexp.MustCompile(`^([0-9]{3,4})_[a-z0-9_]+\.sql$`)
 
 // Migration 一份编号迁移。
 type Migration struct {
-	Version int64
-	Name    string
-	SQL     string
+	Version   int64
+	Name, SQL string
 }
 
 // Load 按编号升序返回目录内全部迁移，并校验编号从1起连续且不重复；

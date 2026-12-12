@@ -337,8 +337,7 @@ func runRelayLoop(ctx context.Context, app *Application) error {
 		if err := ctx.Err(); err != nil {
 			return nil
 		}
-		view, err := app.runtime.ReadRuntimeState(ctx)
-		if err == nil {
+		if view, err := app.runtime.ReadRuntimeState(ctx); err == nil {
 			id := platform.NewIdentifier()
 			op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: moduleName,
 				DataEpoch: view.DataEpoch, Deadline: platform.Timestamp(time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)),

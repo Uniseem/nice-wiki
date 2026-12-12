@@ -498,10 +498,9 @@ type ApplyReferenceEventResult struct {
 }
 
 type referenceHeadView struct {
-	OperationID Identifier
-	RevisionID  Identifier
-	Version     int
-	Digest      Hash
+	OperationID, RevisionID Identifier
+	Version                 int
+	Digest                  Hash
 }
 
 // ApplyReferenceEvent 把v2完整来源快照写入既有 reference_heads/reference_entries。

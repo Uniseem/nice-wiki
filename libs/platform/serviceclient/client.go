@@ -137,10 +137,9 @@ const maxSSEFrameBytes = 16 << 20
 
 // sseReader 按SSE帧逐条读取；data行原文由适配层解析。
 type sseReader struct {
-	scanner   *bufio.Scanner
-	resp      *http.Response
-	lastID    string
-	lastEvent string
+	scanner           *bufio.Scanner
+	resp              *http.Response
+	lastID, lastEvent string
 }
 
 // next 返回下一帧的id与data；流结束返回io.EOF。

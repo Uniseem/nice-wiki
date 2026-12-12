@@ -31,10 +31,9 @@ type RetrieveEvidenceInput struct {
 
 // EvidenceCandidate 是交给材料筛选的一段候选材料；Document 和 BlockID 用来找它的英文译文。
 type EvidenceCandidate struct {
-	ChunkID  string
-	Text     string
-	Document gen.PublishedRevisionRef
-	BlockID  string
+	ChunkID, Text string
+	Document      gen.PublishedRevisionRef
+	BlockID       string
 }
 type RetrieveEvidenceResult struct {
 	Citations        []gen.Citation `json:"citations"`

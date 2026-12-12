@@ -19,8 +19,7 @@ type InvokeModelResult = platform.InvokeModelOutcome
 
 // PlanTaskRoute 是免费任务路由的保守主候选快照。
 type PlanTaskRoute struct {
-	TaskID            string
-	ProfileID         string
+	TaskID, ProfileID string
 	CostClass         string
 	RouteVersion      platform.Hash
 	ModelID           string
@@ -210,12 +209,11 @@ func PublishBatch(ctx context.Context, limit int) (platform.RelayBatchResult, er
 }
 
 type PublishedSnapshot struct {
-	Reference          gen.PublishedRevisionRef
-	Body               json.RawMessage
-	SourceLanguage     string
-	Title              string
-	Description        string // 搜索摘要（seoDescription），没有时为空
-	VisibilityRevision int
+	Reference             gen.PublishedRevisionRef
+	Body                  json.RawMessage
+	SourceLanguage, Title string
+	Description           string // 搜索摘要（seoDescription），没有时为空
+	VisibilityRevision    int
 }
 
 // PublicTreeDocument 是 content 公开树中通过生产方 schema 校验的文档引用。

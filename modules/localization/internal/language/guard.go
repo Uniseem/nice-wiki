@@ -253,8 +253,7 @@ func Mutate[I, R any](ctx context.Context, op OperationContext, functionID, key 
 		Epoch string `json:"epoch"`
 		Input I      `json:"input"`
 	}{op.DataEpoch, input}))
-	raw, found := try.Pair(readReceipt(ctx, tx, op, functionID, key, digest))
-	if found {
+	if raw, found := try.Pair(readReceipt(ctx, tx, op, functionID, key, digest)); found {
 		try.RejectIf(json.Unmarshal(raw, result) != nil, platform.CodeIntegrityError, false, "本地化原回执损坏")
 		return nil
 	}

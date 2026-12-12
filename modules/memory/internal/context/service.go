@@ -303,11 +303,10 @@ type ApplyContextBudgetResult struct {
 	ByteSize   int               `json:"byteSize"`
 }
 type RenderContextInput struct {
-	Entries         []gen.MemoryEntry
-	TaskId          string
-	Language        string
-	MappingRevision int
-	Budget          gen.TaskBudget
+	Entries          []gen.MemoryEntry
+	TaskId, Language string
+	MappingRevision  int
+	Budget           gen.TaskBudget
 }
 type RenderContextResult struct {
 	Text     string          `json:"text"`

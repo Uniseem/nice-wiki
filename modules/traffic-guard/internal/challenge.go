@@ -19,10 +19,8 @@ import (
 )
 
 type IssueChallengeInput struct {
-	SubjectKey string
-	RequestID  string
-	Method     string
-	DataEpoch  string
+	SubjectKey, RequestID string
+	Method, DataEpoch     string
 }
 type IssueChallengeResult struct {
 	ChallengeID string `json:"challengeId"`
@@ -34,11 +32,9 @@ type IssueChallengeResult struct {
 	Interactive bool   `json:"interactive"`
 }
 type VerifyChallengeInput struct {
-	ChallengeID string
-	SubjectKey  string
-	Proof       string
-	DataEpoch   string
-	SessionID   string
+	ChallengeID, SubjectKey string
+	Proof, DataEpoch        string
+	SessionID               string
 }
 type VerifyChallengeResult struct {
 	PassedToken string `json:"passedToken"`
@@ -225,16 +221,14 @@ func challengeResult(runtime GuardRuntime, row challengeRecord, nonce string) Is
 
 // TurnstileConfig 仅可信装配提供；secret仅外部引用，不随业务快照导出。
 type TurnstileConfig struct {
-	SiteKey          string
-	SecretRef        string
-	ExpectedHostname string
-	Client           *http.Client
+	SiteKey, SecretRef string
+	ExpectedHostname   string
+	Client             *http.Client
 }
 type VerifyExternalChallengeInput struct {
-	ResponseToken  string
-	ExpectedAction string
-	SubjectKey     string
-	ChallengeID    string
+	ResponseToken              string
+	ExpectedAction, SubjectKey string
+	ChallengeID                string
 }
 type VerifyExternalChallengeResult struct{ Valid bool }
 
@@ -286,9 +280,8 @@ func VerifyExternalChallenge(ctx context.Context, op OperationContext, in Verify
 }
 
 type VerifyPoWInput struct {
-	Nonce      string
-	Solution   string
-	Difficulty int
+	Nonce, Solution string
+	Difficulty      int
 }
 type VerifyPoWResult struct{ Valid bool }
 

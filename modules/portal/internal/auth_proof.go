@@ -368,8 +368,7 @@ func contentLength(headers HeaderMap) (int64, error) {
 }
 
 func supportedMediaType(raw string) bool {
-	mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0]))
-	switch mediaType {
+	switch mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])); mediaType {
 	case "application/json", "application/problem+json", "application/octet-stream", "text/plain", "text/event-stream", "":
 		return true
 	default:

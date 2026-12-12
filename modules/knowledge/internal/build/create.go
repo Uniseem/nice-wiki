@@ -52,8 +52,7 @@ func CreateBuild(ctx context.Context, op OperationContext, input CreateBuildInpu
 	try.RejectIf(time.Since(observed) > time.Second, platform.CodeStaleResult, false, "构建创建前权威证明已过期")
 	config := try.Value(indexer.ReadConfig(work, tx, op))
 	try.RejectIf(!config.Enabled, platform.CodeValidation, false, "知识入库未启用")
-	var known int
-	var withdrawn int
+	var known, withdrawn int
 	err = tx.QueryRowContext(work, `SELECT visibility_revision,withdrawn FROM document_watermarks WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId).Scan(&known, &withdrawn)
 	if err != nil && err != sql.ErrNoRows {
 		return CreateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "发布水位读取失败")

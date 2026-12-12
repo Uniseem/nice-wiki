@@ -95,10 +95,9 @@ func NewManagementHandlers(key platform.SigningKey) map[string]http.Handler {
 }
 
 type SubscribeEventsInput struct {
-	ConsumerID  string
-	LastEventID string
-	Mode        string
-	DataEpoch   platform.Identifier
+	ConsumerID, LastEventID string
+	Mode                    string
+	DataEpoch               platform.Identifier
 }
 type SubscribeEventsResult struct{ Stream platform.EventStream }
 

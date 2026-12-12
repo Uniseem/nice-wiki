@@ -21,13 +21,12 @@ const (
 // Host 管理单个内部监听器。停止接收请求和关闭领域资源是两个独立的阶段。
 type Host struct {
 	*http.Server
-	state     atomic.Int32
-	started   atomic.Bool
-	serving   atomic.Bool
-	drainOnce sync.Once
-	drainErr  error
-	closeOnce sync.Once
-	closeErr  error
+	state            atomic.Int32
+	started, serving atomic.Bool
+	drainOnce        sync.Once
+	drainErr         error
+	closeOnce        sync.Once
+	closeErr         error
 }
 
 func NewHost(addr string, handler http.Handler) *Host {

@@ -224,13 +224,11 @@ func (t *draftCommitTransaction) validateCreateTransaction(ctx context.Context) 
 
 // DocumentEditState只来自私有权威行，绝不根据待保存请求猜建文档。
 type DocumentEditState struct {
-	SiteID           Identifier
-	DocumentID       Identifier
-	State            string
-	Revision         int64
-	DeleteFence      int64
-	ReferenceVersion int64
-	Quarantined      bool
+	SiteID, DocumentID    Identifier
+	State                 string
+	Revision, DeleteFence int64
+	ReferenceVersion      int64
+	Quarantined           bool
 }
 
 // ReadDocumentEditState不持SQL事务跨后续IO；调用方持同doc mutex至短事务结束。

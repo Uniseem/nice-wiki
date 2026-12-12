@@ -65,8 +65,7 @@ func LoadSigningKey(key platform.SigningKey) (_ ed25519.PrivateKey, caught error
 	info, err := os.Stat(key.PrivateKeyRef)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "私钥文件不可读")
 	if cached, ok := keyCache.Load(key.PrivateKeyRef); ok {
-		entry := cached.(cacheEntry)
-		if entry.modTime.Equal(info.ModTime()) && entry.size == info.Size() {
+		if entry := cached.(cacheEntry); entry.modTime.Equal(info.ModTime()) && entry.size == info.Size() {
 			return entry.key, nil
 		}
 	}
@@ -292,10 +291,9 @@ func SigningTransport(issuer, audience string, key platform.SigningKey, next htt
 }
 
 type signingTransport struct {
-	issuer   string
-	audience string
-	key      platform.SigningKey
-	next     http.RoundTripper
+	issuer, audience string
+	key              platform.SigningKey
+	next             http.RoundTripper
 }
 
 func (t *signingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -344,8 +342,7 @@ func privateNetworkPeer(remoteAddr, forwardedFor string, trustedProxyCIDRs []str
 		return invalid()
 	}
 	peer := remote.Addr().Unmap()
-	trusted := proxyTrust(trustedProxyCIDRs)
-	if trusted(peer) {
+	if trusted := proxyTrust(trustedProxyCIDRs); trusted(peer) {
 		if forwardedFor == "" || len(forwardedFor) > 4096 {
 			return invalid()
 		}

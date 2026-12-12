@@ -147,13 +147,12 @@ type ValidatePublicationsInput = gen.ValidatePublicationsInput
 type ValidatePublicationsResult = gen.ValidatePublicationsResult
 
 type storedPublication struct {
-	documentID      Identifier
-	draftRevisionID Identifier
-	contentHash     Hash
-	schemaVersion   int
-	revision        int
-	visibility      int
-	dataEpoch       Identifier
+	documentID              Identifier
+	draftRevisionID         Identifier
+	contentHash             Hash
+	schemaVersion, revision int
+	visibility              int
+	dataEpoch               Identifier
 }
 
 // ValidatePublications在一个只读快照里判断精确引用是否仍是当前公开版本。
@@ -316,10 +315,9 @@ type ValidatePreviewGrantResult = gen.ValidatePreviewGrantResult
 
 // 预览授权只存在内存里：有效期不超过 30 分钟，进程重启后失效，管理员重新点预览即可。
 type previewRecord struct {
-	grant     gen.PreviewGrant
-	tokenHash [32]byte
-	siteID    Identifier
-	epoch     Identifier
+	grant         gen.PreviewGrant
+	tokenHash     [32]byte
+	siteID, epoch Identifier
 }
 
 var previews = struct {

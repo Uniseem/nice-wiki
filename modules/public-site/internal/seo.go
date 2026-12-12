@@ -18,8 +18,7 @@ import (
 
 // BuildCanonicalInput 是规范地址的已声明输入。baseURL 为已读取的 publicBaseURL。
 type BuildCanonicalInput struct {
-	BaseURL       string
-	CanonicalPath string
+	BaseURL, CanonicalPath string
 }
 
 // BuildCanonicalResult 是不含 query 与 fragment 的原始绝对规范 URL。
@@ -160,15 +159,13 @@ func (a *assetRef) url() string {
 
 // siteMeta 站点级的展示信息：站名、标题模板、主题色、描述、站标/图标/分享图。
 type siteMeta struct {
-	Name          string
-	Description   string
-	TitleTemplate string
-	ThemeColor    string
-	Logo          *assetRef
-	Favicon       *assetRef
-	ShareImage    *assetRef
-	Theme         siteTheme
-	Home          homeSettings
+	Name, Description string
+	TitleTemplate     string
+	ThemeColor        string
+	Logo, Favicon     *assetRef
+	ShareImage        *assetRef
+	Theme             siteTheme
+	Home              homeSettings
 }
 
 type homeSettings struct {
@@ -268,11 +265,10 @@ func (m siteMeta) headTags(pageTitle, description, canonicalURL, baseURL string)
 }
 
 type SelectLocaleInput struct {
-	Requested      string
-	Available      []string
-	Fallback       string
-	LanguageCookie string
-	AcceptLanguage string
+	Requested                string
+	Available                []string
+	Fallback, LanguageCookie string
+	AcceptLanguage           string
 }
 type SelectLocaleResult struct {
 	Selected         string

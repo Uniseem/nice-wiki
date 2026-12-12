@@ -66,16 +66,15 @@ func NewOperationHandlers(bind func(context.Context) context.Context) map[string
 
 // Application 的HTTP与资源关闭顺序由platform.RunService统一监督。
 type Application struct {
-	server     *http.Server
-	db         *sql.DB
-	runtime    platform.SiteConfigClient
-	epoch      string
-	tasks      []platform.BackgroundTask
-	prepared   bool
-	draining   atomic.Bool
-	serving    atomic.Bool
-	closeOnce  sync.Once
-	closeError error
+	server            *http.Server
+	db                *sql.DB
+	runtime           platform.SiteConfigClient
+	epoch             string
+	tasks             []platform.BackgroundTask
+	prepared          bool
+	draining, serving atomic.Bool
+	closeOnce         sync.Once
+	closeError        error
 }
 
 // NewApplication 核完整路由和后台入口；缺worker或控制操作时不返回假就绪容器。

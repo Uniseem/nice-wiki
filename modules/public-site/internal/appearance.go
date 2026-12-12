@@ -152,12 +152,9 @@ func ServeThemeFile(ctx context.Context, w http.ResponseWriter, digest, name str
 }
 
 type RenderAnnouncementInput struct {
-	AnnouncementID string
-	Text           string
-	Link           string
-	StartAt        string
-	EndAt          string
-	Now            time.Time
+	AnnouncementID, Text, Link string
+	StartAt, EndAt             string
+	Now                        time.Time
 }
 type RenderAnnouncementResult struct {
 	HTML    string
@@ -355,25 +352,19 @@ func loadFooter(ctx context.Context, op platform.OperationContext) (string, stri
 
 type landingPage struct {
 	homePage
-	Layout   string
-	Image    string
-	ImageAlt string
-	Sections []landingSection
-	Actions  []landingLink
+	Layout, Image, ImageAlt string
+	Sections                []landingSection
+	Actions                 []landingLink
 }
 
 type landingSection struct {
-	Kind  string
-	Title string
-	Text  string
-	Links []landingLink
+	Kind, Title, Text string
+	Links             []landingLink
 }
 
 type landingLink struct {
-	Title     string
-	Text      string
-	Href      string
-	Secondary bool
+	Title, Text, Href string
+	Secondary         bool
 }
 
 func buildLanding(ctx context.Context, page homePage, meta siteMeta, nodes []NavigationNode) landingPage {
@@ -431,16 +422,14 @@ func buildLanding(ctx context.Context, page homePage, meta siteMeta, nodes []Nav
 func landingActions(ctx context.Context, page homePage, hasCustomActions bool) []landingLink {
 	var actions []landingLink
 	if hasCustomActions {
-		directory, err := directoryFrom(ctx)
-		if err == nil && directory.SiteConfig != nil {
+		if directory, err := directoryFrom(ctx); err == nil && directory.SiteConfig != nil {
 			raw, err := directory.SiteConfig.ReadPublicHome(ctx, url.Values{"language": {page.Locale}})
 			var snapshot struct {
 				Home struct {
 					Buttons []struct {
-						Text     string
-						Style    string
-						Disabled bool
-						Href     string
+						Text, Style string
+						Disabled    bool
+						Href        string
 					}
 				}
 			}

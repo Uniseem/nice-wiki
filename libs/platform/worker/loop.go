@@ -264,8 +264,7 @@ type executionLease struct {
 	workerID               string
 	job                    platform.ClaimedJob
 	cancel                 context.CancelCauseFunc
-	rpcMu                  sync.Mutex
-	mu                     sync.Mutex
+	rpcMu, mu              sync.Mutex
 	expires                time.Time
 	timer                  *time.Timer
 }

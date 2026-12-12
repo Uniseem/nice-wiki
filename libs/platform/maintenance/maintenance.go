@@ -207,8 +207,7 @@ func (s *Store) Record(ctx context.Context, op platform.OperationContext, fault 
 }
 
 type Scope struct {
-	SiteID    string
-	DataEpoch string
+	SiteID, DataEpoch string
 }
 
 type Group struct {
@@ -358,8 +357,7 @@ type visitorKey struct {
 }
 
 type visitorCount struct {
-	count       int64
-	first, last int64
+	count, first, last int64
 }
 
 type VisitorSummary struct {

@@ -419,8 +419,7 @@ func inspectBMFF(ctx context.Context, r io.ReaderAt, size int64, avif bool) (int
 				cursor := box.start + 8
 				for i := uint32(0); i < entries; i++ {
 					entry := try.Value(readMediaBox(r, cursor, box.end))
-					isVideo := try.Value(validateMP4SampleEntry(ctx, r, entry))
-					if isVideo {
+					if isVideo := try.Value(validateMP4SampleEntry(ctx, r, entry)); isVideo {
 						codecs++
 					}
 					cursor = entry.end
@@ -493,8 +492,7 @@ func inspectWebM(ctx context.Context, r io.ReaderAt, size int64) error {
 			id, n := try.Pair(readEBMLNumber(r, offset, end, true))
 			length, m := try.Pair(readEBMLNumber(r, offset+n, end, false))
 			payload := offset + n + m
-			unknown := length == (uint64(1)<<(7*m))-1
-			if unknown {
+			if unknown := length == (uint64(1)<<(7*m))-1; unknown {
 				try.RejectIf(id != 0x18538067 && id != 0x1f43b675, platform.CodeValidation, false, "WebM未知长度只允许Segment或Cluster")
 				length = uint64(end - payload)
 			}

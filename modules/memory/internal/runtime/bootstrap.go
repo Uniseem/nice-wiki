@@ -40,8 +40,7 @@ type OperationContext = platform.OperationContext
 
 // LoadRuntimeInput 是启动恢复所需的封闭输入。
 type LoadRuntimeInput struct {
-	ServiceID     string
-	DataDirectory string
+	ServiceID, DataDirectory string
 }
 
 // LoadRuntimeResult 是启动恢复结果；不暴露路径、正文或控制日志内容。
@@ -53,11 +52,10 @@ type LoadRuntimeResult struct {
 // Store 是本域 active 数据库、control 数据库和正文对象根目录的句柄。
 // control 区不随数据快照替换，journal 用追加并 fsync 的方式记录安全点。
 type Store struct {
-	db          *sql.DB
-	controlDB   *sql.DB
-	objectsRoot string
-	dataEpoch   platform.Identifier
-	generation  int64
+	db, controlDB *sql.DB
+	objectsRoot   string
+	dataEpoch     platform.Identifier
+	generation    int64
 
 	journal    *os.File
 	journalMu  sync.Mutex
@@ -211,8 +209,7 @@ func openSQLite(path string, ctx context.Context) (*sql.DB, error) {
 func runMigrations(ctx context.Context, db *sql.DB, all []memorymigrations.Migration) (caught error) {
 	defer try.Return(&caught)
 	applied := map[int64]string{}
-	rows, err := db.QueryContext(ctx, `SELECT version, name FROM schema_migrations`)
-	if err != nil {
+	if rows, err := db.QueryContext(ctx, `SELECT version, name FROM schema_migrations`); err != nil {
 		if !strings.Contains(err.Error(), "no such table") {
 			return mapDatabaseError(err, "读取迁移记录失败")
 		}
@@ -324,8 +321,7 @@ func (s *Store) recoverJournal() (caught error) {
 	try.RejectIf(err != nil, platform.CodeInternal, false, "恢复日志不可读")
 	// 按条目ID聚合：open后跟done/aborted即已结束；最后状态仍为open的才是未决决定。
 	type pending struct {
-		kind  string
-		state string
+		kind, state string
 	}
 	states := map[string]pending{}
 	order := make([]string, 0)

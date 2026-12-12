@@ -304,8 +304,7 @@ func readAvailabilityTask(ctx context.Context, snapshot *availabilitySnapshot, t
 			continue
 		}
 		seen[modelID] = true
-		available := try.Value(readAvailabilityCandidate(ctx, snapshot, modelID))
-		if available {
+		if available := try.Value(readAvailabilityCandidate(ctx, snapshot, modelID)); available {
 			result.Available = true
 			result.Reason = gen.Available
 		}

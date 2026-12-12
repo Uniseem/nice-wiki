@@ -30,8 +30,7 @@ type execution struct {
 
 // Manager 承载同一 Node 进程里的独立原生运行时，不接触业务表或模型凭据。
 type Manager struct {
-	mu                      sync.Mutex
-	writeMu                 sync.Mutex
+	mu, writeMu             sync.Mutex
 	node, worker, directory string
 	command                 *exec.Cmd
 	input                   io.WriteCloser

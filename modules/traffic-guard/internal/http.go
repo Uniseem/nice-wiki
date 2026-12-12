@@ -228,10 +228,9 @@ func NewGuardHandlers(runtime GuardRuntime) map[string]http.Handler {
 }
 
 type VerifyAdmissionHTTPInput struct {
-	AdmissionID string
-	RequestID   string
-	DataEpoch   string
-	Token       *string
+	AdmissionID, RequestID string
+	DataEpoch              string
+	Token                  *string
 }
 type VerifyAdmissionHTTPResult struct {
 	AdmissionID string `json:"admissionId"`

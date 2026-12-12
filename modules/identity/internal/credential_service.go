@@ -147,11 +147,9 @@ func ValidatePasswordChange(input ValidatePasswordChangeInput) (ValidatePassword
 }
 
 type parsedArgonHash struct {
-	memory      uint32
-	time        uint32
-	parallelism uint8
-	salt        []byte
-	digest      []byte
+	memory, time uint32
+	parallelism  uint8
+	salt, digest []byte
 }
 
 func validPassword(password string) bool {
@@ -222,8 +220,7 @@ func parseArgonHash(encoded string) (_ parsedArgonHash, caught error) {
 }
 
 func decodeArgonBase64(value string) ([]byte, error) {
-	decoded, err := base64.RawStdEncoding.DecodeString(value)
-	if err == nil {
+	if decoded, err := base64.RawStdEncoding.DecodeString(value); err == nil {
 		return decoded, nil
 	}
 	return base64.StdEncoding.DecodeString(value)

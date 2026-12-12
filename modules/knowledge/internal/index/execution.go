@@ -142,8 +142,7 @@ func AdoptClaimedJob(ctx context.Context, job platform.ClaimedJob) (_ OperationC
 	// fence 每次领取严格递增，足以排除过期领取；人工重试死信时 jobs 会把 attempt 归零，不能要求它单调。
 	try.RejectIf(err == nil && (job.FencingToken < oldFence || (job.FencingToken == oldFence && (job.WorkerID != oldWorker || job.Attempt != oldAttempt))), platform.CodeStaleResult, false, "原任务fence或worker已失效")
 	if (err == sql.ErrNoRows || job.FencingToken > oldFence) && !currentCancel {
-		deadline, _ := platform.ParseTimestamp(current.Operation.Deadline)
-		if deadline.After(time.Now()) {
+		if deadline, _ := platform.ParseTimestamp(current.Operation.Deadline); deadline.After(time.Now()) {
 			table, key := "builds", "build_id"
 			if job.JobType == "knowledge.extract" {
 				table = "extractions"

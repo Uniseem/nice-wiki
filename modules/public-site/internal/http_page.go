@@ -18,16 +18,12 @@ import (
 )
 
 type HandlePageInput struct {
-	Locale    string
-	Slug      string
-	DataEpoch string
+	Locale, Slug, DataEpoch string
 }
 type HandlePageResult struct {
-	Status      int
-	HTML        string
-	ETag        string
-	Location    string
-	ContentType string // 空表示 HTML
+	Status               int
+	HTML, ETag, Location string
+	ContentType          string // 空表示 HTML
 }
 
 // HandlePage 每次请求都读权威：导航树确认已发布，再取精确发布正文渲染成完整 HTML。
@@ -92,22 +88,19 @@ func resolveMoved(ctx context.Context, in HandlePageInput) (_ HandlePageResult, 
 }
 
 type HandleHomeInput struct {
-	Locale    string
-	DataEpoch string
+	Locale, DataEpoch string
 }
 type HandleHomeResult struct {
-	Status   int
-	HTML     string
-	Location string
+	Status         int
+	HTML, Location string
 }
 
 type homePage struct {
 	shell
-	WikiURL         string
-	WelcomeTitle    string
-	WelcomeSubtitle string
-	WelcomeOutline  string
-	WelcomeStyle    template.CSS
+	WikiURL, WelcomeTitle string
+	WelcomeSubtitle       string
+	WelcomeOutline        string
+	WelcomeStyle          template.CSS
 }
 
 // HandleHome 按站点入口偏好与主题版式呈现首页或首篇文档。
@@ -193,9 +186,8 @@ func renderNode(ctx context.Context, op platform.OperationContext, locale string
 
 // renderedNode 除了渲染结果，还记下这篇是否含站内链接、是否用了译文，供 llms-full 判断缓存何时失效。
 type renderedNode struct {
-	text       string
-	linked     bool
-	translated bool
+	text               string
+	linked, translated bool
 }
 
 func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale string, markdown bool, navigation BuildNavigationResult, node NavigationNode) (_ renderedNode, caught error) {
@@ -220,8 +212,7 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 		for _, n := range nodes {
 			if n.Type == "heading" {
 				level, _ := n.Attrs["level"].(float64)
-				id := attrString(n.Attrs, "blockId")
-				if id != "" && level >= 1 && level <= 4 {
+				if id := attrString(n.Attrs, "blockId"); id != "" && level >= 1 && level <= 4 {
 					headings = append(headings, Heading{Level: int(level), Text: plainText(n), Anchor: id, BlockID: id})
 				}
 			}
@@ -316,9 +307,8 @@ type Header struct {
 	Value string `json:"value"`
 }
 type HandleRootRedirectInput struct {
-	LanguageCookie string
-	AcceptLanguage string
-	DataEpoch      string
+	LanguageCookie            string
+	AcceptLanguage, DataEpoch string
 }
 type HandleRootRedirectResult struct {
 	Status   int
@@ -345,10 +335,9 @@ func HandleRootRedirect(ctx context.Context, op platform.OperationContext, in Ha
 }
 
 type CheckPublicationInput struct {
-	DocumentID       string
-	Locale           string
-	ExpectedRevision *int
-	DataEpoch        string
+	DocumentID, Locale string
+	ExpectedRevision   *int
+	DataEpoch          string
 }
 type CheckPublicationResult struct {
 	Published          bool

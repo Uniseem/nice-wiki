@@ -852,9 +852,8 @@ type EventStream interface {
 
 // SSEFrame 保留业务JSON本身，ID与事件名只用于SSE帧，不添加领域信封。
 type SSEFrame struct {
-	ID    string
-	Event string
-	Data  json.RawMessage
+	ID, Event string
+	Data      json.RawMessage
 }
 
 // JSONEventStream 的Next负责本域权限与持久续传，传输生命周期由公共pump管理。

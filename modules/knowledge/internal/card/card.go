@@ -185,14 +185,13 @@ func documentTitle(ctx context.Context, op OperationContext, runtime indexer.Run
 
 // entry 是视图里的一个选项：一篇文档（三级细节之一）或一个折叠后的分区。
 type entry struct {
-	node     treeNode
-	depth    int
-	order    int
-	weight   int
-	card     *Card
-	level    int      // 文档：2 详细、1 摘要、0 只有主题；分区为 -1
-	children []string // 分区包含的文档
-	section  string   // 分区选项的说明
+	node         treeNode
+	depth, order int
+	weight       int
+	card         *Card
+	level        int      // 文档：2 详细、1 摘要、0 只有主题；分区为 -1
+	children     []string // 分区包含的文档
+	section      string   // 分区选项的说明
 }
 
 func (e *entry) text() string {

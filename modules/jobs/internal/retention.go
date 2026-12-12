@@ -120,8 +120,7 @@ func purgeTerminalJobs(ctx context.Context, tx *sql.Tx, epoch platform.Identifie
 		return 0, mapQueueDBError(err)
 	}
 	type candidate struct {
-		id     string
-		atText string
+		id, atText string
 	}
 	candidates := make([]candidate, 0)
 	for rows.Next() {
@@ -178,8 +177,7 @@ func purgeAcknowledgedEvents(ctx context.Context, tx *sql.Tx, epoch platform.Ide
 		   OR json_type(CAST(envelope_json AS TEXT),'$.occurredAt')<>'text')`, epoch).Scan(&invalid), mapQueueDBError)
 	try.RejectIf(invalid != 0, platform.CodeIntegrityError, false, "存在无法核验发生时间的事件")
 	type candidate struct {
-		id     string
-		atText string
+		id, atText string
 	}
 	candidates := make([]candidate, 0)
 	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `

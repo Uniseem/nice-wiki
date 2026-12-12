@@ -358,8 +358,7 @@ func (collector *resourceReferenceCollector) visitReferenceNode(node map[string]
 	case "drawing":
 		assets = []any{attrs["scene"], attrs["lightSVG"], attrs["darkSVG"]}
 	case "video":
-		source := attrs["source"].(map[string]any)
-		if source["kind"] == "uploaded" {
+		if source := attrs["source"].(map[string]any); source["kind"] == "uploaded" {
 			assets = append(assets, source["asset"])
 		} else {
 			assets = append(assets, source["snapshot"].(map[string]any)["cover"])

@@ -37,11 +37,10 @@ const (
 )
 
 type emitter struct {
-	module string
-	base   string
-	client *http.Client
-	spool  string
-	wake   chan struct{}
+	module, base string
+	client       *http.Client
+	spool        string
+	wake         chan struct{}
 }
 
 // fact 是一条待交付的审计事实，原样重发同一份正文。

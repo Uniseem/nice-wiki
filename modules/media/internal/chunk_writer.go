@@ -35,19 +35,16 @@ type PutUploadChunkInput struct {
 type PutUploadChunkResult = gen.PutUploadChunkResult
 
 type chunkOperation struct {
-	OperationID      Identifier
-	UploadID         Identifier
-	SiteID           Identifier
-	ActorID          Identifier
-	DataEpoch        Identifier
-	RequestHash      Hash
-	ExpectedRevision int
-	Offset           int
-	Length           int
-	SHA256           Hash
-	StageID          Identifier
-	State            string
-	Result           *gen.UploadSession
+	OperationID        Identifier
+	UploadID, SiteID   Identifier
+	ActorID, DataEpoch Identifier
+	RequestHash        Hash
+	ExpectedRevision   int
+	Offset, Length     int
+	SHA256             Hash
+	StageID            Identifier
+	State              string
+	Result             *gen.UploadSession
 }
 
 func (s *localBlobStore) mediaWriteContext(ctx context.Context, op OperationContext) (_ context.Context, _ context.CancelFunc, caught error) {

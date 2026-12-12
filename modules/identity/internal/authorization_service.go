@@ -53,8 +53,7 @@ type sessionSnapshot struct {
 	FamilyAuthEpoch           platform.Identifier
 	FamilyDataEpoch           platform.Identifier
 	CurrentAuthEpoch          platform.Identifier
-	AccessDigest              platform.Hash
-	CSRFDigest                platform.Hash
+	AccessDigest, CSRFDigest  platform.Hash
 	FamilyRevoked             bool
 }
 

@@ -54,8 +54,7 @@ func readMCPDeployment(manifestPath, dataRoot string) (mcpDeploymentManifest, er
 		if !filepath.IsLocal(name) || name != filepath.Base(name) || strings.HasPrefix(name, ".") || filepath.Join(manifest.Root, name) == path {
 			return manifest, errors.New("MCP 部署清单仅接受目录下逐个登记的文件")
 		}
-		info, err := root.Lstat(name)
-		if err != nil || !info.Mode().IsRegular() {
+		if info, err := root.Lstat(name); err != nil || !info.Mode().IsRegular() {
 			return manifest, errors.New("MCP 部署清单中的文件需要是现有普通文件")
 		}
 	}

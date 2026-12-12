@@ -124,15 +124,14 @@ type consumerDelivery struct {
 }
 
 type consumerLoop struct {
-	client       platform.EventConsumerClient
-	config       platform.ConsumerConfig
-	subscribed   map[string]bool
-	handlers     platform.EventHandlerRegistry
-	queues       []chan consumerDelivery
-	dones        []chan struct{}
-	acknowledged atomic.Int64
-	skipped      atomic.Int64
-	failed       atomic.Int64
+	client          platform.EventConsumerClient
+	config          platform.ConsumerConfig
+	subscribed      map[string]bool
+	handlers        platform.EventHandlerRegistry
+	queues          []chan consumerDelivery
+	dones           []chan struct{}
+	acknowledged    atomic.Int64
+	skipped, failed atomic.Int64
 }
 
 func (c *consumerLoop) start(ctx context.Context) {

@@ -162,8 +162,7 @@ func HandleRobots(ctx context.Context, op platform.OperationContext, in HandleRo
 }
 
 type HandleLanguageSitemapInput struct {
-	Locale    string
-	DataEpoch string
+	Locale, DataEpoch string
 }
 type HandleLanguageSitemapResult struct {
 	Status int
@@ -198,8 +197,7 @@ type SitemapEntry struct {
 	Alternates []AlternateLocale `json:"alternates"`
 }
 type BuildSitemapEntriesInput struct {
-	Locale    string
-	DataEpoch string
+	Locale, DataEpoch string
 }
 type BuildSitemapEntriesResult struct {
 	Entries  []SitemapEntry

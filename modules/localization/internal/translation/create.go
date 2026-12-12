@@ -346,8 +346,7 @@ func documentStates(ctx context.Context, op OperationContext, filter string) (_ 
 			case "failed", "cancelled":
 				status = "retrying"
 			}
-			key := document + "\x00" + revision + "\x00" + tag
-			if rank[status] > rank[states[key]] {
+			if key := document + "\x00" + revision + "\x00" + tag; rank[status] > rank[states[key]] {
 				states[key] = status
 			}
 		}

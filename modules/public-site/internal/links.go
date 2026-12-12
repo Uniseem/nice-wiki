@@ -161,10 +161,9 @@ type treeSnapshot struct {
 }
 
 type publicNode struct {
-	documentID         string
-	canonicalPath      string
-	visibilityRevision int
-	reference          gen.PublishedRevisionRef
+	documentID, canonicalPath string
+	visibilityRevision        int
+	reference                 gen.PublishedRevisionRef
 }
 
 func readSiteSnapshot(ctx context.Context, client *gen.SiteConfigClient) (siteSnapshot, error) {
@@ -324,8 +323,7 @@ func verifyPublishedBody(body json.RawMessage, ref gen.PublishedRevisionRef) err
 		return dependency("公开正文无法核验")
 	}
 	number, ok := object["schemaVersion"].(json.Number)
-	parsed, parseErr := number.Int64()
-	if !ok || parseErr != nil || parsed != int64(ref.SchemaVersion) {
+	if parsed, parseErr := number.Int64(); !ok || parseErr != nil || parsed != int64(ref.SchemaVersion) {
 		return dependency("公开正文与发布引用不一致")
 	}
 	if err := orderMarks(value, 0); err != nil {
@@ -514,8 +512,7 @@ func confirmWatermarks(ctx context.Context, directory LinkDirectory, site siteSn
 		return stale()
 	}
 	for tag, version := range languages.versions {
-		other, ok := againLanguages.versions[tag]
-		if !ok || other != version {
+		if other, ok := againLanguages.versions[tag]; !ok || other != version {
 			return stale()
 		}
 	}
@@ -612,8 +609,7 @@ func visibleResult(href, language, title string, ref gen.PublishedRevisionRef) (
 	if title != "" {
 		visible.Title = &title
 	}
-	err := result.FromResolvePublishedLinkResult0(visible)
-	if err != nil {
+	if err := result.FromResolvePublishedLinkResult0(visible); err != nil {
 		return gen.ResolvePublishedLinkResult{}, platform.NewError(platform.CodeInternal, false, "公开链接结果无法编码")
 	}
 	return result, nil
@@ -653,9 +649,8 @@ type InternalLinkTarget struct {
 	BlockID    *string `json:"blockId"`
 }
 type RewriteInternalLinksInput struct {
-	Links     []InternalLinkTarget
-	Locale    string
-	DataEpoch string
+	Links             []InternalLinkTarget
+	Locale, DataEpoch string
 }
 type RewriteInternalLinksResult struct {
 	Rewritten   map[string]string
@@ -670,8 +665,7 @@ func RewriteInternalLinks(ctx context.Context, op platform.OperationContext, in 
 	// 精确比较每个引用，防止仅树顺序未变时复用已被替换的发布修订。
 	again := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))
 	first, _ := json.Marshal(navigation)
-	second, _ := json.Marshal(again)
-	if !bytes.Equal(first, second) {
+	if second, _ := json.Marshal(again); !bytes.Equal(first, second) {
 		return RewriteInternalLinksResult{}, stale()
 	}
 	return result, nil
@@ -698,8 +692,7 @@ func resolveInternalLinks(ctx context.Context, navigation BuildNavigationResult,
 			continue
 		}
 		if block != "" {
-			missing := try.Value(anchorMissing(ctx, directory.Content, node.Publication, block))
-			if missing {
+			if missing := try.Value(anchorMissing(ctx, directory.Content, node.Publication, block)); missing {
 				result.Unavailable = append(result.Unavailable, key)
 				continue
 			}

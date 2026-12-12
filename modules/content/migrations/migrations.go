@@ -18,10 +18,9 @@ var files embed.FS
 var filename = regexp.MustCompile(`^([0-9]{4})_[a-z0-9_]+\.sql$`)
 
 type Migration struct {
-	Version int64
-	Name    string
-	SQL     string
-	SHA256  platform.Hash
+	Version   int64
+	Name, SQL string
+	SHA256    platform.Hash
 }
 
 // All 只返回内嵌SQL，编号必须从1起连续；hash阻止修改已应用迁移。

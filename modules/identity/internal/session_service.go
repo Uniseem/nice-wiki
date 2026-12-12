@@ -516,8 +516,7 @@ func UpdatePreferences(ctx context.Context, op OperationContext, input UpdatePre
 	defer tx.Rollback()
 	_, account := try.Pair(readActorAccount(ctx, op, tx, "portal.use", "identity:updatePreferences"))
 	var result UpdatePreferencesResult
-	found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &result))
-	if found {
+	if found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &result)); found {
 		return result, nil
 	}
 	try.RejectIf(input.Preferences.Revision != input.ExpectedRevision, platform.CodeValidation, false, "偏好输入版本必须等于expectedRevision")

@@ -120,8 +120,7 @@ func EstimateRebuildPlan(ctx context.Context, op OperationContext, input Estimat
 		return result, err
 	}
 	before, _ := platform.CanonicalJSON(snapshot.Config)
-	after, _ := platform.CanonicalJSON(current)
-	if string(before) != string(after) {
+	if after, _ := platform.CanonicalJSON(current); string(before) != string(after) {
 		return result, platform.NewError(platform.CodeVersionMismatch, false, "估价期间索引配置变化")
 	}
 	err = platform.Exec(work, tx, `INSERT INTO rebuild_plans(plan_id,site_id,data_epoch,actor_id,operation_id,input_hash,snapshot_json,snapshot_hash,result_json,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, result.PlanID, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, op.OperationID, platform.HashBytes(inputRaw), raw, result.QuoteHash, resultRaw, result.ExpiresAt)
@@ -375,8 +374,7 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 		try.Check(FreezeRebuildRoutePrices(ctx, op, runtime, &policy.Embedding, 0))
 		try.Check(FreezeRebuildRoutePrices(ctx, op, runtime, &policy.Context, 500))
 		for i := range policy.Resources {
-			resource := &policy.Resources[i]
-			if resource.Plan.TaskID != "" {
+			if resource := &policy.Resources[i]; resource.Plan.TaskID != "" {
 				route := RebuildRoute{TaskRoute: resource.Plan.Route}
 				err = FreezeRebuildRoutePrices(ctx, op, runtime, &route, 800)
 				try.Check(err)
@@ -459,8 +457,7 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 					missingVectors++
 					continue
 				}
-				reused := try.Value(HasRebuildVector(ctx, op, runtime, enriched, result.Config.Space))
-				if !reused {
+				if reused := try.Value(HasRebuildVector(ctx, op, runtime, enriched, result.Config.Space)); !reused {
 					missingVectors++
 				}
 			}

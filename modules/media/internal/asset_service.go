@@ -76,10 +76,9 @@ type assetListingCursor struct {
 	Sources        *assetListingSources `json:"sources"`
 }
 type listedAsset struct {
-	Asset      gen.Asset
-	Fence      int
-	Generation int
-	CreatedAt  string
+	Asset             gen.Asset
+	Fence, Generation int
+	CreatedAt         string
 }
 type assetListingPage struct {
 	Revision int64

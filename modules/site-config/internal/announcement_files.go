@@ -113,8 +113,7 @@ func RecoverAnnouncementJournal(ctx context.Context, op platform.OperationContex
 				appendQuarantinedCommitted(entry)
 				continue
 			}
-			previous, exists := committed[key]
-			if exists {
+			if previous, exists := committed[key]; exists {
 				if entry.Revision < previous.Revision {
 					invalidateAnnouncement(key)
 					appendQuarantinedCommitted(entry)

@@ -253,8 +253,7 @@ func ApplyApprovedGlossaryProposal(ctx context.Context, op OperationContext, inp
 		}
 		state = "rejected"
 		if generation == p.ExpectedGlossaryGeneration {
-			saved, next, writeErr := StoreTerm(ctx, tx, op, term, 0)
-			if writeErr == nil {
+			if saved, next, writeErr := StoreTerm(ctx, tx, op, term, 0); writeErr == nil {
 				result.Applied = true
 				result.Generation = next
 				result.TermId = &saved.TermId

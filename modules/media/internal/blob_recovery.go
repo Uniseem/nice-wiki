@@ -43,18 +43,15 @@ func RecoverBlobJournal(ctx context.Context, op OperationContext, input RecoverB
 }
 
 type blobJournalEvent struct {
-	Event    string
-	SiteID   Identifier
-	UploadID Identifier
-	SHA256   Hash
-	AssetID  Identifier
+	Event            string
+	SiteID, UploadID Identifier
+	SHA256           Hash
+	AssetID          Identifier
 }
 
 type journalAggregate struct {
-	prepared       bool
-	committed      bool
-	event          blobJournalEvent
-	committedEvent blobJournalEvent
+	prepared, committed   bool
+	event, committedEvent blobJournalEvent
 }
 
 func (s *localBlobStore) RecoverBlobJournal(ctx context.Context) (_ RecoverBlobJournalResult, caught error) {
@@ -113,8 +110,7 @@ func (s *localBlobStore) RecoverBlobJournal(ctx context.Context) (_ RecoverBlobJ
 		if !aggregate.prepared {
 			continue
 		}
-		isolated := try.Value(s.isolatePreparedLocked(ctx, aggregate.event))
-		if isolated {
+		if isolated := try.Value(s.isolatePreparedLocked(ctx, aggregate.event)); isolated {
 			result.IsolatedCount++
 		}
 	}
@@ -198,8 +194,7 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 	binding := OperationContext{DataEpoch: op.DataEpoch, OperationID: approval.Approval.OperationId, RootOperationID: input.RootOperationID, Actor: platform.AuthContext{SiteID: op.Actor.SiteID}}
 	job := platform.JobExecutionInput{JobID: input.JobID, JobType: input.Type, InputRef: input.InputRef, DataEpoch: input.DataEpoch}
 	try.Check(checkCleanupJobBinding(binding, approval, job))
-	record, decided := try.Pair(s.readCleanupExecution(ctx, tx, approval))
-	if decided && record.Result != nil {
+	if record, decided := try.Pair(s.readCleanupExecution(ctx, tx, approval)); decided && record.Result != nil {
 		result.Status = "completed"
 		return result, nil
 	}

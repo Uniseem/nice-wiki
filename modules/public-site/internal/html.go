@@ -44,31 +44,28 @@ var assetVersion = func() string {
 func assetURL(name string) string { return "/_site/v/" + assetVersion + "/" + name }
 
 type ComposeHTMLInput struct {
-	SafeHTML      string
-	Title         string
-	TOC           []TOCItem
-	Navigation    []NavigationNode
-	Metadata      string
-	Locale        string
-	DocumentID    string
-	Breadcrumbs   []Breadcrumb
-	Previous      []Breadcrumb
-	Next          []Breadcrumb
-	Announcement  string
-	Languages     []LanguageLink
-	SiteName      string // 站名，非空时页头品牌显示站名（和站标）
-	HeaderLinks   []headerLink
-	LogoURL       string
-	ThemeColor    string // #RRGGBB，站标颜色
-	Theme         siteTheme
-	Footer        string // 站长写的页脚（版权、链接、ICP），已转义的 HTML
-	SourceCodeURL string // 页脚“源代码”链接，空则用默认
-	Untranslated  bool
-	UIStrings     map[string]string // 界面字典译文（key 为中文原文），可为空
-	AIEnabled     bool
-	AskURL        string
-	MarkdownURL   string
-	UpdatedAt     time.Time // 最后发布时间，页尾显示“最后更新”
+	SafeHTML, Title  string
+	TOC              []TOCItem
+	Navigation       []NavigationNode
+	Metadata, Locale string
+	DocumentID       string
+	Breadcrumbs      []Breadcrumb
+	Previous, Next   []Breadcrumb
+	Announcement     string
+	Languages        []LanguageLink
+	SiteName         string // 站名，非空时页头品牌显示站名（和站标）
+	HeaderLinks      []headerLink
+	LogoURL          string
+	ThemeColor       string // #RRGGBB，站标颜色
+	Theme            siteTheme
+	Footer           string // 站长写的页脚（版权、链接、ICP），已转义的 HTML
+	SourceCodeURL    string // 页脚“源代码”链接，空则用默认
+	Untranslated     bool
+	UIStrings        map[string]string // 界面字典译文（key 为中文原文），可为空
+	AIEnabled        bool
+	AskURL           string
+	MarkdownURL      string
+	UpdatedAt        time.Time // 最后发布时间，页尾显示“最后更新”
 }
 type LanguageLink struct {
 	Tag, Href string

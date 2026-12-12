@@ -144,8 +144,7 @@ func (s *ActiveStore) readConfigAtWatermark(ctx context.Context, op platform.Ope
 		return config, record, err
 	}
 	left, _ := canonicalConfigJSON(head)
-	right, _ := canonicalConfigJSON(record)
-	if string(left) != string(right) {
+	if right, _ := canonicalConfigJSON(record); string(left) != string(right) {
 		return config, record, platform.NewError(platform.CodeIntegrityError, false, "配置head与已完成权威水位不一致")
 	}
 	return config, record, nil
