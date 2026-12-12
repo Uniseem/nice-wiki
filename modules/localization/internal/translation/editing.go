@@ -236,7 +236,7 @@ func EditTranslationUnit(ctx context.Context, op OperationContext, input EditTra
 		unit.PreviousTargetText = nil
 		saved := try.Value(WriteObject(ctx, tx, op, object, object.Translation.Generation))
 		result.Unit = saved.Units[found]
-		_, err := tx.ExecContext(ctx, `UPDATE translation_jobs SET human_generation=human_generation+1,state=CASE WHEN state IN('queued','running') THEN 'superseded' ELSE state END,updated_at=? WHERE job_id=? AND data_epoch=?`, platform.Now(), input.TranslationId, op.DataEpoch)
+		err := platform.Exec(ctx, tx, `UPDATE translation_jobs SET human_generation=human_generation+1,state=CASE WHEN state IN('queued','running') THEN 'superseded' ELSE state END,updated_at=? WHERE job_id=? AND data_epoch=?`, platform.Now(), input.TranslationId, op.DataEpoch)
 		return language.StorageError(err)
 	})
 	return result, err
@@ -264,7 +264,7 @@ func SetUnitProtection(ctx context.Context, op OperationContext, input SetUnitPr
 		unit.HumanGeneration++
 		saved := try.Value(WriteObject(ctx, tx, op, object, object.Translation.Generation))
 		result.Unit = saved.Units[found]
-		_, err := tx.ExecContext(ctx, `UPDATE translation_jobs SET human_generation=human_generation+1,state=CASE WHEN state IN('queued','running') THEN 'superseded' ELSE state END,updated_at=? WHERE job_id=? AND data_epoch=?`, platform.Now(), input.TranslationId, op.DataEpoch)
+		err := platform.Exec(ctx, tx, `UPDATE translation_jobs SET human_generation=human_generation+1,state=CASE WHEN state IN('queued','running') THEN 'superseded' ELSE state END,updated_at=? WHERE job_id=? AND data_epoch=?`, platform.Now(), input.TranslationId, op.DataEpoch)
 		return language.StorageError(err)
 	})
 	return result, err

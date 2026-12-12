@@ -40,9 +40,7 @@ func CreateDebugTurn(ctx context.Context, op OperationContext, input CreateDebug
 	turn := gen.Turn{TurnId: platform.NewIdentifier(), ConversationId: debugID, RootOperationId: op.RootOperationID, State: gen.TurnState("queued"), QuestionHash: platform.HashBytes([]byte(input.Question)), ContextHash: platform.HashBytes(nil), CacheHit: gen.TurnCacheHit("none")}
 	record := gen.DebugTurn{DebugId: debugID, ActorId: op.Actor.SubjectID, Namespace: gen.DebugTurnNamespace("debug"), Turn: turn, ExpiresAt: time.Now().UTC().Add(7 * 24 * time.Hour)}
 	raw := try.Value(platform.CanonicalJSON(record))
-	if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO debug_turns(debug_id,site_id,data_epoch,actor_id,debug_json,expires_ns) VALUES(?,?,?,?,?,?)`, debugID, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, raw, record.ExpiresAt.UnixNano()); err != nil {
-		return CreateDebugTurnResult{}, qaruntime.StorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO debug_turns(debug_id,site_id,data_epoch,actor_id,debug_json,expires_ns) VALUES(?,?,?,?,?,?)`, debugID, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, raw, record.ExpiresAt.UnixNano()), qaruntime.StorageError)
 	result = CreateDebugTurnResult{Debug: record}
 	try.Check(qaruntime.SaveReceipt(tx, op, "qa.CreateDebugTurn", input.IdempotencyKey, input, result))
 	try.Check(tx.Commit())
@@ -66,7 +64,7 @@ func runDebugTurn(ctx context.Context, op OperationContext, record gen.DebugTurn
 			return
 		}
 		defer tx.Close()
-		if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO debug_events(debug_id,sequence,event_json) VALUES(?,?,?)`, record.DebugId, sequence, raw); err == nil {
+		if err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO debug_events(debug_id,sequence,event_json) VALUES(?,?,?)`, record.DebugId, sequence, raw); err == nil {
 			_ = tx.Commit()
 		}
 	}
@@ -81,7 +79,7 @@ func runDebugTurn(ctx context.Context, op OperationContext, record gen.DebugTurn
 		raw, _ := platform.CanonicalJSON(record)
 		if tx, err := qaruntime.BeginWrite(work, op); err == nil {
 			defer tx.Close()
-			if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE debug_turns SET debug_json=? WHERE debug_id=?`, raw, record.DebugId); err == nil {
+			if err := platform.Exec(tx.Context, tx.Tx, `UPDATE debug_turns SET debug_json=? WHERE debug_id=?`, raw, record.DebugId); err == nil {
 				_ = tx.Commit()
 			}
 		}

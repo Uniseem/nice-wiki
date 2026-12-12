@@ -218,10 +218,8 @@ func SearchDocuments(ctx context.Context, op OperationContext, input SearchDocum
 	op.CostClass = platform.CostClassQA
 	runtime.SetPermit(validated.Permit)
 	ctx = qaruntime.WithRuntime(ctx, runtime)
-	canonical, err := normalize.NormalizeQuestion(ctx, op, normalize.NormalizeQuestionInput{Question: query, Language: runtime.BaseLanguage})
-	try.Check(err)
-	found, err := RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: "search." + op.RootOperationID, Normalized: canonical.Normalized, Policy: policy, Language: input.Language, SkipRerank: true})
-	try.Check(err)
+	canonical := try.Value(normalize.NormalizeQuestion(ctx, op, normalize.NormalizeQuestionInput{Question: query, Language: runtime.BaseLanguage}))
+	found := try.Value(RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: "search." + op.RootOperationID, Normalized: canonical.Normalized, Policy: policy, Language: input.Language, SkipRerank: true}))
 	var materials []struct {
 		CitationID string `json:"citationId"`
 		Text       string `json:"text"`

@@ -162,12 +162,10 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 		var count int
 		try.Map(tx.QueryRowContext(ctx, `SELECT count(*) FROM credentials WHERE provider_id=? AND data_epoch=? AND pool_member=1`, input.ProviderID, op.DataEpoch).Scan(&count), credentialStorageError)
 		try.RejectIf(count >= 64, platform.CodeBudgetExceeded, false, "每个供应方最多可管理 64 个密钥")
-	} else if _, err := tx.ExecContext(ctx, `UPDATE credentials SET pool_member=0 WHERE provider_id=? AND credential_version=? AND data_epoch=?`, input.ProviderID, currentVersion, op.DataEpoch); err != nil {
+	} else if err := platform.Exec(ctx, tx, `UPDATE credentials SET pool_member=0 WHERE provider_id=? AND credential_version=? AND data_epoch=?`, input.ProviderID, currentVersion, op.DataEpoch); err != nil {
 		return credentialWriteResult{}, credentialStorageError(err)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO credentials(provider_id,credential_version,nonce,ciphertext,data_epoch,pool_member,label) VALUES(?,?,?,?,?,1,?)`, input.ProviderID, result.Version, nonce, ciphertext, op.DataEpoch, input.Label); err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO credentials(provider_id,credential_version,nonce,ciphertext,data_epoch,pool_member,label) VALUES(?,?,?,?,?,1,?)`, input.ProviderID, result.Version, nonce, ciphertext, op.DataEpoch, input.Label), credentialStorageError)
 	now := platform.Now()
 	updated, err := tx.ExecContext(ctx, `UPDATE providers SET credential_version=?,version=version+1,updated_at=? WHERE provider_id=? AND version=? AND credential_version=? AND data_epoch=?`, result.Version, now, input.ProviderID, providerVersion, input.ExpectedVersion, op.DataEpoch)
 	try.Map(err, credentialStorageError)
@@ -182,12 +180,8 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 	}{input.ProviderID, providerVersion + 1, enabled, op.DataEpoch})
 	try.RejectIf(err != nil, platform.CodeInternal, false, "供应方凭据事件编码失败")
 	try.Check(outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "provider.changed", EventVersion: 1, Producer: "model-gateway", SubjectID: input.ProviderID, Revision: platform.Revision(providerVersion + 1), OccurredAt: now, DataEpoch: op.DataEpoch, Payload: payload}))
-	if _, err := tx.ExecContext(ctx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.Actor.SubjectID, functionID, input.IdempotencyKey); err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO operation_receipts(site_id,actor_id,function_id,idempotency_key,input_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?)`, op.Actor.SiteID, op.Actor.SubjectID, functionID, input.IdempotencyKey, digest, resultJSON, now); err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
+	try.Map(platform.Exec(ctx, tx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.Actor.SubjectID, functionID, input.IdempotencyKey), credentialStorageError)
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO operation_receipts(site_id,actor_id,function_id,idempotency_key,input_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?)`, op.Actor.SiteID, op.Actor.SubjectID, functionID, input.IdempotencyKey, digest, resultJSON, now), credentialStorageError)
 	try.Check(gatewayruntime.DestroyRetiredSecrets(ctx, op, tx))
 	try.Map(tx.Commit(), credentialStorageError)
 	return result, nil
@@ -424,7 +418,7 @@ func SetProviderCredentialEnabled(ctx context.Context, op OperationContext, prov
 		return result, credentialPoolError(err)
 	}
 	providerVersion++
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE providers SET version=?,updated_at=? WHERE provider_id=? AND data_epoch=?`, providerVersion, platform.Now(), providerID, op.DataEpoch); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `UPDATE providers SET version=?,updated_at=? WHERE provider_id=? AND data_epoch=?`, providerVersion, platform.Now(), providerID, op.DataEpoch); err != nil {
 		return result, credentialStorageError(err)
 	}
 	payload := struct {

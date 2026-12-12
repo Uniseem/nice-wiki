@@ -354,23 +354,17 @@ func PutFeeBudgetPolicy(ctx context.Context, op OperationContext, input PutFeeBu
 	affected, err := changed.RowsAffected()
 	try.Map(err, adminStorageError)
 	try.RejectIf(affected != 1, platform.CodeVersionMismatch, false, "费用策略版本已变化")
-	if _, err := tx.ExecContext(ctx, `INSERT INTO fee_policy_audit
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO fee_policy_audit
 		(site_id, data_epoch, policy_version, actor_id, root_operation_id, created_at, daily_limit_changed)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`, op.Actor.SiteID, op.DataEpoch, input.Policy.Version, op.Actor.SubjectID,
-		op.RootOperationID, now, missing || (current.DailyQaLimit.Micros != input.Policy.DailyQaLimit.Micros || FeeProbeLimit(current) != FeeProbeLimit(input.Policy))); err != nil {
-		return PutFeeBudgetPolicyResult{}, adminStorageError(err)
-	}
+		op.RootOperationID, now, missing || (current.DailyQaLimit.Micros != input.Policy.DailyQaLimit.Micros || FeeProbeLimit(current) != FeeProbeLimit(input.Policy))), adminStorageError)
 	result := PutFeeBudgetPolicyResult{Policy: input.Policy}
 	resultJSON, err := json.Marshal(result)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "费用策略回执编码失败")
-	if _, err := tx.ExecContext(ctx, `DELETE FROM operation_receipts WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
-		op.Actor.SiteID, op.Actor.SubjectID, feePolicyFunctionID, input.IdempotencyKey); err != nil {
-		return PutFeeBudgetPolicyResult{}, adminStorageError(err)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO operation_receipts (site_id, actor_id, function_id, idempotency_key, input_hash, result_json, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, op.Actor.SiteID, op.Actor.SubjectID, feePolicyFunctionID, input.IdempotencyKey, inputHash, resultJSON, now); err != nil {
-		return PutFeeBudgetPolicyResult{}, adminStorageError(err)
-	}
+	try.Map(platform.Exec(ctx, tx, `DELETE FROM operation_receipts WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
+		op.Actor.SiteID, op.Actor.SubjectID, feePolicyFunctionID, input.IdempotencyKey), adminStorageError)
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO operation_receipts (site_id, actor_id, function_id, idempotency_key, input_hash, result_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, op.Actor.SiteID, op.Actor.SubjectID, feePolicyFunctionID, input.IdempotencyKey, inputHash, resultJSON, now), adminStorageError)
 	try.Map(tx.Commit(), adminStorageError)
 	return result, nil
 }

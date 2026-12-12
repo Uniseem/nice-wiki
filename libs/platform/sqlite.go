@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"net/url"
@@ -45,4 +46,10 @@ func SQLiteDSN(path string, opts SQLiteOptions) string {
 // OpenSQLite 使用安全 URI 编码和统一 PRAGMA 打开 SQLite 数据库。
 func OpenSQLite(path string, opts SQLiteOptions) (*sql.DB, error) {
 	return sql.Open("sqlite", SQLiteDSN(path, opts))
+}
+
+// Exec 用于只关心执行错误的语句。需要核对影响行数时直接使用 ExecContext。
+func Exec(ctx context.Context, tx Tx, query string, args ...any) error {
+	_, err := tx.ExecContext(ctx, query, args...)
+	return err
 }

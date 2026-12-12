@@ -63,8 +63,7 @@ func CreateBuild(ctx context.Context, op OperationContext, input CreateBuildInpu
 	try.Check(err)
 	result := CreateBuildResult{Build: build}
 	try.Check(indexer.SaveOperationReceipt(work, tx, op, "CreateBuild", input.IdempotencyKey, input, result))
-	_, err = tx.ExecContext(work, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,0) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=0 WHERE document_watermarks.visibility_revision<=excluded.visibility_revision`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId, visibility)
-	try.IO(err, platform.CodeInternal, false, "发布创建水位保存失败")
+	try.IO(platform.Exec(work, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,0) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=0 WHERE document_watermarks.visibility_revision<=excluded.visibility_revision`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId, visibility), platform.CodeInternal, false, "发布创建水位保存失败")
 	try.IO(tx.Commit(), platform.CodeInternal, false, "构建接受提交失败")
 	// 202只表示本域持久接受；jobs不可达时意图仍在，由恢复批次继续同一去重键。
 	_ = DispatchBuild(ctx, op, build.BuildId)
@@ -91,20 +90,15 @@ func QueueBuild(ctx context.Context, tx *sql.Tx, op OperationContext, config gen
 	}
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	try.Check(indexer.EnsureBuildDiskBudget(runtime.DataRoot))
-	if _, err := tx.ExecContext(ctx, `INSERT INTO generation_watermarks(site_id,data_epoch,document_id,space_id,generation) SELECT ?,?,?,?,COALESCE(MAX(generation),0) FROM builds WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=? ON CONFLICT(site_id,data_epoch,document_id,space_id) DO NOTHING`, op.Actor.SiteID, op.DataEpoch, document.DocumentId, config.Space.SpaceId, op.Actor.SiteID, op.DataEpoch, document.DocumentId, config.Space.SpaceId); err != nil {
-		return gen.IndexBuild{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "构建代数高水位建立失败")
-	}
+	try.IO(platform.Exec(ctx, tx, `INSERT INTO generation_watermarks(site_id,data_epoch,document_id,space_id,generation) SELECT ?,?,?,?,COALESCE(MAX(generation),0) FROM builds WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=? ON CONFLICT(site_id,data_epoch,document_id,space_id) DO NOTHING`, op.Actor.SiteID, op.DataEpoch, document.DocumentId, config.Space.SpaceId, op.Actor.SiteID, op.DataEpoch, document.DocumentId, config.Space.SpaceId), platform.CodeInternal, false, "构建代数高水位建立失败")
 	var generation int
 	try.IO(tx.QueryRowContext(ctx, `SELECT generation FROM generation_watermarks WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=?`, op.Actor.SiteID, op.DataEpoch, document.DocumentId, config.Space.SpaceId).Scan(&generation), platform.CodeInternal, false, "构建代数读取失败")
 	try.RejectIf(generation == 9007199254740991, platform.CodeVersionMismatch, false, "构建代数已达上限")
 	generation++
-	if _, err := tx.ExecContext(ctx, `UPDATE generation_watermarks SET generation=? WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=?`, generation, op.Actor.SiteID, op.DataEpoch, document.DocumentId, config.Space.SpaceId); err != nil {
-		return gen.IndexBuild{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "构建代数保存失败")
-	}
+	try.IO(platform.Exec(ctx, tx, `UPDATE generation_watermarks SET generation=? WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=?`, generation, op.Actor.SiteID, op.DataEpoch, document.DocumentId, config.Space.SpaceId), platform.CodeInternal, false, "构建代数保存失败")
 	result := gen.IndexBuild{BuildId: platform.NewIdentifier(), Document: document, Space: config.Space, State: gen.IndexBuildState("queued"), Generation: generation, CompletedChunks: 0, TotalChunks: 0}
 	configRaw, _ := platform.CanonicalJSON(config)
-	_, err := tx.ExecContext(ctx, `INSERT INTO builds(build_id,site_id,data_epoch,document_id,document_json,space_json,space_id,language,embedding_profile_id,state,generation,config_json,created_at,workflow_version) VALUES(?,?,?,?,?,?,?,?,?,'queued',?,?,?,1)`, result.BuildId, op.Actor.SiteID, op.DataEpoch, document.DocumentId, documentRaw, spaceRaw, config.Space.SpaceId, config.Language, config.EmbeddingProfileId, generation, configRaw, platform.Now())
-	try.IO(err, platform.CodeInternal, false, "构建记录创建失败")
+	try.IO(platform.Exec(ctx, tx, `INSERT INTO builds(build_id,site_id,data_epoch,document_id,document_json,space_json,space_id,language,embedding_profile_id,state,generation,config_json,created_at,workflow_version) VALUES(?,?,?,?,?,?,?,?,?,'queued',?,?,?,1)`, result.BuildId, op.Actor.SiteID, op.DataEpoch, document.DocumentId, documentRaw, spaceRaw, config.Space.SpaceId, config.Language, config.EmbeddingProfileId, generation, configRaw, platform.Now()), platform.CodeInternal, false, "构建记录创建失败")
 	payload, _ := platform.CanonicalJSON(BuildJobInput{result.BuildId, document, config})
 	ref := platform.ObjectRef{Owner: "knowledge", ObjectID: result.BuildId, Version: int64(generation), SHA256: platform.HashBytes(payload), MediaType: "application/json", ByteSize: int64(len(payload))}
 	refRaw, _ := json.Marshal(ref)
@@ -117,8 +111,7 @@ func QueueBuild(ctx context.Context, tx *sql.Tx, op OperationContext, config gen
 	// jobs 以幂等键作为任务的操作号，持久批准里的操作号必须与之相同，领取时才对得上。
 	durable.OperationID = dedupe
 	operationRaw, _ := json.Marshal(durable)
-	_, err = tx.ExecContext(ctx, `INSERT INTO build_dispatches(build_id,input_json,input_ref_json,operation_json,dedupe_key,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`, result.BuildId, payload, refRaw, operationRaw, dedupe, platform.Now(), platform.Now())
-	try.IO(err, platform.CodeInternal, false, "构建派发意图保存失败")
+	try.IO(platform.Exec(ctx, tx, `INSERT INTO build_dispatches(build_id,input_json,input_ref_json,operation_json,dedupe_key,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`, result.BuildId, payload, refRaw, operationRaw, dedupe, platform.Now(), platform.Now()), platform.CodeInternal, false, "构建派发意图保存失败")
 	return result, nil
 }
 
@@ -195,8 +188,7 @@ func DispatchBuild(ctx context.Context, op OperationContext, buildID string) (ca
 	defer cancel()
 	defer tx.Rollback()
 	// 取消可能在RPC期间发生，仍保存真实jobId，后续取消批次能够清理，不能丢弃已创建任务引用。
-	_, err = tx.ExecContext(work, `UPDATE build_dispatches SET job_id=?,jobs_operation_id=?,dispatch_state='dispatched',updated_at=? WHERE build_id=? AND dispatch_state='dispatching'`, accepted.Job.JobID, accepted.Job.OperationID, platform.Now(), buildID)
-	try.IO(err, platform.CodeInternal, false, "任务接受引用保存失败")
+	try.IO(platform.Exec(work, tx, `UPDATE build_dispatches SET job_id=?,jobs_operation_id=?,dispatch_state='dispatched',updated_at=? WHERE build_id=? AND dispatch_state='dispatching'`, accepted.Job.JobID, accepted.Job.OperationID, platform.Now(), buildID), platform.CodeInternal, false, "任务接受引用保存失败")
 	try.IO(tx.Commit(), platform.CodeInternal, false, "任务派发保存失败")
 	return nil
 }
@@ -225,8 +217,7 @@ func FreezeBuildPlan(ctx context.Context, op OperationContext, id, leaseID, phas
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	_, err = tx.ExecContext(work, `INSERT INTO build_execution_plans(build_id,phase,plan_json,plan_hash) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`, id, phase, raw, platform.HashBytes(raw))
-	try.IO(err, platform.CodeInternal, false, "原阶段计划保存失败")
+	try.IO(platform.Exec(work, tx, `INSERT INTO build_execution_plans(build_id,phase,plan_json,plan_hash) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`, id, phase, raw, platform.HashBytes(raw)), platform.CodeInternal, false, "原阶段计划保存失败")
 	var saved []byte
 	var hash string
 	try.IO(tx.QueryRowContext(work, `SELECT plan_json,plan_hash FROM build_execution_plans WHERE build_id=? AND phase=?`, id, phase).Scan(&saved, &hash), platform.CodeInternal, false, "原阶段计划确认失败")
@@ -242,8 +233,7 @@ func SetBuildStage(ctx context.Context, op OperationContext, id, leaseID, stage 
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	_, err = tx.ExecContext(work, `UPDATE builds SET state=? WHERE build_id=?`, stage, id)
-	try.IO(err, platform.CodeInternal, false, "真实构建阶段保存失败")
+	try.IO(platform.Exec(work, tx, `UPDATE builds SET state=? WHERE build_id=?`, stage, id), platform.CodeInternal, false, "真实构建阶段保存失败")
 	try.IO(tx.Commit(), platform.CodeInternal, false, "真实构建阶段提交失败")
 	return nil
 }
@@ -290,22 +280,14 @@ func ActivateBuild(ctx context.Context, op OperationContext, input ActivateBuild
 	err = tx.QueryRowContext(work, `SELECT generation FROM generation_watermarks WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=?`, op.Actor.SiteID, op.DataEpoch, record.Build.Document.DocumentId, record.Build.Space.SpaceId).Scan(&requested)
 	try.IO(err, platform.CodeInternal, false, "最新请求代数读取失败")
 	if generation != input.ExpectedActiveGeneration || record.Build.Generation <= generation || record.Build.Generation != requested {
-		if _, err := tx.ExecContext(work, `UPDATE builds SET state='superseded',generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), input.BuildID); err != nil {
-			return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "过期构建写入失败")
-		}
+		try.IO(platform.Exec(work, tx, `UPDATE builds SET state='superseded',generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), input.BuildID), platform.CodeInternal, false, "过期构建写入失败")
 		record.Build.State = gen.IndexBuildState("superseded")
 	} else {
-		if _, err := tx.ExecContext(work, `INSERT INTO active_indexes(site_id,data_epoch,document_id,space_id,build_id,generation,visibility_revision) VALUES(?,?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,document_id,space_id) DO UPDATE SET build_id=excluded.build_id,generation=excluded.generation,visibility_revision=excluded.visibility_revision`, op.Actor.SiteID, op.DataEpoch, record.Build.Document.DocumentId, record.Build.Space.SpaceId, input.BuildID, record.Build.Generation, visibility); err != nil {
-			return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动指针写入失败")
-		}
+		try.IO(platform.Exec(work, tx, `INSERT INTO active_indexes(site_id,data_epoch,document_id,space_id,build_id,generation,visibility_revision) VALUES(?,?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,document_id,space_id) DO UPDATE SET build_id=excluded.build_id,generation=excluded.generation,visibility_revision=excluded.visibility_revision`, op.Actor.SiteID, op.DataEpoch, record.Build.Document.DocumentId, record.Build.Space.SpaceId, input.BuildID, record.Build.Generation, visibility), platform.CodeInternal, false, "活动指针写入失败")
 		if previousID != "" {
-			if _, err := tx.ExecContext(work, `UPDATE builds SET generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), previousID); err != nil {
-				return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "旧代数保留状态写入失败")
-			}
+			try.IO(platform.Exec(work, tx, `UPDATE builds SET generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), previousID), platform.CodeInternal, false, "旧代数保留状态写入失败")
 		}
-		if _, err := tx.ExecContext(work, `UPDATE builds SET state='active',generation_state='active' WHERE build_id=?`, input.BuildID); err != nil {
-			return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动构建写入失败")
-		}
+		try.IO(platform.Exec(work, tx, `UPDATE builds SET state='active',generation_state='active' WHERE build_id=?`, input.BuildID), platform.CodeInternal, false, "活动构建写入失败")
 		payload, _ := json.Marshal(struct {
 			BuildID  string                   `json:"buildId"`
 			Document gen.PublishedRevisionRef `json:"document"`
@@ -347,12 +329,12 @@ func CancelBuild(ctx context.Context, op OperationContext, input CancelBuildInpu
 	switch string(record.Build.State) {
 	case "active", "failed", "superseded", "cancelled":
 	default:
-		_, err = tx.ExecContext(work, `UPDATE builds SET cancelled=1,state='cancelled',generation_state='retired',retired_at_ns=?,lease_id='',lease_until='' WHERE build_id=? AND site_id=? AND data_epoch=?`, time.Now().UTC().UnixNano(), input.BuildId, op.Actor.SiteID, op.DataEpoch)
+		err = platform.Exec(work, tx, `UPDATE builds SET cancelled=1,state='cancelled',generation_state='retired',retired_at_ns=?,lease_id='',lease_until='' WHERE build_id=? AND site_id=? AND data_epoch=?`, time.Now().UTC().UnixNano(), input.BuildId, op.Actor.SiteID, op.DataEpoch)
 		try.IO(err, platform.CodeInternal, false, "构建取消标记保存失败")
 		record.Build.State = gen.IndexBuildState("cancelled")
 	}
 	if string(record.Build.State) != "active" {
-		_, err = tx.ExecContext(work, `UPDATE build_dispatches SET cancel_requested=1,updated_at=? WHERE build_id=?`, platform.Now(), input.BuildId)
+		err = platform.Exec(work, tx, `UPDATE build_dispatches SET cancel_requested=1,updated_at=? WHERE build_id=?`, platform.Now(), input.BuildId)
 		try.IO(err, platform.CodeInternal, false, "构建取消意图保存失败")
 	}
 	if string(record.Build.State) != "active" {
@@ -438,8 +420,7 @@ func ValidateBuild(ctx context.Context, op OperationContext, input ValidateBuild
 	defer write.Rollback()
 	_, currentHash := try.Pair(indexer.ReadGeneration(work, write, current))
 	try.RejectIf(currentHash != hash || current.Build.Document != record.Build.Document || time.Since(observed) > time.Second, platform.CodeStaleResult, false, "构建或可见性校验已过期")
-	_, err = write.ExecContext(work, `UPDATE builds SET manifest_hash=?,validated_at=?,visibility_revision=?,state='validating' WHERE build_id=?`, hash, observed.UTC().Format(time.RFC3339Nano), revision, input.BuildID)
-	try.IO(err, platform.CodeInternal, false, "构建证明写入失败")
+	try.IO(platform.Exec(work, write, `UPDATE builds SET manifest_hash=?,validated_at=?,visibility_revision=?,state='validating' WHERE build_id=?`, hash, observed.UTC().Format(time.RFC3339Nano), revision, input.BuildID), platform.CodeInternal, false, "构建证明写入失败")
 	try.IO(write.Commit(), platform.CodeInternal, false, "构建证明提交失败")
 	return ValidateBuildResult{Valid: true, ManifestHash: hash}, nil
 }

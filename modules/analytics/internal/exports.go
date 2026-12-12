@@ -77,7 +77,7 @@ func CreateExport(ctx context.Context, op OperationContext, in CreateExportInput
 		}
 	} else {
 		expiry = time.Now().UTC().Add(24 * time.Hour).Format(analyticsTimeLayout)
-		_, err = tx.ExecContext(work, `INSERT INTO export_runs(export_id,filter_hash,actor_id,object_ref,expires_at,state,kind,operation_id,data_epoch) VALUES(?,?,?,'',?,'preparing',?,?,?)`, id, digest, op.Actor.SubjectID, expiry, in.Kind, op.OperationID, rt.Epoch)
+		err = platform.Exec(work, tx, `INSERT INTO export_runs(export_id,filter_hash,actor_id,object_ref,expires_at,state,kind,operation_id,data_epoch) VALUES(?,?,?,'',?,'preparing',?,?,?)`, id, digest, op.Actor.SubjectID, expiry, in.Kind, op.OperationID, rt.Epoch)
 		if err == nil {
 			_, err = advanceWatermark(work, tx, "export-journal")
 		}
@@ -117,7 +117,7 @@ func CreateExport(ctx context.Context, op OperationContext, in CreateExportInput
 	resultRaw, _ := platform.CanonicalJSON(result)
 	work, _, tx, cancel, err = beginWrite(ctx, op)
 	try.Check(err)
-	_, err = tx.ExecContext(work, `UPDATE export_runs SET state='prepared',object_ref=?,result_json=?,source_watermark=? WHERE export_id=? AND state='preparing' AND data_epoch=?`, string(refRaw), string(resultRaw), watermark, id, rt.Epoch)
+	err = platform.Exec(work, tx, `UPDATE export_runs SET state='prepared',object_ref=?,result_json=?,source_watermark=? WHERE export_id=? AND state='preparing' AND data_epoch=?`, string(refRaw), string(resultRaw), watermark, id, rt.Epoch)
 	if err == nil {
 		_, err = advanceWatermark(work, tx, "export-journal")
 	}
@@ -230,8 +230,7 @@ func installPreparedExport(ctx context.Context, op OperationContext, rt *Runtime
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	_, err = tx.ExecContext(work, `UPDATE export_runs SET state='ready' WHERE export_id=? AND state='prepared' AND data_epoch=?`, id, rt.Epoch)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, `UPDATE export_runs SET state='ready' WHERE export_id=? AND state='prepared' AND data_epoch=?`, id, rt.Epoch), storageError)
 	try.Value(advanceWatermark(work, tx, "exports"))
 	return storageError(tx.Commit())
 }
@@ -423,7 +422,7 @@ func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput
 		if e != nil {
 			return result, e
 		}
-		_, e = tx.ExecContext(work, `UPDATE export_runs SET state='expired',object_ref='',result_json='' WHERE export_id=? AND data_epoch=?`, id, rt.Epoch)
+		e = platform.Exec(work, tx, `UPDATE export_runs SET state='expired',object_ref='',result_json='' WHERE export_id=? AND data_epoch=?`, id, rt.Epoch)
 		if e == nil {
 			_, e = advanceWatermark(work, tx, "export-retention")
 		}

@@ -153,16 +153,16 @@ func (s *Store) RunContentMigrations(ctx context.Context) (caught error) {
 	for _, item := range all[applied:] {
 		tx, err := s.db.BeginTx(ctx, nil)
 		try.Replace(err, contentStorageError)
-		if _, err := tx.ExecContext(ctx, item.SQL); err != nil {
+		if err := platform.Exec(ctx, tx, item.SQL); err != nil {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeIntegrityError, false, "正文迁移执行失败")
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version,name,sha256,applied_at) VALUES(?,?,?,?)`, item.Version, item.Name, item.SHA256, platform.Now()); err != nil {
+		if err := platform.Exec(ctx, tx, `INSERT INTO schema_migrations(version,name,sha256,applied_at) VALUES(?,?,?,?)`, item.Version, item.Name, item.SHA256, platform.Now()); err != nil {
 			_ = tx.Rollback()
 			return contentStorageError()
 		}
 		if s.initializeEpoch && item.Version == 1 {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO store_identity(singleton,data_epoch,site_id) VALUES(1,?,NULL)`, s.epoch); err != nil {
+			if err := platform.Exec(ctx, tx, `INSERT INTO store_identity(singleton,data_epoch,site_id) VALUES(1,?,NULL)`, s.epoch); err != nil {
 				_ = tx.Rollback()
 				return contentStorageError()
 			}
@@ -250,10 +250,8 @@ func (s *revisionStorage) PrepareRevision(ctx context.Context, op OperationConte
 	var owned int
 	try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM revision_preparations WHERE site_id=? AND revision_id=?`, op.Actor.SiteID, result.Draft.RevisionId).Scan(&owned), contentStorageError)
 	try.RejectIf(owned != 0, platform.CodeConflict, false, "不可变正文修订已归属其他操作")
-	if _, err := tx.ExecContext(ctx, `INSERT INTO revision_preparations(commit_id,caller_service,actor_id,site_id,data_epoch,operation_id,request_hash,document_id,revision_id,state,result_json) VALUES(?,?,?,?,?,?,?,?,?,'preparing',?)`,
-		result.Journal.CommitID, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID, digest, result.Draft.DocumentId, result.Draft.RevisionId, string(raw)); err != nil {
-		return PreparedRevisionFile{}, contentStorageError()
-	}
+	try.Replace(platform.Exec(ctx, tx, `INSERT INTO revision_preparations(commit_id,caller_service,actor_id,site_id,data_epoch,operation_id,request_hash,document_id,revision_id,state,result_json) VALUES(?,?,?,?,?,?,?,?,?,'preparing',?)`,
+		result.Journal.CommitID, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID, digest, result.Draft.DocumentId, result.Draft.RevisionId, string(raw)), contentStorageError)
 	try.Replace(tx.Commit(), contentStorageError)
 	return PreparedRevisionFile{Result: result, State: "preparing"}, nil
 }
@@ -275,9 +273,7 @@ func (s *revisionStorage) MarkRevisionPrepared(ctx context.Context, op Operation
 	}
 	state, found := try.Pair(s.store.preparationJournalState(ctx, record.Result.Journal))
 	try.RejectIf(!found || state != "prepared", platform.CodeIntegrityError, false, "正文准备日志未持久")
-	if _, err := s.store.db.ExecContext(ctx, `UPDATE revision_preparations SET state='prepared' WHERE commit_id=? AND state='preparing'`, commitID); err != nil {
-		return contentStorageError()
-	}
+	try.Replace(platform.Exec(ctx, s.store.db, `UPDATE revision_preparations SET state='prepared' WHERE commit_id=? AND state='preparing'`, commitID), contentStorageError)
 	return nil
 }
 
@@ -320,12 +316,8 @@ func (s *revisionStorage) QuarantineRevision(ctx context.Context, op OperationCo
 	try.Replace(err, contentStorageError)
 	try.RejectIf(affected != 1, platform.CodeIntegrityError, false, "正文隔离目标缺失或归属不一致")
 	if committed != 0 {
-		if _, err := tx.ExecContext(ctx, `UPDATE committed_revisions SET state='quarantined' WHERE site_id=? AND data_epoch=? AND document_id=? AND revision_id=?`, op.Actor.SiteID, op.DataEpoch, documentID, revisionID); err != nil {
-			return contentStorageError()
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO document_quarantines(site_id,document_id,reason,quarantined_at) VALUES(?,?,'body_integrity',?) ON CONFLICT(site_id,document_id) DO NOTHING`, op.Actor.SiteID, documentID, platform.Now()); err != nil {
-			return contentStorageError()
-		}
+		try.Replace(platform.Exec(ctx, tx, `UPDATE committed_revisions SET state='quarantined' WHERE site_id=? AND data_epoch=? AND document_id=? AND revision_id=?`, op.Actor.SiteID, op.DataEpoch, documentID, revisionID), contentStorageError)
+		try.Replace(platform.Exec(ctx, tx, `INSERT INTO document_quarantines(site_id,document_id,reason,quarantined_at) VALUES(?,?,'body_integrity',?) ON CONFLICT(site_id,document_id) DO NOTHING`, op.Actor.SiteID, documentID, platform.Now()), contentStorageError)
 	}
 	try.Replace(tx.Commit(), contentStorageError)
 	return nil
@@ -379,9 +371,7 @@ func (s *Store) QuarantineDocument(ctx context.Context, documentID Identifier, r
 	var site sql.NullString
 	try.Replace(s.db.QueryRowContext(ctx, `SELECT site_id FROM store_identity WHERE singleton=1 AND data_epoch=?`, s.epoch).Scan(&site), contentStorageError)
 	try.RejectIf(!site.Valid, platform.CodeIntegrityError, false, "正文隔离缺少持久站点绑定")
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO document_quarantines(site_id,document_id,reason,quarantined_at) VALUES(?,?,'recovery_integrity',?) ON CONFLICT(site_id,document_id) DO NOTHING`, site.String, documentID, platform.Now()); err != nil {
-		return contentStorageError()
-	}
+	try.Replace(platform.Exec(ctx, s.db, `INSERT INTO document_quarantines(site_id,document_id,reason,quarantined_at) VALUES(?,?,'recovery_integrity',?) ON CONFLICT(site_id,document_id) DO NOTHING`, site.String, documentID, platform.Now()), contentStorageError)
 	return nil
 }
 
@@ -416,9 +406,7 @@ func (s *Store) RecoverDatabaseJournal(ctx context.Context) (caught error) {
 		if entry.journal.State != "quarantined" && entry.journal.State != "aborted" {
 			continue
 		}
-		if _, err := s.db.ExecContext(ctx, `UPDATE revision_preparations SET state=? WHERE commit_id=? AND site_id=? AND data_epoch=?`, entry.journal.State, entry.journal.CommitID, site.String, s.epoch); err != nil {
-			return contentStorageError()
-		}
+		try.Replace(platform.Exec(ctx, s.db, `UPDATE revision_preparations SET state=? WHERE commit_id=? AND site_id=? AND data_epoch=?`, entry.journal.State, entry.journal.CommitID, site.String, s.epoch), contentStorageError)
 	}
 	return nil
 }

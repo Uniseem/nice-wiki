@@ -87,14 +87,14 @@ func StartTurn(ctx context.Context, op OperationContext, input StartTurnInput) (
 	rawPermit, _ := json.Marshal(validated.Permit)
 	rawOperation, _ := json.Marshal(stored)
 	now := time.Now()
-	if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO turns(turn_id,conversation_id,site_id,data_epoch,visitor_subject,language,turn_json,question,state,created_at,created_ns,permit_json,operation_json) VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?,?)`, turn.TurnId, input.ConversationId, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, conversation.Language, rawTurn, input.Question, now.UTC().Format(time.RFC3339Nano), now.UnixNano(), rawPermit, rawOperation); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO turns(turn_id,conversation_id,site_id,data_epoch,visitor_subject,language,turn_json,question,state,created_at,created_ns,permit_json,operation_json) VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?,?)`, turn.TurnId, input.ConversationId, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, conversation.Language, rawTurn, input.Question, now.UTC().Format(time.RFC3339Nano), now.UnixNano(), rawPermit, rawOperation); err != nil {
 		return result, qaruntime.StorageError(err)
 	}
 	var ordinal int
 	if err := tx.Tx.QueryRowContext(tx.Context, `SELECT COALESCE(MAX(ordinal)+1,0) FROM messages WHERE conversation_id=?`, input.ConversationId).Scan(&ordinal); err != nil {
 		return result, qaruntime.StorageError(err)
 	}
-	if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO messages(message_id,conversation_id,ordinal,role,text,turn_id,revision,token_count) VALUES(?,?,?,'user',?,?,1,0)`, "question."+turn.TurnId, input.ConversationId, ordinal, input.Question, turn.TurnId); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO messages(message_id,conversation_id,ordinal,role,text,turn_id,revision,token_count) VALUES(?,?,?,'user',?,?,1,0)`, "question."+turn.TurnId, input.ConversationId, ordinal, input.Question, turn.TurnId); err != nil {
 		return result, qaruntime.StorageError(err)
 	}
 	record := qaruntime.TurnRecord{Turn: turn}

@@ -361,14 +361,11 @@ func (s *localBlobStore) casCompleteSession(ctx context.Context, tx *sql.Tx, op 
 	return nil
 }
 
-func writeCompletionReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, uploadID Identifier, hash Hash, receipt completionReceipt) error {
+func writeCompletionReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, uploadID Identifier, hash Hash, receipt completionReceipt) (caught error) {
+	defer try.Return(&caught)
 	raw, err := platform.CanonicalJSON(receipt)
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "完成上传原结果无法编码")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO upload_receipts(operation_id,request_hash,upload_id,created_at,result_json,result_hash) VALUES(?,?,?,?,?,?)`, op.OperationID, hash, uploadID, platform.Now(), string(raw), platform.HashBytes(raw)); err != nil {
-		return mapMediaDBError(err, "写入完成上传原回执失败")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "完成上传原结果无法编码")
+	try.Detail(platform.Exec(ctx, tx, `INSERT INTO upload_receipts(operation_id,request_hash,upload_id,created_at,result_json,result_hash) VALUES(?,?,?,?,?,?)`, op.OperationID, hash, uploadID, platform.Now(), string(raw), platform.HashBytes(raw)), mapMediaDBError, "写入完成上传原回执失败")
 	return nil
 }
 

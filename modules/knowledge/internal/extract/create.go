@@ -145,7 +145,7 @@ func CreateExtraction(ctx context.Context, op OperationContext, input CreateExtr
 		try.IO(err, platform.CodeInternal, false, "原提取缓存读取失败")
 		if id == "" {
 			if resolution.PreviousID != "" {
-				_, err = tx.ExecContext(work, `INSERT INTO extraction_cache_intents(site_id,data_epoch,cache_key,extraction_id) VALUES(?,?,?,?) ON CONFLICT(site_id,data_epoch,cache_key) DO NOTHING`, op.Actor.SiteID, op.DataEpoch, intentKey, resolution.PreviousID)
+				err = platform.Exec(work, tx, `INSERT INTO extraction_cache_intents(site_id,data_epoch,cache_key,extraction_id) VALUES(?,?,?,?) ON CONFLICT(site_id,data_epoch,cache_key) DO NOTHING`, op.Actor.SiteID, op.DataEpoch, intentKey, resolution.PreviousID)
 				try.IO(err, platform.CodeInternal, false, "旧资源语义意图保存失败")
 			}
 			err = tx.QueryRowContext(work, `SELECT extraction_id FROM extraction_cache_intents WHERE site_id=? AND data_epoch=? AND cache_key=?`, op.Actor.SiteID, op.DataEpoch, intentKey).Scan(&id)
@@ -173,10 +173,10 @@ func CreateExtraction(ctx context.Context, op OperationContext, input CreateExtr
 			try.RejectIf(json.Unmarshal(buildOperation, &extractionOperation) != nil, platform.CodeIntegrityError, false, "原构建批准身份损坏")
 			extractionOperation.OperationID = "knowledge.extract." + id
 			buildOperation, _ = json.Marshal(extractionOperation)
-			_, err = tx.ExecContext(work, `INSERT INTO extractions(extraction_id,site_id,data_epoch,cache_key,resource_key,owner_build_id,source_json,plan_json,state,created_at) VALUES(?,?,?,?,?,?,?,?,'queued',?)`, id, op.Actor.SiteID, op.DataEpoch, cacheKey, resourceKey, input.BuildID, originRaw, planRaw, platform.Now())
+			err = platform.Exec(work, tx, `INSERT INTO extractions(extraction_id,site_id,data_epoch,cache_key,resource_key,owner_build_id,source_json,plan_json,state,created_at) VALUES(?,?,?,?,?,?,?,?,'queued',?)`, id, op.Actor.SiteID, op.DataEpoch, cacheKey, resourceKey, input.BuildID, originRaw, planRaw, platform.Now())
 			try.IO(err, platform.CodeInternal, false, "原提取任务保存失败")
 			if replacing == "" {
-				_, err = tx.ExecContext(work, `INSERT INTO extraction_cache_intents(site_id,data_epoch,cache_key,extraction_id) VALUES(?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, intentKey, id)
+				err = platform.Exec(work, tx, `INSERT INTO extraction_cache_intents(site_id,data_epoch,cache_key,extraction_id) VALUES(?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, intentKey, id)
 				try.IO(err, platform.CodeInternal, false, "原提取意图保存失败")
 			} else {
 				changed, err := tx.ExecContext(work, `UPDATE extraction_cache_intents SET extraction_id=? WHERE site_id=? AND data_epoch=? AND cache_key=? AND extraction_id=? AND EXISTS(SELECT 1 FROM extractions e WHERE e.extraction_id=? AND e.state IN ('failed','ready','unsupported') AND e.owner_build_id<>?)`, id, op.Actor.SiteID, op.DataEpoch, intentKey, replacing, replacing, input.BuildID)
@@ -185,10 +185,10 @@ func CreateExtraction(ctx context.Context, op OperationContext, input CreateExtr
 				try.IO(err, platform.CodeInternal, false, "失败提取意图CAS不可读")
 				try.RejectIf(count != 1, platform.CodeConflict, false, "失败提取意图已变化，保留原paid结果")
 			}
-			_, err = tx.ExecContext(work, `INSERT INTO extraction_dispatches(extraction_id,input_json,input_ref_json,operation_json,dedupe_key,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`, id, payload, refRaw, buildOperation, "knowledge.extract."+id, platform.Now(), platform.Now())
+			err = platform.Exec(work, tx, `INSERT INTO extraction_dispatches(extraction_id,input_json,input_ref_json,operation_json,dedupe_key,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`, id, payload, refRaw, buildOperation, "knowledge.extract."+id, platform.Now(), platform.Now())
 			try.IO(err, platform.CodeInternal, false, "原提取派发保存失败")
 		}
-		_, err = tx.ExecContext(work, `INSERT INTO extraction_origins(extraction_id,build_id,source_hash,source_json) VALUES(?,?,?,?)`, id, input.BuildID, originHash, originRaw)
+		err = platform.Exec(work, tx, `INSERT INTO extraction_origins(extraction_id,build_id,source_hash,source_json) VALUES(?,?,?,?)`, id, input.BuildID, originHash, originRaw)
 		try.IO(err, platform.CodeInternal, false, "原提取授权关联保存失败")
 	}
 	err = tx.Commit()

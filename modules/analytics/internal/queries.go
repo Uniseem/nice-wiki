@@ -404,8 +404,7 @@ func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput
 	tx, err := rt.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Map(err, storageError)
 	defer tx.Rollback()
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT visitor_id),COALESCE(SUM(event_type='page-view'),0) FROM visitor_activities WHERE data_epoch=? AND occurred_at>=? AND occurred_at<?`, op.DataEpoch, start, end).Scan(&result.TotalVisitors, &result.PageViews)
-	try.Map(err, storageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT visitor_id),COALESCE(SUM(event_type='page-view'),0) FROM visitor_activities WHERE data_epoch=? AND occurred_at>=? AND occurred_at<?`, op.DataEpoch, start, end).Scan(&result.TotalVisitors, &result.PageViews), storageError)
 	if in.VisitorID == "" {
 		rows, err := tx.QueryContext(ctx, `WITH visitors AS (SELECT visitor_id,MIN(occurred_at) first_seen,MAX(occurred_at) last_seen,SUM(event_type='page-view') views,COUNT(*) activities FROM visitor_activities WHERE data_epoch=? AND occurred_at>=? AND occurred_at<? GROUP BY visitor_id) SELECT v.visitor_id,v.first_seen,v.last_seen,v.views,v.activities,a.ip,a.user_agent,a.country FROM visitors v JOIN visitor_activities a ON a.activity_id=(SELECT activity_id FROM visitor_activities WHERE data_epoch=? AND visitor_id=v.visitor_id AND occurred_at>=? AND occurred_at<? ORDER BY occurred_at DESC,activity_id DESC LIMIT 1) WHERE (?='' OR v.last_seen<? OR (v.last_seen=? AND v.visitor_id<?)) ORDER BY v.last_seen DESC,v.visitor_id DESC LIMIT ?`, op.DataEpoch, start, end, op.DataEpoch, start, end, after.At, after.At, after.At, after.ID, in.Limit+1)
 		try.Map(err, storageError)

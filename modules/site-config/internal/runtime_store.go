@@ -250,11 +250,11 @@ func (s *ActiveStore) runActiveMigrations(ctx context.Context) (caught error) {
 		}
 		tx, err := s.db.BeginTx(ctx, nil)
 		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "开始active迁移事务失败")
-		if _, err := tx.ExecContext(ctx, item.SQL); err != nil {
+		if err := platform.Exec(ctx, tx, item.SQL); err != nil {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeIntegrityError, false, "active迁移执行失败")
 		}
-		if _, err := tx.ExecContext(ctx,
+		if err := platform.Exec(ctx, tx,
 			`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
 			item.Version, item.Name, string(platform.Now())); err != nil {
 			_ = tx.Rollback()
@@ -295,14 +295,12 @@ func (s *ActiveStore) ensureActiveState(ctx context.Context, dataEpoch platform.
 	var count int
 	try.RejectIf(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM site_config_state`).Scan(&count) != nil, platform.CodeIntegrityError, false, "读取active状态失败")
 	if count == 0 {
-		if _, err := tx.ExecContext(ctx, `
+		try.RejectIf(platform.Exec(ctx, tx, `
             INSERT INTO site_config_state
                 (singleton, data_epoch, initialized, site_id, config_revision,
                  config_revision_id, updated_at)
             VALUES (1, ?, 0, NULL, 0, NULL, ?)`,
-			string(dataEpoch), string(platform.Now())); err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "初始化active状态失败")
-		}
+			string(dataEpoch), string(platform.Now())) != nil, platform.CodeDependencyUnavailable, true, "初始化active状态失败")
 	} else if count != 1 {
 		return platform.NewError(platform.CodeIntegrityError, false, "active状态单例数量不正确")
 	}
@@ -491,11 +489,11 @@ func (s *RuntimeStore) runMigrations(ctx context.Context) (caught error) {
 		}
 		tx, err := s.db.BeginTx(ctx, nil)
 		try.RejectIf(err != nil, platform.CodeInternal, false, "开始运行控制库迁移事务失败")
-		if _, err := tx.ExecContext(ctx, item.SQL); err != nil {
+		if err := platform.Exec(ctx, tx, item.SQL); err != nil {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeIntegrityError, false, "运行控制库迁移执行失败")
 		}
-		if _, err := tx.ExecContext(ctx,
+		if err := platform.Exec(ctx, tx,
 			`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
 			item.Version, item.Name, string(platform.Now())); err != nil {
 			_ = tx.Rollback()
@@ -516,14 +514,12 @@ func (s *RuntimeStore) ensureInitialState(ctx context.Context) (caught error) {
 	var count int
 	try.RejectIf(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runtime_state`).Scan(&count) != nil, platform.CodeIntegrityError, false, "读取运行状态单例失败")
 	if count == 0 {
-		if _, err := tx.ExecContext(ctx, `
+		try.RejectIf(platform.Exec(ctx, tx, `
             INSERT INTO runtime_state
                 (singleton, data_epoch, target_data_epoch, phase, maintenance,
                  restore_id, barrier_id, revision, required_modules, updated_at)
             VALUES (1, ?, NULL, 'running', 0, NULL, NULL, 1, ?, ?)`,
-			string(platform.NewIdentifier()), string(modules), string(platform.Now())); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "初始化运行状态失败")
-		}
+			string(platform.NewIdentifier()), string(modules), string(platform.Now())) != nil, platform.CodeInternal, false, "初始化运行状态失败")
 	} else if count != 1 {
 		return platform.NewError(platform.CodeIntegrityError, false, "运行状态单例数量不正确")
 	}

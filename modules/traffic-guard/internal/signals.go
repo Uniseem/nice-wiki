@@ -113,16 +113,15 @@ func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQu
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "已验证匿名会话与网络引用不存在")
 	try.Replace(err, loginDBError)
 	digest, _ := platform.CanonicalJSON(in)
-	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_question_signals(signal_id,site_id,data_epoch,question_operation_id,input_hash,session_key,network_key,question_hash,similarity_score,interval_ms,model_verdict,occurred_at_ns,ip)
+	err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_question_signals(signal_id,site_id,data_epoch,question_operation_id,input_hash,session_key,network_key,question_hash,similarity_score,interval_ms,model_verdict,occurred_at_ns,ip)
   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, platform.NewIdentifier(), t.site, op.DataEpoch, op.RootOperationID, platform.HashBytes(digest), in.SessionKey, in.NetworkKey, in.QuestionHash, in.SimilarityScore, in.IntervalMs, in.ModelVerdict, t.now.UnixNano(), ip)
 	try.Replace(err, loginDBError)
 	suspiciousUntil := int64(0)
 	if in.ModelVerdict != "normal" {
 		suspiciousUntil = t.now.Add(10 * time.Minute).UnixNano()
 	}
-	_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_subjects SET model_verdict=?,
-  suspicious_until_ns=MAX(suspicious_until_ns,?),updated_at_ns=? WHERE site_id=? AND data_epoch=? AND subject_key=?`, in.ModelVerdict, suspiciousUntil, t.now.UnixNano(), t.site, op.DataEpoch, subject)
-	try.Replace(err, loginDBError)
+	try.Replace(platform.Exec(t.ctx, t.tx, `UPDATE guard_subjects SET model_verdict=?,
+  suspicious_until_ns=MAX(suspicious_until_ns,?),updated_at_ns=? WHERE site_id=? AND data_epoch=? AND subject_key=?`, in.ModelVerdict, suspiciousUntil, t.now.UnixNano(), t.site, op.DataEpoch, subject), loginDBError)
 	result = ReportQuestionSignalsResult{Decision: "allow", BanExpiresAt: ""}
 	var attacks int
 	try.Replace(t.tx.QueryRowContext(t.ctx, `SELECT COUNT(DISTINCT question_operation_id) FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND ip=? AND model_verdict='abuse' AND occurred_at_ns>?`, t.site, op.DataEpoch, ip, t.now.Add(-10*time.Minute).UnixNano()).Scan(&attacks), loginDBError)
@@ -139,7 +138,7 @@ func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQu
 	verdict := signals.ModelVerdict
 	if verdict == "abuse" && attacks < 3 {
 		verdict = "suspicious"
-		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_subjects SET model_verdict='suspicious' WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, subject)
+		err = platform.Exec(t.ctx, t.tx, `UPDATE guard_subjects SET model_verdict='suspicious' WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, subject)
 		try.Replace(err, loginDBError)
 	}
 	risk, err := ComputeRisk(t.ctx, op, ComputeRiskInput{Denials10m: signals.Denials10m, ChallengePassed: signals.ChallengePassed || !policy.ChallengeEnabled, ActiveBan: signals.ActiveBan, ExactRepeatCount: signals.ExactRepeatCount, SimilarityScore: signals.SimilarityScore, RegularIntervalCount: signals.RegularIntervalCount, ModelVerdict: verdict})
@@ -154,12 +153,11 @@ func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQu
 		}
 		result.BanExpiresAt = time.Unix(0, expires).UTC().Format(time.RFC3339Nano)
 	}
-	_, err = t.tx.ExecContext(t.ctx, `DELETE FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND session_key=?
+	try.Replace(platform.Exec(t.ctx, t.tx, `DELETE FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND session_key=?
   AND signal_id NOT IN (SELECT signal_id FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND session_key=? AND occurred_at_ns>?
-  ORDER BY occurred_at_ns DESC,signal_id DESC LIMIT 8)`, t.site, op.DataEpoch, in.SessionKey, t.site, op.DataEpoch, in.SessionKey, t.now.Add(-10*time.Minute).UnixNano())
-	try.Replace(err, loginDBError)
+  ORDER BY occurred_at_ns DESC,signal_id DESC LIMIT 8)`, t.site, op.DataEpoch, in.SessionKey, t.site, op.DataEpoch, in.SessionKey, t.now.Add(-10*time.Minute).UnixNano()), loginDBError)
 	if in.ModelVerdict != "normal" {
-		_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_risk_events(event_id,site_id,data_epoch,action,decision,network_key,occurred_at_ns,ip) VALUES(?,?,?,'qa.agent',?,?,?,?)`, platform.NewIdentifier(), t.site, op.DataEpoch, result.Decision, in.NetworkKey, t.now.UnixNano(), ip)
+		err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_risk_events(event_id,site_id,data_epoch,action,decision,network_key,occurred_at_ns,ip) VALUES(?,?,?,'qa.agent',?,?,?,?)`, platform.NewIdentifier(), t.site, op.DataEpoch, result.Decision, in.NetworkKey, t.now.UnixNano(), ip)
 		try.Replace(err, loginDBError)
 	}
 	t.op.OperationID = op.RootOperationID

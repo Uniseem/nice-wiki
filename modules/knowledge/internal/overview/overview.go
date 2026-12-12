@@ -263,19 +263,16 @@ func finishRefresh(ctx context.Context, op OperationContext, generation int64, t
 			if result.previous[id] == summary {
 				continue
 			}
-			_, err := tx.ExecContext(work, `INSERT INTO tree_summaries(site_id,data_epoch,document_id,input_hash,summary,updated_at) VALUES(?,?,?,?,?,?)
+			try.IO(platform.Exec(work, tx, `INSERT INTO tree_summaries(site_id,data_epoch,document_id,input_hash,summary,updated_at) VALUES(?,?,?,?,?,?)
 				ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET input_hash=excluded.input_hash,summary=excluded.summary,updated_at=excluded.updated_at`,
-				op.Actor.SiteID, op.DataEpoch, id, summary.hash, summary.summary, platform.Now())
-			try.IO(err, platform.CodeInternal, false, "层级摘要保存失败")
+				op.Actor.SiteID, op.DataEpoch, id, summary.hash, summary.summary, platform.Now()), platform.CodeInternal, false, "层级摘要保存失败")
 		}
 		for id := range result.previous {
 			if _, ok := result.summaries[id]; !ok {
-				if _, err := tx.ExecContext(work, `DELETE FROM tree_summaries WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, id); err != nil {
-					return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "层级摘要清理失败")
-				}
+				try.IO(platform.Exec(work, tx, `DELETE FROM tree_summaries WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, id), platform.CodeInternal, false, "层级摘要清理失败")
 			}
 		}
-		_, err = tx.ExecContext(work, `UPDATE site_overview SET input_hash=?,overview=?,overview_en=?,updated_at=?,source_tree_hash=? WHERE site_id=? AND data_epoch=?`,
+		err = platform.Exec(work, tx, `UPDATE site_overview SET input_hash=?,overview=?,overview_en=?,updated_at=?,source_tree_hash=? WHERE site_id=? AND data_epoch=?`,
 			result.inputHash, result.overview, result.english, result.updatedAt, treeHash, op.Actor.SiteID, op.DataEpoch)
 		try.IO(err, platform.CodeInternal, false, "全站概括保存失败")
 	}
@@ -342,7 +339,7 @@ const checkEvery = 30 * time.Minute
 
 // RequestRefresh 在发布事件或管理员请求的事务里推进最新代数。
 func RequestRefresh(ctx context.Context, tx *sql.Tx, op OperationContext) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at,source_tree_hash,requested_generation)
+	err := platform.Exec(ctx, tx, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at,source_tree_hash,requested_generation)
 		VALUES(?,?,'','','','','','',1) ON CONFLICT(site_id,data_epoch) DO UPDATE SET requested_generation=site_overview.requested_generation+1`,
 		op.Actor.SiteID, op.DataEpoch)
 	return platform.NormalizeIOError(err, platform.CodeInternal, false, "索引重算请求不可写")
@@ -377,13 +374,12 @@ func checkTree(ctx context.Context, op OperationContext, runtime indexer.Runtime
 	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
-	_, err := tx.ExecContext(work, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at,source_tree_hash,requested_generation)
+	try.IO(platform.Exec(work, tx, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at,source_tree_hash,requested_generation)
 		VALUES(?,?,'','','','',?,'',1) ON CONFLICT(site_id,data_epoch) DO UPDATE SET checked_at=excluded.checked_at,
 		requested_generation=site_overview.requested_generation+CASE
 			WHEN site_overview.requested_generation=site_overview.completed_generation
 			AND site_overview.source_tree_hash<>? AND site_overview.attempted_tree_hash<>? THEN 1 ELSE 0 END`,
-		op.Actor.SiteID, op.DataEpoch, platform.Now(), hash, hash)
-	try.IO(err, platform.CodeInternal, false, "索引检查水位不可写")
+		op.Actor.SiteID, op.DataEpoch, platform.Now(), hash, hash), platform.CodeInternal, false, "索引检查水位不可写")
 	return platform.NormalizeIOError(tx.Commit(), platform.CodeInternal, false, "索引检查水位提交失败")
 }
 

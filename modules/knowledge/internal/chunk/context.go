@@ -124,7 +124,7 @@ func EnrichChunkContext(ctx context.Context, op OperationContext, input EnrichCh
 	defer tx.Rollback()
 	for _, value := range missing {
 		prefix := prefixes[value.ChunkId]
-		_, err = tx.ExecContext(work, `INSERT INTO chunk_contexts(site_id,data_epoch,context_hash,source_hash,chunk_hash,prefix,prefix_hash,invocation_id,created_at,model_snapshot_hash) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, actualContextHash, ContextSourceKey(value), value.ChunkHash, prefix, platform.HashBytes([]byte(prefix)), outcome.InvocationID, platform.Now(), snapshot)
+		err = platform.Exec(work, tx, `INSERT INTO chunk_contexts(site_id,data_epoch,context_hash,source_hash,chunk_hash,prefix,prefix_hash,invocation_id,created_at,model_snapshot_hash) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, actualContextHash, ContextSourceKey(value), value.ChunkHash, prefix, platform.HashBytes([]byte(prefix)), outcome.InvocationID, platform.Now(), snapshot)
 		try.IO(err, platform.CodeInternal, false, "机器背景保存失败")
 		var saved, savedHash, evidence string
 		err = tx.QueryRowContext(work, `SELECT prefix,prefix_hash,model_snapshot_hash FROM chunk_contexts WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=?`, op.Actor.SiteID, op.DataEpoch, actualContextHash, ContextSourceKey(value)).Scan(&saved, &savedHash, &evidence)
@@ -196,7 +196,7 @@ func ClaimContextIntents(ctx context.Context, tx *sql.Tx, op OperationContext, b
 	defer try.Return(&caught)
 	for _, value := range chunks {
 		sourceHash := ContextSourceKey(value)
-		_, err := tx.ExecContext(ctx, `INSERT INTO chunk_context_intents(site_id,data_epoch,context_hash,source_hash,build_id,root_operation_id,operation_id,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash, buildID, op.RootOperationID, op.OperationID, platform.Now())
+		err := platform.Exec(ctx, tx, `INSERT INTO chunk_context_intents(site_id,data_epoch,context_hash,source_hash,build_id,root_operation_id,operation_id,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash, buildID, op.RootOperationID, op.OperationID, platform.Now())
 		try.IO(err, platform.CodeInternal, false, "背景原意图保存失败")
 		var owner, root, operation string
 		try.IO(tx.QueryRowContext(ctx, `SELECT build_id,root_operation_id,operation_id FROM chunk_context_intents WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=?`, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash).Scan(&owner, &root, &operation), platform.CodeInternal, false, "背景原意图读取失败")
@@ -204,7 +204,7 @@ func ClaimContextIntents(ctx context.Context, tx *sql.Tx, op OperationContext, b
 			// 计费暂停时，原意图所属构建已失败或取消就由本构建接手，不再永远等一个不会来的结果。
 			var state string
 			if !platform.BillingEnabled && tx.QueryRowContext(ctx, `SELECT state FROM builds WHERE build_id=? AND site_id=? AND data_epoch=?`, owner, op.Actor.SiteID, op.DataEpoch).Scan(&state) == nil && (state == "failed" || state == "cancelled") {
-				_, err = tx.ExecContext(ctx, `UPDATE chunk_context_intents SET build_id=?,root_operation_id=?,operation_id=? WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=? AND build_id=?`, buildID, op.RootOperationID, op.OperationID, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash, owner)
+				err = platform.Exec(ctx, tx, `UPDATE chunk_context_intents SET build_id=?,root_operation_id=?,operation_id=? WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=? AND build_id=?`, buildID, op.RootOperationID, op.OperationID, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash, owner)
 				try.IO(err, platform.CodeInternal, false, "背景原意图接手失败")
 				continue
 			}
@@ -266,7 +266,7 @@ func FreezeContextPlan(ctx context.Context, op OperationContext, buildID, leaseI
 		try.RejectIf(hash != platform.HashBytes(original), platform.CodeIntegrityError, false, "原上下文任务计划损坏")
 		try.RejectIf(hash != platform.HashBytes(raw), platform.CodeConflict, false, "同构建上下文记忆或模型计划已变化")
 	} else if err == sql.ErrNoRows {
-		_, err = tx.ExecContext(work, `INSERT INTO build_context_plans(build_id,plan_json,plan_hash,created_at) VALUES(?,?,?,?)`, buildID, raw, platform.HashBytes(raw), platform.Now())
+		err = platform.Exec(work, tx, `INSERT INTO build_context_plans(build_id,plan_json,plan_hash,created_at) VALUES(?,?,?,?)`, buildID, raw, platform.HashBytes(raw), platform.Now())
 	} else {
 		return platform.NormalizeIOError(err, platform.CodeInternal, false, "原上下文计划读取失败")
 	}

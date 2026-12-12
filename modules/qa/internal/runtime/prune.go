@@ -27,11 +27,11 @@ func RedactConversation(tx *Transaction, id, state string) error {
 		`UPDATE turns SET question='',canonical_question='',english_question='',answer='',citations_json=X'5B5D',permit_json=X'7B7D',plan_json=NULL,current_page_json=NULL,redacted=1 WHERE conversation_id=?`,
 	}
 	for _, statement := range statements {
-		if _, err := tx.Tx.ExecContext(tx.Context, statement, id); err != nil {
+		if err := platform.Exec(tx.Context, tx.Tx, statement, id); err != nil {
 			return StorageError(err)
 		}
 	}
-	_, err := tx.Tx.ExecContext(tx.Context, `UPDATE conversations SET state=?,summary='',summary_hash='',summary_until=0,version=version+1 WHERE conversation_id=?`, state, id)
+	err := platform.Exec(tx.Context, tx.Tx, `UPDATE conversations SET state=?,summary='',summary_hash='',summary_until=0,version=version+1 WHERE conversation_id=?`, state, id)
 	return StorageError(err)
 }
 
@@ -44,7 +44,7 @@ func PruneExpiredRecords(ctx context.Context, op OperationContext, input PruneEx
 	if err != nil {
 		return result, err
 	}
-	if _, err := tx.Tx.ExecContext(tx.Context, `DELETE FROM qa_receipts WHERE created_ns<=?`, input.Now.Add(-time.Duration(policy.RecordRetentionDays)*24*time.Hour).UnixNano()); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `DELETE FROM qa_receipts WHERE created_ns<=?`, input.Now.Add(-time.Duration(policy.RecordRetentionDays)*24*time.Hour).UnixNano()); err != nil {
 		return result, StorageError(err)
 	}
 	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT conversation_id,expires_at FROM conversations c WHERE site_id=? AND data_epoch=? AND state='active' AND NOT EXISTS(SELECT 1 FROM turns t WHERE t.conversation_id=c.conversation_id AND t.state IN ('admitted','queued','retrieving','generating')) ORDER BY expires_at,conversation_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, input.Limit)
@@ -97,10 +97,10 @@ func PruneExpiredRecords(ctx context.Context, op OperationContext, input PruneEx
 		return result, StorageError(err)
 	}
 	for _, id := range ids {
-		if _, err := tx.Tx.ExecContext(tx.Context, `DELETE FROM debug_events WHERE debug_id=?`, id); err != nil {
+		if err := platform.Exec(tx.Context, tx.Tx, `DELETE FROM debug_events WHERE debug_id=?`, id); err != nil {
 			return result, StorageError(err)
 		}
-		if _, err := tx.Tx.ExecContext(tx.Context, `DELETE FROM debug_turns WHERE debug_id=?`, id); err != nil {
+		if err := platform.Exec(tx.Context, tx.Tx, `DELETE FROM debug_turns WHERE debug_id=?`, id); err != nil {
 			return result, StorageError(err)
 		}
 		result.DeletedDebug++

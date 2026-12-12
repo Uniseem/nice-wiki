@@ -111,18 +111,15 @@ func readReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, functionI
 	return result, true, nil
 }
 
-func writeReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, functionID, key string, inputHash platform.Hash, result any) error {
+func writeReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, functionID, key string, inputHash platform.Hash, result any) (caught error) {
+	defer try.Return(&caught)
 	raw, err := json.Marshal(result)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "语言配置原回执编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "语言配置原回执编码失败")
 	now := string(platform.Now())
-	if _, err := tx.ExecContext(ctx, `DELETE FROM operation_receipts
+	try.Map(platform.Exec(ctx, tx, `DELETE FROM operation_receipts
 		WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
-		op.Actor.SiteID, op.Actor.SubjectID, functionID, key); err != nil {
-		return mapWriteErr(err)
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO operation_receipts
+		op.Actor.SiteID, op.Actor.SubjectID, functionID, key), mapWriteErr)
+	err = platform.Exec(ctx, tx, `INSERT INTO operation_receipts
 		(site_id, actor_id, function_id, idempotency_key, data_epoch, input_hash, result_json, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		op.Actor.SiteID, op.Actor.SubjectID, functionID, key, string(op.DataEpoch), string(inputHash), raw, now)

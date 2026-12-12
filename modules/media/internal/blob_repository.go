@@ -261,8 +261,7 @@ func (s *localBlobStore) runMigrations() (caught error) {
 
 // sqlExecer 是事务与数据库共用的写入面。
 type sqlExecer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	platform.Tx
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
@@ -271,7 +270,7 @@ func appendJournal(ctx context.Context, exec sqlExecer, event, siteID, uploadID 
 	if assetID != "" {
 		asset = string(assetID)
 	}
-	if _, err := exec.ExecContext(ctx, `
+	if err := platform.Exec(ctx, exec, `
 		INSERT INTO blob_journal (event, site_id, upload_id, sha256, asset_id, occurred_at)
 		VALUES (?, ?, ?, ?, ?, ?)`,
 		event, string(siteID), string(uploadID), string(sha256Hash), asset, string(platform.Now())); err != nil {
@@ -375,13 +374,13 @@ func writeUploadRow(ctx context.Context, exec sqlExecer, record storedUpload, in
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "序列化上传会话失败")
 	now := string(platform.Now())
 	if insert {
-		_, err = exec.ExecContext(ctx, `
+		err = platform.Exec(ctx, exec, `
 			INSERT INTO upload_sessions (upload_id, site_id, created_by, state, expected_bytes, session_json, updated_at,data_epoch)
 			VALUES (?, ?, ?, ?, ?, ?, ?,?)`,
 			string(record.session.UploadId), string(record.session.SiteId), string(record.createdBy),
 			string(record.session.State), record.session.ExpectedBytes, string(raw), now, record.dataEpoch)
 	} else {
-		_, err = exec.ExecContext(ctx, `
+		err = platform.Exec(ctx, exec, `
 			UPDATE upload_sessions SET state = ?, session_json = ?, updated_at = ? WHERE upload_id = ?`,
 			string(record.session.State), string(raw), now, string(record.session.UploadId))
 	}
@@ -480,9 +479,7 @@ func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, 
 	try.Check(writeUploadRow(work, tx, storedUpload{session: session, createdBy: op.Actor.SubjectID, dataEpoch: op.DataEpoch}, true))
 	raw, err := platform.CanonicalJSON(session)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "创建上传原结果无法编码")
-	if _, err := tx.ExecContext(work, `INSERT INTO upload_receipts(operation_id,request_hash,upload_id,created_at,result_json,result_hash) VALUES(?,?,?,?,?,?)`, op.OperationID, requestHash, session.UploadId, platform.Now(), string(raw), platform.HashBytes(raw)); err != nil {
-		return gen.UploadSession{}, mapMediaDBError(err, "持久化创建上传原回执失败")
-	}
+	try.Detail(platform.Exec(work, tx, `INSERT INTO upload_receipts(operation_id,request_hash,upload_id,created_at,result_json,result_hash) VALUES(?,?,?,?,?,?)`, op.OperationID, requestHash, session.UploadId, platform.Now(), string(raw), platform.HashBytes(raw)), mapMediaDBError, "持久化创建上传原回执失败")
 	// Commit返回错误可能无法确定是否已落库，保留文件但仍返回错误；同op查原回执确认。
 	preserveTemporary = true
 	try.Detail(tx.Commit(), mapMediaDBError, "提交上传会话失败")
@@ -588,12 +585,8 @@ func (s *localBlobStore) CommitVerifiedBlob(ctx context.Context, op OperationCon
 		asset = gen.Asset{Animated: input.Animated, CreatedAt: time.Now().UTC(), CreatedBy: record.createdBy, Height: input.Height, Width: input.Width, ImageVariants: []gen.ImageVariant{}, Kind: gen.AssetKind(record.session.Kind), OriginalName: record.session.OriginalName, Ref: gen.AssetVersionRef{AssetId: platform.NewIdentifier(), Version: 0, Sha256: input.SHA256, MediaType: input.MediaType, ByteSize: record.session.ExpectedBytes}, Revision: 0, SiteId: op.Actor.SiteID, State: gen.AssetStateReady}
 		raw, err := platform.CanonicalJSON(asset)
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "资源元数据无法编码")
-		if _, err := tx.ExecContext(work, `INSERT INTO assets(asset_id,site_id,sha256,byte_size,media_type,state,asset_json,updated_at) VALUES(?,?,?,?,?,'ready',?,?)`, asset.Ref.AssetId, asset.SiteId, asset.Ref.Sha256, asset.Ref.ByteSize, asset.Ref.MediaType, string(raw), platform.Now()); err != nil {
-			return gen.Asset{}, mapMediaDBError(err, "写入资源元数据失败")
-		}
-		if _, err := tx.ExecContext(work, `INSERT INTO reference_objects(asset_id,deletion_fence,reference_generation) VALUES(?,0,0)`, asset.Ref.AssetId); err != nil {
-			return gen.Asset{}, mapMediaDBError(err, "建立新资源引用fence失败")
-		}
+		try.Detail(platform.Exec(work, tx, `INSERT INTO assets(asset_id,site_id,sha256,byte_size,media_type,state,asset_json,updated_at) VALUES(?,?,?,?,?,'ready',?,?)`, asset.Ref.AssetId, asset.SiteId, asset.Ref.Sha256, asset.Ref.ByteSize, asset.Ref.MediaType, string(raw), platform.Now()), mapMediaDBError, "写入资源元数据失败")
+		try.Detail(platform.Exec(work, tx, `INSERT INTO reference_objects(asset_id,deletion_fence,reference_generation) VALUES(?,0,0)`, asset.Ref.AssetId), mapMediaDBError, "建立新资源引用fence失败")
 	}
 	record.session.State = gen.Complete
 	record.session.Revision++

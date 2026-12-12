@@ -145,16 +145,12 @@ func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput)
 	resultJSON, err := json.Marshal(result)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "档位原结果回执编码失败")
 	// 有效回执已原样返回，过期键只随成功的新配置事务一起替换。
-	if _, err := snapshot.tx.ExecContext(ctx, `DELETE FROM operation_receipts
+	try.Map(platform.Exec(ctx, snapshot.tx, `DELETE FROM operation_receipts
 		WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
-		op.Actor.SiteID, op.Actor.SubjectID, profileFunctionID, input.IdempotencyKey); err != nil {
-		return PutProfileResult{}, availabilityReadError(err)
-	}
-	if _, err := snapshot.tx.ExecContext(ctx, `INSERT INTO operation_receipts
+		op.Actor.SiteID, op.Actor.SubjectID, profileFunctionID, input.IdempotencyKey), availabilityReadError)
+	try.Map(platform.Exec(ctx, snapshot.tx, `INSERT INTO operation_receipts
 		(site_id, actor_id, function_id, idempotency_key, input_hash, result_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		op.Actor.SiteID, op.Actor.SubjectID, profileFunctionID, input.IdempotencyKey, inputHash, resultJSON, now); err != nil {
-		return PutProfileResult{}, availabilityReadError(err)
-	}
+		op.Actor.SiteID, op.Actor.SubjectID, profileFunctionID, input.IdempotencyKey, inputHash, resultJSON, now), availabilityReadError)
 	try.Map(snapshot.tx.Commit(), availabilityReadError)
 	return result, nil
 }

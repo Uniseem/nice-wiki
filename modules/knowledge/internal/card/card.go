@@ -128,7 +128,7 @@ func saveCard(ctx context.Context, op OperationContext, runtime indexer.Runtime,
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "文档卡片无法编码")
 	}
-	_, err = runtime.DB.ExecContext(ctx, `INSERT INTO document_cards(site_id,data_epoch,document_id,source_hash,card_json,card_hash,origin,updated_at)
+	err = platform.Exec(ctx, runtime.DB, `INSERT INTO document_cards(site_id,data_epoch,document_id,source_hash,card_json,card_hash,origin,updated_at)
  SELECT b.site_id,b.data_epoch,b.document_id,?,?,?,?,? FROM builds b
  JOIN generation_watermarks w ON w.site_id=b.site_id AND w.data_epoch=b.data_epoch AND w.document_id=b.document_id AND w.space_id=b.space_id AND w.generation=b.generation
  WHERE b.site_id=? AND b.data_epoch=? AND b.document_id=? AND b.build_id=?

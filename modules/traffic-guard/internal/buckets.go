@@ -95,7 +95,7 @@ func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsI
 	}
 	if result.Allowed {
 		for _, current := range buckets {
-			_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_buckets(site_id,data_epoch,action,scope_key,tokens_milli,updated_at_ms)
+			err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_buckets(site_id,data_epoch,action,scope_key,tokens_milli,updated_at_ms)
     VALUES(?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,action,scope_key)
     DO UPDATE SET tokens_milli=excluded.tokens_milli,updated_at_ms=excluded.updated_at_ms`, t.site, op.DataEpoch, bucketAction, current.key, current.tokens-required, current.updated)
 			try.Replace(err, loginDBError)
@@ -165,7 +165,7 @@ func QueueSessionAdmission(ctx context.Context, op OperationContext, in QueueSes
 	}
 	try.RejectIf(known == 0, platform.CodeNotFound, false, "匿名会话不存在")
 	if in.Mode == "cancel" {
-		_, err = t.tx.ExecContext(t.ctx, `DELETE FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, in.SessionKey, in.RequestID)
+		err = platform.Exec(t.ctx, t.tx, `DELETE FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, in.SessionKey, in.RequestID)
 		try.Replace(err, loginDBError)
 		err = t.commit()
 		try.Check(err)

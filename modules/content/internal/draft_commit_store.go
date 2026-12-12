@@ -140,7 +140,7 @@ func (s *Store) prepareDraftOperation(ctx context.Context, op OperationContext, 
 	if err != nil || count != 1 {
 		return record, platform.NewError(platform.CodeVersionMismatch, false, "草稿意图站点或代次已变化")
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO draft_operation_intents(site_id,data_epoch,operation_id,caller_service,actor_id,action,request_hash,plan_json,state) VALUES(?,?,?,?,?,?,?,?,'pending')`, op.Actor.SiteID, op.DataEpoch, op.OperationID, op.CallerService, op.Actor.SubjectID, record.Action, record.RequestHash, string(raw))
+	err = platform.Exec(ctx, tx, `INSERT INTO draft_operation_intents(site_id,data_epoch,operation_id,caller_service,actor_id,action,request_hash,plan_json,state) VALUES(?,?,?,?,?,?,?,?,'pending')`, op.Actor.SiteID, op.DataEpoch, op.OperationID, op.CallerService, op.Actor.SubjectID, record.Action, record.RequestHash, string(raw))
 	if err != nil {
 		return record, contentStorageError()
 	}
@@ -295,13 +295,13 @@ func (t *draftCommitTransaction) Commit(ctx context.Context, request DraftCommit
 	if t.store.record.Action == "create" {
 		metadata := *plan.Metadata
 		metadataRaw, _ := json.Marshal(metadata)
-		if _, err := t.tx.ExecContext(work, `INSERT INTO documents(site_id,document_id,state,revision,delete_fence,reference_version) VALUES(?,?,'draft',1,1,1)`, op.Actor.SiteID, plan.DocumentID); err != nil {
+		if err := platform.Exec(work, t.tx, `INSERT INTO documents(site_id,document_id,state,revision,delete_fence,reference_version) VALUES(?,?,'draft',1,1,1)`, op.Actor.SiteID, plan.DocumentID); err != nil {
 			return result, contentStorageError()
 		}
-		if _, err := t.tx.ExecContext(work, `INSERT INTO document_metadata(site_id,document_id,metadata_json) VALUES(?,?,?)`, op.Actor.SiteID, plan.DocumentID, string(metadataRaw)); err != nil {
+		if err := platform.Exec(work, t.tx, `INSERT INTO document_metadata(site_id,document_id,metadata_json) VALUES(?,?,?)`, op.Actor.SiteID, plan.DocumentID, string(metadataRaw)); err != nil {
 			return result, contentStorageError()
 		}
-		if _, err := t.tx.ExecContext(work, `INSERT INTO draft_heads(site_id,document_id,revision_id,draft_version) VALUES(?,?,?,1)`, op.Actor.SiteID, plan.DocumentID, draft.RevisionId); err != nil {
+		if err := platform.Exec(work, t.tx, `INSERT INTO draft_heads(site_id,document_id,revision_id,draft_version) VALUES(?,?,?,1)`, op.Actor.SiteID, plan.DocumentID, draft.RevisionId); err != nil {
 			return result, contentStorageError()
 		}
 		changed, err := t.tx.ExecContext(work, `INSERT INTO content_tree_state(site_id,revision) VALUES(?,1) ON CONFLICT(site_id) DO UPDATE SET revision=revision+1 WHERE revision=?`, op.Actor.SiteID, plan.ExpectedTreeRevision)
@@ -341,21 +341,21 @@ func (t *draftCommitTransaction) Commit(ctx context.Context, request DraftCommit
 	if err := t.commitStableIDs(work, op, plan); err != nil {
 		return result, err
 	}
-	if _, err := t.tx.ExecContext(work, `UPDATE draft_resource_references SET kind='history' WHERE site_id=? AND document_id=? AND kind='current_draft'`, op.Actor.SiteID, plan.DocumentID); err != nil {
+	if err := platform.Exec(work, t.tx, `UPDATE draft_resource_references SET kind='history' WHERE site_id=? AND document_id=? AND kind='current_draft'`, op.Actor.SiteID, plan.DocumentID); err != nil {
 		return result, contentStorageError()
 	}
 	refsRaw, _ := json.Marshal(plan.References)
-	if _, err := t.tx.ExecContext(work, `INSERT INTO draft_resource_references(site_id,document_id,revision_id,source_version,kind,references_json) VALUES(?,?,?,?,'current_draft',?)`, op.Actor.SiteID, plan.DocumentID, plan.RevisionID, plan.SourceVersion, string(refsRaw)); err != nil {
+	if err := platform.Exec(work, t.tx, `INSERT INTO draft_resource_references(site_id,document_id,revision_id,source_version,kind,references_json) VALUES(?,?,?,?,'current_draft',?)`, op.Actor.SiteID, plan.DocumentID, plan.RevisionID, plan.SourceVersion, string(refsRaw)); err != nil {
 		return result, contentStorageError()
 	}
-	if _, err := t.tx.ExecContext(work, `INSERT INTO committed_revisions(commit_id,site_id,document_id,revision_id,data_epoch,state) VALUES(?,?,?,?,?,'committed')`, request.Input.Journal.CommitID, op.Actor.SiteID, plan.DocumentID, plan.RevisionID, op.DataEpoch); err != nil {
+	if err := platform.Exec(work, t.tx, `INSERT INTO committed_revisions(commit_id,site_id,document_id,revision_id,data_epoch,state) VALUES(?,?,?,?,?,'committed')`, request.Input.Journal.CommitID, op.Actor.SiteID, plan.DocumentID, plan.RevisionID, op.DataEpoch); err != nil {
 		return result, contentStorageError()
 	}
-	if _, err := t.tx.ExecContext(work, `UPDATE revision_preparations SET state='committed' WHERE commit_id=? AND state='prepared'`, request.Input.Journal.CommitID); err != nil {
+	if err := platform.Exec(work, t.tx, `UPDATE revision_preparations SET state='committed' WHERE commit_id=? AND state='prepared'`, request.Input.Journal.CommitID); err != nil {
 		return result, contentStorageError()
 	}
 	raw, _ := json.Marshal(result)
-	if _, err := t.tx.ExecContext(work, `INSERT INTO draft_commit_receipts(commit_id,caller_service,actor_id,site_id,data_epoch,operation_id,request_hash,result_json) VALUES(?,?,?,?,?,?,?,?)`, request.Input.Journal.CommitID, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID, request.CanonicalDigest, string(raw)); err != nil {
+	if err := platform.Exec(work, t.tx, `INSERT INTO draft_commit_receipts(commit_id,caller_service,actor_id,site_id,data_epoch,operation_id,request_hash,result_json) VALUES(?,?,?,?,?,?,?,?)`, request.Input.Journal.CommitID, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID, request.CanonicalDigest, string(raw)); err != nil {
 		return result, contentStorageError()
 	}
 	var full any = gen.SaveDraftResult{Draft: draft}
@@ -363,7 +363,7 @@ func (t *draftCommitTransaction) Commit(ctx context.Context, request DraftCommit
 		full = gen.CreateDocumentResult{Metadata: *plan.Metadata, Draft: draft}
 	}
 	fullRaw, _ := json.Marshal(full)
-	if _, err := t.tx.ExecContext(work, `UPDATE draft_operation_intents SET state='committed',result_json=? WHERE site_id=? AND data_epoch=? AND operation_id=? AND state='pending'`, string(fullRaw), op.Actor.SiteID, op.DataEpoch, op.OperationID); err != nil {
+	if err := platform.Exec(work, t.tx, `UPDATE draft_operation_intents SET state='committed',result_json=? WHERE site_id=? AND data_epoch=? AND operation_id=? AND state='pending'`, string(fullRaw), op.Actor.SiteID, op.DataEpoch, op.OperationID); err != nil {
 		return result, contentStorageError()
 	}
 	if t.store.record.Action == "save" {
@@ -416,17 +416,17 @@ func (t *draftCommitTransaction) commitStableIDs(ctx context.Context, op Operati
 		current[id] = true
 		// 本文档退役过的ID再次出现，是撤销或历史回滚恢复了同一节点，重新启用；复制节点由编辑器生成新ID。
 		if previous[id] == "retired" {
-			_, err = t.tx.ExecContext(ctx, `UPDATE document_id_ledger SET state='active',retired_revision_id=NULL WHERE site_id=? AND document_id=? AND stable_id=? AND state='retired'`, op.Actor.SiteID, plan.DocumentID, id)
+			err = platform.Exec(ctx, t.tx, `UPDATE document_id_ledger SET state='active',retired_revision_id=NULL WHERE site_id=? AND document_id=? AND stable_id=? AND state='retired'`, op.Actor.SiteID, plan.DocumentID, id)
 			try.Replace(err, contentStorageError)
 		}
 		if _, found := previous[id]; !found {
-			_, err = t.tx.ExecContext(ctx, `INSERT INTO document_id_ledger(site_id,document_id,stable_id,state,introduced_revision_id) VALUES(?,?,?,'active',?)`, op.Actor.SiteID, plan.DocumentID, id, plan.RevisionID)
+			err = platform.Exec(ctx, t.tx, `INSERT INTO document_id_ledger(site_id,document_id,stable_id,state,introduced_revision_id) VALUES(?,?,?,'active',?)`, op.Actor.SiteID, plan.DocumentID, id, plan.RevisionID)
 			try.Replace(err, contentStorageError)
 		}
 	}
 	for id, state := range previous {
 		if state == "active" && !current[id] {
-			_, err = t.tx.ExecContext(ctx, `UPDATE document_id_ledger SET state='retired',retired_revision_id=? WHERE site_id=? AND document_id=? AND stable_id=? AND state='active'`, plan.RevisionID, op.Actor.SiteID, plan.DocumentID, id)
+			err = platform.Exec(ctx, t.tx, `UPDATE document_id_ledger SET state='retired',retired_revision_id=? WHERE site_id=? AND document_id=? AND stable_id=? AND state='active'`, plan.RevisionID, op.Actor.SiteID, plan.DocumentID, id)
 			try.Replace(err, contentStorageError)
 		}
 	}

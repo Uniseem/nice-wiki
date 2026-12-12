@@ -135,7 +135,7 @@ func HandlePublication(ctx context.Context, op OperationContext, input HandlePub
 		try.IO(err, platform.CodeInternal, false, "旧发布事件消费提交失败")
 		return result, nil
 	}
-	_, err = tx.ExecContext(work, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,0) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=0`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId, payload.VisibilityRevision)
+	err = platform.Exec(work, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,0) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=0`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId, payload.VisibilityRevision)
 	try.IO(err, platform.CodeInternal, false, "发布消费水位保存失败")
 	try.Check(overview.RequestRefresh(work, tx, op))
 	config, err := indexer.ReadConfig(work, tx, op)

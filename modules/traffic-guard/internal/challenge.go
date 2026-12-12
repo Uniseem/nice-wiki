@@ -112,9 +112,8 @@ func IssueChallenge(ctx context.Context, op OperationContext, in IssueChallengeI
 	nonce, err := challengeNonce(t.runtime, t.site, op.DataEpoch, row)
 	try.Check(err)
 	row.nonceHash = platform.HashBytes([]byte(nonce))
-	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_challenges(challenge_id,site_id,data_epoch,subject_key,session_key,request_id,input_hash,method,difficulty,nonce_hash,expires_at_ns,created_at_ns,state)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'issued')`, row.id, t.site, op.DataEpoch, row.subject, row.session, row.request, row.inputHash, row.method, row.difficulty, row.nonceHash, row.expires, row.created)
-	try.Replace(err, loginDBError)
+	try.Replace(platform.Exec(t.ctx, t.tx, `INSERT INTO guard_challenges(challenge_id,site_id,data_epoch,subject_key,session_key,request_id,input_hash,method,difficulty,nonce_hash,expires_at_ns,created_at_ns,state)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'issued')`, row.id, t.site, op.DataEpoch, row.subject, row.session, row.request, row.inputHash, row.method, row.difficulty, row.nonceHash, row.expires, row.created), loginDBError)
 	try.Check(t.commit())
 	return challengeResult(t.runtime, row, nonce), nil
 }
@@ -155,7 +154,7 @@ func VerifyChallenge(ctx context.Context, op OperationContext, in VerifyChalleng
 	current := try.Value(readChallengeRecord(t, row.id))
 	try.Check(checkIssuedChallenge(current, t.now))
 	if !valid {
-		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_challenges SET attempts=attempts+1 WHERE challenge_id=? AND site_id=? AND data_epoch=? AND state='issued' AND attempts=?`, row.id, t.site, op.DataEpoch, current.attempts)
+		err = platform.Exec(t.ctx, t.tx, `UPDATE guard_challenges SET attempts=attempts+1 WHERE challenge_id=? AND site_id=? AND data_epoch=? AND state='issued' AND attempts=?`, row.id, t.site, op.DataEpoch, current.attempts)
 		try.Replace(err, loginDBError)
 		err = t.commit()
 		try.Check(err)
@@ -166,14 +165,12 @@ func VerifyChallenge(ctx context.Context, op OperationContext, in VerifyChalleng
 	try.Check(err)
 	try.RejectIf(signals.ActiveBan, platform.CodeForbidden, false, "该网络AI功能暂被限制")
 	expires := t.now.Add(10 * time.Minute)
-	_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_challenges SET state='consumed' WHERE challenge_id=? AND site_id=? AND data_epoch=? AND state='issued' AND attempts=?`, row.id, t.site, op.DataEpoch, current.attempts)
-	try.Replace(err, loginDBError)
-	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_subjects(site_id,data_epoch,subject_key,session_key,network_key,challenge_passed_until_ns,model_verdict,questions_since_challenge,challenge_level,suspicious_until_ns,updated_at_ns)
+	try.Replace(platform.Exec(t.ctx, t.tx, `UPDATE guard_challenges SET state='consumed' WHERE challenge_id=? AND site_id=? AND data_epoch=? AND state='issued' AND attempts=?`, row.id, t.site, op.DataEpoch, current.attempts), loginDBError)
+	try.Replace(platform.Exec(t.ctx, t.tx, `INSERT INTO guard_subjects(site_id,data_epoch,subject_key,session_key,network_key,challenge_passed_until_ns,model_verdict,questions_since_challenge,challenge_level,suspicious_until_ns,updated_at_ns)
   SELECT site_id,data_epoch,?,?,network_key,?,model_verdict,0,?,suspicious_until_ns,? FROM guard_subjects WHERE site_id=? AND data_epoch=? AND subject_key=?
-  ON CONFLICT(site_id,data_epoch,subject_key) DO UPDATE SET challenge_passed_until_ns=excluded.challenge_passed_until_ns,questions_since_challenge=0,challenge_level=excluded.challenge_level,updated_at_ns=excluded.updated_at_ns`, subject, session, expires.UnixNano(), row.difficulty, t.now.UnixNano(), t.site, op.DataEpoch, row.subject)
-	try.Replace(err, loginDBError)
+  ON CONFLICT(site_id,data_epoch,subject_key) DO UPDATE SET challenge_passed_until_ns=excluded.challenge_passed_until_ns,questions_since_challenge=0,challenge_level=excluded.challenge_level,updated_at_ns=excluded.updated_at_ns`, subject, session, expires.UnixNano(), row.difficulty, t.now.UnixNano(), t.site, op.DataEpoch, row.subject), loginDBError)
 	if subject != row.subject {
-		_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_network_aliases(site_id,data_epoch,subject_key,network_key,last_seen_at_ns)
+		err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_network_aliases(site_id,data_epoch,subject_key,network_key,last_seen_at_ns)
    SELECT site_id,data_epoch,?,network_key,? FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?`, subject, t.now.UnixNano(), t.site, op.DataEpoch, row.subject)
 		try.Replace(err, loginDBError)
 	}

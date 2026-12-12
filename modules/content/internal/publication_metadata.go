@@ -51,10 +51,8 @@ func SuggestPublicationMetadata(ctx context.Context, op OperationContext, input 
 	result = SuggestPublicationMetadataResult{}
 	runtime, err := treeRuntimeFromContext(ctx)
 	try.Check(err)
-	_, err = authorizePublication(ctx, op, runtime, "suggestPublicationMetadata", input.DocumentId)
-	try.Check(err)
-	metadata, _, _, err := readPublicationPinMaterial(ctx, runtime.Reference.Store.db, op, input.DocumentId, input.DraftRevisionId)
-	try.Check(err)
+	try.Value(authorizePublication(ctx, op, runtime, "suggestPublicationMetadata", input.DocumentId))
+	metadata, _, _ := try.Triple(readPublicationPinMaterial(ctx, runtime.Reference.Store.db, op, input.DocumentId, input.DraftRevisionId))
 	needPath := metadata.PathSegment == nil
 	needSEO := metadata.SeoDescriptionSource == gen.DocumentMetadataSeoDescriptionSourcePending
 	result.PathSegment, result.SeoDescription, err = suggestMetadata(ctx, op, runtime, metadata, input.DraftRevisionId, needPath, needSEO)
@@ -361,7 +359,7 @@ func (s *Store) readModelSuggestion(ctx context.Context, op OperationContext, ta
 func (s *Store) saveModelSuggestion(ctx context.Context, op OperationContext, taskID string, inputKey Hash, text string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO model_suggestions(site_id,data_epoch,task_id,input_key,output_text,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,task_id,input_key) DO UPDATE SET output_text=excluded.output_text,created_at=excluded.created_at WHERE model_suggestions.output_text=''`, op.Actor.SiteID, op.DataEpoch, taskID, inputKey, text, platform.Now()); err != nil {
+	if err := platform.Exec(ctx, s.db, `INSERT INTO model_suggestions(site_id,data_epoch,task_id,input_key,output_text,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,task_id,input_key) DO UPDATE SET output_text=excluded.output_text,created_at=excluded.created_at WHERE model_suggestions.output_text=''`, op.Actor.SiteID, op.DataEpoch, taskID, inputKey, text, platform.Now()); err != nil {
 		return contentStorageError()
 	}
 	return nil

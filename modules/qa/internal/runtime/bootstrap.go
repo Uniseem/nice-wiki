@@ -183,7 +183,7 @@ func ReplayReceipt(t *Transaction, op OperationContext, function, key string, in
 	}
 	try.Map(err, StorageError)
 	if time.Since(time.Unix(0, created)) > 7*24*time.Hour {
-		_, err := t.Tx.ExecContext(t.Context, `DELETE FROM qa_receipts WHERE site_id=? AND data_epoch=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key)
+		err := platform.Exec(t.Context, t.Tx, `DELETE FROM qa_receipts WHERE site_id=? AND data_epoch=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key)
 		return false, StorageError(err)
 	}
 	try.RejectIf(hash != platform.HashBytes(raw), platform.CodeConflict, false, "同幂等键已用于其他输入")
@@ -196,7 +196,7 @@ func SaveReceipt(t *Transaction, op OperationContext, function, key string, inpu
 	try.RejectIf(err != nil, platform.CodeInternal, false, "操作输入无法编码")
 	output, err := platform.CanonicalJSON(result)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "操作回执无法编码")
-	_, err = t.Tx.ExecContext(t.Context, `INSERT INTO qa_receipts(site_id,data_epoch,actor_id,function_id,idempotency_key,input_hash,result_json,result_hash,created_ns) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key, platform.HashBytes(raw), output, platform.HashBytes(output), time.Now().UnixNano())
+	err = platform.Exec(t.Context, t.Tx, `INSERT INTO qa_receipts(site_id,data_epoch,actor_id,function_id,idempotency_key,input_hash,result_json,result_hash,created_ns) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key, platform.HashBytes(raw), output, platform.HashBytes(output), time.Now().UnixNano())
 	return StorageError(err)
 }
 
@@ -319,7 +319,7 @@ func SaveTurn(t *Transaction, record TurnRecord) error {
 	}
 	citations, _ := json.Marshal(record.Citations)
 	invocations, _ := json.Marshal(record.InvocationIDs)
-	_, err = t.Tx.ExecContext(t.Context, `UPDATE turns SET turn_json=?,state=?,answer=?,canonical_question=?,memory_hash=?,citations_json=?,invocation_ids_json=?,cancel_requested=?,terminal_ns=?,answer_kind=?,completion_hash=? WHERE turn_id=?`, raw, record.Turn.State, record.Answer, record.CanonicalQuestion, record.MemoryHash, citations, invocations, record.CancelRequested, record.TerminalNS, record.AnswerKind, record.CompletionHash, record.Turn.TurnId)
+	err = platform.Exec(t.Context, t.Tx, `UPDATE turns SET turn_json=?,state=?,answer=?,canonical_question=?,memory_hash=?,citations_json=?,invocation_ids_json=?,cancel_requested=?,terminal_ns=?,answer_kind=?,completion_hash=? WHERE turn_id=?`, raw, record.Turn.State, record.Answer, record.CanonicalQuestion, record.MemoryHash, citations, invocations, record.CancelRequested, record.TerminalNS, record.AnswerKind, record.CompletionHash, record.Turn.TurnId)
 	return StorageError(err)
 }
 

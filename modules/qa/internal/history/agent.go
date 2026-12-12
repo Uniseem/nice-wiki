@@ -165,13 +165,9 @@ func SaveAgentTurn(ctx context.Context, op OperationContext, turnID string, turn
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本轮工具消息无法保存")
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE messages SET agent_messages_json=? WHERE message_id=?`, raw, "question."+turnID); err != nil {
-		return qaruntime.StorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE messages SET agent_messages_json=? WHERE message_id=?`, raw, "question."+turnID), qaruntime.StorageError)
 	// 只保留最新完整 checkpoint，逐轮原始工具消息仍保留，避免重复保存累计上下文。
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE messages SET agent_messages_json=json_remove(agent_messages_json,'$.state') WHERE conversation_id=(SELECT conversation_id FROM messages WHERE message_id=?) AND message_id<>? AND json_valid(agent_messages_json) AND json_type(agent_messages_json,'$.state') IS NOT NULL`, "question."+turnID, "question."+turnID); err != nil {
-		return qaruntime.StorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE messages SET agent_messages_json=json_remove(agent_messages_json,'$.state') WHERE conversation_id=(SELECT conversation_id FROM messages WHERE message_id=?) AND message_id<>? AND json_valid(agent_messages_json) AND json_type(agent_messages_json,'$.state') IS NOT NULL`, "question."+turnID, "question."+turnID), qaruntime.StorageError)
 	return tx.Commit()
 }
 

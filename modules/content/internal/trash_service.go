@@ -292,11 +292,10 @@ func releasePurgedReferences(ctx context.Context, tx *sql.Tx, op OperationContex
 		}{"content", platform.HashBytes([]byte("purge:" + id)), op.Actor.SiteID, id, revision, version + 1, digest, empty})
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "彻底删除的资源事件载荷无法编码")
 		try.Check(outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "content.resources.changed", EventVersion: 2, Producer: "content", SubjectID: id, Revision: int64(version + 1), OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: payload}))
-		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO purged_reference_releases(site_id,document_id) VALUES(?,?)`, op.Actor.SiteID, id)
-		try.Replace(err, contentStorageError)
+		try.Replace(platform.Exec(ctx, tx, `INSERT OR IGNORE INTO purged_reference_releases(site_id,document_id) VALUES(?,?)`, op.Actor.SiteID, id), contentStorageError)
 	}
 	// 引用列表随之变化，推进扫描水位，进行中的分页读取会从头再读。
-	_, err = tx.ExecContext(ctx, `UPDATE reference_scan_state SET revision=revision+1 WHERE singleton=1`)
+	err = platform.Exec(ctx, tx, `UPDATE reference_scan_state SET revision=revision+1 WHERE singleton=1`)
 	try.Replace(err, contentStorageError)
 	return nil
 }

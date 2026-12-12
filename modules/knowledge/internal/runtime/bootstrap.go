@@ -187,11 +187,11 @@ func CollectRetiredIndexes(ctx context.Context, op OperationContext, input Colle
 		}
 		// 全部索引均在本域SQL，不存在额外文件句柄；SQLite保留并发只读快照所需旧页。
 		for _, table := range []string{"vectors", "terms", "chunks", "build_sources", "build_dispatches", "build_execution_plans"} {
-			_, err = tx.ExecContext(work, "DELETE FROM "+table+" WHERE build_id=?", id)
+			err = platform.Exec(work, tx, "DELETE FROM "+table+" WHERE build_id=?", id)
 			try.IO(err, platform.CodeInternal, false, "退役索引删除失败")
 		}
 		// 已付费完成结果独立保留，供哈希复用；回收索引不删除模型结果或费用未知引用。
-		_, err = tx.ExecContext(work, `DELETE FROM builds WHERE build_id=? AND site_id=? AND data_epoch=? AND generation_state='retired'`, id, op.Actor.SiteID, op.DataEpoch)
+		err = platform.Exec(work, tx, `DELETE FROM builds WHERE build_id=? AND site_id=? AND data_epoch=? AND generation_state='retired'`, id, op.Actor.SiteID, op.DataEpoch)
 		try.IO(err, platform.CodeInternal, false, "退役代数删除失败")
 		result.Deleted++
 	}

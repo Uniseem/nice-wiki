@@ -340,13 +340,10 @@ const SchemaSQL = `CREATE TABLE IF NOT EXISTS nw_inbox (
 const schemaIndexSQL = `CREATE INDEX IF NOT EXISTS idx_nw_inbox_stream ON nw_inbox (producer, event_type, event_version, subject_id, state, revision)`
 
 // EnsureSchema 创建inbox表与索引；幂等。
-func EnsureSchema(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, SchemaSQL); err != nil {
-		return platform.NewError(platform.CodeInternal, true, "创建inbox表失败")
-	}
-	if _, err := db.ExecContext(ctx, schemaIndexSQL); err != nil {
-		return platform.NewError(platform.CodeInternal, true, "创建inbox索引失败")
-	}
+func EnsureSchema(ctx context.Context, db *sql.DB) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(platform.Exec(ctx, db, SchemaSQL) != nil, platform.CodeInternal, true, "创建inbox表失败")
+	try.RejectIf(platform.Exec(ctx, db, schemaIndexSQL) != nil, platform.CodeInternal, true, "创建inbox索引失败")
 	return nil
 }
 
@@ -388,9 +385,7 @@ func claimInbox(ctx context.Context, tx platform.Tx, envelope platform.EventEnve
 		try.RejectIf(state == "quarantined", platform.CodeIntegrityError, false, "事件已隔离，不能确认或继续处理")
 		try.RejectIf(state != "applied", platform.CodeIntegrityError, false, "事件处理状态损坏")
 		if existingHash != payloadHash || eventType != envelope.EventType || version != int64(envelope.EventVersion) || producer != envelope.Producer || subject != envelope.SubjectID || revision != envelope.Revision {
-			if _, err := tx.ExecContext(ctx, quarantineSQL, envelope.EventID); err != nil {
-				return false, false, platform.NewError(platform.CodeInternal, true, "隔离inbox行失败")
-			}
+			try.RejectIf(platform.Exec(ctx, tx, quarantineSQL, envelope.EventID) != nil, platform.CodeInternal, true, "隔离inbox行失败")
 			return false, true, platform.NewError(platform.CodeIntegrityError, false, "同eventId的事件身份或载荷不一致")
 		}
 		return false, false, nil
@@ -402,7 +397,7 @@ func claimInbox(ctx context.Context, tx platform.Tx, envelope platform.EventEnve
 	if maxRevision.Valid && envelope.Revision < maxRevision.Int64 {
 		return false, false, nil
 	}
-	if _, err := tx.ExecContext(ctx, insertSQL, envelope.EventID, envelope.EventType, envelope.EventVersion, envelope.Producer, envelope.SubjectID, envelope.Revision, payloadHash, platform.Now()); err != nil {
+	if err := platform.Exec(ctx, tx, insertSQL, envelope.EventID, envelope.EventType, envelope.EventVersion, envelope.Producer, envelope.SubjectID, envelope.Revision, payloadHash, platform.Now()); err != nil {
 		// 并发冲突不能未经核对就确认；保留原事件，交由jobs下一次投递读取完整身份。
 		try.RejectIf(strings.Contains(err.Error(), "UNIQUE constraint failed"), platform.CodeConflict, true, "事件并发认领尚未确认")
 		return false, false, platform.NewError(platform.CodeInternal, true, "写入inbox失败")

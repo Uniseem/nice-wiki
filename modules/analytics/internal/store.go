@@ -95,9 +95,9 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		tx, txErr := db.BeginTx(ctx, nil)
 		try.Map(txErr, storageError)
 		defer tx.Rollback()
-		_, err = tx.ExecContext(ctx, migrations.Schema)
+		err = platform.Exec(ctx, tx, migrations.Schema)
 		try.Map(err, storageError)
-		_, err = tx.ExecContext(ctx, `PRAGMA user_version=1`)
+		err = platform.Exec(ctx, tx, `PRAGMA user_version=1`)
 		try.Map(err, storageError)
 		err = tx.Commit()
 		try.Map(err, storageError)
@@ -106,11 +106,11 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		tx, txErr := db.BeginTx(ctx, nil)
 		try.Map(txErr, storageError)
 		defer tx.Rollback()
-		_, err = tx.ExecContext(ctx, migrations.OriginsAndPeriods)
+		err = platform.Exec(ctx, tx, migrations.OriginsAndPeriods)
 		try.Map(err, storageError)
-		_, err = tx.ExecContext(ctx, `UPDATE analytics_meta SET schema_version=2 WHERE singleton=1`)
+		err = platform.Exec(ctx, tx, `UPDATE analytics_meta SET schema_version=2 WHERE singleton=1`)
 		try.Map(err, storageError)
-		_, err = tx.ExecContext(ctx, `PRAGMA user_version=2`)
+		err = platform.Exec(ctx, tx, `PRAGMA user_version=2`)
 		try.Map(err, storageError)
 		err = tx.Commit()
 		try.Map(err, storageError)
@@ -119,12 +119,9 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		tx, e := db.BeginTx(ctx, nil)
 		try.Map(e, storageError)
 		defer tx.Rollback()
-		_, e = tx.ExecContext(ctx, migrations.AggregateJobs)
-		try.Map(e, storageError)
-		_, e = tx.ExecContext(ctx, `UPDATE analytics_meta SET schema_version=3 WHERE singleton=1`)
-		try.Map(e, storageError)
-		_, e = tx.ExecContext(ctx, `PRAGMA user_version=3`)
-		try.Map(e, storageError)
+		try.Map(platform.Exec(ctx, tx, migrations.AggregateJobs), storageError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE analytics_meta SET schema_version=3 WHERE singleton=1`), storageError)
+		try.Map(platform.Exec(ctx, tx, `PRAGMA user_version=3`), storageError)
 		try.Map(tx.Commit(), storageError)
 	}
 	if version < 4 {
@@ -134,12 +131,9 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		tx, e := db.BeginTx(ctx, nil)
 		try.Map(e, storageError)
 		defer tx.Rollback()
-		_, e = tx.ExecContext(ctx, migrations.QaProjection)
-		try.Map(e, storageError)
-		_, e = tx.ExecContext(ctx, `UPDATE analytics_meta SET schema_version=4 WHERE singleton=1`)
-		try.Map(e, storageError)
-		_, e = tx.ExecContext(ctx, `PRAGMA user_version=4`)
-		try.Map(e, storageError)
+		try.Map(platform.Exec(ctx, tx, migrations.QaProjection), storageError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE analytics_meta SET schema_version=4 WHERE singleton=1`), storageError)
+		try.Map(platform.Exec(ctx, tx, `PRAGMA user_version=4`), storageError)
 		try.Map(tx.Commit(), storageError)
 	}
 	if version < 5 {
@@ -149,12 +143,9 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		tx, e := db.BeginTx(ctx, nil)
 		try.Map(e, storageError)
 		defer tx.Rollback()
-		_, e = tx.ExecContext(ctx, migrations.ExportJournal)
-		try.Map(e, storageError)
-		_, e = tx.ExecContext(ctx, `UPDATE analytics_meta SET schema_version=5 WHERE singleton=1`)
-		try.Map(e, storageError)
-		_, e = tx.ExecContext(ctx, `PRAGMA user_version=5`)
-		try.Map(e, storageError)
+		try.Map(platform.Exec(ctx, tx, migrations.ExportJournal), storageError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE analytics_meta SET schema_version=5 WHERE singleton=1`), storageError)
+		try.Map(platform.Exec(ctx, tx, `PRAGMA user_version=5`), storageError)
 		try.Map(tx.Commit(), storageError)
 	}
 	if version < 6 {
@@ -164,23 +155,19 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		var old int64
 		try.Map(tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM usage_projection)+(SELECT count(*) FROM daily_usage)+(SELECT count(*) FROM aggregation_watermarks WHERE source LIKE 'usage%')`).Scan(&old), storageError)
 		try.RejectIf(old != 0, platform.CodeUnsupportedSchema, false, "旧费用投影缺完整V2权威来源，须先明确隔离或迁移，不静默升级")
-		_, e = tx.ExecContext(ctx, migrations.UsageStatisticsV2)
-		try.Map(e, storageError)
-		_, e = tx.ExecContext(ctx, `UPDATE analytics_meta SET schema_version=6 WHERE singleton=1`)
-		try.Map(e, storageError)
-		_, e = tx.ExecContext(ctx, `PRAGMA user_version=6`)
-		try.Map(e, storageError)
+		try.Map(platform.Exec(ctx, tx, migrations.UsageStatisticsV2), storageError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE analytics_meta SET schema_version=6 WHERE singleton=1`), storageError)
+		try.Map(platform.Exec(ctx, tx, `PRAGMA user_version=6`), storageError)
 		try.Map(tx.Commit(), storageError)
 	}
 	if version < 7 {
 		tx, e := db.BeginTx(ctx, nil)
 		try.Map(e, storageError)
 		defer tx.Rollback()
-		_, e = tx.ExecContext(ctx, migrations.Visitors)
-		try.Map(e, storageError)
+		try.Map(platform.Exec(ctx, tx, migrations.Visitors), storageError)
 		try.Map(tx.Commit(), storageError)
 	}
-	_, err = db.ExecContext(ctx, `INSERT OR IGNORE INTO analytics_meta(singleton,schema_version,site_id,data_epoch) VALUES(1,7,?,?)`, siteID, epoch)
+	err = platform.Exec(ctx, db, `INSERT OR IGNORE INTO analytics_meta(singleton,schema_version,site_id,data_epoch) VALUES(1,7,?,?)`, siteID, epoch)
 	try.Map(err, storageError)
 	var storedSite, storedEpoch string
 	try.Map(db.QueryRowContext(ctx, `SELECT schema_version,site_id,data_epoch FROM analytics_meta WHERE singleton=1`).Scan(&version, &storedSite, &storedEpoch), storageError)
@@ -270,7 +257,7 @@ func advanceWatermark(ctx context.Context, tx *sql.Tx, source string) (int64, er
 	if err := tx.QueryRowContext(ctx, `UPDATE analytics_meta SET revision=revision+1 WHERE singleton=1 AND revision<9223372036854775807 RETURNING revision`).Scan(&revision); err != nil {
 		return 0, storageError(err)
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES(?,?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at`, source, revision, time.Now().UTC().Format(analyticsTimeLayout))
+	err := platform.Exec(ctx, tx, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES(?,?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at`, source, revision, time.Now().UTC().Format(analyticsTimeLayout))
 	return revision, storageError(err)
 }
 

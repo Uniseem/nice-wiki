@@ -284,9 +284,8 @@ func AppendProgress(ctx context.Context, op OperationContext, tx *ProgressTransa
 	try.RejectIf(in.CompletedUnits < completed, platform.CodeConflict, false, "同阶段进度不能倒退")
 	seq++
 	at := platform.Now()
-	_, err = tx.ExecContext(ctx, `INSERT INTO progress(job_id,seq,phase,completed_units,total_units,safe_message_code,checkpoint_key,input_hash,created_at)
-		VALUES(?,?,?,?,?,?,?,?,?)`, in.JobID, seq, in.Phase, in.CompletedUnits, in.TotalUnits, in.Phase, in.CheckpointKey, hash, at)
-	try.Map(err, mapQueueDBError)
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO progress(job_id,seq,phase,completed_units,total_units,safe_message_code,checkpoint_key,input_hash,created_at)
+		VALUES(?,?,?,?,?,?,?,?,?)`, in.JobID, seq, in.Phase, in.CompletedUnits, in.TotalUnits, in.Phase, in.CheckpointKey, hash, at), mapQueueDBError)
 	payload, err := json.Marshal(struct {
 		JobID          platform.Identifier `json:"jobId"`
 		Seq            int64               `json:"seq"`

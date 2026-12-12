@@ -88,8 +88,7 @@ func Write(ctx context.Context, op platform.OperationContext, functionID, key st
 	try.Check(err)
 	encoded, err := platform.CanonicalJSON(result)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "记忆结果不可编码")
-	_, err = tx.ExecContext(work, `INSERT INTO memory_receipts(site_id,actor_id,function_id,key_hash,data_epoch,input_hash,result_json,expires_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(site_id,actor_id,function_id,key_hash,data_epoch) DO UPDATE SET input_hash=excluded.input_hash,result_json=excluded.result_json,expires_at=excluded.expires_at`, op.Actor.SiteID, op.Actor.SubjectID, functionID, platform.HashBytes([]byte(key)), op.DataEpoch, digest, encoded, time.Now().UTC().Add(7*24*time.Hour).Format(time.RFC3339Nano))
-	try.Map(err, DBError)
+	try.Map(platform.Exec(work, tx, `INSERT INTO memory_receipts(site_id,actor_id,function_id,key_hash,data_epoch,input_hash,result_json,expires_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(site_id,actor_id,function_id,key_hash,data_epoch) DO UPDATE SET input_hash=excluded.input_hash,result_json=excluded.result_json,expires_at=excluded.expires_at`, op.Actor.SiteID, op.Actor.SubjectID, functionID, platform.HashBytes([]byte(key)), op.DataEpoch, digest, encoded, time.Now().UTC().Add(7*24*time.Hour).Format(time.RFC3339Nano)), DBError)
 	return DBError(tx.Commit())
 }
 
@@ -247,14 +246,12 @@ func InsertEntryVersion(ctx context.Context, tx *sql.Tx, op platform.OperationCo
 	defer try.Return(&caught)
 	ref, _ := json.Marshal(e.FileRef)
 	tags, _ := json.Marshal(e.Tags)
-	_, err := tx.ExecContext(ctx, `INSERT INTO memory_entries(site_id,entry_id,version,title,file_ref,language,tags_json,priority,state,updated_at,body_hash,description,maximum_bytes,readonly,source,auto_update_enabled) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, e.EntryId, e.Version, e.Title, string(ref), e.Language, string(tags), e.Priority, e.State, e.UpdatedAt.UTC().Format(time.RFC3339Nano), e.BodyHash, e.Description, e.MaximumBytes, e.Readonly, e.Source, e.AutoUpdateEnabled)
+	err := platform.Exec(ctx, tx, `INSERT INTO memory_entries(site_id,entry_id,version,title,file_ref,language,tags_json,priority,state,updated_at,body_hash,description,maximum_bytes,readonly,source,auto_update_enabled) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, e.EntryId, e.Version, e.Title, string(ref), e.Language, string(tags), e.Priority, e.State, e.UpdatedAt.UTC().Format(time.RFC3339Nano), e.BodyHash, e.Description, e.MaximumBytes, e.Readonly, e.Source, e.AutoUpdateEnabled)
 	try.Map(err, DBError)
-	_, err = tx.ExecContext(ctx, `INSERT INTO entry_revisions(site_id,entry_id,version,body_hash,file_ref,actor_id,created_at) VALUES(?,?,?,?,?,?,?)`, op.Actor.SiteID, e.EntryId, e.Version, e.BodyHash, string(ref), op.Actor.SubjectID, e.UpdatedAt.UTC().Format(time.RFC3339Nano))
-	try.Map(err, DBError)
-	_, err = tx.ExecContext(ctx, `INSERT INTO entry_commits(site_id,entry_id,version,file_ref,body_hash,previous_version) VALUES(?,?,?,?,?,?)`, op.Actor.SiteID, e.EntryId, e.Version, string(ref), e.BodyHash, previous)
-	try.Map(err, DBError)
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO entry_revisions(site_id,entry_id,version,body_hash,file_ref,actor_id,created_at) VALUES(?,?,?,?,?,?,?)`, op.Actor.SiteID, e.EntryId, e.Version, e.BodyHash, string(ref), op.Actor.SubjectID, e.UpdatedAt.UTC().Format(time.RFC3339Nano)), DBError)
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO entry_commits(site_id,entry_id,version,file_ref,body_hash,previous_version) VALUES(?,?,?,?,?,?)`, op.Actor.SiteID, e.EntryId, e.Version, string(ref), e.BodyHash, previous), DBError)
 	if previous == nil {
-		_, err = tx.ExecContext(ctx, `INSERT INTO entry_current(site_id,entry_id,version) VALUES(?,?,?)`, op.Actor.SiteID, e.EntryId, e.Version)
+		err = platform.Exec(ctx, tx, `INSERT INTO entry_current(site_id,entry_id,version) VALUES(?,?,?)`, op.Actor.SiteID, e.EntryId, e.Version)
 	} else {
 		var res sql.Result
 		res, err = tx.ExecContext(ctx, `UPDATE entry_current SET version=? WHERE site_id=? AND entry_id=? AND version=?`, e.Version, op.Actor.SiteID, e.EntryId, *previous)
@@ -264,7 +261,7 @@ func InsertEntryVersion(ctx context.Context, tx *sql.Tx, op platform.OperationCo
 		}
 	}
 	try.Map(err, DBError)
-	_, err = tx.ExecContext(ctx, `UPDATE runtime_state SET memory_generation=memory_generation+1,updated_at=? WHERE id=1`, platform.Now())
+	err = platform.Exec(ctx, tx, `UPDATE runtime_state SET memory_generation=memory_generation+1,updated_at=? WHERE id=1`, platform.Now())
 	return DBError(err)
 }
 
@@ -314,7 +311,7 @@ func SaveContextManifest(ctx context.Context, op platform.OperationContext, id, 
 	try.RejectIf(s == nil, platform.CodeDependencyUnavailable, true, "记忆存储未打开")
 	raw, err := platform.CanonicalJSON(manifest)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "记忆注入清单编码失败")
-	_, err = s.db.ExecContext(ctx, `INSERT INTO context_snapshots(site_id,snapshot_id,task_id,language,mapping_revision,manifest_hash,body_hash,byte_size,created_at,manifest_json) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM runtime_state WHERE id=1 AND data_epoch=?) ON CONFLICT(site_id,snapshot_id) DO NOTHING`, op.Actor.SiteID, id, task, language, revision, versionHash, bodyHash, size, platform.Now(), raw, op.DataEpoch)
+	err = platform.Exec(ctx, s.db, `INSERT INTO context_snapshots(site_id,snapshot_id,task_id,language,mapping_revision,manifest_hash,body_hash,byte_size,created_at,manifest_json) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM runtime_state WHERE id=1 AND data_epoch=?) ON CONFLICT(site_id,snapshot_id) DO NOTHING`, op.Actor.SiteID, id, task, language, revision, versionHash, bodyHash, size, platform.Now(), raw, op.DataEpoch)
 	return DBError(err)
 }
 

@@ -367,10 +367,10 @@ func (s *Store) abortDraftOperation(ctx context.Context, op OperationContext, re
 		return record, platform.NewError(platform.CodeIntegrityError, false, "正文已有COMMITTED资格，禁止终止或释放资源")
 	}
 	if state == "pending" {
-		if _, err = tx.ExecContext(ctx, `UPDATE draft_operation_intents SET state='aborted' WHERE site_id=? AND data_epoch=? AND operation_id=? AND state='pending'`, op.Actor.SiteID, op.DataEpoch, op.OperationID); err != nil {
+		if err = platform.Exec(ctx, tx, `UPDATE draft_operation_intents SET state='aborted' WHERE site_id=? AND data_epoch=? AND operation_id=? AND state='pending'`, op.Actor.SiteID, op.DataEpoch, op.OperationID); err != nil {
 			return record, contentStorageError()
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE revision_preparations SET state='aborted' WHERE site_id=? AND data_epoch=? AND operation_id=? AND state IN ('preparing','prepared')`, op.Actor.SiteID, op.DataEpoch, op.OperationID); err != nil {
+		if err = platform.Exec(ctx, tx, `UPDATE revision_preparations SET state='aborted' WHERE site_id=? AND data_epoch=? AND operation_id=? AND state IN ('preparing','prepared')`, op.Actor.SiteID, op.DataEpoch, op.OperationID); err != nil {
 			return record, contentStorageError()
 		}
 		if err = tx.Commit(); err != nil {

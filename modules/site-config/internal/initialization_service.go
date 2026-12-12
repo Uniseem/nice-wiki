@@ -235,7 +235,7 @@ func (s *ActiveStore) completeInitialization(ctx context.Context, operationID, e
 	if err != nil {
 		return state, platform.NewError(platform.CodeIntegrityError, false, "编码初始化完成状态失败")
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE initialization_state SET revision=?,state_json=? WHERE singleton=1 AND operation_id=?`, state.Revision, string(raw), operationID); err != nil {
+	if err := platform.Exec(ctx, tx, `UPDATE initialization_state SET revision=?,state_json=? WHERE singleton=1 AND operation_id=?`, state.Revision, string(raw), operationID); err != nil {
 		return state, platform.NewError(platform.CodeDependencyUnavailable, true, "保存初始化完成状态失败")
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE site_config_state SET initialized=1 WHERE singleton=1 AND data_epoch=? AND config_revision=1 AND initialized=0`, epoch)
@@ -246,7 +246,7 @@ func (s *ActiveStore) completeInitialization(ctx context.Context, operationID, e
 	if err != nil || count != 1 {
 		return state, platform.NewError(platform.CodeVersionMismatch, false, "初始化完成CAS失败")
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE config_operations SET result_state_json=? WHERE operation_id=?`, string(raw), operationID); err != nil {
+	if err := platform.Exec(ctx, tx, `UPDATE config_operations SET result_state_json=? WHERE operation_id=?`, string(raw), operationID); err != nil {
 		return state, platform.NewError(platform.CodeDependencyUnavailable, true, "保存初始化原始结果失败")
 	}
 	if err := tx.Commit(); err != nil {
@@ -273,7 +273,7 @@ func (s *ActiveStore) blockInitialization(ctx context.Context, operationID strin
 	if err != nil {
 		return
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE initialization_state SET revision=?,state_json=? WHERE singleton=1 AND operation_id=?`, state.Revision, string(raw), operationID); err != nil {
+	if err := platform.Exec(ctx, tx, `UPDATE initialization_state SET revision=?,state_json=? WHERE singleton=1 AND operation_id=?`, state.Revision, string(raw), operationID); err != nil {
 		return
 	}
 	_ = tx.Commit()
@@ -343,26 +343,20 @@ func PersistInitializationDecision(ctx context.Context, op platform.OperationCon
 	if prepared != nil {
 		preparedValue, hashValue = string(prepared), configHash
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO initialization_decisions
+	try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO initialization_decisions
 		(operation_id,site_id,decision,request_hash,decision_state_json,prepared_config_json,prepared_config_hash,created_at)
-		VALUES(?,?,?,?,?,?,?,?)`, *next.OperationId, *next.SiteId, input.Decision, requestHash, string(stateJSON), preparedValue, hashValue, next.UpdatedAt.Format(time.RFC3339Nano)); err != nil {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "持久化初始化决定失败")
-	}
+		VALUES(?,?,?,?,?,?,?,?)`, *next.OperationId, *next.SiteId, input.Decision, requestHash, string(stateJSON), preparedValue, hashValue, next.UpdatedAt.Format(time.RFC3339Nano)) != nil, platform.CodeDependencyUnavailable, true, "持久化初始化决定失败")
 	revisionID := configRevisionID(op.DataEpoch, *next.SiteId, *next.OperationId)
 	operationState := "in_progress"
 	if input.Decision == "abort" {
 		operationState = "committed"
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO config_operations(operation_id,actor_id,site_id,data_epoch,request_hash,state,revision_id) VALUES(?,?,?,?,?,?,?)`, *next.OperationId, op.Actor.SubjectID, *next.SiteId, op.DataEpoch, input.RequestHash, operationState, revisionID); err != nil {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "持久化初始化原始请求回执失败")
-	}
+	try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO config_operations(operation_id,actor_id,site_id,data_epoch,request_hash,state,revision_id) VALUES(?,?,?,?,?,?,?)`, *next.OperationId, op.Actor.SubjectID, *next.SiteId, op.DataEpoch, input.RequestHash, operationState, revisionID) != nil, platform.CodeDependencyUnavailable, true, "持久化初始化原始请求回执失败")
 	if input.Decision == "abort" {
-		if _, err := tx.ExecContext(ctx, `UPDATE config_operations SET result_state_json=? WHERE operation_id=?`, string(stateJSON), *next.OperationId); err != nil {
-			return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "保存取消初始化回执失败")
-		}
+		try.RejectIf(platform.Exec(ctx, tx, `UPDATE config_operations SET result_state_json=? WHERE operation_id=?`, string(stateJSON), *next.OperationId) != nil, platform.CodeDependencyUnavailable, true, "保存取消初始化回执失败")
 	}
 	if current.Revision == 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO initialization_state(singleton,operation_id,revision,state_json) VALUES(1,?,?,?)`, *next.OperationId, next.Revision, string(stateJSON))
+		err = platform.Exec(ctx, tx, `INSERT INTO initialization_state(singleton,operation_id,revision,state_json) VALUES(1,?,?,?)`, *next.OperationId, next.Revision, string(stateJSON))
 	} else {
 		var result sql.Result
 		result, err = tx.ExecContext(ctx, `UPDATE initialization_state SET operation_id=?,revision=?,state_json=? WHERE singleton=1 AND revision=?`, *next.OperationId, next.Revision, string(stateJSON), input.ExpectedRevision)

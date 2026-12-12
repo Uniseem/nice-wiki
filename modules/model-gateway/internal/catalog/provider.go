@@ -252,10 +252,10 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 	if err != nil {
 		return rollback(platform.NewError(platform.CodeInternal, false, "供应方回执编码失败"))
 	}
-	if _, err := tx.ExecContext(operationCtx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.Actor.SubjectID, providerFunctionID, input.IdempotencyKey); err != nil {
+	if err := platform.Exec(operationCtx, tx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.Actor.SubjectID, providerFunctionID, input.IdempotencyKey); err != nil {
 		return rollback(availabilityReadError(err))
 	}
-	if _, err := tx.ExecContext(operationCtx, `
+	if err := platform.Exec(operationCtx, tx, `
 		INSERT INTO operation_receipts
 			(site_id, actor_id, function_id, idempotency_key, input_hash, result_json, created_at,result_hash)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, string(op.Actor.SiteID), string(op.Actor.SubjectID), providerFunctionID,

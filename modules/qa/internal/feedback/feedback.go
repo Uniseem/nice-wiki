@@ -40,7 +40,7 @@ func RecordFeedback(ctx context.Context, op OperationContext, input RecordFeedba
 		return result, qaruntime.StorageError(err)
 	}
 	version++
-	_, err = tx.Tx.ExecContext(tx.Context, `INSERT INTO feedback(turn_id,visitor_subject,answer_revision,value,version) VALUES(?,?,?,?,?) ON CONFLICT(turn_id,visitor_subject) DO UPDATE SET answer_revision=excluded.answer_revision,value=excluded.value,version=excluded.version`, input.TurnId, op.Actor.SubjectID, input.AnswerRevision, input.Value, version)
+	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO feedback(turn_id,visitor_subject,answer_revision,value,version) VALUES(?,?,?,?,?) ON CONFLICT(turn_id,visitor_subject) DO UPDATE SET answer_revision=excluded.answer_revision,value=excluded.value,version=excluded.version`, input.TurnId, op.Actor.SubjectID, input.AnswerRevision, input.Value, version)
 	if err != nil {
 		return result, qaruntime.StorageError(err)
 	}

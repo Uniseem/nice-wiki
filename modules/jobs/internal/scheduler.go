@@ -144,12 +144,8 @@ func collectOrphans(ctx context.Context, op OperationContext, in ReapExpiredLeas
 		if n, err := updated.RowsAffected(); err != nil || n != 1 {
 			return nil, 0, leaseLost()
 		}
-		if _, err := work.tx.ExecContext(ctx, `DELETE FROM leases WHERE job_id=? AND fencing_token=?`, job.id, job.fence); err != nil {
-			return nil, 0, mapQueueDBError(err)
-		}
-		if _, err := work.tx.ExecContext(ctx, `INSERT INTO job_orphans(job_id,expired_fence,worker_id,next_check_at) VALUES(?,?,?,?)`, job.id, job.fence, item.worker, work.now.Format(time.RFC3339Nano)); err != nil {
-			return nil, 0, mapQueueDBError(err)
-		}
+		try.Map(platform.Exec(ctx, work.tx, `DELETE FROM leases WHERE job_id=? AND fencing_token=?`, job.id, job.fence), mapQueueDBError)
+		try.Map(platform.Exec(ctx, work.tx, `INSERT INTO job_orphans(job_id,expired_fence,worker_id,next_check_at) VALUES(?,?,?,?)`, job.id, job.fence, item.worker, work.now.Format(time.RFC3339Nano)), mapQueueDBError)
 		try.Check(work.enqueueState(job.id, job.owner, job.epoch, "orphan", job.revision+1))
 	}
 	rows, err = work.tx.QueryContext(ctx, `SELECT j.job_id,j.owner,j.type,j.immutable_input_ref,j.root_operation_id,j.revision,j.attempt,j.fencing_counter,j.cancel_requested,o.expired_fence,o.worker_id
@@ -180,9 +176,7 @@ func collectOrphans(ctx context.Context, op OperationContext, in ReapExpiredLeas
 	}
 	_ = rows.Close()
 	for _, candidate := range candidates {
-		if _, err := work.tx.ExecContext(ctx, `UPDATE job_orphans SET next_check_at=? WHERE job_id=?`, work.now.Add(5*time.Second).Format(time.RFC3339Nano), candidate.job.id); err != nil {
-			return nil, 0, mapQueueDBError(err)
-		}
+		try.Map(platform.Exec(ctx, work.tx, `UPDATE job_orphans SET next_check_at=? WHERE job_id=?`, work.now.Add(5*time.Second).Format(time.RFC3339Nano), candidate.job.id), mapQueueDBError)
 	}
 	try.Map(work.tx.Commit(), mapQueueDBError)
 	return candidates, len(expired), nil
@@ -222,9 +216,7 @@ func reconcileOrphan(ctx context.Context, op OperationContext, candidate orphanC
 	}
 	try.Check(work.mergePaidResults(ctx, job.id, recovery.PaidResultRefs, primary))
 	try.Check(work.finishJob(ctx, job, state, retryAt, errorCode))
-	if _, err := work.tx.ExecContext(ctx, `DELETE FROM job_orphans WHERE job_id=?`, job.id); err != nil {
-		return false, mapQueueDBError(err)
-	}
+	try.Map(platform.Exec(ctx, work.tx, `DELETE FROM job_orphans WHERE job_id=?`, job.id), mapQueueDBError)
 	try.Map(work.tx.Commit(), mapQueueDBError)
 	if state == "dead-letter" {
 		reportJobFailure(op, job, errorCode)
@@ -262,11 +254,9 @@ func ArchivePreviousRetries(ctx context.Context, op OperationContext, in Archive
 	_ = rows.Close()
 	for _, failure := range failures {
 		job := failure.job
-		if _, err := work.tx.ExecContext(ctx, `UPDATE jobs SET state='dead-letter',revision=revision+1,updated_at=?
+		try.Map(platform.Exec(ctx, work.tx, `UPDATE jobs SET state='dead-letter',revision=revision+1,updated_at=?
 			WHERE job_id=? AND data_epoch=? AND state='retry-wait' AND revision=?`, work.now.Format(time.RFC3339Nano),
-			job.id, job.epoch, job.revision); err != nil {
-			return ArchivePreviousRetriesResult{}, mapQueueDBError(err)
-		}
+			job.id, job.epoch, job.revision), mapQueueDBError)
 		try.Check(work.enqueueState(job.id, job.owner, job.epoch, "dead-letter", job.revision+1))
 	}
 	try.Map(work.tx.Commit(), mapQueueDBError)

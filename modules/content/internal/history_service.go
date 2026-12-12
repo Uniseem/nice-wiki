@@ -315,12 +315,11 @@ func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID 
 		op.Actor.SiteID, documentID, op.DataEpoch, input.BaseRevisionId).Scan(&baseVersion), contentStorageError)
 	try.RejectIf(baseVersion >= head.DraftVersion, platform.CodeValidation, false, "区块历史起点须早于当前草稿")
 	encoded, _ := json.Marshal(changed)
-	_, err := runtime.Store.db.ExecContext(work, `INSERT INTO draft_checkpoints(site_id,data_epoch,document_id,draft_revision_id,
+	try.Replace(platform.Exec(work, runtime.Store.db, `INSERT INTO draft_checkpoints(site_id,data_epoch,document_id,draft_revision_id,
 		base_revision_id,draft_version,block_ids_json,author_account_id,author_account_name,created_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,document_id,draft_revision_id) DO NOTHING`,
 		op.Actor.SiteID, op.DataEpoch, documentID, head.RevisionId, input.BaseRevisionId, head.DraftVersion,
-		encoded, op.Actor.SubjectID, account, platform.Now())
-	try.Replace(err, contentStorageError)
+		encoded, op.Actor.SubjectID, account, platform.Now()), contentStorageError)
 	return CreateDraftCheckpointResult{Recorded: true}, nil
 }
 

@@ -62,7 +62,7 @@ func SaveManualPrice(ctx context.Context, op OperationContext, tx *sql.Tx, model
 	snapshot := try.Value(MakePriceSnapshot(ctx, op, modelID, modelVersion, "manual", effectiveAt, price))
 	raw, err := platform.CanonicalJSON(snapshot)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "人工价目编码失败")
-	_, err = tx.ExecContext(ctx, `INSERT INTO price_book_entries(price_snapshot_id,model_id,model_version,data_epoch,source,effective_seconds,effective_nanos,snapshot_json,snapshot_hash) VALUES(?,?,?,?,?,?,?,?,?)`, snapshot.PriceSnapshotId, modelID, modelVersion, op.DataEpoch, "manual", effectiveAt.Unix(), effectiveAt.Nanosecond(), string(raw), platform.HashBytes(raw))
+	err = platform.Exec(ctx, tx, `INSERT INTO price_book_entries(price_snapshot_id,model_id,model_version,data_epoch,source,effective_seconds,effective_nanos,snapshot_json,snapshot_hash) VALUES(?,?,?,?,?,?,?,?,?)`, snapshot.PriceSnapshotId, modelID, modelVersion, op.DataEpoch, "manual", effectiveAt.Unix(), effectiveAt.Nanosecond(), string(raw), platform.HashBytes(raw))
 	return platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, true, "保存人工价目失败")
 }
 
@@ -464,10 +464,10 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 		modelRaw, _ := platform.CanonicalJSON(attempt.Model)
 		providerRaw, _ := platform.CanonicalJSON(attempt.Provider)
 		priceRaw, _ := platform.CanonicalJSON(attempt.Price)
-		if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO invocation_attempts(attempt_id,invocation_id,ordinal,attempt_json,model_json,provider_json,credential_version,price_snapshot_json,lease_id,lease_until_ns,input_token_budget,output_token_budget) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, input.AttemptID, input.InvocationID, attempt.Attempt.Ordinal, attemptRaw, modelRaw, providerRaw, attempt.CredentialVersion, priceRaw, attempt.LeaseID, attempt.LeaseUntilNS, attempt.InputTokenBudget, attempt.OutputTokenBudget); err != nil {
+		if err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO invocation_attempts(attempt_id,invocation_id,ordinal,attempt_json,model_json,provider_json,credential_version,price_snapshot_json,lease_id,lease_until_ns,input_token_budget,output_token_budget) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, input.AttemptID, input.InvocationID, attempt.Attempt.Ordinal, attemptRaw, modelRaw, providerRaw, attempt.CredentialVersion, priceRaw, attempt.LeaseID, attempt.LeaseUntilNS, attempt.InputTokenBudget, attempt.OutputTokenBudget); err != nil {
 			return result, gatewayruntime.ExecutionStorageError(err)
 		}
-		if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO credential_references(attempt_id,provider_id,credential_version,data_epoch) VALUES(?,?,?,?)`, input.AttemptID, attempt.Provider.ProviderId, attempt.CredentialVersion, op.DataEpoch); err != nil {
+		if err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO credential_references(attempt_id,provider_id,credential_version,data_epoch) VALUES(?,?,?,?)`, input.AttemptID, attempt.Provider.ProviderId, attempt.CredentialVersion, op.DataEpoch); err != nil {
 			return result, gatewayruntime.ExecutionStorageError(err)
 		}
 		record.Invocation.Attempts = append(record.Invocation.Attempts, attempt.Attempt)
@@ -477,7 +477,7 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 	if maximum != nil {
 		amount = maximum.Micros
 	}
-	_, err = tx.Tx.ExecContext(tx.Context, `INSERT INTO reservations(reservation_id,invocation_id,maximum_micro_usd,held_micro_usd,state,version,pricing_known,unknown_usage_count,attempt_id) VALUES(?,?,?,?,'held',1,?,?,?)`, id, input.InvocationID, amount, amount, maximum != nil, 0, input.AttemptID)
+	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO reservations(reservation_id,invocation_id,maximum_micro_usd,held_micro_usd,state,version,pricing_known,unknown_usage_count,attempt_id) VALUES(?,?,?,?,'held',1,?,?,?)`, id, input.InvocationID, amount, amount, maximum != nil, 0, input.AttemptID)
 	if err != nil {
 		return result, gatewayruntime.ExecutionStorageError(err)
 	}
@@ -486,7 +486,7 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 		session = record.Binding.SessionBudgetScope
 		network = record.Binding.NetworkBudgetScope
 	}
-	_, err = tx.Tx.ExecContext(tx.Context, `INSERT INTO fee_commitments(reservation_id,attempt_id,site_id,data_epoch,cost_class,profile_id,root_operation_id,session_scope,network_scope,created_ns,state,amount_micro_usd,pricing_known) VALUES(?,?,?,?,?,?,?,?,?,?,'held',?,?)`, id, input.AttemptID, op.Actor.SiteID, op.DataEpoch, op.CostClass, record.Profile.ProfileId, op.RootOperationID, session, network, now.UnixNano(), amount, maximum != nil)
+	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO fee_commitments(reservation_id,attempt_id,site_id,data_epoch,cost_class,profile_id,root_operation_id,session_scope,network_scope,created_ns,state,amount_micro_usd,pricing_known) VALUES(?,?,?,?,?,?,?,?,?,?,'held',?,?)`, id, input.AttemptID, op.Actor.SiteID, op.DataEpoch, op.CostClass, record.Profile.ProfileId, op.RootOperationID, session, network, now.UnixNano(), amount, maximum != nil)
 	if err != nil {
 		return result, gatewayruntime.ExecutionStorageError(err)
 	}
@@ -497,7 +497,7 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 	record.Invocation.ReservationId = &id
 	record.Invocation.PriceSnapshotId = attempt.Price.PriceSnapshotId
 	priceJSON, _ := platform.CanonicalJSON(attempt.Price)
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE invocations SET price_snapshot_json=? WHERE invocation_id=?`, priceJSON, input.InvocationID); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `UPDATE invocations SET price_snapshot_json=? WHERE invocation_id=?`, priceJSON, input.InvocationID); err != nil {
 		return result, gatewayruntime.ExecutionStorageError(err)
 	}
 	record.Invocation.State = gen.InvocationState("reserved")

@@ -106,7 +106,7 @@ func SuggestLanguage(ctx context.Context, op OperationContext, input SuggestLang
 		return rule, nil
 	}
 	err = localization.WriteData(ctx, op, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO language_suggestions(cache_key,data_epoch,language,confidence,created_at) VALUES(?,?,?,?,?) ON CONFLICT(cache_key) DO NOTHING`, key, op.DataEpoch, tag, confidence, platform.Now())
+		err := platform.Exec(ctx, tx, `INSERT INTO language_suggestions(cache_key,data_epoch,language,confidence,created_at) VALUES(?,?,?,?,?) ON CONFLICT(cache_key) DO NOTHING`, key, op.DataEpoch, tag, confidence, platform.Now())
 		return localization.StorageError(err)
 	})
 	try.Check(err)

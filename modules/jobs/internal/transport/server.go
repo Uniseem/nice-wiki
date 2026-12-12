@@ -128,14 +128,11 @@ func Shutdown(ctx context.Context, app *Application) error {
 	if app == nil || app.host == nil {
 		return platform.NewError(platform.CodeValidation, false, "Application未装配")
 	}
-	return app.host.CloseOnce(func() error {
-		if err := app.Drain(ctx); err != nil {
-			return err
-		}
+	return app.host.CloseOnce(func() (caught error) {
+		defer try.Return(&caught)
+		try.Check(app.Drain(ctx))
 		if app.resources != nil {
-			if err := app.resources.Close(); err != nil {
-				return platform.NewError(platform.CodeInternal, false, "关闭本域存储失败")
-			}
+			try.RejectIf(app.resources.Close() != nil, platform.CodeInternal, false, "关闭本域存储失败")
 		}
 		return nil
 	})

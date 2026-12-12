@@ -364,10 +364,8 @@ func applyManualRetry(ctx context.Context, op OperationContext, input RetryJobIn
 	summary := try.Value(readJobSummary(ctx, work, job.id))
 	result := RetryJobResult{Job: summary}
 	encoded, _ := json.Marshal(result)
-	if _, err := work.tx.ExecContext(ctx, `INSERT INTO job_management_operations(caller,data_epoch,operation_id,request_hash,result_json,created_at) VALUES(?,?,?,?,?,?)`,
-		op.CallerService, op.DataEpoch, op.OperationID, retryRequestHash(input, op.Actor.SubjectID, op.Actor.SiteID), encoded, work.now.Format(time.RFC3339Nano)); err != nil {
-		return RetryJobResult{}, mapQueueDBError(err)
-	}
+	try.Map(platform.Exec(ctx, work.tx, `INSERT INTO job_management_operations(caller,data_epoch,operation_id,request_hash,result_json,created_at) VALUES(?,?,?,?,?,?)`,
+		op.CallerService, op.DataEpoch, op.OperationID, retryRequestHash(input, op.Actor.SubjectID, op.Actor.SiteID), encoded, work.now.Format(time.RFC3339Nano)), mapQueueDBError)
 	try.Map(work.tx.Commit(), mapQueueDBError)
 	return result, nil
 }

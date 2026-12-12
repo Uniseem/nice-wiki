@@ -457,14 +457,14 @@ func saveLanguagePlan(ctx context.Context, op OperationContext, snapshot languag
 			if oldHash == string(quoteHash) && oldExpires.After(time.Now().UTC()) {
 				return readPlanResult(ctx, tx, oldID, result)
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE language_plans SET state='superseded',updated_at=?
+			err = platform.Exec(ctx, tx, `UPDATE language_plans SET state='superseded',updated_at=?
 				WHERE plan_id=? AND state='pending' AND approval_started_at IS NULL`, string(platform.Now()), oldID)
 			try.Map(err, language.StorageError)
 		}
 		resultRaw, encodeErr := platform.CanonicalJSON(result)
 		try.RejectIf(encodeErr != nil, platform.CodeInternal, false, "语言计划结果编码失败")
 		now := string(platform.Now())
-		_, err = tx.ExecContext(ctx, `INSERT INTO language_plans(
+		err = platform.Exec(ctx, tx, `INSERT INTO language_plans(
 			plan_id,language,site_id,data_epoch,actor_id,operation_id,snapshot_json,snapshot_hash,
 			result_json,quote_hash,expires_at,state,created_at,updated_at)
 			VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)`,
@@ -475,7 +475,7 @@ func saveLanguagePlan(ctx context.Context, op OperationContext, snapshot languag
 		for _, document := range snapshot.Documents {
 			referenceRaw, encodeErr := platform.CanonicalJSON(document.Reference)
 			try.RejectIf(encodeErr != nil, platform.CodeInternal, false, "语言计划文档引用编码失败")
-			_, err = tx.ExecContext(ctx, `INSERT INTO language_plan_documents(
+			err = platform.Exec(ctx, tx, `INSERT INTO language_plan_documents(
 				plan_id,document_id,reference_json,reference_hash,unit_count,input_tokens)
 				VALUES(?,?,?,?,?,?)`, string(result.PlanId), document.DocumentID, referenceRaw,
 				string(platform.HashBytes(referenceRaw)), document.UnitCount, document.InputTokens)
@@ -727,13 +727,12 @@ func ensureLanguagePlanJob(ctx context.Context, op OperationContext, tx *sql.Tx,
 	refRaw, err := platform.CanonicalJSON(ref)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "语言计划任务引用编码失败")
 	now := string(platform.Now())
-	_, err = tx.ExecContext(ctx, `INSERT INTO language_plan_jobs(
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO language_plan_jobs(
 		plan_id,kind,document_id,input_ref_json,input_ref_hash,input_json,input_hash,
 		dedupe_key,state,created_at,updated_at)
 		VALUES(?,?,?,?,?,?,?,?,'pending',?,?)`,
 		plan.PlanID, kind, documentID, refRaw, string(platform.HashBytes(refRaw)), inputRaw,
-		string(platform.HashBytes(inputRaw)), dedupeKey, now, now)
-	try.Map(err, language.StorageError)
+		string(platform.HashBytes(inputRaw)), dedupeKey, now, now), language.StorageError)
 	return nil
 }
 

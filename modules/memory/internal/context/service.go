@@ -266,10 +266,8 @@ func PutTaskBudget(ctx context.Context, op OperationContext, input PutTaskBudget
 		next := input.Budget
 		next.Revision = current.Revision + 1
 		try.Value(ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, nil, &next))
-		_, err := tx.ExecContext(ctx, `INSERT INTO task_budgets(site_id,task_id,maximum_bytes,maximum_entries,revision) VALUES(?,?,?,?,?) ON CONFLICT(site_id,task_id) DO UPDATE SET maximum_bytes=excluded.maximum_bytes,maximum_entries=excluded.maximum_entries,revision=excluded.revision`, op.Actor.SiteID, next.TaskId, next.MaximumBytes, next.MaximumEntries, next.Revision)
-		try.Map(err, memoryruntime.DBError)
-		_, err = tx.ExecContext(ctx, `UPDATE runtime_state SET memory_generation=memory_generation+1,updated_at=? WHERE id=1`, platform.Now())
-		try.Map(err, memoryruntime.DBError)
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO task_budgets(site_id,task_id,maximum_bytes,maximum_entries,revision) VALUES(?,?,?,?,?) ON CONFLICT(site_id,task_id) DO UPDATE SET maximum_bytes=excluded.maximum_bytes,maximum_entries=excluded.maximum_entries,revision=excluded.revision`, op.Actor.SiteID, next.TaskId, next.MaximumBytes, next.MaximumEntries, next.Revision), memoryruntime.DBError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE runtime_state SET memory_generation=memory_generation+1,updated_at=? WHERE id=1`, platform.Now()), memoryruntime.DBError)
 		result.Budget = next
 		return EmitContextChanged(ctx, tx, op, []string{next.TaskId})
 	})

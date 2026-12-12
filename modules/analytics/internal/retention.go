@@ -26,8 +26,7 @@ func PurgeBeacons(ctx context.Context, op OperationContext, in PurgeBeaconsInput
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	_, err = tx.ExecContext(work, `DELETE FROM visitor_activities WHERE activity_id IN (SELECT activity_id FROM visitor_activities WHERE data_epoch=? AND occurred_at<? ORDER BY occurred_at LIMIT ?)`, op.DataEpoch, now.UTC().AddDate(0, 0, -30).Format(analyticsTimeLayout), limit)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, `DELETE FROM visitor_activities WHERE activity_id IN (SELECT activity_id FROM visitor_activities WHERE data_epoch=? AND occurred_at<? ORDER BY occurred_at LIMIT ?)`, op.DataEpoch, now.UTC().AddDate(0, 0, -30).Format(analyticsTimeLayout), limit), storageError)
 	var zone string
 	try.Map(tx.QueryRowContext(work, `SELECT reporting_timezone FROM analytics_meta WHERE singleton=1`).Scan(&zone), storageError)
 	var location *time.Location
@@ -67,7 +66,7 @@ func PurgeBeacons(ctx context.Context, op OperationContext, in PurgeBeaconsInput
 				}
 			}
 		}
-		_, err = tx.ExecContext(work, `DELETE FROM beacon_inbox WHERE beacon_id=?`, item.ID)
+		err = platform.Exec(work, tx, `DELETE FROM beacon_inbox WHERE beacon_id=?`, item.ID)
 		try.Map(err, storageError)
 	}
 	if lost != 0 {
@@ -159,9 +158,9 @@ func PurgeAuditHistory(ctx context.Context, op OperationContext, in PurgeAuditHi
 	_ = rows.Close()
 	try.Map(err, storageError)
 	if result.Deleted != 0 {
-		_, err = tx.ExecContext(work, `INSERT INTO audit_anchors(last_seq,hash,occurred_at) VALUES(?,?,?)`, last, previous, now.UTC().Format(analyticsTimeLayout))
+		err = platform.Exec(work, tx, `INSERT INTO audit_anchors(last_seq,hash,occurred_at) VALUES(?,?,?)`, last, previous, now.UTC().Format(analyticsTimeLayout))
 		try.Map(err, storageError)
-		_, err = tx.ExecContext(work, `DELETE FROM audit_records WHERE seq<=?`, last)
+		err = platform.Exec(work, tx, `DELETE FROM audit_records WHERE seq<=?`, last)
 		try.Map(err, storageError)
 		result.AnchorHash = previous
 		metadata, _ := platform.CanonicalJSON(map[string]int64{"count": result.Deleted})

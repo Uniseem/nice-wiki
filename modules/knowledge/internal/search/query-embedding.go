@@ -69,7 +69,7 @@ func CreateQueryEmbedding(ctx context.Context, op OperationContext, input Create
 		cancelKey()
 		return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeStaleResult, false, "查询嵌入键的代次已变化")
 	}
-	_, err := store.DB.ExecContext(workKey, `INSERT INTO query_embedding_keys(site_id,data_epoch,actor_id,idempotency_key,payload_hash,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, input.IdempotencyKey, key, platform.Now())
+	err := platform.Exec(workKey, store.DB, `INSERT INTO query_embedding_keys(site_id,data_epoch,actor_id,idempotency_key,payload_hash,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, input.IdempotencyKey, key, platform.Now())
 	if err != nil {
 		cancelKey()
 		return CreateQueryEmbeddingResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "查询嵌入幂等键登记失败")
@@ -101,7 +101,7 @@ func CreateQueryEmbedding(ctx context.Context, op OperationContext, input Create
 			cancel()
 			return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeStaleResult, false, "查询嵌入数据代次已变化")
 		}
-		_, err = store.DB.ExecContext(work, `INSERT INTO query_embeddings(site_id,data_epoch,root_operation_id,query_hash,space_id,space_json,operation_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, op.RootOperationID, query.QueryHash, input.Space.SpaceId, space, op.OperationID)
+		err = platform.Exec(work, store.DB, `INSERT INTO query_embeddings(site_id,data_epoch,root_operation_id,query_hash,space_id,space_json,operation_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, op.RootOperationID, query.QueryHash, input.Space.SpaceId, space, op.OperationID)
 		cancel()
 		try.IO(err, platform.CodeInternal, false, "查询嵌入登记失败")
 		operationID, raw, err = load(ctx)
@@ -136,7 +136,6 @@ func CreateQueryEmbedding(ctx context.Context, op OperationContext, input Create
 	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), store.WriteWindow))
 	defer cancel()
 	try.RejectIf(view.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "查询嵌入保存代次已变化")
-	_, err = store.DB.ExecContext(work, `UPDATE query_embeddings SET result_json=? WHERE site_id=? AND data_epoch=? AND root_operation_id=? AND query_hash=? AND space_id=? AND operation_id=? AND result_json IS NULL`, raw, op.Actor.SiteID, op.DataEpoch, op.RootOperationID, query.QueryHash, input.Space.SpaceId, operationID)
-	try.IO(err, platform.CodeInternal, false, "查询嵌入保存失败")
+	try.IO(platform.Exec(work, store.DB, `UPDATE query_embeddings SET result_json=? WHERE site_id=? AND data_epoch=? AND root_operation_id=? AND query_hash=? AND space_id=? AND operation_id=? AND result_json IS NULL`, raw, op.Actor.SiteID, op.DataEpoch, op.RootOperationID, query.QueryHash, input.Space.SpaceId, operationID), platform.CodeInternal, false, "查询嵌入保存失败")
 	return result, nil
 }

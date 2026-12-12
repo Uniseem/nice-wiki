@@ -87,19 +87,18 @@ func AcquireConcurrency(ctx context.Context, op OperationContext, in AcquireConc
 	}
 	admissionID := platform.NewIdentifier()
 	expires := t.now.Add(30 * time.Second)
-	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_permits(admission_id,site_id,data_epoch,owner_caller,request_id,input_hash,subject_key,session_key,network_key,action,
+	err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_permits(admission_id,site_id,data_epoch,owner_caller,request_id,input_hash,subject_key,session_key,network_key,action,
   expires_at_ns,hard_deadline_ns,created_at_ns,state,consumed_request_id,revision,policy_revision)
   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'active',NULL,1,?)`, admissionID, t.site, op.DataEpoch, owner, in.RequestID, digest, in.SubjectKey, session, network, in.Action, expires.UnixNano(), t.now.Add(300*time.Second).UnixNano(), t.now.UnixNano(), revision)
 	try.Replace(err, loginDBError)
 	if in.Action == "qa.ask" {
-		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_subjects SET questions_since_challenge=questions_since_challenge+1 WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, in.SubjectKey)
+		err = platform.Exec(t.ctx, t.tx, `UPDATE guard_subjects SET questions_since_challenge=questions_since_challenge+1 WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, in.SubjectKey)
 		try.Replace(err, loginDBError)
 	}
-	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_permit_networks(admission_id,network_key)
+	err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_permit_networks(admission_id,network_key)
   SELECT ?,network_key FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?`, admissionID, t.site, op.DataEpoch, in.SubjectKey)
 	try.Replace(err, loginDBError)
-	_, err = t.tx.ExecContext(t.ctx, `DELETE FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, session, in.RequestID)
-	try.Replace(err, loginDBError)
+	try.Replace(platform.Exec(t.ctx, t.tx, `DELETE FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, session, in.RequestID), loginDBError)
 	try.Check(t.commit())
 	return AcquireConcurrencyResult{admissionID, expires.Format(time.RFC3339Nano)}, nil
 }
@@ -133,7 +132,7 @@ func RenewPermit(ctx context.Context, op OperationContext, in RenewPermitInput) 
 		if receipt.Expires > row.hardDeadline {
 			receipt.Expires = row.hardDeadline
 		}
-		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_permits SET expires_at_ns=?,revision=revision+1,policy_revision=? WHERE admission_id=? AND site_id=? AND data_epoch=? AND revision=? AND state='active'`, receipt.Expires, policyRevision, row.admissionID, t.site, op.DataEpoch, row.revision)
+		err = platform.Exec(t.ctx, t.tx, `UPDATE guard_permits SET expires_at_ns=?,revision=revision+1,policy_revision=? WHERE admission_id=? AND site_id=? AND data_epoch=? AND revision=? AND state='active'`, receipt.Expires, policyRevision, row.admissionID, t.site, op.DataEpoch, row.revision)
 		try.Replace(err, loginDBError)
 		err = saveGuardReceipt(t, "permit.renew", receiptInput, receipt)
 		try.Check(err)
@@ -167,7 +166,7 @@ func ReleasePermit(ctx context.Context, op OperationContext, in ReleasePermitInp
 	}
 	result.Released = true
 	if row.state == "active" {
-		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_permits SET state='released',revision=revision+1 WHERE admission_id=? AND site_id=? AND data_epoch=? AND state='active' AND revision=?`, row.admissionID, t.site, op.DataEpoch, row.revision)
+		err = platform.Exec(t.ctx, t.tx, `UPDATE guard_permits SET state='released',revision=revision+1 WHERE admission_id=? AND site_id=? AND data_epoch=? AND state='active' AND revision=?`, row.admissionID, t.site, op.DataEpoch, row.revision)
 		try.Replace(err, loginDBError)
 	}
 	err = saveGuardReceipt(t, "permit.release", in, result)

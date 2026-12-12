@@ -48,7 +48,7 @@ func AggregateHourly(ctx context.Context, op OperationContext, in AggregateHourl
 	_ = rows.Close()
 	try.IO(err, platform.CodeInternal, true, "读取匿名小时分组失败")
 	try.RejectIf(len(result.Rows) > 10000, platform.CodeBudgetExceeded, false, "小时聚合超过结果预算")
-	_, err = tx.ExecContext(work, "DELETE FROM hourly_page_counts WHERE hour=?", start)
+	err = platform.Exec(work, tx, "DELETE FROM hourly_page_counts WHERE hour=?", start)
 	try.IO(err, platform.CodeInternal, true, "替换小时聚合失败")
 	for _, row := range result.Rows {
 		bucketRows, e := tx.QueryContext(work, "SELECT elapsed_bucket,count(*) FROM beacon_inbox WHERE occurred_at>=? AND occurred_at<? AND event_type='page-view' AND document_id=? AND locale=? AND data_epoch=? GROUP BY elapsed_bucket", start, end, row.DocumentID, row.Locale, op.DataEpoch)
@@ -69,7 +69,7 @@ func AggregateHourly(ctx context.Context, op OperationContext, in AggregateHourl
 		try.IO(e, platform.CodeInternal, true, "读取时延分桶失败")
 		raw, e := platform.CanonicalJSON(buckets)
 		try.Check(e)
-		_, err = tx.ExecContext(work, "INSERT INTO hourly_page_counts VALUES(?,?,?,?,?,?,?)", start, row.DocumentID, row.Locale, row.Views, row.Visits, string(raw), op.DataEpoch)
+		err = platform.Exec(work, tx, "INSERT INTO hourly_page_counts VALUES(?,?,?,?,?,?,?)", start, row.DocumentID, row.Locale, row.Views, row.Visits, string(raw), op.DataEpoch)
 		try.IO(err, platform.CodeInternal, true, "保存小时聚合失败")
 	}
 	result.Revision, err = advanceWatermark(work, tx, "pages")
@@ -111,14 +111,10 @@ func AggregateDaily(ctx context.Context, op OperationContext, in AggregateDailyI
 		return previous, nil
 	}
 	try.RejectIf(day.Before(time.Now().In(loc).AddDate(0, 0, -30)), platform.CodeStaleResult, false, "原始明细已超过保留期，不能重建缺失日报")
-	_, err = tx.ExecContext(work, "DELETE FROM daily_page_counts WHERE day=? AND timezone=?", in.Day, in.Timezone)
-	try.IO(err, platform.CodeInternal, true, "替换日聚合失败")
-	_, err = tx.ExecContext(work, "INSERT INTO daily_page_counts SELECT ?,?,document_id,locale,count(*),count(DISTINCT daily_visitor_hash),? FROM beacon_inbox WHERE occurred_at>=? AND occurred_at<? AND event_type='page-view' AND data_epoch=? GROUP BY document_id,locale", in.Day, in.Timezone, op.DataEpoch, day.UTC().Format(analyticsTimeLayout), day.AddDate(0, 0, 1).UTC().Format(analyticsTimeLayout), op.DataEpoch)
-	try.IO(err, platform.CodeInternal, true, "保存日聚合失败")
-	_, err = tx.ExecContext(work, `DELETE FROM daily_page_dimensions WHERE day=? AND timezone=?`, in.Day, in.Timezone)
-	try.Map(err, storageError)
-	_, err = tx.ExecContext(work, `INSERT INTO daily_page_dimensions SELECT ?,?,document_id,locale,source_domain,country_code,count(*),count(DISTINCT daily_visitor_hash),? FROM beacon_inbox WHERE occurred_at>=? AND occurred_at<? AND event_type='page-view' AND data_epoch=? GROUP BY document_id,locale,source_domain,country_code`, in.Day, in.Timezone, op.DataEpoch, day.UTC().Format(analyticsTimeLayout), day.AddDate(0, 0, 1).UTC().Format(analyticsTimeLayout), op.DataEpoch)
-	try.Map(err, storageError)
+	try.IO(platform.Exec(work, tx, "DELETE FROM daily_page_counts WHERE day=? AND timezone=?", in.Day, in.Timezone), platform.CodeInternal, true, "替换日聚合失败")
+	try.IO(platform.Exec(work, tx, "INSERT INTO daily_page_counts SELECT ?,?,document_id,locale,count(*),count(DISTINCT daily_visitor_hash),? FROM beacon_inbox WHERE occurred_at>=? AND occurred_at<? AND event_type='page-view' AND data_epoch=? GROUP BY document_id,locale", in.Day, in.Timezone, op.DataEpoch, day.UTC().Format(analyticsTimeLayout), day.AddDate(0, 0, 1).UTC().Format(analyticsTimeLayout), op.DataEpoch), platform.CodeInternal, true, "保存日聚合失败")
+	try.Map(platform.Exec(work, tx, `DELETE FROM daily_page_dimensions WHERE day=? AND timezone=?`, in.Day, in.Timezone), storageError)
+	try.Map(platform.Exec(work, tx, `INSERT INTO daily_page_dimensions SELECT ?,?,document_id,locale,source_domain,country_code,count(*),count(DISTINCT daily_visitor_hash),? FROM beacon_inbox WHERE occurred_at>=? AND occurred_at<? AND event_type='page-view' AND data_epoch=? GROUP BY document_id,locale,source_domain,country_code`, in.Day, in.Timezone, op.DataEpoch, day.UTC().Format(analyticsTimeLayout), day.AddDate(0, 0, 1).UTC().Format(analyticsTimeLayout), op.DataEpoch), storageError)
 	var count int64
 	try.Map(tx.QueryRowContext(work, `SELECT count(*) FROM daily_page_dimensions WHERE day=? AND timezone=?`, in.Day, in.Timezone).Scan(&count), storageError)
 	try.RejectIf(count > 100000, platform.CodeBudgetExceeded, false, "日报维度超过预算")
@@ -181,7 +177,7 @@ func saveAggregate(ctx context.Context, tx *sql.Tx, kind, key string, source int
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "聚合结果编码失败")
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO aggregate_runs VALUES(?,?,?,?) ON CONFLICT(kind,period_key) DO UPDATE SET source_watermark=excluded.source_watermark,result_json=excluded.result_json", kind, key, source, string(raw))
+	err = platform.Exec(ctx, tx, "INSERT INTO aggregate_runs VALUES(?,?,?,?) ON CONFLICT(kind,period_key) DO UPDATE SET source_watermark=excluded.source_watermark,result_json=excluded.result_json", kind, key, source, string(raw))
 	return platform.NormalizeIOError(err, platform.CodeInternal, true, "保存聚合固定来源结果失败")
 }
 
@@ -424,8 +420,7 @@ func cancelAggregateLease(ctx context.Context, op OperationContext, job platform
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	_, err = tx.ExecContext(work, `UPDATE aggregate_jobs SET cancelled=1 WHERE input_id=? AND job_id=? AND worker_id=? AND fence=? AND data_epoch=?`, job.InputRef.ObjectID, job.JobID, job.WorkerID, job.FencingToken, op.DataEpoch)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, `UPDATE aggregate_jobs SET cancelled=1 WHERE input_id=? AND job_id=? AND worker_id=? AND fence=? AND data_epoch=?`, job.InputRef.ObjectID, job.JobID, job.WorkerID, job.FencingToken, op.DataEpoch), storageError)
 	return storageError(tx.Commit())
 }
 

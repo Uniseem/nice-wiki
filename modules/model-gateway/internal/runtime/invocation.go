@@ -267,7 +267,7 @@ func SaveInvocationRecord(tx *ExecutionTransaction, record InvocationRecord) err
 	if record.Output != nil {
 		output, _ = json.Marshal(record.Output)
 	}
-	_, err = tx.Tx.ExecContext(tx.Context, `UPDATE invocations SET invocation_json=?,invocation_hash=?,state=?,active_attempt_id=?,lease_id=?,lease_until_ns=?,cancel_requested=?,terminal_ns=?,terminal_output_json=?,updated_at=? WHERE invocation_id=?`, raw, platform.HashBytes(raw), record.Invocation.State, record.ActiveAttemptID, record.LeaseID, record.LeaseUntilNS, record.CancelRequested, record.TerminalNS, output, platform.Now(), record.Invocation.InvocationId)
+	err = platform.Exec(tx.Context, tx.Tx, `UPDATE invocations SET invocation_json=?,invocation_hash=?,state=?,active_attempt_id=?,lease_id=?,lease_until_ns=?,cancel_requested=?,terminal_ns=?,terminal_output_json=?,updated_at=? WHERE invocation_id=?`, raw, platform.HashBytes(raw), record.Invocation.State, record.ActiveAttemptID, record.LeaseID, record.LeaseUntilNS, record.CancelRequested, record.TerminalNS, output, platform.Now(), record.Invocation.InvocationId)
 	return ExecutionStorageError(err)
 }
 func ReadAttemptRecord(tx *ExecutionTransaction, id string) (_ AttemptRecord, caught error) {
@@ -292,7 +292,7 @@ func ReadAttemptRecord(tx *ExecutionTransaction, id string) (_ AttemptRecord, ca
 }
 func SaveAttemptRecord(tx *ExecutionTransaction, record AttemptRecord) error {
 	raw, _ := platform.CanonicalJSON(record.Attempt)
-	_, err := tx.Tx.ExecContext(tx.Context, `UPDATE invocation_attempts SET attempt_json=?,lease_id=?,lease_until_ns=?,dispatched_ns=?,usage_hash=? WHERE attempt_id=?`, raw, record.LeaseID, record.LeaseUntilNS, record.DispatchedNS, record.UsageHash, record.Attempt.AttemptId)
+	err := platform.Exec(tx.Context, tx.Tx, `UPDATE invocation_attempts SET attempt_json=?,lease_id=?,lease_until_ns=?,dispatched_ns=?,usage_hash=? WHERE attempt_id=?`, raw, record.LeaseID, record.LeaseUntilNS, record.DispatchedNS, record.UsageHash, record.Attempt.AttemptId)
 	return ExecutionStorageError(err)
 }
 func ReplayExecutionReceipt(tx *ExecutionTransaction, op OperationContext, function, key string, input, result any) (_ bool, caught error) {
@@ -313,10 +313,11 @@ func ReplayExecutionReceipt(tx *ExecutionTransaction, op OperationContext, funct
 func SaveExecutionReceipt(tx *ExecutionTransaction, op OperationContext, function, key string, input, result any) error {
 	raw, _ := platform.CanonicalJSON(input)
 	output, _ := platform.CanonicalJSON(result)
-	_, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO execution_receipts(site_id,data_epoch,owner_service,function_id,idempotency_key,input_hash,result_json,result_hash,created_ns) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.CallerService, function, key, platform.HashBytes(raw), output, platform.HashBytes(output), time.Now().UnixNano())
+	err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO execution_receipts(site_id,data_epoch,owner_service,function_id,idempotency_key,input_hash,result_json,result_hash,created_ns) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.CallerService, function, key, platform.HashBytes(raw), output, platform.HashBytes(output), time.Now().UnixNano())
 	return ExecutionStorageError(err)
 }
-func SaveInvocationEvent(tx *ExecutionTransaction, record *InvocationRecord, event StreamEvent) error {
+func SaveInvocationEvent(tx *ExecutionTransaction, record *InvocationRecord, event StreamEvent) (caught error) {
+	defer try.Return(&caught)
 	event.Sequence = record.Invocation.LastSequence + 1
 	if event.Invocation != nil {
 		copy := *event.Invocation
@@ -324,12 +325,8 @@ func SaveInvocationEvent(tx *ExecutionTransaction, record *InvocationRecord, eve
 		event.Invocation = &copy
 	}
 	raw, err := platform.CanonicalJSON(event)
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "模型事件不能编码")
-	}
-	if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO stream_events(invocation_id,sequence,event,payload_json,created_at) VALUES(?,?,?,?,?)`, record.Invocation.InvocationId, event.Sequence, event.Event, raw, platform.Now()); err != nil {
-		return ExecutionStorageError(err)
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "模型事件不能编码")
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO stream_events(invocation_id,sequence,event,payload_json,created_at) VALUES(?,?,?,?,?)`, record.Invocation.InvocationId, event.Sequence, event.Event, raw, platform.Now()), ExecutionStorageError)
 	record.Invocation.LastSequence = event.Sequence
 	return SaveInvocationRecord(tx, *record)
 }
@@ -341,21 +338,18 @@ func EnqueueExecutionEvent(tx *ExecutionTransaction, op OperationContext, eventT
 	return outbox.EnqueueEvent(tx.Tx, platform.EventEnvelope{EventID: eventType + "." + platform.HashBytes(raw), EventType: eventType, EventVersion: 1, Producer: "model-gateway", SubjectID: subject, Revision: int64(revision), OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: raw})
 }
 
-func ReleaseResolvedReferences(tx *ExecutionTransaction, record InvocationRecord) error {
+func ReleaseResolvedReferences(tx *ExecutionTransaction, record InvocationRecord) (caught error) {
+	defer try.Return(&caught)
 	if !slices.Contains([]string{"succeeded", "failed", "cancelled", "reconciled"}, string(record.Invocation.State)) {
 		return nil
 	}
 	var pending bool
-	if err := tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM reservations WHERE invocation_id=? AND state='held') OR EXISTS(SELECT 1 FROM invocation_attempts WHERE invocation_id=? AND json_extract(attempt_json,'$.state')='charge_unknown') OR EXISTS(SELECT 1 FROM ledger_entries l WHERE l.invocation_id=? AND l.pricing_known=0 AND NOT EXISTS(SELECT 1 FROM ledger_entries n WHERE n.supersedes_entry_id=l.entry_id) AND NOT EXISTS(SELECT 1 FROM ledger_voids v WHERE v.entry_id=l.entry_id)) OR EXISTS(SELECT 1 FROM invocation_usage u JOIN invocation_attempts a ON a.attempt_id=u.attempt_id WHERE u.invocation_id=? AND u.conflict_hash IS NOT NULL AND json_extract(a.attempt_json,'$.state')<>'reconciled')`, record.Invocation.InvocationId, record.Invocation.InvocationId, record.Invocation.InvocationId, record.Invocation.InvocationId).Scan(&pending); err != nil {
-		return ExecutionStorageError(err)
-	}
+	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM reservations WHERE invocation_id=? AND state='held') OR EXISTS(SELECT 1 FROM invocation_attempts WHERE invocation_id=? AND json_extract(attempt_json,'$.state')='charge_unknown') OR EXISTS(SELECT 1 FROM ledger_entries l WHERE l.invocation_id=? AND l.pricing_known=0 AND NOT EXISTS(SELECT 1 FROM ledger_entries n WHERE n.supersedes_entry_id=l.entry_id) AND NOT EXISTS(SELECT 1 FROM ledger_voids v WHERE v.entry_id=l.entry_id)) OR EXISTS(SELECT 1 FROM invocation_usage u JOIN invocation_attempts a ON a.attempt_id=u.attempt_id WHERE u.invocation_id=? AND u.conflict_hash IS NOT NULL AND json_extract(a.attempt_json,'$.state')<>'reconciled')`, record.Invocation.InvocationId, record.Invocation.InvocationId, record.Invocation.InvocationId, record.Invocation.InvocationId).Scan(&pending), ExecutionStorageError)
 	if pending {
 		return nil
 	}
 	for _, statement := range []string{`UPDATE route_credential_refs SET released=1 WHERE invocation_id=?`, `UPDATE route_header_refs SET released=1 WHERE invocation_id=?`, `UPDATE credential_references SET released=1 WHERE attempt_id IN(SELECT attempt_id FROM invocation_attempts WHERE invocation_id=?)`} {
-		if _, err := tx.Tx.ExecContext(tx.Context, statement, record.Invocation.InvocationId); err != nil {
-			return ExecutionStorageError(err)
-		}
+		try.Map(platform.Exec(tx.Context, tx.Tx, statement, record.Invocation.InvocationId), ExecutionStorageError)
 	}
 	return DestroyRetiredSecrets(tx.Context, record.Operation, tx.Tx)
 }
@@ -398,7 +392,7 @@ func SelectProviderCredential(tx *ExecutionTransaction, op OperationContext, pro
 	try.RejectIf(err == sql.ErrNoRows, platform.CodeDependencyUnavailable, false, "没有可用的供应方密钥")
 	try.Map(err, ExecutionStorageError)
 	if advance {
-		_, err = tx.Tx.ExecContext(tx.Context, `UPDATE providers SET credential_cursor=? WHERE provider_id=? AND data_epoch=? AND credential_cursor<>?`, version, providerID, op.DataEpoch, version)
+		err = platform.Exec(tx.Context, tx.Tx, `UPDATE providers SET credential_cursor=? WHERE provider_id=? AND data_epoch=? AND credential_cursor<>?`, version, providerID, op.DataEpoch, version)
 	}
 	return version, ExecutionStorageError(err)
 }

@@ -328,8 +328,7 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 	count, err = updated.RowsAffected()
 	try.RejectIf(err != nil || count != 1, platform.CodeVersionMismatch, false, "元数据CAS失败")
 	raw, _ := json.Marshal(metadata)
-	_, err = tx.ExecContext(work, `UPDATE document_metadata SET metadata_json=? WHERE site_id=? AND document_id=?`, string(raw), op.Actor.SiteID, input.DocumentId)
-	try.Replace(err, contentStorageError)
+	try.Replace(platform.Exec(work, tx, `UPDATE document_metadata SET metadata_json=? WHERE site_id=? AND document_id=?`, string(raw), op.Actor.SiteID, input.DocumentId), contentStorageError)
 	if len(redirects) > 0 {
 		stored := try.Value(commitRedirectManifest(work, tx, op, redirects, next))
 		redirects = stored
@@ -339,8 +338,7 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 	}
 	result := UpdateDocumentMetadataResult{Metadata: metadata, Redirects: redirects}
 	resultRaw, _ := json.Marshal(result)
-	_, err = tx.ExecContext(work, `INSERT INTO metadata_operation_receipts(site_id,data_epoch,operation_id,caller_service,actor_id,request_hash,result_json,result_hash) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.OperationID, op.CallerService, op.Actor.SubjectID, digest, string(resultRaw), platform.HashBytes(resultRaw))
-	try.Replace(err, contentStorageError)
+	try.Replace(platform.Exec(work, tx, `INSERT INTO metadata_operation_receipts(site_id,data_epoch,operation_id,caller_service,actor_id,request_hash,result_json,result_hash) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.OperationID, op.CallerService, op.Actor.SubjectID, digest, string(resultRaw), platform.HashBytes(resultRaw)), contentStorageError)
 	payload, _ := json.Marshal(struct {
 		SiteID             Identifier   `json:"siteId"`
 		TreeRevision       int64        `json:"treeRevision"`

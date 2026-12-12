@@ -184,11 +184,10 @@ func PutQaPolicy(ctx context.Context, op OperationContext, input PutQaPolicyInpu
 	next.Version = current.Version + 1
 	raw, err := json.Marshal(next)
 	try.RejectIf(err != nil || tx.Runtime.Validators["QaPolicy"] == nil || tx.Runtime.Validators["QaPolicy"](raw) != nil, platform.CodeValidation, false, "问答策略不符合合同")
-	_, err = tx.Tx.ExecContext(tx.Context, `UPDATE qa_policy SET version=?,policy_json=? WHERE singleton=1 AND version=?`, next.Version, raw, current.Version)
-	try.Map(err, qaruntime.StorageError)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE qa_policy SET version=?,policy_json=? WHERE singleton=1 AND version=?`, next.Version, raw, current.Version), qaruntime.StorageError)
 	// 保留天数改了，进行中的会话也按“创建时间 + 新天数”到期：缩短立刻生效，延长也一并顺延。
 	if delta := next.RecordRetentionDays - current.RecordRetentionDays; delta != 0 {
-		_, err = tx.Tx.ExecContext(tx.Context, `UPDATE conversations SET expires_at=strftime('%Y-%m-%dT%H:%M:%fZ',expires_at,?) WHERE state='active'`, strconv.Itoa(delta)+" days")
+		err = platform.Exec(tx.Context, tx.Tx, `UPDATE conversations SET expires_at=strftime('%Y-%m-%dT%H:%M:%fZ',expires_at,?) WHERE state='active'`, strconv.Itoa(delta)+" days")
 		try.Map(err, qaruntime.StorageError)
 	}
 	result := PutQaPolicyResult{Policy: next}

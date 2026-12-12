@@ -91,8 +91,7 @@ func (c *Console) View(ctx context.Context, scope Scope, after, before int64) (r
 		query += " ORDER BY sequence DESC LIMIT ?"
 		args = append(args, consolePageSize+1)
 	}
-	rows, err := c.store.db.QueryContext(ctx, query, args...)
-	try.Check(err)
+	rows := try.Value(c.store.db.QueryContext(ctx, query, args...))
 	defer rows.Close()
 	for rows.Next() {
 		if len(result.Entries) == consolePageSize {
@@ -191,7 +190,7 @@ func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state,
 	try.Check(err)
 	defer tx.Rollback()
 	if source == "chat" {
-		_, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
+		err = platform.Exec(ctx, tx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
 			state, scope.SiteID, scope.DataEpoch, runID)
 		try.Check(err)
 	}
@@ -200,7 +199,7 @@ func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state,
 		if !slices.Contains(delivered, id) {
 			messageState = "queued"
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
+		err = platform.Exec(ctx, tx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
 			messageState, scope.SiteID, scope.DataEpoch, id)
 		try.Check(err)
 		_, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "run", Source: "chat", State: messageState})
@@ -313,9 +312,9 @@ func (s *Store) ActivatePrompt(ctx context.Context, name string, expected, versi
 	}
 	try.RejectIf(current != expected, platform.CodeVersionMismatch, false, "提示词已被另一次操作修改")
 	if version == 0 {
-		_, err = tx.ExecContext(ctx, "DELETE FROM active_prompts WHERE name=?", name)
+		err = platform.Exec(ctx, tx, "DELETE FROM active_prompts WHERE name=?", name)
 	} else {
-		_, err = tx.ExecContext(ctx, `INSERT INTO active_prompts(name,version) VALUES(?,?)
+		err = platform.Exec(ctx, tx, `INSERT INTO active_prompts(name,version) VALUES(?,?)
 			ON CONFLICT(name) DO UPDATE SET version=excluded.version`, name, version)
 	}
 	try.Check(err)

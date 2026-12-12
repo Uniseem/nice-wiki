@@ -116,16 +116,12 @@ func PutTaskAssignment(ctx context.Context, op OperationContext, input PutTaskAs
 	resultJSON, err := json.Marshal(result)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "任务分配回执编码失败")
 	// 有效回执已经原样返回；此处只会替换当前事务先前读到的过期回执。
-	if _, err := snapshot.tx.ExecContext(ctx, `DELETE FROM operation_receipts
+	try.Map(platform.Exec(ctx, snapshot.tx, `DELETE FROM operation_receipts
 		WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
-		op.Actor.SiteID, op.Actor.SubjectID, taskAssignmentFunctionID, input.IdempotencyKey); err != nil {
-		return PutTaskAssignmentResult{}, availabilityReadError(err)
-	}
-	if _, err := snapshot.tx.ExecContext(ctx, `INSERT INTO operation_receipts
+		op.Actor.SiteID, op.Actor.SubjectID, taskAssignmentFunctionID, input.IdempotencyKey), availabilityReadError)
+	try.Map(platform.Exec(ctx, snapshot.tx, `INSERT INTO operation_receipts
 		(site_id, actor_id, function_id, idempotency_key, input_hash, result_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		op.Actor.SiteID, op.Actor.SubjectID, taskAssignmentFunctionID, input.IdempotencyKey, inputHash, resultJSON, now); err != nil {
-		return PutTaskAssignmentResult{}, availabilityReadError(err)
-	}
+		op.Actor.SiteID, op.Actor.SubjectID, taskAssignmentFunctionID, input.IdempotencyKey, inputHash, resultJSON, now), availabilityReadError)
 	try.Map(snapshot.tx.Commit(), availabilityReadError)
 	return result, nil
 }

@@ -300,7 +300,7 @@ func (s *localBlobStore) decideCleanupExecution(ctx context.Context, op Operatio
 	if err != nil {
 		return record, err
 	}
-	if _, err := tx.ExecContext(work, `INSERT INTO manual_cleanup_executions(plan_id,approval_hash,job_id,execution_json,execution_hash,created_at) VALUES(?,?,?,?,?,?)`, plan.PlanId, approval.Hash, record.Material.JobId, string(raw), platform.HashBytes(raw), platform.Now()); err != nil {
+	if err := platform.Exec(work, tx, `INSERT INTO manual_cleanup_executions(plan_id,approval_hash,job_id,execution_json,execution_hash,created_at) VALUES(?,?,?,?,?,?)`, plan.PlanId, approval.Hash, record.Material.JobId, string(raw), platform.HashBytes(raw), platform.Now()); err != nil {
 		return record, mapMediaDBError(err, "持久人工删除执行材料失败")
 	}
 	for _, decision := range record.Decisions {
@@ -308,7 +308,7 @@ func (s *localBlobStore) decideCleanupExecution(ctx context.Context, op Operatio
 		if err != nil {
 			return record, err
 		}
-		if _, err := tx.ExecContext(work, `INSERT INTO manual_cleanup_deletions(asset_id,plan_id,decision_json,decision_hash) VALUES(?,?,?,?)`, decision.Asset.Ref.AssetId, plan.PlanId, string(raw), platform.HashBytes(raw)); err != nil {
+		if err := platform.Exec(work, tx, `INSERT INTO manual_cleanup_deletions(asset_id,plan_id,decision_json,decision_hash) VALUES(?,?,?,?)`, decision.Asset.Ref.AssetId, plan.PlanId, string(raw), platform.HashBytes(raw)); err != nil {
 			return record, mapMediaDBError(err, "持久逐资产删除决定失败")
 		}
 		if err := appendJournal(work, tx, blobJournalDeleting, op.Actor.SiteID, plan.PlanId, decision.Asset.Ref.Sha256, decision.Asset.Ref.AssetId); err != nil {
@@ -390,7 +390,7 @@ func (s *localBlobStore) finishCleanupExecutionLocked(ctx context.Context, op Op
 	if err != nil {
 		return result, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE manual_cleanup_executions SET result_json=?,result_hash=? WHERE plan_id=? AND approval_hash=? AND result_json IS NULL`, string(raw), platform.HashBytes(raw), plan.PlanId, approval.Hash); err != nil {
+	if err := platform.Exec(ctx, tx, `UPDATE manual_cleanup_executions SET result_json=?,result_hash=? WHERE plan_id=? AND approval_hash=? AND result_json IS NULL`, string(raw), platform.HashBytes(raw), plan.PlanId, approval.Hash); err != nil {
 		return result, mapMediaDBError(err, "保存人工删除原成功结果失败")
 	}
 	if err := tx.Commit(); err != nil {

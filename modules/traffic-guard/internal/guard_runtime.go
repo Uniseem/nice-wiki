@@ -158,8 +158,7 @@ func saveGuardReceipt(t *guardTransaction, kind string, input any, result any) (
 	try.RejectIf(err != nil, platform.CodeValidation, false, "风控操作输入无法编码")
 	raw, err := json.Marshal(result)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "风控回执无法编码")
-	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_operation_receipts(site_id,data_epoch,caller,operation_kind,operation_id,input_hash,result_json,created_at_ns) VALUES(?,?,?,?,?,?,?,?)`, t.site, t.op.DataEpoch, t.op.CallerService, kind, t.op.OperationID, platform.HashBytes(canonical), raw, t.now.UnixNano())
-	try.Replace(err, loginDBError)
+	try.Replace(platform.Exec(t.ctx, t.tx, `INSERT INTO guard_operation_receipts(site_id,data_epoch,caller,operation_kind,operation_id,input_hash,result_json,created_at_ns) VALUES(?,?,?,?,?,?,?,?)`, t.site, t.op.DataEpoch, t.op.CallerService, kind, t.op.OperationID, platform.HashBytes(canonical), raw, t.now.UnixNano()), loginDBError)
 	return nil
 }
 func enqueueGuardEvent(t *guardTransaction, eventType, subject string, revision int64, payload any) error {
@@ -210,7 +209,7 @@ func ConsumeIdentityEvent(ctx context.Context, op OperationContext, in ConsumeId
 	defer t.close()
 	claimed := try.Value(inbox.ClaimInboxBeforeWrite(ctx, t.tx, in.Event, t.commit))
 	if claimed {
-		_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_identity_revisions(site_id,data_epoch,account_id,permission_revision) VALUES(?,?,?,?)
+		err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_identity_revisions(site_id,data_epoch,account_id,permission_revision) VALUES(?,?,?,?)
    ON CONFLICT(site_id,data_epoch,account_id) DO UPDATE SET permission_revision=MAX(guard_identity_revisions.permission_revision,excluded.permission_revision)`, t.site, op.DataEpoch, payload.AccountID, payload.PermissionRevision)
 		try.Replace(err, loginDBError)
 	}

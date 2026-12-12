@@ -94,7 +94,7 @@ func ProjectUsageTx(ctx context.Context, op OperationContext, tx *sql.Tx, in Usa
 		try.Map(err, storageError)
 	}
 	if newest > 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES('usage',?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at WHERE excluded.revision>aggregation_watermarks.revision`, newest, time.Now().UTC().Format(analyticsTimeLayout))
+		err = platform.Exec(ctx, tx, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES('usage',?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at WHERE excluded.revision>aggregation_watermarks.revision`, newest, time.Now().UTC().Format(analyticsTimeLayout))
 		try.Map(err, storageError)
 	}
 	return result, nil
@@ -128,7 +128,7 @@ func recordUsageFact(ctx context.Context, tx *sql.Tx, epoch string, fact usageSt
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM usage_facts_v2 WHERE data_epoch=? AND fact_kind=? AND entity_id=? AND ((entity_revision<? AND change_revision>=?) OR (entity_revision>? AND change_revision<=?)))`, epoch, fact.Kind, fact.EntityID, fact.EntityRevision, fact.ChangeRevision, fact.EntityRevision, fact.ChangeRevision).Scan(&inconsistent)
 	try.Map(err, storageError)
 	try.RejectIf(inconsistent, platform.CodeConflict, false, "费用实体修订与来源时间线顺序矛盾")
-	_, err = tx.ExecContext(ctx, `INSERT INTO usage_facts_v2(data_epoch,change_revision,fact_kind,entity_id,entity_revision,site_id,source_data_epoch,payload_hash,fact_json) VALUES(?,?,?,?,?,?,?,?,?)`, epoch, fact.ChangeRevision, fact.Kind, fact.EntityID, fact.EntityRevision, fact.SiteID, fact.SourceDataEpoch, fact.Hash, fact.JSON)
+	err = platform.Exec(ctx, tx, `INSERT INTO usage_facts_v2(data_epoch,change_revision,fact_kind,entity_id,entity_revision,site_id,source_data_epoch,payload_hash,fact_json) VALUES(?,?,?,?,?,?,?,?,?)`, epoch, fact.ChangeRevision, fact.Kind, fact.EntityID, fact.EntityRevision, fact.SiteID, fact.SourceDataEpoch, fact.Hash, fact.JSON)
 	return err == nil, storageError(err)
 }
 
@@ -201,7 +201,7 @@ func SyncUsage(ctx context.Context, op OperationContext, rt *Runtime) (caught er
 	}
 	now := time.Now().UTC().Format(analyticsTimeLayout)
 	for _, source := range []string{"usage-v2-complete", "usage-reconciled"} {
-		_, err = rt.DB.ExecContext(ctx, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES(?,?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at`, source, snapshot.ThroughRevision, now)
+		err = platform.Exec(ctx, rt.DB, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES(?,?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at`, source, snapshot.ThroughRevision, now)
 		try.Map(err, storageError)
 	}
 	return nil

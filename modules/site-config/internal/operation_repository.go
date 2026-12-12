@@ -70,9 +70,7 @@ func (s *ActiveStore) reserveConfigCandidate(ctx context.Context, op platform.Op
 	tx, err := s.db.BeginTx(ctx, nil)
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开配置候选事务失败")
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE site_config_state SET singleton=singleton WHERE singleton=1`); err != nil {
-		return configCandidate{}, platform.NewError(platform.CodeDependencyUnavailable, true, "取得配置候选写锁失败")
-	}
+	try.RejectIf(platform.Exec(ctx, tx, `UPDATE site_config_state SET singleton=singleton WHERE singleton=1`) != nil, platform.CodeDependencyUnavailable, true, "取得配置候选写锁失败")
 	var actorID, siteID, epoch, hash string
 	err = tx.QueryRowContext(ctx, `SELECT actor_id,site_id,data_epoch,request_hash FROM config_operations WHERE operation_id=?`, op.OperationID).Scan(&actorID, &siteID, &epoch, &hash)
 	if err == nil {
@@ -87,12 +85,8 @@ func (s *ActiveStore) reserveConfigCandidate(ctx context.Context, op platform.Op
 	raw := try.Value(canonicalConfigJSON(configDocument{SchemaVersion: configSchemaVersion, Config: config}))
 	try.RejectIf(len(raw) > maxConfigFileBytes, platform.CodeValidation, false, "配置候选材料超过16MiB上限")
 	revisionID := configRevisionID(op.DataEpoch, config.SiteId, op.OperationID)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO config_operations(operation_id,actor_id,site_id,data_epoch,request_hash,state,revision_id) VALUES(?,?,?,?,?,'in_progress',?)`, op.OperationID, op.Actor.SubjectID, config.SiteId, op.DataEpoch, requestHash, revisionID); err != nil {
-		return configCandidate{}, platform.NewError(platform.CodeDependencyUnavailable, true, "持久化配置原始操作失败")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO config_operation_materials(operation_id,kind,config_json,config_hash,config_revision) VALUES(?,?,?,?,?)`, op.OperationID, kind, string(raw), platform.HashBytes(raw), config.Revision); err != nil {
-		return configCandidate{}, platform.NewError(platform.CodeDependencyUnavailable, true, "持久化配置候选材料失败")
-	}
+	try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO config_operations(operation_id,actor_id,site_id,data_epoch,request_hash,state,revision_id) VALUES(?,?,?,?,?,'in_progress',?)`, op.OperationID, op.Actor.SubjectID, config.SiteId, op.DataEpoch, requestHash, revisionID) != nil, platform.CodeDependencyUnavailable, true, "持久化配置原始操作失败")
+	try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO config_operation_materials(operation_id,kind,config_json,config_hash,config_revision) VALUES(?,?,?,?,?)`, op.OperationID, kind, string(raw), platform.HashBytes(raw), config.Revision) != nil, platform.CodeDependencyUnavailable, true, "持久化配置候选材料失败")
 	if kind == "home" || kind == "branding" {
 		try.Check(saveReferenceIntent(ctx, op, tx, kind, config, revisionID))
 	}

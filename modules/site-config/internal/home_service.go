@@ -167,7 +167,7 @@ func saveReferenceIntent(ctx context.Context, op platform.OperationContext, tx *
 	sourceID := referenceSourceObjectID(kind, config.SiteId)
 	try.RejectIf(sourceID == "", platform.CodeIntegrityError, false, "资源引用候选种类不合法")
 	raw := try.Value(platform.CanonicalJSON(references))
-	_, err := tx.ExecContext(ctx, `INSERT INTO home_reference_decisions(operation_id,root_operation_id,site_id,data_epoch,source_object_id,source_revision_id,source_version,reference_digest,references_json,decision,phase,created_at)
+	err := platform.Exec(ctx, tx, `INSERT INTO home_reference_decisions(operation_id,root_operation_id,site_id,data_epoch,source_object_id,source_revision_id,source_version,reference_digest,references_json,decision,phase,created_at)
         VALUES(?,?,?,?,?,?,?,?,?,'pending','acquire_pending',?)`, op.OperationID, op.RootOperationID, config.SiteId, op.DataEpoch,
 		sourceID, revisionID, config.Revision, digest, string(raw), config.UpdatedAt.UTC().Format(time.RFC3339Nano))
 	if err != nil {
@@ -353,7 +353,7 @@ func (s *ActiveStore) checkHomeConfigCommit(ctx context.Context, tx *sql.Tx, rec
 }
 
 func markHomeConfigCommitted(ctx context.Context, tx *sql.Tx, operationID string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE home_reference_decisions SET decision='committed',phase=CASE WHEN phase='confirmed' THEN 'confirmed' ELSE 'confirm_pending' END WHERE operation_id=?`, operationID)
+	err := platform.Exec(ctx, tx, `UPDATE home_reference_decisions SET decision='committed',phase=CASE WHEN phase='confirmed' THEN 'confirmed' ELSE 'confirm_pending' END WHERE operation_id=?`, operationID)
 	if err != nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "保存首页引用确认阶段失败")
 	}
@@ -438,9 +438,7 @@ func (s *ActiveStore) decideHomeTermination(ctx context.Context, op platform.Ope
 	tx, err := s.db.BeginTx(ctx, nil)
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开首页终局事务失败")
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE site_config_state SET singleton=singleton WHERE singleton=1`); err != nil {
-		return homeReferenceIntent{}, platform.NewError(platform.CodeDependencyUnavailable, true, "取得首页终局写锁失败")
-	}
+	try.RejectIf(platform.Exec(ctx, tx, `UPDATE site_config_state SET singleton=singleton WHERE singleton=1`) != nil, platform.CodeDependencyUnavailable, true, "取得首页终局写锁失败")
 	intent, err := s.readHomeReferenceIntent(ctx, tx, operationID)
 	if err != nil {
 		return intent, err
@@ -460,7 +458,7 @@ func (s *ActiveStore) decideHomeTermination(ctx context.Context, op platform.Ope
 	} else if intent.Decision == "committed" {
 		return intent, platform.NewError(platform.CodeIntegrityError, false, "首页已提交来源缺少文件决定")
 	} else if intent.Decision == "pending" {
-		_, err := tx.ExecContext(ctx, `UPDATE home_reference_decisions SET decision='aborted',phase='release_pending',failure_code=? WHERE operation_id=? AND decision='pending'`, code, operationID)
+		err := platform.Exec(ctx, tx, `UPDATE home_reference_decisions SET decision='aborted',phase='release_pending',failure_code=? WHERE operation_id=? AND decision='pending'`, code, operationID)
 		if err != nil {
 			return intent, platform.NewError(platform.CodeDependencyUnavailable, true, "保存首页终止决定失败")
 		}

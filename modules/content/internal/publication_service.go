@@ -190,8 +190,7 @@ func insertPublicationReceipt(ctx context.Context, tx *sql.Tx, op OperationConte
 	defer try.Return(&caught)
 	raw, err := json.Marshal(result)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "发布原回执无法编码")
-	_, err = tx.ExecContext(ctx, `INSERT INTO publication_operation_receipts(site_id,data_epoch,operation_id,caller_service,actor_id,action,request_hash,result_json,result_hash) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.OperationID, op.CallerService, op.Actor.SubjectID, action, digest, string(raw), platform.HashBytes(raw))
-	try.Replace(err, contentStorageError)
+	try.Replace(platform.Exec(ctx, tx, `INSERT INTO publication_operation_receipts(site_id,data_epoch,operation_id,caller_service,actor_id,action,request_hash,result_json,result_hash) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.OperationID, op.CallerService, op.Actor.SubjectID, action, digest, string(raw), platform.HashBytes(raw)), contentStorageError)
 	return nil
 }
 

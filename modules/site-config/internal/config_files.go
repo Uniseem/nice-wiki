@@ -122,9 +122,7 @@ func CommitConfigHead(ctx context.Context, op platform.OperationContext, input C
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开配置提交事务失败")
 	defer tx.Rollback()
 	// 在不可反悔文件决定前先取得SQLite写锁；跨进程CAS不能只靠Go互斥锁。
-	if _, err := tx.ExecContext(ctx, `UPDATE site_config_state SET singleton=singleton WHERE singleton=1`); err != nil {
-		return CommitConfigHeadResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "取得配置提交写锁失败")
-	}
+	try.RejectIf(platform.Exec(ctx, tx, `UPDATE site_config_state SET singleton=singleton WHERE singleton=1`) != nil, platform.CodeDependencyUnavailable, true, "取得配置提交写锁失败")
 	// 相同operation的并发调用可能晚于另一个新修订到达；先返回已经
 	// 完成的原结果，不用旧revision重写当前head。
 	var receiptState, receiptActor, receiptSite, receiptEpoch, receiptHash string
@@ -286,10 +284,8 @@ func (s *ActiveStore) applyConfigCommit(ctx context.Context, tx *sql.Tx, record 
 	try.Check(s.checkConfigCommit(ctx, tx, record, config))
 	var receiptHash, actorID, siteID string
 	try.RejectIf(tx.QueryRowContext(ctx, `SELECT request_hash,actor_id,site_id FROM config_operations WHERE operation_id=?`, record.OperationID).Scan(&receiptHash, &actorID, &siteID) != nil || receiptHash != record.RequestHash || actorID != record.ActorID || siteID != record.SiteID, platform.CodeIntegrityError, false, "配置决定缺少一致的原始操作回执")
-	if _, err := tx.ExecContext(ctx, `INSERT INTO config_revision_index(site_id,revision_id,object_id,sha256,byte_size,revision,committed_at) VALUES(?,?,?,?,?,?,?)`,
-		record.SiteID, record.RevisionID, record.Object.ObjectId, record.Object.Sha256, record.Object.ByteSize, config.Revision, config.UpdatedAt.UTC().Format(time.RFC3339Nano)); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "写入配置修订索引失败")
-	}
+	try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO config_revision_index(site_id,revision_id,object_id,sha256,byte_size,revision,committed_at) VALUES(?,?,?,?,?,?,?)`,
+		record.SiteID, record.RevisionID, record.Object.ObjectId, record.Object.Sha256, record.Object.ByteSize, config.Revision, config.UpdatedAt.UTC().Format(time.RFC3339Nano)) != nil, platform.CodeDependencyUnavailable, true, "写入配置修订索引失败")
 	result, err := tx.ExecContext(ctx, `UPDATE site_config_state SET site_id=?,config_revision=?,config_revision_id=?,updated_at=? WHERE singleton=1 AND data_epoch=? AND config_revision=?`,
 		record.SiteID, config.Revision, record.RevisionID, config.UpdatedAt.UTC().Format(time.RFC3339Nano), record.DataEpoch, record.ExpectedRevision)
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "保存配置水位失败")
@@ -306,15 +302,11 @@ func (s *ActiveStore) applyConfigCommit(ctx context.Context, tx *sql.Tx, record 
 		state.SafeError, state.UpdatedAt = nil, time.Now().UTC()
 		raw, err := json.Marshal(state)
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "编码配置初始化状态失败")
-		if _, err := tx.ExecContext(ctx, `UPDATE initialization_state SET revision=?,state_json=? WHERE singleton=1 AND operation_id=?`, state.Revision, string(raw), record.OperationID); err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "保存配置初始化阶段失败")
-		}
+		try.RejectIf(platform.Exec(ctx, tx, `UPDATE initialization_state SET revision=?,state_json=? WHERE singleton=1 AND operation_id=?`, state.Revision, string(raw), record.OperationID) != nil, platform.CodeDependencyUnavailable, true, "保存配置初始化阶段失败")
 	}
 	try.Check(markHomeConfigCommitted(ctx, tx, record.OperationID))
 	try.Check(s.finishAnnouncementCommit(ctx, tx, record, config))
-	if _, err := tx.ExecContext(ctx, `UPDATE config_operations SET state='committed',result_revision=? WHERE operation_id=? AND request_hash=?`, config.Revision, record.OperationID, record.RequestHash); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "保存配置回执失败")
-	}
+	try.RejectIf(platform.Exec(ctx, tx, `UPDATE config_operations SET state='committed',result_revision=? WHERE operation_id=? AND request_hash=?`, config.Revision, record.OperationID, record.RequestHash) != nil, platform.CodeDependencyUnavailable, true, "保存配置回执失败")
 	return nil
 }
 

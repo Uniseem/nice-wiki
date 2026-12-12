@@ -287,11 +287,11 @@ func (s *Store) runMigrations(ctx context.Context) error {
 		if err != nil {
 			return (platform.NewError(platform.CodeInternal, true, "开始本域迁移事务失败"))
 		}
-		if _, err := tx.ExecContext(ctx, migration.SQL); err != nil {
+		if err := platform.Exec(ctx, tx, migration.SQL); err != nil {
 			_ = tx.Rollback()
 			return (platform.NewError(platform.CodeIntegrityError, false, "执行本域迁移失败"))
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
+		if err := platform.Exec(ctx, tx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
 			migration.Version, migration.Name, string(platform.Now())); err != nil {
 			_ = tx.Rollback()
 			return (platform.NewError(platform.CodeInternal, false, "登记本域迁移失败"))

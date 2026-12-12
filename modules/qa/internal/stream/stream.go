@@ -113,8 +113,7 @@ func SaveEvent(tx *qaruntime.Transaction, record *qaruntime.TurnRecord, event ge
 	if source != "" {
 		step = source
 	}
-	_, err = tx.Tx.ExecContext(tx.Context, `INSERT INTO turn_events(turn_id,sequence,event_json,created_ns,source_step,source_sequence) VALUES(?,?,?,?,?,?)`, record.Turn.TurnId, event.Sequence, raw, time.Now().UnixNano(), step, sequence)
-	try.Map(err, qaruntime.StorageError)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO turn_events(turn_id,sequence,event_json,created_ns,source_step,source_sequence) VALUES(?,?,?,?,?,?)`, record.Turn.TurnId, event.Sequence, raw, time.Now().UnixNano(), step, sequence), qaruntime.StorageError)
 	record.Turn.LastSequence = event.Sequence
 	switch string(event.Event) {
 	case "delta":

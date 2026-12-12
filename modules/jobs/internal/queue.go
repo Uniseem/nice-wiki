@@ -195,7 +195,7 @@ func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJob
 		}
 		// 展示上下文不改变不可变业务输入的幂等身份；旧任务可补充确知的来源。
 		if in.Trigger != "" {
-			if _, err := tx.ExecContext(ctx, `UPDATE jobs SET trigger_event=CASE WHEN trigger_event='' THEN ? ELSE trigger_event END,target_language=CASE WHEN target_language='' THEN ? ELSE target_language END WHERE job_id=?`, in.Trigger, in.TargetLanguage, existing.JobID); err != nil {
+			if err := platform.Exec(ctx, tx, `UPDATE jobs SET trigger_event=CASE WHEN trigger_event='' THEN ? ELSE trigger_event END,target_language=CASE WHEN target_language='' THEN ? ELSE target_language END WHERE job_id=?`, in.Trigger, in.TargetLanguage, existing.JobID); err != nil {
 				return rollback(mapQueueDBError(err))
 			}
 		}
@@ -211,7 +211,7 @@ func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJob
 	if in.NotBefore != nil {
 		notBefore = in.NotBefore.UTC().Format(time.RFC3339Nano)
 	}
-	if _, err := tx.ExecContext(ctx, `
+	if err := platform.Exec(ctx, tx, `
 		INSERT INTO jobs (
 			job_id, operation_id, root_operation_id, owner, type, immutable_input_ref, input_hash,
 			dedupe_key, state, attempt, not_before, data_epoch, revision,
@@ -233,7 +233,7 @@ func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJob
 		return rollback(mapQueueDBError(err))
 	}
 
-	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET trigger_event=?,target_language=? WHERE job_id=?`, in.Trigger, in.TargetLanguage, jobID); err != nil {
+	if err := platform.Exec(ctx, tx, `UPDATE jobs SET trigger_event=?,target_language=? WHERE job_id=?`, in.Trigger, in.TargetLanguage, jobID); err != nil {
 		return rollback(mapQueueDBError(err))
 	}
 	payload, err := json.Marshal(jobStateChangedPayload{
@@ -454,10 +454,8 @@ func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (_ FailJ
 		try.Check(work.mergePaidResults(ctx, in.JobID, in.PaidResultRefs, nil))
 		try.Check(work.finishJob(ctx, job, result.State, result.RetryAt, in.ErrorCode))
 		if result.State == "orphan" {
-			if _, err := work.tx.ExecContext(ctx, `INSERT INTO job_orphans(job_id,expired_fence,worker_id,next_check_at) VALUES(?,?,?,?)`,
-				job.id, in.FencingToken, in.WorkerID, work.now.Format(time.RFC3339Nano)); err != nil {
-				return FailJobResult{}, mapQueueDBError(err)
-			}
+			try.Map(platform.Exec(ctx, work.tx, `INSERT INTO job_orphans(job_id,expired_fence,worker_id,next_check_at) VALUES(?,?,?,?)`,
+				job.id, in.FencingToken, in.WorkerID, work.now.Format(time.RFC3339Nano)), mapQueueDBError)
 		}
 	}
 	try.Check(work.saveTerminal(ctx, op, leaseInput, "fail", request, result))
@@ -588,15 +586,12 @@ func (work *leaseOperation) terminalReplay(ctx context.Context, op OperationCont
 	return true, nil
 }
 
-func (work *leaseOperation) saveTerminal(ctx context.Context, op OperationContext, in StartJobInput, kind string, request []byte, result any) error {
+func (work *leaseOperation) saveTerminal(ctx context.Context, op OperationContext, in StartJobInput, kind string, request []byte, result any) (caught error) {
+	defer try.Return(&caught)
 	encoded, err := json.Marshal(result)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "任务终局回执编码失败")
-	}
-	if _, err := work.tx.ExecContext(ctx, `INSERT INTO job_outcomes(job_id,fencing_token,operation_kind,worker_id,request_hash,result_json) VALUES(?,?,?,?,?,?)`,
-		in.JobID, in.FencingToken, kind, in.WorkerID, platform.HashBytes(request), encoded); err != nil {
-		return mapQueueDBError(err)
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "任务终局回执编码失败")
+	try.Map(platform.Exec(ctx, work.tx, `INSERT INTO job_outcomes(job_id,fencing_token,operation_kind,worker_id,request_hash,result_json) VALUES(?,?,?,?,?,?)`,
+		in.JobID, in.FencingToken, kind, in.WorkerID, platform.HashBytes(request), encoded), mapQueueDBError)
 	return work.saveReceipt(ctx, op, kind, request, result)
 }
 
@@ -630,12 +625,13 @@ func (work *leaseOperation) mergePaidResults(ctx context.Context, jobID string, 
 	}
 	encoded, err := json.Marshal(merged)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "任务付费结果引用编码失败")
-	_, err = work.tx.ExecContext(ctx, `INSERT INTO job_results(job_id,result_ref,paid_result_refs_json,result_hash) VALUES(?,?,?,?)
+	err = platform.Exec(ctx, work.tx, `INSERT INTO job_results(job_id,result_ref,paid_result_refs_json,result_hash) VALUES(?,?,?,?)
 		ON CONFLICT(job_id) DO UPDATE SET result_ref=excluded.result_ref,paid_result_refs_json=excluded.paid_result_refs_json,result_hash=excluded.result_hash`, jobID, resultRef, encoded, resultHash)
 	return mapQueueDBError(err)
 }
 
-func (work *leaseOperation) finishJob(ctx context.Context, job jobRecord, state string, retryAt *time.Time, errorCode string) error {
+func (work *leaseOperation) finishJob(ctx context.Context, job jobRecord, state string, retryAt *time.Time, errorCode string) (caught error) {
+	defer try.Return(&caught)
 	notBefore := work.now
 	if retryAt != nil {
 		notBefore = *retryAt
@@ -643,14 +639,10 @@ func (work *leaseOperation) finishJob(ctx context.Context, job jobRecord, state 
 	updated, err := work.tx.ExecContext(ctx, `UPDATE jobs SET state=?,revision=revision+1,not_before=?,updated_at=?,last_error_code=?
 		WHERE job_id=? AND data_epoch=? AND state=? AND revision=? AND fencing_counter=?`, state, notBefore.Format(time.RFC3339Nano),
 		work.now.Format(time.RFC3339Nano), errorCode, job.id, job.epoch, job.state, job.revision, job.fence)
-	if err != nil {
-		return mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	if n, err := updated.RowsAffected(); err != nil || n != 1 {
 		return leaseLost()
 	}
-	if _, err := work.tx.ExecContext(ctx, `DELETE FROM leases WHERE job_id=? AND fencing_token=?`, job.id, job.fence); err != nil {
-		return mapQueueDBError(err)
-	}
+	try.Map(platform.Exec(ctx, work.tx, `DELETE FROM leases WHERE job_id=? AND fencing_token=?`, job.id, job.fence), mapQueueDBError)
 	return work.enqueueState(job.id, job.owner, job.epoch, state, job.revision+1)
 }

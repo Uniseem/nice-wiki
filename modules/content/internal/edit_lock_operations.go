@@ -318,9 +318,7 @@ func (s *Store) commitEditLock(ctx context.Context, key editLockReceiptKey, stat
 	raw, err := json.Marshal(snapshot)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "编辑结果无法编码")
 	hash := platform.HashBytes(raw)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO edit_lock_receipts(caller_service,actor_id,site_id,data_epoch,operation_id,scope,document_id,request_hash,result_json,result_hash) VALUES(?,?,?,?,?,?,?,?,?,?)`, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID, key.scope, key.documentID, key.digest, string(raw), hash); err != nil {
-		return "", contentStorageError()
-	}
+	try.Replace(platform.Exec(ctx, tx, `INSERT INTO edit_lock_receipts(caller_service,actor_id,site_id,data_epoch,operation_id,scope,document_id,request_hash,result_json,result_hash) VALUES(?,?,?,?,?,?,?,?,?,?)`, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID, key.scope, key.documentID, key.digest, string(raw), hash), contentStorageError)
 	if err := tx.Commit(); err != nil {
 		return hash, contentStorageError()
 	}
@@ -356,9 +354,7 @@ func (s *Store) enqueueEditLockChange(ctx context.Context, tx *sql.Tx, op Operat
 	raw, err := json.Marshal(payload)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "编辑事件无法编码")
 	eventID, now := platform.NewIdentifier(), platform.Now()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO edit_lock_audit(event_id,site_id,document_id,actor_id,actor_kind,operation_id,data_epoch,server_boot_id,fencing_token,action,affected_account_id,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, eventID, snapshot.SiteID, snapshot.DocumentID, op.Actor.SubjectID, op.Actor.Kind, op.OperationID, op.DataEpoch, snapshot.ServerBootID, snapshot.FencingToken, snapshot.Cause, payload.AffectedAccountID, now); err != nil {
-		return contentStorageError()
-	}
+	try.Replace(platform.Exec(ctx, tx, `INSERT INTO edit_lock_audit(event_id,site_id,document_id,actor_id,actor_kind,operation_id,data_epoch,server_boot_id,fencing_token,action,affected_account_id,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, eventID, snapshot.SiteID, snapshot.DocumentID, op.Actor.SubjectID, op.Actor.Kind, op.OperationID, op.DataEpoch, snapshot.ServerBootID, snapshot.FencingToken, snapshot.Cause, payload.AffectedAccountID, now), contentStorageError)
 	return outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: eventID, EventType: "content.edit-lock.changed", EventVersion: 1, Producer: "content", SubjectID: snapshot.DocumentID, Revision: revision, OccurredAt: now, DataEpoch: op.DataEpoch, Payload: raw})
 }
 

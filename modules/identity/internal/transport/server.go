@@ -223,13 +223,10 @@ func Drain(ctx context.Context, app *Application) error {
 // Shutdown 停止接受新请求并等待在途响应到安全点；sync.Once 保证重复
 // 调用返回同一次结果，deadline 未安全返回 DEADLINE_EXCEEDED。
 func Shutdown(ctx context.Context, app *Application) error {
-	return app.host.CloseOnce(func() error {
-		if err := app.Drain(ctx); err != nil {
-			return err
-		}
-		if err := app.store.Close(); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "关闭业务库失败")
-		}
+	return app.host.CloseOnce(func() (caught error) {
+		defer try.Return(&caught)
+		try.Check(app.Drain(ctx))
+		try.RejectIf(app.store.Close() != nil, platform.CodeInternal, false, "关闭业务库失败")
 		return nil
 	})
 }

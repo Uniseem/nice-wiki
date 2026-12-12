@@ -42,8 +42,7 @@ func AppendAssistantMessage(ctx context.Context, op OperationContext, input Appe
 		if input.ConversationId == nil {
 			try.RejectIf(input.ExpectedVersion != 0, platform.CodeVersionMismatch, false, "新会话版本必须为0")
 			id = platform.NewIdentifier()
-			_, err := tx.ExecContext(ctx, `INSERT INTO assistant_conversations(site_id,conversation_id,actor_id,version,expires_at) VALUES(?,?,?,0,?)`, op.Actor.SiteID, id, op.Actor.SubjectID, now.Add(30*24*time.Hour).Format(time.RFC3339Nano))
-			try.Map(err, memoryruntime.DBError)
+			try.Map(platform.Exec(ctx, tx, `INSERT INTO assistant_conversations(site_id,conversation_id,actor_id,version,expires_at) VALUES(?,?,?,0,?)`, op.Actor.SiteID, id, op.Actor.SubjectID, now.Add(30*24*time.Hour).Format(time.RFC3339Nano)), memoryruntime.DBError)
 		} else {
 			id = *input.ConversationId
 			owner, current := try.Pair(readConversation(ctx, tx, op.Actor.SiteID, id))
@@ -53,10 +52,8 @@ func AppendAssistantMessage(ctx context.Context, op OperationContext, input Appe
 		}
 		version++
 		message := gen.AssistantMessage{MessageId: platform.NewIdentifier(), ConversationId: id, Ordinal: version, Role: "user", Body: input.Body, CreatedAt: now}
-		_, err := tx.ExecContext(ctx, `INSERT INTO assistant_messages(site_id,message_id,conversation_id,ordinal,role,body,created_at) VALUES(?,?,?,?,?,?,?)`, op.Actor.SiteID, message.MessageId, id, message.Ordinal, message.Role, message.Body, now.Format(time.RFC3339Nano))
-		try.Map(err, memoryruntime.DBError)
-		_, err = tx.ExecContext(ctx, `UPDATE assistant_conversations SET version=?,expires_at=? WHERE site_id=? AND conversation_id=? AND version=?`, version, now.Add(30*24*time.Hour).Format(time.RFC3339Nano), op.Actor.SiteID, id, version-1)
-		try.Map(err, memoryruntime.DBError)
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO assistant_messages(site_id,message_id,conversation_id,ordinal,role,body,created_at) VALUES(?,?,?,?,?,?,?)`, op.Actor.SiteID, message.MessageId, id, message.Ordinal, message.Role, message.Body, now.Format(time.RFC3339Nano)), memoryruntime.DBError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE assistant_conversations SET version=?,expires_at=? WHERE site_id=? AND conversation_id=? AND version=?`, version, now.Add(30*24*time.Hour).Format(time.RFC3339Nano), op.Actor.SiteID, id, version-1), memoryruntime.DBError)
 		result = AppendAssistantMessageResult{ConversationId: id, Message: message, Version: version}
 		return nil
 	})
@@ -158,9 +155,9 @@ func DeleteAssistantConversation(ctx context.Context, op OperationContext, input
 			_, err = CancelRunTransaction(ctx, tx, op, id)
 			try.Check(err)
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM assistant_messages WHERE site_id=? AND conversation_id=?`, op.Actor.SiteID, input.ConversationId)
+		err = platform.Exec(ctx, tx, `DELETE FROM assistant_messages WHERE site_id=? AND conversation_id=?`, op.Actor.SiteID, input.ConversationId)
 		try.Map(err, memoryruntime.DBError)
-		_, err = tx.ExecContext(ctx, `DELETE FROM assistant_conversations WHERE site_id=? AND conversation_id=?`, op.Actor.SiteID, input.ConversationId)
+		err = platform.Exec(ctx, tx, `DELETE FROM assistant_conversations WHERE site_id=? AND conversation_id=?`, op.Actor.SiteID, input.ConversationId)
 		result.Deleted = err == nil
 		return memoryruntime.DBError(err)
 	})
@@ -238,8 +235,7 @@ func CreateAssistantRun(ctx context.Context, op OperationContext, input CreateAs
 		}
 		prompt := try.Value(BuildAssistantPrompt(ctx, op, BuildAssistantPromptInput{RunId: runID, Instruction: input.Instruction, Entries: entries}))
 		result.Run = gen.AssistantRun{RunId: runID, SourceGeneration: generation, State: "queued", ActorId: op.Actor.SubjectID, ProposalIds: []string{}}
-		_, err := tx.ExecContext(ctx, `INSERT INTO assistant_runs(site_id,run_id,source_generation,state,actor_id,proposal_ids_json) VALUES(?,?,?,'queued',?,'[]')`, op.Actor.SiteID, runID, generation, op.Actor.SubjectID)
-		try.Map(err, memoryruntime.DBError)
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO assistant_runs(site_id,run_id,source_generation,state,actor_id,proposal_ids_json) VALUES(?,?,?,'queued',?,'[]')`, op.Actor.SiteID, runID, generation, op.Actor.SubjectID), memoryruntime.DBError)
 		taskOp := op
 		taskOp.CostClass = platform.CostClassAdminProbe
 		taskOp.RootOperationID = taskOp.OperationID
@@ -292,10 +288,10 @@ func CancelRunTransaction(ctx context.Context, tx *sql.Tx, op OperationContext, 
 		return run, nil
 	}
 	run.State = "cancelled"
-	if _, err = tx.ExecContext(ctx, `UPDATE assistant_runs SET state='cancelled' WHERE site_id=? AND run_id=?`, op.Actor.SiteID, runID); err != nil {
+	if err = platform.Exec(ctx, tx, `UPDATE assistant_runs SET state='cancelled' WHERE site_id=? AND run_id=?`, op.Actor.SiteID, runID); err != nil {
 		return run, memoryruntime.DBError(err)
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE assistant_inputs SET dispatch_state='cancelled' WHERE site_id=? AND run_id=?`, op.Actor.SiteID, runID); err != nil {
+	if err = platform.Exec(ctx, tx, `UPDATE assistant_inputs SET dispatch_state='cancelled' WHERE site_id=? AND run_id=?`, op.Actor.SiteID, runID); err != nil {
 		return run, memoryruntime.DBError(err)
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT proposal_id,payload_json FROM proposals WHERE site_id=? AND run_id=? AND state='pending'`, op.Actor.SiteID, runID)
@@ -327,7 +323,7 @@ func CancelRunTransaction(ctx context.Context, tx *sql.Tx, op OperationContext, 
 		p.ApprovalRevision++
 		p.ApprovedBy = &op.Actor.SubjectID
 		raw, _ := platform.CanonicalJSON(p)
-		if _, err = tx.ExecContext(ctx, `UPDATE proposals SET state='rejected',approved_by=?,approval_revision=?,payload_json=?,rejection_reason='取消助手任务' WHERE site_id=? AND proposal_id=? AND state='pending'`, op.Actor.SubjectID, p.ApprovalRevision, raw, op.Actor.SiteID, p.ProposalId); err != nil {
+		if err = platform.Exec(ctx, tx, `UPDATE proposals SET state='rejected',approved_by=?,approval_revision=?,payload_json=?,rejection_reason='取消助手任务' WHERE site_id=? AND proposal_id=? AND state='pending'`, op.Actor.SubjectID, p.ApprovalRevision, raw, op.Actor.SiteID, p.ProposalId); err != nil {
 			return run, memoryruntime.DBError(err)
 		}
 	}
@@ -382,8 +378,7 @@ func CommitAssistantProposals(ctx context.Context, op OperationContext, input Co
 		} else {
 			for _, p := range input.Proposals {
 				raw, _ := platform.CanonicalJSON(p)
-				_, err := tx.ExecContext(ctx, `INSERT INTO proposals(site_id,proposal_id,run_id,kind,state,payload_hash,expected_entry_version,approval_revision,payload_json) VALUES(?,?,?,?,'pending',?,?,0,?)`, op.Actor.SiteID, p.ProposalId, input.RunId, p.Kind, p.PayloadHash, p.ExpectedEntryVersion, raw)
-				try.Map(err, memoryruntime.DBError)
+				try.Map(platform.Exec(ctx, tx, `INSERT INTO proposals(site_id,proposal_id,run_id,kind,state,payload_hash,expected_entry_version,approval_revision,payload_json) VALUES(?,?,?,?,'pending',?,?,0,?)`, op.Actor.SiteID, p.ProposalId, input.RunId, p.Kind, p.PayloadHash, p.ExpectedEntryVersion, raw), memoryruntime.DBError)
 				run.ProposalIds = append(run.ProposalIds, p.ProposalId)
 			}
 			run.State = "review"
@@ -391,7 +386,7 @@ func CommitAssistantProposals(ctx context.Context, op OperationContext, input Co
 		}
 		run.InvocationId = &input.InvocationId
 		ids, _ = json.Marshal(run.ProposalIds)
-		_, err := tx.ExecContext(ctx, `UPDATE assistant_runs SET state=?,invocation_id=?,proposal_ids_json=? WHERE site_id=? AND run_id=?`, run.State, input.InvocationId, ids, op.Actor.SiteID, input.RunId)
+		err := platform.Exec(ctx, tx, `UPDATE assistant_runs SET state=?,invocation_id=?,proposal_ids_json=? WHERE site_id=? AND run_id=?`, run.State, input.InvocationId, ids, op.Actor.SiteID, input.RunId)
 		result.Run = run
 		return memoryruntime.DBError(err)
 	})

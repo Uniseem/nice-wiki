@@ -110,8 +110,7 @@ func CancelBuildSideEffects(ctx context.Context, op OperationContext, buildID st
 	defer cancel()
 	defer update.Rollback()
 	// pending尚未RPC的意图与已请求取消的任务均停止新派发；未知模型结果仍原样保留。
-	_, err = update.ExecContext(write, `UPDATE build_dispatches SET dispatch_state='cancelled',updated_at=? WHERE build_id=? AND cancel_requested=1 AND dispatch_state<>'dispatching'`, platform.Now(), buildID)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(write, update, `UPDATE build_dispatches SET dispatch_state='cancelled',updated_at=? WHERE build_id=? AND cancel_requested=1 AND dispatch_state<>'dispatching'`, platform.Now(), buildID), storageError)
 	try.Map(update.Commit(), storageError)
 	return nil
 }
@@ -143,15 +142,10 @@ func CancelDocumentSideEffects(ctx context.Context, op OperationContext, documen
 // CancelUnusedExtractions 与原构建取消同事务；仍有另一原批准构建使用的提取继续独立执行。
 func CancelUnusedExtractions(ctx context.Context, tx *sql.Tx, op OperationContext, buildID string) (caught error) {
 	defer try.Return(&caught)
-	if _, err := tx.ExecContext(ctx, `UPDATE execution_records SET cancel_requested=1 WHERE object_id=? AND job_type='knowledge.build' AND site_id=? AND data_epoch=?`, buildID, op.Actor.SiteID, op.DataEpoch); err != nil {
-		return storageError(err)
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE extractions SET cancelled=1,state='failed',failure_code=?,lease_id='',lease_until='' WHERE site_id=? AND data_epoch=? AND state NOT IN ('ready','unsupported') AND extraction_id IN (SELECT extraction_id FROM extraction_origins WHERE build_id=?) AND NOT EXISTS(SELECT 1 FROM extraction_origins o JOIN builds b ON b.build_id=o.build_id WHERE o.extraction_id=extractions.extraction_id AND b.cancelled=0 AND b.state NOT IN ('failed','superseded','cancelled'))`, platform.CodeCancelled, op.Actor.SiteID, op.DataEpoch, buildID)
-	try.Map(err, storageError)
-	_, err = tx.ExecContext(ctx, `UPDATE extraction_dispatches SET cancel_requested=1,updated_at=? WHERE extraction_id IN (SELECT extraction_id FROM extractions WHERE site_id=? AND data_epoch=? AND cancelled=1)`, platform.Now(), op.Actor.SiteID, op.DataEpoch)
-	try.Map(err, storageError)
-	_, err = tx.ExecContext(ctx, `UPDATE execution_records SET cancel_requested=1 WHERE job_type='knowledge.extract' AND site_id=? AND data_epoch=? AND object_id IN (SELECT extraction_id FROM extractions WHERE site_id=? AND data_epoch=? AND cancelled=1)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SiteID, op.DataEpoch)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(ctx, tx, `UPDATE execution_records SET cancel_requested=1 WHERE object_id=? AND job_type='knowledge.build' AND site_id=? AND data_epoch=?`, buildID, op.Actor.SiteID, op.DataEpoch), storageError)
+	try.Map(platform.Exec(ctx, tx, `UPDATE extractions SET cancelled=1,state='failed',failure_code=?,lease_id='',lease_until='' WHERE site_id=? AND data_epoch=? AND state NOT IN ('ready','unsupported') AND extraction_id IN (SELECT extraction_id FROM extraction_origins WHERE build_id=?) AND NOT EXISTS(SELECT 1 FROM extraction_origins o JOIN builds b ON b.build_id=o.build_id WHERE o.extraction_id=extractions.extraction_id AND b.cancelled=0 AND b.state NOT IN ('failed','superseded','cancelled'))`, platform.CodeCancelled, op.Actor.SiteID, op.DataEpoch, buildID), storageError)
+	try.Map(platform.Exec(ctx, tx, `UPDATE extraction_dispatches SET cancel_requested=1,updated_at=? WHERE extraction_id IN (SELECT extraction_id FROM extractions WHERE site_id=? AND data_epoch=? AND cancelled=1)`, platform.Now(), op.Actor.SiteID, op.DataEpoch), storageError)
+	try.Map(platform.Exec(ctx, tx, `UPDATE execution_records SET cancel_requested=1 WHERE job_type='knowledge.extract' AND site_id=? AND data_epoch=? AND object_id IN (SELECT extraction_id FROM extractions WHERE site_id=? AND data_epoch=? AND cancelled=1)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SiteID, op.DataEpoch), storageError)
 	return nil
 }
 
@@ -222,8 +216,7 @@ func CancelExtractionSideEffects(ctx context.Context, op OperationContext, id st
 	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	_, err = tx.ExecContext(save, `UPDATE extraction_dispatches SET dispatch_state='cancelled',updated_at=? WHERE extraction_id=? AND cancel_requested=1 AND dispatch_state<>'dispatching'`, platform.Now(), id)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(save, tx, `UPDATE extraction_dispatches SET dispatch_state='cancelled',updated_at=? WHERE extraction_id=? AND cancel_requested=1 AND dispatch_state<>'dispatching'`, platform.Now(), id), storageError)
 	try.Map(tx.Commit(), storageError)
 	return nil
 }
@@ -273,7 +266,7 @@ func RetireDocumentIndex(ctx context.Context, op OperationContext, input RetireD
 		try.Check(err)
 		return RetireDocumentIndexResult{}, nil
 	}
-	_, err = tx.ExecContext(work, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,1) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=1`, op.Actor.SiteID, op.DataEpoch, input.DocumentID, input.VisibilityRevision)
+	err = platform.Exec(work, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,1) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=1`, op.Actor.SiteID, op.DataEpoch, input.DocumentID, input.VisibilityRevision)
 	try.Map(err, storageError)
 	rows, err := tx.QueryContext(work, `SELECT build_id FROM active_indexes WHERE site_id=? AND data_epoch=? AND document_id=? ORDER BY space_id`, op.Actor.SiteID, op.DataEpoch, input.DocumentID)
 	try.Map(err, storageError)
@@ -296,12 +289,10 @@ func RetireDocumentIndex(ctx context.Context, op OperationContext, input RetireD
 	}
 	count := len(active)
 	now := time.Now().UTC()
-	_, err = tx.ExecContext(work, `UPDATE builds SET generation_state='retired',retired_at_ns=?,cancelled=CASE WHEN state='active' THEN cancelled ELSE 1 END,lease_id='',lease_until='',state=CASE WHEN state='active' THEN state ELSE 'superseded' END WHERE site_id=? AND data_epoch=? AND document_id=? AND state NOT IN ('failed','cancelled','superseded')`, now.UnixNano(), op.Actor.SiteID, op.DataEpoch, input.DocumentID)
+	err = platform.Exec(work, tx, `UPDATE builds SET generation_state='retired',retired_at_ns=?,cancelled=CASE WHEN state='active' THEN cancelled ELSE 1 END,lease_id='',lease_until='',state=CASE WHEN state='active' THEN state ELSE 'superseded' END WHERE site_id=? AND data_epoch=? AND document_id=? AND state NOT IN ('failed','cancelled','superseded')`, now.UnixNano(), op.Actor.SiteID, op.DataEpoch, input.DocumentID)
 	try.Map(err, storageError)
-	_, err = tx.ExecContext(work, `UPDATE build_dispatches SET cancel_requested=1,updated_at=? WHERE build_id IN (SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND document_id=?)`, now.Format(time.RFC3339Nano), op.Actor.SiteID, op.DataEpoch, input.DocumentID)
-	try.Map(err, storageError)
-	_, err = tx.ExecContext(work, `UPDATE execution_records SET cancel_requested=1 WHERE site_id=? AND data_epoch=? AND job_type='knowledge.build' AND object_id IN (SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND document_id=?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SiteID, op.DataEpoch, input.DocumentID)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, `UPDATE build_dispatches SET cancel_requested=1,updated_at=? WHERE build_id IN (SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND document_id=?)`, now.Format(time.RFC3339Nano), op.Actor.SiteID, op.DataEpoch, input.DocumentID), storageError)
+	try.Map(platform.Exec(work, tx, `UPDATE execution_records SET cancel_requested=1 WHERE site_id=? AND data_epoch=? AND job_type='knowledge.build' AND object_id IN (SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND document_id=?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SiteID, op.DataEpoch, input.DocumentID), storageError)
 	cancelledRows, err := tx.QueryContext(work, `SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND document_id=? AND cancelled=1`, op.Actor.SiteID, op.DataEpoch, input.DocumentID)
 	try.Map(err, storageError)
 	cancelledIDs := []string{}
@@ -320,7 +311,7 @@ func RetireDocumentIndex(ctx context.Context, op OperationContext, input RetireD
 		err = CancelUnusedExtractions(work, tx, op, id)
 		try.Check(err)
 	}
-	_, err = tx.ExecContext(work, `DELETE FROM active_indexes WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, input.DocumentID)
+	err = platform.Exec(work, tx, `DELETE FROM active_indexes WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, input.DocumentID)
 	try.Map(err, storageError)
 	for _, row := range active {
 		payloadRaw, _ := json.Marshal(map[string]any{"documentId": input.DocumentID, "publishedRevisionId": row.Build.Document.PublishedRevisionId, "visibilityRevision": input.VisibilityRevision, "spaceId": row.Build.Space.SpaceId, "dataEpoch": op.DataEpoch})

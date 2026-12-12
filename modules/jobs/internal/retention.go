@@ -152,7 +152,7 @@ func purgeTerminalJobs(ctx context.Context, tx *sql.Tx, epoch platform.Identifie
 			`DELETE FROM job_results WHERE job_id=? AND job_id IN (SELECT job_id FROM jobs WHERE data_epoch=?)`,
 			`DELETE FROM job_outcomes WHERE job_id=? AND job_id IN (SELECT job_id FROM jobs WHERE data_epoch=?)`,
 		} {
-			if _, err := tx.ExecContext(ctx, statement, candidate.id, epoch); err != nil {
+			if err := platform.Exec(ctx, tx, statement, candidate.id, epoch); err != nil {
 				return deleted, mapQueueDBError(err)
 			}
 		}
@@ -215,7 +215,7 @@ func purgeAcknowledgedEvents(ctx context.Context, tx *sql.Tx, epoch platform.Ide
 
 	var deleted int64
 	for _, candidate := range candidates {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM deliveries WHERE event_id=? AND event_id IN (SELECT event_id FROM events WHERE event_id=? AND data_epoch=?)`, candidate.id, candidate.id, epoch); err != nil {
+		if err := platform.Exec(ctx, tx, `DELETE FROM deliveries WHERE event_id=? AND event_id IN (SELECT event_id FROM events WHERE event_id=? AND data_epoch=?)`, candidate.id, candidate.id, epoch); err != nil {
 			return deleted, mapQueueDBError(err)
 		}
 		result, err := tx.ExecContext(ctx, `DELETE FROM events WHERE event_id=? AND data_epoch=?`, candidate.id, epoch)

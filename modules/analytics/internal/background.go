@@ -186,10 +186,9 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 	result = ReadJobRecoveryResult{Status: "unknown", PaidResultRefs: []string{}}
 	try.RejectIf(op.CallerService != "jobs" || op.Actor.Kind != "service" || input.Owner != "analytics", platform.CodeForbidden, false, "恢复证明只允许jobs读取本域原任务")
 	try.RejectIf(input.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "恢复请求不是当前数据代次")
-	rt, err := runtimeFrom(ctx, op)
-	try.Check(err)
+	rt := try.Value(runtimeFrom(ctx, op))
 	var ref, root, kind, jobID, expires string
-	err = rt.DB.QueryRowContext(ctx, `SELECT input_ref,root_operation_id,job_type,job_id,lease_expires_at FROM aggregate_jobs WHERE input_id=? AND data_epoch=?`, input.InputRef.ObjectID, op.DataEpoch).Scan(&ref, &root, &kind, &jobID, &expires)
+	err := rt.DB.QueryRowContext(ctx, `SELECT input_ref,root_operation_id,job_type,job_id,lease_expires_at FROM aggregate_jobs WHERE input_id=? AND data_epoch=?`, input.InputRef.ObjectID, op.DataEpoch).Scan(&ref, &root, &kind, &jobID, &expires)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeIntegrityError, false, "恢复请求的原聚合任务不存在")
 	try.Map(err, storageError)
 	expected, _ := platform.CanonicalJSON(input.InputRef)
@@ -274,8 +273,7 @@ func ConsumeAnalyticsEvent(ctx context.Context, op OperationContext, in ConsumeA
 	try.Check(validateUsageEventReference(ref, rt.SiteID, projection.Changes, projection.Observations))
 	try.Value(ProjectUsageTx(work, op, tx, projection))
 	// 此水位只描述已持久的完整V2来源范围，不启用仍读V1表的统计查询。
-	_, err = tx.ExecContext(work, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES('usage-v2-events',?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at WHERE excluded.revision>aggregation_watermarks.revision`, snapshot.Watermark, time.Now().UTC().Format(analyticsTimeLayout))
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES('usage-v2-events',?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at WHERE excluded.revision>aggregation_watermarks.revision`, snapshot.Watermark, time.Now().UTC().Format(analyticsTimeLayout)), storageError)
 	try.Map(tx.Commit(), storageError)
 	return ConsumeAnalyticsEventResult{Accepted: true}, nil
 }
@@ -328,13 +326,12 @@ func ProjectQaTurn(ctx context.Context, op OperationContext, input EventDelivery
 	}
 	err = applyQaCounts(work, tx, rt.Epoch, fact, 1)
 	try.Check(err)
-	_, err = tx.ExecContext(work, `DELETE FROM unanswered_records WHERE record_id=?`, payload.TurnID)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, `DELETE FROM unanswered_records WHERE record_id=?`, payload.TurnID), storageError)
 	if fact.AnswerKind == "no_evidence" || fact.AnswerKind == "out_of_scope" {
-		_, err = tx.ExecContext(work, `INSERT INTO unanswered_records VALUES(?,?,?,?)`, payload.TurnID, fact.Locale, fact.At, rt.Epoch)
+		err = platform.Exec(work, tx, `INSERT INTO unanswered_records VALUES(?,?,?,?)`, payload.TurnID, fact.Locale, fact.At, rt.Epoch)
 		try.Map(err, storageError)
 	}
-	_, err = tx.ExecContext(work, `INSERT INTO qa_turn_projection VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(turn_id) DO UPDATE SET source_revision=excluded.source_revision,event_type=excluded.event_type,payload_hash=excluded.payload_hash,day=excluded.day,locale=excluded.locale,answer_kind=excluded.answer_kind,cache_hit=excluded.cache_hit,error_code=excluded.error_code,occurred_at=excluded.occurred_at,data_epoch=excluded.data_epoch`, payload.TurnID, fact.Revision, fact.EventType, fact.Hash, fact.Day, fact.Locale, fact.AnswerKind, fact.CacheHit, fact.Code, fact.At, rt.Epoch)
+	err = platform.Exec(work, tx, `INSERT INTO qa_turn_projection VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(turn_id) DO UPDATE SET source_revision=excluded.source_revision,event_type=excluded.event_type,payload_hash=excluded.payload_hash,day=excluded.day,locale=excluded.locale,answer_kind=excluded.answer_kind,cache_hit=excluded.cache_hit,error_code=excluded.error_code,occurred_at=excluded.occurred_at,data_epoch=excluded.data_epoch`, payload.TurnID, fact.Revision, fact.EventType, fact.Hash, fact.Day, fact.Locale, fact.AnswerKind, fact.CacheHit, fact.Code, fact.At, rt.Epoch)
 	if err == nil {
 		_, err = advanceWatermark(work, tx, "qa")
 	}
@@ -353,9 +350,7 @@ func applyQaCounts(ctx context.Context, tx *sql.Tx, epoch string, fact qaTurnPro
 	}
 	for _, kind := range kinds {
 		if delta > 0 {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO qa_turn_counts VALUES(?,?,?,1,?) ON CONFLICT(day,locale,kind) DO UPDATE SET count=count+1`, fact.Day, fact.Locale, kind, epoch); err != nil {
-				return storageError(err)
-			}
+			try.Map(platform.Exec(ctx, tx, `INSERT INTO qa_turn_counts VALUES(?,?,?,1,?) ON CONFLICT(day,locale,kind) DO UPDATE SET count=count+1`, fact.Day, fact.Locale, kind, epoch), storageError)
 		} else {
 			result, err := tx.ExecContext(ctx, `UPDATE qa_turn_counts SET count=count-1 WHERE day=? AND locale=? AND kind=? AND data_epoch=? AND count>0`, fact.Day, fact.Locale, kind, epoch)
 			try.Map(err, storageError)

@@ -170,10 +170,8 @@ func IssueSessionTokens(ctx context.Context, op OperationContext, input IssueSes
 	tx, ok := identityTransactionFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeForbidden, false, "会话签发仅允许身份私有事务")
 	runtime := try.Value(sessionRuntimeFromContext(ctx))
-	if _, err := tx.ExecContext(ctx, `INSERT INTO auth_state (singleton, auth_epoch) VALUES (1, ?)
-        ON CONFLICT (singleton) DO NOTHING`, platform.NewIdentifier()); err != nil {
-		return IssueSessionTokensResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "认证代次初始化失败")
-	}
+	try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO auth_state (singleton, auth_epoch) VALUES (1, ?)
+        ON CONFLICT (singleton) DO NOTHING`, platform.NewIdentifier()) != nil, platform.CodeDependencyUnavailable, true, "认证代次初始化失败")
 	var authEpoch platform.Identifier
 	try.RejectIf(tx.QueryRowContext(ctx, `SELECT auth_epoch FROM auth_state WHERE singleton = 1`).Scan(&authEpoch) != nil, platform.CodeDependencyUnavailable, true, "认证代次不可读")
 	absolute, err := platform.ParseTimestamp(input.Session.AbsoluteExpiresAt)
@@ -204,20 +202,16 @@ func IssueSessionTokens(ctx context.Context, op OperationContext, input IssueSes
 		Scan(&familyID, &oldDigest, &familyRevision, &revoked)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		if _, err := tx.ExecContext(ctx, `INSERT INTO session_families
+		try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO session_families
             (family_id, session_id, auth_epoch, data_epoch, refresh_digest, access_digest, csrf_digest, revision)
             VALUES (?, ?, ?, ?, ?, ?, ?, 1)`, platform.NewIdentifier(), input.Session.SessionID, authEpoch, op.DataEpoch,
-			platform.HashBytes([]byte(secrets.RefreshToken)), platform.HashBytes([]byte(token)), platform.HashBytes([]byte(secrets.CSRFToken))); err != nil {
-			return IssueSessionTokensResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话秘密摘要写入失败")
-		}
+			platform.HashBytes([]byte(secrets.RefreshToken)), platform.HashBytes([]byte(token)), platform.HashBytes([]byte(secrets.CSRFToken))) != nil, platform.CodeDependencyUnavailable, true, "会话秘密摘要写入失败")
 	case err != nil:
 		return IssueSessionTokensResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话族不可读")
 	default:
 		try.RejectIf(revoked.Valid, platform.CodeUnauthenticated, false, "会话族已撤销")
-		if _, err := tx.ExecContext(ctx, `INSERT INTO consumed_refresh_tokens (refresh_digest, family_id, consumed_at)
-            VALUES (?, ?, ?)`, oldDigest, familyID, platform.Now()); err != nil {
-			return IssueSessionTokensResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "已消费会话摘要写入失败")
-		}
+		try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO consumed_refresh_tokens (refresh_digest, family_id, consumed_at)
+            VALUES (?, ?, ?)`, oldDigest, familyID, platform.Now()) != nil, platform.CodeDependencyUnavailable, true, "已消费会话摘要写入失败")
 		changed, err := tx.ExecContext(ctx, `UPDATE session_families SET refresh_digest = ?, access_digest = ?, csrf_digest = ?,
             auth_epoch = ?, data_epoch = ?, revision = revision + 1 WHERE family_id = ? AND revision = ? AND revoked_at IS NULL`,
 			platform.HashBytes([]byte(secrets.RefreshToken)), platform.HashBytes([]byte(token)), platform.HashBytes([]byte(secrets.CSRFToken)),
@@ -366,11 +360,10 @@ func insertSession(ctx context.Context, tx *sql.Tx, account Account, credentialR
 		CredentialRevision: credentialRevision, PermissionRevision: account.PermissionRevision,
 		IssuedAt: now.Format(time.RFC3339Nano), ExpiresAt: now.Add(15 * time.Minute).Format(time.RFC3339Nano),
 		AbsoluteExpiresAt: now.Add(7 * 24 * time.Hour).Format(time.RFC3339Nano), DeviceLabel: deviceLabel, RestrictedToPasswordChange: account.MustChangePassword, Revision: 1}
-	_, err := tx.ExecContext(ctx, `INSERT INTO sessions(session_id,account_id,site_id,credential_revision,permission_revision,
+	try.Replace(platform.Exec(ctx, tx, `INSERT INTO sessions(session_id,account_id,site_id,credential_revision,permission_revision,
         issued_at,expires_at,absolute_expires_at,device_label,restricted_to_password_change,revision) VALUES(?,?,?,?,?,?,?,?,?,?,1)`,
 		session.SessionID, session.AccountID, session.SiteID, session.CredentialRevision, session.PermissionRevision,
-		session.IssuedAt, session.ExpiresAt, session.AbsoluteExpiresAt, session.DeviceLabel, session.RestrictedToPasswordChange)
-	try.Replace(err, identityDBError)
+		session.IssuedAt, session.ExpiresAt, session.AbsoluteExpiresAt, session.DeviceLabel, session.RestrictedToPasswordChange), identityDBError)
 	mapped := try.Value(MapFunctionGrants(MapFunctionGrantsInput{Permissions: toFunctionPermissions(account.Permissions), IsSuperadmin: account.IsSuperadmin}))
 	grants := mapped.Grants
 	if account.MustChangePassword {
@@ -453,9 +446,7 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 	try.Replace(tx.QueryRowContext(ctx, `SELECT credential_revision FROM credentials WHERE account_id=?`, accountID).Scan(&currentRevision), identityDBError)
 	try.RejectIf(account.Status != AccountStatusActive || currentRevision != credentialRevision, platform.CodeUnauthenticated, false, "账号或口令不正确")
 	if rehashed != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE credentials SET password_hash=? WHERE account_id=? AND credential_revision=? AND password_hash=?`, rehashed, accountID, credentialRevision, passwordHash); err != nil {
-			return CreateSessionResult{}, identityDBError()
-		}
+		try.Replace(platform.Exec(ctx, tx, `UPDATE credentials SET password_hash=? WHERE account_id=? AND credential_revision=? AND password_hash=?`, rehashed, accountID, credentialRevision, passwordHash), identityDBError)
 	}
 	session, auth := try.Pair(insertSession(ctx, tx, account, credentialRevision, input.DeviceLabel))
 	issued := try.Value(IssueSessionTokens(WithIdentityTransaction(ctx, tx), op, IssueSessionTokensInput{Session: session, Auth: auth}))
@@ -543,10 +534,8 @@ func UpdatePreferences(ctx context.Context, op OperationContext, input UpdatePre
 			return UpdatePreferencesResult{}, platform.NewError(platform.CodeVersionMismatch, false, "偏好版本已变化")
 		}
 	} else {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO preferences(account_id,theme,locale,default_route,revision) VALUES(?,?,?,?,?)`,
-			op.Actor.SubjectID, result.Preferences.Theme, result.Preferences.Locale, result.Preferences.DefaultRoute, result.Preferences.Revision); err != nil {
-			return UpdatePreferencesResult{}, identityDBError()
-		}
+		try.Replace(platform.Exec(ctx, tx, `INSERT INTO preferences(account_id,theme,locale,default_route,revision) VALUES(?,?,?,?,?)`,
+			op.Actor.SubjectID, result.Preferences.Theme, result.Preferences.Locale, result.Preferences.DefaultRoute, result.Preferences.Revision), identityDBError)
 	}
 	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, result))
 	try.Replace(tx.Commit(), identityDBError)

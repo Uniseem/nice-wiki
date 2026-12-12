@@ -128,22 +128,16 @@ func translateInterfaceBatch(ctx context.Context, op OperationContext, target st
 			if protected {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO interface_catalog(language,key,source_hash,value_text,placeholders,generation,origin,protected,version,data_epoch,updated_at) VALUES(?,?,?,?,'[]',0,'machine',0,?,?,?) ON CONFLICT(language,key) DO UPDATE SET source_hash=excluded.source_hash,value_text=excluded.value_text,origin='machine',version=excluded.version,updated_at=excluded.updated_at WHERE interface_catalog.data_epoch=excluded.data_epoch AND interface_catalog.protected=0`, target, source.Key, source.SourceHash, got.Value, version+1, op.DataEpoch, platform.Now()); err != nil {
-				return language.StorageError(err)
-			}
+			try.Map(platform.Exec(ctx, tx, `INSERT INTO interface_catalog(language,key,source_hash,value_text,placeholders,generation,origin,protected,version,data_epoch,updated_at) VALUES(?,?,?,?,'[]',0,'machine',0,?,?,?) ON CONFLICT(language,key) DO UPDATE SET source_hash=excluded.source_hash,value_text=excluded.value_text,origin='machine',version=excluded.version,updated_at=excluded.updated_at WHERE interface_catalog.data_epoch=excluded.data_epoch AND interface_catalog.protected=0`, target, source.Key, source.SourceHash, got.Value, version+1, op.DataEpoch, platform.Now()), language.StorageError)
 			saved++
 		}
 		if saved == 0 {
 			return nil
 		}
 		var generation int
-		if _, err := tx.ExecContext(ctx, `UPDATE domain_versions SET catalog_generation=catalog_generation+1 WHERE singleton=1`); err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(platform.Exec(ctx, tx, `UPDATE domain_versions SET catalog_generation=catalog_generation+1 WHERE singleton=1`), language.StorageError)
 		try.Map(tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&generation), language.StorageError)
-		if _, err := tx.ExecContext(ctx, `UPDATE interface_catalog SET generation=? WHERE language=? AND data_epoch=? AND generation=0`, generation, target, op.DataEpoch); err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(platform.Exec(ctx, tx, `UPDATE interface_catalog SET generation=? WHERE language=? AND data_epoch=? AND generation=0`, generation, target, op.DataEpoch), language.StorageError)
 		merged := try.Value(ReadMerged(ctx, tx, op, target))
 		raw, _ := platform.CanonicalJSON(merged)
 		return language.EmitReference(tx, op, "interface-catalog.changed", "interface-catalog", generation, map[string]any{"language": target, "generation": generation, "catalogHash": platform.HashBytes(raw), "dataEpoch": op.DataEpoch})
@@ -172,7 +166,7 @@ var builtinStrings = []string{
 // 目录缺条目时由 SourceCatalog 自动补装；站点没初始化时本域拿不到已核本站，所以不在启动时装。
 func installSource(ctx context.Context, tx *sql.Tx) error {
 	for _, text := range builtinStrings {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO interface_sources(key,value_text,source_hash,placeholders) VALUES(?,?,?,'[]')`, text, text, platform.HashBytes([]byte(text))); err != nil {
+		if err := platform.Exec(ctx, tx, `INSERT OR IGNORE INTO interface_sources(key,value_text,source_hash,placeholders) VALUES(?,?,?,'[]')`, text, text, platform.HashBytes([]byte(text))); err != nil {
 			return language.StorageError(err)
 		}
 	}
@@ -348,7 +342,7 @@ func PutInterfaceString(ctx context.Context, op OperationContext, input PutInter
 		value.Origin = "human"
 		value.Protected = true
 		value.Version = current + 1
-		_, err = tx.ExecContext(ctx, `UPDATE domain_versions SET catalog_generation=catalog_generation+1 WHERE singleton=1`)
+		err = platform.Exec(ctx, tx, `UPDATE domain_versions SET catalog_generation=catalog_generation+1 WHERE singleton=1`)
 		try.Map(err, language.StorageError)
 		var generation int
 		try.Map(tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&generation), language.StorageError)

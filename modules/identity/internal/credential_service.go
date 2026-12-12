@@ -418,11 +418,9 @@ func RevokeAllSessions(ctx context.Context, op OperationContext, input RevokeAll
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeForbidden, false, "账户不属于当前站点")
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "账户权威记录不可读")
 	now := platform.Now()
-	if _, err := tx.ExecContext(ctx, `UPDATE session_families SET revoked_at = ?, revision = revision + 1
+	try.RejectIf(platform.Exec(ctx, tx, `UPDATE session_families SET revoked_at = ?, revision = revision + 1
         WHERE revoked_at IS NULL AND session_id IN (SELECT session_id FROM sessions WHERE account_id = ? AND site_id = ?)`,
-		now, input.AccountID, op.Actor.SiteID); err != nil {
-		return RevokeAllSessionsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "账户会话族撤销失败")
-	}
+		now, input.AccountID, op.Actor.SiteID) != nil, platform.CodeDependencyUnavailable, true, "账户会话族撤销失败")
 	changed, err := tx.ExecContext(ctx, `UPDATE sessions SET revoked_at = ?, revision = revision + 1
         WHERE account_id = ? AND site_id = ? AND revoked_at IS NULL`, now, input.AccountID, op.Actor.SiteID)
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话撤销写入失败")
@@ -448,7 +446,7 @@ func RevokeAllSessions(ctx context.Context, op OperationContext, input RevokeAll
 		return result, nil
 	}
 	raw, _ := json.Marshal(result)
-	_, err = tx.ExecContext(ctx, `INSERT INTO operation_receipts
+	err = platform.Exec(ctx, tx, `INSERT INTO operation_receipts
         (operation_id, site_id, actor_id, input_digest, result_hash, state, created_at, result_json)
         VALUES (?, ?, ?, ?, ?, 'committed', ?, ?)`, op.OperationID, op.Actor.SiteID, op.Actor.SubjectID,
 		requestHash, platform.HashBytes(raw), now, string(raw))
@@ -478,10 +476,8 @@ func RevokeSessionFamily(ctx context.Context, op OperationContext, input RevokeS
 		return RevokeSessionFamilyResult{Count: 0}, nil
 	}
 	now := platform.Now()
-	if _, err := tx.ExecContext(ctx, `UPDATE session_families SET revoked_at = ?, revision = revision + 1
-        WHERE family_id = ? AND revoked_at IS NULL`, now, input.FamilyID); err != nil {
-		return RevokeSessionFamilyResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话族撤销失败")
-	}
+	try.RejectIf(platform.Exec(ctx, tx, `UPDATE session_families SET revoked_at = ?, revision = revision + 1
+        WHERE family_id = ? AND revoked_at IS NULL`, now, input.FamilyID) != nil, platform.CodeDependencyUnavailable, true, "会话族撤销失败")
 	changed, err := tx.ExecContext(ctx, `UPDATE sessions SET revoked_at = ?, revision = revision + 1
         WHERE session_id = ? AND revoked_at IS NULL`, now, sessionID)
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话撤销失败")
@@ -574,12 +570,10 @@ func RevokeSession(ctx context.Context, op OperationContext, input RevokeSession
 	}
 	result := RevokeSessionResult{Revoked: true}
 	raw, _ := json.Marshal(result)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO operation_receipts
+	try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO operation_receipts
         (operation_id, site_id, actor_id, input_digest, result_hash, state, created_at, result_json)
         VALUES (?, ?, ?, ?, ?, 'committed', ?, ?)`, op.OperationID, op.Actor.SiteID, op.Actor.SubjectID,
-		digest, platform.HashBytes(raw), platform.Now(), string(raw)); err != nil {
-		return RevokeSessionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话撤销回执写入失败")
-	}
+		digest, platform.HashBytes(raw), platform.Now(), string(raw)) != nil, platform.CodeDependencyUnavailable, true, "会话撤销回执写入失败")
 	try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "会话撤销事务提交失败")
 	return result, nil
 }
@@ -615,12 +609,10 @@ func RevokeOtherSessions(ctx context.Context, op OperationContext, input RevokeO
 	now := platform.Now()
 	nowTime, _ := platform.ParseTimestamp(now)
 	try.RejectIf(revoked.Valid || !nowTime.Before(expiry), platform.CodeUnauthenticated, false, "当前设备已失效")
-	if _, err := tx.ExecContext(ctx, `UPDATE session_families SET revoked_at = ?, revision = revision + 1
+	try.RejectIf(platform.Exec(ctx, tx, `UPDATE session_families SET revoked_at = ?, revision = revision + 1
         WHERE revoked_at IS NULL AND session_id IN
         (SELECT session_id FROM sessions WHERE account_id = ? AND site_id = ? AND session_id <> ?)`,
-		now, input.AccountID, op.Actor.SiteID, input.KeepSessionID); err != nil {
-		return RevokeOtherSessionsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "其他会话族撤销失败")
-	}
+		now, input.AccountID, op.Actor.SiteID, input.KeepSessionID) != nil, platform.CodeDependencyUnavailable, true, "其他会话族撤销失败")
 	changed, err := tx.ExecContext(ctx, `UPDATE sessions SET revoked_at = ?, revision = revision + 1
         WHERE account_id = ? AND site_id = ? AND session_id <> ? AND revoked_at IS NULL`,
 		now, input.AccountID, op.Actor.SiteID, input.KeepSessionID)

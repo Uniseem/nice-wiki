@@ -84,11 +84,9 @@ func UpdateAppearance(ctx context.Context, op platform.OperationContext, input g
 		return gen.Appearance{}, appearanceStorageError(err)
 	}
 	now := time.Now().UTC()
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO site_appearance(id, theme_id, theme_digest, color_scheme, updated_at) VALUES(1, ?, ?, ?, ?)
+	try.Map(platform.Exec(ctx, store.db, `INSERT INTO site_appearance(id, theme_id, theme_digest, color_scheme, updated_at) VALUES(1, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET theme_id = excluded.theme_id, theme_digest = excluded.theme_digest, color_scheme = excluded.color_scheme, updated_at = excluded.updated_at`,
-		id, input.ThemeDigest, string(input.ColorScheme), now.Format(time.RFC3339Nano)); err != nil {
-		return gen.Appearance{}, appearanceStorageError(err)
-	}
+		id, input.ThemeDigest, string(input.ColorScheme), now.Format(time.RFC3339Nano)), appearanceStorageError)
 	return gen.Appearance{ThemeDigest: input.ThemeDigest, ColorScheme: gen.AppearanceColorScheme(input.ColorScheme), UpdatedAt: &now}, nil
 }
 
@@ -117,10 +115,8 @@ func installPackage(ctx context.Context, op platform.OperationContext, pkg *them
 		return gen.InstallThemeResult{}, platform.NewError(platform.CodeConflict, false, "最多装 %d 个外观包，先删掉不用的", maxInstalledThemes)
 	}
 	now := time.Now().UTC()
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO theme_packages(digest, theme_id, version, manifest, package, byte_size, installed_at) VALUES(?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(digest) DO NOTHING`, pkg.Digest, pkg.Manifest.ID, pkg.Manifest.Version, string(pkg.Files["theme.json"]), pkg.Zip(), pkg.Size(), now.Format(time.RFC3339Nano)); err != nil {
-		return gen.InstallThemeResult{}, appearanceStorageError(err)
-	}
+	try.Map(platform.Exec(ctx, store.db, `INSERT INTO theme_packages(digest, theme_id, version, manifest, package, byte_size, installed_at) VALUES(?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(digest) DO NOTHING`, pkg.Digest, pkg.Manifest.ID, pkg.Manifest.Version, string(pkg.Files["theme.json"]), pkg.Zip(), pkg.Size(), now.Format(time.RFC3339Nano)), appearanceStorageError)
 	return gen.InstallThemeResult{Theme: gen.ThemeEntry{Digest: pkg.Digest, ByteSize: pkg.Size(), InstalledAt: &now, Manifest: pkg.ManifestObject()}}, nil
 }
 
@@ -133,9 +129,7 @@ func DeleteTheme(ctx context.Context, op platform.OperationContext, digest strin
 	current := try.Value(store.readAppearance(ctx))
 	try.RejectIf(current.ThemeDigest == digest, platform.CodeConflict, false, "正在使用的外观不能删除，先换成别的外观")
 	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
-	if _, err := store.db.ExecContext(ctx, `DELETE FROM theme_packages WHERE digest = ?`, digest); err != nil {
-		return gen.DeleteThemeResult{}, appearanceStorageError(err)
-	}
+	try.Map(platform.Exec(ctx, store.db, `DELETE FROM theme_packages WHERE digest = ?`, digest), appearanceStorageError)
 	return gen.DeleteThemeResult{Deleted: digest}, nil
 }
 
@@ -241,10 +235,8 @@ func UpdateThemeMarket(ctx context.Context, op platform.OperationContext, input 
 	}
 	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	pkg := theme.Default()
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO site_appearance(id, theme_id, theme_digest, color_scheme, market_url, updated_at) VALUES(1, ?, ?, 'system', ?, ?)
-		ON CONFLICT(id) DO UPDATE SET market_url = excluded.market_url`, pkg.Manifest.ID, pkg.Digest, market, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		return gen.UpdateThemeMarketResult{}, appearanceStorageError(err)
-	}
+	try.Map(platform.Exec(ctx, store.db, `INSERT INTO site_appearance(id, theme_id, theme_digest, color_scheme, market_url, updated_at) VALUES(1, ?, ?, 'system', ?, ?)
+		ON CONFLICT(id) DO UPDATE SET market_url = excluded.market_url`, pkg.Manifest.ID, pkg.Digest, market, time.Now().UTC().Format(time.RFC3339Nano)), appearanceStorageError)
 	return gen.UpdateThemeMarketResult{MarketUrl: market}, nil
 }
 

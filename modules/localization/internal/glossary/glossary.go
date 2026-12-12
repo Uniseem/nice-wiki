@@ -97,7 +97,7 @@ func StoreTerm(ctx context.Context, tx *sql.Tx, op OperationContext, t gen.Gloss
 	}
 	t.Version = oldVersion + 1
 	t.Generation = generation
-	_, err = tx.ExecContext(ctx, `INSERT INTO glossary(term_id,source_language,target_language,source_term,target_term,scope,document_id,version,generation,source,extraction_batch_id,data_epoch,created_at,updated_at,deleted) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0) ON CONFLICT(term_id) DO UPDATE SET source_language=excluded.source_language,target_language=excluded.target_language,source_term=excluded.source_term,target_term=excluded.target_term,scope=excluded.scope,document_id=excluded.document_id,version=excluded.version,generation=excluded.generation,source=excluded.source,extraction_batch_id=excluded.extraction_batch_id,updated_at=excluded.updated_at,deleted=0`, t.TermId, t.SourceLanguage, t.TargetLanguage, t.SourceTerm, t.TargetTerm, t.Scope, t.DocumentId, t.Version, t.Generation, t.Source, t.ExtractionBatchId, op.DataEpoch, platform.Now(), platform.Now())
+	err = platform.Exec(ctx, tx, `INSERT INTO glossary(term_id,source_language,target_language,source_term,target_term,scope,document_id,version,generation,source,extraction_batch_id,data_epoch,created_at,updated_at,deleted) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0) ON CONFLICT(term_id) DO UPDATE SET source_language=excluded.source_language,target_language=excluded.target_language,source_term=excluded.source_term,target_term=excluded.target_term,scope=excluded.scope,document_id=excluded.document_id,version=excluded.version,generation=excluded.generation,source=excluded.source,extraction_batch_id=excluded.extraction_batch_id,updated_at=excluded.updated_at,deleted=0`, t.TermId, t.SourceLanguage, t.TargetLanguage, t.SourceTerm, t.TargetTerm, t.Scope, t.DocumentId, t.Version, t.Generation, t.Source, t.ExtractionBatchId, op.DataEpoch, platform.Now(), platform.Now())
 	if err != nil {
 		return t, 0, language.StorageError(err)
 	}
@@ -112,7 +112,7 @@ func StoreTerm(ctx context.Context, tx *sql.Tx, op OperationContext, t gen.Gloss
 	return t, generation, nil
 }
 func AdvanceGeneration(ctx context.Context, tx *sql.Tx) (int, error) {
-	_, err := tx.ExecContext(ctx, `UPDATE domain_versions SET glossary_generation=glossary_generation+1 WHERE singleton=1`)
+	err := platform.Exec(ctx, tx, `UPDATE domain_versions SET glossary_generation=glossary_generation+1 WHERE singleton=1`)
 	if err != nil {
 		return 0, language.StorageError(err)
 	}
@@ -128,8 +128,7 @@ func DeleteGlossaryTerm(ctx context.Context, op OperationContext, input DeleteGl
 		t := try.Value(scanTerm(tx.QueryRowContext(ctx, `SELECT `+termColumns+` FROM glossary WHERE term_id=? AND deleted=0 AND data_epoch=?`, input.TermId, op.DataEpoch)))
 		try.RejectIf(t.Version != input.ExpectedVersion, platform.CodeVersionMismatch, false, "术语版本已变化")
 		generation := try.Value(AdvanceGeneration(ctx, tx))
-		_, err := tx.ExecContext(ctx, `UPDATE glossary SET deleted=1,version=version+1,generation=?,updated_at=? WHERE term_id=? AND version=? AND data_epoch=? AND deleted=0`, generation, platform.Now(), t.TermId, t.Version, op.DataEpoch)
-		try.Map(err, language.StorageError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE glossary SET deleted=1,version=version+1,generation=?,updated_at=? WHERE term_id=? AND version=? AND data_epoch=? AND deleted=0`, generation, platform.Now(), t.TermId, t.Version, op.DataEpoch), language.StorageError)
 		result = DeleteGlossaryTermResult{Deleted: true, Generation: generation}
 		return PublishChange(ctx, tx, op, t.SourceLanguage, t.TargetLanguage, generation, []string{t.TermId}, string(t.Source))
 	})
@@ -277,7 +276,7 @@ func ApplyApprovedGlossaryProposal(ctx context.Context, op OperationContext, inp
 		if result.TermId != nil {
 			storedID = *result.TermId
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO approved_proposals(proposal_id,proposal_hash,state,term_id,approved_by,approval_revision,expected_glossary_generation,term_json,data_epoch,created_at,updated_at,site_id,root_operation_id,result_generation) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, p.ProposalId, p.ProposalHash, state, storedID, p.ApprovedBy, p.ApprovalRevision, p.ExpectedGlossaryGeneration, string(rawTerm), op.DataEpoch, platform.Now(), platform.Now(), op.Actor.SiteID, op.RootOperationID, result.Generation)
+		err = platform.Exec(ctx, tx, `INSERT INTO approved_proposals(proposal_id,proposal_hash,state,term_id,approved_by,approval_revision,expected_glossary_generation,term_json,data_epoch,created_at,updated_at,site_id,root_operation_id,result_generation) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, p.ProposalId, p.ProposalHash, state, storedID, p.ApprovedBy, p.ApprovalRevision, p.ExpectedGlossaryGeneration, string(rawTerm), op.DataEpoch, platform.Now(), platform.Now(), op.Actor.SiteID, op.RootOperationID, result.Generation)
 		try.Map(err, language.StorageError)
 		payload := map[string]any{"proposalId": p.ProposalId, "proposalHash": p.ProposalHash, "approvalRevision": p.ApprovalRevision, "result": state, "glossaryGeneration": result.Generation, "dataEpoch": op.DataEpoch}
 		if result.TermId != nil {
@@ -361,7 +360,7 @@ func HandleGlossaryChange(ctx context.Context, tx *sql.Tx, op OperationContext, 
 	try.Map(err, language.StorageError)
 	count, err := result.RowsAffected()
 	try.Map(err, language.StorageError)
-	_, err = tx.ExecContext(ctx, `UPDATE translation_units SET status='review',updated_at=? WHERE target_language=? AND data_epoch=? AND (protected=1 OR origin='human')`, platform.Now(), target, op.DataEpoch)
+	err = platform.Exec(ctx, tx, `UPDATE translation_units SET status='review',updated_at=? WHERE target_language=? AND data_epoch=? AND (protected=1 OR origin='human')`, platform.Now(), target, op.DataEpoch)
 	return int(count), language.StorageError(err)
 }
 

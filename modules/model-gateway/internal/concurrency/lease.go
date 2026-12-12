@@ -36,9 +36,7 @@ func AcquireProviderSlot(ctx context.Context, op OperationContext, input Acquire
 	attempt := try.Value(gatewayruntime.ReadAttemptRecord(tx, record.ActiveAttemptID))
 	try.RejectIf(attempt.Provider.ProviderId != input.ProviderID || record.CancelRequested || attempt.Attempt.State != "reserved", platform.CodeStaleResult, false, "槽位不属于当前待派发尝试")
 	now := time.Now().UTC()
-	if _, err := tx.Tx.ExecContext(tx.Context, `DELETE FROM provider_slots WHERE expires_ns<=?`, now.UnixNano()); err != nil {
-		return AcquireProviderSlotResult{}, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `DELETE FROM provider_slots WHERE expires_ns<=?`, now.UnixNano()), gatewayruntime.ExecutionStorageError)
 	var existing string
 	var expires int64
 	err := tx.Tx.QueryRowContext(tx.Context, `SELECT lease_id,expires_ns FROM provider_slots WHERE provider_id=? AND invocation_id=? AND data_epoch=?`, input.ProviderID, input.InvocationID, op.DataEpoch).Scan(&existing, &expires)
@@ -60,9 +58,7 @@ func AcquireProviderSlot(ctx context.Context, op OperationContext, input Acquire
 	}
 	try.RejectIf(!until.After(now), platform.CodeDeadlineExceeded, false, "模型调用原截止已到")
 	id := platform.NewIdentifier()
-	if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO provider_slots(lease_id,provider_id,invocation_id,data_epoch,expires_ns) VALUES(?,?,?,?,?)`, id, input.ProviderID, input.InvocationID, op.DataEpoch, until.UnixNano()); err != nil {
-		return AcquireProviderSlotResult{}, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO provider_slots(lease_id,provider_id,invocation_id,data_epoch,expires_ns) VALUES(?,?,?,?,?)`, id, input.ProviderID, input.InvocationID, op.DataEpoch, until.UnixNano()), gatewayruntime.ExecutionStorageError)
 	try.Check(tx.Commit())
 	return AcquireProviderSlotResult{LeaseID: id, ExpiresAt: until}, nil
 }
@@ -78,9 +74,7 @@ func ReleaseProviderSlot(ctx context.Context, op OperationContext, input Release
 	}
 	try.Map(err, gatewayruntime.ExecutionStorageError)
 	try.RejectIf(invocationID != input.InvocationID, platform.CodeForbidden, false, "不能释放其他调用槽位")
-	if _, err := tx.Tx.ExecContext(tx.Context, `DELETE FROM provider_slots WHERE lease_id=?`, input.LeaseID); err != nil {
-		return ReleaseProviderSlotResult{}, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `DELETE FROM provider_slots WHERE lease_id=?`, input.LeaseID), gatewayruntime.ExecutionStorageError)
 	try.Check(tx.Commit())
 	return ReleaseProviderSlotResult{Released: true}, nil
 }

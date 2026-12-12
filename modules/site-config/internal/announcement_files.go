@@ -132,17 +132,13 @@ func RecoverAnnouncementJournal(ctx context.Context, op platform.OperationContex
 	}
 
 	for key := range invalidAnnouncements {
-		if _, err := store.db.ExecContext(ctx, `DELETE FROM announcement_heads WHERE announcement_id=?`, key); err != nil {
-			return RecoverAnnouncementJournalResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "隔离公告head失败")
-		}
+		try.RejectIf(platform.Exec(ctx, store.db, `DELETE FROM announcement_heads WHERE announcement_id=?`, key) != nil, platform.CodeDependencyUnavailable, true, "隔离公告head失败")
 	}
 	for _, entry := range committed {
 		if err := validateCommittedAnnouncement(store.activeRoot, entry); err != nil {
 			appendQuarantinedCommitted(entry)
 			delete(committed, string(entry.AnnouncementID))
-			if _, deleteErr := store.db.ExecContext(ctx, `DELETE FROM announcement_heads WHERE announcement_id=?`, string(entry.AnnouncementID)); deleteErr != nil {
-				return RecoverAnnouncementJournalResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "隔离公告head失败")
-			}
+			try.RejectIf(platform.Exec(ctx, store.db, `DELETE FROM announcement_heads WHERE announcement_id=?`, string(entry.AnnouncementID)) != nil, platform.CodeDependencyUnavailable, true, "隔离公告head失败")
 			history := committedHistory[string(entry.AnnouncementID)][:0]
 			for _, historical := range committedHistory[string(entry.AnnouncementID)] {
 				if !sameAnnouncementEntry(historical, entry) {
@@ -390,16 +386,11 @@ func nullableTimeString(value *gen.Timestamp) any {
 	return value.UTC().Format(time.RFC3339Nano)
 }
 
-type announcementExec interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}
-
 func (s *ActiveStore) upsertAnnouncementHead(ctx context.Context, entry announcementJournalEntry) error {
 	return upsertAnnouncementHeadOn(ctx, s.db, entry)
 }
 
-func upsertAnnouncementHeadOn(ctx context.Context, q announcementExec, entry announcementJournalEntry) (caught error) {
+func upsertAnnouncementHeadOn(ctx context.Context, q platform.Tx, entry announcementJournalEntry) (caught error) {
 	defer try.Return(&caught)
 	var currentRevision int64
 	var currentRevisionID, currentBodyHash string
@@ -417,7 +408,7 @@ func upsertAnnouncementHeadOn(ctx context.Context, q announcementExec, entry ann
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "读取公告head失败")
 	}
-	_, err = q.ExecContext(ctx, `
+	err = platform.Exec(ctx, q, `
         INSERT INTO announcement_heads
             (announcement_id, site_id, revision_id, object_id, body_hash,
              revision, visibility_revision, enabled, starts_at, ends_at, updated_at)

@@ -142,7 +142,7 @@ func ExecuteExtraction(ctx context.Context, op OperationContext, input JobExecut
 	if err != nil {
 		return JobExecutionResult{}, err
 	}
-	_, err = tx.ExecContext(work, `UPDATE extractions SET state=?,result_json=?,result_hash=? WHERE extraction_id=? AND lease_id=? AND cancelled=0`, artifact.Extraction.State, resultRaw, platform.HashBytes(resultRaw), payload.ExtractionID, leaseID)
+	err = platform.Exec(work, tx, `UPDATE extractions SET state=?,result_json=?,result_hash=? WHERE extraction_id=? AND lease_id=? AND cancelled=0`, artifact.Extraction.State, resultRaw, platform.HashBytes(resultRaw), payload.ExtractionID, leaseID)
 	if err != nil {
 		return JobExecutionResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "真实提取结果保存失败")
 	}
@@ -238,8 +238,7 @@ func DispatchExtraction(ctx context.Context, op OperationContext, id string) (ca
 	defer cancel()
 	defer finish.Rollback()
 	// RPC期间取消仍保留真实job引用；后续原任务清理/owner证明不能丢失已接受任务。
-	_, err = finish.ExecContext(save, `UPDATE extraction_dispatches SET job_id=?,jobs_operation_id=?,dispatch_state='dispatched',updated_at=? WHERE extraction_id=? AND dispatch_state='dispatching'`, accepted.Job.JobID, accepted.Job.OperationID, platform.Now(), id)
-	try.IO(err, platform.CodeInternal, false, "真实提取任务引用保存失败")
+	try.IO(platform.Exec(save, finish, `UPDATE extraction_dispatches SET job_id=?,jobs_operation_id=?,dispatch_state='dispatched',updated_at=? WHERE extraction_id=? AND dispatch_state='dispatching'`, accepted.Job.JobID, accepted.Job.OperationID, platform.Now(), id), platform.CodeInternal, false, "真实提取任务引用保存失败")
 	try.IO(finish.Commit(), platform.CodeInternal, false, "真实提取任务引用提交失败")
 	return nil
 }
@@ -422,7 +421,7 @@ func BindExtractionViews(ctx context.Context, op OperationContext, buildID, leas
 	assetRaw, _ := platform.CanonicalJSON(artifact.Extraction.Asset)
 	for _, leaf := range leaves {
 		hash := platform.HashBytes([]byte(leaf.Text))
-		_, err = tx.ExecContext(work, `INSERT INTO extraction_source_views(site_id,data_epoch,publication_json,block_json,asset_json,source_path,source_text,source_hash,source_start) VALUES(?,?,?,?,?,?,?,?,0) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, documentRaw, blockRaw, assetRaw, leaf.Path, leaf.Text, hash)
+		err = platform.Exec(work, tx, `INSERT INTO extraction_source_views(site_id,data_epoch,publication_json,block_json,asset_json,source_path,source_text,source_hash,source_start) VALUES(?,?,?,?,?,?,?,?,0) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, documentRaw, blockRaw, assetRaw, leaf.Path, leaf.Text, hash)
 		try.IO(err, platform.CodeInternal, false, "资源原文视图保存失败")
 		var oldHash, oldText string
 		var start int

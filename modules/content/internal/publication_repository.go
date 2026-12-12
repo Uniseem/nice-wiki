@@ -251,8 +251,7 @@ func casPublicationIdentity(ctx context.Context, tx *sql.Tx, op OperationContext
 	try.Check(onePublicationRow(updated, "发布文档CAS失败"))
 	raw, err := json.Marshal(metadata)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "发布元数据无法编码")
-	_, err = tx.ExecContext(ctx, `UPDATE document_metadata SET metadata_json=? WHERE site_id=? AND document_id=?`, string(raw), op.Actor.SiteID, metadata.DocumentId)
-	try.Replace(err, contentStorageError)
+	try.Replace(platform.Exec(ctx, tx, `UPDATE document_metadata SET metadata_json=? WHERE site_id=? AND document_id=?`, string(raw), op.Actor.SiteID, metadata.DocumentId), contentStorageError)
 	return nil
 }
 
@@ -265,7 +264,7 @@ func onePublicationRow(result sql.Result, mismatch string) error {
 }
 
 func insertPublicationSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, reference gen.PublishedRevisionRef, draftRevisionID Identifier, visibility int) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO publication_snapshots(site_id,published_revision_id,document_id,draft_revision_id,content_hash,schema_version,revision,visibility_revision,data_epoch) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, reference.PublishedRevisionId, reference.DocumentId, draftRevisionID, reference.ContentHash, reference.SchemaVersion, reference.Revision, visibility, reference.DataEpoch)
+	err := platform.Exec(ctx, tx, `INSERT INTO publication_snapshots(site_id,published_revision_id,document_id,draft_revision_id,content_hash,schema_version,revision,visibility_revision,data_epoch) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, reference.PublishedRevisionId, reference.DocumentId, draftRevisionID, reference.ContentHash, reference.SchemaVersion, reference.Revision, visibility, reference.DataEpoch)
 	if err != nil {
 		return contentStorageError()
 	}
@@ -276,8 +275,7 @@ func insertPublicationHistory(ctx context.Context, tx *sql.Tx, op OperationConte
 	defer try.Return(&caught)
 	raw, err := json.Marshal(history.Reference)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "发布历史引用无法编码")
-	_, err = tx.ExecContext(ctx, `INSERT INTO publication_history(site_id,history_id,document_id,published_revision_id,author_account_id,author_account_name,created_at,commit_mirror_state,git_commit_id,operation,reference_json) VALUES(?,?,?,?,?,?,?,?,NULL,?,?)`, op.Actor.SiteID, history.HistoryId, documentID, history.Reference.PublishedRevisionId, history.AuthorAccountId, history.AuthorAccountName, history.CreatedAt.UTC().Format(time.RFC3339Nano), string(history.CommitMirrorState), string(history.Operation), string(raw))
-	try.Replace(err, contentStorageError)
+	try.Replace(platform.Exec(ctx, tx, `INSERT INTO publication_history(site_id,history_id,document_id,published_revision_id,author_account_id,author_account_name,created_at,commit_mirror_state,git_commit_id,operation,reference_json) VALUES(?,?,?,?,?,?,?,?,NULL,?,?)`, op.Actor.SiteID, history.HistoryId, documentID, history.Reference.PublishedRevisionId, history.AuthorAccountId, history.AuthorAccountName, history.CreatedAt.UTC().Format(time.RFC3339Nano), string(history.CommitMirrorState), string(history.Operation), string(raw)), contentStorageError)
 	return nil
 }
 
@@ -416,10 +414,8 @@ func copyPublishedReferences(ctx context.Context, tx *sql.Tx, op OperationContex
 	}
 	encoded, err := json.Marshal(refs)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "发布资源引用无法编码")
-	_, err = tx.ExecContext(ctx, `UPDATE publication_resource_references SET kind='history' WHERE site_id=? AND document_id=? AND kind='current_published'`, op.Actor.SiteID, documentID)
-	try.Replace(err, contentStorageError)
-	_, err = tx.ExecContext(ctx, `INSERT INTO publication_resource_references(site_id,document_id,published_revision_id,revision_id,source_version,kind,references_json) VALUES(?,?,?,?,?,'current_published',?)`, op.Actor.SiteID, documentID, publishedRevisionID, draftRevisionID, sourceVersion, string(encoded))
-	try.Replace(err, contentStorageError)
+	try.Replace(platform.Exec(ctx, tx, `UPDATE publication_resource_references SET kind='history' WHERE site_id=? AND document_id=? AND kind='current_published'`, op.Actor.SiteID, documentID), contentStorageError)
+	try.Replace(platform.Exec(ctx, tx, `INSERT INTO publication_resource_references(site_id,document_id,published_revision_id,revision_id,source_version,kind,references_json) VALUES(?,?,?,?,?,'current_published',?)`, op.Actor.SiteID, documentID, publishedRevisionID, draftRevisionID, sourceVersion, string(encoded)), contentStorageError)
 	return refs, sourceVersion, nil
 }
 

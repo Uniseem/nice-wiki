@@ -209,15 +209,11 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (_ 
 	result := PutModelResult{Model: model}
 	resultJSON, err := json.Marshal(result)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "模型回执编码失败")
-	if _, err := tx.ExecContext(ctx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`,
-		op.Actor.SiteID, op.Actor.SubjectID, modelFunctionID, input.IdempotencyKey); err != nil {
-		return PutModelResult{}, availabilityReadError(err)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO operation_receipts
+	try.Map(platform.Exec(ctx, tx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`,
+		op.Actor.SiteID, op.Actor.SubjectID, modelFunctionID, input.IdempotencyKey), availabilityReadError)
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO operation_receipts
 		(site_id, actor_id, function_id, idempotency_key, input_hash, result_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		op.Actor.SiteID, op.Actor.SubjectID, modelFunctionID, input.IdempotencyKey, inputHash, resultJSON, now); err != nil {
-		return PutModelResult{}, availabilityReadError(err)
-	}
+		op.Actor.SiteID, op.Actor.SubjectID, modelFunctionID, input.IdempotencyKey, inputHash, resultJSON, now), availabilityReadError)
 	try.Map(tx.Commit(), availabilityReadError)
 	return result, nil
 }
@@ -611,9 +607,7 @@ func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationC
 		try.Map(err, gatewayruntime.ExecutionStorageError)
 		try.RejectIf(count != 1, platform.CodeVersionMismatch, false, "目录模型CAS已变化")
 		try.Check(SaveCatalogPrice(tx, op, item.ID, item.Version+1, remote.Price, origin))
-		if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO model_catalog_bindings(model_id,data_epoch,provider_id,source_model_id,source_hash) VALUES(?,?,?,?,?) ON CONFLICT(model_id,data_epoch) DO UPDATE SET provider_id=excluded.provider_id,source_model_id=excluded.source_model_id,source_hash=excluded.source_hash`, item.ID, op.DataEpoch, item.Provider, item.Model, sourceHash); err != nil {
-			return 0, 0, gatewayruntime.ExecutionStorageError(err)
-		}
+		try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO model_catalog_bindings(model_id,data_epoch,provider_id,source_model_id,source_hash) VALUES(?,?,?,?,?) ON CONFLICT(model_id,data_epoch) DO UPDATE SET provider_id=excluded.provider_id,source_model_id=excluded.source_model_id,source_hash=excluded.source_hash`, item.ID, op.DataEpoch, item.Provider, item.Model, sourceHash), gatewayruntime.ExecutionStorageError)
 		payload := struct {
 			ModelID string `json:"modelId"`
 			Version int    `json:"version"`
@@ -631,7 +625,7 @@ func SaveCatalogPrice(tx *gatewayruntime.ExecutionTransaction, op OperationConte
 		return err
 	}
 	raw, _ := platform.CanonicalJSON(snapshot)
-	_, err = tx.Tx.ExecContext(tx.Context, `INSERT INTO price_book_entries(price_snapshot_id,model_id,model_version,data_epoch,source,effective_seconds,effective_nanos,snapshot_json,snapshot_hash) VALUES(?,?,?,?,?,?,?,?,?)`, snapshot.PriceSnapshotId, modelID, version, op.DataEpoch, origin, now.Unix(), now.Nanosecond(), string(raw), platform.HashBytes(raw))
+	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO price_book_entries(price_snapshot_id,model_id,model_version,data_epoch,source,effective_seconds,effective_nanos,snapshot_json,snapshot_hash) VALUES(?,?,?,?,?,?,?,?,?)`, snapshot.PriceSnapshotId, modelID, version, op.DataEpoch, origin, now.Unix(), now.Nanosecond(), string(raw), platform.HashBytes(raw))
 	return gatewayruntime.ExecutionStorageError(err)
 }
 func NewCatalogRefreshHandlers() map[string]http.Handler {

@@ -68,8 +68,7 @@ func Run(ctx context.Context, config Config) (result Result, caught error) {
 		if choice == "none" && !config.DisableTools {
 			messages = append(messages, platform.GatewayMessage{Role: "user", Content: "本轮查阅已结束。请根据已经取得的材料回答，说明尚未查明的部分，不再请求工具。"})
 		}
-		output, err := config.Invoke(ctx, round, messages, choice)
-		try.Check(err)
+		output := try.Value(config.Invoke(ctx, round, messages, choice))
 		result.Rounds++
 		try.Check(platform.ValidateToolCalls(output.ToolCalls))
 		if len(output.ToolCalls) == 0 {

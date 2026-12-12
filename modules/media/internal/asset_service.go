@@ -388,9 +388,7 @@ func (s *localBlobStore) markPublic(ctx context.Context, items []gen.DeliveryIte
 			refs = append(refs, variant.Asset)
 		}
 		for _, ref := range refs {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO public_assets(asset_id,sha256,first_public_at) VALUES(?,?,?)`, ref.AssetId, ref.Sha256, now); err != nil {
-				return mapMediaDBError(err, "登记公开资源失败")
-			}
+			try.Detail(platform.Exec(ctx, tx, `INSERT OR IGNORE INTO public_assets(asset_id,sha256,first_public_at) VALUES(?,?,?)`, ref.AssetId, ref.Sha256, now), mapMediaDBError, "登记公开资源失败")
 		}
 	}
 	try.Detail(tx.Commit(), mapMediaDBError, "提交公开资源失败")
@@ -456,8 +454,7 @@ func CreateAssetGroup(ctx context.Context, op OperationContext, input CreateAsse
 	try.Detail(tx.QueryRowContext(work, `SELECT COUNT(*) FROM asset_groups WHERE site_id=?`, op.Actor.SiteID).Scan(&count), mapMediaDBError, "读取分组数量失败")
 	try.RejectIf(count >= 200, platform.CodeBudgetExceeded, false, "最多200个资源分组")
 	g := AssetGroup{GroupID: platform.NewIdentifier(), Name: input.Name}
-	_, err = tx.ExecContext(work, `INSERT INTO asset_groups VALUES(?,?,?,?) ON CONFLICT(site_id,name) DO NOTHING`, g.GroupID, op.Actor.SiteID, g.Name, platform.Now())
-	try.Detail(err, mapMediaDBError, "创建资源分组失败")
+	try.Detail(platform.Exec(work, tx, `INSERT INTO asset_groups VALUES(?,?,?,?) ON CONFLICT(site_id,name) DO NOTHING`, g.GroupID, op.Actor.SiteID, g.Name, platform.Now()), mapMediaDBError, "创建资源分组失败")
 	try.Detail(tx.QueryRowContext(work, `SELECT group_id FROM asset_groups WHERE site_id=? AND name=?`, op.Actor.SiteID, g.Name).Scan(&g.GroupID), mapMediaDBError, "读取新分组失败")
 	try.Detail(tx.Commit(), mapMediaDBError, "提交分组失败")
 	return CreateAssetGroupResult{Group: g}, nil
@@ -471,10 +468,8 @@ func DeleteAssetGroup(ctx context.Context, op OperationContext, input DeleteAsse
 	tx, err := s.db.BeginTx(work, nil)
 	try.Detail(err, mapMediaDBError, "开始删除分组失败")
 	defer tx.Rollback()
-	_, err = tx.ExecContext(work, `UPDATE assets SET asset_json=json_remove(asset_json,'$.groupId') WHERE site_id=? AND json_extract(asset_json,'$.groupId')=?`, op.Actor.SiteID, input.GroupID)
-	try.Detail(err, mapMediaDBError, "移出分组失败")
-	_, err = tx.ExecContext(work, `DELETE FROM asset_groups WHERE site_id=? AND group_id=?`, op.Actor.SiteID, input.GroupID)
-	try.Detail(err, mapMediaDBError, "删除分组失败")
+	try.Detail(platform.Exec(work, tx, `UPDATE assets SET asset_json=json_remove(asset_json,'$.groupId') WHERE site_id=? AND json_extract(asset_json,'$.groupId')=?`, op.Actor.SiteID, input.GroupID), mapMediaDBError, "移出分组失败")
+	try.Detail(platform.Exec(work, tx, `DELETE FROM asset_groups WHERE site_id=? AND group_id=?`, op.Actor.SiteID, input.GroupID), mapMediaDBError, "删除分组失败")
 	try.Detail(tx.Commit(), mapMediaDBError, "提交删除分组失败")
 	return DeleteAssetGroupResult{Deleted: true}, nil
 }

@@ -132,7 +132,7 @@ func AdoptClaimedJob(ctx context.Context, job platform.ClaimedJob) (_ OperationC
 				key = "extraction_id"
 			}
 			// 只有jobs真实新claim能恢复同原批准的失败阶段；续约回调不能复活失败或取消对象。
-			_, err = tx.ExecContext(work, "UPDATE "+table+" SET state='queued',failure_code='' WHERE "+key+"=? AND site_id=? AND data_epoch=? AND state='failed' AND cancelled=0", job.InputRef.ObjectID, site, job.DataEpoch)
+			err = platform.Exec(work, tx, "UPDATE "+table+" SET state='queued',failure_code='' WHERE "+key+"=? AND site_id=? AND data_epoch=? AND state='failed' AND cancelled=0", job.InputRef.ObjectID, site, job.DataEpoch)
 			try.Map(err, storageError)
 		}
 	}
@@ -174,8 +174,7 @@ func SaveExecutionMirror(ctx context.Context, tx *sql.Tx, job platform.ClaimedJo
 		leaseID = ""
 		until = ""
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE "+object+" SET lease_id=?,lease_until=? WHERE "+key+"=? AND cancelled=0 AND state NOT IN ('active','ready','unsupported','failed','cancelled','superseded')", leaseID, until, job.InputRef.ObjectID)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(ctx, tx, "UPDATE "+object+" SET lease_id=?,lease_until=? WHERE "+key+"=? AND cancelled=0 AND state NOT IN ('active','ready','unsupported','failed','cancelled','superseded')", leaseID, until, job.InputRef.ObjectID), storageError)
 	return nil
 }
 
@@ -290,8 +289,7 @@ func CommitExecutionResult(ctx context.Context, tx *sql.Tx, op OperationContext,
 		dispatch = "extraction_dispatches"
 		key = "extraction_id"
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE "+dispatch+" SET dispatch_state='completed',updated_at=? WHERE "+key+"=? AND job_id=?", platform.Now(), objectID, jobID)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(ctx, tx, "UPDATE "+dispatch+" SET dispatch_state='completed',updated_at=? WHERE "+key+"=? AND job_id=?", platform.Now(), objectID, jobID), storageError)
 	return platform.JobExecutionResult{State: platform.JobSucceeded, ResultRef: &ref, PaidResultRefs: paid}, nil
 }
 
@@ -303,7 +301,7 @@ func RecordExecutionCancellation(ctx context.Context, op OperationContext, job p
 	defer tx.Rollback()
 	record := try.Value(LoadExecutionRecord(work, tx, job.JobID))
 	try.RejectIf(record.Fence != job.FencingToken || record.WorkerID != job.WorkerID || record.Attempt != job.Attempt || record.InputRef != job.InputRef || record.JobType != job.JobType || record.Operation.RootOperationID != job.RootOperationID || record.Operation.OperationID != job.OperationID || record.Operation.Actor.SiteID != op.Actor.SiteID || record.Operation.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "取消观察与原任务拥有者不一致")
-	_, err := tx.ExecContext(work, `UPDATE execution_records SET cancel_requested=1 WHERE job_id=? AND fence=? AND worker_id=? AND data_epoch=?`, job.JobID, job.FencingToken, job.WorkerID, op.DataEpoch)
+	err := platform.Exec(work, tx, `UPDATE execution_records SET cancel_requested=1 WHERE job_id=? AND fence=? AND worker_id=? AND data_epoch=?`, job.JobID, job.FencingToken, job.WorkerID, op.DataEpoch)
 	try.Map(err, storageError)
 	dispatch, object, key, state := "build_dispatches", "builds", "build_id", "cancelled"
 	if job.JobType == "knowledge.extract" {
@@ -312,10 +310,8 @@ func RecordExecutionCancellation(ctx context.Context, op OperationContext, job p
 		key = "extraction_id"
 		state = "failed"
 	}
-	_, err = tx.ExecContext(work, "UPDATE "+dispatch+" SET cancel_requested=1,updated_at=? WHERE "+key+"=? AND job_id=?", platform.Now(), record.ObjectID, job.JobID)
-	try.Map(err, storageError)
-	_, err = tx.ExecContext(work, "UPDATE "+object+" SET cancelled=1,lease_id='',lease_until='',state=?,failure_code=? WHERE "+key+"=? AND state NOT IN ('active','ready','unsupported','failed','cancelled','superseded')", state, platform.CodeCancelled, record.ObjectID)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, "UPDATE "+dispatch+" SET cancel_requested=1,updated_at=? WHERE "+key+"=? AND job_id=?", platform.Now(), record.ObjectID, job.JobID), storageError)
+	try.Map(platform.Exec(work, tx, "UPDATE "+object+" SET cancelled=1,lease_id='',lease_until='',state=?,failure_code=? WHERE "+key+"=? AND state NOT IN ('active','ready','unsupported','failed','cancelled','superseded')", state, platform.CodeCancelled, record.ObjectID), storageError)
 	if job.JobType == "knowledge.build" {
 		err = CancelUnusedExtractions(work, tx, op, record.ObjectID)
 		try.Check(err)
@@ -379,10 +375,10 @@ func FinishExecutionFailure(ctx context.Context, op OperationContext, input plat
 		}
 		return platform.JobExecutionResult{State: platform.JobCancelled, PaidResultRefs: paid}, nil
 	}
-	if _, err = tx.ExecContext(work, "UPDATE "+object+" SET state='failed',failure_code=?,lease_id='',lease_until='' WHERE "+key+"=? AND site_id=? AND data_epoch=? AND lease_id=? AND cancelled=0 AND state NOT IN ('active','ready','unsupported','superseded')", code, record.ObjectID, op.Actor.SiteID, op.DataEpoch, ExecutionLeaseID(input.JobID, input.FencingToken)); err != nil {
+	if err = platform.Exec(work, tx, "UPDATE "+object+" SET state='failed',failure_code=?,lease_id='',lease_until='' WHERE "+key+"=? AND site_id=? AND data_epoch=? AND lease_id=? AND cancelled=0 AND state NOT IN ('active','ready','unsupported','superseded')", code, record.ObjectID, op.Actor.SiteID, op.DataEpoch, ExecutionLeaseID(input.JobID, input.FencingToken)); err != nil {
 		return platform.JobExecutionResult{PaidResultRefs: paid}, cause
 	}
-	if _, err = tx.ExecContext(work, `UPDATE execution_records SET state='failed' WHERE job_id=? AND worker_id=? AND fence=? AND result_ref_json IS NULL`, input.JobID, input.WorkerID, input.FencingToken); err != nil {
+	if err = platform.Exec(work, tx, `UPDATE execution_records SET state='failed' WHERE job_id=? AND worker_id=? AND fence=? AND result_ref_json IS NULL`, input.JobID, input.WorkerID, input.FencingToken); err != nil {
 		return platform.JobExecutionResult{PaidResultRefs: paid}, cause
 	}
 	if err = tx.Commit(); err != nil {
@@ -433,13 +429,11 @@ func ReadTaskRoute(ctx context.Context, op OperationContext, runtime Runtime, ta
 	service := op
 	service.CallerService = "knowledge"
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
-	raw, err := runtime.Gateway.ResolveTaskRoute(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
+	raw := try.Value(runtime.Gateway.ResolveTaskRoute(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
 		TaskID    string `json:"taskId"`
 		CostClass string `json:"costClass"`
-	}{taskID, op.CostClass})
-	try.Check(err)
-	err = runtime.Validators["GatewayResolveTaskRouteResult"](raw)
-	try.Check(err)
+	}{taskID, op.CostClass}))
+	try.Check(runtime.Validators["GatewayResolveTaskRouteResult"](raw))
 	var authority struct {
 		Resolved struct {
 			Profile    ProfileDeclaration `json:"profile"`

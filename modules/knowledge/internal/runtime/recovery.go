@@ -100,7 +100,7 @@ func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverB
 				return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "恢复CAS检查失败")
 			}
 			if count > 0 {
-				_, err = tx.ExecContext(work, `UPDATE build_dispatches SET cancel_requested=1,updated_at=? WHERE build_id=?`, platform.Now(), candidate.id)
+				err = platform.Exec(work, tx, `UPDATE build_dispatches SET cancel_requested=1,updated_at=? WHERE build_id=?`, platform.Now(), candidate.id)
 			}
 			if err == nil && count > 0 {
 				err = indexer.CancelUnusedExtractions(work, tx, op, candidate.id)
@@ -297,16 +297,14 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 			err = tx.QueryRowContext(ctx, query, record.ObjectID, site, input.DataEpoch).Scan(&workflowVersion)
 			try.IO(err, platform.CodeInternal, false, "原任务恢复版本不可读")
 			_ = tx.Rollback()
-			finalFees, err := modelruntime.OwnerFeesFinal(ctx, op, record.ObjectID, original.Operation.RootOperationID)
-			try.Check(err)
+			finalFees := try.Value(modelruntime.OwnerFeesFinal(ctx, op, record.ObjectID, original.Operation.RootOperationID))
 			if !finalFees {
 				return result, nil
 			}
 			tx, err = runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 			try.IO(err, platform.CodeInternal, false, "费用证明后原任务不可读")
 			defer tx.Rollback()
-			current, err := indexer.LoadExecutionRecord(ctx, tx, input.JobID)
-			try.Check(err)
+			current := try.Value(indexer.LoadExecutionRecord(ctx, tx, input.JobID))
 			try.RejectIf(!sameClaim(current.Fence, current.WorkerID, current.Attempt, current.CancelRequested), platform.CodeStaleResult, false, "费用证明期间任务归属或取消变化")
 			if current.State == "completed" && current.ResultRef != nil {
 				result.Status = "completed"

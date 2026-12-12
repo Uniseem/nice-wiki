@@ -252,9 +252,7 @@ func saveAgentCounters(ctx context.Context, op OperationContext, turnID, lease s
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE turns SET rounds=?,tool_calls=? WHERE turn_id=? AND lease_id=?`, rounds, calls, turnID, lease); err != nil {
-		return qaruntime.StorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE turns SET rounds=?,tool_calls=? WHERE turn_id=? AND lease_id=?`, rounds, calls, turnID, lease), qaruntime.StorageError)
 	return tx.Commit()
 }
 
@@ -271,7 +269,7 @@ func takeLease(ctx context.Context, op OperationContext, turnID, lease, state st
 		return record, platform.NewError(platform.CodeCancelled, false, "问答轮次已终止")
 	}
 	until := time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE turns SET lease_id=?,lease_until=? WHERE turn_id=?`, lease, until, turnID); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `UPDATE turns SET lease_id=?,lease_until=? WHERE turn_id=?`, lease, until, turnID); err != nil {
 		return record, qaruntime.StorageError(err)
 	}
 	record.LeaseID, record.LeaseUntil = lease, until
@@ -287,9 +285,7 @@ func renewLease(ctx context.Context, op OperationContext, turnID, lease string) 
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	until := time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE turns SET lease_until=? WHERE turn_id=? AND lease_id=?`, until, turnID, lease); err != nil {
-		return qaruntime.StorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE turns SET lease_until=? WHERE turn_id=? AND lease_id=?`, until, turnID, lease), qaruntime.StorageError)
 	return tx.Commit()
 }
 
@@ -329,9 +325,7 @@ func recordInvocation(ctx context.Context, op OperationContext, turnID string, i
 		return nil
 	}
 	raw, _ := json.Marshal(append(record.InvocationIDs, id))
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE turns SET invocation_ids_json=? WHERE turn_id=?`, string(raw), turnID); err != nil {
-		return qaruntime.StorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE turns SET invocation_ids_json=? WHERE turn_id=?`, string(raw), turnID), qaruntime.StorageError)
 	return tx.Commit()
 }
 
@@ -363,9 +357,7 @@ func saveModelText(ctx context.Context, op OperationContext, turnID, text string
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE messages SET model_text=? WHERE message_id=?`, text, "question."+turnID); err != nil {
-		return qaruntime.StorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE messages SET model_text=? WHERE message_id=?`, text, "question."+turnID), qaruntime.StorageError)
 	return tx.Commit()
 }
 
@@ -503,9 +495,7 @@ func CompleteTurn(ctx context.Context, op OperationContext, input CompleteTurnIn
 	var ordinal int
 	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT COALESCE(MAX(ordinal)+1,0) FROM messages WHERE conversation_id=?`, conversation.ConversationId).Scan(&ordinal), qaruntime.StorageError)
 	message := gen.Message{MessageId: "answer." + input.TurnID, Ordinal: ordinal, Role: gen.MessageRole("assistant"), Text: input.Answer, TurnId: input.TurnID, Revision: current.Turn.AnswerRevision + 1}
-	if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO messages(message_id,conversation_id,ordinal,role,text,turn_id,revision,token_count) VALUES(?,?,?,?,?,?,?,?)`, message.MessageId, conversation.ConversationId, message.Ordinal, message.Role, message.Text, message.TurnId, message.Revision, input.TokenCount); err != nil {
-		return CompleteTurnResult{}, qaruntime.StorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO messages(message_id,conversation_id,ordinal,role,text,turn_id,revision,token_count) VALUES(?,?,?,?,?,?,?,?)`, message.MessageId, conversation.ConversationId, message.Ordinal, message.Role, message.Text, message.TurnId, message.Revision, input.TokenCount), qaruntime.StorageError)
 	current.Turn.State = gen.TurnState("completed")
 	current.State = "completed"
 	current.Turn.AnswerRevision = message.Revision
@@ -534,9 +524,7 @@ func CompleteTurn(ctx context.Context, op OperationContext, input CompleteTurnIn
 		AnswerKind      string `json:"answerKind"`
 	}{input.TurnID, conversation.ConversationId, op.RootOperationID, message.Revision, current.Language, string(current.Turn.CacheHit), max(0, (current.TerminalNS-current.CreatedNS)/int64(time.Millisecond)), op.DataEpoch, input.AnswerKind})
 	try.Check(outbox.EnqueueEvent(tx.Tx, platform.EventEnvelope{EventID: "qa.complete." + input.TurnID, EventType: "qa.turn.completed", EventVersion: 1, Producer: "qa", SubjectID: input.TurnID, Revision: int64(message.Revision), OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: payload}))
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE conversations SET version=version+1 WHERE conversation_id=?`, conversation.ConversationId); err != nil {
-		return CompleteTurnResult{}, qaruntime.StorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE conversations SET version=version+1 WHERE conversation_id=?`, conversation.ConversationId), qaruntime.StorageError)
 	try.Check(tx.Commit())
 	tx.Close()
 	try.Check(releaseTurnPermit(ctx, current))

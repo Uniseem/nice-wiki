@@ -91,7 +91,7 @@ func SaveAssistantInput(ctx context.Context, tx *sql.Tx, op OperationContext, sn
 		return platform.NewError(platform.CodeInternal, false, "助手固定输入编码失败")
 	}
 	operation, _ := platform.CanonicalJSON(op)
-	_, err = tx.ExecContext(ctx, `INSERT INTO assistant_inputs(run_id,site_id,operation_json,snapshot_json,input_hash,data_epoch,dispatch_state) VALUES(?,?,?,?,?,?,'pending')`, snapshot.RunID, op.Actor.SiteID, operation, raw, platform.HashBytes(raw), op.DataEpoch)
+	err = platform.Exec(ctx, tx, `INSERT INTO assistant_inputs(run_id,site_id,operation_json,snapshot_json,input_hash,data_epoch,dispatch_state) VALUES(?,?,?,?,?,?,'pending')`, snapshot.RunID, op.Actor.SiteID, operation, raw, platform.HashBytes(raw), op.DataEpoch)
 	return DBError(err)
 }
 func ReadAssistantInput(ctx context.Context, q Queryer, runID string) (AssistantInputRecord, error) {
@@ -163,7 +163,7 @@ func DispatchAssistantInputs(ctx context.Context, limit int) (_ int, caught erro
 		}
 		var result struct{ Saved bool }
 		err = Write(work, op, "memory.DispatchAssistantInput", id, map[string]any{"runId": id, "jobId": receipt.Job.JobID}, &result, func(_ *Store, tx *sql.Tx) error {
-			_, err := tx.ExecContext(work, `UPDATE assistant_inputs SET job_id=?,dispatch_state='submitted' WHERE run_id=? AND data_epoch=? AND dispatch_state='pending'`, receipt.Job.JobID, id, op.DataEpoch)
+			err := platform.Exec(work, tx, `UPDATE assistant_inputs SET job_id=?,dispatch_state='submitted' WHERE run_id=? AND data_epoch=? AND dispatch_state='pending'`, receipt.Job.JobID, id, op.DataEpoch)
 			result.Saved = err == nil
 			return DBError(err)
 		})
@@ -289,7 +289,7 @@ func DispatchAssistantCancellations(ctx context.Context, limit int) (caught erro
 		}
 		var result struct{ Saved bool }
 		err = Write(work, op, "memory.DispatchAssistantCancellation", id, id, &result, func(_ *Store, tx *sql.Tx) error {
-			_, err := tx.ExecContext(work, `UPDATE assistant_inputs SET job_id=?,cancel_delivered=1 WHERE run_id=? AND dispatch_state='cancelled'`, jobID, id)
+			err := platform.Exec(work, tx, `UPDATE assistant_inputs SET job_id=?,cancel_delivered=1 WHERE run_id=? AND dispatch_state='cancelled'`, jobID, id)
 			result.Saved = err == nil
 			return DBError(err)
 		})

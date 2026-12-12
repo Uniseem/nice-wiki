@@ -368,22 +368,17 @@ func Serve(ctx context.Context, app *Application) error {
 // Shutdown 停止接受新请求并等待在途响应到安全点；sync.Once 保证重复
 // 调用返回同一次结果，deadline 未安全返回 DEADLINE_EXCEEDED。
 func Shutdown(ctx context.Context, app *Application) error {
-	return app.host.CloseOnce(func() error {
+	return app.host.CloseOnce(func() (caught error) {
+		defer try.Return(&caught)
 		if err := app.Drain(ctx); err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				return platform.NewError(platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
-			}
+			try.RejectIf(errors.Is(err, context.DeadlineExceeded), platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
 			return platform.NewError(platform.CodeInternal, false, "关闭HTTP服务失败")
 		}
 		if app.active != nil {
-			if err := app.active.Close(); err != nil {
-				return platform.NewError(platform.CodeInternal, false, "关闭active业务库失败")
-			}
+			try.RejectIf(app.active.Close() != nil, platform.CodeInternal, false, "关闭active业务库失败")
 		}
 		if closer, ok := app.runtime.(interface{ Close() error }); ok {
-			if err := closer.Close(); err != nil {
-				return platform.NewError(platform.CodeInternal, false, "关闭运行控制库失败")
-			}
+			try.RejectIf(closer.Close() != nil, platform.CodeInternal, false, "关闭运行控制库失败")
 		}
 		return nil
 	})

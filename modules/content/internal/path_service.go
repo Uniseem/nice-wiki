@@ -215,7 +215,7 @@ func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext
 	}
 	next := head + 1
 	if head == 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO redirect_manifest_heads(site_id,revision) VALUES(?,?)`, op.Actor.SiteID, next)
+		err = platform.Exec(ctx, tx, `INSERT INTO redirect_manifest_heads(site_id,revision) VALUES(?,?)`, op.Actor.SiteID, next)
 		try.Replace(err, contentStorageError)
 	} else {
 		updated, updateErr := tx.ExecContext(ctx, `UPDATE redirect_manifest_heads SET revision=? WHERE site_id=? AND revision=?`, next, op.Actor.SiteID, head)
@@ -230,7 +230,7 @@ func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext
 		if entry.TargetDocumentId != nil {
 			target = *entry.TargetDocumentId
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO redirect_manifest_entries(site_id,manifest_revision,old_path,document_id,status,target_document_id,tree_revision,data_epoch) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, next, path, entry.DocumentId, string(entry.Status), target, entry.Revision, op.DataEpoch)
+		err = platform.Exec(ctx, tx, `INSERT INTO redirect_manifest_entries(site_id,manifest_revision,old_path,document_id,status,target_document_id,tree_revision,data_epoch) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, next, path, entry.DocumentId, string(entry.Status), target, entry.Revision, op.DataEpoch)
 		try.Replace(err, contentStorageError)
 		seen[path] = true
 	}

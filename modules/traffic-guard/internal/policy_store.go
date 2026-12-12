@@ -278,9 +278,9 @@ func UpdatePolicy(ctx context.Context, op OperationContext, in UpdatePolicyInput
 	try.RejectIf(err != nil, platform.CodeInternal, false, "策略无法编码")
 	result.Revision = revision + 1
 	if exists {
-		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_policy SET revision=?,policy_json=? WHERE site_id=? AND data_epoch=? AND revision=?`, result.Revision, raw, t.site, op.DataEpoch, revision)
+		err = platform.Exec(t.ctx, t.tx, `UPDATE guard_policy SET revision=?,policy_json=? WHERE site_id=? AND data_epoch=? AND revision=?`, result.Revision, raw, t.site, op.DataEpoch, revision)
 	} else {
-		_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_policy(site_id,revision,policy_json,data_epoch) VALUES(?,?,?,?)`, t.site, result.Revision, raw, op.DataEpoch)
+		err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_policy(site_id,revision,policy_json,data_epoch) VALUES(?,?,?,?)`, t.site, result.Revision, raw, op.DataEpoch)
 	}
 	try.Replace(err, loginDBError)
 	err = saveGuardReceipt(t, "policy.update", in, result)

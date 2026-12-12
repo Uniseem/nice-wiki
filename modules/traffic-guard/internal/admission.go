@@ -90,15 +90,12 @@ func BeginLoginAttempt(ctx context.Context, op OperationContext, in BeginLoginAt
 	}
 	expiry := t.now.Add(loginReservationDuration)
 	result = BeginLoginAttemptResult{AttemptID: platform.NewIdentifier(), ExpiresAt: expiry.Format(time.RFC3339Nano), Revision: 1}
-	_, err = t.tx.ExecContext(ctx, `INSERT INTO login_attempts
+	try.Replace(platform.Exec(ctx, t.tx, `INSERT INTO login_attempts
         (attempt_id,data_epoch,caller,request_id,input_hash,account_key,action,created_at_ns,expires_at_ns,creation_revision,outcome)
         VALUES(?,?,?,?,?,?,?,?,?,1,'pending')`, result.AttemptID, op.DataEpoch, op.CallerService,
-		in.RequestID, inputHash, in.AccountKey, in.Action, t.now.UnixNano(), expiry.UnixNano())
-	try.Replace(err, loginDBError)
+		in.RequestID, inputHash, in.AccountKey, in.Action, t.now.UnixNano(), expiry.UnixNano()), loginDBError)
 	for _, key := range networks {
-		if _, err := t.tx.ExecContext(ctx, `INSERT INTO login_attempt_networks(data_epoch,attempt_id,network_key) VALUES(?,?,?)`, op.DataEpoch, result.AttemptID, key); err != nil {
-			return BeginLoginAttemptResult{}, loginDBError()
-		}
+		try.Replace(platform.Exec(ctx, t.tx, `INSERT INTO login_attempt_networks(data_epoch,attempt_id,network_key) VALUES(?,?,?)`, op.DataEpoch, result.AttemptID, key), loginDBError)
 	}
 	try.Replace(t.tx.Commit(), loginDBError)
 	return result, nil
@@ -126,12 +123,8 @@ func FinishLoginAttempt(ctx context.Context, op OperationContext, attemptId Iden
 		try.RejectIf(in.Outcome == "authenticated" && !t.now.Before(time.Unix(0, attempt.expiresAt)), platform.CodeConflict, false, "登录核验预留已到期")
 		switch in.Outcome {
 		case "authenticated":
-			if _, err := t.tx.ExecContext(ctx, `DELETE FROM login_failures WHERE data_epoch=? AND scope_kind='account' AND scope_key=?`, op.DataEpoch, attempt.accountKey); err != nil {
-				return FinishLoginAttemptResult{}, loginDBError()
-			}
-			if _, err := t.tx.ExecContext(ctx, `DELETE FROM login_locks WHERE data_epoch=? AND scope_kind='account' AND scope_key=?`, op.DataEpoch, attempt.accountKey); err != nil {
-				return FinishLoginAttemptResult{}, loginDBError()
-			}
+			try.Replace(platform.Exec(ctx, t.tx, `DELETE FROM login_failures WHERE data_epoch=? AND scope_kind='account' AND scope_key=?`, op.DataEpoch, attempt.accountKey), loginDBError)
+			try.Replace(platform.Exec(ctx, t.tx, `DELETE FROM login_locks WHERE data_epoch=? AND scope_kind='account' AND scope_key=?`, op.DataEpoch, attempt.accountKey), loginDBError)
 		case "rejected":
 			try.Check(recordLoginFailure(ctx, t, attemptId, "account", attempt.accountKey, 5))
 			for _, key := range attempt.networkKeys {
@@ -140,15 +133,11 @@ func FinishLoginAttempt(ctx context.Context, op OperationContext, attemptId Iden
 		case "aborted":
 			// 中止只释放预留，不改变已有失败或锁。
 		}
-		if _, err := t.tx.ExecContext(ctx, `UPDATE login_attempts SET outcome=?,finished_at_ns=?
-            WHERE data_epoch=? AND attempt_id=? AND outcome='pending'`, in.Outcome, t.now.UnixNano(), op.DataEpoch, attemptId); err != nil {
-			return FinishLoginAttemptResult{}, loginDBError()
-		}
+		try.Replace(platform.Exec(ctx, t.tx, `UPDATE login_attempts SET outcome=?,finished_at_ns=?
+            WHERE data_epoch=? AND attempt_id=? AND outcome='pending'`, in.Outcome, t.now.UnixNano(), op.DataEpoch, attemptId), loginDBError)
 	}
-	if _, err := t.tx.ExecContext(ctx, `INSERT INTO login_finish_receipts(data_epoch,caller,operation_id,attempt_id,outcome,created_at_ns)
-        VALUES(?,?,?,?,?,?)`, op.DataEpoch, op.CallerService, op.OperationID, attemptId, in.Outcome, t.now.UnixNano()); err != nil {
-		return FinishLoginAttemptResult{}, loginDBError()
-	}
+	try.Replace(platform.Exec(ctx, t.tx, `INSERT INTO login_finish_receipts(data_epoch,caller,operation_id,attempt_id,outcome,created_at_ns)
+        VALUES(?,?,?,?,?,?)`, op.DataEpoch, op.CallerService, op.OperationID, attemptId, in.Outcome, t.now.UnixNano()), loginDBError)
 	try.Replace(t.tx.Commit(), loginDBError)
 	return FinishLoginAttemptResult{Accepted: true, AttemptID: attemptId}, nil
 }
@@ -284,16 +273,13 @@ func loadLoginAttempt(ctx context.Context, t *loginTransaction, attemptID Identi
 func recordLoginFailure(ctx context.Context, t *loginTransaction, attemptID Identifier, kind string, key string, threshold int) (caught error) {
 	defer try.Return(&caught)
 	epoch := t.store.openedDataEpoch
-	if _, err := t.tx.ExecContext(ctx, `INSERT INTO login_failures(data_epoch,scope_kind,scope_key,attempt_id,failed_at_ns) VALUES(?,?,?,?,?)`, epoch, kind, key, attemptID, t.now.UnixNano()); err != nil {
-		return loginDBError()
-	}
+	try.Replace(platform.Exec(ctx, t.tx, `INSERT INTO login_failures(data_epoch,scope_kind,scope_key,attempt_id,failed_at_ns) VALUES(?,?,?,?,?)`, epoch, kind, key, attemptID, t.now.UnixNano()), loginDBError)
 	var failures int
 	try.Replace(t.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM login_failures WHERE data_epoch=? AND scope_kind=? AND scope_key=? AND failed_at_ns>?`, epoch, kind, key, t.now.Add(-loginFailureWindow).UnixNano()).Scan(&failures), loginDBError)
 	if failures >= threshold {
-		_, err := t.tx.ExecContext(ctx, `INSERT INTO login_locks(data_epoch,scope_kind,scope_key,locked_until_ns) VALUES(?,?,?,?)
+		try.Replace(platform.Exec(ctx, t.tx, `INSERT INTO login_locks(data_epoch,scope_kind,scope_key,locked_until_ns) VALUES(?,?,?,?)
             ON CONFLICT(data_epoch,scope_kind,scope_key) DO UPDATE SET locked_until_ns=excluded.locked_until_ns
-            WHERE login_locks.locked_until_ns<=?`, epoch, kind, key, t.now.Add(loginLockDuration).UnixNano(), t.now.UnixNano())
-		try.Replace(err, loginDBError)
+            WHERE login_locks.locked_until_ns<=?`, epoch, kind, key, t.now.Add(loginLockDuration).UnixNano(), t.now.UnixNano()), loginDBError)
 	}
 	return nil
 }
@@ -368,7 +354,7 @@ func EvaluateAdmission(ctx context.Context, op OperationContext, in EvaluateAdmi
 	if !errors.Is(err, sql.ErrNoRows) {
 		return EvaluateAdmissionResult{}, loginDBError()
 	}
-	_, err = t.tx.ExecContext(t.ctx, `SAVEPOINT guard_quota`)
+	err = platform.Exec(t.ctx, t.tx, `SAVEPOINT guard_quota`)
 	try.Replace(err, loginDBError)
 	buckets := try.Value(ConsumeBuckets(t.ctx, op, ConsumeBucketsInput{SubjectKey: in.SubjectKey, Action: in.Action, Cost: 1, NowMs: t.now.UnixMilli(), DataEpoch: op.DataEpoch}))
 	var allocation AcquireConcurrencyResult
@@ -381,9 +367,9 @@ func EvaluateAdmission(ctx context.Context, op OperationContext, in EvaluateAdmi
 		return EvaluateAdmissionResult{}, err
 	}
 	if !buckets.Allowed || concurrencyLimited {
-		_, err = t.tx.ExecContext(t.ctx, `ROLLBACK TO guard_quota`)
+		err = platform.Exec(t.ctx, t.tx, `ROLLBACK TO guard_quota`)
 		try.Replace(err, loginDBError)
-		_, err = t.tx.ExecContext(t.ctx, `RELEASE guard_quota`)
+		err = platform.Exec(t.ctx, t.tx, `RELEASE guard_quota`)
 		try.Replace(err, loginDBError)
 		err = recordAdmissionDenial(t, in.RequestID, in.Action, platform.CodeRateLimited, policyRevision, network)
 		try.Check(err)
@@ -395,7 +381,7 @@ func EvaluateAdmission(ctx context.Context, op OperationContext, in EvaluateAdmi
 		}
 		return EvaluateAdmissionResult{Decision: decision, ReasonCode: platform.CodeRateLimited, RetryAfterMs: buckets.RetryAfterMs}, nil
 	}
-	_, err = t.tx.ExecContext(t.ctx, `RELEASE guard_quota`)
+	err = platform.Exec(t.ctx, t.tx, `RELEASE guard_quota`)
 	try.Replace(err, loginDBError)
 	row := try.Value(readPermitRecord(t, allocation.AdmissionID))
 	permit := permitMetadata(row, op.DataEpoch)
@@ -412,7 +398,7 @@ func recordAdmissionDenial(t *guardTransaction, request, action, reason string, 
 	if reason == platform.CodeChallengeRequired {
 		decision = "challenge"
 	}
-	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO guard_risk_events(event_id,site_id,data_epoch,action,decision,network_key,occurred_at_ns)
+	err := platform.Exec(t.ctx, t.tx, `INSERT INTO guard_risk_events(event_id,site_id,data_epoch,action,decision,network_key,occurred_at_ns)
   VALUES(?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING`, eventID, t.site, t.op.DataEpoch, action, decision, network, t.now.UnixNano())
 	if err != nil {
 		return loginDBError()
@@ -445,7 +431,7 @@ func ConsumeAdmission(ctx context.Context, op OperationContext, in ConsumeAdmiss
 	try.RejectIf(banned, platform.CodeForbidden, false, "该网络AI功能暂被限制")
 	try.RejectIf(row.consumed != "" && row.consumed != in.RequestID, platform.CodeConflict, false, "许可已经由其他根消费")
 	if row.consumed == "" {
-		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_permits SET consumed_request_id=?,revision=revision+1
+		err = platform.Exec(t.ctx, t.tx, `UPDATE guard_permits SET consumed_request_id=?,revision=revision+1
    WHERE admission_id=? AND site_id=? AND data_epoch=? AND revision=? AND state='active' AND consumed_request_id IS NULL`, in.RequestID, row.admissionID, t.site, op.DataEpoch, row.revision)
 		try.Replace(err, loginDBError)
 	}

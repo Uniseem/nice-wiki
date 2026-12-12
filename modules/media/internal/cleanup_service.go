@@ -112,8 +112,7 @@ func (s *localBlobStore) readCleanupReceipt(ctx context.Context, q sqlExecer, op
 func writeCleanupReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, requestHash Hash, kind string, planID Identifier, value any) (caught error) {
 	defer try.Return(&caught)
 	raw := try.Value(platform.CanonicalJSON(value))
-	_, err := tx.ExecContext(ctx, `INSERT INTO manual_cleanup_receipts(operation_id,request_hash,kind,plan_id,result_json,result_hash,created_at) VALUES(?,?,?,?,?,?,?)`, op.OperationID, requestHash, kind, planID, string(raw), platform.HashBytes(raw), platform.Now())
-	try.Detail(err, mapMediaDBError, "写入人工清理原回执失败")
+	try.Detail(platform.Exec(ctx, tx, `INSERT INTO manual_cleanup_receipts(operation_id,request_hash,kind,plan_id,result_json,result_hash,created_at) VALUES(?,?,?,?,?,?,?)`, op.OperationID, requestHash, kind, planID, string(raw), platform.HashBytes(raw), platform.Now()), mapMediaDBError, "写入人工清理原回执失败")
 	return nil
 }
 
@@ -190,14 +189,10 @@ func ProposeManualCleanup(ctx context.Context, op OperationContext, input Propos
 	plan := gen.CleanupPlan{PlanId: platform.NewIdentifier(), Assets: assets, HistoryAffectedDocumentIds: historyIDs, ReferenceGeneration: maxGeneration, ConfirmationHash: platform.HashBytes(material), NotBefore: now.Add(24 * time.Hour), State: gen.CleanupPlanState("proposed"), Revision: 0}
 	rawPlan := try.Value(platform.CanonicalJSON(plan))
 	try.RejectIf(s.validateCleanupPlan(rawPlan) != nil, platform.CodeValidation, false, "精确人工计划超出登记预算")
-	if _, err := tx.ExecContext(work, `INSERT INTO manual_cleanup_plans(plan_id,data_epoch,site_id,created_by,revision,state,confirmation_hash,plan_json,plan_hash,created_at,updated_at) VALUES(?,?,?,?,?,'proposed',?,?,?,?,?)`, plan.PlanId, op.DataEpoch, op.Actor.SiteID, op.Actor.SubjectID, plan.Revision, plan.ConfirmationHash, string(rawPlan), platform.HashBytes(rawPlan), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)); err != nil {
-		return ProposeManualCleanupResult{}, mapMediaDBError(err, "保存人工清理计划失败")
-	}
+	try.Detail(platform.Exec(work, tx, `INSERT INTO manual_cleanup_plans(plan_id,data_epoch,site_id,created_by,revision,state,confirmation_hash,plan_json,plan_hash,created_at,updated_at) VALUES(?,?,?,?,?,'proposed',?,?,?,?,?)`, plan.PlanId, op.DataEpoch, op.Actor.SiteID, op.Actor.SubjectID, plan.Revision, plan.ConfirmationHash, string(rawPlan), platform.HashBytes(rawPlan), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)), mapMediaDBError, "保存人工清理计划失败")
 	for _, scan := range scans {
 		raw := try.Value(platform.CanonicalJSON(scan.Snapshot))
-		if _, err := tx.ExecContext(work, `INSERT INTO manual_cleanup_assets(plan_id,asset_id,deletion_fence,reference_generation,snapshot_json,snapshot_hash) VALUES(?,?,?,?,?,?)`, plan.PlanId, scan.Asset.AssetId, scan.Fence, scan.Snapshot.ReferenceGeneration, string(raw), platform.HashBytes(raw)); err != nil {
-			return ProposeManualCleanupResult{}, mapMediaDBError(err, "保存计划完整扫描材料失败")
-		}
+		try.Detail(platform.Exec(work, tx, `INSERT INTO manual_cleanup_assets(plan_id,asset_id,deletion_fence,reference_generation,snapshot_json,snapshot_hash) VALUES(?,?,?,?,?,?)`, plan.PlanId, scan.Asset.AssetId, scan.Fence, scan.Snapshot.ReferenceGeneration, string(raw), platform.HashBytes(raw)), mapMediaDBError, "保存计划完整扫描材料失败")
 	}
 	result := ProposeManualCleanupResult{Plan: plan}
 	try.Check(writeCleanupReceipt(work, tx, op, requestHash, "propose", plan.PlanId, result))
@@ -724,9 +719,7 @@ func (s *localBlobStore) approveCleanupPlan(ctx context.Context, op OperationCon
 		try.Detail(err, mapMediaDBError, "标记人工待删除资源失败")
 		count, err := changed.RowsAffected()
 		try.RejectIf(err != nil || count != 1, platform.CodeConflict, false, "标记人工待删除资源发生竞争")
-		if _, err := tx.ExecContext(work, `INSERT INTO manual_cleanup_marks(asset_id,plan_id,deletion_fence,reference_generation) VALUES(?,?,?,?)`, scan.Asset.AssetId, plan.PlanId, fence+1, generation+1); err != nil {
-			return cleanupApprovalRecord{}, mapMediaDBError(err, "写入人工批准精确标记失败")
-		}
+		try.Detail(platform.Exec(work, tx, `INSERT INTO manual_cleanup_marks(asset_id,plan_id,deletion_fence,reference_generation) VALUES(?,?,?,?)`, scan.Asset.AssetId, plan.PlanId, fence+1, generation+1), mapMediaDBError, "写入人工批准精确标记失败")
 		approval.Marks = append(approval.Marks, cleanupApprovalMark{scan.Asset.AssetId, fence + 1, generation + 1})
 	}
 	try.Check(s.updateCleanupState(work, tx, op, current, "confirmed"))
@@ -736,9 +729,7 @@ func (s *localBlobStore) approveCleanupPlan(ctx context.Context, op OperationCon
 	try.RejectIf(len(raw) > 16<<20 || s.validateCleanupApproval(raw) != nil, platform.CodeIntegrityError, false, "人工批准对象超出持久预算或不符合唯一schema")
 	record := cleanupApprovalRecord{Approval: approval, Raw: string(raw), Hash: platform.HashBytes(raw), JobInput: cleanupJobRequest(approval, string(raw))}
 	jobRaw := try.Value(platform.CanonicalJSON(record.JobInput))
-	if _, err := tx.ExecContext(work, `INSERT INTO manual_cleanup_approvals(plan_id,operation_id,request_hash,approval_json,approval_hash,job_input_json,job_input_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`, plan.PlanId, op.OperationID, hash, string(raw), record.Hash, string(jobRaw), platform.HashBytes(jobRaw), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)); err != nil {
-		return cleanupApprovalRecord{}, mapMediaDBError(err, "保存人工批准与固定任务输入失败")
-	}
+	try.Detail(platform.Exec(work, tx, `INSERT INTO manual_cleanup_approvals(plan_id,operation_id,request_hash,approval_json,approval_hash,job_input_json,job_input_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`, plan.PlanId, op.OperationID, hash, string(raw), record.Hash, string(jobRaw), platform.HashBytes(jobRaw), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)), mapMediaDBError, "保存人工批准与固定任务输入失败")
 	try.Detail(tx.Commit(), mapMediaDBError, "提交人工批准失败")
 	return record, nil
 }
@@ -810,9 +801,7 @@ func (s *localBlobStore) completeCleanupApproval(ctx context.Context, op Operati
 	if current.Result != nil {
 		return *current.Result, nil
 	}
-	if _, err := tx.ExecContext(work, `UPDATE manual_cleanup_approvals SET job_receipt_json=?,job_receipt_hash=?,updated_at=? WHERE plan_id=? AND operation_id=? AND approval_hash=?`, string(raw), platform.HashBytes(raw), platform.Now(), input.PlanId, op.OperationID, record.Hash); err != nil {
-		return ConfirmManualCleanupResult{}, mapMediaDBError(err, "保存人工清理任务原回执失败")
-	}
+	try.Detail(platform.Exec(work, tx, `UPDATE manual_cleanup_approvals SET job_receipt_json=?,job_receipt_hash=?,updated_at=? WHERE plan_id=? AND operation_id=? AND approval_hash=?`, string(raw), platform.HashBytes(raw), platform.Now(), input.PlanId, op.OperationID, record.Hash), mapMediaDBError, "保存人工清理任务原回执失败")
 	pendingErr := s.checkCleanupApprovalPending(work, tx, op, current)
 	if pendingErr != nil {
 		// 迟到任务成功也不能恢复已取消计划；仅保留真实任务回执。
@@ -825,9 +814,7 @@ func (s *localBlobStore) completeCleanupApproval(ctx context.Context, op Operati
 	plan.Revision++
 	result := ConfirmManualCleanupResult{Plan: plan}
 	resultRaw := try.Value(platform.CanonicalJSON(result))
-	if _, err := tx.ExecContext(work, `UPDATE manual_cleanup_approvals SET result_json=?,result_hash=?,updated_at=? WHERE plan_id=? AND operation_id=? AND approval_hash=?`, string(resultRaw), platform.HashBytes(resultRaw), platform.Now(), input.PlanId, op.OperationID, record.Hash); err != nil {
-		return ConfirmManualCleanupResult{}, mapMediaDBError(err, "保存人工确认原成功结果失败")
-	}
+	try.Detail(platform.Exec(work, tx, `UPDATE manual_cleanup_approvals SET result_json=?,result_hash=?,updated_at=? WHERE plan_id=? AND operation_id=? AND approval_hash=?`, string(resultRaw), platform.HashBytes(resultRaw), platform.Now(), input.PlanId, op.OperationID, record.Hash), mapMediaDBError, "保存人工确认原成功结果失败")
 	try.Detail(tx.Commit(), mapMediaDBError, "提交人工确认原成功结果失败")
 	return result, nil
 }

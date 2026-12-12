@@ -52,7 +52,7 @@ func PutMapping(ctx context.Context, op OperationContext, input PutMappingInput)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return memoryruntime.DBError(err)
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO task_mappings(site_id,mapping_id,task_id,entry_id,order_value,enabled,language,revision,deleted) VALUES(?,?,?,?,?,?,?,?,0) ON CONFLICT(site_id,mapping_id) DO UPDATE SET task_id=excluded.task_id,entry_id=excluded.entry_id,order_value=excluded.order_value,enabled=excluded.enabled,language=excluded.language,revision=excluded.revision,deleted=0`, op.Actor.SiteID, m.MappingId, m.TaskId, m.EntryId, m.Order, m.Enabled, m.Language, m.Revision)
+		err = platform.Exec(ctx, tx, `INSERT INTO task_mappings(site_id,mapping_id,task_id,entry_id,order_value,enabled,language,revision,deleted) VALUES(?,?,?,?,?,?,?,?,0) ON CONFLICT(site_id,mapping_id) DO UPDATE SET task_id=excluded.task_id,entry_id=excluded.entry_id,order_value=excluded.order_value,enabled=excluded.enabled,language=excluded.language,revision=excluded.revision,deleted=0`, op.Actor.SiteID, m.MappingId, m.TaskId, m.EntryId, m.Order, m.Enabled, m.Language, m.Revision)
 		try.Map(err, memoryruntime.DBError)
 		result.Mapping = m
 		result.MappingRevision, err = advance(ctx, tx)
@@ -74,7 +74,7 @@ func RemoveMapping(ctx context.Context, op OperationContext, input RemoveMapping
 		try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "任务映射不存在")
 		try.Map(err, memoryruntime.DBError)
 		try.RejectIf(revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "映射版本已变化")
-		_, err = tx.ExecContext(ctx, `UPDATE task_mappings SET deleted=1,enabled=0,revision=revision+1 WHERE site_id=? AND mapping_id=? AND revision=? AND deleted=0`, op.Actor.SiteID, input.MappingId, revision)
+		err = platform.Exec(ctx, tx, `UPDATE task_mappings SET deleted=1,enabled=0,revision=revision+1 WHERE site_id=? AND mapping_id=? AND revision=? AND deleted=0`, op.Actor.SiteID, input.MappingId, revision)
 		try.Map(err, memoryruntime.DBError)
 		result.Removed = true
 		result.MappingRevision, err = advance(ctx, tx)
@@ -84,7 +84,7 @@ func RemoveMapping(ctx context.Context, op OperationContext, input RemoveMapping
 	return result, err
 }
 func advance(ctx context.Context, tx *sql.Tx) (int, error) {
-	_, err := tx.ExecContext(ctx, `UPDATE runtime_state SET memory_generation=memory_generation+1,mapping_revision=mapping_revision+1,updated_at=? WHERE id=1`, platform.Now())
+	err := platform.Exec(ctx, tx, `UPDATE runtime_state SET memory_generation=memory_generation+1,mapping_revision=mapping_revision+1,updated_at=? WHERE id=1`, platform.Now())
 	if err != nil {
 		return 0, memoryruntime.DBError(err)
 	}
@@ -147,7 +147,7 @@ func ReorderMappings(ctx context.Context, op OperationContext, input ReorderMapp
 			delete(byID, id)
 			m.Order = i * 10
 			m.Revision++
-			_, err = tx.ExecContext(ctx, `UPDATE task_mappings SET order_value=?,revision=? WHERE site_id=? AND mapping_id=? AND deleted=0`, m.Order, m.Revision, op.Actor.SiteID, id)
+			err = platform.Exec(ctx, tx, `UPDATE task_mappings SET order_value=?,revision=? WHERE site_id=? AND mapping_id=? AND deleted=0`, m.Order, m.Revision, op.Actor.SiteID, id)
 			try.Map(err, memoryruntime.DBError)
 			result.Mappings = append(result.Mappings, m)
 		}

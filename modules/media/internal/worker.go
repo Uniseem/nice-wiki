@@ -305,16 +305,10 @@ func AttachImageVariants(ctx context.Context, op OperationContext, input AttachI
 	asset.Revision++
 	raw, err := platform.CanonicalJSON(asset)
 	try.RejectIf(err != nil || s.validateAsset(json.RawMessage(raw)) != nil, platform.CodeIntegrityError, false, "资源元数据无法编码")
-	if _, err := tx.ExecContext(work, `UPDATE assets SET asset_json=?,updated_at=? WHERE asset_id=? AND site_id=?`, string(raw), time.Now().UTC().Format(time.RFC3339Nano), asset.Ref.AssetId, op.Actor.SiteID); err != nil {
-		return AttachImageVariantsResult{}, mapMediaDBError(err, "写入变体失败")
-	}
-	if _, err := tx.ExecContext(work, `DELETE FROM asset_variants WHERE parent_asset_id=?`, asset.Ref.AssetId); err != nil {
-		return AttachImageVariantsResult{}, mapMediaDBError(err, "写入变体失败")
-	}
+	try.Detail(platform.Exec(work, tx, `UPDATE assets SET asset_json=?,updated_at=? WHERE asset_id=? AND site_id=?`, string(raw), time.Now().UTC().Format(time.RFC3339Nano), asset.Ref.AssetId, op.Actor.SiteID), mapMediaDBError, "写入变体失败")
+	try.Detail(platform.Exec(work, tx, `DELETE FROM asset_variants WHERE parent_asset_id=?`, asset.Ref.AssetId), mapMediaDBError, "写入变体失败")
 	for _, variant := range variants {
-		if _, err := tx.ExecContext(work, `INSERT OR IGNORE INTO asset_variants(parent_asset_id,variant_asset_id) VALUES(?,?)`, asset.Ref.AssetId, variant.Asset.AssetId); err != nil {
-			return AttachImageVariantsResult{}, mapMediaDBError(err, "写入变体失败")
-		}
+		try.Detail(platform.Exec(work, tx, `INSERT OR IGNORE INTO asset_variants(parent_asset_id,variant_asset_id) VALUES(?,?)`, asset.Ref.AssetId, variant.Asset.AssetId), mapMediaDBError, "写入变体失败")
 	}
 	try.Detail(tx.Commit(), mapMediaDBError, "提交变体失败")
 	return AttachImageVariantsResult{Asset: asset}, nil

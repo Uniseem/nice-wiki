@@ -326,7 +326,7 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 	fixed := gatewayruntime.FixedRoute{Version: "admin-probe-v1", Candidates: []gatewayruntime.FixedCandidate{{Model: model, Provider: provider, CredentialVersion: provider.CredentialVersion, Price: price}}, RequiredCapabilities: []string{string(request.Capability)}, AssetVersions: map[string]int{}, Fallback: false}
 	routeRaw, _ := platform.CanonicalJSON(fixed)
 	record := gatewayruntime.InvocationRecord{Invocation: gen.Invocation{InvocationId: id, RootOperationId: op.RootOperationID, CostClass: gen.CostClass(op.CostClass), State: "accepted", Deadline: deadline, PriceSnapshotId: price.PriceSnapshotId, Attempts: []gen.Attempt{}}, Request: request, Operation: op, Route: routeRaw, Probe: &policy, CreatedNS: now.UnixNano()}
-	if _, err = tx.Tx.ExecContext(tx.Context, `INSERT INTO connection_probes(invocation_id,provider_id,model_id,data_epoch,created_ns) VALUES(?,?,?,?,?)`, id, input.ProviderId, input.ModelId, op.DataEpoch, record.CreatedNS); err != nil {
+	if err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO connection_probes(invocation_id,provider_id,model_id,data_epoch,created_ns) VALUES(?,?,?,?,?)`, id, input.ProviderId, input.ModelId, op.DataEpoch, record.CreatedNS); err != nil {
 		return result, gatewayruntime.ExecutionStorageError(err)
 	}
 	accepted, err := AcceptPreparedInvocation(ctx, op, tx, record, fixed, requestRaw, policyRaw, "model-gateway.CreateConnectionProbe", input.IdempotencyKey, canonical, options)
@@ -357,12 +357,8 @@ func ReleaseUnacceptedAttempt(ctx context.Context, op OperationContext, invocati
 	if reservation.PricingKnown {
 		zero = 0
 	}
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE reservations SET state='released',held_micro_usd=?,version=version+1 WHERE reservation_id=?`, zero, reservation.ReservationId); err != nil {
-		return gatewayruntime.ExecutionStorageError(err)
-	}
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE fee_commitments SET state='released',amount_micro_usd=0,pricing_known=1 WHERE reservation_id=?`, reservation.ReservationId); err != nil {
-		return gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE reservations SET state='released',held_micro_usd=?,version=version+1 WHERE reservation_id=?`, zero, reservation.ReservationId), gatewayruntime.ExecutionStorageError)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE fee_commitments SET state='released',amount_micro_usd=0,pricing_known=1 WHERE reservation_id=?`, reservation.ReservationId), gatewayruntime.ExecutionStorageError)
 	attempt.Attempt.State = gen.AttemptState("failed")
 	try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
 	for i := range record.Invocation.Attempts {

@@ -332,7 +332,7 @@ func (s *Store) Resolve(ctx context.Context, scope Scope, category string, throu
 
 // Yield 归还本轮尚未处理的邮件，给其他分类和新邮件留出调度机会。
 func (s *Store) Yield(ctx context.Context, scope Scope, through int64, duration time.Duration) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE incidents SET due_at=? WHERE site_id IN(?, 'system') AND data_epoch=? AND resolution=''
+	err := platform.Exec(ctx, s.db, `UPDATE incidents SET due_at=? WHERE site_id IN(?, 'system') AND data_epoch=? AND resolution=''
 		AND sequence<=? AND due_at<=?`,
 		time.Now().Add(duration).Unix(), scope.SiteID, scope.DataEpoch, through, time.Now().Unix())
 	return err

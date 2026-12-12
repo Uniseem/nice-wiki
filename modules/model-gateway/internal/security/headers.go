@@ -78,7 +78,7 @@ func PrepareHeaderSecrets(ctx context.Context, op OperationContext, providerID s
 }
 func SaveHeaderSecrets(ctx context.Context, op OperationContext, tx *sql.Tx, providerID string, version int, headers []SealedHeader) error {
 	for _, header := range headers {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO header_secrets(ref_id,provider_id,provider_version,header_name,data_epoch,nonce,ciphertext) VALUES(?,?,?,?,?,?,?)`, header.RefID, providerID, version, header.Name, op.DataEpoch, header.Nonce, header.Ciphertext); err != nil {
+		if err := platform.Exec(ctx, tx, `INSERT INTO header_secrets(ref_id,provider_id,provider_version,header_name,data_epoch,nonce,ciphertext) VALUES(?,?,?,?,?,?,?)`, header.RefID, providerID, version, header.Name, op.DataEpoch, header.Nonce, header.Ciphertext); err != nil {
 			return credentialStorageError(err)
 		}
 	}

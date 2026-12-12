@@ -204,14 +204,12 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Detail(err, mapMediaDBError, "开始恢复证明只读快照失败")
 	defer tx.Rollback()
-	approval, found, err := s.loadCleanupApproval(ctx, tx, input.InputRef.ObjectID)
-	try.Check(err)
+	approval, found := try.Pair(s.loadCleanupApproval(ctx, tx, input.InputRef.ObjectID))
 	try.RejectIf(!found, platform.CodeIntegrityError, false, "恢复请求的原清理批准不存在")
 	binding := OperationContext{DataEpoch: op.DataEpoch, OperationID: approval.Approval.OperationId, RootOperationID: input.RootOperationID, Actor: platform.AuthContext{SiteID: op.Actor.SiteID}}
 	job := platform.JobExecutionInput{JobID: input.JobID, JobType: input.Type, InputRef: input.InputRef, DataEpoch: input.DataEpoch}
 	try.Check(checkCleanupJobBinding(binding, approval, job))
-	record, decided, err := s.readCleanupExecution(ctx, tx, approval)
-	try.Check(err)
+	record, decided := try.Pair(s.readCleanupExecution(ctx, tx, approval))
 	if decided && record.Result != nil {
 		result.Status = "completed"
 		return result, nil

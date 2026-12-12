@@ -76,9 +76,7 @@ func CreateMCPToken(ctx context.Context, op OperationContext, input CreateMCPTok
 	tx, err := store.db.BeginTx(ctx, nil)
 	try.Replace(err, mcpStoreError)
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM mcp_tokens WHERE site_id=? AND (expires_at<=? OR data_epoch<>? OR auth_epoch<>(SELECT auth_epoch FROM auth_state WHERE singleton=1))`, op.Actor.SiteID, mcpTime(item.CreatedAt), op.DataEpoch); err != nil {
-		return CreateMCPTokenResult{}, mcpStoreError()
-	}
+	try.Replace(platform.Exec(ctx, tx, `DELETE FROM mcp_tokens WHERE site_id=? AND (expires_at<=? OR data_epoch<>? OR auth_epoch<>(SELECT auth_epoch FROM auth_state WHERE singleton=1))`, op.Actor.SiteID, mcpTime(item.CreatedAt), op.DataEpoch), mcpStoreError)
 	var count int
 	try.Replace(tx.QueryRowContext(ctx, `SELECT count(*) FROM mcp_tokens WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch).Scan(&count), mcpStoreError)
 	try.RejectIf(count >= 64, platform.CodeBudgetExceeded, false, "站点最多保留 64 个 MCP 令牌")
@@ -99,8 +97,7 @@ func CreateMCPToken(ctx context.Context, op OperationContext, input CreateMCPTok
 func RevokeMCPToken(ctx context.Context, op OperationContext, input RevokeMCPTokenInput) (_ RevokeMCPTokenResult, caught error) {
 	defer try.Return(&caught)
 	store := try.Value(mcpTokenStore(ctx, op))
-	_, err := store.db.ExecContext(ctx, `DELETE FROM mcp_tokens WHERE token_id=? AND site_id=? AND data_epoch=?`, input.TokenId, op.Actor.SiteID, op.DataEpoch)
-	try.Replace(err, mcpStoreError)
+	try.Replace(platform.Exec(ctx, store.db, `DELETE FROM mcp_tokens WHERE token_id=? AND site_id=? AND data_epoch=?`, input.TokenId, op.Actor.SiteID, op.DataEpoch), mcpStoreError)
 	return RevokeMCPTokenResult{Revoked: true}, nil
 }
 

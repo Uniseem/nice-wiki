@@ -24,11 +24,10 @@ type FailedExtractionResolution struct {
 func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, intentKey string, origin source.AssetSource, plan ExtractionPlan) (result FailedExtractionResolution, caught error) {
 	defer try.Return(&caught)
 	result = FailedExtractionResolution{}
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	var state, owner string
 	var sourceRaw, planRaw []byte
-	err = runtime.DB.QueryRowContext(ctx, `SELECT e.extraction_id,e.state,e.owner_build_id,e.source_json,e.plan_json FROM extraction_cache_intents c JOIN extractions e ON e.extraction_id=c.extraction_id WHERE c.site_id=? AND c.data_epoch=? AND c.cache_key=?`, op.Actor.SiteID, op.DataEpoch, intentKey).Scan(&result.PreviousID, &state, &owner, &sourceRaw, &planRaw)
+	err := runtime.DB.QueryRowContext(ctx, `SELECT e.extraction_id,e.state,e.owner_build_id,e.source_json,e.plan_json FROM extraction_cache_intents c JOIN extractions e ON e.extraction_id=c.extraction_id WHERE c.site_id=? AND c.data_epoch=? AND c.cache_key=?`, op.Actor.SiteID, op.DataEpoch, intentKey).Scan(&result.PreviousID, &state, &owner, &sourceRaw, &planRaw)
 	if err == sql.ErrNoRows {
 		// 旧计划hash意图迁移为稳定资源语义时保留最早真实owner，不能以记忆/模型变化绕过旧unknown。
 		err = runtime.DB.QueryRowContext(ctx, `SELECT extraction_id,state,owner_build_id,source_json,plan_json FROM extractions WHERE site_id=? AND data_epoch=? AND json_extract(source_json,'$.asset.sha256')=? AND json_extract(source_json,'$.asset.mediaType')=? AND json_extract(source_json,'$.asset.byteSize')=? AND json_extract(plan_json,'$.taskId')=? AND json_extract(plan_json,'$.extractorVersion')=? ORDER BY created_at,extraction_id LIMIT 1`, op.Actor.SiteID, op.DataEpoch, origin.Asset.SHA256, origin.Asset.MediaType, origin.Asset.ByteSize, plan.TaskID, plan.ExtractorVersion).Scan(&result.PreviousID, &state, &owner, &sourceRaw, &planRaw)
@@ -136,8 +135,7 @@ func SaveRecoveredExtraction(ctx context.Context, tx *sql.Tx, op OperationContex
 	var hash string
 	try.IO(tx.QueryRowContext(ctx, `SELECT result_json,result_hash FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=?`, op.Actor.SiteID, op.DataEpoch, resolution.PreviousID, resolution.ModelStepKey).Scan(&original, &hash), platform.CodeInternal, false, "原paid免费恢复来源不可读")
 	try.RejectIf(hash != resolution.ModelResultHash || platform.HashBytes(original) != hash, platform.CodeStaleResult, false, "免费恢复期间原paid输出变化")
-	_, err := tx.ExecContext(ctx, `INSERT INTO extraction_recovered_results(extraction_id,artifact_json,artifact_hash,model_step_key,model_result_hash,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(extraction_id) DO NOTHING`, resolution.PreviousID, raw, platform.HashBytes(raw), resolution.ModelStepKey, hash, platform.Now())
-	try.IO(err, platform.CodeInternal, false, "原paid免费恢复结果保存失败")
+	try.IO(platform.Exec(ctx, tx, `INSERT INTO extraction_recovered_results(extraction_id,artifact_json,artifact_hash,model_step_key,model_result_hash,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(extraction_id) DO NOTHING`, resolution.PreviousID, raw, platform.HashBytes(raw), resolution.ModelStepKey, hash, platform.Now()), platform.CodeInternal, false, "原paid免费恢复结果保存失败")
 	var saved []byte
 	var savedHash string
 	try.IO(tx.QueryRowContext(ctx, `SELECT artifact_json,artifact_hash FROM extraction_recovered_results WHERE extraction_id=?`, resolution.PreviousID).Scan(&saved, &savedHash), platform.CodeInternal, false, "原paid免费恢复回执不可读")

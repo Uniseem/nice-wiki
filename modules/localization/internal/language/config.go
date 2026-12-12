@@ -65,7 +65,7 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 		try.RejectIf(input.ExpectedVersion != 0, platform.CodeVersionMismatch, false, "语言配置尚未创建")
 		input.Language.Enabled = true
 		input.Language.AutomaticTranslation = !input.Language.IsDefault
-		_, err = tx.ExecContext(ctx, `INSERT INTO languages (
+		err = platform.Exec(ctx, tx, `INSERT INTO languages (
 			language_tag, version, enabled, default_language, translation_profile, automatic_translation,
 			direction, reflection_enabled, batch_output_tokens, translation_memory_minimum_characters,
 			data_epoch, created_at, updated_at)
@@ -135,11 +135,9 @@ func SetLanguageEnabled(ctx context.Context, op OperationContext, input SetLangu
 	try.RejectIf(!input.Enabled && existing.IsDefault, platform.CodeConflict, false, "默认语言不能停用")
 	if !input.Enabled {
 		// 只结束本域未完成任务。不删除 translation_units，也不调用模型或 jobs。
-		if _, err := tx.ExecContext(ctx, `UPDATE translation_jobs SET state = 'cancelled', updated_at = ?
+		try.Map(platform.Exec(ctx, tx, `UPDATE translation_jobs SET state = 'cancelled', updated_at = ?
 			WHERE target_language = ? AND data_epoch = ? AND state IN ('queued', 'running', 'review')`,
-			string(platform.Now()), input.Tag, string(op.DataEpoch)); err != nil {
-			return SetLanguageEnabledResult{}, mapWriteErr(err)
-		}
+			string(platform.Now()), input.Tag, string(op.DataEpoch)), mapWriteErr)
 	}
 	now := string(platform.Now())
 	result, err := tx.ExecContext(ctx, `UPDATE languages SET enabled = ?, version = ?, updated_at = ?
@@ -396,9 +394,7 @@ func PutLanguageSuggestionPolicy(ctx context.Context, op OperationContext, input
 		current := try.Value(readSuggestionPolicy(ctx, tx, op))
 		try.RejectIf(current.Version != input.ExpectedVersion, platform.CodeVersionMismatch, false, "语言建议开关版本已变化")
 		result = LanguageSuggestionPolicy{Enabled: input.Enabled, Version: current.Version + 1, ApprovalID: platform.NewIdentifier(), SiteID: op.Actor.SiteID, DataEpoch: op.DataEpoch, ApprovedAt: platform.Now()}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO suggestion_approvals(approval_id,site_id,data_epoch,version,enabled,approved_at,approved_by,permission_revision,root_operation_id) VALUES(?,?,?,?,?,?,?,?,?)`, result.ApprovalID, result.SiteID, result.DataEpoch, result.Version, boolInt(result.Enabled), result.ApprovedAt, op.Actor.SubjectID, op.Actor.PermissionRevision, op.RootOperationID); err != nil {
-			return StorageError(err)
-		}
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO suggestion_approvals(approval_id,site_id,data_epoch,version,enabled,approved_at,approved_by,permission_revision,root_operation_id) VALUES(?,?,?,?,?,?,?,?,?)`, result.ApprovalID, result.SiteID, result.DataEpoch, result.Version, boolInt(result.Enabled), result.ApprovedAt, op.Actor.SubjectID, op.Actor.PermissionRevision, op.RootOperationID), StorageError)
 		saved, err := tx.ExecContext(ctx, `INSERT INTO suggestion_policy(site_id,data_epoch,version,approval_id) VALUES(?,?,?,?) ON CONFLICT(site_id,data_epoch) DO UPDATE SET version=excluded.version,approval_id=excluded.approval_id WHERE suggestion_policy.version=?`, result.SiteID, result.DataEpoch, result.Version, result.ApprovalID, input.ExpectedVersion)
 		try.Map(err, StorageError)
 		count, err := saved.RowsAffected()

@@ -255,9 +255,7 @@ func ensureIdentity(ctx context.Context, db *sql.DB, siteID, epoch platform.Iden
 	tx, err := db.BeginTx(ctx, nil)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "问答存储不可写")
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO qa_identity(singleton,site_id,data_epoch) VALUES(1,?,?) ON CONFLICT(singleton) DO UPDATE SET data_epoch=excluded.data_epoch WHERE site_id=excluded.site_id`, siteID, epoch)
-	try.RejectIf(err != nil, platform.CodeInternal, false, "写入问答存储身份失败")
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO qa_policy(singleton,version,policy_json) VALUES(1,0,?)`, policy)
-	try.RejectIf(err != nil, platform.CodeInternal, false, "写入问答默认策略失败")
+	try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO qa_identity(singleton,site_id,data_epoch) VALUES(1,?,?) ON CONFLICT(singleton) DO UPDATE SET data_epoch=excluded.data_epoch WHERE site_id=excluded.site_id`, siteID, epoch) != nil, platform.CodeInternal, false, "写入问答存储身份失败")
+	try.RejectIf(platform.Exec(ctx, tx, `INSERT OR IGNORE INTO qa_policy(singleton,version,policy_json) VALUES(1,0,?)`, policy) != nil, platform.CodeInternal, false, "写入问答默认策略失败")
 	return tx.Commit()
 }

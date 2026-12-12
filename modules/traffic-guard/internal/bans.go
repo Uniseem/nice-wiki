@@ -100,7 +100,7 @@ func RevokeBan(ctx context.Context, op OperationContext, in RevokeBanInput) (_ R
 	try.Replace(err, loginDBError)
 	try.RejectIf(revision != in.ExpectedRevision || state != "active" || revision == 9223372036854775807, platform.CodeVersionMismatch, false, "禁令状态或修订已变化")
 	result = RevokeBanResult{Revision: revision + 1, State: "revoked"}
-	_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_bans SET state='revoked',revision=? WHERE ban_id=? AND site_id=? AND data_epoch=? AND revision=?`, result.Revision, in.BanID, t.site, op.DataEpoch, revision)
+	err = platform.Exec(t.ctx, t.tx, `UPDATE guard_bans SET state='revoked',revision=? WHERE ban_id=? AND site_id=? AND data_epoch=? AND revision=?`, result.Revision, in.BanID, t.site, op.DataEpoch, revision)
 	try.Replace(err, loginDBError)
 	try.Check(saveGuardReceipt(t, "ban.revoke", in, result))
 	try.Check(enqueueGuardEvent(t, "traffic-guard.ban-changed.v1", in.BanID, result.Revision, map[string]any{"banId": in.BanID, "banRevision": result.Revision, "state": result.State}))
@@ -163,8 +163,7 @@ func bindAdmissionIP(ctx context.Context, op OperationContext, subject, raw stri
 	ip := peer.Unmap().String()
 	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
-	_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_subjects SET ip=? WHERE site_id=? AND data_epoch=? AND subject_key=?`, ip, t.site, op.DataEpoch, subject)
-	try.Replace(err, loginDBError)
+	try.Replace(platform.Exec(t.ctx, t.tx, `UPDATE guard_subjects SET ip=? WHERE site_id=? AND data_epoch=? AND subject_key=?`, ip, t.site, op.DataEpoch, subject), loginDBError)
 	var banned int
 	try.Replace(t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND ip=? AND state='active' AND expires_at_ns>?`, t.site, op.DataEpoch, ip, t.now.UnixNano()).Scan(&banned), loginDBError)
 	try.Check(t.commit())
@@ -194,7 +193,7 @@ func storeAdmissionIP(ctx context.Context, op OperationContext, admissionID, ip 
 }
 
 func revokeIPPermits(t *guardTransaction, ip string) error {
-	_, err := t.tx.ExecContext(t.ctx, `UPDATE guard_permits SET state='revoked',revision=revision+1 WHERE site_id=? AND data_epoch=? AND state='active' AND owner_caller='qa' AND ip=?`, t.site, t.op.DataEpoch, ip)
+	err := platform.Exec(t.ctx, t.tx, `UPDATE guard_permits SET state='revoked',revision=revision+1 WHERE site_id=? AND data_epoch=? AND state='active' AND owner_caller='qa' AND ip=?`, t.site, t.op.DataEpoch, ip)
 	if err != nil {
 		return loginDBError()
 	}
@@ -204,14 +203,10 @@ func revokeIPPermits(t *guardTransaction, ip string) error {
 func createIPBan(t *guardTransaction, ip string, ttl int64, reason string) (result CreateBanResult, caught error) {
 	defer try.Return(&caught)
 	result = CreateBanResult{BanID: platform.NewIdentifier(), Revision: 1}
-	network, err := serviceauth.PrivateOperationDigest(t.runtime.BudgetKey, "guard.ip-ban.v1", []byte(t.site+":"+ip))
-	try.Check(err)
-	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_bans(ban_id,site_id,data_epoch,network_key,scope,reason_code,starts_at_ns,expires_at_ns,state,revision,ip) VALUES(?,?,?,?,'ai',?,?,?,'active',1,?)`, result.BanID, t.site, t.op.DataEpoch, network, reason, t.now.UnixNano(), t.now.Add(time.Duration(ttl)*time.Second).UnixNano(), ip)
-	try.Replace(err, loginDBError)
-	err = revokeIPPermits(t, ip)
-	try.Check(err)
-	err = enqueueGuardEvent(t, "traffic-guard.ban-changed.v1", result.BanID, 1, map[string]any{"banId": result.BanID, "banRevision": int64(1), "state": "active"})
-	try.Check(err)
+	network := try.Value(serviceauth.PrivateOperationDigest(t.runtime.BudgetKey, "guard.ip-ban.v1", []byte(t.site+":"+ip)))
+	try.Replace(platform.Exec(t.ctx, t.tx, `INSERT INTO guard_bans(ban_id,site_id,data_epoch,network_key,scope,reason_code,starts_at_ns,expires_at_ns,state,revision,ip) VALUES(?,?,?,?,'ai',?,?,?,'active',1,?)`, result.BanID, t.site, t.op.DataEpoch, network, reason, t.now.UnixNano(), t.now.Add(time.Duration(ttl)*time.Second).UnixNano(), ip), loginDBError)
+	try.Check(revokeIPPermits(t, ip))
+	try.Check(enqueueGuardEvent(t, "traffic-guard.ban-changed.v1", result.BanID, 1, map[string]any{"banId": result.BanID, "banRevision": int64(1), "state": "active"}))
 	return result, nil
 }
 
@@ -254,18 +249,17 @@ func DeriveSubject(ctx context.Context, op OperationContext, in DeriveSubjectInp
 		try.Replace(err, loginDBError)
 		try.RejectIf(stored != session, platform.CodeIntegrityError, false, "匿名会话scope与持久身份不一致")
 	}
-	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_subjects(site_id,data_epoch,subject_key,session_key,network_key,updated_at_ns)
+	err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_subjects(site_id,data_epoch,subject_key,session_key,network_key,updated_at_ns)
   VALUES(?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,subject_key) DO UPDATE SET network_key=excluded.network_key,updated_at_ns=excluded.updated_at_ns`, t.site, op.DataEpoch, subject, session, op.NetworkBudgetScopes[0], t.now.UnixNano())
 	try.Replace(err, loginDBError)
-	_, err = t.tx.ExecContext(t.ctx, `DELETE FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, subject)
-	try.Replace(err, loginDBError)
+	try.Replace(platform.Exec(t.ctx, t.tx, `DELETE FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, subject), loginDBError)
 	seen := map[string]bool{}
 	for _, network := range op.NetworkBudgetScopes {
 		if seen[network] {
 			continue
 		}
 		seen[network] = true
-		_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_network_aliases(site_id,data_epoch,subject_key,network_key,last_seen_at_ns) VALUES(?,?,?,?,?)`, t.site, op.DataEpoch, subject, network, t.now.UnixNano())
+		err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_network_aliases(site_id,data_epoch,subject_key,network_key,last_seen_at_ns) VALUES(?,?,?,?,?)`, t.site, op.DataEpoch, subject, network, t.now.UnixNano())
 		try.Replace(err, loginDBError)
 	}
 	err = t.commit()

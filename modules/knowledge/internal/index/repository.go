@@ -34,7 +34,7 @@ func OpenRepository(ctx context.Context, dataRoot, site, epoch string) (_ *sql.D
 	if err = db.PingContext(ctx); err != nil {
 		return closeFailure(storageError(err))
 	}
-	if _, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY)`); err != nil {
+	if err = platform.Exec(ctx, db, `CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY)`); err != nil {
 		return closeFailure(storageError(err))
 	}
 	entries, err := migrations.Files.ReadDir(".")
@@ -61,8 +61,8 @@ func OpenRepository(ctx context.Context, dataRoot, site, epoch string) (_ *sql.D
 		if err != nil {
 			return closeFailure(storageError(err))
 		}
-		if _, err = tx.ExecContext(ctx, string(raw)); err == nil {
-			_, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(name) VALUES(?)`, entry.Name())
+		if err = platform.Exec(ctx, tx, string(raw)); err == nil {
+			err = platform.Exec(ctx, tx, `INSERT INTO schema_migrations(name) VALUES(?)`, entry.Name())
 		}
 		if err != nil {
 			_ = tx.Rollback()
@@ -78,7 +78,7 @@ func OpenRepository(ctx context.Context, dataRoot, site, epoch string) (_ *sql.D
 	if err = inbox.EnsureSchema(ctx, db); err != nil {
 		return closeFailure(err)
 	}
-	if _, err = db.ExecContext(ctx, `INSERT INTO index_identity(singleton,site_id,data_epoch) VALUES(1,?,?) ON CONFLICT(singleton) DO NOTHING`, site, epoch); err != nil {
+	if err = platform.Exec(ctx, db, `INSERT INTO index_identity(singleton,site_id,data_epoch) VALUES(1,?,?) ON CONFLICT(singleton) DO NOTHING`, site, epoch); err != nil {
 		return closeFailure(storageError(err))
 	}
 	var storedSite, storedEpoch string
@@ -151,8 +151,7 @@ func SaveOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, 
 	defer try.Return(&caught)
 	raw := try.Value(platform.CanonicalJSON(input))
 	stored := try.Value(json.Marshal(result))
-	_, err := tx.ExecContext(ctx, `INSERT INTO operation_receipts(site_id,data_epoch,actor_id,function_id,idempotency_key,input_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key, platform.HashBytes(raw), stored, platform.Now())
-	try.Map(err, storageError)
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO operation_receipts(site_id,data_epoch,actor_id,function_id,idempotency_key,input_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key, platform.HashBytes(raw), stored, platform.Now()), storageError)
 	return nil
 }
 
@@ -329,13 +328,11 @@ func WriteStagingChunks(ctx context.Context, op OperationContext, input WriteSta
 		if err != sql.ErrNoRows {
 			return WriteStagingChunksResult{}, storageError(err)
 		}
-		_, err = tx.ExecContext(work, `INSERT INTO chunks(build_id,chunk_id,chunk_hash,chunk_json,ordinal) VALUES(?,?,?,?,?)`, input.BuildID, chunk.ChunkId, chunk.ChunkHash, raw, chunk.Ordinal)
+		err = platform.Exec(work, tx, `INSERT INTO chunks(build_id,chunk_id,chunk_hash,chunk_json,ordinal) VALUES(?,?,?,?,?)`, input.BuildID, chunk.ChunkId, chunk.ChunkHash, raw, chunk.Ordinal)
 		try.Map(err, storageError)
 		result.Written++
 	}
-	if _, err := tx.ExecContext(work, `UPDATE builds SET total_chunks=(SELECT COUNT(*) FROM chunks WHERE build_id=?) WHERE build_id=?`, input.BuildID, input.BuildID); err != nil {
-		return WriteStagingChunksResult{}, storageError(err)
-	}
+	try.Map(platform.Exec(work, tx, `UPDATE builds SET total_chunks=(SELECT COUNT(*) FROM chunks WHERE build_id=?) WHERE build_id=?`, input.BuildID, input.BuildID), storageError)
 	try.Map(tx.Commit(), storageError)
 	return result, nil
 }

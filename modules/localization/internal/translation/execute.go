@@ -47,7 +47,7 @@ func ExecuteTranslation(ctx context.Context, op OperationContext, translationID 
 		return
 	} else if errors.Is(err, errTranslationSuperseded) {
 		if err = language.WriteData(ctx, op, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `UPDATE translation_manifests SET state='stale',updated_at=?
+			err := platform.Exec(ctx, tx, `UPDATE translation_manifests SET state='stale',updated_at=?
 				WHERE translation_id=? AND data_epoch=? AND state IN('queued','running')`, platform.Now(), translationID, op.DataEpoch)
 			return language.StorageError(err)
 		}); err != nil {
@@ -97,7 +97,7 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 		var ref string
 		try.Map(tx.QueryRowContext(ctx, `SELECT publication_ref,target_language FROM translation_manifests WHERE translation_id=? AND data_epoch=?`, translationID, op.DataEpoch).Scan(&ref, &target), language.StorageError)
 		try.RejectIf(json.Unmarshal([]byte(ref), &document) != nil, platform.CodeIntegrityError, false, "译文来源引用损坏")
-		_, err := tx.ExecContext(ctx, `UPDATE translation_manifests SET state='running',updated_at=? WHERE translation_id=? AND state='queued'`, platform.Now(), translationID)
+		err := platform.Exec(ctx, tx, `UPDATE translation_manifests SET state='running',updated_at=? WHERE translation_id=? AND state='queued'`, platform.Now(), translationID)
 		return language.StorageError(err)
 	})
 	try.Check(err)
@@ -338,7 +338,7 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 			SourceTree:  split.SourceTree, Units: translated,
 		}
 		try.Value(WriteObject(ctx, tx, op, object, 0))
-		_, err := tx.ExecContext(ctx, `UPDATE translation_manifests SET state=?,updated_at=? WHERE translation_id=? AND state='running'`, finished, platform.Now(), translationID)
+		err := platform.Exec(ctx, tx, `UPDATE translation_manifests SET state=?,updated_at=? WHERE translation_id=? AND state='running'`, finished, platform.Now(), translationID)
 		return language.StorageError(err)
 	})
 }

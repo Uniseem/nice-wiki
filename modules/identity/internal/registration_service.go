@@ -232,11 +232,10 @@ func reserveBootstrap(ctx context.Context, op OperationContext, store *Store, di
 	}
 	claim = bootstrapClaim{OperationID: op.OperationID, CallerService: op.CallerService, ActorID: op.Actor.SubjectID, ActorSiteID: op.Actor.SiteID,
 		RequestDigest: digest, DigestKeyID: keyID, DataEpoch: op.DataEpoch, AccountID: platform.NewIdentifier(), SiteID: platform.NewIdentifier(), ClaimedAt: platform.Now(), State: "reserved"}
-	_, err := store.control.ExecContext(ctx, `INSERT INTO bootstrap_claim(singleton,schema_version,operation_id,caller_service,actor_id,actor_site_id,
+	try.Replace(platform.Exec(ctx, store.control, `INSERT INTO bootstrap_claim(singleton,schema_version,operation_id,caller_service,actor_id,actor_site_id,
         request_digest,digest_key_id,data_epoch,account_id,site_id,claimed_at,state) VALUES(1,1,?,?,?,?,?,?,?,?,?,?,?)`,
 		claim.OperationID, claim.CallerService, claim.ActorID, claim.ActorSiteID, claim.RequestDigest, claim.DigestKeyID, claim.DataEpoch,
-		claim.AccountID, claim.SiteID, claim.ClaimedAt, claim.State)
-	try.Replace(err, identityDBError)
+		claim.AccountID, claim.SiteID, claim.ClaimedAt, claim.State), identityDBError)
 	return claim, nil
 }
 
@@ -483,7 +482,7 @@ func PublishIdentityEvent(ctx context.Context, op OperationContext, input Publis
 	try.Map(outbox.EnqueueEvent(tx, envelope), mapIdentityOutboxError)
 	if ownedTx && existingDigest == "" {
 		try.Map(ctx.Err(), identityContextError)
-		if _, err := tx.ExecContext(ctx, `
+		if err := platform.Exec(ctx, tx, `
 			INSERT INTO operation_receipts
 			(operation_id, site_id, actor_id, input_digest, result_hash, state, created_at)
 			VALUES (?, ?, ?, ?, ?, 'committed', ?)`,

@@ -248,14 +248,13 @@ func AcceptPreparedInvocation(ctx context.Context, op OperationContext, tx *gate
 		bindingRaw, _ = platform.CanonicalJSON(record.Binding)
 	}
 	requestHash, _ := platform.CanonicalJSON(canonical)
-	_, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO invocations(invocation_id,request_hash,root_operation_id,cost_class,state,deadline,price_snapshot_json,data_epoch,updated_at,owner_service,site_id,created_at,invocation_json,invocation_hash,request_json,operation_json,route_json,profile_json,fee_binding_json,active_attempt_id,created_ns,execution_hash,create_command_key) VALUES(?,?,?,?,'accepted',?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?,?,?)`, id, platform.HashBytes(requestHash), op.RootOperationID, op.CostClass, deadline.UTC().Format(time.RFC3339Nano), priceRaw, op.DataEpoch, platform.Now(), op.CallerService, op.Actor.SiteID, now.Format(time.RFC3339Nano), raw, platform.HashBytes(raw), requestRaw, operationRaw, record.Route, profileRaw, bindingRaw, record.CreatedNS, gatewayruntime.ExecutionSnapshotHash(requestRaw, operationRaw, record.Route, profileRaw, record.Binding, record.CreatedNS, op.CallerService, op.Actor.SiteID, op.DataEpoch), key)
-	try.Map(err, gatewayruntime.ExecutionStorageError)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO invocations(invocation_id,request_hash,root_operation_id,cost_class,state,deadline,price_snapshot_json,data_epoch,updated_at,owner_service,site_id,created_at,invocation_json,invocation_hash,request_json,operation_json,route_json,profile_json,fee_binding_json,active_attempt_id,created_ns,execution_hash,create_command_key) VALUES(?,?,?,?,'accepted',?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?,?,?)`, id, platform.HashBytes(requestHash), op.RootOperationID, op.CostClass, deadline.UTC().Format(time.RFC3339Nano), priceRaw, op.DataEpoch, platform.Now(), op.CallerService, op.Actor.SiteID, now.Format(time.RFC3339Nano), raw, platform.HashBytes(raw), requestRaw, operationRaw, record.Route, profileRaw, bindingRaw, record.CreatedNS, gatewayruntime.ExecutionSnapshotHash(requestRaw, operationRaw, record.Route, profileRaw, record.Binding, record.CreatedNS, op.CallerService, op.Actor.SiteID, op.DataEpoch), key), gatewayruntime.ExecutionStorageError)
 	for _, candidate := range fixed.Candidates {
-		if _, err := tx.Tx.ExecContext(tx.Context, `INSERT OR IGNORE INTO route_credential_refs(invocation_id,provider_id,credential_version,data_epoch) VALUES(?,?,?,?)`, id, candidate.Provider.ProviderId, candidate.CredentialVersion, op.DataEpoch); err != nil {
+		if err := platform.Exec(tx.Context, tx.Tx, `INSERT OR IGNORE INTO route_credential_refs(invocation_id,provider_id,credential_version,data_epoch) VALUES(?,?,?,?)`, id, candidate.Provider.ProviderId, candidate.CredentialVersion, op.DataEpoch); err != nil {
 			return result, gatewayruntime.ExecutionStorageError(err)
 		}
 		for _, ref := range candidate.Provider.ExtraHeaderSecretRefs {
-			if _, err := tx.Tx.ExecContext(tx.Context, `INSERT OR IGNORE INTO route_header_refs(invocation_id,ref_id) VALUES(?,?)`, id, ref); err != nil {
+			if err := platform.Exec(tx.Context, tx.Tx, `INSERT OR IGNORE INTO route_header_refs(invocation_id,ref_id) VALUES(?,?)`, id, ref); err != nil {
 				return result, gatewayruntime.ExecutionStorageError(err)
 			}
 		}
@@ -283,7 +282,7 @@ func AcceptPreparedInvocation(ctx context.Context, op OperationContext, tx *gate
 	}()
 	taskCtx, cancelTask := context.WithDeadline(platform.WithOperationContext(context.WithoutCancel(ctx), op), deadline)
 	defer cancelTask()
-	_, err = options.Tasks.Start(taskCtx, id, func(work context.Context) error {
+	_, err := options.Tasks.Start(taskCtx, id, func(work context.Context) error {
 		select {
 		case <-ready:
 			_, err := ExecuteInvocation(work, op, ExecuteInvocationInput{InvocationID: id})

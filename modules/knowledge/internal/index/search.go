@@ -61,12 +61,10 @@ func StoreEmbeddings(ctx context.Context, op OperationContext, input StoreEmbedd
 		if err != sql.ErrNoRows {
 			return StoreEmbeddingsResult{}, storageError(err)
 		}
-		_, err = tx.ExecContext(work, `INSERT INTO vectors(build_id,chunk_id,chunk_hash,space_json,vector_json,vector_hash) VALUES(?,?,?,?,?,?)`, input.BuildID, id, hash, space, raw, platform.HashBytes(raw))
+		err = platform.Exec(work, tx, `INSERT INTO vectors(build_id,chunk_id,chunk_hash,space_json,vector_json,vector_hash) VALUES(?,?,?,?,?,?)`, input.BuildID, id, hash, space, raw, platform.HashBytes(raw))
 		try.Map(err, storageError)
 	}
-	if _, err := tx.ExecContext(work, `UPDATE builds SET completed_chunks=(SELECT COUNT(*) FROM vectors WHERE build_id=?) WHERE build_id=?`, input.BuildID, input.BuildID); err != nil {
-		return StoreEmbeddingsResult{}, storageError(err)
-	}
+	try.Map(platform.Exec(work, tx, `UPDATE builds SET completed_chunks=(SELECT COUNT(*) FROM vectors WHERE build_id=?) WHERE build_id=?`, input.BuildID, input.BuildID), storageError)
 	try.Map(tx.Commit(), storageError)
 	return StoreEmbeddingsResult{Stored: len(input.Vectors)}, nil
 }
@@ -223,8 +221,7 @@ func BuildLexicalIndex(ctx context.Context, op OperationContext, input BuildLexi
 		}
 		raw, err := json.Marshal(frequency)
 		try.RejectIf(err != nil, platform.CodeInternal, false, "词项无法编码")
-		_, err = tx.ExecContext(work, `INSERT INTO terms(build_id,chunk_id,language,tokenizer_version,terms_json,length) VALUES(?,?,?,?,?,?) ON CONFLICT(build_id,chunk_id) DO UPDATE SET language=excluded.language,tokenizer_version=excluded.tokenizer_version,terms_json=excluded.terms_json,length=excluded.length`, input.BuildID, chunk.ChunkId, input.Language, TokenizerVersion, raw, len(terms))
-		try.Map(err, storageError)
+		try.Map(platform.Exec(work, tx, `INSERT INTO terms(build_id,chunk_id,language,tokenizer_version,terms_json,length) VALUES(?,?,?,?,?,?) ON CONFLICT(build_id,chunk_id) DO UPDATE SET language=excluded.language,tokenizer_version=excluded.tokenizer_version,terms_json=excluded.terms_json,length=excluded.length`, input.BuildID, chunk.ChunkId, input.Language, TokenizerVersion, raw, len(terms)), storageError)
 	}
 	try.Map(tx.Commit(), storageError)
 	return BuildLexicalIndexResult{Indexed: len(chunks), TokenizerVersion: TokenizerVersion}, nil

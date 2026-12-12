@@ -241,11 +241,11 @@ func runMigrations(ctx context.Context, db *sql.DB, all []memorymigrations.Migra
 		}
 		tx, err := db.BeginTx(ctx, nil)
 		try.Detail(err, mapDatabaseError, "开始本域迁移失败")
-		if _, err := tx.ExecContext(ctx, migration.SQL); err != nil {
+		if err := platform.Exec(ctx, tx, migration.SQL); err != nil {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeIntegrityError, false, "执行本域迁移失败")
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`, migration.Version, migration.Name, platform.Now()); err != nil {
+		if err := platform.Exec(ctx, tx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`, migration.Version, migration.Name, platform.Now()); err != nil {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeInternal, false, "登记本域迁移失败")
 		}
@@ -264,7 +264,7 @@ func (s *Store) loadRuntimeState(ctx context.Context, dataEpoch, siteID platform
 	err = tx.QueryRowContext(ctx, `SELECT memory_generation, data_epoch FROM runtime_state WHERE id = 1`).Scan(&generation, &storedEpoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		generation = 1
-		if _, err := tx.ExecContext(ctx, `INSERT INTO runtime_state (id, schema_version, memory_generation, data_epoch, mapping_revision, updated_at) VALUES (1, 1, ?, ?, 0, ?)`, generation, dataEpoch, platform.Now()); err != nil {
+		if err := platform.Exec(ctx, tx, `INSERT INTO runtime_state (id, schema_version, memory_generation, data_epoch, mapping_revision, updated_at) VALUES (1, 1, ?, ?, 0, ?)`, generation, dataEpoch, platform.Now()); err != nil {
 			_ = tx.Rollback()
 			return 0, mapDatabaseError(err, "初始化运行代数失败")
 		}

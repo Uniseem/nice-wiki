@@ -92,12 +92,10 @@ func ClaimJob(ctx context.Context, op OperationContext, in ClaimJobInput) (_ Cla
 			job.claimed.Attempt++
 			job.claimed.Job.State = "leased"
 			job.claimed.ExpiresAt = work.now.Add(leaseDuration)
-			if _, err := work.tx.ExecContext(ctx, `INSERT INTO leases(job_id,worker_id,fencing_token,expires_at,last_heartbeat)
+			try.Map(platform.Exec(ctx, work.tx, `INSERT INTO leases(job_id,worker_id,fencing_token,expires_at,last_heartbeat)
 				VALUES(?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET worker_id=excluded.worker_id,
 				fencing_token=excluded.fencing_token,expires_at=excluded.expires_at,last_heartbeat=excluded.last_heartbeat`,
-				job.claimed.Job.JobId, in.WorkerID, job.claimed.FencingToken, job.claimed.ExpiresAt.Format(time.RFC3339Nano), work.now.Format(time.RFC3339Nano)); err != nil {
-				return ClaimJobResult{}, mapQueueDBError(err)
-			}
+				job.claimed.Job.JobId, in.WorkerID, job.claimed.FencingToken, job.claimed.ExpiresAt.Format(time.RFC3339Nano), work.now.Format(time.RFC3339Nano)), mapQueueDBError)
 			try.Check(work.enqueueState(job.claimed.Job.JobId, in.Owner, in.DataEpoch, "leased", job.revision+1))
 			result.Jobs = append(result.Jobs, job.claimed)
 			result.FencingTokens = append(result.FencingTokens, job.claimed.FencingToken)
@@ -335,7 +333,7 @@ func (work *leaseOperation) saveReceipt(ctx context.Context, op OperationContext
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "租约回执编码失败")
 	}
-	_, err = work.tx.ExecContext(ctx, `INSERT INTO lease_operations(owner,data_epoch,operation_kind,operation_id,request_hash,result_json)
+	err = platform.Exec(ctx, work.tx, `INSERT INTO lease_operations(owner,data_epoch,operation_kind,operation_id,request_hash,result_json)
 		VALUES(?,?,?,?,?,?)`, op.CallerService, op.DataEpoch, kind, op.OperationID, platform.HashBytes(request), encoded)
 	return mapQueueDBError(err)
 }

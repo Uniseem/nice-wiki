@@ -124,7 +124,7 @@ func EstimateRebuildPlan(ctx context.Context, op OperationContext, input Estimat
 	if string(before) != string(after) {
 		return result, platform.NewError(platform.CodeVersionMismatch, false, "估价期间索引配置变化")
 	}
-	_, err = tx.ExecContext(work, `INSERT INTO rebuild_plans(plan_id,site_id,data_epoch,actor_id,operation_id,input_hash,snapshot_json,snapshot_hash,result_json,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, result.PlanID, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, op.OperationID, platform.HashBytes(inputRaw), raw, result.QuoteHash, resultRaw, result.ExpiresAt)
+	err = platform.Exec(work, tx, `INSERT INTO rebuild_plans(plan_id,site_id,data_epoch,actor_id,operation_id,input_hash,snapshot_json,snapshot_hash,result_json,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, result.PlanID, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, op.OperationID, platform.HashBytes(inputRaw), raw, result.QuoteHash, resultRaw, result.ExpiresAt)
 	if err != nil {
 		return result, platform.NormalizeIOError(err, platform.CodeConflict, false, "原重建估价保存冲突")
 	}
@@ -182,8 +182,7 @@ func ApproveRebuildPlan(ctx context.Context, op OperationContext, input ApproveR
 		value := try.Value(QueueBuild(work, tx, op, config, document.Document, true))
 		ids = append(ids, value.BuildId)
 		policyRaw, _ := platform.CanonicalJSON(document.Policy)
-		_, err := tx.ExecContext(work, `INSERT INTO build_execution_plans(build_id,phase,plan_json,plan_hash) VALUES(?,'rebuild_approval',?,?)`, value.BuildId, policyRaw, platform.HashBytes(policyRaw))
-		try.IO(err, platform.CodeInternal, false, "原重建批准策略保存失败")
+		try.IO(platform.Exec(work, tx, `INSERT INTO build_execution_plans(build_id,phase,plan_json,plan_hash) VALUES(?,'rebuild_approval',?,?)`, value.BuildId, policyRaw, platform.HashBytes(policyRaw)), platform.CodeInternal, false, "原重建批准策略保存失败")
 	}
 	result := ApproveRebuildPlanResult{BuildJobs: len(ids)}
 	resultRaw, _ := platform.CanonicalJSON(result)
@@ -371,14 +370,10 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 		try.Check(err)
 		sourceBytes += len(body)
 		try.RejectIf(sourceBytes > 16<<20, platform.CodeBudgetExceeded, false, "全量估价原文超过16MiB同步读取预算")
-		assets, err := source.ListExtractableAssets(ctx, op, source.ListExtractableAssetsInput{Document: document, Source: string(body)})
-		try.Check(err)
-		policy, err := PrepareRebuildPolicy(ctx, op, runtime, result.Config, assets.Sources)
-		try.Check(err)
-		err = FreezeRebuildRoutePrices(ctx, op, runtime, &policy.Embedding, 0)
-		try.Check(err)
-		err = FreezeRebuildRoutePrices(ctx, op, runtime, &policy.Context, 500)
-		try.Check(err)
+		assets := try.Value(source.ListExtractableAssets(ctx, op, source.ListExtractableAssetsInput{Document: document, Source: string(body)}))
+		policy := try.Value(PrepareRebuildPolicy(ctx, op, runtime, result.Config, assets.Sources))
+		try.Check(FreezeRebuildRoutePrices(ctx, op, runtime, &policy.Embedding, 0))
+		try.Check(FreezeRebuildRoutePrices(ctx, op, runtime, &policy.Context, 500))
 		for i := range policy.Resources {
 			resource := &policy.Resources[i]
 			if resource.Plan.TaskID != "" {

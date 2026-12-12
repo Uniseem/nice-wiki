@@ -185,9 +185,7 @@ func DispatchInvocation(ctx context.Context, op OperationContext, input Dispatch
 	}
 	try.Check(gatewayruntime.SaveAttemptRecord(final, active))
 	raw, _ := platform.CanonicalJSON(outcome)
-	if _, err := final.Tx.ExecContext(final.Context, `INSERT INTO attempt_evidence(attempt_id,outcome_json,outcome_hash,recorded_ns) VALUES(?,?,?,?)`, active.Attempt.AttemptId, raw, platform.HashBytes(raw), time.Now().UnixNano()); err != nil {
-		return DispatchInvocationResult{}, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(platform.Exec(final.Context, final.Tx, `INSERT INTO attempt_evidence(attempt_id,outcome_json,outcome_hash,recorded_ns) VALUES(?,?,?,?)`, active.Attempt.AttemptId, raw, platform.HashBytes(raw), time.Now().UnixNano()), gatewayruntime.ExecutionStorageError)
 	try.Check(gatewayruntime.SaveInvocationRecord(final, current))
 	try.Check(final.Commit())
 	return DispatchInvocationResult{Invocation: current.Invocation, Outcome: outcome, FailureCode: code}, nil
@@ -471,9 +469,7 @@ func RenewInvocationLease(ctx context.Context, op OperationContext, id, leaseID 
 		attempt.LeaseUntilNS = until
 		try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
 	}
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE provider_slots SET expires_ns=? WHERE invocation_id=? AND data_epoch=?`, until, id, op.DataEpoch); err != nil {
-		return gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE provider_slots SET expires_ns=? WHERE invocation_id=? AND data_epoch=?`, until, id, op.DataEpoch), gatewayruntime.ExecutionStorageError)
 	try.Check(gatewayruntime.SaveInvocationRecord(tx, record))
 	return tx.Commit()
 }

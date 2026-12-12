@@ -42,14 +42,10 @@ func createTranslation(ctx context.Context, op OperationContext, input CreateTra
 		id := platform.NewIdentifier()
 		now := time.Now().UTC().Format(time.RFC3339Nano)
 		ref, _ := json.Marshal(input.Document)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO translation_manifests(translation_id,publication_ref,target_language,generation,memory_hash,glossary_generation,state,data_epoch,updated_at) VALUES(?,?,?,0,?,0,'queued',?,?)`, id, string(ref), target, platform.HashBytes(nil), op.DataEpoch, now); err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO translation_manifests(translation_id,publication_ref,target_language,generation,memory_hash,glossary_generation,state,data_epoch,updated_at) VALUES(?,?,?,0,?,0,'queued',?,?)`, id, string(ref), target, platform.HashBytes(nil), op.DataEpoch, now), language.StorageError)
 		for _, unit := range split.Units {
 			try.RejectIf(unit.SourceText == nil, platform.CodeIntegrityError, false, "翻译单元缺少固定原文")
-			if _, err := tx.ExecContext(ctx, `INSERT INTO translation_units(unit_id,translation_id,document_id,source_hash,source_text,target_language,target_file_ref,target_text,target_hash,origin,protected,version,human_generation,status,previous_target_text,data_epoch,updated_at) VALUES(?,?,?,?,?,?,NULL,'',?,'machine',0,0,0,'normal',NULL,?,?)`, unit.UnitId, id, input.Document.DocumentId, unit.SourceHash, *unit.SourceText, target, platform.HashBytes(nil), op.DataEpoch, now); err != nil {
-				return language.StorageError(err)
-			}
+			try.Map(platform.Exec(ctx, tx, `INSERT INTO translation_units(unit_id,translation_id,document_id,source_hash,source_text,target_language,target_file_ref,target_text,target_hash,origin,protected,version,human_generation,status,previous_target_text,data_epoch,updated_at) VALUES(?,?,?,?,?,?,NULL,'',?,'machine',0,0,0,'normal',NULL,?,?)`, unit.UnitId, id, input.Document.DocumentId, unit.SourceHash, *unit.SourceText, target, platform.HashBytes(nil), op.DataEpoch, now), language.StorageError)
 		}
 		result = CreateTranslationResult{Translation: gen.Translation{TranslationId: id, Document: input.Document, TargetLanguage: target, State: gen.TranslationState("queued"), Total: len(split.Units), MemoryVersionHash: platform.HashBytes(nil)}}
 		return nil
@@ -86,9 +82,7 @@ func CancelTranslation(ctx context.Context, op OperationContext, input CancelTra
 		try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "译文不存在")
 		try.Map(err, language.StorageError)
 		try.RejectIf(state != "queued" && state != "running", platform.CodeConflict, false, "只有排队或进行中的译文可以取消")
-		if _, err := tx.ExecContext(ctx, `UPDATE translation_manifests SET state='cancelled',updated_at=? WHERE translation_id=? AND state IN('queued','running')`, platform.Now(), input.TranslationId); err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(platform.Exec(ctx, tx, `UPDATE translation_manifests SET state='cancelled',updated_at=? WHERE translation_id=? AND state IN('queued','running')`, platform.Now(), input.TranslationId), language.StorageError)
 		var document gen.PublishedRevisionRef
 		try.RejectIf(json.Unmarshal([]byte(ref), &document) != nil, platform.CodeIntegrityError, false, "译文来源引用损坏")
 		var total int

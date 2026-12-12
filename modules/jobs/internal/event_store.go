@@ -49,17 +49,13 @@ func PublishEvent(ctx context.Context, op OperationContext, in PublishEventInput
 		}
 		var seq int64
 		try.Map(work.tx.QueryRowContext(ctx, `UPDATE event_sequence SET last_seq=last_seq+1 WHERE singleton=1 RETURNING last_seq`).Scan(&seq), mapQueueDBError)
-		if _, err := work.tx.ExecContext(ctx, `INSERT INTO events(event_id,event_seq,envelope_json,source_revision,data_epoch,producer,event_type,event_version,subject_id,envelope_hash)
+		try.Map(platform.Exec(ctx, work.tx, `INSERT INTO events(event_id,event_seq,envelope_json,source_revision,data_epoch,producer,event_type,event_version,subject_id,envelope_hash)
 			VALUES(?,?,?,?,?,?,?,?,?,?)`, in.Event.EventID, seq, encoded, in.Event.Revision, in.Event.DataEpoch,
-			in.Event.Producer, in.Event.EventType, in.Event.EventVersion, in.Event.SubjectID, hash); err != nil {
-			return PublishEventResult{}, mapQueueDBError(err)
-		}
+			in.Event.Producer, in.Event.EventType, in.Event.EventVersion, in.Event.SubjectID, hash), mapQueueDBError)
 		definition, _ := findEventDefinition(in.Event.EventType, in.Event.EventVersion)
 		for _, consumer := range definition.Consumers {
-			if _, err := work.tx.ExecContext(ctx, `INSERT INTO deliveries(event_id,consumer_id,state,attempt,retry_at,delivery_id)
-				VALUES(?,?,'queued',0,?,?)`, in.Event.EventID, consumer, work.now.Format(time.RFC3339Nano), platform.NewIdentifier()); err != nil {
-				return PublishEventResult{}, mapQueueDBError(err)
-			}
+			try.Map(platform.Exec(ctx, work.tx, `INSERT INTO deliveries(event_id,consumer_id,state,attempt,retry_at,delivery_id)
+				VALUES(?,?,'queued',0,?,?)`, in.Event.EventID, consumer, work.now.Format(time.RFC3339Nano), platform.NewIdentifier()), mapQueueDBError)
 		}
 		result = PublishEventResult{Accepted: true, EventId: in.Event.EventID}
 	}
@@ -129,7 +125,7 @@ func (work *leaseOperation) saveEventReceipt(ctx context.Context, op OperationCo
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "事件操作回执编码失败")
 	}
-	_, err = work.tx.ExecContext(ctx, `INSERT INTO event_operations(caller,data_epoch,operation_kind,operation_id,request_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?)`,
+	err = platform.Exec(ctx, work.tx, `INSERT INTO event_operations(caller,data_epoch,operation_kind,operation_id,request_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?)`,
 		op.CallerService, op.DataEpoch, kind, op.OperationID, platform.HashBytes(request), encoded, work.now.Format(time.RFC3339Nano))
 	return mapQueueDBError(err)
 }
@@ -307,7 +303,7 @@ func (work *leaseOperation) advanceConsumerOffset(ctx context.Context, consumer 
 	if err != nil {
 		return mapQueueDBError(err)
 	}
-	_, err = work.tx.ExecContext(ctx, `INSERT INTO consumer_offsets(consumer_id,data_epoch,acknowledged_seq) VALUES(?,?,?)
+	err = platform.Exec(ctx, work.tx, `INSERT INTO consumer_offsets(consumer_id,data_epoch,acknowledged_seq) VALUES(?,?,?)
 		ON CONFLICT(consumer_id,data_epoch) DO UPDATE SET acknowledged_seq=MAX(consumer_offsets.acknowledged_seq,excluded.acknowledged_seq)`, consumer, epoch, watermark)
 	return mapQueueDBError(err)
 }

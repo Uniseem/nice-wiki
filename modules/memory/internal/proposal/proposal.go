@@ -37,7 +37,7 @@ func RejectProposal(ctx context.Context, op OperationContext, input RejectPropos
 		result.Proposal.ApprovalRevision++
 		result.Proposal.ApprovedBy = &op.Actor.SubjectID
 		updated, _ := platform.CanonicalJSON(result.Proposal)
-		_, err = tx.ExecContext(ctx, `UPDATE proposals SET state='rejected',approved_by=?,approval_revision=?,payload_json=?,rejection_reason=? WHERE site_id=? AND proposal_id=? AND state='pending' AND approval_revision=?`, op.Actor.SubjectID, result.Proposal.ApprovalRevision, updated, input.Reason, op.Actor.SiteID, input.ProposalId, revision)
+		err = platform.Exec(ctx, tx, `UPDATE proposals SET state='rejected',approved_by=?,approval_revision=?,payload_json=?,rejection_reason=? WHERE site_id=? AND proposal_id=? AND state='pending' AND approval_revision=?`, op.Actor.SubjectID, result.Proposal.ApprovalRevision, updated, input.Reason, op.Actor.SiteID, input.ProposalId, revision)
 		return memoryruntime.DBError(err)
 	})
 	return result, err
@@ -99,7 +99,7 @@ func SaveProposal(ctx context.Context, tx *sql.Tx, op OperationContext, p gen.Me
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "记忆提议不可编码")
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE proposals SET state=?,approved_by=?,approval_revision=?,payload_json=? WHERE site_id=? AND proposal_id=?`, p.State, p.ApprovedBy, p.ApprovalRevision, raw, op.Actor.SiteID, p.ProposalId)
+	err = platform.Exec(ctx, tx, `UPDATE proposals SET state=?,approved_by=?,approval_revision=?,payload_json=? WHERE site_id=? AND proposal_id=?`, p.State, p.ApprovedBy, p.ApprovalRevision, raw, op.Actor.SiteID, p.ProposalId)
 	return memoryruntime.DBError(err)
 }
 
@@ -150,16 +150,13 @@ func ApplyEntryProposal(ctx context.Context, s *memoryruntime.Store, tx *sql.Tx,
 			e.Language = *p.ProposedLanguage
 		}
 	}
-	saved, err := entry.PersistVersion(ctx, s, tx, op, e, previous)
-	try.Check(err)
+	saved := try.Value(entry.PersistVersion(ctx, s, tx, op, e, previous))
 	p.State = "applied"
 	if p.EntryId == nil {
 		p.EntryId = &saved.EntryId
 	}
-	err = SaveProposal(ctx, tx, op, p)
-	try.Check(err)
-	err = memoryruntime.Emit(tx, op, "memory.proposal.applied", p.ProposalId, p.ApprovalRevision, map[string]any{"proposalId": p.ProposalId, "proposalHash": p.PayloadHash, "approvalRevision": p.ApprovalRevision, "entryId": saved.EntryId, "dataEpoch": op.DataEpoch})
-	try.Check(err)
+	try.Check(SaveProposal(ctx, tx, op, p))
+	try.Check(memoryruntime.Emit(tx, op, "memory.proposal.applied", p.ProposalId, p.ApprovalRevision, map[string]any{"proposalId": p.ProposalId, "proposalHash": p.PayloadHash, "approvalRevision": p.ApprovalRevision, "entryId": saved.EntryId, "dataEpoch": op.DataEpoch}))
 	return ApplyEntryProposalResult{Proposal: p, Entry: &saved}, nil
 }
 
@@ -181,8 +178,7 @@ func EnqueueGlossaryCommand(ctx context.Context, tx *sql.Tx, op OperationContext
 	payload := map[string]any{"proposal": approved, "idempotencyKey": p.ProposalId}
 	raw, err := platform.CanonicalJSON(payload)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "术语批准命令编码失败")
-	_, err = tx.ExecContext(ctx, `INSERT INTO proposal_commands(site_id,command_id,proposal_id,payload_hash,state,command_json) VALUES(?,?,?,?,'pending',?)`, op.Actor.SiteID, commandID, p.ProposalId, p.PayloadHash, raw)
-	try.Map(err, memoryruntime.DBError)
+	try.Map(platform.Exec(ctx, tx, `INSERT INTO proposal_commands(site_id,command_id,proposal_id,payload_hash,state,command_json) VALUES(?,?,?,?,'pending',?)`, op.Actor.SiteID, commandID, p.ProposalId, p.PayloadHash, raw), memoryruntime.DBError)
 	p.State = "applying"
 	try.Check(SaveProposal(ctx, tx, op, p))
 	return EnqueueGlossaryCommandResult{CommandId: commandID, Proposal: p}, nil

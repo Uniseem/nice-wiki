@@ -81,16 +81,16 @@ func SettleInvocation(ctx context.Context, op OperationContext, input SettleInvo
 	if !attempt.Price.PricingKnown {
 		unknown = 1
 	}
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE reservations SET state='settled',held_micro_usd=?,version=version+1,unknown_usage_count=unknown_usage_count+? WHERE reservation_id=?`, zero, unknown, reservation.ReservationId); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `UPDATE reservations SET state='settled',held_micro_usd=?,version=version+1,unknown_usage_count=unknown_usage_count+? WHERE reservation_id=?`, zero, unknown, reservation.ReservationId); err != nil {
 		return result, gatewayruntime.ExecutionStorageError(err)
 	}
 	// 已知价预留即使供应方最终金额未知也仍保持其原pricingKnown结构，held归零；账单未知单独记录。
 	if reservation.PricingKnown {
-		if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE reservations SET held_micro_usd=0 WHERE reservation_id=?`, reservation.ReservationId); err != nil {
+		if err := platform.Exec(tx.Context, tx.Tx, `UPDATE reservations SET held_micro_usd=0 WHERE reservation_id=?`, reservation.ReservationId); err != nil {
 			return result, gatewayruntime.ExecutionStorageError(err)
 		}
 	}
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE fee_commitments SET state='settled',amount_micro_usd=?,pricing_known=? WHERE reservation_id=?`, amount, actual != nil, reservation.ReservationId); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `UPDATE fee_commitments SET state='settled',amount_micro_usd=?,pricing_known=? WHERE reservation_id=?`, amount, actual != nil, reservation.ReservationId); err != nil {
 		return result, gatewayruntime.ExecutionStorageError(err)
 	}
 	payload := struct {
@@ -149,7 +149,7 @@ func InsertLedgerEntry(tx *gatewayruntime.ExecutionTransaction, entry gen.Ledger
 		previous = supersedes
 	}
 	raw, _ := platform.CanonicalJSON(price)
-	_, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO ledger_entries(entry_id,invocation_id,provider_request_id,actual_micro_usd,input_tokens,output_tokens,status,created_at,attempt_id,pricing_known,usage_hash,supersedes_entry_id,price_snapshot_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, entry.EntryId, entry.InvocationId, entry.ProviderRequestId, amount, entry.InputTokens, entry.OutputTokens, entry.Status, entry.CreatedAt.UTC().Format(time.RFC3339Nano), entry.AttemptId, entry.PricingKnown, hash, previous, raw)
+	err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO ledger_entries(entry_id,invocation_id,provider_request_id,actual_micro_usd,input_tokens,output_tokens,status,created_at,attempt_id,pricing_known,usage_hash,supersedes_entry_id,price_snapshot_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, entry.EntryId, entry.InvocationId, entry.ProviderRequestId, amount, entry.InputTokens, entry.OutputTokens, entry.Status, entry.CreatedAt.UTC().Format(time.RFC3339Nano), entry.AttemptId, entry.PricingKnown, hash, previous, raw)
 	return gatewayruntime.ExecutionStorageError(err)
 }
 func ReadAttemptLedger(tx *gatewayruntime.ExecutionTransaction, attemptID string) (gen.LedgerEntry, error) {
@@ -225,9 +225,7 @@ func RecordUsage(ctx context.Context, op OperationContext, input RecordUsageInpu
 		if previousHash == input.UsageHash && previousAttempt == input.AttemptID {
 			return RecordUsageResult{Accepted: true, Duplicate: true}, nil
 		}
-		if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE invocation_usage SET conflict_hash=? WHERE provider_id=? AND provider_request_id=?`, input.UsageHash, attempt.Provider.ProviderId, input.ProviderRequestID); err != nil {
-			return RecordUsageResult{}, gatewayruntime.ExecutionStorageError(err)
-		}
+		try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE invocation_usage SET conflict_hash=? WHERE provider_id=? AND provider_request_id=?`, input.UsageHash, attempt.Provider.ProviderId, input.ProviderRequestID), gatewayruntime.ExecutionStorageError)
 		try.Check(tx.Commit())
 		return RecordUsageResult{}, platform.NewError(platform.CodeIntegrityError, false, "相同供应方收费ID存在冲突用量，需人工对账")
 	}
@@ -236,7 +234,7 @@ func RecordUsage(ctx context.Context, op OperationContext, input RecordUsageInpu
 	}
 	try.RejectIf(attempt.Attempt.ProviderRequestId != nil && *attempt.Attempt.ProviderRequestId != input.ProviderRequestID, platform.CodeIntegrityError, false, "供应方收费ID与本次尝试不一致")
 	raw, _ := platform.CanonicalJSON(input)
-	_, err = tx.Tx.ExecContext(tx.Context, `INSERT INTO invocation_usage(provider_id,provider_request_id,invocation_id,attempt_id,usage_hash,usage_json,created_ns) VALUES(?,?,?,?,?,?,?)`, attempt.Provider.ProviderId, input.ProviderRequestID, input.InvocationID, input.AttemptID, input.UsageHash, raw, time.Now().UnixNano())
+	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO invocation_usage(provider_id,provider_request_id,invocation_id,attempt_id,usage_hash,usage_json,created_ns) VALUES(?,?,?,?,?,?,?)`, attempt.Provider.ProviderId, input.ProviderRequestID, input.InvocationID, input.AttemptID, input.UsageHash, raw, time.Now().UnixNano())
 	try.Map(err, gatewayruntime.ExecutionStorageError)
 	attempt.Attempt.ProviderRequestId = &input.ProviderRequestID
 	attempt.UsageHash = input.UsageHash
@@ -425,7 +423,7 @@ func ReconcileCharge(ctx context.Context, op OperationContext, input ReconcileCh
 		return result, platform.NewError(platform.CodeValidation, false, "未知人工费用证明类型")
 	}
 	if input.ProofKind == "not_charged" && old.EntryId != "" {
-		if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO ledger_voids(entry_id,proof_hash,actor_id,created_ns) VALUES(?,?,?,?)`, old.EntryId, input.ProofHash, op.Actor.SubjectID, time.Now().UnixNano()); err != nil {
+		if err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO ledger_voids(entry_id,proof_hash,actor_id,created_ns) VALUES(?,?,?,?)`, old.EntryId, input.ProofHash, op.Actor.SubjectID, time.Now().UnixNano()); err != nil {
 			return result, gatewayruntime.ExecutionStorageError(err)
 		}
 	}
@@ -438,14 +436,14 @@ func ReconcileCharge(ctx context.Context, op OperationContext, input ReconcileCh
 	if reservation.PricingKnown {
 		held = 0
 	}
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE reservations SET state=?,held_micro_usd=?,version=version+1 WHERE reservation_id=?`, state, held, reservation.ReservationId); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `UPDATE reservations SET state=?,held_micro_usd=?,version=version+1 WHERE reservation_id=?`, state, held, reservation.ReservationId); err != nil {
 		return result, gatewayruntime.ExecutionStorageError(err)
 	}
-	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE fee_commitments SET state=?,amount_micro_usd=?,pricing_known=1 WHERE reservation_id=?`, state, amount, reservation.ReservationId); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `UPDATE fee_commitments SET state=?,amount_micro_usd=?,pricing_known=1 WHERE reservation_id=?`, state, amount, reservation.ReservationId); err != nil {
 		return result, gatewayruntime.ExecutionStorageError(err)
 	}
 	proof, _ := platform.CanonicalJSON(input)
-	if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO reconciliation_proofs(attempt_id,proof_hash,actor_id,proof_json,created_ns) VALUES(?,?,?,?,?)`, id, input.ProofHash, op.Actor.SubjectID, proof, time.Now().UnixNano()); err != nil {
+	if err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO reconciliation_proofs(attempt_id,proof_hash,actor_id,proof_json,created_ns) VALUES(?,?,?,?,?)`, id, input.ProofHash, op.Actor.SubjectID, proof, time.Now().UnixNano()); err != nil {
 		return result, gatewayruntime.ExecutionStorageError(err)
 	}
 	attempt.Attempt.State = gen.AttemptState("reconciled")

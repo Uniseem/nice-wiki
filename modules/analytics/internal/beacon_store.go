@@ -56,7 +56,7 @@ func FlushBeacons(ctx context.Context, op OperationContext, in FlushBeaconsInput
 				break
 			}
 			if added != 0 {
-				_, e = tx.ExecContext(work, `INSERT INTO visitor_activities VALUES(?,?,?,?,?,?,?,?,?,?,?)`, b.ID, b.VisitorID, b.DocumentID, b.Locale, b.EventType, b.IP, b.UserAgent, b.Country, b.Source, b.At, b.Epoch)
+				e = platform.Exec(work, tx, `INSERT INTO visitor_activities VALUES(?,?,?,?,?,?,?,?,?,?,?)`, b.ID, b.VisitorID, b.DocumentID, b.Locale, b.EventType, b.IP, b.UserAgent, b.Country, b.Source, b.At, b.Epoch)
 				if e != nil {
 					err = e
 					break
@@ -82,7 +82,7 @@ func FlushBeacons(ctx context.Context, op OperationContext, in FlushBeaconsInput
 		if err == nil {
 			for compound, kind := range periods {
 				key := compound[len(kind)+1:]
-				_, err = tx.ExecContext(work, `INSERT INTO beacon_period_watermarks(kind,period_key,revision) VALUES(?,?,?) ON CONFLICT(kind,period_key) DO UPDATE SET revision=excluded.revision`, kind, key, revision)
+				err = platform.Exec(work, tx, `INSERT INTO beacon_period_watermarks(kind,period_key,revision) VALUES(?,?,?) ON CONFLICT(kind,period_key) DO UPDATE SET revision=excluded.revision`, kind, key, revision)
 				if err != nil {
 					break
 				}
@@ -147,7 +147,7 @@ func BindReportingTimeZone(ctx context.Context, rt *Runtime, name string, view p
 		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM beacon_inbox`).Scan(&count)
 		try.Map(err, storageError)
 		try.RejectIf(count != 0, platform.CodeIntegrityError, false, "旧匿名明细缺少可证明的计数时区")
-		_, err = tx.ExecContext(ctx, `UPDATE analytics_meta SET reporting_timezone=? WHERE singleton=1 AND reporting_timezone=''`, name)
+		err = platform.Exec(ctx, tx, `UPDATE analytics_meta SET reporting_timezone=? WHERE singleton=1 AND reporting_timezone=''`, name)
 		try.Map(err, storageError)
 		_, err = advanceWatermark(ctx, tx, "reporting-config")
 		try.Check(err)
@@ -240,7 +240,7 @@ func RecordCrawlerAccess(ctx context.Context, op OperationContext, in RecordCraw
 		return result, nil
 	}
 	if in.Status >= 200 && in.Status < 300 {
-		_, err = tx.ExecContext(work, `INSERT INTO crawler_counts VALUES(?,?,?,?,1,?) ON CONFLICT(day,document_id,locale,crawler_family) DO UPDATE SET count=count+1`, time.Now().In(rt.CountingLocation).Format("2006-01-02"), in.DocumentID, in.Locale, in.CrawlerFamily, op.DataEpoch)
+		err = platform.Exec(work, tx, `INSERT INTO crawler_counts VALUES(?,?,?,?,1,?) ON CONFLICT(day,document_id,locale,crawler_family) DO UPDATE SET count=count+1`, time.Now().In(rt.CountingLocation).Format("2006-01-02"), in.DocumentID, in.Locale, in.CrawlerFamily, op.DataEpoch)
 		try.Map(err, storageError)
 		_, err = advanceWatermark(work, tx, "crawlers")
 		try.Check(err)
@@ -271,7 +271,7 @@ func saveReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function,
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "统计回执编码失败")
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO operation_receipts VALUES(?,?,?,?,?,?,?)`, op.Actor.SubjectID, function, op.OperationID, digest, string(raw), op.DataEpoch, time.Now().UTC().AddDate(0, 0, 7).Format(analyticsTimeLayout))
+	err = platform.Exec(ctx, tx, `INSERT INTO operation_receipts VALUES(?,?,?,?,?,?,?)`, op.Actor.SubjectID, function, op.OperationID, digest, string(raw), op.DataEpoch, time.Now().UTC().AddDate(0, 0, 7).Format(analyticsTimeLayout))
 	return storageError(err)
 }
 

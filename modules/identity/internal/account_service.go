@@ -129,23 +129,18 @@ func readActorAccount(ctx context.Context, op OperationContext, query sessionQue
 	return snapshot, account, err
 }
 
-func insertAccount(ctx context.Context, tx *sql.Tx, account Account, encodedHash string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO accounts(account_id,site_id,account_name,is_superadmin,must_change_password,status,revision,permission_revision,created_at,updated_at)
+func insertAccount(ctx context.Context, tx *sql.Tx, account Account, encodedHash string) (caught error) {
+	defer try.Return(&caught)
+	err := platform.Exec(ctx, tx, `INSERT INTO accounts(account_id,site_id,account_name,is_superadmin,must_change_password,status,revision,permission_revision,created_at,updated_at)
         VALUES(?,?,?,?,?,?,?,?,?,?)`, account.AccountID, account.SiteID, account.AccountName, account.IsSuperadmin, account.MustChangePassword,
 		account.Status, account.Revision, account.PermissionRevision, account.CreatedAt, account.UpdatedAt)
 	if err != nil {
-		if stringsContains(err.Error(), "UNIQUE constraint failed") {
-			return platform.NewError(platform.CodeConflict, false, "账号名或唯一超管已被占用")
-		}
+		try.RejectIf(stringsContains(err.Error(), "UNIQUE constraint failed"), platform.CodeConflict, false, "账号名或唯一超管已被占用")
 		return identityDBError()
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO credentials(account_id,password_hash,credential_revision) VALUES(?,?,1)`, account.AccountID, encodedHash); err != nil {
-		return identityDBError()
-	}
+	try.Replace(platform.Exec(ctx, tx, `INSERT INTO credentials(account_id,password_hash,credential_revision) VALUES(?,?,1)`, account.AccountID, encodedHash), identityDBError)
 	for _, permission := range account.Permissions {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO account_permissions(account_id,permission) VALUES(?,?)`, account.AccountID, permission); err != nil {
-			return identityDBError()
-		}
+		try.Replace(platform.Exec(ctx, tx, `INSERT INTO account_permissions(account_id,permission) VALUES(?,?)`, account.AccountID, permission), identityDBError)
 	}
 	return nil
 }
@@ -196,9 +191,8 @@ func saveIdentityReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, d
 	defer try.Return(&caught)
 	raw, err := json.Marshal(safeResult)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "私有操作安全回执不可编码")
-	_, err = tx.ExecContext(ctx, `INSERT INTO operation_receipts(operation_id,site_id,actor_id,input_digest,digest_key_id,result_hash,state,created_at,result_json)
-        VALUES(?,?,?,?,?,?,'committed',?,?)`, op.OperationID, op.Actor.SiteID, op.Actor.SubjectID, digest, keyID, platform.HashBytes(raw), platform.Now(), string(raw))
-	try.Replace(err, identityDBError)
+	try.Replace(platform.Exec(ctx, tx, `INSERT INTO operation_receipts(operation_id,site_id,actor_id,input_digest,digest_key_id,result_hash,state,created_at,result_json)
+        VALUES(?,?,?,?,?,?,'committed',?,?)`, op.OperationID, op.Actor.SiteID, op.Actor.SubjectID, digest, keyID, platform.HashBytes(raw), platform.Now(), string(raw)), identityDBError)
 	return nil
 }
 
@@ -485,13 +479,9 @@ func SetAccountPermissions(ctx context.Context, op OperationContext, input SetAc
 	if n, err := changed.RowsAffected(); err != nil || n != 1 {
 		return SetAccountPermissionsResult{}, platform.NewError(platform.CodeVersionMismatch, false, "账户版本已变化")
 	}
-	if _, err := work.tx.ExecContext(ctx, `DELETE FROM account_permissions WHERE account_id=?`, account.AccountID); err != nil {
-		return SetAccountPermissionsResult{}, identityDBError()
-	}
+	try.Replace(platform.Exec(ctx, work.tx, `DELETE FROM account_permissions WHERE account_id=?`, account.AccountID), identityDBError)
 	for _, permission := range names {
-		if _, err := work.tx.ExecContext(ctx, `INSERT INTO account_permissions(account_id,permission) VALUES(?,?)`, account.AccountID, permission); err != nil {
-			return SetAccountPermissionsResult{}, identityDBError()
-		}
+		try.Replace(platform.Exec(ctx, work.tx, `INSERT INTO account_permissions(account_id,permission) VALUES(?,?)`, account.AccountID, permission), identityDBError)
 	}
 	account.Permissions = names
 	account.Revision++

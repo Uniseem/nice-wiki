@@ -155,7 +155,7 @@ func WriteObject(ctx context.Context, tx *sql.Tx, op OperationContext, object Tr
 		u := &object.Units[i]
 		u.FileRef = &ref
 		try.RejectIf(u.SourceText == nil, platform.CodeIntegrityError, false, "译文单元缺少固定原文")
-		_, err = tx.ExecContext(ctx, `UPDATE translation_units SET target_file_ref=?,target_text=?,target_hash=?,origin=?,protected=?,version=?,human_generation=?,status=?,previous_target_text=?,updated_at=? WHERE translation_id=? AND unit_id=? AND data_epoch=?`, string(refRaw), u.TargetText, u.TargetHash, u.Origin, u.Protected, u.Version, u.HumanGeneration, u.Status, u.PreviousTargetText, now, object.Translation.TranslationId, u.UnitId, op.DataEpoch)
+		err = platform.Exec(ctx, tx, `UPDATE translation_units SET target_file_ref=?,target_text=?,target_hash=?,origin=?,protected=?,version=?,human_generation=?,status=?,previous_target_text=?,updated_at=? WHERE translation_id=? AND unit_id=? AND data_epoch=?`, string(refRaw), u.TargetText, u.TargetHash, u.Origin, u.Protected, u.Version, u.HumanGeneration, u.Status, u.PreviousTargetText, now, object.Translation.TranslationId, u.UnitId, op.DataEpoch)
 		try.Map(err, language.StorageError)
 	}
 	return object, nil

@@ -420,7 +420,7 @@ func saveScheduleReceipt(ctx context.Context, work *leaseOperation, op Operation
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "定时回执编码失败")
 	}
-	_, err = work.tx.ExecContext(ctx, `INSERT INTO schedule_operations (
+	err = platform.Exec(ctx, work.tx, `INSERT INTO schedule_operations (
 		caller, data_epoch, operation_id, request_hash, result_json, created_at
 	) VALUES (?, ?, ?, ?, ?, ?)`, op.CallerService, op.DataEpoch, op.OperationID, string(requestHash), encoded, work.now.Format(time.RFC3339Nano))
 	return mapQueueDBError(err)

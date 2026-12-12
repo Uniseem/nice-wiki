@@ -42,13 +42,10 @@ const SchemaSQL = `CREATE TABLE IF NOT EXISTS nw_outbox (
 const schemaIndexSQL = `CREATE INDEX IF NOT EXISTS idx_nw_outbox_due ON nw_outbox (state, next_attempt_at)`
 
 // EnsureSchema 创建outbox表与索引；幂等。
-func EnsureSchema(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, SchemaSQL); err != nil {
-		return platform.NewError(platform.CodeInternal, true, "创建outbox表失败")
-	}
-	if _, err := db.ExecContext(ctx, schemaIndexSQL); err != nil {
-		return platform.NewError(platform.CodeInternal, true, "创建outbox索引失败")
-	}
+func EnsureSchema(ctx context.Context, db *sql.DB) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(platform.Exec(ctx, db, SchemaSQL) != nil, platform.CodeInternal, true, "创建outbox表失败")
+	try.RejectIf(platform.Exec(ctx, db, schemaIndexSQL) != nil, platform.CodeInternal, true, "创建outbox索引失败")
 	return nil
 }
 
@@ -166,7 +163,7 @@ func (s *Store) MarkRelayed(ctx context.Context, eventIDs []platform.Identifier)
 	for _, id := range eventIDs {
 		args = append(args, id)
 	}
-	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+	if err := platform.Exec(ctx, s.db, query, args...); err != nil {
 		return platform.NewError(platform.CodeInternal, true, "标记relayed失败")
 	}
 	return nil
@@ -179,7 +176,7 @@ WHERE event_id = ?`
 // ReleaseForRetry 释放租约并按退避安排下次转发。
 func (s *Store) ReleaseForRetry(ctx context.Context, eventID platform.Identifier, attempts int, next time.Duration) error {
 	at := platform.Timestamp(time.Now().Add(next).UTC().Format(time.RFC3339Nano))
-	if _, err := s.db.ExecContext(ctx, releaseSQL, attempts, at, eventID); err != nil {
+	if err := platform.Exec(ctx, s.db, releaseSQL, attempts, at, eventID); err != nil {
 		return platform.NewError(platform.CodeInternal, true, "更新outbox重试计划失败")
 	}
 	return nil
@@ -189,7 +186,7 @@ const quarantineSQL = `UPDATE nw_outbox SET state = 'quarantined', lease_until =
 
 // Quarantine 隔离同eventId异hash或信封非法的行，不丢弃。
 func (s *Store) Quarantine(ctx context.Context, eventID platform.Identifier, reason string) error {
-	if _, err := s.db.ExecContext(ctx, quarantineSQL, reason, eventID); err != nil {
+	if err := platform.Exec(ctx, s.db, quarantineSQL, reason, eventID); err != nil {
 		return platform.NewError(platform.CodeInternal, true, "隔离outbox行失败")
 	}
 	return nil
@@ -225,7 +222,7 @@ WHERE event_id = ? AND state = 'pending' AND data_epoch <> ?`
 
 // Discard 丢弃单个不属于当前代的pending行。
 func (s *Store) Discard(ctx context.Context, eventID, epoch platform.Identifier) error {
-	if _, err := s.db.ExecContext(ctx, discardOneSQL, eventID, epoch); err != nil {
+	if err := platform.Exec(ctx, s.db, discardOneSQL, eventID, epoch); err != nil {
 		return platform.NewError(platform.CodeInternal, true, "丢弃旧代outbox行失败")
 	}
 	return nil
