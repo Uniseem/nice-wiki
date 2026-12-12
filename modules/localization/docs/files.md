@@ -2,36 +2,28 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 83 个：手写 70、UI 1、生成 4、配置 6、迁移 2。函数 151 个：约束 40，参考 111。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 74 个：手写 61、UI 1、生成 4、配置 6、迁移 2。函数 121 个：约束 37，参考 84。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
 | `modules/localization/internal/runtime/bootstrap.go` | 手写 | 启动本地化服务所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.LoadRuntime`（参考）、`localization.recoverJournal`（参考）、`localization.Root`（参考）、`localization.ReserveObjectGeneration`（参考） |
 | `modules/localization/internal/language/tag.go` | 手写 | 规范语言标识；大小写、脚本与私用归一化未写明，成功路径保持失败关闭。 | `localization.NormalizeLanguageTag`（参考） |
 | `modules/localization/internal/language/config.go` | 手写 | 更新语言启用配置；同事务完成代次、屏障、CAS、原回执和语言变更事件。 | `localization.PutLanguage`、`localization.SetLanguageEnabled`、`localization.rejectLanguageAlias`（参考） |
-| `modules/localization/internal/language/plan_enable.go` | 手写 | 语言计划最终启用事务。 | `localization.EnableLanguageForPlan`（参考） |
-| `modules/localization/internal/language/read.go` | 手写 | 读取当前代次语言配置；不返回模型密钥，不连接翻译正文。 | `localization.ListLanguages`、`localization.LanguageForTag`（参考） |
+| `modules/localization/internal/language/plan_enable.go` | 手写 | 语言计划最终启用事务。 | 无 |
+| `modules/localization/internal/language/read.go` | 手写 | 读取当前代次语言配置；不返回模型密钥，不连接翻译正文。 | `localization.ListLanguages` |
 | `modules/localization/internal/language/guard.go` | 手写 | 语言配置参考助手：已核本站、代次水位、维护阶段、local_barrier、7天原回执、语言行读取和language.changed。不单独暴露HTTP。 | `localization.acceptStoredTag`（参考） |
-| `modules/localization/internal/language/http.go` | 手写 | 把putLanguage、setLanguageEnabled、listLanguages绑定到真实处理函数；不装配其余操作。 | 无 |
 | `modules/localization/internal/events/publication.go` | 手写 | 仅发布触发已配置翻译所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.HandlePublication` |
 | `modules/localization/internal/translation/create.go` | 手写 | 申请源修订翻译所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.CreateTranslation` |
-| `modules/localization/internal/source/content.go` | 手写 | 读取翻译源所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | 无 |
 | `modules/localization/internal/translation/units.go` | 手写 | 确定性切分翻译单元所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.ReadTranslationUnits` |
-| `modules/localization/internal/translation/incremental.go` | 手写 | 增量选择待翻译单元所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | 无 |
-| `modules/localization/internal/glossary/resolve.go` | 手写 | 取得确定性术语快照所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | 无 |
 | `modules/localization/internal/translation/prompt.go` | 手写 | 构造有界翻译请求所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.BuildTranslationPrompt`（参考） |
 | `modules/localization/internal/translation/execute.go` | 手写 | 执行统一网关翻译所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.RunTranslationBatch`（参考）、`localization.ExecuteTranslation` |
 | `modules/localization/internal/translation/validate.go` | 手写 | 校验模型输出格式保护所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.ValidateTranslationOutput`（参考）、`localization.CheckInlineTokens`（参考）、`localization.VisibleCharacterCount`（参考） |
 | `modules/localization/internal/translation/commit.go` | 手写 | 提交翻译防旧覆盖所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.CommitTranslationBatch`（参考） |
 | `modules/localization/internal/translation/complete.go` | 手写 | 完成派生翻译manifest所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.CompleteTranslation`（参考） |
 | `modules/localization/internal/translation/read.go` | 手写 | 公开读取当前译文所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.ReadTranslation`、`localization.LatestManifest`（参考） |
-| `modules/localization/internal/human/edit.go` | 手写 | 人工编辑并自动保护所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | 无 |
-| `modules/localization/internal/human/protection.go` | 手写 | 显式启停人工保护所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | 无 |
 | `modules/localization/internal/translation/cancel.go` | 手写 | 取消翻译子链路所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.CancelTranslation` |
 | `modules/localization/internal/glossary/write.go` | 手写 | 人工维护术语所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.PutGlossaryTerm`、`localization.DeleteGlossaryTerm`、`localization.NormalizeTerm`（参考）、`localization.StoreTerm`（参考）、`localization.AdvanceGeneration`（参考）、`localization.PublishChange`（参考） |
 | `modules/localization/internal/glossary/read.go` | 手写 | 管理术语列表所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.ListGlossary`、`localization.scanTerm`（参考）、`localization.Generation`（参考）、`localization.ResolveGlossary`（参考） |
-| `modules/localization/internal/glossary/approved.go` | 手写 | 应用memory已批准提议所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.ApplyApprovedGlossaryProposal` |
-| `modules/localization/internal/events/glossary.go` | 手写 | 使机翻版本按术语变化失效所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | 无 |
 | `modules/localization/internal/interface/validate.go` | 手写 | 校验界面字符串契约所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.ValidateInterfaceCatalog`（参考）、`localization.SourceCatalog`（参考）、`localization.CheckString`（参考）、`localization.ValidateInSnapshot`（参考） |
 | `modules/localization/internal/interface/write.go` | 手写 | 人工编辑界面文本所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.PutInterfaceString` |
 | `modules/localization/internal/interface/translate.go` | 手写 | 显式翻译界面缺项所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `localization.TranslateInterfaceCatalog`、`localization.RequestInterfaceTranslation` |
@@ -61,11 +53,7 @@
 | `modules/localization/Makefile` | 配置 | generate校验并生成合同绑定；build执行go build ./cmd/localization与本域UI build；run传配置；verify核编译和合同引用。无共享业务启动器，不创建测试样例 | 无 |
 | `modules/localization/deploy/manifest.json` | 配置 | 唯一服务slug/image/command/http端口/本域data卷/外部secret refs/所需dependency endpoints/healthz-readyz探针；不塞真实主机凭证 | 无 |
 | `modules/localization/internal/events/subscription.go` | 手写 | 订阅并分派本域登记的跨域事件 | `localization.ConsumeEvents` |
-| `modules/localization/internal/runtime/model_client.go` | 手写 | 经模型网关执行一次调用并读取到终态 | `localization.InvokeModel`（参考）、`localization.ConfigureExecutionAdapters`（参考）、`localization.PublishBatch`（参考）、`localization.ConfigurePlanAdapters`（参考）、`localization.validatePlanPayload`（参考）、`localization.ResolvePlanTaskRoute`（参考）、`localization.EstimatePlanTextTokens`（参考）、`localization.QuotePlanCost`（参考）、`localization.CreatePlanJob`（参考） |
-| `modules/localization/internal/translation/language_plan.go` | 手写 | 增量规划与启用前免费估价、明确批准和持久任务意图 | `localization.EstimateLanguagePlan`、`localization.ApproveLanguagePlan`、`localization.estimateDocumentPlan`（参考）、`localization.readInterfacePlan`（参考）、`localization.conservativeOutputTokens`（参考）、`localization.combineLanguagePlanQuotes`（参考）、`localization.planRouteFromRuntime`（参考）、`localization.checkedInt`（参考）、`localization.saveLanguagePlan`（参考）、`localization.readPlanResult`（参考）、`localization.checkLanguagePlanForApproval`（参考）、`localization.selectApprovalOperation`（参考）、`localization.checkLanguagePlanRevisions`（参考）、`localization.loadLanguagePlan`（参考）、`localization.ensureLanguagePlanJobs`（参考）、`localization.ensureLanguagePlanJob`（参考）、`localization.loadLanguagePlanJobs`（参考）、`localization.samePlanDocuments`（参考）、`localization.samePlanRoute`（参考）、`localization.sameApprovalOperation`（参考）、`localization.planJobType`（参考）、`localization.planJobIdempotencyKey`（参考）、`localization.checkLanguagePlanLocalState`（参考） |
-| `modules/localization/internal/gen/openapi.gen.go` | 生成 | make gen 按本域 OpenAPI 生成代码引用的 DTO 和完整的运行时校验规格；不手改 | 无 |
-| `modules/localization/internal/gen/clients.gen.go` | 生成 | make gen 按本域依赖生成客户端，平台统一附加服务断言；不手改 | 无 |
-| `modules/localization/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen 的本域模型与内嵌规格生成配置 | 无 |
+| `modules/localization/internal/runtime/model_client.go` | 手写 | 经模型网关执行一次调用并读取到终态 | `localization.InvokeModel`（参考）、`localization.ConfigureExecutionAdapters`（参考）、`localization.PublishBatch`（参考）、`localization.validatePlanPayload`（参考）、`localization.ResolvePlanTaskRoute`（参考） |
 | `modules/localization/web/src/gen/api.gen.ts` | 生成 | make gen由openapi-typescript从本域openapi.json生成浏览器类型，配合openapi-fetch经portal同源调用；不手改 | 无 |
 | `modules/localization/internal/language/transaction.go` | 手写 | 本域术语或既有事务机制的实际参考级支持。 | `localization.ReadData`（参考）、`localization.Mutate`（参考）、`localization.RequireAdministrator`（参考）、`localization.EmitReference`（参考）、`localization.StorageError`（参考）、`localization.WriteData`（参考） |
 | `modules/localization/internal/glossary/http.go` | 手写 | 本域术语或既有事务机制的实际参考级支持。 | `localization.NewGlossaryHandlers`（参考）、`localization.glossaryJSON`（参考） |
@@ -89,3 +77,6 @@
 | `modules/localization/migrations/005_suggestion_policy.sql` | 手写 | 只追加付费建议当前指针与不可变审批历史，不种默认允许 | 无 |
 | `modules/localization/migrations/006_language_plan.sql` | 手写 | 只追加语言估价计划、发布revision快照、原批准scope与逐任务持久意图 | 无 |
 | `modules/localization/web/src/index.tsx` | UI | 多语言：添加/启用语言、自动翻译、界面文字翻译、文档译文进度与取消 | `localization.LanguagesPage` |
+| `modules/localization/internal/gen/openapi.gen.go` | 生成 | localization HTTP规格生成类型与内嵌校验规格。 | 无 |
+| `modules/localization/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen配置。 | 无 |
+| `modules/localization/internal/gen/clients.gen.go` | 生成 | 由 make gen 从模块合同生成，不手改。 | 无 |

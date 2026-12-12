@@ -9,10 +9,6 @@ import (
 )
 
 const (
-	RolledBack ActivationReceiptState = "rolled-back"
-	Switched   ActivationReceiptState = "switched"
-)
-const (
 	AppearanceColorSchemeDark   AppearanceColorScheme = "dark"
 	AppearanceColorSchemeLight  AppearanceColorScheme = "light"
 	AppearanceColorSchemeSystem AppearanceColorScheme = "system"
@@ -404,9 +400,6 @@ type CommonSchemaObjectRef struct {
 type CommonSchemaPageInfo struct {
 	HasMore    bool    `json:"hasMore"`
 	NextCursor *string `json:"nextCursor,omitempty"`
-}
-type RestoreConfigRevisionRequest struct {
-	ExpectedRevision Revision `json:"expectedRevision"`
 }
 
 func (t HeroBackground) AsHeroBackground0() (HeroBackground0, error) {

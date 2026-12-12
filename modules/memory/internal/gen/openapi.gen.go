@@ -7,26 +7,6 @@ import (
 	"time"
 )
 
-type AppendAssistantMessageInput struct {
-	Body            string      `json:"body"`
-	ConversationId  *Identifier `json:"conversationId,omitempty"`
-	ExpectedVersion int         `json:"expectedVersion"`
-	IdempotencyKey  string      `json:"idempotencyKey"`
-}
-type AppendAssistantMessageResult struct {
-	ConversationId Identifier       `json:"conversationId"`
-	Message        AssistantMessage `json:"message"`
-	Version        int              `json:"version"`
-}
-type ApproveProposalInput struct {
-	ExpectedApprovalRevision int        `json:"expectedApprovalRevision"`
-	ExpectedPayloadHash      Hash       `json:"expectedPayloadHash"`
-	IdempotencyKey           string     `json:"idempotencyKey"`
-	ProposalId               Identifier `json:"proposalId"`
-}
-type ApproveProposalResult struct {
-	Proposal MemoryProposal `json:"proposal"`
-}
 type ArchiveEntryInput struct {
 	EntryId         Identifier `json:"entryId"`
 	ExpectedVersion int        `json:"expectedVersion"`
@@ -35,50 +15,12 @@ type ArchiveEntryInput struct {
 type ArchiveEntryResult struct {
 	Entry MemoryEntry `json:"entry"`
 }
-type AssistantMessage struct {
-	Body           string               `json:"body"`
-	ConversationId Identifier           `json:"conversationId"`
-	CreatedAt      Timestamp            `json:"createdAt"`
-	MessageId      Identifier           `json:"messageId"`
-	Ordinal        int                  `json:"ordinal"`
-	Role           AssistantMessageRole `json:"role"`
-	RunId          *Identifier          `json:"runId,omitempty"`
-}
-type AssistantMessageRole string
-type AssistantRun struct {
-	ActorId          Identifier        `json:"actorId"`
-	InvocationId     *Identifier       `json:"invocationId,omitempty"`
-	ProposalIds      []Identifier      `json:"proposalIds"`
-	RunId            Identifier        `json:"runId"`
-	SourceGeneration int               `json:"sourceGeneration"`
-	State            AssistantRunState `json:"state"`
-}
-type AssistantRunState string
-type CancelAssistantRunInput struct {
-	IdempotencyKey string     `json:"idempotencyKey"`
-	Reason         string     `json:"reason"`
-	RunId          Identifier `json:"runId"`
-}
-type CancelAssistantRunResult struct {
-	Run AssistantRun `json:"run"`
-}
-type CreateAssistantRunInput struct {
-	EntryIds       []Identifier `json:"entryIds"`
-	IdempotencyKey string       `json:"idempotencyKey"`
-	Instruction    string       `json:"instruction"`
-}
-type CreateAssistantRunResult struct {
-	Run AssistantRun `json:"run"`
-}
 type CreateEntryInput struct {
 	Entry          MemoryEntry `json:"entry"`
 	IdempotencyKey string      `json:"idempotencyKey"`
 }
 type CreateEntryResult struct {
 	Entry MemoryEntry `json:"entry"`
-}
-type DeleteAssistantConversationResult struct {
-	Deleted bool `json:"deleted"`
 }
 type Hash = string
 type Identifier = string
@@ -89,13 +31,6 @@ type ListEntriesResult struct {
 type ListEntryRevisionsResult struct {
 	Entries     []MemoryEntry `json:"entries"`
 	NextVersion *int          `json:"nextVersion,omitempty"`
-}
-type ListMappingsResult struct {
-	MappingRevision int           `json:"mappingRevision"`
-	Mappings        []TaskMapping `json:"mappings"`
-}
-type ListTaskBudgetsResult struct {
-	Budgets []TaskBudget `json:"budgets"`
 }
 type MemoryContext = CommonSchemaMemoryContext
 type MemoryEntry struct {
@@ -118,27 +53,6 @@ type MemoryEntry struct {
 }
 type MemoryEntrySource string
 type MemoryEntryState string
-type MemoryProposal struct {
-	ApprovalRevision           int                 `json:"approvalRevision"`
-	ApprovedBy                 *Identifier         `json:"approvedBy,omitempty"`
-	EntryId                    *Identifier         `json:"entryId,omitempty"`
-	ExpectedEntryVersion       *int                `json:"expectedEntryVersion,omitempty"`
-	ExpectedGlossaryGeneration *int                `json:"expectedGlossaryGeneration,omitempty"`
-	Kind                       MemoryProposalKind  `json:"kind"`
-	PayloadHash                Hash                `json:"payloadHash"`
-	ProposalId                 Identifier          `json:"proposalId"`
-	ProposedBody               *string             `json:"proposedBody,omitempty"`
-	ProposedLanguage           *string             `json:"proposedLanguage,omitempty"`
-	ProposedTitle              *string             `json:"proposedTitle,omitempty"`
-	RunId                      Identifier          `json:"runId"`
-	SourceLanguage             *string             `json:"sourceLanguage,omitempty"`
-	SourceTerm                 *string             `json:"sourceTerm,omitempty"`
-	State                      MemoryProposalState `json:"state"`
-	TargetLanguage             *string             `json:"targetLanguage,omitempty"`
-	TargetTerm                 *string             `json:"targetTerm,omitempty"`
-}
-type MemoryProposalKind string
-type MemoryProposalState string
 type ObjectRef struct {
 	ByteSize  int        `json:"byteSize"`
 	MediaType string     `json:"mediaType"`
@@ -147,57 +61,8 @@ type ObjectRef struct {
 	Sha256    Hash       `json:"sha256"`
 	Version   Revision   `json:"version"`
 }
-type PutMappingInput struct {
-	ExpectedRevision int         `json:"expectedRevision"`
-	IdempotencyKey   string      `json:"idempotencyKey"`
-	Mapping          TaskMapping `json:"mapping"`
-}
-type PutMappingResult struct {
-	Mapping         TaskMapping `json:"mapping"`
-	MappingRevision int         `json:"mappingRevision"`
-}
-type PutTaskBudgetInput struct {
-	Budget           TaskBudget `json:"budget"`
-	ExpectedRevision int        `json:"expectedRevision"`
-	IdempotencyKey   string     `json:"idempotencyKey"`
-}
-type PutTaskBudgetResult struct {
-	Budget TaskBudget `json:"budget"`
-}
-type ReadAssistantConversationResult struct {
-	Messages   []AssistantMessage `json:"messages"`
-	NextCursor *string            `json:"nextCursor,omitempty"`
-	Version    int                `json:"version"`
-}
-type ReadAssistantRunResult struct {
-	Proposals []MemoryProposal `json:"proposals"`
-	Run       AssistantRun     `json:"run"`
-}
 type ReadEntryResult struct {
 	Entry MemoryEntry `json:"entry"`
-}
-type RejectProposalInput struct {
-	ExpectedApprovalRevision int        `json:"expectedApprovalRevision"`
-	IdempotencyKey           string     `json:"idempotencyKey"`
-	ProposalId               Identifier `json:"proposalId"`
-	Reason                   string     `json:"reason"`
-}
-type RejectProposalResult struct {
-	Proposal MemoryProposal `json:"proposal"`
-}
-type RemoveMappingResult struct {
-	MappingRevision int  `json:"mappingRevision"`
-	Removed         bool `json:"removed"`
-}
-type ReorderMappingsInput struct {
-	ExpectedMappingRevision int          `json:"expectedMappingRevision"`
-	IdempotencyKey          string       `json:"idempotencyKey"`
-	MappingIds              []Identifier `json:"mappingIds"`
-	TaskId                  string       `json:"taskId"`
-}
-type ReorderMappingsResult struct {
-	MappingRevision int           `json:"mappingRevision"`
-	Mappings        []TaskMapping `json:"mappings"`
 }
 type ResolveContextInput struct {
 	Language string `json:"language"`
@@ -212,21 +77,6 @@ type RestoreEntryResult struct {
 	Entry MemoryEntry `json:"entry"`
 }
 type Revision = int
-type TaskBudget struct {
-	MaximumBytes   int    `json:"maximumBytes"`
-	MaximumEntries int    `json:"maximumEntries"`
-	Revision       int    `json:"revision"`
-	TaskId         string `json:"taskId"`
-}
-type TaskMapping struct {
-	Enabled   bool       `json:"enabled"`
-	EntryId   Identifier `json:"entryId"`
-	Language  string     `json:"language"`
-	MappingId Identifier `json:"mappingId"`
-	Order     int        `json:"order"`
-	Revision  int        `json:"revision"`
-	TaskId    string     `json:"taskId"`
-}
 type Timestamp = time.Time
 type UpdateEntryInput struct {
 	Entry           MemoryEntry `json:"entry"`

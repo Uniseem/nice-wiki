@@ -73,12 +73,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	))
 	rawGateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
 	gateway := try.Value(modelclient.NewGatewayClient(rawGateway, validators))
-	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	try.Check(localizationruntime.ConfigureExecutionAdapters(gateway))
-	planValidators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
-		"GatewayResolveTaskRouteResult", "GatewayEstimateTokensResult", "GatewayQuoteCostResult", "JobsCreateJobResult",
-	))
-	try.Check(localizationruntime.ConfigurePlanAdapters(rawGateway, jobsClient, planValidators))
+	planValidators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec), "GatewayResolveTaskRouteResult"))
+	try.Check(localizationruntime.ConfigureTaskRouteAdapter(rawGateway, planValidators))
 	sourceValidators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"ContentDocumentBody", "ContentReadPublishedRevisionResult", "ContentValidatePublicationsResult", "ContentReadPublicTreeResult",
 	))
@@ -103,12 +100,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			"listLanguages": {"public-site"}, "readInterfaceCatalog": {"public-site"}, "listTranslationTitles": {"public-site"},
 		},
 		AllowedCallers: map[string][]string{"readLanguageSuggestionPolicy": {"portal"}, "putLanguageSuggestionPolicy": {"portal"}, "readLanguageSuggestionApproval": {"model-gateway"},
-			"putLanguage":          {"portal"},
-			"setLanguageEnabled":   {"portal"},
-			"estimateLanguagePlan": {"portal"},
-			"approveLanguagePlan":  {"portal"},
-			"listLanguages":        {"portal", "public-site"},
-			"putGlossaryTerm":      {"portal"}, "deleteGlossaryTerm": {"portal"}, "listGlossary": {"portal"}, "rollbackAutomaticGlossaryBatch": {"portal"}, "applyApprovedGlossaryProposal": {"memory"},
+			"putLanguage":        {"portal"},
+			"setLanguageEnabled": {"portal"},
+			"listLanguages":      {"portal", "public-site"},
+			"putGlossaryTerm":    {"portal"}, "deleteGlossaryTerm": {"portal"}, "listGlossary": {"portal"}, "rollbackAutomaticGlossaryBatch": {"portal"},
 			"saveLanguagePreference": {"public-site"}, "suggestLanguage": {"portal"}, "readTranslation": {"public-site", "qa"}, "listTranslationTitles": {"public-site"}, "listTranslationProgress": {"portal"}, "createTranslation": {"portal"}, "cancelTranslation": {"portal"}, "readTranslationUnits": {"portal"}, "editTranslationUnit": {"portal"}, "setUnitProtection": {"portal"}, "putInterfaceString": {"portal"}, "readInterfaceCatalog": {"portal", "public-site"}, "requestInterfaceTranslation": {"portal"},
 		},
 	}, handlers))

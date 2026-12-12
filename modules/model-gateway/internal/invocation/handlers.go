@@ -38,12 +38,6 @@ func NewExecutionHandlers() map[string]http.Handler {
 			return gatewayruntime.MatchIdempotencyKey(r, input.IdempotencyKey)
 		})),
 		"readInference": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Input(GetInvocation)),
-		"reconcileCharge": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Body(billing.ReconcileCharge, "费用证明请求不可读", func(r *http.Request, input *billing.ReconcileChargeInput) error {
-			if input.InvocationID != r.PathValue("invocationId") {
-				return platform.NewError(platform.CodeValidation, false, "费用证明路径与对象不一致")
-			}
-			return nil
-		})),
 		"resumeInference": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
 			after, _ := strconv.ParseInt(r.URL.Query().Get("afterSequence"), 0, 64)

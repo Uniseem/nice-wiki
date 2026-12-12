@@ -210,13 +210,6 @@ type GatewayTool struct {
 	Parameters  map[string]interface{} `json:"parameters"`
 }
 type GatewayToolCall = CommonSchemaGatewayToolCall
-type GetLedgerResult struct {
-	Entries    []LedgerEntry `json:"entries"`
-	NextCursor *string       `json:"nextCursor,omitempty"`
-}
-type GetPriceBookResult struct {
-	PriceSnapshot PriceSnapshot `json:"priceSnapshot"`
-}
 type Hash = string
 type Identifier = string
 type Invocation struct {
@@ -225,6 +218,7 @@ type Invocation struct {
 	Deadline          Timestamp       `json:"deadline"`
 	InvocationId      Identifier      `json:"invocationId"`
 	LastSequence      int             `json:"lastSequence"`
+	PriceSnapshot     *PriceSnapshot  `json:"priceSnapshot,omitempty"`
 	PriceSnapshotId   Identifier      `json:"priceSnapshotId"`
 	ProviderRequestId *string         `json:"providerRequestId,omitempty"`
 	RateLimitMessage  *string         `json:"rateLimitMessage,omitempty"`
@@ -234,20 +228,6 @@ type Invocation struct {
 	State             InvocationState `json:"state"`
 }
 type InvocationState string
-type LedgerEntry struct {
-	ActualCost        *Money            `json:"actualCost,omitempty"`
-	AttemptId         Identifier        `json:"attemptId"`
-	CreatedAt         Timestamp         `json:"createdAt"`
-	EntryId           Identifier        `json:"entryId"`
-	InputTokens       int               `json:"inputTokens"`
-	InvocationId      Identifier        `json:"invocationId"`
-	OutputTokens      int               `json:"outputTokens"`
-	PriceSnapshot     PriceSnapshot     `json:"priceSnapshot"`
-	PricingKnown      bool              `json:"pricingKnown"`
-	ProviderRequestId string            `json:"providerRequestId"`
-	Status            LedgerEntryStatus `json:"status"`
-}
-type LedgerEntryStatus string
 type ListProviderCredentialsResult struct {
 	CredentialVersion int                        `json:"credentialVersion"`
 	Keys              []ProviderCredentialStatus `json:"keys"`
@@ -384,26 +364,6 @@ type QaTokenLimit struct {
 	VisitorTokens *int    `json:"visitorTokens,omitempty"`
 	WindowSeconds *int    `json:"windowSeconds,omitempty"`
 }
-type QueryUsageResult struct {
-	AllInvocationsFinal  *bool         `json:"allInvocationsFinal,omitempty"`
-	Entries              []LedgerEntry `json:"entries"`
-	HeldCost             *Money        `json:"heldCost,omitempty"`
-	SafeToRetry          *bool         `json:"safeToRetry,omitempty"`
-	SettledCost          *Money        `json:"settledCost,omitempty"`
-	UnknownInvocationIds []Identifier  `json:"unknownInvocationIds"`
-	WindowCoversRoot     *bool         `json:"windowCoversRoot,omitempty"`
-}
-type QuoteCostInput struct {
-	InputTokens         int        `json:"inputTokens"`
-	MaximumOutputTokens int        `json:"maximumOutputTokens"`
-	ModelId             Identifier `json:"modelId"`
-}
-type QuoteCostResult struct {
-	MaximumCost   *Money        `json:"maximumCost,omitempty"`
-	PriceSnapshot PriceSnapshot `json:"priceSnapshot"`
-	PricingKnown  bool          `json:"pricingKnown"`
-	Warning       *string       `json:"warning,omitempty"`
-}
 type ReadAdminCatalogResult struct {
 	Models          []Model           `json:"models"`
 	Profiles        []Profile         `json:"profiles"`
@@ -433,17 +393,6 @@ type RefreshModelCatalogInput struct {
 	IdempotencyKey string `json:"idempotencyKey"`
 	SourceUrl      string `json:"sourceUrl"`
 }
-type Reservation struct {
-	HeldCost          *Money           `json:"heldCost,omitempty"`
-	InvocationId      Identifier       `json:"invocationId"`
-	MaximumCost       *Money           `json:"maximumCost,omitempty"`
-	PricingKnown      bool             `json:"pricingKnown"`
-	ReservationId     Identifier       `json:"reservationId"`
-	State             ReservationState `json:"state"`
-	UnknownUsageCount int              `json:"unknownUsageCount"`
-	Version           int              `json:"version"`
-}
-type ReservationState string
 type RotateCredentialInput struct {
 	ExpectedVersion int        `json:"expectedVersion"`
 	IdempotencyKey  string     `json:"idempotencyKey"`

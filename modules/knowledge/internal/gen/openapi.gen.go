@@ -26,13 +26,6 @@ type AdmissionPermit struct {
 	Token              string                  `json:"token"`
 }
 type AdmissionPermitAudience string
-type ApproveRebuildPlanInput struct {
-	PlanId    Identifier `json:"planId"`
-	QuoteHash Hash       `json:"quoteHash"`
-}
-type ApproveRebuildPlanResult struct {
-	BuildJobs int `json:"buildJobs"`
-}
 type AssetRef struct {
 	AssetId   Identifier `json:"assetId"`
 	ByteSize  int        `json:"byteSize"`
@@ -121,10 +114,6 @@ type EmbeddingSpace struct {
 	Provider             string `json:"provider"`
 	SpaceId              Hash   `json:"spaceId"`
 }
-type EstimateRebuildPlanInput struct {
-	Reason EstimateRebuildPlanInputReason `json:"reason"`
-}
-type EstimateRebuildPlanInputReason string
 type GetBuildResult struct {
 	Build IndexBuild `json:"build"`
 }

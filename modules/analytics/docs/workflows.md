@@ -29,10 +29,8 @@ beacon validated→queued→persisted/dropped；dropping只影响匿名计数
 
 | 事件 | 版本 | 处理函数 | 作用 |
 |---|---|---|---|
-| `invocation.settled` | 1 | `analytics.ConsumeAnalyticsEvent` | 仅账项引用；收到后调用gateway.queryUsage拉权威安全ledger投影，不猜金额 |
 | `qa.turn.completed` | 1 | `analytics.ProjectQaTurn` | 统计问答量、缓存命中与无答案比率 |
 | `qa.turn.failed` | 1 | `analytics.ProjectQaTurn` | 统计问答量、缓存命中与无答案比率 |
-| `invocation.reconciled` | 1 | `analytics.ConsumeAnalyticsEvent` | 人工证明更正费用原引用，缺权威安全统计页时保持未确认，不猜金额或账项修订。 |
 
 ### 异步任务
 
@@ -57,27 +55,6 @@ beacon validated→queued→persisted/dropped；dropping只影响匿名计数
 2. 可信worker注入真实执行与不可变来源水位；锁外CheckLease/事务内fence及来源CAS，迟到变化新输入不改旧输入。
 3. document/locale总UV在所有维度间distinct；source/country维度另表，不SUM维度UV；维度最多100000否则事务失败。
 4. 完整替换日总量/维度与原结果/outbox/真实修订；提交前核租约镜像；原明细已过保留而缺原结果不可重建0。
-
-#### `analytics.aggregate-usage`
-
-- 执行函数：`analytics.AggregateUsage`
-- 触发：系统定时
-- 系统定时：`20 * * * *`
-
-1. 按gateway账项最终state取整数micros
-2. 按class/provider/model group
-3. 事务replace day聚合
-
-#### `analytics.reconcile-usage`
-
-- 执行函数：`analytics.ReconcileUsage`
-- 触发：系统定时
-- 系统定时：`30 3 * * *`
-
-1. 验system.manage
-2. 获取gateway固定ledgerwatermark
-3. 分页校验缺漏/修订
-4. 事务replace projection/aggregate并写discrepancy事件
 
 ### 后台任务
 

@@ -6849,7 +6849,6 @@
             "content.authorizeEditLock",
             "content.readReferenceCursor",
             "content.checkRevisionScope",
-            "content.validateReferenceCoverage",
             "content.readReferenceSources",
             "content.referenceSortKey",
             "platform.SignCursor"
@@ -6937,26 +6936,6 @@
             "content.decodeStorageJSON",
             "platform.VerifyCursor"
           ],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "content.validateReferenceCoverage",
-          "name": "validateReferenceCoverage",
-          "signature": "func validateReferenceCoverage(ctx context.Context, tx *sql.Tx, op OperationContext, runtime ReferenceRuntime) error",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "核私有身份和草稿、发布快照的双向覆盖；分享图或不完整发布失败关闭",
-          "steps": [
-            "完整已发布快照连同已提交草稿修订、历史和current_published可以接受。快照不必等于后来移动过的当前head",
-            "分享图、非活动状态、已发布但缺快照或引用、撤回后没有历史的lastPublishedAt失败关闭"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": "已验证服务边界或受信启动装配；只读取本域私有权威，不放宽来源资格",
-          "concurrency": "同一SQL快照不跨远程IO；游标签名在读取结束后执行",
-          "idempotency": "只读和依赖装配无付费或后台任务副作用；来源变化不得虚报完整",
-          "dependencies": [],
           "resources": [],
           "contract": "reference"
         },

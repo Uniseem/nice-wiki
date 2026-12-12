@@ -193,7 +193,7 @@ func NewIndexRuntime(runtime Runtime) (_ Runtime, caught error) {
 	runtime.ValidatePublicationResult = validator
 	validators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"MemoryResolveContextResult", "GatewayReadModelsResult", "GatewayReadProfilesResult", "GatewayReadTaskAssignmentsResult",
-		"GatewayTokenizeTextResult", "GatewayQuoteCostResult", "GatewayResolveTaskRouteResult", "JobsReadJobResult",
+		"GatewayTokenizeTextResult", "GatewayResolveTaskRouteResult", "JobsReadJobResult",
 		"JobsCreateJobResult", "JobsCancelJobResult", "JobsAcknowledgeEventResult", "ContentReadPublishedRevisionResult",
 		"ContentReadPublicTreeResult", "MediaReadAssetResult", "PublicationChangedPayload", "PublicationWithdrawnPayload",
 	))

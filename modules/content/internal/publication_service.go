@@ -72,7 +72,11 @@ func PublishDocument(ctx context.Context, op OperationContext, input PublishDocu
 	prepared := try.Value(PreparePublicationMetadata(work, op, PreparePublicationMetadataInput{Metadata: *current, Body: body.Body, ManualPathSegment: path, ManualSEO: input.ManualSEO, GeneratedSEO: generatedSEO}))
 	try.RejectIf(prepared.Metadata.PathSegment == nil, platform.CodeValidation, false, "发布缺少英文路径，请人工填写")
 	bound := bindPublicationTx(withPublicationFacts(work, publicationFacts{accountName: account, schemaVersion: schema, referenceDigest: referenceDigest, referencesPinned: referencesPinned}), tx)
-	committed := try.Value(CommitPublication(bound, op, CommitPublicationInput{Metadata: prepared.Metadata, Draft: DraftRevision{DocumentId: input.DocumentId, RevisionId: input.DraftRevisionId, DraftVersion: input.ExpectedDraftVersion, BodyHash: body.Object.Sha256}, ExpectedRevision: input.ExpectedRevision, Operation: string(gen.Publish)}))
+	operation := historyOperationFrom(ctx)
+	if operation == "" {
+		operation = gen.Publish
+	}
+	committed := try.Value(CommitPublication(bound, op, CommitPublicationInput{Metadata: prepared.Metadata, Draft: DraftRevision{DocumentId: input.DocumentId, RevisionId: input.DraftRevisionId, DraftVersion: input.ExpectedDraftVersion, BodyHash: body.Object.Sha256}, ExpectedRevision: input.ExpectedRevision, Operation: string(operation)}))
 	result := PublishDocumentResult{Reference: committed.Reference, History: committed.History, Warnings: prepared.Warnings}
 	try.Check(insertPublicationReceipt(work, tx, op, "publish", digest, result))
 	if err = tx.Commit(); err != nil {

@@ -274,7 +274,7 @@ func hermesRouteAllowed(route wikiRoute) bool {
 	case "model-gateway":
 		return slices.Contains([]string{"readAdminCatalog", "readProviderCatalog", "getLedger", "getPriceBook", "queryUsage",
 			"putModel", "putProfile", "putTaskAssignment", "discoverProviderModels", "refreshModelCatalog",
-			"quoteCost", "reconcileCharge", "readFeeBudgetPolicy", "putFeeBudgetPolicy"}, route.OperationID)
+			"readFeeBudgetPolicy", "putFeeBudgetPolicy"}, route.OperationID)
 	case "identity":
 		return slices.Contains([]string{"readSelf", "readPreferences", "updatePreferences", "listAccounts"}, route.OperationID)
 	case "portal", "knowledge", "memory", "":

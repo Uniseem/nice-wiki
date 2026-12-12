@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 60 个：手写 47、UI 1、生成 4、配置 6、迁移 2。函数 120 个：约束 29，参考 91。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 58 个：手写 45、UI 1、生成 4、配置 6、迁移 2。函数 104 个：约束 25，参考 79。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -17,11 +17,9 @@
 | `modules/analytics/internal/audit_validation.go` | 手写 | 校验审计allowlist；同文件职责限本域以下登记函数 | `analytics.ValidateAudit`（参考） |
 | `modules/analytics/internal/audit_chain.go` | 手写 | 计算审计完整性链；同文件职责限本域以下登记函数 | `analytics.ComputeAuditHash`（参考） |
 | `modules/analytics/internal/audit_store.go` | 手写 | 追加安全审计；同文件职责限本域以下登记函数 | `analytics.AppendAudit`、`analytics.appendTrustedAudit`（参考）、`analytics.insertAuditRecord`（参考） |
-| `modules/analytics/internal/usage_store.go` | 手写 | 更新派生费用行；同文件职责限本域以下登记函数 | `analytics.ValidateUsageEvent`（参考）、`analytics.ProjectUsage`（参考）、`analytics.ProjectUsageTx`（参考）、`analytics.recordUsageFact`（参考）、`analytics.projectUsageLedger`（参考）、`analytics.projectUsageObservation`（参考） |
-| `modules/analytics/internal/usage_aggregation.go` | 手写 | 费用派生聚合；同文件职责限本域以下登记函数 | `analytics.AggregateUsage` |
-| `modules/analytics/internal/gateway_client.go` | 手写 | 取得权威账本投影输入；同文件职责限本域以下登记函数 | `analytics.FetchUsagePage`（参考）、`analytics.WithUsageGateway`（参考）、`analytics.readUsageGatewayPage`（参考）、`analytics.validateUsageGatewayPage`（参考） |
-| `modules/analytics/internal/reconciliation.go` | 手写 | 对账修复派生统计；同文件职责限本域以下登记函数 | `analytics.ReconcileUsage` |
-| `modules/analytics/internal/event_handler.go` | 手写 | 消费安全审计和费用事件；同文件职责限本域以下登记函数 | `analytics.ConsumeAnalyticsEvent`、`analytics.ProjectQaTurn`、`analytics.applyQaCounts`（参考） |
+| `modules/analytics/internal/usage_aggregation.go` | 手写 | 费用派生聚合；同文件职责限本域以下登记函数 | 无 |
+| `modules/analytics/internal/reconciliation.go` | 手写 | 对账修复派生统计；同文件职责限本域以下登记函数 | 无 |
+| `modules/analytics/internal/event_handler.go` | 手写 | 消费安全审计和费用事件；同文件职责限本域以下登记函数 | `analytics.ProjectQaTurn`、`analytics.applyQaCounts`（参考） |
 | `modules/analytics/internal/csv.go` | 手写 | 安全CSV单元格；同文件职责限本域以下登记函数 | `analytics.ValidateCSVCell`（参考） |
 | `modules/analytics/internal/retention.go` | 手写 | 清理短期匿名行；同文件职责限本域以下登记函数 | `analytics.PurgeBeacons`（参考）、`analytics.PurgeAuditHistory`（参考）、`analytics.PruneDaySalts`（参考） |
 | `modules/analytics/internal/outbox.go` | 手写 | 派生事件outbox派发；同文件职责限本域以下登记函数 | `analytics.PublishAggregateEvents` |
@@ -56,11 +54,11 @@
 | `modules/analytics/internal/consumer.go` | 手写 | 统一jobs订阅装配；未具备费用精确协议分支保留重投 | `analytics.ConsumeEvents` |
 | `modules/analytics/migrations/0004_qa_projection.sql` | 手写 | V4问答来源修订/日分类；旧非空未知来源汇总拒绝静默迁移 | 无 |
 | `modules/analytics/internal/exports.go` | 手写 | 本域私有导出/保留期参考支持 | `analytics.CreateExport`、`analytics.writeCSVRecord`（参考）、`analytics.streamExportRows`（参考）、`analytics.installPreparedExport`（参考）、`analytics.verifyExportFile`（参考）、`analytics.OpenExport` |
-| `modules/analytics/internal/usage_queries.go` | 手写 | 本域私有导出/保留期参考支持 | `analytics.QueryUsageStatistics` |
+| `modules/analytics/internal/usage_queries.go` | 手写 | 本域私有导出/保留期参考支持 | 无 |
 | `modules/analytics/internal/export_recovery.go` | 手写 | 本域私有导出/保留期参考支持 | `analytics.PurgeExports`（参考）、`analytics.RecoverExports`（参考）、`analytics.ExportKind`（参考）、`analytics.exportObjectNameValid`（参考） |
 | `modules/analytics/migrations/0005_export_journal.sql` | 手写 | V5导出原主体/类型/代次/准备安装journal；旧未知记录拒绝静默迁移 | 无 |
 | `modules/analytics/internal/usage_gateway_types.go` | 手写 | model-gateway V2安全统计页、完整范围和可信注入窄接口的本域无损类型；HTTP机器来源仍引用生产方types | 无 |
-| `modules/analytics/internal/usage_events.go` | 手写 | 费用事件原引用解析与权威页绑定；不接受事件金额或修订为账项真相 | `analytics.parseUsageEventReference`（参考）、`analytics.validateUsageEventReference`（参考） |
+| `modules/analytics/internal/usage_events.go` | 手写 | 费用事件原引用解析与权威页绑定；不接受事件金额或修订为账项真相 | 无 |
 | `modules/analytics/internal/usage_models.go` | 手写 | model-gateway V2费用账项、观察和投影输入的单一本域无损事实模型 | 无 |
 | `modules/analytics/migrations/0006_usage_statistics_v2.sql` | 手写 | 连续V6完整费用事实、账项/观察当前投影；不改写V1旧费用表 | 无 |
 | `modules/analytics/web/src/index.tsx` | UI | 访问统计：区间访问与费用投影、按文档/按小时明细、CSV 导出、管理审计与链校验 | `analytics.AnalyticsPage` |

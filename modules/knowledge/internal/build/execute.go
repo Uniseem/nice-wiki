@@ -40,16 +40,7 @@ func runBuild(ctx context.Context, op OperationContext, input JobExecutionInput,
 	var payload BuildJobInput
 	try.RejectIf(json.Unmarshal(execution.Input, &payload) != nil || payload.BuildID != execution.ObjectID || payload.Document.DataEpoch != op.DataEpoch, platform.CodeIntegrityError, false, "原构建完整任务输入损坏")
 	try.RejectIf(input.CheckLease == nil, platform.CodeDependencyUnavailable, false, "原构建缺权威租约检查")
-	var approval RebuildPolicy
-	if approved := try.Value(ReadBuildPlan(ctx, op, payload.BuildID, "rebuild_approval", &approval)); approved {
-		ctx = try.Value(modelruntime.WithModelExpectations(ctx, map[string]modelruntime.ModelExpectation{"knowledge.embed": {RouteVersion: approval.Embedding.RouteVersion, Prices: approval.Embedding.Prices}, "knowledge.context": {RouteVersion: approval.Context.RouteVersion, Prices: approval.Context.Prices}}))
-	}
-	ctx = try.Value(modelruntime.WithModelLease(ctx, func(work context.Context) error {
-		if err := input.CheckLease(ctx); err != nil {
-			return err
-		}
-		return CheckRebuildApproval(work, op, payload.BuildID, payload.Config)
-	}))
+	ctx = try.Value(modelruntime.WithModelLease(ctx, input.CheckLease))
 	leaseID := indexer.ExecutionLeaseID(input.JobID, input.FencingToken)
 	try.Check(input.CheckLease(ctx))
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
@@ -61,7 +52,6 @@ func runBuild(ctx context.Context, op OperationContext, input JobExecutionInput,
 		return retireUnpublishedBuild(ctx, op, payload.BuildID, leaseID)
 	}
 	try.Check(SetBuildStage(ctx, op, payload.BuildID, leaseID, "fetching"))
-	try.Check(CheckRebuildApproval(ctx, op, payload.BuildID, payload.Config))
 	fetch := source.FetchPublishedSourceInput{BuildID: payload.BuildID, LeaseID: leaseID}
 	content, err := source.FetchPublishedSource(ctx, op, fetch)
 	// 读取期间正文有变化时再读一次：只是移动等改了可见性会读到同一版；撤回、删除或换了新版本则答 NOT_FOUND。
@@ -183,31 +173,18 @@ func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJ
 		if asset.MediaType == "video/mp4" || asset.MediaType == "video/webm" {
 			version = "video-published-metadata-v1"
 		}
-		var approved *extract.ExtractionPlan
-		var policy RebuildPolicy
-		hasApproval, err := ReadBuildPlan(ctx, op, payload.BuildID, "rebuild_approval", &policy)
-		try.Check(err)
-		if hasApproval {
-			for _, resource := range policy.Resources {
-				if resource.Source == origin {
-					saved := resource.Plan
-					approved = &saved
-					break
-				}
-			}
-			try.RejectIf(approved == nil && origin.Supported, platform.CodeConflict, false, "资源不在全量重建原明批计划内")
-		}
-		accepted := try.Value(extract.CreateExtraction(ctx, op, extract.CreateExtractionInput{ApprovedPlan: approved, BuildID: payload.BuildID, LeaseID: leaseID, Asset: asset, Source: origin, ExtractorVersion: version, IDempotencyKey: "source." + platform.HashBytes([]byte(origin.Block.BlockId+asset.SHA256))}))
+		accepted := try.Value(extract.CreateExtraction(ctx, op, extract.CreateExtractionInput{BuildID: payload.BuildID, LeaseID: leaseID, Asset: asset, Source: origin, ExtractorVersion: version, IDempotencyKey: "source." + platform.HashBytes([]byte(origin.Block.BlockId+asset.SHA256))}))
 		// 此等待不领取孩子，也不建立本地续租；专用extract平台worker负责独立执行。
 		var artifact extract.ExtractionArtifact
 		for {
-			artifact, err = extract.ReadExtraction(ctx, op, accepted.Extraction.ExtractionID, origin)
+			artifact, err := extract.ReadExtraction(ctx, op, accepted.Extraction.ExtractionID, origin)
 			try.Check(err)
 			if artifact.Extraction.State == "ready" || artifact.Extraction.State == "unsupported" {
 				break
 			}
 			if artifact.Extraction.State == "failed" {
-				state, err := extract.ReadExtractionJobState(ctx, op, accepted.Extraction.ExtractionID)
+				state, stateErr := extract.ReadExtractionJobState(ctx, op, accepted.Extraction.ExtractionID)
+				try.Check(stateErr)
 				try.Check(err)
 				switch state {
 				case "dead-letter":

@@ -23,7 +23,7 @@ func RunPageBackground(ctx context.Context, rt *Runtime) error {
 	work, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var group sync.WaitGroup
-	errors := make(chan error, 6)
+	errors := make(chan error, 5)
 	launchPageLoop := func(run func(context.Context) error) {
 		group.Add(1)
 		go func() {
@@ -69,9 +69,6 @@ func RunPageBackground(ctx context.Context, rt *Runtime) error {
 			_, err := PublishAggregateEvents(ctx, op, PublishAggregateEventsInput{BatchSize: 100, DataEpoch: rt.Epoch})
 			return err
 		})
-	})
-	launchPageLoop(func(ctx context.Context) error {
-		return runAnalyticsPeriodic(ctx, rt, 60000, "费用统计同步", func(ctx context.Context, op OperationContext) error { return SyncUsage(ctx, op, rt) })
 	})
 	launchPageLoop(func(ctx context.Context) error { return RunRetentionBackground(ctx, rt) })
 	err := runAnalyticsPeriodic(work, rt, 5000, "访问信标落库", func(ctx context.Context, op OperationContext) error {
@@ -165,12 +162,9 @@ func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) 
 	execute := func(ctx context.Context, in platform.JobExecutionInput) (platform.JobExecutionResult, error) {
 		return executePageAggregate(ctx, rt, in)
 	}
-	unavailable := func(context.Context, platform.JobExecutionInput) (platform.JobExecutionResult, error) {
-		return platform.JobExecutionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "费用聚合与对账权威协议尚未完整装配")
-	}
-	counts, err := worker.RunWorkerLoopWithResult(ctx, rt.Jobs, platform.WorkerConfig{Owner: "analytics", JobTypes: []string{"analytics.aggregate-hourly", "analytics.aggregate-daily", "analytics.aggregate-usage", "analytics.reconcile-usage"}, MaxConcurrency: input.MaxConcurrency, Runtime: rt.Window, OperationContext: func(ctx context.Context, job platform.ClaimedJob) (OperationContext, error) {
+	counts, err := worker.RunWorkerLoopWithResult(ctx, rt.Jobs, platform.WorkerConfig{Owner: "analytics", JobTypes: []string{"analytics.aggregate-hourly", "analytics.aggregate-daily"}, MaxConcurrency: input.MaxConcurrency, Runtime: rt.Window, OperationContext: func(ctx context.Context, job platform.ClaimedJob) (OperationContext, error) {
 		return aggregateJobOperation(ctx, rt, job)
-	}, OnLeaseRenewed: recordAggregateLease, OnCancellationObserved: cancelAggregateLease}, platform.JobExecutorRegistry{"analytics.aggregate-hourly": execute, "analytics.aggregate-daily": execute, "analytics.aggregate-usage": unavailable, "analytics.reconcile-usage": unavailable})
+	}, OnLeaseRenewed: recordAggregateLease, OnCancellationObserved: cancelAggregateLease}, platform.JobExecutorRegistry{"analytics.aggregate-hourly": execute, "analytics.aggregate-daily": execute})
 	return WorkerLoopResult{Completed: counts.Completed, Failed: counts.Failed + counts.Cancelled}, err
 }
 
@@ -208,7 +202,7 @@ type ConsumeEventsResult struct {
 	Failed       int64 `json:"failed"`
 }
 
-// ConsumeEvents将费用事件交给权威页投影入口，提交成功后由平台确认。
+// ConsumeEvents将问答事件交给投影入口，提交成功后由平台确认。
 func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEventsInput) (_ ConsumeEventsResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
@@ -224,55 +218,13 @@ func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEvents
 		}
 		return err
 	}
-	usage := func(ctx context.Context, event EventDelivery) error {
-		call, ok := platform.OperationContextFrom(ctx)
-		if !ok {
-			return platform.NewError(platform.CodeUnauthenticated, false, "订阅上下文缺失")
-		}
-		result, err := ConsumeAnalyticsEvent(WithUsageGateway(WithRuntime(ctx, rt), rt.UsageGateway), call, ConsumeAnalyticsEventInput{Event: event.Envelope})
-		if err == nil && !result.Accepted {
-			return inbox.ErrEventSkipped
-		}
-		return err
-	}
-	counts, err := inbox.RunConsumerWithResult(ctx, rt.Consumer, platform.ConsumerConfig{SiteID: rt.SiteID, ConsumerID: "analytics", Events: []string{"qa.turn.completed@1", "qa.turn.failed@1", "invocation.settled@1", "invocation.reconciled@1"}, MaxInFlight: input.MaxInFlight, Runtime: rt.Window, ValidatePayload: rt.ValidateEvent}, platform.EventHandlerRegistry{"qa.turn.completed": qa, "qa.turn.failed": qa, "invocation.settled": usage, "invocation.reconciled": usage})
+	counts, err := inbox.RunConsumerWithResult(ctx, rt.Consumer, platform.ConsumerConfig{SiteID: rt.SiteID, ConsumerID: "analytics", Events: []string{"qa.turn.completed@1", "qa.turn.failed@1"}, MaxInFlight: input.MaxInFlight, Runtime: rt.Window, ValidatePayload: rt.ValidateEvent}, platform.EventHandlerRegistry{"qa.turn.completed": qa, "qa.turn.failed": qa})
 	return ConsumeEventsResult{Acknowledged: counts.Acknowledged, Skipped: counts.Skipped, Failed: counts.Failed}, err
 }
 
 type qaTurnProjection struct {
 	Revision                                                     int64
 	EventType, Hash, Day, Locale, AnswerKind, CacheHit, Code, At string
-}
-
-// ConsumeAnalyticsEvent只把事件当作原费用引用，完整读取权威V2页后再原子提交。
-// 事件hash、重复、低修订与同ID冲突隔离均交给platform inbox，成功返回后才允许确认。
-func ConsumeAnalyticsEvent(ctx context.Context, op OperationContext, in ConsumeAnalyticsEventInput) (_ ConsumeAnalyticsEventResult, caught error) {
-	defer try.Return(&caught)
-	rt := try.Value(runtimeFrom(ctx, op))
-	ref := try.Value(parseUsageEventReference(in.Event, rt.Epoch))
-	// 从头收齐固定上界，包含未入账attempt/held事实；不把事件修订当作账项水位。
-	snapshot := try.Value(FetchUsagePage(ctx, op, UsageGatewayFetchInput{DataEpoch: rt.Epoch}))
-	projection := UsageProjectionInput{DataEpoch: rt.Epoch, Changes: []UsageLedgerChange{}, Observations: []UsageObservation{}}
-	for _, page := range snapshot.Pages {
-		projection.Changes = append(projection.Changes, page.Changes...)
-		projection.Observations = append(projection.Observations, page.Observations...)
-	}
-	work, _, tx, cancel, err := beginWrite(ctx, op)
-	try.Check(err)
-	defer cancel()
-	defer tx.Rollback()
-	// 必须是事务首项写入；冲突时只提交平台隔离标记，不能被错误回滚抹掉。
-	claimed, err := inbox.ClaimInboxBeforeWrite(work, tx, in.Event, func() error { return storageError(tx.Commit()) })
-	try.Check(err)
-	if !claimed {
-		return ConsumeAnalyticsEventResult{}, storageError(tx.Commit())
-	}
-	try.Check(validateUsageEventReference(ref, rt.SiteID, projection.Changes, projection.Observations))
-	try.Value(ProjectUsageTx(work, op, tx, projection))
-	// 此水位只描述已持久的完整V2来源范围，不启用仍读V1表的统计查询。
-	try.Map(platform.Exec(work, tx, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES('usage-v2-events',?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at WHERE excluded.revision>aggregation_watermarks.revision`, snapshot.Watermark, time.Now().UTC().Format(analyticsTimeLayout)), storageError)
-	try.Map(tx.Commit(), storageError)
-	return ConsumeAnalyticsEventResult{Accepted: true}, nil
 }
 
 // ProjectQaTurn在同一事务去重/单调修订，替换事实时撤旧分类，绝不累计重复事件。

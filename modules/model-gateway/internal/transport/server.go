@@ -16,13 +16,12 @@ const moduleName = "model-gateway"
 
 // Application 是本域启动后的内部容器，不能作为HTTP DTO序列化。
 type Application struct {
-	config              platform.ServiceConfig
-	anchors             platform.TrustAnchors
-	runtime             platform.SiteConfigClient
-	activeDataEpoch     platform.Identifier
-	journalRecovered    bool
-	restoreControlReady bool
-	businessReady       bool
+	config           platform.ServiceConfig
+	anchors          platform.TrustAnchors
+	runtime          platform.SiteConfigClient
+	activeDataEpoch  platform.Identifier
+	journalRecovered bool
+	businessReady    bool
 
 	*httpservice.Container
 	safePoint          func(context.Context) (bool, error)
@@ -36,16 +35,15 @@ func NewApplication(
 	anchors platform.TrustAnchors,
 	runtime platform.SiteConfigClient,
 	activeDataEpoch platform.Identifier,
-	journalRecovered, restoreControlReady, businessReady bool,
+	journalRecovered, businessReady bool,
 ) *Application {
 	application := &Application{
-		config:              config,
-		anchors:             anchors,
-		runtime:             runtime,
-		activeDataEpoch:     activeDataEpoch,
-		journalRecovered:    journalRecovered,
-		restoreControlReady: restoreControlReady,
-		businessReady:       businessReady,
+		config:           config,
+		anchors:          anchors,
+		runtime:          runtime,
+		activeDataEpoch:  activeDataEpoch,
+		journalRecovered: journalRecovered,
+		businessReady:    businessReady,
 	}
 	mux := apivalidate.StatusMux(application, Health, Ready)
 	application.Container = httpservice.NewContainer(config.Listen, mux)
@@ -65,7 +63,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(app == nil || !app.Host.Active(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
-	try.RejectIf(!app.restoreControlReady || !app.journalRecovered || !app.businessReady, platform.CodeDependencyUnavailable, true, "model-gateway启动依赖尚未完成")
+	try.RejectIf(!app.journalRecovered || !app.businessReady, platform.CodeDependencyUnavailable, true, "model-gateway启动依赖尚未完成")
 	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch))
 	activeEpoch := app.activeDataEpoch
 	if activeEpoch == "" {

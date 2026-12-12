@@ -16,12 +16,6 @@
     {
       "event": "content.publication.changed",
       "version": 1,
-      "consumer": "memory",
-      "handler": "memory.CountPublication"
-    },
-    {
-      "event": "content.publication.changed",
-      "version": 1,
       "consumer": "public-site",
       "handler": "public-site.InvalidatePublication"
     },
@@ -50,34 +44,10 @@
       "handler": "media.ApplyReferenceEvent"
     },
     {
-      "event": "glossary.proposal.applied",
-      "version": 1,
-      "consumer": "memory",
-      "handler": "memory.HandleGlossaryProposalResult"
-    },
-    {
-      "event": "glossary.proposal.rejected",
-      "version": 1,
-      "consumer": "memory",
-      "handler": "memory.HandleGlossaryProposalResult"
-    },
-    {
       "event": "identity.authorization.changed",
       "version": 1,
       "consumer": "traffic-guard",
       "handler": "traffic-guard.ConsumeIdentityEvent"
-    },
-    {
-      "event": "invocation.reconciled",
-      "version": 1,
-      "consumer": "analytics",
-      "handler": "analytics.ConsumeAnalyticsEvent"
-    },
-    {
-      "event": "invocation.settled",
-      "version": 1,
-      "consumer": "analytics",
-      "handler": "analytics.ConsumeAnalyticsEvent"
     },
     {
       "event": "qa.turn.completed",

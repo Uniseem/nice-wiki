@@ -1,4 +1,4 @@
-// Package billing 提供免费价目读取与整数报价，不执行模型或修改费用状态。
+// Package billing 保存不可变价目并预留真实调用费用。
 package billing
 
 import (
@@ -8,13 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
-	"net/http"
-	"slices"
 	"strings"
 	"time"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
@@ -22,8 +19,16 @@ import (
 
 type OperationContext = platform.OperationContext
 type PriceSnapshot = gen.PriceSnapshot
-type QuoteCostInput = gen.QuoteCostInput
-type QuoteCostResult = gen.QuoteCostResult
+type Reservation struct {
+	ReservationId     string     `json:"reservationId"`
+	InvocationId      string     `json:"invocationId"`
+	State             string     `json:"state"`
+	MaximumCost       *gen.Money `json:"maximumCost,omitempty"`
+	HeldCost          *gen.Money `json:"heldCost,omitempty"`
+	Version           int64      `json:"version"`
+	PricingKnown      bool       `json:"pricingKnown"`
+	UnknownUsageCount int64      `json:"unknownUsageCount"`
+}
 type ManualPrice struct {
 	InputPerMillionCost  *gen.Money `json:"inputPerMillionCost,omitempty"`
 	OutputPerMillionCost *gen.Money `json:"outputPerMillionCost,omitempty"`
@@ -135,48 +140,6 @@ func ReadPriceSnapshotInTransaction(ctx context.Context, op OperationContext, tx
 	return expected, nil
 }
 
-func RequirePriceCaller(ctx context.Context, op OperationContext) error {
-	if op.CallerService == "portal" && op.Actor.Kind == "admin" && (slices.Contains(op.Actor.Grants, "model.manage") || slices.Contains(op.Actor.Grants, "superadmin")) {
-		return nil
-	}
-	if op.CallerService == "knowledge" && (op.Actor.Kind != "service" || op.Actor.SubjectID != "knowledge" || op.CostClass != platform.CostClassBackground) {
-		return platform.NewError(platform.CodeForbidden, false, "知识估价只允许原后台计划纯服务上下文")
-	}
-	if op.Actor.Kind == "service" && op.Actor.SubjectID == op.CallerService {
-		for _, task := range gen.AITaskCatalog {
-			if task.Owner == op.CallerService {
-				return nil
-			}
-		}
-	}
-	return platform.NewError(platform.CodeForbidden, false, "免费报价只允许AI任务所属服务")
-}
-
-// QuoteCost 不写报价缓存、额度或账本，缺价不伪造零。
-func QuoteCost(ctx context.Context, op OperationContext, input QuoteCostInput) (_ QuoteCostResult, caught error) {
-	defer try.Return(&caught)
-	try.Check(RequirePriceCaller(ctx, op))
-	snapshot := try.Value(ReadPriceSnapshot(ctx, op, input.ModelId, time.Now().UTC(), true))
-	result := QuoteCostResult{PriceSnapshot: snapshot, PricingKnown: snapshot.PricingKnown, Warning: snapshot.Warning}
-	if !snapshot.PricingKnown {
-		return result, nil
-	}
-	total := big.NewInt(int64(snapshot.FixedCost.Micros))
-	for _, component := range []struct{ tokens, rate int }{{input.InputTokens, snapshot.InputPerMillionCost.Micros}, {input.MaximumOutputTokens, snapshot.OutputPerMillionCost.Micros}} {
-		amount := new(big.Int).Mul(big.NewInt(int64(component.tokens)), big.NewInt(int64(component.rate)))
-		amount.Add(amount, big.NewInt(999999))
-		amount.Quo(amount, big.NewInt(1000000))
-		total.Add(total, amount)
-	}
-	try.RejectIf(total.Cmp(big.NewInt(9007199254740991)) > 0, platform.CodeValidation, false, "保守报价超出可表示整数范围")
-	result.MaximumCost = &gen.Money{Currency: "USD", Micros: int(total.Int64())}
-	return result, nil
-}
-
-func NewPriceHandlers() map[string]http.Handler {
-	return map[string]http.Handler{"quoteCost": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Post(QuoteCost))}
-}
-
 // checkQATokenLimit 与预留在同一写事务内执行，窗口内已派发用量与待派发预留共享额度。
 func checkQATokenLimit(tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, additional int, now time.Time) (caught error) {
 	defer try.Return(&caught)
@@ -241,7 +204,7 @@ type ReserveCostInput struct {
 	PreparedAttempt *gatewayruntime.AttemptRecord `json:"preparedAttempt,omitempty"`
 }
 type ReserveCostResult struct {
-	Reservation gen.Reservation `json:"reservation"`
+	Reservation Reservation `json:"reservation"`
 }
 type ExtendReservationInput struct {
 	ReservationID   string    `json:"reservationId"`
@@ -268,7 +231,7 @@ func ComputeUsageCost(price gen.PriceSnapshot, inputTokens, outputTokens int) (_
 	try.RejectIf(total.Sign() < 0 || total.Cmp(big.NewInt(9007199254740991)) > 0, platform.CodeBudgetExceeded, false, "固定价目费用超出可表示范围")
 	return &gen.Money{Currency: "USD", Micros: int(total.Int64())}, nil
 }
-func ReadReservation(tx *gatewayruntime.ExecutionTransaction, id string) (result gen.Reservation, caught error) {
+func ReadReservation(tx *gatewayruntime.ExecutionTransaction, id string) (result Reservation, caught error) {
 	defer try.Return(&caught)
 
 	var maximum, held sql.NullInt64
@@ -277,7 +240,7 @@ func ReadReservation(tx *gatewayruntime.ExecutionTransaction, id string) (result
 	err := tx.Tx.QueryRowContext(tx.Context, `SELECT reservation_id,invocation_id,state,maximum_micro_usd,held_micro_usd,version,pricing_known,unknown_usage_count FROM reservations WHERE reservation_id=?`, id).Scan(&result.ReservationId, &result.InvocationId, &state, &maximum, &held, &result.Version, &known, &result.UnknownUsageCount)
 	try.RejectIf(err == sql.ErrNoRows, platform.CodeNotFound, false, "费用预留不存在")
 	try.Map(err, gatewayruntime.ExecutionStorageError)
-	result.State = gen.ReservationState(state)
+	result.State = state
 	result.PricingKnown = known == 1
 	validState := state == "held" || state == "settled" || state == "released"
 	try.RejectIf(!validState || result.Version < 0 || result.Version > 9007199254740991 || result.UnknownUsageCount < 0 || result.UnknownUsageCount > 9007199254740991 || (maximum.Valid && (maximum.Int64 < 0 || maximum.Int64 > 9007199254740991)) || (held.Valid && (held.Int64 < 0 || held.Int64 > maximum.Int64)), platform.CodeIntegrityError, false, "预留状态、金额或版本越界")

@@ -2641,16 +2641,10 @@
     }
   },
   "x-runtime-payload-schemas": [
-    "Asset",
-    "UploadSession",
-    "AcquireResourceReferencesResult",
-    "AcquireResourceReferencesInput",
     "ReferenceSourceDecision",
     "ContentReferencePage",
     "SiteConfigReferencePage",
     "ContentResourcesChangedPayloadV2",
-    "ReferenceSnapshot",
-    "CleanupPlan",
     "CleanupApproval",
     "CleanupJobReceipt",
     "DrawingScene",

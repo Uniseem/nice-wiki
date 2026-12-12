@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"nice-wiki/libs/platform"
@@ -263,6 +265,7 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 		return result, err
 	}
 	try.RejectIf(runtime.WriteWindow == nil, platform.CodeDependencyUnavailable, true, "元数据当前写窗口尚未装配")
+	try.Check(validateShareImage(ctx, op, runtime, input.ShareImage))
 	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow))
 	defer cancel()
 	try.RejectIf(view.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "元数据写窗口代次已变化")
@@ -285,7 +288,6 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 	try.RejectIf(current == nil, platform.CodeNotFound, false, "元数据文档不存在")
 	try.RejectIf(current.State != "draft" && current.State != "published", platform.CodeLocked, false, "只能编辑活动文档元数据")
 	try.RejectIf(current.Revision != input.ExpectedRevision || int64(current.Revision) >= maxEditFence || treeRevision >= maxEditFence, platform.CodeVersionMismatch, false, "元数据修订已变化或水位耗尽")
-	try.RejectIf(!sameMetadataAsset(current.ShareImage, input.ShareImage), platform.CodeDependencyUnavailable, true, "分享图变更依赖精确metadata资源引用与pin生产链，当前未装配")
 	var redirects []gen.RouteTombstone
 	if !sameIdentifierPointer(current.PathSegment, input.PathSegment) {
 		planned := try.Value(PlanOldPathRedirects(PlanOldPathRedirectsInput{DocumentId: input.DocumentId, Documents: documents, TreeRevision: int(treeRevision + 1)}))
@@ -296,6 +298,7 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 	}
 	metadata := *current
 	metadata.Title = input.Title
+	metadata.ShareImage = input.ShareImage
 	metadata.PathSegment = input.PathSegment
 	metadata.SeoDescription = input.SeoDescription
 	metadata.SeoDescriptionSource = "pending"
@@ -358,9 +361,19 @@ func readMetadataReceipt(ctx context.Context, q creationQuery, op OperationConte
 	}
 	return result, true, nil
 }
-func sameMetadataAsset(a, b *gen.AssetVersionRef) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
+func validateShareImage(ctx context.Context, op OperationContext, runtime TreeRuntime, image *gen.AssetVersionRef) (caught error) {
+	defer try.Return(&caught)
+	if image == nil {
+		return nil
 	}
-	return *a == *b
+	try.RejectIf(runtime.Media == nil, platform.CodeDependencyUnavailable, true, "分享图校验依赖未装配")
+	raw := try.Value(runtime.Media.ReadAsset(contentServiceContext(ctx, op), image.AssetId, url.Values{"version": {strconv.Itoa(image.Version)}}))
+	var result struct {
+		Asset struct {
+			SiteId Identifier          `json:"siteId"`
+			Ref    gen.AssetVersionRef `json:"ref"`
+		} `json:"asset"`
+	}
+	try.RejectIf(json.Unmarshal(raw, &result) != nil || result.Asset.SiteId != op.Actor.SiteID || result.Asset.Ref != *image || !strings.HasPrefix(result.Asset.Ref.MediaType, "image/"), platform.CodeValidation, false, "分享图不是当前站点的可用图片版本")
+	return nil
 }

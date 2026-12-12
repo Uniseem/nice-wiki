@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -103,7 +102,7 @@ func ReadServerAccountIndex(ctx context.Context, op OperationContext, input Read
 	defer try.Return(&caught)
 	state := try.Value(accountIndexContext(ctx, op, false))
 
-	index, _, err := readAccountIndexFile(state.dataRoot)
+	index, err := readAccountIndexFile(state.dataRoot)
 	missing := false
 	if err != nil {
 		// 固定索引文件尚不存在等同于最滞后的索引，由权威表首次建立；
@@ -137,64 +136,27 @@ func WriteAccountIndex(ctx context.Context, op OperationContext, input WriteAcco
 	state := try.Value(accountIndexContext(ctx, op, true))
 	index, encoded := try.Pair(encodeAccountIndex(input))
 
+	try.Check(contextOperationError(ctx, op))
 	controlDir := try.Value(ensurePrivateControlDir(state.dataRoot))
-	path := filepath.Join(controlDir, accountIndexFileName)
-	current, _, readErr := readAccountIndexFile(state.dataRoot)
-	if readErr != nil && !isCode(readErr, platform.CodeDependencyUnavailable) {
-		return WriteAccountIndexResult{}, readErr
-	}
+	root := try.Value(lifecycle.OpenPrivateDirectory(controlDir, false))
+	defer root.Close()
+	current, readErr := readAccountIndexFile(state.dataRoot)
 	if readErr == nil {
 		if current.Revision > index.Revision {
 			return WriteAccountIndexResult{Index: current}, nil
 		}
 		if current.Revision == index.Revision {
-			canonicalCurrent, marshalErr := json.MarshalIndent(current, "", "  ")
-			try.RejectIf(marshalErr != nil, platform.CodeIntegrityError, false, "现有账号索引不可编码")
-			canonicalCurrent = append(canonicalCurrent, '\n')
-			if string(canonicalCurrent) == string(encoded) || platform.HashBytes(canonicalCurrent) == platform.HashBytes(encoded) {
+			currentRaw, _ := json.MarshalIndent(current, "", "  ")
+			currentRaw = append(currentRaw, '\n')
+			if string(currentRaw) == string(encoded) {
 				return WriteAccountIndexResult{Index: current}, nil
 			}
 			return WriteAccountIndexResult{}, platform.NewError(platform.CodeIntegrityError, false, "同revision账号索引内容不一致")
 		}
-	} else if isCode(readErr, platform.CodeDependencyUnavailable) {
-		// readAccountIndexFile将缺失文件也映射为DEPENDENCY_UNAVAILABLE；
-		// 只有固定文件不存在时才允许首次建立。
-		if _, statErr := os.Stat(path); statErr == nil || !os.IsNotExist(statErr) {
-			return WriteAccountIndexResult{}, readErr
-		}
+	} else if !accountIndexFileMissing(state.dataRoot) {
+		return WriteAccountIndexResult{}, readErr
 	}
-
-	try.Check(contextOperationError(ctx, op))
-	temporary, err := os.CreateTemp(controlDir, ".account-index-*.tmp")
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "账号索引临时文件不可创建")
-	temporaryName := temporary.Name()
-	keepTemporary := true
-	defer func() {
-		if keepTemporary {
-			_ = os.Remove(temporaryName)
-		}
-	}()
-	if err := temporary.Chmod(0o600); err != nil {
-		_ = temporary.Close()
-		return WriteAccountIndexResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "账号索引权限不可设置")
-	}
-	if _, err := temporary.Write(encoded); err != nil {
-		_ = temporary.Close()
-		return WriteAccountIndexResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "账号索引临时文件不可写入")
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return WriteAccountIndexResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "账号索引fsync失败")
-	}
-	try.RejectIf(temporary.Close() != nil, platform.CodeDependencyUnavailable, true, "账号索引临时文件不可关闭")
-	try.Check(contextOperationError(ctx, op))
-	root := try.Value(lifecycle.OpenPrivateDirectory(controlDir, false))
-	defer root.Close()
-	try.RejectIf(root.Rename(temporaryName, filepath.Base(path)) != nil, platform.CodeDependencyUnavailable, true, "账号索引替换失败")
-	keepTemporary = false
-	directory := try.Value(root.Open("."))
-	defer directory.Close()
-	try.RejectIf(directory.Sync() != nil, platform.CodeDependencyUnavailable, true, "账号索引目录fsync失败")
+	try.Check(lifecycle.WritePrivateFile(root, accountIndexFileName, encoded, false, maxAccountIndexBytes))
 	return WriteAccountIndexResult{Index: index}, nil
 }
 
@@ -315,34 +277,15 @@ func accountIndexMatchesAuthority(index AccountIndex, authority accountAuthority
 	return string(left) == string(right)
 }
 
-func readAccountIndexFile(dataRoot string) (_ AccountIndex, _ []byte, caught error) {
+func readAccountIndexFile(dataRoot string) (_ AccountIndex, caught error) {
 	defer try.Return(&caught)
 	controlDir := try.Value(checkPrivateControlDir(dataRoot))
-	path := filepath.Join(controlDir, accountIndexFileName)
-	info, err := os.Lstat(path)
-	if err != nil {
-		try.RejectIf(os.IsNotExist(err), platform.CodeDependencyUnavailable, true, "账号索引不存在")
-		return AccountIndex{}, nil, platform.NewError(platform.CodeDependencyUnavailable, true, "账号索引不可检查")
-	}
-	try.RejectIf(info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0, platform.CodeIntegrityError, false, "账号索引文件权限或类型不合法")
-	file, err := os.Open(path)
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "账号索引不可读取")
-	defer file.Close()
-	limited := io.LimitReader(file, maxAccountIndexBytes+1)
-	raw, err := io.ReadAll(limited)
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "账号索引读取失败")
-	try.RejectIf(len(raw) > maxAccountIndexBytes, platform.CodeIntegrityError, false, "账号索引过大")
-	try.RejectIf(!utf8.Valid(raw), platform.CodeIntegrityError, false, "账号索引不是有效UTF-8")
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.DisallowUnknownFields()
+	root := try.Value(lifecycle.OpenPrivateDirectory(controlDir, false))
+	defer root.Close()
+	raw := try.Value(lifecycle.ReadPrivateFile(root, accountIndexFileName, maxAccountIndexBytes))
 	var index AccountIndex
-	try.RejectIf(decoder.Decode(&index) != nil, platform.CodeIntegrityError, false, "账号索引格式不合法")
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return AccountIndex{}, nil, platform.NewError(platform.CodeIntegrityError, false, "账号索引包含多余内容")
-	}
-	try.RejectIf(validateAccountIndex(index) != nil, platform.CodeIntegrityError, false, "账号索引内容不合法")
-	return index, raw, nil
+	try.RejectIf(platform.DecodeJSON(raw, &index) != nil || validateAccountIndex(index) != nil, platform.CodeIntegrityError, false, "账号索引内容不合法")
+	return index, nil
 }
 
 func validateAccountIndex(index AccountIndex) error {

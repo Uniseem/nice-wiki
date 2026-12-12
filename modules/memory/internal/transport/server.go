@@ -9,13 +9,12 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
+	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/try"
-	"nice-wiki/modules/memory/internal/assistant"
 	memorycontext "nice-wiki/modules/memory/internal/context"
 	"nice-wiki/modules/memory/internal/entry"
 	"nice-wiki/modules/memory/internal/gen"
-	"nice-wiki/modules/memory/internal/mapping"
-	"nice-wiki/modules/memory/internal/proposal"
+	memoryruntime "nice-wiki/modules/memory/internal/runtime"
 )
 
 const moduleName = "memory"
@@ -26,18 +25,20 @@ type Application struct {
 	anchors     platform.TrustAnchors
 	runtime     platform.SiteConfigClient
 	openedEpoch platform.Identifier
+	store       *memoryruntime.Store
 
 	*httpservice.Container
 }
 
 // NewApplication 装配业务入口和匿名探针。
-func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, openedEpoch platform.Identifier, authorize func(context.Context, platform.OperationContext, string, string) error) (_ *Application, caught error) {
+func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, openedEpoch platform.Identifier, authorize func(context.Context, platform.OperationContext, string, string) error, store *memoryruntime.Store) (_ *Application, caught error) {
 	defer try.Return(&caught)
 	application := &Application{
 		config:      config,
 		anchors:     anchors,
 		runtime:     runtimeAuthority,
 		openedEpoch: openedEpoch,
+		store:       store,
 	}
 	spec, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "记忆 HTTP 规格不可读取")
@@ -45,9 +46,13 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	for id := range application.operationHandlers() {
 		callers[id] = []string{"portal"}
 	}
-	callers["resolveContext"] = []string{"qa", "knowledge", "localization", "memory", "content"}
+	callers["resolveContext"] = []string{"qa", "knowledge", "localization", "content"}
 	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, OpenedDataEpoch: openedEpoch, Runtime: runtimeAuthority.ReadRuntimeState, AllowedCallers: callers, Authorize: authorize}, application.operationHandlers()))
 	application.Container = httpservice.NewContainer(config.Listen, handler)
+	application.SetBackgroundTasks([]platform.BackgroundTask{{Name: "memory.outbox", Run: func(work context.Context) error {
+		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: store.WriteWindow, Recover: store.RelayBatch})
+	}}})
+	application.OnShutdown(func(context.Context) error { return store.Close() })
 	return application, nil
 }
 
@@ -70,20 +75,12 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 	return ready, nil
 }
 
-// operationHandlers 绑定记忆管理和助手操作。
+// operationHandlers 绑定记忆管理和上下文读取。
 func (a *Application) operationHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"health":             apivalidate.Probe(a, Health),
-		"ready":              apivalidate.Probe(a, Ready),
-		"createAssistantRun": jsonOperation(assistant.CreateAssistantRun, http.StatusAccepted),
-		"cancelAssistantRun": jsonOperation(assistant.CancelAssistantRun, http.StatusOK, func(i *assistant.CancelAssistantRunInput, r *http.Request) error {
-			return matchPath(i.RunId, r.PathValue("runId"))
-		}),
-		"approveProposal": jsonOperation(proposal.ApproveProposal, http.StatusAccepted, func(i *proposal.ApproveProposalInput, r *http.Request) error {
-			return matchPath(i.ProposalId, r.PathValue("proposalId"))
-		}),
-		"deleteAssistantConversation": idempotentOperation(assistant.DeleteAssistantConversation),
-		"createEntry":                 jsonOperation(entry.CreateEntry, http.StatusCreated),
+		"health":      apivalidate.Probe(a, Health),
+		"ready":       apivalidate.Probe(a, Ready),
+		"createEntry": jsonOperation(entry.CreateEntry, http.StatusCreated),
 		"updateEntry": jsonOperation(entry.UpdateEntry, http.StatusOK, func(i *entry.UpdateEntryInput, r *http.Request) error {
 			return matchPath(i.Entry.EntryId, r.PathValue("entryId"))
 		}),
@@ -96,24 +93,7 @@ func (a *Application) operationHandlers() map[string]http.Handler {
 		"readEntry":          inputOperation(entry.ReadEntry),
 		"listEntries":        queryOperation(entry.ListEntries, entry.ListEntriesInput{Limit: 20}),
 		"listEntryRevisions": queryOperation(entry.ListEntryRevisions, entry.ListEntryRevisionsInput{Limit: 20}),
-		"putMapping": jsonOperation(mapping.PutMapping, http.StatusOK, func(i *mapping.PutMappingInput, r *http.Request) error {
-			return matchPath(i.Mapping.MappingId, r.PathValue("mappingId"))
-		}),
-		"removeMapping":   idempotentOperation(mapping.RemoveMapping),
-		"listMappings":    inputOperation(mapping.ListMappings),
-		"reorderMappings": jsonOperation(mapping.ReorderMappings, http.StatusOK),
-		"putTaskBudget": jsonOperation(memorycontext.PutTaskBudget, http.StatusOK, func(i *memorycontext.PutTaskBudgetInput, r *http.Request) error {
-			return matchPath(i.Budget.TaskId, r.PathValue("taskId"))
-		}),
-		"listTaskBudgets":           inputOperation(memorycontext.ListTaskBudgets),
-		"resolveContext":            jsonOperation(memorycontext.ResolveContext, http.StatusOK),
-		"readContextManifest":       inputOperation(memorycontext.ReadContextManifest),
-		"appendAssistantMessage":    jsonOperation(assistant.AppendAssistantMessage, http.StatusCreated),
-		"readAssistantConversation": queryOperation(assistant.ReadAssistantConversation, assistant.ReadAssistantConversationInput{Limit: 20}),
-		"readAssistantRun":          inputOperation(assistant.ReadAssistantRun),
-		"rejectProposal": jsonOperation(proposal.RejectProposal, http.StatusOK, func(i *proposal.RejectProposalInput, r *http.Request) error {
-			return matchPath(i.ProposalId, r.PathValue("proposalId"))
-		}),
+		"resolveContext":     jsonOperation(memorycontext.ResolveContext, http.StatusOK),
 	}
 }
 func jsonOperation[I, R any](fn func(context.Context, platform.OperationContext, I) (R, error), status int, bind ...func(*I, *http.Request) error) http.Handler {
@@ -145,9 +125,6 @@ func inputOperation[I, R any](fn func(context.Context, platform.OperationContext
 }
 func queryOperation[I, R any](fn func(context.Context, platform.OperationContext, I) (R, error), defaults I) http.Handler {
 	return apivalidate.Handler(http.StatusOK, false, apivalidate.Query(fn, defaults))
-}
-func idempotentOperation[I, R any](fn func(context.Context, platform.OperationContext, I) (R, error)) http.Handler {
-	return apivalidate.Handler(http.StatusOK, false, apivalidate.Idempotent(fn))
 }
 func matchPath(body, path string) error {
 	if body != path {

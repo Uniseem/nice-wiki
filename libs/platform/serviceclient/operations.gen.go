@@ -281,11 +281,6 @@ func NewLocalizationClient(baseURL, issuer string, key platform.SigningKey) *Loc
 	return &LocalizationClient{New("localization", baseURL, issuer, key)}
 }
 
-// ApplyApprovedGlossaryProposal POST /v1/glossary:apply-approved-proposal（localization:applyApprovedGlossaryProposal）。
-func (c *LocalizationClient) ApplyApprovedGlossaryProposal(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/glossary:apply-approved-proposal", body, "")
-}
-
 // ListLanguages GET /v1/languages（localization:listLanguages）。
 func (c *LocalizationClient) ListLanguages(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
 	query := Query(queries)
@@ -390,25 +385,9 @@ func (c *ModelGatewayClient) CreateInference(ctx context.Context, body any) (jso
 	return c.client.JSON(ctx, http.MethodPost, "/v1/inferences", body, "")
 }
 
-// EstimateTokens POST /v1/token-estimates（model-gateway:estimateTokens）。
-func (c *ModelGatewayClient) EstimateTokens(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/token-estimates", body, "")
-}
-
 // LookupInference POST /v1/inferences/lookup（model-gateway:lookupInference）。
 func (c *ModelGatewayClient) LookupInference(ctx context.Context, body any) (json.RawMessage, error) {
 	return c.client.JSON(ctx, http.MethodPost, "/v1/inferences/lookup", body, "")
-}
-
-// QueryUsage GET /v1/usage（model-gateway:queryUsage）。
-func (c *ModelGatewayClient) QueryUsage(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
-	query := Query(queries)
-	return c.client.JSON(ctx, http.MethodGet, WithQuery("/v1/usage", query), nil, "")
-}
-
-// QuoteCost POST /v1/cost-quotes（model-gateway:quoteCost）。
-func (c *ModelGatewayClient) QuoteCost(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/cost-quotes", body, "")
 }
 
 // ReadInference GET /v1/inferences/{invocationId}（model-gateway:readInference）。
@@ -437,15 +416,6 @@ func (c *ModelGatewayClient) ReadTaskAssignments(ctx context.Context, queries ..
 // ReadTaskAvailability POST /v1/task-availability:read（model-gateway:readTaskAvailability）。
 func (c *ModelGatewayClient) ReadTaskAvailability(ctx context.Context, body any) (json.RawMessage, error) {
 	return c.client.JSON(ctx, http.MethodPost, "/v1/task-availability:read", body, "")
-}
-
-// ReadUsageStatisticsPage GET /v1/statistics/ledger（model-gateway:readUsageStatisticsPage）。
-func (c *ModelGatewayClient) ReadUsageStatisticsPage(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
-	query := Query(queries)
-	if query.Get("limit") == "" {
-		query.Set("limit", "100")
-	}
-	return c.client.JSON(ctx, http.MethodGet, WithQuery("/v1/statistics/ledger", query), nil, "")
 }
 
 // ResolveTaskRoute POST /v1/task-routes:resolve（model-gateway:resolveTaskRoute）。

@@ -98,7 +98,7 @@ export interface paths {
         get?: never;
         /**
          * 修改标题/路径/SEO描述/分享图
-         * @description 一次即时content.edit、真实metadata/tree CAS与同代完整原结果回放。支持标题、人工SEO、未发布路径；仅根级navigation/ask保留。曾发布路径改变或shareImage实际改变因生产链未齐503，整体partial；不发布正文或触发AI。
+         * @description 一次即时content.edit、真实metadata/tree CAS与同代完整原结果回放。支持标题、人工SEO、未发布路径；仅根级navigation/ask保留。曾发布路径改变会生成旧路径重定向，分享图修改会更新公开页元数据；不发布正文或触发AI。
          */
         put: operations["updateDocumentMetadata"];
         post?: never;
@@ -874,7 +874,7 @@ export interface components {
             /** @description CAS */
             expectedTreeRevision: components["schemas"]["Revision"];
         };
-        /** @description 元数据编辑原结果；曾发布路径或shareImage实际改变依赖未齐时503，整体partial，不返回虚假redirects成功 */
+        /** @description 元数据编辑原结果；标题、路径和分享图更新与同事务回执一起提交 */
         UpdateDocumentMetadataResult: {
             /** @description DocumentMetadata */
             metadata: components["schemas"]["DocumentMetadata"];
@@ -1900,6 +1900,40 @@ export interface components {
             /** @description MG对该attempt实际固定Model的CanonicalJSON SHA256，含配置版本，旧无证据不伪造。 */
             modelSnapshotHash?: components["schemas"]["Hash"];
         };
+        /** @description 美元整数微额，USD与micros；禁止浮点累计，0仅在明确额度配置中表示不限 */
+        Money: {
+            /**
+             * @description 唯一支持USD
+             * @constant
+             */
+            currency: "USD";
+            /** @description 百万分之一美元，整数，禁止浮点累计 */
+            micros: number;
+        };
+        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
+        PriceSnapshot: {
+            /** @description 快照ID */
+            priceSnapshotId: components["schemas"]["Identifier"];
+            /** @description 模型ID */
+            modelId: components["schemas"]["Identifier"];
+            /** @description 百万输入token费率；Money.currency=USD且micros非负整数 */
+            inputPerMillionCost?: components["schemas"]["Money"];
+            /** @description 百万输出token费率；Money.currency=USD且micros非负整数 */
+            outputPerMillionCost?: components["schemas"]["Money"];
+            /** @description 每调用固定费；Money.currency=USD且micros非负整数 */
+            fixedCost?: components["schemas"]["Money"];
+            /**
+             * @description 结算币种
+             * @enum {string}
+             */
+            currency: "USD";
+            /** @description 生效时刻 */
+            effectiveAt: components["schemas"]["Timestamp"];
+            /** @description 是否可预算 */
+            pricingKnown: boolean;
+            /** @description 缺价无法完整计入费用上限的原产品提示 */
+            warning?: string;
+        };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         Invocation: {
             /** @description 调用ID */
@@ -1929,6 +1963,8 @@ export interface components {
             resultAttemptId?: components["schemas"]["Identifier"];
             /** @description 访客 Token 额度不足时显示的公开提示。 */
             rateLimitMessage?: string;
+            /** @description 调用创建时固定的价目快照 */
+            priceSnapshot?: components["schemas"]["PriceSnapshot"];
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         types_CreateInvocationResult: {
@@ -2020,16 +2056,6 @@ export interface components {
             output?: components["schemas"]["ModelOutput"];
         };
         types_LookupInvocationResult: components["schemas"]["types_GetInvocationResult"];
-        /** @description 美元整数微额，USD与micros；禁止浮点累计，0仅在明确额度配置中表示不限 */
-        Money: {
-            /**
-             * @description 唯一支持USD
-             * @constant
-             */
-            currency: "USD";
-            /** @description 百万分之一美元，整数，禁止浮点累计 */
-            micros: number;
-        };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         Profile: {
             /** @description 档位ID */

@@ -26,26 +26,24 @@ const (
 
 // Application 是本域内部运行容器，不作为 HTTP DTO 序列化。
 type Application struct {
-	config              platform.ServiceConfig
-	runtime             platform.SiteConfigClient
-	openedEpoch         platform.Identifier
-	journalRecovered    bool
-	restoreControlReady bool
-	businessReady       bool
+	config           platform.ServiceConfig
+	runtime          platform.SiteConfigClient
+	openedEpoch      platform.Identifier
+	journalRecovered bool
+	businessReady    bool
 
 	*httpservice.Container
 }
 
 // NewApplication 创建尚未监听的容器。businessReady 只有全部处理函数、
 // journal 与后台循环都接入后才能为 true。
-func NewApplication(config platform.ServiceConfig, runtime platform.SiteConfigClient, openedEpoch platform.Identifier, journalRecovered, restoreControlReady, businessReady bool) *Application {
+func NewApplication(config platform.ServiceConfig, runtime platform.SiteConfigClient, openedEpoch platform.Identifier, journalRecovered, businessReady bool) *Application {
 	application := &Application{
-		config:              config,
-		runtime:             runtime,
-		openedEpoch:         openedEpoch,
-		journalRecovered:    journalRecovered,
-		restoreControlReady: restoreControlReady,
-		businessReady:       businessReady,
+		config:           config,
+		runtime:          runtime,
+		openedEpoch:      openedEpoch,
+		journalRecovered: journalRecovered,
+		businessReady:    businessReady,
 	}
 	application.Container = httpservice.NewContainer(config.Listen, http.NewServeMux())
 	return application
@@ -63,7 +61,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(app == nil || app.Host.Closed(), platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
-	try.RejectIf(!app.journalRecovered || !app.restoreControlReady || !app.businessReady, platform.CodeDependencyUnavailable, true, "公开站点journal或业务路由尚未就绪")
+	try.RejectIf(!app.journalRecovered || !app.businessReady, platform.CodeDependencyUnavailable, true, "公开站点journal或业务路由尚未就绪")
 	health := try.Value(Health(ctx, app))
 	readCtx, cancel := context.WithTimeout(ctx, readyBudget)
 	defer cancel()

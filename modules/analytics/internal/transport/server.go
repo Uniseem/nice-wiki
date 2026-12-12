@@ -46,18 +46,15 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		"queryAudits":              s.json(s.QueryAudits),
 		"appendAudit":              s.json(s.AppendAudit),
 		"readAudit":                s.json(s.ReadAudit),
-		"ingestBeacon":             http.HandlerFunc(writeUnavailable),
 		"recordCrawlerAccess":      s.json(s.RecordCrawlerAccess),
 		"ingestTrustedBeacon":      http.HandlerFunc(s.IngestTrustedBeacon),
 		"readJobRecovery":          s.json(s.ReadJobRecovery),
 		"queryContentGaps":         s.json(s.QueryContentGaps),
 		"queryPageStatistics":      s.json(s.QueryPageStatistics),
-		"queryUsageStatistics":     s.json(s.QueryUsageStatistics),
 		"createExport":             s.json(s.CreateExport),
 		"createAuditExport":        s.json(s.CreateAuditExport),
 		"downloadStatisticsExport": http.HandlerFunc(s.DownloadStatisticsExport),
 		"downloadAuditExport":      http.HandlerFunc(s.DownloadAuditExport),
-		"reconcileUsage":           http.HandlerFunc(writeUnavailable),
 		"listVisitors":             s.json(s.ListVisitors),
 	}
 	callers := map[string][]string{}
@@ -102,10 +99,10 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	services["recordCrawlerAccess"] = callers["recordCrawlerAccess"]
 	callers["appendAudit"] = []string{"identity", "site-config", "jobs", "content", "media", "public-site", "model-gateway", "knowledge", "qa", "localization", "memory", "traffic-guard", "analytics", "portal"}
 	services["appendAudit"] = callers["appendAudit"]
-	for _, id := range []string{"queryPageStatistics", "queryUsageStatistics", "queryAudits", "readAudit", "queryContentGaps", "downloadStatisticsExport", "downloadAuditExport"} {
+	for _, id := range []string{"queryPageStatistics", "queryAudits", "readAudit", "queryContentGaps", "downloadStatisticsExport", "downloadAuditExport"} {
 		maintenance[id] = true
 	}
-	protected := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: lifecycle.CachedRuntime(runtime), OpenedDataEpoch: storage.Epoch, AllowedCallers: callers, ServiceActorCallers: services, MaintenanceOperations: maintenance, OperationBodyLimits: map[string]int64{"ingestBeacon": 2048, "ingestTrustedBeacon": 4096}, Authorize: apivalidate.NewIdentityAuthorizer(identity)}, handlers))
+	protected := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: lifecycle.CachedRuntime(runtime), OpenedDataEpoch: storage.Epoch, AllowedCallers: callers, ServiceActorCallers: services, MaintenanceOperations: maintenance, OperationBodyLimits: map[string]int64{"ingestTrustedBeacon": 4096}, Authorize: apivalidate.NewIdentityAuthorizer(identity)}, handlers))
 	application.Container = httpservice.NewContainer(config.Listen, protected)
 	application.SetBackgroundTasks([]platform.BackgroundTask{{Name: "analytics.pages", Run: func(work context.Context) error {
 		analytics.RunPageBackground(work, storage)
@@ -262,11 +259,6 @@ func (s *server) QueryPageStatistics(r *http.Request, op platform.OperationConte
 	return analytics.QueryPageStatistics(r.Context(), op, analytics.QueryPageStatisticsInput{From: q.Get("from"), To: q.Get("to"), Locale: q.Get("locale"), DocumentID: q.Get("documentId"), Granularity: q.Get("granularity"), Actor: op.Actor, DataEpoch: op.DataEpoch})
 }
 
-func (s *server) QueryUsageStatistics(r *http.Request, op platform.OperationContext) (any, error) {
-	q := r.URL.Query()
-	return analytics.QueryUsageStatistics(r.Context(), op, analytics.QueryUsageStatisticsInput{From: q.Get("from"), To: q.Get("to"), CostClass: q.Get("costClass"), Actor: op.Actor, DataEpoch: op.DataEpoch})
-}
-
 func (s *server) CreateExport(r *http.Request, op platform.OperationContext) (any, error) {
 	return s.createExport(r, op, false)
 }
@@ -317,10 +309,6 @@ func (s *server) downloadExport(w http.ResponseWriter, r *http.Request, id strin
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.Copy(w, file)
-}
-
-func writeUnavailable(w http.ResponseWriter, r *http.Request) {
-	writeProblem(w, r, platform.NewError(platform.CodeDependencyUnavailable, true, "analytics业务能力尚未实现"))
 }
 
 func writeProblem(w http.ResponseWriter, r *http.Request, err error) {

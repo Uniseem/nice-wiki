@@ -16,20 +16,6 @@
       "managementPermission": "system.manage"
     },
     {
-      "type": "analytics.aggregate-usage",
-      "owner": "analytics",
-      "executor": "analytics.AggregateUsage",
-      "schedule": "20 * * * *",
-      "managementPermission": "system.manage"
-    },
-    {
-      "type": "analytics.reconcile-usage",
-      "owner": "analytics",
-      "executor": "analytics.ReconcileUsage",
-      "schedule": "30 3 * * *",
-      "managementPermission": "system.manage"
-    },
-    {
       "type": "knowledge.build",
       "owner": "knowledge",
       "executor": "knowledge.ExecuteBuild",
@@ -63,20 +49,6 @@
       "executor": "media.ExecuteManualCleanup",
       "schedule": null,
       "managementPermission": "media.manage"
-    },
-    {
-      "type": "memory.assistant",
-      "owner": "memory",
-      "executor": "memory.RunAssistant",
-      "schedule": null,
-      "managementPermission": "memory.manage"
-    },
-    {
-      "type": "memory.overview",
-      "owner": "memory",
-      "executor": "memory.UpdateProjectOverview",
-      "schedule": "0 4 * * *",
-      "managementPermission": "memory.manage"
     },
     {
       "type": "public-site.render-publication",

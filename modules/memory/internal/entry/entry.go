@@ -79,11 +79,12 @@ func PersistVersion(ctx context.Context, s *memoryruntime.Store, tx *sql.Tx, op 
 	defer try.Return(&caught)
 	normalized := try.Value(ValidateEntry(e))
 	normalized.UpdatedAt = time.Now().UTC()
-	projection := try.Value(memorycontext.ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, &normalized, nil, nil))
 	saved := try.Value(s.SaveEntryObject(ctx, tx, op.Actor.SiteID, normalized))
 	try.Check(memoryruntime.InsertEntryVersion(ctx, tx, op, saved, previous))
-	try.Check(memoryruntime.Emit(tx, op, "memory.entry.changed", saved.EntryId, saved.Version, map[string]any{"entryId": saved.EntryId, "version": saved.Version, "bodyHash": saved.BodyHash, "affectedTaskIds": projection.AffectedTaskIds}))
-	try.Check(memorycontext.EmitContextChanged(ctx, tx, op, projection.AffectedTaskIds))
+	var generation int
+	try.Map(tx.QueryRowContext(ctx, `SELECT memory_generation FROM runtime_state WHERE id=1`).Scan(&generation), memoryruntime.DBError)
+	try.Check(memoryruntime.Emit(tx, op, "memory.entry.changed", saved.EntryId, saved.Version, map[string]any{"entryId": saved.EntryId, "version": saved.Version, "bodyHash": saved.BodyHash, "affectedTaskIds": []string{}, "memoryGeneration": generation, "dataEpoch": op.DataEpoch}))
+	try.Check(memorycontext.EmitContextChanged(ctx, tx, op))
 	return saved, nil
 }
 func ArchiveEntry(ctx context.Context, op OperationContext, input ArchiveEntryInput) (ArchiveEntryResult, error) {
@@ -297,6 +298,3 @@ func ValidateEntry(e gen.MemoryEntry) (_ gen.MemoryEntry, caught error) {
 	e.BodyHash = platform.HashBytes([]byte(e.Body))
 	return e, nil
 }
-
-// ContainsPrivateMaterial 只实施登记的确定性凭证与敏感标记规则，不推断任意业务机密。
-func ContainsPrivateMaterial(text string) bool { return credentialPattern.MatchString(text) }

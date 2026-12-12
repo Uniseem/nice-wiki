@@ -29,7 +29,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	runtimeClient, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
 	clients := assembleClients(config, key)
 	try.Check(clients.ready())
-	application := transport.NewApplication(config, runtimeClient, view.DataEpoch, true, true, true)
+	application := transport.NewApplication(config, runtimeClient, view.DataEpoch, true, true)
 	try.Check(transport.BindRoutes(application, anchors, clients.directory()))
 	return application, nil
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"slices"
 	"time"
 
 	"nice-wiki/libs/platform"
@@ -21,8 +19,21 @@ type SettleInvocationInput struct {
 	IdempotencyKey string `json:"idempotencyKey"`
 }
 type SettleInvocationResult struct {
-	Entry       gen.LedgerEntry `json:"entry"`
-	Reservation gen.Reservation `json:"reservation"`
+	Entry       LedgerEntry `json:"entry"`
+	Reservation Reservation `json:"reservation"`
+}
+type LedgerEntry struct {
+	EntryId           string            `json:"entryId"`
+	InvocationId      string            `json:"invocationId"`
+	ProviderRequestId string            `json:"providerRequestId"`
+	ActualCost        *gen.Money        `json:"actualCost,omitempty"`
+	InputTokens       int               `json:"inputTokens"`
+	OutputTokens      int               `json:"outputTokens"`
+	Status            string            `json:"status"`
+	CreatedAt         time.Time         `json:"createdAt"`
+	AttemptId         string            `json:"attemptId"`
+	PricingKnown      bool              `json:"pricingKnown"`
+	PriceSnapshot     gen.PriceSnapshot `json:"priceSnapshot"`
 }
 
 func SettleInvocation(ctx context.Context, op OperationContext, input SettleInvocationInput) (result SettleInvocationResult, caught error) {
@@ -45,9 +56,9 @@ func SettleInvocation(ctx context.Context, op OperationContext, input SettleInvo
 		actual, err = ComputeUsageCost(attempt.Price, usage.InputTokens, usage.OutputTokens)
 		try.Check(err)
 	}
-	entry := gen.LedgerEntry{EntryId: "ledger." + input.AttemptID, InvocationId: input.InvocationID, AttemptId: input.AttemptID, ProviderRequestId: usage.ProviderRequestID, InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, PriceSnapshot: attempt.Price, ActualCost: actual, PricingKnown: actual != nil, Status: gen.LedgerEntryStatus("settled"), CreatedAt: time.Now().UTC()}
+	entry := LedgerEntry{EntryId: "ledger." + input.AttemptID, InvocationId: input.InvocationID, AttemptId: input.AttemptID, ProviderRequestId: usage.ProviderRequestID, InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, PriceSnapshot: attempt.Price, ActualCost: actual, PricingKnown: actual != nil, Status: "settled", CreatedAt: time.Now().UTC()}
 	if actual == nil {
-		entry.Status = gen.LedgerEntryStatus("price_unknown")
+		entry.Status = "price_unknown"
 	}
 	try.Check(InsertLedgerEntry(tx, entry, usage.UsageHash, attempt.Price, ""))
 	var zero, amount any
@@ -67,17 +78,6 @@ func SettleInvocation(ctx context.Context, op OperationContext, input SettleInvo
 		try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE reservations SET held_micro_usd=0 WHERE reservation_id=?`, reservation.ReservationId), gatewayruntime.ExecutionStorageError)
 	}
 	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE fee_commitments SET state='settled',amount_micro_usd=?,pricing_known=? WHERE reservation_id=?`, amount, actual != nil, reservation.ReservationId), gatewayruntime.ExecutionStorageError)
-	payload := struct {
-		InvocationID string     `json:"invocationId"`
-		AttemptID    string     `json:"attemptId"`
-		Root         string     `json:"rootOperationId"`
-		CostClass    string     `json:"costClass"`
-		EntryID      string     `json:"entryId"`
-		Actual       *gen.Money `json:"actualCost,omitempty"`
-		Known        bool       `json:"pricingKnown"`
-		Epoch        string     `json:"dataEpoch"`
-	}{input.InvocationID, input.AttemptID, record.Invocation.RootOperationId, string(record.Invocation.CostClass), entry.EntryId, actual, actual != nil, op.DataEpoch}
-	try.Check(gatewayruntime.EnqueueExecutionEvent(tx, record.Operation, "invocation.settled", input.InvocationID, len(record.Invocation.Attempts), payload))
 	if actual != nil && attempt.Attempt.State == "charge_unknown" {
 		state := "dispatching"
 		if record.Invocation.State == "succeeded" {
@@ -104,7 +104,7 @@ func SettleInvocation(ctx context.Context, op OperationContext, input SettleInvo
 	}
 	return result, nil
 }
-func InsertLedgerEntry(tx *gatewayruntime.ExecutionTransaction, entry gen.LedgerEntry, hash string, price gen.PriceSnapshot, supersedes string) error {
+func InsertLedgerEntry(tx *gatewayruntime.ExecutionTransaction, entry LedgerEntry, hash string, price gen.PriceSnapshot, supersedes string) error {
 	var amount, previous any
 	if entry.ActualCost != nil {
 		amount = entry.ActualCost.Micros
@@ -115,37 +115,6 @@ func InsertLedgerEntry(tx *gatewayruntime.ExecutionTransaction, entry gen.Ledger
 	raw, _ := platform.CanonicalJSON(price)
 	err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO ledger_entries(entry_id,invocation_id,provider_request_id,actual_micro_usd,input_tokens,output_tokens,status,created_at,attempt_id,pricing_known,usage_hash,supersedes_entry_id,price_snapshot_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, entry.EntryId, entry.InvocationId, entry.ProviderRequestId, amount, entry.InputTokens, entry.OutputTokens, entry.Status, entry.CreatedAt.UTC().Format(time.RFC3339Nano), entry.AttemptId, entry.PricingKnown, hash, previous, raw)
 	return gatewayruntime.ExecutionStorageError(err)
-}
-func ReadAttemptLedger(tx *gatewayruntime.ExecutionTransaction, attemptID string) (gen.LedgerEntry, error) {
-	var entry gen.LedgerEntry
-	var amount sql.NullInt64
-	var created, status string
-	var priceRaw []byte
-	var known bool
-	err := tx.Tx.QueryRowContext(tx.Context, `SELECT l.entry_id,l.invocation_id,l.provider_request_id,l.actual_micro_usd,l.input_tokens,l.output_tokens,l.status,l.created_at,l.attempt_id,l.pricing_known,l.price_snapshot_json FROM ledger_entries l WHERE l.attempt_id=? AND NOT EXISTS(SELECT 1 FROM ledger_entries n WHERE n.supersedes_entry_id=l.entry_id)`, attemptID).Scan(&entry.EntryId, &entry.InvocationId, &entry.ProviderRequestId, &amount, &entry.InputTokens, &entry.OutputTokens, &status, &created, &entry.AttemptId, &known, &priceRaw)
-	if err == sql.ErrNoRows {
-		return entry, platform.NewError(platform.CodeNotFound, false, "独立尝试尚无账单")
-	}
-	if err != nil {
-		return entry, gatewayruntime.ExecutionStorageError(err)
-	}
-	parsed, err := platform.ParseTimestamp(created)
-	if err != nil {
-		return entry, platform.NewError(platform.CodeIntegrityError, false, "账单时间损坏")
-	}
-	if json.Unmarshal(priceRaw, &entry.PriceSnapshot) != nil {
-		return entry, platform.NewError(platform.CodeIntegrityError, false, "账单固定价目损坏")
-	}
-	entry.CreatedAt = parsed
-	entry.Status = gen.LedgerEntryStatus(status)
-	entry.PricingKnown = known
-	if known != amount.Valid {
-		return entry, platform.NewError(platform.CodeIntegrityError, false, "账单金额与价目状态矛盾")
-	}
-	if amount.Valid {
-		entry.ActualCost = &gen.Money{Currency: "USD", Micros: int(amount.Int64)}
-	}
-	return entry, nil
 }
 
 type RecordUsageInput struct {
@@ -237,21 +206,6 @@ type MarkUnknownChargeInput struct {
 type MarkUnknownChargeResult struct {
 	Invocation gen.Invocation `json:"invocation"`
 }
-type ReconcileChargeInput struct {
-	InvocationID      string    `json:"invocationId"`
-	AttemptID         *string   `json:"attemptId,omitempty"`
-	ProofKind         string    `json:"proofKind"`
-	ActualCost        gen.Money `json:"actualCost"`
-	ProofHash         string    `json:"proofHash"`
-	InputTokens       *int      `json:"inputTokens,omitempty"`
-	OutputTokens      *int      `json:"outputTokens,omitempty"`
-	IdempotencyKey    string    `json:"idempotencyKey"`
-	ProviderRequestID *string   `json:"providerRequestId,omitempty"`
-}
-type ReconcileChargeResult struct {
-	Entry       *gen.LedgerEntry `json:"entry,omitempty"`
-	Reservation gen.Reservation  `json:"reservation"`
-}
 
 func MarkUnknownCharge(ctx context.Context, op OperationContext, input MarkUnknownChargeInput) (_ MarkUnknownChargeResult, caught error) {
 	defer try.Return(&caught)
@@ -281,150 +235,6 @@ func MarkUnknownCharge(ctx context.Context, op OperationContext, input MarkUnkno
 		record.Invocation.State = gen.InvocationState("charge_unknown")
 	}
 	try.Check(gatewayruntime.SaveInvocationRecord(tx, record))
-	payload := struct {
-		InvocationID  string `json:"invocationId"`
-		AttemptID     string `json:"attemptId"`
-		Root          string `json:"rootOperationId"`
-		ReservationID string `json:"reservationId"`
-		Reason        string `json:"reason"`
-		Epoch         string `json:"dataEpoch"`
-	}{input.InvocationID, id, record.Invocation.RootOperationId, reservation.ReservationId, input.Reason, op.DataEpoch}
-	try.Check(gatewayruntime.EnqueueExecutionEvent(tx, record.Operation, "invocation.charge_unknown", input.InvocationID, attempt.Attempt.Ordinal, payload))
-	reconcile := struct {
-		InvocationID  string  `json:"invocationId"`
-		AttemptID     string  `json:"attemptId"`
-		RequestID     *string `json:"providerRequestId,omitempty"`
-		ReservationID string  `json:"reservationId"`
-		Root          string  `json:"rootOperationId"`
-		Epoch         string  `json:"dataEpoch"`
-	}{input.InvocationID, id, attempt.Attempt.ProviderRequestId, reservation.ReservationId, record.Invocation.RootOperationId, op.DataEpoch}
-	try.Check(gatewayruntime.EnqueueExecutionEvent(tx, record.Operation, "reconciliation.requested", input.InvocationID, attempt.Attempt.Ordinal, reconcile))
 	try.Check(tx.Commit())
 	return MarkUnknownChargeResult{Invocation: record.Invocation}, nil
-}
-
-// ReconcileCharge 仅处理当前超管明确提交的证明；不能凭网络超时推导未收费。
-func ReconcileCharge(ctx context.Context, op OperationContext, input ReconcileChargeInput) (result ReconcileChargeResult, caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "费用人工证明只允许当前超管")
-	try.RejectIf((input.InputTokens == nil) != (input.OutputTokens == nil), platform.CodeValidation, false, "人工用量的输入与输出token必须同时给出")
-	try.RejectIf(input.ProofKind == "not_charged" && input.ActualCost.Micros != 0, platform.CodeValidation, false, "未收费证明不能带非零金额")
-	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
-	defer tx.Close()
-
-	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.ReconcileCharge", input.IdempotencyKey, input, &result)
-	if err != nil || replay {
-		return result, err
-	}
-	record := try.Value(gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID))
-	candidates := make([]string, 0)
-	for _, attempt := range record.Invocation.Attempts {
-		var pending bool
-		try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM reservations WHERE attempt_id=? AND state='held') OR EXISTS(SELECT 1 FROM ledger_entries l WHERE l.attempt_id=? AND l.pricing_known=0 AND NOT EXISTS(SELECT 1 FROM ledger_entries n WHERE n.supersedes_entry_id=l.entry_id)) OR EXISTS(SELECT 1 FROM invocation_usage u WHERE u.attempt_id=? AND u.conflict_hash IS NOT NULL)`, attempt.AttemptId, attempt.AttemptId, attempt.AttemptId).Scan(&pending), gatewayruntime.ExecutionStorageError)
-		if pending && (attempt.State == "charge_unknown" || attempt.State == "failed" || attempt.State == "succeeded") {
-			candidates = append(candidates, attempt.AttemptId)
-		}
-	}
-	id := ""
-	if input.AttemptID != nil {
-		id = *input.AttemptID
-	} else if len(candidates) == 1 {
-		id = candidates[0]
-	} else {
-		return result, platform.NewError(platform.CodeConflict, false, "请明确唯一待对账attemptId")
-	}
-	try.RejectIf(!slices.Contains(candidates, id), platform.CodeConflict, false, "指定尝试没有待对账费用")
-	attempt := try.Value(gatewayruntime.ReadAttemptRecord(tx, id))
-	reservation := try.Value(ReadReservation(tx, attempt.Attempt.ReservationId))
-	var old gen.LedgerEntry
-	old, err = ReadAttemptLedger(tx, id)
-	if err != nil {
-		var failure *platform.Error
-		if !errors.As(err, &failure) || failure.Code != platform.CodeNotFound {
-			return result, err
-		}
-	}
-	if input.ProofKind == "charged" {
-		if input.ProviderRequestID != nil {
-			try.RejectIf(attempt.Attempt.ProviderRequestId != nil && *attempt.Attempt.ProviderRequestId != *input.ProviderRequestID, platform.CodeConflict, false, "人工证明不能改写已知供应方收费ID")
-			attempt.Attempt.ProviderRequestId = input.ProviderRequestID
-		}
-		try.RejectIf(attempt.Attempt.ProviderRequestId == nil, platform.CodeValidation, false, "原收费ID未知，已收费证明必须显式提供真实供应方ID")
-		inputTokens, outputTokens := input.InputTokens, input.OutputTokens
-		if inputTokens == nil || outputTokens == nil {
-			usage, err := ReadUsage(tx, attempt, attempt.UsageHash)
-			try.RejectIf(err != nil, platform.CodeValidation, false, "原用量未知，已收费证明必须显式给出真实inputTokens和outputTokens")
-			inputTokens = &usage.InputTokens
-			outputTokens = &usage.OutputTokens
-		}
-		entry := gen.LedgerEntry{EntryId: "reconcile." + platform.HashBytes([]byte(id+":"+input.ProofHash)), InvocationId: input.InvocationID, AttemptId: id, ProviderRequestId: *attempt.Attempt.ProviderRequestId, InputTokens: *inputTokens, OutputTokens: *outputTokens, PriceSnapshot: attempt.Price, ActualCost: &input.ActualCost, PricingKnown: true, Status: gen.LedgerEntryStatus("reconciled"), CreatedAt: time.Now().UTC()}
-		try.Check(InsertLedgerEntry(tx, entry, input.ProofHash, attempt.Price, old.EntryId))
-		result.Entry = &entry
-	} else if input.ProofKind != "not_charged" {
-		return result, platform.NewError(platform.CodeValidation, false, "未知人工费用证明类型")
-	}
-	if input.ProofKind == "not_charged" && old.EntryId != "" {
-		try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO ledger_voids(entry_id,proof_hash,actor_id,created_ns) VALUES(?,?,?,?)`, old.EntryId, input.ProofHash, op.Actor.SubjectID, time.Now().UnixNano()), gatewayruntime.ExecutionStorageError)
-	}
-	state := "settled"
-	amount := input.ActualCost.Micros
-	if input.ProofKind == "not_charged" {
-		state = "released"
-	}
-	var held any
-	if reservation.PricingKnown {
-		held = 0
-	}
-	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE reservations SET state=?,held_micro_usd=?,version=version+1 WHERE reservation_id=?`, state, held, reservation.ReservationId), gatewayruntime.ExecutionStorageError)
-	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE fee_commitments SET state=?,amount_micro_usd=?,pricing_known=1 WHERE reservation_id=?`, state, amount, reservation.ReservationId), gatewayruntime.ExecutionStorageError)
-	proof, _ := platform.CanonicalJSON(input)
-	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO reconciliation_proofs(attempt_id,proof_hash,actor_id,proof_json,created_ns) VALUES(?,?,?,?,?)`, id, input.ProofHash, op.Actor.SubjectID, proof, time.Now().UnixNano()), gatewayruntime.ExecutionStorageError)
-	attempt.Attempt.State = gen.AttemptState("reconciled")
-	try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
-	unresolved := false
-	for i := range record.Invocation.Attempts {
-		if record.Invocation.Attempts[i].AttemptId == id {
-			record.Invocation.Attempts[i] = attempt.Attempt
-		}
-		if record.Invocation.Attempts[i].State == "charge_unknown" {
-			unresolved = true
-		}
-	}
-	if !unresolved && record.Invocation.State == "charge_unknown" {
-		record.Invocation.State = gen.InvocationState("reconciled")
-	}
-	try.Check(gatewayruntime.SaveInvocationRecord(tx, record))
-	result.Reservation, err = ReadReservation(tx, reservation.ReservationId)
-	try.Check(err)
-	var sourceEpoch *string
-	if record.Operation.DataEpoch != op.DataEpoch {
-		source := record.Operation.DataEpoch
-		sourceEpoch = &source
-	}
-	var entryID *string
-	var actual *gen.Money
-	if result.Entry != nil {
-		entry := result.Entry.EntryId
-		entryID = &entry
-		actual = result.Entry.ActualCost
-	}
-	payload := struct {
-		InvocationID string     `json:"invocationId"`
-		AttemptID    string     `json:"attemptId"`
-		Root         string     `json:"rootOperationId"`
-		CostClass    string     `json:"costClass"`
-		ProofHash    string     `json:"proofHash"`
-		ProofKind    string     `json:"proofKind"`
-		EntryID      *string    `json:"entryId,omitempty"`
-		ActualCost   *gen.Money `json:"actualCost,omitempty"`
-		Epoch        string     `json:"dataEpoch"`
-		SourceEpoch  *string    `json:"sourceDataEpoch,omitempty"`
-	}{input.InvocationID, id, record.Invocation.RootOperationId, string(record.Invocation.CostClass), input.ProofHash, input.ProofKind, entryID, actual, op.DataEpoch, sourceEpoch}
-	try.Check(gatewayruntime.EnqueueExecutionEvent(tx, op, "invocation.reconciled", input.InvocationID, len(record.Invocation.Attempts), payload))
-	try.Check(gatewayruntime.ReleaseResolvedReferences(tx, record))
-	try.Check(gatewayruntime.SaveExecutionReceipt(tx, op, "model-gateway.ReconcileCharge", input.IdempotencyKey, input, result))
-	if err := tx.Commit(); err != nil {
-		return ReconcileChargeResult{}, err
-	}
-	return result, nil
 }

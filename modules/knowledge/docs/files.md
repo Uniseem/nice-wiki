@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 103 个：手写 91、UI 1、生成 4、配置 6、迁移 1。函数 207 个：约束 33，参考 174。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 102 个：手写 90、UI 1、生成 4、配置 6、迁移 1。函数 193 个：约束 31，参考 162。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -61,7 +61,6 @@
 | `modules/knowledge/internal/gen/clients.gen.go` | 生成 | make gen 按本域依赖生成客户端，平台统一附加服务断言；不手改 | 无 |
 | `modules/knowledge/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen 的本域模型与内嵌规格生成配置 | 无 |
 | `modules/knowledge/web/src/gen/api.gen.ts` | 生成 | make gen由openapi-typescript从本域openapi.json生成浏览器类型，配合openapi-fetch经portal同源调用；不手改 | 无 |
-| `modules/knowledge/internal/build/rebuild.go` | 手写 | 全量重建前估算费用 | `knowledge.EstimateRebuildPlan`、`knowledge.ApproveRebuildPlan`、`knowledge.ReadRebuildDocuments`（参考）、`knowledge.PrepareRebuildPolicy`（参考）、`knowledge.CheckRebuildApproval`（参考）、`knowledge.AddRebuildQuoteRoute`（参考）、`knowledge.QuoteRebuildComponents`（参考）、`knowledge.PrepareRebuildSnapshot`（参考）、`knowledge.ReadRebuildSource`（参考）、`knowledge.FreezeRebuildRoutePrices`（参考） |
 | `modules/knowledge/internal/index/repository.go` | 手写 | 按本域active私有路径打开SQLite，执行内嵌只追加迁移和平台inbox/outbox建表，旧身份不重标 | `knowledge.OpenRepository`（参考）、`knowledge.BeginIndexWrite`（参考）、`knowledge.ReadConfig`（参考）、`knowledge.ReadOperationReceipt`（参考）、`knowledge.SaveOperationReceipt`（参考）、`knowledge.EnsureBuildDiskBudget`（参考） |
 | `modules/knowledge/migrations/002_workflows.sql` | 手写 | 本域配置、原回执与构建调度/模型步骤持久状态，只追加迁移 | 无 |
 | `modules/knowledge/migrations/migrations.go` | 手写 | 内嵌唯一迁移来源，不读取仓库路径 | 无 |
@@ -101,11 +100,11 @@
 | `modules/knowledge/internal/model/fee-proof.go` | 手写 | 恢复原root完整真实费用终局证明，不把完整输出当结算或猜零金额 | `knowledge.RootFeesFinal`（参考）、`knowledge.OwnerFeesFinal`（参考） |
 | `modules/knowledge/migrations/011_background_model_requests.sql` | 手写 | 只背景原DTO、独立最新真实观察与专用未接受时点证明，QA正文和许可不持久 | 无 |
 | `modules/knowledge/internal/extract/cache.go` | 手写 | 稳定资源语义拥有者、免费恢复原paid输出与新明批失败意图安全替换 | `knowledge.InspectFailedExtraction`（参考）、`knowledge.SaveRecoveredExtraction`（参考）、`knowledge.ValidateRecoveredExtractions`（参考） |
-| `modules/knowledge/internal/build/rebuild_cache.go` | 手写 | 估价只读真实原资源/背景/向量缓存，不创建意图或任务 | `knowledge.ReadRebuildExtractionCache`（参考）、`knowledge.ReadRebuildCachedContext`（参考）、`knowledge.HasRebuildVector`（参考） |
+| `modules/knowledge/internal/build/rebuild_cache.go` | 手写 | 估价只读真实原资源/背景/向量缓存，不创建意图或任务 | 无 |
 | `modules/knowledge/migrations/012_recovered_extraction_results.sql` | 手写 | 原paid完整输出免费恢复独立证据，保留原失败任务和费用 | 无 |
 | `modules/knowledge/migrations/013_rebuild_plans.sql` | 手写 | 真实全量估价快照与24小时批准、创建任务回执同事务 | 无 |
 | `modules/knowledge/internal/index/route.go` | 手写 | 严格MG resolveTaskRoute同快照resolved/candidates/routeVersion和候选modelSnapshotHash/embeddingSpace，不复制筛选/覆盖/快照hash算法 | `knowledge.ReadTaskRoute`（参考） |
-| `modules/knowledge/internal/model/expectation.go` | 手写 | 只绑定原明确批准opaque路由和逐真实候选价格快照，接受事务CAS由MG统一拥有 | `knowledge.WithModelExpectations`（参考） |
+| `modules/knowledge/internal/model/expectation.go` | 手写 | 只绑定原明确批准opaque路由和逐真实候选价格快照，接受事务CAS由MG统一拥有 | 无 |
 | `modules/knowledge/web/src/index.tsx` | UI | 知识索引：入库配置、为已发布文档建立索引、索引任务进度与取消 | `knowledge.KnowledgePage` |
 | `modules/knowledge/internal/card/view.go` | 手写 | 文档卡片与按预算压缩的文档索引视图；Go包，禁止直接访问其他域私有存储。 | `knowledge.ReadDocumentIndex` |
 | `modules/knowledge/internal/overview/overview.go` | 手写 | 层级摘要与全站概括：每篇文档的摘要包含其下级文档的概述，顶层摘要合成全站概括 | `knowledge.ReadSiteOverview`、`knowledge.RefreshSiteOverview` |

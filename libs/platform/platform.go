@@ -141,6 +141,14 @@ func NormalizeIOError(err error, fallbackCode string, retryable bool, safeMessag
 	return NewError(fallbackCode, retryable, "%s", safeMessage)
 }
 
+// BoolInt 将布尔值转为数据库使用的 0 或 1。
+func BoolInt(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
+}
+
 // FieldIssue 逐字段输入错误，不回显字段值。
 type FieldIssue struct {
 	Field  string `json:"field"`

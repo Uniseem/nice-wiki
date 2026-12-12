@@ -143,6 +143,7 @@ type storedPublication struct {
 	schemaVersion, revision int
 	visibility              int
 	dataEpoch               Identifier
+	metadata                *gen.DocumentMetadata
 }
 
 // ValidatePublications在一个只读快照里判断精确引用是否仍是当前公开版本。
@@ -197,7 +198,6 @@ func validatePublicationRef(ctx context.Context, tx *sql.Tx, op OperationContext
 		return result, nil
 	}
 	result.VisibilityRevision = document.VisibilityRevision
-	try.RejectIf(document.ShareImage != nil, platform.CodeDependencyUnavailable, true, "分享图发布权威尚未装配")
 	if document.State != gen.DocumentMetadataStatePublished || document.PublishedReference == nil {
 		return result, nil
 	}
@@ -214,12 +214,24 @@ func validatePublicationRef(ctx context.Context, tx *sql.Tx, op OperationContext
 
 func readPublicationSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, publishedRevisionID Identifier) (storedPublication, bool, error) {
 	var stored storedPublication
-	err := tx.QueryRowContext(ctx, `SELECT document_id,draft_revision_id,content_hash,schema_version,revision,visibility_revision,data_epoch FROM publication_snapshots WHERE site_id=? AND published_revision_id=?`, op.Actor.SiteID, publishedRevisionID).Scan(&stored.documentID, &stored.draftRevisionID, &stored.contentHash, &stored.schemaVersion, &stored.revision, &stored.visibility, &stored.dataEpoch)
+	var metadataRaw []byte
+	err := tx.QueryRowContext(ctx, `SELECT document_id,draft_revision_id,content_hash,schema_version,revision,visibility_revision,data_epoch,metadata_json FROM publication_snapshots WHERE site_id=? AND published_revision_id=?`, op.Actor.SiteID, publishedRevisionID).Scan(&stored.documentID, &stored.draftRevisionID, &stored.contentHash, &stored.schemaVersion, &stored.revision, &stored.visibility, &stored.dataEpoch, &metadataRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storedPublication{}, false, nil
 	}
 	if err != nil {
 		return storedPublication{}, false, contentStorageError()
+	}
+	if metadataRaw != nil {
+		var metadata gen.DocumentMetadata
+		if decodeStorageJSON(metadataRaw, &metadata) != nil {
+			return storedPublication{}, true, platform.NewError(platform.CodeIntegrityError, false, "发布元数据快照损坏")
+		}
+		reference := metadata.PublishedReference
+		if metadata.SiteId != op.Actor.SiteID || metadata.DocumentId != stored.documentID || reference == nil || reference.PublishedRevisionId != publishedRevisionID || reference.ContentHash != stored.contentHash || reference.SchemaVersion != stored.schemaVersion || reference.Revision != stored.revision || reference.DataEpoch != stored.dataEpoch {
+			return storedPublication{}, true, platform.NewError(platform.CodeIntegrityError, false, "发布元数据快照与发布引用不一致")
+		}
+		stored.metadata = &metadata
 	}
 	return stored, true, nil
 }
@@ -289,10 +301,13 @@ func loadVisiblePublication(ctx context.Context, tx *sql.Tx, op OperationContext
 	documents, err := readDocuments(ctx, tx, op, runtime, []Identifier{documentID})
 	try.Map(err, publicationReadError)
 	if document, found := documents[documentID]; found {
-		try.RejectIf(document.ShareImage != nil, platform.CodeDependencyUnavailable, true, "分享图发布权威尚未装配")
 		try.RejectIf(document.State != gen.DocumentMetadataStatePublished || document.PublishedReference == nil || document.PublishedReference.DocumentId != document.DocumentId, platform.CodeNotFound, false, "公开正文不存在")
 		stored, ok := try.Pair(readPublicationSnapshot(ctx, tx, op, document.PublishedReference.PublishedRevisionId))
 		try.RejectIf(!ok || stored.documentID != document.DocumentId || stored.contentHash != document.PublishedReference.ContentHash || stored.schemaVersion != document.PublishedReference.SchemaVersion || stored.revision != document.PublishedReference.Revision || stored.visibility != document.VisibilityRevision || stored.dataEpoch != document.PublishedReference.DataEpoch, platform.CodeDependencyUnavailable, true, "当前发布快照与元数据不一致")
+		if stored.metadata != nil {
+			try.RejectIf(stored.metadata.DocumentId != document.DocumentId || stored.metadata.PublishedReference == nil || *stored.metadata.PublishedReference != *document.PublishedReference, platform.CodeIntegrityError, false, "发布元数据快照与当前发布引用不一致")
+			document.ShareImage = stored.metadata.ShareImage
+		}
 		return document, stored, nil
 	}
 	return gen.DocumentMetadata{}, storedPublication{}, platform.NewError(platform.CodeNotFound, false, "公开正文不存在")

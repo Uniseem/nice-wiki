@@ -601,7 +601,7 @@
       "put": {
         "operationId": "updateDocumentMetadata",
         "summary": "修改标题/路径/SEO描述/分享图",
-        "description": "一次即时content.edit、真实metadata/tree CAS与同代完整原结果回放。支持标题、人工SEO、未发布路径；仅根级navigation/ask保留。曾发布路径改变或shareImage实际改变因生产链未齐503，整体partial；不发布正文或触发AI。",
+        "description": "一次即时content.edit、真实metadata/tree CAS与同代完整原结果回放。支持标题、人工SEO、未发布路径；仅根级navigation/ask保留。曾发布路径改变会生成旧路径重定向，分享图修改会更新公开页元数据；不发布正文或触发AI。",
         "x-handler": "content.UpdateDocumentMetadata",
         "x-permission": "content.edit",
         "security": [

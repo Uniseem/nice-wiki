@@ -8,12 +8,6 @@ import (
 )
 
 const (
-	Danger  CalloutBlockAttrsKind = "danger"
-	Info    CalloutBlockAttrsKind = "info"
-	Tip     CalloutBlockAttrsKind = "tip"
-	Warning CalloutBlockAttrsKind = "warning"
-)
-const (
 	Document GlossaryTermScope = "document"
 	Global   GlossaryTermScope = "global"
 )
@@ -27,33 +21,6 @@ type AcceptedJob struct {
 	OperationId Identifier  `json:"operationId"`
 	State       interface{} `json:"state"`
 }
-type ApplyApprovedGlossaryProposalInput struct {
-	IdempotencyKey string                   `json:"idempotencyKey"`
-	Proposal       ApprovedGlossaryProposal `json:"proposal"`
-}
-type ApplyApprovedGlossaryProposalResult struct {
-	Applied    bool        `json:"applied"`
-	Generation int         `json:"generation"`
-	TermId     *Identifier `json:"termId,omitempty"`
-}
-type ApproveLanguagePlanInput struct {
-	Language  string          `json:"language"`
-	PlanId    TypesIdentifier `json:"planId"`
-	QuoteHash Hash            `json:"quoteHash"`
-}
-type ApproveLanguagePlanResult struct {
-	DocumentJobs int         `json:"documentJobs"`
-	InterfaceJob AcceptedJob `json:"interfaceJob"`
-}
-type ApprovedGlossaryProposal struct {
-	ApprovalRevision           int          `json:"approvalRevision"`
-	ApprovedBy                 Identifier   `json:"approvedBy"`
-	ExpectedGlossaryGeneration int          `json:"expectedGlossaryGeneration"`
-	ProposalHash               Hash         `json:"proposalHash"`
-	ProposalId                 Identifier   `json:"proposalId"`
-	Term                       GlossaryTerm `json:"term"`
-}
-type CalloutBlockAttrsKind string
 type CancelTranslationInput struct {
 	IdempotencyKey string     `json:"idempotencyKey"`
 	Reason         string     `json:"reason"`
@@ -83,18 +50,6 @@ type EditTranslationUnitInput struct {
 }
 type EditTranslationUnitResult struct {
 	Unit TranslationUnit `json:"unit"`
-}
-type EstimateLanguagePlanInput struct {
-	Language string `json:"language"`
-}
-type EstimateLanguagePlanResult struct {
-	DocumentCount     int             `json:"documentCount"`
-	ExpiresAt         Timestamp       `json:"expiresAt"`
-	InterfaceKeyCount int             `json:"interfaceKeyCount"`
-	PlanId            TypesIdentifier `json:"planId"`
-	Quote             QuoteCostResult `json:"quote"`
-	QuoteHash         Hash            `json:"quoteHash"`
-	UnitCount         int             `json:"unitCount"`
 }
 type GlossaryTerm struct {
 	DocumentId        *Identifier        `json:"documentId,omitempty"`
@@ -152,10 +107,6 @@ type ListTranslationTitlesResult struct {
 		Title               string     `json:"title"`
 	} `json:"titles"`
 }
-type Money struct {
-	Currency interface{} `json:"currency"`
-	Micros   int         `json:"micros"`
-}
 type ObjectRef struct {
 	ByteSize  int        `json:"byteSize"`
 	MediaType string     `json:"mediaType"`
@@ -168,18 +119,6 @@ type PageInfo struct {
 	HasMore    bool    `json:"hasMore"`
 	NextCursor *string `json:"nextCursor,omitempty"`
 }
-type PriceSnapshot struct {
-	Currency             PriceSnapshotCurrency `json:"currency"`
-	EffectiveAt          Timestamp             `json:"effectiveAt"`
-	FixedCost            *Money                `json:"fixedCost,omitempty"`
-	InputPerMillionCost  *Money                `json:"inputPerMillionCost,omitempty"`
-	ModelId              Identifier            `json:"modelId"`
-	OutputPerMillionCost *Money                `json:"outputPerMillionCost,omitempty"`
-	PriceSnapshotId      Identifier            `json:"priceSnapshotId"`
-	PricingKnown         bool                  `json:"pricingKnown"`
-	Warning              *string               `json:"warning,omitempty"`
-}
-type PriceSnapshotCurrency string
 type PublishedRevisionRef struct {
 	ContentHash         Hash       `json:"contentHash"`
 	DataEpoch           Identifier `json:"dataEpoch"`
@@ -213,12 +152,6 @@ type PutLanguageInput struct {
 }
 type PutLanguageResult struct {
 	Language Language `json:"language"`
-}
-type QuoteCostResult struct {
-	MaximumCost   *Money        `json:"maximumCost,omitempty"`
-	PriceSnapshot PriceSnapshot `json:"priceSnapshot"`
-	PricingKnown  bool          `json:"pricingKnown"`
-	Warning       *string       `json:"warning,omitempty"`
 }
 type ReadInterfaceCatalogResult struct {
 	Generation  int               `json:"generation"`
@@ -311,7 +244,6 @@ type TranslationUnit struct {
 }
 type TranslationUnitOrigin string
 type TranslationUnitStatus string
-type TypesIdentifier = Identifier
 
 //go:embed openapi.gen.json
 var specification []byte

@@ -17,12 +17,11 @@ const moduleName = "localization"
 
 // Application 是 localization 装配完成后的内部容器，不序列化到 HTTP。
 type Application struct {
-	config              platform.ServiceConfig
-	anchors             platform.TrustAnchors
-	runtime             platform.SiteConfigClient
-	openedEpoch         platform.Identifier
-	journalRecovered    bool
-	restoreControlReady bool
+	config           platform.ServiceConfig
+	anchors          platform.TrustAnchors
+	runtime          platform.SiteConfigClient
+	openedEpoch      platform.Identifier
+	journalRecovered bool
 
 	*httpservice.Container
 	router *apivalidate.PathRouter
@@ -32,11 +31,10 @@ type Application struct {
 // worker 必须等对应合同函数实现后再接入。
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, openedEpoch platform.Identifier) *Application {
 	application := &Application{
-		config:              config,
-		anchors:             anchors,
-		runtime:             runtimeAuthority,
-		openedEpoch:         openedEpoch,
-		restoreControlReady: len(anchors.Services) > 0,
+		config:      config,
+		anchors:     anchors,
+		runtime:     runtimeAuthority,
+		openedEpoch: openedEpoch,
 	}
 	mux := http.NewServeMux()
 	application.registerHealthRoutes(mux)
@@ -94,7 +92,7 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 	health := try.Value(Health(ctx, app))
 	try.RejectIf(app.runtime == nil, platform.CodeDependencyUnavailable, true, "运行权威不可用")
 	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch))
-	try.RejectIf(!app.restoreControlReady || !app.journalRecovered, platform.CodeDependencyUnavailable, true, "本域恢复资源尚未完成")
+	try.RejectIf(!app.journalRecovered, platform.CodeDependencyUnavailable, true, "本域业务journal尚未完成")
 	return health.Readiness(view, &view.DataEpoch, false), nil
 }
 

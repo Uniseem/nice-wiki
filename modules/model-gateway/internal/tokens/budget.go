@@ -75,16 +75,6 @@ func EstimateTokens(ctx context.Context, op OperationContext, input EstimateToke
 	return EstimateTokensResult{InputTokens: platform.EstimateInputTokens(size, len(input.Messages)), EstimatorVersion: "utf8-half-message32-six-fifths-v1"}, nil
 }
 
-// NewTokenHandlers 只绑定localization免费文本估算，严格结构与服务身份由公共入口建立。
-func NewTokenHandlers() map[string]http.Handler {
-	return map[string]http.Handler{"estimateTokens": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Post(func(ctx context.Context, op OperationContext, input EstimateTokensInput) (EstimateTokensResult, error) {
-		if op.CallerService != "localization" || op.Actor.Kind != "service" || op.Actor.SubjectID != "localization" {
-			return EstimateTokensResult{}, platform.NewError(platform.CodeForbidden, false, "文本预算只允许localization纯服务")
-		}
-		return EstimateTokens(ctx, op, input)
-	}))}
-}
-
 // ValidateEmbeddingSpace核对MG原空间身份和原始有限向量；默认none，不擅自L2归一化。
 type ValidateEmbeddingSpaceInput struct {
 	Space   gen.EmbeddingSpace `json:"space"`

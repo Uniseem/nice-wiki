@@ -452,26 +452,6 @@
       "streaming": false
     },
     {
-      "method": "POST",
-      "path": "/v1/admin/invocations/{invocationId}/reconcile",
-      "owner": "model-gateway",
-      "operationId": "reconcileCharge",
-      "permission": "model.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/admin/ledger",
-      "owner": "model-gateway",
-      "operationId": "getLedger",
-      "permission": "model.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
       "method": "GET",
       "path": "/v1/admin/mcp/tokens",
       "owner": "identity",
@@ -527,16 +507,6 @@
       "owner": "qa",
       "operationId": "putQaPolicy",
       "permission": "qa.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/admin/prices/{modelId}",
-      "owner": "model-gateway",
-      "operationId": "getPriceBook",
-      "permission": "model.manage",
       "admission": null,
       "timeoutMs": 5000,
       "streaming": false
@@ -852,66 +822,6 @@
       "streaming": false
     },
     {
-      "method": "DELETE",
-      "path": "/v1/assistant-conversations/{conversationId}",
-      "owner": "memory",
-      "operationId": "deleteAssistantConversation",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/assistant-conversations/{conversationId}",
-      "owner": "memory",
-      "operationId": "readAssistantConversation",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/assistant-messages",
-      "owner": "memory",
-      "operationId": "appendAssistantMessage",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/assistant-runs",
-      "owner": "memory",
-      "operationId": "createAssistantRun",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/assistant-runs/{runId}",
-      "owner": "memory",
-      "operationId": "readAssistantRun",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/assistant-runs/{runId}/cancel",
-      "owner": "memory",
-      "operationId": "cancelAssistantRun",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
       "method": "POST",
       "path": "/v1/audit-exports",
       "owner": "analytics",
@@ -1202,16 +1112,6 @@
       "streaming": false
     },
     {
-      "method": "GET",
-      "path": "/v1/context-manifests/{versionHash}",
-      "owner": "memory",
-      "operationId": "readContextManifest",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
       "method": "POST",
       "path": "/v1/conversations",
       "owner": "qa",
@@ -1237,16 +1137,6 @@
       "owner": "qa",
       "operationId": "getConversation",
       "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/cost-quotes",
-      "owner": "model-gateway",
-      "operationId": "quoteCost",
-      "permission": "model.manage",
       "admission": null,
       "timeoutMs": 5000,
       "streaming": false
@@ -1892,66 +1782,6 @@
       "streaming": false
     },
     {
-      "method": "POST",
-      "path": "/v1/languages/{tag}:approve-plan",
-      "owner": "localization",
-      "operationId": "approveLanguagePlan",
-      "permission": "localization.languages",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/languages/{tag}:estimate",
-      "owner": "localization",
-      "operationId": "estimateLanguagePlan",
-      "permission": "localization.languages",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/mappings",
-      "owner": "memory",
-      "operationId": "listMappings",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "DELETE",
-      "path": "/v1/mappings/{mappingId}",
-      "owner": "memory",
-      "operationId": "removeMapping",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/mappings/{mappingId}",
-      "owner": "memory",
-      "operationId": "putMapping",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/mappings:reorder",
-      "owner": "memory",
-      "operationId": "reorderMappings",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
       "method": "GET",
       "path": "/v1/objects/{objectId}",
       "owner": "site-config",
@@ -2052,26 +1882,6 @@
       "streaming": false
     },
     {
-      "method": "POST",
-      "path": "/v1/proposals/{proposalId}/approve",
-      "owner": "memory",
-      "operationId": "approveProposal",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/proposals/{proposalId}/reject",
-      "owner": "memory",
-      "operationId": "rejectProposal",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
       "method": "GET",
       "path": "/v1/providers/{providerId}/probes/{invocationId}",
       "owner": "model-gateway",
@@ -2119,26 +1929,6 @@
       "permission": "system.manage",
       "admission": null,
       "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/rebuild-plans",
-      "owner": "knowledge",
-      "operationId": "estimateRebuildPlan",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 180000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/rebuild-plans/{planId}:approve",
-      "owner": "knowledge",
-      "operationId": "approveRebuildPlan",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 180000,
       "streaming": false
     },
     {
@@ -2323,16 +2113,6 @@
     },
     {
       "method": "GET",
-      "path": "/v1/statistics/usage",
-      "owner": "analytics",
-      "operationId": "queryUsageStatistics",
-      "permission": "stats.read",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
       "path": "/v1/statistics/visitors",
       "owner": "analytics",
       "operationId": "listVisitors",
@@ -2357,26 +2137,6 @@
       "owner": "model-gateway",
       "operationId": "putTaskAssignment",
       "permission": "superadmin",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/task-budgets",
-      "owner": "memory",
-      "operationId": "listTaskBudgets",
-      "permission": "memory.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/task-budgets/{taskId}",
-      "owner": "memory",
-      "operationId": "putTaskBudget",
-      "permission": "memory.manage",
       "admission": null,
       "timeoutMs": 5000,
       "streaming": false
@@ -2567,26 +2327,6 @@
       "owner": "media",
       "operationId": "completeUpload",
       "permission": "media.upload",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/usage",
-      "owner": "model-gateway",
-      "operationId": "queryUsage",
-      "permission": "model.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/usage:reconcile",
-      "owner": "analytics",
-      "operationId": "reconcileUsage",
-      "permission": "system.manage",
       "admission": null,
       "timeoutMs": null,
       "streaming": false

@@ -26,6 +26,7 @@ type LoadPublishedBundleResult struct {
 	Publication          gen.PublishedRevisionRef
 	Description          string
 	SourceLanguage       string
+	ShareImage           *AssetVersionRef
 }
 
 // LoadPublishedBundle 读取精确发布对象；复杂富文本无已确认回填规则时保留原文并明确提示。
@@ -38,10 +39,11 @@ func LoadPublishedBundle(ctx context.Context, op platform.OperationContext, in L
 		Reference gen.PublishedRevisionRef `json:"reference"`
 		Body      json.RawMessage          `json:"body"`
 		Metadata  *struct {
-			Title           string     `json:"title"`
-			SourceLanguage  string     `json:"sourceLanguage"`
-			SEODescription  *string    `json:"seoDescription"`
-			LastPublishedAt *time.Time `json:"lastPublishedAt"`
+			Title           string           `json:"title"`
+			SourceLanguage  string           `json:"sourceLanguage"`
+			SEODescription  *string          `json:"seoDescription"`
+			LastPublishedAt *time.Time       `json:"lastPublishedAt"`
+			ShareImage      *AssetVersionRef `json:"shareImage"`
 		} `json:"metadata"`
 	}
 	if json.Unmarshal(raw, &envelope) != nil || envelope.Metadata == nil || envelope.Metadata.LastPublishedAt == nil {
@@ -56,6 +58,7 @@ func LoadPublishedBundle(ctx context.Context, op platform.OperationContext, in L
 	if envelope.Metadata.SEODescription != nil {
 		result.Description = *envelope.Metadata.SEODescription
 	}
+	result.ShareImage = envelope.Metadata.ShareImage
 	if in.Locale != result.SourceLanguage {
 		translatedTree := false
 		translated, readErr := directory.Localization.ReadTranslation(ctx, map[string]any{"document": in.Publication, "targetLanguage": in.Locale})

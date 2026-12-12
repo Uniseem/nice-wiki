@@ -12,74 +12,6 @@
     }
   ],
   "paths": {
-    "/v1/beacons": {
-      "post": {
-        "operationId": "ingestBeacon",
-        "summary": "匿名HTTP接收",
-        "description": "204；严格allowlist，未知字段拒绝400，不携带IP/正文",
-        "x-handler": "analytics.IngestBeacon",
-        "x-permission": "anonymous",
-        "x-data-epoch-required": true,
-        "responses": {
-          "204": {
-            "description": "204；严格allowlist，未知字段拒绝400，不携带IP/正文"
-          },
-          "400": {
-            "description": "公共错误；VALIDATION",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "公共错误；VERSION_MISMATCH",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "./types.json#/$defs/IngestBeaconRequestBody"
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Request-Id",
-            "required": false,
-            "schema": {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-              "description": "公共 Identifier 合同，遵守其字段和空值规则"
-            },
-            "description": "缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash"
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-              "description": "公共 Identifier 合同，遵守其字段和空值规则"
-            },
-            "description": "本操作幂等键，同键不同规范body hash返回409"
-          }
-        ],
-        "security": []
-      }
-    },
     "/v1/statistics/pages": {
       "get": {
         "operationId": "queryPageStatistics",
@@ -185,94 +117,6 @@
               "default": "hour"
             },
             "description": "仅完整统计桶；默认最近7个完整日/168完整UTC小时，显式边界需对齐粒度。"
-          }
-        ],
-        "security": [
-          {
-            "serviceAssertion": [],
-            "userDelegation": []
-          }
-        ]
-      }
-    },
-    "/v1/statistics/usage": {
-      "get": {
-        "operationId": "queryUsageStatistics",
-        "summary": "费用汇总查询",
-        "description": "派生费用汇总附gateway watermark与lastReconciledAt",
-        "x-handler": "analytics.QueryUsageStatistics",
-        "x-permission": "stats.read",
-        "x-data-epoch-required": true,
-        "responses": {
-          "200": {
-            "description": "派生费用汇总附gateway watermark与lastReconciledAt",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./types.json#/$defs/QueryUsageStatisticsResult"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "公共错误；FORBIDDEN",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "公共错误；VALIDATION",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "in": "query",
-            "name": "from",
-            "required": true,
-            "schema": {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-              "description": "RFC3339 UTC 时间；不含 null"
-            }
-          },
-          {
-            "in": "query",
-            "name": "to",
-            "required": true,
-            "schema": {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-              "description": "RFC3339 UTC 时间；不含 null"
-            }
-          },
-          {
-            "in": "query",
-            "name": "costClass",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "costClass；UTF-8；不得为 null",
-              "maxLength": 8192
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Request-Id",
-            "required": false,
-            "schema": {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-              "description": "公共 Identifier 合同，遵守其字段和空值规则"
-            },
-            "description": "缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash"
           }
         ],
         "security": [
@@ -589,86 +433,6 @@
             "application/json": {
               "schema": {
                 "$ref": "./types.json#/$defs/CreateExportRequestBody"
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Request-Id",
-            "required": false,
-            "schema": {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-              "description": "公共 Identifier 合同，遵守其字段和空值规则"
-            },
-            "description": "缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash"
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-              "description": "公共 Identifier 合同，遵守其字段和空值规则"
-            },
-            "description": "本操作幂等键，同键不同规范body hash返回409"
-          }
-        ],
-        "security": [
-          {
-            "serviceAssertion": [],
-            "userDelegation": []
-          }
-        ]
-      }
-    },
-    "/v1/usage:reconcile": {
-      "post": {
-        "operationId": "reconcileUsage",
-        "summary": "对账修复派生统计",
-        "description": "只读gateway完整ledger watermark对账；不修改gateway",
-        "x-handler": "analytics.ReconcileUsage",
-        "x-permission": "system.manage",
-        "x-data-epoch-required": true,
-        "responses": {
-          "200": {
-            "description": "只读gateway完整ledger watermark对账；不修改gateway",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./types.json#/$defs/ReconcileUsageResult"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "公共错误；FORBIDDEN",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "公共错误；DEPENDENCY_UNAVAILABLE",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "./types.json#/$defs/ReconcileUsageRequestBody"
               }
             }
           }
@@ -1550,15 +1314,6 @@
       },
       "AnalyticsQaFailedPayload": {
         "$ref": "../../qa/contracts/types.json#/$defs/EventQaTurnFailedPayload"
-      },
-      "AnalyticsSettledPayload": {
-        "$ref": "../../model-gateway/contracts/types.json#/$defs/EventInvocationSettledPayload"
-      },
-      "AnalyticsReconciledPayload": {
-        "$ref": "../../model-gateway/contracts/types.json#/$defs/EventInvocationReconciledPayload"
-      },
-      "AnalyticsUsageStatisticsPageResult": {
-        "$ref": "../../model-gateway/contracts/types.json#/$defs/ReadUsageStatisticsPageResult"
       }
     }
   },
@@ -1574,9 +1329,6 @@
     "AnalyticsJobsFailJobResult",
     "AnalyticsJobsAcknowledgeEventResult",
     "AnalyticsQaCompletedPayload",
-    "AnalyticsQaFailedPayload",
-    "AnalyticsSettledPayload",
-    "AnalyticsReconciledPayload",
-    "AnalyticsUsageStatisticsPageResult"
+    "AnalyticsQaFailedPayload"
   ]
 }

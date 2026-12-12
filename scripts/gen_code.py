@@ -723,12 +723,14 @@ def gen_portal_routes(modules):
     tools = {}
     for module in modules:
         spec = bundle_spec(ROOT / module["root"] / "contracts/openapi.json")
+        # 匿名访问信标由portal签名适配到analytics内部接口，公开路径不直接暴露生产方操作。
+        public_beacon = module["slug"] == "analytics"
         for path, methods in spec.get("paths", {}).items():
             for method, op in methods.items():
                 if method.lower() not in METHODS or not isinstance(op, dict):
                     continue
                 permission = op.get("x-permission", "")
-                if permission == "service" or op.get("x-internal-only") or op.get("x-entry-transport"):
+                if permission == "service" or op.get("x-internal-only") or op.get("x-entry-transport") or (public_beacon and path == "/v1/beacons"):
                     continue
                 streaming = any(
                     "text/event-stream" in (content or {})
@@ -748,6 +750,9 @@ def gen_portal_routes(modules):
                     "timeoutMs": op.get("x-timeout-ms"), "streaming": streaming,
                 })
     routes.sort(key=lambda item: (item["path"], item["method"]))
+    if any(m["slug"] == "analytics" for m in modules):
+        routes.append({"method": "POST", "path": "/v1/beacons", "owner": "analytics", "operationId": "ingestBeacon", "permission": "anonymous", "admission": None, "timeoutMs": None, "streaming": False})
+        routes.sort(key=lambda item: (item["path"], item["method"]))
     portal_dir = ROOT / "modules/portal/config"
     portal_dir.mkdir(parents=True, exist_ok=True)
     (portal_dir / "routes.json").write_text(dump({"version": 1, "routes": routes}), encoding="utf-8")

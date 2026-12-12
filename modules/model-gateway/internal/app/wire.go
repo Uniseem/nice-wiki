@@ -13,7 +13,6 @@ import (
 	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/admin"
-	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/catalog"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	"nice-wiki/modules/model-gateway/internal/invocation"
@@ -80,8 +79,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			seen[task.Owner] = true
 		}
 	}
-	usageCallers := append(append([]string{}, assignmentCallers...), "analytics")
-	usageServices := append(append([]string{}, assignmentCallers[1:]...), "analytics")
 	handlers := catalog.NewTaskAvailabilityHandlers(authorize)
 	for operationID, handler := range routing.NewRouteHandlers() {
 		handlers[operationID] = handler
@@ -89,17 +86,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	for operationID, handler := range invocation.NewExecutionHandlers() {
 		handlers[operationID] = handler
 	}
-	ledgerHandlers := try.Value(admin.NewLedgerHandlers(key))
-	for operationID, handler := range ledgerHandlers {
-		handlers[operationID] = handler
-	}
-	for operationID, handler := range billing.NewPriceHandlers() {
-		handlers[operationID] = handler
-	}
 	for operationID, handler := range tokens.NewTokenizerHandlers() {
-		handlers[operationID] = handler
-	}
-	for operationID, handler := range tokens.NewTokenHandlers() {
 		handlers[operationID] = handler
 	}
 	for operationID, handler := range catalog.NewCatalogRefreshHandlers() {
@@ -127,23 +114,16 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		OpenedDataEpoch: runtimeView.DataEpoch,
 		Authorize:       authorize,
 		ServiceActorCallers: map[string][]string{"resolveTaskRoute": assignmentCallers[1:], "tokenizeText": {"knowledge"}, "lookupInference": assignmentCallers[1:],
-			"createInference": assignmentCallers[1:], "readUsageStatisticsPage": {"analytics"}, "quoteCost": assignmentCallers[1:], "cancelInference": assignmentCallers[1:], "queryUsage": usageServices, "readModels": assignmentCallers[1:], "readProfiles": assignmentCallers[1:], "readInference": assignmentCallers[1:], "resumeInference": assignmentCallers[1:]},
+			"createInference": assignmentCallers[1:], "cancelInference": assignmentCallers[1:], "readModels": assignmentCallers[1:], "readProfiles": assignmentCallers[1:], "readInference": assignmentCallers[1:], "resumeInference": assignmentCallers[1:]},
 		AllowedCallers: map[string][]string{
 			"resolveTaskRoute":             assignmentCallers[1:],
-			"readUsageStatisticsPage":      {"analytics"},
 			"lookupInference":              assignmentCallers[1:],
-			"getLedger":                    {"portal"},
 			"readInference":                assignmentCallers,
 			"resumeInference":              assignmentCallers,
-			"reconcileCharge":              {"portal"},
 			"createInference":              assignmentCallers[1:],
 			"cancelInference":              assignmentCallers[1:],
-			"queryUsage":                   usageCallers,
 			"readTaskAvailability":         {"qa"},
-			"getPriceBook":                 {"portal"},
-			"quoteCost":                    assignmentCallers,
 			"tokenizeText":                 {"knowledge"},
-			"estimateTokens":               {"localization"},
 			"putTaskAssignment":            {"portal"},
 			"putProfile":                   {"portal"},
 			"putProvider":                  {"portal"},
@@ -165,7 +145,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			"putFeeBudgetPolicy":           {"portal"},
 		},
 	}, handlers))
-	application := transport.NewApplication(config, anchors, runtimeAuthority, runtimeView.DataEpoch, true, true, true)
+	application := transport.NewApplication(config, anchors, runtimeAuthority, runtimeView.DataEpoch, true, true)
 	retain = true
 	initialized := func(work context.Context) (bool, error) {
 		return ReadInitializationState(work, siteClient, validators["SiteInitializationStatusResult"])

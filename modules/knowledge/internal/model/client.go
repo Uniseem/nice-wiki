@@ -27,7 +27,6 @@ type ModelRuntime struct {
 	ValidateUsage        func(json.RawMessage) error
 	DB                   *sql.DB
 	WriteWindow          platform.WriteWindowConfig
-	Expectations         map[string]ModelExpectation
 	OwnerID              string
 	BeforeDispatch       func(context.Context) error
 	Gateway              platform.GatewayClient
@@ -57,10 +56,6 @@ func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInpu
 	try.RejectIf(!ok || runtime.Gateway == nil, platform.CodeDependencyUnavailable, false, "模型网关执行链未装配")
 	if op.CostClass == platform.CostClassQA {
 		input.Request.AdmissionPermit = runtime.AdmissionPermit
-	}
-	if expected, ok := runtime.Expectations[input.Request.TaskID]; ok {
-		input.Request.ExpectedRouteVersion = expected.RouteVersion
-		input.Request.ExpectedPriceSnapshots = expected.Prices
 	}
 	semantic := input.SemanticKey
 	if semantic == "" {
@@ -150,25 +145,6 @@ func WithModelLease(ctx context.Context, check func(context.Context) error) (con
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "模型步骤缺真实租约检查")
 	}
 	runtime.BeforeDispatch = check
-	return WithModelRuntime(ctx, runtime), nil
-}
-
-type ModelExpectation struct {
-	RouteVersion platform.Hash
-	Prices       []platform.ExpectedPriceSnapshot
-}
-
-// WithModelExpectations 只绑定原明确批准的MG opaque路由与真实价格快照；接受事务CAS由MG拥有。
-func WithModelExpectations(ctx context.Context, expectations map[string]ModelExpectation) (context.Context, error) {
-	runtime, ok := ctx.Value(modelRuntimeKey{}).(ModelRuntime)
-	if !ok {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "原模型批准策略未装配")
-	}
-	runtime.Expectations = map[string]ModelExpectation{}
-	for task, value := range expectations {
-		value.Prices = append([]platform.ExpectedPriceSnapshot{}, value.Prices...)
-		runtime.Expectations[task] = value
-	}
 	return WithModelRuntime(ctx, runtime), nil
 }
 

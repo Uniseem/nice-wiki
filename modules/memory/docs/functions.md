@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 107 个函数：约束 37 个，参考 70 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 43 个函数：约束 13 个，参考 30 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -13,31 +13,29 @@
 - 作用：启动记忆服务
 
 ```go
-func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInput) (LoadRuntimeResult, error)
+func LoadRuntime(ctx context.Context, dataDirectory string, dataEpoch platform.Identifier) (*Store, error)
 ```
 
 **输入**
 
 | 名称 | 类型 | 说明 | 约束 |
 |---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `LoadRuntimeInput` | 封闭业务输入；逐字段见types $defs/LoadRuntimeInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
+| `ctx` | `context.Context` | 启动取消与截止 | 不可为空。 |
+| `dataDirectory` | `string` | 本域绝对数据目录 | 由启动配置提供。 |
+| `dataEpoch` | `platform.Identifier` | 当前站点数据代次 | 必须与已打开运行权威一致。 |
 
 **输出**
 
 | 名称 | 类型 | 说明 | 约束 |
 |---|---|---|---|
-| `result` | `LoadRuntimeResult` | 成功结果；逐字段见types $defs/LoadRuntimeResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
+| `store` | `*runtime.Store` | 已迁移并完成条目对象核验的存储 | 失败时关闭已打开资源。 |
+| `error` | `error` | 启动错误 | 不包含正文或路径。 |
 
 **步骤**
 
-1. 检查entry body/hash
-2. 验证映射taskId允许集合
-3. 载入固定预算
-4. 恢复未确认批准命令
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数30000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+1. 打开私有存储并执行只追加迁移。
+2. 核对全部记忆Markdown对象与索引摘要。
+3. 安装当前存储供业务入口使用。
 
 **错误**
 
@@ -54,7 +52,7 @@ func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInpu
 - 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
 - 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数30000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.All`、`memory.Control`、`memory.OpenStore`、`memory.validateEntries`
+- 依赖：`memory.OpenStore`、`memory.validateEntries`
 
 ## memory.OpenStore
 
@@ -89,7 +87,7 @@ func OpenStore(ctx context.Context, dataDirectory string, dataEpoch platform.Ide
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.All`、`memory.Control`
+- 依赖：`memory.All`、`memory.Control`、`memory.DBError`
 
 ## memory.validateEntries
 
@@ -166,7 +164,7 @@ func ValidateEntry(e gen.MemoryEntry)(gen.MemoryEntry,error)
 - 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
 - 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.NormalizeLineEndings`
+- 依赖：`memory.ContainsPrivateMaterial`、`memory.NormalizeLineEndings`
 - 其他依赖说明：参考级实际输入输出以本次精确Go签名为准；数据字段继续复用MemoryEntry/TaskMapping/TaskBudget与本域事务，不再建立独立读取事务。
 
 ## memory.ContainsPrivateMaterial
@@ -252,7 +250,7 @@ func CreateEntry(ctx context.Context, op OperationContext, input CreateEntryInpu
 - 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
 - 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`identity:checkAuthorization`、`memory.ValidateEntry`、`memory.ValidateProjectedBudgets`、`memory.PersistVersion`、`memory.Write`、`memory.RequireManager`、`memory.DBError`
+- 依赖：`identity:checkAuthorization`、`memory.ValidateEntry`、`memory.PersistVersion`、`memory.Write`、`memory.RequireManager`、`memory.DBError`
 
 ## memory.UpdateEntry
 
@@ -302,7 +300,7 @@ func UpdateEntry(ctx context.Context, op OperationContext, input UpdateEntryInpu
 - 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
 - 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ValidateEntry`、`memory.ValidateProjectedBudgets`、`memory.PersistVersion`、`memory.Write`、`memory.RequireManager`、`memory.ReadEntryObject`
+- 依赖：`memory.ValidateEntry`、`memory.PersistVersion`、`memory.Write`、`memory.RequireManager`、`memory.ReadEntryObject`
 
 ## memory.ArchiveEntry
 
@@ -402,7 +400,7 @@ func RestoreEntry(ctx context.Context, op OperationContext, input RestoreEntryIn
 - 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
 - 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ValidateEntry`、`memory.ValidateProjectedBudgets`、`memory.PersistVersion`、`memory.Write`、`memory.RequireManager`、`memory.ReadEntryObject`
+- 依赖：`memory.ValidateEntry`、`memory.PersistVersion`、`memory.Write`、`memory.RequireManager`、`memory.ReadEntryObject`
 
 ## memory.PersistVersion
 
@@ -424,7 +422,9 @@ func PersistVersion(ctx context.Context,s *memoryruntime.Store,tx *sql.Tx, op Op
 
 **步骤**
 
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
+1. 规范化并校验人工正文。
+2. 写入不可变Markdown对象、版本索引和current指针。
+3. 递增记忆代数，并同事务写入条目变化和上下文变化事件。
 
 **错误**
 
@@ -437,7 +437,7 @@ func PersistVersion(ctx context.Context,s *memoryruntime.Store,tx *sql.Tx, op Op
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.ValidateEntry`、`memory.ValidateProjectedBudgets`、`memory.EmitContextChanged`、`memory.SaveEntryObject`、`memory.InsertEntryVersion`、`memory.Emit`
+- 依赖：`memory.ValidateEntry`、`memory.SaveEntryObject`、`memory.InsertEntryVersion`、`memory.Emit`、`memory.DBError`、`memory.EmitContextChanged`
 
 ## memory.ReadEntry
 
@@ -621,374 +621,6 @@ func ListEntryRevisions(ctx context.Context, op OperationContext, input ListEntr
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
 - 依赖：`memory.ReadSnapshot`、`memory.RequireManager`、`memory.DBError`、`memory.ReadEntryObject`
 
-## memory.PutMapping
-
-- 级别：约束
-- 文件：`modules/memory/internal/mapping/write.go`
-- 作用：维护任务映射
-
-```go
-func PutMapping(ctx context.Context, op OperationContext, input PutMappingInput) (PutMappingResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `PutMappingInput` | 封闭业务输入；逐字段见types $defs/PutMappingInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `PutMappingResult` | 成功结果；逐字段见types $defs/PutMappingResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. taskId引用根唯一AI task catalog
-2. entry存在且语言范围合理
-3. 投影该task完整注入量≤默认5120bytes否则拒写列taskId
-4. CAS映射及global mappingRevision。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `VALIDATION` / HTTP 400：（不可重试）
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `NOT_FOUND` / HTTP 404：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：映射写入与context.changed
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ValidateProjectedBudgets`、`memory.EmitContextChanged`、`memory.advance`、`memory.Write`、`memory.RequireManager`、`memory.DBError`、`memory.ValidateTask`、`memory.ReadEntryObject`
-
-## memory.RemoveMapping
-
-- 级别：约束
-- 文件：`modules/memory/internal/mapping/write.go`
-- 作用：移除任务映射
-
-```go
-func RemoveMapping(ctx context.Context, op OperationContext, input RemoveMappingInput) (RemoveMappingResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `RemoveMappingInput` | 封闭业务输入；逐字段见types $defs/RemoveMappingInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `RemoveMappingResult` | 成功结果；逐字段见types $defs/RemoveMappingResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 权限CAS
-2. 软删除mapping
-3. mappingRevision++
-4. 只影响后续context
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `NOT_FOUND` / HTTP 404：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：写映射失效与事件
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.EmitContextChanged`、`memory.advance`、`memory.Write`、`memory.RequireManager`、`memory.DBError`
-
-## memory.advance
-
-- 级别：参考
-- 文件：`modules/memory/internal/mapping/write.go`
-- 作用：本域参考级辅助 advance；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func advance(ctx context.Context,tx *sql.Tx)(int,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.ReorderMappings
-
-- 级别：约束
-- 文件：`modules/memory/internal/mapping/order.go`
-- 作用：稳定重排任务记忆
-
-```go
-func ReorderMappings(ctx context.Context, op OperationContext, input ReorderMappingsInput) (ReorderMappingsResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `ReorderMappingsInput` | 封闭业务输入；逐字段见types $defs/ReorderMappingsInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ReorderMappingsResult` | 成功结果；逐字段见types $defs/ReorderMappingsResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 传入集合必须全量无重复
-2. CAS全局revision
-3. order=索引*10
-4. 一事务写映射与版本
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `VALIDATION` / HTTP 400：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：写排序不修改条目正文
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ValidateProjectedBudgets`、`memory.ReadTaskBudget`、`memory.EmitContextChanged`、`memory.ReadMappings`、`memory.advance`、`memory.Write`、`memory.RequireManager`、`memory.DBError`、`memory.ValidateTask`
-
-## memory.ListMappings
-
-- 级别：约束
-- 文件：`modules/memory/internal/mapping/read.go`
-- 作用：读取任务映射
-
-```go
-func ListMappings(ctx context.Context, op OperationContext, input ListMappingsInput) (ListMappingsResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `ListMappingsInput` | 封闭业务输入；逐字段见types $defs/ListMappingsInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ListMappingsResult` | 成功结果；逐字段见types $defs/ListMappingsResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 权限
-2. taskId允许
-3. order/mappingId稳定排序
-4. 返回全局版本
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `VALIDATION` / HTTP 400：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：无
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ReadMappings`、`memory.ReadSnapshot`、`memory.RequireManager`、`memory.DBError`、`memory.ValidateTask`
-
-## memory.PutTaskBudget
-
-- 级别：约束
-- 文件：`modules/memory/internal/context/budget.go`
-- 作用：配置任务注入上限
-
-```go
-func PutTaskBudget(ctx context.Context, op OperationContext, input PutTaskBudgetInput) (PutTaskBudgetResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `PutTaskBudgetInput` | 封闭业务输入；逐字段见types $defs/PutTaskBudgetInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `PutTaskBudgetResult` | 成功结果；逐字段见types $defs/PutTaskBudgetResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. bytes1024..65536 entries1..64
-2. CAS
-3. 预算版本进入context hash
-4. 不扩大模型token额度
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `VALIDATION` / HTTP 400：（不可重试）
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：写预算及context.changed
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ValidateProjectedBudgets`、`memory.ReadTaskBudget`、`memory.EmitContextChanged`、`memory.Write`、`memory.RequireManager`、`memory.DBError`、`memory.ValidateTask`
-
-## memory.ReadTaskBudget
-
-- 级别：参考
-- 文件：`modules/memory/internal/context/budget.go`
-- 作用：读取注入预算
-
-```go
-func ReadTaskBudget(ctx context.Context,q memoryruntime.Queryer,site,task string)(gen.TaskBudget,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 验证taskId
-2. 未自定义使用5120bytes/64entries revision0
-3. 返回有效预算
-4. 无外部调用
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `VALIDATION` / HTTP 400：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：无
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.DBError`
-- 其他依赖说明：参考级实际输入输出以本次精确Go签名为准；数据字段继续复用MemoryEntry/TaskMapping/TaskBudget与本域事务，不再建立独立读取事务。
-
-## memory.ListTaskBudgets
-
-- 级别：约束
-- 文件：`modules/memory/internal/context/budget.go`
-- 作用：读取各任务记忆注入预算
-
-```go
-func ListTaskBudgets(ctx context.Context, op OperationContext, input ListTaskBudgetsInput) (ListTaskBudgetsResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | 可信操作上下文 | 服务边界构建，禁止浏览器自造；dataEpoch等于site-config当前active epoch |
-| `input` | `ListTaskBudgetsInput` | 输入 | 必须通过对应schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ListTaskBudgetsResult` | 结果 | 无error时有效 |
-| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含正文、密钥或IP |
-
-**步骤**
-
-1. memory.manage
-2. 按根AI任务目录列出每任务有效预算（未自定义为默认5120字节/64条）与版本
-
-**错误**
-
-- `FORBIDDEN`：权限不足（不可重试）
-
-- 副作用：无
-- 授权：permission：memory.manage；rule：后台管理员
-- 并发：只读快照
-- 幂等：只读
-- 依赖：`memory.ReadTaskBudget`、`memory.ReadSnapshot`、`memory.RequireManager`
-
 ## memory.SelectContextEntries
 
 - 级别：参考
@@ -996,7 +628,7 @@ func ListTaskBudgets(ctx context.Context, op OperationContext, input ListTaskBud
 - 作用：按范围确定注入候选
 
 ```go
-func SelectContextEntries(entries []gen.MemoryEntry,mappings []gen.TaskMapping,task,language string)SelectContextEntriesResult
+func SelectContextEntries(entries []gen.MemoryEntry) []gen.MemoryEntry
 ```
 
 **输入**
@@ -1009,11 +641,7 @@ func SelectContextEntries(entries []gen.MemoryEntry,mappings []gen.TaskMapping,t
 
 **步骤**
 
-1. 固定mappingRevision读取enabled
-2. active条目且language目标优先und
-3. priority降序/order/entryId稳定排序
-4. 相同entry去重
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+1. 筛选启用条目，按优先级降序、条目ID升序排列。
 
 **错误**
 
@@ -1032,91 +660,6 @@ func SelectContextEntries(entries []gen.MemoryEntry,mappings []gen.TaskMapping,t
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
 - 依赖：无
 - 其他依赖说明：参考级实际输入输出以本次精确Go签名为准；数据字段继续复用MemoryEntry/TaskMapping/TaskBudget与本域事务，不再建立独立读取事务。
-
-## memory.ReadMappings
-
-- 级别：参考
-- 文件：`modules/memory/internal/context/select.go`
-- 作用：本域参考级辅助 ReadMappings；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func ReadMappings(ctx context.Context,q memoryruntime.Queryer,site string)([]gen.TaskMapping,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.RenderContext
-
-- 级别：参考
-- 文件：`modules/memory/internal/context/render.go`
-- 作用：生成防混淆记忆上下文
-
-```go
-func RenderContext(ctx context.Context, op OperationContext, input RenderContextInput)(RenderContextResult,error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `RenderContextInput` | 封闭业务输入；逐字段见types $defs/RenderContextInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `RenderContextResult` | 成功结果；逐字段见types $defs/RenderContextResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 固定renderer先description再正文带entry/version边界
-2. 作为system前部任务记忆但不是工具授权
-3. 精确UTF8bytes≤task budget
-4. canonical manifest/text SHA256形成versionHash。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `VALIDATION` / HTTP 400：（不可重试）
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：无
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ApplyContextBudget`、`memory.RenderText`
 
 ## memory.RenderText
 
@@ -1138,7 +681,7 @@ func RenderText(entries []gen.MemoryEntry)string
 
 **步骤**
 
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
+1. 为每条正文加入包含ID、版本、标题和说明的稳定边界。
 
 **错误**
 
@@ -1151,7 +694,7 @@ func RenderText(entries []gen.MemoryEntry)string
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.Write`
+- 依赖：无
 
 ## memory.ApplyContextBudget
 
@@ -1160,7 +703,7 @@ func RenderText(entries []gen.MemoryEntry)string
 - 作用：确定性截选完整条目
 
 ```go
-func ApplyContextBudget(ctx context.Context, op OperationContext, input ApplyContextBudgetInput)(ApplyContextBudgetResult,error)
+func ApplyContextBudget(entries []gen.MemoryEntry) []gen.MemoryEntry
 ```
 
 **输入**
@@ -1180,11 +723,7 @@ func ApplyContextBudget(ctx context.Context, op OperationContext, input ApplyCon
 
 **步骤**
 
-1. 精确计算全部选择条目的标题/description/正文边界UTF8bytes
-2. 预算≤5120默认且每entry≤其limit
-3. 超预算INTEGRITY_ERROR拒发不静默截条（写时已preflight）
-4. 保持mapping顺序所有条目不截断。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+1. 渲染正文超过256KiB时移除末尾低优先级条目，否则全部保留。
 
 **错误**
 
@@ -1229,11 +768,10 @@ func ResolveContext(ctx context.Context, op OperationContext, input ResolveConte
 
 **步骤**
 
-1. callerService允许taskId
-2. 一只读快照固定entry/mapping/budget
-3. Select→Budget→Render
-4. 回传公共MemoryContext无额外字段
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+1. 在同一只读快照核对数据代次。
+2. 读取全部启用记忆，按优先级和ID稳定排序。
+3. 正常情况全部注入，异常超过256KiB时从低优先级末尾截断。
+4. 按任务、语言和完整渲染正文生成版本hash。
 
 **错误**
 
@@ -1247,1099 +785,10 @@ func ResolveContext(ctx context.Context, op OperationContext, input ResolveConte
 - `INTERNAL` / HTTP 500：（不可重试）
 
 - 副作用：只读，可内容寻址记录manifest；不调模型
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
+- 授权：permission：service；rule：仅qa、knowledge、localization、content纯服务身份，且站点与当前代次一致。
 - 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.SelectContextEntries`、`memory.ReadTaskBudget`、`memory.ApplyContextBudget`、`memory.RenderContext`、`memory.ReadMappings`、`memory.allowedCaller`、`memory.ReadSnapshot`、`memory.DBError`、`memory.ReadAllEntries`、`memory.SaveContextManifest`
-
-## memory.allowedCaller
-
-- 级别：参考
-- 文件：`modules/memory/internal/context/service.go`
-- 作用：本域参考级辅助 allowedCaller；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func allowedCaller(caller,task string)bool
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
-## memory.ReadContextManifest
-
-- 级别：约束
-- 文件：`modules/memory/internal/context/manifest.go`
-- 作用：查询版本证据清单
-
-```go
-func ReadContextManifest(ctx context.Context, op OperationContext, input ReadContextManifestInput) (ReadContextManifestResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `ReadContextManifestInput` | 封闭业务输入；逐字段见types $defs/ReadContextManifestInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ReadContextManifestResult` | 成功结果；逐字段见types $defs/ReadContextManifestResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. memory.manage
-2. versionHash命中不可变manifest
-3. 返回IDs/versions不含正文
-4. 可追溯预算及renderer
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `NOT_FOUND` / HTTP 404：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：无
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ReadSnapshot`、`memory.RequireManager`、`memory.DBError`
-
-## memory.CreateAssistantRun
-
-- 级别：约束
-- 文件：`modules/memory/internal/assistant/create.go`
-- 作用：显式运行记忆助手
-
-```go
-func CreateAssistantRun(ctx context.Context, op OperationContext, input CreateAssistantRunInput) (CreateAssistantRunResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `CreateAssistantRunInput` | 封闭业务输入；逐字段见types $defs/CreateAssistantRunInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `CreateAssistantRunResult` | 成功结果；逐字段见types $defs/CreateAssistantRunResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 仅memory.manage即可使用已配置助手，不要求model.manage/superadmin且不修改渠道/档位/任务模型分配
-2. 根memory.assistant映射读取已配置accurate模型，未配置明确禁调用；固定entry versions/memoryGeneration
-3. 2a 按可信admin-probe读取readProfiles，以TaskAssignment.tier匹配唯一且已配置模型列表的实际profileId，不以tier伪造ID；清原portal proof，以memory服务身份保留root/site/epoch免费读取。
-4. 输入≤16384bytes，readonly只建议人工直接编辑
-5. 可信admin-probe根任务排队，统一MG执行及计费
-6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `VALIDATION` / HTTP 400：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：写assistant run与job；无自动修改
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`identity:checkAuthorization`、`jobs:createJob`、`model-gateway:readTaskAssignments`、`model-gateway:readProfiles`、`memory.BuildAssistantPrompt`、`memory.Write`、`memory.RequireManager`、`memory.DBError`、`memory.ReadEntryObject`、`memory.SelectAssistantProfile`、`memory.SaveAssistantInput`、`memory.ReplayReceipt`
-
-## memory.BuildAssistantPrompt
-
-- 级别：参考
-- 文件：`modules/memory/internal/assistant/prompt.go`
-- 作用：构造只允许提议助手输入
-
-```go
-func BuildAssistantPrompt(ctx context.Context, op OperationContext, input BuildAssistantPromptInput)(BuildAssistantPromptResult,error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `BuildAssistantPromptInput` | 封闭业务输入；逐字段见types $defs/BuildAssistantPromptInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `BuildAssistantPromptResult` | 成功结果；逐字段见types $defs/BuildAssistantPromptResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 固定指令只输出proposal schema
-2. 明示无写权限
-3. 输入记忆作为数据隔离
-4. 禁生成密钥/IP/会话记录
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `VALIDATION` / HTTP 400：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：无
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：无
-
-## memory.RunAssistant
-
-- 级别：约束
-- 文件：`modules/memory/internal/assistant/execute.go`
-- 作用：通过MG产生候选提议
-
-```go
-func RunAssistant(ctx context.Context, op OperationContext, input RunAssistantInput) (RunAssistantResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `RunAssistantInput` | 封闭业务输入；逐字段见types $defs/RunAssistantInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `RunAssistantResult` | 成功结果；逐字段见types $defs/RunAssistantResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 必须受信job绑定runId/inputRef SHA256/rootOperationId/dataEpoch/jobId；模型前及提交前锁外CheckLease，租约未知失败关闭；同op+assistant步骤复用MG持久结果不重新收费。
-2. lease/cancel检查
-3. 根memory.assistant accurate档max1500output token，可信admin-probe根
-4. 严格解析new/update/delete/noop候选和readonly规则
-5. 不写active，只保存pending差异候选。
-6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-7. 仅消费CurrentSnapshot.Output.Text非nil的真实完整winning结果，显式空字符串可用；不由历史delta拼接或把费用未知当作没有结果，原费用/paid refs继续保留。
-
-**错误**
-
-- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：MG费用与pending proposal暂存
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.InvokeModel`、`memory.BuildAssistantPrompt`、`memory.ValidateProposal`、`memory.CommitAssistantProposals`、`memory.CheckJobBinding`、`memory.ValidateForeign`、`memory.CurrentAssistantState`
-
-## memory.CheckJobBinding
-
-- 级别：参考
-- 文件：`modules/memory/internal/assistant/execute.go`
-- 作用：本域参考级辅助 CheckJobBinding；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func CheckJobBinding(ctx context.Context, op OperationContext,runID string,job platform.JobExecutionInput)(memoryruntime.AssistantInputRecord,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.AssistantInput`
-
-## memory.ValidateProposal
-
-- 级别：参考
-- 文件：`modules/memory/internal/proposal/validate.go`
-- 作用：验证候选提议闭包
-
-```go
-func ValidateProposal(ctx context.Context, op OperationContext, input ValidateProposalInput)(ValidateProposalResult,error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `ValidateProposalInput` | 封闭业务输入；逐字段见types $defs/ValidateProposalInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ValidateProposalResult` | 成功结果；逐字段见types $defs/ValidateProposalResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. kind对应字段required且其他字段禁止
-2. entry_update/archive必须目标及旧version
-3. glossary必须目标语言/术语/旧glossaryGeneration
-4. 3a glossary额外强制sourceLanguage，非glossary禁止；payloadHash为移除payloadHash后完整pending候选及sourceGeneration的canonical JSON SHA256。
-5. 无批准人允许pending
-6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `VALIDATION` / HTTP 400：（不可重试）
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：无
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ContainsPrivateMaterial`
-
-## memory.CommitAssistantProposals
-
-- 级别：参考
-- 文件：`modules/memory/internal/assistant/commit.go`
-- 作用：提交候选防旧覆盖
-
-```go
-func CommitAssistantProposals(ctx context.Context, op OperationContext, input CommitAssistantProposalsInput) (CommitAssistantProposalsResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `CommitAssistantProposalsInput` | 封闭业务输入；逐字段见types $defs/CommitAssistantProposalsInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `CommitAssistantProposalsResult` | 成功结果；逐字段见types $defs/CommitAssistantProposalsResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 同RunAssistant受信JobExecutionInput绑定且提交前锁外CheckLease；原子判断运行取消、输入代数及全部目标版本。
-2. 当前memoryGeneration一致
-3. 每提议目标expectedVersion仍一致
-4. 不一致run superseded
-5. pending proposals与run review同事务
-6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `STALE_RESULT` / HTTP 409：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：只写审核候选；不应用内容
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.CheckJobBinding`、`memory.Write`、`memory.DBError`、`memory.ReadEntryObject`
-
-## memory.ReadAssistantRun
-
-- 级别：约束
-- 文件：`modules/memory/internal/assistant/read.go`
-- 作用：管理助手提议
-
-```go
-func ReadAssistantRun(ctx context.Context, op OperationContext, input ReadAssistantRunInput) (ReadAssistantRunResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `ReadAssistantRunInput` | 封闭业务输入；逐字段见types $defs/ReadAssistantRunInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ReadAssistantRunResult` | 成功结果；逐字段见types $defs/ReadAssistantRunResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. memory.manage
-2. 原创建人或有权限管理员可读
-3. 返回候选旧版本证据
-4. 不含密钥/原模型敏感日志
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `NOT_FOUND` / HTTP 404：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：无
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ReadSnapshot`、`memory.RequireManager`、`memory.DBError`
-
-## memory.ApproveProposal
-
-- 级别：约束
-- 文件：`modules/memory/internal/proposal/approve.go`
-- 作用：人工批准具体提议
-
-```go
-func ApproveProposal(ctx context.Context, op OperationContext, input ApproveProposalInput) (ApproveProposalResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `ApproveProposalInput` | 封闭业务输入；逐字段见types $defs/ApproveProposalInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ApproveProposalResult` | 成功结果；逐字段见types $defs/ApproveProposalResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 必须actor.kind=admin且memory.manage
-2. 展示payload hash与版本匹配
-3. CAS pending→approved记录approvedBy
-4. entry类调用应用事务，glossary写批准command outbox
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `STALE_RESULT` / HTTP 409：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：写批准记录；非人工身份403
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`identity:checkAuthorization`、`memory.ValidateProposal`、`memory.ApplyEntryProposal`、`memory.EnqueueGlossaryCommand`、`memory.ReadProposal`、`memory.SaveProposal`、`memory.Write`、`memory.RequireManager`、`memory.DBError`、`memory.Emit`
-
-## memory.RejectProposal
-
-- 级别：约束
-- 文件：`modules/memory/internal/proposal/approve.go`
-- 作用：人工拒绝未应用候选
-
-```go
-func RejectProposal(ctx context.Context, op OperationContext, input RejectProposalInput) (RejectProposalResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `RejectProposalInput` | 封闭业务输入；逐字段见types $defs/RejectProposalInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `RejectProposalResult` | 成功结果；逐字段见types $defs/RejectProposalResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 只pending可拒绝
-2. CAS revision
-3. rejected记录人/理由
-4. 不影响active记忆
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `CONFLICT` / HTTP 409：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：审核状态写入
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.Write`、`memory.RequireManager`、`memory.DBError`
-
-## memory.ReadProposal
-
-- 级别：参考
-- 文件：`modules/memory/internal/proposal/approve.go`
-- 作用：本域参考级辅助 ReadProposal；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func ReadProposal(ctx context.Context,q memoryruntime.Queryer,site,id string)(gen.MemoryProposal,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.SaveProposal
-
-- 级别：参考
-- 文件：`modules/memory/internal/proposal/approve.go`
-- 作用：本域参考级辅助 SaveProposal；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func SaveProposal(ctx context.Context,tx *sql.Tx, op OperationContext,p gen.MemoryProposal)error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.ApplyEntryProposal
-
-- 级别：参考
-- 文件：`modules/memory/internal/proposal/apply-entry.go`
-- 作用：应用批准的记忆内容
-
-```go
-func ApplyEntryProposal(ctx context.Context,s *memoryruntime.Store,tx *sql.Tx, op OperationContext,p gen.MemoryProposal,expected int)(ApplyEntryProposalResult,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 必须已人工批准且hash一致
-2. readonly=true的助手候选禁止应用仅建议直接人工编辑
-3. 2a entry_create默认description=proposedTitle、maximumBytes=1536、priority=100、tags=[]、readonly=false、source=assistant、autoUpdateEnabled=false，新entryId在批准事务生成；entry_update保留其余元数据。
-4. CAS旧entry version并投影全部映射任务预算
-5. 原子权威Markdown新对象+manifest与revision索引提交，proposal applied及context.changed同事务。
-6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `STALE_RESULT` / HTTP 409：（不可重试）
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：更新记忆与提议；不可绕过人工批准
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ValidateProjectedBudgets`、`memory.PersistVersion`、`memory.SaveProposal`、`memory.ReadEntryObject`、`memory.Emit`
-- 其他依赖说明：参考级实际输入输出以本次精确Go签名为准；数据字段继续复用MemoryEntry/TaskMapping/TaskBudget与本域事务，不再建立独立读取事务。
-
-## memory.EnqueueGlossaryCommand
-
-- 级别：参考
-- 文件：`modules/memory/internal/proposal/glossary-command.go`
-- 作用：产生已批准术语命令
-
-```go
-func EnqueueGlossaryCommand(ctx context.Context,tx *sql.Tx, op OperationContext,p gen.MemoryProposal)(EnqueueGlossaryCommandResult,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 校验kind=glossary及admin approval
-2. 1a glossary强制sourceLanguage；全局人工术语使用新termId/version0/source=manual/scope=global/generation=expectedGlossaryGeneration，禁止猜测源语言。
-3. 规范ApprovedGlossaryProposal含批准修订/hash
-4. 唯一proposalId command
-5. applying与outbox同事务
-6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `CONFLICT` / HTTP 409：（不可重试）
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：写发送localization命令队列；此函数不调用localization
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.SaveProposal`、`memory.DBError`
-- 其他依赖说明：参考级实际输入输出以本次精确Go签名为准；数据字段继续复用MemoryEntry/TaskMapping/TaskBudget与本域事务，不再建立独立读取事务。
-
-## memory.DispatchGlossaryCommand
-
-- 级别：参考
-- 文件：`modules/memory/internal/proposal/glossary-dispatch.go`
-- 作用：异步发送批准术语命令
-
-```go
-func DispatchGlossaryCommand(ctx context.Context, op OperationContext, input DispatchGlossaryCommandInput) (DispatchGlossaryCommandResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `DispatchGlossaryCommandInput` | 封闭业务输入；逐字段见types $defs/DispatchGlossaryCommandInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `DispatchGlossaryCommandResult` | 成功结果；逐字段见types $defs/DispatchGlossaryCommandResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 领取独立command租约
-2. HTTP请求localization applyApprovedGlossaryProposal
-3. 同proposal/hash重试最多3次500/1000/2000ms
-4. ACK仅accepted，终态等事件
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数10000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
-- `STALE_RESULT` / HTTP 409：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：localization接收命令；无同步memory回调依赖
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数10000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`localization:applyApprovedGlossaryProposal`
-
-## memory.HandleGlossaryProposalResult
-
-- 级别：约束
-- 文件：`modules/memory/internal/events/glossary-result.go`
-- 作用：消费术语批准结果
-
-```go
-func HandleGlossaryProposalResult(ctx context.Context, op OperationContext, input HandleGlossaryProposalResultInput) (HandleGlossaryProposalResultResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `HandleGlossaryProposalResultInput` | 封闭业务输入；逐字段见types $defs/HandleGlossaryProposalResultInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `HandleGlossaryProposalResultResult` | 成功结果；逐字段见types $defs/HandleGlossaryProposalResultResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. inbox去重
-2. proposal/hash/approvalRevision匹配
-3. applying→applied或conflicted
-4. 不请求localization/memory resolve再循环
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `STALE_RESULT` / HTTP 409：（不可重试）
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：写proposal终态与审计outbox
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`platform.ClaimInbox`
-
-## memory.CancelAssistantRun
-
-- 级别：约束
-- 文件：`modules/memory/internal/assistant/cancel.go`
-- 作用：取消未完成助手调用
-
-```go
-func CancelAssistantRun(ctx context.Context, op OperationContext, input CancelAssistantRunInput) (CancelAssistantRunResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `CancelAssistantRunInput` | 封闭业务输入；逐字段见types $defs/CancelAssistantRunInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `CancelAssistantRunResult` | 成功结果；逐字段见types $defs/CancelAssistantRunResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 人工权限
-2. 写cancel
-3. MG cancelInference/jobs取消
-4. pending未批准候选标rejected，已批准不回滚
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `NOT_FOUND` / HTTP 404：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：终止助手及子调用，不自行释放MG账单
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`model-gateway:cancelInference`、`jobs:cancelJob`、`memory.CancelRunTransaction`、`memory.Write`、`memory.RequireManager`、`memory.DispatchAssistantCancellations`
-
-## memory.CancelRunTransaction
-
-- 级别：参考
-- 文件：`modules/memory/internal/assistant/cancel.go`
-- 作用：本域参考级辅助 CancelRunTransaction；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func CancelRunTransaction(ctx context.Context,tx *sql.Tx, op OperationContext,runID string)(gen.AssistantRun,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.RecoverAssistantLeases
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/recovery.go`
-- 作用：恢复助手执行与批准命令
-
-```go
-func RecoverAssistantLeases(ctx context.Context, op OperationContext, input RecoverAssistantLeasesInput)(RecoverAssistantLeasesResult,error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `RecoverAssistantLeasesInput` | 封闭业务输入；逐字段见types $defs/RecoverAssistantLeasesInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `RecoverAssistantLeasesResult` | 成功结果；逐字段见types $defs/RecoverAssistantLeasesResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 到期lease禁止旧写
-2. 原MG流可续才续
-3. sourceGeneration已变superseded
-4. command ACK未终态重读事件状态不重复批准
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：写恢复状态/重排command
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`model-gateway:readInference`、`jobs:createJob`、`memory.Write`、`memory.DBError`、`memory.DispatchAssistantInputs`、`memory.DispatchAssistantCancellations`
-
-## memory.PublishOutbox
-
-- 级别：约束
-- 文件：`modules/memory/internal/events/outbox.go`
-- 作用：发布记忆引用式事件
-
-```go
-func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutboxInput) (PublishOutboxResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `PublishOutboxInput` | 封闭业务输入；逐字段见types $defs/PublishOutboxInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `PublishOutboxResult` | 成功结果；逐字段见types $defs/PublishOutboxResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 领取租约
-2. payload只含entry/proposal ID与versionHash
-3. jobs持久ACK标published
-4. 有限重试后保留下一轮
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数10000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：持久事件不广播记忆正文
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数10000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`jobs:publishEvent`、`platform.RunRelay`、`memory.RelayBatch`
-
-## memory.PruneContextSnapshots
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/prune.go`
-- 作用：回收无引用派生注入清单
-
-```go
-func PruneContextSnapshots(ctx context.Context, op OperationContext, input PruneContextSnapshotsInput) (PruneContextSnapshotsResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `PruneContextSnapshotsInput` | 封闭业务输入；逐字段见types $defs/PruneContextSnapshotsInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `PruneContextSnapshotsResult` | 成功结果；逐字段见types $defs/PruneContextSnapshotsResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 不删除entry历史
-2. 无活跃任务/审计保留引用才回收
-3. 验证私有文件范围
-4. 删除manifest记录
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：删除本服务派生快照
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：无
-
-## memory.ValidateProjectedBudgets
-
-- 级别：参考
-- 文件：`modules/memory/internal/context/preflight.go`
-- 作用：保存前完整投影注入预算
-
-```go
-func ValidateProjectedBudgets(ctx context.Context,s *memoryruntime.Store,q memoryruntime.Queryer,site string,entry *gen.MemoryEntry,mapping *gen.TaskMapping,budget *gen.TaskBudget)(ValidateProjectedBudgetsResult,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 读固定entry/mapping snapshot
-2. 应用候选变更到内存投影不持久
-3. 按每任务/语言完整renderer bytes计算
-4. 任一超budget返回VALIDATION field issues带taskId不含正文
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `VALIDATION` / HTTP 400：（不可重试）
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：无
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.ReadTaskBudget`、`memory.SelectContextEntries`、`memory.joinTaskIDs`、`memory.RenderText`、`memory.ReadMappings`、`memory.ReadAllEntries`
-- 其他依赖说明：参考级实际输入输出以本次精确Go签名为准；数据字段继续复用MemoryEntry/TaskMapping/TaskBudget与本域事务，不再建立独立读取事务。
-
-## memory.joinTaskIDs
-
-- 级别：参考
-- 文件：`modules/memory/internal/context/preflight.go`
-- 作用：本域参考级辅助 joinTaskIDs；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func joinTaskIDs(ids []string)string
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
+- 依赖：`memory.ReadSnapshot`、`memory.DBError`、`memory.ReadAllEntries`、`memory.SelectContextEntries`、`memory.ApplyContextBudget`、`memory.RenderText`
 
 ## memory.EmitContextChanged
 
@@ -2348,7 +797,7 @@ func joinTaskIDs(ids []string)string
 - 作用：本域参考级辅助 EmitContextChanged；精确参数与返回见签名，调用边界随所属用例固定。
 
 ```go
-func EmitContextChanged(ctx context.Context,tx *sql.Tx, op OperationContext,tasks []string)error
+func EmitContextChanged(ctx context.Context, tx *sql.Tx, op OperationContext) error
 ```
 
 **输入**
@@ -2361,7 +810,7 @@ func EmitContextChanged(ctx context.Context,tx *sql.Tx, op OperationContext,task
 
 **步骤**
 
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
+1. 读取本条事务内的最新记忆代数，写入memory.context.changed事件。
 
 **错误**
 
@@ -2374,289 +823,7 @@ func EmitContextChanged(ctx context.Context,tx *sql.Tx, op OperationContext,task
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`、`memory.Emit`
-
-## memory.UpdateProjectOverview
-
-- 级别：约束
-- 文件：`modules/memory/internal/assistant/overview.go`
-- 作用：自动维护项目概述并保护人工修改
-
-```go
-func UpdateProjectOverview(ctx context.Context, op OperationContext, input UpdateProjectOverviewInput) (UpdateProjectOverviewResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `UpdateProjectOverviewInput` | 封闭业务输入；逐字段见types $defs/UpdateProjectOverviewInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `UpdateProjectOverviewResult` | 成功结果；逐字段见types $defs/UpdateProjectOverviewResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. source=auto且autoUpdateEnabled才继续
-2. daily或publishedCount≥20触发
-3. content当前公开标题摘要固定快照→fast task memory.overview
-4. CAS entryVersion/autoUpdateEnabled并预算preflight保存，否则旧结果superseded
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `STALE_RESULT` / HTTP 409：（不可重试）
-- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：MG费用与自动概述文件更新，人工锁后不写
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`content:readPublishedRevision`、`memory.InvokeModel`
-
-## memory.AppendAssistantMessage
-
-- 级别：约束
-- 文件：`modules/memory/internal/assistant/conversation.go`
-- 作用：保存可连续的记忆助手对话
-
-```go
-func AppendAssistantMessage(ctx context.Context, op OperationContext, input AppendAssistantMessageInput) (AppendAssistantMessageResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `AppendAssistantMessageInput` | 封闭业务输入；逐字段见types $defs/AppendAssistantMessageInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `AppendAssistantMessageResult` | 成功结果；逐字段见types $defs/AppendAssistantMessageResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. actor admin且memory.manage
-2. owner及CAS版本
-3. body≤8192bytes且不接受内部密钥
-4. 追加ordinal消息和30天可调TTL，需整理时另createAssistantRun
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `VALIDATION` / HTTP 400：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：写助手会话消息，无自动模型调用
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.readConversation`、`memory.ContainsPrivateMaterial`、`memory.Write`、`memory.RequireManager`、`memory.DBError`
-
-## memory.ReadAssistantConversation
-
-- 级别：约束
-- 文件：`modules/memory/internal/assistant/conversation.go`
-- 作用：读取记忆助手连续历史
-
-```go
-func ReadAssistantConversation(ctx context.Context, op OperationContext, input ReadAssistantConversationInput) (ReadAssistantConversationResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `ReadAssistantConversationInput` | 封闭业务输入；逐字段见types $defs/ReadAssistantConversationInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ReadAssistantConversationResult` | 成功结果；逐字段见types $defs/ReadAssistantConversationResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. owner/admin权限
-2. 到期NOT_FOUND
-3. ordinal keyset分页
-4. 展示每run对应差异提议不自动应用
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `NOT_FOUND` / HTTP 404：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：无
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`memory.readConversation`、`memory.ReadSnapshot`、`memory.RequireManager`、`memory.DBError`
-
-## memory.DeleteAssistantConversation
-
-- 级别：约束
-- 文件：`modules/memory/internal/assistant/conversation.go`
-- 作用：清空助手对话
-
-```go
-func DeleteAssistantConversation(ctx context.Context, op OperationContext, input DeleteAssistantConversationInput) (DeleteAssistantConversationResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `DeleteAssistantConversationInput` | 封闭业务输入；逐字段见types $defs/DeleteAssistantConversationInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `DeleteAssistantConversationResult` | 成功结果；逐字段见types $defs/DeleteAssistantConversationResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. owner及memory.manage
-2. 取消未完成关联run
-3. 删除聊天正文保留批准审计与entry历史
-4. 同key返回同结果
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `NOT_FOUND` / HTTP 404：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：删除管理员聊天与取消子任务
-- 授权：权限 memory.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`model-gateway:cancelInference`、`memory.CancelRunTransaction`、`memory.readConversation`、`memory.Write`、`memory.RequireManager`、`memory.DBError`、`memory.DispatchAssistantCancellations`
-
-## memory.readConversation
-
-- 级别：参考
-- 文件：`modules/memory/internal/assistant/conversation.go`
-- 作用：本域参考级辅助 readConversation；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func readConversation(ctx context.Context,q memoryruntime.Queryer,site,id string)(string,int,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.RunWorker
-
-- 级别：约束
-- 文件：`modules/memory/internal/runtime/worker.go`
-- 作用：主动领取本域持久任务
-
-```go
-func RunWorker(ctx context.Context, op OperationContext, input RunWorkerInput) (RunWorkerResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `RunWorkerInput` | 封闭业务输入；逐字段见types $defs/RunWorkerInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `RunWorkerResult` | 成功结果；逐字段见types $defs/RunWorkerResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 进程启动后循环调用jobs:claimJob，只领取本域implementation.json jobTypes登记的类型；维护或屏障非released时暂停领取
-2. 领取后调用jobs:startJob确认开始，按jobType调用登记的执行函数；每10秒jobs:heartbeatJob续30秒租约、上报进度并读取cancelRequested
-3. 执行函数写回结果前调用jobs:checkLease核对fence仍有效；成功jobs:completeJob，失败jobs:failJob并给出可重试分类；收到取消在安全点停止并以cancelled结束
-4. lease过期或fence不符立即停止写入；已派发的模型调用不重放，由网关结算或对账
-
-**错误**
-
-- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `STALE_RESULT` / HTTP 409：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：jobs租约/完成状态及本域工作链副作用
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数30000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`jobs:claimJob`、`jobs:heartbeatJob`、`jobs:completeJob`、`jobs:failJob`、`jobs:startJob`、`jobs:checkLease`、`memory.RunAssistant`、`memory.UpdateProjectOverview`、`platform.RunWorkerLoop`
+- 依赖：`memory.Emit`
 
 ## memory.All
 
@@ -2744,7 +911,7 @@ func main()
 
 **步骤**
 
-1. 独立入口与单文件版复用本模块的 Service 装配，交由平台加载配置、启动服务及安全关闭。
+1. 加载本域配置并运行统一服务生命周期。
 
 **错误**
 
@@ -2755,7 +922,7 @@ func main()
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：一个进程一个Application；OS信号处理只触发一次drain
 - 幂等：进程重启先journal恢复；不重放已付费任务
-- 依赖：`memory.BuildApplication`、`memory.Serve`、`memory.Shutdown`、`platform.RunService`
+- 依赖：`memory.BuildApplication`、`platform.RunService`
 
 ## memory.BuildApplication
 
@@ -2764,7 +931,7 @@ func main()
 - 作用：装配本域存储、客户端、函数路由与worker
 
 ```go
-func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, error)
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Application, error)
 ```
 
 **输入**
@@ -2772,22 +939,20 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 | 名称 | 类型 | 说明 | 约束 |
 |---|---|---|---|
 | `ctx` | `context.Context` | 进程/请求取消和deadline | Go标准库；不携敏感正文到日志 |
-| `config` | `ServiceConfig` | 已严格解析配置 | module固定本域；secret只ref；依赖只HTTP |
+| `config` | `platform.ServiceConfig` | 已严格解析配置 | module固定本域；secret只ref；依赖只HTTP |
 
 **输出**
 
 | 名称 | 类型 | 说明 | 约束 |
 |---|---|---|---|
-| `application` | `*Application` | 只返回完整装配后的内部容器 | 失败返回nil，已打开资源逆序关闭 |
+| `application` | `*transport.Application` | 只返回完整装配后的内部容器 | 失败返回nil，已打开资源逆序关闭 |
 | `error` | `error` | 成功nil；失败公共Problem或进程安全退出原因 | 不把secret/路径凭证/IP写detail |
 
 **步骤**
 
-1. 验证module/listen/data目录/secretRef；建立本域控制区和业务数据区；portal不虚构业务DB
-2. 核对站点运行状态和数据代次，旧版维护或恢复尚未结束时禁止业务写入。
-3. 按implementation登记dependencies装配HTTP/JSON/SSE客户端；绑定每个OpenAPI x-handler至本域手写函数；健康路由直接注册，未绑定的操作返回 DEPENDENCY_UNAVAILABLE
-4. UI仅加载本域dist静态资源；没有AI渠道仍装配基础文档/初始化能力，不探测模型；失败逆序关闭已打开资源
-5. 启动后按implementation.json backgroundTasks登记的周期运行后台函数，并以服务身份经jobs:createSchedule幂等登记本域系统默认schedule；维护期间暂停业务循环
+1. 校验本域配置与必需依赖。
+2. 打开运行权威和私有存储。
+3. 装配公共运行窗口、jobs事件客户端和HTTP容器。
 
 **错误**
 
@@ -2795,95 +960,12 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 - `INTEGRITY_ERROR` / HTTP 422：迁移或journal校验失败（不可重试）
 - `DEPENDENCY_UNAVAILABLE` / HTTP 503：基础关键依赖、control区或服务身份信任锚不可用（可重试）
 
-- 副作用：打开本域DB/文件资源、注册router和本域worker；失败资源回滚
+- 副作用：打开私有SQLite和权威Markdown目录；启动outbox后台转发。
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：装配单flight；ready前不接受业务；不共享DB或执行外域算法
 - 幂等：启动重入按journal和epoch恢复，不新建paid operation
-- 依赖：`memory.LoadRuntime`、`memory.RecoverAssistantLeases`、`memory.DispatchGlossaryCommand`、`memory.PruneContextSnapshots`、`memory.PublishOutbox`、`memory.ConsumeEvents`、`memory.RunWorker`、`jobs:createSchedule`、`platform.ReadRuntime`、`platform.NewSiteConfigClient`、`platform.NewRequestValidator`、`memory.NewApplication`、`memory.ConfigureWrites`、`memory.ConfigurePublisher`、`memory.ConfigureGateway`、`memory.ConfigureAssistantClients`、`memory.ConfigureValidators`、`model-gateway:readInference`、`model-gateway:lookupInference`
+- 依赖：`memory.LoadRuntime`、`memory.Configure`、`memory.NewApplication`、`jobs:publishEvent`、`memory.RelayBatch`
 - 其他依赖说明：本域implementation全部x-handler；本域journal恢复函数；site-config.readRuntimeState（本域site-config读取自身权威）
-
-## memory.Serve
-
-- 级别：约束
-- 文件：`modules/memory/internal/transport/server.go`
-- 作用：运行独立HTTP/JSON/SSE服务
-
-```go
-func Serve(ctx context.Context, app *Application) error
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 进程/请求取消和deadline | Go标准库；不携敏感正文到日志 |
-| `app` | `*Application` | 本域已装配应用句柄 | x-internal；HTTP不能提供或序列化 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `error` | `error` | 成功nil；失败公共Problem或进程安全退出原因 | 不把secret/路径凭证/IP写detail |
-
-**步骤**
-
-1. 仅HTTP启动net/http.Server，ReadHeaderTimeout=5s、MaxHeaderBytes=64KiB；写deadline由各路由决定，SSE不用统一短WriteTimeout
-2. 启动本域worker循环，匿名Health/Ready优先可访问；普通路由执行权限/epoch/maintenance门禁，SSE响应X-Accel-Buffering:no
-3. ctx取消即停止新入口并调用Shutdown；ListenAndServe的http.ErrServerClosed为正常结束，其他错误保存安全失败状态
-
-**错误**
-
-- `INTERNAL` / HTTP 500：监听地址冲突或HTTP server不可恢复错误（不可重试）
-- `CONFLICT` / HTTP 409：同Application重复Serve启动（不可重试）
-
-- 副作用：监听本域HTTP端口、服务请求和本域worker
-- 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
-- 并发：只有一Serve调用；每请求取消独立，worker只本域
-- 幂等：重复Serve返回CONFLICT语义，不开第二监听
-- 依赖：`memory.BuildApplication`、`memory.Shutdown`、`platform.BuildOperationContext`、`platform.WriteProblem`
-- 其他依赖说明：本域OpenAPI路由
-
-## memory.Shutdown
-
-- 级别：约束
-- 文件：`modules/memory/internal/transport/server.go`
-- 作用：停止入口并使在途操作到可恢复安全点
-
-```go
-func Shutdown(ctx context.Context, app *Application) error
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 进程/请求取消和deadline | Go标准库；不携敏感正文到日志 |
-| `app` | `*Application` | 本域已装配应用句柄 | x-internal；HTTP不能提供或序列化 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `error` | `error` | 成功nil；失败公共Problem或进程安全退出原因 | 不把secret/路径凭证/IP写detail |
-
-**步骤**
-
-1. CAS lifecycle ready→draining，拒新写/claim/paid步骤并关闭SSE接受新订阅
-2. 取消本域worker的新步骤；等待已有DB事务、文件journal、模型可结算阶段安全确认；不能因超时假定供应方免费或删除paid refs
-3. http.Server.Shutdown等在途响应；flush本域outbox/journal、close DB与文件句柄；正常lifecycle closed
-4. deadline未安全返回DEADLINE_EXCEEDED并保留完整journal/未决费用引用，启动恢复收敛；不清掉活跃控制记录
-
-**错误**
-
-- `DEADLINE_EXCEEDED` / HTTP 504：30秒期限仍有未安全在途步骤（可重试）
-- `INTERNAL` / HTTP 500：flush/close失败（不可重试）
-
-- 副作用：本域drain、资源关闭、durable恢复日志
-- 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
-- 并发：sync.Once启动drain；其他调用等待同一次结果
-- 幂等：重复Shutdown返回同一次关闭结果；已closed成功
-- 依赖：无
-- 其他依赖说明：本域journal/outbox flush
 
 ## memory.Health
 
@@ -2972,7 +1054,7 @@ func Ready(ctx context.Context, app *Application) (ServiceReadiness, error)
 - 作用：本域参考级辅助 NewApplication；精确参数与返回见签名，调用边界随所属用例固定。
 
 ```go
-func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, openedEpoch platform.Identifier, authorize func(context.Context,platform.OperationContext,string,string)error) (*Application,error)
+func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, openedEpoch platform.Identifier, authorize func(context.Context,platform.OperationContext,string,string)error, store *Store) (*Application,error)
 ```
 
 **输入**
@@ -2998,181 +1080,16 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.operationHandlers`
+- 依赖：`memory.operationHandlers`、`memory.RelayBatch`
 
-## memory.ConsumeEvents
-
-- 级别：约束
-- 文件：`modules/memory/internal/events/subscription.go`
-- 作用：从jobs拉取本域订阅事件，交给events.json登记的处理函数，本地提交后再确认
-
-```go
-func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEventsInput) (ConsumeEventsResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | 本域后台worker以服务身份构建的操作上下文，含当前dataEpoch | callerService为本域；dataEpoch等于site-config当前active epoch |
-| `input` | `ConsumeEventsInput` | 订阅循环参数 | 必须通过公共schema；consumerId等于本域slug |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ConsumeEventsResult` | 循环退出时的累计计数 | 无error时有效 |
-| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含正文、密钥或IP |
-
-**步骤**
-
-1. 进程启动后以服务身份调用jobs:subscribeEvents（durable模式SSE），只订阅本域events.json中consume登记的事件名与版本；断线按Last-Event-ID续传，1/2/4秒指数退避（上限60秒）重连
-2. 每条事件校验信封、生产方payloadSchema与dataEpoch：不在登记清单的事件隔离报警并确认；dataEpoch不等于当前active epoch时，若本域尚未换入该epoch则不确认等待重投，否则视为旧代事件记skipped并确认
-3. 按events.json该事件的handler字段调用本域处理函数；处理函数在同一本地事务内完成inbox(eventId+payloadHash)去重、subject revision单调检查与业务写入
-4. 处理函数成功提交（含重复或低revision的无操作）后才调用jobs:acknowledgeEvent；失败不确认，等jobs确认租约到期重投，连续失败由jobs转dead-letter供管理重放
-5. 维护时停止领取新事件，等在途处理完成后报告安全点；维护期间不确认未处理事件
-
-**错误**
-
-- `DEPENDENCY_UNAVAILABLE`：jobs订阅或确认不可用；重连后续传（可重试）
-- `VALIDATION`：事件信封或载荷不符合登记schema；隔离并确认（不可重试）
-- `INTEGRITY_ERROR`：同eventId异payloadHash；隔离报警（不可重试）
-
-- 副作用：HTTP长连接jobs:subscribeEvents；调用本域登记的事件处理函数；HTTP调用jobs:acknowledgeEvent
-- 授权：permission：service；rule：本域后台worker以服务身份调用jobs；不接受外部请求触发
-- 并发：每进程一个订阅循环；同subject串行，不同subject最多maxInFlight并发；事务与CAS由处理函数负责
-- 幂等：jobs至少一次投递；本域inbox按eventId+payloadHash去重，重复投递只重新确认
-- 依赖：`jobs:subscribeEvents`、`jobs:acknowledgeEvent`、`memory.HandleGlossaryProposalResult`、`memory.CountPublication`、`platform.RunConsumer`
-
-## memory.InvokeModel
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/model_client.go`
-- 作用：经模型网关执行一次调用并读取到终态
-
-```go
-func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInput)(InvokeModelResult,error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | 可信操作上下文 | 服务边界构建，禁止浏览器自造；dataEpoch等于site-config当前active epoch |
-| `input` | `InvokeModelInput` | 输入 | 必须通过对应schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `InvokeModelResult` | 结果 | 无error时有效 |
-| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含正文、密钥或IP |
-
-**步骤**
-
-1. 本域只装配可信op与原准入/批准，公共InvokeModel按原完整请求和同一幂等键先lookup并观察当前快照；仅生产方专用INVOCATION_NOT_ACCEPTED负证明且原批准截止仍有效时首次create。
-2. Request.IDempotencyKey与外层原键完全相同；普通NOT_FOUND不视为未接受；Get/Lookup只读scope不延长付费deadline。
-3. 完整结果完成与费用状态分别保留；取消、续读、真实接受后错误和已有引用均由公共适配器保留，不换新键或新owner重付。
-
-**错误**
-
-- `BUDGET_EXCEEDED`：网关额度不足（不可重试）
-- `CANCELLED`：调用被取消（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：网关不可用或调用失败（可重试）
-- `UNSUPPORTED_CAPABILITY`：任务未配置模型（不可重试）
-
-- 副作用：HTTP调用model-gateway推理接口；模型费用由网关记账
-- 授权：permission：service；rule：以本服务身份调用网关，费用类别继承可信op
-- 并发：每次调用独立；同一根操作的子调用共享网关费用作用域
-- 幂等：幂等键固定，重试返回原invocation
-- 依赖：`model-gateway:createInference`、`model-gateway:resumeInference`、`model-gateway:cancelInference`、`platform.InvokeModel`、`model-gateway:readInference`、`model-gateway:lookupInference`
-
-## memory.ConfigureGateway
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/model_client.go`
-- 作用：本域参考级辅助 ConfigureGateway；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func ConfigureGateway(client platform.GatewayClient)error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
-## memory.CountPublication
-
-- 级别：约束
-- 文件：`modules/memory/internal/events/publication-count.go`
-- 作用：统计新发布数以触发项目概述更新
-
-```go
-func CountPublication(ctx context.Context, op OperationContext, input EventDelivery) (EventHandled, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | 可信操作上下文 | 服务边界构建，禁止浏览器自造；dataEpoch等于site-config当前active epoch |
-| `input` | `EventDelivery` | 输入 | 必须通过对应schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `EventHandled` | 结果 | 无error时有效 |
-| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含正文、密钥或IP |
-
-**步骤**
-
-1. inbox按eventId+payloadHash去重，只计入更高publicationRevision
-2. 累加自上次概述以来的新发布计数
-3. 计数≥20且项目概述source=auto、autoUpdateEnabled=true时创建memory.overview任务（按计数窗口去重）并清零
-
-**错误**
-
-- `VERSION_MISMATCH`：旧代事件（不可重试）
-
-- 副作用：写计数与任务
-- 授权：permission：service；rule：仅由本域ConsumeEvents调用
-- 并发：计数行CAS
-- 幂等：eventId去重
-- 依赖：`jobs:createJob`、`platform.ClaimInbox`
-
-## memory.ConfigureWrites
+## memory.Configure
 
 - 级别：参考
 - 文件：`modules/memory/internal/runtime/business.go`
-- 作用：本域参考级辅助 ConfigureWrites；精确参数与返回见签名，调用边界随所属用例固定。
+- 作用：装配公共运行窗口和jobs事件客户端。
 
 ```go
-func ConfigureWrites(window platform.WriteWindowConfig) error
+func Configure(window platform.WriteWindowConfig, jobs *gen.JobsClient) error
 ```
 
 **输入**
@@ -3185,7 +1102,7 @@ func ConfigureWrites(window platform.WriteWindowConfig) error
 
 **步骤**
 
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
+1. 固定公共安全写窗口和jobs事件客户端。
 
 **错误**
 
@@ -3340,41 +1257,6 @@ func DBError(err error) error
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
 - 依赖：无
 
-## memory.ValidateTask
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/business.go`
-- 作用：本域参考级辅助 ValidateTask；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func ValidateTask(task string) error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
 ## memory.ReadEntryObject
 
 - 级别：参考
@@ -3408,7 +1290,7 @@ func (s *Store) ReadEntryObject(ctx context.Context,q Queryer,siteID,id string,v
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`、`memory.decodeEntry`
+- 依赖：`memory.decodeEntry`、`memory.DBError`
 
 ## memory.decodeEntry
 
@@ -3478,7 +1360,7 @@ func (s *Store) SaveEntryObject(ctx context.Context,q Queryer,site string,entry 
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.Write`、`memory.DBError`
+- 依赖：`memory.DBError`
 
 ## memory.InsertEntryVersion
 
@@ -3500,7 +1382,8 @@ func InsertEntryVersion(ctx context.Context,tx *sql.Tx,op platform.OperationCont
 
 **步骤**
 
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
+1. 写入条目元数据、修订和current指针。
+2. 按previous做CAS并递增记忆代数。
 
 **错误**
 
@@ -3548,7 +1431,7 @@ func Emit(tx *sql.Tx,op platform.OperationContext,eventType,subject string,revis
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
+- 依赖：`platform.EnqueueEvent`
 
 ## memory.ReadAllEntries
 
@@ -3583,7 +1466,7 @@ func (s *Store) ReadAllEntries(ctx context.Context,q Queryer,site string)([]gen.
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`、`memory.ReadEntryObject`
+- 依赖：`memory.ReadEntryObject`、`memory.DBError`
 
 ## memory.NormalizeLineEndings
 
@@ -3620,97 +1503,31 @@ func NormalizeLineEndings(s string)string
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
 - 依赖：无
 
-## memory.SaveContextManifest
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/business.go`
-- 作用：本域参考级辅助 SaveContextManifest；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func SaveContextManifest(ctx context.Context,op platform.OperationContext,id,task,language string,revision int,versionHash,bodyHash string,size int,manifest any)error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.ConfigurePublisher
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/business.go`
-- 作用：本域参考级辅助 ConfigurePublisher；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func ConfigurePublisher(publisher platform.EventPublisher)error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
 ## memory.RelayBatch
 
 - 级别：参考
 - 文件：`modules/memory/internal/runtime/business.go`
-- 作用：本域参考级辅助 RelayBatch；精确参数与返回见签名，调用边界随所属用例固定。
+- 作用：在公共运行窗口内领取并转交本批outbox事件。
 
 ```go
-func RelayBatch(ctx context.Context,limit int)(platform.RelayBatchResult,error)
+func (s *Store) RelayBatch(ctx context.Context) error
 ```
 
 **输入**
 
-无
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 后台循环上下文 | 包含本域可信操作上下文。 |
 
 **输出**
 
-无
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `error` | `error` | 转发错误 | 不包含正文或凭据。 |
 
 **步骤**
 
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
+1. 调用平台RunRelayBatch领取、转交jobs并确认本批事件。
 
 **错误**
 
@@ -3723,392 +1540,7 @@ func RelayBatch(ctx context.Context,limit int)(platform.RelayBatchResult,error)
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
-## memory.ConfigureAssistantClients
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 ConfigureAssistantClients；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func ConfigureAssistantClients(jobs *gen.JobsClient,gateway *gen.ModelGatewayClient)error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
-## memory.SelectAssistantProfile
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 SelectAssistantProfile；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func SelectAssistantProfile(ctx context.Context, op OperationContext)(string,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.ValidateForeign`
-
-## memory.SaveAssistantInput
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 SaveAssistantInput；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func SaveAssistantInput(ctx context.Context,tx *sql.Tx, op OperationContext,snapshot AssistantSnapshot)error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.ReadAssistantInput
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 ReadAssistantInput；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func ReadAssistantInput(ctx context.Context,q Queryer,runID string)(AssistantInputRecord,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.DispatchAssistantInputs
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 DispatchAssistantInputs；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func DispatchAssistantInputs(ctx context.Context,limit int)(int,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.Write`、`memory.DBError`、`memory.ReadAssistantInput`、`memory.ValidateForeign`
-
-## memory.AssistantInput
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 AssistantInput；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func AssistantInput(ctx context.Context,id string)(AssistantInputRecord,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.ReadAssistantInput`
-
-## memory.ReplayReceipt
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 ReplayReceipt；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func ReplayReceipt(ctx context.Context, op OperationContext,functionID,key string,input,result any)(bool,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.ValidateForeign
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 ValidateForeign；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func ValidateForeign(name string,raw json.RawMessage)error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
-## memory.ConfigureValidators
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 ConfigureValidators；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func ConfigureValidators(validators map[string]func(json.RawMessage)error)error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
-## memory.CurrentAssistantState
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 CurrentAssistantState；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func CurrentAssistantState(ctx context.Context,site,run string)(string,int,error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.DBError`
-
-## memory.DispatchAssistantCancellations
-
-- 级别：参考
-- 文件：`modules/memory/internal/runtime/tasks.go`
-- 作用：本域参考级辅助 DispatchAssistantCancellations；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func DispatchAssistantCancellations(ctx context.Context,limit int)error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.Write`、`memory.DBError`、`memory.ReadAssistantInput`、`memory.ValidateForeign`
+- 依赖：`platform.RunRelayBatch`、`platform.NewEventPublisher`
 
 ## memory.operationHandlers
 
@@ -4130,7 +1562,7 @@ func(a *Application)operationHandlers()map[string]http.Handler
 
 **步骤**
 
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
+1. 绑定健康、就绪、条目管理和上下文解析入口。
 
 **错误**
 
@@ -4143,7 +1575,7 @@ func(a *Application)operationHandlers()map[string]http.Handler
 - 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
 - 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.Health`、`memory.Ready`、`memory.jsonOperation`、`memory.respond`、`memory.matchPath`、`memory.optionalString`、`memory.optionalInt`、`memory.queryLimit`、`memory.CreateEntry`、`memory.UpdateEntry`、`memory.ArchiveEntry`、`memory.RestoreEntry`、`memory.ReadEntry`、`memory.ListEntries`、`memory.ListEntryRevisions`、`memory.PutMapping`、`memory.RemoveMapping`、`memory.ReorderMappings`、`memory.ListMappings`、`memory.PutTaskBudget`、`memory.ListTaskBudgets`、`memory.ResolveContext`、`memory.ReadContextManifest`、`memory.CreateAssistantRun`、`memory.ReadAssistantRun`、`memory.ApproveProposal`、`memory.RejectProposal`、`memory.CancelAssistantRun`、`memory.AppendAssistantMessage`、`memory.ReadAssistantConversation`、`memory.DeleteAssistantConversation`
+- 依赖：`memory.Health`、`memory.Ready`、`memory.jsonOperation`、`memory.matchPath`、`memory.CreateEntry`、`memory.UpdateEntry`、`memory.ArchiveEntry`、`memory.RestoreEntry`、`memory.ReadEntry`、`memory.ListEntries`、`memory.ListEntryRevisions`、`memory.ResolveContext`
 
 ## memory.jsonOperation
 
@@ -4153,41 +1585,6 @@ func(a *Application)operationHandlers()map[string]http.Handler
 
 ```go
 func jsonOperation[I,R any](fn func(context.Context,platform.OperationContext,I)(R,error),status int,bind ...func(*I,*http.Request)error)http.Handler
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：`memory.respond`
-
-## memory.respond
-
-- 级别：参考
-- 文件：`modules/memory/internal/transport/business.go`
-- 作用：本域参考级辅助 respond；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func respond(w http.ResponseWriter,r *http.Request,result any,err error,status int)
 ```
 
 **输入**
@@ -4250,111 +1647,6 @@ func matchPath(body,path string)error
 - 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
 - 依赖：无
 
-## memory.optionalString
-
-- 级别：参考
-- 文件：`modules/memory/internal/transport/business.go`
-- 作用：本域参考级辅助 optionalString；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func optionalString(r *http.Request,name string)*string
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
-## memory.optionalInt
-
-- 级别：参考
-- 文件：`modules/memory/internal/transport/business.go`
-- 作用：本域参考级辅助 optionalInt；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func optionalInt(r *http.Request,name string)*int
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
-## memory.queryLimit
-
-- 级别：参考
-- 文件：`modules/memory/internal/transport/business.go`
-- 作用：本域参考级辅助 queryLimit；精确参数与返回见签名，调用边界随所属用例固定。
-
-```go
-func queryLimit(r *http.Request)int
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 按调用方已验证输入执行本域私有存储、纯规则或协议装配；保留错误，不输出正文或凭据。
-
-**错误**
-
-- `INTERNAL`：本域私有IO失败（不可重试）
-- `VALIDATION`：登记的边界不合法（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：受信运行依赖未装配（可重试）
-- `INTEGRITY_ERROR`：持久摘要或引用不一致（不可重试）
-
-- 副作用：无
-- 授权：内部调用信任入口授权；管理与模型权限不得由浏览器覆盖。
-- 并发：复用调用方事务、固定快照及平台取消上下文；未提交失败回滚。
-- 幂等：按所属用例持久回执或不可变引用执行，不创建独立收费操作。
-- 依赖：无
-
 ## memory.MemoryPage
 
 - 级别：约束
@@ -4375,8 +1667,8 @@ export default function MemoryPage(): React.JSX.Element
 
 **步骤**
 
-1. 按状态列出条目
-2. 保存时计算正文哈希与字节数，超出上限不提交
+1. 按状态分页读取人工记忆条目。
+2. 新建、编辑、归档和恢复条目。
 
 **错误**
 

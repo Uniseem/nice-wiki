@@ -44,19 +44,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	}
 	store.Window = lifecycle.CachedRuntime(runtimeAuthority)
 	store.Authorize = apivalidate.NewIdentityAuthorizer(identity)
-	if endpoint := config.Dependencies["model-gateway"]; endpoint != "" {
-		validateUsagePage, e := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsUsageStatisticsPageResult")
-		if e != nil {
-			_ = store.Close()
-			return nil, e
-		}
-		store.UsageGateway = &analytics.UsageGateway{
-			Reader:       serviceclient.NewModelGatewayClient(endpoint, ModuleSlug, key),
-			ValidatePage: validateUsagePage,
-			SiteID:       siteID,
-			DataEpoch:    view.DataEpoch,
-		}
-	}
 	recovery, cancelRecovery, recoveryOp := analytics.BackgroundOperation(ctx, store, 30*time.Second)
 	if err = analytics.RecoverExports(recovery, recoveryOp); err != nil {
 		cancelRecovery()
@@ -100,7 +87,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		return nil, err
 	}
 	store.Publisher = outbox.NewEventPublisher(jobs)
-	eventSchemas := map[string]string{"qa.turn.completed": "AnalyticsQaCompletedPayload", "qa.turn.failed": "AnalyticsQaFailedPayload", "invocation.settled": "AnalyticsSettledPayload", "invocation.reconciled": "AnalyticsReconciledPayload"}
+	eventSchemas := map[string]string{"qa.turn.completed": "AnalyticsQaCompletedPayload", "qa.turn.failed": "AnalyticsQaFailedPayload"}
 	eventValidators := map[string]func(json.RawMessage) error{}
 	for event, schema := range eventSchemas {
 		validate, e := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), schema)

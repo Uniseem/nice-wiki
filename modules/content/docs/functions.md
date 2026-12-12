@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 251 个函数：约束 41 个，参考 210 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 250 个函数：约束 41 个，参考 209 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -5743,7 +5743,7 @@ func ListResourceReferences(ctx context.Context, op OperationContext, input List
 - 授权：permission：service或content.read；rule：media/site-config/data-protection固定纯服务；portal必须即时content.read，同站点当前epoch
 - 并发：只读SQL一致快照；跨页固定全站水位，来源变化拒绝旧游标；不持SQL跨授权HTTP或签名私钥文件读取
 - 幂等：只读
-- 依赖：`content.referenceRuntimeFromContext`、`content.authorizeEditLock`、`content.readReferenceCursor`、`content.checkRevisionScope`、`content.validateReferenceCoverage`、`content.readReferenceSources`、`content.referenceSortKey`、`platform.SignCursor`
+- 依赖：`content.referenceRuntimeFromContext`、`content.authorizeEditLock`、`content.readReferenceCursor`、`content.checkRevisionScope`、`content.readReferenceSources`、`content.referenceSortKey`、`platform.SignCursor`
 
 ## content.NewReferenceRuntime
 
@@ -5872,39 +5872,6 @@ func readReferenceCursor(runtime ReferenceRuntime, op OperationContext, input Li
 - 并发：同一SQL快照不跨远程IO；游标签名在读取结束后执行
 - 幂等：只读和依赖装配无付费或后台任务副作用；来源变化不得虚报完整
 - 依赖：`content.decodeStorageJSON`、`platform.VerifyCursor`
-
-## content.validateReferenceCoverage
-
-- 级别：参考
-- 文件：`modules/content/internal/reference_reader.go`
-- 作用：核私有身份和草稿、发布快照的双向覆盖；分享图或不完整发布失败关闭
-
-```go
-func validateReferenceCoverage(ctx context.Context, tx *sql.Tx, op OperationContext, runtime ReferenceRuntime) error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 完整已发布快照连同已提交草稿修订、历史和current_published可以接受。快照不必等于后来移动过的当前head
-2. 分享图、非活动状态、已发布但缺快照或引用、撤回后没有历史的lastPublishedAt失败关闭
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：已验证服务边界或受信启动装配；只读取本域私有权威，不放宽来源资格
-- 并发：同一SQL快照不跨远程IO；游标签名在读取结束后执行
-- 幂等：只读和依赖装配无付费或后台任务副作用；来源变化不得虚报完整
-- 依赖：无
 
 ## content.readReferenceSources
 

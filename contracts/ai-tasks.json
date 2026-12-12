@@ -232,17 +232,6 @@
       "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
     },
     {
-      "id": "memory.assistant",
-      "name": "记忆助手",
-      "owner": "memory",
-      "defaultTier": "accurate",
-      "defaultMemoryRoles": [],
-      "defaultMaxOutputTokens": 1500,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
-    },
-    {
       "id": "content.slug",
       "name": "首次发布路径名",
       "owner": "content",

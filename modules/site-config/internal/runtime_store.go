@@ -31,25 +31,6 @@ import (
 
 const runtimeDatabaseName = "control.db"
 
-// requiredRuntimeModules 保持历史控制库的成员和顺序，仅作格式校验。
-// portal 是无状态入口，不在 ActivationReceipt.module 枚举中。
-var requiredRuntimeModules = []string{
-	"identity",
-	"site-config",
-	"content",
-	"media",
-	"public-site",
-	"model-gateway",
-	"knowledge",
-	"qa",
-	"localization",
-	"memory",
-	"traffic-guard",
-	"jobs",
-	"analytics",
-	"data-protection",
-}
-
 // RuntimeStore 是本域控制库句柄；同一进程仅允许一个活动实例。
 type RuntimeStore struct {
 	db        *sql.DB
@@ -388,13 +369,9 @@ func (s *RuntimeStore) ReadRuntimeView(ctx context.Context) (_ platform.RuntimeV
 	defer try.Return(&caught)
 	state := try.Value(s.ReadRuntimeState(ctx))
 	return platform.RuntimeView{
-		Revision:        platform.Revision(state.Revision),
-		BarrierID:       runtimeIdentifier(state.BarrierId),
-		DataEpoch:       platform.Identifier(state.DataEpoch),
-		Phase:           string(state.Phase),
-		RestoreID:       runtimeIdentifier(state.RestoreId),
-		TargetDataEpoch: runtimeIdentifier(state.TargetDataEpoch),
-		Maintenance:     state.Maintenance,
+		DataEpoch: platform.Identifier(state.DataEpoch),
+		Phase:     string(state.Phase),
+		Revision:  platform.Revision(state.Revision),
 	}, nil
 }
 
@@ -419,8 +396,6 @@ func (s *RuntimeStore) runMigrations(ctx context.Context) (caught error) {
 }
 func (s *RuntimeStore) ensureInitialState(ctx context.Context) (caught error) {
 	defer try.Return(&caught)
-	modules, err := json.Marshal(requiredRuntimeModules)
-	try.RejectIf(err != nil, platform.CodeInternal, false, "编码运行域集合失败")
 	tx, err := s.db.BeginTx(ctx, nil)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "打开运行状态事务失败")
 	defer tx.Rollback()
@@ -432,7 +407,7 @@ func (s *RuntimeStore) ensureInitialState(ctx context.Context) (caught error) {
                 (singleton, data_epoch, target_data_epoch, phase, maintenance,
                  restore_id, barrier_id, revision, required_modules, updated_at)
             VALUES (1, ?, NULL, 'running', 0, NULL, NULL, 1, ?, ?)`,
-			string(platform.NewIdentifier()), string(modules), string(platform.Now())) != nil, platform.CodeInternal, false, "初始化运行状态失败")
+			string(platform.NewIdentifier()), "[]", string(platform.Now())) != nil, platform.CodeInternal, false, "初始化运行状态失败")
 	} else if count != 1 {
 		return platform.NewError(platform.CodeIntegrityError, false, "运行状态单例数量不正确")
 	}
@@ -455,136 +430,20 @@ type queryer interface {
 
 func (s *RuntimeStore) readStateFrom(ctx context.Context, q queryer) (_ gen.RuntimeState, caught error) {
 	defer try.Return(&caught)
-	var (
-		dataEpoch, phase, requiredJSON, updatedAt string
-		targetEpoch, restoreID, barrierID         sql.NullString
-		maintenance, revision                     int64
-	)
+	var dataEpoch, phase, updatedAt string
+	var maintenance, revision int64
 	err := q.QueryRowContext(ctx, `
-        SELECT data_epoch, target_data_epoch, phase, maintenance, restore_id,
-               barrier_id, revision, required_modules, updated_at
+        SELECT data_epoch, phase, maintenance, revision, updated_at
           FROM runtime_state WHERE singleton = 1`).Scan(
-		&dataEpoch, &targetEpoch, &phase, &maintenance, &restoreID,
-		&barrierID, &revision, &requiredJSON, &updatedAt)
+		&dataEpoch, &phase, &maintenance, &revision, &updatedAt)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeIntegrityError, false, "运行状态缺失")
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取运行状态失败")
-	modules := []string{}
-	try.RejectIf(json.Unmarshal([]byte(requiredJSON), &modules) != nil, platform.CodeIntegrityError, false, "运行域集合损坏")
-	try.Check(validateRequiredModules(modules))
 	try.RejectIf(!platform.ValidIdentifier(platform.Identifier(dataEpoch)) || revision < 1, platform.CodeIntegrityError, false, "运行状态基础字段不合法")
 	try.RejectIf(maintenance != 0 && maintenance != 1, platform.CodeIntegrityError, false, "运行维护标志不合法")
+	try.RejectIf(phase != string(gen.Running) || maintenance != 0, platform.CodeLocked, false, "站点处于旧版维护状态，请先用原版本完成维护")
 	parsedAt, err := time.Parse(time.RFC3339Nano, updatedAt)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "运行状态时间不合法")
-	state := gen.RuntimeState{
-		DataEpoch:       gen.Identifier(dataEpoch),
-		TargetDataEpoch: nullableIdentifier(targetEpoch),
-		Phase:           gen.RuntimePhase(phase),
-		Maintenance:     maintenance == 1,
-		RestoreId:       nullableIdentifier(restoreID),
-		BarrierId:       nullableIdentifier(barrierID),
-		Revision:        gen.Revision(revision),
-		RequiredModules: append([]string(nil), modules...),
-		UpdatedAt:       parsedAt.UTC(),
-	}
-	try.Check(validateRuntimeStateShape(state))
-	receipts := try.Value(s.readReceipts(ctx, q, state.RestoreId))
-	state.ActivationReceipts = receipts
-	return state, nil
-}
-
-func (s *RuntimeStore) readReceipts(ctx context.Context, q queryer, restoreID *gen.Identifier) (_ []gen.ActivationReceipt, caught error) {
-	defer try.Return(&caught)
-	if restoreID == nil {
-		return []gen.ActivationReceipt{}, nil
-	}
-	receipts := make([]gen.ActivationReceipt, 0)
-	for rows, queryErr := range platform.Rows(q.QueryContext(ctx, `
-        SELECT module, stage_id, target_data_epoch, state, manifest_hash,
-               recorded_at, signature
-          FROM activation_receipts WHERE restore_id = ? ORDER BY module`, *restoreID)) {
-		try.RejectIf(queryErr != nil, platform.CodeDependencyUnavailable, true, "读取激活回执失败")
-		var module, stageID, targetEpoch, state, manifestHash, recordedAt, signature string
-		try.RejectIf(rows.Scan(&module, &stageID, &targetEpoch, &state, &manifestHash, &recordedAt, &signature) != nil, platform.CodeIntegrityError, false, "激活回执损坏")
-		parsedAt, err := time.Parse(time.RFC3339Nano, recordedAt)
-		try.RejectIf(err != nil || !platform.ValidIdentifier(platform.Identifier(stageID)) || !platform.ValidIdentifier(platform.Identifier(targetEpoch)) || !platform.ValidHash(platform.Hash(manifestHash)) || signature == "", platform.CodeIntegrityError, false, "激活回执字段不合法")
-		try.RejectIf(!isRequiredModule(module) || (state != string(gen.Switched) && state != string(gen.RolledBack)), platform.CodeIntegrityError, false, "激活回执枚举不合法")
-		receipts = append(receipts, gen.ActivationReceipt{
-			Module:          gen.ActivationReceiptModule(module),
-			StageId:         gen.Identifier(stageID),
-			TargetDataEpoch: gen.Identifier(targetEpoch),
-			State:           gen.ActivationReceiptState(state),
-			ManifestHash:    gen.Hash(manifestHash),
-			RecordedAt:      parsedAt.UTC(),
-			Signature:       signature,
-		})
-	}
-	try.RejectIf(len(receipts) > 30, platform.CodeIntegrityError, false, "激活回执数量超限")
-	return receipts, nil
-}
-
-func validateRequiredModules(modules []string) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(len(modules) != len(requiredRuntimeModules), platform.CodeIntegrityError, false, "requiredModules数量不符合14个有状态域")
-	for i, module := range modules {
-		try.RejectIf(module != requiredRuntimeModules[i], platform.CodeIntegrityError, false, "requiredModules顺序或成员不合法")
-	}
-	return nil
-}
-
-func isRequiredModule(module string) bool {
-	for _, required := range requiredRuntimeModules {
-		if required == module {
-			return true
-		}
-	}
-	return false
-}
-
-func validateRuntimeStateShape(state gen.RuntimeState) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(!platform.ValidIdentifier(platform.Identifier(state.DataEpoch)) || state.Revision < 1 || len(state.RequiredModules) != len(requiredRuntimeModules), platform.CodeIntegrityError, false, "运行状态不完整")
-	try.Check(validateRequiredModules(state.RequiredModules))
-	switch state.Phase {
-	case gen.Running, gen.BackupBarrier, gen.RestoreStaging, gen.RestoreSwitching, gen.RestoreRollingBack, gen.RestoreBlocked:
-	default:
-		return platform.NewError(platform.CodeIntegrityError, false, "运行phase不合法")
-	}
-	try.RejectIf(state.Maintenance != (state.Phase != gen.Running), platform.CodeIntegrityError, false, "运行phase与maintenance不一致")
-	if state.Phase == gen.Running {
-		try.RejectIf(state.TargetDataEpoch != nil || state.RestoreId != nil || state.BarrierId != nil, platform.CodeIntegrityError, false, "running状态包含恢复字段")
-		return nil
-	}
-	try.RejectIf(state.BarrierId == nil || !platform.ValidIdentifier(*state.BarrierId), platform.CodeIntegrityError, false, "维护状态缺少barrierId")
-	if state.Phase != gen.BackupBarrier {
-		try.RejectIf(state.RestoreId == nil || state.TargetDataEpoch == nil || !platform.ValidIdentifier(*state.RestoreId) || !platform.ValidIdentifier(*state.TargetDataEpoch), platform.CodeIntegrityError, false, "恢复状态缺少restoreId或targetDataEpoch")
-	}
-	for _, receipt := range state.ActivationReceipts {
-		try.RejectIf(state.TargetDataEpoch == nil || receipt.TargetDataEpoch != *state.TargetDataEpoch, platform.CodeIntegrityError, false, "激活回执代次与运行状态不一致")
-	}
-	return nil
-}
-
-func nullableIdentifier(value sql.NullString) *gen.Identifier {
-	if !value.Valid {
-		return nil
-	}
-	id := gen.Identifier(value.String)
-	return &id
-}
-
-// runtimeIdentifier 仅适配platform内部RuntimeView的可选字符串；HTTP DTO保留null。
-func runtimeIdentifier(value *gen.Identifier) platform.Identifier {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-
-func boolInt(value bool) int64 {
-	if value {
-		return 1
-	}
-	return 0
+	return gen.RuntimeState{DataEpoch: gen.Identifier(dataEpoch), Phase: gen.Running, Revision: gen.Revision(revision), UpdatedAt: parsedAt.UTC()}, nil
 }
 
 func hashInput(input any) (string, error) {

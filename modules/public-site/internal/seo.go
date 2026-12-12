@@ -145,12 +145,7 @@ func readSiteConfigCached(ctx context.Context) (json.RawMessage, bool) {
 	return raw, true
 }
 
-type assetRef struct {
-	AssetID string `json:"assetId"`
-	SHA256  string `json:"sha256"`
-}
-
-func (a *assetRef) url() string {
+func (a *AssetVersionRef) url() string {
 	if a == nil || a.AssetID == "" || a.SHA256 == "" {
 		return ""
 	}
@@ -162,8 +157,8 @@ type siteMeta struct {
 	Name, Description string
 	TitleTemplate     string
 	ThemeColor        string
-	Logo, Favicon     *assetRef
-	ShareImage        *assetRef
+	Logo, Favicon     *AssetVersionRef
+	ShareImage        *AssetVersionRef
 	Theme             siteTheme
 	Home              homeSettings
 }
@@ -206,14 +201,14 @@ func loadSiteMeta(ctx context.Context) siteMeta {
 	}
 	var envelope struct {
 		Config struct {
-			Name              string       `json:"name"`
-			Description       string       `json:"description"`
-			TitleTemplate     string       `json:"titleTemplate"`
-			ThemeColor        string       `json:"themeColor"`
-			Logo              *assetRef    `json:"logo"`
-			Favicon           *assetRef    `json:"favicon"`
-			DefaultShareImage *assetRef    `json:"defaultShareImage"`
-			Home              homeSettings `json:"home"`
+			Name              string           `json:"name"`
+			Description       string           `json:"description"`
+			TitleTemplate     string           `json:"titleTemplate"`
+			ThemeColor        string           `json:"themeColor"`
+			Logo              *AssetVersionRef `json:"logo"`
+			Favicon           *AssetVersionRef `json:"favicon"`
+			DefaultShareImage *AssetVersionRef `json:"defaultShareImage"`
+			Home              homeSettings     `json:"home"`
 		} `json:"config"`
 	}
 	if json.Unmarshal(raw, &envelope) != nil {
@@ -233,7 +228,7 @@ func (m siteMeta) pageTitle(title string) string {
 }
 
 // headTags 输出主题色、图标、Open Graph 与 Twitter 卡片标签（值都已转义）。
-func (m siteMeta) headTags(pageTitle, description, canonicalURL, baseURL string) string {
+func (m siteMeta) headTags(pageTitle, description, canonicalURL, baseURL string, documentImage ...*AssetVersionRef) string {
 	var out strings.Builder
 	if len(m.ThemeColor) == 7 && strings.HasPrefix(m.ThemeColor, "#") {
 		out.WriteString("<meta name=\"theme-color\" content=\"" + html.EscapeString(m.ThemeColor) + "\">")
@@ -253,7 +248,11 @@ func (m siteMeta) headTags(pageTitle, description, canonicalURL, baseURL string)
 	if canonicalURL != "" {
 		out.WriteString("<meta property=\"og:url\" content=\"" + html.EscapeString(canonicalURL) + "\">")
 	}
-	if image := m.ShareImage.url(); image != "" {
+	shareImage := m.ShareImage
+	if len(documentImage) > 0 && documentImage[0] != nil {
+		shareImage = documentImage[0]
+	}
+	if image := shareImage.url(); image != "" {
 		if strings.HasPrefix(image, "/") {
 			image = strings.TrimRight(baseURL, "/") + image // Open Graph 要绝对地址
 		}

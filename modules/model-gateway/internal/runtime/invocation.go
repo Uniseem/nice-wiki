@@ -205,15 +205,9 @@ func ExecutionStorageError(err error) error {
 }
 
 func ReadInvocationRecord(tx *ExecutionTransaction, op OperationContext, id string) (InvocationRecord, error) {
-	return readInvocationRecord(tx, op, id, false)
+	return readInvocationRecord(tx, op, id)
 }
-func ReadStatisticsInvocationRecord(tx *ExecutionTransaction, op OperationContext, id string) (InvocationRecord, error) {
-	if op.CallerService != "analytics" || op.Actor.Kind != "service" || op.Actor.SubjectID != "analytics" {
-		return InvocationRecord{}, platform.NewError(platform.CodeForbidden, false, "安全用量投影仅analytics纯服务")
-	}
-	return readInvocationRecord(tx, op, id, true)
-}
-func readInvocationRecord(tx *ExecutionTransaction, op OperationContext, id string, statistics bool) (_ InvocationRecord, caught error) {
+func readInvocationRecord(tx *ExecutionTransaction, op OperationContext, id string) (_ InvocationRecord, caught error) {
 	defer try.Return(&caught)
 	var record InvocationRecord
 	var invocationRaw, requestRaw, operationRaw, profileRaw, bindingRaw, outputRaw []byte
@@ -229,8 +223,8 @@ func readInvocationRecord(tx *ExecutionTransaction, op OperationContext, id stri
 	}
 	admin := op.CallerService == "portal" && op.Actor.Kind == "admin" && (slices.Contains(op.Actor.Grants, "model.manage") || slices.Contains(op.Actor.Grants, "superadmin"))
 	projected := try.Value(IsRestoredEpoch(tx.Context, tx.Tx, epoch, op.DataEpoch))
-	try.RejectIf(epoch != op.DataEpoch && tx.write && !(tx.finalizing && admin && slices.Contains(op.Actor.Grants, "superadmin")), platform.CodeForbidden, false, "原代付费记录仅认证读取或当前超管人工对账，不能复活旧执行")
-	try.RejectIf(site != op.Actor.SiteID || !projected || (!admin && !statistics && owner != op.CallerService), platform.CodeForbidden, false, "不能读取其他站点或owner的模型调用")
+	try.RejectIf(epoch != op.DataEpoch && tx.write, platform.CodeForbidden, false, "原代付费记录仅认证读取，不能复活旧执行")
+	try.RejectIf(site != op.Actor.SiteID || !projected || (!admin && owner != op.CallerService), platform.CodeForbidden, false, "不能读取其他站点或owner的模型调用")
 	try.RejectIf(len(invocationRaw) == 0 || platform.HashBytes(invocationRaw) != hash || json.Unmarshal(invocationRaw, &record.Invocation) != nil || json.Unmarshal(requestRaw, &record.Request) != nil || json.Unmarshal(operationRaw, &record.Operation) != nil, platform.CodeIntegrityError, false, "模型调用持久快照不完整")
 	if costClass == platform.CostClassAdminProbe && owner == "portal" {
 		var policy ProbePolicy
@@ -251,7 +245,7 @@ func readInvocationRecord(tx *ExecutionTransaction, op OperationContext, id stri
 	deadlineValue, err := platform.ParseTimestamp(deadline)
 	try.RejectIf(err != nil || !deadlineValue.Equal(record.Invocation.Deadline) || root != record.Invocation.RootOperationId || costClass != string(record.Invocation.CostClass) || costClass != record.Operation.CostClass, platform.CodeIntegrityError, false, "调用截止、原根或费用分类矛盾")
 	try.RejectIf(record.Invocation.InvocationId != id || string(record.Invocation.State) != state || record.Operation.RootOperationID != record.Invocation.RootOperationId || record.Operation.CallerService != owner || record.Operation.Actor.SiteID != site || record.Operation.DataEpoch != epoch, platform.CodeIntegrityError, false, "模型调用归属或状态矛盾")
-	try.RejectIf(!admin && !statistics && (record.Operation.RootOperationID != op.RootOperationID || record.Operation.CostClass != op.CostClass), platform.CodeForbidden, false, "模型调用根操作或费用类别不能变化")
+	try.RejectIf(!admin && (record.Operation.RootOperationID != op.RootOperationID || record.Operation.CostClass != op.CostClass), platform.CodeForbidden, false, "模型调用根操作或费用类别不能变化")
 	record.CancelRequested = cancelled != 0
 	return record, nil
 }

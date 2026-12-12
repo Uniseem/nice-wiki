@@ -238,7 +238,7 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 	if site, siteErr := siteForSEO(ctx); siteErr == nil {
 		// 规范地址与各语言互链，帮搜索引擎把译文当作同一页的不同语言版本。
 		metadata += "<link rel=\"canonical\" href=\"" + html.EscapeString(site+node.CanonicalPath) + "\">"
-		metadata += meta.headTags(fullTitle, description, site+node.CanonicalPath, site)
+		metadata += meta.headTags(fullTitle, description, site+node.CanonicalPath, site, bundle.ShareImage)
 		for _, link := range languages {
 			metadata += "<link rel=\"alternate\" hreflang=\"" + html.EscapeString(link.Tag) + "\" href=\"" + html.EscapeString(site+link.Href) + "\">"
 		}

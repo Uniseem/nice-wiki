@@ -1566,28 +1566,8 @@
           "concurrency": "调用方持上传互斥；SQL事务精确CAS；纯规则不重复ctx校验",
           "idempotency": "原材料/原结果稳定，未知失败关闭",
           "dependencies": [
-            "media.readMediaBox",
-            "media.validateMP4SampleEntry"
+            "media.readMediaBox"
           ],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "media.readEBMLNumber",
-          "name": "readEBMLNumber",
-          "signature": "func readEBMLNumber(r io.ReaderAt,offset,end int64,id bool)(uint64,int64,error)",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "EBML ID/长度有界读取",
-          "steps": [
-            "EBML ID/长度有界读取"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": "本域已授权上传链；入口schema/身份一次，边界负责来源/epoch/CAS/持久完整性",
-          "concurrency": "调用方持上传互斥；SQL事务精确CAS；纯规则不重复ctx校验",
-          "idempotency": "原材料/原结果稳定，未知失败关闭",
-          "dependencies": [],
           "resources": [],
           "contract": "reference"
         },
@@ -1606,113 +1586,7 @@
           "authorization": "本域已授权上传链；入口schema/身份一次，边界负责来源/epoch/CAS/持久完整性",
           "concurrency": "调用方持上传互斥；SQL事务精确CAS；纯规则不重复ctx校验",
           "idempotency": "原材料/原结果稳定，未知失败关闭",
-          "dependencies": [
-            "media.readEBMLNumber",
-            "media.validateWebMTrack"
-          ],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "media.validateMP4SampleEntry",
-          "name": "validateMP4SampleEntry",
-          "signature": "func validateMP4SampleEntry(ctx context.Context,r io.ReaderAt,entry mediaBox)(bool,error)",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "样本类型与对应avcC/av1C/vpcC/esds/dOps声明一致，配置≤64KiB，禁止只凭fourcc宣称编码",
-          "steps": [
-            "样本类型与对应avcC/av1C/vpcC/esds/dOps声明一致，配置≤64KiB，禁止只凭fourcc宣称编码"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": "已授权私有payload校验链，不重新验入口身份/schema",
-          "concurrency": "有界元数据读取，不解码压缩载荷",
-          "idempotency": "相同字节结果确定",
-          "dependencies": [
-            "media.readMediaBox",
-            "media.validateAACDescriptor"
-          ],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "media.readMP4Descriptor",
-          "name": "readMP4Descriptor",
-          "signature": "func readMP4Descriptor(data []byte)(byte,[]byte,[]byte,error)",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "有界MPEG-4描述符tag/最多4字节变长长度，精确payload与剩余边界",
-          "steps": [
-            "有界MPEG-4描述符tag/最多4字节变长长度，精确payload与剩余边界"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": "已授权私有payload校验链，不重新验入口身份/schema",
-          "concurrency": "有界元数据读取，不解码压缩载荷",
-          "idempotency": "相同字节结果确定",
           "dependencies": [],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "media.validateAACDescriptor",
-          "name": "validateAACDescriptor",
-          "signature": "func validateAACDescriptor(data []byte)error",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "有界ES/DecoderConfig/DecoderSpecificInfo声明，OTI=0x40且音频streamType=5，不接受外部URL",
-          "steps": [
-            "有界ES/DecoderConfig/DecoderSpecificInfo声明，OTI=0x40且音频streamType=5，不接受外部URL"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": "已授权私有payload校验链，不重新验入口身份/schema",
-          "concurrency": "有界元数据读取，不解码压缩载荷",
-          "idempotency": "相同字节结果确定",
-          "dependencies": [
-            "media.readMP4Descriptor",
-            "media.validateAACConfig"
-          ],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "media.validateAACConfig",
-          "name": "validateAACConfig",
-          "signature": "func validateAACConfig(data []byte)error",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "AudioSpecificConfig只接受AAC LC/HE/HEv2及有效采样频率/声道/核心对象类型",
-          "steps": [
-            "AudioSpecificConfig只接受AAC LC/HE/HEv2及有效采样频率/声道/核心对象类型"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": "已授权私有payload校验链，不重新验入口身份/schema",
-          "concurrency": "有界元数据读取，不解码压缩载荷",
-          "idempotency": "相同字节结果确定",
-          "dependencies": [],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "media.validateWebMTrack",
-          "name": "validateWebMTrack",
-          "signature": "func validateWebMTrack(ctx context.Context,r io.ReaderAt,start,end int64)(bool,error)",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "每个TrackEntry同时核TrackType与CodecID、拒未知/音轨冒充视频及加密压缩轨道",
-          "steps": [
-            "每个TrackEntry同时核TrackType与CodecID、拒未知/音轨冒充视频及加密压缩轨道"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": "已授权私有payload校验链，不重新验入口身份/schema",
-          "concurrency": "有界元数据读取，不解码压缩载荷",
-          "idempotency": "相同字节结果确定",
-          "dependencies": [
-            "media.readEBMLNumber"
-          ],
           "resources": [],
           "contract": "reference"
         }

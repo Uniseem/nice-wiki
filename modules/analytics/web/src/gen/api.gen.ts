@@ -4,26 +4,6 @@
  */
 
 export interface paths {
-    "/v1/beacons": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 匿名HTTP接收
-         * @description 204；严格allowlist，未知字段拒绝400，不携带IP/正文
-         */
-        post: operations["ingestBeacon"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/statistics/pages": {
         parameters: {
             query?: never;
@@ -36,26 +16,6 @@ export interface paths {
          * @description 按UTC小时或站点时区日聚合访问
          */
         get: operations["queryPageStatistics"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/statistics/usage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 费用汇总查询
-         * @description 派生费用汇总附gateway watermark与lastReconciledAt
-         */
-        get: operations["queryUsageStatistics"];
         put?: never;
         post?: never;
         delete?: never;
@@ -122,26 +82,6 @@ export interface paths {
          * @description 已授权过滤范围生成CSV引用，最多10万行
          */
         post: operations["createExport"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/usage:reconcile": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 对账修复派生统计
-         * @description 只读gateway完整ledger watermark对账；不修改gateway
-         */
-        post: operations["reconcileUsage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -358,66 +298,13 @@ export interface components {
         AnalyticsJobsAcknowledgeEventResult: components["schemas"]["AcknowledgeEventResult"];
         AnalyticsQaCompletedPayload: components["schemas"]["EventQaTurnCompletedPayload"];
         AnalyticsQaFailedPayload: components["schemas"]["EventQaTurnFailedPayload"];
-        AnalyticsSettledPayload: components["schemas"]["EventInvocationSettledPayload"];
-        AnalyticsReconciledPayload: components["schemas"]["EventInvocationReconciledPayload"];
-        AnalyticsUsageStatisticsPageResult: components["schemas"]["ReadUsageStatisticsPageResult"];
-        /**
-         * @description ErrorCode的公共协议类型；字段及范围按本schema
-         * @enum {string}
-         */
-        ErrorCode: "VALIDATION" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "GONE" | "CONFLICT" | "VERSION_MISMATCH" | "LOCKED" | "UNSUPPORTED_SCHEMA" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "BUDGET_EXCEEDED" | "CANCELLED" | "DEADLINE_EXCEEDED" | "DEPENDENCY_UNAVAILABLE" | "STALE_RESULT" | "INTEGRITY_ERROR" | "INTERNAL" | "CHALLENGE_REQUIRED" | "INVOCATION_NOT_ACCEPTED";
-        /** @description 系统生成的不透明 ID，不含个人信息 */
-        Identifier: string;
-        /** @description FieldIssue的公共协议类型；字段及范围按本schema */
-        FieldIssue: {
-            /** @description 字段路径，不包含字段值 */
-            field: string;
-            /** @description 可展示且不泄露输入正文的原因 */
-            reason: string;
-        };
-        /** @description 公共失败响应；不含秘密、问题正文、原始IP或内部堆栈 */
-        Problem: {
-            /** @description 问题类型标识 */
-            type: string;
-            /** @description 中文标题 */
-            title: string;
-            /** @description HTTP 状态 */
-            status: number;
-            /** @description 登记的稳定错误码 */
-            code: components["schemas"]["ErrorCode"];
-            /** @description 中文安全说明 */
-            detail: string;
-            /** @description 本次请求唯一追踪ID */
-            requestId: components["schemas"]["Identifier"];
-            /** @description 是否允许在幂等和总截止内重试 */
-            retryable: boolean;
-            /** @description 逐字段输入错误，不能回显秘密原值 */
-            issues?: components["schemas"]["FieldIssue"][];
-        };
-        /** @description 204；严格allowlist，未知字段拒绝400，不携带IP/正文；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
-        IngestBeaconRequestBody: {
-            /** @description beaconId；UTF-8；不得为 null */
-            beaconId: string;
-            /** @description documentId；UTF-8；不得为 null */
-            documentId: string;
-            /** @description locale；UTF-8；不得为 null */
-            locale: string;
-            /** @description eventType；UTF-8；不得为 null */
-            eventType: string;
-            /** @description status 非负 int64；不用浮点数 */
-            status: number;
-            /** @description elapsedMs 非负 int64；不用浮点数 */
-            elapsedMs: number;
-            /** @description referrerDomain；UTF-8；不得为 null */
-            referrerDomain: string;
-            /** @description userAgent；UTF-8；不得为 null */
-            userAgent: string;
-        };
         /**
          * Format: date-time
          * @description RFC3339 UTC 时间
          */
         Timestamp: string;
+        /** @description 系统生成的不透明 ID，不含个人信息 */
+        Identifier: string;
         /** @description 匿名访问聚合行 */
         StatisticRow: {
             /** @description 公共 Timestamp 合同，遵守其字段和空值规则 */
@@ -452,50 +339,35 @@ export interface components {
             toUTC?: components["schemas"]["Timestamp"];
         };
         /**
-         * @description 可信服务上下文决定，公开请求不能指定
+         * @description ErrorCode的公共协议类型；字段及范围按本schema
          * @enum {string}
          */
-        CostClass: "qa" | "background" | "admin-probe";
-        /** @description 美元整数微额，USD与micros；禁止浮点累计，0仅在明确额度配置中表示不限 */
-        Money: {
-            /**
-             * @description 唯一支持USD
-             * @constant
-             */
-            currency: "USD";
-            /** @description 百万分之一美元，整数，禁止浮点累计 */
-            micros: number;
+        ErrorCode: "VALIDATION" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "GONE" | "CONFLICT" | "VERSION_MISMATCH" | "LOCKED" | "UNSUPPORTED_SCHEMA" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "BUDGET_EXCEEDED" | "CANCELLED" | "DEADLINE_EXCEEDED" | "DEPENDENCY_UNAVAILABLE" | "STALE_RESULT" | "INTEGRITY_ERROR" | "INTERNAL" | "CHALLENGE_REQUIRED" | "INVOCATION_NOT_ACCEPTED";
+        /** @description FieldIssue的公共协议类型；字段及范围按本schema */
+        FieldIssue: {
+            /** @description 字段路径，不包含字段值 */
+            field: string;
+            /** @description 可展示且不泄露输入正文的原因 */
+            reason: string;
         };
-        /** @description analytics内部派生账项；生产方schema和钱账是权威 */
-        UsageEntry: {
-            /** @description 公共 Identifier 合同，遵守其字段和空值规则 */
-            ledgerEntryId: components["schemas"]["Identifier"];
-            /** @description 公共 Revision 合同，遵守其字段和空值规则 */
-            ledgerRevision: components["schemas"]["Revision"];
-            /** @description 公共 Identifier 合同，遵守其字段和空值规则 */
-            operationId: components["schemas"]["Identifier"];
-            /** @description 公共 CostClass 合同，遵守其字段和空值规则 */
-            costClass: components["schemas"]["CostClass"];
-            /** @description 公共 Money 合同，遵守其字段和空值规则 */
-            amount: components["schemas"]["Money"];
-            /**
-             * @description 由gateway账项决定
-             * @enum {unknown}
-             */
-            state: "settled" | "reversed";
-            /** @description 公共 Timestamp 合同，遵守其字段和空值规则 */
-            occurredAt: components["schemas"]["Timestamp"];
-        };
-        /** @description 费用汇总查询成功结果；失败不返回半成功结果 */
-        QueryUsageStatisticsResult: {
-            /** @description amountMicros 非负 int64；不用浮点数 */
-            amountMicros: number;
-            /** @description 有序列表；空列表表示没有可用项 */
-            entries: components["schemas"]["UsageEntry"][];
-            /** @description watermark 非负 int64；不用浮点数 */
-            watermark: components["schemas"]["Revision"];
-            /** @description lastReconciledAt；UTF-8；不得为 null */
-            lastReconciledAt: string;
+        /** @description 公共失败响应；不含秘密、问题正文、原始IP或内部堆栈 */
+        Problem: {
+            /** @description 问题类型标识 */
+            type: string;
+            /** @description 中文标题 */
+            title: string;
+            /** @description HTTP 状态 */
+            status: number;
+            /** @description 登记的稳定错误码 */
+            code: components["schemas"]["ErrorCode"];
+            /** @description 中文安全说明 */
+            detail: string;
+            /** @description 本次请求唯一追踪ID */
+            requestId: components["schemas"]["Identifier"];
+            /** @description 是否允许在幂等和总截止内重试 */
+            retryable: boolean;
+            /** @description 逐字段输入错误，不能回显秘密原值 */
+            issues?: components["schemas"]["FieldIssue"][];
         };
         /** @description 审计分页成功结果；失败不返回半成功结果 */
         QueryAuditsResult: {
@@ -517,7 +389,7 @@ export interface components {
          * @description 固定producer.operationId审计动作；只追加历史动作，不因接口退休删除旧记录含义。
          * @enum {string}
          */
-        AuditAction: "analytics.acquireBarrier" | "analytics.appendAudit" | "analytics.createExport" | "analytics.discardSnapshot" | "analytics.exportSnapshot" | "analytics.ingestBeacon" | "analytics.reconcileUsage" | "analytics.recordCrawlerAccess" | "analytics.releaseBarrier" | "analytics.retention" | "analytics.stageSnapshot" | "content.acquireBarrier" | "content.acquireEditLock" | "content.createDocument" | "content.createPreviewGrant" | "content.diffRevisions" | "content.discardSnapshot" | "content.exportSnapshot" | "content.forceReleaseEditLock" | "content.moveDocument" | "content.publishDocument" | "content.purgeDocuments" | "content.releaseBarrier" | "content.releaseEditLock" | "content.renewEditLock" | "content.reorderChildren" | "content.restoreDocument" | "content.rollbackPublishedRevision" | "content.saveDraft" | "content.stageSnapshot" | "content.trashDocument" | "content.updateDocumentMetadata" | "content.validatePreviewGrant" | "content.validatePublications" | "content.withdrawDocument" | "data-protection.abortRestore" | "data-protection.acquireBarrier" | "data-protection.authorizeBackupDownload" | "data-protection.buildMirror" | "data-protection.cleanupRestore" | "data-protection.configureRemote" | "data-protection.continueRestore" | "data-protection.createBackup" | "data-protection.createRestore" | "data-protection.discardSnapshot" | "data-protection.exportSnapshot" | "data-protection.importPortableBackup" | "data-protection.releaseBarrier" | "data-protection.restoreDuringSetup" | "data-protection.scheduleLocalBackup" | "data-protection.stageSnapshot" | "data-protection.syncMirror" | "data-protection.validateRestore" | "identity.acquireBarrier" | "identity.changePassword" | "identity.checkAuthorization" | "identity.createAccount" | "identity.createSession" | "identity.discardSnapshot" | "identity.exportSnapshot" | "identity.refreshSession" | "identity.registerFirstSuperadmin" | "identity.releaseBarrier" | "identity.resetAccountPassword" | "identity.revokeSession" | "identity.setAccountPermissions" | "identity.setAccountStatus" | "identity.stageSnapshot" | "identity.updatePreferences" | "identity.verifySessionCSRF" | "jobs.acknowledgeEvent" | "jobs.acquireBarrier" | "jobs.cancelJob" | "jobs.claimJob" | "jobs.completeJob" | "jobs.coordinateBarrier" | "jobs.createJob" | "jobs.createSchedule" | "jobs.discardSnapshot" | "jobs.exportSnapshot" | "jobs.failJob" | "jobs.heartbeatJob" | "jobs.publishEvent" | "jobs.releaseBarrier" | "jobs.replayDelivery" | "jobs.retryJob" | "jobs.stageSnapshot" | "jobs.startJob" | "jobs.updateSchedule" | "knowledge.acquireBarrier" | "knowledge.approveRebuildPlan" | "knowledge.cancelBuild" | "knowledge.createBuild" | "knowledge.createQueryEmbedding" | "knowledge.discardSnapshot" | "knowledge.estimateRebuildPlan" | "knowledge.exportSnapshot" | "knowledge.inspectEvidence" | "knowledge.putIndexConfig" | "knowledge.readSections" | "knowledge.releaseBarrier" | "knowledge.searchKnowledge" | "knowledge.stageSnapshot" | "localization.acquireBarrier" | "localization.applyApprovedGlossaryProposal" | "localization.approveLanguagePlan" | "localization.cancelTranslation" | "localization.createTranslation" | "localization.deleteGlossaryTerm" | "localization.discardSnapshot" | "localization.editTranslationUnit" | "localization.estimateLanguagePlan" | "localization.exportSnapshot" | "localization.putGlossaryTerm" | "localization.putInterfaceString" | "localization.putLanguage" | "localization.readTranslation" | "localization.releaseBarrier" | "localization.requestInterfaceTranslation" | "localization.rollbackAutomaticGlossaryBatch" | "localization.saveLanguagePreference" | "localization.setLanguageEnabled" | "localization.setUnitProtection" | "localization.stageSnapshot" | "localization.suggestLanguage" | "localization.translateCachedAnswer" | "media.abortUpload" | "media.acquireBarrier" | "media.acquireResourceReferences" | "media.attachImageVariants" | "media.beginUpload" | "media.buildDeliveryManifest" | "media.cancelManualCleanup" | "media.completeUpload" | "media.confirmManualCleanup" | "media.confirmResourceReferences" | "media.discardSnapshot" | "media.exportSnapshot" | "media.proposeManualCleanup" | "media.putUploadChunk" | "media.readVideoMetadata" | "media.releaseBarrier" | "media.releaseResourceReferences" | "media.stageSnapshot" | "memory.acquireBarrier" | "memory.appendAssistantMessage" | "memory.approveProposal" | "memory.archiveEntry" | "memory.cancelAssistantRun" | "memory.createAssistantRun" | "memory.createEntry" | "memory.deleteAssistantConversation" | "memory.discardSnapshot" | "memory.exportSnapshot" | "memory.putMapping" | "memory.putTaskBudget" | "memory.rejectProposal" | "memory.releaseBarrier" | "memory.removeMapping" | "memory.reorderMappings" | "memory.resolveContext" | "memory.restoreEntry" | "memory.stageSnapshot" | "memory.updateEntry" | "model-gateway.acquireBarrier" | "model-gateway.cancelInference" | "model-gateway.createConnectionProbe" | "model-gateway.createInference" | "model-gateway.discardSnapshot" | "model-gateway.estimateTokens" | "model-gateway.exportSnapshot" | "model-gateway.putCredential" | "model-gateway.putFeeBudgetPolicy" | "model-gateway.putModel" | "model-gateway.putProfile" | "model-gateway.putProvider" | "model-gateway.putTaskAssignment" | "model-gateway.quoteCost" | "model-gateway.readTaskAvailability" | "model-gateway.reconcileCharge" | "model-gateway.refreshModelCatalog" | "model-gateway.releaseBarrier" | "model-gateway.rotateCredential" | "model-gateway.stageSnapshot" | "portal.access" | "portal.acquireBarrier" | "portal.releaseBarrier" | "portal.updatePreferences" | "public-site.acquireBarrier" | "public-site.discardSnapshot" | "public-site.exportSnapshot" | "public-site.issuePreviewToken" | "public-site.releaseBarrier" | "public-site.resolvePublishedLink" | "public-site.stageSnapshot" | "qa.acquireBarrier" | "qa.approveCacheEntry" | "qa.cancelTurn" | "qa.createConversation" | "qa.createDebugTurn" | "qa.deleteConversation" | "qa.disableCacheEntry" | "qa.discardSnapshot" | "qa.exportSnapshot" | "qa.proposeCacheEntry" | "qa.putQaPolicy" | "qa.recordFeedback" | "qa.releaseBarrier" | "qa.stageSnapshot" | "qa.startTurn" | "site-config.abortInitialization" | "site-config.acquireBarrier" | "site-config.discardSnapshot" | "site-config.exportSnapshot" | "site-config.initializeSite" | "site-config.registerActivation" | "site-config.releaseBarrier" | "site-config.restoreConfigRevision" | "site-config.resumeInitialization" | "site-config.stageSnapshot" | "site-config.transitionRuntimeState" | "site-config.updateBanner" | "site-config.updateBranding" | "site-config.updateFooter" | "site-config.updateHome" | "site-config.updateSiteConfig" | "traffic-guard.acquireBarrier" | "traffic-guard.beginLoginAttempt" | "traffic-guard.consumeAdmission" | "traffic-guard.createAdmission" | "traffic-guard.createBan" | "traffic-guard.discardSnapshot" | "traffic-guard.exportSnapshot" | "traffic-guard.finishLoginAttempt" | "traffic-guard.issueChallenge" | "traffic-guard.queueSessionAdmission" | "traffic-guard.releaseAdmission" | "traffic-guard.releaseBarrier" | "traffic-guard.renewAdmission" | "traffic-guard.reportModelRisk" | "traffic-guard.revokeBan" | "traffic-guard.stageSnapshot" | "traffic-guard.updatePolicy" | "traffic-guard.verifyAdmission" | "traffic-guard.verifyChallenge";
+        AuditAction: "analytics.acquireBarrier" | "analytics.appendAudit" | "analytics.createExport" | "analytics.discardSnapshot" | "analytics.exportSnapshot" | "analytics.ingestBeacon" | "analytics.reconcileUsage" | "analytics.recordCrawlerAccess" | "analytics.releaseBarrier" | "analytics.retention" | "analytics.stageSnapshot" | "content.acquireBarrier" | "content.acquireEditLock" | "content.createDocument" | "content.createPreviewGrant" | "content.diffRevisions" | "content.discardSnapshot" | "content.exportSnapshot" | "content.forceReleaseEditLock" | "content.moveDocument" | "content.publishDocument" | "content.purgeDocuments" | "content.releaseBarrier" | "content.releaseEditLock" | "content.renewEditLock" | "content.reorderChildren" | "content.restoreDocument" | "content.rollbackPublishedRevision" | "content.saveDraft" | "content.stageSnapshot" | "content.trashDocument" | "content.updateDocumentMetadata" | "content.validatePreviewGrant" | "content.validatePublications" | "content.withdrawDocument" | "data-protection.abortRestore" | "data-protection.acquireBarrier" | "data-protection.authorizeBackupDownload" | "data-protection.buildMirror" | "data-protection.cleanupRestore" | "data-protection.configureRemote" | "data-protection.continueRestore" | "data-protection.createBackup" | "data-protection.createRestore" | "data-protection.discardSnapshot" | "data-protection.exportSnapshot" | "data-protection.importPortableBackup" | "data-protection.releaseBarrier" | "data-protection.restoreDuringSetup" | "data-protection.scheduleLocalBackup" | "data-protection.stageSnapshot" | "data-protection.syncMirror" | "data-protection.validateRestore" | "identity.acquireBarrier" | "identity.changePassword" | "identity.checkAuthorization" | "identity.createAccount" | "identity.createSession" | "identity.discardSnapshot" | "identity.exportSnapshot" | "identity.refreshSession" | "identity.registerFirstSuperadmin" | "identity.releaseBarrier" | "identity.resetAccountPassword" | "identity.revokeSession" | "identity.setAccountPermissions" | "identity.setAccountStatus" | "identity.stageSnapshot" | "identity.updatePreferences" | "identity.verifySessionCSRF" | "jobs.acknowledgeEvent" | "jobs.acquireBarrier" | "jobs.cancelJob" | "jobs.claimJob" | "jobs.completeJob" | "jobs.coordinateBarrier" | "jobs.createJob" | "jobs.createSchedule" | "jobs.discardSnapshot" | "jobs.exportSnapshot" | "jobs.failJob" | "jobs.heartbeatJob" | "jobs.publishEvent" | "jobs.releaseBarrier" | "jobs.replayDelivery" | "jobs.retryJob" | "jobs.stageSnapshot" | "jobs.startJob" | "jobs.updateSchedule" | "knowledge.acquireBarrier" | "knowledge.cancelBuild" | "knowledge.createBuild" | "knowledge.createQueryEmbedding" | "knowledge.discardSnapshot" | "knowledge.exportSnapshot" | "knowledge.inspectEvidence" | "knowledge.putIndexConfig" | "knowledge.readSections" | "knowledge.releaseBarrier" | "knowledge.searchKnowledge" | "knowledge.stageSnapshot" | "localization.acquireBarrier" | "localization.applyApprovedGlossaryProposal" | "localization.cancelTranslation" | "localization.createTranslation" | "localization.deleteGlossaryTerm" | "localization.discardSnapshot" | "localization.editTranslationUnit" | "localization.exportSnapshot" | "localization.putGlossaryTerm" | "localization.putInterfaceString" | "localization.putLanguage" | "localization.readTranslation" | "localization.releaseBarrier" | "localization.requestInterfaceTranslation" | "localization.rollbackAutomaticGlossaryBatch" | "localization.saveLanguagePreference" | "localization.setLanguageEnabled" | "localization.setUnitProtection" | "localization.stageSnapshot" | "localization.suggestLanguage" | "localization.translateCachedAnswer" | "media.abortUpload" | "media.acquireBarrier" | "media.acquireResourceReferences" | "media.attachImageVariants" | "media.beginUpload" | "media.buildDeliveryManifest" | "media.cancelManualCleanup" | "media.completeUpload" | "media.confirmManualCleanup" | "media.confirmResourceReferences" | "media.discardSnapshot" | "media.exportSnapshot" | "media.proposeManualCleanup" | "media.putUploadChunk" | "media.readVideoMetadata" | "media.releaseBarrier" | "media.releaseResourceReferences" | "media.stageSnapshot" | "memory.acquireBarrier" | "memory.appendAssistantMessage" | "memory.approveProposal" | "memory.archiveEntry" | "memory.cancelAssistantRun" | "memory.createAssistantRun" | "memory.createEntry" | "memory.deleteAssistantConversation" | "memory.discardSnapshot" | "memory.exportSnapshot" | "memory.putMapping" | "memory.putTaskBudget" | "memory.rejectProposal" | "memory.releaseBarrier" | "memory.removeMapping" | "memory.reorderMappings" | "memory.resolveContext" | "memory.restoreEntry" | "memory.stageSnapshot" | "memory.updateEntry" | "model-gateway.acquireBarrier" | "model-gateway.cancelInference" | "model-gateway.createConnectionProbe" | "model-gateway.createInference" | "model-gateway.discardSnapshot" | "model-gateway.exportSnapshot" | "model-gateway.putCredential" | "model-gateway.putFeeBudgetPolicy" | "model-gateway.putModel" | "model-gateway.putProfile" | "model-gateway.putProvider" | "model-gateway.putTaskAssignment" | "model-gateway.readTaskAvailability" | "model-gateway.refreshModelCatalog" | "model-gateway.releaseBarrier" | "model-gateway.rotateCredential" | "model-gateway.stageSnapshot" | "portal.access" | "portal.acquireBarrier" | "portal.releaseBarrier" | "portal.updatePreferences" | "public-site.acquireBarrier" | "public-site.discardSnapshot" | "public-site.exportSnapshot" | "public-site.issuePreviewToken" | "public-site.releaseBarrier" | "public-site.resolvePublishedLink" | "public-site.stageSnapshot" | "qa.acquireBarrier" | "qa.approveCacheEntry" | "qa.cancelTurn" | "qa.createConversation" | "qa.createDebugTurn" | "qa.deleteConversation" | "qa.disableCacheEntry" | "qa.discardSnapshot" | "qa.exportSnapshot" | "qa.proposeCacheEntry" | "qa.putQaPolicy" | "qa.recordFeedback" | "qa.releaseBarrier" | "qa.stageSnapshot" | "qa.startTurn" | "site-config.abortInitialization" | "site-config.acquireBarrier" | "site-config.discardSnapshot" | "site-config.exportSnapshot" | "site-config.initializeSite" | "site-config.registerActivation" | "site-config.releaseBarrier" | "site-config.restoreConfigRevision" | "site-config.resumeInitialization" | "site-config.stageSnapshot" | "site-config.transitionRuntimeState" | "site-config.updateBanner" | "site-config.updateBranding" | "site-config.updateFooter" | "site-config.updateHome" | "site-config.updateSiteConfig" | "traffic-guard.acquireBarrier" | "traffic-guard.beginLoginAttempt" | "traffic-guard.consumeAdmission" | "traffic-guard.createAdmission" | "traffic-guard.createBan" | "traffic-guard.discardSnapshot" | "traffic-guard.exportSnapshot" | "traffic-guard.finishLoginAttempt" | "traffic-guard.issueChallenge" | "traffic-guard.queueSessionAdmission" | "traffic-guard.releaseAdmission" | "traffic-guard.releaseBarrier" | "traffic-guard.renewAdmission" | "traffic-guard.reportModelRisk" | "traffic-guard.revokeBan" | "traffic-guard.stageSnapshot" | "traffic-guard.updatePolicy" | "traffic-guard.verifyAdmission" | "traffic-guard.verifyChallenge";
         /** @description 新V2成功标准OK；兼容旧HTTP SUCCESS输入并标准化，不改V1原链。 */
         AuditResultCode: ("OK" | "SUCCESS") | components["schemas"]["ErrorCode"];
         /** @description 固定生产者写命令：历史三字段同现时纯服务签原提交事实并显式原actorId；旧实时分支actorId只能为当前可信主体，不接受服务身份冒充原用户。 */
@@ -612,20 +484,6 @@ export interface components {
              * @enum {string}
              */
             kind: "pages" | "usage";
-            /** @description RFC3339 UTC 时间；不含 null */
-            from: components["schemas"]["Timestamp"];
-            /** @description RFC3339 UTC 时间；不含 null */
-            to: components["schemas"]["Timestamp"];
-        };
-        /** @description 对账修复派生统计成功结果；失败不返回半成功结果 */
-        ReconcileUsageResult: {
-            /** @description watermark 非负 int64；不用浮点数 */
-            watermark: components["schemas"]["Revision"];
-            /** @description mismatchCount 非负 int64；不用浮点数 */
-            mismatchCount: number;
-        };
-        /** @description 只读gateway完整ledger watermark对账；不修改gateway；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
-        ReconcileUsageRequestBody: {
             /** @description RFC3339 UTC 时间；不含 null */
             from: components["schemas"]["Timestamp"];
             /** @description RFC3339 UTC 时间；不含 null */
@@ -1206,165 +1064,6 @@ export interface components {
             /** @description 代际 */
             dataEpoch: components["schemas"]["Identifier"];
         };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        EventInvocationSettledPayload: {
-            /** @description 调用 */
-            invocationId: components["schemas"]["Identifier"];
-            /** @description 尝试 */
-            attemptId: components["schemas"]["Identifier"];
-            /** @description 根操作 */
-            rootOperationId: components["schemas"]["Identifier"];
-            /** @description 费用类 */
-            costClass: components["schemas"]["CostClass"];
-            /** @description 账本 */
-            entryId: components["schemas"]["Identifier"];
-            /** @description 已知实际金额 */
-            actualCost?: components["schemas"]["Money"];
-            /** @description 是否已知金额 */
-            pricingKnown: boolean;
-            /** @description 代际 */
-            dataEpoch: components["schemas"]["Identifier"];
-            /** @description 恢复投影原费用epoch；dataEpoch仍当前target，缺失表示同代。 */
-            sourceDataEpoch?: components["schemas"]["Identifier"];
-        };
-        /** @description 原费用人工证明结果，不带原证明正文，not_charged不造账项/金额。 */
-        EventInvocationReconciledPayload: {
-            invocationId: components["schemas"]["Identifier"];
-            attemptId: components["schemas"]["Identifier"];
-            rootOperationId: components["schemas"]["Identifier"];
-            costClass: components["schemas"]["CostClass"];
-            proofHash: components["schemas"]["Hash"];
-            dataEpoch: components["schemas"]["Identifier"];
-            /** @enum {string} */
-            proofKind: "charged" | "not_charged";
-            entryId?: components["schemas"]["Identifier"];
-            actualCost?: components["schemas"]["Money"];
-            /** @description 恢复投影原费用epoch；dataEpoch仍当前target，缺失表示同代。 */
-            sourceDataEpoch?: components["schemas"]["Identifier"];
-        } & ({
-            /** @constant */
-            proofKind?: "charged";
-        } | {
-            /** @constant */
-            proofKind?: "not_charged";
-        });
-        /** @description 纯安全posted账项变更；只真实entry，不把held/未知attempt伪成entry。冻结provider/model来自原attempt与执行路线，不查当前配置。 */
-        UsageLedgerChange: {
-            ledgerEntryId: components["schemas"]["Identifier"];
-            invocationId: components["schemas"]["Identifier"];
-            attemptId: components["schemas"]["Identifier"];
-            operationId: components["schemas"]["Identifier"];
-            rootOperationId: components["schemas"]["Identifier"];
-            ownerService: components["schemas"]["Identifier"];
-            siteId: components["schemas"]["Identifier"];
-            sourceDataEpoch: components["schemas"]["Identifier"];
-            providerId: components["schemas"]["Identifier"];
-            modelId: components["schemas"]["Identifier"];
-            changeRevision: components["schemas"]["Revision"];
-            /**
-             * Format: int64
-             * @description 本统计捕获账项独立修订；真实初次baseline观察为1，后续实际写/改/supersede/void/delete递增，不冒原事件修订。
-             */
-            ledgerRevision: number;
-            providerVersion: number;
-            modelVersion: number;
-            modelSnapshotHash: components["schemas"]["Hash"];
-            costClass: components["schemas"]["CostClass"];
-            amountKnown: boolean;
-            /** @description 只实际已知金额时存在；未知省略，不造0。 */
-            amount?: components["schemas"]["Money"];
-            /** @enum {unknown} */
-            state: "settled" | "reconciled" | "price_unknown" | "superseded" | "voided" | "deleted";
-            /** @enum {unknown} */
-            ledgerStatus: "settled" | "reconciled" | "price_unknown";
-            /** @description 原账本真实createdAt，非观察/分页时间。 */
-            occurredAt: components["schemas"]["Timestamp"];
-            observedAt: components["schemas"]["Timestamp"];
-            /** @enum {unknown} */
-            captureKind: "baseline" | "change";
-        } & unknown;
-        UsageObservationOrigin: {
-            invocationId: components["schemas"]["Identifier"];
-            operationId: components["schemas"]["Identifier"];
-            rootOperationId: components["schemas"]["Identifier"];
-            ownerService: components["schemas"]["Identifier"];
-            siteId: components["schemas"]["Identifier"];
-            sourceDataEpoch: components["schemas"]["Identifier"];
-            costClass: components["schemas"]["CostClass"];
-        };
-        UsageInvocationFact: {
-            /** @enum {string} */
-            state: "accepted" | "reserved" | "dispatching" | "streaming" | "cancel_requested" | "cancelled" | "failed" | "succeeded" | "charge_unknown" | "reconciled";
-            createdAt: components["schemas"]["Timestamp"];
-            terminal: boolean;
-            /** @description 该原观察仍有持久执行租约；过期也保守占用，不表示旧代可复活执行 */
-            activeExecution: boolean;
-            attemptCount: number;
-            /** @description 同一原数据库快照真实所有attempt皆succeeded/failed/reconciled，不仅outer succeeded */
-            allAttemptsFinal: boolean;
-        };
-        UsageAttemptFact: {
-            attemptId: components["schemas"]["Identifier"];
-            /** @enum {string} */
-            state: "reserved" | "dispatching" | "streaming" | "failed" | "succeeded" | "charge_unknown" | "reconciled";
-            providerId: components["schemas"]["Identifier"];
-            providerVersion: number;
-            modelId: components["schemas"]["Identifier"];
-            modelVersion: number;
-            modelSnapshotHash: components["schemas"]["Hash"];
-            priceSnapshotId: components["schemas"]["Identifier"];
-            dispatched: boolean;
-        };
-        UsageReservationFact: {
-            reservationId: components["schemas"]["Identifier"];
-            attemptId: components["schemas"]["Identifier"];
-            /** @enum {string} */
-            state: "held" | "settled" | "released";
-            version: number;
-            amountKnown: boolean;
-            maximumCost?: components["schemas"]["Money"];
-            heldCost?: components["schemas"]["Money"];
-            unknownUsageCount: number;
-        } & unknown;
-        UsageObservation: {
-            changeRevision: number;
-            entityRevision: number;
-            /** @enum {string} */
-            kind: "invocation" | "attempt" | "reservation";
-            entityId: components["schemas"]["Identifier"];
-            origin: components["schemas"]["UsageObservationOrigin"];
-            deleted: boolean;
-            observedAt: components["schemas"]["Timestamp"];
-            invocation?: components["schemas"]["UsageInvocationFact"];
-            attempt?: components["schemas"]["UsageAttemptFact"];
-            reservation?: components["schemas"]["UsageReservationFact"];
-        } & ({
-            /** @constant */
-            kind?: "invocation";
-        } | {
-            /** @constant */
-            kind?: "attempt";
-        } | {
-            /** @constant */
-            kind?: "reservation";
-        });
-        /** @description V2完整posted及inflight来源闭包不表示金额均已知；未知金额必须显式unknown，禁止部分已知和冒全站总额。调用和attempt原财务权威不删除，reservation held禁止删除；已关闭reservation删改真实留历史。 */
-        ReadUsageStatisticsPageResult: {
-            /** @constant */
-            schemaVersion: 2;
-            watermark: components["schemas"]["Revision"];
-            throughRevision: components["schemas"]["Revision"];
-            changes: components["schemas"]["UsageLedgerChange"][];
-            nextCursor: string;
-            /** @constant */
-            feeCoverage: "posted-and-inflight";
-            /** @constant */
-            completeFeeCoverage: true;
-            /** @description 无账项真实invocation/attempt/held闭包，与changes共用同一timeline上界；两数组合计最多100，按changeRevision合并排序 */
-            observations: components["schemas"]["UsageObservation"][];
-            /** @description 对该响应其余全部字段（含固定上界、所有原事实及nextCursor）的完整canonical JSON UTF8作SHA256；仅计算时省略pageHash，不截断或另猜源hash。 */
-            pageHash: components["schemas"]["Hash"];
-        };
     };
     responses: never;
     parameters: never;
@@ -1374,51 +1073,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    ingestBeacon: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
-                "X-Request-Id"?: components["schemas"]["Identifier"];
-                /** @description 本操作幂等键，同键不同规范body hash返回409 */
-                "Idempotency-Key": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["IngestBeaconRequestBody"];
-            };
-        };
-        responses: {
-            /** @description 204；严格allowlist，未知字段拒绝400，不携带IP/正文 */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 公共错误；VALIDATION */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共错误；VERSION_MISMATCH */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     queryPageStatistics: {
         parameters: {
             query?: {
@@ -1445,51 +1099,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueryPageStatisticsResult"];
-                };
-            };
-            /** @description 公共错误；VALIDATION */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共错误；FORBIDDEN */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    queryUsageStatistics: {
-        parameters: {
-            query: {
-                from: components["schemas"]["Timestamp"];
-                to: components["schemas"]["Timestamp"];
-                costClass?: string;
-            };
-            header?: {
-                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
-                "X-Request-Id"?: components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 派生费用汇总附gateway watermark与lastReconciledAt */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QueryUsageStatisticsResult"];
                 };
             };
             /** @description 公共错误；VALIDATION */
@@ -1690,53 +1299,6 @@ export interface operations {
             };
             /** @description 公共错误；FORBIDDEN */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    reconcileUsage: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
-                "X-Request-Id"?: components["schemas"]["Identifier"];
-                /** @description 本操作幂等键，同键不同规范body hash返回409 */
-                "Idempotency-Key": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReconcileUsageRequestBody"];
-            };
-        };
-        responses: {
-            /** @description 只读gateway完整ledger watermark对账；不修改gateway */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReconcileUsageResult"];
-                };
-            };
-            /** @description 公共错误；FORBIDDEN */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共错误；DEPENDENCY_UNAVAILABLE */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };

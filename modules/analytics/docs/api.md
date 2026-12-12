@@ -9,14 +9,11 @@
 
 | 方法与路径 | operationId | 处理函数 | 权限 | 请求 → 成功响应 | 说明 | 错误 |
 |---|---|---|---|---|---|---|
-| POST `/v1/beacons` | `ingestBeacon` | `analytics.IngestBeacon` | `anonymous` | `IngestBeaconRequestBody` → 204 `—` | 匿名HTTP接收 | `VALIDATION`、`VERSION_MISMATCH` |
 | GET `/v1/statistics/pages` | `queryPageStatistics` | `analytics.QueryPageStatistics` | `stats.read` | `—` → 200 `QueryPageStatisticsResult` | 访问汇总查询 | `FORBIDDEN`、`VALIDATION` |
-| GET `/v1/statistics/usage` | `queryUsageStatistics` | `analytics.QueryUsageStatistics` | `stats.read` | `—` → 200 `QueryUsageStatisticsResult` | 费用汇总查询 | `FORBIDDEN`、`VALIDATION` |
 | GET `/v1/audits` | `queryAudits` | `analytics.QueryAudits` | `audit.read` | `—` → 200 `QueryAuditsResult` | 审计分页 | `FORBIDDEN`、`VALIDATION` |
 | POST `/v1/audits` | `appendAudit` | `analytics.AppendAudit` | `service` | `AppendAuditRequestBody` → 200 `AppendAuditResult` | 追加安全审计 | `VALIDATION`、`CONFLICT` |
 | GET `/v1/audits/{auditId}` | `readAudit` | `analytics.ReadAudit` | `audit.read` | `—` → 200 `ReadAuditResult` | 读取单条审计 | `FORBIDDEN`、`NOT_FOUND` |
 | POST `/v1/statistics:export` | `createExport` | `analytics.CreateExport` | `stats.read` | `CreateExportRequestBody` → 200 `CreateExportResult` | 受权限保护统计导出 | `FORBIDDEN`、`VALIDATION` |
-| POST `/v1/usage:reconcile` | `reconcileUsage` | `analytics.ReconcileUsage` | `system.manage` | `ReconcileUsageRequestBody` → 200 `ReconcileUsageResult` | 对账修复派生统计 | `FORBIDDEN`、`DEPENDENCY_UNAVAILABLE` |
 | POST `/v1/crawler-access` | `recordCrawlerAccess` | `analytics.RecordCrawlerAccess` | `service` | `RecordCrawlerAccessRequestBody` → 200 `RecordCrawlerAccessResult` | AI Markdown访问独立计数 | `FORBIDDEN`、`VALIDATION` |
 | GET `/v1/statistics/content-gaps` | `queryContentGaps` | `analytics.QueryContentGaps` | `stats.read` | `—` → 200 `QueryContentGapsResult` | 热门文档与答不出问题联动 | `FORBIDDEN`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/healthz` | `health` | `analytics.Health` | `anonymous` | `—` → 200 `HealthStatus` | 本域进程存活 | `HTTP 503` |

@@ -20,8 +20,6 @@
 | POST `/v1/query-embeddings` | `createQueryEmbedding` | `knowledge.CreateQueryEmbedding` | `service` | `CreateQueryEmbeddingInput` → 200 `CreateQueryEmbeddingResult` | 统一生成并复用查询嵌入 | `HTTP 503`、`HTTP 422`、`HTTP 409`、`HTTP 401`、`HTTP 403`、`HTTP 504`、`HTTP 500`、`HTTP default` |
 | GET `/healthz` | `health` | `knowledge.Health` | `anonymous` | `—` → 200 `HealthStatus` | 本域进程存活 | `HTTP 503` |
 | GET `/readyz` | `ready` | `knowledge.Ready` | `anonymous` | `—` → 200 `ServiceReadiness` | 本域启动/恢复就绪 | `HTTP 503` |
-| POST `/v1/rebuild-plans` | `estimateRebuildPlan` | `knowledge.EstimateRebuildPlan` | `knowledge.manage` | `EstimateRebuildPlanInput` → 200 `EstimateRebuildPlanResult` | 估算全量重建费用 | `FORBIDDEN`、`HTTP default` |
-| POST `/v1/rebuild-plans/{planId}:approve` | `approveRebuildPlan` | `knowledge.ApproveRebuildPlan` | `knowledge.manage` | `ApproveRebuildPlanInput` → 200 `ApproveRebuildPlanResult` | 批准全量重建 | `VALIDATION`、`CONFLICT`、`HTTP default` |
 | GET `/v1/index-options` | `readIndexOptions` | `knowledge.ReadIndexOptions` | `knowledge.manage` | `—` → 200 `ReadIndexOptionsResult` | 读取知识管理真实选项 | `FORBIDDEN` |
 | POST `/v1/jobs/{jobId}/recovery` | `readJobRecovery` | `knowledge.ReadJobRecovery` | `service` | `ReadJobRecoveryInput` → 200 `ReadJobRecoveryResult` | 读取原知识任务恢复证明 | `HTTP default` |
 | POST `/v1/document-index:read` | `readDocumentIndex` | `knowledge.ReadDocumentIndex` | `service` | `ReadDocumentIndexInput` → 200 `ReadDocumentIndexResult` | 读取文档索引视图 | `HTTP 403`、`HTTP 409`、`HTTP 404`、`HTTP 401`、`HTTP 504`、`HTTP 500`、`HTTP default` |

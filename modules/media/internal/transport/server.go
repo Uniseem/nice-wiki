@@ -18,11 +18,10 @@ const moduleName = "media"
 
 // Application 是 media 装配完成后的内部容器，不作为HTTP DTO序列化。
 type Application struct {
-	config              platform.ServiceConfig
-	runtime             platform.SiteConfigClient
-	activeDataEpoch     platform.Identifier
-	journalRecovered    bool
-	restoreControlReady bool
+	config           platform.ServiceConfig
+	runtime          platform.SiteConfigClient
+	activeDataEpoch  platform.Identifier
+	journalRecovered bool
 
 	*httpservice.Container
 }
@@ -31,7 +30,7 @@ type Application struct {
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, activeDataEpoch platform.Identifier,
 	authorize func(context.Context, platform.OperationContext, string, string) error) (_ *Application, caught error) {
 	defer try.Return(&caught)
-	application := &Application{config: config, runtime: runtimeAuthority, activeDataEpoch: activeDataEpoch, journalRecovered: media.LocalStorageRecovered(activeDataEpoch), restoreControlReady: true}
+	application := &Application{config: config, runtime: runtimeAuthority, activeDataEpoch: activeDataEpoch, journalRecovered: media.LocalStorageRecovered(activeDataEpoch)}
 	spec, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "媒体HTTP规格不可读")
 	handler := try.Value(api.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: runtimeAuthority.ReadRuntimeState, OpenedDataEpoch: activeDataEpoch,
@@ -138,7 +137,7 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 	defer try.Return(&caught)
 	try.RejectIf(app == nil || !app.Host.Ready(), platform.CodeDependencyUnavailable, true, "服务尚未处于就绪生命周期")
 	health := try.Value(Health(ctx, app))
-	try.RejectIf(!app.restoreControlReady || !app.journalRecovered, platform.CodeDependencyUnavailable, true, "本域控制区或业务journal尚未恢复")
+	try.RejectIf(!app.journalRecovered, platform.CodeDependencyUnavailable, true, "本域业务journal尚未恢复")
 	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch))
 	return health.Readiness(view, httpservice.ActiveEpoch(app.activeDataEpoch), false), nil
 }

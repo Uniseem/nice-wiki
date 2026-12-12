@@ -27,7 +27,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 	defer try.Return(&caught)
 	task, exists := gen.AITaskCatalog[input.TaskId]
 	try.RejectIf(!exists || task.Owner != op.CallerService || op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService, platform.CodeForbidden, false, "模型任务只允许目录owner纯服务执行")
-	try.RejectIf(op.CostClass != platform.CostClassQA && op.CostClass != platform.CostClassBackground && !(input.TaskId == "memory.assistant" && op.CallerService == "memory" && op.CostClass == platform.CostClassAdminProbe), platform.CodeForbidden, false, "公开模型创建仅原QA/后台或已批准memory.assistant费用链")
+	try.RejectIf(op.CostClass != platform.CostClassQA && op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "公开模型创建仅原QA/后台或已批准memory.assistant费用链")
 	try.RejectIf(input.TaskId != "localization.suggest" && input.LanguageSuggestionApprovalId != nil, platform.CodeValidation, false, "语言建议批准不能用于其他任务")
 	try.Check(ValidateInvocationPayload(input))
 	options := try.Value(gatewayruntime.ExecutionDependencies())
@@ -354,7 +354,7 @@ func LookupInvocation(ctx context.Context, op OperationContext, input LookupInvo
 	defer try.Return(&caught)
 	task, exists := gen.AITaskCatalog[input.TaskId]
 	try.RejectIf(!exists || task.Owner != op.CallerService || op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService, platform.CodeForbidden, false, "原调用查找仅AI任务owner纯服务")
-	try.RejectIf(op.CostClass != platform.CostClassQA && op.CostClass != platform.CostClassBackground && !(input.TaskId == "memory.assistant" && op.CallerService == "memory" && op.CostClass == platform.CostClassAdminProbe), platform.CodeForbidden, false, "原调用查找须保留原费用类别")
+	try.RejectIf(op.CostClass != platform.CostClassQA && op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "原调用查找须保留原费用类别")
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	defer tx.Close()
 	canonical := CanonicalInvocationInput(op, input)

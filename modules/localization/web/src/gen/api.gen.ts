@@ -208,26 +208,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/glossary:apply-approved-proposal": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 应用memory已批准提议
-         * @description 可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-         */
-        post: operations["applyApprovedGlossaryProposal"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/interface-strings/{language}/{key}": {
         parameters: {
             query?: never;
@@ -336,46 +316,6 @@ export interface paths {
         get: operations["ready"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/languages/{tag}:estimate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 估算启用语言翻译费用
-         * @description 估算启用语言翻译费用
-         */
-        post: operations["estimateLanguagePlan"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/languages/{tag}:approve-plan": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 批准估价并启用语言翻译
-         * @description 批准估价并启用语言翻译
-         */
-        post: operations["approveLanguagePlan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -539,8 +479,6 @@ export interface components {
         GetInvocationResult: components["schemas"]["types_GetInvocationResult"];
         LookupInvocationResult: components["schemas"]["types_LookupInvocationResult"];
         GatewayResolveTaskRouteResult: components["schemas"]["ResolveRouteResult"];
-        GatewayQuoteCostResult: components["schemas"]["QuoteCostResult"];
-        GatewayEstimateTokensResult: components["schemas"]["EstimateTokensResult"];
         ContentReadPublicTreeResult: components["schemas"]["ReadPublicTreeResult"];
         JobsCreateJobResult: components["schemas"]["CreateJobResult"];
         /** @description 系统生成的不透明 ID，不含个人信息 */
@@ -1410,37 +1348,6 @@ export interface components {
             generation: number;
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        ApplyApprovedGlossaryProposalResult: {
-            /** @description 应用成功 */
-            applied: boolean;
-            /** @description 落库术语 */
-            termId?: components["schemas"]["Identifier"];
-            /** @description 术语代数 */
-            generation: number;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        ApprovedGlossaryProposal: {
-            /** @description memory提议ID */
-            proposalId: components["schemas"]["Identifier"];
-            /** @description 批准人 */
-            approvedBy: components["schemas"]["Identifier"];
-            /** @description 批准修订 */
-            approvalRevision: number;
-            /** @description 原提议摘要 */
-            proposalHash: components["schemas"]["Hash"];
-            /** @description 完整术语 */
-            term: components["schemas"]["GlossaryTerm"];
-            /** @description 原术语代数 */
-            expectedGlossaryGeneration: number;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        ApplyApprovedGlossaryProposalInput: {
-            /** @description 批准命令 */
-            proposal: components["schemas"]["ApprovedGlossaryProposal"];
-            /** @description proposalId一致幂等键 */
-            idempotencyKey: string;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         InterfaceString: {
             /** @description 固定字典key */
             key: string;
@@ -1561,74 +1468,6 @@ export interface components {
             /** @description 恢复/备份协调实际安全点，不能仅等任务调度暂停 */
             safePoint: boolean;
         };
-        types_Identifier: components["schemas"]["Identifier"];
-        /** @description 美元整数微额，USD与micros；禁止浮点累计，0仅在明确额度配置中表示不限 */
-        Money: {
-            /**
-             * @description 唯一支持USD
-             * @constant
-             */
-            currency: "USD";
-            /** @description 百万分之一美元，整数，禁止浮点累计 */
-            micros: number;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        PriceSnapshot: {
-            /** @description 快照ID */
-            priceSnapshotId: components["schemas"]["Identifier"];
-            /** @description 模型ID */
-            modelId: components["schemas"]["Identifier"];
-            /** @description 百万输入token费率；Money.currency=USD且micros非负整数 */
-            inputPerMillionCost?: components["schemas"]["Money"];
-            /** @description 百万输出token费率；Money.currency=USD且micros非负整数 */
-            outputPerMillionCost?: components["schemas"]["Money"];
-            /** @description 每调用固定费；Money.currency=USD且micros非负整数 */
-            fixedCost?: components["schemas"]["Money"];
-            /**
-             * @description 结算币种
-             * @enum {string}
-             */
-            currency: "USD";
-            /** @description 生效时刻 */
-            effectiveAt: components["schemas"]["Timestamp"];
-            /** @description 是否可预算 */
-            pricingKnown: boolean;
-            /** @description 缺价无法完整计入费用上限的原产品提示 */
-            warning?: string;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        QuoteCostResult: {
-            /** @description 已知价保守报价 */
-            maximumCost?: components["schemas"]["Money"];
-            /** @description 包含pricingKnown */
-            priceSnapshot: components["schemas"]["PriceSnapshot"];
-            /** @description 是否可预留金额 */
-            pricingKnown: boolean;
-            /** @description 原产品缺价警告 */
-            warning?: string;
-        };
-        /** @description 启用语言翻译计划与估价 */
-        EstimateLanguagePlanResult: {
-            /** @description 计划ID，24小时内可批准 */
-            planId: components["schemas"]["types_Identifier"];
-            /** @description 需翻译的已发布文档数 */
-            documentCount: number;
-            /** @description 需新翻译的单元数（已扣除翻译记忆复用） */
-            unitCount: number;
-            /** @description 需翻译的界面字符串数 */
-            interfaceKeyCount: number;
-            /** @description 网关保守估价；缺价时含price_unknown警告 */
-            quote: components["schemas"]["QuoteCostResult"];
-            /** @description 批准时必须一致 */
-            quoteHash: components["schemas"]["Hash"];
-            /** @description 计划过期时间 */
-            expiresAt: components["schemas"]["Timestamp"];
-        };
-        /** @description 估算启用语言翻译费用的输入 */
-        EstimateLanguagePlanInput: {
-            /** @description BCP47目标语言 */
-            language: string;
-        };
         /** @description 已持久登记的异步任务引用，不代表任务执行成功 */
         AcceptedJob: {
             /** @description 持久任务ID */
@@ -1640,22 +1479,6 @@ export interface components {
              * @constant
              */
             state: "queued";
-        };
-        /** @description 批准结果 */
-        ApproveLanguagePlanResult: {
-            /** @description 创建的文档翻译任务数 */
-            documentJobs: number;
-            /** @description 界面字符串翻译任务 */
-            interfaceJob: components["schemas"]["AcceptedJob"];
-        };
-        /** @description 批准启用语言计划的输入 */
-        ApproveLanguagePlanInput: {
-            /** @description BCP47目标语言 */
-            language: string;
-            /** @description EstimateLanguagePlan返回 */
-            planId: components["schemas"]["types_Identifier"];
-            /** @description 估价hash */
-            quoteHash: components["schemas"]["Hash"];
         };
         /** @description 补译任务 */
         RequestInterfaceTranslationResult: {
@@ -1824,6 +1647,40 @@ export interface components {
             /** @description MG对该attempt实际固定Model的CanonicalJSON SHA256，含配置版本，旧无证据不伪造。 */
             modelSnapshotHash?: components["schemas"]["Hash"];
         };
+        /** @description 美元整数微额，USD与micros；禁止浮点累计，0仅在明确额度配置中表示不限 */
+        Money: {
+            /**
+             * @description 唯一支持USD
+             * @constant
+             */
+            currency: "USD";
+            /** @description 百万分之一美元，整数，禁止浮点累计 */
+            micros: number;
+        };
+        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
+        PriceSnapshot: {
+            /** @description 快照ID */
+            priceSnapshotId: components["schemas"]["Identifier"];
+            /** @description 模型ID */
+            modelId: components["schemas"]["Identifier"];
+            /** @description 百万输入token费率；Money.currency=USD且micros非负整数 */
+            inputPerMillionCost?: components["schemas"]["Money"];
+            /** @description 百万输出token费率；Money.currency=USD且micros非负整数 */
+            outputPerMillionCost?: components["schemas"]["Money"];
+            /** @description 每调用固定费；Money.currency=USD且micros非负整数 */
+            fixedCost?: components["schemas"]["Money"];
+            /**
+             * @description 结算币种
+             * @enum {string}
+             */
+            currency: "USD";
+            /** @description 生效时刻 */
+            effectiveAt: components["schemas"]["Timestamp"];
+            /** @description 是否可预算 */
+            pricingKnown: boolean;
+            /** @description 缺价无法完整计入费用上限的原产品提示 */
+            warning?: string;
+        };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         Invocation: {
             /** @description 调用ID */
@@ -1853,6 +1710,8 @@ export interface components {
             resultAttemptId?: components["schemas"]["Identifier"];
             /** @description 访客 Token 额度不足时显示的公开提示。 */
             rateLimitMessage?: string;
+            /** @description 调用创建时固定的价目快照 */
+            priceSnapshot?: components["schemas"]["PriceSnapshot"];
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         types_CreateInvocationResult: {
@@ -2127,13 +1986,6 @@ export interface components {
             candidates: components["schemas"]["RouteCandidate"][];
             /** @description epoch/完整解析配置/全eligible候选冻结版本的规范hash；返回候选仍按保序最多16，配置资格变化接受事务严格检测 */
             routeVersion: components["schemas"]["Hash"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        EstimateTokensResult: {
-            /** @description 保守token */
-            inputTokens: number;
-            /** @description 文本回退或fixed-model-input-window-v1保守窗口上界，非实际token数。 */
-            estimatorVersion: string;
         };
         /** @description 仅已发布公共导航节点，无drafthead */
         PublicTreeNode: {
@@ -3179,98 +3031,6 @@ export interface operations {
             };
         };
     };
-    applyApprovedGlossaryProposal: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
-                "Idempotency-Key"?: string;
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApplyApprovedGlossaryProposalInput"];
-            };
-        };
-        responses: {
-            /** @description 应用memory已批准提议成功；202仅accepted，不保证模型完成或收费已结算。 */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApplyApprovedGlossaryProposalResult"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description expectedVersion/expectedRevision不等于当前版本，旧结果不写入。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 内容hash、向量空间、证据、插值或不可变记录不一致；隔离结果。 */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     putInterfaceString: {
         parameters: {
             query?: never;
@@ -3689,114 +3449,6 @@ export interface operations {
             };
             /** @description 关键依赖或epoch/journal未ready */
             503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    estimateLanguagePlan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description BCP47语言 */
-                tag: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EstimateLanguagePlanInput"];
-            };
-        };
-        responses: {
-            /** @description 估算启用语言翻译费用成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EstimateLanguagePlanResult"];
-                };
-            };
-            /** @description VALIDATION：语言不合法 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description DEPENDENCY_UNAVAILABLE：依赖不可用 */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    approveLanguagePlan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description BCP47语言 */
-                tag: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApproveLanguagePlanInput"];
-            };
-        };
-        responses: {
-            /** @description 批准估价并启用语言翻译成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApproveLanguagePlanResult"];
-                };
-            };
-            /** @description VALIDATION：计划过期或不符 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description CONFLICT：已批准 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description DEPENDENCY_UNAVAILABLE：公开树、模型路由、价目或jobs不可用；持久意图保留，可安全重试 */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description DEADLINE_EXCEEDED：原批准OperationContext截止已过；不得用新请求延长 */
-            504: {
                 headers: {
                     [name: string]: unknown;
                 };

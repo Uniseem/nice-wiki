@@ -29,8 +29,6 @@ func NewOperationHandlers(bind func(context.Context) context.Context) map[string
 	const invalid = "请求正文不可读"
 	ok := func(run apivalidate.Operation) http.Handler { return api.Handle(http.StatusOK, run) }
 	return map[string]http.Handler{
-		"estimateRebuildPlan":  ok(apivalidate.Post(build.EstimateRebuildPlan)),
-		"approveRebuildPlan":   ok(apivalidate.Body(build.ApproveRebuildPlan, "重建批准路径与正文不一致", apivalidate.MatchPath("planId", "重建批准路径与正文不一致", func(i *build.ApproveRebuildPlanInput) string { return i.PlanId }))),
 		"readJobRecovery":      ok(apivalidate.Body(domainruntime.ReadJobRecovery, "恢复路径与原任务不一致", apivalidate.MatchPath("jobId", "恢复路径与原任务不一致", func(i *domainruntime.ReadJobRecoveryInput) string { return i.JobID }))),
 		"readIndexOptions":     ok(apivalidate.Read(admin.ReadIndexOptions, nil)),
 		"putIndexConfig":       ok(apivalidate.Post(indexconfig.PutIndexConfig)),
@@ -75,7 +73,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	schema, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域HTTP合同不可读")
 	router := try.Value(apivalidate.NewServiceHandler(schema, platform.ServiceBoundaryConfig{Self: "knowledge", Anchors: anchors, Runtime: lifecycle.CachedRuntime(authority), OpenedDataEpoch: epoch, Authorize: authorize, MaxBodyBytes: 2 << 20, AllowedCallers: map[string][]string{
-		"readIndexConfig": {"portal"}, "putIndexConfig": {"portal"}, "readIndexOptions": {"portal"}, "createBuild": {"portal"}, "cancelBuild": {"portal"}, "listBuilds": {"portal"}, "getBuild": {"portal"}, "redactDiagnostics": {"portal"}, "estimateRebuildPlan": {"portal"}, "approveRebuildPlan": {"portal"}, "searchKnowledge": {"qa"}, "readSections": {"qa"}, "readDocumentIndex": {"qa"}, "readDocumentChunks": {"qa"}, "readSiteOverview": {"qa"}, "refreshSiteOverview": {"portal"}, "createQueryEmbedding": {"qa"}, "readJobRecovery": {"jobs"}}, ServiceActorCallers: map[string][]string{"searchKnowledge": {"qa"}, "readSections": {"qa"}, "readDocumentIndex": {"qa"}, "readDocumentChunks": {"qa"}, "readSiteOverview": {"qa"}, "createQueryEmbedding": {"qa"}, "readJobRecovery": {"jobs"}}, MaintenanceOperations: map[string]bool{"readJobRecovery": true}}, handlers))
+		"readIndexConfig": {"portal"}, "putIndexConfig": {"portal"}, "readIndexOptions": {"portal"}, "createBuild": {"portal"}, "cancelBuild": {"portal"}, "listBuilds": {"portal"}, "getBuild": {"portal"}, "redactDiagnostics": {"portal"}, "searchKnowledge": {"qa"}, "readSections": {"qa"}, "readDocumentIndex": {"qa"}, "readDocumentChunks": {"qa"}, "readSiteOverview": {"qa"}, "refreshSiteOverview": {"portal"}, "createQueryEmbedding": {"qa"}, "readJobRecovery": {"jobs"}}, ServiceActorCallers: map[string][]string{"searchKnowledge": {"qa"}, "readSections": {"qa"}, "readDocumentIndex": {"qa"}, "readDocumentChunks": {"qa"}, "readSiteOverview": {"qa"}, "createQueryEmbedding": {"qa"}, "readJobRecovery": {"jobs"}}, MaintenanceOperations: map[string]bool{"readJobRecovery": true}}, handlers))
 	present := map[string]bool{}
 	for _, task := range tasks {
 		if task.Run != nil {

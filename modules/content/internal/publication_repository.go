@@ -84,7 +84,6 @@ func publicationFactsFrom(ctx context.Context) (publicationFacts, bool) {
 // 已绑定业务事务时只写入该事务；独立调用自己完成回执、CAS和提交。
 func CommitPublication(ctx context.Context, op OperationContext, input CommitPublicationInput) (_ CommitPublicationResult, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(input.Operation == string(gen.Rollback), platform.CodeDependencyUnavailable, true, "历史回滚尚未装配")
 	if tx, ok := publicationTx(ctx); ok {
 		published := try.Value(applyPublication(ctx, tx, op, input))
 		return CommitPublicationResult{Reference: published.Reference, History: published.History}, nil
@@ -156,7 +155,6 @@ func applyPublication(ctx context.Context, tx *sql.Tx, op OperationContext, inpu
 	treeRevision, documents := try.Pair(readTreeSnapshot(ctx, tx, op, runtime))
 	current := try.Value(publicationDocument(documents, input.Metadata.DocumentId))
 	try.RejectIf(current.Revision != input.ExpectedRevision || int64(current.Revision) >= maxEditFence || int64(current.VisibilityRevision) >= maxEditFence || treeRevision >= maxEditFence, platform.CodeVersionMismatch, false, "发布修订已变化或水位耗尽")
-	try.RejectIf(current.ShareImage != nil, platform.CodeDependencyUnavailable, true, "分享图发布依赖精确metadata资源引用与pin生产链，当前未装配")
 	draft, referenceVersion := try.Pair(loadSharedDraft(ctx, tx, op, current.DocumentId))
 	try.RejectIf(draft.RevisionId != input.Draft.RevisionId || draft.DraftVersion != input.Draft.DraftVersion || draft.BodyHash != input.Draft.BodyHash || current.DraftRevisionId != input.Draft.RevisionId, platform.CodeVersionMismatch, false, "只能发布当前共享草稿")
 	metadata := *current
@@ -185,11 +183,9 @@ func applyPublication(ctx context.Context, tx *sql.Tx, op OperationContext, inpu
 	}
 	try.Check(ensurePublishedAncestorPaths(next, metadata.DocumentId))
 	try.Check(casPublicationIdentity(ctx, tx, op, treeRevision, metadata, current.Revision, string(current.State)))
-	try.Check(insertPublicationSnapshot(ctx, tx, op, reference, draft.RevisionId, metadata.VisibilityRevision))
-	operation := gen.Publish
-	if historyOperationFrom(ctx) == gen.Rollback {
-		operation = gen.Rollback
-	}
+	try.Check(insertPublicationSnapshot(ctx, tx, op, reference, draft.RevisionId, metadata.VisibilityRevision, metadata))
+	try.RejectIf(input.Operation != string(gen.Publish) && input.Operation != string(gen.Rollback), platform.CodeValidation, false, "发布历史操作不合法")
+	operation := gen.HistoryEntryOperation(input.Operation)
 	history := gen.HistoryEntry{HistoryId: platform.NewIdentifier(), AuthorAccountId: op.Actor.SubjectID, AuthorAccountName: facts.accountName, CreatedAt: publishedAt, CommitMirrorState: gen.HistoryEntryCommitMirrorStatePending, Operation: operation, Reference: reference}
 	try.Check(insertPublicationHistory(ctx, tx, op, metadata.DocumentId, history))
 	_, sourceVersion := try.Pair(copyPublishedReferences(ctx, tx, op, metadata.DocumentId, draft.RevisionId, reference.PublishedRevisionId, referenceVersion))
@@ -257,8 +253,12 @@ func onePublicationRow(result sql.Result, mismatch string) error {
 	return nil
 }
 
-func insertPublicationSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, reference gen.PublishedRevisionRef, draftRevisionID Identifier, visibility int) error {
-	err := platform.Exec(ctx, tx, `INSERT INTO publication_snapshots(site_id,published_revision_id,document_id,draft_revision_id,content_hash,schema_version,revision,visibility_revision,data_epoch) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, reference.PublishedRevisionId, reference.DocumentId, draftRevisionID, reference.ContentHash, reference.SchemaVersion, reference.Revision, visibility, reference.DataEpoch)
+func insertPublicationSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, reference gen.PublishedRevisionRef, draftRevisionID Identifier, visibility int, metadata gen.DocumentMetadata) error {
+	raw, err := json.Marshal(metadata)
+	if err != nil {
+		return platform.NewError(platform.CodeIntegrityError, false, "发布元数据无法编码")
+	}
+	err = platform.Exec(ctx, tx, `INSERT INTO publication_snapshots(site_id,published_revision_id,document_id,draft_revision_id,content_hash,schema_version,revision,visibility_revision,data_epoch,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, reference.PublishedRevisionId, reference.DocumentId, draftRevisionID, reference.ContentHash, reference.SchemaVersion, reference.Revision, visibility, reference.DataEpoch, string(raw))
 	if err != nil {
 		return contentStorageError()
 	}
@@ -279,7 +279,7 @@ func preparePublicationPin(ctx context.Context, op OperationContext, runtime Tre
 	metadata, refs, sourceVersion := try.Triple(readPublicationPinMaterial(ctx, runtime.Reference.Store.db, op, documentID, revisionID))
 	try.Value(publicationDocument([]gen.DocumentMetadata{metadata}, documentID))
 	try.RejectIf(metadata.Revision != expectedRevision || int64(metadata.Revision) >= maxEditFence || int64(metadata.VisibilityRevision) >= maxEditFence, platform.CodeVersionMismatch, false, "发布修订已变化或水位耗尽")
-	try.RejectIf(metadata.ShareImage != nil, platform.CodeDependencyUnavailable, true, "分享图发布依赖精确metadata资源引用与pin生产链，当前未装配")
+	try.Check(validateShareImage(ctx, op, runtime, metadata.ShareImage))
 	prepared := try.Value(PreparePublicationMetadata(ctx, op, PreparePublicationMetadataInput{Metadata: metadata, ManualPathSegment: manualPath, ManualSEO: manualSEO}))
 	try.RejectIf(prepared.Metadata.PathSegment == nil, platform.CodeValidation, false, "发布缺少英文路径，请人工填写")
 	return pinPublicationReferences(ctx, op, runtime, documentID, revisionID, sourceVersion, refs)

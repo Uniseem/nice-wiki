@@ -1,17 +1,13 @@
-// Package runtime 负责 memory 域私有存储的启动恢复；不访问其他域私有数据。
+// Package runtime 负责 memory 域私有存储。
 package runtime
 
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
-	"time"
-	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 
@@ -24,49 +20,18 @@ import (
 	memorymigrations "nice-wiki/modules/memory/migrations"
 )
 
-const (
-	serviceID       = "memory"
-	databaseName    = "memory.db"
-	controlDatabase = "control.db"
-	journalName     = "memory-journal.jsonl"
-
-	// journalKindRuntimeLoad 是启动只读校验的journal条目；中断时没有业务副作用，
-	// 恢复时补记aborted即可，不应把一次失败的启动变成永久完整性错误。
-	journalKindRuntimeLoad = "runtime.load"
-)
-
-// OperationContext 使用平台的可信操作上下文，避免在本域复制公共协议。
 type OperationContext = platform.OperationContext
 
-// LoadRuntimeInput 是启动恢复所需的封闭输入。
-type LoadRuntimeInput struct {
-	ServiceID, DataDirectory string
-}
-
-// LoadRuntimeResult 是启动恢复结果；不暴露路径、正文或控制日志内容。
-type LoadRuntimeResult struct {
-	Ready            bool
-	MemoryGeneration int64
-}
-
-// Store 是本域 active 数据库、control 数据库和正文对象根目录的句柄。
-// control 区不随数据快照替换，journal 用追加并 fsync 的方式记录安全点。
+// Store 持有本域业务库、控制库和权威 Markdown 对象。
 type Store struct {
 	db, controlDB *sql.DB
 	objectsRoot   string
 	dataEpoch     platform.Identifier
-	generation    int64
-
-	journal    *os.File
-	journalMu  sync.Mutex
-	writeMu    sync.Mutex
-	window     platform.WriteWindowConfig
-	gateway    platform.GatewayClient
-	jobs       *gen.JobsClient
-	gatewayRaw *gen.ModelGatewayClient
-	validators map[string]func(json.RawMessage) error
-	closeOnce  sync.Once
-	closeErr   error
+	window        platform.WriteWindowConfig
+	jobs          *gen.JobsClient
+	writeMu       sync.Mutex
+	closeOnce     sync.Once
+	closeErr      error
 }
 
 var installed struct {
@@ -74,413 +39,122 @@ var installed struct {
 	store *Store
 }
 
-// CurrentStore 返回已经完成启动校验的本域存储；调用方不得持有它跨越关闭。
+// CurrentStore 返回已打开的本域存储。
 func CurrentStore() *Store {
 	installed.RLock()
 	defer installed.RUnlock()
 	return installed.store
 }
 
-// LoadRuntime 打开并恢复本域私有存储。未完成的业务 handler 不在此处注册；
-// 只有所有索引、正文引用、映射、预算和批准命令校验完成后才报告 ready。
-func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInput) (_ LoadRuntimeResult, caught error) {
+// LoadRuntime 打开数据库、执行只追加迁移并核对全部记忆对象。
+func LoadRuntime(ctx context.Context, dataDirectory string, dataEpoch platform.Identifier) (_ *Store, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(ctx == nil, platform.CodeValidation, false, "启动上下文不能为空")
-	deadlineCtx, cancel := try.Pair(functionContext(ctx, op))
-	defer cancel()
-
-	try.Check(validateOperation(op))
-	try.RejectIf(input.ServiceID != serviceID || !validText(input.DataDirectory) || !filepath.IsAbs(input.DataDirectory), platform.CodeValidation, false, "启动输入不合法")
-
-	store := try.Value(OpenStore(deadlineCtx, input.DataDirectory, op.DataEpoch))
-	journalID, err := store.openJournal(journalKindRuntimeLoad, op.DataEpoch)
-	if err != nil {
+	try.RejectIf(!filepath.IsAbs(dataDirectory) || !platform.ValidIdentifier(dataEpoch), platform.CodeValidation, false, "记忆存储参数不合法")
+	store := try.Value(OpenStore(ctx, dataDirectory, dataEpoch))
+	if err := store.validateEntries(ctx); err != nil {
 		_ = store.Close()
-		return LoadRuntimeResult{}, err
+		return nil, err
 	}
-
-	checks := []func(context.Context, *Store, platform.Identifier) error{
-		validateEntries,
-		validateMappings,
-		validateBudgets,
-		validateApprovedCommands,
+	installed.Lock()
+	previous := installed.store
+	installed.store = store
+	installed.Unlock()
+	if previous != nil {
+		_ = previous.Close()
 	}
-	abort := func(cause error) (LoadRuntimeResult, error) {
-		_ = store.abortJournal(journalID)
-		_ = store.Close()
-		return LoadRuntimeResult{}, cause
-	}
-	for _, check := range checks {
-		if err := contextError(deadlineCtx); err != nil {
-			return abort(err)
-		}
-		if err := check(deadlineCtx, store, op.Actor.SiteID); err != nil {
-			return abort(err)
-		}
-	}
-
-	generation, err := store.loadRuntimeState(deadlineCtx, op.DataEpoch, op.Actor.SiteID)
-	if err != nil {
-		return abort(err)
-	}
-	if err := store.completeJournal(journalID); err != nil {
-		_ = store.Close()
-		return LoadRuntimeResult{}, err
-	}
-	store.generation = generation
-	install(store)
-	return LoadRuntimeResult{Ready: true, MemoryGeneration: generation}, nil
+	return store, nil
 }
 
-// OpenStore 打开 active/control 三区并执行本域迁移；仅供本域后续业务函数复用。
+// OpenStore 打开私有目录并迁移业务库和控制库。
 func OpenStore(ctx context.Context, dataDirectory string, dataEpoch platform.Identifier) (_ *Store, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(ctx == nil || !filepath.IsAbs(dataDirectory) || !platform.ValidIdentifier(dataEpoch), platform.CodeValidation, false, "私有存储参数不合法")
-	try.Check(contextError(ctx))
 	for _, directory := range []string{"active", "control", "restore", "active/objects"} {
 		try.RejectIf(os.MkdirAll(filepath.Join(dataDirectory, directory), 0o700) != nil, platform.CodeInternal, false, "建立私有数据目录失败")
 	}
-
-	legacy, legacyErr := os.ReadDir(filepath.Join(dataDirectory, "objects"))
-	try.RejectIf(legacyErr == nil && len(legacy) > 0, platform.CodeIntegrityError, false, "旧根对象目录非空，需显式迁移后启动")
-	try.RejectIf(legacyErr != nil && !errors.Is(legacyErr, os.ErrNotExist), platform.CodeIntegrityError, false, "旧根对象目录不可核对")
 	store := &Store{objectsRoot: filepath.Join(dataDirectory, "active", "objects"), dataEpoch: dataEpoch}
 	closeOnError := func(err error) (*Store, error) {
 		_ = store.Close()
 		return nil, err
 	}
 	var err error
-	store.db, err = openSQLite(filepath.Join(dataDirectory, "active", databaseName), ctx)
+	store.db, err = openSQLite(filepath.Join(dataDirectory, "active", "memory.db"), ctx)
 	if err != nil {
 		return closeOnError(err)
 	}
-	store.controlDB, err = openSQLite(filepath.Join(dataDirectory, "control", controlDatabase), ctx)
+	store.controlDB, err = openSQLite(filepath.Join(dataDirectory, "control", "control.db"), ctx)
 	if err != nil {
 		return closeOnError(err)
 	}
-	activeMigrations, err := memorymigrations.All()
+	active, err := memorymigrations.All()
 	if err != nil {
-		return closeOnError(platform.NewError(platform.CodeIntegrityError, false, "本域业务库迁移集不合法"))
+		return closeOnError(DBError(err))
 	}
-	controlMigrations, err := memorymigrations.Control()
+	control, err := memorymigrations.Control()
 	if err != nil {
-		return closeOnError(platform.NewError(platform.CodeIntegrityError, false, "本域控制库迁移集不合法"))
+		return closeOnError(DBError(err))
 	}
-	if err := runMigrations(ctx, store.db, activeMigrations); err != nil {
-		return closeOnError(err)
+	for _, item := range []struct {
+		db         *sql.DB
+		migrations []memorymigrations.Migration
+	}{{store.db, active}, {store.controlDB, control}} {
+		pending := try.Value(migration.Pending(ctx, item.db, "记忆", item.migrations))
+		try.Check(migration.Apply(ctx, item.db, pending, "记忆"))
 	}
-	if err := runMigrations(ctx, store.controlDB, controlMigrations); err != nil {
-		return closeOnError(err)
-	}
-	// 跨服务事件只经平台 nw_outbox/nw_inbox（ADR0005），与业务写入同库同事务。
-	if err := outbox.EnsureSchema(ctx, store.db); err != nil {
-		return closeOnError(err)
-	}
-	if err := inbox.EnsureSchema(ctx, store.db); err != nil {
-		return closeOnError(err)
-	}
-	store.journal, err = os.OpenFile(filepath.Join(dataDirectory, "control", journalName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return closeOnError(platform.NewError(platform.CodeInternal, false, "打开本域恢复日志失败"))
-	}
-	if err := store.recoverJournal(); err != nil {
-		return closeOnError(err)
+	try.Check(outbox.EnsureSchema(ctx, store.db))
+	try.Check(inbox.EnsureSchema(ctx, store.db))
+	var epoch string
+	err = store.db.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_state WHERE id=1`).Scan(&epoch)
+	if errors.Is(err, sql.ErrNoRows) {
+		try.Map(platform.Exec(ctx, store.db, `INSERT INTO runtime_state(id,schema_version,memory_generation,data_epoch,mapping_revision,updated_at) VALUES(1,1,1,?,0,?)`, dataEpoch, platform.Now()), DBError)
+	} else {
+		try.Map(err, DBError)
+		try.RejectIf(epoch != dataEpoch, platform.CodeVersionMismatch, false, "记忆数据代次不匹配")
 	}
 	return store, nil
 }
 
-func openSQLite(path string, ctx context.Context) (*sql.DB, error) {
-	dsn := "file:" + filepath.ToSlash(path) + "?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(3000)"
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "打开本域数据库失败")
-	}
+func openSQLite(path string, ctx context.Context) (_ *sql.DB, caught error) {
+	defer try.Return(&caught)
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(3000)")
+	try.Map(err, DBError)
 	db.SetMaxOpenConns(1)
-	if err := db.PingContext(ctx); err != nil {
-		_ = db.Close()
-		return nil, mapDatabaseError(err, "本域数据库不可用")
-	}
+	try.Map(db.PingContext(ctx), DBError)
 	return db, nil
 }
 
-// runMigrations 按编号升序执行内嵌只追加迁移。首个迁移自建 schema_migrations；
-// 已应用版本超出迁移集或名称不符时拒绝启动，每个迁移与登记在同一事务提交。
-func runMigrations(ctx context.Context, db *sql.DB, all []memorymigrations.Migration) (caught error) {
+func (s *Store) validateEntries(ctx context.Context) (caught error) {
 	defer try.Return(&caught)
-	pending := try.Value(migration.Pending(ctx, db, "本域", all))
-	return migration.Apply(ctx, db, pending, "本域")
-}
-
-func (s *Store) loadRuntimeState(ctx context.Context, dataEpoch, siteID platform.Identifier) (_ int64, caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(!platform.ValidIdentifier(siteID), platform.CodeValidation, false, "操作上下文缺少站点身份")
-	tx, err := s.db.BeginTx(ctx, nil)
-	try.Detail(err, mapDatabaseError, "读取运行代数失败")
-	var generation int64
-	var storedEpoch string
-	err = tx.QueryRowContext(ctx, `SELECT memory_generation, data_epoch FROM runtime_state WHERE id = 1`).Scan(&generation, &storedEpoch)
-	if errors.Is(err, sql.ErrNoRows) {
-		generation = 1
-		if err := platform.Exec(ctx, tx, `INSERT INTO runtime_state (id, schema_version, memory_generation, data_epoch, mapping_revision, updated_at) VALUES (1, 1, ?, ?, 0, ?)`, generation, dataEpoch, platform.Now()); err != nil {
-			_ = tx.Rollback()
-			return 0, mapDatabaseError(err, "初始化运行代数失败")
-		}
-	} else if err != nil {
-		_ = tx.Rollback()
-		return 0, platform.NewError(platform.CodeIntegrityError, false, "运行代数记录不可读")
-	} else if storedEpoch != dataEpoch {
-		_ = tx.Rollback()
-		return 0, platform.NewError(platform.CodeIntegrityError, false, "本域数据代次不匹配")
-	}
-	try.Detail(tx.Commit(), mapDatabaseError, "提交运行代数失败")
-	return generation, nil
-}
-
-func (s *Store) openJournal(kind string, dataEpoch platform.Identifier) (string, error) {
-	if !platform.ValidIdentifier(dataEpoch) {
-		return "", platform.NewError(platform.CodeValidation, false, "journal代次不合法")
-	}
-	id := platform.NewIdentifier()
-	entry := journalEntry{ID: id, Kind: kind, State: "open", DataEpoch: dataEpoch, At: platform.Now()}
-	return id, s.appendJournal(entry)
-}
-
-func (s *Store) completeJournal(id string) error {
-	if !platform.ValidIdentifier(id) {
-		return platform.NewError(platform.CodeValidation, false, "journal标识不合法")
-	}
-	return s.appendJournal(journalEntry{ID: id, State: "done", At: platform.Now()})
-}
-
-// abortJournal 记录未完成且无副作用的决定已放弃，避免下次启动误判为未决。
-func (s *Store) abortJournal(id string) error {
-	if !platform.ValidIdentifier(id) {
-		return platform.NewError(platform.CodeValidation, false, "journal标识不合法")
-	}
-	return s.appendJournal(journalEntry{ID: id, State: "aborted", At: platform.Now()})
-}
-
-func (s *Store) appendJournal(entry journalEntry) (caught error) {
-	defer try.Return(&caught)
-	raw, err := json.Marshal(entry)
-	try.RejectIf(err != nil, platform.CodeInternal, false, "恢复日志不可编码")
-	s.journalMu.Lock()
-	defer s.journalMu.Unlock()
-	try.RejectIf(s.journal == nil, platform.CodeInternal, false, "恢复日志未打开")
-	if _, err := s.journal.Write(append(raw, '\n')); err != nil {
-		return platform.NewError(platform.CodeInternal, false, "恢复日志写入失败")
-	}
-	try.RejectIf(s.journal.Sync() != nil, platform.CodeInternal, false, "恢复日志fsync失败")
-	return nil
-}
-
-func (s *Store) recoverJournal() (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(s.journal == nil, platform.CodeInternal, false, "恢复日志未打开")
-	raw, err := os.ReadFile(s.journal.Name())
-	try.RejectIf(err != nil, platform.CodeInternal, false, "恢复日志不可读")
-	// 按条目ID聚合：open后跟done/aborted即已结束；最后状态仍为open的才是未决决定。
-	type pending struct {
-		kind, state string
-	}
-	states := map[string]pending{}
-	order := make([]string, 0)
-	for _, line := range strings.Split(string(raw), "\n") {
-		if line == "" {
-			continue
-		}
-		var entry journalEntry
-		if err := json.Unmarshal([]byte(line), &entry); err != nil || !platform.ValidIdentifier(entry.ID) {
-			return platform.NewError(platform.CodeIntegrityError, false, "恢复日志损坏")
-		}
-		try.RejectIf(entry.State != "open" && entry.State != "done" && entry.State != "aborted", platform.CodeIntegrityError, false, "恢复日志状态未知")
-		try.RejectIf(entry.State == "open" && (!platform.ValidIdentifier(entry.DataEpoch) || entry.Kind == ""), platform.CodeIntegrityError, false, "恢复日志代次缺失")
-		current, seen := states[entry.ID]
-		if !seen {
-			order = append(order, entry.ID)
-		}
-		if entry.State == "open" {
-			current.kind = entry.Kind
-		}
-		current.state = entry.State
-		states[entry.ID] = current
-	}
-	for _, id := range order {
-		entry := states[id]
-		if entry.state != "open" {
-			continue
-		}
-		try.RejectIf(entry.kind != journalKindRuntimeLoad, platform.CodeIntegrityError, false, "恢复日志存在未完成决定")
-		// 启动只读校验被中断：没有业务副作用，补记aborted后继续本次启动。
-		try.Check(s.abortJournal(id))
-	}
-	return nil
-}
-
-func validateEntries(ctx context.Context, s *Store, siteID platform.Identifier) (caught error) {
-	defer try.Return(&caught)
+	rows, err := s.db.QueryContext(ctx, `SELECT site_id,entry_id,version FROM memory_entries ORDER BY site_id,entry_id,version`)
+	try.Map(err, DBError)
+	defer rows.Close()
 	type revision struct {
 		site, id string
 		version  int
 	}
 	revisions := []revision{}
-	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT site_id,entry_id,version FROM memory_entries ORDER BY site_id,entry_id,version`)) {
-		try.Detail(queryErr, mapDatabaseError, "读取记忆条目索引失败")
-		var r revision
-		try.Detail(rows.Scan(&r.site, &r.id, &r.version), mapDatabaseError, "读取记忆条目索引失败")
-		revisions = append(revisions, r)
-	}
-	for _, r := range revisions {
-		try.Value(s.ReadEntryObject(ctx, s.db, r.site, r.id, &r.version))
-	}
-	return nil
-}
-
-func validateMappings(ctx context.Context, s *Store, siteID platform.Identifier) (caught error) {
-	defer try.Return(&caught)
-	rows, err := s.db.QueryContext(ctx, `SELECT mapping_id, task_id, entry_id, order_value, enabled, language, revision,
-		EXISTS (SELECT 1 FROM entry_current WHERE site_id = task_mappings.site_id AND entry_id = task_mappings.entry_id) AS entry_exists
-		FROM task_mappings`)
-	try.Detail(err, mapDatabaseError, "读取任务映射失败")
-	defer rows.Close()
 	for rows.Next() {
-		var mappingID, taskID, entryID, language string
-		var orderValue, revision int64
-		var enabled, entryExists int
-		try.RejectIf(rows.Scan(&mappingID, &taskID, &entryID, &orderValue, &enabled, &language, &revision, &entryExists) != nil, platform.CodeIntegrityError, false, "任务映射记录损坏")
-		try.Check(contextError(ctx))
-		try.RejectIf(!platform.ValidIdentifier(mappingID) || !allowedTask(taskID) || !platform.ValidIdentifier(entryID) || language == "" || orderValue < 0 || orderValue > 10000 || (enabled != 0 && enabled != 1) || revision < 0 || entryExists != 1, platform.CodeIntegrityError, false, "任务映射字段不合法")
+		var item revision
+		try.Map(rows.Scan(&item.site, &item.id, &item.version), DBError)
+		revisions = append(revisions, item)
 	}
-	try.RejectIf(rows.Err() != nil, platform.CodeIntegrityError, false, "任务映射读取失败")
-	return nil
-}
-
-func validateBudgets(ctx context.Context, s *Store, siteID platform.Identifier) (caught error) {
-	defer try.Return(&caught)
-	rows, err := s.db.QueryContext(ctx, `SELECT task_id, maximum_bytes, maximum_entries, revision FROM task_budgets`)
-	try.Detail(err, mapDatabaseError, "读取任务预算失败")
-	defer rows.Close()
-	for rows.Next() {
-		var taskID string
-		var maximumBytes, maximumEntries, revision int64
-		try.RejectIf(rows.Scan(&taskID, &maximumBytes, &maximumEntries, &revision) != nil, platform.CodeIntegrityError, false, "任务预算记录损坏")
-		try.RejectIf(!allowedTask(taskID) || maximumBytes < 1024 || maximumBytes > 65536 || maximumEntries < 0 || maximumEntries > 64 || revision < 0, platform.CodeIntegrityError, false, "任务预算字段不合法")
-		try.Check(contextError(ctx))
-	}
-	try.RejectIf(rows.Err() != nil, platform.CodeIntegrityError, false, "任务预算读取失败")
-	return nil
-}
-
-func validateApprovedCommands(ctx context.Context, s *Store, siteID platform.Identifier) (caught error) {
-	defer try.Return(&caught)
-	rows, err := s.db.QueryContext(ctx, `SELECT command_id, proposal_id, payload_hash, state FROM proposal_commands`)
-	try.Detail(err, mapDatabaseError, "读取批准命令失败")
-	defer rows.Close()
-	for rows.Next() {
-		var commandID, proposalID, payloadHash, state string
-		try.RejectIf(rows.Scan(&commandID, &proposalID, &payloadHash, &state) != nil, platform.CodeIntegrityError, false, "批准命令记录损坏")
-		try.RejectIf(!platform.ValidIdentifier(commandID) || !platform.ValidIdentifier(proposalID) || !platform.ValidHash(payloadHash), platform.CodeIntegrityError, false, "批准命令字段不合法")
-		switch state {
-		case "pending", "leased", "applying", "applied", "rejected", "failed":
-		default:
-			return platform.NewError(platform.CodeIntegrityError, false, "批准命令状态未知")
-		}
-		try.Check(contextError(ctx))
-	}
-	try.RejectIf(rows.Err() != nil, platform.CodeIntegrityError, false, "批准命令读取失败")
-	return nil
-}
-
-func validateOperation(op OperationContext) error {
-	if op.CallerService != serviceID || !platform.ValidIdentifier(op.RequestID) || !platform.ValidIdentifier(op.OperationID) || !platform.ValidIdentifier(op.RootOperationID) || !platform.ValidIdentifier(op.DataEpoch) {
-		return platform.NewError(platform.CodeForbidden, false, "启动操作上下文不可信")
-	}
-	if _, err := platform.ParseTimestamp(op.Deadline); err != nil {
-		return platform.NewError(platform.CodeValidation, false, "启动截止时间不合法")
+	try.Map(rows.Err(), DBError)
+	for _, item := range revisions {
+		try.Value(s.ReadEntryObject(ctx, s.db, item.site, item.id, &item.version))
 	}
 	return nil
 }
 
-func functionContext(ctx context.Context, op OperationContext) (context.Context, context.CancelFunc, error) {
-	deadline, err := platform.ParseTimestamp(op.Deadline)
-	if err != nil {
-		return nil, nil, platform.NewError(platform.CodeValidation, false, "启动截止时间不合法")
-	}
-	limit := deadline
-	if candidate := time.Now().UTC().Add(30 * time.Second); candidate.Before(limit) {
-		limit = candidate
-	}
-	child, cancel := context.WithDeadline(ctx, limit)
-	return child, cancel, nil
-}
-
-func contextError(ctx context.Context) error {
-	if err := ctx.Err(); errors.Is(err, context.Canceled) {
-		return platform.NewError(platform.CodeCancelled, false, "启动已取消")
-	} else if errors.Is(err, context.DeadlineExceeded) {
-		return platform.NewError(platform.CodeDeadlineExceeded, false, "启动已超过截止时间")
-	}
-	return nil
-}
-
-func mapDatabaseError(err error, message string) error {
-	if errors.Is(err, context.Canceled) {
-		return platform.NewError(platform.CodeCancelled, false, "%s", message)
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return platform.NewError(platform.CodeDeadlineExceeded, false, "%s", message)
-	}
-	return platform.NewError(platform.CodeInternal, true, "%s", message)
-}
-
-func validText(value string) bool {
-	return value != "" && utf8.ValidString(value) && len(value) <= 65536
-}
-
-func allowedTask(taskID string) bool {
-	switch taskID {
-	case "qa.preflight", "qa.inspect", "qa.answer", "qa.cache-match", "qa.cache-translate", "qa.compact",
-		"knowledge.context", "knowledge.describe", "knowledge.describe-visual", "knowledge.extract-attachment", "knowledge.embed", "knowledge.rerank",
-		"localization.document", "localization.ui", "localization.terms", "localization.review", "localization.suggest",
-		"memory.overview", "memory.assistant", "content.slug", "content.seo":
-		return true
-	default:
-		return false
-	}
-}
-
-func install(store *Store) {
-	installed.Lock()
-	previous := installed.store
-	installed.store = store
-	installed.Unlock()
-	if previous != nil && previous != store {
-		_ = previous.Close()
-	}
-}
-
-// Close 先 flush journal，再关闭数据库；未完成 journal 不会被静默标记完成。
+// Close 关闭本域数据库。
 func (s *Store) Close() error {
 	if s == nil {
 		return nil
 	}
 	s.closeOnce.Do(func() {
-		if s.journal != nil {
-			if err := s.journal.Sync(); err != nil {
-				s.closeErr = platform.NewError(platform.CodeInternal, false, "恢复日志flush失败")
-			}
-			if err := s.journal.Close(); err != nil && s.closeErr == nil {
-				s.closeErr = platform.NewError(platform.CodeInternal, false, "恢复日志关闭失败")
-			}
-		}
-		if s.controlDB != nil {
-			if err := s.controlDB.Close(); err != nil && s.closeErr == nil {
-				s.closeErr = platform.NewError(platform.CodeInternal, false, "控制数据库关闭失败")
-			}
-		}
-		if s.db != nil {
-			if err := s.db.Close(); err != nil && s.closeErr == nil {
-				s.closeErr = platform.NewError(platform.CodeInternal, false, "业务数据库关闭失败")
+		for _, db := range []*sql.DB{s.controlDB, s.db} {
+			if db != nil {
+				if err := db.Close(); err != nil && s.closeErr == nil {
+					s.closeErr = DBError(err)
+				}
 			}
 		}
 	})
@@ -492,20 +166,22 @@ func (s *Store) Close() error {
 	return s.closeErr
 }
 
-type journalEntry struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind,omitempty"`
-	State     string `json:"state"`
-	DataEpoch string `json:"dataEpoch,omitempty"`
-	At        string `json:"at"`
-}
-
-// ConfigureGateway 仅用于取消已存在的助手调用。
-func ConfigureGateway(client platform.GatewayClient) error {
+// Configure 装配公共运行窗口和事件转发客户端。
+func Configure(window platform.WriteWindowConfig, jobs *gen.JobsClient) error {
 	s := CurrentStore()
 	if s == nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "记忆存储未打开")
 	}
-	s.gateway = client
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.window, s.jobs = window, jobs
 	return nil
+}
+
+// WriteWindow 返回已装配的公共运行窗口。
+func (s *Store) WriteWindow(ctx context.Context) (platform.RuntimeView, error) {
+	s.writeMu.Lock()
+	window := s.window
+	s.writeMu.Unlock()
+	return window(ctx)
 }

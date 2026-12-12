@@ -176,7 +176,7 @@ Begin配额读取在当前用户media.upload/原站点与回执边界之后，�
 
 UploadSession新增blocked枚举，表示确定的完整SHA/格式/场景校验失败，revision+1与原错误同事务；原有receiving/complete/aborted/expired值兼容，未知状态仍拒绝。尚未收齐、revision冲突、依赖失败与取消不猜作blocked。完整成功按upload owner/site/创建epoch、receiving、原revision与已确认字节SQL CAS；ready/session/COMMITTED/原结果/新资源media.asset.changed outbox同一事务。Commit未知保留临时与不可变文件并报错，同op查回执确认。
 
-MIME忽略浏览器声明；附件固定application/octet-stream，后续字节交付须attachment+nosniff。图片只解析PNG/JPEG/GIF/WebP/AVIF容器/尺寸/动画元数据，不解码像素；MP4/WebM只核允许的编码声明，不解码帧。SVG≤16MiB、画板scene≤64MiB，XML节点≤200000/深度≤128；JPEG头读取≤16MiB、容器节点有界。图片单维1..100000，不支持的容器/编码明确拒绝。SVG保留原字节并带sandbox约束，实际bytes交付函数仍planned，不能将本轮校验视为公开交付已实现。
+MIME忽略浏览器声明；附件固定application/octet-stream，后续字节交付须attachment+nosniff。图片只解析PNG/JPEG/GIF/WebP/AVIF容器/尺寸和基础动画元数据，不解码像素；MP4/WebM只核容器结构，具体编码播放能力交给浏览器。SVG≤16MiB、画板scene≤64MiB，XML节点≤200000/深度≤128；JPEG头读取≤16MiB、容器节点有界。图片单维1..100000，不支持的容器明确拒绝。SVG保留原字节并带sandbox约束，实际bytes交付函数仍planned，不能将本轮校验视为公开交付已实现。
 
 DrawingScene的files以additionalProperties值schema及propertyNames原精确模式等价表达；OpenAPI 3.0不能表达的键限制由Drawing专属语义按原模式与key/id一致完成，其余字段仍走唯一生成schema。保持场景version=2，未知字段/版本不静默丢弃。文件只允许受限raster base64 data URL，图元引用、frame无环、压力点数量和安全链接另核语义。
 

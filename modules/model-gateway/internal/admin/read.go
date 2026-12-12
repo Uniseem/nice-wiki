@@ -385,22 +385,6 @@ func readFeePolicy(ctx context.Context, op OperationContext, tx *sql.Tx) (_ FeeB
 	return policy, nil
 }
 
-type GetPriceBookInput struct {
-	ModelId     string `json:"modelId"`
-	EffectiveAt string `json:"effectiveAt"`
-}
-type GetPriceBookResult = gen.GetPriceBookResult
-
-// GetPriceBook 只读取不晚于指定时刻的真实不可变价目，不触发报价或模型。
-func GetPriceBook(ctx context.Context, op OperationContext, input GetPriceBookInput) (_ GetPriceBookResult, caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin", platform.CodeForbidden, false, "价目管理读取要求当前后台账户")
-	effectiveAt, err := platform.ParseTimestamp(input.EffectiveAt)
-	try.RejectIf(err != nil, platform.CodeValidation, false, "价目读取时刻不可用")
-	snapshot := try.Value(billing.ReadPriceSnapshot(ctx, op, input.ModelId, effectiveAt, false))
-	return GetPriceBookResult{PriceSnapshot: snapshot}, nil
-}
-
 // NewAdminHandlers 绑定真实HTTP输入与平台已验证上下文；费用权限只在入口核一次。
 func NewAdminHandlers(authorize AdminAuthorizer) map[string]http.Handler {
 	read := func(operationID string, run apivalidate.Operation) http.Handler {
@@ -421,7 +405,6 @@ func NewAdminHandlers(authorize AdminAuthorizer) map[string]http.Handler {
 		"readProfiles":        read("readProfiles", apivalidate.Input(ReadProfiles)),
 		"readAdminCatalog":    read("readAdminCatalog", apivalidate.Input(ReadAdminCatalog)),
 		"readFeeBudgetPolicy": read("readFeeBudgetPolicy", apivalidate.Input(ReadFeeBudgetPolicy)),
-		"getPriceBook":        read("getPriceBook", apivalidate.Input(GetPriceBook)),
 		"putFeeBudgetPolicy": read("putFeeBudgetPolicy", apivalidate.Body(PutFeeBudgetPolicy, "费用策略输入不可读", func(r *http.Request, input *PutFeeBudgetPolicyInput) error {
 			if err := gatewayruntime.MatchIdempotencyKey(r, input.IdempotencyKey); err != nil {
 				return err
@@ -439,9 +422,4 @@ func NewAdminHandlers(authorize AdminAuthorizer) map[string]http.Handler {
 			return ReadConnectionProbe(r.Context(), op, r.PathValue("providerId"), r.PathValue("invocationId"))
 		}),
 	}
-}
-
-// GetLedger 读取固定水位下的真实费用事实与调用原价目，不写费用状态。
-func GetLedger(ctx context.Context, op OperationContext, input GetLedgerInput) (GetLedgerResult, error) {
-	return readLedgerPage(ctx, op, input)
 }

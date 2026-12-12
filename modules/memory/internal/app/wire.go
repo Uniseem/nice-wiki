@@ -5,15 +5,12 @@ package app
 import (
 	"context"
 	"path/filepath"
-	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
-	"nice-wiki/modules/memory/internal/gen"
 	memoryruntime "nice-wiki/modules/memory/internal/runtime"
 	"nice-wiki/modules/memory/internal/transport"
 )
@@ -23,8 +20,6 @@ const ModuleSlug = "memory"
 
 var requiredDependencies = [...]string{
 	"identity",
-	"model-gateway",
-	"localization",
 	"jobs",
 	"site-config",
 }
@@ -41,45 +36,18 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	anchors, key := try.Pair(lifecycle.LoadServiceReferences(config))
 	runtimeAuthority, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
 
-	id := platform.NewIdentifier()
-	deadline := time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)
-	startup := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, DataEpoch: view.DataEpoch, Deadline: deadline, Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system", ExpiresAt: deadline}}
-	try.Value(memoryruntime.LoadRuntime(ctx, startup, memoryruntime.LoadRuntimeInput{ServiceID: ModuleSlug, DataDirectory: config.DataRoot}))
+	store := try.Value(memoryruntime.LoadRuntime(ctx, config.DataRoot, view.DataEpoch))
 	fail := func(cause error) (*transport.Application, error) {
-		if store := memoryruntime.CurrentStore(); store != nil {
-			_ = store.Close()
-		}
+		_ = store.Close()
 		return nil, cause
 	}
-	err := memoryruntime.ConfigureWrites(lifecycle.NewAdmission(ModuleSlug, runtimeAuthority.ReadRuntimeState, view.DataEpoch).Runtime)
-	if err != nil {
-		return fail(err)
-	}
+	window := lifecycle.NewAdmission(ModuleSlug, runtimeAuthority.ReadRuntimeState, view.DataEpoch).Runtime
 	jobs := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
-	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
-		"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult",
-		"LookupInvocationResult", "ReadTaskAssignmentsResult", "ReadProfilesResult", "JobsCreateJobResult",
-		"JobsRequestCancelResult", "AssistantModelOutput",
-	)
-	if err != nil {
-		return fail(err)
-	}
-	if err = memoryruntime.ConfigureValidators(validators); err != nil {
-		return fail(err)
-	}
-	rawGateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
-	gateway, gatewayErr := modelclient.NewGatewayClient(rawGateway, validators)
-	if gatewayErr != nil {
-		return fail(gatewayErr)
-	}
-	if err = memoryruntime.ConfigureGateway(gateway); err != nil {
-		return fail(err)
-	}
-	if err = memoryruntime.ConfigureAssistantClients(jobs, rawGateway); err != nil {
+	if err := memoryruntime.Configure(window, jobs); err != nil {
 		return fail(err)
 	}
 	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
-	application, err := transport.NewApplication(config, anchors, runtimeAuthority, view.DataEpoch, apivalidate.NewIdentityAuthorizer(identity))
+	application, err := transport.NewApplication(config, anchors, runtimeAuthority, view.DataEpoch, apivalidate.NewIdentityAuthorizer(identity), store)
 	if err != nil {
 		return fail(err)
 	}

@@ -388,7 +388,7 @@ func upsertAnnouncementHeadOn(ctx context.Context, q platform.Tx, entry announce
             updated_at = excluded.updated_at`,
 		string(entry.AnnouncementID), string(entry.SiteID), string(entry.RevisionID),
 		string(entry.Object.ObjectId), string(entry.BodyHash), int64(entry.Revision),
-		int64(entry.VisibilityRevision), boolInt(entry.Enabled), nullableTimeString(entry.StartsAt),
+		int64(entry.VisibilityRevision), int64(platform.BoolInt(entry.Enabled)), nullableTimeString(entry.StartsAt),
 		nullableTimeString(entry.EndsAt), entry.UpdatedAt.UTC().Format(time.RFC3339Nano)) != nil, platform.CodeDependencyUnavailable, true, "保存公告head失败")
 	return nil
 }
