@@ -59,8 +59,7 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 		return result, nil
 	}
 	if plan.TaskID != "" {
-		err = modelruntime.ObserveOwnerModelSteps(ctx, op, result.PreviousID)
-		try.Check(err)
+		try.Check(modelruntime.ObserveOwnerModelSteps(ctx, op, result.PreviousID))
 		var raw []byte
 		var hash, key string
 		err = runtime.DB.QueryRowContext(ctx, `SELECT result_json,result_hash,step_key FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND semantic_key=?`, op.Actor.SiteID, op.DataEpoch, result.PreviousID, "resource-description."+payload.Source.Asset.SHA256).Scan(&raw, &hash, &key)
@@ -93,8 +92,7 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 		}
 	}
 	// 本地failed只是一轮失败。只有jobs真正终局且无可用完整paid结果，才核新owner的额外费用证明。
-	jobState, err := ReadExtractionJobState(ctx, op, result.PreviousID)
-	try.Check(err)
+	jobState := try.Value(ReadExtractionJobState(ctx, op, result.PreviousID))
 	if jobState != "dead-letter" && jobState != "cancelled" && jobState != "succeeded" {
 		return result, nil
 	}
@@ -155,8 +153,7 @@ func ValidateRecoveredExtractions(ctx context.Context, op OperationContext, obje
 		var id, artifactHash, modelHash string
 		var raw, modelRaw, originRaw []byte
 		var savedModelHash sql.NullString
-		err = rows.Scan(&id, &raw, &artifactHash, &modelHash, &modelRaw, &savedModelHash, &originRaw)
-		try.IO(err, platform.CodeInternal, false, "免费恢复完整证据不可读")
+		try.IO(rows.Scan(&id, &raw, &artifactHash, &modelHash, &modelRaw, &savedModelHash, &originRaw), platform.CodeInternal, false, "免费恢复完整证据不可读")
 		var artifact ExtractionArtifact
 		var outcome modelruntime.InvokeModelResult
 		var origin source.AssetSource
@@ -166,7 +163,6 @@ func ValidateRecoveredExtractions(ctx context.Context, op OperationContext, obje
 		value := artifact.Extraction
 		try.RejectIf(value.ExtractionID != id || value.State != "ready" || value.Text == nil || *value.Text != text || value.ContentHash == nil || *value.ContentHash != platform.HashBytes([]byte(text)) || value.ModelSnapshotHash == nil || *value.ModelSnapshotHash != snapshot || value.Asset == nil || !SameAsset(*value.Asset, origin) || value.SourceBlock == nil || *value.SourceBlock != origin.Block || len(artifact.Pages) != 0, platform.CodeIntegrityError, false, "免费恢复artifact与原真实paid输出不一致")
 	}
-	err = rows.Err()
-	try.IO(err, platform.CodeInternal, false, "免费恢复完整证据读取失败")
+	try.IO(rows.Err(), platform.CodeInternal, false, "免费恢复完整证据读取失败")
 	return nil
 }

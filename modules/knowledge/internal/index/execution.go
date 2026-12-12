@@ -149,8 +149,7 @@ func AdoptClaimedJob(ctx context.Context, job platform.ClaimedJob) (_ OperationC
 				key = "extraction_id"
 			}
 			// 只有jobs真实新claim能恢复同原批准的失败阶段；续约回调不能复活失败或取消对象。
-			err = platform.Exec(work, tx, "UPDATE "+table+" SET state='queued',failure_code='' WHERE "+key+"=? AND site_id=? AND data_epoch=? AND state='failed' AND cancelled=0", job.InputRef.ObjectID, site, job.DataEpoch)
-			try.Map(err, storageError)
+			try.Map(platform.Exec(work, tx, "UPDATE "+table+" SET state='queued',failure_code='' WHERE "+key+"=? AND site_id=? AND data_epoch=? AND state='failed' AND cancelled=0", job.InputRef.ObjectID, site, job.DataEpoch), storageError)
 		}
 	}
 	refRaw, _ := platform.CanonicalJSON(job.InputRef)
@@ -269,13 +268,11 @@ func ReadPaidResultRefs(ctx context.Context, tx *sql.Tx, op OperationContext, ob
 	result := []string{}
 	for rows.Next() {
 		var id string
-		err = rows.Scan(&id)
-		try.Map(err, storageError)
+		try.Map(rows.Scan(&id), storageError)
 		try.RejectIf(len(result) == 65536, platform.CodeBudgetExceeded, false, "原任务付费引用超过完整响应预算")
 		result = append(result, id)
 	}
-	err = rows.Err()
-	try.Map(err, storageError)
+	try.Map(rows.Err(), storageError)
 	return result, nil
 }
 
@@ -318,8 +315,7 @@ func RecordExecutionCancellation(ctx context.Context, op OperationContext, job p
 	defer tx.Rollback()
 	record := try.Value(LoadExecutionRecord(work, tx, job.JobID))
 	try.RejectIf(record.Fence != job.FencingToken || record.WorkerID != job.WorkerID || record.Attempt != job.Attempt || record.InputRef != job.InputRef || record.JobType != job.JobType || record.Operation.RootOperationID != job.RootOperationID || record.Operation.OperationID != job.OperationID || record.Operation.Actor.SiteID != op.Actor.SiteID || record.Operation.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "取消观察与原任务拥有者不一致")
-	err := platform.Exec(work, tx, `UPDATE execution_records SET cancel_requested=1 WHERE job_id=? AND fence=? AND worker_id=? AND data_epoch=?`, job.JobID, job.FencingToken, job.WorkerID, op.DataEpoch)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, `UPDATE execution_records SET cancel_requested=1 WHERE job_id=? AND fence=? AND worker_id=? AND data_epoch=?`, job.JobID, job.FencingToken, job.WorkerID, op.DataEpoch), storageError)
 	dispatch, object, key, state := "build_dispatches", "builds", "build_id", "cancelled"
 	if job.JobType == "knowledge.extract" {
 		dispatch = "extraction_dispatches"
@@ -330,11 +326,9 @@ func RecordExecutionCancellation(ctx context.Context, op OperationContext, job p
 	try.Map(platform.Exec(work, tx, "UPDATE "+dispatch+" SET cancel_requested=1,updated_at=? WHERE "+key+"=? AND job_id=?", platform.Now(), record.ObjectID, job.JobID), storageError)
 	try.Map(platform.Exec(work, tx, "UPDATE "+object+" SET cancelled=1,lease_id='',lease_until='',state=?,failure_code=? WHERE "+key+"=? AND state NOT IN ('active','ready','unsupported','failed','cancelled','superseded')", state, platform.CodeCancelled, record.ObjectID), storageError)
 	if job.JobType == "knowledge.build" {
-		err = CancelUnusedExtractions(work, tx, op, record.ObjectID)
-		try.Check(err)
+		try.Check(CancelUnusedExtractions(work, tx, op, record.ObjectID))
 	}
-	err = tx.Commit()
-	try.Map(err, storageError)
+	try.Map(tx.Commit(), storageError)
 	return nil
 }
 

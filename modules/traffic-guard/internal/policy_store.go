@@ -282,8 +282,7 @@ func UpdatePolicy(ctx context.Context, op OperationContext, in UpdatePolicyInput
 		err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_policy(site_id,revision,policy_json,data_epoch) VALUES(?,?,?,?)`, t.site, result.Revision, raw, op.DataEpoch)
 	}
 	try.Replace(err, loginDBError)
-	err = saveGuardReceipt(t, "policy.update", in, result)
-	try.Check(err)
+	try.Check(saveGuardReceipt(t, "policy.update", in, result))
 	try.Check(enqueueGuardEvent(t, "traffic-guard.policy-changed.v1", t.site, result.Revision, map[string]any{"policyRevision": result.Revision, "changedBy": op.Actor.SubjectID}))
 	try.Check(t.commit())
 	return result, nil

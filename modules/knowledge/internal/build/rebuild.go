@@ -103,8 +103,7 @@ func EstimateRebuildPlan(ctx context.Context, op OperationContext, input Estimat
 	if err != sql.ErrNoRows {
 		return EstimateRebuildPlanResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "原重建估价不可读")
 	}
-	snapshot, err := PrepareRebuildSnapshot(ctx, op, string(input.Reason))
-	try.Check(err)
+	snapshot := try.Value(PrepareRebuildSnapshot(ctx, op, string(input.Reason)))
 	raw := try.Value(platform.CanonicalJSON(snapshot))
 	try.RejectIf(len(raw) > 16<<20, platform.CodeBudgetExceeded, false, "完整重建策略超过16MiB持久预算")
 	result := EstimateRebuildPlanResult{PlanID: platform.NewIdentifier(), DocumentCount: int64(len(snapshot.Documents)), ChunkCount: snapshot.ChunkCount, ChunkCountKnown: snapshot.ChunkCountKnown, Quote: snapshot.Quote, QuoteHash: platform.HashBytes(raw), ExpiresAt: time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339Nano)}
@@ -266,8 +265,7 @@ func CheckRebuildApproval(ctx context.Context, op OperationContext, buildID stri
 	if err != nil || !found {
 		return err
 	}
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	origins := make([]source.AssetSource, len(expected.Resources))
 	for i, value := range expected.Resources {
 		origins[i] = value.Source
@@ -357,16 +355,14 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 	_ = read.Rollback()
 	try.Check(err)
 	try.RejectIf(!result.Config.Enabled, platform.CodeValidation, false, "知识入库未启用")
-	documents, revision, err := ReadRebuildDocuments(ctx, op, runtime)
-	try.Check(err)
+	documents, revision := try.Pair(ReadRebuildDocuments(ctx, op, runtime))
 	result.TreeRevision = revision
 	components := map[string]*RebuildQuoteComponent{}
 	sourceBytes := 0
 	allChunks := 0
 	policyBytes := 0
 	for _, document := range documents {
-		body, err := ReadRebuildSource(ctx, op, runtime, document)
-		try.Check(err)
+		body := try.Value(ReadRebuildSource(ctx, op, runtime, document))
 		sourceBytes += len(body)
 		try.RejectIf(sourceBytes > 16<<20, platform.CodeBudgetExceeded, false, "全量估价原文超过16MiB同步读取预算")
 		assets := try.Value(source.ListExtractableAssets(ctx, op, source.ListExtractableAssetsInput{Document: document, Source: string(body)}))
@@ -376,8 +372,7 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 		for i := range policy.Resources {
 			if resource := &policy.Resources[i]; resource.Plan.TaskID != "" {
 				route := RebuildRoute{TaskRoute: resource.Plan.Route}
-				err = FreezeRebuildRoutePrices(ctx, op, runtime, &route, 800)
-				try.Check(err)
+				try.Check(FreezeRebuildRoutePrices(ctx, op, runtime, &route, 800))
 				resource.Plan.ExpectedPriceSnapshots = route.Prices
 				resource.Plan.PriceQuotes = route.PriceQuotes
 			}
@@ -401,8 +396,7 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 			case "video/mp4", "video/webm":
 				continue
 			}
-			artifact, found, err := ReadRebuildExtractionCache(ctx, op, runtime, resource)
-			try.Check(err)
+			artifact, found := try.Pair(ReadRebuildExtractionCache(ctx, op, runtime, resource))
 			if !found {
 				switch resource.Source.Asset.MediaType {
 				case "video/mp4", "video/webm", "image/svg+xml":
@@ -411,8 +405,7 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 				result.ChunkCountKnown = false
 				if resource.Plan.TaskID != "" {
 					route := RebuildRoute{TaskRoute: resource.Plan.Route, Prices: resource.Plan.ExpectedPriceSnapshots, PriceQuotes: resource.Plan.PriceQuotes}
-					err = AddRebuildQuoteRoute(components, route, 1, 800)
-					try.Check(err)
+					try.Check(AddRebuildQuoteRoute(components, route, 1, 800))
 				}
 				continue
 			}
@@ -462,12 +455,10 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 				}
 			}
 			if missingContext {
-				err = AddRebuildQuoteRoute(components, policy.Context, 1, 500)
-				try.Check(err)
+				try.Check(AddRebuildQuoteRoute(components, policy.Context, 1, 500))
 			}
 		}
-		err = AddRebuildQuoteRoute(components, policy.Embedding, missingVectors, 0)
-		try.Check(err)
+		try.Check(AddRebuildQuoteRoute(components, policy.Embedding, missingVectors, 0))
 		result.ChunkCount += missingVectors
 	}
 	result.Quote, err = QuoteRebuildComponents(ctx, op, runtime, components, result.ChunkCountKnown)
@@ -532,8 +523,7 @@ func ReadRebuildExtractionCache(ctx context.Context, op OperationContext, runtim
 	for rows.Next() {
 		var raw []byte
 		var hash string
-		err = rows.Scan(&raw, &hash)
-		try.IO(err, platform.CodeInternal, false, "估价原资源结果不可读")
+		try.IO(rows.Scan(&raw, &hash), platform.CodeInternal, false, "估价原资源结果不可读")
 		var artifact extract.ExtractionArtifact
 		if hash != platform.HashBytes(raw) || json.Unmarshal(raw, &artifact) != nil {
 			return artifact, false, platform.NewError(platform.CodeIntegrityError, false, "估价原资源结果hash损坏")
@@ -551,8 +541,7 @@ func ReadRebuildExtractionCache(ctx context.Context, op OperationContext, runtim
 			return artifact, true, nil
 		}
 	}
-	err = rows.Err()
-	try.IO(err, platform.CodeInternal, false, "估价原资源结果读取失败")
+	try.IO(rows.Err(), platform.CodeInternal, false, "估价原资源结果读取失败")
 	return extract.ExtractionArtifact{}, false, nil
 }
 
@@ -587,18 +576,15 @@ func HasRebuildVector(ctx context.Context, op OperationContext, runtime indexer.
 	for rows.Next() {
 		var sourceRaw, vectorRaw []byte
 		var hash string
-		err = rows.Scan(&sourceRaw, &vectorRaw, &hash)
-		try.IO(err, platform.CodeInternal, false, "估价向量缓存不可读")
+		try.IO(rows.Scan(&sourceRaw, &vectorRaw, &hash), platform.CodeInternal, false, "估价向量缓存不可读")
 		var old gen.Chunk
 		try.RejectIf(json.Unmarshal(sourceRaw, &old) != nil || old.ChunkHash != platform.HashBytes([]byte(old.Text)), platform.CodeIntegrityError, false, "估价向量原文hash损坏")
 		if indexer.RetrievalText(old) != indexer.RetrievalText(target) {
 			continue
 		}
-		_, err = indexer.DecodeVector(vectorRaw, hash, space.Dimensions)
-		try.Check(err)
+		try.Value(indexer.DecodeVector(vectorRaw, hash, space.Dimensions))
 		return true, nil
 	}
-	err = rows.Err()
-	try.IO(err, platform.CodeInternal, false, "估价向量缓存读取失败")
+	try.IO(rows.Err(), platform.CodeInternal, false, "估价向量缓存读取失败")
 	return false, nil
 }

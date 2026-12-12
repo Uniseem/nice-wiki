@@ -248,8 +248,7 @@ func RollbackPublishedRevision(ctx context.Context, op OperationContext, input R
 	err := drafts.Store.db.QueryRowContext(ctx, `SELECT published_revision_id FROM publication_history WHERE site_id=? AND document_id=? AND history_id=?`, op.Actor.SiteID, input.DocumentId, input.HistoryId).Scan(&publishedID)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "指定发布历史不存在")
 	try.Replace(err, contentStorageError)
-	body, err := readHistoricalBody(ctx, op, tree, input.DocumentId, publishedID)
-	try.Check(err)
+	body := try.Value(readHistoricalBody(ctx, op, tree, input.DocumentId, publishedID))
 	metadata, draft := try.Pair(drafts.Store.readDraftSnapshot(ctx, op, input.DocumentId))
 	try.RejectIf(int(metadata.Revision) != input.ExpectedRevision, platform.CodeVersionMismatch, false, "文档修订已变化")
 	snapshot := try.Value(drafts.Manager.AcquireLease(ctx, op, AcquireLeaseInput{DocumentID: input.DocumentId, TabID: platform.NewIdentifier(), AccountName: accountName}))
@@ -261,8 +260,7 @@ func RollbackPublishedRevision(ctx context.Context, op OperationContext, input R
 		LeaseId: snapshot.Lease.LeaseId, FencingToken: int(snapshot.FencingToken), ServerBootId: snapshot.ServerBootID})
 	release()
 	try.Check(err)
-	fresh, _, err := drafts.Store.readDraftSnapshot(ctx, op, input.DocumentId)
-	try.Check(err)
+	fresh, _ := try.Pair(drafts.Store.readDraftSnapshot(ctx, op, input.DocumentId))
 	published := try.Value(PublishDocument(context.WithValue(ctx, historyOperationKey{}, gen.Rollback), op, PublishDocumentInput{DocumentId: input.DocumentId, DraftRevisionId: saved.Draft.RevisionId, ExpectedDraftVersion: saved.Draft.DraftVersion, ExpectedRevision: fresh.Revision}))
 	return RollbackPublishedRevisionResult{Reference: published.Reference, History: published.History, MissingAssets: []Identifier{}}, nil
 }

@@ -211,8 +211,7 @@ func (s *Store) findRevisionPreparation(ctx context.Context, op OperationContext
 	try.Replace(err, contentStorageError)
 	try.RejectIf(row.digest != digest, platform.CodeConflict, false, "正文准备操作摘要不一致")
 	try.Check(decodePreparation(raw, &row, op))
-	state, found, err := s.preparationJournalState(ctx, row.result.Journal)
-	try.Check(err)
+	state, found := try.Pair(s.preparationJournalState(ctx, row.result.Journal))
 	committed := try.Value(s.hasCommittedReceipt(ctx, row.commitID))
 	try.RejectIf(!found && (row.state == "prepared" || row.state == "committed" || committed), platform.CodeIntegrityError, false, "正文持久准备或提交决定缺少匹配日志")
 	if row.state == "quarantined" || (found && state == "quarantined") {
@@ -293,8 +292,7 @@ func (s *revisionStorage) ReadCommittedRevision(ctx context.Context, op Operatio
 	var result WriteRevisionFileResult
 	var receipt CommitDraftJournalResult
 	try.RejectIf(decodeStorageJSON(resultRaw, &result) != nil || decodeStorageJSON(receiptRaw, &receipt) != nil || result.Journal.CommitID != commitID || !sameStoredDraft(result.Draft, receipt.Draft), platform.CodeIntegrityError, false, "正文提交材料或回执不一致")
-	journalState, found, err := s.store.preparationJournalState(ctx, result.Journal)
-	try.Check(err)
+	journalState, found := try.Pair(s.store.preparationJournalState(ctx, result.Journal))
 	try.RejectIf(!found || (journalState == "quarantined" || journalState == "aborted"), platform.CodeIntegrityError, false, "正文日志已终止或隔离")
 	result.Journal.State = "committed"
 	return CommittedRevisionFile{Draft: result.Draft, Journal: result.Journal}, nil

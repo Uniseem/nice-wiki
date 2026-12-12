@@ -20,22 +20,19 @@ func RecordFeedback(ctx context.Context, op OperationContext, input RecordFeedba
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 
-	replay, err := qaruntime.ReplayReceipt(tx, op, "qa.RecordFeedback", input.IdempotencyKey, input, &result)
-	try.Check(err)
+	replay := try.Value(qaruntime.ReplayReceipt(tx, op, "qa.RecordFeedback", input.IdempotencyKey, input, &result))
 	if replay {
 		return result, nil
 	}
-	record, err := qaruntime.ReadTurn(tx, op, input.TurnId, true)
-	try.Check(err)
+	record := try.Value(qaruntime.ReadTurn(tx, op, input.TurnId, true))
 	try.RejectIf(record.State != "completed" || record.Turn.AnswerRevision != input.AnswerRevision, platform.CodeVersionMismatch, false, "反馈答案版本不是当前完成答案")
 	var version int
-	err = tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM feedback WHERE turn_id=? AND visitor_subject=?`, input.TurnId, op.Actor.SubjectID).Scan(&version)
+	err := tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM feedback WHERE turn_id=? AND visitor_subject=?`, input.TurnId, op.Actor.SubjectID).Scan(&version)
 	if err != nil && err != sql.ErrNoRows {
 		return result, qaruntime.StorageError(err)
 	}
 	version++
-	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO feedback(turn_id,visitor_subject,answer_revision,value,version) VALUES(?,?,?,?,?) ON CONFLICT(turn_id,visitor_subject) DO UPDATE SET answer_revision=excluded.answer_revision,value=excluded.value,version=excluded.version`, input.TurnId, op.Actor.SubjectID, input.AnswerRevision, input.Value, version)
-	try.Map(err, qaruntime.StorageError)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO feedback(turn_id,visitor_subject,answer_revision,value,version) VALUES(?,?,?,?,?) ON CONFLICT(turn_id,visitor_subject) DO UPDATE SET answer_revision=excluded.answer_revision,value=excluded.value,version=excluded.version`, input.TurnId, op.Actor.SubjectID, input.AnswerRevision, input.Value, version), qaruntime.StorageError)
 	payload, _ := json.Marshal(struct {
 		TurnID          string `json:"turnId"`
 		AnswerRevision  int    `json:"answerRevision"`

@@ -141,8 +141,7 @@ func (s *localBlobStore) acquireReferencePin(ctx context.Context, op OperationCo
 	if err != nil || found {
 		return original, err
 	}
-	work, cancel, err := s.mediaWriteContext(ctx, op)
-	try.Check(err)
+	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
 	tx, err := s.db.BeginTx(work, nil)
 	try.Detail(err, mapMediaDBError, "开始引用预留事务失败")
@@ -165,8 +164,7 @@ func (s *localBlobStore) acquireReferencePin(ctx context.Context, op OperationCo
 	}
 	now := time.Now().UTC()
 	result := AcquireResourceReferencesResult{Pin: gen.ReferencePin{PinId: platform.NewIdentifier(), Assets: assets, ExpiresAt: now.Add(24 * time.Hour), DeletionFence: maximumFence}}
-	inputRaw, err := platform.CanonicalJSON(input)
-	try.Check(err)
+	inputRaw := try.Value(platform.CanonicalJSON(input))
 	resultRaw := try.Value(platform.CanonicalJSON(result))
 	try.Detail(platform.Exec(work, tx, `INSERT INTO reference_sources(source_service,data_epoch,source_operation_id,site_id,source_object_id,source_revision_id,source_version,reference_digest,binding_hash,input_json,state,pin_id,expires_at,result_json,result_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)`, op.CallerService, op.DataEpoch, input.SourceOperationId, input.SiteId, input.SourceObjectId, input.SourceRevisionId, input.SourceVersion, input.ReferenceDigest, bindingHash, string(inputRaw), result.Pin.PinId, result.Pin.ExpiresAt.Format(time.RFC3339Nano), string(resultRaw), platform.HashBytes(resultRaw), now.Format(time.RFC3339Nano)), mapMediaDBError, "保存完整引用来源及原pin失败")
 	for i, asset := range assets {

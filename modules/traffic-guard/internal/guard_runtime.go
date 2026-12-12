@@ -202,16 +202,13 @@ func ConsumeIdentityEvent(ctx context.Context, op OperationContext, in ConsumeId
 	}
 	try.RejectIf(json.Unmarshal(in.Event.Payload, &payload) != nil, platform.CodeValidation, false, "身份通知不可读")
 	try.RejectIf(payload.SiteID != op.Actor.SiteID || payload.AccountID != in.Event.SubjectID || payload.PermissionRevision != in.Event.Revision, platform.CodeValidation, false, "身份通知主题或修订不一致")
-	t, err := beginGuardTransaction(ctx, op, true)
-	try.Check(err)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	if claimed := try.Value(inbox.ClaimInboxBeforeWrite(ctx, t.tx, in.Event, t.commit)); claimed {
-		err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_identity_revisions(site_id,data_epoch,account_id,permission_revision) VALUES(?,?,?,?)
-   ON CONFLICT(site_id,data_epoch,account_id) DO UPDATE SET permission_revision=MAX(guard_identity_revisions.permission_revision,excluded.permission_revision)`, t.site, op.DataEpoch, payload.AccountID, payload.PermissionRevision)
-		try.Replace(err, loginDBError)
+		try.Replace(platform.Exec(t.ctx, t.tx, `INSERT INTO guard_identity_revisions(site_id,data_epoch,account_id,permission_revision) VALUES(?,?,?,?)
+   ON CONFLICT(site_id,data_epoch,account_id) DO UPDATE SET permission_revision=MAX(guard_identity_revisions.permission_revision,excluded.permission_revision)`, t.site, op.DataEpoch, payload.AccountID, payload.PermissionRevision), loginDBError)
 	}
-	err = t.commit()
-	try.Check(err)
+	try.Check(t.commit())
 	return ConsumeIdentityEventResult{Accepted: true}, nil
 }
 

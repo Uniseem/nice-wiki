@@ -133,8 +133,7 @@ func EstimateLanguagePlan(ctx context.Context, op OperationContext, input Estima
 		}
 		try.RejectIf(config.AutomaticTranslation, platform.CodeValidation, false, "目标语言已启用自动翻译")
 		try.RejectIf(config.ProfileId == nil || !platform.ValidIdentifier(string(*config.ProfileId)), platform.CodeValidation, false, "目标语言没有可用翻译档位")
-		readErr = tx.QueryRowContext(ctx, `SELECT glossary_generation,catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&glossaryGeneration, &catalogGeneration)
-		try.Map(readErr, language.StorageError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT glossary_generation,catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&glossaryGeneration, &catalogGeneration), language.StorageError)
 		interfaceData, readErr = readInterfacePlan(ctx, op, tx, normalized.Tag)
 		return readErr
 	})
@@ -451,29 +450,26 @@ func saveLanguagePlan(ctx context.Context, op OperationContext, snapshot languag
 			if oldHash == string(quoteHash) && oldExpires.After(time.Now().UTC()) {
 				return readPlanResult(ctx, tx, oldID, result)
 			}
-			err = platform.Exec(ctx, tx, `UPDATE language_plans SET state='superseded',updated_at=?
-				WHERE plan_id=? AND state='pending' AND approval_started_at IS NULL`, string(platform.Now()), oldID)
-			try.Map(err, language.StorageError)
+			try.Map(platform.Exec(ctx, tx, `UPDATE language_plans SET state='superseded',updated_at=?
+				WHERE plan_id=? AND state='pending' AND approval_started_at IS NULL`, string(platform.Now()), oldID), language.StorageError)
 		}
 		resultRaw, encodeErr := platform.CanonicalJSON(result)
 		try.RejectIf(encodeErr != nil, platform.CodeInternal, false, "语言计划结果编码失败")
 		now := string(platform.Now())
-		err = platform.Exec(ctx, tx, `INSERT INTO language_plans(
+		try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO language_plans(
 			plan_id,language,site_id,data_epoch,actor_id,operation_id,snapshot_json,snapshot_hash,
 			result_json,quote_hash,expires_at,state,created_at,updated_at)
 			VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)`,
 			string(result.PlanId), snapshot.Language, string(op.Actor.SiteID), string(op.DataEpoch),
 			string(op.Actor.SubjectID), string(op.OperationID), snapshotRaw, string(quoteHash),
-			resultRaw, string(quoteHash), string(expiresAt), now, now)
-		try.RejectIf(err != nil, platform.CodeConflict, false, "目标语言计划已被并发替换")
+			resultRaw, string(quoteHash), string(expiresAt), now, now) != nil, platform.CodeConflict, false, "目标语言计划已被并发替换")
 		for _, document := range snapshot.Documents {
 			referenceRaw, encodeErr := platform.CanonicalJSON(document.Reference)
 			try.RejectIf(encodeErr != nil, platform.CodeInternal, false, "语言计划文档引用编码失败")
-			err = platform.Exec(ctx, tx, `INSERT INTO language_plan_documents(
+			try.Map(platform.Exec(ctx, tx, `INSERT INTO language_plan_documents(
 				plan_id,document_id,reference_json,reference_hash,unit_count,input_tokens)
 				VALUES(?,?,?,?,?,?)`, string(result.PlanId), document.DocumentID, referenceRaw,
-				string(platform.HashBytes(referenceRaw)), document.UnitCount, document.InputTokens)
-			try.Map(err, language.StorageError)
+				string(platform.HashBytes(referenceRaw)), document.UnitCount, document.InputTokens), language.StorageError)
 		}
 		return nil
 	})
@@ -616,8 +612,7 @@ func loadLanguagePlan(ctx context.Context, op OperationContext, tx *sql.Tx, plan
 func ensureLanguagePlanJobs(ctx context.Context, op OperationContext, plan *storedLanguagePlan) error {
 	return language.WriteData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
-		current, err := loadLanguagePlan(ctx, op, tx, plan.PlanID)
-		try.Check(err)
+		current := try.Value(loadLanguagePlan(ctx, op, tx, plan.PlanID))
 		try.RejectIf(current.State != "pending", platform.CodeConflict, false, "语言计划已不能创建任务")
 		try.Check(checkLanguagePlanLocalState(ctx, op, tx, current))
 		now := string(platform.Now())
@@ -643,11 +638,9 @@ func ensureLanguagePlanJobs(ctx context.Context, op OperationContext, plan *stor
 				continue
 			}
 			reference := document.Reference
-			err = ensureLanguagePlanJob(ctx, op, tx, current, "document", document.DocumentID, &reference)
-			try.Check(err)
+			try.Check(ensureLanguagePlanJob(ctx, op, tx, current, "document", document.DocumentID, &reference))
 		}
-		err = ensureLanguagePlanJob(ctx, op, tx, current, "ui", "", nil)
-		try.Check(err)
+		try.Check(ensureLanguagePlanJob(ctx, op, tx, current, "ui", "", nil))
 		*plan = current
 		return nil
 	})
@@ -743,9 +736,8 @@ func loadLanguagePlanJobs(ctx context.Context, op OperationContext, planID strin
 		for rows.Next() {
 			var item storedLanguagePlanJob
 			var refRaw []byte
-			err = rows.Scan(&item.Kind, &item.DocumentID, &refRaw, &item.InputJSON, &item.InputHash,
-				&item.DedupeKey, &item.State, &item.JobID, &item.OperationID)
-			try.Map(err, language.StorageError)
+			try.Map(rows.Scan(&item.Kind, &item.DocumentID, &refRaw, &item.InputJSON, &item.InputHash,
+				&item.DedupeKey, &item.State, &item.JobID, &item.OperationID), language.StorageError)
 			try.RejectIf(json.Unmarshal(refRaw, &item.InputRef) != nil ||
 				item.InputRef.Owner != "localization" || item.InputRef.SHA256 != platform.HashBytes(item.InputJSON) ||
 				item.InputRef.ByteSize != int64(len(item.InputJSON)), platform.CodeIntegrityError, false, "语言计划任务意图损坏")

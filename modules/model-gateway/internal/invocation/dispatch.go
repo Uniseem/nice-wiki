@@ -161,8 +161,7 @@ func DispatchInvocation(ctx context.Context, op OperationContext, input Dispatch
 			outcome.Output = nil
 		}
 	}
-	final, err := gatewayruntime.BeginFinalization(ctx, op)
-	try.Check(err)
+	final := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	defer final.Close()
 	current, err = gatewayruntime.ReadInvocationRecord(final, op, input.InvocationID)
 	try.Check(err)
@@ -329,8 +328,7 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 			}
 		}
 		if !usageRecorded && outcome.AcceptanceProof != "not_accepted" {
-			_, err = billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: input.InvocationID, AttemptID: attempt.Attempt.AttemptId, Reason: "usage_missing", ProviderRequestID: Nonempty(outcome.RequestID)})
-			try.Check(err)
+			try.Value(billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: input.InvocationID, AttemptID: attempt.Attempt.AttemptId, Reason: "usage_missing", ProviderRequestID: Nonempty(outcome.RequestID)}))
 		}
 		if dispatched.FailureCode == "" && outcome.Completed {
 			// 结果与费用分离：完整结果交付，缺账单的attempt仍unknown+held，不自动重算。

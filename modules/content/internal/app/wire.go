@@ -58,8 +58,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	if identity != nil {
 		drafts = content.DraftRuntime{Store: store, Manager: editLocks, Identity: identity, SiteConfig: serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key), Media: treeRuntime.Media, WriteWindow: window}
 	}
-	err = transport.RegisterRoutes(application, spec, treeRuntime, drafts, anchors)
-	try.Check(err)
+	try.Check(transport.RegisterRoutes(application, spec, treeRuntime, drafts, anchors))
 
 	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	relay := content.RelayRuntime{Store: store, Jobs: jobsClient, WriteWindow: window}

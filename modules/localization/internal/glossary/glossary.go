@@ -272,8 +272,7 @@ func ApplyApprovedGlossaryProposal(ctx context.Context, op OperationContext, inp
 		if result.TermId != nil {
 			storedID = *result.TermId
 		}
-		err = platform.Exec(ctx, tx, `INSERT INTO approved_proposals(proposal_id,proposal_hash,state,term_id,approved_by,approval_revision,expected_glossary_generation,term_json,data_epoch,created_at,updated_at,site_id,root_operation_id,result_generation) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, p.ProposalId, p.ProposalHash, state, storedID, p.ApprovedBy, p.ApprovalRevision, p.ExpectedGlossaryGeneration, string(rawTerm), op.DataEpoch, platform.Now(), platform.Now(), op.Actor.SiteID, op.RootOperationID, result.Generation)
-		try.Map(err, language.StorageError)
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO approved_proposals(proposal_id,proposal_hash,state,term_id,approved_by,approval_revision,expected_glossary_generation,term_json,data_epoch,created_at,updated_at,site_id,root_operation_id,result_generation) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, p.ProposalId, p.ProposalHash, state, storedID, p.ApprovedBy, p.ApprovalRevision, p.ExpectedGlossaryGeneration, string(rawTerm), op.DataEpoch, platform.Now(), platform.Now(), op.Actor.SiteID, op.RootOperationID, result.Generation), language.StorageError)
 		payload := map[string]any{"proposalId": p.ProposalId, "proposalHash": p.ProposalHash, "approvalRevision": p.ApprovalRevision, "result": state, "glossaryGeneration": result.Generation, "dataEpoch": op.DataEpoch}
 		if result.TermId != nil {
 			payload["termId"] = *result.TermId
@@ -333,8 +332,7 @@ func RollbackAutomaticGlossaryBatch(ctx context.Context, op OperationContext, in
 			return pairs[i].target < pairs[j].target
 		})
 		for _, p := range pairs {
-			err = PublishChange(ctx, tx, op, p.source, p.target, result.Generation, groups[p], "auto")
-			try.Check(err)
+			try.Check(PublishChange(ctx, tx, op, p.source, p.target, result.Generation, groups[p], "auto"))
 		}
 		return nil
 	})

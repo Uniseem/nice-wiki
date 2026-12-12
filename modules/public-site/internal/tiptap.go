@@ -60,8 +60,7 @@ var documentValidator = sync.OnceValues(func() (func(json.RawMessage) error, err
 func ParseTiptapDocument(ctx context.Context, op platform.OperationContext, in ParseTiptapDocumentInput) (_ ParseTiptapDocumentResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(int64(len(in.Document)) > in.MaxBytes, platform.CodeValidation, false, "BODY_TOO_LARGE")
-	validate, err := documentValidator()
-	try.Check(err)
+	validate := try.Value(documentValidator())
 	try.Check(validate(in.Document))
 	var document TiptapDocument
 	try.RejectIf(json.Unmarshal(in.Document, &document) != nil, platform.CodeValidation, false, "INVALID_DOCUMENT")
@@ -115,8 +114,7 @@ func ParseTiptapDocument(ctx context.Context, op platform.OperationContext, in P
 		return nil
 	}
 	for _, node := range document.Content {
-		err = visit(node, 1, false)
-		try.Check(err)
+		try.Check(visit(node, 1, false))
 	}
 	return ParseTiptapDocumentResult{document, headings, assets}, nil
 }

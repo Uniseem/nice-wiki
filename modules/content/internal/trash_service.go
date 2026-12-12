@@ -132,8 +132,7 @@ func TrashDocument(ctx context.Context, op OperationContext, input TrashDocument
 			metadata.PublishedReference = nil
 			metadata.VisibilityRevision++
 		}
-		err = casPublicationIdentity(work, tx, op, revision, metadata, current.Revision, string(current.State))
-		try.Check(err)
+		try.Check(casPublicationIdentity(work, tx, op, revision, metadata, current.Revision, string(current.State)))
 		revision++
 		for i := range next {
 			if next[i].DocumentId == id {
@@ -141,12 +140,10 @@ func TrashDocument(ctx context.Context, op OperationContext, input TrashDocument
 			}
 		}
 		if wasPublished {
-			err = archivePublishedReferences(work, tx, op, id)
-			try.Check(err)
+			try.Check(archivePublishedReferences(work, tx, op, id))
 			refs, sourceVersion := try.Pair(listPublicationReferences(work, tx, op, id))
 			withdrawn := publicationWithdrawnPayload{SiteID: op.Actor.SiteID, DocumentID: id, Revision: metadata.Revision, VisibilityRevision: metadata.VisibilityRevision, DataEpoch: op.DataEpoch, Reason: "trashed", OccurredAt: now}
-			err = enqueuePublication(bound, op, metadata.VisibilityRevision, nil, &withdrawn, id, sourceVersion, refs)
-			try.Check(err)
+			try.Check(enqueuePublication(bound, op, metadata.VisibilityRevision, nil, &withdrawn, id, sourceVersion, refs))
 			if path, ok := pathOf[id]; ok {
 				tomb := gen.RouteTombstone{OldPath: path, DocumentId: id, Status: gen.RouteTombstoneStatus("gone"), Revision: int(revision)}
 				if input.ReplacementDocumentId != nil {
@@ -157,8 +154,7 @@ func TrashDocument(ctx context.Context, op OperationContext, input TrashDocument
 			}
 		}
 	}
-	stored, err := commitRedirectManifest(work, tx, op, tombstones, next)
-	try.Check(err)
+	stored := try.Value(commitRedirectManifest(work, tx, op, tombstones, next))
 	try.Check(enqueueTreeChanged(bound, tx, op, revision, order))
 	try.Replace(tx.Commit(), contentStorageError)
 	if stored == nil {
@@ -222,11 +218,9 @@ func RestoreDocument(ctx context.Context, op OperationContext, input RestoreDocu
 		}
 	}
 	if metadata.PathSegment != nil {
-		_, err = validatePathSnapshot(ValidatePathSegmentInput{Segment: *metadata.PathSegment, ParentId: metadata.ParentId, DocumentId: metadata.DocumentId, Documents: candidate})
-		try.Check(err)
+		try.Value(validatePathSnapshot(ValidatePathSegmentInput{Segment: *metadata.PathSegment, ParentId: metadata.ParentId, DocumentId: metadata.DocumentId, Documents: candidate}))
 	}
-	err = casPublicationIdentity(work, tx, op, version, metadata, current.Revision, string(current.State))
-	try.Check(err)
+	try.Check(casPublicationIdentity(work, tx, op, version, metadata, current.Revision, string(current.State)))
 	try.Check(enqueueTreeChanged(bindPublicationTx(work, tx), tx, op, version+1, []Identifier{metadata.DocumentId}))
 	try.Replace(tx.Commit(), contentStorageError)
 	return RestoreDocumentResult{Metadata: metadata, MissingAssets: []Identifier{}}, nil
@@ -257,12 +251,10 @@ func PurgeDocuments(ctx context.Context, op OperationContext, input PurgeDocumen
 		metadata := current
 		metadata.State = gen.DocumentMetadataStatePurged
 		metadata.Revision++
-		err = casPublicationIdentity(work, tx, op, revision, metadata, current.Revision, string(current.State))
-		try.Check(err)
+		try.Check(casPublicationIdentity(work, tx, op, revision, metadata, current.Revision, string(current.State)))
 		revision++
 	}
-	err = releasePurgedReferences(work, tx, op, ids)
-	try.Check(err)
+	try.Check(releasePurgedReferences(work, tx, op, ids))
 	try.Check(enqueueTreeChanged(bindPublicationTx(work, tx), tx, op, revision, ids))
 	try.Replace(tx.Commit(), contentStorageError)
 	return PurgeDocumentsResult{PurgedIds: ids}, nil
@@ -273,13 +265,11 @@ func PurgeDocuments(ctx context.Context, op OperationContext, input PurgeDocumen
 // 来源操作只由文档派生，补发同一文档时资源服务按同一来源去重。
 func releasePurgedReferences(ctx context.Context, tx *sql.Tx, op OperationContext, ids []Identifier) (caught error) {
 	defer try.Return(&caught)
-	empty, digest, err := draftMediaReferences(nil)
-	try.Check(err)
+	empty, digest := try.Pair(draftMediaReferences(nil))
 	for _, id := range ids {
 		var version int
 		var revision Identifier
-		err = tx.QueryRowContext(ctx, `SELECT d.reference_version,h.revision_id FROM documents d JOIN draft_heads h ON h.site_id=d.site_id AND h.document_id=d.document_id WHERE d.site_id=? AND d.document_id=?`, op.Actor.SiteID, id).Scan(&version, &revision)
-		try.Replace(err, contentStorageError)
+		try.Replace(tx.QueryRowContext(ctx, `SELECT d.reference_version,h.revision_id FROM documents d JOIN draft_heads h ON h.site_id=d.site_id AND h.document_id=d.document_id WHERE d.site_id=? AND d.document_id=?`, op.Actor.SiteID, id).Scan(&version, &revision), contentStorageError)
 		payload, err := json.Marshal(struct {
 			SourceService     string                `json:"sourceService"`
 			SourceOperationID Identifier            `json:"sourceOperationId"`
@@ -295,8 +285,7 @@ func releasePurgedReferences(ctx context.Context, tx *sql.Tx, op OperationContex
 		try.Replace(platform.Exec(ctx, tx, `INSERT OR IGNORE INTO purged_reference_releases(site_id,document_id) VALUES(?,?)`, op.Actor.SiteID, id), contentStorageError)
 	}
 	// 引用列表随之变化，推进扫描水位，进行中的分页读取会从头再读。
-	err = platform.Exec(ctx, tx, `UPDATE reference_scan_state SET revision=revision+1 WHERE singleton=1`)
-	try.Replace(err, contentStorageError)
+	try.Replace(platform.Exec(ctx, tx, `UPDATE reference_scan_state SET revision=revision+1 WHERE singleton=1`), contentStorageError)
 	return nil
 }
 
@@ -308,8 +297,7 @@ func releasePurgedBacklog(ctx context.Context, op OperationContext, runtime Rela
 	if err != nil || len(ids) == 0 {
 		return err
 	}
-	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)
-	try.Check(err)
+	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow))
 	defer cancel()
 	if view.DataEpoch != op.DataEpoch {
 		return nil
@@ -320,8 +308,7 @@ func releasePurgedBacklog(ctx context.Context, op OperationContext, runtime Rela
 	if ids, err = queryIdentifiers(work, tx, backlog, op.Actor.SiteID); err != nil || len(ids) == 0 {
 		return err
 	}
-	err = releasePurgedReferences(work, tx, op, ids)
-	try.Check(err)
+	try.Check(releasePurgedReferences(work, tx, op, ids))
 	try.Replace(tx.Commit(), contentStorageError)
 	return nil
 }
@@ -336,11 +323,9 @@ func queryIdentifiers(ctx context.Context, q interface {
 	ids := []Identifier{}
 	for rows.Next() {
 		var id Identifier
-		err = rows.Scan(&id)
-		try.Replace(err, contentStorageError)
+		try.Replace(rows.Scan(&id), contentStorageError)
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	try.Replace(err, contentStorageError)
+	try.Replace(rows.Err(), contentStorageError)
 	return ids, nil
 }

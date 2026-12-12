@@ -74,8 +74,7 @@ func CancelBuildSideEffects(ctx context.Context, op OperationContext, buildID st
 	children.Close()
 	try.Map(err, storageError)
 	for _, id := range childIDs {
-		err = CancelExtractionSideEffects(ctx, op, id)
-		try.Check(err)
+		try.Check(CancelExtractionSideEffects(ctx, op, id))
 	}
 	var original OperationContext
 	try.RejectIf(json.Unmarshal(operationRaw, &original) != nil || original.DataEpoch != op.DataEpoch || original.Actor.SiteID != op.Actor.SiteID, platform.CodeIntegrityError, false, "取消的原任务归属损坏")
@@ -102,11 +101,9 @@ func CancelBuildSideEffects(ctx context.Context, op OperationContext, buildID st
 	for _, id := range ids {
 		try.RejectIf(runtime.InferenceClient == nil, platform.CodeDependencyUnavailable, false, "公共模型取消适配未装配")
 		key := "knowledge.cancel.model." + platform.HashBytes([]byte(buildID+":"+id))
-		err = runtime.InferenceClient.CancelInference(work, key, id, "knowledge.cancelled")
-		try.Check(err)
+		try.Check(runtime.InferenceClient.CancelInference(work, key, id, "knowledge.cancelled"))
 	}
-	write, update, cancel, err := BeginIndexWrite(ctx, op)
-	try.Check(err)
+	write, update, cancel := try.Triple(BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer update.Rollback()
 	// pending尚未RPC的意图与已请求取消的任务均停止新派发；未知模型结果仍原样保留。
@@ -201,11 +198,9 @@ func CancelExtractionSideEffects(ctx context.Context, op OperationContext, id st
 	}
 	for _, invocation := range ids {
 		try.RejectIf(runtime.InferenceClient == nil, platform.CodeDependencyUnavailable, false, "提取模型取消未装配")
-		err = runtime.InferenceClient.CancelInference(work, "knowledge.cancel.extract.model."+platform.HashBytes([]byte(id+":"+invocation)), invocation, "knowledge.cancelled")
-		try.Check(err)
+		try.Check(runtime.InferenceClient.CancelInference(work, "knowledge.cancel.extract.model."+platform.HashBytes([]byte(id+":"+invocation)), invocation, "knowledge.cancelled"))
 	}
-	save, tx, cancel, err := BeginIndexWrite(ctx, op)
-	try.Check(err)
+	save, tx, cancel := try.Triple(BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
 	try.Map(platform.Exec(save, tx, `UPDATE extraction_dispatches SET dispatch_state='cancelled',updated_at=? WHERE extraction_id=? AND cancel_requested=1 AND dispatch_state<>'dispatching'`, platform.Now(), id), storageError)
@@ -233,33 +228,28 @@ func RetireDocumentIndex(ctx context.Context, op OperationContext, input RetireD
 		DataEpoch          string `json:"dataEpoch"`
 	}
 	try.RejectIf(json.Unmarshal(input.Event.Payload, &payload) != nil || input.Event.EventType != "content.publication.withdrawn" || input.EventID != input.Event.EventID || payload.SiteID != op.Actor.SiteID || payload.DocumentID != input.DocumentID || input.DocumentID != input.Event.SubjectID || payload.VisibilityRevision != input.VisibilityRevision || int64(input.VisibilityRevision) != input.Event.Revision || payload.DataEpoch != op.DataEpoch, platform.CodeValidation, false, "撤回事件引用或水位不一致")
-	work, tx, cancel, err := BeginIndexWrite(ctx, op)
-	try.Check(err)
+	work, tx, cancel := try.Triple(BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
 	consumed := try.Value(ConsumeInbox(work, op, ConsumeInboxInput{Event: input.Event}, tx))
 	if consumed.Duplicate {
 		_ = tx.Rollback()
 		cancel()
-		err = CancelDocumentSideEffects(ctx, op, input.DocumentID)
-		try.Check(err)
+		try.Check(CancelDocumentSideEffects(ctx, op, input.DocumentID))
 		return RetireDocumentIndexResult{}, nil
 	}
 	var known int
-	err = tx.QueryRowContext(work, `SELECT visibility_revision FROM document_watermarks WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, input.DocumentID).Scan(&known)
+	err := tx.QueryRowContext(work, `SELECT visibility_revision FROM document_watermarks WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, input.DocumentID).Scan(&known)
 	if err != nil && err != sql.ErrNoRows {
 		return RetireDocumentIndexResult{}, storageError(err)
 	}
 	if known >= input.VisibilityRevision {
-		err = tx.Commit()
-		try.Map(err, storageError)
+		try.Map(tx.Commit(), storageError)
 		cancel()
-		err = CancelDocumentSideEffects(ctx, op, input.DocumentID)
-		try.Check(err)
+		try.Check(CancelDocumentSideEffects(ctx, op, input.DocumentID))
 		return RetireDocumentIndexResult{}, nil
 	}
-	err = platform.Exec(work, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,1) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=1`, op.Actor.SiteID, op.DataEpoch, input.DocumentID, input.VisibilityRevision)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,1) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=1`, op.Actor.SiteID, op.DataEpoch, input.DocumentID, input.VisibilityRevision), storageError)
 	ids := []string{}
 	for rows, queryErr := range platform.Rows(tx.QueryContext(work, `SELECT build_id FROM active_indexes WHERE site_id=? AND data_epoch=? AND document_id=? ORDER BY space_id`, op.Actor.SiteID, op.DataEpoch, input.DocumentID)) {
 		try.Map(queryErr, storageError)
@@ -274,8 +264,7 @@ func RetireDocumentIndex(ctx context.Context, op OperationContext, input RetireD
 	}
 	count := len(active)
 	now := time.Now().UTC()
-	err = platform.Exec(work, tx, `UPDATE builds SET generation_state='retired',retired_at_ns=?,cancelled=CASE WHEN state='active' THEN cancelled ELSE 1 END,lease_id='',lease_until='',state=CASE WHEN state='active' THEN state ELSE 'superseded' END WHERE site_id=? AND data_epoch=? AND document_id=? AND state NOT IN ('failed','cancelled','superseded')`, now.UnixNano(), op.Actor.SiteID, op.DataEpoch, input.DocumentID)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, `UPDATE builds SET generation_state='retired',retired_at_ns=?,cancelled=CASE WHEN state='active' THEN cancelled ELSE 1 END,lease_id='',lease_until='',state=CASE WHEN state='active' THEN state ELSE 'superseded' END WHERE site_id=? AND data_epoch=? AND document_id=? AND state NOT IN ('failed','cancelled','superseded')`, now.UnixNano(), op.Actor.SiteID, op.DataEpoch, input.DocumentID), storageError)
 	try.Map(platform.Exec(work, tx, `UPDATE build_dispatches SET cancel_requested=1,updated_at=? WHERE build_id IN (SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND document_id=?)`, now.Format(time.RFC3339Nano), op.Actor.SiteID, op.DataEpoch, input.DocumentID), storageError)
 	try.Map(platform.Exec(work, tx, `UPDATE execution_records SET cancel_requested=1 WHERE site_id=? AND data_epoch=? AND job_type='knowledge.build' AND object_id IN (SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND document_id=?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SiteID, op.DataEpoch, input.DocumentID), storageError)
 	cancelledRows, err := tx.QueryContext(work, `SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND document_id=? AND cancelled=1`, op.Actor.SiteID, op.DataEpoch, input.DocumentID)
@@ -293,19 +282,15 @@ func RetireDocumentIndex(ctx context.Context, op OperationContext, input RetireD
 	cancelledRows.Close()
 	try.Map(err, storageError)
 	for _, id := range cancelledIDs {
-		err = CancelUnusedExtractions(work, tx, op, id)
-		try.Check(err)
+		try.Check(CancelUnusedExtractions(work, tx, op, id))
 	}
-	err = platform.Exec(work, tx, `DELETE FROM active_indexes WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, input.DocumentID)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(work, tx, `DELETE FROM active_indexes WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, input.DocumentID), storageError)
 	for _, row := range active {
 		payloadRaw, _ := json.Marshal(map[string]any{"documentId": input.DocumentID, "publishedRevisionId": row.Build.Document.PublishedRevisionId, "visibilityRevision": input.VisibilityRevision, "spaceId": row.Build.Space.SpaceId, "dataEpoch": op.DataEpoch})
 		eventID := "index.retired." + platform.HashBytes([]byte(input.EventID+":"+row.Build.BuildId))
-		err = outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: eventID, EventType: "index.retired", EventVersion: 1, Producer: "knowledge", SubjectID: input.DocumentID, Revision: int64(input.VisibilityRevision), OccurredAt: now.Format(time.RFC3339Nano), DataEpoch: op.DataEpoch, Payload: payloadRaw})
-		try.Check(err)
+		try.Check(outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: eventID, EventType: "index.retired", EventVersion: 1, Producer: "knowledge", SubjectID: input.DocumentID, Revision: int64(input.VisibilityRevision), OccurredAt: now.Format(time.RFC3339Nano), DataEpoch: op.DataEpoch, Payload: payloadRaw}))
 	}
-	err = tx.Commit()
-	try.Map(err, storageError)
+	try.Map(tx.Commit(), storageError)
 	cancel()
 	try.Check(CancelDocumentSideEffects(ctx, op, input.DocumentID))
 	return RetireDocumentIndexResult{Retired: count}, nil

@@ -129,8 +129,7 @@ func DispatchExtraction(ctx context.Context, op OperationContext, id string) (ca
 	service := original.Operation
 	service.CallerService = "knowledge"
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: site, ExpiresAt: service.Deadline, Grants: []string{}}
-	work, tx, closeWrite, err := indexer.BeginIndexWrite(ctx, op)
-	try.Check(err)
+	work, tx, closeWrite := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	updated, err := tx.ExecContext(work, `UPDATE extraction_dispatches SET dispatch_state='dispatching',updated_at=? WHERE extraction_id=? AND dispatch_state IN ('pending','dispatching') AND cancel_requested=0`, platform.Now(), id)
 	if err != nil {
 		tx.Rollback()
@@ -154,13 +153,12 @@ func DispatchExtraction(ctx context.Context, op OperationContext, id string) (ca
 	}
 	closeWrite()
 	key := "knowledge.extract." + id
-	raw, err := runtime.Jobs.CreateJob(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
+	raw := try.Value(runtime.Jobs.CreateJob(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
 		Owner     string             `json:"owner"`
 		Type      string             `json:"type"`
 		InputRef  platform.ObjectRef `json:"inputRef"`
 		DedupeKey string             `json:"dedupeKey"`
-	}{"knowledge", "knowledge.extract", original.InputRef, key}, key)
-	try.Check(err)
+	}{"knowledge", "knowledge.extract", original.InputRef, key}, key))
 	try.Check(runtime.Validators["JobsCreateJobResult"](raw))
 	var accepted struct {
 		Job struct {
@@ -196,8 +194,7 @@ func ReadExtractionJobState(ctx context.Context, op OperationContext, id string)
 	service.RootOperationID = original.Operation.RootOperationID
 	service.CallerService = "knowledge"
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: site, ExpiresAt: op.Deadline, Grants: []string{}}
-	raw, err := runtime.Jobs.ReadJob(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), original.JobID)
-	try.Check(err)
+	raw := try.Value(runtime.Jobs.ReadJob(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), original.JobID))
 	try.Check(runtime.Validators["JobsReadJobResult"](raw))
 	var result struct {
 		State string `json:"state"`
@@ -355,14 +352,11 @@ func BindExtractionViews(ctx context.Context, op OperationContext, buildID, leas
 	assetRaw, _ := platform.CanonicalJSON(artifact.Extraction.Asset)
 	for _, leaf := range leaves {
 		hash := platform.HashBytes([]byte(leaf.Text))
-		err = platform.Exec(work, tx, `INSERT INTO extraction_source_views(site_id,data_epoch,publication_json,block_json,asset_json,source_path,source_text,source_hash,source_start) VALUES(?,?,?,?,?,?,?,?,0) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, documentRaw, blockRaw, assetRaw, leaf.Path, leaf.Text, hash)
-		try.IO(err, platform.CodeInternal, false, "资源原文视图保存失败")
+		try.IO(platform.Exec(work, tx, `INSERT INTO extraction_source_views(site_id,data_epoch,publication_json,block_json,asset_json,source_path,source_text,source_hash,source_start) VALUES(?,?,?,?,?,?,?,?,0) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, documentRaw, blockRaw, assetRaw, leaf.Path, leaf.Text, hash), platform.CodeInternal, false, "资源原文视图保存失败")
 		var oldHash, oldText string
 		var start int
-		err = tx.QueryRowContext(work, `SELECT source_hash,source_text,source_start FROM extraction_source_views WHERE site_id=? AND data_epoch=? AND publication_json=? AND block_json=? AND asset_json=? AND source_path=?`, op.Actor.SiteID, op.DataEpoch, documentRaw, blockRaw, assetRaw, leaf.Path).Scan(&oldHash, &oldText, &start)
-		try.RejectIf(err != nil || oldHash != hash || oldText != leaf.Text || start != 0, platform.CodeIntegrityError, false, "原资源证据视图冲突")
+		try.RejectIf(tx.QueryRowContext(work, `SELECT source_hash,source_text,source_start FROM extraction_source_views WHERE site_id=? AND data_epoch=? AND publication_json=? AND block_json=? AND asset_json=? AND source_path=?`, op.Actor.SiteID, op.DataEpoch, documentRaw, blockRaw, assetRaw, leaf.Path).Scan(&oldHash, &oldText, &start) != nil || oldHash != hash || oldText != leaf.Text || start != 0, platform.CodeIntegrityError, false, "原资源证据视图冲突")
 	}
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "资源证据视图提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "资源证据视图提交失败")
 	return leaves, nil
 }

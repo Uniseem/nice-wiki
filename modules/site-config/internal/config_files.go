@@ -198,15 +198,13 @@ func RecoverConfigJournal(ctx context.Context, op platform.OperationContext, inp
 	paths, err = configJournalPaths(store.activeRoot, "PREPARED")
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "配置PREPARED路径不合法")
 	for _, path := range paths {
-		record, err := readConfigRecord(path)
-		try.Check(err)
+		record := try.Value(readConfigRecord(path))
 		try.RejectIf(record.State != "PREPARED", platform.CodeIntegrityError, false, "配置PREPARED阶段不合法")
 		if committed[record.RevisionID] {
 			continue
 		}
 		var pending int
-		err = store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM config_operations o JOIN initialization_decisions d ON d.operation_id=o.operation_id WHERE o.revision_id=? AND d.decision='commit' AND o.site_id=? AND o.data_epoch=?`, record.RevisionID, record.SiteID, op.DataEpoch).Scan(&pending)
-		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取配置准备决定失败")
+		try.RejectIf(store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM config_operations o JOIN initialization_decisions d ON d.operation_id=o.operation_id WHERE o.revision_id=? AND d.decision='commit' AND o.site_id=? AND o.data_epoch=?`, record.RevisionID, record.SiteID, op.DataEpoch).Scan(&pending) != nil, platform.CodeDependencyUnavailable, true, "读取配置准备决定失败")
 		if pending == 0 {
 			raw := try.Value(canonicalConfigJSON(record))
 			try.Check(writeConfigFile(filepath.Join(store.activeRoot, "quarantine", "config", record.RevisionID+".json"), raw, true))

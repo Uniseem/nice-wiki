@@ -438,8 +438,7 @@ func Run(ctx context.Context, client Client, config Config) (result Result, caug
 			default:
 				return result, unavailable()
 			}
-			_, err = client.ReplyAgentRequest(ctx, started.RunID, frame.ID, Reply{Payload: payload(reply)})
-			try.Check(err)
+			try.Value(client.ReplyAgentRequest(ctx, started.RunID, frame.ID, Reply{Payload: payload(reply)}))
 		}
 		if events.Done {
 			return result, unavailable()

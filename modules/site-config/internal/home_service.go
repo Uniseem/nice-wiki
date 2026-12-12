@@ -329,8 +329,7 @@ func (s *ActiveStore) checkHomeConfigCommit(ctx context.Context, tx *sql.Tx, rec
 		return nil
 	}
 	try.Check(err)
-	committed, err := s.committedHomeReference(ctx, intent)
-	try.Check(err)
+	committed := try.Value(s.committedHomeReference(ctx, intent))
 	subject := "首页"
 	if intent.Kind == "branding" {
 		subject = "品牌"
@@ -520,8 +519,7 @@ func (s *ActiveStore) settleHomeReference(ctx context.Context, op platform.Opera
 		}
 	}
 	try.Check(err)
-	confirmWork, confirmOp, confirmCancel, err := s.homeWriteContext(ctx, op)
-	try.Check(err)
+	confirmWork, confirmOp, confirmCancel := try.Triple(s.homeWriteContext(ctx, op))
 	defer confirmCancel()
 	ctx, op = confirmWork, confirmOp
 	result, err := s.db.ExecContext(ctx, `UPDATE home_reference_decisions SET phase=? WHERE operation_id=? AND data_epoch=? AND decision=?`, phase, intent.OperationID, intent.DataEpoch, intent.Decision)
@@ -652,8 +650,7 @@ func UpdateHome(ctx context.Context, op platform.OperationContext, input gen.Upd
 		candidate, err = s.reserveConfigCandidate(ctx, op, "home", requestHash, candidate.Config)
 		try.Check(err)
 	}
-	intent, err := s.readHomeReferenceIntent(ctx, s.db, op.OperationID)
-	try.Check(err)
+	intent := try.Value(s.readHomeReferenceIntent(ctx, s.db, op.OperationID))
 	intent, err = s.acquireHomePin(ctx, op, intent)
 	if err != nil {
 		return gen.UpdateHomeResult{}, s.finishHomeFailure(ctx, op, err)

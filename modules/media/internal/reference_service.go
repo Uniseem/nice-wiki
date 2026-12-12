@@ -33,8 +33,7 @@ func AcquireResourceReferences(ctx context.Context, op OperationContext, input A
 	if err != nil || found {
 		return result, err
 	}
-	locked, plans, err := s.referenceCleanupAssets(ctx, op, input.SiteId, assets, assets)
-	try.Check(err)
+	locked, plans := try.Pair(s.referenceCleanupAssets(ctx, op, input.SiteId, assets, assets))
 	releaseAssets := s.lockReferenceAssets(locked)
 	defer releaseAssets()
 	return s.acquireReferencePin(ctx, op, canonical, bindingHash, assets, locked, plans)
@@ -127,8 +126,7 @@ func ConfirmResourceReferences(ctx context.Context, op OperationContext, input C
 	err := s.db.QueryRowContext(ctx, `SELECT source_operation_id FROM reference_sources WHERE source_service=? AND data_epoch=? AND pin_id=?`, op.CallerService, op.DataEpoch, input.PinId).Scan(&sourceOperationID)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "来源pin不存在")
 	try.Detail(err, mapMediaDBError, "读取pin来源失败")
-	record, found, err := s.readReferenceRecord(ctx, s.db, op, sourceOperationID)
-	try.Check(err)
+	record, found := try.Pair(s.readReferenceRecord(ctx, s.db, op, sourceOperationID))
 	try.RejectIf(!found || record.PinID != input.PinId || record.Material.SourceRevisionId != input.SourceRevisionId || record.Material.SourceVersion != input.SourceVersion, platform.CodeConflict, false, "确认pin与原来源修订或水位不符")
 	if record.State == "confirmed" {
 		try.Check(readReferenceResolution(ctx, s.db, op, record, "confirm"))

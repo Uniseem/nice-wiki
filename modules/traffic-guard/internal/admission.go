@@ -78,8 +78,7 @@ func BeginLoginAttempt(ctx context.Context, op OperationContext, in BeginLoginAt
 	}
 	// 账号维度连错后不硬锁：否则任何知道账号名的人每 15 分钟试几次，就能把唯一的超管一直锁在门外。
 	// 改为此后每次登录尝试都要附一份新解出的工作量证明，一次挑战只换一次尝试；网络维度仍硬锁。
-	limited, err := loginScopeLimited(ctx, t, "account", in.AccountKey, 5)
-	try.Check(err)
+	limited := try.Value(loginScopeLimited(ctx, t, "account", in.AccountKey, 5))
 	if limited {
 		try.RejectIf(in.ChallengeID == "", platform.CodeChallengeRequired, false, "账号近期多次登录失败，请先完成人机验证")
 		try.Check(consumeLoginChallenge(ctx, t, op, in.ChallengeID, in.ChallengeProof))
@@ -116,8 +115,7 @@ func FinishLoginAttempt(ctx context.Context, op OperationContext, attemptId Iden
 	if !errors.Is(err, sql.ErrNoRows) {
 		return FinishLoginAttemptResult{}, loginDBError()
 	}
-	attempt, err := loadLoginAttempt(ctx, t, attemptId)
-	try.Check(err)
+	attempt := try.Value(loadLoginAttempt(ctx, t, attemptId))
 	try.RejectIf(attempt.outcome != "pending" && attempt.outcome != in.Outcome, platform.CodeConflict, false, "登录核验终局不可更改")
 	if attempt.outcome == "pending" {
 		try.RejectIf(in.Outcome == "authenticated" && !t.now.Before(time.Unix(0, attempt.expiresAt)), platform.CodeConflict, false, "登录核验预留已到期")
@@ -220,8 +218,7 @@ func consumeLoginChallenge(ctx context.Context, t *loginTransaction, op Operatio
 	try.RejectIf(errors.Is(err, sql.ErrNoRows) || (err == nil && row.method != loginChallengeMethod), platform.CodeChallengeRequired, false, "人机验证无效，请重新验证")
 	try.Replace(err, loginDBError)
 	try.RejectIf(checkIssuedChallenge(row, t.now) != nil, platform.CodeChallengeRequired, false, "人机验证已过期或已用过，请重新验证")
-	nonce, err := challengeNonce(runtime, site, t.store.openedDataEpoch, row)
-	try.Check(err)
+	nonce := try.Value(challengeNonce(runtime, site, t.store.openedDataEpoch, row))
 	checked := try.Value(VerifyPoW(ctx, op, VerifyPoWInput{nonce, proof, row.difficulty}))
 	try.RejectIf(!checked.Valid, platform.CodeChallengeRequired, false, "人机验证未通过，请重新验证")
 	consumed, err := t.tx.ExecContext(ctx, `UPDATE guard_challenges SET state='consumed' WHERE challenge_id=? AND data_epoch=? AND state='issued'`, challengeID, t.store.openedDataEpoch)
@@ -307,35 +304,29 @@ type EvaluateAdmissionResult struct {
 func EvaluateAdmission(ctx context.Context, op OperationContext, in EvaluateAdmissionInput) (_ EvaluateAdmissionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(in.RequestID != op.RootOperationID, platform.CodeValidation, false, "准入必须绑定原逻辑请求根")
-	classification, err := ClassifyAction(ctx, op, ClassifyActionInput{Action: in.Action})
-	try.Check(err)
+	classification := try.Value(ClassifyAction(ctx, op, ClassifyActionInput{Action: in.Action}))
 	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	t.op.OperationID = op.RootOperationID
 	var binding struct{}
 	if found := try.Value(readGuardReceipt(t, "admission.input", in, &binding)); !found {
-		err = saveGuardReceipt(t, "admission.input", in, binding)
-		try.Check(err)
+		try.Check(saveGuardReceipt(t, "admission.input", in, binding))
 	}
-	policy, policyRevision, err := readGuardPolicy(t)
-	try.Check(err)
+	policy, policyRevision := try.Pair(readGuardPolicy(t))
 	var network string
-	err = t.tx.QueryRowContext(t.ctx, `SELECT network_key FROM guard_subjects WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, in.SubjectKey).Scan(&network)
+	err := t.tx.QueryRowContext(t.ctx, `SELECT network_key FROM guard_subjects WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, in.SubjectKey).Scan(&network)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "匿名主体尚未验证")
 	try.Replace(err, loginDBError)
 	if classification.RequiresAIProof {
-		signals, err := LoadSignals(t.ctx, op, LoadSignalsInput{in.SubjectKey, in.Action, t.now.UnixMilli()})
-		try.Check(err)
+		signals := try.Value(LoadSignals(t.ctx, op, LoadSignalsInput{in.SubjectKey, in.Action, t.now.UnixMilli()}))
 		risk := try.Value(ComputeRisk(t.ctx, op, ComputeRiskInput{Denials10m: signals.Denials10m, ChallengePassed: signals.ChallengePassed || !policy.ChallengeEnabled, ActiveBan: signals.ActiveBan, ExactRepeatCount: signals.ExactRepeatCount, SimilarityScore: signals.SimilarityScore, RegularIntervalCount: signals.RegularIntervalCount, ModelVerdict: signals.ModelVerdict}))
 		if risk.Decision != "allow" {
 			reason := platform.CodeForbidden
 			if risk.Decision == "challenge" {
 				reason = platform.CodeChallengeRequired
 			}
-			err = recordAdmissionDenial(t, in.RequestID, in.Action, reason, policyRevision, network)
-			try.Check(err)
-			err = t.commit()
-			try.Check(err)
+			try.Check(recordAdmissionDenial(t, in.RequestID, in.Action, reason, policyRevision, network))
+			try.Check(t.commit())
 			return EvaluateAdmissionResult{Decision: risk.Decision, ReasonCode: reason}, nil
 		}
 	}
@@ -366,22 +357,17 @@ func EvaluateAdmission(ctx context.Context, op OperationContext, in EvaluateAdmi
 		return EvaluateAdmissionResult{}, err
 	}
 	if !buckets.Allowed || concurrencyLimited {
-		err = platform.Exec(t.ctx, t.tx, `ROLLBACK TO guard_quota`)
-		try.Replace(err, loginDBError)
-		err = platform.Exec(t.ctx, t.tx, `RELEASE guard_quota`)
-		try.Replace(err, loginDBError)
-		err = recordAdmissionDenial(t, in.RequestID, in.Action, platform.CodeRateLimited, policyRevision, network)
-		try.Check(err)
-		err = t.commit()
-		try.Check(err)
+		try.Replace(platform.Exec(t.ctx, t.tx, `ROLLBACK TO guard_quota`), loginDBError)
+		try.Replace(platform.Exec(t.ctx, t.tx, `RELEASE guard_quota`), loginDBError)
+		try.Check(recordAdmissionDenial(t, in.RequestID, in.Action, platform.CodeRateLimited, policyRevision, network))
+		try.Check(t.commit())
 		decision := "deny"
 		if concurrencyLimited {
 			decision = "queue"
 		}
 		return EvaluateAdmissionResult{Decision: decision, ReasonCode: platform.CodeRateLimited, RetryAfterMs: buckets.RetryAfterMs}, nil
 	}
-	err = platform.Exec(t.ctx, t.tx, `RELEASE guard_quota`)
-	try.Replace(err, loginDBError)
+	try.Replace(platform.Exec(t.ctx, t.tx, `RELEASE guard_quota`), loginDBError)
 	row := try.Value(readPermitRecord(t, allocation.AdmissionID))
 	permit := permitMetadata(row, op.DataEpoch)
 	try.Check(t.commit())
@@ -418,8 +404,7 @@ type ConsumeAdmissionResult struct {
 func ConsumeAdmission(ctx context.Context, op OperationContext, in ConsumeAdmissionInput) (_ ConsumeAdmissionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "qa" || in.CallerService != op.CallerService || in.RequestID != op.RootOperationID, platform.CodeForbidden, false, "只有原QA问题根可消费许可")
-	t, err := beginGuardTransaction(ctx, op, true)
-	try.Check(err)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	row := try.Value(readPermitRecord(t, in.AdmissionID))
 	try.RejectIf(row.owner != "qa" || row.requestID != in.RequestID, platform.CodeConflict, false, "许可已绑定其他拥有者或请求")
@@ -428,17 +413,15 @@ func ConsumeAdmission(ctx context.Context, op OperationContext, in ConsumeAdmiss
 	try.RejectIf(banned, platform.CodeForbidden, false, "该网络AI功能暂被限制")
 	try.RejectIf(row.consumed != "" && row.consumed != in.RequestID, platform.CodeConflict, false, "许可已经由其他根消费")
 	if row.consumed == "" {
-		err = platform.Exec(t.ctx, t.tx, `UPDATE guard_permits SET consumed_request_id=?,revision=revision+1
-   WHERE admission_id=? AND site_id=? AND data_epoch=? AND revision=? AND state='active' AND consumed_request_id IS NULL`, in.RequestID, row.admissionID, t.site, op.DataEpoch, row.revision)
-		try.Replace(err, loginDBError)
+		try.Replace(platform.Exec(t.ctx, t.tx, `UPDATE guard_permits SET consumed_request_id=?,revision=revision+1
+   WHERE admission_id=? AND site_id=? AND data_epoch=? AND revision=? AND state='active' AND consumed_request_id IS NULL`, in.RequestID, row.admissionID, t.site, op.DataEpoch, row.revision), loginDBError)
 	}
 	permit := permitMetadata(row, op.DataEpoch)
 	if row.action == "qa.ask" || row.action == "qa.followup" {
 		signed := try.Value(SignPermit(t.ctx, op, SignPermitInput{AdmissionID: row.admissionID}))
 		permit = signed.Permit
 	}
-	err = t.commit()
-	try.Check(err)
+	try.Check(t.commit())
 	return ConsumeAdmissionResult{Consumed: true, Permit: permit}, nil
 }
 

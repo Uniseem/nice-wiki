@@ -184,12 +184,10 @@ func PutQaPolicy(ctx context.Context, op OperationContext, input PutQaPolicyInpu
 	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE qa_policy SET version=?,policy_json=? WHERE singleton=1 AND version=?`, next.Version, raw, current.Version), qaruntime.StorageError)
 	// 保留天数改了，进行中的会话也按“创建时间 + 新天数”到期：缩短立刻生效，延长也一并顺延。
 	if delta := next.RecordRetentionDays - current.RecordRetentionDays; delta != 0 {
-		err = platform.Exec(tx.Context, tx.Tx, `UPDATE conversations SET expires_at=strftime('%Y-%m-%dT%H:%M:%fZ',expires_at,?) WHERE state='active'`, strconv.Itoa(delta)+" days")
-		try.Map(err, qaruntime.StorageError)
+		try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE conversations SET expires_at=strftime('%Y-%m-%dT%H:%M:%fZ',expires_at,?) WHERE state='active'`, strconv.Itoa(delta)+" days"), qaruntime.StorageError)
 	}
 	result := PutQaPolicyResult{Policy: next}
-	err = qaruntime.SaveReceipt(tx, op, "qa.PutQaPolicy", input.IdempotencyKey, input, result)
-	try.Check(err)
+	try.Check(qaruntime.SaveReceipt(tx, op, "qa.PutQaPolicy", input.IdempotencyKey, input, result))
 	try.Check(tx.Commit())
 	return result, nil
 }

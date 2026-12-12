@@ -85,8 +85,7 @@ func BuildNavigation(ctx context.Context, op platform.OperationContext, in Build
 			}
 		}
 	}
-	ordered, err := navigationOrder(nodes)
-	try.Check(err)
+	ordered := try.Value(navigationOrder(nodes))
 	for start := 0; start < len(refs); start += 100 {
 		end := start + 100
 		if end > len(refs) {
@@ -111,8 +110,7 @@ func BuildNavigation(ctx context.Context, op platform.OperationContext, in Build
 			}
 		}
 	}
-	err = confirmWatermarks(ctx, directory, site, languages)
-	try.Check(err)
+	try.Check(confirmWatermarks(ctx, directory, site, languages))
 	if again := try.Value(readTree(ctx, directory.Content)); again.revision != tree.TreeRevision {
 		return BuildNavigationResult{}, stale()
 	}

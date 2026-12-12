@@ -61,8 +61,7 @@ func readCurrent(ctx context.Context, op OperationContext, runtime indexer.Runti
 	if sourceHash == "" {
 		return "", "", time.Time{}, nil
 	}
-	nodes, err := card.PublishedTree(ctx, op, runtime)
-	try.Check(err)
+	nodes := try.Value(card.PublishedTree(ctx, op, runtime))
 	if sourceHash != publicTreeHash(nodes) {
 		return "", "", time.Time{}, nil
 	}
@@ -271,9 +270,8 @@ func finishRefresh(ctx context.Context, op OperationContext, generation int64, t
 				try.IO(platform.Exec(work, tx, `DELETE FROM tree_summaries WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, id), platform.CodeInternal, false, "层级摘要清理失败")
 			}
 		}
-		err = platform.Exec(work, tx, `UPDATE site_overview SET input_hash=?,overview=?,overview_en=?,updated_at=?,source_tree_hash=? WHERE site_id=? AND data_epoch=?`,
-			result.inputHash, result.overview, result.english, result.updatedAt, treeHash, op.Actor.SiteID, op.DataEpoch)
-		try.IO(err, platform.CodeInternal, false, "全站概括保存失败")
+		try.IO(platform.Exec(work, tx, `UPDATE site_overview SET input_hash=?,overview=?,overview_en=?,updated_at=?,source_tree_hash=? WHERE site_id=? AND data_epoch=?`,
+			result.inputHash, result.overview, result.english, result.updatedAt, treeHash, op.Actor.SiteID, op.DataEpoch), platform.CodeInternal, false, "全站概括保存失败")
 	}
 	err = tx.Commit()
 	return err == nil, platform.NormalizeIOError(err, platform.CodeInternal, false, "索引重算提交失败")

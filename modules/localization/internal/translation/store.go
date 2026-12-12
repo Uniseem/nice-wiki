@@ -55,8 +55,7 @@ func ReadObject(ctx context.Context, tx *sql.Tx, op OperationContext, id string)
 	// 由已提交元数据决定路径，不接受引用中的任意路径。
 	var target, documentJSON string
 	var generation int
-	err = tx.QueryRowContext(ctx, `SELECT target_language,publication_ref,generation FROM translation_manifests WHERE translation_id=?`, id).Scan(&target, &documentJSON, &generation)
-	try.Map(err, language.StorageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT target_language,publication_ref,generation FROM translation_manifests WHERE translation_id=?`, id).Scan(&target, &documentJSON, &generation), language.StorageError)
 	var document gen.PublishedRevisionRef
 	try.RejectIf(json.Unmarshal([]byte(documentJSON), &document) != nil, platform.CodeIntegrityError, false, "译文来源索引损坏")
 	store, _ := localizationruntime.LanguageGateway()
@@ -78,12 +77,10 @@ func ReadObject(ctx context.Context, tx *sql.Tx, op OperationContext, id string)
 		try.RejectIf(u.TargetHash != platform.HashBytes([]byte(u.TargetText)), platform.CodeIntegrityError, false, "译文单元正文摘要不一致")
 		u.FileRef = &ref
 		var indexedHash string
-		err = tx.QueryRowContext(ctx, `SELECT target_hash,origin,protected,version,human_generation,status FROM translation_units WHERE translation_id=? AND unit_id=? AND data_epoch=?`, id, u.UnitId, op.DataEpoch).Scan(&indexedHash, &u.Origin, &u.Protected, &u.Version, &u.HumanGeneration, &u.Status)
-		try.Map(err, language.StorageError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT target_hash,origin,protected,version,human_generation,status FROM translation_units WHERE translation_id=? AND unit_id=? AND data_epoch=?`, id, u.UnitId, op.DataEpoch).Scan(&indexedHash, &u.Origin, &u.Protected, &u.Version, &u.HumanGeneration, &u.Status), language.StorageError)
 		try.RejectIf(indexedHash != u.TargetHash, platform.CodeIntegrityError, false, "译文正文索引与权威对象不一致")
 	}
-	err = tx.QueryRowContext(ctx, `SELECT state FROM translation_manifests WHERE translation_id=?`, id).Scan(&object.Translation.State)
-	try.Map(err, language.StorageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT state FROM translation_manifests WHERE translation_id=?`, id).Scan(&object.Translation.State), language.StorageError)
 	return object, nil
 }
 func WriteObject(ctx context.Context, tx *sql.Tx, op OperationContext, object TranslationObject, previousGeneration int) (_ TranslationObject, caught error) {
@@ -130,8 +127,7 @@ func WriteObject(ctx context.Context, tx *sql.Tx, op OperationContext, object Tr
 		err = closeErr
 	}
 	try.Map(err, language.StorageError)
-	err = os.Rename(temp.Name(), path)
-	try.Map(err, language.StorageError)
+	try.Map(os.Rename(temp.Name(), path), language.StorageError)
 	// 从文件父目录一直同步到active，确保新语言/文档目录也先于SQL提交持久化。
 	active := filepath.Join(store.Root(), "active")
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
@@ -155,8 +151,7 @@ func WriteObject(ctx context.Context, tx *sql.Tx, op OperationContext, object Tr
 		u := &object.Units[i]
 		u.FileRef = &ref
 		try.RejectIf(u.SourceText == nil, platform.CodeIntegrityError, false, "译文单元缺少固定原文")
-		err = platform.Exec(ctx, tx, `UPDATE translation_units SET target_file_ref=?,target_text=?,target_hash=?,origin=?,protected=?,version=?,human_generation=?,status=?,previous_target_text=?,updated_at=? WHERE translation_id=? AND unit_id=? AND data_epoch=?`, string(refRaw), u.TargetText, u.TargetHash, u.Origin, u.Protected, u.Version, u.HumanGeneration, u.Status, u.PreviousTargetText, now, object.Translation.TranslationId, u.UnitId, op.DataEpoch)
-		try.Map(err, language.StorageError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE translation_units SET target_file_ref=?,target_text=?,target_hash=?,origin=?,protected=?,version=?,human_generation=?,status=?,previous_target_text=?,updated_at=? WHERE translation_id=? AND unit_id=? AND data_epoch=?`, string(refRaw), u.TargetText, u.TargetHash, u.Origin, u.Protected, u.Version, u.HumanGeneration, u.Status, u.PreviousTargetText, now, object.Translation.TranslationId, u.UnitId, op.DataEpoch), language.StorageError)
 	}
 	return object, nil
 }
@@ -184,8 +179,7 @@ func ReuseInSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, input
 		return ReuseTranslationMemoryResult{}, nil
 	}
 	try.Map(err, language.StorageError)
-	object, err := ReadObject(ctx, tx, op, translationID)
-	try.Check(err)
+	object := try.Value(ReadObject(ctx, tx, op, translationID))
 	for _, stored := range object.Units {
 		if stored.UnitId == unitID {
 			try.RejectIf(stored.SourceHash != input.SourceHash || stored.SourceText == nil || *stored.SourceText != input.SourceText || stored.Status != "normal", platform.CodeIntegrityError, false, "翻译记忆索引与权威正文不一致")

@@ -359,8 +359,7 @@ func executeTreeMutation(ctx context.Context, op OperationContext, action string
 		try.Replace(err, contentStorageError)
 		count, err = updated.RowsAffected()
 		try.RejectIf(err != nil || count != 1, platform.CodeVersionMismatch, false, "文档元数据CAS失败")
-		err = platform.Exec(work, tx, `UPDATE document_metadata SET metadata_json=? WHERE site_id=? AND document_id=?`, string(raw), op.Actor.SiteID, document.DocumentId)
-		try.Replace(err, contentStorageError)
+		try.Replace(platform.Exec(work, tx, `UPDATE document_metadata SET metadata_json=? WHERE site_id=? AND document_id=?`, string(raw), op.Actor.SiteID, document.DocumentId), contentStorageError)
 		ids = append(ids, document.DocumentId)
 	}
 	if action == "move" && len(redirects) > 0 {
@@ -381,8 +380,7 @@ func executeTreeMutation(ctx context.Context, op OperationContext, action string
 		result = MoveDocumentResult{TreeRevision: int(version + 1), Redirects: stored}
 	}
 	raw, _ := json.Marshal(result)
-	err = platform.Exec(work, tx, `INSERT INTO tree_operation_receipts(site_id,data_epoch,operation_id,caller_service,actor_id,action,request_hash,result_json) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.OperationID, op.CallerService, op.Actor.SubjectID, action, digest, string(raw))
-	try.Replace(err, contentStorageError)
+	try.Replace(platform.Exec(work, tx, `INSERT INTO tree_operation_receipts(site_id,data_epoch,operation_id,caller_service,actor_id,action,request_hash,result_json) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.OperationID, op.CallerService, op.Actor.SubjectID, action, digest, string(raw)), contentStorageError)
 	payload, _ := json.Marshal(struct {
 		SiteID             Identifier   `json:"siteId"`
 		TreeRevision       int64        `json:"treeRevision"`
@@ -441,8 +439,7 @@ func planTreeMove(documents []gen.DocumentMetadata, input MoveDocumentInput, rev
 	if position < len(siblings) {
 		upper = siblings[position].OrderKey
 	}
-	key, err := fractionalDocumentOrder(lower, upper)
-	try.Check(err)
+	key := try.Value(fractionalDocumentOrder(lower, upper))
 	moving.ParentId = input.NewParentId
 	moving.OrderKey = key
 	candidate := slices.Clone(documents)
@@ -453,11 +450,9 @@ func planTreeMove(documents []gen.DocumentMetadata, input MoveDocumentInput, rev
 	}
 	try.Check(validateTreeSiblings(candidate))
 	if moving.PathSegment != nil {
-		_, err = validatePathSnapshot(ValidatePathSegmentInput{Segment: *moving.PathSegment, ParentId: moving.ParentId, DocumentId: moving.DocumentId, Documents: candidate})
-		try.Check(err)
+		try.Value(validatePathSnapshot(ValidatePathSegmentInput{Segment: *moving.PathSegment, ParentId: moving.ParentId, DocumentId: moving.DocumentId, Documents: candidate}))
 	}
-	err = ensurePublishedAncestorPaths(candidate, moving.DocumentId)
-	try.Check(err)
+	try.Check(ensurePublishedAncestorPaths(candidate, moving.DocumentId))
 	return []gen.DocumentMetadata{*moving}, redirects, nil
 }
 

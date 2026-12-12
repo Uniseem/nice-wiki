@@ -124,15 +124,12 @@ func EnrichChunkContext(ctx context.Context, op OperationContext, input EnrichCh
 	defer tx.Rollback()
 	for _, value := range missing {
 		prefix := prefixes[value.ChunkId]
-		err = platform.Exec(work, tx, `INSERT INTO chunk_contexts(site_id,data_epoch,context_hash,source_hash,chunk_hash,prefix,prefix_hash,invocation_id,created_at,model_snapshot_hash) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, actualContextHash, ContextSourceKey(value), value.ChunkHash, prefix, platform.HashBytes([]byte(prefix)), outcome.InvocationID, platform.Now(), snapshot)
-		try.IO(err, platform.CodeInternal, false, "机器背景保存失败")
+		try.IO(platform.Exec(work, tx, `INSERT INTO chunk_contexts(site_id,data_epoch,context_hash,source_hash,chunk_hash,prefix,prefix_hash,invocation_id,created_at,model_snapshot_hash) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, actualContextHash, ContextSourceKey(value), value.ChunkHash, prefix, platform.HashBytes([]byte(prefix)), outcome.InvocationID, platform.Now(), snapshot), platform.CodeInternal, false, "机器背景保存失败")
 		var saved, savedHash, evidence string
-		err = tx.QueryRowContext(work, `SELECT prefix,prefix_hash,model_snapshot_hash FROM chunk_contexts WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=?`, op.Actor.SiteID, op.DataEpoch, actualContextHash, ContextSourceKey(value)).Scan(&saved, &savedHash, &evidence)
-		try.RejectIf(err != nil || savedHash != platform.HashBytes([]byte(saved)) || evidence != snapshot, platform.CodeIntegrityError, false, "背景并发原结果或来源不一致")
+		try.RejectIf(tx.QueryRowContext(work, `SELECT prefix,prefix_hash,model_snapshot_hash FROM chunk_contexts WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=?`, op.Actor.SiteID, op.DataEpoch, actualContextHash, ContextSourceKey(value)).Scan(&saved, &savedHash, &evidence) != nil || savedHash != platform.HashBytes([]byte(saved)) || evidence != snapshot, platform.CodeIntegrityError, false, "背景并发原结果或来源不一致")
 		prefixes[value.ChunkId] = saved
 	}
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "机器背景提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "机器背景提交失败")
 	for i, value := range input.Chunks {
 		if result.Prefixes[i] == "" {
 			result.Prefixes[i] = prefixes[value.ChunkId]
@@ -196,16 +193,14 @@ func ClaimContextIntents(ctx context.Context, tx *sql.Tx, op OperationContext, b
 	defer try.Return(&caught)
 	for _, value := range chunks {
 		sourceHash := ContextSourceKey(value)
-		err := platform.Exec(ctx, tx, `INSERT INTO chunk_context_intents(site_id,data_epoch,context_hash,source_hash,build_id,root_operation_id,operation_id,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash, buildID, op.RootOperationID, op.OperationID, platform.Now())
-		try.IO(err, platform.CodeInternal, false, "背景原意图保存失败")
+		try.IO(platform.Exec(ctx, tx, `INSERT INTO chunk_context_intents(site_id,data_epoch,context_hash,source_hash,build_id,root_operation_id,operation_id,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash, buildID, op.RootOperationID, op.OperationID, platform.Now()), platform.CodeInternal, false, "背景原意图保存失败")
 		var owner, root, operation string
 		try.IO(tx.QueryRowContext(ctx, `SELECT build_id,root_operation_id,operation_id FROM chunk_context_intents WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=?`, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash).Scan(&owner, &root, &operation), platform.CodeInternal, false, "背景原意图读取失败")
 		if owner != buildID || root != op.RootOperationID || operation != op.OperationID {
 			// 计费暂停时，原意图所属构建已失败或取消就由本构建接手，不再永远等一个不会来的结果。
 			var state string
 			if !platform.BillingEnabled && tx.QueryRowContext(ctx, `SELECT state FROM builds WHERE build_id=? AND site_id=? AND data_epoch=?`, owner, op.Actor.SiteID, op.DataEpoch).Scan(&state) == nil && (state == "failed" || state == "cancelled") {
-				err = platform.Exec(ctx, tx, `UPDATE chunk_context_intents SET build_id=?,root_operation_id=?,operation_id=? WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=? AND build_id=?`, buildID, op.RootOperationID, op.OperationID, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash, owner)
-				try.IO(err, platform.CodeInternal, false, "背景原意图接手失败")
+				try.IO(platform.Exec(ctx, tx, `UPDATE chunk_context_intents SET build_id=?,root_operation_id=?,operation_id=? WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=? AND build_id=?`, buildID, op.RootOperationID, op.OperationID, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash, owner), platform.CodeInternal, false, "背景原意图接手失败")
 				continue
 			}
 			return platform.NewError(platform.CodeDependencyUnavailable, false, "同源背景已有原付费意图，等待原结果")
@@ -271,8 +266,7 @@ func FreezeContextPlan(ctx context.Context, op OperationContext, buildID, leaseI
 		return platform.NormalizeIOError(err, platform.CodeInternal, false, "原上下文计划读取失败")
 	}
 	try.IO(err, platform.CodeInternal, false, "上下文原计划保存失败")
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "上下文原计划提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "上下文原计划提交失败")
 	return nil
 }
 

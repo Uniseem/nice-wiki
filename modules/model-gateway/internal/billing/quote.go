@@ -109,8 +109,7 @@ func ReadPriceSnapshotInTransaction(ctx context.Context, op OperationContext, tx
 	}
 	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "报价模型代次已变化")
 	var otherEpoch bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM price_book_entries p WHERE model_id=? AND data_epoch<>? AND NOT EXISTS(SELECT 1 FROM restored_epoch_sources s WHERE s.source_epoch=p.data_epoch AND s.target_epoch=?))`, modelID, op.DataEpoch, op.DataEpoch).Scan(&otherEpoch)
-	try.IO(err, platform.CodeDependencyUnavailable, true, "核对价目代次失败")
+	try.IO(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM price_book_entries p WHERE model_id=? AND data_epoch<>? AND NOT EXISTS(SELECT 1 FROM restored_epoch_sources s WHERE s.source_epoch=p.data_epoch AND s.target_epoch=?))`, modelID, op.DataEpoch, op.DataEpoch).Scan(&otherEpoch), platform.CodeDependencyUnavailable, true, "核对价目代次失败")
 	try.RejectIf(otherEpoch, platform.CodeVersionMismatch, false, "价目历史含其他数据代次")
 	var raw, digest, id, source, priceEpoch string
 	var priceVersion int
@@ -216,7 +215,7 @@ func checkQATokenLimit(tx *gatewayruntime.ExecutionTransaction, record gatewayru
 	seconds := int64(*policy.WindowSeconds)
 	windowStart := now.Unix() / seconds * seconds
 	var visitor, network, site int64
-	err = tx.Tx.QueryRowContext(tx.Context, `WITH current_usage AS (
+	try.Map(tx.Tx.QueryRowContext(tx.Context, `WITH current_usage AS (
 		SELECT f.session_scope, f.network_scope,
 			COALESCE(json_extract(u.usage_json, '$.inputTokens') + json_extract(u.usage_json, '$.outputTokens'),
 				a.input_token_budget + a.output_token_budget) AS tokens
@@ -230,8 +229,7 @@ func checkQATokenLimit(tx *gatewayruntime.ExecutionTransaction, record gatewayru
 		COALESCE(SUM(CASE WHEN network_scope=? THEN tokens ELSE 0 END),0),
 		COALESCE(SUM(tokens),0) FROM current_usage`,
 		op.Actor.SiteID, op.DataEpoch, time.Unix(windowStart, 0).UnixNano(),
-		record.Binding.SessionBudgetScope, record.Binding.NetworkBudgetScope).Scan(&visitor, &network, &site)
-	try.Map(err, gatewayruntime.ExecutionStorageError)
+		record.Binding.SessionBudgetScope, record.Binding.NetworkBudgetScope).Scan(&visitor, &network, &site), gatewayruntime.ExecutionStorageError)
 	if exceedsTokenLimit(policy.VisitorTokens, visitor, additional) ||
 		exceedsTokenLimit(policy.NetworkTokens, network, additional) ||
 		exceedsTokenLimit(policy.SiteTokens, site, additional) {
@@ -403,8 +401,7 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 	if err != nil || replay {
 		return result, err
 	}
-	record, err := gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID)
-	try.Check(err)
+	record := try.Value(gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID))
 	var attempt gatewayruntime.AttemptRecord
 	if input.PreparedAttempt != nil {
 		attempt = *input.PreparedAttempt
@@ -415,8 +412,7 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 		try.Check(err)
 	}
 	try.RejectIf(record.ActiveAttemptID != input.AttemptID || attempt.Attempt.InvocationId != input.InvocationID || string(attempt.Attempt.State) != "reserved" || record.CancelRequested, platform.CodeStaleResult, false, "预留不属于当前未取消尝试")
-	maximum, err := ComputeUsageCost(attempt.Price, attempt.InputTokenBudget, attempt.OutputTokenBudget)
-	try.Check(err)
+	maximum := try.Value(ComputeUsageCost(attempt.Price, attempt.InputTokenBudget, attempt.OutputTokenBudget))
 	try.RejectIf(input.PricingKnown != (maximum != nil) || (maximum == nil) != (input.MaximumCost == nil) || (maximum != nil && *maximum != *input.MaximumCost), platform.CodeIntegrityError, false, "费用预留与固定价目估算不一致")
 	try.RejectIf(record.Operation.CostClass == platform.CostClassQA && record.Binding == nil, platform.CodeForbidden, false, "QA费用缺少已验证许可范围")
 	now := time.Now().UTC()
@@ -436,15 +432,13 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 	if maximum != nil {
 		amount = maximum.Micros
 	}
-	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO reservations(reservation_id,invocation_id,maximum_micro_usd,held_micro_usd,state,version,pricing_known,unknown_usage_count,attempt_id) VALUES(?,?,?,?,'held',1,?,?,?)`, id, input.InvocationID, amount, amount, maximum != nil, 0, input.AttemptID)
-	try.Map(err, gatewayruntime.ExecutionStorageError)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO reservations(reservation_id,invocation_id,maximum_micro_usd,held_micro_usd,state,version,pricing_known,unknown_usage_count,attempt_id) VALUES(?,?,?,?,'held',1,?,?,?)`, id, input.InvocationID, amount, amount, maximum != nil, 0, input.AttemptID), gatewayruntime.ExecutionStorageError)
 	session, network := "", ""
 	if record.Binding != nil {
 		session = record.Binding.SessionBudgetScope
 		network = record.Binding.NetworkBudgetScope
 	}
-	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO fee_commitments(reservation_id,attempt_id,site_id,data_epoch,cost_class,profile_id,root_operation_id,session_scope,network_scope,created_ns,state,amount_micro_usd,pricing_known) VALUES(?,?,?,?,?,?,?,?,?,?,'held',?,?)`, id, input.AttemptID, op.Actor.SiteID, op.DataEpoch, op.CostClass, record.Profile.ProfileId, op.RootOperationID, session, network, now.UnixNano(), amount, maximum != nil)
-	try.Map(err, gatewayruntime.ExecutionStorageError)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO fee_commitments(reservation_id,attempt_id,site_id,data_epoch,cost_class,profile_id,root_operation_id,session_scope,network_scope,created_ns,state,amount_micro_usd,pricing_known) VALUES(?,?,?,?,?,?,?,?,?,?,'held',?,?)`, id, input.AttemptID, op.Actor.SiteID, op.DataEpoch, op.CostClass, record.Profile.ProfileId, op.RootOperationID, session, network, now.UnixNano(), amount, maximum != nil), gatewayruntime.ExecutionStorageError)
 	attempt.Attempt.ReservationId = id
 	try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
 	record.Invocation.ReservationId = &id

@@ -298,8 +298,7 @@ func CompleteUpload(ctx context.Context, op OperationContext, input CompleteUplo
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return CompleteUploadResult{}, mapMediaDBError(err, "读取上传操作绑定失败")
 	}
-	work, cancel, err := s.mediaWriteContext(ctx, op)
-	try.Check(err)
+	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
 	record, found, err := readUploadRow(work, s.db, input.UploadId, s.validateUpload)
 	try.Check(err)

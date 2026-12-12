@@ -106,8 +106,7 @@ func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildP
 	try.Check(err)
 	var route gatewayruntime.FixedRoute
 	try.RejectIf(json.Unmarshal(record.Route, &route) != nil, platform.CodeIntegrityError, false, "固定供应方路线损坏")
-	images, err := LoadImages(ctx, op, record.Request.Messages, route.AssetVersions)
-	try.Check(err)
+	images := try.Value(LoadImages(ctx, op, record.Request.Messages, route.AssetVersions))
 	headers := try.Value(security.OpenAttemptHeaders(ctx, op, selected))
 	key := try.Value(security.OpenAttemptCredential(ctx, op, selected))
 	defer clear(key)

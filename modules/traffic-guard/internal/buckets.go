@@ -92,18 +92,15 @@ func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsI
 	}
 	if result.Allowed {
 		for _, current := range buckets {
-			err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_buckets(site_id,data_epoch,action,scope_key,tokens_milli,updated_at_ms)
+			try.Replace(platform.Exec(t.ctx, t.tx, `INSERT INTO guard_buckets(site_id,data_epoch,action,scope_key,tokens_milli,updated_at_ms)
     VALUES(?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,action,scope_key)
-    DO UPDATE SET tokens_milli=excluded.tokens_milli,updated_at_ms=excluded.updated_at_ms`, t.site, op.DataEpoch, bucketAction, current.key, current.tokens-required, current.updated)
-			try.Replace(err, loginDBError)
+    DO UPDATE SET tokens_milli=excluded.tokens_milli,updated_at_ms=excluded.updated_at_ms`, t.site, op.DataEpoch, bucketAction, current.key, current.tokens-required, current.updated), loginDBError)
 		}
 	}
 	if result.Allowed {
-		err = saveGuardReceipt(t, "buckets.consume", receiptInput, result)
-		try.Check(err)
+		try.Check(saveGuardReceipt(t, "buckets.consume", receiptInput, result))
 	}
-	err = t.commit()
-	try.Check(err)
+	try.Check(t.commit())
 	return result, nil
 }
 
@@ -150,8 +147,7 @@ type QueueSessionAdmissionResult struct {
 func QueueSessionAdmission(ctx context.Context, op OperationContext, in QueueSessionAdmissionInput) (_ QueueSessionAdmissionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "qa", platform.CodeForbidden, false, "仅QA可维护问题队列引用")
-	t, err := beginGuardTransaction(ctx, op, true)
-	try.Check(err)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	var known int
 	if t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_subjects WHERE site_id=? AND data_epoch=? AND session_key=?`, t.site, op.DataEpoch, in.SessionKey).Scan(&known) != nil {
@@ -159,10 +155,8 @@ func QueueSessionAdmission(ctx context.Context, op OperationContext, in QueueSes
 	}
 	try.RejectIf(known == 0, platform.CodeNotFound, false, "匿名会话不存在")
 	if in.Mode == "cancel" {
-		err = platform.Exec(t.ctx, t.tx, `DELETE FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, in.SessionKey, in.RequestID)
-		try.Replace(err, loginDBError)
-		err = t.commit()
-		try.Check(err)
+		try.Replace(platform.Exec(t.ctx, t.tx, `DELETE FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, in.SessionKey, in.RequestID), loginDBError)
+		try.Check(t.commit())
 		return QueueSessionAdmissionResult{Queued: false, Position: 0}, nil
 	}
 	var active, waiting int64
@@ -173,7 +167,7 @@ func QueueSessionAdmission(ctx context.Context, op OperationContext, in QueueSes
 		return QueueSessionAdmissionResult{}, loginDBError()
 	}
 	var sequence int64
-	err = t.tx.QueryRowContext(t.ctx, `SELECT sequence FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, in.SessionKey, in.RequestID).Scan(&sequence)
+	err := t.tx.QueryRowContext(t.ctx, `SELECT sequence FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, in.SessionKey, in.RequestID).Scan(&sequence)
 	if errors.Is(err, sql.ErrNoRows) {
 		if active == 0 && waiting == 0 {
 			return QueueSessionAdmissionResult{Queued: false, Position: 0}, nil
@@ -194,7 +188,6 @@ func QueueSessionAdmission(ctx context.Context, op OperationContext, in QueueSes
 	if !result.Queued {
 		result.Position = 0
 	}
-	err = t.commit()
-	try.Check(err)
+	try.Check(t.commit())
 	return result, nil
 }

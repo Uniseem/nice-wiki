@@ -65,8 +65,7 @@ func appendTrustedAudit(ctx context.Context, op OperationContext, fact trustedAu
 	newInbox := false
 	if envelope != nil {
 		if claimed := try.Value(inbox.ClaimInbox(tx, *envelope)); !claimed {
-			err = tx.Commit()
-			try.Map(err, storageError)
+			try.Map(tx.Commit(), storageError)
 			return AppendAuditResult{}, false, nil
 		}
 		newInbox = true
@@ -88,18 +87,15 @@ func appendTrustedAudit(ctx context.Context, op OperationContext, fact trustedAu
 	if err == nil {
 		try.RejectIf(oldDigest != digest, platform.CodeConflict, false, "审计ID已用于不同原事实")
 		if newInbox {
-			_, err = advanceWatermark(work, tx, "audit-inbox")
-			try.Check(err)
+			try.Value(advanceWatermark(work, tx, "audit-inbox"))
 		}
-		err = tx.Commit()
-		try.Map(err, storageError)
+		try.Map(tx.Commit(), storageError)
 		return AppendAuditResult{Seq: seq, Hash: oldHash}, false, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return AppendAuditResult{}, false, storageError(err)
 	}
-	result, err := insertAuditRecord(work, op, tx, record, fact.Historical, envelope, digest)
-	try.Check(err)
+	result := try.Value(insertAuditRecord(work, op, tx, record, fact.Historical, envelope, digest))
 	try.Value(advanceWatermark(work, tx, "audits"))
 	try.Map(tx.Commit(), storageError)
 	return result, true, nil
@@ -119,8 +115,7 @@ func insertAuditRecord(work context.Context, op OperationContext, tx *sql.Tx, re
 		}
 	}
 	try.Map(err, storageError)
-	hashed, err := ComputeAuditHash(work, op, ComputeAuditHashInput{PreviousHash: record.PreviousHash, AuditJSON: record})
-	try.Check(err)
+	hashed := try.Value(ComputeAuditHash(work, op, ComputeAuditHashInput{PreviousHash: record.PreviousHash, AuditJSON: record}))
 	record.Hash = hashed.Hash
 	mode := "live"
 	if historical {
@@ -130,8 +125,7 @@ func insertAuditRecord(work context.Context, op OperationContext, tx *sql.Tx, re
 	if envelope != nil {
 		eventID = envelope.EventID
 	}
-	err = tx.QueryRowContext(work, `INSERT INTO audit_records(audit_id,event_id,actor_id,actor_kind,action,resource_ref,result_code,occurred_at,hash,previous_hash,metadata,data_epoch,producer,source_operation_id,hash_schema_version,origin_mode,input_hash,origin_epoch,origin_site_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,2,?,?,?,?) RETURNING seq`, record.AuditID, eventID, record.ActorID, record.ActorKind, record.Action, record.ResourceID, record.ResultCode, record.OccurredAt, record.Hash, record.PreviousHash, record.Metadata, op.DataEpoch, record.Producer, record.SourceOperationID, mode, digest, record.OriginEpoch, record.SiteID).Scan(&seq)
-	try.Map(err, storageError)
+	try.Map(tx.QueryRowContext(work, `INSERT INTO audit_records(audit_id,event_id,actor_id,actor_kind,action,resource_ref,result_code,occurred_at,hash,previous_hash,metadata,data_epoch,producer,source_operation_id,hash_schema_version,origin_mode,input_hash,origin_epoch,origin_site_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,2,?,?,?,?) RETURNING seq`, record.AuditID, eventID, record.ActorID, record.ActorKind, record.Action, record.ResourceID, record.ResultCode, record.OccurredAt, record.Hash, record.PreviousHash, record.Metadata, op.DataEpoch, record.Producer, record.SourceOperationID, mode, digest, record.OriginEpoch, record.SiteID).Scan(&seq), storageError)
 	return AppendAuditResult{Seq: seq, Hash: record.Hash}, nil
 }
 

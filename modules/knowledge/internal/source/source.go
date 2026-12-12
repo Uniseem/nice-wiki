@@ -50,13 +50,11 @@ func FetchPublishedSource(ctx context.Context, op OperationContext, input FetchP
 	if err == nil {
 		try.RejectIf(string(saved) != string(canonical), platform.CodeIntegrityError, false, "同源构建快照内容冲突")
 	} else if err == sql.ErrNoRows {
-		err = platform.Exec(work, tx, `INSERT INTO build_sources(build_id,document_json,content_hash,body_json,created_at) VALUES(?,?,?,?,?)`, input.BuildID, documentRaw, document.ContentHash, canonical, platform.Now())
-		try.IO(err, platform.CodeInternal, false, "私有源快照保存失败")
+		try.IO(platform.Exec(work, tx, `INSERT INTO build_sources(build_id,document_json,content_hash,body_json,created_at) VALUES(?,?,?,?,?)`, input.BuildID, documentRaw, document.ContentHash, canonical, platform.Now()), platform.CodeInternal, false, "私有源快照保存失败")
 	} else {
 		return FetchPublishedSourceResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "私有源快照读取失败")
 	}
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "源快照提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "源快照提交失败")
 	return FetchPublishedSourceResult{Document: document, Source: string(canonical), ContentHash: document.ContentHash}, nil
 }
 

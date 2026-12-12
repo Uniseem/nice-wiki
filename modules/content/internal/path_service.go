@@ -200,8 +200,7 @@ func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext
 		}
 		current[redirect.OldPath] = redirect
 	}
-	canonical, err := canonicalDocumentPaths(documents)
-	try.Check(err)
+	canonical := try.Value(canonicalDocumentPaths(documents))
 	for path, entry := range current {
 		owner, taken := canonical[path]
 		if !taken {
@@ -215,13 +214,11 @@ func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext
 	}
 	next := head + 1
 	if head == 0 {
-		err = platform.Exec(ctx, tx, `INSERT INTO redirect_manifest_heads(site_id,revision) VALUES(?,?)`, op.Actor.SiteID, next)
-		try.Replace(err, contentStorageError)
+		try.Replace(platform.Exec(ctx, tx, `INSERT INTO redirect_manifest_heads(site_id,revision) VALUES(?,?)`, op.Actor.SiteID, next), contentStorageError)
 	} else {
 		updated, updateErr := tx.ExecContext(ctx, `UPDATE redirect_manifest_heads SET revision=? WHERE site_id=? AND revision=?`, next, op.Actor.SiteID, head)
 		try.Replace(updateErr, contentStorageError)
-		err = onePublicationRow(updated, "重定向清单CAS失败")
-		try.Check(err)
+		try.Check(onePublicationRow(updated, "重定向清单CAS失败"))
 	}
 	kept := make([]gen.RouteTombstone, 0, len(redirects))
 	seen := map[string]bool{}
@@ -230,8 +227,7 @@ func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext
 		if entry.TargetDocumentId != nil {
 			target = *entry.TargetDocumentId
 		}
-		err = platform.Exec(ctx, tx, `INSERT INTO redirect_manifest_entries(site_id,manifest_revision,old_path,document_id,status,target_document_id,tree_revision,data_epoch) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, next, path, entry.DocumentId, string(entry.Status), target, entry.Revision, op.DataEpoch)
-		try.Replace(err, contentStorageError)
+		try.Replace(platform.Exec(ctx, tx, `INSERT INTO redirect_manifest_entries(site_id,manifest_revision,old_path,document_id,status,target_document_id,tree_revision,data_epoch) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, next, path, entry.DocumentId, string(entry.Status), target, entry.Revision, op.DataEpoch), contentStorageError)
 		seen[path] = true
 	}
 	for _, redirect := range redirects {

@@ -131,8 +131,7 @@ func SaveDraft(ctx context.Context, op OperationContext, input SaveDraftInput) (
 	if err != nil {
 		return finishDraftSaveFailure(ctx, op, runtime, record, err)
 	}
-	err = confirmDraftPin(ctx, op, runtime, record)
-	try.Check(err)
+	try.Check(confirmDraftPin(ctx, op, runtime, record))
 	return SaveDraftResult{Draft: draft}, nil
 }
 
@@ -160,8 +159,7 @@ func finishDraftSaveFailure(ctx context.Context, op OperationContext, runtime Dr
 	if terminal.State == "committed" {
 		return replaySavedDraft(ctx, op, runtime, terminal)
 	}
-	err = isolateAbortedDraft(ctx, op, runtime, terminal)
-	try.Check(err)
+	try.Check(isolateAbortedDraft(ctx, op, runtime, terminal))
 	try.Check(releaseDraftPin(ctx, op, runtime, terminal))
 	return SaveDraftResult{}, cause
 }
@@ -178,8 +176,7 @@ func planDraftSave(ctx context.Context, op OperationContext, runtime DraftRuntim
 	try.Check(err)
 	try.RejectIf(referenceVersion < 1, platform.CodeIntegrityError, false, "共享草稿缺少真实文档引用水位")
 	try.RejectIf(draft.RevisionId != input.ExpectedDraftRevisionId || draft.DraftVersion != input.ExpectedDraftVersion || input.ExpectedDraftVersion >= int(maxEditFence) || referenceVersion >= maxEditFence, platform.CodeVersionMismatch, false, "共享草稿版本或head已变化")
-	ids, err := ValidateBlockTree(ctx, op, ValidateBlockTreeInput{DocumentID: input.DocumentId, Body: input.Body})
-	try.Check(err)
+	ids := try.Value(ValidateBlockTree(ctx, op, ValidateBlockTreeInput{DocumentID: input.DocumentId, Body: input.Body}))
 	revision := platform.NewIdentifier()
 	refs := try.Value(CollectResourceReferences(CollectResourceReferencesInput{DocumentID: input.DocumentId, RevisionID: revision, SourceVersion: int(referenceVersion + 1), Body: input.Body, Kind: "current_draft"}))
 	mediaRefs, digest := try.Pair(draftMediaReferences(refs.References))
@@ -415,8 +412,7 @@ func isolateAbortedDraft(ctx context.Context, op OperationContext, runtime Draft
 	var prepared WriteRevisionFileResult
 	try.RejectIf(decodeStorageJSON(raw, &prepared) != nil, platform.CodeIntegrityError, false, "终止正文原始准备损坏")
 	root := runtime.Store.root
-	err = moveBodyToQuarantine(ctx, root, op.Actor.SiteID, prepared.Journal, revisionBodyPath(root, op.Actor.SiteID, record.Plan.DocumentID, record.Plan.RevisionID))
-	try.Check(err)
+	try.Check(moveBodyToQuarantine(ctx, root, op.Actor.SiteID, prepared.Journal, revisionBodyPath(root, op.Actor.SiteID, record.Plan.DocumentID, record.Plan.RevisionID)))
 	// 原8字段日志不改格式；重复quarantined是允许的同材料终态。
 	return appendJournalState(ctx, filepath.Join(root, journalRelativePath), prepared.Journal, "quarantined")
 }

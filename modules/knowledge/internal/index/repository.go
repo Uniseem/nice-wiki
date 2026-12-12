@@ -327,8 +327,7 @@ func WriteStagingChunks(ctx context.Context, op OperationContext, input WriteSta
 		if err != sql.ErrNoRows {
 			return WriteStagingChunksResult{}, storageError(err)
 		}
-		err = platform.Exec(work, tx, `INSERT INTO chunks(build_id,chunk_id,chunk_hash,chunk_json,ordinal) VALUES(?,?,?,?,?)`, input.BuildID, chunk.ChunkId, chunk.ChunkHash, raw, chunk.Ordinal)
-		try.Map(err, storageError)
+		try.Map(platform.Exec(work, tx, `INSERT INTO chunks(build_id,chunk_id,chunk_hash,chunk_json,ordinal) VALUES(?,?,?,?,?)`, input.BuildID, chunk.ChunkId, chunk.ChunkHash, raw, chunk.Ordinal), storageError)
 		result.Written++
 	}
 	try.Map(platform.Exec(work, tx, `UPDATE builds SET total_chunks=(SELECT COUNT(*) FROM chunks WHERE build_id=?) WHERE build_id=?`, input.BuildID, input.BuildID), storageError)
@@ -399,8 +398,7 @@ func ReadGeneration(ctx context.Context, tx *sql.Tx, record BuildRecord) (_ []Ge
 		expectedRaw, _ := platform.CanonicalJSON(expected)
 		actualRaw, _ := platform.CanonicalJSON(terms)
 		try.RejectIf(string(expectedRaw) != string(actualRaw), platform.CodeIntegrityError, false, "词项与源分块不一致")
-		vector, err := DecodeVector(vectorRaw, vectorHash, space.Dimensions)
-		try.Check(err)
+		vector := try.Value(DecodeVector(vectorRaw, vectorHash, space.Dimensions))
 		entries = append(entries, GenerationEntry{Chunk: chunk, Terms: terms, Length: length, Vector: vector, VectorHash: vectorHash})
 	}
 	raw, err := platform.CanonicalJSON(entries)

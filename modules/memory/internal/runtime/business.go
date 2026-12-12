@@ -76,15 +76,13 @@ func Write(ctx context.Context, op platform.OperationContext, functionID, key st
 	err = tx.QueryRowContext(work, `SELECT input_hash,result_json,expires_at FROM memory_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND key_hash=? AND data_epoch=?`, op.Actor.SiteID, op.Actor.SubjectID, functionID, platform.HashBytes([]byte(key)), op.DataEpoch).Scan(&hash, &prior, &expiry)
 	if expires, _ := platform.ParseTimestamp(expiry); err == nil && expires.After(time.Now()) {
 		try.RejectIf(hash != digest, platform.CodeConflict, false, "同幂等键的记忆请求不同")
-		err = json.Unmarshal(prior, result)
-		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "记忆原结果损坏")
+		try.RejectIf(json.Unmarshal(prior, result) != nil, platform.CodeIntegrityError, false, "记忆原结果损坏")
 		return nil
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return DBError(err)
 	}
-	err = fn(s, tx)
-	try.Check(err)
+	try.Check(fn(s, tx))
 	encoded, err := platform.CanonicalJSON(result)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "记忆结果不可编码")
 	try.Map(platform.Exec(work, tx, `INSERT INTO memory_receipts(site_id,actor_id,function_id,key_hash,data_epoch,input_hash,result_json,expires_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(site_id,actor_id,function_id,key_hash,data_epoch) DO UPDATE SET input_hash=excluded.input_hash,result_json=excluded.result_json,expires_at=excluded.expires_at`, op.Actor.SiteID, op.Actor.SubjectID, functionID, platform.HashBytes([]byte(key)), op.DataEpoch, digest, encoded, time.Now().UTC().Add(7*24*time.Hour).Format(time.RFC3339Nano)), DBError)
@@ -207,8 +205,7 @@ func (s *Store) SaveEntryObject(ctx context.Context, q Queryer, site string, ent
 				return gen.MemoryEntry{}, DBError(checkErr)
 			}
 			// 无已提交索引的对象是失败事务留下的孤儿；只移除这个未激活版本。
-			err = os.Remove(path)
-			try.Map(err, DBError)
+			try.Map(os.Remove(path), DBError)
 			return s.SaveEntryObject(ctx, q, site, entry)
 		}
 	} else {
@@ -227,8 +224,7 @@ func (s *Store) SaveEntryObject(ctx context.Context, q Queryer, site string, ent
 			err = closeErr
 		}
 		try.Map(err, DBError)
-		err = os.Rename(name, path)
-		try.Map(err, DBError)
+		try.Map(os.Rename(name, path), DBError)
 		dir, openErr := os.Open(directory)
 		try.Map(openErr, DBError)
 		err = dir.Sync()

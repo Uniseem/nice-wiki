@@ -207,8 +207,7 @@ func UpdateBranding(ctx context.Context, op platform.OperationContext, input gen
 		candidate, err = store.reserveConfigCandidate(ctx, op, "branding", requestHash, candidate.Config)
 		try.Check(err)
 	}
-	intent, err := store.readHomeReferenceIntent(ctx, store.db, op.OperationID)
-	try.Check(err)
+	intent := try.Value(store.readHomeReferenceIntent(ctx, store.db, op.OperationID))
 	intent, err = store.acquireHomePin(ctx, op, intent)
 	if err != nil {
 		return gen.UpdateBrandingResult{}, store.finishHomeFailure(ctx, op, err)
@@ -265,10 +264,9 @@ func UpdateBanner(ctx context.Context, op platform.OperationContext, input gen.U
 	}
 	try.Check(err)
 	try.RejectIf(candidate.Config.Banner == nil, platform.CodeIntegrityError, false, "公告候选缺少横幅")
-	writtenBody, err := WriteAnnouncementRevision(ctx, op, WriteAnnouncementRevisionInput{
+	writtenBody := try.Value(WriteAnnouncementRevision(ctx, op, WriteAnnouncementRevisionInput{
 		AnnouncementId: candidate.Config.Banner.AnnouncementId, RevisionId: candidate.Config.Banner.RevisionId, Body: input.Body, BodyHash: validated.Hash,
-	})
-	try.Check(err)
+	}))
 	var expected *gen.Identifier
 	if input.AnnouncementId != nil {
 		if receipt.State == "in_progress" {
@@ -280,8 +278,7 @@ func UpdateBanner(ctx context.Context, op platform.OperationContext, input gen.U
 		expected = &id
 	}
 	try.Value(CommitAnnouncementHead(ctx, op, CommitAnnouncementHeadInput{AnnouncementId: candidate.Config.Banner.AnnouncementId, Object: writtenBody.Object, ExpectedDraftRevisionId: expected}))
-	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
-	try.Check(err)
+	written := try.Value(WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID}))
 	committed := try.Value(CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: []string{"banner"}}))
 	return gen.UpdateBannerResult{Config: committed.Config}, nil
 }
@@ -374,8 +371,7 @@ func UpdateFooter(ctx context.Context, op platform.OperationContext, input gen.U
 		candidate, err = store.reserveConfigCandidate(ctx, op, "footer", requestHash, config)
 	}
 	try.Check(err)
-	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
-	try.Check(err)
+	written := try.Value(WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID}))
 	committed := try.Value(CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: []string{"footer"}}))
 	return gen.UpdateFooterResult{Config: committed.Config}, nil
 }

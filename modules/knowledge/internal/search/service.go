@@ -123,8 +123,7 @@ func Retrieve(ctx context.Context, op OperationContext, input RetrieveInput) (_ 
 		vector, err = SearchVector(ctx, op, SearchVectorInput{Vector: embedding, Space: input.Space, Limit: 80, Documents: documents})
 		try.Check(err)
 	}
-	fused, err := FuseCandidates(ctx, op, FuseCandidatesInput{Lexical: lexical.Candidates, Vector: vector.Candidates, Limit: 40})
-	try.Check(err)
+	fused := try.Value(FuseCandidates(ctx, op, FuseCandidatesInput{Lexical: lexical.Candidates, Vector: vector.Candidates, Limit: 40}))
 	visible := try.Value(ValidateCandidates(ctx, op, ValidateCandidatesInput{Candidates: fused.Candidates}))
 	candidates := visible.Candidates
 	// 访客全文搜索要求不重排（SkipRerank）：按关键词与向量融合后的排名直接选材，省一次模型调用。

@@ -42,8 +42,7 @@ func PutMapping(ctx context.Context, op OperationContext, input PutMappingInput)
 		}
 		try.RejectIf(revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "映射版本已变化")
 		m.Revision = revision + 1
-		e, err := s.ReadEntryObject(ctx, tx, op.Actor.SiteID, m.EntryId, nil)
-		try.Check(err)
+		e := try.Value(s.ReadEntryObject(ctx, tx, op.Actor.SiteID, m.EntryId, nil))
 		try.RejectIf(e.Language != m.Language && e.Language != "und", platform.CodeValidation, false, "映射语言与记忆条目不相容")
 		projection := try.Value(memorycontext.ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, &m, nil))
 		var other string
@@ -52,8 +51,7 @@ func PutMapping(ctx context.Context, op OperationContext, input PutMappingInput)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return memoryruntime.DBError(err)
 		}
-		err = platform.Exec(ctx, tx, `INSERT INTO task_mappings(site_id,mapping_id,task_id,entry_id,order_value,enabled,language,revision,deleted) VALUES(?,?,?,?,?,?,?,?,0) ON CONFLICT(site_id,mapping_id) DO UPDATE SET task_id=excluded.task_id,entry_id=excluded.entry_id,order_value=excluded.order_value,enabled=excluded.enabled,language=excluded.language,revision=excluded.revision,deleted=0`, op.Actor.SiteID, m.MappingId, m.TaskId, m.EntryId, m.Order, m.Enabled, m.Language, m.Revision)
-		try.Map(err, memoryruntime.DBError)
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO task_mappings(site_id,mapping_id,task_id,entry_id,order_value,enabled,language,revision,deleted) VALUES(?,?,?,?,?,?,?,?,0) ON CONFLICT(site_id,mapping_id) DO UPDATE SET task_id=excluded.task_id,entry_id=excluded.entry_id,order_value=excluded.order_value,enabled=excluded.enabled,language=excluded.language,revision=excluded.revision,deleted=0`, op.Actor.SiteID, m.MappingId, m.TaskId, m.EntryId, m.Order, m.Enabled, m.Language, m.Revision), memoryruntime.DBError)
 		result.Mapping = m
 		result.MappingRevision, err = advance(ctx, tx)
 		try.Check(err)
@@ -74,8 +72,7 @@ func RemoveMapping(ctx context.Context, op OperationContext, input RemoveMapping
 		try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "任务映射不存在")
 		try.Map(err, memoryruntime.DBError)
 		try.RejectIf(revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "映射版本已变化")
-		err = platform.Exec(ctx, tx, `UPDATE task_mappings SET deleted=1,enabled=0,revision=revision+1 WHERE site_id=? AND mapping_id=? AND revision=? AND deleted=0`, op.Actor.SiteID, input.MappingId, revision)
-		try.Map(err, memoryruntime.DBError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE task_mappings SET deleted=1,enabled=0,revision=revision+1 WHERE site_id=? AND mapping_id=? AND revision=? AND deleted=0`, op.Actor.SiteID, input.MappingId, revision), memoryruntime.DBError)
 		result.Removed = true
 		result.MappingRevision, err = advance(ctx, tx)
 		try.Check(err)
@@ -147,12 +144,10 @@ func ReorderMappings(ctx context.Context, op OperationContext, input ReorderMapp
 			delete(byID, id)
 			m.Order = i * 10
 			m.Revision++
-			err = platform.Exec(ctx, tx, `UPDATE task_mappings SET order_value=?,revision=? WHERE site_id=? AND mapping_id=? AND deleted=0`, m.Order, m.Revision, op.Actor.SiteID, id)
-			try.Map(err, memoryruntime.DBError)
+			try.Map(platform.Exec(ctx, tx, `UPDATE task_mappings SET order_value=?,revision=? WHERE site_id=? AND mapping_id=? AND deleted=0`, m.Order, m.Revision, op.Actor.SiteID, id), memoryruntime.DBError)
 			result.Mappings = append(result.Mappings, m)
 		}
-		b, err := memorycontext.ReadTaskBudget(ctx, tx, op.Actor.SiteID, input.TaskId)
-		try.Check(err)
+		b := try.Value(memorycontext.ReadTaskBudget(ctx, tx, op.Actor.SiteID, input.TaskId))
 		try.Value(memorycontext.ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, nil, &b))
 		result.MappingRevision, err = advance(ctx, tx)
 		try.Check(err)

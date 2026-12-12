@@ -39,8 +39,7 @@ func CreateBuild(ctx context.Context, op OperationContext, input CreateBuildInpu
 		return original, nil
 	}
 	try.RejectIf(runtime.Content == nil || runtime.ValidatePublicationResult == nil, platform.CodeDependencyUnavailable, false, "发布权威未装配")
-	observed, visibility, err := indexer.ValidatePublication(ctx, op, runtime.Content, runtime.ValidatePublicationResult, input.Document)
-	try.Check(err)
+	observed, visibility := try.Pair(indexer.ValidatePublication(ctx, op, runtime.Content, runtime.ValidatePublicationResult, input.Document))
 	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
@@ -58,8 +57,7 @@ func CreateBuild(ctx context.Context, op OperationContext, input CreateBuildInpu
 		return CreateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "发布水位读取失败")
 	}
 	try.RejectIf(known > visibility || (known == visibility && withdrawn != 0), platform.CodeStaleResult, false, "发布证明已被本域撤回水位替代")
-	build, err := QueueBuild(work, tx, op, config, input.Document, input.Force)
-	try.Check(err)
+	build := try.Value(QueueBuild(work, tx, op, config, input.Document, input.Force))
 	result := CreateBuildResult{Build: build}
 	try.Check(indexer.SaveOperationReceipt(work, tx, op, "CreateBuild", input.IdempotencyKey, input, result))
 	try.IO(platform.Exec(work, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,0) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=0 WHERE document_watermarks.visibility_revision<=excluded.visibility_revision`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId, visibility), platform.CodeInternal, false, "发布创建水位保存失败")
@@ -143,8 +141,7 @@ func DispatchBuild(ctx context.Context, op OperationContext, buildID string) (ca
 	service := original
 	service.CallerService = "knowledge"
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: original.Deadline, Grants: []string{}}
-	claimWork, claim, closeClaim, err := indexer.BeginIndexWrite(ctx, op)
-	try.Check(err)
+	claimWork, claim, closeClaim := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	claimed, err := claim.ExecContext(claimWork, `UPDATE build_dispatches SET dispatch_state='dispatching',updated_at=? WHERE build_id=? AND dispatch_state IN ('pending','dispatching') AND cancel_requested=0`, platform.Now(), buildID)
 	if err != nil {
 		_ = claim.Rollback()
@@ -167,13 +164,12 @@ func DispatchBuild(ctx context.Context, op OperationContext, buildID string) (ca
 		return platform.NormalizeIOError(err, platform.CodeInternal, false, "派发资格提交失败")
 	}
 	closeClaim()
-	raw, err := runtime.Jobs.CreateJob(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
+	raw := try.Value(runtime.Jobs.CreateJob(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
 		Owner     string             `json:"owner"`
 		Type      string             `json:"type"`
 		InputRef  platform.ObjectRef `json:"inputRef"`
 		DedupeKey string             `json:"dedupeKey"`
-	}{"knowledge", "knowledge.build", ref, key}, key)
-	try.Check(err)
+	}{"knowledge", "knowledge.build", ref, key}, key))
 	try.Check(runtime.Validators["JobsCreateJobResult"](raw))
 	var accepted struct {
 		Job struct {
@@ -276,8 +272,7 @@ func ActivateBuild(ctx context.Context, op OperationContext, input ActivateBuild
 		return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动代数读取失败")
 	}
 	var requested int
-	err = tx.QueryRowContext(work, `SELECT generation FROM generation_watermarks WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=?`, op.Actor.SiteID, op.DataEpoch, record.Build.Document.DocumentId, record.Build.Space.SpaceId).Scan(&requested)
-	try.IO(err, platform.CodeInternal, false, "最新请求代数读取失败")
+	try.IO(tx.QueryRowContext(work, `SELECT generation FROM generation_watermarks WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=?`, op.Actor.SiteID, op.DataEpoch, record.Build.Document.DocumentId, record.Build.Space.SpaceId).Scan(&requested), platform.CodeInternal, false, "最新请求代数读取失败")
 	if generation != input.ExpectedActiveGeneration || record.Build.Generation <= generation || record.Build.Generation != requested {
 		try.IO(platform.Exec(work, tx, `UPDATE builds SET state='superseded',generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), input.BuildID), platform.CodeInternal, false, "过期构建写入失败")
 		record.Build.State = gen.IndexBuildState("superseded")
@@ -319,12 +314,10 @@ func CancelBuild(ctx context.Context, op OperationContext, input CancelBuildInpu
 	if found {
 		_ = tx.Rollback()
 		cancel()
-		err = indexer.CancelBuildSideEffects(ctx, op, input.BuildId)
-		try.Check(err)
+		try.Check(indexer.CancelBuildSideEffects(ctx, op, input.BuildId))
 		return original, nil
 	}
-	record, err := indexer.ReadBuildRecord(work, tx, op, input.BuildId)
-	try.Check(err)
+	record := try.Value(indexer.ReadBuildRecord(work, tx, op, input.BuildId))
 	switch string(record.Build.State) {
 	case "active", "failed", "superseded", "cancelled":
 	default:
@@ -333,16 +326,13 @@ func CancelBuild(ctx context.Context, op OperationContext, input CancelBuildInpu
 		record.Build.State = gen.IndexBuildState("cancelled")
 	}
 	if string(record.Build.State) != "active" {
-		err = platform.Exec(work, tx, `UPDATE build_dispatches SET cancel_requested=1,updated_at=? WHERE build_id=?`, platform.Now(), input.BuildId)
-		try.IO(err, platform.CodeInternal, false, "构建取消意图保存失败")
+		try.IO(platform.Exec(work, tx, `UPDATE build_dispatches SET cancel_requested=1,updated_at=? WHERE build_id=?`, platform.Now(), input.BuildId), platform.CodeInternal, false, "构建取消意图保存失败")
 	}
 	if string(record.Build.State) != "active" {
-		err = indexer.CancelUnusedExtractions(work, tx, op, input.BuildId)
-		try.Check(err)
+		try.Check(indexer.CancelUnusedExtractions(work, tx, op, input.BuildId))
 	}
 	result := CancelBuildResult{Build: record.Build}
-	err = indexer.SaveOperationReceipt(work, tx, op, "CancelBuild", input.IdempotencyKey, input, result)
-	try.Check(err)
+	try.Check(indexer.SaveOperationReceipt(work, tx, op, "CancelBuild", input.IdempotencyKey, input, result))
 	try.IO(tx.Commit(), platform.CodeInternal, false, "构建取消决定提交失败")
 	cancel()
 	try.Check(indexer.CancelBuildSideEffects(ctx, op, input.BuildId))

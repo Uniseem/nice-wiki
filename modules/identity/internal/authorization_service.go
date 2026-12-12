@@ -179,8 +179,7 @@ func CheckAuthorization(ctx context.Context, op OperationContext, input Authoriz
 		try.Check(validateSessionSnapshot(snapshot, op.DataEpoch, true))
 	}
 	try.RejectIf(input.ExpectedPermissionRevision != nil && *input.ExpectedPermissionRevision != snapshot.CurrentPermissionRevision, platform.CodeUnauthenticated, false, "观察权限版本已失效")
-	auth, err := sessionAuthContext(ctx, tx, snapshot)
-	try.Check(err)
+	auth := try.Value(sessionAuthContext(ctx, tx, snapshot))
 	decision := AuthorizationDecision{AccountName: snapshot.AccountName, Auth: auth, EvaluatedRevision: snapshot.CurrentPermissionRevision, Reason: "allowed"}
 	switch {
 	case snapshot.Status == "disabled":

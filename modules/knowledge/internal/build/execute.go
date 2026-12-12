@@ -235,8 +235,7 @@ func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJ
 		if asset.MediaType == "video/mp4" || asset.MediaType == "video/webm" {
 			continue
 		} // 题名/简介已有真实正文叶，不重复生成另一份检索文字。
-		leaves, err := extract.BindExtractionViews(ctx, op, payload.BuildID, leaseID, origin, artifact)
-		try.Check(err)
+		leaves := try.Value(extract.BindExtractionViews(ctx, op, payload.BuildID, leaseID, origin, artifact))
 		for _, leaf := range leaves {
 			try.RejectIf(len(leaf.Text) > 16<<20-bytes, platform.CodeBudgetExceeded, false, "完整资源原文超过16MiB构建预算")
 			bytes += len(leaf.Text)

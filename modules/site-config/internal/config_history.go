@@ -248,8 +248,7 @@ func RestoreConfigRevision(ctx context.Context, op platform.OperationContext, in
 		candidate, err = store.reserveConfigCandidate(ctx, op, "restore", requestHash, rebuilt)
 		try.Check(err)
 	}
-	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
-	try.Check(err)
+	written := try.Value(WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID}))
 	committed := try.Value(CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: sections}))
 	return gen.RestoreConfigRevisionResult{Config: committed.Config}, nil
 }

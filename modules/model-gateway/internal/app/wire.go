@@ -50,8 +50,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			_ = store.Close()
 		}
 	}()
-	taskGroup, err := lifecycle.NewTaskGroup(ctx, 256, lifecycle.SimpleAdmission(runtimeAuthority.ReadRuntimeState, runtimeView.DataEpoch))
-	try.Check(err)
+	taskGroup := try.Value(lifecycle.NewTaskGroup(ctx, 256, lifecycle.SimpleAdmission(runtimeAuthority.ReadRuntimeState, runtimeView.DataEpoch)))
 	validators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"MediaReadAssetResult", "LanguageSuggestionApprovalResult", "SiteInitializationStatusResult", "GatewaySiteConfigResult",
 	))

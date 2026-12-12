@@ -87,8 +87,7 @@ func BeginModelStep(ctx context.Context, op OperationContext, runtime ModelRunti
 	try.IO(err, platform.CodeInternal, false, "模型稳定语义原意图读取或保存失败")
 	var hash, operation, resultHash, state, observationHash string
 	var result, observation []byte
-	err = tx.QueryRowContext(work, `SELECT input_hash,operation_id,result_json,result_hash,state,observation_json,observation_hash FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=?`, op.Actor.SiteID, op.DataEpoch, owner, resolved).Scan(&hash, &operation, &result, &resultHash, &state, &observation, &observationHash)
-	try.IO(err, platform.CodeInternal, false, "模型步骤原记录读取失败")
+	try.IO(tx.QueryRowContext(work, `SELECT input_hash,operation_id,result_json,result_hash,state,observation_json,observation_hash FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=?`, op.Actor.SiteID, op.DataEpoch, owner, resolved).Scan(&hash, &operation, &result, &resultHash, &state, &observation, &observationHash), platform.CodeInternal, false, "模型步骤原记录读取失败")
 	try.RejectIf(hash != platform.HashBytes(raw) || operation != op.OperationID, platform.CodeConflict, false, "同语义模型步骤原输入或配置已变化")
 	if op.CostClass == platform.CostClassBackground && runtime.OwnerID != "" {
 		// 背景原文/记忆已在原任务冻结；实际key写入完整DTO，QA问题及permit始终不持久。

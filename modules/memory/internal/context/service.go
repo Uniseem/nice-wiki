@@ -193,8 +193,7 @@ func ReadMappings(ctx context.Context, q memoryruntime.Queryer, site string) (_ 
 	list := []gen.TaskMapping{}
 	for rows.Next() {
 		var m gen.TaskMapping
-		err = rows.Scan(&m.MappingId, &m.TaskId, &m.EntryId, &m.Order, &m.Enabled, &m.Language, &m.Revision)
-		try.Map(err, memoryruntime.DBError)
+		try.Map(rows.Scan(&m.MappingId, &m.TaskId, &m.EntryId, &m.Order, &m.Enabled, &m.Language, &m.Revision), memoryruntime.DBError)
 		list = append(list, m)
 	}
 	return list, memoryruntime.DBError(rows.Err())

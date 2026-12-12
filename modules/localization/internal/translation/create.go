@@ -264,8 +264,7 @@ func ListTranslationProgress(ctx context.Context, op OperationContext, input Lis
 		for rows.Next() {
 			var tag string
 			var done, queued, review int
-			err = rows.Scan(&tag, &done, &queued, &review)
-			try.Map(err, language.StorageError)
+			try.Map(rows.Scan(&tag, &done, &queued, &review), language.StorageError)
 			p, exists := progress[tag]
 			try.RejectIf(!exists, platform.CodeIntegrityError, false, "译文进度引用未登记语言")
 			p.CompletedUnits = done
@@ -273,8 +272,7 @@ func ListTranslationProgress(ctx context.Context, op OperationContext, input Lis
 			p.ReviewUnits = review
 			progress[tag] = p
 		}
-		err = rows.Err()
-		try.Map(err, language.StorageError)
+		try.Map(rows.Err(), language.StorageError)
 		for tag, p := range progress {
 			if filter == "" || tag == filter {
 				result.Languages = append(result.Languages, p)
@@ -286,8 +284,7 @@ func ListTranslationProgress(ctx context.Context, op OperationContext, input Lis
 		defer active.Close()
 		for active.Next() {
 			var item ActiveTranslation
-			err = active.Scan(&item.TranslationID, &item.DocumentID, &item.Language, &item.State)
-			try.Map(err, language.StorageError)
+			try.Map(active.Scan(&item.TranslationID, &item.DocumentID, &item.Language, &item.State), language.StorageError)
 			if filter == "" || item.Language == filter {
 				result.Active = append(result.Active, item)
 			}
@@ -330,8 +327,7 @@ func documentStates(ctx context.Context, op OperationContext, filter string) (_ 
 		for rows.Next() {
 			var document, revision, tag, state string
 			var needsRetry bool
-			err = rows.Scan(&document, &revision, &tag, &state, &needsRetry)
-			try.Map(err, language.StorageError)
+			try.Map(rows.Scan(&document, &revision, &tag, &state, &needsRetry), language.StorageError)
 			status := ""
 			switch state {
 			case "ready", "review", "stale":

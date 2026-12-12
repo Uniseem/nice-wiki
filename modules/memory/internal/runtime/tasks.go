@@ -240,8 +240,7 @@ func DispatchAssistantCancellations(ctx context.Context, limit int) (caught erro
 		ids = append(ids, id)
 	}
 	for _, id := range ids {
-		r, err := ReadAssistantInput(ctx, s.db, id)
-		try.Check(err)
+		r := try.Value(ReadAssistantInput(ctx, s.db, id))
 		op := r.Operation
 		op.CallerService = "memory"
 		op.Deadline = time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)
@@ -269,11 +268,10 @@ func DispatchAssistantCancellations(ctx context.Context, limit int) (caught erro
 		var invocation sql.NullString
 		try.Map(s.db.QueryRowContext(work, `SELECT invocation_id FROM assistant_runs WHERE site_id=? AND run_id=?`, r.SiteID, id).Scan(&invocation), DBError)
 		if invocation.Valid && s.gateway != nil {
-			err = s.gateway.CancelInference(work, id+":cancel", invocation.String, "记忆助手已取消")
-			try.Check(err)
+			try.Check(s.gateway.CancelInference(work, id+":cancel", invocation.String, "记忆助手已取消"))
 		}
 		var result struct{ Saved bool }
-		err = Write(work, op, "memory.DispatchAssistantCancellation", id, id, &result, func(_ *Store, tx *sql.Tx) error {
+		err := Write(work, op, "memory.DispatchAssistantCancellation", id, id, &result, func(_ *Store, tx *sql.Tx) error {
 			err := platform.Exec(work, tx, `UPDATE assistant_inputs SET job_id=?,cancel_delivered=1 WHERE run_id=? AND dispatch_state='cancelled'`, jobID, id)
 			result.Saved = err == nil
 			return DBError(err)

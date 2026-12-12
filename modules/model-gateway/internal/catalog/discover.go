@@ -172,8 +172,7 @@ func DiscoverProviderModels(ctx context.Context, op OperationContext, input Disc
 	_ = tx.Rollback()
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "供应方不存在")
 	try.Map(err, availabilityReadError)
-	providers, err := loadDirectory()
-	try.Check(err)
+	providers := try.Value(loadDirectory())
 	result := DiscoverProviderModelsResult{Models: []gen.AvailableModel{}}
 	var entry *directoryProvider
 	base := strings.TrimRight(baseURL, "/")

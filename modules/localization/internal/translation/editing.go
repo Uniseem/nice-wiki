@@ -82,8 +82,7 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 		total := int64(0)
 		for _, m := range selected {
 			var size int64
-			err = tx.QueryRowContext(ctx, `SELECT json_extract(file_ref,'$.byteSize') FROM translation_manifests WHERE translation_id=?`, m.ID).Scan(&size)
-			try.Map(err, language.StorageError)
+			try.Map(tx.QueryRowContext(ctx, `SELECT json_extract(file_ref,'$.byteSize') FROM translation_manifests WHERE translation_id=?`, m.ID).Scan(&size), language.StorageError)
 			total += size
 		}
 		try.RejectIf(total > 64<<20, platform.CodeBudgetExceeded, false, "新旧译文对象读取超过64MiB预算")
@@ -181,19 +180,16 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 	// 远程IO之后再核本地精确水位，不能把新旧片段混装成新成功结果。
 	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
-		now, found, err := LatestManifest(ctx, tx, op, input.Document.DocumentId, target, false)
-		try.Check(err)
+		now, found := try.Pair(LatestManifest(ctx, tx, op, input.Document.DocumentId, target, false))
 		try.RejectIf(!found || now != latest, platform.CodeStaleResult, false, "译文读取期间目标水位改变")
 		for _, m := range selected {
 			var generation int
 			var state string
-			err = tx.QueryRowContext(ctx, `SELECT generation,state FROM translation_manifests WHERE translation_id=?`, m.ID).Scan(&generation, &state)
-			try.Map(err, language.StorageError)
+			try.Map(tx.QueryRowContext(ctx, `SELECT generation,state FROM translation_manifests WHERE translation_id=?`, m.ID).Scan(&generation, &state), language.StorageError)
 			try.RejectIf(generation != m.Generation || state != m.State, platform.CodeStaleResult, false, "译文读取期间状态改变")
 		}
 		var g int
-		err = tx.QueryRowContext(ctx, `SELECT glossary_generation FROM domain_versions WHERE singleton=1`).Scan(&g)
-		try.Map(err, language.StorageError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT glossary_generation FROM domain_versions WHERE singleton=1`).Scan(&g), language.StorageError)
 		try.RejectIf(g != glossary, platform.CodeStaleResult, false, "译文读取期间术语代数改变")
 		return nil
 	})
@@ -354,8 +350,7 @@ func RestoreSourceTree(source json.RawMessage, templates []UnitTemplate, transla
 		if !exists {
 			continue
 		}
-		values, err := ParseSlotValues(template.Slots, unit.TargetText)
-		try.Check(err)
+		values := try.Value(ParseSlotValues(template.Slots, unit.TargetText))
 		paths := map[string][]string{}
 		originals := map[string]string{}
 		replacement := map[string]string{}
@@ -374,8 +369,7 @@ func RestoreSourceTree(source json.RawMessage, templates []UnitTemplate, transla
 			replacement[key] += values[i]
 		}
 		for _, key := range order {
-			err = ReplaceSourceText(tree, paths[key], originals[key], replacement[key])
-			try.Check(err)
+			try.Check(ReplaceSourceText(tree, paths[key], originals[key], replacement[key]))
 		}
 	}
 	raw, err := platform.CanonicalJSON(tree)

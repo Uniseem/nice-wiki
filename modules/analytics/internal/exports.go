@@ -67,8 +67,7 @@ func CreateExport(ctx context.Context, op OperationContext, in CreateExportInput
 		try.RejectIf(!expires.After(time.Now()), platform.CodeGone, false, "导出已过期，请创建新操作")
 		if state == "ready" || state == "prepared" {
 			if state == "prepared" {
-				err = installPreparedExport(ctx, op, rt, id)
-				try.Check(err)
+				try.Check(installPreparedExport(ctx, op, rt, id))
 			}
 			var result CreateExportResult
 			try.RejectIf(json.Unmarshal([]byte(resultJSON), &result) != nil, platform.CodeIntegrityError, false, "导出原回执损坏")
@@ -89,8 +88,7 @@ func CreateExport(ctx context.Context, op OperationContext, in CreateExportInput
 	}
 	// preparing尚无已封存字节，可继续同原请求；prepared以后只核完整原对象，不重新查询。
 	path := filepath.Join(rt.Root, "active", "exports", id+".csv.part")
-	err = lifecycle.ValidatePrivatePath(path, "regular-file", true)
-	try.Check(err)
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", true))
 	if err = os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return CreateExportResult{}, storageError(err)
 	}
@@ -106,8 +104,7 @@ func CreateExport(ctx context.Context, op OperationContext, in CreateExportInput
 	watermark, err := streamExportRows(work, snapshot, op, in.Kind, begin, end, writer)
 	_ = snapshot.Rollback()
 	try.Check(err)
-	err = file.Sync()
-	try.Map(err, storageError)
+	try.Map(file.Sync(), storageError)
 	try.Map(file.Close(), storageError)
 	try.Check(syncDirectory(filepath.Dir(path), rt.Root))
 	ref := platform.ObjectRef{Owner: "analytics", ObjectID: id, Version: 1, SHA256: hex.EncodeToString(writer.Hash.Sum(nil)), MediaType: "text/csv", ByteSize: writer.Bytes}
@@ -126,8 +123,7 @@ func CreateExport(ctx context.Context, op OperationContext, in CreateExportInput
 	_ = tx.Rollback()
 	cancel()
 	try.Map(err, storageError)
-	err = installPreparedExport(ctx, op, rt, id)
-	try.Check(err)
+	try.Check(installPreparedExport(ctx, op, rt, id))
 	return result, nil
 }
 
@@ -186,14 +182,12 @@ func streamExportRows(ctx context.Context, tx *sql.Tx, op OperationContext, kind
 		for i := range values {
 			dest[i] = &values[i]
 		}
-		err = rows.Scan(dest...)
-		try.Map(err, storageError)
+		try.Map(rows.Scan(dest...), storageError)
 		if kind == "usage" {
 			amount, e := strconv.ParseInt(values[4], 10, 64)
 			try.RejectIf(e != nil || amount < 0 || values[5] != "USD" || values[6] == "price_unknown" || values[6] == "charge_unknown", platform.CodeDependencyUnavailable, true, "未知费用不可导出为0")
 		}
-		err = writeCSVRecord(ctx, op, writer, values)
-		try.Check(err)
+		try.Check(writeCSVRecord(ctx, op, writer, values))
 	}
 	return revision, storageError(rows.Err())
 }
@@ -344,8 +338,7 @@ func RecoverExports(ctx context.Context, op OperationContext) (caught error) {
 				}
 				cancel()
 				try.Map(e, storageError)
-				e = syncDirectory(filepath.Dir(path), rt.Root)
-				try.Check(e)
+				try.Check(syncDirectory(filepath.Dir(path), rt.Root))
 			} else if !errors.Is(e, os.ErrNotExist) {
 				return storageError(e)
 			}

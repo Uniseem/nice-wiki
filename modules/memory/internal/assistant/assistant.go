@@ -99,8 +99,7 @@ func ReadAssistantConversation(ctx context.Context, op OperationContext, input R
 			m := gen.AssistantMessage{ConversationId: input.ConversationId}
 			var run sql.NullString
 			var at string
-			err = rows.Scan(&m.MessageId, &m.Ordinal, &m.Role, &m.Body, &run, &at)
-			try.Map(err, memoryruntime.DBError)
+			try.Map(rows.Scan(&m.MessageId, &m.Ordinal, &m.Role, &m.Body, &run, &at), memoryruntime.DBError)
 			m.CreatedAt, err = platform.ParseTimestamp(at)
 			try.RejectIf(err != nil, platform.CodeIntegrityError, false, "助手消息时间损坏")
 			if run.Valid {
@@ -108,8 +107,7 @@ func ReadAssistantConversation(ctx context.Context, op OperationContext, input R
 			}
 			result.Messages = append(result.Messages, m)
 		}
-		err = rows.Err()
-		try.Map(err, memoryruntime.DBError)
+		try.Map(rows.Err(), memoryruntime.DBError)
 		if len(result.Messages) > input.Limit {
 			result.Messages = result.Messages[:input.Limit]
 			cursor.After = result.Messages[len(result.Messages)-1].Ordinal
@@ -185,8 +183,7 @@ func ReadAssistantRun(ctx context.Context, op OperationContext, input ReadAssist
 		}
 		for _, id := range result.Run.ProposalIds {
 			var raw []byte
-			err = tx.QueryRowContext(ctx, `SELECT payload_json FROM proposals WHERE site_id=? AND proposal_id=? AND run_id=?`, op.Actor.SiteID, id, input.RunId).Scan(&raw)
-			try.Map(err, memoryruntime.DBError)
+			try.Map(tx.QueryRowContext(ctx, `SELECT payload_json FROM proposals WHERE site_id=? AND proposal_id=? AND run_id=?`, op.Actor.SiteID, id, input.RunId).Scan(&raw), memoryruntime.DBError)
 			var p gen.MemoryProposal
 			try.RejectIf(json.Unmarshal(raw, &p) != nil, platform.CodeIntegrityError, false, "助手提议正文损坏")
 			result.Proposals = append(result.Proposals, p)

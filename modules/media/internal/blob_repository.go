@@ -307,8 +307,7 @@ func hashFile(path string) (_ Hash, _ int64, caught error) {
 	if err != nil || !lstat.Mode().IsRegular() {
 		return "", 0, errors.New("非普通文件")
 	}
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	try.Check(err)
+	file := try.Value(os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0))
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || !os.SameFile(lstat, info) {
@@ -438,8 +437,7 @@ func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, 
 	if err != nil || found {
 		return original, err
 	}
-	work, cancel, err := s.mediaWriteContext(ctx, op)
-	try.Check(err)
+	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
 	tx, err := s.db.BeginTx(work, nil)
 	try.Detail(err, mapMediaDBError, "开始上传会话事务失败")
@@ -570,8 +568,7 @@ func (s *localBlobStore) CommitVerifiedBlob(ctx context.Context, op OperationCon
 	// 目录确认失败时不能提交ready；已有文件也重新确认持久目录边界。
 	try.RejectIf(syncDirectory(filepath.Dir(finalPath)) != nil, platform.CodeDependencyUnavailable, true, "持久化资源目录失败")
 	try.RejectIf(syncDirectory(filepath.Join(s.root, "staging")) != nil, platform.CodeDependencyUnavailable, true, "持久化资源暂存目录失败")
-	work, commitCancel, err := s.mediaWriteContext(ctx, op)
-	try.Check(err)
+	work, commitCancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer commitCancel()
 	tx, err := s.db.BeginTx(work, nil)
 	try.Detail(err, mapMediaDBError, "开始完成上传事务失败")
@@ -656,10 +653,8 @@ func ensureMediaDirectory(path string) (caught error) {
 		current = filepath.Join(current, part)
 		info, err := os.Lstat(current)
 		if errors.Is(err, os.ErrNotExist) {
-			err = os.Mkdir(current, 0o700)
-			try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "创建媒体私有目录失败")
-			err = syncDirectory(filepath.Dir(current))
-			try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "持久化媒体私有目录失败")
+			try.RejectIf(os.Mkdir(current, 0o700) != nil, platform.CodeDependencyUnavailable, true, "创建媒体私有目录失败")
+			try.RejectIf(syncDirectory(filepath.Dir(current)) != nil, platform.CodeDependencyUnavailable, true, "持久化媒体私有目录失败")
 			continue
 		}
 		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "媒体私有目录不可读")

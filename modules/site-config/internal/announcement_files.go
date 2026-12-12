@@ -407,7 +407,7 @@ func upsertAnnouncementHeadOn(ctx context.Context, q platform.Tx, entry announce
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "读取公告head失败")
 	}
-	err = platform.Exec(ctx, q, `
+	try.RejectIf(platform.Exec(ctx, q, `
         INSERT INTO announcement_heads
             (announcement_id, site_id, revision_id, object_id, body_hash,
              revision, visibility_revision, enabled, starts_at, ends_at, updated_at)
@@ -426,8 +426,7 @@ func upsertAnnouncementHeadOn(ctx context.Context, q platform.Tx, entry announce
 		string(entry.AnnouncementID), string(entry.SiteID), string(entry.RevisionID),
 		string(entry.Object.ObjectId), string(entry.BodyHash), int64(entry.Revision),
 		int64(entry.VisibilityRevision), boolInt(entry.Enabled), nullableTimeString(entry.StartsAt),
-		nullableTimeString(entry.EndsAt), entry.UpdatedAt.UTC().Format(time.RFC3339Nano))
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "保存公告head失败")
+		nullableTimeString(entry.EndsAt), entry.UpdatedAt.UTC().Format(time.RFC3339Nano)) != nil, platform.CodeDependencyUnavailable, true, "保存公告head失败")
 	return nil
 }
 
@@ -489,8 +488,7 @@ func readRegularConfigFile(path string) (_ []byte, _ bool, caught error) {
 	}
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "公告文件状态不可读")
 	try.RejectIf(info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular(), platform.CodeIntegrityError, false, "公告文件不是正规文件")
-	raw, err := readConfigFile(path)
-	try.Check(err)
+	raw := try.Value(readConfigFile(path))
 	return raw, true, nil
 }
 
@@ -585,8 +583,7 @@ func readAnnouncementHead(root, announcementID string) (_ announcementJournalEnt
 	}
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "公告head状态不可读")
 	try.RejectIf(info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular(), platform.CodeIntegrityError, false, "公告head不是正规文件")
-	entry, err := readAnnouncementJournalEntry(path)
-	try.Check(err)
+	entry := try.Value(readAnnouncementJournalEntry(path))
 	try.Check(validateAnnouncementJournalEntry(entry))
 	return entry, true, nil
 }

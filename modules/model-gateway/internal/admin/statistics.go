@@ -107,8 +107,7 @@ func ReadUsageStatisticsPage(ctx context.Context, op OperationContext, input Rea
 	try.RejectIf(err == sql.ErrNoRows, platform.CodeDependencyUnavailable, false, "完整财务来源尚缺真实首次创建或认证恢复证明")
 	try.Map(err, adminStorageError)
 	try.RejectIf(format != 1 || trackingEpoch != op.DataEpoch || !slices.Contains([]string{"fresh_activation", "verified_restore"}, trackingKind) || !platform.ValidHash(trackingHash), platform.CodeIntegrityError, false, "完整财务来源tracking证据损坏")
-	err = validateLedgerCoverage(work, op, tx)
-	try.Check(err)
+	try.Check(validateLedgerCoverage(work, op, tx))
 	limit := input.Limit
 	if limit == 0 {
 		limit = 100
@@ -209,8 +208,7 @@ func readStatisticsLineage(ctx context.Context, op OperationContext, tx *sql.Tx,
 		try.RejectIf(errors.As(err, &failure) && failure.Code == platform.CodeNotFound, platform.CodeIntegrityError, false, "统计原调用事实缺失")
 		return statisticsLineage{}, err
 	}
-	attempt, err := gatewayruntime.ReadAttemptRecord(execution, stored.AttemptID)
-	try.Check(err)
+	attempt := try.Value(gatewayruntime.ReadAttemptRecord(execution, stored.AttemptID))
 	try.RejectIf(attempt.Attempt.InvocationId != record.Invocation.InvocationId, platform.CodeIntegrityError, false, "统计原attempt不属于原调用")
 	var fixed gatewayruntime.FixedRoute
 	try.RejectIf(json.Unmarshal(record.Route, &fixed) != nil, platform.CodeIntegrityError, false, "统计原冻结路线损坏")

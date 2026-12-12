@@ -74,8 +74,7 @@ func ReapExpiredLeases(ctx context.Context, op OperationContext, in ReapExpiredL
 		if err != nil {
 			continue
 		}
-		changed, err := reconcileOrphan(ctx, op, candidate, recovery)
-		try.Check(err)
+		changed := try.Value(reconcileOrphan(ctx, op, candidate, recovery))
 		if changed {
 			result.Count++
 		}

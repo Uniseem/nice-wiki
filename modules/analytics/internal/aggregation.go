@@ -48,8 +48,7 @@ func AggregateHourly(ctx context.Context, op OperationContext, in AggregateHourl
 	_ = rows.Close()
 	try.IO(err, platform.CodeInternal, true, "读取匿名小时分组失败")
 	try.RejectIf(len(result.Rows) > 10000, platform.CodeBudgetExceeded, false, "小时聚合超过结果预算")
-	err = platform.Exec(work, tx, "DELETE FROM hourly_page_counts WHERE hour=?", start)
-	try.IO(err, platform.CodeInternal, true, "替换小时聚合失败")
+	try.IO(platform.Exec(work, tx, "DELETE FROM hourly_page_counts WHERE hour=?", start), platform.CodeInternal, true, "替换小时聚合失败")
 	for _, row := range result.Rows {
 		bucketRows, e := tx.QueryContext(work, "SELECT elapsed_bucket,count(*) FROM beacon_inbox WHERE occurred_at>=? AND occurred_at<? AND event_type='page-view' AND document_id=? AND locale=? AND data_epoch=? GROUP BY elapsed_bucket", start, end, row.DocumentID, row.Locale, op.DataEpoch)
 		try.IO(e, platform.CodeInternal, true, "读取时延分桶失败")
@@ -67,10 +66,8 @@ func AggregateHourly(ctx context.Context, op OperationContext, in AggregateHourl
 		}
 		_ = bucketRows.Close()
 		try.IO(e, platform.CodeInternal, true, "读取时延分桶失败")
-		raw, e := platform.CanonicalJSON(buckets)
-		try.Check(e)
-		err = platform.Exec(work, tx, "INSERT INTO hourly_page_counts VALUES(?,?,?,?,?,?,?)", start, row.DocumentID, row.Locale, row.Views, row.Visits, string(raw), op.DataEpoch)
-		try.IO(err, platform.CodeInternal, true, "保存小时聚合失败")
+		raw := try.Value(platform.CanonicalJSON(buckets))
+		try.IO(platform.Exec(work, tx, "INSERT INTO hourly_page_counts VALUES(?,?,?,?,?,?,?)", start, row.DocumentID, row.Locale, row.Views, row.Visits, string(raw), op.DataEpoch), platform.CodeInternal, true, "保存小时聚合失败")
 	}
 	result.Revision, err = advanceWatermark(work, tx, "pages")
 	if err == nil {
@@ -275,8 +272,7 @@ func ensureAggregateIntent(ctx context.Context, op OperationContext, kind, key, 
 		return storageError(err)
 	}
 	body := AggregateJobBody{SchemaVersion: 1, Kind: kind, Period: period, Timezone: zone, SourceWatermark: source, SiteID: rt.SiteID, DataEpoch: rt.Epoch}
-	raw, err := platform.CanonicalJSON(body)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(body))
 	hash := platform.HashBytes(raw)
 	id := "aggregate-input." + hash
 	ref := platform.ObjectRef{Owner: "analytics", ObjectID: id, Version: 1, SHA256: hash, MediaType: "application/json", ByteSize: int64(len(raw))}
@@ -287,8 +283,7 @@ func ensureAggregateIntent(ctx context.Context, op OperationContext, kind, key, 
 	added, err := result.RowsAffected()
 	try.Map(err, storageError)
 	if added != 0 {
-		_, err = advanceWatermark(work, tx, "aggregate-intents")
-		try.Check(err)
+		try.Value(advanceWatermark(work, tx, "aggregate-intents"))
 	}
 	return storageError(tx.Commit())
 }
@@ -318,8 +313,7 @@ func submitAggregateIntents(ctx context.Context, op OperationContext) (caught er
 	_ = rows.Close()
 	try.Map(err, storageError)
 	for _, intent := range intents {
-		err = admitAggregateScheduling(ctx, rt)
-		try.Check(err)
+		try.Check(admitAggregateScheduling(ctx, rt))
 		call, cancel, callOp := backgroundOperation(ctx, rt, intent.Operation, intent.Root, 30*time.Second)
 		raw, e := rt.Submitter.CreateJob(platform.WithOperationContext(call, callOp), struct {
 			Owner  string             `json:"owner"`
@@ -329,8 +323,7 @@ func submitAggregateIntents(ctx context.Context, op OperationContext) (caught er
 		}{"analytics", intent.Kind, intent.Ref, intent.ID}, intent.Operation)
 		cancel()
 		try.Check(e)
-		e = rt.ValidateCreateJob(raw)
-		try.RejectIf(e != nil, platform.CodeIntegrityError, false, "jobs创建响应不符合唯一生产合同")
+		try.RejectIf(rt.ValidateCreateJob(raw) != nil, platform.CodeIntegrityError, false, "jobs创建响应不符合唯一生产合同")
 		var result struct {
 			Job struct {
 				ID        string `json:"jobId"`

@@ -77,8 +77,7 @@ func UpdateSiteConfig(ctx context.Context, op platform.OperationContext, input g
 	}
 	try.Check(err)
 	try.RejectIf(candidate.Config.SiteId != op.Actor.SiteID || candidate.Config.Revision != input.ExpectedRevision+1, platform.CodeIntegrityError, false, "配置候选材料与原始请求不一致")
-	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
-	try.Check(err)
+	written := try.Value(WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID}))
 	committed := try.Value(CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash,
 		ChangedSections: []string{"identity", "seo", "limits", "security"}}))
 	return gen.UpdateSiteConfigResult{Config: committed.Config}, nil

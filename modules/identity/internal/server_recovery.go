@@ -113,8 +113,7 @@ func ReadServerAccountIndex(ctx context.Context, op OperationContext, input Read
 		}
 		missing = true
 	}
-	authority, err := readAccountAuthority(ctx, state.dataRoot)
-	try.Check(err)
+	authority := try.Value(readAccountAuthority(ctx, state.dataRoot))
 	if !missing && accountIndexMatchesAuthority(index, authority) {
 		return ReadServerAccountIndexResult{Index: index}, nil
 	}
@@ -484,8 +483,7 @@ func applySuperadminResetLocked(ctx context.Context, op OperationContext, input 
 		return ApplySuperadminResetResult{}, err
 	}
 	try.RejectIf(!missing && !resetFileMatches(current, input.Candidate), platform.CodeIntegrityError, false, "重置文件与候选不一致")
-	account, found, err := lookupSuperadminReset(ctx, store, op, input.Candidate.FileHash)
-	try.Check(err)
+	account, found := try.Pair(lookupSuperadminReset(ctx, store, op, input.Candidate.FileHash))
 	try.RejectIf(account.SiteID != op.Actor.SiteID, platform.CodeForbidden, false, "超管重置站点与可信scope不一致")
 	if found {
 		return finishSuperadminResetFile(store.dataRoot, input.Candidate.FileHash, missing)
@@ -500,8 +498,7 @@ func applySuperadminResetLocked(ctx context.Context, op OperationContext, input 
 		try.RejectIf(isCode(err, platform.CodeValidation), platform.CodeIntegrityError, false, "重置口令与口令规则不一致")
 		return ApplySuperadminResetResult{}, err
 	}
-	alreadyDone, err := commitSuperadminReset(ctx, store, resetOp, account, hashed.EncodedHash, digest, keyID)
-	try.Check(err)
+	alreadyDone := try.Value(commitSuperadminReset(ctx, store, resetOp, account, hashed.EncodedHash, digest, keyID))
 	if alreadyDone {
 		return finishSuperadminResetFile(store.dataRoot, input.Candidate.FileHash, false)
 	}
@@ -724,8 +721,7 @@ func consumeSuperadminResetFile(dataRoot string, fileHash platform.Hash) (caught
 		return err
 	}
 	try.RejectIf(candidate.FileHash != fileHash, platform.CodeIntegrityError, false, "重置文件哈希已变化")
-	path, err := superadminResetPath(dataRoot)
-	try.Check(err)
+	path := try.Value(superadminResetPath(dataRoot))
 	info, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {

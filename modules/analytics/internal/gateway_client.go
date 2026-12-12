@@ -54,8 +54,7 @@ func FetchUsagePage(ctx context.Context, op OperationContext, in UsageGatewayFet
 		try.Check(err)
 		totalBytes += int64(len(raw))
 		try.RejectIf(totalBytes > usageGatewaySnapshotBytes, platform.CodeBudgetExceeded, false, "费用统计完整范围超过32MiB原始JSON预算")
-		page, err := readUsageGatewayPage(raw, gateway.ValidatePage)
-		try.Check(err)
+		page := try.Value(readUsageGatewayPage(raw, gateway.ValidatePage))
 		if len(result.Pages) == 0 && upper == 0 {
 			upper = page.Watermark
 		}

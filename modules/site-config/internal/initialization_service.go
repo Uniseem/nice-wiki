@@ -388,8 +388,7 @@ func (s *ActiveStore) ReadInitializationRecord(ctx context.Context, q ReadTransa
 		return gen.InitializationState{Phase: gen.InitializationStatePhaseUninitialized, Decision: gen.None, UpdatedAt: createdAt}, false, nil
 	}
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取初始化协调状态失败")
-	state, err := decodeInitializationState(stateJSON)
-	try.Check(err)
+	state := try.Value(decodeInitializationState(stateJSON))
 	try.Check(validateInitializationMaterial(state, operationID, siteID, decision, configJSON, configHash))
 	try.RejectIf((initialized != 0 && initialized != 1) || state.Revision != gen.Revision(revision) || (state.ConfigRevision != gen.Revision(configRevision) && (state.Phase != gen.InitializationStatePhaseCompleted || state.ConfigRevision > gen.Revision(configRevision))) || (state.Phase == gen.InitializationStatePhaseCompleted) != (initialized == 1), platform.CodeIntegrityError, false, "初始化协调状态与active水位不一致")
 	return state, initialized == 1, nil
@@ -427,8 +426,7 @@ func readInitializationDecision(ctx context.Context, q ReadTransaction, operatio
 	}
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取初始化决定回执失败")
 	try.RejectIf(storedHash != requestHash, platform.CodeConflict, false, "初始化operationId被不同请求复用")
-	state, err := decodeInitializationState(stateJSON)
-	try.Check(err)
+	state := try.Value(decodeInitializationState(stateJSON))
 	try.Check(validateInitializationMaterial(state, operationID, siteID, decision, configJSON, configHash))
 	return state, true, nil
 }

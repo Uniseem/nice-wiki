@@ -38,11 +38,9 @@ func PutIndexConfig(ctx context.Context, op OperationContext, input PutIndexConf
 		return original, nil
 	}
 	if input.Config.Enabled {
-		err = validateConfiguredSpace(ctx, op, runtime, input.Config)
-		try.Check(err)
+		try.Check(validateConfiguredSpace(ctx, op, runtime, input.Config))
 	}
-	work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
-	try.Check(err)
+	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
 	found, err = indexer.ReadOperationReceipt(work, tx, op, "PutIndexConfig", input.IdempotencyKey, input, &original)
@@ -60,8 +58,7 @@ func PutIndexConfig(ctx context.Context, op OperationContext, input PutIndexConf
 	next := input.Config
 	next.Version = version + 1
 	raw, _ := json.Marshal(next)
-	err = platform.Exec(work, tx, `INSERT INTO index_config(site_id,data_epoch,config_id,version,config_json) VALUES(?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET version=excluded.version,config_json=excluded.config_json WHERE index_config.data_epoch=excluded.data_epoch AND index_config.version=?`, op.Actor.SiteID, op.DataEpoch, next.ConfigId, next.Version, raw, version)
-	try.IO(err, platform.CodeInternal, false, "配置写入失败")
+	try.IO(platform.Exec(work, tx, `INSERT INTO index_config(site_id,data_epoch,config_id,version,config_json) VALUES(?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET version=excluded.version,config_json=excluded.config_json WHERE index_config.data_epoch=excluded.data_epoch AND index_config.version=?`, op.Actor.SiteID, op.DataEpoch, next.ConfigId, next.Version, raw, version), platform.CodeInternal, false, "配置写入失败")
 	result := PutIndexConfigResult{Config: next}
 	try.Check(indexer.SaveOperationReceipt(work, tx, op, "PutIndexConfig", input.IdempotencyKey, input, result))
 	try.IO(tx.Commit(), platform.CodeInternal, false, "配置提交失败")

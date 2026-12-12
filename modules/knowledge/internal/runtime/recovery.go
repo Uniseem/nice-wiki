@@ -95,19 +95,16 @@ func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverB
 			try.IO(err, platform.CodeInternal, false, "恢复隔离提交失败")
 			if count > 0 {
 				result.Superseded++
-				err = indexer.CancelBuildSideEffects(ctx, op, candidate.id)
-				try.Check(err)
+				try.Check(indexer.CancelBuildSideEffects(ctx, op, candidate.id))
 			}
 			continue
 		}
 		if candidate.state == "pending" || candidate.state == "dispatching" {
-			err = build.DispatchBuild(ctx, op, candidate.id)
-			try.Check(err)
+			try.Check(build.DispatchBuild(ctx, op, candidate.id))
 			// 只有真实已保存job引用才记续派；DispatchBuild并发取消的no-op不计成功。
 			var state string
 			var job sql.NullString
-			err = runtime.DB.QueryRowContext(ctx, `SELECT dispatch_state,job_id FROM build_dispatches WHERE build_id=?`, candidate.id).Scan(&state, &job)
-			try.IO(err, platform.CodeInternal, false, "恢复派发回执读取失败")
+			try.IO(runtime.DB.QueryRowContext(ctx, `SELECT dispatch_state,job_id FROM build_dispatches WHERE build_id=?`, candidate.id).Scan(&state, &job), platform.CodeInternal, false, "恢复派发回执读取失败")
 			if state == "dispatched" && job.Valid && job.String != "" {
 				result.Requeued++
 			}
@@ -205,10 +202,8 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 		}
 		// 只读MG必须锁外，完成后重开SQL快照并重新核fence/cancel；不只等待本地旧unknown。
 		_ = tx.Rollback()
-		err = extract.ValidateRecoveredExtractions(ctx, op, record.ObjectID)
-		try.Check(err)
-		err = modelruntime.ObserveOwnerModelSteps(ctx, op, record.ObjectID)
-		try.Check(err)
+		try.Check(extract.ValidateRecoveredExtractions(ctx, op, record.ObjectID))
+		try.Check(modelruntime.ObserveOwnerModelSteps(ctx, op, record.ObjectID))
 		tx, err = runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		try.IO(err, platform.CodeInternal, false, "模型观察后恢复快照不可读")
 		defer tx.Rollback()
@@ -226,8 +221,7 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 			return result, nil
 		}
 		var unsettled int
-		err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND (owner_id=? OR owner_id IN (SELECT o.extraction_id FROM extraction_origins o WHERE o.build_id=? AND NOT EXISTS(SELECT 1 FROM execution_records f WHERE f.object_id=o.extraction_id AND f.job_type='knowledge.extract' AND f.state='completed' AND f.result_ref_json IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=o.extraction_id))) AND dispatch_started=1 AND (state NOT IN ('completed','failed','cancelled','not_accepted') OR (state='not_accepted' AND (not_accepted_json IS NULL OR not_accepted_hash='')) OR (state<>'not_accepted' AND result_json IS NULL)))+(SELECT count(*) FROM extraction_dispatches d WHERE d.extraction_id IN (SELECT extraction_id FROM extraction_origins WHERE build_id=?) AND d.dispatch_state NOT IN ('completed','cancelled') AND NOT EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=d.extraction_id))`, site, input.DataEpoch, record.ObjectID, record.ObjectID, record.ObjectID).Scan(&unsettled)
-		try.IO(err, platform.CodeInternal, false, "原费用及子任务恢复事实不可读")
+		try.IO(tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND (owner_id=? OR owner_id IN (SELECT o.extraction_id FROM extraction_origins o WHERE o.build_id=? AND NOT EXISTS(SELECT 1 FROM execution_records f WHERE f.object_id=o.extraction_id AND f.job_type='knowledge.extract' AND f.state='completed' AND f.result_ref_json IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=o.extraction_id))) AND dispatch_started=1 AND (state NOT IN ('completed','failed','cancelled','not_accepted') OR (state='not_accepted' AND (not_accepted_json IS NULL OR not_accepted_hash='')) OR (state<>'not_accepted' AND result_json IS NULL)))+(SELECT count(*) FROM extraction_dispatches d WHERE d.extraction_id IN (SELECT extraction_id FROM extraction_origins WHERE build_id=?) AND d.dispatch_state NOT IN ('completed','cancelled') AND NOT EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=d.extraction_id))`, site, input.DataEpoch, record.ObjectID, record.ObjectID, record.ObjectID).Scan(&unsettled), platform.CodeInternal, false, "原费用及子任务恢复事实不可读")
 		if unsettled == 0 {
 			// 最终paid结果hash逐项回验；不以终态字符串代替原结果完整性。
 			for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT state,result_json,result_hash,not_accepted_json,not_accepted_hash,owner_id,step_key,operation_id,input_hash,COALESCE((SELECT operation_json FROM build_dispatches WHERE build_id=model_steps.owner_id),(SELECT operation_json FROM extraction_dispatches WHERE extraction_id=model_steps.owner_id)) FROM model_steps WHERE site_id=? AND data_epoch=? AND (owner_id=? OR owner_id IN (SELECT o.extraction_id FROM extraction_origins o WHERE o.build_id=? AND NOT EXISTS(SELECT 1 FROM execution_records f WHERE f.object_id=o.extraction_id AND f.job_type='knowledge.extract' AND f.state='completed' AND f.result_ref_json IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=o.extraction_id))) AND dispatch_started=1`, site, input.DataEpoch, record.ObjectID, record.ObjectID)) {
@@ -254,8 +248,7 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 			if input.Type == "knowledge.extract" {
 				query = `SELECT workflow_version FROM extractions WHERE extraction_id=? AND site_id=? AND data_epoch=?`
 			}
-			err = tx.QueryRowContext(ctx, query, record.ObjectID, site, input.DataEpoch).Scan(&workflowVersion)
-			try.IO(err, platform.CodeInternal, false, "原任务恢复版本不可读")
+			try.IO(tx.QueryRowContext(ctx, query, record.ObjectID, site, input.DataEpoch).Scan(&workflowVersion), platform.CodeInternal, false, "原任务恢复版本不可读")
 			_ = tx.Rollback()
 			finalFees := try.Value(modelruntime.OwnerFeesFinal(ctx, op, record.ObjectID, original.Operation.RootOperationID))
 			if !finalFees {
@@ -301,8 +294,7 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 		return result, nil
 	}
 	var facts int
-	err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=?)+(SELECT count(*) FROM extraction_origins WHERE build_id=?)+(SELECT count(*) FROM chunks WHERE build_id=?)`, site, input.DataEpoch, input.InputRef.ObjectID, input.InputRef.ObjectID, input.InputRef.ObjectID).Scan(&facts)
-	try.IO(err, platform.CodeInternal, false, "原任务执行证据不可读")
+	try.IO(tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=?)+(SELECT count(*) FROM extraction_origins WHERE build_id=?)+(SELECT count(*) FROM chunks WHERE build_id=?)`, site, input.DataEpoch, input.InputRef.ObjectID, input.InputRef.ObjectID, input.InputRef.ObjectID).Scan(&facts), platform.CodeInternal, false, "原任务执行证据不可读")
 	if facts != 0 {
 		return result, nil
 	}

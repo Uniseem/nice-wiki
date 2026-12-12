@@ -70,11 +70,9 @@ func ListResourceReferences(ctx context.Context, op OperationContext, input List
 		if input.DocumentId != nil {
 			resource = *input.DocumentId
 		}
-		_, err = authorizeEditLock(ctx, op, runtime.Identity, "content.read", "listResourceReferences", resource)
-		try.Check(err)
+		try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.read", "listResourceReferences", resource))
 	}
-	position, scope, err := readReferenceCursor(runtime, op, input)
-	try.Check(err)
+	position, scope := try.Pair(readReferenceCursor(runtime, op, input))
 	try.Check(runtime.Store.checkRevisionScope(ctx, op))
 	tx, err := runtime.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, contentStorageError)
@@ -178,8 +176,7 @@ func readReferenceSources(ctx context.Context, tx *sql.Tx, op OperationContext, 
 	}
 	try.RejectIf(len(sources) > referenceScanBudget, platform.CodeDependencyUnavailable, true, "引用来源完整扫描超出登记预算")
 	// 彻底删除并已发出空集合释放事件的文档，它的草稿与发布引用不再占用资源；还没补发的旧文档照旧计入。
-	released, err := queryIdentifiers(ctx, tx, `SELECT document_id FROM purged_reference_releases WHERE site_id=?`, op.Actor.SiteID)
-	try.Check(err)
+	released := try.Value(queryIdentifiers(ctx, tx, `SELECT document_id FROM purged_reference_releases WHERE site_id=?`, op.Actor.SiteID))
 	purged := make(map[Identifier]bool, len(released))
 	for _, id := range released {
 		purged[id] = true
@@ -187,12 +184,10 @@ func readReferenceSources(ctx context.Context, tx *sql.Tx, op OperationContext, 
 	result := make([]gen.ResourceReference, 0)
 	seen := make(map[string]bool)
 	for _, source := range sources {
-		err = tx.QueryRowContext(ctx, `SELECT CASE WHEN length(CAST(plan_json AS BLOB))<=16777216 THEN plan_json ELSE NULL END FROM draft_operation_intents WHERE site_id=? AND data_epoch=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, source.operation).Scan(&source.planRaw)
-		try.Replace(err, contentStorageError)
+		try.Replace(tx.QueryRowContext(ctx, `SELECT CASE WHEN length(CAST(plan_json AS BLOB))<=16777216 THEN plan_json ELSE NULL END FROM draft_operation_intents WHERE site_id=? AND data_epoch=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, source.operation).Scan(&source.planRaw), contentStorageError)
 		var plan draftOperationPlan
 		try.RejectIf(decodeStorageJSON(source.planRaw, &plan) != nil, platform.CodeIntegrityError, false, "引用来源固定意图损坏")
-		err = validateDraftOperationPlan(source.action, plan)
-		try.Check(err)
+		try.Check(validateDraftOperationPlan(source.action, plan))
 		for _, ref := range plan.References {
 			try.RejectIf(ref.DocumentId != plan.DocumentID || ref.SourceRevisionId != plan.RevisionID || ref.SourceVersion != plan.SourceVersion || ref.Kind != gen.CurrentDraft || !ref.Retained, platform.CodeIntegrityError, false, "固定意图引用身份或分类矛盾")
 		}
@@ -214,8 +209,7 @@ func readReferenceSources(ctx context.Context, tx *sql.Tx, op OperationContext, 
 			try.RejectIf(len(result) > referenceScanBudget, platform.CodeDependencyUnavailable, true, "引用来源完整集合超出登记预算")
 		}
 	}
-	published, err := readPublicationReferences(ctx, tx, op, runtime)
-	try.Check(err)
+	published := try.Value(readPublicationReferences(ctx, tx, op, runtime))
 	for _, ref := range published {
 		if purged[ref.DocumentId] {
 			continue
@@ -245,8 +239,7 @@ func readPublicationReferences(ctx context.Context, tx *sql.Tx, op OperationCont
 		var sourceVersion int
 		var kind string
 		var raw []byte
-		err = rows.Scan(&documentID, &revisionID, &sourceVersion, &kind, &raw)
-		try.Replace(err, contentStorageError)
+		try.Replace(rows.Scan(&documentID, &revisionID, &sourceVersion, &kind, &raw), contentStorageError)
 		rowsSeen++
 		try.RejectIf(rowsSeen > referenceScanBudget, platform.CodeDependencyUnavailable, true, "已发布引用来源完整扫描超出登记预算")
 		var refs []gen.ResourceReference
@@ -258,8 +251,7 @@ func readPublicationReferences(ctx context.Context, tx *sql.Tx, op OperationCont
 			result = append(result, refs[i])
 		}
 	}
-	err = rows.Err()
-	try.Replace(err, contentStorageError)
+	try.Replace(rows.Err(), contentStorageError)
 	return result, nil
 }
 
@@ -271,8 +263,7 @@ func readCommittedReferenceSource(ctx context.Context, tx *sql.Tx, op OperationC
 	err := tx.QueryRowContext(ctx, `SELECT p.result_json,r.result_json,CASE WHEN length(CAST(f.references_json AS BLOB))<=16777216 THEN f.references_json ELSE NULL END,f.source_version,f.kind FROM committed_revisions c JOIN revision_preparations p ON p.commit_id=c.commit_id AND p.site_id=c.site_id AND p.document_id=c.document_id AND p.revision_id=c.revision_id AND p.data_epoch=c.data_epoch JOIN draft_commit_receipts r ON r.commit_id=c.commit_id AND r.site_id=c.site_id AND r.data_epoch=c.data_epoch JOIN draft_resource_references f ON f.site_id=c.site_id AND f.document_id=c.document_id AND f.revision_id=c.revision_id WHERE c.site_id=? AND c.data_epoch=? AND c.document_id=? AND c.revision_id=? AND p.operation_id=? AND r.operation_id=?`, op.Actor.SiteID, op.DataEpoch, plan.DocumentID, plan.RevisionID, source.operation, source.operation).Scan(&preparedRaw, &receiptRaw, &refsRaw, &sourceVersion, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		var count int
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM committed_revisions WHERE site_id=? AND document_id=? AND revision_id=?`, op.Actor.SiteID, plan.DocumentID, plan.RevisionID).Scan(&count)
-		try.Replace(err, contentStorageError)
+		try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM committed_revisions WHERE site_id=? AND document_id=? AND revision_id=?`, op.Actor.SiteID, plan.DocumentID, plan.RevisionID).Scan(&count), contentStorageError)
 		try.RejectIf(count != 0 || source.state == "committed", platform.CodeIntegrityError, false, "引用来源已提交但完整资格缺失")
 		if source.state == "aborted" || source.state == "rejected" {
 			return nil, source.state, nil

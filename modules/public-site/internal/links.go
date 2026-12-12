@@ -75,11 +75,9 @@ func ResolvePublishedLink(ctx context.Context, op platform.OperationContext, inp
 	if err != nil {
 		return gen.ResolvePublishedLinkResult{}, normalizeLinkError(ctx, err)
 	}
-	node, found, err := findDocument(tree, input.DocumentId)
-	try.Check(err)
+	node, found := try.Pair(findDocument(tree, input.DocumentId))
 	if !found {
-		err = confirmAbsence(ctx, directory, site, languages, tree.revision, input.DocumentId)
-		try.Check(err)
+		try.Check(confirmAbsence(ctx, directory, site, languages, tree.revision, input.DocumentId))
 		return hiddenResult(gen.Unavailable)
 	}
 	if !canonicalPathPattern.MatchString(node.canonicalPath) || !validEncodedPath(node.canonicalPath) {
@@ -289,8 +287,7 @@ func anchorMissing(ctx context.Context, client *gen.ContentClient, ref gen.Publi
 	if !samePublication(*envelope.Reference, ref) {
 		return false, stale()
 	}
-	err = verifyPublishedBody(envelope.Body, ref)
-	try.Check(err)
+	try.Check(verifyPublishedBody(envelope.Body, ref))
 	counts := try.Value(blockIDCounts(envelope.Body))
 	for id, count := range counts {
 		if count > 1 || !platform.ValidIdentifier(id) {
@@ -453,8 +450,7 @@ func confirmAbsence(ctx context.Context, directory LinkDirectory, site siteSnaps
 	if again.revision != treeRevision {
 		return stale()
 	}
-	_, found, err := findDocument(again, documentID)
-	try.Check(err)
+	_, found := try.Pair(findDocument(again, documentID))
 	if found {
 		return stale()
 	}
@@ -471,8 +467,7 @@ func confirmPublication(ctx context.Context, directory LinkDirectory, op platfor
 	if again.revision != treeRevision {
 		return stale()
 	}
-	current, found, err := findDocument(again, node.documentID)
-	try.Check(err)
+	current, found := try.Pair(findDocument(again, node.documentID))
 	if !found {
 		return withdrawn()
 	}
@@ -485,8 +480,7 @@ func confirmPublication(ctx context.Context, directory LinkDirectory, op platfor
 	if err != nil {
 		return normalizeLinkError(ctx, err)
 	}
-	err = confirmPath(pathRaw, node)
-	try.Check(err)
+	try.Check(confirmPath(pathRaw, node))
 	validationRaw, err := directory.Content.ValidatePublications(ctx, map[string]any{
 		"refs": []gen.PublishedRevisionRef{node.reference},
 	})

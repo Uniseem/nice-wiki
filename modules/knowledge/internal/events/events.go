@@ -131,12 +131,10 @@ func HandlePublication(ctx context.Context, op OperationContext, input HandlePub
 		return HandlePublicationResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "发布消费水位读取失败")
 	}
 	if known >= payload.VisibilityRevision {
-		err = tx.Commit()
-		try.IO(err, platform.CodeInternal, false, "旧发布事件消费提交失败")
+		try.IO(tx.Commit(), platform.CodeInternal, false, "旧发布事件消费提交失败")
 		return result, nil
 	}
-	err = platform.Exec(work, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,0) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=0`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId, payload.VisibilityRevision)
-	try.IO(err, platform.CodeInternal, false, "发布消费水位保存失败")
+	try.IO(platform.Exec(work, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,0) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=0`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId, payload.VisibilityRevision), platform.CodeInternal, false, "发布消费水位保存失败")
 	try.Check(overview.RequestRefresh(work, tx, op))
 	config, err := indexer.ReadConfig(work, tx, op)
 	var failure *platform.Error
@@ -148,8 +146,7 @@ func HandlePublication(ctx context.Context, op OperationContext, input HandlePub
 		queued := try.Value(build.QueueBuild(work, tx, op, config, input.Document, false))
 		result.BuildID = &queued.BuildId
 	}
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "发布消费与构建接受提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "发布消费与构建接受提交失败")
 	if result.BuildID != nil {
 		_ = build.DispatchBuild(ctx, op, *result.BuildID)
 	}

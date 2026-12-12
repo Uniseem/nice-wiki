@@ -210,8 +210,7 @@ func ResolveProfile(ctx context.Context, op OperationContext, snapshot *availabi
 	if override.Valid {
 		result.Assignment.OverrideModelId = &override.String
 	}
-	profile, found, err := readRouteProfile(ctx, snapshot, op.CostClass, task.DefaultTier)
-	try.Check(err)
+	profile, found := try.Pair(readRouteProfile(ctx, snapshot, op.CostClass, task.DefaultTier))
 	result.RequiredCapabilities = append([]string{}, task.RequiredCapabilities...)
 	if found {
 		result.OrderedModelIds = applyTaskOverride(profile.OrderedModelIds, result.Assignment.OverrideModelId)
@@ -385,9 +384,8 @@ func readRouteCandidate(ctx context.Context, snapshot *availabilitySnapshot, mod
 		}
 	}
 	var configured bool
-	err = snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM credentials
-		WHERE provider_id=? AND data_epoch=? AND pool_member=1 AND enabled=1 AND length(nonce)=12 AND length(ciphertext)>16)`, model.ProviderId, snapshot.epoch).Scan(&configured)
-	try.Map(err, availabilityReadError)
+	try.Map(snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM credentials
+		WHERE provider_id=? AND data_epoch=? AND pool_member=1 AND enabled=1 AND length(nonce)=12 AND length(ciphertext)>16)`, model.ProviderId, snapshot.epoch).Scan(&configured), availabilityReadError)
 	if !configured {
 		return RouteCandidate{}, false, nil
 	}

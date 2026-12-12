@@ -64,8 +64,7 @@ func QueryAudits(ctx context.Context, op OperationContext, in QueryAuditsInput) 
 	try.Map(tx.QueryRowContext(ctx, "SELECT coalesce(max(last_seq),0) FROM audit_anchors").Scan(&anchor), storageError)
 	cursor := auditCursor{Binding: binding, Anchor: anchor, After: anchor, Expires: time.Now().UTC().Add(15 * time.Minute).Unix()}
 	if in.Cursor == "" {
-		err = tx.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM audit_records").Scan(&cursor.Upper)
-		try.Map(err, storageError)
+		try.Map(tx.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM audit_records").Scan(&cursor.Upper), storageError)
 		if cursor.Upper < anchor {
 			cursor.Upper = anchor
 		}
@@ -83,8 +82,7 @@ func QueryAudits(ctx context.Context, op OperationContext, in QueryAuditsInput) 
 	for rows.Next() {
 		var seq int64
 		var id string
-		err = rows.Scan(&seq, &id)
-		try.IO(err, platform.CodeIntegrityError, false, "审计分页损坏")
+		try.IO(rows.Scan(&seq, &id), platform.CodeIntegrityError, false, "审计分页损坏")
 		if int64(len(result.AuditIDs)) == in.Limit {
 			hasMore = true
 			break
@@ -92,8 +90,7 @@ func QueryAudits(ctx context.Context, op OperationContext, in QueryAuditsInput) 
 		last = seq
 		result.AuditIDs = append(result.AuditIDs, id)
 	}
-	err = rows.Err()
-	try.IO(err, platform.CodeInternal, true, "读取审计分页失败")
+	try.IO(rows.Err(), platform.CodeInternal, true, "读取审计分页失败")
 	if hasMore {
 		cursor.Before = last
 		raw := try.Value(platform.CanonicalJSON(cursor))
@@ -125,8 +122,7 @@ func ReadAudit(ctx context.Context, op OperationContext, in ReadAuditInput) (_ R
 		}
 	}
 	try.IO(err, platform.CodeInternal, true, "读取审计链前驱失败")
-	hash, err := ComputeAuditHash(ctx, op, ComputeAuditHashInput{PreviousHash: record.PreviousHash, AuditJSON: record})
-	try.Check(err)
+	hash := try.Value(ComputeAuditHash(ctx, op, ComputeAuditHashInput{PreviousHash: record.PreviousHash, AuditJSON: record}))
 	valid := hash.Hash == record.Hash && previous == record.PreviousHash
 	safe, redactErr := RedactAuditMetadata(ctx, op, RedactAuditMetadataInput{Action: record.Action, Metadata: record.Metadata})
 	if redactErr != nil {
@@ -153,8 +149,7 @@ func readPageSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, in Q
 	defer rows.Close()
 	for rows.Next() {
 		var row StatisticRow
-		err = rows.Scan(&row.PeriodStart, &row.DocumentID, &row.Locale, &row.Views, &row.Visits)
-		try.IO(err, platform.CodeIntegrityError, false, "访问汇总损坏")
+		try.IO(rows.Scan(&row.PeriodStart, &row.DocumentID, &row.Locale, &row.Views, &row.Visits), platform.CodeIntegrityError, false, "访问汇总损坏")
 		if in.Granularity == "day" {
 			day, parseErr := time.ParseInLocation("2006-01-02", row.PeriodStart, location)
 			try.RejectIf(parseErr != nil, platform.CodeIntegrityError, false, "报表日期损坏")
@@ -162,8 +157,7 @@ func readPageSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, in Q
 		}
 		result.Rows = append(result.Rows, row)
 	}
-	err = rows.Err()
-	try.IO(err, platform.CodeInternal, true, "读取访问汇总失败")
+	try.IO(rows.Err(), platform.CodeInternal, true, "读取访问汇总失败")
 	try.RejectIf(len(result.Rows) > 10000, platform.CodeBudgetExceeded, false, "统计范围超过响应预算")
 
 	return result, nil
@@ -225,8 +219,7 @@ func pageInterval(ctx context.Context, op OperationContext, rt *Runtime, in Quer
 	}
 	if kind == "hour" {
 		try.RejectIf(!begin.Equal(begin.UTC().Truncate(time.Hour)) || !end.Equal(end.UTC().Truncate(time.Hour)), platform.CodeValidation, false, "小时报表范围必须对齐UTC整点")
-		_, err = ValidateDateRange(ctx, op, ValidateDateRangeInput{From: begin.Format(time.RFC3339Nano), To: end.Format(time.RFC3339Nano), MaxDays: 366})
-		try.Check(err)
+		try.Value(ValidateDateRange(ctx, op, ValidateDateRangeInput{From: begin.Format(time.RFC3339Nano), To: end.Format(time.RFC3339Nano), MaxDays: 366}))
 	} else {
 		begin = begin.In(location)
 		end = end.In(location)
@@ -325,8 +318,7 @@ func QueryContentGaps(ctx context.Context, op OperationContext, in QueryContentG
 	}
 	_ = rows.Close()
 	try.Map(err, storageError)
-	err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM aggregation_watermarks WHERE source='qa'),0),coalesce((SELECT updated_at FROM aggregation_watermarks WHERE source='qa'),'')`).Scan(&result.QaWatermark, &result.UpdatedAt)
-	try.Map(err, storageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM aggregation_watermarks WHERE source='qa'),0),coalesce((SELECT updated_at FROM aggregation_watermarks WHERE source='qa'),'')`).Scan(&result.QaWatermark, &result.UpdatedAt), storageError)
 	return result, nil
 }
 

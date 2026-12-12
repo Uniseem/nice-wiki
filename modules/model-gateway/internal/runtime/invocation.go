@@ -229,8 +229,7 @@ func readInvocationRecord(tx *ExecutionTransaction, op OperationContext, id stri
 		return record, ExecutionStorageError(err)
 	}
 	admin := op.CallerService == "portal" && op.Actor.Kind == "admin" && (slices.Contains(op.Actor.Grants, "model.manage") || slices.Contains(op.Actor.Grants, "superadmin"))
-	projected, err := IsRestoredEpoch(tx.Context, tx.Tx, epoch, op.DataEpoch)
-	try.Check(err)
+	projected := try.Value(IsRestoredEpoch(tx.Context, tx.Tx, epoch, op.DataEpoch))
 	try.RejectIf(epoch != op.DataEpoch && tx.write && !(tx.finalizing && admin && slices.Contains(op.Actor.Grants, "superadmin")), platform.CodeForbidden, false, "原代付费记录仅认证读取或当前超管人工对账，不能复活旧执行")
 	try.RejectIf(site != op.Actor.SiteID || !projected || (!admin && !statistics && owner != op.CallerService), platform.CodeForbidden, false, "不能读取其他站点或owner的模型调用")
 	try.RejectIf(len(invocationRaw) == 0 || platform.HashBytes(invocationRaw) != hash || json.Unmarshal(invocationRaw, &record.Invocation) != nil || json.Unmarshal(requestRaw, &record.Request) != nil || json.Unmarshal(operationRaw, &record.Operation) != nil, platform.CodeIntegrityError, false, "模型调用持久快照不完整")

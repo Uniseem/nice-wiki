@@ -119,8 +119,7 @@ func CreateQueryEmbedding(ctx context.Context, op OperationContext, input Create
 		try.RejectIf(err != nil || platform.HashBytes(encoded) != result.Embedding.VectorHash, platform.CodeIntegrityError, false, "持久查询嵌入摘要不一致")
 		return result, nil
 	}
-	catalog, err := indexer.ReadModelCatalog(ctx, op, store)
-	try.Check(err)
+	catalog := try.Value(indexer.ReadModelCatalog(ctx, op, store))
 	profile, _ := try.Pair(indexer.EmbeddingProfile(catalog, "", op.CostClass, input.Space))
 	expected := &platform.EmbeddingSpace{SpaceID: input.Space.SpaceId, Provider: input.Space.Provider, ModelVersion: input.Space.ModelVersion, Dimensions: int64(input.Space.Dimensions), PreprocessingVersion: input.Space.PreprocessingVersion}
 	call := op

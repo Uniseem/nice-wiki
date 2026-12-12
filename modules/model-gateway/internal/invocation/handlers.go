@@ -188,11 +188,9 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 		record, e := gatewayruntime.ReadInvocationRecord(tx, op, result.Invocation.InvocationId)
 		tx.Close()
 		try.Check(e)
-		options, e := gatewayruntime.ExecutionDependencies()
-		try.Check(e)
+		options := try.Value(gatewayruntime.ExecutionDependencies())
 		if record.Invocation.State == "accepted" || record.Invocation.State == "reserved" {
-			_, e = StartAcceptedInvocation(ctx, options, record)
-			try.Check(e)
+			try.Value(StartAcceptedInvocation(ctx, options, record))
 		}
 		result.Invocation = record.Invocation
 		return result, nil
@@ -203,10 +201,8 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 	}
 	tx.Close()
 	try.RejectIf(!model.Enabled || model.ModelId != input.ModelId || model.ProviderId != input.ProviderId, platform.CodeUnsupportedCapability, false, "诊断模型须当前启用且属于选定渠道")
-	price, err := billing.ReadPriceSnapshot(ctx, op, model.ModelId, time.Now().UTC(), true)
-	try.Check(err)
-	options, err := gatewayruntime.ExecutionDependencies()
-	try.Check(err)
+	price := try.Value(billing.ReadPriceSnapshot(ctx, op, model.ModelId, time.Now().UTC(), true))
+	options := try.Value(gatewayruntime.ExecutionDependencies())
 	try.RejectIf(options.Tasks == nil, platform.CodeDependencyUnavailable, false, "诊断任务生命周期尚未装配")
 	tx, err = gatewayruntime.BeginExecution(ctx, op, true)
 	try.Check(err)
@@ -218,21 +214,17 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 		tx.Close()
 		try.Check(e)
 		if record.Invocation.State == "accepted" || record.Invocation.State == "reserved" {
-			_, e = StartAcceptedInvocation(ctx, options, record)
-			try.Check(e)
+			try.Value(StartAcceptedInvocation(ctx, options, record))
 		}
 		result.Invocation = record.Invocation
 		return result, nil
 	}
-	err = RequireInvocationLookupTracking(tx, op)
-	try.Check(err)
+	try.Check(RequireInvocationLookupTracking(tx, op))
 	var version int
 	var enabled bool
-	err = tx.Tx.QueryRowContext(tx.Context, `SELECT version,enabled FROM models WHERE model_id=? AND data_epoch=?`, model.ModelId, op.DataEpoch).Scan(&version, &enabled)
-	try.Map(err, gatewayruntime.ExecutionStorageError)
+	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT version,enabled FROM models WHERE model_id=? AND data_epoch=?`, model.ModelId, op.DataEpoch).Scan(&version, &enabled), gatewayruntime.ExecutionStorageError)
 	try.RejectIf(version != model.Version || !enabled, platform.CodeStaleResult, false, "诊断模型在批准期间已变化")
-	provider, err := ReadDispatchProvider(tx, op, input.ProviderId)
-	try.Check(err)
+	provider := try.Value(ReadDispatchProvider(tx, op, input.ProviderId))
 	try.RejectIf(!provider.Enabled && input.CredentialVersion == nil, platform.CodeDependencyUnavailable, false, "诊断渠道尚未启用或没有真实凭据")
 	provider.CredentialVersion, err = gatewayruntime.SelectProviderCredential(tx, op, provider.ProviderId, input.CredentialVersion, false)
 	try.Check(err)
@@ -267,8 +259,7 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 		request.Messages = []gen.GatewayMessage{{Role: "user", Content: "OK"}}
 	}
 	try.RejectIf(!slices.Contains(model.Capabilities, string(request.Capability)), platform.CodeUnsupportedCapability, false, "所选模型没有诊断适配器需要的明确能力")
-	deadline, err := platform.ParseTimestamp(op.Deadline)
-	try.Check(err)
+	deadline := try.Value(platform.ParseTimestamp(op.Deadline))
 	now := time.Now().UTC()
 	if bound := now.Add(30 * time.Second); deadline.After(bound) {
 		deadline = bound
@@ -291,10 +282,8 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 	fixed := gatewayruntime.FixedRoute{Version: "admin-probe-v1", Candidates: []gatewayruntime.FixedCandidate{{Model: model, Provider: provider, CredentialVersion: provider.CredentialVersion, Price: price}}, RequiredCapabilities: []string{string(request.Capability)}, AssetVersions: map[string]int{}, Fallback: false}
 	routeRaw, _ := platform.CanonicalJSON(fixed)
 	record := gatewayruntime.InvocationRecord{Invocation: gen.Invocation{InvocationId: id, RootOperationId: op.RootOperationID, CostClass: gen.CostClass(op.CostClass), State: "accepted", Deadline: deadline, PriceSnapshotId: price.PriceSnapshotId, Attempts: []gen.Attempt{}}, Request: request, Operation: op, Route: routeRaw, Probe: &policy, CreatedNS: now.UnixNano()}
-	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO connection_probes(invocation_id,provider_id,model_id,data_epoch,created_ns) VALUES(?,?,?,?,?)`, id, input.ProviderId, input.ModelId, op.DataEpoch, record.CreatedNS)
-	try.Map(err, gatewayruntime.ExecutionStorageError)
-	accepted, err := AcceptPreparedInvocation(ctx, op, tx, record, fixed, requestRaw, policyRaw, "model-gateway.CreateConnectionProbe", input.IdempotencyKey, canonical, options)
-	try.Check(err)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO connection_probes(invocation_id,provider_id,model_id,data_epoch,created_ns) VALUES(?,?,?,?,?)`, id, input.ProviderId, input.ModelId, op.DataEpoch, record.CreatedNS), gatewayruntime.ExecutionStorageError)
+	accepted := try.Value(AcceptPreparedInvocation(ctx, op, tx, record, fixed, requestRaw, policyRaw, "model-gateway.CreateConnectionProbe", input.IdempotencyKey, canonical, options))
 	result.Invocation = accepted.Invocation
 	return result, nil
 }

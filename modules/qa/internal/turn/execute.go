@@ -480,8 +480,7 @@ func CompleteTurn(ctx context.Context, op OperationContext, input CompleteTurnIn
 		return replayCompletedTurn(ctx, op, record, input)
 	}
 	try.Check(qaruntime.CheckTurnLease(record, input.LeaseID))
-	citations, err := qaruntime.ValidateCitations(ctx, op, input.Citations, record.Language)
-	try.Check(err)
+	citations := try.Value(qaruntime.ValidateCitations(ctx, op, input.Citations, record.Language))
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	current := try.Value(qaruntime.ReadTurn(tx, op, input.TurnID, false))

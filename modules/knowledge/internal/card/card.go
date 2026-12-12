@@ -51,8 +51,7 @@ func RefreshCard(ctx context.Context, op OperationContext, buildID string, docum
 	if sourceHash == document.ContentHash && json.Unmarshal([]byte(raw), &stored) == nil && stored.usableIn(runtime.BaseLanguage) {
 		return nil
 	}
-	title, err := documentTitle(ctx, op, runtime, document.DocumentId)
-	try.Check(err)
+	title := try.Value(documentTitle(ctx, op, runtime, document.DocumentId))
 	text := documentText(chunks)
 	ctx, err = modelruntime.WithModelOwner(ctx, buildID)
 	try.Check(err)

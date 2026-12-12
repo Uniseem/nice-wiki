@@ -34,15 +34,11 @@ func SettleInvocation(ctx context.Context, op OperationContext, input SettleInvo
 	if err != nil || replay {
 		return result, err
 	}
-	record, err := gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID)
-	try.Check(err)
-	attempt, err := gatewayruntime.ReadAttemptRecord(tx, input.AttemptID)
-	try.Check(err)
+	record := try.Value(gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID))
+	attempt := try.Value(gatewayruntime.ReadAttemptRecord(tx, input.AttemptID))
 	try.RejectIf(attempt.Attempt.InvocationId != input.InvocationID, platform.CodeForbidden, false, "结算尝试不属于本调用")
-	usage, err := ReadUsage(tx, attempt, input.UsageHash)
-	try.Check(err)
-	reservation, err := ReadReservation(tx, attempt.Attempt.ReservationId)
-	try.Check(err)
+	usage := try.Value(ReadUsage(tx, attempt, input.UsageHash))
+	reservation := try.Value(ReadReservation(tx, attempt.Attempt.ReservationId))
 	try.RejectIf(reservation.State != "held", platform.CodeConflict, false, "此尝试已经结算或凭明确证明释放")
 	actual := usage.ReportedCost
 	if actual == nil && usage.PricingComplete {
@@ -202,8 +198,7 @@ func RecordUsage(ctx context.Context, op OperationContext, input RecordUsageInpu
 	}
 	try.RejectIf(attempt.Attempt.ProviderRequestId != nil && *attempt.Attempt.ProviderRequestId != input.ProviderRequestID, platform.CodeIntegrityError, false, "供应方收费ID与本次尝试不一致")
 	raw, _ := platform.CanonicalJSON(input)
-	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO invocation_usage(provider_id,provider_request_id,invocation_id,attempt_id,usage_hash,usage_json,created_ns) VALUES(?,?,?,?,?,?,?)`, attempt.Provider.ProviderId, input.ProviderRequestID, input.InvocationID, input.AttemptID, input.UsageHash, raw, time.Now().UnixNano())
-	try.Map(err, gatewayruntime.ExecutionStorageError)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO invocation_usage(provider_id,provider_request_id,invocation_id,attempt_id,usage_hash,usage_json,created_ns) VALUES(?,?,?,?,?,?,?)`, attempt.Provider.ProviderId, input.ProviderRequestID, input.InvocationID, input.AttemptID, input.UsageHash, raw, time.Now().UnixNano()), gatewayruntime.ExecutionStorageError)
 	attempt.Attempt.ProviderRequestId = &input.ProviderRequestID
 	attempt.UsageHash = input.UsageHash
 	try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
@@ -321,13 +316,11 @@ func ReconcileCharge(ctx context.Context, op OperationContext, input ReconcileCh
 	if err != nil || replay {
 		return result, err
 	}
-	record, err := gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID)
-	try.Check(err)
+	record := try.Value(gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID))
 	candidates := make([]string, 0)
 	for _, attempt := range record.Invocation.Attempts {
 		var pending bool
-		err := tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM reservations WHERE attempt_id=? AND state='held') OR EXISTS(SELECT 1 FROM ledger_entries l WHERE l.attempt_id=? AND l.pricing_known=0 AND NOT EXISTS(SELECT 1 FROM ledger_entries n WHERE n.supersedes_entry_id=l.entry_id)) OR EXISTS(SELECT 1 FROM invocation_usage u WHERE u.attempt_id=? AND u.conflict_hash IS NOT NULL)`, attempt.AttemptId, attempt.AttemptId, attempt.AttemptId).Scan(&pending)
-		try.Map(err, gatewayruntime.ExecutionStorageError)
+		try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM reservations WHERE attempt_id=? AND state='held') OR EXISTS(SELECT 1 FROM ledger_entries l WHERE l.attempt_id=? AND l.pricing_known=0 AND NOT EXISTS(SELECT 1 FROM ledger_entries n WHERE n.supersedes_entry_id=l.entry_id)) OR EXISTS(SELECT 1 FROM invocation_usage u WHERE u.attempt_id=? AND u.conflict_hash IS NOT NULL)`, attempt.AttemptId, attempt.AttemptId, attempt.AttemptId).Scan(&pending), gatewayruntime.ExecutionStorageError)
 		if pending && (attempt.State == "charge_unknown" || attempt.State == "failed" || attempt.State == "succeeded") {
 			candidates = append(candidates, attempt.AttemptId)
 		}
@@ -341,10 +334,8 @@ func ReconcileCharge(ctx context.Context, op OperationContext, input ReconcileCh
 		return result, platform.NewError(platform.CodeConflict, false, "请明确唯一待对账attemptId")
 	}
 	try.RejectIf(!slices.Contains(candidates, id), platform.CodeConflict, false, "指定尝试没有待对账费用")
-	attempt, err := gatewayruntime.ReadAttemptRecord(tx, id)
-	try.Check(err)
-	reservation, err := ReadReservation(tx, attempt.Attempt.ReservationId)
-	try.Check(err)
+	attempt := try.Value(gatewayruntime.ReadAttemptRecord(tx, id))
+	reservation := try.Value(ReadReservation(tx, attempt.Attempt.ReservationId))
 	var old gen.LedgerEntry
 	old, err = ReadAttemptLedger(tx, id)
 	if err != nil {

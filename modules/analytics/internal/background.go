@@ -312,20 +312,16 @@ func ProjectQaTurn(ctx context.Context, op OperationContext, input EventDelivery
 	}
 	if exists && fact.Revision <= old.Revision {
 		try.RejectIf(fact.Revision == old.Revision && (fact.Hash != old.Hash || fact.EventType != old.EventType), platform.CodeConflict, false, "同问答修订对应不同原事实")
-		_, err = advanceWatermark(work, tx, "qa-inbox")
-		try.Check(err)
+		try.Value(advanceWatermark(work, tx, "qa-inbox"))
 		return EventHandled{}, storageError(tx.Commit())
 	}
 	if exists {
-		err = applyQaCounts(work, tx, rt.Epoch, old, -1)
-		try.Check(err)
+		try.Check(applyQaCounts(work, tx, rt.Epoch, old, -1))
 	}
-	err = applyQaCounts(work, tx, rt.Epoch, fact, 1)
-	try.Check(err)
+	try.Check(applyQaCounts(work, tx, rt.Epoch, fact, 1))
 	try.Map(platform.Exec(work, tx, `DELETE FROM unanswered_records WHERE record_id=?`, payload.TurnID), storageError)
 	if fact.AnswerKind == "no_evidence" || fact.AnswerKind == "out_of_scope" {
-		err = platform.Exec(work, tx, `INSERT INTO unanswered_records VALUES(?,?,?,?)`, payload.TurnID, fact.Locale, fact.At, rt.Epoch)
-		try.Map(err, storageError)
+		try.Map(platform.Exec(work, tx, `INSERT INTO unanswered_records VALUES(?,?,?,?)`, payload.TurnID, fact.Locale, fact.At, rt.Epoch), storageError)
 	}
 	err = platform.Exec(work, tx, `INSERT INTO qa_turn_projection VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(turn_id) DO UPDATE SET source_revision=excluded.source_revision,event_type=excluded.event_type,payload_hash=excluded.payload_hash,day=excluded.day,locale=excluded.locale,answer_kind=excluded.answer_kind,cache_hit=excluded.cache_hit,error_code=excluded.error_code,occurred_at=excluded.occurred_at,data_epoch=excluded.data_epoch`, payload.TurnID, fact.Revision, fact.EventType, fact.Hash, fact.Day, fact.Locale, fact.AnswerKind, fact.CacheHit, fact.Code, fact.At, rt.Epoch)
 	if err == nil {

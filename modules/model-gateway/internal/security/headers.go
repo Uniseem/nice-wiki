@@ -184,8 +184,7 @@ func OpenAttemptHeaders(ctx context.Context, op OperationContext, attemptID stri
 	if len(materials) == 0 {
 		return result, nil
 	}
-	key, err := loadCredentialMasterKey(store.MasterKeyRef())
-	try.Check(err)
+	key := try.Value(loadCredentialMasterKey(store.MasterKeyRef()))
 	defer clear(key)
 	block, err := aes.NewCipher(key)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "额外头加密材料损坏")

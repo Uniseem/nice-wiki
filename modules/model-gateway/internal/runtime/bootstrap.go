@@ -198,12 +198,9 @@ func (s *Store) SetDataEpoch(ctx context.Context, dataEpoch platform.Identifier)
 		var proof struct{ Format, Owner, InstanceID, CreatedAt string }
 		try.RejectIf(platform.HashBytes(raw) != hash || json.Unmarshal(raw, &proof) != nil || proof.Format != "nice-wiki.gateway-birth.v1" || proof.Owner != "model-gateway" || !platform.ValidIdentifier(proof.InstanceID), platform.CodeIntegrityError, false, "真实库创建来源损坏")
 		binding, _ := platform.CanonicalJSON(struct{ OriginHash, DataEpoch string }{hash, dataEpoch})
-		err = platform.Exec(ctx, tx, `INSERT INTO invocation_lookup_tracking(singleton,format_version,data_epoch,proof_kind,proof_hash,created_at) VALUES(1,1,?,'fresh_activation',?,?)`, dataEpoch, platform.HashBytes(binding), platform.Now())
-		try.Map(err, mapDatabaseError)
-		err = platform.Exec(ctx, tx, `UPDATE credential_tracking SET enabled=1 WHERE singleton=1`)
-		try.Map(err, mapDatabaseError)
-		err = platform.Exec(ctx, tx, `UPDATE runtime_meta SET data_epoch=?,updated_at=? WHERE singleton=1`, dataEpoch, platform.Now())
-		try.Map(err, mapDatabaseError)
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO invocation_lookup_tracking(singleton,format_version,data_epoch,proof_kind,proof_hash,created_at) VALUES(1,1,?,'fresh_activation',?,?)`, dataEpoch, platform.HashBytes(binding), platform.Now()), mapDatabaseError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE credential_tracking SET enabled=1 WHERE singleton=1`), mapDatabaseError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE runtime_meta SET data_epoch=?,updated_at=? WHERE singleton=1`, dataEpoch, platform.Now()), mapDatabaseError)
 	}
 
 	try.Map(tx.Commit(), mapDatabaseError)
@@ -401,8 +398,7 @@ func CheckProviderMaterial(ctx context.Context, tx *sql.Tx, op OperationContext,
 	}
 	for i, ref := range provider.ExtraHeaderSecretRefs {
 		var owner, name string
-		err = tx.QueryRowContext(ctx, `SELECT provider_id,header_name,data_epoch,length(nonce),length(ciphertext) FROM header_secrets WHERE ref_id=?`, ref).Scan(&owner, &name, &epoch, &nonce, &ciphertext)
-		try.Map(err, ExecutionStorageError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT provider_id,header_name,data_epoch,length(nonce),length(ciphertext) FROM header_secrets WHERE ref_id=?`, ref).Scan(&owner, &name, &epoch, &nonce, &ciphertext), ExecutionStorageError)
 		projected := try.Value(IsRestoredEpoch(ctx, tx, epoch, op.DataEpoch))
 		try.RejectIf(owner != provider.ProviderId || i >= len(provider.ExtraHeaderNames) || name != provider.ExtraHeaderNames[i] || !projected, platform.CodeIntegrityError, false, "渠道额外头来源不属于本次配置")
 		if nonce != 12 || ciphertext <= 16 {

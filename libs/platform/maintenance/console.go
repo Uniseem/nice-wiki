@@ -74,9 +74,8 @@ func (c *Console) RestartRequested() <-chan struct{} { return c.restart }
 func (c *Console) View(ctx context.Context, scope Scope, after, before int64) (result ConsoleView, caught error) {
 	defer try.Return(&caught)
 	result = ConsoleView{Enabled: c.enabled, Status: c.status.Load().(string), Entries: []ConsoleEntry{}}
-	err := c.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state='queued'`,
-		scope.SiteID, scope.DataEpoch).Scan(&result.Queued)
-	try.Check(err)
+	try.Check(c.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state='queued'`,
+		scope.SiteID, scope.DataEpoch).Scan(&result.Queued))
 	query := `SELECT sequence,run_id,kind,source,text,tool,target,state,status_code,created_at
 		FROM hermes_console_events WHERE site_id=? AND data_epoch=?`
 	args := []any{scope.SiteID, scope.DataEpoch}
@@ -98,9 +97,8 @@ func (c *Console) View(ctx context.Context, scope Scope, after, before int64) (r
 			break
 		}
 		var entry ConsoleEntry
-		err = rows.Scan(&entry.Sequence, &entry.RunID, &entry.Kind, &entry.Source, &entry.Text, &entry.Tool, &entry.Target,
-			&entry.State, &entry.StatusCode, &entry.At)
-		try.Check(err)
+		try.Check(rows.Scan(&entry.Sequence, &entry.RunID, &entry.Kind, &entry.Source, &entry.Text, &entry.Tool, &entry.Target,
+			&entry.State, &entry.StatusCode, &entry.At))
 		result.Entries = append(result.Entries, entry)
 	}
 	if after == 0 {
@@ -129,9 +127,8 @@ func (c *Console) Send(ctx context.Context, scope Scope, id, text string) (caugh
 		return err
 	}
 	var pending int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state IN('queued','running')`,
-		scope.SiteID, scope.DataEpoch).Scan(&pending)
-	try.Check(err)
+	try.Check(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state IN('queued','running')`,
+		scope.SiteID, scope.DataEpoch).Scan(&pending))
 	try.RejectIf(pending >= consoleQueueSize, platform.CodeBudgetExceeded, true, "维护消息队列已满")
 	try.Value(tx.ExecContext(ctx, `INSERT INTO hermes_console_messages(site_id,data_epoch,message_id,text,state,created_at) VALUES(?,?,?,?,'queued',?)`,
 		scope.SiteID, scope.DataEpoch, id, text, platform.Now()))
@@ -185,35 +182,29 @@ func (c *Console) InterruptOrphanedChat(ctx context.Context, scope Scope) (caugh
 // Finish 结算一次模型轮次，归还未跨过工具边界的管理员引导。
 func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state, answer string, steered, delivered []string) (caught error) {
 	defer try.Return(&caught)
-	tx, err := c.store.db.BeginTx(ctx, nil)
-	try.Check(err)
+	tx := try.Value(c.store.db.BeginTx(ctx, nil))
 	defer tx.Rollback()
 	if source == "chat" {
-		err = platform.Exec(ctx, tx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
-			state, scope.SiteID, scope.DataEpoch, runID)
-		try.Check(err)
+		try.Check(platform.Exec(ctx, tx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
+			state, scope.SiteID, scope.DataEpoch, runID))
 	}
 	for _, id := range steered {
 		messageState := state
 		if !slices.Contains(delivered, id) {
 			messageState = "queued"
 		}
-		err = platform.Exec(ctx, tx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
-			messageState, scope.SiteID, scope.DataEpoch, id)
-		try.Check(err)
-		_, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "run", Source: "chat", State: messageState})
-		try.Check(err)
+		try.Check(platform.Exec(ctx, tx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
+			messageState, scope.SiteID, scope.DataEpoch, id))
+		try.Value(insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "run", Source: "chat", State: messageState}))
 	}
 	if answer != "" {
 		replyID, replySource := runID, source
 		if len(delivered) > 0 {
 			replyID, replySource = delivered[len(delivered)-1], "chat"
 		}
-		_, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: replyID, Kind: "reply", Source: replySource, Text: answer})
-		try.Check(err)
+		try.Value(insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: replyID, Kind: "reply", Source: replySource, Text: answer}))
 	}
-	_, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: runID, Kind: "run", Source: source, State: state})
-	try.Check(err)
+	try.Value(insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: runID, Kind: "run", Source: source, State: state}))
 	// 定期收缩工具流水，保留管理员对话及轮次结果。
 	try.Value(tx.ExecContext(ctx, `DELETE FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'
 		AND sequence<(SELECT sequence FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'

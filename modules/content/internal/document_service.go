@@ -292,8 +292,7 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 		redirects = planned.Redirects
 	}
 	if input.PathSegment != nil {
-		_, err = ValidatePathSegment(work, op, ValidatePathSegmentInput{Segment: *input.PathSegment, ParentId: current.ParentId, DocumentId: input.DocumentId, Documents: documents})
-		try.Check(err)
+		try.Value(ValidatePathSegment(work, op, ValidatePathSegmentInput{Segment: *input.PathSegment, ParentId: current.ParentId, DocumentId: input.DocumentId, Documents: documents}))
 	}
 	metadata := *current
 	metadata.Title = input.Title
@@ -310,8 +309,7 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 			next[i] = metadata
 		}
 	}
-	err = ensurePublishedAncestorPaths(next, metadata.DocumentId)
-	try.Check(err)
+	try.Check(ensurePublishedAncestorPaths(next, metadata.DocumentId))
 	updated, err := tx.ExecContext(work, `UPDATE content_tree_state SET revision=revision+1 WHERE site_id=? AND revision=?`, op.Actor.SiteID, treeRevision)
 	try.Replace(err, contentStorageError)
 	count, err := updated.RowsAffected()

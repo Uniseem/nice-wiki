@@ -364,8 +364,7 @@ func ReadRevisionBody(ctx context.Context, op OperationContext, input ReadRevisi
 	if err != nil || canonical.ContentHash != record.Draft.BodyHash {
 		return ReadRevisionBodyResult{}, isolateRevisionRead(ctx, op, store, input, platform.NewError(platform.CodeIntegrityError, false, "已提交正文不是规范编码"))
 	}
-	current, err := store.ReadCommittedRevision(ctx, op, input.DocumentID, input.RevisionID)
-	try.Check(err)
+	current := try.Value(store.ReadCommittedRevision(ctx, op, input.DocumentID, input.RevisionID))
 	if current.Draft.Object != record.Draft.Object || !sameJournalIdentity(current.Journal, record.Journal) || current.Journal.State != "committed" {
 		return ReadRevisionBodyResult{}, isolateRevisionRead(ctx, op, store, input, platform.NewError(platform.CodeIntegrityError, false, "正文读取期间提交资格发生矛盾"))
 	}

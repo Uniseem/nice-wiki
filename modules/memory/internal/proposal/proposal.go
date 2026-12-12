@@ -124,13 +124,11 @@ func ApplyEntryProposal(ctx context.Context, s *memoryruntime.Store, tx *sql.Tx,
 		e = gen.MemoryEntry{EntryId: platform.NewIdentifier(), Version: 0, Title: *p.ProposedTitle, Description: *p.ProposedTitle, Body: *p.ProposedBody, Language: *p.ProposedLanguage, MaximumBytes: 1536, Priority: 100, Tags: []string{}, State: "active", Source: "assistant", Readonly: false, AutoUpdateEnabled: false}
 	} else {
 		try.RejectIf(p.EntryId == nil || p.ExpectedEntryVersion == nil, platform.CodeIntegrityError, false, "记忆提议目标版本缺失")
-		current, err := s.ReadEntryObject(ctx, tx, op.Actor.SiteID, *p.EntryId, nil)
-		try.Check(err)
+		current := try.Value(s.ReadEntryObject(ctx, tx, op.Actor.SiteID, *p.EntryId, nil))
 		if current.Version != *p.ExpectedEntryVersion || current.Version != expected {
 			p.State = "conflicted"
 			result.Proposal = p
-			err = SaveProposal(ctx, tx, op, p)
-			try.Check(err)
+			try.Check(SaveProposal(ctx, tx, op, p))
 			return result, memoryruntime.Emit(tx, op, "memory.proposal.conflicted", p.ProposalId, p.ApprovalRevision, map[string]any{"proposalId": p.ProposalId, "proposalHash": p.PayloadHash, "approvalRevision": p.ApprovalRevision, "code": platform.CodeVersionMismatch, "dataEpoch": op.DataEpoch})
 		}
 		try.RejectIf(current.Readonly, platform.CodeForbidden, false, "只读记忆只能由管理员直接编辑")

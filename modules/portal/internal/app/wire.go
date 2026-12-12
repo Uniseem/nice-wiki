@@ -48,8 +48,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	if err != nil && !(errors.As(err, &failure) && failure.Code == platform.CodeNotFound) {
 		return nil, err
 	}
-	application, err := transport.NewApplication(config, anchors, key, delegationKey, runtimeClient, csrfVerifier, authResolver, routes, view.DataEpoch, siteID)
-	try.Check(err)
+	application := try.Value(transport.NewApplication(config, anchors, key, delegationKey, runtimeClient, csrfVerifier, authResolver, routes, view.DataEpoch, siteID))
 	application.SetSiteLoader(func(work context.Context) (platform.Identifier, error) {
 		return readSiteIdentity(work, config, key, view.DataEpoch)
 	})

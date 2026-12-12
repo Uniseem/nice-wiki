@@ -210,8 +210,7 @@ func SearchDocuments(ctx context.Context, op OperationContext, input SearchDocum
 		return result, err
 	}
 	permit := platform.AdmissionPermit{AdmissionID: input.Admission.AdmissionId, RequestID: input.Admission.RequestId, SubjectID: input.Admission.SubjectId, Action: input.Admission.Action, Token: input.Admission.Token, ExpiresAt: input.Admission.ExpiresAt.UTC().Format(time.RFC3339Nano), SessionBudgetScope: input.Admission.SessionBudgetScope, NetworkBudgetScope: input.Admission.NetworkBudgetScope, DataEpoch: input.Admission.DataEpoch, Audience: string(input.Admission.Audience)}
-	validated, err := admission.ValidateAdmission(ctx, op, admission.ValidateAdmissionInput{Admission: permit, Action: "qa.ask"})
-	try.Check(err)
+	validated := try.Value(admission.ValidateAdmission(ctx, op, admission.ValidateAdmissionInput{Admission: permit, Action: "qa.ask"}))
 	defer release()
 	// 和问答轮次一样，发模型前固定可信费用类别为 qa：查询向量按问答档位计费。
 	op.CostClass = platform.CostClassQA
@@ -324,13 +323,12 @@ func reportAgentAbuse(ctx context.Context, op OperationContext, turnID, verdict 
 	record, err := qaruntime.ReadTurn(read, op, turnID, false)
 	read.Close()
 	try.Check(err)
-	raw, err := runtime.Guard.ReportModelRisk(qaruntime.ServiceReadContext(ctx, op), struct {
+	raw := try.Value(runtime.Guard.ReportModelRisk(qaruntime.ServiceReadContext(ctx, op), struct {
 		SessionKey   string `json:"sessionKey"`
 		NetworkKey   string `json:"networkKey"`
 		QuestionHash string `json:"questionHash"`
 		ModelVerdict string `json:"modelVerdict"`
-	}{runtime.Permit().SessionBudgetScope, runtime.Permit().NetworkBudgetScope, record.Turn.QuestionHash, verdict}, "qa.agent-risk."+turnID)
-	try.Check(err)
+	}{runtime.Permit().SessionBudgetScope, runtime.Permit().NetworkBudgetScope, record.Turn.QuestionHash, verdict}, "qa.agent-risk."+turnID))
 	var result struct {
 		Decision     string `json:"decision"`
 		BanExpiresAt string `json:"banExpiresAt,omitempty"`

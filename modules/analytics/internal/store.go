@@ -86,31 +86,23 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 	try.RejectIf(version > 7, platform.CodeUnsupportedSchema, false, "统计schema高于当前版本")
 	if version == 0 {
 		var tables int
-		err = db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables)
-		try.Map(err, storageError)
+		try.Map(db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables), storageError)
 		try.RejectIf(tables != 0, platform.CodeLocked, false, "未知未版本化统计库须先明确验证迁移")
 		tx, txErr := db.BeginTx(ctx, nil)
 		try.Map(txErr, storageError)
 		defer tx.Rollback()
-		err = platform.Exec(ctx, tx, migrations.Schema)
-		try.Map(err, storageError)
-		err = platform.Exec(ctx, tx, `PRAGMA user_version=1`)
-		try.Map(err, storageError)
-		err = tx.Commit()
-		try.Map(err, storageError)
+		try.Map(platform.Exec(ctx, tx, migrations.Schema), storageError)
+		try.Map(platform.Exec(ctx, tx, `PRAGMA user_version=1`), storageError)
+		try.Map(tx.Commit(), storageError)
 	}
 	if version < 2 {
 		tx, txErr := db.BeginTx(ctx, nil)
 		try.Map(txErr, storageError)
 		defer tx.Rollback()
-		err = platform.Exec(ctx, tx, migrations.OriginsAndPeriods)
-		try.Map(err, storageError)
-		err = platform.Exec(ctx, tx, `UPDATE analytics_meta SET schema_version=2 WHERE singleton=1`)
-		try.Map(err, storageError)
-		err = platform.Exec(ctx, tx, `PRAGMA user_version=2`)
-		try.Map(err, storageError)
-		err = tx.Commit()
-		try.Map(err, storageError)
+		try.Map(platform.Exec(ctx, tx, migrations.OriginsAndPeriods), storageError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE analytics_meta SET schema_version=2 WHERE singleton=1`), storageError)
+		try.Map(platform.Exec(ctx, tx, `PRAGMA user_version=2`), storageError)
+		try.Map(tx.Commit(), storageError)
 	}
 	if version < 3 {
 		tx, e := db.BeginTx(ctx, nil)
@@ -164,8 +156,7 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 		try.Map(platform.Exec(ctx, tx, migrations.Visitors), storageError)
 		try.Map(tx.Commit(), storageError)
 	}
-	err = platform.Exec(ctx, db, `INSERT OR IGNORE INTO analytics_meta(singleton,schema_version,site_id,data_epoch) VALUES(1,7,?,?)`, siteID, epoch)
-	try.Map(err, storageError)
+	try.Map(platform.Exec(ctx, db, `INSERT OR IGNORE INTO analytics_meta(singleton,schema_version,site_id,data_epoch) VALUES(1,7,?,?)`, siteID, epoch), storageError)
 	var storedSite, storedEpoch string
 	try.Map(db.QueryRowContext(ctx, `SELECT schema_version,site_id,data_epoch FROM analytics_meta WHERE singleton=1`).Scan(&version, &storedSite, &storedEpoch), storageError)
 	try.RejectIf(version != 7, platform.CodeUnsupportedSchema, false, "统计schema标记未知")
@@ -175,8 +166,7 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 	geoPath := filepath.Join(root, "control", "geoip.mmdb")
 	var geo *maxminddb.Reader
 	if _, e := os.Lstat(geoPath); e == nil {
-		err = lifecycle.ValidatePrivatePath(geoPath, "regular-file", false)
-		try.Check(err)
+		try.Check(lifecycle.ValidatePrivatePath(geoPath, "regular-file", false))
 		geo, err = maxminddb.Open(geoPath)
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "离线国家数据库损坏")
 	} else if !errors.Is(e, os.ErrNotExist) {

@@ -432,8 +432,7 @@ func ListAssetGroups(ctx context.Context, op OperationContext, input ListAssetGr
 	defer rows.Close()
 	for rows.Next() {
 		var g AssetGroup
-		err = rows.Scan(&g.GroupID, &g.Name, &g.AssetCount)
-		try.Detail(err, mapMediaDBError, "读取分组失败")
+		try.Detail(rows.Scan(&g.GroupID, &g.Name, &g.AssetCount), mapMediaDBError, "读取分组失败")
 		result.Groups = append(result.Groups, g)
 	}
 	return result, mapMediaDBError(rows.Err(), "读取分组失败")
@@ -483,8 +482,7 @@ func SetAssetGroup(ctx context.Context, op OperationContext, input SetAssetGroup
 	defer tx.Rollback()
 	if input.GroupID != "" {
 		var found int
-		err = tx.QueryRowContext(work, `SELECT COUNT(*) FROM asset_groups WHERE site_id=? AND group_id=?`, op.Actor.SiteID, input.GroupID).Scan(&found)
-		try.Detail(err, mapMediaDBError, "读取目标分组失败")
+		try.Detail(tx.QueryRowContext(work, `SELECT COUNT(*) FROM asset_groups WHERE site_id=? AND group_id=?`, op.Actor.SiteID, input.GroupID).Scan(&found), mapMediaDBError, "读取目标分组失败")
 		try.RejectIf(found == 0, platform.CodeNotFound, false, "目标分组不存在")
 	}
 	result, err := tx.ExecContext(work, `UPDATE assets SET asset_json=CASE WHEN ?='' THEN json_remove(asset_json,'$.groupId') ELSE json_set(asset_json,'$.groupId',?) END WHERE site_id=? AND asset_id=? AND state='ready'`, input.GroupID, input.GroupID, op.Actor.SiteID, input.AssetID)
@@ -566,8 +564,7 @@ func (s *localBlobStore) migrateLibraryNames(ctx context.Context) (caught error)
 		} else if !errors.Is(e, os.ErrNotExist) {
 			return mapMediaDBError(e, "读取目标资源文件失败")
 		}
-		e = os.Rename(old, target)
-		try.Detail(e, mapMediaDBError, "迁移资源文件名失败")
+		try.Detail(os.Rename(old, target), mapMediaDBError, "迁移资源文件名失败")
 		try.Check(syncDirectory(directory))
 	}
 	return nil

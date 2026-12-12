@@ -65,7 +65,7 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 		try.RejectIf(input.ExpectedVersion != 0, platform.CodeVersionMismatch, false, "语言配置尚未创建")
 		input.Language.Enabled = true
 		input.Language.AutomaticTranslation = !input.Language.IsDefault
-		err = platform.Exec(ctx, tx, `INSERT INTO languages (
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO languages (
 			language_tag, version, enabled, default_language, translation_profile, automatic_translation,
 			direction, reflection_enabled, batch_output_tokens, translation_memory_minimum_characters,
 			data_epoch, created_at, updated_at)
@@ -73,8 +73,7 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 			input.Language.Tag, input.Language.Version, boolInt(input.Language.Enabled), boolInt(input.Language.IsDefault),
 			profileValue(input.Language.ProfileId), boolInt(input.Language.AutomaticTranslation), string(input.Language.Direction),
 			boolInt(input.Language.ReflectionEnabled), input.Language.BatchOutputTokens, input.Language.TranslationMemoryMinimumCharacters,
-			string(op.DataEpoch), now, now)
-		try.Map(err, mapWriteErr)
+			string(op.DataEpoch), now, now), mapWriteErr)
 	} else if input.Language.IsDefault && !input.Language.Enabled {
 		return PutLanguageResult{}, platform.NewError(platform.CodeValidation, false, "默认语言不能停用")
 	} else if epoch != string(op.DataEpoch) {
@@ -180,8 +179,7 @@ func rejectLanguageAlias(ctx context.Context, tx *sql.Tx, tag string) (caught er
 	defer rows.Close()
 	for rows.Next() {
 		var other string
-		err = rows.Scan(&other)
-		try.Map(err, mapWriteErr)
+		try.Map(rows.Scan(&other), mapWriteErr)
 		normalized, err := NormalizeLanguageTag(ctx, OperationContext{}, NormalizeLanguageTagInput{Tag: other})
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "现有语言标签不能规范解析")
 		try.RejectIf(normalized.Tag == wanted.Tag, platform.CodeConflict, false, "规范语言已存在其他原文标签配置")
@@ -350,8 +348,7 @@ func readSuggestionPolicy(ctx context.Context, tx *sql.Tx, op OperationContext) 
  WHERE p.site_id=? AND p.data_epoch=?`, op.Actor.SiteID, op.DataEpoch).Scan(&enabled, &result.Version, &result.ApprovalID, &result.ApprovedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		var exists bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM suggestion_policy WHERE site_id=? AND data_epoch=?)`, op.Actor.SiteID, op.DataEpoch).Scan(&exists)
-		try.Map(err, StorageError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM suggestion_policy WHERE site_id=? AND data_epoch=?)`, op.Actor.SiteID, op.DataEpoch).Scan(&exists), StorageError)
 		try.RejectIf(exists, platform.CodeIntegrityError, false, "语言建议批准指针损坏")
 		return result, nil
 	}

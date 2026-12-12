@@ -37,10 +37,8 @@ func RequestInterfaceTranslation(ctx context.Context, op OperationContext, input
 		var err error
 		target, err = EnabledLanguage(ctx, tx, input.Language)
 		try.Check(err)
-		merged, err := ReadMerged(ctx, tx, op, target)
-		try.Check(err)
-		source, err := SourceCatalog(ctx, tx)
-		try.Check(err)
+		merged := try.Value(ReadMerged(ctx, tx, op, target))
+		source := try.Value(SourceCatalog(ctx, tx))
 		for _, s := range merged {
 			if s.Origin == "builtin" && s.Value == source[s.Key].Value {
 				missing = append(missing, source[s.Key])
@@ -193,18 +191,15 @@ func SourceCatalog(ctx context.Context, tx *sql.Tx) (_ map[string]gen.InterfaceS
 	for rows.Next() {
 		var s gen.InterfaceString
 		var raw []byte
-		err = rows.Scan(&s.Key, &s.Value, &s.SourceHash, &raw)
-		try.Map(err, language.StorageError)
+		try.Map(rows.Scan(&s.Key, &s.Value, &s.SourceHash, &raw), language.StorageError)
 		try.RejectIf(json.Unmarshal(raw, &s.Placeholders) != nil || platform.HashBytes([]byte(s.Value)) != s.SourceHash, platform.CodeIntegrityError, false, "固定界面源目录损坏")
-		err = CheckString(s, s)
-		try.Check(err)
+		try.Check(CheckString(s, s))
 		s.Origin = "builtin"
 		s.Protected = false
 		s.Version = 0
 		source[s.Key] = s
 	}
-	err = rows.Err()
-	try.Map(err, language.StorageError)
+	try.Map(rows.Err(), language.StorageError)
 	try.RejectIf(len(source) == 0, platform.CodeDependencyUnavailable, false, "固定界面源目录尚未安装")
 	return source, nil
 }
@@ -226,15 +221,13 @@ func CheckString(value gen.InterfaceString, source gen.InterfaceString) (caught 
 }
 func ValidateInSnapshot(ctx context.Context, tx *sql.Tx, strings []gen.InterfaceString) (_ string, caught error) {
 	defer try.Return(&caught)
-	source, err := SourceCatalog(ctx, tx)
-	try.Check(err)
+	source := try.Value(SourceCatalog(ctx, tx))
 	seen := map[string]bool{}
 	for _, value := range strings {
 		s, known := source[value.Key]
 		try.RejectIf(!known || seen[value.Key], platform.CodeValidation, false, "界面字符串有未知或重复key")
 		seen[value.Key] = true
-		err = CheckString(value, s)
-		try.Check(err)
+		try.Check(CheckString(value, s))
 	}
 	ordered := append([]gen.InterfaceString{}, strings...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
@@ -258,8 +251,7 @@ func EnabledLanguage(ctx context.Context, tx *sql.Tx, tag string) (_ string, cau
 	for rows.Next() {
 		var stored string
 		var enabled bool
-		err = rows.Scan(&stored, &enabled)
-		try.Map(err, language.StorageError)
+		try.Map(rows.Scan(&stored, &enabled), language.StorageError)
 		normalized, err := language.NormalizeLanguageTag(ctx, OperationContext{}, language.NormalizeLanguageTagInput{Tag: stored})
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "语言配置不是有效BCP47")
 		if normalized.Tag == wanted.Tag {
@@ -267,8 +259,7 @@ func EnabledLanguage(ctx context.Context, tx *sql.Tx, tag string) (_ string, cau
 			return wanted.Tag, nil
 		}
 	}
-	err = rows.Err()
-	try.Map(err, language.StorageError)
+	try.Map(rows.Err(), language.StorageError)
 	return "", platform.NewError(platform.CodeNotFound, false, "目标语言未配置")
 }
 func ReadMerged(ctx context.Context, tx *sql.Tx, op OperationContext, target string) (_ []gen.InterfaceString, caught error) {
@@ -280,20 +271,17 @@ func ReadMerged(ctx context.Context, tx *sql.Tx, op OperationContext, target str
 	for rows.Next() {
 		var value gen.InterfaceString
 		var raw []byte
-		err = rows.Scan(&value.Key, &value.SourceHash, &value.Value, &raw, &value.Origin, &value.Protected, &value.Version)
-		try.Map(err, language.StorageError)
+		try.Map(rows.Scan(&value.Key, &value.SourceHash, &value.Value, &raw, &value.Origin, &value.Protected, &value.Version), language.StorageError)
 		try.RejectIf(json.Unmarshal(raw, &value.Placeholders) != nil, platform.CodeIntegrityError, false, "界面字典插值索引损坏")
 		original, known := source[value.Key]
 		try.RejectIf(!known, platform.CodeIntegrityError, false, "持久字典包含未知源key")
 		if value.SourceHash != original.SourceHash {
 			continue
 		}
-		err = CheckString(value, original)
-		try.Check(err)
+		try.Check(CheckString(value, original))
 		source[value.Key] = value
 	}
-	err = rows.Err()
-	try.Map(err, language.StorageError)
+	try.Map(rows.Err(), language.StorageError)
 	list := make([]gen.InterfaceString, 0, len(source))
 	for _, s := range source {
 		list = append(list, s)
@@ -342,8 +330,7 @@ func PutInterfaceString(ctx context.Context, op OperationContext, input PutInter
 		value.Origin = "human"
 		value.Protected = true
 		value.Version = current + 1
-		err = platform.Exec(ctx, tx, `UPDATE domain_versions SET catalog_generation=catalog_generation+1 WHERE singleton=1`)
-		try.Map(err, language.StorageError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE domain_versions SET catalog_generation=catalog_generation+1 WHERE singleton=1`), language.StorageError)
 		var generation int
 		try.Map(tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&generation), language.StorageError)
 		placeholders, _ := json.Marshal(value.Placeholders)

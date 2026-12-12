@@ -41,8 +41,7 @@ func ProjectUsage(ctx context.Context, op OperationContext, in UsageProjectionIn
 // 远端尚未收齐的watermark；本函数不建立usage-v2-complete标记。
 func ProjectUsageTx(ctx context.Context, op OperationContext, tx *sql.Tx, in UsageProjectionInput) (_ ProjectUsageResult, caught error) {
 	defer try.Return(&caught)
-	rt, err := runtimeFrom(ctx, op)
-	try.Check(err)
+	rt := try.Value(runtimeFrom(ctx, op))
 	try.RejectIf(in.DataEpoch != rt.Epoch, platform.CodeVersionMismatch, false, "费用投影当前代次不匹配")
 	var site, epoch string
 	var schema int
@@ -53,8 +52,7 @@ func ProjectUsageTx(ctx context.Context, op OperationContext, tx *sql.Tx, in Usa
 	var newest int64
 	var recorded bool
 	for _, change := range in.Changes {
-		err = ValidateUsageEvent(change)
-		try.Check(err)
+		try.Check(ValidateUsageEvent(change))
 		try.RejectIf(change.SiteID != site || change.SourceDataEpoch == "", platform.CodeVersionMismatch, false, "账项原站点或来源代次缺失/不匹配")
 		raw, e := platform.CanonicalJSON(change)
 		try.RejectIf(e != nil, platform.CodeIntegrityError, false, "完整账项事实不能规范编码")
@@ -88,12 +86,10 @@ func ProjectUsageTx(ctx context.Context, op OperationContext, tx *sql.Tx, in Usa
 	}
 	if recorded {
 		var revision int64
-		err = tx.QueryRowContext(ctx, `UPDATE analytics_meta SET revision=revision+1 WHERE singleton=1 AND revision<9223372036854775807 RETURNING revision`).Scan(&revision)
-		try.Map(err, storageError)
+		try.Map(tx.QueryRowContext(ctx, `UPDATE analytics_meta SET revision=revision+1 WHERE singleton=1 AND revision<9223372036854775807 RETURNING revision`).Scan(&revision), storageError)
 	}
 	if newest > 0 {
-		err = platform.Exec(ctx, tx, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES('usage',?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at WHERE excluded.revision>aggregation_watermarks.revision`, newest, time.Now().UTC().Format(analyticsTimeLayout))
-		try.Map(err, storageError)
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES('usage',?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at WHERE excluded.revision>aggregation_watermarks.revision`, newest, time.Now().UTC().Format(analyticsTimeLayout)), storageError)
 	}
 	return result, nil
 }
@@ -123,8 +119,7 @@ func recordUsageFact(ctx context.Context, tx *sql.Tx, epoch string, fact usageSt
 	}
 	// 单调关系同时绑定实体修订和全局来源修订；乱序到达只留历史，不使当前行倒退。
 	var inconsistent bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM usage_facts_v2 WHERE data_epoch=? AND fact_kind=? AND entity_id=? AND ((entity_revision<? AND change_revision>=?) OR (entity_revision>? AND change_revision<=?)))`, epoch, fact.Kind, fact.EntityID, fact.EntityRevision, fact.ChangeRevision, fact.EntityRevision, fact.ChangeRevision).Scan(&inconsistent)
-	try.Map(err, storageError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM usage_facts_v2 WHERE data_epoch=? AND fact_kind=? AND entity_id=? AND ((entity_revision<? AND change_revision>=?) OR (entity_revision>? AND change_revision<=?)))`, epoch, fact.Kind, fact.EntityID, fact.EntityRevision, fact.ChangeRevision, fact.EntityRevision, fact.ChangeRevision).Scan(&inconsistent), storageError)
 	try.RejectIf(inconsistent, platform.CodeConflict, false, "费用实体修订与来源时间线顺序矛盾")
 	err = platform.Exec(ctx, tx, `INSERT INTO usage_facts_v2(data_epoch,change_revision,fact_kind,entity_id,entity_revision,site_id,source_data_epoch,payload_hash,fact_json) VALUES(?,?,?,?,?,?,?,?,?)`, epoch, fact.ChangeRevision, fact.Kind, fact.EntityID, fact.EntityRevision, fact.SiteID, fact.SourceDataEpoch, fact.Hash, fact.JSON)
 	return err == nil, storageError(err)
@@ -183,24 +178,21 @@ func SyncUsage(ctx context.Context, op OperationContext, rt *Runtime) (caught er
 	ctx = WithUsageGateway(ctx, rt.UsageGateway)
 	var after int64
 	try.Map(rt.DB.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM aggregation_watermarks WHERE source='usage'),0)`).Scan(&after), storageError)
-	snapshot, err := FetchUsagePage(ctx, op, UsageGatewayFetchInput{AfterRevision: after, DataEpoch: rt.Epoch})
-	try.Check(err)
+	snapshot := try.Value(FetchUsagePage(ctx, op, UsageGatewayFetchInput{AfterRevision: after, DataEpoch: rt.Epoch}))
 	input := UsageProjectionInput{DataEpoch: rt.Epoch}
 	for _, page := range snapshot.Pages {
 		input.Changes = append(input.Changes, page.Changes...)
 		input.Observations = append(input.Observations, page.Observations...)
 	}
 	if len(input.Changes) > 0 || len(input.Observations) > 0 {
-		_, err = ProjectUsage(ctx, op, input)
-		try.Check(err)
+		try.Value(ProjectUsage(ctx, op, input))
 	}
 	if !snapshot.CompleteFeeCoverage {
 		return nil
 	}
 	now := time.Now().UTC().Format(analyticsTimeLayout)
 	for _, source := range []string{"usage-v2-complete", "usage-reconciled"} {
-		err = platform.Exec(ctx, rt.DB, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES(?,?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at`, source, snapshot.ThroughRevision, now)
-		try.Map(err, storageError)
+		try.Map(platform.Exec(ctx, rt.DB, `INSERT INTO aggregation_watermarks(source,revision,updated_at) VALUES(?,?,?) ON CONFLICT(source) DO UPDATE SET revision=excluded.revision,updated_at=excluded.updated_at`, source, snapshot.ThroughRevision, now), storageError)
 	}
 	return nil
 }
@@ -284,15 +276,13 @@ func QueryUsageStatistics(ctx context.Context, op OperationContext, in QueryUsag
 	defer rows.Close()
 	for rows.Next() {
 		var entry UsageEntry
-		err = rows.Scan(&entry.LedgerEntryID, &entry.LedgerRevision, &entry.OperationID, &entry.CostClass, &entry.Amount.Micros, &entry.Amount.Currency, &entry.State, &entry.OccurredAt)
-		try.Map(err, storageError)
+		try.Map(rows.Scan(&entry.LedgerEntryID, &entry.LedgerRevision, &entry.OperationID, &entry.CostClass, &entry.Amount.Micros, &entry.Amount.Currency, &entry.State, &entry.OccurredAt), storageError)
 		try.RejectIf(entry.Amount.Currency != "USD" || entry.Amount.Micros < 0 || entry.State == "price_unknown" || entry.State == "charge_unknown", platform.CodeDependencyUnavailable, true, "现有投影含未知费用，不能用0或已知部分充总额")
 		try.RejectIf(result.AmountMicros > 9007199254740991-entry.Amount.Micros, platform.CodeBudgetExceeded, false, "费用投影超过精确整数预算")
 		result.AmountMicros += entry.Amount.Micros
 		result.Entries = append(result.Entries, entry)
 	}
-	err = rows.Err()
-	try.Map(err, storageError)
+	try.Map(rows.Err(), storageError)
 	try.RejectIf(len(result.Entries) > 10000, platform.CodeBudgetExceeded, false, "费用投影超过响应预算")
 	return result, nil
 }

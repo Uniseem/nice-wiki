@@ -54,8 +54,7 @@ func ReadLatestProbes(ctx context.Context, op OperationContext, tx *sql.Tx, prov
 			continue
 		}
 		try.Map(err, adminStorageError)
-		summary, err := readProbeSummary(execution, op, provider.ProviderId, id, modelID, created)
-		try.Check(err)
+		summary := try.Value(readProbeSummary(execution, op, provider.ProviderId, id, modelID, created))
 		provider.LastProbe = &summary
 	}
 	return nil

@@ -371,8 +371,7 @@ func (s *localBlobStore) finishCleanupExecutionLocked(ctx context.Context, op Op
 		result.DeletedAssetIds = append(result.DeletedAssetIds, asset.Ref.AssetId)
 	}
 	try.Check(s.updateCleanupState(ctx, tx, op, plan, "deleted"))
-	raw, err := platform.CanonicalJSON(result)
-	try.Check(err)
+	raw := try.Value(platform.CanonicalJSON(result))
 	try.Detail(platform.Exec(ctx, tx, `UPDATE manual_cleanup_executions SET result_json=?,result_hash=? WHERE plan_id=? AND approval_hash=? AND result_json IS NULL`, string(raw), platform.HashBytes(raw), plan.PlanId, approval.Hash), mapMediaDBError, "保存人工删除原成功结果失败")
 	try.Detail(tx.Commit(), mapMediaDBError, "提交人工删除结果未知，保留决定")
 	return result, nil
@@ -391,8 +390,7 @@ func (s *localBlobStore) removeDecidedBlob(ctx context.Context, decision cleanup
 		return nil
 	}
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取已决定blob失败")
-	file, err := openMediaRegular(root, s.root, name, os.O_RDONLY)
-	try.Check(err)
+	file := try.Value(openMediaRegular(root, s.root, name, os.O_RDONLY))
 	digest := sha256.New()
 	size, readErr := io.CopyBuffer(digest, chunkContextReader{ctx, file}, make([]byte, hashBufferSize))
 	after, statErr := file.Stat()

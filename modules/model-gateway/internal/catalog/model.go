@@ -475,11 +475,9 @@ func RefreshModelCatalog(ctx context.Context, op OperationContext, input Refresh
 	if err != nil || replay {
 		return result, err
 	}
-	source, err := ReadCatalogSource(ctx, op)
-	try.Check(err)
+	source := try.Value(ReadCatalogSource(ctx, op))
 	snapshot, normalized := source.Snapshot, source.Normalized
-	write, err := gatewayruntime.BeginExecution(ctx, op, true)
-	try.Check(err)
+	write := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
 	defer write.Close()
 	replay, err = gatewayruntime.ReplayExecutionReceipt(write, op, "model-gateway.RefreshModelCatalog", input.IdempotencyKey, input, &result)
 	if err != nil || replay {
@@ -508,8 +506,7 @@ func RefreshModelCatalog(ctx context.Context, op OperationContext, input Refresh
 		try.RejectIf(err != nil || version > 9007199254740991, platform.CodeIntegrityError, false, "公开目录版本不可表示")
 		result.CatalogVersion = int(version)
 	}
-	updated, preserved, err := ApplyCatalogSnapshot(write, op, snapshot, source.Origin)
-	try.Check(err)
+	updated, preserved := try.Pair(ApplyCatalogSnapshot(write, op, snapshot, source.Origin))
 	result.Source = source.Origin
 	result.SourceVersion = "sha256:" + source.SourceHash
 	result.Fallback = source.Fallback

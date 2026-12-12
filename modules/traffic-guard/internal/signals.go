@@ -48,10 +48,9 @@ func LoadSignals(ctx context.Context, op OperationContext, in LoadSignalsInput) 
 	}
 	result := LoadSignalsResult{ModelVerdict: verdict, ChallengePassed: passedUntil > now.UnixNano() && level >= required && (verdict != "suspicious" || count < 5)}
 	var bans int
-	err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND scope='ai' AND state='active'
+	try.Replace(t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND scope='ai' AND state='active'
   AND starts_at_ns<=? AND expires_at_ns>? AND network_key IN
-  (SELECT network_key FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?)`, t.site, op.DataEpoch, now.UnixNano(), now.UnixNano(), t.site, op.DataEpoch, in.SubjectKey).Scan(&bans)
-	try.Replace(err, loginDBError)
+  (SELECT network_key FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?)`, t.site, op.DataEpoch, now.UnixNano(), now.UnixNano(), t.site, op.DataEpoch, in.SubjectKey).Scan(&bans), loginDBError)
 	result.ActiveBan = bans > 0
 	if verdict == "abuse" && !result.ActiveBan {
 		result.ModelVerdict = "normal"
@@ -111,9 +110,8 @@ func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQu
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "已验证匿名会话与网络引用不存在")
 	try.Replace(err, loginDBError)
 	digest, _ := platform.CanonicalJSON(in)
-	err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_question_signals(signal_id,site_id,data_epoch,question_operation_id,input_hash,session_key,network_key,question_hash,similarity_score,interval_ms,model_verdict,occurred_at_ns,ip)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, platform.NewIdentifier(), t.site, op.DataEpoch, op.RootOperationID, platform.HashBytes(digest), in.SessionKey, in.NetworkKey, in.QuestionHash, in.SimilarityScore, in.IntervalMs, in.ModelVerdict, t.now.UnixNano(), ip)
-	try.Replace(err, loginDBError)
+	try.Replace(platform.Exec(t.ctx, t.tx, `INSERT INTO guard_question_signals(signal_id,site_id,data_epoch,question_operation_id,input_hash,session_key,network_key,question_hash,similarity_score,interval_ms,model_verdict,occurred_at_ns,ip)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, platform.NewIdentifier(), t.site, op.DataEpoch, op.RootOperationID, platform.HashBytes(digest), in.SessionKey, in.NetworkKey, in.QuestionHash, in.SimilarityScore, in.IntervalMs, in.ModelVerdict, t.now.UnixNano(), ip), loginDBError)
 	suspiciousUntil := int64(0)
 	if in.ModelVerdict != "normal" {
 		suspiciousUntil = t.now.Add(10 * time.Minute).UnixNano()
@@ -124,23 +122,19 @@ func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQu
 	var attacks int
 	try.Replace(t.tx.QueryRowContext(t.ctx, `SELECT COUNT(DISTINCT question_operation_id) FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND ip=? AND model_verdict='abuse' AND occurred_at_ns>?`, t.site, op.DataEpoch, ip, t.now.Add(-10*time.Minute).UnixNano()).Scan(&attacks), loginDBError)
 	if in.ModelVerdict == "abuse" && attacks >= 3 {
-		_, err = createIPBan(t, ip, 600, "abuse")
-		try.Check(err)
+		try.Value(createIPBan(t, ip, 600, "abuse"))
 		result.Decision = "deny"
 		result.BanExpiresAt = t.now.Add(10 * time.Minute).Format(time.RFC3339Nano)
 	}
-	signals, err := LoadSignals(t.ctx, op, LoadSignalsInput{subject, "qa.ask", t.now.UnixMilli()})
-	try.Check(err)
+	signals := try.Value(LoadSignals(t.ctx, op, LoadSignalsInput{subject, "qa.ask", t.now.UnixMilli()}))
 	policy, _ := try.Pair(readGuardPolicy(t))
 	// 站点没开挑战时没有可通过的挑战，视同已通过（与准入判定一致），否则每个问题都会被要求验证。
 	verdict := signals.ModelVerdict
 	if verdict == "abuse" && attacks < 3 {
 		verdict = "suspicious"
-		err = platform.Exec(t.ctx, t.tx, `UPDATE guard_subjects SET model_verdict='suspicious' WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, subject)
-		try.Replace(err, loginDBError)
+		try.Replace(platform.Exec(t.ctx, t.tx, `UPDATE guard_subjects SET model_verdict='suspicious' WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, subject), loginDBError)
 	}
-	risk, err := ComputeRisk(t.ctx, op, ComputeRiskInput{Denials10m: signals.Denials10m, ChallengePassed: signals.ChallengePassed || !policy.ChallengeEnabled, ActiveBan: signals.ActiveBan, ExactRepeatCount: signals.ExactRepeatCount, SimilarityScore: signals.SimilarityScore, RegularIntervalCount: signals.RegularIntervalCount, ModelVerdict: verdict})
-	try.Check(err)
+	risk := try.Value(ComputeRisk(t.ctx, op, ComputeRiskInput{Denials10m: signals.Denials10m, ChallengePassed: signals.ChallengePassed || !policy.ChallengeEnabled, ActiveBan: signals.ActiveBan, ExactRepeatCount: signals.ExactRepeatCount, SimilarityScore: signals.SimilarityScore, RegularIntervalCount: signals.RegularIntervalCount, ModelVerdict: verdict}))
 	if result.BanExpiresAt == "" {
 		result.Decision = risk.Decision
 	}
@@ -155,12 +149,10 @@ func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQu
   AND signal_id NOT IN (SELECT signal_id FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND session_key=? AND occurred_at_ns>?
   ORDER BY occurred_at_ns DESC,signal_id DESC LIMIT 8)`, t.site, op.DataEpoch, in.SessionKey, t.site, op.DataEpoch, in.SessionKey, t.now.Add(-10*time.Minute).UnixNano()), loginDBError)
 	if in.ModelVerdict != "normal" {
-		err = platform.Exec(t.ctx, t.tx, `INSERT INTO guard_risk_events(event_id,site_id,data_epoch,action,decision,network_key,occurred_at_ns,ip) VALUES(?,?,?,'qa.agent',?,?,?,?)`, platform.NewIdentifier(), t.site, op.DataEpoch, result.Decision, in.NetworkKey, t.now.UnixNano(), ip)
-		try.Replace(err, loginDBError)
+		try.Replace(platform.Exec(t.ctx, t.tx, `INSERT INTO guard_risk_events(event_id,site_id,data_epoch,action,decision,network_key,occurred_at_ns,ip) VALUES(?,?,?,'qa.agent',?,?,?,?)`, platform.NewIdentifier(), t.site, op.DataEpoch, result.Decision, in.NetworkKey, t.now.UnixNano(), ip), loginDBError)
 	}
 	t.op.OperationID = op.RootOperationID
-	err = saveGuardReceipt(t, "signals.report", in, result)
-	try.Check(err)
+	try.Check(saveGuardReceipt(t, "signals.report", in, result))
 	t.op.OperationID = originalOperation
 	try.Check(t.commit())
 	return result, nil

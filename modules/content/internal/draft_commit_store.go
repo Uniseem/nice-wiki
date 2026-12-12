@@ -233,15 +233,13 @@ func (t *draftCommitTransaction) validateDraftTransaction(ctx context.Context, i
 	var digest Hash
 	var planRaw []byte
 	var pin *Identifier
-	err := t.tx.QueryRowContext(ctx, `SELECT action,state,caller_service,actor_id,request_hash,plan_json,pin_id FROM draft_operation_intents WHERE site_id=? AND data_epoch=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&action, &state, &caller, &actor, &digest, &planRaw, &pin)
-	try.Replace(err, contentStorageError)
+	try.Replace(t.tx.QueryRowContext(ctx, `SELECT action,state,caller_service,actor_id,request_hash,plan_json,pin_id FROM draft_operation_intents WHERE site_id=? AND data_epoch=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&action, &state, &caller, &actor, &digest, &planRaw, &pin), contentStorageError)
 	raw, _ := json.Marshal(record.Plan)
 	try.RejectIf(action != record.Action || caller != op.CallerService || actor != op.Actor.SubjectID || digest != record.RequestHash || string(raw) != string(planRaw), platform.CodeIntegrityError, false, "草稿提交与首次持久意图不一致")
 	if state == "committed" {
 		var receiptRaw []byte
 		var receiptHash Hash
-		err = t.tx.QueryRowContext(ctx, `SELECT request_hash,result_json FROM draft_commit_receipts WHERE `+preparationScopeSQL, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&receiptHash, &receiptRaw)
-		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "并发草稿提交缺少原回执")
+		try.RejectIf(t.tx.QueryRowContext(ctx, `SELECT request_hash,result_json FROM draft_commit_receipts WHERE `+preparationScopeSQL, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&receiptHash, &receiptRaw) != nil, platform.CodeIntegrityError, false, "并发草稿提交缺少原回执")
 		var receipt CommitDraftJournalResult
 		try.RejectIf(receiptHash != t.request.CanonicalDigest || decodeStorageJSON(receiptRaw, &receipt) != nil || !sameStoredDraft(receipt.Draft, input.Draft), platform.CodeIntegrityError, false, "并发草稿提交原回执矛盾")
 		t.replayed = &receipt
@@ -251,8 +249,7 @@ func (t *draftCommitTransaction) validateDraftTransaction(ctx context.Context, i
 	try.RejectIf(record.Action == "save" && pin == nil, platform.CodeLocked, false, "草稿资源pin尚未持久")
 	var preparedRaw []byte
 	var prepState string
-	err = t.tx.QueryRowContext(ctx, `SELECT result_json,state FROM revision_preparations WHERE commit_id=? AND `+preparationScopeSQL, input.Journal.CommitID, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&preparedRaw, &prepState)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "草稿提交缺少同操作准备")
+	try.RejectIf(t.tx.QueryRowContext(ctx, `SELECT result_json,state FROM revision_preparations WHERE commit_id=? AND `+preparationScopeSQL, input.Journal.CommitID, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&preparedRaw, &prepState) != nil, platform.CodeIntegrityError, false, "草稿提交缺少同操作准备")
 	var prepared WriteRevisionFileResult
 	try.RejectIf(decodeStorageJSON(preparedRaw, &prepared) != nil || prepState != "prepared" || !sameStoredDraft(prepared.Draft, input.Draft) || !sameJournalIdentity(prepared.Journal, input.Journal) || record.Plan.DocumentID != input.Draft.DocumentId || record.Plan.RevisionID != input.Draft.RevisionId || record.Plan.BodyHash != input.Draft.BodyHash || !sameIdentifierPointer(record.Plan.ExpectedHead, input.ExpectedHead) || record.Plan.ExpectedDraftVersion != input.ExpectedDraftVersion, platform.CodeIntegrityError, false, "草稿准备或固定材料不一致")
 	var epoch, site string
@@ -264,11 +261,10 @@ func (t *draftCommitTransaction) validateDraftTransaction(ctx context.Context, i
 	var stateDoc string
 	var fence, referenceVersion int64
 	var quarantined bool
-	err = t.tx.QueryRowContext(ctx, `SELECT state,delete_fence,reference_version,EXISTS(SELECT 1 FROM document_quarantines q WHERE q.site_id=d.site_id AND q.document_id=d.document_id) FROM documents d WHERE site_id=? AND document_id=?`, site, input.Draft.DocumentId).Scan(&stateDoc, &fence, &referenceVersion, &quarantined)
+	err := t.tx.QueryRowContext(ctx, `SELECT state,delete_fence,reference_version,EXISTS(SELECT 1 FROM document_quarantines q WHERE q.site_id=d.site_id AND q.document_id=d.document_id) FROM documents d WHERE site_id=? AND document_id=?`, site, input.Draft.DocumentId).Scan(&stateDoc, &fence, &referenceVersion, &quarantined)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "保存文档不存在")
 	try.Replace(err, contentStorageError)
-	err = requireEditableDocument(DocumentEditState{State: stateDoc, Quarantined: quarantined})
-	try.Check(err)
+	try.Check(requireEditableDocument(DocumentEditState{State: stateDoc, Quarantined: quarantined}))
 	try.RejectIf(fence != record.Plan.Fence.ExpectedDeleteFence, platform.CodeVersionMismatch, false, "保存文档删除fence已变化")
 	try.RejectIf(referenceVersion != record.Plan.ExpectedReferenceVersion, platform.CodeVersionMismatch, false, "文档引用水位已变化")
 	// guard一直持有同doc mutex；纯内存再核只覆盖短SQL内自然到期。

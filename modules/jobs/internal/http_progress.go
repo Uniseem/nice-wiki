@@ -266,9 +266,8 @@ func AppendProgress(ctx context.Context, op OperationContext, tx *ProgressTransa
 		return AppendProgressResult{}, mapQueueDBError(err)
 	}
 	var completed int64
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0),COALESCE(MAX(CASE WHEN phase=? THEN completed_units END),0)
-		FROM progress WHERE job_id=?`, in.Phase, in.JobID).Scan(&seq, &completed)
-	try.Map(err, mapQueueDBError)
+	try.Map(tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0),COALESCE(MAX(CASE WHEN phase=? THEN completed_units END),0)
+		FROM progress WHERE job_id=?`, in.Phase, in.JobID).Scan(&seq, &completed), mapQueueDBError)
 	try.RejectIf(in.CompletedUnits < completed, platform.CodeConflict, false, "同阶段进度不能倒退")
 	seq++
 	at := platform.Now()

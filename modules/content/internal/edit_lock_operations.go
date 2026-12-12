@@ -162,8 +162,7 @@ func (manager *EditLockManager) executeEditLock(ctx context.Context, op Operatio
 	if err != nil || found {
 		return prior, err
 	}
-	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)
-	try.Check(err)
+	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow))
 	defer cancel()
 	try.RejectIf(view.DataEpoch != manager.store.epoch || view.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "编辑操作代次已变化")
 	manager.life.RLock()
@@ -178,8 +177,7 @@ func (manager *EditLockManager) executeEditLock(ctx context.Context, op Operatio
 	if err != nil || found {
 		return prior, err
 	}
-	state, err := manager.store.ReadDocumentEditState(work, op, command.documentID)
-	try.Check(err)
+	state := try.Value(manager.store.ReadDocumentEditState(work, op, command.documentID))
 	candidate := &editLeaseCell{fence: cell.fence, exhausted: cell.exhausted, lease: copyEditLease(cell.lease)}
 	previous := copyEditLease(cell.lease)
 	now := time.Now().UTC()

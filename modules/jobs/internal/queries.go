@@ -449,8 +449,7 @@ func authorizeJobManagement(ctx context.Context, op OperationContext, jobID stri
 	if op.Actor.Kind == "service" && op.Actor.SubjectID == op.CallerService && op.CallerService == job.owner {
 		return job, nil
 	}
-	permission, err := jobManagementPermission(job.owner, job.jobType)
-	try.Check(err)
+	permission := try.Value(jobManagementPermission(job.owner, job.jobType))
 	try.Check(authorizePermission(ctx, op, client, permission, jobID))
 	return job, nil
 }
@@ -515,8 +514,7 @@ func authorizeJobRead(ctx context.Context, op OperationContext, jobID string) (_
 	if job.epoch != op.DataEpoch {
 		return jobRecord{}, epochMismatch()
 	}
-	_, err = jobManagementPermission(job.owner, job.jobType)
-	try.Check(err)
+	try.Value(jobManagementPermission(job.owner, job.jobType))
 	return job, nil
 }
 

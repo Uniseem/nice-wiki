@@ -331,10 +331,9 @@ func InvokeModel(ctx context.Context, op OperationContext, models *ModelRuntime,
 		return text, err
 	}
 	key := taskID + "." + platform.HashBytes([]byte(op.RootOperationID+"\x00"+inputKey))
-	outcome, err := modelclient.InvokeModel(call, models.gateway, work, platform.InvokeModelRequest{IDempotencyKey: key, Request: platform.CreateInvocationInput{
+	outcome := try.Value(modelclient.InvokeModel(call, models.gateway, work, platform.InvokeModelRequest{IDempotencyKey: key, Request: platform.CreateInvocationInput{
 		TaskID: taskID, ProfileID: route.Resolved.Profile.ProfileID, ExpectedRouteVersion: route.RouteVersion, Capability: platform.CapabilityChat,
-		Messages: messages, MaximumOutputTokens: maxOutputTokens, IDempotencyKey: key}})
-	try.Check(err)
+		Messages: messages, MaximumOutputTokens: maxOutputTokens, IDempotencyKey: key}}))
 	try.RejectIf(outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil, platform.CodeDependencyUnavailable, true, "模型没有给出完整结果")
 	text := *outcome.CurrentSnapshot.Output.Text
 	if strings.TrimSpace(text) == "" {

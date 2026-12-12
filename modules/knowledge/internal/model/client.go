@@ -81,8 +81,7 @@ func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInpu
 			return InvokeModelResult{}, err
 		}
 	}
-	err = MarkModelDispatch(ctx, op, runtime, key)
-	try.Check(err)
+	try.Check(MarkModelDispatch(ctx, op, runtime, key))
 	outcome, err := modelclient.InvokeModel(platform.WithOperationContext(ctx, op), runtime.Gateway, op, platform.InvokeModelRequest{Request: input.Request, IDempotencyKey: key, Stream: true, OnEvent: func(event platform.StreamEvent) error {
 		if err := SaveModelProgress(ctx, op, runtime, key, event); err != nil {
 			return err

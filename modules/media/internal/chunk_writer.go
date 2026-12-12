@@ -262,8 +262,7 @@ func PutUploadChunk(ctx context.Context, op OperationContext, input PutUploadChu
 	preparedRows, rowsErr := prepared.RowsAffected()
 	try.RejectIf(rowsErr != nil || preparedRows != 1, platform.CodeConflict, false, "分块准备决定已变化")
 	// PREPARED 已提交后才按 SQL 水位截去未提交尾。崩溃恢复同样只认已提交水位。
-	file, err := s.reconcileUploadFile(prepareCtx, op, root, record, false)
-	try.Check(err)
+	file := try.Value(s.reconcileUploadFile(prepareCtx, op, root, record, false))
 	defer file.Close()
 	stage := try.Value(openMediaRegular(root, s.root, chunkStageName(stageID), os.O_RDONLY))
 	defer stage.Close()
@@ -320,8 +319,7 @@ func RecoverUploadChunks(ctx context.Context, op OperationContext) (caught error
 		try.Detail(rows.Scan(&id), mapMediaDBError, "读取待恢复上传失败")
 		ids = append(ids, id)
 	}
-	root, err := s.openMediaRoot()
-	try.Check(err)
+	root := try.Value(s.openMediaRoot())
 	defer root.Close()
 	for _, id := range ids {
 		record, found := try.Pair(readUploadRow(ctx, s.db, id, s.validateUpload))

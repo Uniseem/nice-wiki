@@ -125,8 +125,7 @@ func authorizeMCP(ctx context.Context, tx *sql.Tx, op OperationContext, input Au
 		(input.ExpectedPermissionRevision != nil && *input.ExpectedPermissionRevision != snap.CurrentPermissionRevision)), platform.CodeUnauthenticated, false, "MCP 委托与当前授权不一致")
 	s.Revision = 1
 	snap.IsSuperadmin, snap.Status = true, "active"
-	auth, err := sessionAuthContext(ctx, tx, snap)
-	try.Check(err)
+	auth := try.Value(sessionAuthContext(ctx, tx, snap))
 	decision := AuthorizationDecision{AccountName: snap.AccountName, Auth: auth, EvaluatedRevision: snap.CurrentPermissionRevision, MCPScope: scope, Reason: "missing_function"}
 	if hasGrant(auth.Grants, input.Permission) && mcpauth.Allows(scope, input.Action) {
 		decision.Authorized, decision.Reason = true, "allowed"

@@ -311,8 +311,7 @@ func ChangePassword(ctx context.Context, op OperationContext, input ChangePasswo
 	err = readTx.QueryRowContext(ctx, `SELECT password_hash FROM credentials WHERE account_id=?`, op.Actor.SubjectID).Scan(&passwordHash)
 	readTx.Rollback()
 	try.Replace(err, identityDBError)
-	verified, err := VerifyPassword(VerifyPasswordInput{Password: input.OldPassword, EncodedHash: passwordHash})
-	try.Check(err)
+	verified := try.Value(VerifyPassword(VerifyPasswordInput{Password: input.OldPassword, EncodedHash: passwordHash}))
 	try.RejectIf(!verified.Valid, platform.CodeUnauthenticated, false, "原口令不正确")
 	hashed := try.Value(HashPassword(ctx, op, HashPasswordInput{Password: input.NewPassword}))
 	try.Check(outbox.EnsureSchema(ctx, store.db))
@@ -430,24 +429,22 @@ func RevokeAllSessions(ctx context.Context, op OperationContext, input RevokeAll
 	case "admin_reset":
 		reason = "password"
 	}
-	_, err = PublishIdentityEvent(WithIdentityTransaction(ctx, tx), op, PublishIdentityEventInput{
+	try.Value(PublishIdentityEvent(WithIdentityTransaction(ctx, tx), op, PublishIdentityEventInput{
 		EventID: platform.NewIdentifier(),
 		Event: IdentityChanged{AccountID: input.AccountID, SiteID: op.Actor.SiteID,
 			PermissionRevision: permissionRevision, CredentialRevision: credentialRevision,
 			Reason: reason, OccurredAt: now},
-	})
-	try.Check(err)
+	}))
 	result := RevokeAllSessionsResult{Count: count}
 	// 嵌入调用时由外层用例统一登记幂等回执并提交。
 	if external {
 		return result, nil
 	}
 	raw, _ := json.Marshal(result)
-	err = platform.Exec(ctx, tx, `INSERT INTO operation_receipts
+	try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO operation_receipts
         (operation_id, site_id, actor_id, input_digest, result_hash, state, created_at, result_json)
         VALUES (?, ?, ?, ?, ?, 'committed', ?, ?)`, op.OperationID, op.Actor.SiteID, op.Actor.SubjectID,
-		requestHash, platform.HashBytes(raw), now, string(raw))
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话撤销回执写入失败")
+		requestHash, platform.HashBytes(raw), now, string(raw)) != nil, platform.CodeDependencyUnavailable, true, "会话撤销回执写入失败")
 	try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "会话撤销事务提交失败")
 	return result, nil
 }
@@ -532,8 +529,7 @@ func RevokeSession(ctx context.Context, op OperationContext, input RevokeSession
 		return result, nil
 	}
 	try.RejectIf(!errors.Is(err, sql.ErrNoRows), platform.CodeDependencyUnavailable, true, "会话撤销回执不可读")
-	snapshot, err := readSessionSnapshot(ctx, tx, op.Actor.SessionID)
-	try.Check(err)
+	snapshot := try.Value(readSessionSnapshot(ctx, tx, op.Actor.SessionID))
 	try.RejectIf(snapshot.Session.AccountID != op.Actor.SubjectID || snapshot.Session.SiteID != op.Actor.SiteID || snapshot.Status != "active" ||
 		op.Actor.SessionRevision <= 0 || snapshot.Session.Revision != op.Actor.SessionRevision, platform.CodeUnauthenticated, false, "账户当前会话不匹配")
 	try.Check(validateSessionSnapshot(snapshot, op.DataEpoch, true))
@@ -559,10 +555,9 @@ func RevokeSession(ctx context.Context, op OperationContext, input RevokeSession
 		count, err := changed.RowsAffected()
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "会话撤销计数不可读")
 		if count != 0 {
-			_, err = PublishIdentityEvent(WithIdentityTransaction(ctx, tx), op, PublishIdentityEventInput{EventID: platform.NewIdentifier(),
+			try.Value(PublishIdentityEvent(WithIdentityTransaction(ctx, tx), op, PublishIdentityEventInput{EventID: platform.NewIdentifier(),
 				Event: IdentityChanged{AccountID: op.Actor.SubjectID, SiteID: op.Actor.SiteID,
-					PermissionRevision: permissionRevision, CredentialRevision: credentialRevision, Reason: "session", OccurredAt: now}})
-			try.Check(err)
+					PermissionRevision: permissionRevision, CredentialRevision: credentialRevision, Reason: "session", OccurredAt: now}}))
 		}
 	}
 	result := RevokeSessionResult{Revoked: true}

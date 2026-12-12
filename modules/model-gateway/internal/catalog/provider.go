@@ -105,8 +105,7 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 		}{op.CallerService, op.DataEpoch, input})
 		try.Check(err)
 	}
-	snapshot, err := beginAvailabilitySnapshot(operationCtx, op, store)
-	try.Check(err)
+	snapshot := try.Value(beginAvailabilitySnapshot(operationCtx, op, store))
 	tx := snapshot.tx
 	rollback := func(cause error) (PutProviderResult, error) {
 		_ = tx.Rollback()

@@ -61,8 +61,7 @@ func StoreEmbeddings(ctx context.Context, op OperationContext, input StoreEmbedd
 		if err != sql.ErrNoRows {
 			return StoreEmbeddingsResult{}, storageError(err)
 		}
-		err = platform.Exec(work, tx, `INSERT INTO vectors(build_id,chunk_id,chunk_hash,space_json,vector_json,vector_hash) VALUES(?,?,?,?,?,?)`, input.BuildID, id, hash, space, raw, platform.HashBytes(raw))
-		try.Map(err, storageError)
+		try.Map(platform.Exec(work, tx, `INSERT INTO vectors(build_id,chunk_id,chunk_hash,space_json,vector_json,vector_hash) VALUES(?,?,?,?,?,?)`, input.BuildID, id, hash, space, raw, platform.HashBytes(raw)), storageError)
 	}
 	try.Map(platform.Exec(work, tx, `UPDATE builds SET completed_chunks=(SELECT COUNT(*) FROM vectors WHERE build_id=?) WHERE build_id=?`, input.BuildID, input.BuildID), storageError)
 	try.Map(tx.Commit(), storageError)

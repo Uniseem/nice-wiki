@@ -144,15 +144,11 @@ func BindReportingTimeZone(ctx context.Context, rt *Runtime, name string, view p
 		try.Map(e, storageError)
 		defer tx.Rollback()
 		var count int64
-		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM beacon_inbox`).Scan(&count)
-		try.Map(err, storageError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT count(*) FROM beacon_inbox`).Scan(&count), storageError)
 		try.RejectIf(count != 0, platform.CodeIntegrityError, false, "旧匿名明细缺少可证明的计数时区")
-		err = platform.Exec(ctx, tx, `UPDATE analytics_meta SET reporting_timezone=? WHERE singleton=1 AND reporting_timezone=''`, name)
-		try.Map(err, storageError)
-		_, err = advanceWatermark(ctx, tx, "reporting-config")
-		try.Check(err)
-		err = tx.Commit()
-		try.Map(err, storageError)
+		try.Map(platform.Exec(ctx, tx, `UPDATE analytics_meta SET reporting_timezone=? WHERE singleton=1 AND reporting_timezone=''`, name), storageError)
+		try.Value(advanceWatermark(ctx, tx, "reporting-config"))
+		try.Map(tx.Commit(), storageError)
 	}
 	rt.CountingLocation = location
 	return nil
@@ -238,10 +234,8 @@ func RecordCrawlerAccess(ctx context.Context, op OperationContext, in RecordCraw
 		return result, nil
 	}
 	if in.Status >= 200 && in.Status < 300 {
-		err = platform.Exec(work, tx, `INSERT INTO crawler_counts VALUES(?,?,?,?,1,?) ON CONFLICT(day,document_id,locale,crawler_family) DO UPDATE SET count=count+1`, time.Now().In(rt.CountingLocation).Format("2006-01-02"), in.DocumentID, in.Locale, in.CrawlerFamily, op.DataEpoch)
-		try.Map(err, storageError)
-		_, err = advanceWatermark(work, tx, "crawlers")
-		try.Check(err)
+		try.Map(platform.Exec(work, tx, `INSERT INTO crawler_counts VALUES(?,?,?,?,1,?) ON CONFLICT(day,document_id,locale,crawler_family) DO UPDATE SET count=count+1`, time.Now().In(rt.CountingLocation).Format("2006-01-02"), in.DocumentID, in.Locale, in.CrawlerFamily, op.DataEpoch), storageError)
+		try.Value(advanceWatermark(work, tx, "crawlers"))
 		result.Accepted = true
 	}
 	if err = saveReceipt(work, tx, op, "analytics.RecordCrawlerAccess", digest, result); err == nil {
@@ -346,8 +340,7 @@ func RedactAuditMetadata(ctx context.Context, op OperationContext, in RedactAudi
 			return RedactAuditMetadataResult{}, platform.NewError(platform.CodeValidation, false, "审计元数据字段重复")
 		}
 		var raw json.RawMessage
-		err = decoder.Decode(&raw)
-		try.RejectIf(err != nil, platform.CodeValidation, false, "审计元数据不合法")
+		try.RejectIf(decoder.Decode(&raw) != nil, platform.CodeValidation, false, "审计元数据不合法")
 		switch key {
 		case "revision", "count":
 			var n int64
@@ -365,8 +358,7 @@ func RedactAuditMetadata(ctx context.Context, op OperationContext, in RedactAudi
 	try.RejectIf(err != nil, platform.CodeValidation, false, "审计元数据不完整")
 	_, err = decoder.Token()
 	try.RejectIf(err != io.EOF, platform.CodeValidation, false, "审计元数据包含尾随内容")
-	safe, err := platform.CanonicalJSON(values)
-	try.Check(err)
+	safe := try.Value(platform.CanonicalJSON(values))
 	return RedactAuditMetadataResult{SafeMetadata: string(safe)}, nil
 }
 

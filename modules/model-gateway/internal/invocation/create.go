@@ -73,16 +73,14 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 	} else if input.AdmissionPermit != nil {
 		return result, platform.NewError(platform.CodeForbidden, false, "后台费用不能冒用QA访客准入")
 	}
-	route, err := routing.ResolveRoute(ctx, op, routing.ResolveRouteInput{TaskId: input.TaskId, CostClass: op.CostClass})
-	try.Check(err)
+	route := try.Value(routing.ResolveRoute(ctx, op, routing.ResolveRouteInput{TaskId: input.TaskId, CostClass: op.CostClass}))
 	try.RejectIf(route.Resolved.Profile.ProfileId != input.ProfileId, platform.CodeStaleResult, false, "模型档位与当前任务固定路线不一致")
 	capability := string(input.Capability)
 	if capability == "translation" {
 		capability = "chat"
 	}
 	try.RejectIf(!slices.Contains(route.Resolved.RequiredCapabilities, capability), platform.CodeValidation, false, "请求能力不属于任务当前路线")
-	versions, err := provider.AuthorizeImages(ctx, op, input.Messages)
-	try.Check(err)
+	versions := try.Value(provider.AuthorizeImages(ctx, op, input.Messages))
 	fixed := gatewayruntime.FixedRoute{Version: route.RouteVersion, Assignment: &route.Resolved.Assignment, RequiredCapabilities: route.Resolved.RequiredCapabilities, Fallback: route.Resolved.Fallback, AssetVersions: versions, Candidates: make([]gatewayruntime.FixedCandidate, 0, len(route.Candidates))}
 	for index, candidate := range route.Candidates {
 		if index == 0 && input.ExpectedEmbeddingSpace != nil {
@@ -93,8 +91,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 		price := try.Value(billing.ReadPriceSnapshot(ctx, op, candidate.Model.ModelId, time.Now().UTC(), true))
 		fixed.Candidates = append(fixed.Candidates, gatewayruntime.FixedCandidate{Model: candidate.Model, CredentialVersion: candidate.CredentialVersion, Price: price})
 	}
-	tx, err := gatewayruntime.BeginExecution(ctx, op, true)
-	try.Check(err)
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
 	defer tx.Close()
 	replay, err = gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.CreateInvocation", input.IdempotencyKey, canonical, &result)
 	try.Check(err)
@@ -111,8 +108,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 		return result, nil
 	}
 	try.Check(RequireInvocationLookupTracking(tx, op))
-	currentRoute, err := catalog.SelectCandidatesInTransaction(tx.Context, op, tx.Tx, routing.ResolveRouteInput{TaskId: input.TaskId, CostClass: op.CostClass})
-	try.Check(err)
+	currentRoute := try.Value(catalog.SelectCandidatesInTransaction(tx.Context, op, tx.Tx, routing.ResolveRouteInput{TaskId: input.TaskId, CostClass: op.CostClass}))
 	try.RejectIf(currentRoute.RouteVersion != route.RouteVersion || (input.ExpectedRouteVersion != nil && *input.ExpectedRouteVersion != currentRoute.RouteVersion), platform.CodeStaleResult, false, "实际接受事务完整路线不同于原固定/批准路线")
 	if input.ExpectedPriceSnapshots != nil {
 		expected := *input.ExpectedPriceSnapshots
@@ -349,8 +345,7 @@ func RequireInvocationLookupTracking(tx *gatewayruntime.ExecutionTransaction, op
 	try.Map(err, gatewayruntime.ExecutionStorageError)
 	try.RejectIf(version != 1 || epoch != op.DataEpoch || (kind != "fresh_activation" && kind != "verified_restore") || !platform.ValidHash(proof), platform.CodeIntegrityError, false, "原调用tracking来源或代际证据不合法")
 	var unknown bool
-	err = tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM invocations WHERE owner_service IS NULL OR owner_service='' OR site_id IS NULL OR site_id='' OR data_epoch='' OR (owner_service=? AND site_id=? AND ((data_epoch<>? AND NOT EXISTS(SELECT 1 FROM restored_epoch_sources s WHERE s.source_epoch=invocations.data_epoch AND s.target_epoch=?)) OR create_command_key IS NULL OR create_command_key='' OR execution_hash IS NULL OR execution_hash='')))`, op.CallerService, op.Actor.SiteID, op.DataEpoch, op.DataEpoch).Scan(&unknown)
-	try.Map(err, gatewayruntime.ExecutionStorageError)
+	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM invocations WHERE owner_service IS NULL OR owner_service='' OR site_id IS NULL OR site_id='' OR data_epoch='' OR (owner_service=? AND site_id=? AND ((data_epoch<>? AND NOT EXISTS(SELECT 1 FROM restored_epoch_sources s WHERE s.source_epoch=invocations.data_epoch AND s.target_epoch=?)) OR create_command_key IS NULL OR create_command_key='' OR execution_hash IS NULL OR execution_hash='')))`, op.CallerService, op.Actor.SiteID, op.DataEpoch, op.DataEpoch).Scan(&unknown), gatewayruntime.ExecutionStorageError)
 	try.RejectIf(unknown, platform.CodeDependencyUnavailable, false, "旧调用缺完整创建键/归属或恢复投影证据，不能返回未找到")
 	return nil
 }
@@ -466,8 +461,7 @@ func ReadLegacyTextResult(tx *gatewayruntime.ExecutionTransaction, record gatewa
 		var current int
 		var kind string
 		var raw []byte
-		err = rows.Scan(&current, &kind, &raw)
-		try.Map(err, gatewayruntime.ExecutionStorageError)
+		try.Map(rows.Scan(&current, &kind, &raw), gatewayruntime.ExecutionStorageError)
 		try.RejectIf(current != sequence+1 || current > 65540 || completed, platform.CodeDependencyUnavailable, false, "旧文本原流缺失或不连续，不能重建完整结果")
 		rawBytes += len(raw)
 		try.RejectIf(rawBytes > 64<<20, platform.CodeBudgetExceeded, false, "旧文本原流超过64MiB读取预算")
@@ -498,8 +492,7 @@ func ReadLegacyTextResult(tx *gatewayruntime.ExecutionTransaction, record gatewa
 		}
 		sequence = current
 	}
-	err = rows.Err()
-	try.Map(err, gatewayruntime.ExecutionStorageError)
+	try.Map(rows.Err(), gatewayruntime.ExecutionStorageError)
 	try.RejectIf(!completed || sequence != record.Invocation.LastSequence || evidence.OutputStarted != (text.Len() > 0), platform.CodeDependencyUnavailable, false, "旧文本缺完整原终态或增量证明")
 	complete := text.String()
 	return &platform.ModelOutput{Capability: string(record.Request.Capability), Text: &complete}, nil
@@ -542,15 +535,13 @@ func CancelInvocation(ctx context.Context, op OperationContext, input CancelInvo
 		return result, err
 	}
 	tx.Close()
-	options, err := gatewayruntime.ExecutionDependencies()
-	try.Check(err)
+	options := try.Value(gatewayruntime.ExecutionDependencies())
 	if options.Tasks != nil {
 		options.Tasks.Cancel(input.InvocationId)
 	}
 	if record.CancelRequested {
 		try.Value(FinishCancelledInvocation(ctx, op, record))
 	}
-	current, err := ReadExecutionRecord(ctx, op, input.InvocationId)
-	try.Check(err)
+	current := try.Value(ReadExecutionRecord(ctx, op, input.InvocationId))
 	return CancelInvocationResult{Invocation: current.Invocation}, nil
 }

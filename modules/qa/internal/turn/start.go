@@ -157,8 +157,7 @@ func ResolveTurnContext(ctx context.Context, op OperationContext, input ResolveT
 		MemoryHash string
 	}{op.DataEpoch, policy, memory.VersionHash})
 	hash := platform.HashBytes(raw)
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	try.Check(err)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	current := try.Value(qaruntime.ReadTurn(tx, op, input.TurnID, false))
 	activePolicy := try.Value(qaruntime.ReadPolicy(tx))

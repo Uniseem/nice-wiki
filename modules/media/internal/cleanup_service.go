@@ -341,8 +341,7 @@ func (s *localBlobStore) cancelCleanupPlan(ctx context.Context, tx *sql.Tx, op O
 			}
 			continue
 		}
-		asset, fence, generation, err := s.readCleanupAsset(ctx, tx, op.Actor.SiteID, expected.AssetId)
-		try.Check(err)
+		asset, fence, generation := try.Triple(s.readCleanupAsset(ctx, tx, op.Actor.SiteID, expected.AssetId))
 		try.RejectIf(asset.Ref != expected || string(asset.State) != "delete_pending" || fence != markFence || generation != markGeneration, platform.CodeIntegrityError, false, "计划标记与待删除资源或对象水位不符")
 		try.Check(advanceReferenceGeneration(ctx, tx, expected.AssetId, true))
 		asset.State = gen.AssetStateReady

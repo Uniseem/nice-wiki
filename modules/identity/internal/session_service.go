@@ -269,8 +269,7 @@ func RefreshSession(ctx context.Context, op OperationContext, input RefreshSessi
 		return RefreshSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "会话刷新凭据已被消费")
 	}
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话刷新权威不可读")
-	snapshot, err := readSessionSnapshot(ctx, tx, sessionID)
-	try.Check(err)
+	snapshot := try.Value(readSessionSnapshot(ctx, tx, sessionID))
 	try.Check(validateSessionSnapshot(snapshot, op.DataEpoch, false))
 	try.RejectIf(snapshot.Status != "active", platform.CodeUnauthenticated, false, "账户不可登录")
 	auth := try.Value(sessionAuthContext(ctx, tx, snapshot))
@@ -415,8 +414,7 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 		return CreateSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "账号或口令不正确")
 	}
 	try.Replace(err, identityDBError)
-	verified, err := VerifyPassword(VerifyPasswordInput{Password: input.Password, EncodedHash: passwordHash})
-	try.Check(err)
+	verified := try.Value(VerifyPassword(VerifyPasswordInput{Password: input.Password, EncodedHash: passwordHash}))
 	if !verified.Valid || status != "active" {
 		outcomeSent = true
 		try.Check(finishIdentityLogin(ctx, op, attempt, "rejected"))

@@ -34,16 +34,14 @@ func ReadReferenceDecision(ctx context.Context, op OperationContext, input ReadR
 	err = tx.QueryRowContext(ctx, `SELECT plan_json,state FROM draft_operation_intents WHERE site_id=? AND data_epoch=? AND operation_id=? AND action='save'`, op.Actor.SiteID, op.DataEpoch, input.SourceOperationId).Scan(&planRaw, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		var other int
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM draft_operation_intents WHERE site_id=? AND operation_id=? AND action='save' AND data_epoch<>?`, op.Actor.SiteID, input.SourceOperationId, op.DataEpoch).Scan(&other)
-		try.Replace(err, contentStorageError)
+		try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM draft_operation_intents WHERE site_id=? AND operation_id=? AND action='save' AND data_epoch<>?`, op.Actor.SiteID, input.SourceOperationId, op.DataEpoch).Scan(&other), contentStorageError)
 		try.RejectIf(other > 0, platform.CodeVersionMismatch, false, "资源来源决定属于其他数据代次")
 		return ReadReferenceDecisionResult{}, platform.NewError(platform.CodeNotFound, false, "资源来源意图不存在")
 	}
 	try.Replace(err, contentStorageError)
 	var plan draftOperationPlan
 	try.RejectIf(decodeStorageJSON(planRaw, &plan) != nil, platform.CodeIntegrityError, false, "资源来源固定材料损坏")
-	err = validateDraftOperationPlan("save", plan)
-	try.Check(err)
+	try.Check(validateDraftOperationPlan("save", plan))
 	source := referenceSourceRecord{operation: input.SourceOperationId, action: "save", state: state, planRaw: planRaw}
 	_, state, err = readCommittedReferenceSource(ctx, tx, op, source, plan)
 	try.Check(err)
@@ -154,8 +152,7 @@ func applyPublication(ctx context.Context, tx *sql.Tx, op OperationContext, inpu
 	facts, ok := publicationFactsFrom(ctx)
 	try.RejectIf(!ok, platform.CodeIntegrityError, false, "发布提交缺少已核对的账户或正文版本")
 	try.RejectIf(input.Draft.DocumentId != input.Metadata.DocumentId || !platform.ValidHash(input.Draft.BodyHash), platform.CodeIntegrityError, false, "发布草稿与元数据文档不一致")
-	runtime, err := treeRuntimeFromContext(ctx)
-	try.Check(err)
+	runtime := try.Value(treeRuntimeFromContext(ctx))
 	treeRevision, documents := try.Pair(readTreeSnapshot(ctx, tx, op, runtime))
 	current := try.Value(publicationDocument(documents, input.Metadata.DocumentId))
 	try.RejectIf(current.Revision != input.ExpectedRevision || int64(current.Revision) >= maxEditFence || int64(current.VisibilityRevision) >= maxEditFence || treeRevision >= maxEditFence, platform.CodeVersionMismatch, false, "发布修订已变化或水位耗尽")
@@ -197,11 +194,9 @@ func applyPublication(ctx context.Context, tx *sql.Tx, op OperationContext, inpu
 	try.Check(insertPublicationHistory(ctx, tx, op, metadata.DocumentId, history))
 	_, sourceVersion := try.Pair(copyPublishedReferences(ctx, tx, op, metadata.DocumentId, draft.RevisionId, reference.PublishedRevisionId, referenceVersion))
 	if len(redirects) > 0 {
-		_, err = commitRedirectManifest(ctx, tx, op, redirects, next)
-		try.Check(err)
+		try.Value(commitRedirectManifest(ctx, tx, op, redirects, next))
 	}
-	listed, _, err := listPublicationReferences(ctx, tx, op, metadata.DocumentId)
-	try.Check(err)
+	listed, _ := try.Pair(listPublicationReferences(ctx, tx, op, metadata.DocumentId))
 	occurred := platform.Timestamp(publishedAt.Format(time.RFC3339Nano))
 	changed := publicationChangedPayload{SiteID: op.Actor.SiteID, Reference: reference, VisibilityRevision: metadata.VisibilityRevision, AuthorAccountID: op.Actor.SubjectID, OccurredAt: occurred}
 	try.Check(enqueuePublication(ctx, op, metadata.VisibilityRevision, &changed, nil, metadata.DocumentId, sourceVersion, listed))
@@ -301,8 +296,7 @@ func readPublicationPinMaterial(ctx context.Context, db *sql.DB, op OperationCon
 	try.Replace(err, contentStorageError)
 	var metadata gen.DocumentMetadata
 	try.RejectIf(decodeStorageJSON(raw, &metadata) != nil || metadata.SiteId != op.Actor.SiteID || metadata.DocumentId != documentID, platform.CodeIntegrityError, false, "发布元数据与文档身份不一致")
-	refs, sourceVersion, err := loadCurrentDraftReferences(ctx, tx, op, documentID, revisionID)
-	try.Check(err)
+	refs, sourceVersion := try.Pair(loadCurrentDraftReferences(ctx, tx, op, documentID, revisionID))
 	return metadata, refs, sourceVersion, nil
 }
 
@@ -332,8 +326,7 @@ func loadCommittedDraftSaveOperation(ctx context.Context, db *sql.DB, op Operati
 	err = tx.QueryRowContext(ctx, `SELECT i.operation_id,CASE WHEN length(CAST(i.plan_json AS BLOB))<=16777216 THEN i.plan_json ELSE NULL END FROM revision_preparations p JOIN committed_revisions c ON c.commit_id=p.commit_id AND c.site_id=p.site_id AND c.document_id=p.document_id AND c.revision_id=p.revision_id AND c.data_epoch=p.data_epoch AND c.state='committed' JOIN draft_commit_receipts r ON r.commit_id=c.commit_id AND r.site_id=c.site_id AND r.data_epoch=c.data_epoch AND r.operation_id=p.operation_id JOIN draft_operation_intents i ON i.site_id=p.site_id AND i.data_epoch=p.data_epoch AND i.operation_id=p.operation_id AND i.action='save' AND i.state='committed' WHERE p.site_id=? AND p.data_epoch=? AND p.document_id=? AND p.revision_id=? AND p.state='committed'`, op.Actor.SiteID, op.DataEpoch, documentID, revisionID).Scan(&operationID, &planRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		var other int
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM revision_preparations p JOIN draft_operation_intents i ON i.site_id=p.site_id AND i.data_epoch=p.data_epoch AND i.operation_id=p.operation_id AND i.action='save' WHERE p.site_id=? AND p.document_id=? AND p.revision_id=? AND p.data_epoch<>?`, op.Actor.SiteID, documentID, revisionID, op.DataEpoch).Scan(&other)
-		try.Replace(err, contentStorageError)
+		try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM revision_preparations p JOIN draft_operation_intents i ON i.site_id=p.site_id AND i.data_epoch=p.data_epoch AND i.operation_id=p.operation_id AND i.action='save' WHERE p.site_id=? AND p.document_id=? AND p.revision_id=? AND p.data_epoch<>?`, op.Actor.SiteID, documentID, revisionID, op.DataEpoch).Scan(&other), contentStorageError)
 		try.RejectIf(other > 0, platform.CodeVersionMismatch, false, "已提交草稿决定属于其他数据代次")
 		return "", platform.NewError(platform.CodeIntegrityError, false, "当前共享草稿缺少已提交的资源决定")
 	}
@@ -341,8 +334,7 @@ func loadCommittedDraftSaveOperation(ctx context.Context, db *sql.DB, op Operati
 	try.RejectIf(planRaw == nil, platform.CodeIntegrityError, false, "已提交草稿决定损坏")
 	var plan draftOperationPlan
 	try.RejectIf(decodeStorageJSON(planRaw, &plan) != nil, platform.CodeIntegrityError, false, "已提交草稿决定损坏")
-	err = validateDraftOperationPlan("save", plan)
-	try.Check(err)
+	try.Check(validateDraftOperationPlan("save", plan))
 	try.RejectIf(plan.DocumentID != documentID || plan.RevisionID != revisionID || plan.SourceVersion != sourceVersion || plan.ReferenceDigest != digest || !platform.ValidIdentifier(operationID), platform.CodeIntegrityError, false, "发布资源引用与已提交草稿决定不一致")
 	return operationID, nil
 }
@@ -458,8 +450,7 @@ func listPublicationReferences(ctx context.Context, tx *sql.Tx, op OperationCont
 		var version int
 		var kind string
 		var raw []byte
-		err = rows.Scan(&revisionID, &version, &kind, &raw)
-		try.Replace(err, contentStorageError)
+		try.Replace(rows.Scan(&revisionID, &version, &kind, &raw), contentStorageError)
 		var refs []gen.ResourceReference
 		try.RejectIf(raw == nil || decodeStorageJSON(raw, &refs) != nil, platform.CodeIntegrityError, false, "发布资源引用损坏")
 		for i := range refs {
@@ -473,8 +464,7 @@ func listPublicationReferences(ctx context.Context, tx *sql.Tx, op OperationCont
 		}
 		try.RejectIf(len(result) > 10000, platform.CodeDependencyUnavailable, true, "发布资源引用超过事件登记上限")
 	}
-	err = rows.Err()
-	try.Replace(err, contentStorageError)
+	try.Replace(rows.Err(), contentStorageError)
 	return result, source, nil
 }
 
