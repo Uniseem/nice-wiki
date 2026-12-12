@@ -192,7 +192,7 @@ func validateEventPayload(definition EventDefinition, payload []byte) error {
 	loaded, _ := eventPayloadSchemas.LoadOrStore(key, &payloadSchema{})
 	schema := loaded.(*payloadSchema)
 	schema.once.Do(func() {
-		schema.validate, schema.err = apivalidate.NewPayloadValidator(definition.Document, definition.SchemaName)
+		schema.validate, schema.err = apivalidate.NewPayloadValidator([]byte(definition.Document), definition.SchemaName)
 	})
 	if schema.err != nil {
 		return schema.err

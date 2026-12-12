@@ -1087,3 +1087,12 @@ type WorkerRunResult struct {
 	Failed    int64 `json:"failed"`
 	Cancelled int64 `json:"cancelled"`
 }
+
+// ReadCatalog 在包初始化时读取 make gen 生成并随程序编译的只读合同目录。
+func ReadCatalog[T any](data []byte) T {
+	var catalog T
+	if err := json.Unmarshal(data, &catalog); err != nil {
+		panic("内嵌合同目录损坏：" + err.Error())
+	}
+	return catalog
+}
