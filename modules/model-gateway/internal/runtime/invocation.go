@@ -159,40 +159,13 @@ func beginExecution(ctx context.Context, op OperationContext, write, finalizing 
 		var view platform.RuntimeView
 		work, view, cancel, err = lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), options.WriteWindow)
 		try.Check(err)
-		if view.DataEpoch != op.DataEpoch {
-			cancel()
-			return nil, platform.NewError(platform.CodeStaleResult, false, "执行权威代际已变化")
-		}
+		try.RejectIf(view.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "执行权威代际已变化")
 	}
 	tx, err := store.BeginTx(work)
-	if err != nil {
-		cancel()
-		return nil, err
-	}
+	try.Check(err)
 	var epoch string
-	if err := tx.QueryRowContext(work, `SELECT data_epoch FROM runtime_meta WHERE singleton=1`).Scan(&epoch); err != nil {
-		tx.Rollback()
-		cancel()
-		return nil, ExecutionStorageError(err)
-	}
-	if epoch == "" || epoch != op.DataEpoch {
-		tx.Rollback()
-		cancel()
-		return nil, platform.NewError(platform.CodeStaleResult, false, "执行本地代际不匹配")
-	}
-	if write {
-		var blocked bool
-		if err := tx.QueryRowContext(work, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state<>'released' AND NOT(?=1 AND state='draining'))`, finalizing).Scan(&blocked); err != nil {
-			tx.Rollback()
-			cancel()
-			return nil, ExecutionStorageError(err)
-		}
-		if blocked {
-			tx.Rollback()
-			cancel()
-			return nil, platform.NewError(platform.CodeLocked, false, "模型执行被本地屏障阻止")
-		}
-	}
+	try.Map(tx.QueryRowContext(work, `SELECT data_epoch FROM runtime_meta WHERE singleton=1`).Scan(&epoch), ExecutionStorageError)
+	try.RejectIf(epoch == "" || epoch != op.DataEpoch, platform.CodeStaleResult, false, "模型执行本地代际不匹配")
 	return &ExecutionTransaction{Tx: tx, Context: work, cancel: cancel, write: write, finalizing: finalizing}, nil
 }
 func (t *ExecutionTransaction) Close()        { _ = t.Tx.Rollback(); t.cancel() }

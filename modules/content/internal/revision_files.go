@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -74,7 +73,6 @@ type RevisionRecoveryGate interface {
 // 它不提供写 head 的方法，恢复函数因此不能擅自推进 head。
 type RevisionRecoveryState interface {
 	CurrentHead(ctx context.Context, documentID Identifier) (revisionID Identifier, err error)
-	HasCommittedReceipt(ctx context.Context, commitID Identifier) (bool, error)
 	QuarantineDocument(ctx context.Context, documentID Identifier, reason string) error
 }
 
@@ -101,13 +99,8 @@ func WithRevisionRecoveryStore(ctx context.Context, store RevisionRecoveryStore)
 // startupRecoveryGate 保证显式声明的单进程启动恢复不会并发运行。
 var startupRecoveryGate = make(chan struct{}, 1)
 
-// RecoverPreparedCommits 在独占启动段或 safe 屏障内恢复正文提交 journal。
-//
-// 已提交修订（COMMITTED，或 PREPARED 且已有 committed receipt）核对正文与
-// 哈希；只有每篇文档最新的已提交修订才要求当前 head 指向它，校验通过的
-// PREPARED 补记 COMMITTED。函数没有推进 head 的能力：已提交正文缺失、哈希
-// 不符或最新修订与 head 不一致时隔离并关闭文档；没有 receipt 的孤儿
-// PREPARED 只隔离该次提交。
+// RecoverPreparedCommits 在独占启动段核验已提交正文与当前共享草稿。
+// 提交资格以 SQLite 为准；损坏的当前正文会隔离文档并关闭公开。
 func RecoverPreparedCommits(ctx context.Context, op OperationContext, input RecoverPreparedCommitsInput) (result RecoverPreparedCommitsResult, retErr error) {
 	if err := checkRecoveryContext(ctx, op); err != nil {
 		return result, err
@@ -140,7 +133,7 @@ func RecoverPreparedCommits(ctx context.Context, op OperationContext, input Reco
 		return result, err
 	}
 
-	entries, invalidJournal, err := scanCommitJournal(ctx, store, journalPath)
+	entries, invalidJournal, err := scanCommitJournal(ctx, journalPath)
 	if err != nil {
 		return result, err
 	}
@@ -154,74 +147,47 @@ func RecoverPreparedCommits(ctx context.Context, op OperationContext, input Reco
 		return result, platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复事务状态未装配")
 	}
 
-	// 第一遍：确定每条提交的有效状态。PREPARED 是否已提交只以私有事务
-	// receipt 为准；同一文档按 journal 顺序最后一个有效提交才是当前 head 的来源。
-	effective := make([]entryRecovery, 0, len(entries))
-	latestCommit := make(map[Identifier]Identifier)
+	latest := make(map[Identifier]Identifier)
+	for _, entry := range entries {
+		if entry.journal.State == "committed" {
+			latest[entry.journal.DocumentID] = entry.journal.RevisionID
+		}
+	}
+	bad := false
 	for _, entry := range entries {
 		if err := checkRecoveryContext(ctx, op); err != nil {
 			return RecoverPreparedCommitsResult{}, err
 		}
-		item := entryRecovery{journal: entry.journal}
-		switch entry.journal.State {
-		case "committed":
-			hasReceipt, receiptErr := store.State.HasCommittedReceipt(ctx, entry.journal.CommitID)
-			if receiptErr != nil {
-				return result, receiptErr
-			}
-			if !hasReceipt {
-				return result, platform.NewError(platform.CodeIntegrityError, false, "COMMITTED正文日志缺少私有提交回执")
-			}
-			item.committed = true
-		case "prepared":
-			hasReceipt, receiptErr := store.State.HasCommittedReceipt(ctx, entry.journal.CommitID)
-			if receiptErr != nil {
-				return RecoverPreparedCommitsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "正文提交回执不可读")
-			}
-			item.committed = hasReceipt
-			item.pending = true
-		default:
+		if entry.journal.State != "committed" {
 			continue
 		}
-		if item.committed {
-			latestCommit[entry.journal.DocumentID] = entry.journal.CommitID
-		}
-		effective = append(effective, item)
-	}
-
-	integrityFound := false
-	for _, item := range effective {
-		if err := checkRecoveryContext(ctx, op); err != nil {
-			return RecoverPreparedCommitsResult{}, err
-		}
-		isLatest := latestCommit[item.journal.DocumentID] == item.journal.CommitID
-		recovered, quarantined, integrity, err := recoverJournalEntry(ctx, store, siteID, journalPath, item, isLatest)
+		hash, err := revisionHash(revisionBodyPath(store.ActiveRoot, siteID, entry.journal.DocumentID, entry.journal.RevisionID))
 		if err != nil {
 			return RecoverPreparedCommitsResult{}, err
 		}
-		result.RecoveredCount += recovered
-		result.QuarantinedCount += quarantined
-		if integrity {
-			// 继续扫描同一批，尽可能隔离全部损坏文档；绝不返回部分成功。
-			integrityFound = true
+		isLatest := latest[entry.journal.DocumentID] == entry.journal.RevisionID
+		if hash != entry.journal.BodyHash {
+			bad = true
+			if err := store.State.QuarantineDocument(ctx, entry.journal.DocumentID, "正文文件缺失或哈希不符"); err != nil {
+				return RecoverPreparedCommitsResult{}, err
+			}
+		} else if isLatest {
+			head, err := store.State.CurrentHead(ctx, entry.journal.DocumentID)
+			if err != nil {
+				return RecoverPreparedCommitsResult{}, err
+			}
+			if head != entry.journal.RevisionID {
+				bad = true
+				if err := store.State.QuarantineDocument(ctx, entry.journal.DocumentID, "正文与共享草稿不一致"); err != nil {
+					return RecoverPreparedCommitsResult{}, err
+				}
+			}
 		}
 	}
-
-	if integrityFound {
-		return RecoverPreparedCommitsResult{}, platform.NewError(platform.CodeIntegrityError, false, "正文提交内容或head不一致")
+	if bad {
+		return RecoverPreparedCommitsResult{}, platform.NewError(platform.CodeIntegrityError, false, "正文文件或共享草稿不一致")
 	}
-	return result, nil
-}
-
-type journalEntry struct {
-	journal CommitJournal
-}
-
-// entryRecovery 是一条提交在恢复时的有效状态：committed 表示已有 COMMITTED
-// 记录或已提交 receipt；pending 表示 journal 仍停在 PREPARED。
-type entryRecovery struct {
-	journal            CommitJournal
-	committed, pending bool
+	return RecoverPreparedCommitsResult{RecoveredCount: len(entries)}, nil
 }
 
 func recoveryStoreFromContext(ctx context.Context) (RevisionRecoveryStore, bool) {
@@ -309,9 +275,13 @@ func ensureActiveRoot(root string) (caught error) {
 }
 
 // journal锁内只做文件IO；调用方拿Store互斥后可读journal，反向禁止。
+type journalEntry struct {
+	journal CommitJournal
+}
+
 var revisionJournalMu sync.RWMutex
 
-func scanCommitJournal(ctx context.Context, store RevisionRecoveryStore, journalPath string) (_ []journalEntry, _ bool, caught error) {
+func scanCommitJournal(ctx context.Context, journalPath string) (_ []journalEntry, _ bool, caught error) {
 	defer try.Return(&caught)
 	revisionJournalMu.RLock()
 	defer revisionJournalMu.RUnlock()
@@ -335,10 +305,9 @@ func scanCommitJournal(ctx context.Context, store RevisionRecoveryStore, journal
 		if len(line) == 0 {
 			continue
 		}
-		journal, decodeErr := decodeCommitJournal(line)
-		if decodeErr != nil {
+		var journal CommitJournal
+		if json.Unmarshal(line, &journal) != nil || !validCommitJournal(journal) {
 			invalid = true
-			try.Check(quarantineInvalidJournalMarker(ctx, store, line))
 			continue
 		}
 		entry, exists := latest[journal.CommitID]
@@ -362,32 +331,6 @@ func scanCommitJournal(ctx context.Context, store RevisionRecoveryStore, journal
 		entries = append(entries, latest[commitID])
 	}
 	return entries, invalid, nil
-}
-
-func decodeCommitJournal(line []byte) (CommitJournal, error) {
-	decoder := json.NewDecoder(bytes.NewReader(line))
-	decoder.DisallowUnknownFields()
-	var journal CommitJournal
-	if err := decoder.Decode(&journal); err != nil {
-		return CommitJournal{}, err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return CommitJournal{}, errors.New("正文提交日志包含多个JSON值")
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(line, &fields); err != nil || fields == nil {
-		return CommitJournal{}, errors.New("正文提交日志不是对象")
-	}
-	for _, field := range []string{"commitId", "operationId", "documentId", "revisionId", "bodyHash", "expectedHead", "state", "createdAt"} {
-		if _, ok := fields[field]; !ok {
-			return CommitJournal{}, errors.New("正文提交日志缺少字段")
-		}
-	}
-	if !validCommitJournal(journal) {
-		return CommitJournal{}, errors.New("正文提交日志字段不合法")
-	}
-	return journal, nil
 }
 
 func validCommitJournal(journal CommitJournal) bool {
@@ -436,153 +379,31 @@ func validJournalTransition(from, to string) bool {
 	}
 }
 
-// recoverJournalEntry 恢复单条提交。已提交修订必须正文与哈希一致，且只有
-// 每篇文档最新的已提交修订才要求当前 head 指向它——更早的修订本来就已
-// 被后续提交取代；不一致或缺失时隔离文档并关闭公开（合同步骤2）。没有已
-// 提交 receipt 的 PREPARED 是未完成的孤儿，只隔离该次提交，不推进 head，
-// 也不关闭文档（合同步骤3）。
-func recoverJournalEntry(ctx context.Context, store RevisionRecoveryStore, siteID Identifier, journalPath string, item entryRecovery, isLatest bool) (recovered, quarantined int, integrity bool, err error) {
-	journal := item.journal
-	if !item.committed {
-		if err := quarantineCommit(ctx, store, siteID, journalPath, journal, "PREPARED提交没有已提交回执", false); err != nil {
-			return 0, 0, false, err
-		}
-		return 0, 1, false, nil
+func revisionHash(path string) (_ Hash, caught error) {
+	defer try.Return(&caught)
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return "", nil
 	}
-	valid, reason, checkErr := verifyCommittedBodyAndHead(ctx, store, siteID, journal, isLatest)
-	if checkErr != nil {
-		return 0, 0, false, checkErr
-	}
-	if !valid {
-		if err := quarantineCommit(ctx, store, siteID, journalPath, journal, reason, true); err != nil {
-			return 0, 0, false, err
-		}
-		return 0, 1, true, nil
-	}
-	if item.pending {
-		if err := appendJournalState(ctx, journalPath, journal, "committed"); err != nil {
-			return 0, 0, false, err
-		}
-	}
-	return 1, 0, false, nil
-}
-
-func verifyCommittedBodyAndHead(ctx context.Context, store RevisionRecoveryStore, siteID Identifier, journal CommitJournal, checkHead bool) (bool, string, error) {
-	bodyPath := revisionBodyPath(store.ActiveRoot, siteID, journal.DocumentID, journal.RevisionID)
-	status, actualHash, err := readRevisionHash(bodyPath)
-	if err != nil {
-		return false, "COMMITTED正文不可读", err
-	}
-	switch status {
-	case bodyMissing:
-		return false, "COMMITTED正文缺失", nil
-	case bodyInvalid:
-		return false, "COMMITTED正文文件不合法", nil
-	case bodyValid:
-		if actualHash != journal.BodyHash {
-			return false, "COMMITTED正文哈希不符", nil
-		}
-	}
-
-	if !checkHead {
-		return true, "", nil
-	}
-	currentHead, err := store.State.CurrentHead(ctx, journal.DocumentID)
-	if err != nil {
-		return false, "正文head不可读", platform.NewError(platform.CodeDependencyUnavailable, true, "正文head不可读")
-	}
-	if currentHead != journal.RevisionID {
-		// expectedHead 只用于说明 CAS 前置值，绝不能在恢复中代替当前 head。
-		return false, "COMMITTED正文head不一致", nil
-	}
-	return true, "", nil
-}
-
-const (
-	bodyMissing = iota
-	bodyInvalid
-	bodyValid
-)
-
-func readRevisionHash(path string) (status int, hash Hash, err error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return bodyMissing, "", nil
-		}
-		return bodyInvalid, "", platform.NewError(platform.CodeDependencyUnavailable, true, "正文文件不可检查")
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxBodyBytes {
-		return bodyInvalid, "", nil
-	}
-	file, err := lifecycle.OpenFileNoFollow(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return bodyMissing, "", nil
-		}
-		return bodyInvalid, "", platform.NewError(platform.CodeDependencyUnavailable, true, "正文文件不可读")
-	}
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", false))
+	file, err := os.Open(path)
+	try.Replace(err, contentStorageError)
 	defer file.Close()
 	hasher := sha256.New()
-	if _, err := io.CopyN(hasher, file, maxBodyBytes+1); err != nil && !errors.Is(err, io.EOF) {
-		return bodyInvalid, "", platform.NewError(platform.CodeDependencyUnavailable, true, "正文文件读取失败")
-	}
-	return bodyValid, Hash(hex.EncodeToString(hasher.Sum(nil))), nil
-}
-
-// quarantineCommit 把该次提交的正文移入隔离区并记 quarantined；closeDocument
-// 为 true 时（已提交正文损坏或 head 不一致）同时隔离文档并关闭公开。
-func quarantineCommit(ctx context.Context, store RevisionRecoveryStore, siteID Identifier, journalPath string, journal CommitJournal, reason string, closeDocument bool) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(store.State == nil, platform.CodeDependencyUnavailable, true, "正文恢复事务状态未装配")
-	try.Check(checkContextOnly(ctx))
-	bodyPath := revisionBodyPath(store.ActiveRoot, siteID, journal.DocumentID, journal.RevisionID)
-	try.Check(moveBodyToQuarantine(ctx, store.ActiveRoot, siteID, journal, bodyPath))
-	try.Check(checkContextOnly(ctx))
-	if closeDocument {
-		try.RejectIf(store.State.QuarantineDocument(ctx, journal.DocumentID, reason) != nil, platform.CodeDependencyUnavailable, true, "正文文档隔离状态不可写")
-	}
-	try.Check(appendJournalState(ctx, journalPath, journal, "quarantined"))
-	return nil
+	_, err = io.CopyN(hasher, file, maxBodyBytes+1)
+	try.RejectIf(err != nil && !errors.Is(err, io.EOF), platform.CodeDependencyUnavailable, true, "正文文件不可读")
+	return Hash(hex.EncodeToString(hasher.Sum(nil))), nil
 }
 
 func moveBodyToQuarantine(ctx context.Context, root, siteID string, journal CommitJournal, bodyPath string) (caught error) {
 	defer try.Return(&caught)
-	try.Check(checkContextOnly(ctx))
-	if _, err := os.Lstat(bodyPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "待隔离正文不可检查")
+	if _, err := os.Lstat(bodyPath); errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
 	directory := filepath.Join(root, quarantineRelative, "revisions", siteID, journal.DocumentID)
 	try.RejectIf(os.MkdirAll(directory, 0o700) != nil, platform.CodeDependencyUnavailable, true, "建立正文隔离目录失败")
-	base := journal.RevisionID + "." + journal.CommitID + ".json"
-	for suffix := 0; suffix < 1000; suffix++ {
-		name := base
-		if suffix > 0 {
-			name = journal.RevisionID + "." + journal.CommitID + "." + strconv.Itoa(suffix) + ".json"
-		}
-		destination := filepath.Join(directory, name)
-		if _, err := os.Lstat(destination); err == nil {
-			continue
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "正文隔离目标不可检查")
-		}
-		if err := os.Rename(bodyPath, destination); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil
-			}
-			if errors.Is(err, os.ErrExist) {
-				continue
-			}
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "正文隔离失败")
-		}
-		try.RejectIf(syncDirectory(filepath.Dir(bodyPath)) != nil, platform.CodeDependencyUnavailable, true, "正文目录持久化失败")
-		try.RejectIf(syncDirectory(directory) != nil, platform.CodeDependencyUnavailable, true, "正文隔离目录持久化失败")
-		return nil
-	}
-	return platform.NewError(platform.CodeDependencyUnavailable, true, "正文隔离目标冲突过多")
+	destination := filepath.Join(directory, journal.RevisionID+"."+journal.CommitID+".json")
+	try.RejectIf(os.Rename(bodyPath, destination) != nil, platform.CodeDependencyUnavailable, true, "正文隔离失败")
+	return nil
 }
 
 func appendJournalState(ctx context.Context, journalPath string, journal CommitJournal, state string) (caught error) {
@@ -593,23 +414,12 @@ func appendJournalState(ctx context.Context, journalPath string, journal CommitJ
 	journal.State = state
 	data, err := json.Marshal(journal)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "正文恢复记录编码失败")
-	data = append(data, '\n')
 	file, err := openRevisionJournal(journalPath, true)
 	try.Detail(err, normalizeDraftCommitError, "正文恢复日志不可写")
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复日志写入失败")
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复日志持久化失败")
-	}
-	if err := validateRevisionJournalFile(file); err != nil {
-		_ = file.Close()
-		return err
-	}
-	try.RejectIf(file.Close() != nil, platform.CodeDependencyUnavailable, true, "正文恢复日志关闭失败")
-	try.RejectIf(syncDirectory(filepath.Dir(journalPath)) != nil, platform.CodeDependencyUnavailable, true, "正文日志目录持久化失败")
+	defer file.Close()
+	_, err = file.Write(append(data, '\n'))
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "正文恢复日志写入失败")
+	try.RejectIf(file.Sync() != nil, platform.CodeDependencyUnavailable, true, "正文恢复日志持久化失败")
 	return nil
 }
 
@@ -652,35 +462,6 @@ func validateRevisionJournalFile(file *os.File) (caught error) {
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "正文提交日志路径已变化")
 	opened, err := file.Stat()
 	try.RejectIf(err != nil || !opened.Mode().IsRegular() || !os.SameFile(current, opened), platform.CodeIntegrityError, false, "正文提交日志文件身份已变化")
-	return nil
-}
-
-func quarantineInvalidJournalMarker(ctx context.Context, store RevisionRecoveryStore, line []byte) (caught error) {
-	defer try.Return(&caught)
-	try.Check(checkContextOnly(ctx))
-	directory := filepath.Join(store.ActiveRoot, quarantineRelative, "journal")
-	try.RejectIf(os.MkdirAll(directory, 0o700) != nil, platform.CodeDependencyUnavailable, true, "建立日志隔离目录失败")
-	digest := sha256.Sum256(line)
-	name := "invalid-" + hex.EncodeToString(digest[:]) + ".json"
-	path := filepath.Join(directory, name)
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return nil
-		}
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "日志隔离标记不可写")
-	}
-	marker := []byte("{\"reason\":\"invalid commit journal entry\",\"lineHash\":\"" + hex.EncodeToString(digest[:]) + "\"}\n")
-	if _, err := file.Write(marker); err != nil {
-		_ = file.Close()
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "日志隔离标记写入失败")
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "日志隔离标记持久化失败")
-	}
-	try.RejectIf(file.Close() != nil, platform.CodeDependencyUnavailable, true, "日志隔离标记关闭失败")
-	try.RejectIf(syncDirectory(directory) != nil, platform.CodeDependencyUnavailable, true, "日志隔离目录持久化失败")
 	return nil
 }
 

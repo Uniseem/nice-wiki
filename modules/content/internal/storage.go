@@ -1,8 +1,6 @@
 package content
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -190,19 +188,12 @@ type preparationRow struct {
 	result                           WriteRevisionFileResult
 }
 
-// FindRevisionPreparation只回放首次材料；JSONL隔离/终止不能被旧SQLite preparing复活。
-func (s *revisionStorage) FindRevisionPreparation(ctx context.Context, op OperationContext, digest Hash) (PreparedRevisionFile, bool, error) {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
-	return s.store.findRevisionPreparation(ctx, op, digest)
-}
-
-func (s *Store) findRevisionPreparation(ctx context.Context, op OperationContext, digest Hash) (_ PreparedRevisionFile, _ bool, caught error) {
+func (s *revisionStorage) FindRevisionPreparation(ctx context.Context, op OperationContext, digest Hash) (_ PreparedRevisionFile, _ bool, caught error) {
 	defer try.Return(&caught)
-	try.Check(s.checkRevisionScope(ctx, op))
+	try.Check(s.store.checkRevisionScope(ctx, op))
 	var row preparationRow
 	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT commit_id,document_id,revision_id,state,request_hash,result_json FROM revision_preparations WHERE `+preparationScopeSQL,
+	err := s.store.db.QueryRowContext(ctx, `SELECT commit_id,document_id,revision_id,state,request_hash,result_json FROM revision_preparations WHERE `+preparationScopeSQL,
 		op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&row.commitID, &row.documentID, &row.revisionID, &row.state, &row.digest, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PreparedRevisionFile{}, false, nil
@@ -210,27 +201,30 @@ func (s *Store) findRevisionPreparation(ctx context.Context, op OperationContext
 	try.Replace(err, contentStorageError)
 	try.RejectIf(row.digest != digest, platform.CodeConflict, false, "正文准备操作摘要不一致")
 	try.Check(decodePreparation(raw, &row, op))
-	state, found := try.Pair(s.preparationJournalState(ctx, row.result.Journal))
-	committed := try.Value(s.hasCommittedReceipt(ctx, row.commitID))
-	try.RejectIf(!found && (row.state == "prepared" || row.state == "committed" || committed), platform.CodeIntegrityError, false, "正文持久准备或提交决定缺少匹配日志")
-	if row.state == "quarantined" || (found && state == "quarantined") {
-		row.state = "quarantined"
-	} else if committed {
+	var committed int
+	try.Replace(s.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM committed_revisions WHERE commit_id=? AND state='committed'`, row.commitID).Scan(&committed), contentStorageError)
+	switch {
+	case row.state == "quarantined":
+	case committed != 0:
 		row.state = "committed"
-	} else if row.state == "committed" || (found && state == "committed") {
-		return PreparedRevisionFile{}, false, platform.NewError(platform.CodeIntegrityError, false, "正文COMMITTED缺少私有提交资格")
-	} else if found && state == "aborted" {
-		row.state = "aborted"
+	case row.state == "committed":
+		return PreparedRevisionFile{}, false, platform.NewError(platform.CodeIntegrityError, false, "正文缺少已提交资格")
 	}
 	return PreparedRevisionFile{Result: row.result, State: row.state}, true, nil
 }
 
-// PrepareRevision在当前公共写窗口内原子绑定首次站点与不可变原材料。
+func (s *revisionStorage) findRevisionPreparation(ctx context.Context, op OperationContext, digest Hash) (PreparedRevisionFile, bool, error) {
+	s.store.mu.Lock()
+	defer s.store.mu.Unlock()
+	return s.FindRevisionPreparation(ctx, op, digest)
+}
+
+// PrepareRevision 原子保存首次原材料，不推进共享草稿。
 func (s *revisionStorage) PrepareRevision(ctx context.Context, op OperationContext, digest Hash, result WriteRevisionFileResult) (_ PreparedRevisionFile, caught error) {
 	defer try.Return(&caught)
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
-	if existing, found, err := s.store.findRevisionPreparation(ctx, op, digest); err != nil {
+	if existing, found, err := s.findRevisionPreparation(ctx, op, digest); err != nil {
 		return PreparedRevisionFile{}, err
 	} else if found {
 		return existing, nil
@@ -243,8 +237,7 @@ func (s *revisionStorage) PrepareRevision(ctx context.Context, op OperationConte
 	binding, err := tx.ExecContext(ctx, `UPDATE store_identity SET site_id=? WHERE singleton=1 AND data_epoch=? AND (site_id IS NULL OR site_id=?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SiteID)
 	try.Replace(err, contentStorageError)
 	count, err := binding.RowsAffected()
-	try.Replace(err, contentStorageError)
-	try.RejectIf(count != 1, platform.CodeForbidden, false, "正文库站点或代次不匹配")
+	try.RejectIf(err != nil || count != 1, platform.CodeForbidden, false, "正文库站点或代次不匹配")
 	var owned int
 	try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM revision_preparations WHERE site_id=? AND revision_id=?`, op.Actor.SiteID, result.Draft.RevisionId).Scan(&owned), contentStorageError)
 	try.RejectIf(owned != 0, platform.CodeConflict, false, "不可变正文修订已归属其他操作")
@@ -259,40 +252,29 @@ func (s *revisionStorage) MarkRevisionPrepared(ctx context.Context, op Operation
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
 	try.Check(s.store.checkRevisionScope(ctx, op))
-	var digest Hash
-	try.RejectIf(s.store.db.QueryRowContext(ctx, `SELECT request_hash FROM revision_preparations WHERE commit_id=? AND `+preparationScopeSQL, commitID, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&digest) != nil, platform.CodeIntegrityError, false, "正文准备材料不存在或scope不符")
-	record, found := try.Pair(s.store.findRevisionPreparation(ctx, op, digest))
-	try.RejectIf(!found || record.Result.Journal.CommitID != commitID, platform.CodeIntegrityError, false, "正文准备身份不一致")
-	switch record.State {
-	case "prepared", "committed":
-		return nil
-	case "aborted", "quarantined":
-		return platform.NewError(platform.CodeConflict, false, "正文准备已终止或隔离")
-	}
-	state, found := try.Pair(s.store.preparationJournalState(ctx, record.Result.Journal))
-	try.RejectIf(!found || state != "prepared", platform.CodeIntegrityError, false, "正文准备日志未持久")
+	var state string
+	err := s.store.db.QueryRowContext(ctx, `SELECT state FROM revision_preparations WHERE commit_id=? AND `+preparationScopeSQL, commitID, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&state)
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeIntegrityError, false, "正文准备材料不存在")
+	try.Replace(err, contentStorageError)
+	try.RejectIf(state != "preparing", platform.CodeConflict, false, "正文准备已提交或终止")
 	try.Replace(platform.Exec(ctx, s.store.db, `UPDATE revision_preparations SET state='prepared' WHERE commit_id=? AND state='preparing'`, commitID), contentStorageError)
 	return nil
 }
 
-// ReadCommittedRevision不把PREPARED文件、JSONL或当前head猜成提交资格。
+// ReadCommittedRevision 只读取 SQLite 已提交资格对应的正文。
 func (s *revisionStorage) ReadCommittedRevision(ctx context.Context, op OperationContext, documentID, revisionID Identifier) (_ CommittedRevisionFile, caught error) {
 	defer try.Return(&caught)
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
 	try.Check(s.store.checkRevisionScope(ctx, op))
 	var resultRaw, receiptRaw []byte
-	var state, prepState string
 	var commitID Identifier
-	err := s.store.db.QueryRowContext(ctx, `SELECT p.commit_id,p.result_json,p.state,c.state,r.result_json FROM revision_preparations p JOIN committed_revisions c ON c.commit_id=p.commit_id AND c.site_id=p.site_id AND c.document_id=p.document_id AND c.revision_id=p.revision_id AND c.data_epoch=p.data_epoch JOIN draft_commit_receipts r ON r.commit_id=c.commit_id AND r.caller_service=p.caller_service AND r.actor_id=p.actor_id AND r.site_id=p.site_id AND r.data_epoch=p.data_epoch AND r.operation_id=p.operation_id WHERE p.site_id=? AND p.data_epoch=? AND p.document_id=? AND p.revision_id=? AND NOT EXISTS(SELECT 1 FROM document_quarantines q WHERE q.site_id=p.site_id AND q.document_id=p.document_id)`, op.Actor.SiteID, op.DataEpoch, documentID, revisionID).Scan(&commitID, &resultRaw, &prepState, &state, &receiptRaw)
+	err := s.store.db.QueryRowContext(ctx, `SELECT p.commit_id,p.result_json,r.result_json FROM revision_preparations p JOIN committed_revisions c ON c.commit_id=p.commit_id AND c.site_id=p.site_id AND c.document_id=p.document_id AND c.revision_id=p.revision_id AND c.data_epoch=p.data_epoch JOIN draft_commit_receipts r ON r.commit_id=c.commit_id AND r.caller_service=p.caller_service AND r.actor_id=p.actor_id AND r.site_id=p.site_id AND r.data_epoch=p.data_epoch AND r.operation_id=p.operation_id WHERE p.site_id=? AND p.data_epoch=? AND p.document_id=? AND p.revision_id=? AND c.state='committed' AND NOT EXISTS(SELECT 1 FROM document_quarantines q WHERE q.site_id=p.site_id AND q.document_id=p.document_id)`, op.Actor.SiteID, op.DataEpoch, documentID, revisionID).Scan(&commitID, &resultRaw, &receiptRaw)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "正文修订没有可读的已提交资格")
 	try.Replace(err, contentStorageError)
-	try.RejectIf(state != "committed" || prepState != "committed", platform.CodeIntegrityError, false, "正文修订已隔离或提交记录矛盾")
 	var result WriteRevisionFileResult
 	var receipt CommitDraftJournalResult
-	try.RejectIf(decodeStorageJSON(resultRaw, &result) != nil || decodeStorageJSON(receiptRaw, &receipt) != nil || result.Journal.CommitID != commitID || !sameStoredDraft(result.Draft, receipt.Draft), platform.CodeIntegrityError, false, "正文提交材料或回执不一致")
-	journalState, found := try.Pair(s.store.preparationJournalState(ctx, result.Journal))
-	try.RejectIf(!found || (journalState == "quarantined" || journalState == "aborted"), platform.CodeIntegrityError, false, "正文日志已终止或隔离")
+	try.RejectIf(decodeStorageJSON(resultRaw, &result) != nil || decodeStorageJSON(receiptRaw, &receipt) != nil || result.Journal.CommitID != commitID || result.Journal.DocumentID != documentID || result.Journal.RevisionID != revisionID || !sameStoredDraft(result.Draft, receipt.Draft), platform.CodeIntegrityError, false, "正文提交材料或回执不一致")
 	result.Journal.State = "committed"
 	return CommittedRevisionFile{Draft: result.Draft, Journal: result.Journal}, nil
 }
@@ -343,26 +325,6 @@ func (s *Store) CurrentHead(ctx context.Context, documentID Identifier) (Identif
 	return head, nil
 }
 
-func (s *Store) HasCommittedReceipt(ctx context.Context, commitID Identifier) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.hasCommittedReceipt(ctx, commitID)
-}
-
-func (s *Store) hasCommittedReceipt(ctx context.Context, commitID Identifier) (_ bool, caught error) {
-	defer try.Return(&caught)
-	var prepared, receipt []byte
-	err := s.db.QueryRowContext(ctx, `SELECT p.result_json,r.result_json FROM revision_preparations p JOIN committed_revisions c ON c.commit_id=p.commit_id AND c.site_id=p.site_id AND c.document_id=p.document_id AND c.revision_id=p.revision_id AND c.data_epoch=p.data_epoch JOIN draft_commit_receipts r ON r.commit_id=c.commit_id AND r.caller_service=p.caller_service AND r.actor_id=p.actor_id AND r.site_id=p.site_id AND r.data_epoch=p.data_epoch AND r.operation_id=p.operation_id WHERE p.commit_id=? AND p.data_epoch=? AND p.site_id=(SELECT site_id FROM store_identity WHERE singleton=1)`, commitID, s.epoch).Scan(&prepared, &receipt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	try.Replace(err, contentStorageError)
-	var material WriteRevisionFileResult
-	var result CommitDraftJournalResult
-	try.RejectIf(decodeStorageJSON(prepared, &material) != nil || decodeStorageJSON(receipt, &result) != nil || material.Journal.CommitID != commitID || !sameStoredDraft(material.Draft, result.Draft), platform.CodeIntegrityError, false, "正文持久回执与首次材料不一致")
-	return true, nil
-}
-
 func (s *Store) QuarantineDocument(ctx context.Context, documentID Identifier, reason string) (caught error) {
 	defer try.Return(&caught)
 	var site sql.NullString
@@ -372,99 +334,24 @@ func (s *Store) QuarantineDocument(ctx context.Context, documentID Identifier, r
 	return nil
 }
 
-// RecoverDatabaseJournal只能在入口尚未开放的独占启动段调用。
+// RecoverDatabaseJournal 在独占启动段核验当前正文。
 func (s *Store) RecoverDatabaseJournal(ctx context.Context) (caught error) {
 	defer try.Return(&caught)
 	var site sql.NullString
 	try.Replace(s.db.QueryRowContext(ctx, `SELECT site_id FROM store_identity WHERE singleton=1`).Scan(&site), contentStorageError)
-	path := filepath.Join(s.root, journalRelativePath)
-	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", true))
 	if !site.Valid {
-		if info, err := os.Lstat(path); err == nil && info.Size() != 0 {
-			return platform.NewError(platform.CodeIntegrityError, false, "未绑定站点的正文库存在提交日志")
-		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return contentStorageError()
-		}
 		var count int
 		try.Replace(s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM revision_preparations)+(SELECT COUNT(*) FROM committed_revisions)+(SELECT COUNT(*) FROM draft_heads)+(SELECT COUNT(*) FROM documents)+(SELECT COUNT(*) FROM draft_operation_intents)+(SELECT COUNT(*) FROM content_tree_state)`).Scan(&count), contentStorageError)
 		try.RejectIf(count != 0, platform.CodeIntegrityError, false, "未绑定站点的正文库存在权威记录")
 		return nil
 	}
-	try.RejectIf(!platform.ValidIdentifier(site.String) || site.String == "." || site.String == "..", platform.CodeIntegrityError, false, "正文持久站点绑定不合法")
+	try.RejectIf(!platform.ValidIdentifier(site.String), platform.CodeIntegrityError, false, "正文持久站点绑定不合法")
 	work, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	op := OperationContext{RequestID: platform.NewIdentifier(), OperationID: platform.NewIdentifier(), CallerService: "content", Actor: platform.AuthContext{Kind: "service", SubjectID: "content", SiteID: site.String}, DataEpoch: s.epoch, Deadline: time.Now().Add(30 * time.Second).UTC().Format(time.RFC3339Nano)}
 	recovery := RevisionRecoveryStore{ActiveRoot: s.root, SiteID: site.String, DataEpoch: s.epoch, State: s, ExclusiveStartup: true}
-	try.Check(s.validatePreparedJournalCoverage(work, recovery))
 	try.Value(RecoverPreparedCommits(WithRevisionRecoveryStore(work, recovery), op, RecoverPreparedCommitsInput{}))
-	entries, invalid := try.Pair(scanCommitJournal(ctx, recovery, path))
-	try.RejectIf(invalid, platform.CodeIntegrityError, false, "正文恢复日志不合法")
-	for _, entry := range entries {
-		if entry.journal.State != "quarantined" && entry.journal.State != "aborted" {
-			continue
-		}
-		try.Replace(platform.Exec(ctx, s.db, `UPDATE revision_preparations SET state=? WHERE commit_id=? AND site_id=? AND data_epoch=?`, entry.journal.State, entry.journal.CommitID, site.String, s.epoch), contentStorageError)
-	}
 	return nil
-}
-
-// validatePreparedJournalCoverage反向核对私有持久决定，不能因日志丢失或截空漏扫。
-// 只允许尚在preparing且无提交资格的首次材料没有日志；不猜补日志。
-func (s *Store) validatePreparedJournalCoverage(ctx context.Context, recovery RevisionRecoveryStore) (caught error) {
-	defer try.Return(&caught)
-	entries, invalid := try.Pair(scanCommitJournal(ctx, recovery, filepath.Join(s.root, journalRelativePath)))
-	try.RejectIf(invalid, platform.CodeIntegrityError, false, "正文提交日志不合法")
-	journals := make(map[Identifier]CommitJournal, len(entries))
-	for _, entry := range entries {
-		journals[entry.journal.CommitID] = entry.journal
-	}
-	// journal读锁已释放，之后才打开SQL快照；不持SQL事务跨文件IO。
-	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT p.commit_id,p.document_id,p.revision_id,p.state,p.request_hash,p.result_json,p.caller_service,p.actor_id,p.site_id,p.data_epoch,p.operation_id FROM revision_preparations p WHERE p.state IN ('prepared','committed') OR EXISTS(SELECT 1 FROM committed_revisions c WHERE c.commit_id=p.commit_id AND c.state='committed')`)) {
-		try.Replace(queryErr, contentStorageError)
-		var row preparationRow
-		var raw []byte
-		var op OperationContext
-		try.Replace(rows.Scan(&row.commitID, &row.documentID, &row.revisionID, &row.state, &row.digest, &raw, &op.CallerService, &op.Actor.SubjectID, &op.Actor.SiteID, &op.DataEpoch, &op.OperationID), contentStorageError)
-		try.RejectIf(op.Actor.SiteID != recovery.SiteID || op.DataEpoch != s.epoch, platform.CodeIntegrityError, false, "正文持久准备站点或代次不一致")
-		try.Check(decodePreparation(raw, &row, op))
-		journal, found := journals[row.commitID]
-		try.RejectIf(!found || !sameJournalIdentity(row.result.Journal, journal), platform.CodeIntegrityError, false, "正文持久准备或提交决定缺少完整匹配日志")
-	}
-	return nil
-}
-
-func (s *Store) preparationJournalState(ctx context.Context, expected CommitJournal) (_ string, _ bool, caught error) {
-	defer try.Return(&caught)
-	path := filepath.Join(s.root, journalRelativePath)
-	revisionJournalMu.RLock()
-	defer revisionJournalMu.RUnlock()
-	file, err := openRevisionJournal(path, false)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", false, nil
-	}
-	try.Detail(err, normalizeDraftCommitError, "正文提交日志不可读")
-	defer file.Close()
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 4096), maxJournalLineBytes)
-	states := map[Identifier]CommitJournal{}
-	for scanner.Scan() {
-		try.Check(checkContextOnly(ctx))
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		journal, err := decodeCommitJournal(line)
-		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "正文提交日志损坏")
-		if previous, found := states[journal.CommitID]; found && (!sameJournalIdentity(previous, journal) || !validJournalTransition(previous.State, journal.State)) {
-			return "", false, platform.NewError(platform.CodeIntegrityError, false, "正文提交日志状态矛盾")
-		}
-		states[journal.CommitID] = journal
-	}
-	try.Replace(scanner.Err(), contentStorageError)
-	try.Check(validateRevisionJournalFile(file))
-	journal, found := states[expected.CommitID]
-	try.RejectIf(found && !sameJournalIdentity(expected, journal), platform.CodeIntegrityError, false, "正文日志与私有准备材料矛盾")
-	return journal.State, found, nil
 }
 
 func decodePreparation(raw []byte, row *preparationRow, op OperationContext) (caught error) {
@@ -483,7 +370,7 @@ func decodeStorageJSON(raw []byte, value any) error {
 func sameStoredDraft(left, right DraftRevision) bool {
 	l, _ := json.Marshal(left)
 	r, _ := json.Marshal(right)
-	return bytes.Equal(l, r)
+	return string(l) == string(r)
 }
 func contentStorageError() error {
 	return platform.NewError(platform.CodeDependencyUnavailable, true, "正文私有存储不可用")

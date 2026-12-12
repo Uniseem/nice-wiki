@@ -112,9 +112,6 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 	if found {
 		return result, nil
 	}
-	var blocked bool
-	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state<>'released')`).Scan(&blocked), credentialStorageError)
-	try.RejectIf(blocked, platform.CodeLocked, false, "凭据配置屏障尚未释放")
 	var providerVersion, currentVersion int
 	var providerEpoch string
 	var enabled bool

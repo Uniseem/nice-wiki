@@ -179,9 +179,6 @@ type PutFeeBudgetPolicyResult = gen.PutFeeBudgetPolicyResult
 
 // AdminAuthorizer 复用平台identity即时授权，不缓存账户权限或复制身份权威。
 type AdminAuthorizer func(context.Context, platform.OperationContext, string, string) error
-type feePolicyAuthorizationKey struct{}
-
-const feePolicyFunctionID = "model-gateway.PutFeeBudgetPolicy"
 
 // ReadAdminCatalog 以同一快照读取真实配置与最近诊断的原冻结记录。
 func ReadAdminCatalog(ctx context.Context, op OperationContext, input ReadAdminCatalogInput) (_ ReadAdminCatalogResult, caught error) {
@@ -248,137 +245,76 @@ func readCatalogAssignments(ctx context.Context, op OperationContext, tx *sql.Tx
 	return result, nil
 }
 
-// ReadFeeBudgetPolicy 只返回已经明确保存的费用策略；缺配置不合成默认美元金额。
+// ReadFeeBudgetPolicy 返回已保存的 Token 限流；未配置时返回零版本默认值。
 func ReadFeeBudgetPolicy(ctx context.Context, op OperationContext, input ReadFeeBudgetPolicyInput) (_ ReadFeeBudgetPolicyResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(requireFeePolicyActor(ctx, op))
 	tx := try.Value(beginAdminSnapshot(ctx, op))
 	defer tx.Rollback()
-	policy := try.Value(readFeePolicy(ctx, op, tx))
-	return ReadFeeBudgetPolicyResult{Policy: policy}, nil
+	return ReadFeeBudgetPolicyResult{Policy: try.Value(readFeePolicy(ctx, op, tx))}, nil
 }
 
-// PutFeeBudgetPolicy 保存完整原结果、版本CAS和脱敏审计，不修改既有费用记录。
+// PutFeeBudgetPolicy 只保存 Token 限流和版本；旧美元字段保留在响应中兼容调用方。
 func PutFeeBudgetPolicy(ctx context.Context, op OperationContext, input PutFeeBudgetPolicyInput) (_ PutFeeBudgetPolicyResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(requireFeePolicyActor(ctx, op))
-	try.RejectIf(input.ExpectedVersion >= 9007199254740991 || input.Policy.Version != input.ExpectedVersion+1, platform.CodeVersionMismatch, false, "费用策略版本必须为预期版本加一")
+	try.RejectIf(input.ExpectedVersion >= 9007199254740991 || input.Policy.Version != input.ExpectedVersion+1, platform.CodeVersionMismatch, false, "Token策略版本必须为预期版本加一")
 	try.RejectIf(!billing.ValidQATokenLimit(input.Policy.QaTokenLimit), platform.CodeValidation, false, "请填写 Token 窗口、至少一个额度和限流提示语")
 	tx := try.Value(beginAdminSnapshot(ctx, op))
 	defer tx.Rollback()
-	raw, err := json.Marshal(struct {
-		CallerService   string              `json:"callerService"`
-		DataEpoch       platform.Identifier `json:"dataEpoch"`
-		Policy          FeeBudgetPolicy     `json:"policy"`
-		ExpectedVersion int                 `json:"expectedVersion"`
-	}{op.CallerService, op.DataEpoch, input.Policy, input.ExpectedVersion})
-	try.RejectIf(err != nil, platform.CodeInternal, false, "费用策略摘要编码失败")
-	inputHash := platform.HashBytes(raw)
-	receiptJSON, _ := json.Marshal(PutFeeBudgetPolicyResult{Policy: input.Policy})
-	_, found, err := gatewayruntime.ReadOperationReceipt(ctx, tx, op, feePolicyFunctionID, input.IdempotencyKey, gatewayruntime.OperationReceipt{
-		InputHash: inputHash, ResultJSON: receiptJSON, StorageFail: adminStorageError,
-	})
-	if err != nil {
-		return PutFeeBudgetPolicyResult{}, err
+	current := try.Value(readFeePolicy(ctx, op, tx))
+	if current.Version == input.Policy.Version {
+		same := try.Value(sameTokenLimit(current.QaTokenLimit, input.Policy.QaTokenLimit))
+		try.RejectIf(!same, platform.CodeConflict, false, "Token策略同版本内容不一致")
+		return PutFeeBudgetPolicyResult{Policy: current}, nil
 	}
-	if found {
-		return PutFeeBudgetPolicyResult{Policy: input.Policy}, nil
-	}
-	current, err := readFeePolicy(ctx, op, tx)
-	var public *platform.Error
-	missing := errors.As(err, &public) && public.Code == platform.CodeNotFound
-	if err != nil && !missing {
-		return PutFeeBudgetPolicyResult{}, err
-	}
-	try.RejectIf(current.Version != input.ExpectedVersion, platform.CodeVersionMismatch, false, "费用策略版本已变化")
-	needsSuperadmin := missing || (current.DailyQaLimit.Micros != input.Policy.DailyQaLimit.Micros || FeeProbeLimit(current) != FeeProbeLimit(input.Policy))
-	// 即时身份RPC不得持有本域事务；写事务重新核原回执、屏障和CAS。
-	_ = tx.Rollback()
-	if needsSuperadmin {
-		authorize, ok := ctx.Value(feePolicyAuthorizationKey{}).(AdminAuthorizer)
-		try.RejectIf(!ok || authorize == nil, platform.CodeDependencyUnavailable, true, "费用策略当前超管授权尚未装配")
-		try.Check(authorize(ctx, op, "superadmin", "model-gateway:putFeeBudgetPolicy"))
-	}
-	tx, err = beginAdminSnapshot(ctx, op)
-	try.Check(err)
-	defer tx.Rollback()
-	_, found, err = gatewayruntime.ReadOperationReceipt(ctx, tx, op, feePolicyFunctionID, input.IdempotencyKey, gatewayruntime.OperationReceipt{
-		InputHash: inputHash, ResultJSON: receiptJSON, StorageFail: adminStorageError,
-	})
-	if err != nil {
-		return PutFeeBudgetPolicyResult{}, err
-	}
-	if found {
-		return PutFeeBudgetPolicyResult{Policy: input.Policy}, nil
-	}
-	var blocked bool
-	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked), adminStorageError)
-	try.RejectIf(blocked, platform.CodeLocked, false, "费用策略屏障尚未释放")
-	current, err = readFeePolicy(ctx, op, tx)
-	missing = errors.As(err, &public) && public.Code == platform.CodeNotFound
-	if err != nil && !missing {
-		return PutFeeBudgetPolicyResult{}, err
-	}
-	try.RejectIf(current.Version != input.ExpectedVersion || (!needsSuperadmin && (missing || (current.DailyQaLimit.Micros != input.Policy.DailyQaLimit.Micros || FeeProbeLimit(current) != FeeProbeLimit(input.Policy)))), platform.CodeVersionMismatch, false, "费用策略或日额度授权条件已变化")
-	now := platform.Now()
+	try.RejectIf(current.Version != input.ExpectedVersion, platform.CodeVersionMismatch, false, "Token策略版本已变化")
 	var tokenLimitJSON any
 	if input.Policy.QaTokenLimit != nil {
-		raw, _ := json.Marshal(input.Policy.QaTokenLimit)
+		raw, err := json.Marshal(input.Policy.QaTokenLimit)
+		try.RejectIf(err != nil, platform.CodeInternal, false, "Token策略编码失败")
 		tokenLimitJSON = string(raw)
-	} else {
-		input.Policy.QaTokenLimit = current.QaTokenLimit
 	}
-	var changed sql.Result
-	if missing {
-		changed, err = tx.ExecContext(ctx, `INSERT INTO fee_budget_policy
-			(singleton, site_id, version, hourly_limits_enabled, session_hourly_limit_micro_usd, network_multiplier, daily_qa_limit_micro_usd, daily_probe_limit_micro_usd,data_epoch, updated_at,qa_token_limit_json)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(singleton) DO NOTHING`, op.Actor.SiteID, input.Policy.Version,
-			input.Policy.HourlyLimitsEnabled, input.Policy.SessionHourlyLimit.Micros, input.Policy.NetworkMultiplier, input.Policy.DailyQaLimit.Micros, FeeProbeLimit(input.Policy), op.DataEpoch, now, tokenLimitJSON)
-	} else {
-		changed, err = tx.ExecContext(ctx, `UPDATE fee_budget_policy SET version = ?, hourly_limits_enabled = ?,
-			session_hourly_limit_micro_usd = ?, network_multiplier = ?, daily_qa_limit_micro_usd = ?,daily_probe_limit_micro_usd = ?, updated_at = ?,
-			qa_token_limit_json=COALESCE(?,qa_token_limit_json)
-			WHERE singleton = 1 AND site_id = ? AND version = ? AND data_epoch = ?`, input.Policy.Version,
-			input.Policy.HourlyLimitsEnabled, input.Policy.SessionHourlyLimit.Micros, input.Policy.NetworkMultiplier,
-			input.Policy.DailyQaLimit.Micros, FeeProbeLimit(input.Policy), now, tokenLimitJSON, op.Actor.SiteID, input.ExpectedVersion, op.DataEpoch)
-	}
+	now := platform.Now()
+	_, err := tx.ExecContext(ctx, `INSERT INTO fee_budget_policy
+		(singleton,site_id,version,hourly_limits_enabled,session_hourly_limit_micro_usd,network_multiplier,daily_qa_limit_micro_usd,daily_probe_limit_micro_usd,data_epoch,updated_at,qa_token_limit_json)
+		VALUES(1,?,?,0,0,?,0,0,?,?,?) ON CONFLICT(singleton) DO UPDATE SET version=excluded.version,updated_at=excluded.updated_at,qa_token_limit_json=excluded.qa_token_limit_json`,
+		op.Actor.SiteID, input.Policy.Version, input.Policy.NetworkMultiplier, op.DataEpoch, now, tokenLimitJSON)
 	try.Map(err, adminStorageError)
-	affected, err := changed.RowsAffected()
-	try.Map(err, adminStorageError)
-	try.RejectIf(affected != 1, platform.CodeVersionMismatch, false, "费用策略版本已变化")
-	try.Map(platform.Exec(ctx, tx, `INSERT INTO fee_policy_audit
-		(site_id, data_epoch, policy_version, actor_id, root_operation_id, created_at, daily_limit_changed)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, op.Actor.SiteID, op.DataEpoch, input.Policy.Version, op.Actor.SubjectID,
-		op.RootOperationID, now, missing || (current.DailyQaLimit.Micros != input.Policy.DailyQaLimit.Micros || FeeProbeLimit(current) != FeeProbeLimit(input.Policy))), adminStorageError)
 	result := PutFeeBudgetPolicyResult{Policy: input.Policy}
-	try.Check(gatewayruntime.SaveOperationReceipt(ctx, tx, op, feePolicyFunctionID, input.IdempotencyKey, inputHash, result, adminStorageError))
 	try.Map(tx.Commit(), adminStorageError)
 	return result, nil
 }
 
+func sameTokenLimit(left, right *gen.QaTokenLimit) (bool, error) {
+	l, err := json.Marshal(left)
+	if err != nil {
+		return false, adminStorageError(err)
+	}
+	r, err := json.Marshal(right)
+	return err == nil && string(l) == string(r), err
+}
+
 func requireFeePolicyActor(ctx context.Context, op OperationContext) error {
-	if op.CallerService != "portal" || op.Actor.Kind != "admin" {
-		return platform.NewError(platform.CodeForbidden, false, "费用策略要求后台账户委托")
+	if op.CallerService != "portal" || op.Actor.Kind != "admin" || (!slices.Contains(op.Actor.Grants, "guard.manage") && !slices.Contains(op.Actor.Grants, "superadmin")) {
+		return platform.NewError(platform.CodeForbidden, false, "Token策略要求后台访客管理权限")
 	}
 	return nil
 }
 
 func readFeePolicy(ctx context.Context, op OperationContext, tx *sql.Tx) (_ FeeBudgetPolicy, caught error) {
 	defer try.Return(&caught)
-	var policy FeeBudgetPolicy
+	policy := FeeBudgetPolicy{NetworkMultiplier: 5, SessionHourlyLimit: gen.Money{Currency: gen.USD}, DailyQaLimit: gen.Money{Currency: gen.USD}}
 	var siteID, epoch string
-	var probe int
 	var tokenLimitJSON sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT site_id, version, hourly_limits_enabled, session_hourly_limit_micro_usd,
-		network_multiplier, daily_qa_limit_micro_usd,daily_probe_limit_micro_usd, data_epoch,qa_token_limit_json FROM fee_budget_policy WHERE singleton = 1`).Scan(
-		&siteID, &policy.Version, &policy.HourlyLimitsEnabled, &policy.SessionHourlyLimit.Micros, &policy.NetworkMultiplier, &policy.DailyQaLimit.Micros, &probe, &epoch, &tokenLimitJSON)
-	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "费用策略尚未明确配置")
+	err := tx.QueryRowContext(ctx, `SELECT site_id,version,network_multiplier,data_epoch,qa_token_limit_json FROM fee_budget_policy WHERE singleton=1`).Scan(&siteID, &policy.Version, &policy.NetworkMultiplier, &epoch, &tokenLimitJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return policy, nil
+	}
 	try.Map(err, adminStorageError)
-	try.RejectIf(siteID != op.Actor.SiteID, platform.CodeForbidden, false, "费用策略不属于当前站点")
-	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "费用策略代次已变化")
-	try.RejectIf(policy.Version < 1 || policy.Version > 9007199254740991 || policy.NetworkMultiplier < 1 || policy.NetworkMultiplier > 100 || policy.SessionHourlyLimit.Micros < 0 || policy.DailyQaLimit.Micros < 0, platform.CodeIntegrityError, false, "费用策略持久记录损坏")
-	policy.SessionHourlyLimit.Currency, policy.DailyQaLimit.Currency = "USD", "USD"
-	policy.DailyProbeLimit = &gen.Money{Currency: "USD", Micros: probe}
+	try.RejectIf(siteID != op.Actor.SiteID, platform.CodeForbidden, false, "Token策略不属于当前站点")
+	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "Token策略代次已变化")
+	try.RejectIf(policy.Version < 0 || policy.Version > 9007199254740991 || policy.NetworkMultiplier < 1 || policy.NetworkMultiplier > 100, platform.CodeIntegrityError, false, "Token策略持久记录损坏")
 	if tokenLimitJSON.Valid {
 		try.RejectIf(json.Unmarshal([]byte(tokenLimitJSON.String), &policy.QaTokenLimit) != nil || !billing.ValidQATokenLimit(policy.QaTokenLimit), platform.CodeIntegrityError, false, "访客 Token 策略不可读")
 	}
@@ -409,7 +345,6 @@ func NewAdminHandlers(authorize AdminAuthorizer) map[string]http.Handler {
 			if err := gatewayruntime.MatchIdempotencyKey(r, input.IdempotencyKey); err != nil {
 				return err
 			}
-			*r = *r.WithContext(context.WithValue(r.Context(), feePolicyAuthorizationKey{}, authorize))
 			return nil
 		})),
 		"createConnectionProbe": gatewayruntime.CatalogHandler(http.StatusAccepted, apivalidate.Body(CreateConnectionProbe, "诊断输入不可读", func(r *http.Request, input *gen.CreateConnectionProbeInput) error {

@@ -151,14 +151,6 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 		return result, nil
 	}
 
-	var blocked bool
-	if err := tx.QueryRowContext(operationCtx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked); err != nil {
-		return rollback(availabilityReadError(err))
-	}
-	if blocked {
-		return rollback(platform.NewError(platform.CodeLocked, false, "供应方配置屏障尚未释放"))
-	}
-
 	var currentVersion, currentCredentialVersion int
 	var currentEpoch string
 	err = tx.QueryRowContext(operationCtx, `SELECT version, credential_version, data_epoch FROM providers WHERE provider_id = ?`, string(input.Provider.ProviderId)).Scan(&currentVersion, &currentCredentialVersion, &currentEpoch)

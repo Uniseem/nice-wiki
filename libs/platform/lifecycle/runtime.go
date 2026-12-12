@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -232,37 +231,11 @@ func (a *Admission) Runtime(ctx context.Context) (_ platform.RuntimeView, caught
 	return view, nil
 }
 
-// CheckDataRoot 在打开业务库前拒绝旧版尚未完成的恢复和未解除的屏障。
-// 已发布版本的控制记录只读，启动时不迁移或覆盖用户数据。
+// CheckDataRoot 拒绝旧版尚未完成的恢复；业务入口仍由运行状态统一控制。
 func CheckDataRoot(config platform.ServiceConfig, view platform.RuntimeView) (caught error) {
 	defer try.Return(&caught)
 	try.Check(ValidatePrivatePath(config.DataRoot, "directory", false))
 	try.RejectIf(!view.Running(), platform.CodeLocked, false, "站点处于旧版维护状态，请先用原版本完成维护")
-	path := filepath.Join(config.DataRoot, "control", "snapshot-barrier.json")
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "旧版维护记录不可读")
-	}
-	try.Check(ValidatePrivatePath(path, "regular-file", false))
-	f, err := OpenFileNoFollow(path)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "旧版维护记录不可读")
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, 1<<20+1))
-	var record struct {
-		Input struct {
-			BarrierID   string    `json:"barrierId"`
-			OperationID string    `json:"operationId"`
-			Mode        string    `json:"mode"`
-			Deadline    time.Time `json:"deadline"`
-		}
-		Epoch, InputHash string
-		Status           struct{ Owner, State, BarrierID string }
-	}
-	try.RejectIf(err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &record) != nil, platform.CodeIntegrityError, false, "旧版维护记录损坏")
-	payload, err := platform.CanonicalJSON(map[string]any{"Request": record.Input, "Epoch": record.Epoch})
-	try.RejectIf(err != nil || record.Epoch == "" || record.InputHash != platform.HashBytes(payload) || record.Status.Owner != config.Module || record.Status.BarrierID != record.Input.BarrierID, platform.CodeIntegrityError, false, "旧版维护记录与服务不符")
-	try.RejectIf(record.Status.State != "released", platform.CodeLocked, false, "旧版屏障尚未解除，请先用原版本完成维护")
 	return nil
 }
 

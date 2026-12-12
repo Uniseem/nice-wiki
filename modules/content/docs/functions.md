@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 250 个函数：约束 41 个，参考 209 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 247 个函数：约束 41 个，参考 206 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -3247,9 +3247,8 @@ func RecoverPreparedCommits(ctx context.Context, op OperationContext, input Reco
 
 **步骤**
 
-1. exclusive启动或safe屏障内扫描journal
-2. COMMITTED必须有同epoch私有提交资格及原回执，再查file/hash/head；缺回执启动失败，文件损坏隔离doc并关闭公开，不从JSONL猜业务提交
-3. PREPARED若无已提交receipt则隔离，不能自行推进head；保留窗口后仅受控清未见孤儿
+1. 独占启动核验日志中的已提交正文哈希，并检查每篇文档最新正文是否等于共享草稿
+2. 文件损坏或共享草稿不一致时隔离文档并关闭公开，提交资格由 SQLite 决定
 
 **错误**
 
@@ -6980,7 +6979,7 @@ func (s *revisionStorage) MarkRevisionPrepared(ctx context.Context, op Operation
 - 授权：受信本域启动装配或已经授权的私有正文调用链；scope/epoch/提交资格由本存储负责
 - 并发：单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO
 - 幂等：原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格
-- 依赖：`content.findRevisionPreparation`、`content.preparationJournalState`
+- 依赖：`content.findRevisionPreparation`
 
 ## content.ReadCommittedRevision
 
@@ -7012,7 +7011,7 @@ func (s *revisionStorage) ReadCommittedRevision(ctx context.Context, op Operatio
 - 授权：受信本域启动装配或已经授权的私有正文调用链；scope/epoch/提交资格由本存储负责
 - 并发：单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO
 - 幂等：原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格
-- 依赖：`content.checkRevisionScope`、`content.decodeStorageJSON`、`content.sameStoredDraft`、`content.preparationJournalState`
+- 依赖：`content.checkRevisionScope`、`content.decodeStorageJSON`、`content.sameStoredDraft`
 
 ## content.QuarantineRevision
 
@@ -7078,38 +7077,6 @@ func (s *Store) CurrentHead(ctx context.Context, documentID Identifier) (Identif
 - 幂等：原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格
 - 依赖：无
 
-## content.HasCommittedReceipt
-
-- 级别：参考
-- 文件：`modules/content/internal/storage.go`
-- 作用：恢复查询同epoch真实COMMITTED资格与原回执，不把JSONL当业务提交
-
-```go
-func (s *Store) HasCommittedReceipt(ctx context.Context, commitID Identifier) (bool, error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 恢复查询同epoch真实COMMITTED资格与原回执，不把JSONL当业务提交
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：受信本域启动装配或已经授权的私有正文调用链；scope/epoch/提交资格由本存储负责
-- 并发：单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO
-- 幂等：原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格
-- 依赖：`content.hasCommittedReceipt`
-
 ## content.QuarantineDocument
 
 - 级别：参考
@@ -7172,7 +7139,7 @@ func (s *Store) RecoverDatabaseJournal(ctx context.Context) error
 - 授权：受信本域启动装配或已经授权的私有正文调用链；scope/epoch/提交资格由本存储负责
 - 并发：单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO
 - 幂等：原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格
-- 依赖：`content.RecoverPreparedCommits`、`content.CurrentHead`、`content.HasCommittedReceipt`、`content.QuarantineDocument`、`content.validatePreparedJournalCoverage`
+- 依赖：`content.RecoverPreparedCommits`、`content.CurrentHead`、`content.QuarantineDocument`
 
 ## content.CloseDatabase
 
@@ -7236,7 +7203,7 @@ func (s *Store) findRevisionPreparation(ctx context.Context, op OperationContext
 - 授权：受信本域启动装配或已经授权的私有正文调用链；scope/epoch/提交资格由本存储负责
 - 并发：单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO
 - 幂等：原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格
-- 依赖：`content.checkRevisionScope`、`content.decodePreparation`、`content.preparationJournalState`、`content.hasCommittedReceipt`、`content.contentStorageError`
+- 依赖：`content.checkRevisionScope`、`content.decodePreparation`、`content.hasCommittedReceipt`、`content.contentStorageError`
 
 ## content.checkRevisionScope
 
@@ -7301,38 +7268,6 @@ func (s *Store) hasCommittedReceipt(ctx context.Context, commitID Identifier) (b
 - 并发：单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO
 - 幂等：原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格
 - 依赖：`content.decodeStorageJSON`、`content.sameStoredDraft`
-
-## content.preparationJournalState
-
-- 级别：参考
-- 文件：`modules/content/internal/storage.go`
-- 作用：只读严格JSONL与合法状态迁移，核同commit身份，不制造或回退决定
-
-```go
-func (s *Store) preparationJournalState(ctx context.Context, expected CommitJournal) (string, bool, error)
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 只读严格JSONL与合法状态迁移，核同commit身份，不制造或回退决定
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：受信本域启动装配或已经授权的私有正文调用链；scope/epoch/提交资格由本存储负责
-- 并发：单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO
-- 幂等：原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格
-- 依赖：`content.openRevisionJournal`、`content.validateRevisionJournalFile`
 
 ## content.decodePreparation
 
@@ -7461,40 +7396,6 @@ func contentStorageError() error
 - 并发：单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO
 - 幂等：原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格
 - 依赖：无
-
-## content.validatePreparedJournalCoverage
-
-- 级别：参考
-- 文件：`modules/content/internal/storage.go`
-- 作用：启动反向核所有持久prepared/committed准备都被完整同材料JSONL覆盖，缺失或截空失败关闭
-
-```go
-func (s *Store) validatePreparedJournalCoverage(ctx context.Context, recovery RevisionRecoveryStore) error
-```
-
-**输入**
-
-无
-
-**输出**
-
-无
-
-**步骤**
-
-1. 先在共享journal读锁下取得严格快照，释放锁后才读SQL，锁内没有SQL
-2. 逐条核所有prepared/committed和真实committed索引的首次scope/epoch/完整Draft及Journal；缺日志或身份不匹配INTEGRITY_ERROR，不猜补
-3. 尚处preparing且无提交资格的首次窗口允许没有日志，其他已完成准备/提交缺失不能被空扫描掩盖
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：受信本域启动装配或已经授权的私有正文调用链；scope/epoch/提交资格由本存储负责
-- 并发：单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO
-- 幂等：原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格
-- 依赖：`content.scanCommitJournal`、`content.decodePreparation`
 
 ## content.All
 

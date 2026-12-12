@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -194,30 +193,19 @@ func validateDraftCommitStore(store DraftCommitStore, op OperationContext) (_ st
 func verifyPreparedRevisionFile(ctx context.Context, path string, draft DraftRevision) (caught error) {
 	defer try.Return(&caught)
 	try.Check(checkDraftCommitIOContext(ctx))
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", false))
 	info, err := os.Lstat(path)
-	if err != nil {
-		try.RejectIf(errors.Is(err, os.ErrNotExist), platform.CodeIntegrityError, false, "PREPARED正文不存在")
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "PREPARED正文不可检查")
-	}
-	try.RejectIf(info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxBodyBytes, platform.CodeIntegrityError, false, "PREPARED正文文件类型或大小不合法")
-	try.RejectIf(int64(draft.Object.ByteSize) != info.Size(), platform.CodeIntegrityError, false, "PREPARED正文大小不一致")
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "PREPARED正文不存在")
+	try.RejectIf(info.Size() != int64(draft.Object.ByteSize), platform.CodeIntegrityError, false, "PREPARED正文大小不一致")
 	file, err := os.Open(path)
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "PREPARED正文不可读")
+	defer file.Close()
+	opened, err := file.Stat()
+	try.RejectIf(err != nil || !os.SameFile(info, opened), platform.CodeIntegrityError, false, "PREPARED正文文件身份已变化")
 	hasher := sha256.New()
 	readSize, copyErr := io.CopyN(hasher, revisionContextReader{ctx: ctx, reader: file}, maxBodyBytes+1)
-	if copyErr != nil && !errors.Is(copyErr, io.EOF) {
-		_ = file.Close()
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "PREPARED正文读取失败")
-	}
-	if syncErr := file.Sync(); syncErr != nil {
-		_ = file.Close()
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "PREPARED正文持久性校验失败")
-	}
-	try.RejectIf(file.Close() != nil, platform.CodeDependencyUnavailable, true, "PREPARED正文关闭失败")
-	try.RejectIf(readSize != int64(draft.Object.ByteSize), platform.CodeIntegrityError, false, "PREPARED正文读取大小不一致")
-	actualHash := hex.EncodeToString(hasher.Sum(nil))
-	try.RejectIf(actualHash != string(draft.BodyHash), platform.CodeIntegrityError, false, "PREPARED正文哈希不一致")
-	try.RejectIf(syncDirectory(filepath.Dir(path)) != nil, platform.CodeDependencyUnavailable, true, "PREPARED正文目录不可持久化")
+	try.RejectIf(copyErr != nil && !errors.Is(copyErr, io.EOF), platform.CodeDependencyUnavailable, true, "PREPARED正文读取失败")
+	try.RejectIf(readSize != int64(draft.Object.ByteSize) || hex.EncodeToString(hasher.Sum(nil)) != string(draft.BodyHash), platform.CodeIntegrityError, false, "PREPARED正文长度或哈希不一致")
 	return nil
 }
 
@@ -364,20 +352,12 @@ func ReadRevisionBody(ctx context.Context, op OperationContext, input ReadRevisi
 	if err != nil || canonical.ContentHash != record.Draft.BodyHash {
 		return ReadRevisionBodyResult{}, isolateRevisionRead(ctx, op, store, input, platform.NewError(platform.CodeIntegrityError, false, "已提交正文不是规范编码"))
 	}
-	current := try.Value(store.ReadCommittedRevision(ctx, op, input.DocumentID, input.RevisionID))
-	if current.Draft.Object != record.Draft.Object || !sameJournalIdentity(current.Journal, record.Journal) || current.Journal.State != "committed" {
-		return ReadRevisionBodyResult{}, isolateRevisionRead(ctx, op, store, input, platform.NewError(platform.CodeIntegrityError, false, "正文读取期间提交资格发生矛盾"))
-	}
 	return ReadRevisionBodyResult{Body: body, Object: record.Draft.Object}, nil
 }
 
 func validateCommittedMaterial(input ReadRevisionBodyInput, record CommittedRevisionFile) error {
 	draft, journal := record.Draft, record.Journal
-	if !validCommitJournal(journal) || journal.State != "committed" || draft.DocumentId != input.DocumentID || draft.RevisionId != input.RevisionID ||
-		journal.DocumentID != input.DocumentID || journal.RevisionID != input.RevisionID || journal.BodyHash != draft.BodyHash ||
-		draft.DraftVersion < 1 || !platform.ValidIdentifier(draft.AuthorAccountId) || Timestamp(draft.CreatedAt.UTC().Format(time.RFC3339Nano)) != journal.CreatedAt || !sameIdentifierPointer(draft.PreviousRevisionId, journal.ExpectedHead) ||
-		draft.Object.Owner != "content" || draft.Object.ObjectId != input.RevisionID || draft.Object.Version != 1 || draft.Object.Sha256 != draft.BodyHash ||
-		draft.Object.MediaType != "application/json" || draft.Object.ByteSize < 0 || draft.Object.ByteSize > maxBodyBytes {
+	if draft.DocumentId != input.DocumentID || draft.RevisionId != input.RevisionID || journal.BodyHash != draft.BodyHash || draft.Object.Sha256 != draft.BodyHash {
 		return platform.NewError(platform.CodeIntegrityError, false, "已提交正文引用或归属不一致")
 	}
 	return nil
@@ -397,7 +377,6 @@ func readImmutableRevision(ctx context.Context, path string, object gen.ObjectRe
 	raw, err := io.ReadAll(io.LimitReader(revisionContextReader{ctx: ctx, reader: file}, maxBodyBytes+1))
 	try.Detail(err, normalizeDraftCommitError, "正文文件读取失败")
 	try.RejectIf(len(raw) != object.ByteSize || len(raw) > maxBodyBytes || platform.HashBytes(raw) != object.Sha256, platform.CodeIntegrityError, false, "正文文件长度或哈希不一致")
-	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", false))
 	return raw, nil
 }
 

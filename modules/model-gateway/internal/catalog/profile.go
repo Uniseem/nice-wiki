@@ -92,9 +92,6 @@ func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput)
 	if found {
 		return result, nil
 	}
-	var blocked bool
-	try.Map(snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked), availabilityReadError)
-	try.RejectIf(blocked, platform.CodeLocked, false, "模型配置屏障尚未释放")
 
 	var currentVersion int
 	var currentEpoch, previousTier string

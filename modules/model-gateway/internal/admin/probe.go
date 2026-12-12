@@ -33,14 +33,6 @@ func CreateConnectionProbe(ctx context.Context, op OperationContext, input Creat
 	return CreateConnectionProbeResult{}, platform.NewError(platform.CodeNotFound, false, "诊断模型不存在")
 }
 
-// FeeProbeLimit的缺失等同本次用户明确批准的0不限，不借用QA额度。
-func FeeProbeLimit(policy gen.FeeBudgetPolicy) int {
-	if policy.DailyProbeLimit == nil {
-		return 0
-	}
-	return policy.DailyProbeLimit.Micros
-}
-
 // ReadLatestProbes只读原诊断和实际响应证据；历史版本不冒当前渠道或当前密钥的成功证明。
 func ReadLatestProbes(ctx context.Context, op OperationContext, tx *sql.Tx, providers []gen.ProviderSummary) (caught error) {
 	defer try.Return(&caught)

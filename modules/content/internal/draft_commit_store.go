@@ -442,16 +442,11 @@ func (t *draftCommitTransaction) Rollback(ctx context.Context) error {
 
 func validateDraftOperationPlan(action string, plan draftOperationPlan) (caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(!platform.ValidIdentifier(plan.DocumentID) || !platform.ValidIdentifier(plan.RevisionID) || !platform.ValidHash(plan.BodyHash) || plan.ExpectedDraftVersion < 0 || plan.ExpectedReferenceVersion < 0 || plan.ExpectedReferenceVersion >= maxEditFence || int64(plan.SourceVersion) != plan.ExpectedReferenceVersion+1, platform.CodeIntegrityError, false, "草稿固定身份或正文摘要损坏")
+	try.RejectIf(!platform.ValidIdentifier(plan.DocumentID) || !platform.ValidIdentifier(plan.RevisionID) || !platform.ValidHash(plan.BodyHash) || plan.ExpectedDraftVersion < 0 || int64(plan.SourceVersion) != plan.ExpectedReferenceVersion+1, platform.CodeIntegrityError, false, "草稿固定身份或正文摘要损坏")
 	if action == "create" {
-		try.RejectIf(plan.Metadata == nil || plan.ExpectedHead != nil || plan.ExpectedDraftVersion != 0 || plan.ExpectedReferenceVersion != 0 || plan.SourceVersion != 1 || plan.Metadata.DocumentId != plan.DocumentID || plan.Metadata.DraftRevisionId != plan.RevisionID, platform.CodeIntegrityError, false, "创建意图元数据或首次CAS损坏")
+		try.RejectIf(plan.Metadata == nil || plan.ExpectedHead != nil || plan.ExpectedDraftVersion != 0 || plan.ExpectedReferenceVersion != 0 || plan.SourceVersion != 1 || plan.Metadata.DocumentId != plan.DocumentID, platform.CodeIntegrityError, false, "创建意图元数据或首次CAS损坏")
 		return nil
 	}
 	try.RejectIf(action != "save" || plan.Metadata != nil || plan.ExpectedHead == nil || plan.Fence.DocumentID != plan.DocumentID || plan.ExpectedDraftVersion < 1, platform.CodeIntegrityError, false, "保存意图CAS或fence材料损坏")
-	raw, err := platform.CanonicalJSON(plan.MediaReferences)
-	try.RejectIf(err != nil || platform.HashBytes(raw) != plan.ReferenceDigest, platform.CodeIntegrityError, false, "保存意图资源摘要损坏")
-	for _, ref := range plan.MediaReferences {
-		try.RejectIf(ref.SourceService != "content" || ref.SourceObjectID != plan.DocumentID || ref.SourceRevisionID != plan.RevisionID || ref.SourceVersion != plan.SourceVersion || ref.Kind != "pending_pin" || ref.Confirmed || ref.ExpiresAt != nil, platform.CodeIntegrityError, false, "保存意图资源来源材料损坏")
-	}
 	return nil
 }

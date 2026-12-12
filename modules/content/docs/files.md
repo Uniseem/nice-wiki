@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 58 个：手写 46、UI 1、生成 4、配置 6。函数 250 个：约束 41，参考 209。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 58 个：手写 46、UI 1、生成 4、配置 6。函数 247 个：约束 41，参考 206。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -47,7 +47,7 @@
 | `modules/content/internal/gen/clients.gen.go` | 生成 | make gen 按本域依赖生成客户端，平台统一附加服务断言；不手改 | 无 |
 | `modules/content/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen 的本域模型与内嵌规格生成配置 | 无 |
 | `modules/content/web/src/gen/api.gen.ts` | 生成 | make gen由openapi-typescript从本域openapi.json生成浏览器类型，配合openapi-fetch经portal同源调用；不手改 | 无 |
-| `modules/content/internal/storage.go` | 手写 | 正文私有SQLite、迁移、准备/提交资格/隔离与独占启动恢复适配 | `content.OpenDatabase`（参考）、`content.RunContentMigrations`（参考）、`content.ConfigureRevisionStorage`（参考）、`content.RevisionRoot`（参考）、`content.RevisionDataEpoch`（参考）、`content.RevisionMaxDocumentBytes`（参考）、`content.RevisionWriteWindow`（参考）、`content.FindRevisionPreparation`（参考）、`content.PrepareRevision`（参考）、`content.MarkRevisionPrepared`（参考）、`content.ReadCommittedRevision`（参考）、`content.QuarantineRevision`（参考）、`content.CurrentHead`（参考）、`content.HasCommittedReceipt`（参考）、`content.QuarantineDocument`（参考）、`content.RecoverDatabaseJournal`（参考）、`content.CloseDatabase`（参考）、`content.findRevisionPreparation`（参考）、`content.checkRevisionScope`（参考）、`content.hasCommittedReceipt`（参考）、`content.preparationJournalState`（参考）、`content.decodePreparation`（参考）、`content.decodeStorageJSON`（参考）、`content.sameStoredDraft`（参考）、`content.contentStorageError`（参考）、`content.validatePreparedJournalCoverage`（参考） |
+| `modules/content/internal/storage.go` | 手写 | 正文私有SQLite、迁移、准备/提交资格/隔离与独占启动恢复适配 | `content.OpenDatabase`（参考）、`content.RunContentMigrations`（参考）、`content.ConfigureRevisionStorage`（参考）、`content.RevisionRoot`（参考）、`content.RevisionDataEpoch`（参考）、`content.RevisionMaxDocumentBytes`（参考）、`content.RevisionWriteWindow`（参考）、`content.FindRevisionPreparation`（参考）、`content.PrepareRevision`（参考）、`content.MarkRevisionPrepared`（参考）、`content.ReadCommittedRevision`（参考）、`content.QuarantineRevision`（参考）、`content.CurrentHead`（参考）、`content.QuarantineDocument`（参考）、`content.RecoverDatabaseJournal`（参考）、`content.CloseDatabase`（参考）、`content.findRevisionPreparation`（参考）、`content.checkRevisionScope`（参考）、`content.hasCommittedReceipt`（参考）、`content.decodePreparation`（参考）、`content.decodeStorageJSON`（参考）、`content.sameStoredDraft`（参考）、`content.contentStorageError`（参考） |
 | `modules/content/migrations/migrations.go` | 手写 | 内嵌本域只追加迁移的唯一来源 | `content.All`（参考） |
 | `modules/content/migrations/0001_domain.sql` | 手写 | 初始正文权威schema：绑定、准备、精确已提交索引、回执、head和隔离；不创建文档/锁/提交 | 无 |
 | `modules/content/internal/document_edit_state.go` | 手写 | 持久文档存在/生命周期/删除fence及隔离读取 | `content.ReadDocumentEditState`（参考） |

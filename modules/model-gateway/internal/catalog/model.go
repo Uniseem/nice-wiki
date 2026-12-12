@@ -141,9 +141,6 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (_ 
 	if found {
 		return PutModelResult{Model: input.Model}, nil
 	}
-	var blocked bool
-	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked), availabilityReadError)
-	try.RejectIf(blocked, platform.CodeLocked, false, "模型配置屏障尚未释放")
 	validation := try.Value(ValidateModel(ctx, op, ValidateModelInput{Model: input.Model}))
 	var providerEpoch string
 	if err := tx.QueryRowContext(ctx, `SELECT data_epoch FROM providers WHERE provider_id = ?`, input.Model.ProviderId).Scan(&providerEpoch); errors.Is(err, sql.ErrNoRows) {

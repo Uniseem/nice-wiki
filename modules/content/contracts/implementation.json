@@ -3628,9 +3628,8 @@
           ],
           "purpose": "恢复崩溃前正文提交日志",
           "steps": [
-            "exclusive启动或safe屏障内扫描journal",
-            "COMMITTED必须有同epoch私有提交资格及原回执，再查file/hash/head；缺回执启动失败，文件损坏隔离doc并关闭公开，不从JSONL猜业务提交",
-            "PREPARED若无已提交receipt则隔离，不能自行推进head；保留窗口后仅受控清未见孤儿"
+            "独占启动核验日志中的已提交正文哈希，并检查每篇文档最新正文是否等于共享草稿",
+            "文件损坏或共享草稿不一致时隔离文档并关闭公开，提交资格由 SQLite 决定"
           ],
           "errors": [
             {
@@ -8344,8 +8343,7 @@
           "concurrency": "单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO",
           "idempotency": "原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格",
           "dependencies": [
-            "content.findRevisionPreparation",
-            "content.preparationJournalState"
+            "content.findRevisionPreparation"
           ],
           "resources": [],
           "contract": "reference"
@@ -8368,8 +8366,7 @@
           "dependencies": [
             "content.checkRevisionScope",
             "content.decodeStorageJSON",
-            "content.sameStoredDraft",
-            "content.preparationJournalState"
+            "content.sameStoredDraft"
           ],
           "resources": [],
           "contract": "reference"
@@ -8415,27 +8412,6 @@
           "contract": "reference"
         },
         {
-          "id": "content.HasCommittedReceipt",
-          "name": "HasCommittedReceipt",
-          "signature": "func (s *Store) HasCommittedReceipt(ctx context.Context, commitID Identifier) (bool, error)",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "恢复查询同epoch真实COMMITTED资格与原回执，不把JSONL当业务提交",
-          "steps": [
-            "恢复查询同epoch真实COMMITTED资格与原回执，不把JSONL当业务提交"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": "受信本域启动装配或已经授权的私有正文调用链；scope/epoch/提交资格由本存储负责",
-          "concurrency": "单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO",
-          "idempotency": "原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格",
-          "dependencies": [
-            "content.hasCommittedReceipt"
-          ],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
           "id": "content.QuarantineDocument",
           "name": "QuarantineDocument",
           "signature": "func (s *Store) QuarantineDocument(ctx context.Context, documentID Identifier, reason string) error",
@@ -8472,9 +8448,7 @@
           "dependencies": [
             "content.RecoverPreparedCommits",
             "content.CurrentHead",
-            "content.HasCommittedReceipt",
-            "content.QuarantineDocument",
-            "content.validatePreparedJournalCoverage"
+            "content.QuarantineDocument"
           ],
           "resources": [],
           "contract": "reference"
@@ -8516,7 +8490,6 @@
           "dependencies": [
             "content.checkRevisionScope",
             "content.decodePreparation",
-            "content.preparationJournalState",
             "content.hasCommittedReceipt",
             "content.contentStorageError"
           ],
@@ -8560,28 +8533,6 @@
           "dependencies": [
             "content.decodeStorageJSON",
             "content.sameStoredDraft"
-          ],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "content.preparationJournalState",
-          "name": "preparationJournalState",
-          "signature": "func (s *Store) preparationJournalState(ctx context.Context, expected CommitJournal) (string, bool, error)",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "只读严格JSONL与合法状态迁移，核同commit身份，不制造或回退决定",
-          "steps": [
-            "只读严格JSONL与合法状态迁移，核同commit身份，不制造或回退决定"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": "受信本域启动装配或已经授权的私有正文调用链；scope/epoch/提交资格由本存储负责",
-          "concurrency": "单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO",
-          "idempotency": "原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格",
-          "dependencies": [
-            "content.openRevisionJournal",
-            "content.validateRevisionJournalFile"
           ],
           "resources": [],
           "contract": "reference"
@@ -8661,30 +8612,6 @@
           "concurrency": "单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO",
           "idempotency": "原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格",
           "dependencies": [],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "content.validatePreparedJournalCoverage",
-          "name": "validatePreparedJournalCoverage",
-          "signature": "func (s *Store) validatePreparedJournalCoverage(ctx context.Context, recovery RevisionRecoveryStore) error",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "启动反向核所有持久prepared/committed准备都被完整同材料JSONL覆盖，缺失或截空失败关闭",
-          "steps": [
-            "先在共享journal读锁下取得严格快照，释放锁后才读SQL，锁内没有SQL",
-            "逐条核所有prepared/committed和真实committed索引的首次scope/epoch/完整Draft及Journal；缺日志或身份不匹配INTEGRITY_ERROR，不猜补",
-            "尚处preparing且无提交资格的首次窗口允许没有日志，其他已完成准备/提交缺失不能被空扫描掩盖"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": "受信本域启动装配或已经授权的私有正文调用链；scope/epoch/提交资格由本存储负责",
-          "concurrency": "单active content进程拥有私有根；SQLite单连接及本域互斥；不持DB事务跨文件IO",
-          "idempotency": "原scope/摘要回放首次材料；终局不降级，不推进head、不造COMMITTED资格",
-          "dependencies": [
-            "content.scanCommitJournal",
-            "content.decodePreparation"
-          ],
           "resources": [],
           "contract": "reference"
         }

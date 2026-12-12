@@ -79,9 +79,6 @@ func PutTaskAssignment(ctx context.Context, op OperationContext, input PutTaskAs
 	if found {
 		return result, nil
 	}
-	var blocked bool
-	try.Map(snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked), availabilityReadError)
-	try.RejectIf(blocked, platform.CodeLocked, false, "模型配置屏障尚未释放")
 	if input.Assignment.OverrideModelId != nil {
 		try.Check(validateTaskOverride(ctx, snapshot, *input.Assignment.OverrideModelId, task.RequiredCapabilities))
 	}
