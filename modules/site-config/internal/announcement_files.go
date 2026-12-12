@@ -54,127 +54,22 @@ type RecoverAnnouncementJournalResult struct {
 	QuarantinedCount int `json:"quarantinedCount"`
 }
 
-// RecoverAnnouncementJournal 在打开业务入口前恢复公告决定日志。COMMITTED
-// 记录必须同时通过 head、对象文件、大小、hash 和正文 schema 校验；孤儿
-// PREPARED 记录只进入隔离区，绝不推定为已发布。
+// RecoverAnnouncementJournal 从 SQLite 索引恢复公告，并校验当前正文。
 func RecoverAnnouncementJournal(ctx context.Context, op platform.OperationContext, input RecoverAnnouncementJournalInput) (_ RecoverAnnouncementJournalResult, caught error) {
 	defer try.Return(&caught)
-	_ = input
-	try.Check(checkOperationDeadline(ctx, op))
+	try.RejectIf(op.CallerService != "site-config" || op.Actor.Kind != "service", platform.CodeForbidden, false, "配置恢复仅允许本域受控启动")
 	store := currentActiveStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	entries, journalHash := try.Pair(readAnnouncementJournal(store.activeRoot))
-	committed := make(map[string]announcementJournalEntry)
-	// committedHistory 保存每条公告曾提交过的全部修订；被后续修订取代的
-	// PREPARED 只要内容与某次 COMMITTED 一致，就不是孤儿。
-	committedHistory := make(map[string][]announcementJournalEntry)
-	prepared := make([]announcementJournalEntry, 0)
-	quarantinedCommitted := make([]announcementJournalEntry, 0)
-	invalidAnnouncements := make(map[string]bool)
-	appendQuarantinedCommitted := func(entry announcementJournalEntry) {
-		for _, existing := range quarantinedCommitted {
-			if sameAnnouncementEntry(existing, entry) {
-				return
-			}
-		}
-		quarantinedCommitted = append(quarantinedCommitted, entry)
+	result := RecoverAnnouncementJournalResult{}
+	for rows, queryErr := range platform.Rows(store.db.QueryContext(ctx, `SELECT announcement_id,site_id,revision_id,body_hash,revision FROM announcement_heads`)) {
+		try.RejectIf(queryErr != nil, platform.CodeDependencyUnavailable, true, "读取公告索引失败")
+		var entry announcementJournalEntry
+		try.RejectIf(rows.Scan(&entry.AnnouncementID, &entry.SiteID, &entry.RevisionID, &entry.BodyHash, &entry.Revision) != nil, platform.CodeDependencyUnavailable, true, "读取公告索引失败")
+		try.Check(entry.checkBody(store.activeRoot))
+		result.CommittedCount++
 	}
-	invalidateAnnouncement := func(key string) {
-		if invalidAnnouncements[key] {
-			return
-		}
-		invalidAnnouncements[key] = true
-		if previous, exists := committed[key]; exists {
-			appendQuarantinedCommitted(previous)
-			delete(committed, key)
-		}
-		for _, historical := range committedHistory[key] {
-			appendQuarantinedCommitted(historical)
-		}
-		delete(committedHistory, key)
-	}
-	for _, entry := range entries {
-		if err := validateAnnouncementJournalEntry(entry); err != nil {
-			if entry.State == announcementStateCommitted && platform.ValidIdentifier(string(entry.AnnouncementID)) {
-				key := string(entry.AnnouncementID)
-				invalidateAnnouncement(key)
-				appendQuarantinedCommitted(entry)
-				continue
-			}
-			return RecoverAnnouncementJournalResult{}, err
-		}
-		key := string(entry.AnnouncementID)
-		switch entry.State {
-		case announcementStatePrepared:
-			prepared = append(prepared, entry)
-		case announcementStateCommitted:
-			if invalidAnnouncements[key] {
-				appendQuarantinedCommitted(entry)
-				continue
-			}
-			if previous, exists := committed[key]; exists {
-				if entry.Revision < previous.Revision {
-					invalidateAnnouncement(key)
-					appendQuarantinedCommitted(entry)
-					continue
-				}
-				if entry.Revision == previous.Revision && !sameAnnouncementEntry(previous, entry) {
-					invalidateAnnouncement(key)
-					appendQuarantinedCommitted(entry)
-					continue
-				}
-			}
-			committed[key] = entry
-			committedHistory[key] = append(committedHistory[key], entry)
-		}
-	}
-
-	for key := range invalidAnnouncements {
-		try.RejectIf(platform.Exec(ctx, store.db, `DELETE FROM announcement_heads WHERE announcement_id=?`, key) != nil, platform.CodeDependencyUnavailable, true, "隔离公告head失败")
-	}
-	for _, entry := range committed {
-		if err := validateCommittedAnnouncement(store.activeRoot, entry); err != nil {
-			appendQuarantinedCommitted(entry)
-			delete(committed, string(entry.AnnouncementID))
-			try.RejectIf(platform.Exec(ctx, store.db, `DELETE FROM announcement_heads WHERE announcement_id=?`, string(entry.AnnouncementID)) != nil, platform.CodeDependencyUnavailable, true, "隔离公告head失败")
-			history := committedHistory[string(entry.AnnouncementID)][:0]
-			for _, historical := range committedHistory[string(entry.AnnouncementID)] {
-				if !sameAnnouncementEntry(historical, entry) {
-					history = append(history, historical)
-				}
-			}
-			committedHistory[string(entry.AnnouncementID)] = history
-			continue
-		}
-		try.Check(store.upsertAnnouncementHead(ctx, entry))
-	}
-	for i := range prepared {
-		for _, entry := range committedHistory[string(prepared[i].AnnouncementID)] {
-			if sameAnnouncementEntry(prepared[i], entry) {
-				prepared[i].State = "already_committed"
-				break
-			}
-		}
-	}
-
-	quarantined := make([]announcementJournalEntry, 0)
-	for _, entry := range prepared {
-		if entry.State == "already_committed" {
-			continue
-		}
-		quarantined = append(quarantined, entry)
-	}
-	if len(quarantinedCommitted) > 0 {
-		try.Check(quarantineAnnouncementEntries(store.activeRoot, "committed", quarantinedCommitted))
-	}
-	if len(quarantined) > 0 {
-		try.Check(quarantineAnnouncementEntries(store.activeRoot, "prepared", quarantined))
-	}
-	store.markJournalRecovered(journalHash)
-	return RecoverAnnouncementJournalResult{
-		CommittedCount:   len(committed),
-		QuarantinedCount: len(quarantinedCommitted) + len(quarantined),
-	}, nil
+	store.markJournalRecovered(platform.HashBytes(nil))
+	return result, nil
 }
 
 func readAnnouncementJournal(activeRoot string) (_ []announcementJournalEntry, _ platform.Hash, caught error) {
@@ -215,15 +110,10 @@ func validateAnnouncementJournalEntry(entry announcementJournalEntry) (caught er
 	return nil
 }
 
-func validateCommittedAnnouncement(activeRoot string, entry announcementJournalEntry) (caught error) {
+func (entry announcementJournalEntry) checkBody(activeRoot string) (caught error) {
 	defer try.Return(&caught)
-	headPath := filepath.Join(activeRoot, "announcements", string(entry.AnnouncementID), "head.json")
-	head := try.Value(readAnnouncementJournalEntry(headPath))
-	try.RejectIf(head.State != announcementStateCommitted || !sameAnnouncementEntry(head, entry), platform.CodeIntegrityError, false, "公告head与COMMITTED记录不一致")
-	objectPath := filepath.Join(activeRoot, "announcements", string(entry.AnnouncementID), string(entry.RevisionID)+".json")
-	body, err := readConfigFile(objectPath)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "公告正文对象缺失")
-	try.RejectIf(len(body) != entry.Object.ByteSize || platform.HashBytes(body) != entry.Object.Sha256, platform.CodeIntegrityError, false, "公告正文对象hash或大小不一致")
+	body, err := readConfigFile(announcementBodyPath(activeRoot, string(entry.AnnouncementID), string(entry.RevisionID)))
+	try.RejectIf(err != nil || platform.HashBytes(body) != entry.BodyHash, platform.CodeIntegrityError, false, "公告正文缺失或哈希不符")
 	try.Check(validateAnnouncementBody(body))
 	return nil
 }
@@ -290,43 +180,14 @@ func validateAnnouncementBody(raw []byte) (caught error) {
 
 func sameAnnouncementEntry(left, right announcementJournalEntry) bool {
 	left.State = right.State
-	return string(mustMarshalJournalEntry(left)) == string(mustMarshalJournalEntry(right))
+	return left.AnnouncementID == right.AnnouncementID && left.SiteID == right.SiteID && left.RevisionID == right.RevisionID && left.BodyHash == right.BodyHash && left.Object == right.Object && left.Revision == right.Revision && left.VisibilityRevision == right.VisibilityRevision && left.Enabled == right.Enabled && sameTime(left.StartsAt, right.StartsAt) && sameTime(left.EndsAt, right.EndsAt) && left.UpdatedAt.Equal(right.UpdatedAt)
 }
 
-func mustMarshalJournalEntry(entry announcementJournalEntry) []byte {
-	raw, _ := json.Marshal(entry)
-	return raw
-}
-
-func quarantineAnnouncementEntries(activeRoot, prefix string, entries []announcementJournalEntry) (caught error) {
-	defer try.Return(&caught)
-	if len(entries) == 0 {
-		return nil
+func sameTime(left, right *gen.Timestamp) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
 	}
-	raw := bytes.NewBuffer(nil)
-	for _, entry := range entries {
-		line, err := json.Marshal(entry)
-		try.RejectIf(err != nil, platform.CodeInternal, false, "编码公告隔离记录失败")
-		raw.Write(line)
-		raw.WriteByte('\n')
-	}
-	hash := platform.HashBytes(raw.Bytes())
-	path := filepath.Join(activeRoot, "quarantine", "announcement", prefix+"-"+string(hash)+".jsonl")
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		return nil
-	}
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "公告孤儿隔离文件不可写")
-	if _, err := file.Write(raw.Bytes()); err != nil {
-		_ = file.Close()
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "公告孤儿隔离失败")
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "公告孤儿隔离未持久化")
-	}
-	try.RejectIf(file.Close() != nil, platform.CodeDependencyUnavailable, true, "公告孤儿隔离文件关闭失败")
-	return nil
+	return left.Equal(*right)
 }
 
 func readAnnouncementJournalHash(activeRoot string) (platform.Hash, error) {
@@ -598,9 +459,9 @@ func (s *ActiveStore) previousBanner(ctx context.Context, tx *sql.Tx, record con
 		return nil, nil
 	}
 	var revisionID string
-	try.RejectIf(tx.QueryRowContext(ctx, `SELECT revision_id FROM config_revision_index WHERE site_id=? AND revision=?`, record.SiteID, record.ExpectedRevision).Scan(&revisionID) != nil, platform.CodeIntegrityError, false, "上一版配置索引缺失")
-	config, _, _ := try.Triple(s.readIndexedConfig(ctx, tx, revisionID))
-	return config.Banner, nil
+	try.RejectIf(tx.QueryRowContext(ctx, `SELECT revision_id FROM config_revision_index WHERE site_id=? AND revision=?`, record.SiteID, record.ExpectedRevision).Scan(&revisionID) != nil, platform.CodeDependencyUnavailable, true, "上一版配置索引缺失")
+	config, _, _, err := s.readIndexedConfig(ctx, tx, revisionID)
+	return config.Banner, err
 }
 
 func (s *ActiveStore) finishAnnouncementCommit(ctx context.Context, tx *sql.Tx, record configJournalRecord, config gen.SiteConfig) (caught error) {

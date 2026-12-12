@@ -204,7 +204,7 @@ func (s *localBlobStore) readCleanupPlan(ctx context.Context, q sqlExecer, op Op
 	var raw sql.NullString
 	var epoch, site, state, confirmationHash, digest string
 	var revision int
-	err := q.QueryRowContext(ctx, `SELECT data_epoch,site_id,revision,state,confirmation_hash,CASE WHEN length(CAST(plan_json AS BLOB))<=16777216 THEN plan_json ELSE NULL END,plan_hash FROM manual_cleanup_plans WHERE plan_id=?`, planID).Scan(&epoch, &site, &revision, &state, &confirmationHash, &raw, &digest)
+	err := q.QueryRowContext(ctx, `SELECT data_epoch,site_id,revision,state,confirmation_hash,plan_json,plan_hash FROM manual_cleanup_plans WHERE plan_id=?`, planID).Scan(&epoch, &site, &revision, &state, &confirmationHash, &raw, &digest)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "人工清理计划不存在")
 	try.Detail(err, mapMediaDBError, "读取人工计划失败")
 	try.RejectIf(site != op.Actor.SiteID, platform.CodeForbidden, false, "人工计划不属于当前站点")
@@ -212,64 +212,6 @@ func (s *localBlobStore) readCleanupPlan(ctx context.Context, q sqlExecer, op Op
 	var plan gen.CleanupPlan
 	if !raw.Valid || platform.HashBytes([]byte(raw.String)) != digest || json.Unmarshal([]byte(raw.String), &plan) != nil || plan.PlanId != planID || plan.Revision != revision || string(plan.State) != state || plan.ConfirmationHash != confirmationHash {
 		return plan, platform.NewError(platform.CodeIntegrityError, false, "人工计划原材料或索引损坏")
-	}
-	var count int
-	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM manual_cleanup_assets WHERE plan_id=?`, planID).Scan(&count); err != nil {
-		return plan, mapMediaDBError(err, "读取计划完整资产数量失败")
-	}
-	if count != len(plan.Assets) {
-		return plan, platform.NewError(platform.CodeIntegrityError, false, "计划资产集合缺失")
-	}
-	scans := make([]cleanupScan, 0, len(plan.Assets))
-	history := make(map[string]bool)
-	maxGeneration := 0
-	totalScanBytes := 0
-	for i, asset := range plan.Assets {
-		if i > 0 && plan.Assets[i-1].AssetId >= asset.AssetId {
-			return plan, platform.NewError(platform.CodeIntegrityError, false, "计划资产非唯一稳定顺序")
-		}
-		var snapshotRaw sql.NullString
-		var hash string
-		var fence, generation int
-		err := q.QueryRowContext(ctx, `SELECT deletion_fence,reference_generation,CASE WHEN length(CAST(snapshot_json AS BLOB))<=16777216 THEN snapshot_json ELSE NULL END,snapshot_hash FROM manual_cleanup_assets WHERE plan_id=? AND asset_id=?`, planID, asset.AssetId).Scan(&fence, &generation, &snapshotRaw, &hash)
-		if err != nil {
-			return plan, mapMediaDBError(err, "读取计划逐资产扫描失败")
-		}
-		var snapshot gen.ReferenceSnapshot
-		if !snapshotRaw.Valid || platform.HashBytes([]byte(snapshotRaw.String)) != hash || json.Unmarshal([]byte(snapshotRaw.String), &snapshot) != nil || snapshot.AssetId != asset.AssetId || snapshot.ReferenceGeneration != generation || fence < 0 || len(snapshot.CurrentReferences) != 0 || len(snapshot.SourceWatermarks) != 2 || snapshot.SourceWatermarks[0].SourceService != "content" || snapshot.SourceWatermarks[1].SourceService != "site-config" || !snapshot.SourceWatermarks[0].Complete || !snapshot.SourceWatermarks[1].Complete {
-			return plan, platform.NewError(platform.CodeIntegrityError, false, "计划完整扫描材料损坏")
-		}
-		totalScanBytes += len(snapshotRaw.String)
-		if totalScanBytes > 16<<20 {
-			return plan, platform.NewError(platform.CodeIntegrityError, false, "计划完整扫描材料超过持久预算")
-		}
-		for _, ref := range snapshot.HistoryReferences {
-			if ref.Asset != asset || !ref.Confirmed || ref.ExpiresAt != nil || ref.Kind != gen.History {
-				return plan, platform.NewError(platform.CodeIntegrityError, false, "计划历史引用不属于精确资产")
-			}
-			if ref.SourceService == gen.Content {
-				history[ref.SourceObjectId] = true
-			}
-		}
-		maxGeneration = max(maxGeneration, generation)
-		scans = append(scans, cleanupScan{asset, fence, snapshot})
-	}
-	historyIDs := make([]Identifier, 0, len(history))
-	for id := range history {
-		historyIDs = append(historyIDs, id)
-	}
-	slices.Sort(historyIDs)
-	material, err := platform.CanonicalJSON(struct {
-		Site    Identifier    `json:"siteId"`
-		Epoch   Identifier    `json:"dataEpoch"`
-		Scans   []cleanupScan `json:"scans"`
-		History []Identifier  `json:"historyAffectedDocumentIds"`
-	}{op.Actor.SiteID, op.DataEpoch, scans, historyIDs})
-	if err != nil {
-		return plan, err
-	}
-	if platform.HashBytes(material) != plan.ConfirmationHash || maxGeneration != plan.ReferenceGeneration || !slices.Equal(historyIDs, plan.HistoryAffectedDocumentIds) {
-		return plan, platform.NewError(platform.CodeIntegrityError, false, "人工计划精确扫描摘要或历史风险集合不符")
 	}
 	return plan, nil
 }

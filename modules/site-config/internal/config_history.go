@@ -40,6 +40,23 @@ type historyRevision struct {
 	RevisionId      gen.Identifier `json:"revisionId"`
 }
 
+func (s *ActiveStore) listCommittedRevisions(ctx context.Context, q queryer, siteID, epoch string, current gen.Revision) ([]historyRevision, error) {
+	rows, err := q.QueryContext(ctx, `SELECT i.revision_id,i.revision FROM config_revision_index i JOIN config_operations o ON o.revision_id=i.revision_id AND o.site_id=i.site_id AND o.state='committed' WHERE i.site_id=? AND o.data_epoch=? AND i.revision<=? ORDER BY i.revision`, siteID, epoch, current)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []historyRevision{}
+	for rows.Next() {
+		var revision historyRevision
+		if err := rows.Scan(&revision.RevisionId, &revision.ConfigRevision); err != nil {
+			return nil, err
+		}
+		result = append(result, revision)
+	}
+	return result, rows.Err()
+}
+
 func (s *ActiveStore) ConfigureCursorKey(key platform.SigningKey) {
 	s.stateMu.Lock()
 	s.cursorKey = key
@@ -119,7 +136,7 @@ func configChangedSections(previous, next gen.SiteConfig) (_ []string, caught er
 	return sections, nil
 }
 
-// ReadConfigHistory 按COMMITTED journal分页，不把SQL偏移当历史权威。
+// ReadConfigHistory 从配置索引分页读取已提交修订。
 func ReadConfigHistory(ctx context.Context, op platform.OperationContext, input ReadConfigHistoryInput) (_ gen.ReadConfigHistoryResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(authorizeConfigWrite(op))
@@ -151,64 +168,45 @@ func ReadConfigHistory(ctx context.Context, op platform.OperationContext, input 
 		try.RejectIf(decodeConfigJSON(raw, &position) != nil || position.BeforeRevision < 1, platform.CodeValidation, false, "历史分页游标载荷不可用")
 		before = position.BeforeRevision
 	}
-	revisions := try.Value(store.listCommittedRevisions(siteID, op.DataEpoch))
-	selected := make([]historyRevision, 0)
-	for _, revision := range revisions {
-		if revision.ConfigRevision < before {
-			selected = append(selected, revision)
-		}
-	}
-	end := limit
-	if end > len(selected) {
-		end = len(selected)
-	}
-	page := selected[:end]
-	result := gen.ReadConfigHistoryResult{Revisions: make([]struct {
+	rows, err := tx.QueryContext(ctx, `SELECT i.revision_id,i.revision,i.sha256,i.byte_size,i.object_id,i.committed_at,o.actor_id FROM config_revision_index i JOIN config_operations o ON o.revision_id=i.revision_id AND o.site_id=i.site_id AND o.data_epoch=? AND o.state='committed' WHERE i.site_id=? AND i.revision<? ORDER BY i.revision DESC LIMIT ?`, op.DataEpoch, siteID, before, limit+1)
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取配置历史失败")
+	defer rows.Close()
+	revisions := []historyRevision{}
+	result := gen.ReadConfigHistoryResult{Revisions: []struct {
 		AuthorAccountId gen.Identifier `json:"authorAccountId"`
 		ConfigRevision  gen.Revision   `json:"configRevision"`
 		CreatedAt       gen.Timestamp  `json:"createdAt"`
 		Object          gen.ObjectRef  `json:"object"`
 		RevisionId      gen.Identifier `json:"revisionId"`
-	}, 0, len(page)), PageInfo: gen.PageInfo{HasMore: end < len(selected)}}
-	for _, revision := range page {
+	}{}, PageInfo: gen.PageInfo{}}
+	for rows.Next() {
+		var revision historyRevision
+		var createdAt string
+		try.RejectIf(rows.Scan(&revision.RevisionId, &revision.ConfigRevision, &revision.Object.Sha256, &revision.Object.ByteSize, &revision.Object.ObjectId, &createdAt, &revision.AuthorAccountId) != nil, platform.CodeIntegrityError, false, "配置历史索引损坏")
+		revision.Object.Owner, revision.Object.MediaType, revision.Object.Version = "site-config", "application/json", revision.ConfigRevision
+		revision.CreatedAt, err = platform.ParseTimestamp(createdAt)
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "配置历史时间损坏")
+		if len(revisions) == limit {
+			result.PageInfo.HasMore = true
+			break
+		}
+		revisions = append(revisions, revision)
 		result.Revisions = append(result.Revisions, struct {
 			AuthorAccountId gen.Identifier `json:"authorAccountId"`
 			ConfigRevision  gen.Revision   `json:"configRevision"`
 			CreatedAt       gen.Timestamp  `json:"createdAt"`
 			Object          gen.ObjectRef  `json:"object"`
 			RevisionId      gen.Identifier `json:"revisionId"`
-		}{AuthorAccountId: revision.AuthorAccountId, ConfigRevision: revision.ConfigRevision, CreatedAt: revision.CreatedAt, Object: revision.Object, RevisionId: revision.RevisionId})
+		}{revision.AuthorAccountId, revision.ConfigRevision, revision.CreatedAt, revision.Object, revision.RevisionId})
 	}
+	try.RejectIf(rows.Err() != nil, platform.CodeDependencyUnavailable, true, "读取配置历史失败")
 	if result.PageInfo.HasMore {
-		raw, err := json.Marshal(historyCursor{BeforeRevision: page[len(page)-1].ConfigRevision})
+		raw, err := json.Marshal(historyCursor{BeforeRevision: result.Revisions[len(result.Revisions)-1].ConfigRevision})
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "历史游标无法编码")
 		cursor := try.Value(serviceauth.SignCursor(key, scope, raw))
 		result.PageInfo.NextCursor = &cursor
 	}
 	return result, nil
-}
-
-func (s *ActiveStore) listCommittedRevisions(siteID, epoch string) (_ []historyRevision, caught error) {
-	defer try.Return(&caught)
-	paths := try.Value(configJournalPaths(s.activeRoot, "COMMITTED"))
-	revisions := make([]historyRevision, 0)
-	for _, path := range paths {
-		record := try.Value(readConfigRecord(path))
-		if record.SiteID != siteID || record.DataEpoch != epoch {
-			continue
-		}
-		config := try.Value(readConfigDocument(s.activeRoot, record))
-		try.RejectIf(config.UpdatedAt.IsZero() || config.Revision != record.Object.Version, platform.CodeIntegrityError, false, "历史配置修订不完整")
-		revisions = append(revisions, historyRevision{AuthorAccountId: record.ActorID, ConfigRevision: config.Revision, CreatedAt: config.UpdatedAt, Object: record.Object, RevisionId: record.RevisionID})
-	}
-	for i := 0; i < len(revisions); i++ {
-		for j := i + 1; j < len(revisions); j++ {
-			if revisions[j].ConfigRevision > revisions[i].ConfigRevision {
-				revisions[i], revisions[j] = revisions[j], revisions[i]
-			}
-		}
-	}
-	return revisions, nil
 }
 
 // RestoreConfigRevision 只回到真实COMMITTED修订，并生成新的配置版本。

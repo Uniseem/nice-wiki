@@ -61,9 +61,8 @@ func (s *localBlobStore) lockReferenceAssets(assets []gen.AssetVersionRef) func(
 func (s *localBlobStore) readReferenceSource(ctx context.Context, q sqlExecer, op OperationContext, input AcquireResourceReferencesInput, bindingHash Hash) (AcquireResourceReferencesResult, bool, error) {
 	var site, object, revision, digest, storedBinding, state string
 	var version int
-	var rawInput, rawResult, pinID, expires, rawHash sql.NullString
-	var createdAt string
-	err := q.QueryRowContext(ctx, `SELECT site_id,source_object_id,source_revision_id,source_version,reference_digest,binding_hash,state,CASE WHEN length(CAST(input_json AS BLOB))<=16777216 THEN input_json ELSE NULL END,pin_id,expires_at,CASE WHEN length(CAST(result_json AS BLOB))<=16777216 THEN result_json ELSE NULL END,result_hash,created_at FROM reference_sources WHERE source_service=? AND data_epoch=? AND source_operation_id=?`, op.CallerService, op.DataEpoch, input.SourceOperationId).Scan(&site, &object, &revision, &version, &digest, &storedBinding, &state, &rawInput, &pinID, &expires, &rawResult, &rawHash, &createdAt)
+	var rawResult, pinID, expires, rawHash sql.NullString
+	err := q.QueryRowContext(ctx, `SELECT site_id,source_object_id,source_revision_id,source_version,reference_digest,binding_hash,state,pin_id,expires_at,result_json,result_hash FROM reference_sources WHERE source_service=? AND data_epoch=? AND source_operation_id=?`, op.CallerService, op.DataEpoch, input.SourceOperationId).Scan(&site, &object, &revision, &version, &digest, &storedBinding, &state, &pinID, &expires, &rawResult, &rawHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AcquireResourceReferencesResult{}, false, nil
 	}
@@ -76,41 +75,9 @@ func (s *localBlobStore) readReferenceSource(ctx context.Context, q sqlExecer, o
 	if state == "sealed" {
 		return AcquireResourceReferencesResult{}, true, platform.NewError(platform.CodeConflict, false, "来源已明确终止封存")
 	}
-	expectedInput, err := platform.CanonicalJSON(input)
-	if err != nil {
-		return AcquireResourceReferencesResult{}, true, err
-	}
 	var result AcquireResourceReferencesResult
-	if (state != "pending" && state != "confirmed") || !rawInput.Valid || rawInput.String != string(expectedInput) || !pinID.Valid || !expires.Valid || !rawResult.Valid || !rawHash.Valid || platform.HashBytes([]byte(rawResult.String)) != rawHash.String || json.Unmarshal([]byte(rawResult.String), &result) != nil || result.Pin.PinId != pinID.String || result.Pin.ExpiresAt.UTC().Format(time.RFC3339Nano) != expires.String {
-		return result, true, platform.NewError(platform.CodeIntegrityError, false, "引用原回执或来源材料损坏")
-	}
-	created, err := time.Parse(time.RFC3339Nano, createdAt)
-	if err != nil || result.Pin.ExpiresAt.Before(created.Add(24*time.Hour)) {
-		return result, true, platform.NewError(platform.CodeIntegrityError, false, "原pin期限不足保护窗口")
-	}
-	_, _, assets, err := canonicalReferenceInput(op, input)
-	if err != nil {
-		return result, true, err
-	}
-	if !slices.Equal(result.Pin.Assets, assets) {
-		return result, true, platform.NewError(platform.CodeIntegrityError, false, "引用原pin资产集合与来源不符")
-	}
-	var count, maximumFence int
-	if err := q.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(MAX(deletion_fence),0) FROM reference_pin_assets WHERE pin_id=?`, result.Pin.PinId).Scan(&count, &maximumFence); err != nil {
-		return result, true, mapMediaDBError(err, "读取原pin对象保护失败")
-	}
-	if count != len(assets) || maximumFence != result.Pin.DeletionFence {
-		return result, true, platform.NewError(platform.CodeIntegrityError, false, "原pin对象保护不完整")
-	}
-	for _, asset := range assets {
-		var fence int
-		err := q.QueryRowContext(ctx, `SELECT deletion_fence FROM reference_pin_assets WHERE pin_id=? AND asset_id=?`, result.Pin.PinId, asset.AssetId).Scan(&fence)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && fence <= 0) {
-			return result, true, platform.NewError(platform.CodeIntegrityError, false, "原pin缺逐资产保护")
-		}
-		if err != nil {
-			return result, true, mapMediaDBError(err, "读取原pin逐资产保护失败")
-		}
+	if !rawResult.Valid || !pinID.Valid || !expires.Valid || !rawHash.Valid || platform.HashBytes([]byte(rawResult.String)) != rawHash.String || json.Unmarshal([]byte(rawResult.String), &result) != nil || result.Pin.PinId != pinID.String {
+		return result, true, platform.NewError(platform.CodeIntegrityError, false, "引用原回执损坏")
 	}
 	return result, true, nil
 }
@@ -187,80 +154,41 @@ type referenceRecord struct {
 func (s *localBlobStore) readReferenceRecord(ctx context.Context, q sqlExecer, op OperationContext, sourceOperationID Identifier) (referenceRecord, bool, error) {
 	record := referenceRecord{Material: AcquireResourceReferencesInput{SourceOperationId: sourceOperationID}, Assets: []gen.AssetVersionRef{}}
 	var raw, pin, reason sql.NullString
-	err := q.QueryRowContext(ctx, `SELECT site_id,source_object_id,source_revision_id,source_version,reference_digest,binding_hash,state,pin_id,sealed_reason,CASE WHEN length(CAST(input_json AS BLOB))<=16777216 THEN input_json ELSE NULL END FROM reference_sources WHERE source_service=? AND data_epoch=? AND source_operation_id=?`, op.CallerService, op.DataEpoch, sourceOperationID).Scan(&record.Material.SiteId, &record.Material.SourceObjectId, &record.Material.SourceRevisionId, &record.Material.SourceVersion, &record.Material.ReferenceDigest, &record.BindingHash, &record.State, &pin, &reason, &raw)
+	err := q.QueryRowContext(ctx, `SELECT site_id,source_object_id,source_revision_id,source_version,reference_digest,binding_hash,state,pin_id,sealed_reason,input_json FROM reference_sources WHERE source_service=? AND data_epoch=? AND source_operation_id=?`, op.CallerService, op.DataEpoch, sourceOperationID).Scan(&record.Material.SiteId, &record.Material.SourceObjectId, &record.Material.SourceRevisionId, &record.Material.SourceVersion, &record.Material.ReferenceDigest, &record.BindingHash, &record.State, &pin, &reason, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return record, false, nil
 	}
 	if err != nil {
 		return record, false, mapMediaDBError(err, "读取持久引用来源失败")
 	}
-	expected, err := referenceBindingHash(op, record.Material)
-	if err != nil {
-		return record, true, err
-	}
-	if expected != record.BindingHash || (record.State != "pending" && record.State != "confirmed" && record.State != "sealed") {
-		return record, true, platform.NewError(platform.CodeIntegrityError, false, "持久引用来源绑定损坏")
-	}
-	if pin.Valid {
-		record.PinID = pin.String
-	}
-	if reason.Valid {
-		record.Reason = reason.String
-	}
+	record.PinID, record.Reason = pin.String, reason.String
 	if record.State == "sealed" {
-		if record.Reason != "source_aborted" && record.Reason != "source_rejected" {
-			return record, true, platform.NewError(platform.CodeIntegrityError, false, "来源封存缺明确终止原因")
-		}
-	} else if reason.Valid || !pin.Valid || !raw.Valid {
-		return record, true, platform.NewError(platform.CodeIntegrityError, false, "引用来源状态与pin材料不符")
-	}
-	if !pin.Valid {
-		if raw.Valid || record.State != "sealed" {
-			return record, true, platform.NewError(platform.CodeIntegrityError, false, "无pin来源未被完整封存")
-		}
 		return record, true, nil
 	}
+	if !raw.Valid || !pin.Valid {
+		return record, true, platform.NewError(platform.CodeIntegrityError, false, "引用来源状态与pin材料不符")
+	}
 	var input AcquireResourceReferencesInput
-	if !raw.Valid || json.Unmarshal([]byte(raw.String), &input) != nil {
+	if json.Unmarshal([]byte(raw.String), &input) != nil {
 		return record, true, platform.NewError(platform.CodeIntegrityError, false, "持久引用完整输入损坏")
 	}
-	canonical, binding, assets, err := canonicalReferenceInput(op, input)
-	if err != nil {
-		return record, true, err
-	}
-	encoded, err := platform.CanonicalJSON(canonical)
-	if err != nil {
-		return record, true, err
-	}
-	if binding != record.BindingHash || string(encoded) != raw.String {
-		return record, true, platform.NewError(platform.CodeIntegrityError, false, "持久引用输入与来源绑定不符")
-	}
-	record.Input = &canonical
-	record.Assets = assets
-	if record.State != "sealed" {
-		original, found, err := s.readReferenceSource(ctx, q, op, canonical, binding)
-		if err != nil {
-			return record, true, err
-		}
-		if !found || original.Pin.PinId != record.PinID {
-			return record, true, platform.NewError(platform.CodeIntegrityError, false, "持久来源与原pin回执不符")
-		}
+	record.Input = &input
+	record.Assets = make([]gen.AssetVersionRef, 0, len(input.References))
+	for _, ref := range input.References {
+		record.Assets = append(record.Assets, ref.Asset)
 	}
 	return record, true, nil
 }
 
 func readReferenceResolution(ctx context.Context, q sqlExecer, op OperationContext, record referenceRecord, kind string) (caught error) {
 	defer try.Return(&caught)
-	var raw, digest, resolved sql.NullString
-	try.Detail(q.QueryRowContext(ctx, `SELECT CASE WHEN length(CAST(resolution_json AS BLOB))<=1024 THEN resolution_json ELSE NULL END,resolution_hash,resolved_at FROM reference_sources WHERE source_service=? AND data_epoch=? AND source_operation_id=?`, op.CallerService, op.DataEpoch, record.Material.SourceOperationId).Scan(&raw, &digest, &resolved), mapMediaDBError, "读取引用终局原回执失败")
+	var raw, digest sql.NullString
+	try.Detail(q.QueryRowContext(ctx, `SELECT resolution_json,resolution_hash FROM reference_sources WHERE source_service=? AND data_epoch=? AND source_operation_id=?`, op.CallerService, op.DataEpoch, record.Material.SourceOperationId).Scan(&raw, &digest), mapMediaDBError, "读取引用终局原回执失败")
 	expected := `{"confirmed":true}`
 	if kind == "release" {
 		expected = `{"released":true}`
 	}
-	try.RejectIf(!raw.Valid || raw.String != expected || !digest.Valid || platform.HashBytes([]byte(raw.String)) != digest.String || !resolved.Valid || (kind == "confirm" && record.State != "confirmed") || (kind == "release" && record.State != "sealed"), platform.CodeIntegrityError, false, "引用终局原回执缺失或损坏")
-	if _, err := time.Parse(time.RFC3339Nano, resolved.String); err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "引用终局原回执时刻损坏")
-	}
+	try.RejectIf(!raw.Valid || raw.String != expected || !digest.Valid || platform.HashBytes([]byte(raw.String)) != digest.String || (kind == "confirm" && record.State != "confirmed") || (kind == "release" && record.State != "sealed"), platform.CodeIntegrityError, false, "引用终局原回执缺失或损坏")
 	return nil
 }
 
@@ -286,39 +214,16 @@ func (s *localBlobStore) referenceObjectAssets(ctx context.Context, op Operation
 	for _, asset := range assets {
 		byID[asset.AssetId] = asset
 	}
-	var operationID, revisionID, digest string
-	var version int
-	err := s.db.QueryRowContext(ctx, `SELECT source_operation_id,source_revision_id,source_version,reference_digest FROM reference_heads WHERE source_service=? AND data_epoch=? AND site_id=? AND source_object_id=?`, op.CallerService, op.DataEpoch, input.SiteId, input.SourceObjectId).Scan(&operationID, &revisionID, &version, &digest)
-	hasHead := err == nil
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, mapMediaDBError(err, "读取旧当前引用水位失败")
-	}
-	var currentCount int
-	try.Detail(s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM reference_entries e JOIN reference_sources s ON s.pin_id=e.pin_id WHERE s.source_service=? AND s.data_epoch=? AND s.site_id=? AND s.source_object_id=? AND e.kind='current'`, op.CallerService, op.DataEpoch, input.SiteId, input.SourceObjectId).Scan(&currentCount), mapMediaDBError, "读取旧当前引用完整性失败")
-	if hasHead {
+	var operationID Identifier
+	err := s.db.QueryRowContext(ctx, `SELECT source_operation_id FROM reference_heads WHERE source_service=? AND data_epoch=? AND site_id=? AND source_object_id=?`, op.CallerService, op.DataEpoch, input.SiteId, input.SourceObjectId).Scan(&operationID)
+	if errors.Is(err, sql.ErrNoRows) {
+	} else {
+		try.Detail(err, mapMediaDBError, "读取旧当前引用水位失败")
 		head, found := try.Pair(s.readReferenceRecord(ctx, s.db, op, operationID))
-		repairHeadEntries := false
-		if found && head.State == "confirmed" && head.Input != nil && operationID == input.SourceOperationId {
-			match := try.Value(referenceInputsEqual(*head.Input, input))
-			repairHeadEntries = match
+		try.RejectIf(!found || head.State != "confirmed" || head.Input == nil, platform.CodeIntegrityError, false, "旧当前引用水位损坏")
+		for _, asset := range head.Input.References {
+			byID[asset.Asset.AssetId] = asset.Asset
 		}
-		try.RejectIf(!found || head.State != "confirmed" || head.Input == nil || head.Material.SiteId != input.SiteId || head.Material.SourceObjectId != input.SourceObjectId || head.Material.SourceRevisionId != revisionID || head.Material.SourceVersion != version || head.Material.ReferenceDigest != digest || (!repairHeadEntries && currentCount != len(head.Input.References)), platform.CodeIntegrityError, false, "旧当前引用水位或完整集合损坏")
-		try.Check(readReferenceResolution(ctx, s.db, op, head, "confirm"))
-		if !repairHeadEntries {
-			for _, ref := range head.Input.References {
-				var kind string
-				err := s.db.QueryRowContext(ctx, `SELECT kind FROM reference_entries WHERE pin_id=? AND reference_id=? AND asset_id=?`, head.PinID, ref.ReferenceId, ref.Asset.AssetId).Scan(&kind)
-				try.RejectIf(errors.Is(err, sql.ErrNoRows) || (err == nil && kind != "current"), platform.CodeIntegrityError, false, "旧当前引用缺少完整原集合")
-				try.Detail(err, mapMediaDBError, "读取旧当前引用项失败")
-			}
-		}
-		for _, asset := range head.Assets {
-			if _, found := byID[asset.AssetId]; !found {
-				byID[asset.AssetId] = asset
-			}
-		}
-	} else if currentCount != 0 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "没有对象水位却存在当前引用")
 	}
 	result := make([]gen.AssetVersionRef, 0, len(byID))
 	for _, asset := range byID {
@@ -619,19 +524,12 @@ func referenceEventDecision(record referenceRecord, found bool, head referenceHe
 func (s *localBlobStore) repairConfirmedReferenceEvent(ctx context.Context, tx *sql.Tx, op OperationContext, material AcquireResourceReferencesInput, record referenceRecord, assets, locked []gen.AssetVersionRef, plans []Identifier, hasHead bool, head referenceHeadView) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(record.State != "confirmed" || record.Input == nil || record.PinID == "", platform.CodeIntegrityError, false, "已确认来源缺完整引用材料")
-	match := try.Value(referenceInputsEqual(*record.Input, material))
-	try.RejectIf(!match, platform.CodeIntegrityError, false, "已确认来源与事件规范引用集合不符")
 	try.Check(readReferenceResolution(ctx, tx, op, record, "confirm"))
-	try.RejectIf(hasHead && head.Version == material.SourceVersion && (head.OperationID != material.SourceOperationId || head.RevisionID != material.SourceRevisionId || head.Digest != material.ReferenceDigest), platform.CodeIntegrityError, false, "同一对象水位绑定了不同确认来源")
+	try.Check(s.cancelReferenceCleanupPlans(ctx, tx, op, material.SiteId, assets, locked, plans))
 	advancing := !hasHead || material.SourceVersion > head.Version
 	kind := "current"
-	if hasHead && material.SourceVersion < head.Version {
+	if !advancing {
 		kind = "history"
-		advancing = false
-	}
-	try.Check(s.cancelReferenceCleanupPlans(ctx, tx, op, material.SiteId, assets, locked, plans))
-	if kind == "current" && hasHead && material.SourceVersion == head.Version {
-		try.Check(validateReferenceCurrentOwner(ctx, tx, op, material.SiteId, material.SourceObjectId, record.PinID))
 	}
 	if advancing {
 		try.Detail(platform.Exec(ctx, tx, `UPDATE reference_entries SET kind='history' WHERE kind='current' AND pin_id IN (SELECT pin_id FROM reference_sources WHERE source_service=? AND data_epoch=? AND site_id=? AND source_object_id=?)`, op.CallerService, op.DataEpoch, material.SiteId, material.SourceObjectId), mapMediaDBError, "保留旧当前引用为历史失败")
@@ -659,34 +557,6 @@ func validateReferenceCurrentOwner(ctx context.Context, q sqlExecer, op Operatio
 
 func ensureReferenceEntries(ctx context.Context, tx *sql.Tx, material AcquireResourceReferencesInput, pinID Identifier, kind string) (caught error) {
 	defer try.Return(&caught)
-	expected := make(map[string]struct{}, len(material.References))
-	for _, ref := range material.References {
-		expected[ref.ReferenceId+"\x00"+ref.Asset.AssetId] = struct{}{}
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT reference_id,asset_id,kind FROM reference_entries WHERE pin_id=?`, pinID)
-	try.Detail(err, mapMediaDBError, "读取确认引用集合失败")
-	defer rows.Close()
-	actual := make(map[string]string, len(expected))
-	for rows.Next() {
-		var referenceID, assetID, storedKind string
-		try.Detail(rows.Scan(&referenceID, &assetID, &storedKind), mapMediaDBError, "读取确认引用项失败")
-		key := referenceID + "\x00" + assetID
-		if _, ok := expected[key]; !ok {
-			return platform.NewError(platform.CodeIntegrityError, false, "确认引用集合包含未知引用项")
-		}
-		if _, ok := actual[key]; ok {
-			return platform.NewError(platform.CodeIntegrityError, false, "确认引用集合包含重复引用项")
-		}
-		actual[key] = storedKind
-	}
-	try.Detail(rows.Err(), mapMediaDBError, "遍历确认引用集合失败")
-	try.Detail(rows.Close(), mapMediaDBError, "关闭确认引用集合读取失败")
-	try.RejectIf(len(actual) > len(expected), platform.CodeIntegrityError, false, "确认引用集合数量损坏")
-	for key := range actual {
-		if _, ok := expected[key]; !ok {
-			return platform.NewError(platform.CodeIntegrityError, false, "确认引用集合材料损坏")
-		}
-	}
 	for _, ref := range material.References {
 		result, err := tx.ExecContext(ctx, `UPDATE reference_entries SET kind=? WHERE pin_id=? AND reference_id=? AND asset_id=?`, kind, pinID, ref.ReferenceId, ref.Asset.AssetId)
 		try.Detail(err, mapMediaDBError, "修复确认引用项失败")

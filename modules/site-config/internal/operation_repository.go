@@ -216,7 +216,8 @@ func ListResourceReferences(ctx context.Context, op platform.OperationContext, i
 	try.RejectIf(op.Actor.SiteID != siteID, platform.CodeForbidden, false, "资源引用站点与受信主体不一致")
 	try.Pair(store.readConfigAtWatermark(ctx, op, tx, siteID, watermark, currentRevisionID))
 
-	revisions := try.Value(store.listCommittedRevisions(siteID, op.DataEpoch))
+	revisions, err := store.listCommittedRevisions(ctx, tx, siteID, op.DataEpoch, watermark)
+	try.Check(err)
 	references := make([]gen.AssetReference, 0)
 	for _, historical := range revisions {
 		try.RejectIf(historical.ConfigRevision > watermark, platform.CodeIntegrityError, false, "资源引用历史超过当前水位")
