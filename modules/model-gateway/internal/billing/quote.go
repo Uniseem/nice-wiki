@@ -289,93 +289,6 @@ func ReadReservation(tx *gatewayruntime.ExecutionTransaction, id string) (result
 	return result, nil
 }
 
-// CheckFeeBudgets 必须在调用方短写事务内执行，所有held含旧日未知继续占同scope。
-func CheckFeeBudgets(tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, additional *gen.Money, now time.Time) (caught error) {
-	defer try.Return(&caught)
-	if !platform.BillingEnabled {
-		return nil
-	}
-	profile := record.Profile
-	if profile.MaximumCost.Micros > 0 {
-		try.RejectIf(additional == nil, platform.CodeBudgetExceeded, false, "有限请求额度不能接受本次未知最大费用")
-		sum := big.NewInt(int64(additional.Micros))
-		for rows, queryErr := range platform.Rows(tx.Tx.QueryContext(tx.Context, `SELECT f.amount_micro_usd FROM fee_commitments f JOIN reservations r ON r.reservation_id=f.reservation_id WHERE r.invocation_id=? AND f.state IN ('held','settled')`, record.Invocation.InvocationId)) {
-			try.Map(queryErr, gatewayruntime.ExecutionStorageError)
-			var amount sql.NullInt64
-			try.Map(rows.Scan(&amount), gatewayruntime.ExecutionStorageError)
-			if !amount.Valid {
-				return platform.NewError(platform.CodeBudgetExceeded, false, "原调用已有未知费用，不能证明请求额度足够")
-			}
-			if amount.Int64 < 0 || amount.Int64 > 9007199254740991 {
-				return platform.NewError(platform.CodeIntegrityError, false, "费用投影金额越界")
-			}
-			sum.Add(sum, big.NewInt(amount.Int64))
-		}
-		try.RejectIf(sum.Cmp(big.NewInt(int64(profile.MaximumCost.Micros))) > 0, platform.CodeBudgetExceeded, false, "原调用全部独立尝试超过档位请求费用上限")
-	}
-	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).UnixNano()
-	hour := now.Truncate(time.Hour).UnixNano()
-	type budget struct {
-		Limit        int64
-		Scope, Value string
-		Start        int64
-	}
-	budgets := []budget{}
-	if record.Probe != nil {
-		var daily int64
-		var site, epoch string
-		err := tx.Tx.QueryRowContext(tx.Context, `SELECT site_id,data_epoch,daily_probe_limit_micro_usd FROM fee_budget_policy WHERE singleton=1`).Scan(&site, &epoch, &daily)
-		if err != nil && err != sql.ErrNoRows {
-			return gatewayruntime.ExecutionStorageError(err)
-		}
-		try.RejectIf(err == nil && (site != record.Operation.Actor.SiteID || epoch != record.Operation.DataEpoch), platform.CodeStaleResult, false, "诊断费用策略站点/代际变化")
-		budgets = append(budgets, budget{daily, "probe_lane", platform.CostClassAdminProbe, day})
-	} else {
-		budgets = append(budgets, budget{int64(profile.DailyLimitCost.Micros), "profile_id", profile.ProfileId, day})
-	}
-	if record.Operation.CostClass == platform.CostClassQA {
-		try.RejectIf(record.Binding == nil, platform.CodeForbidden, false, "QA费用缺少已验证签名范围")
-		var enabled bool
-		var sessionLimit, multiplier, daily int64
-		var site, epoch string
-		if err := tx.Tx.QueryRowContext(tx.Context, `SELECT site_id,data_epoch,hourly_limits_enabled,session_hourly_limit_micro_usd,network_multiplier,daily_qa_limit_micro_usd FROM fee_budget_policy WHERE singleton=1`).Scan(&site, &epoch, &enabled, &sessionLimit, &multiplier, &daily); err != nil && err != sql.ErrNoRows {
-			return gatewayruntime.ExecutionStorageError(err)
-		} else if err == nil && (site != record.Operation.Actor.SiteID || epoch != record.Operation.DataEpoch) {
-			return platform.NewError(platform.CodeStaleResult, false, "费用策略站点或代际不匹配")
-		}
-		budgets = append(budgets, budget{daily, "cost_class", "qa", day})
-		if enabled && sessionLimit > 0 {
-			network := new(big.Int).Mul(big.NewInt(sessionLimit), big.NewInt(multiplier))
-			try.RejectIf(!network.IsInt64(), platform.CodeIntegrityError, false, "网络费用额度超出整数范围")
-			budgets = append(budgets, budget{sessionLimit, "session_scope", record.Binding.SessionBudgetScope, hour}, budget{network.Int64(), "network_scope", record.Binding.NetworkBudgetScope, hour})
-		}
-	}
-	for _, bound := range budgets {
-		if bound.Limit == 0 {
-			continue
-		}
-		try.RejectIf(additional == nil, platform.CodeBudgetExceeded, false, "有限作用域额度不能接受本次未知最大费用")
-		scope := bound.Scope + `=?`
-		if bound.Scope == "probe_lane" {
-			scope = `cost_class=? AND reservation_id IN (SELECT r.reservation_id FROM reservations r JOIN connection_probes p ON p.invocation_id=r.invocation_id)`
-		}
-		total := big.NewInt(int64(additional.Micros))
-		for rows, queryErr := range platform.Rows(tx.Tx.QueryContext(tx.Context, `SELECT amount_micro_usd FROM fee_commitments WHERE site_id=? AND data_epoch=? AND `+scope+` AND (state='held' OR (state='settled' AND created_ns>=?))`, record.Operation.Actor.SiteID, record.Operation.DataEpoch, bound.Value, bound.Start)) {
-			try.Map(queryErr, gatewayruntime.ExecutionStorageError)
-			var amount sql.NullInt64
-			try.Map(rows.Scan(&amount), gatewayruntime.ExecutionStorageError)
-			if !amount.Valid {
-				return platform.NewError(platform.CodeBudgetExceeded, false, "费用作用域含未知金额，不能证明有限额度足够")
-			}
-			if amount.Int64 < 0 || amount.Int64 > 9007199254740991 {
-				return platform.NewError(platform.CodeIntegrityError, false, "费用投影金额越界")
-			}
-			total.Add(total, big.NewInt(amount.Int64))
-		}
-		try.RejectIf(total.Cmp(big.NewInt(bound.Limit)) > 0, platform.CodeBudgetExceeded, false, "费用预留超过当前作用域额度")
-	}
-	return nil
-}
 func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInput) (result ReserveCostResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
@@ -401,7 +314,6 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 	try.RejectIf(record.Operation.CostClass == platform.CostClassQA && record.Binding == nil, platform.CodeForbidden, false, "QA费用缺少已验证许可范围")
 	now := time.Now().UTC()
 	try.Check(checkQATokenLimit(tx, record, attempt.InputTokenBudget+attempt.OutputTokenBudget, now))
-	try.Check(CheckFeeBudgets(tx, record, maximum, now))
 	if input.PreparedAttempt != nil {
 		attemptRaw, _ := platform.CanonicalJSON(attempt.Attempt)
 		modelRaw, _ := platform.CanonicalJSON(attempt.Model)

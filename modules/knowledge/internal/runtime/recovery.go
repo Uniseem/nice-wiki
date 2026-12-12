@@ -250,10 +250,6 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 			}
 			try.IO(tx.QueryRowContext(ctx, query, record.ObjectID, site, input.DataEpoch).Scan(&workflowVersion), platform.CodeInternal, false, "原任务恢复版本不可读")
 			_ = tx.Rollback()
-			finalFees := try.Value(modelruntime.OwnerFeesFinal(ctx, op, record.ObjectID, original.Operation.RootOperationID))
-			if !finalFees {
-				return result, nil
-			}
 			tx, err = runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 			try.IO(err, platform.CodeInternal, false, "费用证明后原任务不可读")
 			defer tx.Rollback()

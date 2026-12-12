@@ -98,7 +98,7 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 	}
 	read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.IO(err, platform.CodeInternal, false, "原提取费用来源不可读")
-	original, _, _, _, _, err := indexer.ApprovedJobInput(ctx, read, "knowledge.extract", result.PreviousID)
+	_, _, _, _, _, err = indexer.ApprovedJobInput(ctx, read, "knowledge.extract", result.PreviousID)
 	if err != nil {
 		read.Rollback()
 		return result, err
@@ -110,11 +110,6 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 	if missing != 0 {
 		return result, nil
 	} // 专用时点未接受也不允许新owner绕过可能晚接受的原RPC。
-	if plan.TaskID != "" {
-		if final := try.Value(modelruntime.RootFeesFinal(ctx, op, original.Operation.RootOperationID)); !final {
-			return result, nil
-		}
-	}
 	result.Replace = true
 	result.Blocked = false
 	return result, nil

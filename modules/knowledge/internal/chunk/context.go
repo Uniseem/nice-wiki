@@ -197,9 +197,9 @@ func ClaimContextIntents(ctx context.Context, tx *sql.Tx, op OperationContext, b
 		var owner, root, operation string
 		try.IO(tx.QueryRowContext(ctx, `SELECT build_id,root_operation_id,operation_id FROM chunk_context_intents WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=?`, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash).Scan(&owner, &root, &operation), platform.CodeInternal, false, "背景原意图读取失败")
 		if owner != buildID || root != op.RootOperationID || operation != op.OperationID {
-			// 计费暂停时，原意图所属构建已失败或取消就由本构建接手，不再永远等一个不会来的结果。
+			// 原构建失败或取消后，由当前构建接手同一来源的未完成意图。
 			var state string
-			if !platform.BillingEnabled && tx.QueryRowContext(ctx, `SELECT state FROM builds WHERE build_id=? AND site_id=? AND data_epoch=?`, owner, op.Actor.SiteID, op.DataEpoch).Scan(&state) == nil && (state == "failed" || state == "cancelled") {
+			if tx.QueryRowContext(ctx, `SELECT state FROM builds WHERE build_id=? AND site_id=? AND data_epoch=?`, owner, op.Actor.SiteID, op.DataEpoch).Scan(&state) == nil && (state == "failed" || state == "cancelled") {
 				try.IO(platform.Exec(ctx, tx, `UPDATE chunk_context_intents SET build_id=?,root_operation_id=?,operation_id=? WHERE site_id=? AND data_epoch=? AND context_hash=? AND source_hash=? AND build_id=?`, buildID, op.RootOperationID, op.OperationID, op.Actor.SiteID, op.DataEpoch, contextHash, sourceHash, owner), platform.CodeInternal, false, "背景原意图接手失败")
 				continue
 			}
