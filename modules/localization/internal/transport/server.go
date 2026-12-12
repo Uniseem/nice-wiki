@@ -4,7 +4,6 @@ package transport
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"nice-wiki/libs/platform"
@@ -25,10 +24,8 @@ type Application struct {
 	journalRecovered    bool
 	restoreControlReady bool
 
-	host    *httpservice.Host
-	closers []func()
-	router  *apivalidate.PathRouter
-	tasks   []platform.BackgroundTask
+	*httpservice.Container
+	router *apivalidate.PathRouter
 }
 
 // NewApplication 组装 HTTP 容器并注册匿名健康/就绪路由。业务路由与
@@ -44,7 +41,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	mux := http.NewServeMux()
 	application.registerHealthRoutes(mux)
 	application.router = apivalidate.NewPathRouter(mux)
-	application.host = httpservice.NewHost(config.Listen, application.router)
+	application.Container = httpservice.NewContainer(config.Listen, application.router)
 	return application
 }
 
@@ -60,14 +57,8 @@ func (a *Application) Mount(handler http.Handler, paths map[string][]string, clo
 		}
 	}
 	a.journalRecovered = true
-	a.closers = append(a.closers, closer)
+	a.OnClose(func() error { closer(); return nil })
 }
-
-// Serve 监听本域请求，翻译任务由进程模板独立调度。
-func (a *Application) Serve(ctx context.Context) error { return Serve(ctx, a) }
-
-// Shutdown 停止入口并等待 HTTP 在途请求到达安全点。
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
 
 func (a *Application) registerHealthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -88,32 +79,9 @@ func (a *Application) registerHealthRoutes(mux *http.ServeMux) {
 	})
 }
 
-// Serve 监听本域请求，翻译任务由进程模板独立调度。
-func Serve(ctx context.Context, app *Application) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.host == nil, platform.CodeDependencyUnavailable, true, "HTTP服务尚未装配")
-	return app.host.Listen()
-}
-
-// Shutdown 等在途请求结束后关闭本域资源。
-func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil {
-		return platform.NewError(platform.CodeValidation, false, "应用句柄缺失")
-	}
-	if app.host == nil {
-		return nil
-	}
-	return app.host.Stop(ctx, func() error {
-		for _, closer := range app.closers {
-			closer()
-		}
-		return nil
-	})
-}
-
 // Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app == nil || app.host.Closed() {
+	if app == nil || app.Host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或HTTP服务不可用")
 	}
 	return httpservice.Healthy(moduleName, "ready", "health", "ready"), nil
@@ -122,7 +90,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 // Ready 返回运行权威快照；未恢复本域 journal 或控制信任锚时不宣称就绪。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.host.Closed(), platform.CodeDependencyUnavailable, true, "进程已关闭")
+	try.RejectIf(app == nil || app.Host.Closed(), platform.CodeDependencyUnavailable, true, "进程已关闭")
 	health := try.Value(Health(ctx, app))
 	try.RejectIf(app.runtime == nil, platform.CodeDependencyUnavailable, true, "运行权威不可用")
 	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch))
@@ -142,16 +110,4 @@ func writeProblem(w http.ResponseWriter, err error) {
 }
 
 // SetBackgroundTasks 登记随进程运行的后台循环。
-func (a *Application) SetBackgroundTasks(tasks []platform.BackgroundTask) { a.tasks = tasks }
-
-func (a *Application) BackgroundTasks() []platform.BackgroundTask {
-	return append([]platform.BackgroundTask{}, a.tasks...)
-}
-
-// Drain 只停止接收新请求并等在途请求结束；私有库留给 Shutdown 关闭。
-func (a *Application) Drain(ctx context.Context) error {
-	if err := a.host.StopHTTP(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "HTTP安全关闭未完成")
-	}
-	return nil
-}
+var _ platform.BackgroundApplication = (*Application)(nil)

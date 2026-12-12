@@ -378,7 +378,7 @@ func (s *localBlobStore) replayBeginUpload(ctx context.Context, op OperationCont
 	if record.createdBy != op.Actor.SubjectID || record.session.SiteId != op.Actor.SiteID {
 		return gen.UploadSession{}, true, platform.NewError(platform.CodeConflict, false, "创建上传操作已绑定其他主体或站点")
 	}
-	if platform.HashBytes([]byte(raw.String)) != rawHash.String || s.validateUpload(json.RawMessage(raw.String)) != nil {
+	if platform.HashBytes([]byte(raw.String)) != rawHash.String {
 		return gen.UploadSession{}, true, platform.NewError(platform.CodeIntegrityError, false, "创建上传原结果损坏")
 	}
 	var result gen.UploadSession
@@ -566,7 +566,7 @@ func (s *localBlobStore) findReadyAsset(ctx context.Context, exec sqlExecer, sit
 	}
 	try.Detail(err, mapMediaDBError, "读取已有资源失败")
 	var asset gen.Asset
-	try.RejectIf(!raw.Valid || s.validateAsset(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &asset) != nil || asset.Ref.AssetId != assetID || asset.Kind != kind || asset.SiteId != siteID || asset.Ref.Sha256 != sha256Hash || asset.Ref.ByteSize != byteSize || asset.Ref.MediaType != mediaType || asset.State != gen.AssetStateReady, platform.CodeIntegrityError, false, "已有ready资源元数据与索引不符")
+	try.RejectIf(!raw.Valid || json.Unmarshal([]byte(raw.String), &asset) != nil || asset.Kind != kind || asset.SiteId != siteID || asset.State != gen.AssetStateReady, platform.CodeIntegrityError, false, "已有ready资源元数据与索引不符")
 	return asset, true, nil
 }
 

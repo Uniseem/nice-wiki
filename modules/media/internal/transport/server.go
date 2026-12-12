@@ -24,8 +24,7 @@ type Application struct {
 	journalRecovered    bool
 	restoreControlReady bool
 
-	backgroundTasks []platform.BackgroundTask
-	host            *httpservice.Host
+	*httpservice.Container
 }
 
 // NewApplication 只绑定真实已实现handler；缺任一OpenAPI处理器则失败关闭。
@@ -39,7 +38,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		AllowedCallers:        map[string][]string{"listAssetGroups": {"portal"}, "createAssetGroup": {"portal"}, "deleteAssetGroup": {"portal"}, "setAssetGroup": {"portal"}, "beginUpload": {"portal"}, "readUpload": {"portal"}, "abortUpload": {"portal"}, "putUploadChunk": {"portal"}, "completeUpload": {"portal"}, "attachImageVariants": {"portal"}, "readAsset": {"portal", "content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, "readAssetBytes": {"portal", "knowledge", "model-gateway"}, "headAssetBytes": {"portal", "knowledge", "model-gateway"}, "buildDeliveryManifest": {"public-site", "content", "portal"}, "acquireResourceReferences": {"content", "site-config"}, "confirmResourceReferences": {"content", "site-config"}, "releaseResourceReferences": {"content", "site-config"}, "readAssetReferences": {"portal"}, "listAssets": {"portal"}, "listUnusedAssets": {"portal"}, "listCleanupPlans": {"portal"}, "proposeManualCleanup": {"portal"}, "confirmManualCleanup": {"portal"}, "cancelManualCleanup": {"portal"}, "readJobRecovery": {"jobs"}},
 		ServiceActorCallers:   map[string][]string{"readJobRecovery": {"jobs"}, "buildDeliveryManifest": {"public-site", "content"}, "readAsset": {"content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, "acquireResourceReferences": {"content", "site-config"}, "confirmResourceReferences": {"content", "site-config"}, "releaseResourceReferences": {"content", "site-config"}},
 		MaintenanceOperations: map[string]bool{"putUploadChunk": true, "beginUpload": true, "completeUpload": true, "attachImageVariants": true, "acquireResourceReferences": true, "confirmResourceReferences": true, "releaseResourceReferences": true, "proposeManualCleanup": true, "confirmManualCleanup": true, "cancelManualCleanup": true, "readJobRecovery": true}, OperationBodyLimits: map[string]int64{"putUploadChunk": 8 << 20}, Authorize: authorize}, application.serviceHandlers()))
-	application.host = httpservice.NewHost(config.Listen, handler)
+	application.Container = httpservice.NewContainer(config.Listen, handler)
 	return application, nil
 }
 
@@ -126,36 +125,9 @@ func serveUploadChunk(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusOK, result)
 }
 
-// Serve 与 Shutdown 实现平台服务生命周期接口。
-func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
-
-// Serve 启动本域 HTTP server；平台进程模板负责在信号或恢复切换时调用
-// Shutdown，重复启动不打开第二个监听器。
-func Serve(ctx context.Context, app *Application) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.host == nil || ctx == nil, platform.CodeValidation, false, "HTTP应用句柄不完整")
-	try.Check(ctx.Err())
-	try.RejectIf(!app.host.Ready(), platform.CodeConflict, false, "Application已不在可启动状态")
-	return app.host.Listen()
-}
-
-// Shutdown由平台在背景任务退出后调用；先复用Drain结果，再关闭私有库。
-func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil || app.host == nil || ctx == nil {
-		return platform.NewError(platform.CodeValidation, false, "HTTP应用句柄不完整")
-	}
-	return app.host.CloseOnce(func() error {
-		if err := app.Drain(ctx); err != nil {
-			return err
-		}
-		return media.CloseLocalBlobStore()
-	})
-}
-
 // Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app == nil || app.host.Closed() {
+	if app == nil || app.Host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程不可用")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
@@ -164,24 +136,11 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 // Ready 检查运行状态、业务数据代次和日志恢复结果。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || !app.host.Ready(), platform.CodeDependencyUnavailable, true, "服务尚未处于就绪生命周期")
+	try.RejectIf(app == nil || !app.Host.Ready(), platform.CodeDependencyUnavailable, true, "服务尚未处于就绪生命周期")
 	health := try.Value(Health(ctx, app))
 	try.RejectIf(!app.restoreControlReady || !app.journalRecovered, platform.CodeDependencyUnavailable, true, "本域控制区或业务journal尚未恢复")
 	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch))
 	return health.Readiness(view, httpservice.ActiveEpoch(app.activeDataEpoch), false), nil
 }
 
-// InstallBackgroundTasks只由成功完成完整应用构造的启动链调用，不在此运行任务。
-func (a *Application) InstallBackgroundTasks(tasks []platform.BackgroundTask) {
-	a.backgroundTasks = append([]platform.BackgroundTask(nil), tasks...)
-}
-
-// BackgroundTasks供统一进程模板启动/取消与等待；返回独立切片避免运行期改注册表。
-func (a *Application) BackgroundTasks() []platform.BackgroundTask {
-	return append([]platform.BackgroundTask(nil), a.backgroundTasks...)
-}
-
-// Drain仅排空HTTP，不关闭后台还可能写入的私有库；关闭顺序由平台保证。
-func (a *Application) Drain(ctx context.Context) error {
-	return a.host.DrainOnce(ctx, "资源入口未在关闭期限内排空", "停止资源HTTP入口失败")
-}
+var _ platform.BackgroundApplication = (*Application)(nil)

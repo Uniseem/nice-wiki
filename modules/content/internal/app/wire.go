@@ -63,7 +63,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	relay := content.RelayRuntime{Store: store, Jobs: jobsClient, WriteWindow: window}
 	epoch := runtimeView.DataEpoch
-	application.SetBackground([]platform.BackgroundTask{
+	application.SetBackgroundTasks([]platform.BackgroundTask{
 		{Name: "content.relay-outbox", Run: func(ctx context.Context) error {
 			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window, Recover: func(batch context.Context) error {
 				site, bound := store.SiteID(batch)
@@ -86,8 +86,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		}},
 	})
 	retain = true
-	application.OnShutdown(store.CloseDatabase)
-	application.OnShutdown(editLocks.CloseEditLocks)
+	application.OnClose(store.CloseDatabase)
+	application.OnClose(editLocks.CloseEditLocks)
 	return application, nil
 }
 

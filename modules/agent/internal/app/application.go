@@ -4,19 +4,15 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
-	"sync"
-	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/zcode"
@@ -26,12 +22,10 @@ import (
 const ModuleSlug = "agent"
 
 type Application struct {
-	server        *http.Server
-	manager       *zcode.Manager
-	authority     platform.SiteConfigClient
-	epoch         string
-	once          sync.Once
-	shutdownError error
+	*httpservice.Container
+	manager   *zcode.Manager
+	authority platform.SiteConfigClient
+	epoch     string
 }
 
 // BuildApplication 校验 agent 启动配置，装配服务依赖与业务入口。
@@ -61,29 +55,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Ap
 		callers[name] = []string{"qa"}
 	}
 	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: ModuleSlug, Anchors: anchors, Runtime: lifecycle.CachedRuntime(authority), OpenedDataEpoch: view.DataEpoch, AllowedCallers: callers, MaxBodyBytes: 64 << 20, MaintenanceOperations: map[string]bool{"readAgentEvents": true, "replyAgentRequest": true, "cancelAgentRun": true}}, handlers))
-	a.server = &http.Server{Addr: config.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
+	a.Container = httpservice.NewContainer(config.Listen, handler)
+	a.OnClose(a.manager.Close)
 	return a, nil
-}
-
-func (a *Application) Serve(ctx context.Context) error {
-	done := make(chan error, 1)
-	go func() { done <- privatehttp.ListenAndServe(a.server) }()
-	select {
-	case err := <-done:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return platform.NewError(platform.CodeInternal, false, "Agent HTTP 服务不可用")
-	case <-ctx.Done():
-		work, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		return a.Shutdown(work)
-	}
-}
-
-func (a *Application) Shutdown(ctx context.Context) error {
-	a.once.Do(func() { _ = a.manager.Close(); a.shutdownError = a.server.Shutdown(ctx) })
-	return a.shutdownError
 }
 
 func owner(r *http.Request) string {

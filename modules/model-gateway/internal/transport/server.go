@@ -24,10 +24,7 @@ type Application struct {
 	restoreControlReady bool
 	businessReady       bool
 
-	host               *httpservice.Host
-	workerCancel       context.CancelFunc
-	background         []platform.BackgroundTask
-	closeResources     func(context.Context) error
+	*httpservice.Container
 	safePoint          func(context.Context) (bool, error)
 	readInitialization func(context.Context) (bool, error)
 }
@@ -51,40 +48,13 @@ func NewApplication(
 		businessReady:       businessReady,
 	}
 	mux := apivalidate.StatusMux(application, Health, Ready)
-	application.host = httpservice.NewHost(config.Listen, mux)
+	application.Container = httpservice.NewContainer(config.Listen, mux)
 	return application
-}
-
-// Serve 与 Shutdown 实现 platform.Application，供进程模板调用。
-func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
-
-// Serve 启动单个HTTP监听；ctx取消时进入统一安全关闭流程。
-func Serve(ctx context.Context, app *Application) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.host == nil, platform.CodeValidation, false, "Application未装配")
-	return app.host.Run(ctx, app.Drain)
-}
-
-// Shutdown 停止工作循环和 HTTP 入口后关闭本域资源。
-func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil || app.host == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	return app.host.CloseOnce(func() error {
-		if err := app.Drain(ctx); err != nil {
-			return err
-		}
-		if app.closeResources != nil {
-			return app.closeResources(ctx)
-		}
-		return nil
-	})
 }
 
 // Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app == nil || !app.host.Active() {
+	if app == nil || !app.Host.Active() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	}
 	return httpservice.Healthy(moduleName, "ready"), nil
@@ -94,7 +64,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 // 时保持失败，不以空数据库或未绑定handler宣称就绪。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || !app.host.Active(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
+	try.RejectIf(app == nil || !app.Host.Active(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	try.RejectIf(!app.restoreControlReady || !app.journalRecovered || !app.businessReady, platform.CodeDependencyUnavailable, true, "model-gateway启动依赖尚未完成")
 	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch))
 	activeEpoch := app.activeDataEpoch
@@ -108,33 +78,18 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 	ready := health.Readiness(view, httpservice.ActiveEpoch(activeEpoch), initialized)
 	ready.RuntimeRevision = view.Revision
 	ready.SafePoint = safePoint
-	ready.PublicRequestsAllowed = ready.PublicRequestsAllowed && app.host.Ready()
+	ready.PublicRequestsAllowed = ready.PublicRequestsAllowed && app.Host.Ready()
 	return ready, nil
 }
 
 // ConfigureBusiness仅由完整本域启动装配调用，不持有或复制通用任务实现。
 func (a *Application) ConfigureBusiness(handler http.Handler, tasks []platform.BackgroundTask, closeResources func(context.Context) error, safePoint func(context.Context) (bool, error), readInitialization func(context.Context) (bool, error)) {
-	mux := a.host.Handler.(*http.ServeMux)
+	mux := a.Host.Handler.(*http.ServeMux)
 	mux.Handle("/", handler)
-	a.background = append([]platform.BackgroundTask{}, tasks...)
-	a.closeResources = closeResources
+	a.SetBackgroundTasks(tasks)
+	a.OnShutdown(closeResources)
 	a.safePoint = safePoint
 	a.readInitialization = readInitialization
-}
-func (a *Application) BackgroundTasks() []platform.BackgroundTask {
-	return append([]platform.BackgroundTask{}, a.background...)
-}
-
-// Drain只停HTTP并等在途，等平台RunService取消并等完所有后台之后Shutdown才关私有库。
-func (a *Application) Drain(ctx context.Context) error {
-	a.host.BeginDrain()
-	if a.workerCancel != nil {
-		a.workerCancel()
-	}
-	if err := a.host.StopHTTP(ctx); err != nil {
-		return platform.NormalizeIOError(err, platform.CodeDeadlineExceeded, true, "关闭期限内HTTP在途尚未排空")
-	}
-	return nil
 }
 
 var _ platform.BackgroundApplication = (*Application)(nil)

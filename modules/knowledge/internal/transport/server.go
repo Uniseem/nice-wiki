@@ -4,18 +4,13 @@ package transport
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"net"
 	"net/http"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/admin"
 	"nice-wiki/modules/knowledge/internal/build"
@@ -57,21 +52,17 @@ func NewOperationHandlers(bind func(context.Context) context.Context) map[string
 
 // Application 的HTTP与资源关闭顺序由platform.RunService统一监督。
 type Application struct {
-	server            *http.Server
-	db                *sql.DB
-	runtime           platform.SiteConfigClient
-	epoch             string
-	tasks             []platform.BackgroundTask
-	prepared          bool
-	draining, serving atomic.Bool
-	closeOnce         sync.Once
-	closeError        error
+	*httpservice.Container
+	db       *sql.DB
+	runtime  platform.SiteConfigClient
+	epoch    string
+	prepared bool
 }
 
 // NewApplication 核完整路由和后台入口；缺worker或控制操作时不返回假就绪容器。
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, authority platform.SiteConfigClient, epoch string, db *sql.DB, bind func(context.Context) context.Context, authorize func(context.Context, platform.OperationContext, string, string) error, tasks []platform.BackgroundTask) (_ *Application, caught error) {
 	defer try.Return(&caught)
-	app := &Application{db: db, runtime: authority, epoch: epoch, tasks: tasks}
+	app := &Application{db: db, runtime: authority, epoch: epoch, Container: httpservice.NewContainer(config.Listen, nil), prepared: true}
 	handlers := NewOperationHandlers(bind)
 	handlers["health"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		result, err := Health(r.Context(), app)
@@ -95,63 +86,20 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		try.RejectIf(!present[name], platform.CodeDependencyUnavailable, false, "本域完整后台入口尚未装配")
 	}
 	app.prepared = true
-	app.server = &http.Server{Addr: config.Listen, Handler: router, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
+	app.Host.Server.Handler = router
+	app.SetBackgroundTasks(tasks)
+	app.OnClose(db.Close)
 	return app, nil
 }
-func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
-func (a *Application) BackgroundTasks() []platform.BackgroundTask {
-	return append([]platform.BackgroundTask{}, a.tasks...)
-}
-func (a *Application) Drain(ctx context.Context) error {
-	a.draining.Store(true)
-	if a.server == nil {
-		return nil
-	}
-	if err := a.server.Shutdown(ctx); err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "HTTP安全关闭未完成")
-	}
-	return nil
-}
-
-func Serve(ctx context.Context, app *Application) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(!app.prepared || app.server == nil, platform.CodeDependencyUnavailable, false, "本域应用尚未完整装配")
-	try.RejectIf(!app.serving.CompareAndSwap(false, true), platform.CodeConflict, false, "同应用重复监听")
-	listener, err := privatehttp.Listen(ctx, app.server.Addr)
-	try.IO(err, platform.CodeDependencyUnavailable, false, "HTTP监听失败")
-	app.server.BaseContext = func(net.Listener) context.Context { return ctx }
-	err = app.server.Serve(listener)
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	return platform.NormalizeIOError(err, platform.CodeInternal, false, "HTTP服务停止")
-}
-func Shutdown(ctx context.Context, app *Application) error {
-	app.closeOnce.Do(func() {
-		if err := app.Drain(ctx); err != nil {
-			app.closeError = err
-			return
-		}
-		if err := app.db.Close(); err != nil {
-			app.closeError = platform.NormalizeIOError(err, platform.CodeInternal, false, "私有存储关闭失败")
-		}
-	})
-	return app.closeError
-}
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	status := "ready"
-	if app.draining.Load() {
-		status = "unavailable"
-	}
-	return httpservice.Healthy("knowledge", status, "knowledge.manage"), nil
+	return httpservice.Healthy("knowledge", "ready", "knowledge.manage"), nil
 }
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
 	work, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
 	view := try.Value(lifecycle.ReadRuntime(work, app.runtime))
-	try.RejectIf(!app.prepared || app.draining.Load() || view.DataEpoch != app.epoch, platform.CodeDependencyUnavailable, false, "本域应用或当前代次尚未就绪")
+	try.RejectIf(!app.prepared || !app.Host.Ready() || view.DataEpoch != app.epoch, platform.CodeDependencyUnavailable, false, "本域应用或当前代次尚未就绪")
 	try.IO(app.db.PingContext(work), platform.CodeDependencyUnavailable, false, "本域私有存储不可用")
 	health, _ := Health(work, app)
 	ready := health.Readiness(view, &app.epoch, true)

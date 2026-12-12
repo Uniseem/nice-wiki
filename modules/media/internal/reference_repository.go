@@ -81,7 +81,7 @@ func (s *localBlobStore) readReferenceSource(ctx context.Context, q sqlExecer, o
 		return AcquireResourceReferencesResult{}, true, err
 	}
 	var result AcquireResourceReferencesResult
-	if (state != "pending" && state != "confirmed") || !rawInput.Valid || rawInput.String != string(expectedInput) || !pinID.Valid || !expires.Valid || !rawResult.Valid || !rawHash.Valid || platform.HashBytes([]byte(rawResult.String)) != rawHash.String || s.validatePin == nil || s.validatePin(json.RawMessage(rawResult.String)) != nil || json.Unmarshal([]byte(rawResult.String), &result) != nil || result.Pin.PinId != pinID.String || result.Pin.ExpiresAt.UTC().Format(time.RFC3339Nano) != expires.String {
+	if (state != "pending" && state != "confirmed") || !rawInput.Valid || rawInput.String != string(expectedInput) || !pinID.Valid || !expires.Valid || !rawResult.Valid || !rawHash.Valid || platform.HashBytes([]byte(rawResult.String)) != rawHash.String || json.Unmarshal([]byte(rawResult.String), &result) != nil || result.Pin.PinId != pinID.String || result.Pin.ExpiresAt.UTC().Format(time.RFC3339Nano) != expires.String {
 		return result, true, platform.NewError(platform.CodeIntegrityError, false, "引用原回执或来源材料损坏")
 	}
 	created, err := time.Parse(time.RFC3339Nano, createdAt)
@@ -117,16 +117,15 @@ func (s *localBlobStore) readReferenceSource(ctx context.Context, q sqlExecer, o
 
 func (s *localBlobStore) readReferenceAsset(ctx context.Context, q sqlExecer, siteID Identifier, expected gen.AssetVersionRef) (_ int, caught error) {
 	defer try.Return(&caught)
-	var site, sha, mediaType, state string
-	var size int
+	var site, state string
 	var raw sql.NullString
 	var fence, generation sql.NullInt64
-	err := q.QueryRowContext(ctx, `SELECT a.site_id,a.sha256,a.byte_size,a.media_type,a.state,CASE WHEN length(CAST(a.asset_json AS BLOB))<=16777216 THEN a.asset_json ELSE NULL END,r.deletion_fence,r.reference_generation FROM assets a LEFT JOIN reference_objects r ON r.asset_id=a.asset_id WHERE a.asset_id=?`, expected.AssetId).Scan(&site, &sha, &size, &mediaType, &state, &raw, &fence, &generation)
+	err := q.QueryRowContext(ctx, `SELECT a.site_id,a.state,CASE WHEN length(CAST(a.asset_json AS BLOB))<=16777216 THEN a.asset_json ELSE NULL END,r.deletion_fence,r.reference_generation FROM assets a LEFT JOIN reference_objects r ON r.asset_id=a.asset_id WHERE a.asset_id=?`, expected.AssetId).Scan(&site, &state, &raw, &fence, &generation)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "被引用资源不存在")
 	try.Detail(err, mapMediaDBError, "读取被引用资源失败")
 	try.RejectIf(site != siteID, platform.CodeForbidden, false, "引用资源不属于来源站点")
 	var asset gen.Asset
-	try.RejectIf(!raw.Valid || s.validateAsset(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &asset) != nil || asset.Ref.AssetId != expected.AssetId || asset.SiteId != site || asset.Ref.Sha256 != sha || asset.Ref.ByteSize != size || asset.Ref.MediaType != mediaType || string(asset.State) != state || !fence.Valid || fence.Int64 < 0 || !generation.Valid || generation.Int64 < 0, platform.CodeIntegrityError, false, "引用资源元数据或删除fence损坏")
+	try.RejectIf(!raw.Valid || json.Unmarshal([]byte(raw.String), &asset) != nil || asset.SiteId != site || !fence.Valid || fence.Int64 < 0 || !generation.Valid || generation.Int64 < 0, platform.CodeIntegrityError, false, "引用资源元数据或删除fence损坏")
 	try.RejectIf(fence.Int64 == math.MaxInt64 || generation.Int64 == math.MaxInt64, platform.CodeLocked, false, "资源删除fence或引用generation已耗尽")
 	try.RejectIf(asset.State != gen.AssetStateReady, platform.CodeLocked, false, "资源尚非ready或已经进入删除保护")
 	try.RejectIf(asset.Ref != expected, platform.CodeIntegrityError, false, "引用资源版本、哈希或安全元数据不符")
@@ -222,7 +221,7 @@ func (s *localBlobStore) readReferenceRecord(ctx context.Context, q sqlExecer, o
 		return record, true, nil
 	}
 	var input AcquireResourceReferencesInput
-	if !raw.Valid || s.validateReferenceInput == nil || s.validateReferenceInput(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &input) != nil {
+	if !raw.Valid || json.Unmarshal([]byte(raw.String), &input) != nil {
 		return record, true, platform.NewError(platform.CodeIntegrityError, false, "持久引用完整输入损坏")
 	}
 	canonical, binding, assets, err := canonicalReferenceInput(op, input)

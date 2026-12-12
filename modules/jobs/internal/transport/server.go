@@ -50,10 +50,8 @@ type Application struct {
 	openedEpoch             platform.Identifier
 	handlerBindingsComplete bool
 
-	host            *httpservice.Host
-	resources       io.Closer
-	backgroundTasks []platform.BackgroundTask
-	readiness       ReadinessReader
+	*httpservice.Container
+	readiness ReadinessReader
 }
 
 // NewApplication 建立进程生命周期容器；完整路由和资源只在装配全部
@@ -85,62 +83,25 @@ func (a *Application) Install(handler http.Handler, resources io.Closer, backgro
 		taskNames[task.Name] = true
 	}
 	try.RejectIf(len(taskNames) != requiredBackgroundTaskCount, platform.CodeValidation, false, "Application后台任务未完整装配")
-	try.RejectIf(a.host != nil || a.resources != nil || len(a.backgroundTasks) != 0, platform.CodeConflict, false, "Application重复安装运行资源")
-	a.resources = resources
-	a.backgroundTasks = append([]platform.BackgroundTask(nil), backgroundTasks...)
+	try.RejectIf(a.Container != nil, platform.CodeConflict, false, "Application重复安装运行资源")
+	a.OnClose(resources.Close)
+	a.SetBackgroundTasks(backgroundTasks)
 	a.readiness = readiness
 	a.handlerBindingsComplete = true
-	a.host = httpservice.NewHost(a.config.Listen, handler)
+	a.Container = httpservice.NewContainer(a.config.Listen, handler)
 	return nil
 }
 
-// Serve 与 Shutdown 实现 platform.Application，供进程模板调用。
-func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
-
-// BackgroundTasks 返回装配期固定登记的后台入口。
 func (a *Application) BackgroundTasks() []platform.BackgroundTask {
 	if a == nil {
 		return nil
 	}
-	return append([]platform.BackgroundTask(nil), a.backgroundTasks...)
-}
-
-// Drain 停止新 HTTP 并等待在途响应；不释放后台和存储，由统一进程模板
-// 等待后台退出后再调用 Shutdown。
-func (a *Application) Drain(ctx context.Context) error {
-	if a == nil || a.host == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	return a.host.DrainOnce(ctx, "关闭期限内未能安全停止在途操作", "停止HTTP服务失败")
-}
-
-// Serve 运行已通过完整路由和资源安装的HTTP服务。
-func Serve(ctx context.Context, app *Application) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.host == nil, platform.CodeValidation, false, "Application未装配")
-	return app.host.Listen()
-}
-
-// Shutdown 停止接受新请求并等待在途响应到安全点；sync.Once 保证重复
-// 调用返回同一次结果，deadline 未安全返回 DEADLINE_EXCEEDED。
-func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil || app.host == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	return app.host.CloseOnce(func() (caught error) {
-		defer try.Return(&caught)
-		try.Check(app.Drain(ctx))
-		if app.resources != nil {
-			try.RejectIf(app.resources.Close() != nil, platform.CodeInternal, false, "关闭本域存储失败")
-		}
-		return nil
-	})
+	return a.Container.BackgroundTasks()
 }
 
 // Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app == nil || !app.host.Active() {
+	if app == nil || !app.Host.Active() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
@@ -149,8 +110,8 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 // Ready 确认完整业务绑定、运行权威和当前打开的数据代次。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || !app.host.Ready() || !app.host.Active(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
-	try.RejectIf(!app.handlerBindingsComplete || len(app.backgroundTasks) != requiredBackgroundTaskCount || app.resources == nil || app.readiness == nil, platform.CodeDependencyUnavailable, true, "本域完整业务、后台或就绪证据尚未装配")
+	try.RejectIf(app == nil || !app.Host.Ready() || !app.Host.Active(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
+	try.RejectIf(!app.handlerBindingsComplete || len(app.BackgroundTasks()) != requiredBackgroundTaskCount || app.Container == nil || app.readiness == nil, platform.CodeDependencyUnavailable, true, "本域完整业务、后台或就绪证据尚未装配")
 	health := try.Value(Health(ctx, app))
 	evidence := try.Value(app.readiness(ctx))
 	try.RejectIf(evidence.Runtime.DataEpoch == "" || evidence.Runtime.Revision < 1, platform.CodeDependencyUnavailable, true, "运行权威代次或revision不可用")

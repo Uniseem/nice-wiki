@@ -52,7 +52,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	application := try.Value(transport.NewApplication(config, anchors, runtimeClient, view.DataEpoch, apivalidate.NewIdentityAuthorizer(identity)))
 	background := try.Value(mediaDomain.NewMediaBackgroundTasks(startup, jobs))
-	application.InstallBackgroundTasks(background)
+	application.SetBackgroundTasks(background)
+	application.OnShutdown(func(context.Context) error { return mediaDomain.CloseLocalBlobStore() })
 	complete = true
 	return application, nil
 }

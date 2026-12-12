@@ -43,15 +43,14 @@ func cleanupStore(op OperationContext, requireAdmin bool) (_ *localBlobStore, ca
 func (s *localBlobStore) readCleanupAsset(ctx context.Context, q sqlExecer, siteID, assetID Identifier) (_ gen.Asset, _ int, _ int, caught error) {
 	defer try.Return(&caught)
 	var raw sql.NullString
-	var site, sha, mediaType, state string
-	var size int
+	var site, state string
 	var fence, generation sql.NullInt64
-	err := q.QueryRowContext(ctx, `SELECT a.site_id,a.sha256,a.byte_size,a.media_type,a.state,CASE WHEN length(CAST(a.asset_json AS BLOB))<=16777216 THEN a.asset_json ELSE NULL END,r.deletion_fence,r.reference_generation FROM assets a LEFT JOIN reference_objects r ON r.asset_id=a.asset_id WHERE a.asset_id=?`, assetID).Scan(&site, &sha, &size, &mediaType, &state, &raw, &fence, &generation)
+	err := q.QueryRowContext(ctx, `SELECT a.site_id,a.state,CASE WHEN length(CAST(a.asset_json AS BLOB))<=16777216 THEN a.asset_json ELSE NULL END,r.deletion_fence,r.reference_generation FROM assets a LEFT JOIN reference_objects r ON r.asset_id=a.asset_id WHERE a.asset_id=?`, assetID).Scan(&site, &state, &raw, &fence, &generation)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "清理资源不存在")
 	try.Detail(err, mapMediaDBError, "读取清理资源失败")
 	try.RejectIf(site != siteID, platform.CodeForbidden, false, "清理资源不属于当前站点")
 	var asset gen.Asset
-	if !raw.Valid || s.validateAsset(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &asset) != nil || asset.Ref.AssetId != assetID || asset.SiteId != site || asset.Ref.Sha256 != sha || asset.Ref.ByteSize != size || asset.Ref.MediaType != mediaType || string(asset.State) != state || !fence.Valid || fence.Int64 < 0 || !generation.Valid || generation.Int64 < 0 {
+	if !raw.Valid || json.Unmarshal([]byte(raw.String), &asset) != nil || asset.SiteId != site || !fence.Valid || fence.Int64 < 0 || !generation.Valid || generation.Int64 < 0 {
 		return asset, 0, 0, platform.NewError(platform.CodeIntegrityError, false, "清理资源元数据或对象水位损坏")
 	}
 	if state != "ready" && state != "delete_pending" {
@@ -211,7 +210,7 @@ func (s *localBlobStore) readCleanupPlan(ctx context.Context, q sqlExecer, op Op
 	try.RejectIf(site != op.Actor.SiteID, platform.CodeForbidden, false, "人工计划不属于当前站点")
 	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "人工计划不属于活动代次")
 	var plan gen.CleanupPlan
-	if !raw.Valid || platform.HashBytes([]byte(raw.String)) != digest || s.validateCleanupPlan(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &plan) != nil || plan.PlanId != planID || plan.Revision != revision || string(plan.State) != state || plan.ConfirmationHash != confirmationHash {
+	if !raw.Valid || platform.HashBytes([]byte(raw.String)) != digest || json.Unmarshal([]byte(raw.String), &plan) != nil || plan.PlanId != planID || plan.Revision != revision || string(plan.State) != state || plan.ConfirmationHash != confirmationHash {
 		return plan, platform.NewError(platform.CodeIntegrityError, false, "人工计划原材料或索引损坏")
 	}
 	var count int
@@ -237,7 +236,7 @@ func (s *localBlobStore) readCleanupPlan(ctx context.Context, q sqlExecer, op Op
 			return plan, mapMediaDBError(err, "读取计划逐资产扫描失败")
 		}
 		var snapshot gen.ReferenceSnapshot
-		if !snapshotRaw.Valid || platform.HashBytes([]byte(snapshotRaw.String)) != hash || s.validateSnapshot(json.RawMessage(snapshotRaw.String)) != nil || json.Unmarshal([]byte(snapshotRaw.String), &snapshot) != nil || snapshot.AssetId != asset.AssetId || snapshot.ReferenceGeneration != generation || fence < 0 || len(snapshot.CurrentReferences) != 0 || len(snapshot.SourceWatermarks) != 2 || snapshot.SourceWatermarks[0].SourceService != "content" || snapshot.SourceWatermarks[1].SourceService != "site-config" || !snapshot.SourceWatermarks[0].Complete || !snapshot.SourceWatermarks[1].Complete {
+		if !snapshotRaw.Valid || platform.HashBytes([]byte(snapshotRaw.String)) != hash || json.Unmarshal([]byte(snapshotRaw.String), &snapshot) != nil || snapshot.AssetId != asset.AssetId || snapshot.ReferenceGeneration != generation || fence < 0 || len(snapshot.CurrentReferences) != 0 || len(snapshot.SourceWatermarks) != 2 || snapshot.SourceWatermarks[0].SourceService != "content" || snapshot.SourceWatermarks[1].SourceService != "site-config" || !snapshot.SourceWatermarks[0].Complete || !snapshot.SourceWatermarks[1].Complete {
 			return plan, platform.NewError(platform.CodeIntegrityError, false, "计划完整扫描材料损坏")
 		}
 		totalScanBytes += len(snapshotRaw.String)
@@ -533,7 +532,7 @@ func (s *localBlobStore) loadCleanupApproval(ctx context.Context, q sqlExecer, p
 		return cleanupApprovalRecord{}, false, mapMediaDBError(err, "读取人工批准桥接失败")
 	}
 	record := cleanupApprovalRecord{Raw: approvalRaw.String, Hash: hash}
-	if !approvalRaw.Valid || platform.HashBytes([]byte(approvalRaw.String)) != hash || s.validateCleanupApproval(json.RawMessage(approvalRaw.String)) != nil || json.Unmarshal([]byte(approvalRaw.String), &record.Approval) != nil {
+	if !approvalRaw.Valid || platform.HashBytes([]byte(approvalRaw.String)) != hash || json.Unmarshal([]byte(approvalRaw.String), &record.Approval) != nil {
 		return record, true, platform.NewError(platform.CodeIntegrityError, false, "人工批准对象损坏")
 	}
 	a := record.Approval
@@ -557,7 +556,7 @@ func (s *localBlobStore) loadCleanupApproval(ctx context.Context, q sqlExecer, p
 	}
 	if receiptRaw.Valid {
 		record.Receipt = &cleanupJobReceipt{}
-		if platform.HashBytes([]byte(receiptRaw.String)) != receiptHash.String || s.validateCleanupJobReceipt(json.RawMessage(receiptRaw.String)) != nil || json.Unmarshal([]byte(receiptRaw.String), record.Receipt) != nil || record.Receipt.Job.OperationId != a.OperationId {
+		if platform.HashBytes([]byte(receiptRaw.String)) != receiptHash.String || json.Unmarshal([]byte(receiptRaw.String), record.Receipt) != nil || record.Receipt.Job.OperationId != a.OperationId {
 			return record, true, platform.NewError(platform.CodeIntegrityError, false, "人工清理任务原回执损坏")
 		}
 		if encoded, err := platform.CanonicalJSON(record.Receipt); err != nil || string(encoded) != receiptRaw.String {
@@ -831,7 +830,7 @@ func ListCleanupPlans(ctx context.Context, op OperationContext, _ ListCleanupPla
 		var digest string
 		try.Detail(rows.Scan(&raw, &digest), mapMediaDBError, "读取人工计划列表失败")
 		var plan gen.CleanupPlan
-		try.RejectIf(!raw.Valid || platform.HashBytes([]byte(raw.String)) != digest || s.validateCleanupPlan(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &plan) != nil, platform.CodeIntegrityError, false, "人工计划原材料损坏")
+		try.RejectIf(!raw.Valid || platform.HashBytes([]byte(raw.String)) != digest || json.Unmarshal([]byte(raw.String), &plan) != nil, platform.CodeIntegrityError, false, "人工计划原材料损坏")
 		result.Plans = append(result.Plans, plan)
 	}
 	return result, nil

@@ -20,23 +20,6 @@ func NewApplication(config platform.ServiceConfig, _ platform.TrustAnchors, runt
 	return app
 }
 
-func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
-
-func Serve(ctx context.Context, app *Application) error {
-	if app == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	return app.Server.Serve(ctx)
-}
-
-func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	return app.Server.Shutdown(ctx)
-}
-
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	if app == nil || !app.Active() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")

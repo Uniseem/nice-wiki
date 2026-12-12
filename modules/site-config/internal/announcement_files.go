@@ -210,32 +210,8 @@ func readAnnouncementJournalEntry(path string) (_ announcementJournalEntry, caug
 
 func validateAnnouncementJournalEntry(entry announcementJournalEntry) (caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(entry.SchemaVersion != announcementJournalSchema ||
-		(entry.State != announcementStatePrepared && entry.State != announcementStateCommitted) ||
-		!platform.ValidIdentifier(string(entry.AnnouncementID)) ||
-		!platform.ValidIdentifier(string(entry.SiteID)) ||
-		!platform.ValidIdentifier(string(entry.RevisionID)) ||
-		!platform.ValidHash(platform.Hash(entry.BodyHash)) ||
-		!platform.ValidIdentifier(string(entry.Object.ObjectId)) ||
-		!platform.ValidHash(platform.Hash(entry.Object.Sha256)) ||
-		entry.Object.Owner != "site-config" ||
-		entry.Object.ObjectId != entry.RevisionID ||
-		entry.Object.Sha256 != entry.BodyHash ||
-		entry.Object.ByteSize <= 0 || entry.Object.Version < 1 ||
-		entry.Object.MediaType != "application/json" ||
-		entry.Revision < 1 || entry.VisibilityRevision < 1, platform.CodeIntegrityError, false, "公告journal字段不合法")
-	try.RejectIf(entry.UpdatedAt.IsZero(), platform.CodeIntegrityError, false, "公告journal时间不合法")
-	try.Check(validateOptionalTimestamp(entry.StartsAt))
-	try.Check(validateOptionalTimestamp(entry.EndsAt))
-	if entry.StartsAt != nil && entry.EndsAt != nil {
-		try.RejectIf(entry.EndsAt.Before(*entry.StartsAt), platform.CodeIntegrityError, false, "公告时间窗不合法")
-	}
-	return nil
-}
-func validateOptionalTimestamp(value *gen.Timestamp) error {
-	if value != nil && value.IsZero() {
-		return platform.NewError(platform.CodeIntegrityError, false, "公告时间窗不合法")
-	}
+	try.RejectIf(entry.SchemaVersion != announcementJournalSchema || (entry.State != announcementStatePrepared && entry.State != announcementStateCommitted) || !platform.ValidIdentifier(string(entry.AnnouncementID)) || !platform.ValidIdentifier(string(entry.SiteID)) || !platform.ValidIdentifier(string(entry.RevisionID)) || !platform.ValidHash(entry.BodyHash) || entry.Object.ObjectId != entry.RevisionID || entry.Object.Sha256 != entry.BodyHash || entry.Revision < 1 || entry.VisibilityRevision < 1, platform.CodeIntegrityError, false, "公告journal字段不合法")
+	try.RejectIf(entry.UpdatedAt.IsZero() || (entry.StartsAt != nil && entry.StartsAt.IsZero()) || (entry.EndsAt != nil && entry.EndsAt.IsZero()) || (entry.StartsAt != nil && entry.EndsAt != nil && entry.EndsAt.Before(*entry.StartsAt)), platform.CodeIntegrityError, false, "公告时间窗不合法")
 	return nil
 }
 

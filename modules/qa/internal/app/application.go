@@ -12,30 +12,12 @@ import (
 
 type Application struct {
 	*httpservice.Server
-	tasks []platform.BackgroundTask
 }
 
 func NewApplication(config platform.ServiceConfig, _ platform.TrustAnchors, runtime platform.SiteConfigClient, activeDataEpoch platform.Identifier) *Application {
 	app := &Application{}
 	app.Server = httpservice.New(config.Listen, runtime, activeDataEpoch, apivalidate.StatusMux(app, Health, Ready))
 	return app
-}
-
-func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
-
-func Serve(ctx context.Context, app *Application) error {
-	if app == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	return app.Server.Serve(ctx)
-}
-
-func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	return app.Server.Shutdown(ctx)
 }
 
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
@@ -51,11 +33,4 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 	view := try.Value(app.ReadyView(ctx))
 	health := try.Value(Health(ctx, app))
 	return health.Readiness(view, &view.DataEpoch, false), nil
-}
-
-// SetBackgroundTasks 登记随进程运行的后台循环（事件转发等）。
-func (a *Application) SetBackgroundTasks(tasks []platform.BackgroundTask) { a.tasks = tasks }
-
-func (a *Application) BackgroundTasks() []platform.BackgroundTask {
-	return append([]platform.BackgroundTask{}, a.tasks...)
 }

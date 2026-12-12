@@ -3,7 +3,6 @@ package httpservice
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"nice-wiki/libs/platform"
@@ -19,6 +18,7 @@ type Server struct {
 	epoch   platform.Identifier
 	mounted bool
 	closers []func()
+	tasks   []platform.BackgroundTask
 }
 
 func New(listen string, runtime platform.SiteConfigClient, epoch platform.Identifier, probes http.Handler) *Server {
@@ -60,14 +60,6 @@ func (s *Server) Serve(ctx context.Context) error {
 	return s.host.Run(ctx, s.Shutdown)
 }
 
-// Drain 等待在途请求结束，后台任务停止前不关闭存储。
-func (s *Server) Drain(ctx context.Context) error {
-	if err := s.host.StopHTTP(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "HTTP安全关闭未完成")
-	}
-	return nil
-}
-
 func (s *Server) Shutdown(ctx context.Context) error {
 	if s == nil || s.host == nil {
 		return platform.NewError(platform.CodeValidation, false, "Application未装配")
@@ -78,6 +70,22 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// Drain 只排空HTTP，后台任务仍由统一进程模板等待退出。
+func (s *Server) Drain(ctx context.Context) error {
+	if s == nil || s.host == nil {
+		return platform.NewError(platform.CodeValidation, false, "Application未装配")
+	}
+	return s.host.DrainOnce(ctx, "关闭期限内未能安全停止在途操作", "停止HTTP入口失败")
+}
+
+func (s *Server) SetBackgroundTasks(tasks []platform.BackgroundTask) {
+	s.tasks = append([]platform.BackgroundTask(nil), tasks...)
+}
+
+func (s *Server) BackgroundTasks() []platform.BackgroundTask {
+	return append([]platform.BackgroundTask(nil), s.tasks...)
 }
 
 // HealthStatus 对应公共探针合同。不同服务的 status 可以是状态码或状态名。

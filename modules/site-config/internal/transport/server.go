@@ -32,8 +32,7 @@ type Application struct {
 	relay       siteconfig.RelayRuntime
 	openedEpoch platform.Identifier
 
-	backgroundTasks []platform.BackgroundTask
-	host            *httpservice.Host
+	*httpservice.Container
 }
 
 // NewApplication 只向统一入口提供真实已实现的handler；缺登记操作时
@@ -62,11 +61,15 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 			"updateSiteConfig": true, "updateHome": true, "updateBranding": true, "updateFooter": true, "updateBanner": true, "restoreConfigRevision": true, "readHomeReferenceDecision": true},
 		Authorize: authorize,
 	}, application.serviceHandlers()))
-	application.host = httpservice.NewHost(config.Listen, handler)
+	application.Container = httpservice.NewContainer(config.Listen, handler)
+	application.OnClose(activeStore.Close)
+	if closer, ok := runtimeAuthority.(interface{ Close() error }); ok {
+		application.OnClose(closer.Close)
+	}
 	if !startBackgroundTasks {
 		return application, nil
 	}
-	application.backgroundTasks = []platform.BackgroundTask{{Name: "site-config.home-reference-recovery", Run: func(ctx context.Context) error {
+	tasks := []platform.BackgroundTask{{Name: "site-config.home-reference-recovery", Run: func(ctx context.Context) error {
 		return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: admission.WriteRuntime, AdmitBatch: admission.AdmitBusiness,
 			Recover: func(work context.Context) (caught error) {
 				defer try.Return(&caught)
@@ -78,15 +81,13 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 				return err
 			}})
 	}}}
-	application.backgroundTasks = append(application.backgroundTasks, platform.BackgroundTask{Name: "site-config.outbox-relay", Run: func(ctx context.Context) error {
+	tasks = append(tasks, platform.BackgroundTask{Name: "site-config.outbox-relay", Run: func(ctx context.Context) error { return runRelayLoop(ctx, application) }})
+	application.SetBackgroundTasks(tasks)
+	application.SetBackgroundTasks(append(application.BackgroundTasks(), platform.BackgroundTask{Name: "site-config.outbox-relay", Run: func(ctx context.Context) error {
 		return runRelayLoop(ctx, application)
-	}})
+	}}))
 	return application, nil
 }
-
-// Serve 与 Shutdown 实现 platform.Application，供进程模板调用。
-func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
 
 func (a *Application) serviceHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
@@ -274,34 +275,9 @@ func runRelayLoop(ctx context.Context, app *Application) error {
 	}
 }
 
-// Serve 运行独立HTTP服务；ctx 取消触发的停止由进程模板调用 Shutdown
-// 完成，Serve 只在监听结束后返回。
-func Serve(ctx context.Context, app *Application) error {
-	return app.host.Listen()
-}
-
-// Shutdown 停止接受新请求并等待在途响应到安全点；sync.Once 保证重复
-// 调用返回同一次结果，deadline 未安全返回 DEADLINE_EXCEEDED。
-func Shutdown(ctx context.Context, app *Application) error {
-	return app.host.CloseOnce(func() (caught error) {
-		defer try.Return(&caught)
-		if err := app.Drain(ctx); err != nil {
-			try.RejectIf(errors.Is(err, context.DeadlineExceeded), platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
-			return platform.NewError(platform.CodeInternal, false, "关闭HTTP服务失败")
-		}
-		if app.active != nil {
-			try.RejectIf(app.active.Close() != nil, platform.CodeInternal, false, "关闭active业务库失败")
-		}
-		if closer, ok := app.runtime.(interface{ Close() error }); ok {
-			try.RejectIf(closer.Close() != nil, platform.CodeInternal, false, "关闭运行控制库失败")
-		}
-		return nil
-	})
-}
-
 // Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app.host.Closed() {
+	if app.Host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
@@ -332,16 +308,6 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 		readiness.RuntimeRevision = int64(state.Revision)
 	}
 	return readiness, nil
-}
-
-// BackgroundTasks 仅返回已装配闭包；统一进程模板在完整构造成功后启动与停止。
-func (a *Application) BackgroundTasks() []platform.BackgroundTask {
-	return append([]platform.BackgroundTask(nil), a.backgroundTasks...)
-}
-
-// Drain 不关闭存储；公共生命周期先等后台结束，再调用Shutdown关闭资源。
-func (a *Application) Drain(ctx context.Context) error {
-	return a.host.DrainOnce(ctx, "入口请求未在期限内排空", "停止HTTP入口失败")
 }
 
 func (a *Application) homeRecoveryOperation(ctx context.Context) (platform.OperationContext, time.Time) {

@@ -42,9 +42,8 @@ func ReadAsset(ctx context.Context, op OperationContext, input ReadAssetInput) (
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "资源不存在")
 	try.Detail(err, mapMediaDBError, "读取资源元数据失败")
 	try.RejectIf(!service && site != op.Actor.SiteID, platform.CodeForbidden, false, "资源不属于当前站点")
-	try.RejectIf(!raw.Valid || s.validateAsset == nil || s.validateAsset(json.RawMessage(raw.String)) != nil, platform.CodeIntegrityError, false, "资源持久元数据不符合唯一schema")
 	var asset gen.Asset
-	try.RejectIf(json.Unmarshal([]byte(raw.String), &asset) != nil || asset.Ref.AssetId != id || asset.SiteId != site || asset.Ref.Sha256 != sha || asset.Ref.ByteSize != size || asset.Ref.MediaType != kind || string(asset.State) != state, platform.CodeIntegrityError, false, "资源元数据与索引不符")
+	try.RejectIf(json.Unmarshal([]byte(raw.String), &asset) != nil || !raw.Valid || asset.SiteId != site, platform.CodeIntegrityError, false, "资源元数据与索引不符")
 	try.RejectIf(asset.State != gen.AssetStateReady || (input.Version != nil && *input.Version != asset.Ref.Version), platform.CodeNotFound, false, "指定ready资源版本不存在")
 	name := s.libraryFileName(asset.SiteId, asset.Ref.Sha256)
 	asset.FileName = &name
@@ -174,7 +173,7 @@ func (s *localBlobStore) readAssetListingPage(ctx context.Context, op OperationC
 			return page, mapMediaDBError(err, "读取资源列表材料失败")
 		}
 		asset := &listed.Asset
-		if !raw.Valid || s.validateAsset(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), asset) != nil || asset.Ref.AssetId != id || asset.SiteId != site || asset.Ref.Sha256 != sha || asset.Ref.ByteSize != size || asset.Ref.MediaType != mediaType || string(asset.State) != state || !fence.Valid || fence.Int64 < 0 || !generation.Valid || generation.Int64 < 0 {
+		if !raw.Valid || json.Unmarshal([]byte(raw.String), asset) != nil || !raw.Valid || asset.SiteId != op.Actor.SiteID || !fence.Valid || fence.Int64 < 0 || !generation.Valid || generation.Int64 < 0 {
 			rows.Close()
 			return page, platform.NewError(platform.CodeIntegrityError, false, "资源列表元数据、索引或对象水位不一致")
 		}

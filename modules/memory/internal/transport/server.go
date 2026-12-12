@@ -27,7 +27,7 @@ type Application struct {
 	runtime     platform.SiteConfigClient
 	openedEpoch platform.Identifier
 
-	host *httpservice.Host
+	*httpservice.Container
 }
 
 // NewApplication 装配业务入口和匿名探针。
@@ -47,25 +47,13 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	}
 	callers["resolveContext"] = []string{"qa", "knowledge", "localization", "memory", "content"}
 	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, OpenedDataEpoch: openedEpoch, Runtime: runtimeAuthority.ReadRuntimeState, AllowedCallers: callers, Authorize: authorize}, application.operationHandlers()))
-	application.host = httpservice.NewHost(config.Listen, handler)
+	application.Container = httpservice.NewContainer(config.Listen, handler)
 	return application, nil
-}
-
-// Serve 运行独立HTTP服务；进程模板在收到信号或恢复切换时调用
-// Shutdown 完成安全关闭。
-func Serve(ctx context.Context, app *Application) error {
-	return app.host.Listen()
-}
-
-// Shutdown 停止接受新请求并等待在途响应到安全点；sync.Once 保证
-// 重复调用返回同一次结果，deadline 未安全返回 DEADLINE_EXCEEDED。
-func Shutdown(ctx context.Context, app *Application) error {
-	return app.host.Stop(ctx, nil)
 }
 
 // Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app.host.Closed() {
+	if app.Host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
@@ -81,9 +69,6 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 	ready.JournalRecovered = false
 	return ready, nil
 }
-
-func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
 
 // operationHandlers 绑定记忆管理和助手操作。
 func (a *Application) operationHandlers() map[string]http.Handler {

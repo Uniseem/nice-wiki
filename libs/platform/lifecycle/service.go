@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -437,77 +438,43 @@ func ValidatePrivatePath(path, kind string, allowMissing bool) (caught error) {
 }
 
 type flagSet struct {
-	configPath, dataDir string
-	listen              string
+	configPath, dataDir, listen string
 }
 
-// parseFlags 只接受--config/--data-dir/--listen，未知参数拒绝。
 func parseFlags(args []string) (flagSet, error) {
 	var flags flagSet
-	for i := 0; i < len(args); i++ {
-		name, value, hasValue := splitFlag(args[i])
-		consume := func() (string, error) {
-			if hasValue {
-				return value, nil
-			}
-			if i+1 >= len(args) {
-				return "", platform.NewError(platform.CodeValidation, false, "参数缺少取值 %s", name)
-			}
-			i++
-			return args[i], nil
-		}
-		switch name {
-		case "--config":
-			next, err := consume()
-			if err != nil {
-				return flags, err
-			}
-			flags.configPath = next
-		case "--data-dir":
-			next, err := consume()
-			if err != nil {
-				return flags, err
-			}
-			flags.dataDir = next
-		case "--listen":
-			next, err := consume()
-			if err != nil {
-				return flags, err
-			}
-			flags.listen = next
-		default:
-			return flags, platform.NewError(platform.CodeValidation, false, "未知命令行参数")
-		}
+	set := flag.NewFlagSet("nice-wiki", flag.ContinueOnError)
+	set.StringVar(&flags.configPath, "config", "", "")
+	set.StringVar(&flags.dataDir, "data-dir", "", "")
+	set.StringVar(&flags.listen, "listen", "", "")
+	set.SetOutput(io.Discard)
+	if err := set.Parse(args); err != nil {
+		return flags, platform.NewError(platform.CodeValidation, false, "命令行参数不合法")
+	}
+	if set.NArg() != 0 {
+		return flags, platform.NewError(platform.CodeValidation, false, "存在位置参数")
 	}
 	return flags, nil
 }
 
-func splitFlag(arg string) (name, value string, hasValue bool) {
-	if idx := strings.Index(arg, "="); idx >= 0 {
-		return arg[:idx], arg[idx+1:], true
-	}
-	return arg, "", false
-}
-
-// loadConfigFile 读取JSON配置文件；未知字段一律拒绝。
 func loadConfigFile(path string, config *platform.ServiceConfig) (caught error) {
 	defer try.Return(&caught)
 	raw, err := os.ReadFile(path)
 	try.RejectIf(err != nil, platform.CodeValidation, false, "配置文件不可读")
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	try.RejectIf(decoder.Decode(config) != nil, platform.CodeValidation, false, "配置文件包含未知字段或格式不合法")
+	try.RejectIf(decoder.Decode(config) != nil, platform.CodeValidation, false, "配置文件格式不合法")
 	return nil
 }
 
-// applyEnv 只读取NW_前缀环境变量；依赖地址形如NW_DEP_<SLUG>。
 func applyEnv(env []string, config *platform.ServiceConfig) error {
 	for _, entry := range env {
 		name, value, found := strings.Cut(entry, "=")
 		if !found || !strings.HasPrefix(name, envPrefix) {
 			continue
 		}
-		switch key := strings.TrimPrefix(name, envPrefix); key {
+		key := strings.TrimPrefix(name, envPrefix)
+		switch key {
 		case "MODULE":
 			config.Module = value
 		case "LISTEN":
@@ -526,6 +493,12 @@ func applyEnv(env []string, config *platform.ServiceConfig) error {
 			config.BudgetKeyRef = value
 		case "PUBLIC_BASE_URL":
 			config.PublicBaseURL = value
+		case "ALLOW_LOCAL_HTTP":
+			allowed, err := strconv.ParseBool(value)
+			if err != nil {
+				return platform.NewError(platform.CodeValidation, false, "本地HTTP开关必须为布尔值")
+			}
+			config.AllowLocalHTTP = allowed
 		case "TRUSTED_PROXY_CIDRS":
 			config.TrustedProxyCIDRs = nil
 			if value != "" {
@@ -533,12 +506,6 @@ func applyEnv(env []string, config *platform.ServiceConfig) error {
 					config.TrustedProxyCIDRs = append(config.TrustedProxyCIDRs, strings.TrimSpace(cidr))
 				}
 			}
-		case "ALLOW_LOCAL_HTTP":
-			allowed, err := strconv.ParseBool(value)
-			if err != nil {
-				return platform.NewError(platform.CodeValidation, false, "本地HTTP开关必须为布尔值")
-			}
-			config.AllowLocalHTTP = allowed
 		default:
 			if slug, ok := strings.CutPrefix(key, "DEP_"); ok && value != "" {
 				config.Dependencies[strings.ToLower(slug)] = value
@@ -568,7 +535,6 @@ func ValidateTrustedProxyCIDRs(cidrs []string) (caught error) {
 	return nil
 }
 
-// validateConfig 校验端口、数据根、依赖地址与secret引用。
 func validateConfig(config platform.ServiceConfig) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(config.Module == "", platform.CodeValidation, false, "缺少服务slug")
@@ -586,11 +552,9 @@ func validateConfig(config platform.ServiceConfig) (caught error) {
 		try.RejectIf(err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "", platform.CodeValidation, false, "依赖地址不合法")
 		try.RejectIf(parsed.User != nil, platform.CodeValidation, false, "依赖地址不得包含URL凭证")
 	}
-
 	return nil
 }
 
-// splitListen 校验host:port并返回端口。
 func splitListen(listen string) (_ int, caught error) {
 	defer try.Return(&caught)
 	_, portText, found := strings.Cut(listen, ":")

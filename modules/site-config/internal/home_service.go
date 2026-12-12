@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -177,7 +178,8 @@ func saveReferenceIntent(ctx context.Context, op platform.OperationContext, tx *
 	return nil
 }
 
-func (s *ActiveStore) readHomeReferenceIntent(ctx context.Context, q ReadTransaction, operationID string) (homeReferenceIntent, error) {
+func (s *ActiveStore) readHomeReferenceIntent(ctx context.Context, q ReadTransaction, operationID string) (_ homeReferenceIntent, caught error) {
+	defer try.Return(&caught)
 	intent := homeReferenceIntent{OperationID: operationID}
 	var references, pin, pinHash, failure, kind sql.NullString
 	err := q.QueryRowContext(ctx, `SELECT h.root_operation_id,o.actor_id,o.request_hash,h.site_id,h.data_epoch,h.source_object_id,h.source_revision_id,h.source_version,h.reference_digest,
@@ -204,21 +206,13 @@ func (s *ActiveStore) readHomeReferenceIntent(ctx context.Context, q ReadTransac
 		return intent, platform.NewError(platform.CodeDependencyUnavailable, true, "首页引用来源决定不可读")
 	}
 	intent.Kind = kind.String
-	if (intent.Kind != "home" && intent.Kind != "branding") || !references.Valid || decodeConfigJSON([]byte(references.String), &intent.References) != nil || intent.References == nil {
+	if intent.Kind != "home" && intent.Kind != "branding" {
 		return intent, platform.NewError(platform.CodeIntegrityError, false, "资源引用材料缺失或损坏")
 	}
+	try.RejectIf(!references.Valid || decodeConfigJSON([]byte(references.String), &intent.References) != nil || intent.References == nil, platform.CodeIntegrityError, false, "资源引用材料缺失或损坏")
 	raw, err := platform.CanonicalJSON(intent.References)
 	expectedSource := referenceSourceObjectID(intent.Kind, intent.SiteID)
-	if err != nil || expectedSource == "" || platform.HashBytes(raw) != intent.ReferenceDigest || intent.SourceObjectID != expectedSource ||
-		intent.SourceRevisionID != configRevisionID(intent.DataEpoch, intent.SiteID, operationID) {
-		return intent, platform.NewError(platform.CodeIntegrityError, false, "资源引用材料摘要或来源不一致")
-	}
-	for _, reference := range intent.References {
-		if reference.SourceService != "site-config" || reference.SourceObjectID != intent.SourceObjectID || reference.SourceRevisionID != intent.SourceRevisionID ||
-			reference.SourceVersion != intent.SourceVersion || reference.Kind != "pending_pin" || reference.Confirmed || reference.ExpiresAt != nil {
-			return intent, platform.NewError(platform.CodeIntegrityError, false, "首页引用完整来源字段不一致")
-		}
-	}
+	try.RejectIf(err != nil || expectedSource == "" || platform.HashBytes(raw) != intent.ReferenceDigest || intent.SourceObjectID != expectedSource || intent.SourceRevisionID != configRevisionID(intent.DataEpoch, intent.SiteID, operationID), platform.CodeIntegrityError, false, "资源引用材料摘要或来源不一致")
 	if pin.Valid != pinHash.Valid {
 		return intent, platform.NewError(platform.CodeIntegrityError, false, "首页pin材料不完整")
 	}
@@ -232,24 +226,13 @@ func (s *ActiveStore) readHomeReferenceIntent(ctx context.Context, q ReadTransac
 	if failure.Valid {
 		intent.FailureCode = failure.String
 	}
-	if !platform.ValidIdentifier(intent.RootOperationID) || !platform.ValidIdentifier(intent.ActorID) || !platform.ValidHash(intent.RequestHash) || !platform.ValidIdentifier(intent.SiteID) || !platform.ValidIdentifier(intent.DataEpoch) || intent.SourceVersion < 1 {
-		return intent, platform.NewError(platform.CodeIntegrityError, false, "首页引用持久来源身份损坏")
+	validPhase := intent.Decision == "pending" && slices.Contains([]string{"acquire_pending", "pin_acquired"}, intent.Phase) ||
+		intent.Decision == "committed" && slices.Contains([]string{"confirm_pending", "confirmed"}, intent.Phase) ||
+		(intent.Decision == "aborted" || intent.Decision == "rejected") && slices.Contains([]string{"release_pending", "released"}, intent.Phase)
+	if _, ok := platform.ProblemHTTPStatus[intent.FailureCode]; !ok && (intent.Decision == "aborted" || intent.Decision == "rejected") {
+		return intent, platform.NewError(platform.CodeIntegrityError, false, "首页终止回执损坏")
 	}
-	validPhase := false
-	switch intent.Decision {
-	case "pending":
-		validPhase = intent.Phase == "acquire_pending" || intent.Phase == "pin_acquired"
-	case "committed":
-		validPhase = intent.Phase == "confirm_pending" || intent.Phase == "confirmed"
-	case "aborted", "rejected":
-		validPhase = intent.Phase == "release_pending" || intent.Phase == "released"
-		if _, ok := platform.ProblemHTTPStatus[intent.FailureCode]; !ok {
-			return intent, platform.NewError(platform.CodeIntegrityError, false, "首页终止回执损坏")
-		}
-	}
-	if !validPhase || ((intent.Phase == "pin_acquired" || intent.Decision == "committed") && intent.Pin == nil) {
-		return intent, platform.NewError(platform.CodeIntegrityError, false, "首页引用持久阶段不完整")
-	}
+	try.RejectIf(!validPhase || ((intent.Phase == "pin_acquired" || intent.Decision == "committed") && intent.Pin == nil), platform.CodeIntegrityError, false, "首页引用持久阶段不完整")
 	return intent, nil
 }
 

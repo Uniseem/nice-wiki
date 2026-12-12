@@ -46,7 +46,7 @@ type Application struct {
 	openedEpoch        platform.Identifier
 	localHandlersReady bool
 
-	host *httpservice.Host
+	*httpservice.Container
 }
 
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, signingKey platform.SigningKey, delegationKey platform.SigningKey, runtime portal.RuntimeReader, identity portal.IdentityVerifier, authResolver portal.AuthResolver, registry portal.RouteRegistry, openedEpoch platform.Identifier, siteID platform.Identifier) (_ *Application, caught error) {
@@ -61,7 +61,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	try.Check(application.registerLocalRoutes(mux))
 	try.Check(application.MountMCP(mux))
 	mux.HandleFunc("/", application.proxyHandler)
-	application.host = httpservice.NewHost(config.Listen, mux)
+	application.Container = httpservice.NewContainer(config.Listen, mux)
 	return application, nil
 }
 
@@ -70,10 +70,6 @@ func (a *Application) SetBudgetKey(key platform.SigningKey) { a.budgetKey = key 
 
 // SetCountries 装配可选的离线 IP 国家库。
 func (a *Application) SetCountries(countries *geoip.Countries) { a.countries = countries }
-
-func (a *Application) Serve(ctx context.Context) error { return Serve(ctx, a) }
-
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
 
 // registerLocalRoutes 先核对完整覆盖；不把默认503占位当作已实现handler。
 func (a *Application) registerLocalRoutes(mux *http.ServeMux) error {
@@ -115,7 +111,7 @@ func (a *Application) MountWeb(assets fs.FS) {
 		return
 	}
 	files := http.StripPrefix("/_admin/", http.FileServerFS(assets))
-	mux := a.host.Handler.(*http.ServeMux)
+	mux := a.Host.Handler.(*http.ServeMux)
 	mux.HandleFunc("GET /_admin/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		files.ServeHTTP(w, r)
@@ -166,7 +162,7 @@ func (a *Application) currentSite(ctx context.Context) platform.Identifier {
 }
 
 func (a *Application) proxyHandler(w http.ResponseWriter, r *http.Request) {
-	if !a.host.Ready() {
+	if !a.Host.Ready() {
 		writeProblem(w, platform.NewError(platform.CodeLocked, true, "入口正在关闭"))
 		return
 	}
@@ -235,16 +231,8 @@ func (a *Application) proxyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func Serve(ctx context.Context, app *Application) error {
-	return app.host.Listen()
-}
-
-func Shutdown(ctx context.Context, app *Application) error {
-	return app.host.Stop(ctx, nil)
-}
-
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app.host.Closed() {
+	if app.Host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK, "proxy", "route-gate"), nil
@@ -252,7 +240,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app.host.Closed() || !app.localHandlersReady, platform.CodeDependencyUnavailable, true, "入口处理器未齐或进程已关闭")
+	try.RejectIf(app.Host.Closed() || !app.localHandlersReady, platform.CodeDependencyUnavailable, true, "入口处理器未齐或进程已关闭")
 	try.RejectIf(app.runtime == nil, platform.CodeDependencyUnavailable, true, "运行状态依赖未装配")
 	view := try.Value(app.runtime.ReadRuntimeState(ctx))
 	try.RejectIf(app.openedEpoch != "" && view.DataEpoch != app.openedEpoch, platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")

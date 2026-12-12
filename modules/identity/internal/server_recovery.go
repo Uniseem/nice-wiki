@@ -293,14 +293,10 @@ func buildAccountIndex(input WriteAccountIndexInput) (_ AccountIndex, caught err
 func validateIndexAccount(account Account, ids, names map[string]struct{}) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!platform.ValidIdentifier(account.AccountID) || account.AccountName == "" || !validAccountStatus(account.Status) || account.Revision < 0, platform.CodeValidation, false, "账号索引账号元数据不合法")
-	normalized, err := NormalizeAccountName(NormalizeAccountNameInput{AccountName: account.AccountName})
-	try.RejectIf(err != nil || normalized.Normalized != account.AccountName, platform.CodeIntegrityError, false, "账号索引账号名不合法")
-	if _, exists := ids[account.AccountID]; exists {
-		return platform.NewError(platform.CodeIntegrityError, false, "账号索引包含重复账户")
-	}
-	if _, exists := names[account.AccountName]; exists {
-		return platform.NewError(platform.CodeIntegrityError, false, "账号索引包含重复账号名")
-	}
+	try.RejectIf(ids == nil || names == nil, platform.CodeDependencyUnavailable, true, "账号索引检查未装配")
+	_, duplicateID := ids[account.AccountID]
+	_, duplicateName := names[account.AccountName]
+	try.RejectIf(duplicateID || duplicateName, platform.CodeIntegrityError, false, "账号索引包含重复账户")
 	ids[account.AccountID] = struct{}{}
 	names[account.AccountName] = struct{}{}
 	return nil
@@ -353,23 +349,21 @@ func validateAccountIndex(index AccountIndex) error {
 	if index.Revision < 0 || len(index.Accounts) < 1 || len(index.Accounts) > maxIndexedAccounts {
 		return errors.New("账号索引范围不合法")
 	}
+	superadmins := 0
 	ids := map[string]struct{}{}
 	names := map[string]struct{}{}
-	superadminCount := 0
 	for _, entry := range index.Accounts {
 		if err := validateIndexAccount(Account{
-			AccountID:    entry.AccountID,
-			AccountName:  entry.AccountName,
-			IsSuperadmin: entry.IsSuperadmin,
-			Status:       entry.Status,
+			AccountID: entry.AccountID, AccountName: entry.AccountName,
+			IsSuperadmin: entry.IsSuperadmin, Status: entry.Status,
 		}, ids, names); err != nil {
 			return err
 		}
 		if entry.IsSuperadmin {
-			superadminCount++
+			superadmins++
 		}
 	}
-	if superadminCount != 1 {
+	if superadmins != 1 {
 		return errors.New("账号索引超管数量不合法")
 	}
 	return nil

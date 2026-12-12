@@ -33,7 +33,7 @@ type Application struct {
 	restoreControlReady bool
 	businessReady       bool
 
-	host *httpservice.Host
+	*httpservice.Container
 }
 
 // NewApplication 创建尚未监听的容器。businessReady 只有全部处理函数、
@@ -47,32 +47,13 @@ func NewApplication(config platform.ServiceConfig, runtime platform.SiteConfigCl
 		restoreControlReady: restoreControlReady,
 		businessReady:       businessReady,
 	}
-	application.host = httpservice.NewHost(config.Listen, http.NewServeMux())
+	application.Container = httpservice.NewContainer(config.Listen, http.NewServeMux())
 	return application
-}
-
-// Serve 与 Shutdown 实现 platform.Application。
-func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
-
-// Serve 启动单个 HTTP 监听。运行状态轮询与退出码 75 由平台 RunService 负责。
-func Serve(ctx context.Context, app *Application) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.host == nil, platform.CodeInternal, false, "公开站点应用未装配")
-	return app.host.ListenUntil(ctx, nil, app.Shutdown)
-}
-
-// Shutdown 拒绝新入口并等待在途 HTTP 响应。重复调用返回同一次结果。
-func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil || app.host == nil {
-		return platform.NewError(platform.CodeInternal, false, "公开站点应用未装配")
-	}
-	return app.host.Stop(ctx, nil)
 }
 
 // Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app == nil || app.host.Closed() {
+	if app == nil || app.Host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
@@ -81,7 +62,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 // Ready 在 journal、业务路由或数据代次未对齐时失败关闭。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.host.Closed(), platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
+	try.RejectIf(app == nil || app.Host.Closed(), platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
 	try.RejectIf(!app.journalRecovered || !app.restoreControlReady || !app.businessReady, platform.CodeDependencyUnavailable, true, "公开站点journal或业务路由尚未就绪")
 	health := try.Value(Health(ctx, app))
 	readCtx, cancel := context.WithTimeout(ctx, readyBudget)
@@ -400,10 +381,10 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 		AllowedCallers:      callers,
 		ServiceActorCallers: map[string][]string{"resolvePublishedLink": {"site-config", "qa"}},
 	}, handlers))
-	router := apivalidate.NewPathRouter(app.host.Handler)
+	router := apivalidate.NewPathRouter(app.Host.Handler)
 	for _, r := range mounted {
 		router.Handle(r.method, r.path, handler)
 	}
-	app.host.Handler = router
+	app.Host.Handler = router
 	return nil
 }

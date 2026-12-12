@@ -34,8 +34,7 @@ type Application struct {
 	registrationRuntime identity.RegistrationClient
 	admission           *lifecycle.Admission
 
-	host            *httpservice.Host
-	backgroundTasks []platform.BackgroundTask
+	*httpservice.Container
 }
 
 // NewApplication 组装真实认证组并要求公共入口核对完整OpenAPI覆盖。
@@ -72,7 +71,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		Runtime:               lifecycle.CachedRuntime(runtimeAuthority),
 		Authorize:             application.authorizeOperation,
 	}, handlers))
-	application.host = httpservice.NewHost(config.Listen, handler)
+	application.Container = httpservice.NewContainer(config.Listen, handler)
 	return application, nil
 }
 
@@ -168,53 +167,18 @@ func jsonOperationWithContext[I any, O any](bind func(context.Context) context.C
 	})
 }
 
-// Serve 与 Shutdown 实现 platform.Application，供进程模板调用。
-func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
-func (a *Application) Drain(ctx context.Context) error    { return Drain(ctx, a) }
-func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
-
-var _ platform.BackgroundApplication = (*Application)(nil)
-
-// Serve 运行独立HTTP服务；ctx 取消触发的停止由进程模板调用 Shutdown
-// 完成，Serve 只在监听结束后返回。
-func Serve(ctx context.Context, app *Application) error {
-	return app.host.Listen()
-}
-
-// BackgroundTasks 供统一进程模板启动和等待本域后台入口。
-func (a *Application) BackgroundTasks() []platform.BackgroundTask {
-	return append([]platform.BackgroundTask(nil), a.backgroundTasks...)
-}
-
 func (a *Application) InstallBackgroundTasks(siteConfig platform.SiteConfigClient, publisher platform.EventPublisher) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(siteConfig == nil || publisher == nil || !platform.ValidIdentifier(a.openedEpoch), platform.CodeDependencyUnavailable, false, "身份后台真实运行依赖未装配")
-	try.RejectIf(len(a.backgroundTasks) != 0, platform.CodeConflict, false, "身份后台入口重复装配")
-	tasks := try.Value(identity.NewBackgroundTasks(a.store, siteConfig, a.admission, publisher, a.openedEpoch))
-	a.backgroundTasks = tasks
+	try.RejectIf(len(a.BackgroundTasks()) != 0, platform.CodeConflict, false, "身份后台入口重复装配")
+	a.SetBackgroundTasks(try.Value(identity.NewBackgroundTasks(a.store, siteConfig, a.admission, publisher, a.openedEpoch)))
+	a.OnClose(a.store.Close)
 	return nil
-}
-
-// Drain 只停止HTTP入口并等待在途响应；后台任务先由上进程模板取消，
-// 完成后再由Shutdown关闭数据库。
-func Drain(ctx context.Context, app *Application) error {
-	return app.host.DrainOnce(ctx, "关闭期限内未能安全排空HTTP入口", "关闭HTTP入口失败")
-}
-
-// Shutdown 停止接受新请求并等待在途响应到安全点；sync.Once 保证重复
-// 调用返回同一次结果，deadline 未安全返回 DEADLINE_EXCEEDED。
-func Shutdown(ctx context.Context, app *Application) error {
-	return app.host.CloseOnce(func() (caught error) {
-		defer try.Return(&caught)
-		try.Check(app.Drain(ctx))
-		try.RejectIf(app.store.Close() != nil, platform.CodeInternal, false, "关闭业务库失败")
-		return nil
-	})
 }
 
 // Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app.host.Closed() {
+	if app.Host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
