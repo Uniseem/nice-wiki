@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"time"
+
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/admin"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
-	"time"
 )
 
 type CreateBuildInput = gen.CreateBuildInput
@@ -205,4 +208,262 @@ func DispatchBuild(ctx context.Context, op OperationContext, buildID string) (ca
 	err = tx.Commit()
 	try.IO(err, platform.CodeInternal, false, "任务派发保存失败")
 	return nil
+}
+
+// ReadBuildPlan 只读原构建首次冻结的真实阶段输入，重启不重新规划模型或分组。
+func ReadBuildPlan(ctx context.Context, op OperationContext, id, phase string, target any) (_ bool, caught error) {
+	defer try.Return(&caught)
+	runtime, err := indexer.RuntimeFromContext(ctx)
+	try.Check(err)
+	var raw []byte
+	var hash string
+	err = runtime.DB.QueryRowContext(ctx, `SELECT p.plan_json,p.plan_hash FROM build_execution_plans p JOIN builds b ON b.build_id=p.build_id WHERE p.build_id=? AND p.phase=? AND b.site_id=? AND b.data_epoch=?`, id, phase, op.Actor.SiteID, op.DataEpoch).Scan(&raw, &hash)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	try.IO(err, platform.CodeInternal, false, "原阶段计划不可读")
+	try.RejectIf(len(raw) > 16<<20 || platform.HashBytes(raw) != hash || json.Unmarshal(raw, target) != nil, platform.CodeIntegrityError, false, "原阶段计划hash或结构损坏")
+	return true, nil
+}
+
+// FreezeBuildPlan 在当前原租约内只写一次完整阶段计划；配置漂移不换分组绕过未知费用。
+func FreezeBuildPlan(ctx context.Context, op OperationContext, id, leaseID, phase string, plan any) (caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(platform.CanonicalJSON(plan))
+	try.RejectIf(len(raw) > 16<<20, platform.CodeBudgetExceeded, false, "完整构建阶段计划超过16MiB运行预算")
+	work, tx, _, cancel, err := indexer.BeginBuildWrite(ctx, op, id, leaseID)
+	try.Check(err)
+	defer cancel()
+	defer tx.Rollback()
+	_, err = tx.ExecContext(work, `INSERT INTO build_execution_plans(build_id,phase,plan_json,plan_hash) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`, id, phase, raw, platform.HashBytes(raw))
+	try.IO(err, platform.CodeInternal, false, "原阶段计划保存失败")
+	var saved []byte
+	var hash string
+	err = tx.QueryRowContext(work, `SELECT plan_json,plan_hash FROM build_execution_plans WHERE build_id=? AND phase=?`, id, phase).Scan(&saved, &hash)
+	try.IO(err, platform.CodeInternal, false, "原阶段计划确认失败")
+	try.RejectIf(hash != platform.HashBytes(saved) || string(saved) != string(raw), platform.CodeConflict, false, "原构建阶段已冻结为不同计划")
+	err = tx.Commit()
+	try.IO(err, platform.CodeInternal, false, "原阶段计划提交失败")
+	return nil
+}
+
+// SetBuildStage 只在原真实租约下记录已经进入的执行阶段，不制造新的租约或进度。
+func SetBuildStage(ctx context.Context, op OperationContext, id, leaseID, stage string) (caught error) {
+	defer try.Return(&caught)
+	work, tx, _, cancel, err := indexer.BeginBuildWrite(ctx, op, id, leaseID)
+	try.Check(err)
+	defer cancel()
+	defer tx.Rollback()
+	_, err = tx.ExecContext(work, `UPDATE builds SET state=? WHERE build_id=?`, stage, id)
+	try.IO(err, platform.CodeInternal, false, "真实构建阶段保存失败")
+	err = tx.Commit()
+	try.IO(err, platform.CodeInternal, false, "真实构建阶段提交失败")
+	return nil
+}
+
+type ActivateBuildInput struct {
+	BuildID                  string `json:"buildId"`
+	ExpectedActiveGeneration int    `json:"expectedActiveGeneration"`
+	LeaseID                  string `json:"leaseId"`
+}
+type ActivateBuildResult struct {
+	Build gen.IndexBuild `json:"build"`
+}
+
+// ActivateBuild 在新鲜权威证明和本域安全窗口内 CAS 指针，旧代数保留。
+func ActivateBuild(ctx context.Context, op OperationContext, input ActivateBuildInput) (_ ActivateBuildResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
+	read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	try.IO(err, platform.CodeInternal, false, "构建重放读取失败")
+	original, err := indexer.ReadBuildRecord(ctx, read, op, input.BuildID)
+	_ = read.Rollback()
+	try.Check(err)
+	if string(original.Build.State) == "active" {
+		return ActivateBuildResult{Build: original.Build}, nil
+	}
+	work, tx, record, cancel, err := indexer.BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
+	try.Check(err)
+	defer cancel()
+	defer tx.Rollback()
+	var validatedAt string
+	var visibility int
+	try.IO(tx.QueryRowContext(work, `SELECT validated_at,visibility_revision FROM builds WHERE build_id=?`, input.BuildID).Scan(&validatedAt, &visibility), platform.CodeInternal, false, "构建激活证明读取失败")
+	observed, err := platform.ParseTimestamp(validatedAt)
+	try.RejectIf(err != nil || time.Since(observed) > time.Second || observed.After(time.Now()) || record.ManifestHash == "" || string(record.Build.State) != "validating", platform.CodeStaleResult, false, "构建缺少一秒内有效的权威证明")
+	_, hash, err := indexer.ReadGeneration(work, tx, record)
+	try.Check(err)
+	try.RejectIf(hash != record.ManifestHash, platform.CodeIntegrityError, false, "激活清单摘要不一致")
+	var previousID string
+	var generation int
+	err = tx.QueryRowContext(work, `SELECT build_id,generation FROM active_indexes WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=?`, op.Actor.SiteID, op.DataEpoch, record.Build.Document.DocumentId, record.Build.Space.SpaceId).Scan(&previousID, &generation)
+	if err != nil && err != sql.ErrNoRows {
+		return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动代数读取失败")
+	}
+	var requested int
+	err = tx.QueryRowContext(work, `SELECT generation FROM generation_watermarks WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=?`, op.Actor.SiteID, op.DataEpoch, record.Build.Document.DocumentId, record.Build.Space.SpaceId).Scan(&requested)
+	try.IO(err, platform.CodeInternal, false, "最新请求代数读取失败")
+	if generation != input.ExpectedActiveGeneration || record.Build.Generation <= generation || record.Build.Generation != requested {
+		if _, err := tx.ExecContext(work, `UPDATE builds SET state='superseded',generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), input.BuildID); err != nil {
+			return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "过期构建写入失败")
+		}
+		record.Build.State = gen.IndexBuildState("superseded")
+	} else {
+		if _, err := tx.ExecContext(work, `INSERT INTO active_indexes(site_id,data_epoch,document_id,space_id,build_id,generation,visibility_revision) VALUES(?,?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,document_id,space_id) DO UPDATE SET build_id=excluded.build_id,generation=excluded.generation,visibility_revision=excluded.visibility_revision`, op.Actor.SiteID, op.DataEpoch, record.Build.Document.DocumentId, record.Build.Space.SpaceId, input.BuildID, record.Build.Generation, visibility); err != nil {
+			return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动指针写入失败")
+		}
+		if previousID != "" {
+			if _, err := tx.ExecContext(work, `UPDATE builds SET generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), previousID); err != nil {
+				return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "旧代数保留状态写入失败")
+			}
+		}
+		if _, err := tx.ExecContext(work, `UPDATE builds SET state='active',generation_state='active' WHERE build_id=?`, input.BuildID); err != nil {
+			return ActivateBuildResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动构建写入失败")
+		}
+		payload, _ := json.Marshal(struct {
+			BuildID  string                   `json:"buildId"`
+			Document gen.PublishedRevisionRef `json:"document"`
+			Space    gen.EmbeddingSpace       `json:"space"`
+			Hash     string                   `json:"indexVersionHash"`
+			Epoch    string                   `json:"dataEpoch"`
+		}{input.BuildID, record.Build.Document, record.Build.Space, hash, op.DataEpoch})
+		try.Check(outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: "index.ready." + platform.HashBytes([]byte(input.BuildID)), EventType: "index.ready", EventVersion: 1, Producer: "knowledge", SubjectID: record.Build.Document.DocumentId, Revision: int64(record.Build.Generation), OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: payload}))
+		record.Build.State = gen.IndexBuildState("active")
+	}
+	try.RejectIf(time.Since(observed) > time.Second, platform.CodeStaleResult, false, "激活提交前权威证明已到期")
+	if _, err := indexer.CommitExecutionResult(work, tx, op, "knowledge.build", input.BuildID, input.LeaseID, record.Build); err != nil {
+		return ActivateBuildResult{}, err
+	}
+	try.IO(tx.Commit(), platform.CodeInternal, false, "构建激活提交失败")
+	return ActivateBuildResult{Build: record.Build}, nil
+}
+
+type CancelBuildInput = gen.CancelBuildInput
+type CancelBuildResult = gen.CancelBuildResult
+
+// CancelBuild 先持久关闭staging资格，再锁外请求jobs及MG取消；重放继续未完副作用。
+func CancelBuild(ctx context.Context, op OperationContext, input CancelBuildInput) (_ CancelBuildResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(admin.AuthorizeAdmin(op))
+	work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
+	try.Check(err)
+	defer cancel()
+	defer tx.Rollback()
+	var original CancelBuildResult
+	found, err := indexer.ReadOperationReceipt(work, tx, op, "CancelBuild", input.IdempotencyKey, input, &original)
+	try.Check(err)
+	if found {
+		_ = tx.Rollback()
+		cancel()
+		err = indexer.CancelBuildSideEffects(ctx, op, input.BuildId)
+		try.Check(err)
+		return original, nil
+	}
+	record, err := indexer.ReadBuildRecord(work, tx, op, input.BuildId)
+	try.Check(err)
+	switch string(record.Build.State) {
+	case "active", "failed", "superseded", "cancelled":
+	default:
+		_, err = tx.ExecContext(work, `UPDATE builds SET cancelled=1,state='cancelled',generation_state='retired',retired_at_ns=?,lease_id='',lease_until='' WHERE build_id=? AND site_id=? AND data_epoch=?`, time.Now().UTC().UnixNano(), input.BuildId, op.Actor.SiteID, op.DataEpoch)
+		try.IO(err, platform.CodeInternal, false, "构建取消标记保存失败")
+		record.Build.State = gen.IndexBuildState("cancelled")
+	}
+	if string(record.Build.State) != "active" {
+		_, err = tx.ExecContext(work, `UPDATE build_dispatches SET cancel_requested=1,updated_at=? WHERE build_id=?`, platform.Now(), input.BuildId)
+		try.IO(err, platform.CodeInternal, false, "构建取消意图保存失败")
+	}
+	if string(record.Build.State) != "active" {
+		err = indexer.CancelUnusedExtractions(work, tx, op, input.BuildId)
+		try.Check(err)
+	}
+	result := CancelBuildResult{Build: record.Build}
+	err = indexer.SaveOperationReceipt(work, tx, op, "CancelBuild", input.IdempotencyKey, input, result)
+	try.Check(err)
+	err = tx.Commit()
+	try.IO(err, platform.CodeInternal, false, "构建取消决定提交失败")
+	cancel()
+	err = indexer.CancelBuildSideEffects(ctx, op, input.BuildId)
+	try.Check(err)
+	return result, nil
+}
+
+// RetryFailedBuilds 自动补建索引：文档最近一次构建失败（不是取消）、同一发布版本失败不到 3 次、失败构建已创建 2 分钟以上，
+// 就为它重新排队。首次构建偶发的并发冲突、限流造成的失败不用等管理员手动点“建立索引”。
+// 版本已过期的会在构建开始读正文时自行退役，不另做判断。
+func RetryFailedBuilds(ctx context.Context, op OperationContext) (caught error) {
+	defer try.Return(&caught)
+	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
+	defer cancel()
+	defer tx.Rollback()
+	config, err := indexer.ReadConfig(work, tx, op)
+	var failure *platform.Error
+	if errors.As(err, &failure) && failure.Code == platform.CodeNotFound || err == nil && !config.Enabled {
+		return nil
+	}
+	try.Check(err)
+	rows, err := tx.QueryContext(work, `SELECT b.document_json FROM builds b
+		WHERE b.site_id=? AND b.data_epoch=? AND b.space_id=? AND b.state='failed' AND b.failure_code<>'CANCELLED' AND b.created_at<?
+		AND b.generation=(SELECT MAX(x.generation) FROM builds x WHERE x.site_id=b.site_id AND x.data_epoch=b.data_epoch AND x.document_id=b.document_id AND x.space_id=b.space_id)
+		AND (SELECT COUNT(*) FROM builds y WHERE y.site_id=b.site_id AND y.data_epoch=b.data_epoch AND y.space_id=b.space_id AND y.document_json=b.document_json AND y.state='failed')<3
+		AND NOT EXISTS(SELECT 1 FROM document_watermarks w WHERE w.site_id=b.site_id AND w.data_epoch=b.data_epoch AND w.document_id=b.document_id AND w.withdrawn<>0)
+		LIMIT 20`, op.Actor.SiteID, op.DataEpoch, config.Space.SpaceId, time.Now().UTC().Add(-2*time.Minute).Format(time.RFC3339Nano))
+	try.IO(err, platform.CodeInternal, false, "失败构建读取失败")
+	documents := []gen.PublishedRevisionRef{}
+	for rows.Next() {
+		var raw []byte
+		var document gen.PublishedRevisionRef
+		if rows.Scan(&raw) == nil && json.Unmarshal(raw, &document) == nil {
+			documents = append(documents, document)
+		}
+	}
+	rows.Close()
+	queued := []string{}
+	for _, document := range documents {
+		build := try.Value(QueueBuild(work, tx, op, config, document, false))
+		queued = append(queued, build.BuildId)
+	}
+	err = tx.Commit()
+	try.IO(err, platform.CodeInternal, false, "补建索引提交失败")
+	for _, id := range queued {
+		_ = DispatchBuild(ctx, op, id)
+	}
+	return nil
+}
+
+type OperationContext = platform.OperationContext
+type ValidateBuildInput struct {
+	BuildID string `json:"buildId"`
+	LeaseID string `json:"leaseId"`
+}
+type ValidateBuildResult struct {
+	Valid        bool   `json:"valid"`
+	ManifestHash string `json:"manifestHash"`
+}
+
+// ValidateBuild 先检查完整SQL代数，再取权威可见性并绑定不可变清单写回。
+func ValidateBuild(ctx context.Context, op OperationContext, input ValidateBuildInput) (_ ValidateBuildResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
+	try.RejectIf(runtime.Content == nil || runtime.ValidatePublicationResult == nil, platform.CodeDependencyUnavailable, false, "发布权威未装配")
+	tx, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	try.IO(err, platform.CodeInternal, false, "构建校验读取失败")
+	defer tx.Rollback()
+	record, err := indexer.ReadBuildRecord(ctx, tx, op, input.BuildID)
+	try.Check(err)
+	_, hash, err := indexer.ReadGeneration(ctx, tx, record)
+	try.Check(err)
+	_ = tx.Rollback()
+	observed, revision, err := indexer.ValidatePublication(ctx, op, runtime.Content, runtime.ValidatePublicationResult, record.Build.Document)
+	try.Check(err)
+	work, write, current, cancel, err := indexer.BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
+	try.Check(err)
+	defer cancel()
+	defer write.Rollback()
+	_, currentHash, err := indexer.ReadGeneration(work, write, current)
+	try.Check(err)
+	try.RejectIf(currentHash != hash || current.Build.Document != record.Build.Document || time.Since(observed) > time.Second, platform.CodeStaleResult, false, "构建或可见性校验已过期")
+	_, err = write.ExecContext(work, `UPDATE builds SET manifest_hash=?,validated_at=?,visibility_revision=?,state='validating' WHERE build_id=?`, hash, observed.UTC().Format(time.RFC3339Nano), revision, input.BuildID)
+	try.IO(err, platform.CodeInternal, false, "构建证明写入失败")
+	try.IO(write.Commit(), platform.CodeInternal, false, "构建证明提交失败")
+	return ValidateBuildResult{Valid: true, ManifestHash: hash}, nil
 }

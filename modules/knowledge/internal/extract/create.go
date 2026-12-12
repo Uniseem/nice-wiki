@@ -1,11 +1,22 @@
+// Package extract 生成机器派生检索材料，不覆盖人工正文或资源说明。
 package extract
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/try"
+	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 	"nice-wiki/modules/knowledge/internal/source"
 )
@@ -269,4 +280,239 @@ func ReadExtraction(ctx context.Context, op OperationContext, id string, origin 
 		result.Extraction.Asset = &asset
 	}
 	return result, nil
+}
+
+type OperationContext = platform.OperationContext
+type Extraction struct {
+	ModelSnapshotHash *string            `json:"modelSnapshotHash,omitempty"`
+	ExtractionID      string             `json:"extractionId"`
+	Asset             *platform.AssetRef `json:"asset,omitempty"`
+	SourceBlock       *gen.BlockRef      `json:"sourceBlock,omitempty"`
+	ExtractorVersion  string             `json:"extractorVersion"`
+	State             string             `json:"state"`
+	Text              *string            `json:"text,omitempty"`
+	ContentHash       *string            `json:"contentHash,omitempty"`
+	PageCount         int                `json:"pageCount"`
+}
+
+// DownloadExtractionAsset 只读原发布引用明确授权的精确version；有界读/核hash并关闭流。
+func DownloadExtractionAsset(ctx context.Context, op OperationContext, origin source.AssetSource) (_ []byte, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
+	try.RejectIf(runtime.Media == nil, platform.CodeDependencyUnavailable, false, "资源权威未装配")
+	ref := origin.Asset
+	try.RejectIf(ref.ByteSize < 0 || ref.ByteSize > 50<<20 || origin.Block.Document.DataEpoch != op.DataEpoch, platform.CodeValidation, false, "资源版本或50MiB提取预算不合法")
+	service := op
+	service.CallerService = "knowledge"
+	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
+	response := try.Value(runtime.Media.ReadAssetBytes(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), ref.AssetID, url.Values{"version": {strconv.FormatInt(ref.Version, 10)}, "publicationDocumentId": {origin.Block.Document.DocumentId}, "publishedRevisionId": {origin.Block.Document.PublishedRevisionId}}))
+	defer response.Body.Close()
+	try.RejectIf(response.StatusCode != http.StatusOK, platform.CodeIntegrityError, false, "精确资源读取返回非完整内容")
+	raw, err := io.ReadAll(io.LimitReader(response.Body, ref.ByteSize+1))
+	try.IO(err, platform.CodeDependencyUnavailable, false, "资源授权流读取失败")
+	try.RejectIf(int64(len(raw)) != ref.ByteSize || platform.HashBytes(raw) != ref.SHA256, platform.CodeIntegrityError, false, "资源完整长度或原hash不一致")
+	return raw, nil
+}
+
+type DescribeAttachmentInput struct {
+	ExtractionID string                 `json:"extractionId"`
+	Asset        platform.AssetRef      `json:"asset"`
+	Source       source.AssetSource     `json:"source"`
+	SourceText   string                 `json:"sourceText,omitempty"`
+	Memory       platform.MemoryContext `json:"memory"`
+	LeaseID      string                 `json:"leaseId"`
+}
+type DescribeAttachmentResult struct {
+	Extraction Extraction `json:"extraction"`
+}
+
+// DescribeAttachment PDF原生文件分支只用于已批准的附件任务，不作为无文字PDF的自动OCR回退。
+func DescribeAttachment(ctx context.Context, op OperationContext, input DescribeAttachmentInput) (_ DescribeAttachmentResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!SameAsset(input.Asset, input.Source), platform.CodeIntegrityError, false, "附件原资源与授权版本不一致")
+	raw := try.Value(DownloadExtractionAsset(ctx, op, input.Source))
+	task, tier, capability := "knowledge.describe", "fast", platform.CapabilityChat
+	var parts []platform.GatewayPart
+	text := input.SourceText
+	switch input.Asset.MediaType {
+	case "text/plain", "text/markdown", "text/csv", "application/json":
+		try.RejectIf(!utf8.Valid(raw) || strings.ContainsRune(string(raw), 0), platform.CodeUnsupportedSchema, false, "文本附件编码不支持")
+		original := string(raw)
+		try.RejectIf(text != "" && text != original, platform.CodeIntegrityError, false, "文本附件来源不完整或被替换")
+		text = original
+	case "application/pdf":
+		if text == "" {
+			task = "knowledge.extract-attachment"
+			tier = "vision"
+			capability = platform.CapabilityVision
+			parts = []platform.GatewayPart{{Kind: "file", File: &input.Asset}}
+		}
+	default:
+		return DescribeAttachmentResult{}, platform.NewError(platform.CodeUnsupportedCapability, false, "模型未声明此附件格式的原生受控输入")
+	}
+	try.RejectIf(text != "" && utf8.RuneCountInString(text) > 65536, platform.CodeValidation, false, "完整附件文字超过模型消息预算")
+	limit := int64(800)
+	if task == "knowledge.extract-attachment" {
+		limit = 1500
+	}
+	extraction := try.Value(DescribeResource(ctx, op, input.ExtractionID, input.Source, input.Memory, task, tier, capability, text, parts, limit))
+	return DescribeAttachmentResult{Extraction: extraction}, nil
+}
+
+type ExtractImageDescriptionInput struct {
+	ExtractionID string                 `json:"extractionId"`
+	Asset        platform.AssetRef      `json:"asset"`
+	Source       source.AssetSource     `json:"source"`
+	Memory       platform.MemoryContext `json:"memory"`
+	LeaseID      string                 `json:"leaseId"`
+}
+type ExtractImageDescriptionResult struct {
+	Extraction Extraction `json:"extraction"`
+}
+
+// ExtractImageDescription 只接已发布任务批准的真实视觉资源，机器描述不覆盖caption。
+func ExtractImageDescription(ctx context.Context, op OperationContext, input ExtractImageDescriptionInput) (_ ExtractImageDescriptionResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!SameAsset(input.Asset, input.Source), platform.CodeIntegrityError, false, "视觉资源与授权版本不一致")
+	switch input.Asset.MediaType {
+	case "image/png", "image/jpeg", "image/webp", "image/gif":
+	default:
+		return ExtractImageDescriptionResult{}, platform.NewError(platform.CodeUnsupportedCapability, false, "该资源没有声明的原生视觉输入格式")
+	}
+	if _, err := DownloadExtractionAsset(ctx, op, input.Source); err != nil {
+		return ExtractImageDescriptionResult{}, err
+	}
+	extraction := try.Value(DescribeResource(ctx, op, input.ExtractionID, input.Source, input.Memory, "knowledge.describe-visual", "vision", platform.CapabilityVision, "", []platform.GatewayPart{{Kind: "image", Image: &input.Asset}}, 800))
+	return ExtractImageDescriptionResult{Extraction: extraction}, nil
+}
+
+type ExtractPdfTextInput struct {
+	ExtractionID string             `json:"extractionId"`
+	Asset        platform.AssetRef  `json:"asset"`
+	Source       source.AssetSource `json:"source"`
+	LeaseID      string             `json:"leaseId"`
+}
+type ExtractPdfTextResult struct {
+	Extraction Extraction `json:"extraction"`
+	Pages      []PDFPage  `json:"pages"`
+}
+
+// ExtractPdfText 的独立提取租约由执行器拥有；此函数无业务写入或模型调用。
+func ExtractPdfText(ctx context.Context, op OperationContext, input ExtractPdfTextInput) (_ ExtractPdfTextResult, caught error) {
+	defer try.Return(&caught)
+	origin := input.Source.Asset
+	try.RejectIf(origin.AssetID != input.Asset.AssetID || origin.SHA256 != input.Asset.SHA256 || origin.ByteSize != input.Asset.ByteSize || origin.MediaType != input.Asset.MediaType || origin.MediaType != "application/pdf", platform.CodeIntegrityError, false, "PDF提取来源与原资源不一致")
+	raw := try.Value(DownloadExtractionAsset(ctx, op, input.Source))
+	parsed := try.Value(lifecycle.RunBoundedParser(ctx, "pdf-text-v1", raw))
+	var result PDFText
+	decoder := json.NewDecoder(bytes.NewReader(parsed))
+	decoder.DisallowUnknownFields()
+	try.RejectIf(decoder.Decode(&result) != nil || decoder.Decode(&struct{}{}) != io.EOF || result.PageCount != len(result.Pages) || result.PageCount > 500, platform.CodeIntegrityError, false, "隔离PDF提取结果结构不一致")
+	var text strings.Builder
+	for i, page := range result.Pages {
+		try.RejectIf(page.Page != i+1, platform.CodeIntegrityError, false, "隔离PDF原页号不一致")
+		if i > 0 {
+			text.WriteString("\n\n")
+		}
+		text.WriteString(page.Text)
+	}
+	value := text.String()
+	try.RejectIf(len(value) > maximumPDFTextBytes, platform.CodeValidation, false, "PDF正文超过8MiB提取预算")
+	extraction := Extraction{ExtractionID: input.ExtractionID, Asset: &input.Asset, SourceBlock: &input.Source.Block, ExtractorVersion: PDFExtractorVersion, State: "unsupported", PageCount: result.PageCount}
+	hasText := strings.TrimSpace(value) != ""
+	try.RejectIf(hasText == result.Unsupported, platform.CodeIntegrityError, false, "隔离PDF正文与unsupported声明不一致")
+	if hasText {
+		hash := platform.HashBytes([]byte(value))
+		extraction.State = "ready"
+		extraction.Text = &value
+		extraction.ContentHash = &hash
+	}
+	return ExtractPdfTextResult{Extraction: extraction, Pages: result.Pages}, nil
+}
+
+// RunPDFParserChild 必须在任何服务配置、数据库或密钥加载之前由main调用。
+func RunPDFParserChild() (bool, error) {
+	return lifecycle.RunParserChild("pdf-text-v1", func(raw []byte) ([]byte, error) {
+		parsed, err := ParsePDFPages(raw)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(parsed)
+	})
+}
+
+type ExtractVideoMetadataInput struct {
+	ExtractionID string                   `json:"extractionId"`
+	Document     gen.PublishedRevisionRef `json:"document"`
+	Source       string                   `json:"source"`
+	BlockID      string                   `json:"blockId"`
+}
+type VideoMetadata struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	SourceKind  string `json:"sourceKind"`
+}
+type ExtractVideoMetadataResult struct {
+	Extraction      Extraction    `json:"extraction"`
+	Metadata        VideoMetadata `json:"metadata"`
+	TranscriptState string        `json:"transcriptState"`
+}
+
+// ExtractVideoMetadata 只读已核固定发布正文，metadata就绪不表示存在字幕，不重抓平台URL。
+func ExtractVideoMetadata(ctx context.Context, op OperationContext, input ExtractVideoMetadataInput) (_ ExtractVideoMetadataResult, caught error) {
+	defer try.Return(&caught)
+	canonical := try.Value(platform.CanonicalJSON(json.RawMessage(input.Source)))
+	try.RejectIf(len(canonical) > 16<<20 || input.Document.DataEpoch != op.DataEpoch || platform.HashBytes(canonical) != input.Document.ContentHash, platform.CodeIntegrityError, false, "视频元数据不属于固定发布正文")
+	raw, found := try.Pair(FindVideoBlock(canonical, input.BlockID))
+	try.RejectIf(!found, platform.CodeNotFound, false, "固定正文不存在原视频块")
+	var node struct {
+		Attrs struct {
+			Title       string `json:"title"`
+			Description string `json:"description"`
+			Source      struct {
+				Kind  string                 `json:"kind"`
+				Asset source.AssetVersionRef `json:"asset"`
+			} `json:"source"`
+		} `json:"attrs"`
+	}
+	try.RejectIf(json.Unmarshal(raw, &node) != nil, platform.CodeIntegrityError, false, "视频源节点不可读")
+	try.RejectIf(node.Attrs.Source.Kind != "uploaded" && node.Attrs.Source.Kind != "platform", platform.CodeUnsupportedSchema, false, "视频来源种类不支持")
+	block := gen.BlockRef{Document: input.Document, BlockId: input.BlockID, BlockHash: platform.HashBytes(raw)}
+	extraction := Extraction{ExtractionID: input.ExtractionID, SourceBlock: &block, ExtractorVersion: "video-published-metadata-v1", State: "unsupported", PageCount: 0}
+	if node.Attrs.Source.Kind == "uploaded" {
+		ref := node.Attrs.Source.Asset
+		extraction.Asset = &platform.AssetRef{AssetID: ref.AssetID, SHA256: ref.SHA256, MediaType: ref.MediaType, ByteSize: ref.ByteSize}
+	}
+	value := strings.TrimSpace(node.Attrs.Title + "\n" + node.Attrs.Description)
+	if value != "" {
+		hash := platform.HashBytes([]byte(value))
+		extraction.State = "ready"
+		extraction.Text = &value
+		extraction.ContentHash = &hash
+	}
+	return ExtractVideoMetadataResult{Extraction: extraction, Metadata: VideoMetadata{node.Attrs.Title, node.Attrs.Description, node.Attrs.Source.Kind}, TranscriptState: "unsupported"}, nil
+}
+
+func FindVideoBlock(raw json.RawMessage, blockID string) (json.RawMessage, bool, error) {
+	var node struct {
+		Type  string `json:"type"`
+		Attrs struct {
+			BlockID string `json:"blockId"`
+		} `json:"attrs"`
+		Content []json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(raw, &node) != nil {
+		return nil, false, platform.NewError(platform.CodeIntegrityError, false, "视频正文节点不可读")
+	}
+	if node.Type == "video" && node.Attrs.BlockID == blockID {
+		canonical, err := platform.CanonicalJSON(raw)
+		return canonical, true, err
+	}
+	for _, child := range node.Content {
+		found, ok, err := FindVideoBlock(child, blockID)
+		if err != nil || ok {
+			return found, ok, err
+		}
+	}
+	return nil, false, nil
 }

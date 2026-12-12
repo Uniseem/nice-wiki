@@ -9,6 +9,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
@@ -184,4 +185,64 @@ func readGuardPolicy(t *guardTransaction) (_ GuardPolicy, _ int64, caught error)
 		policy.QaPerNetworkPerMinute = &rate
 	}
 	return policy, revision, nil
+}
+
+type ConsumeIdentityEventInput struct{ Event platform.EventEnvelope }
+type ConsumeIdentityEventResult struct{ Accepted bool }
+
+// ConsumeIdentityEvent 只存撤销通知的最大修订；管理写入仍即时查询identity权威。
+func ConsumeIdentityEvent(ctx context.Context, op OperationContext, in ConsumeIdentityEventInput) (_ ConsumeIdentityEventResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "traffic-guard" || in.Event.Producer != "identity" || in.Event.EventType != "identity.authorization.changed" || in.Event.EventVersion != 1, platform.CodeForbidden, false, "身份通知来源或版本不符")
+	try.RejectIf(in.Event.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "身份通知代次不一致")
+	runtime, ok := ctx.Value(guardRuntimeKey{}).(GuardRuntime)
+	try.RejectIf(!ok || runtime.ValidateIdentityEvent == nil, platform.CodeDependencyUnavailable, true, "身份通知载荷校验未装配")
+	try.Check(runtime.ValidateIdentityEvent(in.Event.Payload))
+	var payload struct {
+		AccountID          string `json:"accountId"`
+		SiteID             string `json:"siteId"`
+		PermissionRevision int64  `json:"permissionRevision"`
+	}
+	try.RejectIf(json.Unmarshal(in.Event.Payload, &payload) != nil, platform.CodeValidation, false, "身份通知不可读")
+	try.RejectIf(payload.SiteID != op.Actor.SiteID || payload.AccountID != in.Event.SubjectID || payload.PermissionRevision != in.Event.Revision, platform.CodeValidation, false, "身份通知主题或修订不一致")
+	t, err := beginGuardTransaction(ctx, op, true)
+	try.Check(err)
+	defer t.close()
+	claimed, err := inbox.ClaimInboxBeforeWrite(ctx, t.tx, in.Event, t.commit)
+	try.Check(err)
+	if claimed {
+		_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_identity_revisions(site_id,data_epoch,account_id,permission_revision) VALUES(?,?,?,?)
+   ON CONFLICT(site_id,data_epoch,account_id) DO UPDATE SET permission_revision=MAX(guard_identity_revisions.permission_revision,excluded.permission_revision)`, t.site, op.DataEpoch, payload.AccountID, payload.PermissionRevision)
+		try.Replace(err, loginDBError)
+	}
+	err = t.commit()
+	try.Check(err)
+	return ConsumeIdentityEventResult{Accepted: true}, nil
+}
+
+type PublishGuardEventsInput struct {
+	BatchSize int
+	NowMs     int64
+}
+type PublishGuardEventsResult struct{ PublishedCount int64 }
+
+// PublishGuardEvents 只装配本域参数；领取、重试、确认、代次隔离由公共relay拥有。
+func PublishGuardEvents(ctx context.Context, op OperationContext, in PublishGuardEventsInput) (_ PublishGuardEventsResult, caught error) {
+	defer try.Return(&caught)
+	runtime, ok := ctx.Value(guardRuntimeKey{}).(GuardRuntime)
+	try.RejectIf(!ok || runtime.Store == nil || runtime.Jobs == nil || runtime.WriteWindow == nil, platform.CodeDependencyUnavailable, true, "风控事件转发依赖未装配")
+	try.RejectIf(op.CallerService != "traffic-guard", platform.CodeForbidden, false, "仅本域后台可转发风控事件")
+	store := runtime.Store
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	try.RejectIf(store.db == nil || !store.JournalRecovered, platform.CodeDependencyUnavailable, true, "风控事件库尚未恢复")
+	try.RejectIf(store.openedDataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "风控事件打开代次已变化")
+	config := platform.RelayConfig{BatchLimit: in.BatchSize, PollMillis: 1000, Runtime: func(work context.Context) (_ platform.RuntimeView, caught error) {
+		defer try.Return(&caught)
+		view := try.Value(runtime.WriteWindow(work))
+		try.RejectIf(view.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "风控事件运行代次已变化")
+		return view, nil
+	}}
+	result := try.Value(outbox.RunRelayBatch(platform.WithOperationContext(ctx, op), outbox.NewStore(store.db), outbox.NewEventPublisher(runtime.Jobs), config))
+	return PublishGuardEventsResult{PublishedCount: result.Relayed}, nil
 }

@@ -9,17 +9,18 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"nice-wiki/libs/platform/lifecycle"
-
 	_ "modernc.org/sqlite" // 纯Go SQLite驱动，不依赖CGO。
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
+	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewaymigrations "nice-wiki/modules/model-gateway/migrations"
 )
 
@@ -312,4 +313,180 @@ func mapDatabaseError(err error) (caught error) {
 	try.RejectIf(errors.Is(err, context.Canceled), platform.CodeCancelled, true, "模型网关数据库操作已取消")
 	try.RejectIf(errors.Is(err, context.DeadlineExceeded), platform.CodeDeadlineExceeded, true, "模型网关数据库操作已超过期限")
 	return platform.NewError(platform.CodeInternal, true, "模型网关数据库操作失败")
+}
+
+// RelayOutbox复用平台私有存储及jobs发布机制，载荷只能来自本域业务事务outbox。
+func RelayOutbox(ctx context.Context, op OperationContext, limit int) (_ platform.RelayBatchResult, caught error) {
+	defer try.Return(&caught)
+	store := CurrentStore()
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "模型事件私有存储未装配")
+	options := try.Value(ExecutionDependencies())
+	try.RejectIf(options.Jobs == nil, platform.CodeDependencyUnavailable, false, "jobs事件发布未装配")
+	service := op
+	service.CallerService = "model-gateway"
+	service.Actor = platform.AuthContext{Kind: "service", SubjectID: "model-gateway", SiteID: op.Actor.SiteID, Grants: []string{}, ExpiresAt: op.Deadline}
+	return outbox.RunRelayBatch(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), outbox.NewStore(store.db), outbox.NewEventPublisher(options.Jobs), platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: options.WriteWindow})
+}
+
+// CheckLanguageSuggestionApproval每次新付费尝试读取localization持久管理员批准，不信任调用方自报enabled。
+func CheckLanguageSuggestionApproval(ctx context.Context, op OperationContext, input gen.CreateInvocationInput) (caught error) {
+	defer try.Return(&caught)
+	if input.TaskId != "localization.suggest" {
+		try.RejectIf(input.LanguageSuggestionApprovalId != nil, platform.CodeValidation, false, "语言建议批准仅适用于该任务")
+		return nil
+	}
+	try.RejectIf(op.CostClass != platform.CostClassBackground || input.LanguageSuggestionApprovalId == nil, platform.CodeForbidden, false, "语言建议须管理员明确开启且使用后台费用")
+	options := try.Value(ExecutionDependencies())
+	try.RejectIf(options.LanguageApprovals == nil || options.Validators["LanguageSuggestionApprovalResult"] == nil, platform.CodeDependencyUnavailable, false, "语言建议批准权威未装配")
+	service := op
+	service.CallerService = "model-gateway"
+	service.Actor = platform.AuthContext{Kind: "service", SubjectID: "model-gateway", SiteID: op.Actor.SiteID, Grants: []string{}, ExpiresAt: op.Deadline}
+	work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service)
+	raw := try.Value(options.LanguageApprovals.ReadLanguageSuggestionApproval(work, *input.LanguageSuggestionApprovalId))
+	var approval struct {
+		ApprovalID string `json:"approvalId"`
+		Enabled    bool   `json:"enabled"`
+		SiteID     string `json:"siteId"`
+		DataEpoch  string `json:"dataEpoch"`
+		Version    int    `json:"version"`
+		ApprovedAt string `json:"approvedAt"`
+	}
+	try.RejectIf(options.Validators["LanguageSuggestionApprovalResult"](raw) != nil || json.Unmarshal(raw, &approval) != nil, platform.CodeIntegrityError, false, "语言建议批准权威响应不符合合同")
+	try.RejectIf(!approval.Enabled || approval.ApprovalID != *input.LanguageSuggestionApprovalId || approval.SiteID != op.Actor.SiteID || approval.DataEpoch != op.DataEpoch, platform.CodeForbidden, false, "语言建议持久批准已停用、换版或不属于原站点代际")
+	return nil
+}
+
+// IsRestoredEpoch只认证域迁移记录的完整原清单；不重基付费JSON/执行hash，也不授权新派发。
+func IsRestoredEpoch(ctx context.Context, tx *sql.Tx, source, target string) (_ bool, caught error) {
+	defer try.Return(&caught)
+	if source == target {
+		return true, nil
+	}
+	var raw []byte
+	var hash, binding string
+	err := tx.QueryRowContext(ctx, `SELECT m.manifest_json,m.manifest_hash,s.proof_hash FROM restored_epoch_sources s JOIN restored_epoch_manifests m ON m.manifest_hash=s.manifest_hash WHERE s.source_epoch=? AND s.target_epoch=?`, source, target).Scan(&raw, &hash, &binding)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	try.Map(err, ExecutionStorageError)
+	var manifest domainSnapshotManifest
+	try.RejectIf(platform.HashBytes(raw) != hash || json.Unmarshal(raw, &manifest) != nil || manifest.Owner != "model-gateway" || manifest.SchemaVersion != 2 || manifest.Invocations == nil, platform.CodeIntegrityError, false, "恢复来源完整清单证明损坏")
+	proof, _ := platform.CanonicalJSON([]string{source, target, hash})
+	try.RejectIf(!platform.ValidIdentifier(source) || !platform.ValidIdentifier(target) || platform.HashBytes(proof) != binding, platform.CodeIntegrityError, false, "恢复来源映射原source/target/manifest绑定损坏")
+	return true, nil
+}
+
+func IsRedactedMaterial(ctx context.Context, tx *sql.Tx, kind, key string) (_ bool, caught error) {
+	defer try.Return(&caught)
+	var databaseHash, materialHash string
+	err := tx.QueryRowContext(ctx, `SELECT source_database_hash,source_material_hash FROM snapshot_material_redactions WHERE kind=? AND record_key=?`, kind, key).Scan(&databaseHash, &materialHash)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	try.Map(err, ExecutionStorageError)
+	try.RejectIf(!platform.ValidHash(databaseHash) || !platform.ValidHash(materialHash), platform.CodeIntegrityError, false, "明确省略密钥material的原来源摘要损坏")
+	return true, nil
+}
+
+// CheckProviderMaterial只在新接受事务核真实当前加密材料；明确脱密要求管理员新版本配置，不按空密钥派发。
+func CheckProviderMaterial(ctx context.Context, tx *sql.Tx, op OperationContext, provider gen.Provider) (caught error) {
+	defer try.Return(&caught)
+	var epoch string
+	var nonce, ciphertext int
+	err := tx.QueryRowContext(ctx, `SELECT data_epoch,length(nonce),length(ciphertext) FROM credentials WHERE provider_id=? AND credential_version=?`, provider.ProviderId, provider.CredentialVersion).Scan(&epoch, &nonce, &ciphertext)
+	try.RejectIf(err == sql.ErrNoRows, platform.CodeDependencyUnavailable, false, "渠道没有当前凭据material")
+	try.Map(err, ExecutionStorageError)
+	try.RejectIf(epoch != op.DataEpoch, platform.CodeStaleResult, false, "当前凭据代际不同")
+	if nonce != 12 || ciphertext <= 16 {
+		redacted := try.Value(IsRedactedMaterial(ctx, tx, "credential", provider.ProviderId+"|"+strconv.Itoa(provider.CredentialVersion)))
+		try.RejectIf(redacted && nonce == 0 && ciphertext == 0, platform.CodeDependencyUnavailable, false, "备份未包含渠道密钥，需管理员配置新版本")
+		return platform.NewError(platform.CodeIntegrityError, false, "渠道加密材料损坏")
+	}
+	for i, ref := range provider.ExtraHeaderSecretRefs {
+		var owner, name string
+		err = tx.QueryRowContext(ctx, `SELECT provider_id,header_name,data_epoch,length(nonce),length(ciphertext) FROM header_secrets WHERE ref_id=?`, ref).Scan(&owner, &name, &epoch, &nonce, &ciphertext)
+		try.Map(err, ExecutionStorageError)
+		projected := try.Value(IsRestoredEpoch(ctx, tx, epoch, op.DataEpoch))
+		try.RejectIf(owner != provider.ProviderId || i >= len(provider.ExtraHeaderNames) || name != provider.ExtraHeaderNames[i] || !projected, platform.CodeIntegrityError, false, "渠道额外头来源不属于本次配置")
+		if nonce != 12 || ciphertext <= 16 {
+			redacted := try.Value(IsRedactedMaterial(ctx, tx, "header", ref))
+			try.RejectIf(redacted && nonce == 0 && ciphertext == 0, platform.CodeDependencyUnavailable, false, "备份未包含额外头密钥，需管理员重新配置")
+			return platform.NewError(platform.CodeIntegrityError, false, "渠道额外头加密材料损坏")
+		}
+	}
+	return nil
+}
+
+// 只读兼容旧库中的来源清单，保留原字段类型以校验历史凭据和费用记录。
+type domainSnapshotManifest struct {
+	Format            string                         `json:"format"`
+	SchemaVersion     int                            `json:"schemaVersion"`
+	Owner             string                         `json:"owner"`
+	BackupID          string                         `json:"backupId"`
+	BarrierID         string                         `json:"barrierId"`
+	SnapshotID        string                         `json:"snapshotId"`
+	SourceEpoch       string                         `json:"sourceEpoch"`
+	DataSchemaVersion int                            `json:"dataSchemaVersion"`
+	RevisionWatermark int64                          `json:"revisionWatermark"`
+	ContainsSecrets   bool                           `json:"containsSecrets"`
+	Files             []domainSnapshotFile           `json:"files"`
+	Objects           []domainSnapshotObject         `json:"objects"`
+	Publications      []snapshotPublishedRevisionRef `json:"publications"`
+	References        []domainSnapshotReference      `json:"references"`
+	Assets            []platform.AssetVersionRef     `json:"assets"`
+	Invocations       []snapshotInvocationRef        `json:"invocations"`
+}
+type domainSnapshotFile struct {
+	Path     string `json:"path"`
+	SHA256   string `json:"sha256"`
+	ByteSize int64  `json:"byteSize"`
+}
+type domainSnapshotObject struct {
+	Reference platform.ObjectRef `json:"reference"`
+	Path      string             `json:"path"`
+}
+type snapshotPublishedRevisionRef struct {
+	DocumentID          string `json:"documentId"`
+	PublishedRevisionID string `json:"publishedRevisionId"`
+	DataEpoch           string `json:"dataEpoch"`
+	Revision            int64  `json:"revision"`
+	ContentHash         string `json:"contentHash"`
+	SchemaVersion       int    `json:"schemaVersion"`
+}
+type snapshotInvocationRef struct {
+	InvocationID    string `json:"invocationId"`
+	RootOperationID string `json:"rootOperationId"`
+	DataEpoch       string `json:"dataEpoch"`
+}
+type domainSnapshotReference struct {
+	Kind        string                        `json:"kind"`
+	Object      *platform.ObjectRef           `json:"object,omitempty"`
+	Publication *snapshotPublishedRevisionRef `json:"publication,omitempty"`
+	Asset       *platform.AssetVersionRef     `json:"asset,omitempty"`
+	Invocation  *snapshotInvocationRef        `json:"invocation,omitempty"`
+}
+
+// DestroyRetiredSecrets只销毁有完整引用覆盖的旧密文；版本、引用和销毁时刻审计保留。
+func DestroyRetiredSecrets(ctx context.Context, op OperationContext, tx *sql.Tx) (caught error) {
+	defer try.Return(&caught)
+	var legacy, enabled bool
+	try.Map(tx.QueryRowContext(ctx, `SELECT enabled FROM credential_tracking WHERE singleton=1`).Scan(&enabled), ExecutionStorageError)
+	if !enabled {
+		return nil
+	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM invocations WHERE execution_hash IS NULL OR execution_hash='')`).Scan(&legacy), ExecutionStorageError)
+	if legacy {
+		return nil
+	} // 旧行不能从“没有引用”推断不会再消费，保持密文等待明确历史迁移。
+	now := platform.Now()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO credential_retirements(provider_id,credential_version,data_epoch,destroyed_at) SELECT c.provider_id,c.credential_version,c.data_epoch,? FROM credentials AS c WHERE c.data_epoch=? AND c.pool_member=0 AND EXISTS(SELECT 1 FROM providers p WHERE p.provider_id=c.provider_id AND p.data_epoch=c.data_epoch AND p.credential_version<>c.credential_version) AND NOT EXISTS(SELECT 1 FROM route_credential_refs r WHERE r.provider_id=c.provider_id AND r.credential_version=c.credential_version AND r.released=0) AND NOT EXISTS(SELECT 1 FROM credential_references r WHERE r.provider_id=c.provider_id AND r.credential_version=c.credential_version AND r.released=0)`, now, op.DataEpoch); err != nil {
+		return ExecutionStorageError(err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM credentials WHERE data_epoch=? AND EXISTS(SELECT 1 FROM credential_retirements r WHERE r.provider_id=credentials.provider_id AND r.credential_version=credentials.credential_version AND r.data_epoch=credentials.data_epoch)`, op.DataEpoch); err != nil {
+		return ExecutionStorageError(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE header_secrets AS h SET nonce=X'',ciphertext=X'',destroyed_at=? WHERE (h.data_epoch=? OR EXISTS(SELECT 1 FROM restored_epoch_sources s WHERE s.source_epoch=h.data_epoch AND s.target_epoch=?)) AND h.destroyed_at IS NULL AND NOT EXISTS(SELECT 1 FROM route_header_refs r WHERE r.ref_id=h.ref_id AND r.released=0) AND NOT EXISTS(SELECT 1 FROM providers p,json_each(p.extra_header_secret_refs_json) j WHERE p.provider_id=h.provider_id AND j.value=h.ref_id)`, now, op.DataEpoch, op.DataEpoch); err != nil {
+		return ExecutionStorageError(err)
+	}
+	return nil
 }

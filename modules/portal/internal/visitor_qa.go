@@ -3,6 +3,7 @@ package internal
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -132,4 +133,31 @@ func createAdmission(ctx context.Context, op OperationContext, runtime *ProxyRun
 	}
 	try.RejectIf(json.Unmarshal(payload, &result) != nil || result.Permit.AdmissionID == "", platform.CodeIntegrityError, false, "准入许可响应不可读")
 	return result.Permit, nil
+}
+
+// analyticsVisitor 使用本站随机cookie区分访客；不按IP或设备指纹合并，不作为授权身份。
+func analyticsVisitor(runtime *ProxyRuntime) (_ string, caught error) {
+	defer try.Return(&caught)
+	sign := func(id string) (string, error) {
+		return serviceauth.PrivateOperationDigest(runtime.DelegationKey, "portal.analytics-visitor.v1", []byte(runtime.SiteID+":"+id))
+	}
+	if cookie, err := runtime.Request.Cookie("nw_visitor"); err == nil {
+		parts := strings.Split(cookie.Value, ".")
+		if len(parts) == 2 && platform.ValidIdentifier(parts[0]) {
+			expected := try.Value(sign(parts[0]))
+			if hmac.Equal([]byte(expected), []byte(parts[1])) {
+				return parts[0], nil
+			}
+		}
+	}
+	id := platform.NewIdentifier()
+	signature := try.Value(sign(id))
+	secure := false
+	for _, origin := range runtime.ConfiguredOrigins {
+		if strings.HasPrefix(origin, "https://") {
+			secure = true
+		}
+	}
+	http.SetCookie(runtime.Writer, &http.Cookie{Name: "nw_visitor", Value: id + "." + signature, Path: "/", MaxAge: 180 * 24 * 3600, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
+	return id, nil
 }

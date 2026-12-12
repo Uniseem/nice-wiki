@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/try"
 	"strconv"
 	"time"
+
+	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/try"
+	"nice-wiki/modules/knowledge/internal/gen"
 )
 
 type ExecutionRecord struct {
@@ -395,4 +398,104 @@ func FinishExecutionFailure(ctx context.Context, op OperationContext, input plat
 		return platform.JobExecutionResult{PaidResultRefs: paid}, cause
 	}
 	return platform.JobExecutionResult{PaidResultRefs: paid}, cause
+}
+
+func ValidatePublication(ctx context.Context, op OperationContext, client *gen.ContentClient, validate func(json.RawMessage) error, ref gen.PublishedRevisionRef) (_ time.Time, _ int, caught error) {
+	defer try.Return(&caught)
+	// 发布可见性只允许纯服务读取：以 knowledge 自身身份发出，不带后台用户的委托。
+	service := op
+	service.CallerService = "knowledge"
+	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
+	raw := try.Value(client.ValidatePublications(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
+		Refs []gen.PublishedRevisionRef `json:"refs"`
+	}{[]gen.PublishedRevisionRef{ref}}))
+	observed := time.Now()
+	var result struct {
+		Validations []struct {
+			Reference          gen.PublishedRevisionRef `json:"reference"`
+			Visible            bool                     `json:"visible"`
+			MatchesCurrent     bool                     `json:"matchesCurrent"`
+			CurrentRevision    int                      `json:"currentRevision"`
+			VisibilityRevision int                      `json:"visibilityRevision"`
+		} `json:"validations"`
+	}
+	try.RejectIf(validate(raw) != nil || json.Unmarshal(raw, &result) != nil || len(result.Validations) != 1, platform.CodeDependencyUnavailable, false, "发布校验回执不完整")
+	proof := result.Validations[0]
+	try.RejectIf(proof.Reference != ref || proof.VisibilityRevision < 0, platform.CodeDependencyUnavailable, false, "发布校验回执身份不一致")
+	try.RejectIf(!proof.Visible || !proof.MatchesCurrent || proof.CurrentRevision != ref.Revision || ref.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "发布修订已撤回或替代")
+	return observed, proof.VisibilityRevision, nil
+}
+
+type TaskRoute struct {
+	TaskID       string             `json:"taskId"`
+	Profile      ProfileDeclaration `json:"profile"`
+	Assignment   *TaskAssignment    `json:"assignment,omitempty"`
+	Models       []ModelDeclaration `json:"models"`
+	RouteVersion string             `json:"routeVersion"`
+}
+
+// ReadTaskRoute 只消费MG同一SQL快照真实eligible候选和opaque版本，不复制候选筛选/覆盖/hash算法。
+func ReadTaskRoute(ctx context.Context, op OperationContext, runtime Runtime, taskID string) (TaskRoute, error) {
+	result := TaskRoute{TaskID: taskID, Models: []ModelDeclaration{}}
+	if runtime.Gateway == nil || runtime.Validators["GatewayResolveTaskRouteResult"] == nil {
+		return result, platform.NewError(platform.CodeDependencyUnavailable, false, "免费任务路由权威未装配")
+	}
+	service := op
+	service.CallerService = "knowledge"
+	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
+	raw, err := runtime.Gateway.ResolveTaskRoute(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), struct {
+		TaskID    string `json:"taskId"`
+		CostClass string `json:"costClass"`
+	}{taskID, op.CostClass})
+	if err != nil {
+		return result, err
+	}
+	if err = runtime.Validators["GatewayResolveTaskRouteResult"](raw); err != nil {
+		return result, err
+	}
+	var authority struct {
+		Resolved struct {
+			Profile    ProfileDeclaration `json:"profile"`
+			Assignment TaskAssignment     `json:"assignment"`
+		} `json:"resolved"`
+		Candidates []struct {
+			Model             ModelDeclaration    `json:"model"`
+			ModelSnapshotHash string              `json:"modelSnapshotHash"`
+			EmbeddingSpace    *gen.EmbeddingSpace `json:"embeddingSpace,omitempty"`
+		} `json:"candidates"`
+		RouteVersion string `json:"routeVersion"`
+	}
+	if json.Unmarshal(raw, &authority) != nil || authority.Resolved.Assignment.TaskID != taskID || authority.Resolved.Profile.CostClass != op.CostClass {
+		return result, platform.NewError(platform.CodeIntegrityError, false, "任务路由范围或费用类别不一致")
+	}
+	result.Profile = authority.Resolved.Profile
+	result.Assignment = &authority.Resolved.Assignment
+	result.RouteVersion = authority.RouteVersion
+	for _, candidate := range authority.Candidates {
+		model := candidate.Model
+		if model.MaximumInputTokens <= 0 {
+			return result, platform.NewError(platform.CodeUnsupportedCapability, false, "任务候选未声明实际输入窗口")
+		}
+		model.ModelSnapshotHash = candidate.ModelSnapshotHash
+		model.EmbeddingSpace = candidate.EmbeddingSpace
+		result.Models = append(result.Models, model)
+	}
+	return result, nil
+}
+
+type ConsumeInboxInput struct{ Event platform.EventEnvelope }
+type ConsumeInboxResult struct {
+	Duplicate bool `json:"duplicate"`
+	Accepted  bool `json:"accepted"`
+}
+
+// ConsumeInbox 接收公共订阅边界已按生产schema核验的原信封；不重构替代事件。
+// tx必须是handler最先建立的业务事务，inbox和业务提交保持原子。
+func ConsumeInbox(ctx context.Context, op OperationContext, input ConsumeInboxInput, tx *sql.Tx) (_ ConsumeInboxResult, caught error) {
+	defer try.Return(&caught)
+	event := input.Event
+	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service" || event.Producer != "content" || event.EventVersion != 1 || (event.EventType != "content.publication.changed" && event.EventType != "content.publication.withdrawn"), platform.CodeForbidden, false, "索引只接受登记的content发布事件")
+	try.RejectIf(event.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "索引事件代次不一致")
+	claimed := try.Value(inbox.ClaimInboxBeforeWrite(ctx, tx, event, tx.Commit))
+	return ConsumeInboxResult{Duplicate: !claimed, Accepted: claimed}, nil
 }

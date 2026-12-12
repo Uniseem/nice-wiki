@@ -544,3 +544,33 @@ type browserAuthenticationResult struct {
 	Account   *identityBrowserAccount `json:"account,omitempty"`
 	NextRoute *string                 `json:"nextRoute,omitempty"`
 }
+
+func CheckEntranceGate(ctx context.Context, op OperationContext, input CheckEntranceGateInput) (_ CheckEntranceGateResult, caught error) {
+	defer try.Return(&caught)
+	current := try.Value(ReadRuntimeState(ctx, op, ReadRuntimeStateInput{}))
+	try.RejectIf(input.RuntimeRevision != 0 && input.RuntimeRevision != current.Revision, platform.CodeVersionMismatch, false, "运行状态版本已变化")
+	try.RejectIf(current.Maintenance && !maintenanceControlRoute(input.Route), platform.CodeLocked, true, "站点正在维护")
+	return CheckEntranceGateResult{Allowed: true, RetryAfterSeconds: 5}, nil
+}
+
+func maintenanceControlRoute(route ResolvedRoute) bool {
+	path := route.Definition.PathTemplate
+	if path == "/healthz" || path == "/readyz" {
+		return true
+	}
+	for _, prefix := range []string{"/v1/registration", "/v1/sessions"} {
+		if len(path) >= len(prefix) && path[:len(prefix)] == prefix {
+			return true
+		}
+	}
+	return false
+}
+
+func ReadRuntimeState(ctx context.Context, op OperationContext, input ReadRuntimeStateInput) (_ ReadRuntimeStateResult, caught error) {
+	defer try.Return(&caught)
+	runtime, ok := proxyRuntimeFromContext(ctx)
+	try.RejectIf(!ok || runtime.Runtime == nil, platform.CodeDependencyUnavailable, true, "运行状态依赖未装配")
+	view := try.Value(runtime.Runtime.ReadRuntimeState(ctx))
+	try.RejectIf(view.DataEpoch == "" || view.Phase == "", platform.CodeIntegrityError, false, "运行状态不完整")
+	return ReadRuntimeStateResult{DataEpoch: view.DataEpoch, Maintenance: view.Maintenance, Revision: 0}, nil
+}

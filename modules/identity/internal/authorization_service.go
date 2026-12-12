@@ -5,12 +5,14 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
+	"sort"
 	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/mcpauth"
 	"nice-wiki/libs/platform/serviceauth"
 	"nice-wiki/libs/platform/try"
+	"nice-wiki/modules/identity/internal/gen"
 )
 
 // AuthorizationRequest 的access和已验签委托两种来源不能混用。
@@ -197,4 +199,157 @@ func CheckAuthorization(ctx context.Context, op OperationContext, input Authoriz
 		decision.Authorized = true
 	}
 	return decision, nil
+}
+
+// FunctionPermission 是产品确认的十项全站功能开关。
+type FunctionPermission string
+
+const (
+	PermissionEditDocuments      FunctionPermission = "edit_documents"
+	PermissionPublishDocuments   FunctionPermission = "publish_documents"
+	PermissionManageTranslations FunctionPermission = "manage_translations"
+	PermissionManageLanguages    FunctionPermission = "manage_languages"
+	PermissionManageResources    FunctionPermission = "manage_resources"
+	PermissionManageQA           FunctionPermission = "manage_qa"
+	PermissionManageAI           FunctionPermission = "manage_ai"
+	PermissionManageMemory       FunctionPermission = "manage_memory"
+	PermissionManageSite         FunctionPermission = "manage_site"
+	PermissionViewStats          FunctionPermission = "view_stats"
+)
+
+// PermissionSelection 是无重复的产品功能选择。nil 表示请求省略权限，
+// 此时按合同默认十项全选；非 nil 的空切片表示明确不选任何功能。
+type PermissionSelection []FunctionPermission
+
+// MapFunctionGrantsInput 是功能选择到技术权限的纯规则输入。
+type MapFunctionGrantsInput struct {
+	Permissions  PermissionSelection `json:"permissions"`
+	IsSuperadmin bool                `json:"isSuperadmin"`
+}
+
+// MapFunctionGrantsResult 是排序去重后的技术权限集合。
+type MapFunctionGrantsResult struct {
+	Grants []string `json:"grants"`
+}
+
+// 以下映射全部来自 make gen 由根 contracts/permission-groups.json 生成的
+// internal/gen/permission_groups.gen.go；本文件不维护第二份手写副本。
+var (
+	// allFunctionPermissions 是默认全选的功能开关（合同 defaultSelected 顺序）。
+	allFunctionPermissions = toFunctionPermissions(gen.DefaultSelectedPermissions)
+	// registeredFunctionPermissions 是合同登记的全部功能开关，唯一超管全部获得。
+	registeredFunctionPermissions = sortedFunctionPermissions(gen.PermissionGroups)
+	functionGrantGroups           = toGrantGroups(gen.PermissionGroups)
+	authenticatedBaseGrants       = gen.AuthenticatedBaseGrants
+	superadminOnlyGrants          = gen.SuperadminOnlyGrants
+)
+
+func toFunctionPermissions(values []string) []FunctionPermission {
+	result := make([]FunctionPermission, 0, len(values))
+	for _, value := range values {
+		result = append(result, FunctionPermission(value))
+	}
+	return result
+}
+
+func sortedFunctionPermissions(groups map[string][]string) []FunctionPermission {
+	names := make([]string, 0, len(groups))
+	for name := range groups {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return toFunctionPermissions(names)
+}
+
+func toGrantGroups(groups map[string][]string) map[FunctionPermission][]string {
+	result := make(map[FunctionPermission][]string, len(groups))
+	for name, grants := range groups {
+		result[FunctionPermission(name)] = grants
+	}
+	return result
+}
+
+// MapFunctionGrants 将固定的产品功能映射为技术权限。
+// 映射不读取配置、不访问网络或数据库，也不接受调用方直接传入技术权限。
+func MapFunctionGrants(input MapFunctionGrantsInput) (MapFunctionGrantsResult, error) {
+	selected := input.Permissions
+	if input.IsSuperadmin {
+		selected = registeredFunctionPermissions
+	} else if selected == nil {
+		selected = allFunctionPermissions
+	}
+
+	known := make(map[FunctionPermission]struct{}, len(functionGrantGroups))
+	for permission := range functionGrantGroups {
+		known[permission] = struct{}{}
+	}
+	seen := make(map[FunctionPermission]struct{}, len(selected))
+	grants := make(map[string]struct{}, 3+len(selected)*2)
+	for _, grant := range authenticatedBaseGrants {
+		grants[grant] = struct{}{}
+	}
+	for _, permission := range selected {
+		if _, ok := known[permission]; !ok {
+			return MapFunctionGrantsResult{}, platform.NewError(platform.CodeValidation, false, "功能权限不合法")
+		}
+		if _, duplicate := seen[permission]; duplicate {
+			return MapFunctionGrantsResult{}, platform.NewError(platform.CodeValidation, false, "功能权限不可重复")
+		}
+		seen[permission] = struct{}{}
+		for _, grant := range functionGrantGroups[permission] {
+			grants[grant] = struct{}{}
+		}
+	}
+	if input.IsSuperadmin {
+		for _, grant := range superadminOnlyGrants {
+			grants[grant] = struct{}{}
+		}
+	}
+
+	// job.manage只表示任务入口可见；具体owner/type权限仍由jobs按持久记录核验。
+	for _, grant := range gen.JobManagementGrants {
+		if _, allowed := grants[grant]; allowed {
+			grants["job.manage"] = struct{}{}
+			break
+		}
+	}
+
+	result := make([]string, 0, len(grants))
+	for grant := range grants {
+		result = append(result, grant)
+	}
+	sort.Strings(result)
+	return MapFunctionGrantsResult{Grants: result}, nil
+}
+
+type VerifySessionCSRFInput struct {
+	AccessToken string              `json:"accessToken"`
+	SessionID   platform.Identifier `json:"sessionId,omitempty"`
+	CSRFToken   string              `json:"csrfToken"`
+	Origin      string              `json:"origin"`
+}
+
+type VerifySessionCSRFResult struct {
+	Valid     bool               `json:"valid"`
+	ExpiresAt platform.Timestamp `json:"expiresAt"`
+}
+
+// VerifySessionCSRF 绑定固定Origin、已验签access与当前会话的独立CSRF摘要。
+func VerifySessionCSRF(ctx context.Context, op OperationContext, input VerifySessionCSRFInput) (_ VerifySessionCSRFResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "CSRF校验仅允许portal")
+	runtime := try.Value(sessionRuntimeFromContext(ctx))
+	try.RejectIf(runtime.PublicOrigin == "", platform.CodeDependencyUnavailable, true, "固定公开Origin尚未装配")
+	try.RejectIf(input.Origin != runtime.PublicOrigin, platform.CodeForbidden, false, "请求Origin不匹配")
+	store, ok := identityStoreFromContext(ctx)
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "CSRF私有存储尚未装配")
+	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "CSRF读取事务不可用")
+	defer tx.Rollback()
+	snapshot, err := verifySessionAccess(ctx, tx, runtime, op.DataEpoch, input.AccessToken)
+	try.Check(err)
+	try.RejectIf(snapshot.Status != "active" || (input.SessionID != "" && input.SessionID != snapshot.Session.SessionID), platform.CodeUnauthenticated, false, "CSRF会话不可用")
+	digest := platform.HashBytes([]byte(input.CSRFToken))
+	try.RejectIf(subtle.ConstantTimeCompare([]byte(snapshot.CSRFDigest), []byte(digest)) != 1, platform.CodeForbidden, false, "CSRF凭据不匹配")
+	return VerifySessionCSRFResult{Valid: true, ExpiresAt: snapshot.Session.ExpiresAt}, nil
 }

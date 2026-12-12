@@ -19,6 +19,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/try"
+	"nice-wiki/libs/platform/zcode"
 	"nice-wiki/modules/qa/internal/gen"
 )
 
@@ -497,4 +498,102 @@ func CursorActor(op OperationContext) any {
 		Subject, Site, Kind, Session        string
 		SessionRevision, PermissionRevision int64
 	}{op.Actor.SubjectID, op.Actor.SiteID, op.Actor.Kind, op.Actor.SessionID, op.Actor.SessionRevision, op.Actor.PermissionRevision}
+}
+
+// taskRoute 是网关任务路线里本域用到的部分：生效档位和按序备用模型的输入窗口。
+type taskRoute struct {
+	Resolved struct {
+		Profile struct {
+			ProfileID string `json:"profileId"`
+		} `json:"profile"`
+	} `json:"resolved"`
+	Candidates []struct {
+		Model struct {
+			MaxInputTokens  int    `json:"maxInputTokens"`
+			MaxOutputTokens int    `json:"maxOutputTokens"`
+			ProviderID      string `json:"providerId"`
+			ModelID         string `json:"modelId"`
+		} `json:"model"`
+	} `json:"candidates"`
+}
+
+func resolveTaskRoute(ctx context.Context, op OperationContext, taskID string) (_ taskRoute, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(FromContext(ctx))
+	try.RejectIf(runtime.Models == nil, platform.CodeDependencyUnavailable, true, "模型任务路由未装配")
+	raw := try.Value(runtime.Models.ResolveTaskRoute(ServiceReadContext(ctx, op), struct {
+		TaskID    string `json:"taskId"`
+		CostClass string `json:"costClass"`
+	}{taskID, op.CostClass}))
+	var route taskRoute
+	try.RejectIf(json.Unmarshal(raw, &route) != nil || route.Resolved.Profile.ProfileID == "", platform.CodeDependencyUnavailable, true, "任务档位解析结果不完整")
+	return route, nil
+}
+
+// ResolveTaskProfile 向模型网关解析某任务在当前费用类别下的档位，不创建调用或费用。
+func ResolveTaskProfile(ctx context.Context, op OperationContext, taskID string) (string, error) {
+	route, err := resolveTaskRoute(ctx, op, taskID)
+	if err != nil {
+		return "", err
+	}
+	return route.Resolved.Profile.ProfileID, nil
+}
+
+// ResolveTaskModel 采用路由首选模型的默认窗口，备用模型不缩小主模型上下文。
+func ResolveTaskModel(ctx context.Context, op OperationContext, taskID string, selected ...string) (_ zcode.Model, caught error) {
+	defer try.Return(&caught)
+	route := try.Value(resolveTaskRoute(ctx, op, taskID))
+	try.RejectIf(len(route.Candidates) == 0, platform.CodeDependencyUnavailable, false, "回答模型未配置")
+	model := route.Candidates[0].Model
+	if len(selected) > 0 && selected[0] != "" {
+		found := false
+		for _, candidate := range route.Candidates {
+			if candidate.Model.ModelID == selected[0] {
+				model = candidate.Model
+				found = true
+				break
+			}
+		}
+		try.RejectIf(!found, platform.CodeDependencyUnavailable, false, "实际模型窗口元数据不可读")
+	}
+	try.RejectIf(model.MaxInputTokens < 1 || model.MaxOutputTokens < 1, platform.CodeDependencyUnavailable, false, "模型默认窗口元数据不完整")
+	return zcode.Model{ProviderID: model.ProviderID, ModelID: model.ModelID, ContextWindow: model.MaxInputTokens, MaxOutputTokens: model.MaxOutputTokens}, nil
+}
+
+func ResolveTaskWindow(ctx context.Context, op OperationContext, taskID string) (int, error) {
+	model, err := ResolveTaskModel(ctx, op, taskID)
+	return model.ContextWindow, err
+}
+
+type InvokeModelInput struct {
+	Request platform.CreateInvocationInput `json:"request"`
+	Stream  bool                           `json:"stream"`
+}
+type InvokeModelResult = platform.InvokeModelOutcome
+
+// InvokeModel 只装配本域步骤与原准入许可，付费/续读/取消交平台。
+func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInput) (_ InvokeModelResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(FromContext(ctx))
+	try.RejectIf(runtime.Gateway == nil, platform.CodeDependencyUnavailable, false, "问答模型网关尚未装配")
+	if op.CostClass == platform.CostClassQA {
+		permit := runtime.Permit()
+		try.RejectIf(permit == nil, platform.CodeForbidden, false, "问答模型调用缺少已消费许可")
+		input.Request.AdmissionPermit = permit
+	}
+	key := "qa." + platform.HashBytes([]byte(op.OperationID+":"+input.Request.IDempotencyKey))
+	input.Request.IDempotencyKey = key
+	outcome, err := modelclient.InvokeModel(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op), runtime.Gateway, op, platform.InvokeModelRequest{Request: input.Request, IDempotencyKey: key, Stream: input.Stream, OnEvent: runtime.OnModelEvent, OnAccepted: runtime.OnModelAccepted})
+	if err == nil && outcome.CurrentSnapshot != nil && outcome.CurrentSnapshot.Invocation.RateLimitMessage != nil {
+		err = platform.NewError(platform.CodeRateLimited, false, "%s", *outcome.CurrentSnapshot.Invocation.RateLimitMessage)
+	}
+	return outcome, err
+}
+
+// ModelText 只读取网关已持久化的完整winning文本；费用状态另行保留。
+func ModelText(outcome InvokeModelResult) (string, error) {
+	if outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil {
+		return "", platform.NewError(platform.CodeDependencyUnavailable, false, "模型完整文本尚未持久化，保留原调用待查询")
+	}
+	return *outcome.CurrentSnapshot.Output.Text, nil
 }

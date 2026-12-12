@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/json"
 	"html/template"
+	"net/url"
 	"regexp"
 	"runtime/debug"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 
 	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/alecthomas/chroma/v2/styles"
+
 	"nice-wiki/libs/platform"
 )
 
@@ -341,4 +343,39 @@ func RenderStatusPage(locale string, code int, title, hint string) string {
 		return "<!doctype html><title>" + template.HTMLEscapeString(page.Title) + "</title><h1>" + template.HTMLEscapeString(page.Title) + "</h1>"
 	}
 	return html
+}
+
+// safeLink 只接受明确协议和单斜杠同源路径；不输出未知资源地址。
+func safeLink(raw string) bool {
+	if raw == "" || strings.TrimSpace(raw) != raw || strings.ContainsAny(raw, "\\\x00\r\n\t") {
+		return false
+	}
+	if strings.HasPrefix(raw, "/") {
+		return !strings.HasPrefix(raw, "//")
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.User != nil {
+		return false
+	}
+	switch parsed.Scheme {
+	case "https", "http":
+		return parsed.Host != ""
+	case "mailto":
+		return parsed.Opaque != ""
+	}
+	return false
+}
+
+// siteMark 按站点主题色生成默认标志的 data URI；主题色无效时用近黑色。
+func siteMark(themeColor string) string {
+	if !hexColor.MatchString(themeColor) {
+		themeColor = "#171717"
+	}
+	svg := platform.DefaultSiteMarkSVG(themeColor)
+	return "data:image/svg+xml," + strings.NewReplacer("#", "%23", "<", "%3C", ">", "%3E").Replace(svg)
+}
+
+type AlternateLocale struct {
+	Locale string `json:"locale"`
+	URL    string `json:"url"`
 }

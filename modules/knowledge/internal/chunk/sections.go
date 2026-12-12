@@ -1,10 +1,18 @@
+// Package chunk 提供索引入库前的确定性文本处理规则。
 package chunk
 
 import (
+	"context"
 	"encoding/json"
+	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
+	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 )
 
@@ -225,4 +233,295 @@ func ContextRequestBatch(batch []gen.Chunk) string {
 	}
 	raw, _ := json.Marshal(items)
 	return string(raw)
+}
+
+// SourceBlock 已按固定预处理版本规范化。TokenEnds 由所选嵌入模型的
+// tokenizer 提供每个 token 排他 UTF-8 字节终点，不推测模型分词。
+type SourceBlock struct {
+	Block              gen.BlockRef  `json:"block"`
+	Normalized         string        `json:"normalized"`
+	SourceOffsets      []int         `json:"sourceOffsets"`
+	SourceByteEnd      int           `json:"sourceByteEnd"`
+	SourceByteStart    int           `json:"sourceByteStart"`
+	SourcePath         string        `json:"sourcePath,omitempty"`
+	TokenEnds          []int         `json:"tokenEnds"`
+	ContextVersionHash string        `json:"contextVersionHash"`
+	Asset              *gen.AssetRef `json:"asset,omitempty"`
+}
+type SplitChunksInput struct {
+	BuildID       string                   `json:"buildId"`
+	Document      gen.PublishedRevisionRef `json:"document"`
+	Blocks        []SourceBlock            `json:"blocks"`
+	ChunkTokens   int                      `json:"chunkTokens"`
+	OverlapTokens int                      `json:"overlapTokens"`
+	Cursor        *SplitCursor             `json:"cursor,omitempty"`
+}
+type SplitCursor struct {
+	BlockIndex int `json:"blockIndex"`
+	TokenIndex int `json:"tokenIndex"`
+	Ordinal    int `json:"ordinal"`
+}
+type SplitChunksResult struct {
+	Chunks     []gen.Chunk  `json:"chunks"`
+	NextCursor *SplitCursor `json:"nextCursor,omitempty"`
+}
+
+// SplitChunks 不跨源块或权限合并；长块按模型 token 边界切分并完整保留来源映射。
+func SplitChunks(ctx context.Context, op OperationContext, input SplitChunksInput) (_ SplitChunksResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(input.ChunkTokens < 128 || input.ChunkTokens > 1024 || input.OverlapTokens < 0 || input.OverlapTokens > 128 || input.OverlapTokens >= input.ChunkTokens, platform.CodeValidation, false, "分块或重叠预算不合法")
+	result := SplitChunksResult{Chunks: make([]gen.Chunk, 0)}
+	seen := make(map[string]bool)
+	cursor := SplitCursor{}
+	if input.Cursor != nil {
+		cursor = *input.Cursor
+	}
+	try.RejectIf(cursor.BlockIndex < 0 || cursor.BlockIndex > len(input.Blocks) || cursor.TokenIndex < 0 || cursor.Ordinal < 0, platform.CodeValidation, false, "分块游标不合法")
+	for blockIndex, source := range input.Blocks {
+		identity, _ := platform.CanonicalJSON([]any{source.Block, source.SourcePath, source.SourceByteStart, source.SourceByteEnd})
+		key := platform.HashBytes(identity)
+		try.RejectIf(source.Block.Document != input.Document || seen[key] || len(source.SourceOffsets) != len(source.Normalized) || !utf8.ValidString(source.Normalized) || source.SourceByteStart < 0 || source.SourceByteStart > source.SourceByteEnd, platform.CodeIntegrityError, false, "源片段身份或偏移映射不一致")
+		seen[key] = true
+		if source.Normalized == "" {
+			try.RejectIf(len(source.TokenEnds) != 0, platform.CodeIntegrityError, false, "空源片段含分词边界")
+			continue
+		}
+		end := 0
+		for _, next := range source.TokenEnds {
+			// BPE token可切开UTF8码点；只要求真实字节覆盖，不能伪造rune=token。
+			try.RejectIf(next <= end || next > len(source.Normalized), platform.CodeIntegrityError, false, "模型分词字节边界不合法")
+			end = next
+		}
+		try.RejectIf(end != len(source.Normalized), platform.CodeIntegrityError, false, "模型分词未覆盖完整片段")
+		for j, offset := range source.SourceOffsets {
+			try.RejectIf(offset < source.SourceByteStart || offset >= source.SourceByteEnd || (j > 0 && offset < source.SourceOffsets[j-1]), platform.CodeIntegrityError, false, "原片段偏移不是有效单调映射")
+		}
+		if blockIndex < cursor.BlockIndex {
+			continue
+		}
+		first := 0
+		if blockIndex == cursor.BlockIndex {
+			first = cursor.TokenIndex
+		}
+		try.RejectIf(first > len(source.TokenEnds), platform.CodeValidation, false, "分块游标超出原分词范围")
+		for first < len(source.TokenEnds) {
+			startByte := 0
+			if first > 0 {
+				startByte = source.TokenEnds[first-1]
+			}
+			try.RejectIf(startByte < len(source.Normalized) && !utf8.RuneStart(source.Normalized[startByte]), platform.CodeIntegrityError, false, "分块游标不在完整UTF8边界")
+			last := min(first+input.ChunkTokens, len(source.TokenEnds))
+			for last > first {
+				at := source.TokenEnds[last-1]
+				if at-startByte <= 65536 && (at == len(source.Normalized) || utf8.RuneStart(source.Normalized[at])) {
+					break
+				}
+				last--
+			}
+			try.RejectIf(last == first, platform.CodeValidation, false, "模型分词无法在分块字节预算内保持完整UTF8")
+			endByte := source.TokenEnds[last-1]
+			text := source.Normalized[startByte:endByte]
+			endOffset := source.SourceByteEnd
+			next := sort.Search(len(source.SourceOffsets), func(j int) bool { return source.SourceOffsets[j] > source.SourceOffsets[endByte-1] })
+			if next < len(source.SourceOffsets) {
+				endOffset = source.SourceOffsets[next]
+			}
+			legacy := struct {
+				Block      gen.BlockRef
+				Asset      *gen.AssetRef
+				Context    string
+				Start, End int
+				TextHash   string
+			}{source.Block, source.Asset, source.ContextVersionHash, startByte, endByte, platform.HashBytes([]byte(text))}
+			encoded, _ := platform.CanonicalJSON(legacy)
+			var sourcePath *string
+			if source.SourcePath != "" {
+				path := source.SourcePath
+				sourcePath = &path
+				encoded, _ = platform.CanonicalJSON(struct {
+					Identity               any
+					SourcePath             string
+					SourceStart, SourceEnd int
+				}{legacy, path, source.SourceByteStart, source.SourceByteEnd})
+			}
+			result.Chunks = append(result.Chunks, gen.Chunk{ChunkId: "chunk." + platform.HashBytes(encoded), Document: input.Document, Block: source.Block, Ordinal: cursor.Ordinal + len(result.Chunks), ChunkHash: platform.HashBytes([]byte(text)), Text: text, TokenCount: last - first, ByteStart: source.SourceOffsets[startByte], ByteEnd: endOffset, SourceOffsets: append([]int{}, source.SourceOffsets[startByte:endByte]...), SourcePath: sourcePath, Asset: source.Asset})
+			nextToken := max(first+1, last-input.OverlapTokens)
+			for nextToken < last {
+				at := source.TokenEnds[nextToken-1]
+				if at == len(source.Normalized) || utf8.RuneStart(source.Normalized[at]) {
+					break
+				}
+				nextToken++
+			}
+			if len(result.Chunks) == 256 {
+				nextBlock := blockIndex
+				if last == len(source.TokenEnds) {
+					nextBlock++
+					nextToken = 0
+				}
+				if nextBlock < len(input.Blocks) {
+					result.NextCursor = &SplitCursor{BlockIndex: nextBlock, TokenIndex: nextToken, Ordinal: cursor.Ordinal + len(result.Chunks)}
+				}
+				return result, nil
+			}
+			if last == len(source.TokenEnds) {
+				break
+			}
+			first = nextToken
+		}
+	}
+	return result, nil
+}
+
+const (
+	maxNormalizedSourceBytes = 4 << 20
+	maxNormalizedSourceRunes = 1 << 20
+	normalizeBudget          = 5 * time.Second
+)
+
+// OperationContext 是服务间调用的可信操作上下文。
+type OperationContext = platform.OperationContext
+
+// NormalizeSourceInput 是规范化纯文本的封闭输入。
+type NormalizeSourceInput struct {
+	Source               string `json:"source"`
+	PreprocessingVersion string `json:"preprocessingVersion"`
+	StartByte            int64  `json:"startByte,omitempty"`
+}
+
+// NormalizeSourceResult 是规范化文本及其源 UTF-8 字节偏移映射。
+// SourceOffsets[i] 是 Normalized 的第 i 个 UTF-8 字节对应的原文起点。
+type NormalizeSourceResult struct {
+	Normalized      string  `json:"normalized"`
+	SourceOffsets   []int64 `json:"sourceOffsets"`
+	SourceStartByte int64   `json:"sourceStartByte"`
+	SourceByteEnd   int64   `json:"sourceByteEnd"`
+	NextByte        *int64  `json:"nextByte,omitempty"`
+}
+
+// NormalizeSource 对真实源叶执行固定NFKC和换行统一，并在稳定源边界返回有界片段。
+// 非空NextByte必须续读，不能把首片冒充整个原叶的规范化结果。
+//
+// 处理只作用于派生的检索文本，不改变 content 的人工正文。规范化按
+// norm.Iter 的稳定边界进行，每个输出字节都保留其来源片段的最早原始
+// UTF-8 偏移；因此组合字符和兼容字符折叠时不会丢失引用位置。
+func NormalizeSource(ctx context.Context, op OperationContext, input NormalizeSourceInput) (_ NormalizeSourceResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ctx == nil, platform.CodeValidation, false, "规范化上下文缺失")
+	// 截止 = min(ctx deadline, op.deadline, 本函数 5000ms)（合同步骤5）。
+	limit := time.Now().Add(normalizeBudget)
+	if op.Deadline != "" {
+		deadline, err := platform.ParseTimestamp(op.Deadline)
+		try.RejectIf(err != nil, platform.CodeValidation, false, "规范化截止时间不合法")
+		if deadline.Before(limit) {
+			limit = deadline
+		}
+	}
+	ctx, cancel := context.WithDeadline(ctx, limit)
+	defer cancel()
+	try.Check(checkContext(ctx))
+	try.RejectIf(!validBoundedText(input.Source) || input.StartByte < 0 || input.StartByte > int64(len(input.Source)), platform.CodeValidation, false, "规范化正文不合法")
+	try.RejectIf(!validBoundedText(input.PreprocessingVersion), platform.CodeValidation, false, "预处理版本不合法")
+
+	canonical, sourceMap := try.Pair(canonicalizeLineEndings(input.Source))
+
+	var iterator norm.Iter
+	iterator.InitString(norm.NFKC, string(canonical))
+	normalized := make([]byte, 0, len(canonical))
+	offsets := make([]int64, 0, min(len(canonical), maxNormalizedSourceBytes))
+	sourceEnd := input.StartByte
+	runeCount := 0
+	var nextByte *int64
+	for !iterator.Done() {
+		try.Check(checkContext(ctx))
+
+		start := iterator.Pos()
+		segment := iterator.Next()
+		end := iterator.Pos()
+		try.RejectIf(start < 0 || end <= start || end > len(sourceMap), platform.CodeUnsupportedSchema, false, "规范化边界不合法")
+
+		sourceOffset := sourceMap[start]
+		for _, candidate := range sourceMap[start:end] {
+			if candidate < sourceOffset {
+				sourceOffset = candidate
+			}
+		}
+		rawEnd := int64(len(input.Source))
+		if end < len(sourceMap) {
+			rawEnd = sourceMap[end]
+		}
+		if rawEnd <= input.StartByte {
+			continue
+		}
+		try.RejectIf(sourceOffset < input.StartByte, platform.CodeValidation, false, "规范化游标不在真实稳定边界")
+		segmentRunes := utf8.RuneCount(segment)
+		if len(normalized) > maxNormalizedSourceBytes-len(segment) || runeCount > maxNormalizedSourceRunes-segmentRunes {
+			try.RejectIf(len(normalized) == 0, platform.CodeValidation, false, "单规范化段超过有界分词预算")
+			next := sourceOffset
+			nextByte = &next
+			break
+		}
+		sourceEnd = rawEnd
+		runeCount += segmentRunes
+
+		normalized = append(normalized, segment...)
+		for range segment {
+			offsets = append(offsets, sourceOffset)
+		}
+	}
+
+	try.RejectIf((len(normalized) == 0 && input.StartByte != int64(len(input.Source))) || len(normalized) != len(offsets) || !utf8.Valid(normalized), platform.CodeUnsupportedSchema, false, "规范化结果不合法")
+	try.Check(checkContext(ctx))
+	return NormalizeSourceResult{
+		Normalized:      string(normalized),
+		SourceOffsets:   offsets,
+		SourceStartByte: input.StartByte, SourceByteEnd: sourceEnd, NextByte: nextByte,
+	}, nil
+}
+
+func validBoundedText(value string) bool {
+	return len(value) >= 1 && len(value) <= 8<<20 && utf8.ValidString(value)
+}
+
+func canonicalizeLineEndings(source string) (_ []byte, _ []int64, caught error) {
+	defer try.Return(&caught)
+	canonical := make([]byte, 0, len(source))
+	sourceMap := make([]int64, 0, len(source))
+	for position := 0; position < len(source); {
+		try.RejectIf(!utf8.FullRuneInString(source[position:]), platform.CodeUnsupportedSchema, false, "正文 UTF-8 编码不完整")
+		runeValue, width := utf8.DecodeRuneInString(source[position:])
+		try.RejectIf(runeValue == utf8.RuneError && width == 1, platform.CodeUnsupportedSchema, false, "正文 UTF-8 编码不合法")
+
+		if runeValue == '\r' {
+			sourceOffset := int64(position)
+			if position+width < len(source) && source[position+width] == '\n' {
+				position += width + 1
+			} else {
+				position += width
+			}
+			canonical = append(canonical, '\n')
+			sourceMap = append(sourceMap, sourceOffset)
+			continue
+		}
+
+		encoded := source[position : position+width]
+		canonical = append(canonical, encoded...)
+		for range width {
+			sourceMap = append(sourceMap, int64(position))
+		}
+		position += width
+	}
+	return canonical, sourceMap, nil
+}
+
+func checkContext(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ctx == nil, platform.CodeValidation, false, "规范化上下文缺失")
+	select {
+	case <-ctx.Done():
+		try.RejectIf(ctx.Err() == context.DeadlineExceeded, platform.CodeDeadlineExceeded, true, "规范化已超过截止时间")
+		return platform.NewError(platform.CodeCancelled, true, "规范化已取消")
+	default:
+		return nil
+	}
 }

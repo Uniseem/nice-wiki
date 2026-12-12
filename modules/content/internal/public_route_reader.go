@@ -2,12 +2,19 @@ package content
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
+	"encoding/base64"
 	"errors"
+	"strings"
+	"sync"
+	"time"
+
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
-	"strings"
 )
 
 type ReadPublicTreeInput struct{}
@@ -137,4 +144,247 @@ func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePu
 	result.DocumentId = &id
 	result.CanonicalPath = &path
 	return result, nil
+}
+
+type ValidatePublicationsInput = gen.ValidatePublicationsInput
+type ValidatePublicationsResult = gen.ValidatePublicationsResult
+
+type storedPublication struct {
+	documentID      Identifier
+	draftRevisionID Identifier
+	contentHash     Hash
+	schemaVersion   int
+	revision        int
+	visibility      int
+	dataEpoch       Identifier
+}
+
+// ValidatePublications在一个只读快照里判断精确引用是否仍是当前公开版本。
+func ValidatePublications(ctx context.Context, op OperationContext, input ValidatePublicationsInput) (_ ValidatePublicationsResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService), platform.CodeForbidden, false, "发布可见性仅允许已登记的纯服务读取")
+	runtime, err := treeRuntimeFromContext(ctx)
+	try.Map(err, publicationDependency)
+	err = runtime.Reference.Store.checkRevisionScope(ctx, op)
+	try.Map(err, publicationDependency)
+	tx, err := runtime.Reference.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	try.Replace(err, contentStorageError)
+	defer tx.Rollback()
+	ids := make([]Identifier, 0, len(input.Refs))
+	for _, ref := range input.Refs {
+		ids = append(ids, ref.DocumentId)
+	}
+	index, err := readDocuments(ctx, tx, op, runtime, ids)
+	try.Map(err, publicationDependency)
+	validations := make([]gen.PublicationValidation, 0, len(input.Refs))
+	for _, ref := range input.Refs {
+		document, found := index[ref.DocumentId]
+		item := try.Value(validatePublicationRef(ctx, tx, op, found, document, ref))
+		validations = append(validations, item)
+	}
+	return ValidatePublicationsResult{Validations: validations}, nil
+}
+
+func publicationValidationCaller(service string) bool {
+	switch service {
+	case "public-site", "knowledge", "qa", "localization", "site-config", "memory":
+		return true
+	default:
+		return false
+	}
+}
+
+func publicationDependency(err error) error {
+	var problem *platform.Error
+	if errors.As(err, &problem) && problem.Code == platform.CodeForbidden {
+		return err
+	}
+	if errors.As(err, &problem) && problem.Code == platform.CodeDependencyUnavailable {
+		return err
+	}
+	return platform.NewError(platform.CodeDependencyUnavailable, true, "发布可见性权威不可用")
+}
+
+func validatePublicationRef(ctx context.Context, tx *sql.Tx, op OperationContext, found bool, document gen.DocumentMetadata, ref gen.PublishedRevisionRef) (gen.PublicationValidation, error) {
+	result := gen.PublicationValidation{Reference: ref, Visible: false, MatchesCurrent: false}
+	if !found {
+		return result, nil
+	}
+	result.VisibilityRevision = document.VisibilityRevision
+	if document.ShareImage != nil {
+		return result, platform.NewError(platform.CodeDependencyUnavailable, true, "分享图发布权威尚未装配")
+	}
+	if document.State != gen.DocumentMetadataStatePublished || document.PublishedReference == nil {
+		return result, nil
+	}
+	current := *document.PublishedReference
+	if current.DocumentId != document.DocumentId || current.DataEpoch != op.DataEpoch {
+		return result, platform.NewError(platform.CodeDependencyUnavailable, true, "当前发布引用与打开代次不一致")
+	}
+	stored, ok, err := readPublicationSnapshot(ctx, tx, op, current.PublishedRevisionId)
+	if err != nil {
+		return result, err
+	}
+	if !ok || stored.documentID != current.DocumentId || stored.draftRevisionID == "" || stored.contentHash != current.ContentHash || stored.schemaVersion != current.SchemaVersion || stored.revision != current.Revision || stored.visibility != document.VisibilityRevision || stored.dataEpoch != current.DataEpoch {
+		return result, platform.NewError(platform.CodeDependencyUnavailable, true, "当前发布快照与元数据不一致")
+	}
+	matches := current.PublishedRevisionId == ref.PublishedRevisionId && current.Revision == ref.Revision && current.ContentHash == ref.ContentHash && current.SchemaVersion == ref.SchemaVersion && current.DataEpoch == ref.DataEpoch && current.DocumentId == ref.DocumentId
+	result.Visible = matches
+	result.MatchesCurrent = matches
+	result.CurrentRevision = current.Revision
+	return result, nil
+}
+
+func readPublicationSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, publishedRevisionID Identifier) (storedPublication, bool, error) {
+	var stored storedPublication
+	err := tx.QueryRowContext(ctx, `SELECT document_id,draft_revision_id,content_hash,schema_version,revision,visibility_revision,data_epoch FROM publication_snapshots WHERE site_id=? AND published_revision_id=?`, op.Actor.SiteID, publishedRevisionID).Scan(&stored.documentID, &stored.draftRevisionID, &stored.contentHash, &stored.schemaVersion, &stored.revision, &stored.visibility, &stored.dataEpoch)
+	if errors.Is(err, sql.ErrNoRows) {
+		return storedPublication{}, false, nil
+	}
+	if err != nil {
+		return storedPublication{}, false, contentStorageError()
+	}
+	return stored, true, nil
+}
+
+type ReadPublishedRevisionInput struct {
+	DocumentId          Identifier  `json:"documentId"`
+	PublishedRevisionId *Identifier `json:"publishedRevisionId"`
+}
+
+type ReadPublishedRevisionResult = gen.ReadPublishedRevisionResult
+
+// ReadPublishedRevision只返回当前仍公开的精确正文，不提供已撤回历史。
+func ReadPublishedRevision(ctx context.Context, op OperationContext, input ReadPublishedRevisionInput) (_ ReadPublishedRevisionResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publishedRevisionCaller(op.CallerService), platform.CodeNotFound, false, "公开正文不存在")
+	runtime, err := treeRuntimeFromContext(ctx)
+	try.Map(err, publicationReadError)
+	err = runtime.Reference.Store.checkRevisionScope(ctx, op)
+	try.Map(err, publicationReadError)
+	tx, err := runtime.Reference.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	try.Replace(err, contentStorageError)
+	current, stored, err := loadVisiblePublication(ctx, tx, op, runtime, input.DocumentId)
+	tx.Rollback()
+	try.Check(err)
+	try.RejectIf(input.PublishedRevisionId != nil && *input.PublishedRevisionId != current.PublishedReference.PublishedRevisionId, platform.CodeNotFound, false, "请求的发布修订不是当前公开版本")
+	checked, err := ValidatePublications(ctx, op, ValidatePublicationsInput{Refs: []gen.PublishedRevisionRef{*current.PublishedReference}})
+	try.Map(err, publicationReadError)
+	try.RejectIf(len(checked.Validations) != 1 || !checked.Validations[0].Visible || !checked.Validations[0].MatchesCurrent, platform.CodeNotFound, false, "公开正文不存在")
+	files := runtime.Reference.Store.ConfigureRevisionStorage(RevisionStorageConfig{})
+	body, err := ReadRevisionBody(WithRevisionFileStore(ctx, files), op, ReadRevisionBodyInput{DocumentID: input.DocumentId, RevisionID: stored.draftRevisionID, ExpectedHash: &current.PublishedReference.ContentHash})
+	try.Check(err)
+	confirm, err := runtime.Reference.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	try.Replace(err, contentStorageError)
+	again, againStored, err := loadVisiblePublication(ctx, confirm, op, runtime, input.DocumentId)
+	confirm.Rollback()
+	if err != nil {
+		var problem *platform.Error
+		try.RejectIf(errors.As(err, &problem) && problem.Code == platform.CodeNotFound, platform.CodeStaleResult, false, "公开正文在读取期间已变化")
+		return ReadPublishedRevisionResult{}, err
+	}
+	try.RejectIf(again.PublishedReference.PublishedRevisionId != current.PublishedReference.PublishedRevisionId || again.VisibilityRevision != current.VisibilityRevision || again.PublishedReference.ContentHash != current.PublishedReference.ContentHash || againStored.draftRevisionID != stored.draftRevisionID, platform.CodeStaleResult, false, "公开正文在读取期间已变化")
+	return ReadPublishedRevisionResult{Metadata: again, Reference: *again.PublishedReference, Body: body.Body, VisibilityRevision: again.VisibilityRevision}, nil
+}
+
+func publishedRevisionCaller(service string) bool {
+	switch service {
+	case "public-site", "knowledge", "qa", "localization", "memory":
+		return true
+	default:
+		return false
+	}
+}
+
+func publicationReadError(err error) error {
+	var problem *platform.Error
+	if errors.As(err, &problem) {
+		switch problem.Code {
+		case platform.CodeNotFound, platform.CodeStaleResult, platform.CodeIntegrityError, platform.CodeDependencyUnavailable:
+			return err
+		case platform.CodeForbidden:
+			return platform.NewError(platform.CodeNotFound, false, "公开正文不存在")
+		}
+	}
+	return platform.NewError(platform.CodeDependencyUnavailable, true, "公开正文权威不可用")
+}
+
+func loadVisiblePublication(ctx context.Context, tx *sql.Tx, op OperationContext, runtime TreeRuntime, documentID Identifier) (_ gen.DocumentMetadata, _ storedPublication, caught error) {
+	defer try.Return(&caught)
+	documents, err := readDocuments(ctx, tx, op, runtime, []Identifier{documentID})
+	try.Map(err, publicationReadError)
+	if document, found := documents[documentID]; found {
+		try.RejectIf(document.ShareImage != nil, platform.CodeDependencyUnavailable, true, "分享图发布权威尚未装配")
+		try.RejectIf(document.State != gen.DocumentMetadataStatePublished || document.PublishedReference == nil || document.PublishedReference.DocumentId != document.DocumentId, platform.CodeNotFound, false, "公开正文不存在")
+		stored, ok := try.Pair(readPublicationSnapshot(ctx, tx, op, document.PublishedReference.PublishedRevisionId))
+		try.RejectIf(!ok || stored.documentID != document.DocumentId || stored.contentHash != document.PublishedReference.ContentHash || stored.schemaVersion != document.PublishedReference.SchemaVersion || stored.revision != document.PublishedReference.Revision || stored.visibility != document.VisibilityRevision || stored.dataEpoch != document.PublishedReference.DataEpoch, platform.CodeDependencyUnavailable, true, "当前发布快照与元数据不一致")
+		return document, stored, nil
+	}
+	return gen.DocumentMetadata{}, storedPublication{}, platform.NewError(platform.CodeNotFound, false, "公开正文不存在")
+}
+
+type CreatePreviewGrantInput = gen.CreatePreviewGrantInput
+type CreatePreviewGrantResult = gen.CreatePreviewGrantResult
+type ValidatePreviewGrantInput = gen.ValidatePreviewGrantInput
+type ValidatePreviewGrantResult = gen.ValidatePreviewGrantResult
+
+// 预览授权只存在内存里：有效期不超过 30 分钟，进程重启后失效，管理员重新点预览即可。
+type previewRecord struct {
+	grant     gen.PreviewGrant
+	tokenHash [32]byte
+	siteID    Identifier
+	epoch     Identifier
+}
+
+var previews = struct {
+	sync.Mutex
+	byID map[Identifier]previewRecord
+}{byID: map[Identifier]previewRecord{}}
+
+const previewLifetime = 30 * time.Minute
+
+// CreatePreviewGrant 给当前管理员签发草稿预览授权；草稿必须是文档当前共享草稿。
+func CreatePreviewGrant(ctx context.Context, op OperationContext, input CreatePreviewGrantInput) (_ CreatePreviewGrantResult, caught error) {
+	defer try.Return(&caught)
+	runtime, err := draftRuntimeFromContext(ctx)
+	try.Check(err)
+	_, err = authorizeEditLock(ctx, op, runtime.Identity, "content.preview", "createPreviewGrant", input.DocumentId)
+	try.Check(err)
+	_, draft, err := runtime.Store.readDraftSnapshot(ctx, op, input.DocumentId)
+	try.Check(err)
+	try.RejectIf(draft.RevisionId != input.DraftRevisionId, platform.CodeVersionMismatch, false, "预览的草稿已不是当前草稿")
+	raw := make([]byte, 32)
+	_, err = rand.Read(raw)
+	try.RejectIf(err != nil, platform.CodeInternal, false, "生成预览令牌失败")
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	grant := gen.PreviewGrant{PreviewId: platform.NewIdentifier(), DocumentId: input.DocumentId, DraftRevisionId: input.DraftRevisionId,
+		HolderAccountId: op.Actor.SubjectID, ExpiresAt: time.Now().UTC().Add(previewLifetime), Token: token}
+	previews.Lock()
+	defer previews.Unlock()
+	now := time.Now()
+	for id, record := range previews.byID {
+		if record.grant.ExpiresAt.Before(now) {
+			delete(previews.byID, id)
+		}
+	}
+	previews.byID[grant.PreviewId] = previewRecord{grant: grant, tokenHash: sha256.Sum256([]byte(token)), siteID: op.Actor.SiteID, epoch: op.DataEpoch}
+	return CreatePreviewGrantResult{Grant: grant}, nil
+}
+
+// ValidatePreviewGrant 每次渲染预览都重验：同一管理员、未过期、令牌一致、草稿仍是当前草稿。
+func ValidatePreviewGrant(ctx context.Context, op OperationContext, input ValidatePreviewGrantInput) (_ ValidatePreviewGrantResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(draftRuntimeFromContext(ctx))
+	try.RejectIf(op.Actor.Kind != "admin" || input.AccountId != op.Actor.SubjectID, platform.CodeForbidden, false, "预览只对签发它的管理员有效")
+	previews.Lock()
+	record, found := previews.byID[input.PreviewId]
+	previews.Unlock()
+	digest := sha256.Sum256([]byte(input.Token))
+	try.RejectIf(!found || subtle.ConstantTimeCompare(digest[:], record.tokenHash[:]) != 1 || record.grant.HolderAccountId != op.Actor.SubjectID ||
+		record.siteID != op.Actor.SiteID || record.epoch != op.DataEpoch || time.Now().After(record.grant.ExpiresAt), platform.CodeNotFound, false, "预览不存在或已过期")
+	metadata, draft := try.Pair(runtime.Store.readDraftSnapshot(ctx, op, record.grant.DocumentId))
+	try.RejectIf(draft.RevisionId != record.grant.DraftRevisionId, platform.CodeStaleResult, false, "草稿已更新，请重新预览")
+	files := runtime.Store.ConfigureRevisionStorage(RevisionStorageConfig{})
+	body := try.Value(ReadRevisionBody(WithRevisionFileStore(ctx, files), op, ReadRevisionBodyInput{DocumentID: record.grant.DocumentId, RevisionID: draft.RevisionId, ExpectedHash: &draft.BodyHash}))
+	return ValidatePreviewGrantResult{Body: body.Body, Metadata: metadata}, nil
 }

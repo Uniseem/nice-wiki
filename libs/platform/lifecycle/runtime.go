@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -213,4 +214,231 @@ func OpenRuntime(ctx context.Context, config platform.ServiceConfig, key platfor
 	err = CheckDataRoot(config, view)
 	try.Check(err)
 	return client, view, nil
+}
+
+// SimpleAdmission 根据权威运行状态与已打开的数据代次决定是否接收业务。
+func SimpleAdmission(runtime func(context.Context) (platform.RuntimeView, error), openedEpoch platform.Identifier) platform.WorkAdmission {
+	a := NewAdmission("", runtime, openedEpoch)
+	return func(ctx context.Context) (context.Context, func(), error) {
+		if _, err := a.Runtime(ctx); err != nil {
+			return nil, nil, err
+		}
+		return ctx, func() {}, nil
+	}
+}
+
+// Runtime 统一核对站点状态与当前服务打开的数据代次。
+func (a *Admission) Runtime(ctx context.Context) (_ platform.RuntimeView, caught error) {
+	defer try.Return(&caught)
+	view := try.Value(a.runtime(ctx))
+	try.RejectIf(a.epoch != "" && view.DataEpoch != a.epoch, platform.CodeVersionMismatch, false, "进程数据代次已变化，等待重启")
+	try.RejectIf(!view.Running(), platform.CodeLocked, true, "维护中不接受新业务")
+	return view, nil
+}
+
+// CheckDataRoot 在打开业务库前拒绝旧版尚未完成的恢复和未解除的屏障。
+// 已发布版本的控制记录只读，启动时不迁移或覆盖用户数据。
+func CheckDataRoot(config platform.ServiceConfig, view platform.RuntimeView) (caught error) {
+	defer try.Return(&caught)
+	try.Check(ValidatePrivatePath(config.DataRoot, "directory", false))
+	try.RejectIf(!view.Running(), platform.CodeLocked, false, "站点处于旧版维护状态，请先用原版本完成维护")
+	path := filepath.Join(config.DataRoot, "control", "snapshot-barrier.json")
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return platform.NewError(platform.CodeIntegrityError, false, "旧版维护记录不可读")
+	}
+	try.Check(ValidatePrivatePath(path, "regular-file", false))
+	f, err := OpenFileNoFollow(path)
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "旧版维护记录不可读")
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, 1<<20+1))
+	var record struct {
+		Input struct {
+			BarrierID   string    `json:"barrierId"`
+			OperationID string    `json:"operationId"`
+			Mode        string    `json:"mode"`
+			Deadline    time.Time `json:"deadline"`
+		}
+		Epoch     string
+		InputHash string
+		Status    struct{ Owner, State, BarrierID string }
+	}
+	try.RejectIf(err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &record) != nil, platform.CodeIntegrityError, false, "旧版维护记录损坏")
+	payload, err := platform.CanonicalJSON(map[string]any{"Request": record.Input, "Epoch": record.Epoch})
+	try.RejectIf(err != nil || record.Epoch == "" || record.InputHash != platform.HashBytes(payload) || record.Status.Owner != config.Module || record.Status.BarrierID != record.Input.BarrierID, platform.CodeIntegrityError, false, "旧版维护记录与服务不符")
+	try.RejectIf(record.Status.State != "released", platform.CodeLocked, false, "旧版屏障尚未解除，请先用原版本完成维护")
+	return nil
+}
+
+// Admission 将写窗口和待投递事件限制在当前服务已准入的工作范围内。
+type Admission struct {
+	owner   string
+	runtime func(context.Context) (platform.RuntimeView, error)
+	epoch   platform.Identifier
+}
+
+func NewAdmission(owner string, runtime func(context.Context) (platform.RuntimeView, error), epoch platform.Identifier) *Admission {
+	return &Admission{owner: owner, runtime: runtime, epoch: epoch}
+}
+
+type workKey struct{ owner *Admission }
+
+// 父工作结束后，即使子任务脱离请求取消信号也不能继续写入。
+func (a *Admission) active(ctx context.Context) bool {
+	work, ok := ctx.Value(workKey{a}).(context.Context)
+	return ok && work.Err() == nil && ctx.Err() == nil
+}
+
+func (a *Admission) AdmitBusiness(ctx context.Context) (context.Context, func(), error) {
+	if _, err := a.Runtime(ctx); err != nil {
+		return nil, nil, err
+	}
+	work, cancel := context.WithCancel(ctx)
+	return context.WithValue(work, workKey{a}, work), cancel, nil
+}
+
+func (a *Admission) WriteRuntime(ctx context.Context) (platform.RuntimeView, error) {
+	if !a.active(ctx) {
+		return platform.RuntimeView{}, platform.NewError(platform.CodeLocked, true, "写入没有有效执行窗口")
+	}
+	return a.Runtime(ctx)
+}
+
+func (a *Admission) BindOutboxEventScope(ctx context.Context, row platform.OutboxRow) (_ context.Context, _ func(), caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!a.active(ctx), platform.CodeLocked, false, "事件批次未准入或已结束")
+	op, ok := platform.OperationContextFrom(ctx)
+	try.RejectIf(!ok || row.Producer != a.owner || row.DataEpoch != a.epoch || row.DataEpoch != op.DataEpoch || !platform.ValidIdentifier(row.EventID) || platform.HashBytes(row.Payload) != row.PayloadHash, platform.CodeIntegrityError, false, "原outbox事件绑定不符")
+	op.OperationID, op.RootOperationID = row.EventID, row.EventID
+	work, cancel := context.WithCancel(platform.WithOperationContext(ctx, op))
+	return context.WithValue(work, workKey{a}, work), cancel, nil
+}
+
+// TaskGroup只监督已由域持久接受的本进程任务；费用与终态仍由域负责。
+type TaskGroup struct {
+	admit  platform.WorkAdmission
+	ctx    context.Context
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	tasks  map[string]context.CancelFunc
+	limit  int
+	closed bool
+	wg     sync.WaitGroup
+	once   sync.Once
+	done   chan struct{}
+}
+
+func NewTaskGroup(parent context.Context, maxConcurrent int, admit platform.WorkAdmission) (*TaskGroup, error) {
+	if parent == nil || admit == nil || maxConcurrent < 1 || maxConcurrent > 256 {
+		return nil, platform.NewError(platform.CodeValidation, false, "进程任务集合配置不合法")
+	}
+	ctx, cancel := context.WithCancel(parent)
+	g := &TaskGroup{ctx: ctx, cancel: cancel, tasks: map[string]context.CancelFunc{}, limit: maxConcurrent, done: make(chan struct{}), admit: admit}
+	context.AfterFunc(ctx, g.stop)
+	return g, nil
+}
+
+// Start保留原截止及调用值，脱离HTTP断开；进程停止、Cancel仍取消下游IO。
+func (g *TaskGroup) Start(ctx context.Context, key string, run func(context.Context) error) (bool, error) {
+	deadline, ok := ctx.Deadline()
+	if key == "" || run == nil || !ok || !deadline.After(time.Now()) {
+		return false, platform.NewError(platform.CodeValidation, false, "任务缺少唯一key或有效原截止")
+	}
+	g.mu.Lock()
+	if g.closed || g.ctx.Err() != nil {
+		g.mu.Unlock()
+		return false, platform.NewError(platform.CodeCancelled, false, "进程任务集合已关闭")
+	}
+	if _, exists := g.tasks[key]; exists {
+		g.mu.Unlock()
+		return false, nil
+	}
+	g.mu.Unlock()
+	base, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	stop := context.AfterFunc(g.ctx, cancel)
+	work, release, err := g.admit(base)
+	if err != nil {
+		cancel()
+		stop()
+		return false, err
+	}
+	accepted := false
+	defer func() {
+		if !accepted {
+			cancel()
+			stop()
+			release()
+		}
+	}()
+	g.mu.Lock()
+	if g.closed || g.ctx.Err() != nil {
+		g.mu.Unlock()
+		return false, platform.NewError(platform.CodeCancelled, false, "进程任务集合已关闭")
+	}
+	if _, exists := g.tasks[key]; exists {
+		g.mu.Unlock()
+		return false, nil
+	}
+	if len(g.tasks) >= g.limit {
+		g.mu.Unlock()
+		return false, platform.NewError(platform.CodeRateLimited, true, "进程任务并发已满")
+	}
+	g.tasks[key] = cancel
+	g.wg.Add(1)
+	g.mu.Unlock()
+	accepted = true
+	go func() {
+		defer func() {
+			cancel()
+			stop()
+			g.mu.Lock()
+			delete(g.tasks, key)
+			g.mu.Unlock()
+			release()
+			g.wg.Done()
+		}()
+		_ = run(work)
+	}()
+	return true, nil
+}
+
+func (g *TaskGroup) Cancel(key string) bool {
+	g.mu.Lock()
+	cancel, ok := g.tasks[key]
+	g.mu.Unlock()
+	if ok {
+		cancel()
+	}
+	return ok
+}
+func (g *TaskGroup) Run(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+	case <-g.ctx.Done():
+	}
+	g.stop()
+	<-g.done
+	return nil
+}
+func (g *TaskGroup) Drain(ctx context.Context) error {
+	g.stop()
+	select {
+	case <-g.done:
+		return nil
+	case <-ctx.Done():
+		return platform.NormalizeIOError(ctx.Err(), platform.CodeDeadlineExceeded, false, "进程任务尚未全部退出")
+	}
+}
+func (g *TaskGroup) stop() {
+	g.once.Do(func() {
+		g.mu.Lock()
+		g.closed = true
+		g.cancel()
+		for _, cancel := range g.tasks {
+			cancel()
+		}
+		g.mu.Unlock()
+		go func() { g.wg.Wait(); close(g.done) }()
+	})
 }

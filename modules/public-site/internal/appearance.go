@@ -3,13 +3,19 @@ package publicsite
 import (
 	"context"
 	"encoding/json"
+	"html"
 	"html/template"
 	"io"
 	"net/http"
+	"net/url"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
+	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/theme"
+	"nice-wiki/libs/platform/try"
 )
 
 // 站点外观（docs/theme-standard.md）：site-config 告诉我们用哪个外观包（摘要），包按摘要取一次后常驻内存（内容不可变）。
@@ -143,4 +149,317 @@ func ServeThemeFile(ctx context.Context, w http.ResponseWriter, digest, name str
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(pkg.Files[name])
+}
+
+type RenderAnnouncementInput struct {
+	AnnouncementID string
+	Text           string
+	Link           string
+	StartAt        string
+	EndAt          string
+	Now            time.Time
+}
+type RenderAnnouncementResult struct {
+	HTML    string
+	Visible bool
+}
+
+// RenderAnnouncement 使用左闭右开的时间窗，关闭状态只存浏览器本机。
+func RenderAnnouncement(ctx context.Context, op platform.OperationContext, in RenderAnnouncementInput) (_ RenderAnnouncementResult, caught error) {
+	defer try.Return(&caught)
+	start, err := time.Parse(time.RFC3339Nano, in.StartAt)
+	try.RejectIf(err != nil, platform.CodeValidation, false, "INVALID_WINDOW")
+	end, err := time.Parse(time.RFC3339Nano, in.EndAt)
+	try.RejectIf(err != nil || !end.After(start), platform.CodeValidation, false, "INVALID_WINDOW")
+	if in.Now.Before(start) || !in.Now.Before(end) {
+		return RenderAnnouncementResult{}, nil
+	}
+	text := html.EscapeString(in.Text)
+	if in.Link != "" {
+		try.RejectIf(!safeLink(in.Link), platform.CodeValidation, false, "INVALID_LINK")
+		text = `<a class="font-medium underline decoration-accent-foreground/50 underline-offset-4 hover:decoration-accent-foreground" href="` + html.EscapeString(in.Link) + `"` + externalLinkAttributes(in.Link) + `>` + text + ` →</a>`
+	}
+	// 关闭状态只存浏览器本机；紧跟一段内联脚本，在页面脚本加载前就把已关闭的横幅藏起来，避免闪一下。
+	// 用原样字符串写标记，类名两侧是普通引号，样式构建扫描 Go 源码时能识别出这些工具类。
+	markup := `<aside data-announcement="` + html.EscapeString(in.AnnouncementID) + `" class="relative bg-accent px-12 py-2.5 text-center text-sm text-accent-foreground">` + text +
+		`<button type="button" data-dismiss-announcement class="absolute end-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-accent-foreground/80 hover:bg-black/10 hover:text-accent-foreground" aria-label="关闭公告">` +
+		`<svg class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></aside>` +
+		`<script>(function(s){var a=s.previousElementSibling;try{if(localStorage.getItem('announcement:'+a.dataset.announcement)==='closed')a.hidden=true}catch(e){}})(document.currentScript)</script>`
+	return RenderAnnouncementResult{markup, true}, nil
+}
+
+// loadAnnouncement 读取站点配置里的公告横幅；没有、未启用、不在时间窗内或读取失败都返回空串，不影响页面。
+func loadAnnouncement(ctx context.Context, op platform.OperationContext) string {
+	directory, err := directoryFrom(ctx)
+	if err != nil || directory.SiteConfig == nil {
+		return ""
+	}
+	raw, ok := readSiteConfigCached(ctx)
+	if !ok {
+		return ""
+	}
+	var config struct {
+		Config struct {
+			Banner *struct {
+				AnnouncementID string  `json:"announcementId"`
+				RevisionID     string  `json:"revisionId"`
+				BodyHash       string  `json:"bodyHash"`
+				Enabled        bool    `json:"enabled"`
+				StartsAt       *string `json:"startsAt"`
+				EndsAt         *string `json:"endsAt"`
+			} `json:"banner"`
+		} `json:"config"`
+	}
+	if json.Unmarshal(raw, &config) != nil || config.Config.Banner == nil || !config.Config.Banner.Enabled {
+		return ""
+	}
+	banner := config.Config.Banner
+	response, err := directory.SiteConfig.ReadConfigObject(ctx, banner.RevisionID, url.Values{"version": []string{"1"}, "expectedHash": []string{banner.BodyHash}})
+	if err != nil {
+		return ""
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, 16<<10))
+	if err != nil {
+		return ""
+	}
+	var content struct {
+		Text   string `json:"text"`
+		Target *struct {
+			Kind string `json:"kind"`
+			URL  string `json:"url"`
+		} `json:"target"`
+	}
+	if json.Unmarshal(body, &content) != nil || content.Text == "" {
+		return ""
+	}
+	input := RenderAnnouncementInput{AnnouncementID: banner.AnnouncementID, Text: content.Text, StartAt: "1970-01-01T00:00:00Z", EndAt: "9999-12-31T00:00:00Z", Now: time.Now().UTC()}
+	if banner.StartsAt != nil {
+		input.StartAt = *banner.StartsAt
+	}
+	if banner.EndsAt != nil {
+		input.EndAt = *banner.EndsAt
+	}
+	if content.Target != nil && content.Target.Kind == "external" {
+		input.Link = content.Target.URL
+	}
+	rendered, err := RenderAnnouncement(ctx, op, input)
+	if err != nil || !rendered.Visible {
+		return ""
+	}
+	return rendered.HTML
+}
+
+// qaAvailable 公开问答是否对访客开放（qa 已启用且模型任务可用）。
+func qaAvailable(ctx context.Context, op platform.OperationContext) bool {
+	directory, err := directoryFrom(ctx)
+	return err == nil && directory.QA.Available(ctx, op)
+}
+
+// languageLinks 列出已启用语言各自对应的本页地址（把路径开头的语言段换掉）；少于两种语言时返回空。
+func languageLinks(ctx context.Context, canonicalPath, current string) []LanguageLink {
+	directory, err := directoryFrom(ctx)
+	if err != nil || directory.Localization == nil || !strings.HasPrefix(canonicalPath, "/"+current+"/") {
+		return nil
+	}
+	snapshot, err := readLanguageSnapshot(ctx, directory.Localization)
+	if err != nil || len(snapshot.versions) < 2 {
+		return nil
+	}
+	tags := make([]string, 0, len(snapshot.versions))
+	for tag := range snapshot.versions {
+		tags = append(tags, tag)
+	}
+	sort.Strings(tags)
+	rest := strings.TrimPrefix(canonicalPath, "/"+current)
+	links := make([]LanguageLink, 0, len(tags))
+	for _, tag := range tags {
+		link := LanguageLink{Tag: tag, Href: "/" + tag + rest}
+		if tag != current {
+			catalog := loadUIStrings(ctx, tag)
+			link.Prompt = make(map[string]string, len(languagePromptKeys))
+			for _, key := range languagePromptKeys {
+				link.Prompt[key] = uiText(tag, catalog, key)
+			}
+		}
+		links = append(links, link)
+	}
+	return links
+}
+
+// siteForSEO 站点公开地址（去掉末尾斜杠），读取失败时不输出规范链接。
+func siteForSEO(ctx context.Context) (_ string, caught error) {
+	defer try.Return(&caught)
+	directory := try.Value(directoryFrom(ctx))
+	snapshot := try.Value(readSiteSnapshot(ctx, directory.SiteConfig))
+	return strings.TrimRight(snapshot.publicBaseURL, "/"), nil
+}
+
+const defaultSourceCodeURL = "https://github.com/Uniseem/nice-wiki"
+
+// loadFooter 读取站点配置里的页脚：返回站长写的部分（版权、自定义外链、ICP 备案）的 HTML 和源码链接地址。
+// 读取失败或没配置时返回空串和默认源码链接，不影响页面。
+func loadFooter(ctx context.Context, op platform.OperationContext) (string, string) {
+	raw, ok := readSiteConfigCached(ctx)
+	if !ok {
+		return "", defaultSourceCodeURL
+	}
+	var config struct {
+		Config struct {
+			Footer *struct {
+				Copyright string `json:"copyright"`
+				Links     []struct {
+					Text   string `json:"text"`
+					Target struct {
+						Kind string `json:"kind"`
+						URL  string `json:"url"`
+						Href string `json:"href"`
+					} `json:"target"`
+				} `json:"links"`
+				ICPNumber     *string `json:"icpNumber"`
+				ICPLink       *string `json:"icpLink"`
+				SourceCodeURL string  `json:"sourceCodeURL"`
+			} `json:"footer"`
+		} `json:"config"`
+	}
+	if json.Unmarshal(raw, &config) != nil || config.Config.Footer == nil {
+		return "", defaultSourceCodeURL
+	}
+	footer := config.Config.Footer
+	var parts []string
+	if text := strings.TrimSpace(footer.Copyright); text != "" {
+		parts = append(parts, html.EscapeString(text))
+	}
+	for _, link := range footer.Links {
+		target := link.Target.URL
+		if target == "" {
+			target = link.Target.Href
+		}
+		if link.Target.Kind == "external" && strings.HasPrefix(target, "https://") && safeLink(target) {
+			parts = append(parts, "<a href=\""+html.EscapeString(target)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+html.EscapeString(link.Text)+"</a>")
+		}
+	}
+	if footer.ICPNumber != nil && strings.TrimSpace(*footer.ICPNumber) != "" {
+		label := html.EscapeString(*footer.ICPNumber)
+		if footer.ICPLink != nil && strings.HasPrefix(*footer.ICPLink, "https://") && safeLink(*footer.ICPLink) {
+			label = "<a href=\"" + html.EscapeString(*footer.ICPLink) + "\" target=\"_blank\" rel=\"noopener noreferrer\">" + label + "</a>"
+		}
+		parts = append(parts, label)
+	}
+	source := defaultSourceCodeURL
+	if footer.SourceCodeURL != "" && (strings.HasPrefix(footer.SourceCodeURL, "https://") || strings.HasPrefix(footer.SourceCodeURL, "http://")) && safeLink(footer.SourceCodeURL) {
+		source = footer.SourceCodeURL
+	}
+	return strings.Join(parts, " · "), source
+}
+
+type landingPage struct {
+	homePage
+	Layout   string
+	Image    string
+	ImageAlt string
+	Sections []landingSection
+	Actions  []landingLink
+}
+
+type landingSection struct {
+	Kind  string
+	Title string
+	Text  string
+	Links []landingLink
+}
+
+type landingLink struct {
+	Title     string
+	Text      string
+	Href      string
+	Secondary bool
+}
+
+func buildLanding(ctx context.Context, page homePage, meta siteMeta, nodes []NavigationNode) landingPage {
+	home := meta.Theme.Home
+	if home == nil {
+		home = &theme.Home{Layout: "centered", Sections: []theme.HomeSection{{Kind: "hero"}, {Kind: "documents"}}}
+	}
+	out := landingPage{homePage: page, Layout: home.Layout, Actions: landingActions(ctx, page, len(meta.Home.Buttons) > 0)}
+	out.HasFooter = true
+	if meta.Home.PageLayout != "" {
+		out.Layout = meta.Home.PageLayout
+	}
+	if home.Image != "" {
+		out.Image, out.ImageAlt = meta.Theme.AssetBase+home.Image, home.ImageAlt.In(page.Locale)
+	}
+	for _, block := range home.Sections {
+		section := landingSection{Kind: block.Kind, Title: block.Title.In(page.Locale), Text: block.Text.In(page.Locale)}
+		switch block.Kind {
+		case "documents":
+			if section.Title == "" {
+				section.Title = page.T("文档")
+			}
+			limit := block.Limit
+			if limit == 0 {
+				limit = 6
+			}
+			for _, node := range nodes[:min(limit, len(nodes))] {
+				section.Links = append(section.Links, landingLink{Title: node.Title, Href: node.CanonicalPath})
+			}
+			if len(section.Links) == 0 {
+				continue
+			}
+		case "links":
+			for _, link := range block.Links {
+				href := link.Href
+				switch href {
+				case "$docs":
+					href = page.WikiURL
+				case "$ask":
+					href = page.AskURL
+				}
+				if href != "" {
+					section.Links = append(section.Links, landingLink{Title: link.Title.In(page.Locale), Text: link.Text.In(page.Locale), Href: href})
+				}
+			}
+			if len(section.Links) == 0 {
+				continue
+			}
+		}
+		out.Sections = append(out.Sections, section)
+	}
+	return out
+}
+
+func landingActions(ctx context.Context, page homePage, hasCustomActions bool) []landingLink {
+	var actions []landingLink
+	if hasCustomActions {
+		directory, err := directoryFrom(ctx)
+		if err == nil && directory.SiteConfig != nil {
+			raw, err := directory.SiteConfig.ReadPublicHome(ctx, url.Values{"language": {page.Locale}})
+			var snapshot struct {
+				Home struct {
+					Buttons []struct {
+						Text     string
+						Style    string
+						Disabled bool
+						Href     string
+					}
+				}
+			}
+			if err == nil && json.Unmarshal(raw, &snapshot) == nil {
+				for _, button := range snapshot.Home.Buttons {
+					if !button.Disabled && button.Href != "" {
+						actions = append(actions, landingLink{Title: button.Text, Href: button.Href, Secondary: button.Style == "secondary"})
+					}
+				}
+			}
+		}
+	}
+	if len(actions) == 0 {
+		if page.WikiURL != "" {
+			actions = append(actions, landingLink{Title: page.T("进入文档"), Href: page.WikiURL})
+		}
+		if page.AskURL != "" {
+			actions = append(actions, landingLink{Title: page.T("AI 问答"), Href: page.AskURL, Secondary: page.WikiURL != ""})
+		}
+	}
+	return actions
 }

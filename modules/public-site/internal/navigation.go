@@ -3,6 +3,7 @@ package publicsite
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"nice-wiki/libs/platform"
@@ -163,4 +164,129 @@ func navigationOrder(nodes []NavigationNode) (_ []NavigationNode, caught error) 
 	try.Check(visit(""))
 	try.RejectIf(len(result) != len(nodes), platform.CodeIntegrityError, false, "TREE_CYCLE")
 	return result, nil
+}
+
+type Breadcrumb struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+type BuildBreadcrumbsInput struct {
+	DocumentID string
+	Tree       []NavigationNode
+	HomeURL    string
+}
+type BuildBreadcrumbsResult struct{ Items []Breadcrumb }
+
+// BuildBreadcrumbs 沿公开父链返回首页、祖先与当前文档，绝不按标题重建路径。
+func BuildBreadcrumbs(ctx context.Context, op platform.OperationContext, in BuildBreadcrumbsInput) (_ BuildBreadcrumbsResult, caught error) {
+	defer try.Return(&caught)
+	nodes := make(map[string]NavigationNode, len(in.Tree))
+	for _, node := range in.Tree {
+		if _, ok := nodes[node.DocumentID]; ok {
+			return BuildBreadcrumbsResult{}, platform.NewError(platform.CodeIntegrityError, false, "DUPLICATE_DOCUMENT")
+		}
+		nodes[node.DocumentID] = node
+	}
+	chain := make([]Breadcrumb, 0)
+	seen := make(map[string]bool)
+	id := in.DocumentID
+	for id != "" {
+		try.RejectIf(seen[id], platform.CodeIntegrityError, false, "TREE_CYCLE")
+		seen[id] = true
+		node, ok := nodes[id]
+		try.RejectIf(!ok, platform.CodeNotFound, false, "NODE_NOT_FOUND")
+		chain = append(chain, Breadcrumb{node.Title, node.CanonicalPath})
+		id = ""
+		if node.ParentID != nil {
+			id = *node.ParentID
+		}
+	}
+	items := make([]Breadcrumb, 0, len(chain)+1)
+	items = append(items, Breadcrumb{"首页", in.HomeURL})
+	for i := len(chain) - 1; i >= 0; i-- {
+		items = append(items, chain[i])
+	}
+	return BuildBreadcrumbsResult{items}, nil
+}
+
+// Heading 是 AST 标题节点。目录锚点取 BlockID，标签取 Text。
+type Heading struct {
+	Level   int
+	Text    string
+	Anchor  string
+	BlockID string
+}
+
+// TOCItem 是正文目录项。
+type TOCItem struct {
+	Level  int
+	Label  string
+	Anchor string
+}
+
+// BuildTOCInput 是生成稳定锚点目录的输入。
+type BuildTOCInput struct {
+	Headings []Heading
+	MaxDepth int64
+}
+
+// BuildTOCResult 是生成稳定锚点目录的成功结果。失败时返回零值。
+type BuildTOCResult struct {
+	Items []TOCItem
+}
+
+// BuildTOC 按输入顺序生成 H2–H4 目录。
+// maxDepth 不是 4，或标题级别不是 1–4 时，返回 INVALID_TOC_DEPTH。
+// 级别 1 不进入目录。任意重复 blockId 在级别均合法时返回 INTEGRITY_ERROR。
+func BuildTOC(ctx context.Context, op platform.OperationContext, in BuildTOCInput) (_ BuildTOCResult, caught error) {
+	defer try.Return(&caught)
+	_ = ctx
+	_ = op
+	try.RejectIf(in.MaxDepth != 4, platform.CodeValidation, false, "INVALID_TOC_DEPTH")
+	seen := make(map[string]struct{}, len(in.Headings))
+	invalidLevel := false
+	duplicate := false
+	for _, heading := range in.Headings {
+		if heading.Level < 1 || heading.Level > 4 {
+			invalidLevel = true
+		}
+		if _, ok := seen[heading.BlockID]; ok {
+			duplicate = true
+			continue
+		}
+		seen[heading.BlockID] = struct{}{}
+	}
+	try.RejectIf(invalidLevel, platform.CodeValidation, false, "INVALID_TOC_DEPTH")
+	try.RejectIf(duplicate, platform.CodeIntegrityError, false, "INTEGRITY_ERROR")
+	items := make([]TOCItem, 0)
+	for _, heading := range in.Headings {
+		if heading.Level == 1 {
+			continue
+		}
+		items = append(items, TOCItem{
+			Level:  heading.Level,
+			Label:  heading.Text,
+			Anchor: heading.BlockID,
+		})
+	}
+	return BuildTOCResult{Items: items}, nil
+}
+
+type HandleNavigationInput struct {
+	Locale    string
+	DataEpoch string
+}
+type HandleNavigationResult struct {
+	Status int              `json:"status"`
+	Tree   []NavigationNode `json:"tree"`
+	ETag   string           `json:"etag"`
+}
+
+// HandleNavigation 每次都读取权威；HTTP 绑定可在此完成之后处理 If-None-Match。
+func HandleNavigation(ctx context.Context, op platform.OperationContext, in HandleNavigationInput) (_ HandleNavigationResult, caught error) {
+	defer try.Return(&caught)
+	navigation := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))
+	encoded, err := json.Marshal(navigation)
+	try.RejectIf(err != nil, platform.CodeInternal, false, "NAVIGATION_ENCODING_FAILED")
+	return HandleNavigationResult{200, navigation.Tree, fmt.Sprintf("\"%s\"", platform.HashBytes(encoded))}, nil
 }

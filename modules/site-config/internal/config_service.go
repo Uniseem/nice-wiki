@@ -3,11 +3,16 @@ package siteconfig
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
@@ -212,4 +217,269 @@ func (s *ActiveStore) loadPublicHomeConfig(ctx context.Context, op platform.Oper
 	try.RejectIf(!siteID.Valid || !revisionID.Valid || revision < 1, platform.CodeIntegrityError, false, "公开首页缺少正式配置引用")
 	config, _, err := s.readConfigAtWatermark(ctx, op, tx, siteID.String, revision, revisionID.String)
 	return config, err
+}
+
+type NormalizeBaseURLInput struct {
+	URL            gen.SafeURL `json:"url"`
+	AllowLocalHTTP bool        `json:"allowLocalHTTP"`
+}
+type NormalizeBaseURLResult struct {
+	Normalized gen.SafeURL `json:"normalized"`
+}
+
+type ValidateSiteConfigInput struct {
+	Config         gen.SiteConfig `json:"config"`
+	AllowLocalHTTP bool           `json:"allowLocalHTTP"`
+}
+type ValidateSiteConfigResult struct {
+	Valid bool `json:"valid"`
+}
+
+// NormalizeBaseURL 将受信能力传给平台统一URL/IDNA边界，不手造URL解析机制。
+func NormalizeBaseURL(input NormalizeBaseURLInput) (NormalizeBaseURLResult, error) {
+	normalized, err := lifecycle.NormalizePublicURL(input.URL, input.AllowLocalHTTP)
+	if err != nil {
+		return NormalizeBaseURLResult{}, err
+	}
+	return NormalizeBaseURLResult{Normalized: normalized}, nil
+}
+
+// ValidateSiteConfig 信任入口或持久IO已经校验的结构，仅检查聚合语义。
+func ValidateSiteConfig(input ValidateSiteConfigInput) (_ ValidateSiteConfigResult, caught error) {
+	defer try.Return(&caught)
+	config := input.Config
+	if _, err := NormalizeBaseURL(NormalizeBaseURLInput{URL: config.PublicBaseURL, AllowLocalHTTP: input.AllowLocalHTTP}); err != nil {
+		return ValidateSiteConfigResult{}, err
+	}
+	language := try.Value(ValidateLanguageTag(ValidateLanguageTagInput{Language: config.BaseLanguage}))
+	try.RejectIf(language.Canonical != config.BaseLanguage, platform.CodeValidation, false, "配置基准语言必须使用规范tag")
+	template := strings.NewReplacer("{title}", "", "{site}", "").Replace(config.TitleTemplate)
+	try.RejectIf(strings.ContainsAny(template, "{}"), platform.CodeValidation, false, "标题模板只允许title/site占位符")
+	if _, _, err := validateHomeStructure(config.Home); err != nil {
+		return ValidateSiteConfigResult{}, err
+	}
+	ids := map[string]bool{}
+	for _, link := range config.Footer.Links {
+		try.RejectIf(ids[link.LinkId], platform.CodeValidation, false, "页脚链接ID重复")
+		ids[link.LinkId] = true
+		try.Check(validateConfigLink(link.Target))
+	}
+	try.Check(validateConfigWebLink(config.Footer.SourceCodeURL, false))
+	if config.Footer.IcpLink != nil {
+		try.Check(validateConfigWebLink(*config.Footer.IcpLink, false))
+	}
+	if config.Banner != nil {
+		try.RejectIf(config.Banner.SiteId != config.SiteId, platform.CodeValidation, false, "公告不属于当前站点")
+		try.RejectIf(config.Banner.StartsAt != nil && config.Banner.EndsAt != nil && config.Banner.EndsAt.Before(*config.Banner.StartsAt), platform.CodeValidation, false, "公告结束时间早于开始时间")
+	}
+	return ValidateSiteConfigResult{Valid: true}, nil
+}
+
+func validateConfigLink(target gen.LinkTarget) (caught error) {
+	defer try.Return(&caught)
+	raw, err := target.MarshalJSON()
+	try.RejectIf(err != nil, platform.CodeValidation, false, "配置链接无法序列化")
+	var link struct {
+		Kind string `json:"kind"`
+		URL  string `json:"url"`
+	}
+	try.RejectIf(json.Unmarshal(raw, &link) != nil, platform.CodeValidation, false, "配置链接不合法")
+	if link.Kind == "external" {
+		return validateConfigWebLink(link.URL, true)
+	}
+	return nil
+}
+
+func validateConfigWebLink(raw string, allowMail bool) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(strings.IndexFunc(raw, unicode.IsControl) >= 0, platform.CodeValidation, false, "配置链接含控制字符")
+	parsed, err := url.Parse(raw)
+	try.RejectIf(err != nil || parsed.User != nil, platform.CodeValidation, false, "配置链接不合法")
+	if parsed.Scheme == "mailto" && allowMail && parsed.Opaque != "" {
+		return nil
+	}
+	try.RejectIf((parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Hostname() == "" || parsed.Opaque != "", platform.CodeValidation, false, "配置链接协议不受支持")
+	return nil
+}
+
+// ValidateLanguageTagInput 是 ValidateLanguageTag 的严格输入。
+// 该类型未出现在 OpenAPI 生成目录中，因为它只被内部纯函数使用；字段
+// 与 contracts/types.json 的 ValidateLanguageTagInput 保持一致。
+type ValidateLanguageTagInput struct {
+	Language string `json:"language"`
+}
+
+// ValidateLanguageTagResult 是 ValidateLanguageTag 的规范化结果。
+type ValidateLanguageTagResult struct {
+	Canonical string `json:"canonical"`
+}
+
+// ValidateLanguageTag 按 BCP47 的结构校验语言标签，并规范语言、脚本、
+// 区域及扩展子标签的大小写。它不访问模型或翻译供应方，也不把未知
+// 子标签静默丢弃。
+func ValidateLanguageTag(input ValidateLanguageTagInput) (_ ValidateLanguageTagResult, caught error) {
+	defer try.Return(&caught)
+	parts := strings.Split(input.Language, "-")
+	try.RejectIf(len(input.Language) < 2 || len(input.Language) > 35 || len(parts) == 0, platform.CodeValidation, false, "语言标签格式不合法")
+
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		try.RejectIf(part == "" || !isLanguageSubtag(part), platform.CodeValidation, false, "语言标签格式不合法")
+		key := strings.ToLower(part)
+		if _, exists := seen[key]; exists {
+			return ValidateLanguageTagResult{}, platform.NewError(platform.CodeValidation, false, "语言标签含重复子标签")
+		}
+		seen[key] = struct{}{}
+	}
+
+	canonical, ok := canonicalLanguageParts(parts)
+	try.RejectIf(!ok || len(strings.Join(canonical, "-")) > 35, platform.CodeValidation, false, "语言标签格式不合法")
+	return ValidateLanguageTagResult{Canonical: strings.Join(canonical, "-")}, nil
+}
+
+func canonicalLanguageParts(parts []string) ([]string, bool) {
+	if len(parts) == 0 || !isAlpha(parts[0], 2, 8) {
+		return nil, false
+	}
+	canonical := []string{strings.ToLower(parts[0])}
+	index := 1
+
+	// language 后最多允许三个 extlang 子标签。
+	for index < len(parts) && len(canonical) <= 3 && isAlpha(parts[index], 3, 3) {
+		canonical = append(canonical, strings.ToLower(parts[index]))
+		index++
+	}
+	if index < len(parts) && isAlpha(parts[index], 4, 4) {
+		part := parts[index]
+		canonical = append(canonical, strings.ToUpper(part[:1])+strings.ToLower(part[1:]))
+		index++
+	}
+	if index < len(parts) && (isAlpha(parts[index], 2, 2) || isDigits(parts[index], 3, 3)) {
+		part := parts[index]
+		if isAlpha(part, 2, 2) {
+			part = strings.ToUpper(part)
+		}
+		canonical = append(canonical, part)
+		index++
+	}
+
+	for index < len(parts) && isVariant(parts[index]) {
+		canonical = append(canonical, strings.ToLower(parts[index]))
+		index++
+	}
+
+	for index < len(parts) && isSingleton(parts[index]) && !strings.EqualFold(parts[index], "x") {
+		canonical = append(canonical, strings.ToLower(parts[index]))
+		index++
+		start := index
+		for index < len(parts) && !isSingleton(parts[index]) {
+			if !isExtensionSubtag(parts[index]) {
+				return nil, false
+			}
+			canonical = append(canonical, strings.ToLower(parts[index]))
+			index++
+		}
+		if start == index {
+			return nil, false
+		}
+	}
+
+	if index < len(parts) && strings.EqualFold(parts[index], "x") {
+		canonical = append(canonical, "x")
+		index++
+		start := index
+		for index < len(parts) {
+			if !isExtensionSubtag(parts[index]) {
+				return nil, false
+			}
+			canonical = append(canonical, strings.ToLower(parts[index]))
+			index++
+		}
+		if start == index {
+			return nil, false
+		}
+	}
+
+	return canonical, index == len(parts)
+}
+
+func isLanguageSubtag(value string) bool {
+	return isAlphaNumeric(value, 1, 8)
+}
+
+func isVariant(value string) bool {
+	if len(value) >= 5 && len(value) <= 8 {
+		return isLanguageSubtag(value)
+	}
+	return len(value) == 4 && value[0] >= '0' && value[0] <= '9' && isLanguageSubtag(value[1:])
+}
+
+func isExtensionSubtag(value string) bool {
+	return isAlphaNumeric(value, 2, 8)
+}
+
+func isSingleton(value string) bool {
+	return len(value) == 1 && isLanguageSubtag(value)
+}
+
+func isAlpha(value string, min, max int) bool {
+	if len(value) < min || len(value) > max {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if !((value[i] >= 'a' && value[i] <= 'z') || (value[i] >= 'A' && value[i] <= 'Z')) {
+			return false
+		}
+	}
+	return true
+}
+
+func isDigits(value string, min, max int) bool {
+	if len(value) < min || len(value) > max {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isAlphaNumeric(value string, min, max int) bool {
+	if len(value) < min || len(value) > max {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if !((value[i] >= 'a' && value[i] <= 'z') ||
+			(value[i] >= 'A' && value[i] <= 'Z') ||
+			(value[i] >= '0' && value[i] <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckWriteEpochInput 是业务写入前运行状态与数据代次检查的输入。
+type CheckWriteEpochInput struct {
+	DataEpoch gen.Identifier `json:"dataEpoch"`
+}
+
+// CheckWriteEpochResult 是运行状态与数据代次检查结果。
+type CheckWriteEpochResult struct {
+	Allowed bool `json:"allowed"`
+}
+
+// CheckWriteEpoch 在提交业务写入前核对权威运行状态和当前数据代次。
+func CheckWriteEpoch(ctx context.Context, op platform.OperationContext, input CheckWriteEpochInput) (_ CheckWriteEpochResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(checkOperationDeadline(ctx, op))
+	store := activeRuntimeStore()
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "运行控制库不可用")
+	state := try.Value(store.readState(ctx))
+	try.RejectIf(state.Phase != gen.Running || state.Maintenance, platform.CodeLocked, false, "运行状态处于维护阶段")
+	try.RejectIf(input.DataEpoch == "" || input.DataEpoch != state.DataEpoch || op.DataEpoch != input.DataEpoch, platform.CodeVersionMismatch, false, "写入dataEpoch已变化")
+	active := currentActiveStore()
+	try.RejectIf(active == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
+	return CheckWriteEpochResult{Allowed: true}, nil
 }

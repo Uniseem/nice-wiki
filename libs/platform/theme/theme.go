@@ -7,10 +7,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
+	"net/url"
 	"path"
 	"regexp"
 	"sort"
@@ -502,4 +505,146 @@ func (p *Package) ManifestObject() map[string]any {
 	var out map[string]any
 	_ = json.Unmarshal(p.Files["theme.json"], &out)
 	return out
+}
+
+//go:embed builtin
+var builtinFiles embed.FS
+
+// builtinOrder 是内置外观的展示顺序，第一个是默认外观。
+var builtinOrder = []string{"classic", "paper", "forest", "ocean", "midnight"}
+
+var builtins = loadBuiltins()
+
+func loadBuiltins() []*Package {
+	out := make([]*Package, 0, len(builtinOrder))
+	for _, id := range builtinOrder {
+		files := map[string][]byte{}
+		root := path.Join("builtin", id)
+		err := fs.WalkDir(builtinFiles, root, func(name string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			data, err := builtinFiles.ReadFile(name)
+			files[strings.TrimPrefix(name, root+"/")] = data
+			return err
+		})
+		if err != nil {
+			panic("内置外观 " + id + " 读取失败：" + err.Error())
+		}
+		pkg, err := FromFiles(files)
+		if err != nil {
+			panic("内置外观 " + id + " 不合法：" + err.Error())
+		}
+		pkg.Builtin = true
+		out = append(out, pkg)
+	}
+	return out
+}
+
+// Builtins 返回内置外观（第一个是默认外观 classic）。
+func Builtins() []*Package { return builtins }
+
+// Default 是站点没选外观时使用的外观。
+func Default() *Package { return builtins[0] }
+
+// Builtin 按摘要找内置外观。
+func Builtin(digest string) *Package {
+	for _, pkg := range builtins {
+		if pkg.Digest == digest {
+			return pkg
+		}
+	}
+	return nil
+}
+
+// Reserved 判断 id 是否被内置外观占用（市场里不能用这些 id 发布）。
+func Reserved(id string) bool {
+	for _, pkg := range builtins {
+		if pkg.Manifest.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Home 定义公开首页的布局和有序区块。
+type Home struct {
+	Layout   string        `json:"layout"`
+	Image    string        `json:"image,omitempty"`
+	ImageAlt LocalizedText `json:"imageAlt,omitempty"`
+	Sections []HomeSection `json:"sections"`
+}
+
+type LocalizedText map[string]string
+
+func (t LocalizedText) In(locale string) string { return pick(t, locale) }
+
+type HomeSection struct {
+	Kind  string        `json:"kind"`
+	Title LocalizedText `json:"title,omitempty"`
+	Text  LocalizedText `json:"text,omitempty"`
+	Limit int           `json:"limit,omitempty"`
+	Links []HomeLink    `json:"links,omitempty"`
+}
+
+type HomeLink struct {
+	Title LocalizedText `json:"title"`
+	Text  LocalizedText `json:"text,omitempty"`
+	Href  string        `json:"href"`
+}
+
+func checkHome(home Home, files map[string][]byte) (caught error) {
+	defer try.Return(&caught)
+	if !oneOf(home.Layout, "centered", "split", "editorial") || len(home.Sections) < 1 || len(home.Sections) > 12 {
+		return invalid("home 需要有效版式和 1–12 个区块")
+	}
+	if home.Image != "" && (!assetPattern.MatchString(home.Image) || files[home.Image] == nil || !strings.HasPrefix(assetTypes[path.Ext(home.Image)], "image/")) {
+		return invalid("home.image 应指向包内图片")
+	}
+	try.Check(checkLocalized("home.imageAlt", home.ImageAlt, 160, false))
+	heroes := 0
+	for _, section := range home.Sections {
+		if !oneOf(section.Kind, "hero", "documents", "links", "text") {
+			return invalid("home.sections.kind 取值不合法")
+		}
+		try.Check(checkLocalized("home.sections.title", section.Title, 120, false))
+		try.Check(checkLocalized("home.sections.text", section.Text, 1000, section.Kind == "text"))
+		if section.Kind == "hero" {
+			heroes++
+		}
+		if section.Limit < 0 || section.Limit > 12 || (section.Limit > 0 && section.Kind != "documents") {
+			return invalid("文档区块可指定最多 12 条")
+		}
+		if len(section.Links) > 8 || (section.Kind == "links") != (len(section.Links) > 0) {
+			return invalid("链接区块需要 1–8 个链接")
+		}
+		for _, link := range section.Links {
+			try.Check(checkLocalized("home.links.title", link.Title, 120, true))
+			try.Check(checkLocalized("home.links.text", link.Text, 400, false))
+			if !validHomeHref(link.Href) {
+				return invalid("首页链接应为站内绝对路径、HTTPS 地址、$docs 或 $ask")
+			}
+		}
+	}
+	if heroes != 1 {
+		return invalid("首页需要一个 hero 区块")
+	}
+	return nil
+}
+
+func validHomeHref(href string) bool {
+	if href == "$docs" || href == "$ask" {
+		return true
+	}
+	if len(href) > 500 || strings.IndexFunc(href, unicode.IsSpace) >= 0 {
+		return false
+	}
+	u, err := url.Parse(href)
+	if err != nil || u.User != nil || strings.Contains(u.Path, `\`) || strings.IndexFunc(u.Path, unicode.IsControl) >= 0 {
+		return false
+	}
+	if strings.HasPrefix(href, "/") {
+		return u.Host == "" && !strings.HasPrefix(u.Path, "//")
+	}
+	return u.Scheme == "https" && u.Hostname() != ""
 }

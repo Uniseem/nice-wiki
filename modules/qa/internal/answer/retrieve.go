@@ -3,9 +3,16 @@ package answer
 import (
 	"context"
 	"encoding/json"
+	"math"
+	"strings"
+	"time"
+	"unicode/utf8"
+
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/try"
+	"nice-wiki/modules/qa/internal/admission"
 	"nice-wiki/modules/qa/internal/gen"
+	"nice-wiki/modules/qa/internal/normalize"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 )
 
@@ -164,4 +171,187 @@ func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEv
 	encoded, _ := json.Marshal(materials)
 	result.EvidenceText = string(encoded)
 	return result, nil
+}
+
+type SearchDocumentsInput = gen.SearchDocumentsInput
+type SearchDocumentsResult = gen.SearchDocumentsResult
+
+// searchHit 是一条命中段落，与生成的 SearchDocumentsResult.Results 元素同型。
+type searchHit = struct {
+	Excerpt string `json:"excerpt"`
+	Href    string `json:"href"`
+	Title   string `json:"title"`
+}
+
+// SearchDocuments 是访客全文搜索（⌘K 里按回车）：消费一次 qa.ask 准入，复用问答的查询向量缓存，
+// 在知识索引上做关键词 + 向量混合检索，不调用重排模型；返回命中段落的标题、带段落锚点的访客语言链接和节选。
+// 节选是基准语言原文，访客语言不是基准语言时不返回节选，免得页面里混进另一种语言。结束时释放准入的并发占位。
+// 搜索是只读的，不做幂等回执：客户端重试时换新的幂等键，入口会领新的准入。
+func SearchDocuments(ctx context.Context, op OperationContext, input SearchDocumentsInput) (SearchDocumentsResult, error) {
+	result := SearchDocumentsResult{Results: []searchHit{}}
+	runtime, err := qaruntime.FromContext(ctx)
+	if err != nil {
+		return result, err
+	}
+	if runtime.Guard == nil {
+		return result, platform.NewError(platform.CodeDependencyUnavailable, false, "访客准入权威未装配")
+	}
+	release := func() {
+		_, _ = runtime.Guard.ReleaseAdmission(qaruntime.ServiceReadContext(ctx, op), input.Admission.AdmissionId, struct{}{}, "qa.search.release."+platform.HashBytes([]byte(op.RootOperationID+":"+input.Admission.AdmissionId)))
+	}
+	read, err := qaruntime.BeginRead(ctx, op)
+	if err != nil {
+		return result, err
+	}
+	policy, err := qaruntime.ReadPolicy(read)
+	read.Close()
+	query := strings.TrimSpace(input.Query)
+	switch {
+	case err != nil:
+	case !policy.Enabled:
+		err = platform.NewError(platform.CodeForbidden, false, "公开问答尚未开启")
+	case query == "" || utf8.RuneCountInString(query) > 200:
+		err = platform.NewError(platform.CodeValidation, false, "搜索词为空或过长")
+	}
+	if err != nil {
+		release()
+		return result, err
+	}
+	permit := platform.AdmissionPermit{AdmissionID: input.Admission.AdmissionId, RequestID: input.Admission.RequestId, SubjectID: input.Admission.SubjectId, Action: input.Admission.Action, Token: input.Admission.Token, ExpiresAt: input.Admission.ExpiresAt.UTC().Format(time.RFC3339Nano), SessionBudgetScope: input.Admission.SessionBudgetScope, NetworkBudgetScope: input.Admission.NetworkBudgetScope, DataEpoch: input.Admission.DataEpoch, Audience: string(input.Admission.Audience)}
+	validated, err := admission.ValidateAdmission(ctx, op, admission.ValidateAdmissionInput{Admission: permit, Action: "qa.ask"})
+	if err != nil {
+		return result, err
+	}
+	defer release()
+	// 和问答轮次一样，发模型前固定可信费用类别为 qa：查询向量按问答档位计费。
+	op.CostClass = platform.CostClassQA
+	runtime.SetPermit(validated.Permit)
+	ctx = qaruntime.WithRuntime(ctx, runtime)
+	canonical, err := normalize.NormalizeQuestion(ctx, op, normalize.NormalizeQuestionInput{Question: query, Language: runtime.BaseLanguage})
+	if err != nil {
+		return result, err
+	}
+	found, err := RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: "search." + op.RootOperationID, Normalized: canonical.Normalized, Policy: policy, Language: input.Language, SkipRerank: true})
+	if err != nil {
+		return result, err
+	}
+	var materials []struct {
+		CitationID string `json:"citationId"`
+		Text       string `json:"text"`
+	}
+	_ = json.Unmarshal([]byte(found.EvidenceText), &materials)
+	texts := make(map[string]string, len(materials))
+	for _, material := range materials {
+		texts[material.CitationID] = material.Text
+	}
+	for _, citation := range found.Citations {
+		excerpt := ""
+		if input.Language == runtime.BaseLanguage {
+			excerpt = clipExcerpt(texts[citation.CitationId], 240)
+		}
+		result.Results = append(result.Results, searchHit{excerpt, citation.Href, citation.Title})
+	}
+	return result, nil
+}
+
+// clipExcerpt 把段落压成一行，超过 limit 个字符时截断并加省略号。
+func clipExcerpt(text string, limit int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	return string([]rune(text)[:limit]) + "…"
+}
+
+type AcquireQueryEmbeddingInput struct {
+	CanonicalQuestion string             `json:"canonicalQuestion"`
+	Space             gen.EmbeddingSpace `json:"space"`
+}
+type AcquireQueryEmbeddingResult struct {
+	Embedding qaruntime.QueryEmbedding `json:"embedding"`
+}
+
+func AcquireQueryEmbedding(ctx context.Context, op OperationContext, input AcquireQueryEmbeddingInput) (_ AcquireQueryEmbeddingResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "知识查询嵌入权威未装配")
+	try.RejectIf(op.CostClass == platform.CostClassQA && runtime.Permit() == nil, platform.CodeForbidden, false, "查询嵌入缺少已消费准入许可")
+	queryHash := platform.HashBytes([]byte(input.CanonicalQuestion))
+	key := "qa.query." + platform.HashBytes([]byte(op.RootOperationID+":"+queryHash+":"+input.Space.SpaceId))
+	raw := try.Value(runtime.Knowledge.CreateQueryEmbedding(qaruntime.ServiceReadContext(ctx, op), struct {
+		Query  string                    `json:"query"`
+		Space  gen.EmbeddingSpace        `json:"space"`
+		Key    string                    `json:"idempotencyKey"`
+		Permit *platform.AdmissionPermit `json:"admissionPermit,omitempty"`
+	}{input.CanonicalQuestion, input.Space, key, runtime.Permit()}))
+	var result AcquireQueryEmbeddingResult
+	try.Check(qaruntime.DecodeResponse(runtime, "KnowledgeCreateQueryEmbeddingResult", raw, &result))
+	embedding := result.Embedding
+	try.RejectIf(embedding.QueryHash != queryHash || embedding.Space != input.Space || embedding.DataEpoch != op.DataEpoch || len(embedding.Vector) != input.Space.Dimensions, platform.CodeIntegrityError, false, "查询嵌入身份、空间或维度不一致")
+	for _, value := range embedding.Vector {
+		try.RejectIf(math.IsNaN(value) || math.IsInf(value, 0), platform.CodeIntegrityError, false, "查询嵌入包含非有限分量")
+	}
+	encoded, _ := platform.CanonicalJSON(embedding.Vector)
+	try.RejectIf(platform.HashBytes(encoded) != embedding.VectorHash, platform.CodeIntegrityError, false, "查询嵌入摘要不一致")
+	return result, nil
+}
+
+// TranslateQuestion 用问答模型将本轮提问译成站点基准语言。对话仍保存访客原话。
+func TranslateQuestion(ctx context.Context, op OperationContext, question string) (_ string, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	try.RejectIf(runtime.BaseLanguage == "", platform.CodeDependencyUnavailable, false, "站点基准语言不可用")
+	const task = "qa.translate-question"
+	profile := try.Value(qaruntime.ResolveTaskProfile(ctx, op, task))
+	payload, _ := json.Marshal(map[string]string{"question": question})
+	instruction := "任务：翻译访客提问。读取输入 JSON 的 question 字段，完整译为语言代码 " + runtime.BaseLanguage + " 对应的语言。" +
+		"目标语言中的文字原样保留，保留提问意图、产品名、代码、配置键、版本、数字、否定、条件和代词指代。" +
+		"把译文放在 question 字段，返回单个 JSON 对象。"
+	for _, attempt := range []struct{ key, prompt string }{
+		{"answer.translate-question", instruction},
+		{"answer.translate-question.correction", instruction + ` 按此结构纠正输出格式 {"question":"完整译文"}。`},
+	} {
+		outcome := try.Value(qaruntime.InvokeModel(ctx, op, qaruntime.InvokeModelInput{Request: platform.CreateInvocationInput{
+			TaskID: task, ProfileID: platform.Identifier(profile), Capability: platform.CapabilityChat,
+			Messages:            []platform.GatewayMessage{{Role: "system", Content: attempt.prompt}, {Role: "user", Content: string(payload)}},
+			MaximumOutputTokens: 1500, IDempotencyKey: attempt.key,
+		}}))
+		text := try.Value(qaruntime.ModelText(outcome))
+		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(text), "```json"), "```"))
+		var translated struct {
+			Question string `json:"question"`
+		}
+		if json.Unmarshal([]byte(text), &translated) == nil && strings.TrimSpace(translated.Question) != "" {
+			return translated.Question, nil
+		}
+	}
+	return "", platform.NewError(platform.CodeUnsupportedSchema, false, "提问翻译缺少有效结果")
+}
+
+// reportAgentAbuse 仅上报结构化判断；会话和网络来自已消费许可，不接受模型指定封禁对象或时长。
+func reportAgentAbuse(ctx context.Context, op OperationContext, turnID, verdict string) (_ AgentToolResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(verdict != "suspicious" && verdict != "abuse", platform.CodeValidation, false, "滥用信号只能为suspicious或abuse")
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	if runtime.Guard == nil || runtime.Permit() == nil {
+		return AgentToolResult{Content: `{"reported":false,"message":"诊断模式不处罚真实访客"}`, Title: "上报滥用信号"}, nil
+	}
+	read := try.Value(qaruntime.BeginRead(ctx, op))
+	record, err := qaruntime.ReadTurn(read, op, turnID, false)
+	read.Close()
+	try.Check(err)
+	raw, err := runtime.Guard.ReportModelRisk(qaruntime.ServiceReadContext(ctx, op), struct {
+		SessionKey   string `json:"sessionKey"`
+		NetworkKey   string `json:"networkKey"`
+		QuestionHash string `json:"questionHash"`
+		ModelVerdict string `json:"modelVerdict"`
+	}{runtime.Permit().SessionBudgetScope, runtime.Permit().NetworkBudgetScope, record.Turn.QuestionHash, verdict}, "qa.agent-risk."+turnID)
+	try.Check(err)
+	var result struct {
+		Decision     string `json:"decision"`
+		BanExpiresAt string `json:"banExpiresAt,omitempty"`
+	}
+	try.Check(qaruntime.DecodeResponse(runtime, "GuardReportQuestionSignalsResult", raw, &result))
+	// 不把网络、准入信息或内部处罚参数交给模型和公开活动流。
+	return AgentToolResult{Content: `{"reported":true,"message":"信号已交给服务端风控；继续按本站公开文档范围回应。"}`, Title: "上报滥用信号"}, nil
 }
