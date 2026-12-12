@@ -286,27 +286,20 @@ func ComputeUsageCost(price gen.PriceSnapshot, inputTokens, outputTokens int) (_
 	try.RejectIf(total.Sign() < 0 || total.Cmp(big.NewInt(9007199254740991)) > 0, platform.CodeBudgetExceeded, false, "固定价目费用超出可表示范围")
 	return &gen.Money{Currency: "USD", Micros: int(total.Int64())}, nil
 }
-func ReadReservation(tx *gatewayruntime.ExecutionTransaction, id string) (gen.Reservation, error) {
-	var result gen.Reservation
+func ReadReservation(tx *gatewayruntime.ExecutionTransaction, id string) (result gen.Reservation, caught error) {
+	defer try.Return(&caught)
+
 	var maximum, held sql.NullInt64
 	var state string
 	var known int
 	err := tx.Tx.QueryRowContext(tx.Context, `SELECT reservation_id,invocation_id,state,maximum_micro_usd,held_micro_usd,version,pricing_known,unknown_usage_count FROM reservations WHERE reservation_id=?`, id).Scan(&result.ReservationId, &result.InvocationId, &state, &maximum, &held, &result.Version, &known, &result.UnknownUsageCount)
-	if err == sql.ErrNoRows {
-		return result, platform.NewError(platform.CodeNotFound, false, "费用预留不存在")
-	}
-	if err != nil {
-		return result, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.RejectIf(err == sql.ErrNoRows, platform.CodeNotFound, false, "费用预留不存在")
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	result.State = gen.ReservationState(state)
 	result.PricingKnown = known == 1
 	validState := state == "held" || state == "settled" || state == "released"
-	if !validState || result.Version < 0 || result.Version > 9007199254740991 || result.UnknownUsageCount < 0 || result.UnknownUsageCount > 9007199254740991 || (maximum.Valid && (maximum.Int64 < 0 || maximum.Int64 > 9007199254740991)) || (held.Valid && (held.Int64 < 0 || held.Int64 > maximum.Int64)) {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "预留状态、金额或版本越界")
-	}
-	if known < 0 || known > 1 || maximum.Valid != result.PricingKnown || held.Valid != result.PricingKnown {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "费用预留金额与价目状态不一致")
-	}
+	try.RejectIf(!validState || result.Version < 0 || result.Version > 9007199254740991 || result.UnknownUsageCount < 0 || result.UnknownUsageCount > 9007199254740991 || (maximum.Valid && (maximum.Int64 < 0 || maximum.Int64 > 9007199254740991)) || (held.Valid && (held.Int64 < 0 || held.Int64 > maximum.Int64)), platform.CodeIntegrityError, false, "预留状态、金额或版本越界")
+	try.RejectIf(known < 0 || known > 1 || maximum.Valid != result.PricingKnown || held.Valid != result.PricingKnown, platform.CodeIntegrityError, false, "费用预留金额与价目状态不一致")
 	if maximum.Valid {
 		result.MaximumCost = &gen.Money{Currency: "USD", Micros: int(maximum.Int64)}
 		result.HeldCost = &gen.Money{Currency: "USD", Micros: int(held.Int64)}

@@ -72,13 +72,12 @@ func CurrentConsole() *Console                       { return activeConsole.Load
 func (c *Console) SetStatus(status string)           { c.status.Store(status) }
 func (c *Console) RestartRequested() <-chan struct{} { return c.restart }
 
-func (c *Console) View(ctx context.Context, scope Scope, after, before int64) (ConsoleView, error) {
-	result := ConsoleView{Enabled: c.enabled, Status: c.status.Load().(string), Entries: []ConsoleEntry{}}
+func (c *Console) View(ctx context.Context, scope Scope, after, before int64) (result ConsoleView, caught error) {
+	defer try.Return(&caught)
+	result = ConsoleView{Enabled: c.enabled, Status: c.status.Load().(string), Entries: []ConsoleEntry{}}
 	err := c.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state='queued'`,
 		scope.SiteID, scope.DataEpoch).Scan(&result.Queued)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	query := `SELECT sequence,run_id,kind,source,text,tool,target,state,status_code,created_at
 		FROM hermes_console_events WHERE site_id=? AND data_epoch=?`
 	args := []any{scope.SiteID, scope.DataEpoch}
@@ -93,9 +92,7 @@ func (c *Console) View(ctx context.Context, scope Scope, after, before int64) (C
 		args = append(args, consolePageSize+1)
 	}
 	rows, err := c.store.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	defer rows.Close()
 	for rows.Next() {
 		if len(result.Entries) == consolePageSize {
@@ -103,10 +100,9 @@ func (c *Console) View(ctx context.Context, scope Scope, after, before int64) (C
 			break
 		}
 		var entry ConsoleEntry
-		if err = rows.Scan(&entry.Sequence, &entry.RunID, &entry.Kind, &entry.Source, &entry.Text, &entry.Tool, &entry.Target,
-			&entry.State, &entry.StatusCode, &entry.At); err != nil {
-			return result, err
-		}
+		err = rows.Scan(&entry.Sequence, &entry.RunID, &entry.Kind, &entry.Source, &entry.Text, &entry.Tool, &entry.Target,
+			&entry.State, &entry.StatusCode, &entry.At)
+		try.Check(err)
 		result.Entries = append(result.Entries, entry)
 	}
 	if after == 0 {

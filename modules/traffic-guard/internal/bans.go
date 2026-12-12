@@ -201,22 +201,17 @@ func revokeIPPermits(t *guardTransaction, ip string) error {
 	return nil
 }
 
-func createIPBan(t *guardTransaction, ip string, ttl int64, reason string) (CreateBanResult, error) {
-	result := CreateBanResult{BanID: platform.NewIdentifier(), Revision: 1}
+func createIPBan(t *guardTransaction, ip string, ttl int64, reason string) (result CreateBanResult, caught error) {
+	defer try.Return(&caught)
+	result = CreateBanResult{BanID: platform.NewIdentifier(), Revision: 1}
 	network, err := serviceauth.PrivateOperationDigest(t.runtime.BudgetKey, "guard.ip-ban.v1", []byte(t.site+":"+ip))
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_bans(ban_id,site_id,data_epoch,network_key,scope,reason_code,starts_at_ns,expires_at_ns,state,revision,ip) VALUES(?,?,?,?,'ai',?,?,?,'active',1,?)`, result.BanID, t.site, t.op.DataEpoch, network, reason, t.now.UnixNano(), t.now.Add(time.Duration(ttl)*time.Second).UnixNano(), ip)
-	if err != nil {
-		return result, loginDBError()
-	}
-	if err = revokeIPPermits(t, ip); err != nil {
-		return result, err
-	}
-	if err = enqueueGuardEvent(t, "traffic-guard.ban-changed.v1", result.BanID, 1, map[string]any{"banId": result.BanID, "banRevision": int64(1), "state": "active"}); err != nil {
-		return result, err
-	}
+	try.Replace(err, loginDBError)
+	err = revokeIPPermits(t, ip)
+	try.Check(err)
+	err = enqueueGuardEvent(t, "traffic-guard.ban-changed.v1", result.BanID, 1, map[string]any{"banId": result.BanID, "banRevision": int64(1), "state": "active"})
+	try.Check(err)
 	return result, nil
 }
 

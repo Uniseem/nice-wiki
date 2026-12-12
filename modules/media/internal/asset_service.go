@@ -426,22 +426,17 @@ type SetAssetGroupResult struct {
 	Updated bool `json:"updated"`
 }
 
-func ListAssetGroups(ctx context.Context, op OperationContext, input ListAssetGroupsInput) (ListAssetGroupsResult, error) {
-	result := ListAssetGroupsResult{Groups: []AssetGroup{}}
-	s, err := assetListingStore(op)
-	if err != nil {
-		return result, err
-	}
+func ListAssetGroups(ctx context.Context, op OperationContext, input ListAssetGroupsInput) (result ListAssetGroupsResult, caught error) {
+	defer try.Return(&caught)
+	result = ListAssetGroupsResult{Groups: []AssetGroup{}}
+	s := try.Value(assetListingStore(op))
 	rows, err := s.db.QueryContext(ctx, `SELECT g.group_id,g.name,(SELECT COUNT(*) FROM assets a WHERE a.site_id=g.site_id AND a.state<>'deleted' AND json_extract(a.asset_json,'$.groupId')=g.group_id) FROM asset_groups g WHERE g.site_id=? ORDER BY g.created_at,g.group_id LIMIT 200`, op.Actor.SiteID)
-	if err != nil {
-		return result, mapMediaDBError(err, "读取资源分组失败")
-	}
+	try.Detail(err, mapMediaDBError, "读取资源分组失败")
 	defer rows.Close()
 	for rows.Next() {
 		var g AssetGroup
-		if err = rows.Scan(&g.GroupID, &g.Name, &g.AssetCount); err != nil {
-			return result, mapMediaDBError(err, "读取分组失败")
-		}
+		err = rows.Scan(&g.GroupID, &g.Name, &g.AssetCount)
+		try.Detail(err, mapMediaDBError, "读取分组失败")
 		result.Groups = append(result.Groups, g)
 	}
 	return result, mapMediaDBError(rows.Err(), "读取分组失败")

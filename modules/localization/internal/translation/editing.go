@@ -7,7 +7,6 @@ import (
 	"errors"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -410,8 +409,6 @@ func ParseSlotValues(slots []InlineSlot, target string) (_ []string, caught erro
 	try.RejectIf(rest != "", platform.CodeIntegrityError, false, "译文标签之外含未归属文本")
 	return result, nil
 }
-
-var textTagPattern = regexp.MustCompile(`</?i\d+/?>`)
 
 func ReplaceSourceText(root any, path []string, expected, replacement string) (caught error) {
 	defer try.Return(&caught)

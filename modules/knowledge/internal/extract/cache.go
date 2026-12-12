@@ -21,12 +21,11 @@ type FailedExtractionResolution struct {
 }
 
 // InspectFailedExtraction 在新明确批准构建关联原意图之前锁外免费观察；同构建永远保持原owner。
-func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, intentKey string, origin source.AssetSource, plan ExtractionPlan) (FailedExtractionResolution, error) {
-	result := FailedExtractionResolution{}
+func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, intentKey string, origin source.AssetSource, plan ExtractionPlan) (result FailedExtractionResolution, caught error) {
+	defer try.Return(&caught)
+	result = FailedExtractionResolution{}
 	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	var state, owner string
 	var sourceRaw, planRaw []byte
 	err = runtime.DB.QueryRowContext(ctx, `SELECT e.extraction_id,e.state,e.owner_build_id,e.source_json,e.plan_json FROM extraction_cache_intents c JOIN extractions e ON e.extraction_id=c.extraction_id WHERE c.site_id=? AND c.data_epoch=? AND c.cache_key=?`, op.Actor.SiteID, op.DataEpoch, intentKey).Scan(&result.PreviousID, &state, &owner, &sourceRaw, &planRaw)
@@ -37,35 +36,23 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 	if err == sql.ErrNoRows {
 		return result, nil
 	}
-	if err != nil {
-		return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "原失败提取意图不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "原失败提取意图不可读")
 	if owner == buildID {
 		return result, nil
 	}
 	var payload ExtractionJobInput
 	payload.ExtractionID = result.PreviousID
-	if json.Unmarshal(sourceRaw, &payload.Source) != nil || json.Unmarshal(planRaw, &payload.Plan) != nil {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "原失败提取来源或计划损坏")
-	}
+	try.RejectIf(json.Unmarshal(sourceRaw, &payload.Source) != nil || json.Unmarshal(planRaw, &payload.Plan) != nil, platform.CodeIntegrityError, false, "原失败提取来源或计划损坏")
 	originalRead, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "原提取批准输入不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "原提取批准输入不可读")
 	frozen, _, _, _, _, err := indexer.ApprovedJobInput(ctx, originalRead, "knowledge.extract", result.PreviousID)
 	_ = originalRead.Rollback()
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	var approvedPayload ExtractionJobInput
-	if json.Unmarshal(frozen.Input, &approvedPayload) != nil {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "原提取批准完整输入损坏")
-	}
+	try.RejectIf(json.Unmarshal(frozen.Input, &approvedPayload) != nil, platform.CodeIntegrityError, false, "原提取批准完整输入损坏")
 	expectedPayload, _ := platform.CanonicalJSON(payload)
 	actualPayload, _ := platform.CanonicalJSON(approvedPayload)
-	if string(expectedPayload) != string(actualPayload) {
-		return result, platform.NewError(platform.CodeIntegrityError, false, "原提取计划不匹配批准输入hash")
-	}
+	try.RejectIf(string(expectedPayload) != string(actualPayload), platform.CodeIntegrityError, false, "原提取计划不匹配批准输入hash")
 
 	expected, _ := platform.CanonicalJSON(plan)
 	samePlan := string(expected) == string(planRaw)
@@ -74,9 +61,8 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 		return result, nil
 	}
 	if plan.TaskID != "" {
-		if err = modelruntime.ObserveOwnerModelSteps(ctx, op, result.PreviousID); err != nil {
-			return result, err
-		}
+		err = modelruntime.ObserveOwnerModelSteps(ctx, op, result.PreviousID)
+		try.Check(err)
 		var raw []byte
 		var hash, key string
 		err = runtime.DB.QueryRowContext(ctx, `SELECT result_json,result_hash,step_key FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND semantic_key=?`, op.Actor.SiteID, op.DataEpoch, result.PreviousID, "resource-description."+payload.Source.Asset.SHA256).Scan(&raw, &hash, &key)
@@ -85,9 +71,7 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 		}
 		if err == nil && len(raw) > 0 {
 			var outcome modelruntime.InvokeModelResult
-			if platform.HashBytes(raw) != hash || json.Unmarshal(raw, &outcome) != nil {
-				return result, platform.NewError(platform.CodeIntegrityError, false, "原paid提取完整结果损坏")
-			}
+			try.RejectIf(platform.HashBytes(raw) != hash || json.Unmarshal(raw, &outcome) != nil, platform.CodeIntegrityError, false, "原paid提取完整结果损坏")
 			if modelruntime.HasCompleteResult(outcome) {
 				snapshot, sourceErr := modelruntime.WinningModelSnapshot(outcome)
 				text, textErr := DescriptionText(outcome)
@@ -112,16 +96,12 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 	}
 	// 本地failed只是一轮失败。只有jobs真正终局且无可用完整paid结果，才核新owner的额外费用证明。
 	jobState, err := ReadExtractionJobState(ctx, op, result.PreviousID)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	if jobState != "dead-letter" && jobState != "cancelled" && jobState != "succeeded" {
 		return result, nil
 	}
 	read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "原提取费用来源不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "原提取费用来源不可读")
 	original, _, _, _, _, err := indexer.ApprovedJobInput(ctx, read, "knowledge.extract", result.PreviousID)
 	if err != nil {
 		read.Rollback()
@@ -130,17 +110,12 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 	var missing int
 	err = read.QueryRowContext(ctx, `SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND dispatch_started=1 AND (invocation_id IS NULL OR invocation_id='')`, op.Actor.SiteID, op.DataEpoch, result.PreviousID).Scan(&missing)
 	_ = read.Rollback()
-	if err != nil {
-		return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "原提取外发接受证明不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "原提取外发接受证明不可读")
 	if missing != 0 {
 		return result, nil
 	} // 专用时点未接受也不允许新owner绕过可能晚接受的原RPC。
 	if plan.TaskID != "" {
-		final, err := modelruntime.RootFeesFinal(ctx, op, original.Operation.RootOperationID)
-		if err != nil {
-			return result, err
-		}
+		final := try.Value(modelruntime.RootFeesFinal(ctx, op, original.Operation.RootOperationID))
 		if !final {
 			return result, nil
 		}

@@ -352,25 +352,21 @@ type ReadLanguageSuggestionApprovalInput struct {
 }
 type ReadLanguageSuggestionApprovalResult = LanguageSuggestionPolicy
 
-func readSuggestionPolicy(ctx context.Context, tx *sql.Tx, op OperationContext) (LanguageSuggestionPolicy, error) {
-	result := LanguageSuggestionPolicy{SiteID: op.Actor.SiteID, DataEpoch: op.DataEpoch}
+func readSuggestionPolicy(ctx context.Context, tx *sql.Tx, op OperationContext) (result LanguageSuggestionPolicy, caught error) {
+	defer try.Return(&caught)
+	result = LanguageSuggestionPolicy{SiteID: op.Actor.SiteID, DataEpoch: op.DataEpoch}
 	var enabled int
 	err := tx.QueryRowContext(ctx, `SELECT a.enabled,p.version,p.approval_id,a.approved_at
  FROM suggestion_policy p JOIN suggestion_approvals a ON a.approval_id=p.approval_id AND a.site_id=p.site_id AND a.data_epoch=p.data_epoch AND a.version=p.version
  WHERE p.site_id=? AND p.data_epoch=?`, op.Actor.SiteID, op.DataEpoch).Scan(&enabled, &result.Version, &result.ApprovalID, &result.ApprovedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		var exists bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM suggestion_policy WHERE site_id=? AND data_epoch=?)`, op.Actor.SiteID, op.DataEpoch).Scan(&exists); err != nil {
-			return result, StorageError(err)
-		}
-		if exists {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "语言建议批准指针损坏")
-		}
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM suggestion_policy WHERE site_id=? AND data_epoch=?)`, op.Actor.SiteID, op.DataEpoch).Scan(&exists)
+		try.Map(err, StorageError)
+		try.RejectIf(exists, platform.CodeIntegrityError, false, "语言建议批准指针损坏")
 		return result, nil
 	}
-	if err != nil {
-		return result, StorageError(err)
-	}
+	try.Map(err, StorageError)
 	result.Enabled = enabled == 1
 	return result, nil
 }

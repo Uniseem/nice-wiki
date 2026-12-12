@@ -344,12 +344,11 @@ type Config struct {
 }
 
 // Run 只转发原生运行时请求；决策、工具循环和压缩全部在 ZCode 服务执行。
-func Run(ctx context.Context, client Client, config Config) (Result, error) {
-	result := Result{Messages: append([]platform.GatewayMessage{}, config.Input.Messages[config.Input.TurnStart:]...)}
+func Run(ctx context.Context, client Client, config Config) (result Result, caught error) {
+	defer try.Return(&caught)
+	result = Result{Messages: append([]platform.GatewayMessage{}, config.Input.Messages[config.Input.TurnStart:]...)}
 	raw, err := client.StartAgentRun(ctx, config.Input)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	var started struct {
 		RunID string `json:"runId"`
 	}
@@ -366,9 +365,7 @@ func Run(ctx context.Context, client Client, config Config) (Result, error) {
 	after := 0
 	for {
 		raw, err = client.ReadAgentEvents(ctx, started.RunID, url.Values{"afterSequence": {strconv.Itoa(after)}})
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 		var events Events
 		if json.Unmarshal(raw, &events) != nil {
 			return result, unavailable()
@@ -396,9 +393,7 @@ func Run(ctx context.Context, client Client, config Config) (Result, error) {
 				result.Rounds++
 				if len(output.Output.ToolCalls) > 0 {
 					if request.Public && config.OnToolRound != nil {
-						if err := config.OnToolRound(ctx, output.Output); err != nil {
-							return result, err
-						}
+						try.Check(config.OnToolRound(ctx, output.Output))
 					}
 					text := ""
 					if output.Output.Text != nil {
@@ -413,27 +408,18 @@ func Run(ctx context.Context, client Client, config Config) (Result, error) {
 					return result, unavailable()
 				}
 				if config.OnToolStart != nil {
-					if err := config.OnToolStart(ctx, request.Call); err != nil {
-						return result, err
-					}
+					try.Check(config.OnToolStart(ctx, request.Call))
 				}
-				output, callErr := config.Execute(ctx, request.Call, request.MaximumBytes)
-				if callErr != nil {
-					return result, callErr
-				}
+				output := try.Value(config.Execute(ctx, request.Call, request.MaximumBytes))
 				result.ToolCalls++
 				result.Messages = append(result.Messages, platform.GatewayMessage{Role: "tool", ToolCallID: request.Call.ID, Content: output.Content})
 				if config.OnToolDone != nil {
-					if err := config.OnToolDone(ctx, request.Call, output); err != nil {
-						return result, err
-					}
+					try.Check(config.OnToolDone(ctx, request.Call, output))
 				}
 				reply = map[string]any{"content": output.Content, "isError": output.IsError}
 			case "event":
 				if config.OnEvent != nil {
-					if err := config.OnEvent(ctx, frame.Payload); err != nil {
-						return result, err
-					}
+					try.Check(config.OnEvent(ctx, frame.Payload))
 				}
 				continue
 			case "done":
@@ -448,16 +434,13 @@ func Run(ctx context.Context, client Client, config Config) (Result, error) {
 					Code string `json:"code"`
 				}
 				_ = json.Unmarshal([]byte(frame.Payload), &failure)
-				if failure.Code == "CANCELLED" {
-					return result, platform.NewError(platform.CodeCancelled, false, "原生 Agent 已取消")
-				}
+				try.RejectIf(failure.Code == "CANCELLED", platform.CodeCancelled, false, "原生 Agent 已取消")
 				return result, unavailable()
 			default:
 				return result, unavailable()
 			}
-			if _, err = client.ReplyAgentRequest(ctx, started.RunID, frame.ID, Reply{Payload: payload(reply)}); err != nil {
-				return result, err
-			}
+			_, err = client.ReplyAgentRequest(ctx, started.RunID, frame.ID, Reply{Payload: payload(reply)})
+			try.Check(err)
 		}
 		if events.Done {
 			return result, unavailable()

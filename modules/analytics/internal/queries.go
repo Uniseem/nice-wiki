@@ -378,23 +378,15 @@ type ListVisitorsResult struct {
 }
 
 // ListVisitors 在同一快照按随机访客ID去重，跨页面和跨天均不叠加独立访客数。
-func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput) (ListVisitorsResult, error) {
-	result := ListVisitorsResult{Visitors: []VisitorSummary{}, Activities: []VisitorActivity{}}
-	rt, err := runtimeFrom(ctx, op)
-	if err != nil {
-		return result, err
-	}
-	if rt.Authorize == nil {
-		return result, platform.NewError(platform.CodeDependencyUnavailable, false, "统计授权未装配")
-	}
-	if err := rt.Authorize(ctx, op, "stats.read", "analytics.visitors"); err != nil {
-		return result, err
-	}
+func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput) (result ListVisitorsResult, caught error) {
+	defer try.Return(&caught)
+	result = ListVisitorsResult{Visitors: []VisitorSummary{}, Activities: []VisitorActivity{}}
+	rt := try.Value(runtimeFrom(ctx, op))
+	try.RejectIf(rt.Authorize == nil, platform.CodeDependencyUnavailable, false, "统计授权未装配")
+	try.Check(rt.Authorize(ctx, op, "stats.read", "analytics.visitors"))
 	from, e1 := time.Parse(time.RFC3339Nano, in.From)
 	to, e2 := time.Parse(time.RFC3339Nano, in.To)
-	if e1 != nil || e2 != nil || !from.Before(to) || to.Sub(from) > 31*24*time.Hour || in.Limit < 1 || in.Limit > 100 {
-		return result, platform.NewError(platform.CodeValidation, false, "访客查询范围不合法")
-	}
+	try.RejectIf(e1 != nil || e2 != nil || !from.Before(to) || to.Sub(from) > 31*24*time.Hour || in.Limit < 1 || in.Limit > 100, platform.CodeValidation, false, "访客查询范围不合法")
 	start, end := from.UTC().Format(analyticsTimeLayout), to.UTC().Format(analyticsTimeLayout)
 	actor := op.Actor
 	actor.ExpiresAt = ""
@@ -406,27 +398,17 @@ func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput
 	scope := "analytics.visitors.v1:" + platform.HashBytes(binding)
 	var after struct{ At, ID string }
 	if in.Cursor != "" {
-		raw, err := serviceauth.VerifyCursor(rt.Key, scope, in.Cursor)
-		if err != nil {
-			return result, err
-		}
-		if json.Unmarshal(raw, &after) != nil || after.At == "" || !platform.ValidIdentifier(after.ID) {
-			return result, platform.NewError(platform.CodeValidation, false, "访客游标不合法")
-		}
+		raw := try.Value(serviceauth.VerifyCursor(rt.Key, scope, in.Cursor))
+		try.RejectIf(json.Unmarshal(raw, &after) != nil || after.At == "" || !platform.ValidIdentifier(after.ID), platform.CodeValidation, false, "访客游标不合法")
 	}
 	tx, err := rt.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return result, storageError(err)
-	}
+	try.Map(err, storageError)
 	defer tx.Rollback()
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT visitor_id),COALESCE(SUM(event_type='page-view'),0) FROM visitor_activities WHERE data_epoch=? AND occurred_at>=? AND occurred_at<?`, op.DataEpoch, start, end).Scan(&result.TotalVisitors, &result.PageViews); err != nil {
-		return result, storageError(err)
-	}
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT visitor_id),COALESCE(SUM(event_type='page-view'),0) FROM visitor_activities WHERE data_epoch=? AND occurred_at>=? AND occurred_at<?`, op.DataEpoch, start, end).Scan(&result.TotalVisitors, &result.PageViews)
+	try.Map(err, storageError)
 	if in.VisitorID == "" {
 		rows, err := tx.QueryContext(ctx, `WITH visitors AS (SELECT visitor_id,MIN(occurred_at) first_seen,MAX(occurred_at) last_seen,SUM(event_type='page-view') views,COUNT(*) activities FROM visitor_activities WHERE data_epoch=? AND occurred_at>=? AND occurred_at<? GROUP BY visitor_id) SELECT v.visitor_id,v.first_seen,v.last_seen,v.views,v.activities,a.ip,a.user_agent,a.country FROM visitors v JOIN visitor_activities a ON a.activity_id=(SELECT activity_id FROM visitor_activities WHERE data_epoch=? AND visitor_id=v.visitor_id AND occurred_at>=? AND occurred_at<? ORDER BY occurred_at DESC,activity_id DESC LIMIT 1) WHERE (?='' OR v.last_seen<? OR (v.last_seen=? AND v.visitor_id<?)) ORDER BY v.last_seen DESC,v.visitor_id DESC LIMIT ?`, op.DataEpoch, start, end, op.DataEpoch, start, end, after.At, after.At, after.At, after.ID, in.Limit+1)
-		if err != nil {
-			return result, storageError(err)
-		}
+		try.Map(err, storageError)
 		for rows.Next() {
 			var v VisitorSummary
 			if err = rows.Scan(&v.VisitorID, &v.FirstSeen, &v.LastSeen, &v.PageViews, &v.Activities, &v.IP, &v.UserAgent, &v.Country); err != nil {
@@ -439,9 +421,7 @@ func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput
 			err = rows.Err()
 		}
 		rows.Close()
-		if err != nil {
-			return result, storageError(err)
-		}
+		try.Map(err, storageError)
 		if len(result.Visitors) > in.Limit {
 			result.PageInfo.HasMore = true
 			result.Visitors = result.Visitors[:in.Limit]
@@ -450,9 +430,7 @@ func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput
 		}
 	} else {
 		rows, err := tx.QueryContext(ctx, `SELECT activity_id,document_id,locale,event_type,ip,user_agent,occurred_at,referrer_domain FROM visitor_activities WHERE data_epoch=? AND visitor_id=? AND occurred_at>=? AND occurred_at<? AND (?='' OR occurred_at<? OR (occurred_at=? AND activity_id<?)) ORDER BY occurred_at DESC,activity_id DESC LIMIT ?`, op.DataEpoch, in.VisitorID, start, end, after.At, after.At, after.At, after.ID, in.Limit+1)
-		if err != nil {
-			return result, storageError(err)
-		}
+		try.Map(err, storageError)
 		for rows.Next() {
 			var a VisitorActivity
 			if err = rows.Scan(&a.ID, &a.DocumentID, &a.Locale, &a.EventType, &a.IP, &a.UserAgent, &a.OccurredAt, &a.ReferrerDomain); err != nil {
@@ -464,9 +442,7 @@ func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput
 			err = rows.Err()
 		}
 		rows.Close()
-		if err != nil {
-			return result, storageError(err)
-		}
+		try.Map(err, storageError)
 		if len(result.Activities) > in.Limit {
 			result.PageInfo.HasMore = true
 			result.Activities = result.Activities[:in.Limit]
@@ -477,9 +453,7 @@ func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput
 	if result.PageInfo.HasMore {
 		raw, _ := json.Marshal(after)
 		result.PageInfo.NextCursor, err = serviceauth.SignCursor(rt.Key, scope, raw)
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 	}
 	return result, nil
 }

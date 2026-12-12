@@ -187,22 +187,15 @@ type searchHit = struct {
 // 在知识索引上做关键词 + 向量混合检索，不调用重排模型；返回命中段落的标题、带段落锚点的访客语言链接和节选。
 // 节选是基准语言原文，访客语言不是基准语言时不返回节选，免得页面里混进另一种语言。结束时释放准入的并发占位。
 // 搜索是只读的，不做幂等回执：客户端重试时换新的幂等键，入口会领新的准入。
-func SearchDocuments(ctx context.Context, op OperationContext, input SearchDocumentsInput) (SearchDocumentsResult, error) {
-	result := SearchDocumentsResult{Results: []searchHit{}}
-	runtime, err := qaruntime.FromContext(ctx)
-	if err != nil {
-		return result, err
-	}
-	if runtime.Guard == nil {
-		return result, platform.NewError(platform.CodeDependencyUnavailable, false, "访客准入权威未装配")
-	}
+func SearchDocuments(ctx context.Context, op OperationContext, input SearchDocumentsInput) (result SearchDocumentsResult, caught error) {
+	defer try.Return(&caught)
+	result = SearchDocumentsResult{Results: []searchHit{}}
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	try.RejectIf(runtime.Guard == nil, platform.CodeDependencyUnavailable, false, "访客准入权威未装配")
 	release := func() {
 		_, _ = runtime.Guard.ReleaseAdmission(qaruntime.ServiceReadContext(ctx, op), input.Admission.AdmissionId, struct{}{}, "qa.search.release."+platform.HashBytes([]byte(op.RootOperationID+":"+input.Admission.AdmissionId)))
 	}
-	read, err := qaruntime.BeginRead(ctx, op)
-	if err != nil {
-		return result, err
-	}
+	read := try.Value(qaruntime.BeginRead(ctx, op))
 	policy, err := qaruntime.ReadPolicy(read)
 	read.Close()
 	query := strings.TrimSpace(input.Query)
@@ -219,22 +212,16 @@ func SearchDocuments(ctx context.Context, op OperationContext, input SearchDocum
 	}
 	permit := platform.AdmissionPermit{AdmissionID: input.Admission.AdmissionId, RequestID: input.Admission.RequestId, SubjectID: input.Admission.SubjectId, Action: input.Admission.Action, Token: input.Admission.Token, ExpiresAt: input.Admission.ExpiresAt.UTC().Format(time.RFC3339Nano), SessionBudgetScope: input.Admission.SessionBudgetScope, NetworkBudgetScope: input.Admission.NetworkBudgetScope, DataEpoch: input.Admission.DataEpoch, Audience: string(input.Admission.Audience)}
 	validated, err := admission.ValidateAdmission(ctx, op, admission.ValidateAdmissionInput{Admission: permit, Action: "qa.ask"})
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	defer release()
 	// 和问答轮次一样，发模型前固定可信费用类别为 qa：查询向量按问答档位计费。
 	op.CostClass = platform.CostClassQA
 	runtime.SetPermit(validated.Permit)
 	ctx = qaruntime.WithRuntime(ctx, runtime)
 	canonical, err := normalize.NormalizeQuestion(ctx, op, normalize.NormalizeQuestionInput{Question: query, Language: runtime.BaseLanguage})
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	found, err := RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: "search." + op.RootOperationID, Normalized: canonical.Normalized, Policy: policy, Language: input.Language, SkipRerank: true})
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	var materials []struct {
 		CitationID string `json:"citationId"`
 		Text       string `json:"text"`

@@ -230,30 +230,18 @@ func ReadRebuildDocuments(ctx context.Context, op OperationContext, runtime inde
 	return documents, result.TreeRevision, nil
 }
 
-func PrepareRebuildPolicy(ctx context.Context, op OperationContext, runtime indexer.Runtime, config gen.IndexConfig, resources []source.AssetSource) (RebuildPolicy, error) {
-	result := RebuildPolicy{Resources: []RebuildResourcePlan{}}
-	embedding, err := indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.embed")
-	if err != nil {
-		return result, err
-	}
-	if embedding.Profile.ProfileID != config.EmbeddingProfileId {
-		return result, platform.NewError(platform.CodeConflict, false, "嵌入任务路由与已配置档位不一致")
-	}
+func PrepareRebuildPolicy(ctx context.Context, op OperationContext, runtime indexer.Runtime, config gen.IndexConfig, resources []source.AssetSource) (result RebuildPolicy, caught error) {
+	defer try.Return(&caught)
+	result = RebuildPolicy{Resources: []RebuildResourcePlan{}}
+	embedding := try.Value(indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.embed"))
+	try.RejectIf(embedding.Profile.ProfileID != config.EmbeddingProfileId, platform.CodeConflict, false, "嵌入任务路由与已配置档位不一致")
 	for _, candidate := range embedding.Models {
-		if candidate.EmbeddingSpace == nil || *candidate.EmbeddingSpace != config.Space {
-			return result, platform.NewError(platform.CodeConflict, false, "完整嵌入路由包含其他空间候选")
-		}
+		try.RejectIf(candidate.EmbeddingSpace == nil || *candidate.EmbeddingSpace != config.Space, platform.CodeConflict, false, "完整嵌入路由包含其他空间候选")
 	}
 	result.Embedding.TaskRoute = embedding
-	contextRoute, err := indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.context")
-	if err != nil {
-		return result, err
-	}
+	contextRoute := try.Value(indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.context"))
 	result.Context.TaskRoute = contextRoute
-	memory, err := indexer.ResolveTaskMemory(ctx, op, "knowledge.context", config.Language)
-	if err != nil {
-		return result, err
-	}
+	memory := try.Value(indexer.ResolveTaskMemory(ctx, op, "knowledge.context", config.Language))
 	result.Context.Memory = &memory
 	for _, origin := range resources {
 		if !origin.Supported {
@@ -266,10 +254,7 @@ func PrepareRebuildPolicy(ctx context.Context, op OperationContext, runtime inde
 		case "video/mp4", "video/webm":
 			version = "video-published-metadata-v1"
 		}
-		plan, err := extract.PrepareExtractionPlan(ctx, op, origin, version, config.Language)
-		if err != nil {
-			return result, err
-		}
+		plan := try.Value(extract.PrepareExtractionPlan(ctx, op, origin, version, config.Language))
 		result.Resources = append(result.Resources, RebuildResourcePlan{origin, plan})
 	}
 	return result, nil
@@ -325,11 +310,10 @@ func AddRebuildQuoteRoute(components map[string]*RebuildQuoteComponent, route Re
 	return nil
 }
 
-func QuoteRebuildComponents(ctx context.Context, op OperationContext, runtime indexer.Runtime, components map[string]*RebuildQuoteComponent, countKnown bool) (RebuildQuote, error) {
-	result := RebuildQuote{PricingKnown: countKnown, Components: []RebuildQuoteComponent{}}
-	if runtime.Gateway == nil || runtime.Validators["GatewayQuoteCostResult"] == nil {
-		return result, platform.NewError(platform.CodeDependencyUnavailable, false, "真实模型报价权威未装配")
-	}
+func QuoteRebuildComponents(ctx context.Context, op OperationContext, runtime indexer.Runtime, components map[string]*RebuildQuoteComponent, countKnown bool) (result RebuildQuote, caught error) {
+	defer try.Return(&caught)
+	result = RebuildQuote{PricingKnown: countKnown, Components: []RebuildQuoteComponent{}}
+	try.RejectIf(runtime.Gateway == nil || runtime.Validators["GatewayQuoteCostResult"] == nil, platform.CodeDependencyUnavailable, false, "真实模型报价权威未装配")
 	keys := make([]string, 0, len(components))
 	for key := range components {
 		keys = append(keys, key)
@@ -339,19 +323,13 @@ func QuoteRebuildComponents(ctx context.Context, op OperationContext, runtime in
 	for _, key := range keys {
 		component := components[key]
 		raw := component.Quote
-		if len(raw) == 0 {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "完整分项缺原冻结真实报价")
-		}
-		if err := runtime.Validators["GatewayQuoteCostResult"](raw); err != nil {
-			return result, err
-		}
+		try.RejectIf(len(raw) == 0, platform.CodeIntegrityError, false, "完整分项缺原冻结真实报价")
+		try.Check(runtime.Validators["GatewayQuoteCostResult"](raw))
 		var quote struct {
 			PricingKnown bool          `json:"pricingKnown"`
 			MaximumCost  *RebuildMoney `json:"maximumCost"`
 		}
-		if json.Unmarshal(raw, &quote) != nil {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "真实模型报价不可读")
-		}
+		try.RejectIf(json.Unmarshal(raw, &quote) != nil, platform.CodeIntegrityError, false, "真实模型报价不可读")
 		component.Quote = raw
 		result.Components = append(result.Components, *component)
 		if !quote.PricingKnown || quote.MaximumCost == nil {
@@ -359,12 +337,8 @@ func QuoteRebuildComponents(ctx context.Context, op OperationContext, runtime in
 			continue
 		}
 		cost := quote.MaximumCost
-		if cost.Currency != "USD" || cost.Micros < 0 {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "真实模型报价金额不合法")
-		}
-		if cost.Micros != 0 && component.Quantity > (math.MaxInt64-total)/cost.Micros {
-			return result, platform.NewError(platform.CodeBudgetExceeded, false, "完整重建最大费用超过整数预算")
-		}
+		try.RejectIf(cost.Currency != "USD" || cost.Micros < 0, platform.CodeIntegrityError, false, "真实模型报价金额不合法")
+		try.RejectIf(cost.Micros != 0 && component.Quantity > (math.MaxInt64-total)/cost.Micros, platform.CodeBudgetExceeded, false, "完整重建最大费用超过整数预算")
 		total += cost.Micros * component.Quantity
 	}
 	if result.PricingKnown {
@@ -375,28 +349,18 @@ func QuoteRebuildComponents(ctx context.Context, op OperationContext, runtime in
 	return result, nil
 }
 
-func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason string) (RebuildSnapshot, error) {
-	result := RebuildSnapshot{Reason: reason, Documents: []RebuildDocument{}, ChunkCountKnown: true}
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return result, err
-	}
+func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason string) (result RebuildSnapshot, caught error) {
+	defer try.Return(&caught)
+	result = RebuildSnapshot{Reason: reason, Documents: []RebuildDocument{}, ChunkCountKnown: true}
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "估价配置不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "估价配置不可读")
 	result.Config, err = indexer.ReadConfig(ctx, read, op)
 	_ = read.Rollback()
-	if err != nil {
-		return result, err
-	}
-	if !result.Config.Enabled {
-		return result, platform.NewError(platform.CodeValidation, false, "知识入库未启用")
-	}
+	try.Check(err)
+	try.RejectIf(!result.Config.Enabled, platform.CodeValidation, false, "知识入库未启用")
 	documents, revision, err := ReadRebuildDocuments(ctx, op, runtime)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	result.TreeRevision = revision
 	components := map[string]*RebuildQuoteComponent{}
 	sourceBytes := 0
@@ -404,51 +368,35 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 	policyBytes := 0
 	for _, document := range documents {
 		body, err := ReadRebuildSource(ctx, op, runtime, document)
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 		sourceBytes += len(body)
-		if sourceBytes > 16<<20 {
-			return result, platform.NewError(platform.CodeBudgetExceeded, false, "全量估价原文超过16MiB同步读取预算")
-		}
+		try.RejectIf(sourceBytes > 16<<20, platform.CodeBudgetExceeded, false, "全量估价原文超过16MiB同步读取预算")
 		assets, err := source.ListExtractableAssets(ctx, op, source.ListExtractableAssetsInput{Document: document, Source: string(body)})
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 		policy, err := PrepareRebuildPolicy(ctx, op, runtime, result.Config, assets.Sources)
-		if err != nil {
-			return result, err
-		}
-		if err = FreezeRebuildRoutePrices(ctx, op, runtime, &policy.Embedding, 0); err != nil {
-			return result, err
-		}
-		if err = FreezeRebuildRoutePrices(ctx, op, runtime, &policy.Context, 500); err != nil {
-			return result, err
-		}
+		try.Check(err)
+		err = FreezeRebuildRoutePrices(ctx, op, runtime, &policy.Embedding, 0)
+		try.Check(err)
+		err = FreezeRebuildRoutePrices(ctx, op, runtime, &policy.Context, 500)
+		try.Check(err)
 		for i := range policy.Resources {
 			resource := &policy.Resources[i]
 			if resource.Plan.TaskID != "" {
 				route := RebuildRoute{TaskRoute: resource.Plan.Route}
-				if err = FreezeRebuildRoutePrices(ctx, op, runtime, &route, 800); err != nil {
-					return result, err
-				}
+				err = FreezeRebuildRoutePrices(ctx, op, runtime, &route, 800)
+				try.Check(err)
 				resource.Plan.ExpectedPriceSnapshots = route.Prices
 				resource.Plan.PriceQuotes = route.PriceQuotes
 			}
 		}
 		policyRaw, _ := platform.CanonicalJSON(policy)
 		policyBytes += len(policyRaw)
-		if policyBytes > 16<<20 {
-			return result, platform.NewError(platform.CodeBudgetExceeded, false, "完整重建模型及记忆策略超过16MiB预算")
-		}
+		try.RejectIf(policyBytes > 16<<20, platform.CodeBudgetExceeded, false, "完整重建模型及记忆策略超过16MiB预算")
 		result.Documents = append(result.Documents, RebuildDocument{document, policy})
 		blocks := []chunk.SourceBlock{}
 		var cursor *source.SourceCursor
 		for {
-			value, err := source.BuildSourceBlocks(ctx, op, source.BuildSourceBlocksInput{Document: document, Source: string(body), ModelID: policy.Embedding.Models[0].ModelID, Space: result.Config.Space, Cursor: cursor})
-			if err != nil {
-				return result, err
-			}
+			value := try.Value(source.BuildSourceBlocks(ctx, op, source.BuildSourceBlocksInput{Document: document, Source: string(body), ModelID: policy.Embedding.Models[0].ModelID, Space: result.Config.Space, Cursor: cursor}))
 			blocks = append(blocks, value.Blocks...)
 			if value.Next == nil {
 				break
@@ -461,9 +409,7 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 				continue
 			}
 			artifact, found, err := ReadRebuildExtractionCache(ctx, op, runtime, resource)
-			if err != nil {
-				return result, err
-			}
+			try.Check(err)
 			if !found {
 				switch resource.Source.Asset.MediaType {
 				case "video/mp4", "video/webm", "image/svg+xml":
@@ -472,9 +418,8 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 				result.ChunkCountKnown = false
 				if resource.Plan.TaskID != "" {
 					route := RebuildRoute{TaskRoute: resource.Plan.Route, Prices: resource.Plan.ExpectedPriceSnapshots, PriceQuotes: resource.Plan.PriceQuotes}
-					if err = AddRebuildQuoteRoute(components, route, 1, 800); err != nil {
-						return result, err
-					}
+					err = AddRebuildQuoteRoute(components, route, 1, 800)
+					try.Check(err)
 				}
 				continue
 			}
@@ -492,27 +437,17 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 			asset := gen.AssetRef{AssetId: resource.Source.Asset.AssetID, Sha256: resource.Source.Asset.SHA256, MediaType: resource.Source.Asset.MediaType, ByteSize: int(resource.Source.Asset.ByteSize)}
 			for _, leaf := range leaves {
 				sourceBytes += len(leaf.Text)
-				if sourceBytes > 16<<20 {
-					return result, platform.NewError(platform.CodeBudgetExceeded, false, "全量估价含资源原文超过16MiB完整预算")
-				}
-				values, err := source.BuildMaterialBlocks(ctx, op, leaf, &asset, policy.Embedding.Models[0].ModelID, result.Config.Space)
-				if err != nil {
-					return result, err
-				}
+				try.RejectIf(sourceBytes > 16<<20, platform.CodeBudgetExceeded, false, "全量估价含资源原文超过16MiB完整预算")
+				values := try.Value(source.BuildMaterialBlocks(ctx, op, leaf, &asset, policy.Embedding.Models[0].ModelID, result.Config.Space))
 				blocks = append(blocks, values...)
 			}
 		}
 		chunks := []gen.Chunk{}
 		var split *chunk.SplitCursor
 		for {
-			value, err := chunk.SplitChunks(ctx, op, chunk.SplitChunksInput{BuildID: document.DocumentId, Document: document, Blocks: blocks, ChunkTokens: result.Config.ChunkTokens, OverlapTokens: result.Config.OverlapTokens, Cursor: split})
-			if err != nil {
-				return result, err
-			}
+			value := try.Value(chunk.SplitChunks(ctx, op, chunk.SplitChunksInput{BuildID: document.DocumentId, Document: document, Blocks: blocks, ChunkTokens: result.Config.ChunkTokens, OverlapTokens: result.Config.OverlapTokens, Cursor: split}))
 			chunks = append(chunks, value.Chunks...)
-			if len(chunks)+allChunks > 4096 {
-				return result, platform.NewError(platform.CodeBudgetExceeded, false, "全量估价超过4096真实分块预算，不截断")
-			}
+			try.RejectIf(len(chunks)+allChunks > 4096, platform.CodeBudgetExceeded, false, "全量估价超过4096真实分块预算，不截断")
 			if value.NextCursor == nil {
 				break
 			}
@@ -523,32 +458,24 @@ func PrepareRebuildSnapshot(ctx context.Context, op OperationContext, reason str
 		for start := 0; start < len(chunks); start += 16 {
 			missingContext := false
 			for _, value := range chunks[start:min(start+16, len(chunks))] {
-				enriched, found, err := ReadRebuildCachedContext(ctx, op, runtime, document, policy.Context, value)
-				if err != nil {
-					return result, err
-				}
+				enriched, found := try.Pair(ReadRebuildCachedContext(ctx, op, runtime, document, policy.Context, value))
 				if !found {
 					missingContext = true
 					missingVectors++
 					continue
 				}
-				reused, err := HasRebuildVector(ctx, op, runtime, enriched, result.Config.Space)
-				if err != nil {
-					return result, err
-				}
+				reused := try.Value(HasRebuildVector(ctx, op, runtime, enriched, result.Config.Space))
 				if !reused {
 					missingVectors++
 				}
 			}
 			if missingContext {
-				if err = AddRebuildQuoteRoute(components, policy.Context, 1, 500); err != nil {
-					return result, err
-				}
+				err = AddRebuildQuoteRoute(components, policy.Context, 1, 500)
+				try.Check(err)
 			}
 		}
-		if err = AddRebuildQuoteRoute(components, policy.Embedding, missingVectors, 0); err != nil {
-			return result, err
-		}
+		err = AddRebuildQuoteRoute(components, policy.Embedding, missingVectors, 0)
+		try.Check(err)
 		result.ChunkCount += missingVectors
 	}
 	result.Quote, err = QuoteRebuildComponents(ctx, op, runtime, components, result.ChunkCountKnown)

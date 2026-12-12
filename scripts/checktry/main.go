@@ -84,6 +84,10 @@ func inspect(path string, entry fs.DirEntry, err error) error {
 				fail()
 			}
 			for _, field := range results.List[:len(results.List)-1] {
+				// 单个具名结果允许保留调用方需要的部分状态。
+				if len(results.List) == 2 && len(field.Names) == 1 && field.Names[0].Name == "result" {
+					continue
+				}
 				if len(field.Names) != 1 || field.Names[0].Name != "_" {
 					fail()
 				}

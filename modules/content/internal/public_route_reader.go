@@ -201,29 +201,21 @@ func publicationDependency(err error) error {
 	return platform.NewError(platform.CodeDependencyUnavailable, true, "发布可见性权威不可用")
 }
 
-func validatePublicationRef(ctx context.Context, tx *sql.Tx, op OperationContext, found bool, document gen.DocumentMetadata, ref gen.PublishedRevisionRef) (gen.PublicationValidation, error) {
-	result := gen.PublicationValidation{Reference: ref, Visible: false, MatchesCurrent: false}
+func validatePublicationRef(ctx context.Context, tx *sql.Tx, op OperationContext, found bool, document gen.DocumentMetadata, ref gen.PublishedRevisionRef) (result gen.PublicationValidation, caught error) {
+	defer try.Return(&caught)
+	result = gen.PublicationValidation{Reference: ref, Visible: false, MatchesCurrent: false}
 	if !found {
 		return result, nil
 	}
 	result.VisibilityRevision = document.VisibilityRevision
-	if document.ShareImage != nil {
-		return result, platform.NewError(platform.CodeDependencyUnavailable, true, "分享图发布权威尚未装配")
-	}
+	try.RejectIf(document.ShareImage != nil, platform.CodeDependencyUnavailable, true, "分享图发布权威尚未装配")
 	if document.State != gen.DocumentMetadataStatePublished || document.PublishedReference == nil {
 		return result, nil
 	}
 	current := *document.PublishedReference
-	if current.DocumentId != document.DocumentId || current.DataEpoch != op.DataEpoch {
-		return result, platform.NewError(platform.CodeDependencyUnavailable, true, "当前发布引用与打开代次不一致")
-	}
-	stored, ok, err := readPublicationSnapshot(ctx, tx, op, current.PublishedRevisionId)
-	if err != nil {
-		return result, err
-	}
-	if !ok || stored.documentID != current.DocumentId || stored.draftRevisionID == "" || stored.contentHash != current.ContentHash || stored.schemaVersion != current.SchemaVersion || stored.revision != current.Revision || stored.visibility != document.VisibilityRevision || stored.dataEpoch != current.DataEpoch {
-		return result, platform.NewError(platform.CodeDependencyUnavailable, true, "当前发布快照与元数据不一致")
-	}
+	try.RejectIf(current.DocumentId != document.DocumentId || current.DataEpoch != op.DataEpoch, platform.CodeDependencyUnavailable, true, "当前发布引用与打开代次不一致")
+	stored, ok := try.Pair(readPublicationSnapshot(ctx, tx, op, current.PublishedRevisionId))
+	try.RejectIf(!ok || stored.documentID != current.DocumentId || stored.draftRevisionID == "" || stored.contentHash != current.ContentHash || stored.schemaVersion != current.SchemaVersion || stored.revision != current.Revision || stored.visibility != document.VisibilityRevision || stored.dataEpoch != current.DataEpoch, platform.CodeDependencyUnavailable, true, "当前发布快照与元数据不一致")
 	matches := current.PublishedRevisionId == ref.PublishedRevisionId && current.Revision == ref.Revision && current.ContentHash == ref.ContentHash && current.SchemaVersion == ref.SchemaVersion && current.DataEpoch == ref.DataEpoch && current.DocumentId == ref.DocumentId
 	result.Visible = matches
 	result.MatchesCurrent = matches

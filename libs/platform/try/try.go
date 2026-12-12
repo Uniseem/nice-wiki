@@ -1,6 +1,7 @@
 // Package try 在当前函数内传播错误。使用这些操作的函数必须以
-// defer try.Return(&caught) 开头，最后一个返回值为 caught error，其余为匿名零值。
-// 需要保留部分结果、区分错误或重试时仍用显式返回。make build 检查每个调用点。
+// defer try.Return(&caught) 开头，最后一个返回值为 caught error。
+// 其余返回值用 _ 表示失败时返回零值。返回单个具名 result 时保留出错前的状态。
+// 需要区分错误、重试或选择不同的返回值时使用显式分支。make build 检查每个调用点。
 package try
 
 import "nice-wiki/libs/platform"

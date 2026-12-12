@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"strings"
 )
 
@@ -38,14 +39,11 @@ type Result struct {
 }
 
 // Run 保持工具调用与结果成对，工具只在完整响应后执行；重读复用本轮材料，重复空转后收尾。
-func Run(ctx context.Context, config Config) (Result, error) {
-	result := Result{Messages: append([]platform.GatewayMessage{}, config.Messages...)}
-	if config.Invoke == nil || config.Execute == nil || config.MaximumRounds < 1 || config.MaximumRounds > 32 || config.MaximumToolCalls < 1 || config.MaximumToolCalls > 128 || config.MaximumInputTokens < 1 {
-		return result, platform.NewError(platform.CodeValidation, false, "agent循环配置不完整")
-	}
-	if err := platform.ValidateToolConversation(config.Messages, config.Tools, "auto"); err != nil {
-		return result, err
-	}
+func Run(ctx context.Context, config Config) (result Result, caught error) {
+	defer try.Return(&caught)
+	result = Result{Messages: append([]platform.GatewayMessage{}, config.Messages...)}
+	try.RejectIf(config.Invoke == nil || config.Execute == nil || config.MaximumRounds < 1 || config.MaximumRounds > 32 || config.MaximumToolCalls < 1 || config.MaximumToolCalls > 128 || config.MaximumInputTokens < 1, platform.CodeValidation, false, "agent循环配置不完整")
+	try.Check(platform.ValidateToolConversation(config.Messages, config.Tools, "auto"))
 	known := map[string]bool{}
 	for _, tool := range config.Tools {
 		known[tool.Name] = true
@@ -60,51 +58,33 @@ func Run(ctx context.Context, config Config) (Result, error) {
 	repeated := map[string]int{}
 	stop := false
 	for round := 0; round <= config.MaximumRounds; round++ {
-		if err := ctx.Err(); err != nil {
-			return result, err
-		}
+		try.Check(ctx.Err())
 		choice := "auto"
 		if config.DisableTools || stop || round == config.MaximumRounds || result.ToolCalls >= config.MaximumToolCalls {
 			choice = "none"
 		}
 		messages, err := fitMessages(result.Messages, config.Tools, config.MaximumInputTokens, config.CompactToolResult)
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 		if choice == "none" && !config.DisableTools {
 			messages = append(messages, platform.GatewayMessage{Role: "user", Content: "本轮查阅已结束。请根据已经取得的材料回答，说明尚未查明的部分，不再请求工具。"})
 		}
 		output, err := config.Invoke(ctx, round, messages, choice)
-		if err != nil {
-			return result, err
-		}
+		try.Check(err)
 		result.Rounds++
-		if err := platform.ValidateToolCalls(output.ToolCalls); err != nil {
-			return result, err
-		}
+		try.Check(platform.ValidateToolCalls(output.ToolCalls))
 		if len(output.ToolCalls) == 0 {
-			if output.Text == nil || strings.TrimSpace(*output.Text) == "" {
-				return result, platform.NewError(platform.CodeDependencyUnavailable, false, "agent没有返回完整答案或工具调用")
-			}
+			try.RejectIf(output.Text == nil || strings.TrimSpace(*output.Text) == "", platform.CodeDependencyUnavailable, false, "agent没有返回完整答案或工具调用")
 			result.Output = output
 			return result, nil
 		}
-		if choice == "none" || output.FinishReason != "tool_calls" {
-			return result, platform.NewError(platform.CodeIntegrityError, false, "agent未遵守本轮工具结束边界")
-		}
+		try.RejectIf(choice == "none" || output.FinishReason != "tool_calls", platform.CodeIntegrityError, false, "agent未遵守本轮工具结束边界")
 		for _, call := range output.ToolCalls {
-			if !known[call.Name] {
-				return result, platform.NewError(platform.CodeForbidden, false, "agent请求未开放的工具")
-			}
-			if seenCalls[call.ID] {
-				return result, platform.NewError(platform.CodeIntegrityError, false, "agent复用了此前工具调用ID")
-			}
+			try.RejectIf(!known[call.Name], platform.CodeForbidden, false, "agent请求未开放的工具")
+			try.RejectIf(seenCalls[call.ID], platform.CodeIntegrityError, false, "agent复用了此前工具调用ID")
 			seenCalls[call.ID] = true
 		}
 		if config.OnToolRound != nil {
-			if err := config.OnToolRound(ctx, output); err != nil {
-				return result, err
-			}
+			try.Check(config.OnToolRound(ctx, output))
 		}
 		text := ""
 		if output.Text != nil {
@@ -115,13 +95,9 @@ func Run(ctx context.Context, config Config) (Result, error) {
 		batchTooLarge := len(output.ToolCalls) > max(1, batchBytes/4096)
 		maximum := max(4096, batchBytes/len(output.ToolCalls))
 		for _, call := range output.ToolCalls {
-			if err := ctx.Err(); err != nil {
-				return result, err
-			}
+			try.Check(ctx.Err())
 			if config.OnToolStart != nil {
-				if err := config.OnToolStart(ctx, call); err != nil {
-					return result, err
-				}
+				try.Check(config.OnToolStart(ctx, call))
 			}
 			var arguments any
 			_ = json.Unmarshal([]byte(call.Arguments), &arguments)
@@ -139,12 +115,8 @@ func Run(ctx context.Context, config Config) (Result, error) {
 				tool = ToolResult{Content: `{"error":"TOOL_BATCH_WINDOW","message":"本批工具数量超过可读窗口，请拆成更小的批次重新调用。"}`, Title: "请分批查阅", IsError: true}
 			} else if !reused {
 				tool, err = config.Execute(ctx, call, maximum)
-				if err != nil {
-					return result, err
-				}
-				if tool.Content == "" || len(tool.Content) > maximum {
-					return result, platform.NewError(platform.CodeBudgetExceeded, false, "工具结果超过当前可读窗口")
-				}
+				try.Check(err)
+				try.RejectIf(tool.Content == "" || len(tool.Content) > maximum, platform.CodeBudgetExceeded, false, "工具结果超过当前可读窗口")
 				if !tool.IsError {
 					cache[key] = tool
 				}
@@ -154,9 +126,7 @@ func Run(ctx context.Context, config Config) (Result, error) {
 			}
 			result.Messages = append(result.Messages, platform.GatewayMessage{Role: "tool", ToolCallID: call.ID, Content: tool.Content})
 			if config.OnToolDone != nil {
-				if err := config.OnToolDone(ctx, call, tool); err != nil {
-					return result, err
-				}
+				try.Check(config.OnToolDone(ctx, call, tool))
 			}
 		}
 	}

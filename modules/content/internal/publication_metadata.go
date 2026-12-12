@@ -46,19 +46,15 @@ const seoSourceRunes = 4000
 
 // SuggestPublicationMetadata 请模型建议英文路径名和搜索摘要（后台给还没路径的上级补路径时用）；只读。
 // 已有的路径或摘要不再建议；同样的标题、正文和档位复用网关已有结果。
-func SuggestPublicationMetadata(ctx context.Context, op OperationContext, input SuggestPublicationMetadataInput) (SuggestPublicationMetadataResult, error) {
-	result := SuggestPublicationMetadataResult{}
+func SuggestPublicationMetadata(ctx context.Context, op OperationContext, input SuggestPublicationMetadataInput) (result SuggestPublicationMetadataResult, caught error) {
+	defer try.Return(&caught)
+	result = SuggestPublicationMetadataResult{}
 	runtime, err := treeRuntimeFromContext(ctx)
-	if err != nil {
-		return result, err
-	}
-	if _, err = authorizePublication(ctx, op, runtime, "suggestPublicationMetadata", input.DocumentId); err != nil {
-		return result, err
-	}
+	try.Check(err)
+	_, err = authorizePublication(ctx, op, runtime, "suggestPublicationMetadata", input.DocumentId)
+	try.Check(err)
 	metadata, _, _, err := readPublicationPinMaterial(ctx, runtime.Reference.Store.db, op, input.DocumentId, input.DraftRevisionId)
-	if err != nil {
-		return result, err
-	}
+	try.Check(err)
 	needPath := metadata.PathSegment == nil
 	needSEO := metadata.SeoDescriptionSource == gen.DocumentMetadataSeoDescriptionSourcePending
 	result.PathSegment, result.SeoDescription, err = suggestMetadata(ctx, op, runtime, metadata, input.DraftRevisionId, needPath, needSEO)
