@@ -58,9 +58,9 @@
 | `modules/knowledge/deploy/manifest.json` | 配置 | 唯一服务slug/image/command/http端口/本域data卷/外部secret refs/所需dependency endpoints/healthz-readyz探针；不塞真实主机凭证 | 无 |
 | `modules/knowledge/internal/model/client.go` | 手写 | 仅公共模型适配与请求独立许可；独立包避免索引和运行编排循环 | `knowledge.InvokeModel`（参考）、`knowledge.NewModelRuntime`（参考）、`knowledge.WithModelRuntime`（参考）、`knowledge.CompletedOutput`（参考）、`knowledge.BindAdmissionPermit`（参考）、`knowledge.WithModelLease`（参考） |
 | `modules/knowledge/internal/build/execute.go` | 手写 | 执行一次文档索引构建 | `knowledge.ExecuteBuild`、`knowledge.PrepareBuildChunks`（参考） |
-| `modules/knowledge/internal/gen/openapi.gen.go` | 生成 | make gen由oapi-codegen从本域contracts/openapi.json（含types.json与公共schema引用）生成DTO与严格服务端接口；不手改 | 无 |
-| `modules/knowledge/internal/gen/clients.gen.go` | 生成 | make gen由oapi-codegen按本域dependencies中的生产方operation生成调用客户端，自动附platform服务断言；不手改 | 无 |
-| `modules/knowledge/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen配置：输出包gen、strict-server、只生成本域与所需生产方operation | 无 |
+| `modules/knowledge/internal/gen/openapi.gen.go` | 生成 | make gen 按本域 OpenAPI 生成代码引用的 DTO 和完整的运行时校验规格；不手改 | 无 |
+| `modules/knowledge/internal/gen/clients.gen.go` | 生成 | make gen 按本域依赖生成客户端，平台统一附加服务断言；不手改 | 无 |
+| `modules/knowledge/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen 的本域模型与内嵌规格生成配置 | 无 |
 | `modules/knowledge/web/src/gen/api.gen.ts` | 生成 | make gen由openapi-typescript从本域openapi.json生成浏览器类型，配合openapi-fetch经portal同源调用；不手改 | 无 |
 | `modules/knowledge/internal/build/rebuild.go` | 手写 | 全量重建前估算费用 | `knowledge.EstimateRebuildPlan`、`knowledge.ApproveRebuildPlan`、`knowledge.ReadRebuildDocuments`（参考）、`knowledge.PrepareRebuildPolicy`（参考）、`knowledge.CheckRebuildApproval`（参考）、`knowledge.AddRebuildQuoteRoute`（参考）、`knowledge.QuoteRebuildComponents`（参考）、`knowledge.PrepareRebuildSnapshot`（参考）、`knowledge.ReadRebuildSource`（参考）、`knowledge.FreezeRebuildRoutePrices`（参考） |
 | `modules/knowledge/internal/index/repository.go` | 手写 | 按本域active私有路径打开SQLite，执行内嵌只追加迁移和平台inbox/outbox建表，旧身份不重标 | `knowledge.OpenRepository`（参考）、`knowledge.BeginIndexWrite`（参考）、`knowledge.ReadConfig`（参考）、`knowledge.ReadOperationReceipt`（参考）、`knowledge.SaveOperationReceipt`（参考）、`knowledge.EnsureBuildDiskBudget`（参考） |

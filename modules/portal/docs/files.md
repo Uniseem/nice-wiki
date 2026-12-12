@@ -28,9 +28,9 @@
 | `modules/portal/config/service.defaults.json` | 配置 | ServiceConfig默认值/严格字段及CLI>env>file>defaults覆盖；现有配置文件扩展基础启动字段而不重复维护；secret仅ref | 无 |
 | `modules/portal/deploy/manifest.json` | 配置 | 唯一服务slug/image/command/http端口/本域data卷/外部secret refs/所需dependency endpoints/healthz-readyz探针；不塞真实主机凭证 | 无 |
 | `modules/portal/config/routes.json` | 生成 | 由全部模块openapi.json生成的入口路由表：非service接口的方法/路径→owner、operationId、x-permission、x-admission、超时与流式标志；CompileRouteRegistry启动时加载，未登记路径一律404 | 无 |
-| `modules/portal/internal/gen/openapi.gen.go` | 生成 | make gen由oapi-codegen从本域contracts/openapi.json（含types.json与公共schema引用）生成DTO与严格服务端接口；不手改 | 无 |
-| `modules/portal/internal/gen/clients.gen.go` | 生成 | make gen由oapi-codegen按本域dependencies中的生产方operation生成调用客户端，自动附platform服务断言；不手改；公共后台页面权限与界面语言目录数据 | 无 |
-| `modules/portal/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen配置：输出包gen、strict-server、只生成本域与所需生产方operation | 无 |
+| `modules/portal/internal/gen/openapi.gen.go` | 生成 | make gen 按本域 OpenAPI 生成代码引用的 DTO 和完整的运行时校验规格；不手改 | 无 |
+| `modules/portal/internal/gen/clients.gen.go` | 生成 | make gen 按本域依赖生成客户端，平台统一附加服务断言；不手改；公共后台页面权限与界面语言目录数据 | 无 |
+| `modules/portal/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen 的本域模型与内嵌规格生成配置 | 无 |
 | `modules/portal/web/src/gen/api.gen.ts` | 生成 | make gen由openapi-typescript生成浏览器DTO；本域OpenAPI的x-browser-auth-adapters替换identity四认证操作的浏览器输入/输出，内部identity Go契约和真实路由归属保持生产方；生成目录不手改 | 无 |
 | `modules/portal/web/src/App.tsx` | UI | 后台单页应用根：登录/初始化向导、后台外壳与按 permission-groups.adminRoutes 装配的各域页面 | `portal.App` |
 | `modules/portal/internal/hermes_console.go` | go | 连接后台 Hermes 面板与宿主维护队列 | `portal.ReadHermesConsole`、`portal.SendHermesMessage`、`portal.RestartHermes` |

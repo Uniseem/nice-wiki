@@ -5,263 +5,23 @@
 package gen
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/serviceclient"
 )
-
-// producerClient 生产方客户端公共机制：出站请求经服务断言传输层签名，
-// 操作上下文头由调用链上的OperationContext带入。
-type producerClient struct {
-	name   string
-	base   string
-	client *http.Client
-}
-
-func newProducerClient(name, baseURL, issuer string, key platform.SigningKey) *producerClient {
-	return &producerClient{
-		name:   name,
-		base:   strings.TrimRight(baseURL, "/"),
-		client: &http.Client{Transport: serviceauth.SigningTransport(issuer, name, key, nil), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-	}
-}
-
-// do 发送JSON请求；2xx返回响应体，非2xx把Problem映射为platform.Error。
-// idempotencyKey非空时写入Idempotency-Key头。
-func (c *producerClient) do(ctx context.Context, method, rawPath string, body any, idempotencyKey string) (json.RawMessage, error) {
-	var payload io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "请求体编码失败")
-		}
-		payload = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+rawPath, payload)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "请求构造失败")
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if idempotencyKey != "" {
-		req.Header.Set("Idempotency-Key", idempotencyKey)
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "生产方服务不可达")
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, true, "读取响应失败")
-	}
-	if resp.StatusCode >= 300 {
-		return nil, problemToError(raw)
-	}
-	return json.RawMessage(raw), nil
-}
-
-// binary只打开已签名的受控响应，调用方负责有界读取/hash核对并Close。
-func (c *producerClient) binary(ctx context.Context, method, rawPath string, body any, idempotencyKey string) (*http.Response, error) {
-	var payload io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "请求体编码失败")
-		}
-		payload = bytes.NewReader(raw)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, c.base+rawPath, payload)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "受控字节请求构造失败")
-	}
-	request.Header.Set("Accept", "application/octet-stream")
-	if body != nil {
-		request.Header.Set("Content-Type", "application/json")
-	}
-	if idempotencyKey != "" {
-		request.Header.Set("Idempotency-Key", idempotencyKey)
-	}
-	response, err := c.client.Do(request)
-	if err != nil {
-		return nil, platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, true, "受控字节拥有者不可达")
-	}
-	if response.StatusCode >= 300 {
-		defer response.Body.Close()
-		raw, readErr := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-		if readErr != nil {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "受控字节失败响应不可读")
-		}
-		return nil, problemToError(raw)
-	}
-	return response, nil
-}
-
-// sse 打开text/event-stream连接，返回帧读取器。
-func (c *producerClient) sse(ctx context.Context, method, rawPath, lastEventID string) (*sseReader, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.base+rawPath, nil)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "请求构造失败")
-	}
-	req.Header.Set("Accept", "text/event-stream")
-	if lastEventID != "" {
-		req.Header.Set("Last-Event-ID", lastEventID)
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "生产方服务不可达")
-	}
-	if resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		raw, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeInternal, true, "读取响应失败")
-		}
-		return nil, problemToError(raw)
-	}
-	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 64<<10), maxSSEFrameBytes+1024)
-	return &sseReader{scanner: scanner, resp: resp}, nil
-}
-
-// SSE data总界与默认内部HTTP载荷预算一致，不能被多data行绕过。
-const maxSSEFrameBytes = 16 << 20
-
-// sseReader 按SSE帧逐条读取；data行原文由适配层解析。
-type sseReader struct {
-	scanner   *bufio.Scanner
-	resp      *http.Response
-	lastID    string
-	lastEvent string
-}
-
-// next 返回下一帧的id与data；流结束返回io.EOF。
-func (s *sseReader) next(ctx context.Context) (string, []byte, error) {
-	if err := ctx.Err(); err != nil {
-		return "", nil, err
-	}
-	var id string
-	event := "message"
-	var data []byte
-	dataSeen := false
-	for s.scanner.Scan() {
-		line := s.scanner.Text()
-		switch {
-		case line == "":
-			if dataSeen {
-				if id != "" {
-					s.lastID = id
-				}
-				s.lastEvent = event
-				return id, data, nil
-			}
-			id = ""
-			event = "message"
-		case strings.HasPrefix(line, ":"):
-			// 心跳或注释，不作为业务进度。
-		case strings.HasPrefix(line, "id:"):
-			id = strings.TrimSpace(strings.TrimPrefix(line, "id:"))
-		case strings.HasPrefix(line, "event:"):
-			event = strings.TrimPrefix(strings.TrimPrefix(line, "event:"), " ")
-			if event == "" {
-				event = "message"
-			}
-		case strings.HasPrefix(line, "data:"):
-			value := strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ")
-			separator := 0
-			if dataSeen {
-				separator = 1
-			}
-			if len(data)+separator+len(value) > maxSSEFrameBytes {
-				return "", nil, platform.NewError(platform.CodeBudgetExceeded, false, "事件帧超过载荷上限")
-			}
-			if dataSeen {
-				data = append(data, '\n')
-			}
-			data = append(data, []byte(value)...)
-			dataSeen = true
-		}
-	}
-	if err := s.scanner.Err(); err != nil {
-		return "", nil, err
-	}
-	return "", nil, io.EOF
-}
-
-// eventEnvelopeStream 把jobs事件SSE适配为platform.EventStream。
-type eventEnvelopeStream struct{ r *sseReader }
-
-func (s eventEnvelopeStream) Next(ctx context.Context) (platform.EventEnvelope, error) {
-	_, data, err := s.r.next(ctx)
-	if err != nil {
-		return platform.EventEnvelope{}, err
-	}
-	var envelope platform.EventEnvelope
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return platform.EventEnvelope{}, platform.NewError(platform.CodeUnsupportedSchema, false, "事件信封不合法")
-	}
-	return envelope, nil
-}
-
-func (s eventEnvelopeStream) LastID() string { return s.r.lastID }
-
-func (s eventEnvelopeStream) Close() error { return s.r.resp.Body.Close() }
-
-// modelEventStream 把网关事件SSE适配为platform.ModelEventStream。
-type modelEventStream struct{ r *sseReader }
-
-// NextRaw把原始JSON交给平台适配器按生产方schema校验，避免先解码丢弃未知字段。
-func (s modelEventStream) NextRaw(ctx context.Context) (json.RawMessage, error) {
-	_, raw, err := s.r.next(ctx)
-	return json.RawMessage(raw), err
-}
-
-func (s modelEventStream) Next(ctx context.Context) (platform.StreamEvent, error) {
-	_, data, err := s.r.next(ctx)
-	if err != nil {
-		return platform.StreamEvent{}, err
-	}
-	var event platform.StreamEvent
-	if err := json.Unmarshal(data, &event); err != nil {
-		return platform.StreamEvent{}, platform.NewError(platform.CodeUnsupportedSchema, false, "网关事件不合法")
-	}
-	return event, nil
-}
-
-func (s modelEventStream) LastID() string { return s.r.lastID }
-
-func (s modelEventStream) Close() error { return s.r.resp.Body.Close() }
-
-// problemToError 把Problem响应映射为platform.Error。
-func problemToError(raw []byte) error {
-	var problem platform.Problem
-	_ = json.Unmarshal(raw, &problem)
-	code := problem.Code
-	if _, ok := platform.ProblemHTTPStatus[code]; !ok {
-		code = platform.CodeInternal
-	}
-	retryable := problem.Retryable || code == platform.CodeDependencyUnavailable
-	return platform.NewError(code, retryable, "%s", problem.Detail)
-}
 
 // PayloadValidationSpec保留显式登记的生产方载荷及引用闭包，不扩展HTTP接口。
 const PayloadValidationSpec = "{\"components\":{\"schemas\":{\"AssetVersionRef\":{\"$ref\":\"#/components/schemas/common.schema_AssetVersionRef\",\"description\":\"完整五字段不可变版本引用，唯一来源common；既有JSON不变。\"},\"AttachmentBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap attachment节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"asset\":{\"$ref\":\"#/components/schemas/AssetVersionRef\"},\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"},\"displayName\":{\"description\":\"文件卡片文字，默认media原始文件名\",\"maxLength\":255,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"blockId\",\"asset\",\"displayName\"],\"type\":\"object\"},\"type\":{\"enum\":[\"attachment\"]}},\"required\":[\"type\",\"attrs\"],\"type\":\"object\"},\"Block\":{\"description\":\"16类Tiptap块完整联合体；schema版本在DocumentBody，不含未知attrs/原始HTML\",\"discriminator\":{\"mapping\":{\"attachment\":\"#/components/schemas/AttachmentBlock\",\"blockquote\":\"#/components/schemas/QuoteBlock\",\"bulletList\":\"#/components/schemas/BulletListBlock\",\"callout\":\"#/components/schemas/CalloutBlock\",\"codeBlock\":\"#/components/schemas/CodeBlock\",\"columns\":\"#/components/schemas/ColumnsBlock\",\"drawing\":\"#/components/schemas/DrawingBlock\",\"heading\":\"#/components/schemas/HeadingBlock\",\"horizontalRule\":\"#/components/schemas/DividerBlock\",\"image\":\"#/components/schemas/ImageBlock\",\"mathBlock\":\"#/components/schemas/MathBlock\",\"orderedList\":\"#/components/schemas/OrderedListBlock\",\"paragraph\":\"#/components/schemas/ParagraphBlock\",\"table\":\"#/components/schemas/TableBlock\",\"taskList\":\"#/components/schemas/TaskListBlock\",\"video\":\"#/components/schemas/VideoBlock\"},\"propertyName\":\"type\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/ParagraphBlock\",\"description\":\"ParagraphBlock\"},{\"$ref\":\"#/components/schemas/HeadingBlock\",\"description\":\"HeadingBlock\"},{\"$ref\":\"#/components/schemas/QuoteBlock\",\"description\":\"QuoteBlock\"},{\"$ref\":\"#/components/schemas/DividerBlock\",\"description\":\"DividerBlock\"},{\"$ref\":\"#/components/schemas/BulletListBlock\",\"description\":\"BulletListBlock\"},{\"$ref\":\"#/components/schemas/OrderedListBlock\",\"description\":\"OrderedListBlock\"},{\"$ref\":\"#/components/schemas/TaskListBlock\",\"description\":\"TaskListBlock\"},{\"$ref\":\"#/components/schemas/TableBlock\",\"description\":\"TableBlock\"},{\"$ref\":\"#/components/schemas/CodeBlock\",\"description\":\"CodeBlock\"},{\"$ref\":\"#/components/schemas/MathBlock\",\"description\":\"MathBlock\"},{\"$ref\":\"#/components/schemas/CalloutBlock\",\"description\":\"CalloutBlock\"},{\"$ref\":\"#/components/schemas/ImageBlock\",\"description\":\"ImageBlock\"},{\"$ref\":\"#/components/schemas/AttachmentBlock\",\"description\":\"AttachmentBlock\"},{\"$ref\":\"#/components/schemas/DrawingBlock\",\"description\":\"DrawingBlock\"},{\"$ref\":\"#/components/schemas/VideoBlock\",\"description\":\"VideoBlock\"},{\"$ref\":\"#/components/schemas/ColumnsBlock\",\"description\":\"ColumnsBlock\"}]},\"BulletListBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap bulletList节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"}},\"required\":[\"blockId\"],\"type\":\"object\"},\"content\":{\"description\":\"无序项\",\"items\":{\"$ref\":\"#/components/schemas/ListItem\",\"description\":\"ListItem\"},\"maxItems\":1000,\"minItems\":1,\"type\":\"array\"},\"type\":{\"enum\":[\"bulletList\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"CalloutBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap callout节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"},\"kind\":{\"description\":\"提示框\",\"enum\":[\"info\",\"tip\",\"warning\",\"danger\"],\"type\":\"string\"}},\"required\":[\"blockId\",\"kind\"],\"type\":\"object\"},\"content\":{\"description\":\"提示框子块，纯文本提取附类型\",\"items\":{\"$ref\":\"#/components/schemas/Block\",\"description\":\"Block\"},\"maxItems\":1000,\"minItems\":1,\"type\":\"array\"},\"type\":{\"enum\":[\"callout\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"CodeBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap codeBlock节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"},\"language\":{\"description\":\"自动plain null\",\"maxLength\":32,\"minLength\":1,\"nullable\":true,\"pattern\":\"^[a-zA-Z0-9_+.-]+$\",\"type\":\"string\"}},\"required\":[\"blockId\",\"language\"],\"type\":\"object\"},\"content\":{\"description\":\"最多一个text节点\",\"items\":{\"additionalProperties\":false,\"description\":\"无marks代码文本\",\"properties\":{\"text\":{\"description\":\"代码原文，不翻译，保留换行\",\"maxLength\":1048576,\"minLength\":0,\"type\":\"string\"},\"type\":{\"enum\":[\"text\"]}},\"required\":[\"type\",\"text\"],\"type\":\"object\"},\"maxItems\":1,\"minItems\":0,\"type\":\"array\"},\"type\":{\"enum\":[\"codeBlock\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"Column\":{\"additionalProperties\":false,\"description\":\"单栏\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"列属性\",\"properties\":{\"columnId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"稳定column\"}},\"required\":[\"columnId\"],\"type\":\"object\"},\"content\":{\"description\":\"任意块但不得含columns后代\",\"items\":{\"$ref\":\"#/components/schemas/Block\",\"description\":\"Block\"},\"maxItems\":1000,\"minItems\":1,\"type\":\"array\"},\"type\":{\"enum\":[\"column\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"ColumnsBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap columns节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"},\"widthRatios\":{\"description\":\"2–4栏比例\",\"items\":{\"description\":\"正比例且总和1，顺序同column\",\"exclusiveMinimum\":true,\"maximum\":1,\"minimum\":0,\"type\":\"number\"},\"maxItems\":4,\"minItems\":2,\"type\":\"array\"}},\"required\":[\"blockId\",\"widthRatios\"],\"type\":\"object\"},\"content\":{\"description\":\"2–4栏\",\"items\":{\"$ref\":\"#/components/schemas/Column\",\"description\":\"Column\"},\"maxItems\":4,\"minItems\":2,\"type\":\"array\"},\"type\":{\"enum\":[\"columns\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"DividerBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap horizontalRule节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"}},\"required\":[\"blockId\"],\"type\":\"object\"},\"type\":{\"enum\":[\"horizontalRule\"]}},\"required\":[\"type\",\"attrs\"],\"type\":\"object\"},\"DocumentBody\":{\"additionalProperties\":false,\"description\":\"正文文件canonical Tiptap JSON\",\"properties\":{\"content\":{\"description\":\"正文有序树；每个id唯一，最多10000块\",\"items\":{\"$ref\":\"#/components/schemas/Block\",\"description\":\"Block\"},\"maxItems\":10000,\"minItems\":0,\"type\":\"array\"},\"schemaVersion\":{\"description\":\"格式 1 沿用原版正文；格式 2 增加手绘标注；草稿下一次编辑后保存为格式 2\",\"maximum\":2,\"minimum\":1,\"type\":\"integer\"},\"type\":{\"enum\":[\"doc\"]}},\"required\":[\"schemaVersion\",\"type\",\"content\"],\"type\":\"object\"},\"DrawingBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap drawing节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"},\"caption\":{\"description\":\"有序行内内容\",\"items\":{\"$ref\":\"#/components/schemas/InlineNode\",\"description\":\"InlineNode\"},\"maxItems\":10000,\"minItems\":0,\"type\":\"array\"},\"darkSVG\":{\"$ref\":\"#/components/schemas/AssetVersionRef\"},\"lightSVG\":{\"$ref\":\"#/components/schemas/AssetVersionRef\"},\"scene\":{\"$ref\":\"#/components/schemas/AssetVersionRef\"},\"widthPercent\":{\"description\":\"自然宽null\",\"maximum\":100,\"minimum\":1,\"nullable\":true,\"type\":\"integer\"}},\"required\":[\"blockId\",\"scene\",\"lightSVG\",\"darkSVG\",\"widthPercent\",\"caption\"],\"type\":\"object\"},\"type\":{\"enum\":[\"drawing\"]}},\"required\":[\"type\",\"attrs\"],\"type\":\"object\"},\"Hash\":{\"description\":\"SHA-256 小写十六进制\",\"pattern\":\"^[0-9a-f]{64}$\",\"type\":\"string\"},\"HeadingBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap heading节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"align\":{\"description\":\"正文格式 2 的段落对齐\",\"enum\":[\"left\",\"center\",\"right\"],\"type\":\"string\"},\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"},\"level\":{\"description\":\"正文仅H2/H3/H4；不折叠\",\"enum\":[2,3,4],\"type\":\"integer\"}},\"required\":[\"blockId\",\"level\"],\"type\":\"object\"},\"content\":{\"description\":\"有序行内内容\",\"items\":{\"$ref\":\"#/components/schemas/InlineNode\",\"description\":\"InlineNode\"},\"maxItems\":10000,\"minItems\":0,\"type\":\"array\"},\"type\":{\"enum\":[\"heading\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"Identifier\":{\"description\":\"系统生成的不透明 ID，不含个人信息\",\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9._:-]+$\",\"type\":\"string\"},\"ImageBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap image节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"alt\":{\"description\":\"auto null\",\"maxLength\":4000,\"minLength\":0,\"nullable\":true,\"type\":\"string\"},\"altSource\":{\"description\":\"来源\",\"enum\":[\"auto\",\"manual\"],\"type\":\"string\"},\"asset\":{\"$ref\":\"#/components/schemas/AssetVersionRef\"},\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"},\"caption\":{\"description\":\"有序行内内容\",\"items\":{\"$ref\":\"#/components/schemas/InlineNode\",\"description\":\"InlineNode\"},\"maxItems\":10000,\"minItems\":0,\"type\":\"array\"},\"widthPercent\":{\"description\":\"自然宽null\",\"maximum\":100,\"minimum\":1,\"nullable\":true,\"type\":\"integer\"}},\"required\":[\"blockId\",\"asset\",\"alt\",\"altSource\",\"caption\",\"widthPercent\"],\"type\":\"object\"},\"type\":{\"enum\":[\"image\"]}},\"required\":[\"type\",\"attrs\"],\"type\":\"object\"},\"InlineMark\":{\"description\":\"old8项行内能力：5文本marks+highlight+link+inlineMath；同种mark至多一次\",\"oneOf\":[{\"additionalProperties\":false,\"description\":\"无属性marks\",\"properties\":{\"type\":{\"description\":\"标准格式\",\"enum\":[\"bold\",\"italic\",\"underline\",\"strike\",\"code\"],\"type\":\"string\"}},\"required\":[\"type\"],\"type\":\"object\"},{\"additionalProperties\":false,\"description\":\"高亮\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"高亮属性\",\"properties\":{\"color\":{\"description\":\"默认主题色null\",\"maxLength\":7,\"minLength\":7,\"nullable\":true,\"pattern\":\"^#[0-9A-Fa-f]{6}$\",\"type\":\"string\"}},\"required\":[\"color\"],\"type\":\"object\"},\"type\":{\"enum\":[\"highlight\"]}},\"required\":[\"type\",\"attrs\"],\"type\":\"object\"},{\"additionalProperties\":false,\"description\":\"手绘标注（正文格式 2）\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"properties\":{\"color\":{\"enum\":[\"\",\"gray\",\"purple\",\"red\",\"orange\",\"yellow\",\"green\",\"blue\"],\"type\":\"string\"},\"variant\":{\"enum\":[\"wavy\",\"circle\",\"highlight\",\"underline\",\"line\",\"dotted\",\"double\",\"strike\",\"cross\",\"arrow\",\"bracket\",\"box\"],\"type\":\"string\"}},\"required\":[\"variant\",\"color\"],\"type\":\"object\"},\"type\":{\"enum\":[\"annotation\"]}},\"required\":[\"type\",\"attrs\"],\"type\":\"object\"},{\"additionalProperties\":false,\"description\":\"链接mark\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"链接属性\",\"properties\":{\"target\":{\"$ref\":\"#/components/schemas/LinkTarget\",\"description\":\"LinkTarget\"},\"title\":{\"description\":\"无null\",\"maxLength\":200,\"minLength\":0,\"nullable\":true,\"type\":\"string\"}},\"required\":[\"target\",\"title\"],\"type\":\"object\"},\"type\":{\"enum\":[\"link\"]}},\"required\":[\"type\",\"attrs\"],\"type\":\"object\"}]},\"InlineNode\":{\"description\":\"Tiptap受控行内联合体，未知节点不静默丢弃\",\"oneOf\":[{\"additionalProperties\":false,\"description\":\"Tiptap text\",\"properties\":{\"marks\":{\"description\":\"marks可空\",\"items\":{\"$ref\":\"#/components/schemas/InlineMark\",\"description\":\"InlineMark\"},\"maxItems\":8,\"minItems\":0,\"type\":\"array\"},\"text\":{\"description\":\"Unicode原文不规范改写，不含NUL\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"type\":{\"enum\":[\"text\"]}},\"required\":[\"type\",\"text\",\"marks\"],\"type\":\"object\"},{\"additionalProperties\":false,\"description\":\"显式换行\",\"properties\":{\"type\":{\"enum\":[\"hardBreak\"]}},\"required\":[\"type\"],\"type\":\"object\"},{\"additionalProperties\":false,\"description\":\"行内公式\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"公式属性\",\"properties\":{\"latex\":{\"description\":\"原始LaTeX，不翻译；不允许文件/网络宏\",\"maxLength\":8192,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"latex\"],\"type\":\"object\"},\"type\":{\"enum\":[\"inlineMath\"]}},\"required\":[\"type\",\"attrs\"],\"type\":\"object\"}]},\"LinkTarget\":{\"description\":\"站内链接按当前语言和树路径渲染，移动/改名不失效\",\"oneOf\":[{\"additionalProperties\":false,\"description\":\"站内链接\",\"properties\":{\"blockId\":{\"allOf\":[{\"$ref\":\"#/components/schemas/Identifier\"}],\"description\":\"文档链接null\",\"nullable\":true},\"documentId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档ID；不存URL\"},\"kind\":{\"enum\":[\"internal\"]}},\"required\":[\"kind\",\"documentId\",\"blockId\"],\"type\":\"object\"},{\"additionalProperties\":false,\"description\":\"外链\",\"properties\":{\"href\":{\"description\":\"仅http/https/mailto；禁止javascript/userinfo\",\"maxLength\":2048,\"minLength\":1,\"type\":\"string\"},\"kind\":{\"enum\":[\"external\"]}},\"required\":[\"kind\",\"href\"],\"type\":\"object\"}]},\"ListItem\":{\"additionalProperties\":false,\"description\":\"列表项；可嵌套列表但受深度限制\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"列表项属性\",\"properties\":{\"itemId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"稳定列表项\"}},\"required\":[\"itemId\"],\"type\":\"object\"},\"content\":{\"description\":\"列表项有序子块，首项paragraph\",\"items\":{\"$ref\":\"#/components/schemas/Block\",\"description\":\"Block\"},\"maxItems\":1000,\"minItems\":1,\"type\":\"array\"},\"type\":{\"enum\":[\"listItem\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"MathBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap mathBlock节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"},\"latex\":{\"description\":\"LaTeX源码；不翻译；只含公式页加载KaTeX\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"blockId\",\"latex\"],\"type\":\"object\"},\"type\":{\"enum\":[\"mathBlock\"]}},\"required\":[\"type\",\"attrs\"],\"type\":\"object\"},\"OrderedListBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap orderedList节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"},\"start\":{\"description\":\"编号起始\",\"maximum\":1000000,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"blockId\",\"start\"],\"type\":\"object\"},\"content\":{\"description\":\"有序项\",\"items\":{\"$ref\":\"#/components/schemas/ListItem\",\"description\":\"ListItem\"},\"maxItems\":1000,\"minItems\":1,\"type\":\"array\"},\"type\":{\"enum\":[\"orderedList\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"ParagraphBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap paragraph节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"align\":{\"description\":\"正文格式 2 的段落对齐\",\"enum\":[\"left\",\"center\",\"right\"],\"type\":\"string\"},\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"}},\"required\":[\"blockId\"],\"type\":\"object\"},\"content\":{\"description\":\"有序行内内容\",\"items\":{\"$ref\":\"#/components/schemas/InlineNode\",\"description\":\"InlineNode\"},\"maxItems\":10000,\"minItems\":0,\"type\":\"array\"},\"type\":{\"enum\":[\"paragraph\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"PlatformProvider\":{\"description\":\"四个已确认平台\",\"enum\":[\"bilibili\",\"youtube\",\"douyin\",\"tiktok\"],\"type\":\"string\"},\"PlatformVideoSnapshot\":{\"additionalProperties\":false,\"description\":\"插入时一次公开快照，不自动刷新、不假造信息；失败可手填标题简介\",\"properties\":{\"author\":{\"description\":\"公开作者\",\"maxLength\":300,\"minLength\":0,\"type\":\"string\"},\"canonicalURL\":{\"description\":\"允许域名规范视频URL\",\"maxLength\":2048,\"minLength\":1,\"type\":\"string\"},\"capability\":{\"description\":\"provider能力\",\"enum\":[\"available\",\"manual_required\",\"unsupported_embed\"],\"type\":\"string\"},\"cover\":{\"allOf\":[{\"$ref\":\"#/components/schemas/AssetVersionRef\"}],\"description\":\"抓取失败无封面null\",\"nullable\":true},\"description\":{\"description\":\"公开/手填简介\",\"maxLength\":10000,\"minLength\":0,\"type\":\"string\"},\"durationSeconds\":{\"description\":\"未知null\",\"maximum\":604800,\"minimum\":0,\"nullable\":true,\"type\":\"integer\"},\"embedURL\":{\"description\":\"provider构造白名单embed；YouTube nocookie\",\"maxLength\":2048,\"minLength\":1,\"type\":\"string\"},\"fetchedAt\":{\"allOf\":[{\"$ref\":\"#/components/schemas/Timestamp\"}],\"description\":\"手填null\",\"nullable\":true},\"metadataSource\":{\"description\":\"来源\",\"enum\":[\"public\",\"manual\"],\"type\":\"string\"},\"provider\":{\"$ref\":\"#/components/schemas/PlatformProvider\",\"description\":\"PlatformProvider\"},\"providerVideoId\":{\"description\":\"解析不透明视频ID\",\"maxLength\":128,\"minLength\":1,\"type\":\"string\"},\"title\":{\"description\":\"公开/手填标题\",\"maxLength\":500,\"minLength\":0,\"type\":\"string\"}},\"required\":[\"provider\",\"providerVideoId\",\"canonicalURL\",\"embedURL\",\"title\",\"description\",\"author\",\"durationSeconds\",\"cover\",\"fetchedAt\",\"metadataSource\",\"capability\"],\"type\":\"object\"},\"PlatformVideoSource\":{\"additionalProperties\":false,\"description\":\"插入时一次公开信息快照，失败可手填\",\"properties\":{\"kind\":{\"enum\":[\"platform\"]},\"snapshot\":{\"$ref\":\"#/components/schemas/PlatformVideoSnapshot\"}},\"required\":[\"kind\",\"snapshot\"],\"type\":\"object\"},\"PublishedDocumentBody\":{\"$ref\":\"#/components/schemas/DocumentBody\"},\"QuoteBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap blockquote节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"}},\"required\":[\"blockId\"],\"type\":\"object\"},\"content\":{\"description\":\"引用有序子块\",\"items\":{\"$ref\":\"#/components/schemas/Block\",\"description\":\"Block\"},\"maxItems\":1000,\"minItems\":1,\"type\":\"array\"},\"type\":{\"enum\":[\"blockquote\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"Revision\":{\"description\":\"对象单调修订号\",\"minimum\":0,\"type\":\"integer\"},\"TableBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap table节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"}},\"required\":[\"blockId\"],\"type\":\"object\"},\"content\":{\"description\":\"最多200行、30逻辑列\",\"items\":{\"$ref\":\"#/components/schemas/TableRow\",\"description\":\"TableRow\"},\"maxItems\":200,\"minItems\":1,\"type\":\"array\"},\"type\":{\"enum\":[\"table\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"TableCell\":{\"additionalProperties\":false,\"description\":\"表格单元格，grid覆盖必须无洞无重叠\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整表格cell属性\",\"properties\":{\"backgroundColor\":{\"description\":\"继承null\",\"maxLength\":7,\"minLength\":7,\"nullable\":true,\"pattern\":\"^#[0-9A-Fa-f]{6}$\",\"type\":\"string\"},\"cellId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"稳定cell\"},\"colspan\":{\"description\":\"列跨度\",\"maximum\":30,\"minimum\":1,\"type\":\"integer\"},\"colwidth\":{\"description\":\"auto null\",\"items\":{\"description\":\"每被覆盖列像素宽\",\"maximum\":1200,\"minimum\":40,\"type\":\"integer\"},\"maxItems\":30,\"minItems\":1,\"nullable\":true,\"type\":\"array\"},\"rowspan\":{\"description\":\"行跨度\",\"maximum\":200,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"cellId\",\"colspan\",\"rowspan\",\"colwidth\",\"backgroundColor\"],\"type\":\"object\"},\"content\":{\"description\":\"cell正文有序块\",\"items\":{\"$ref\":\"#/components/schemas/Block\",\"description\":\"Block\"},\"maxItems\":1000,\"minItems\":1,\"type\":\"array\"},\"type\":{\"description\":\"标准Tiptap单元格\",\"enum\":[\"tableCell\",\"tableHeader\"],\"type\":\"string\"}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"TableRow\":{\"additionalProperties\":false,\"description\":\"表格行\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"行属性\",\"properties\":{\"rowId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"稳定row\"}},\"required\":[\"rowId\"],\"type\":\"object\"},\"content\":{\"description\":\"仅起始cell，上一行rowspan可覆盖\",\"items\":{\"$ref\":\"#/components/schemas/TableCell\",\"description\":\"TableCell\"},\"maxItems\":30,\"minItems\":0,\"type\":\"array\"},\"type\":{\"enum\":[\"tableRow\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"TaskItem\":{\"additionalProperties\":false,\"description\":\"任务项\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"任务项属性\",\"properties\":{\"checked\":{\"description\":\"勾选\",\"type\":\"boolean\"},\"itemId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"稳定task项\"}},\"required\":[\"itemId\",\"checked\"],\"type\":\"object\"},\"content\":{\"description\":\"首项paragraph及嵌套任务\",\"items\":{\"$ref\":\"#/components/schemas/Block\",\"description\":\"Block\"},\"maxItems\":1000,\"minItems\":1,\"type\":\"array\"},\"type\":{\"enum\":[\"taskItem\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"TaskListBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap taskList节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"}},\"required\":[\"blockId\"],\"type\":\"object\"},\"content\":{\"description\":\"任务列表\",\"items\":{\"$ref\":\"#/components/schemas/TaskItem\",\"description\":\"TaskItem\"},\"maxItems\":1000,\"minItems\":1,\"type\":\"array\"},\"type\":{\"enum\":[\"taskList\"]}},\"required\":[\"type\",\"attrs\",\"content\"],\"type\":\"object\"},\"Timestamp\":{\"description\":\"RFC3339 UTC 时间\",\"format\":\"date-time\",\"type\":\"string\"},\"UploadedVideoSource\":{\"additionalProperties\":false,\"description\":\"上传视频，服务端不转码\",\"properties\":{\"asset\":{\"$ref\":\"#/components/schemas/AssetVersionRef\"},\"kind\":{\"enum\":[\"uploaded\"]}},\"required\":[\"kind\",\"asset\"],\"type\":\"object\"},\"VideoBlock\":{\"additionalProperties\":false,\"description\":\"Tiptap video节点\",\"properties\":{\"attrs\":{\"additionalProperties\":false,\"description\":\"完整块属性\",\"properties\":{\"blockId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"文档内稳定ID，删除后在该文档不可复用\"},\"description\":{\"description\":\"用户说明或抓取公开简介\",\"maxLength\":10000,\"minLength\":0,\"type\":\"string\"},\"poster\":{\"allOf\":[{\"$ref\":\"#/components/schemas/AssetVersionRef\"}],\"description\":\"浏览器截帧/自传/平台本地封面，暂无null\",\"nullable\":true},\"source\":{\"description\":\"统一视频组件来源\",\"oneOf\":[{\"$ref\":\"#/components/schemas/UploadedVideoSource\",\"description\":\"UploadedVideoSource\"},{\"$ref\":\"#/components/schemas/PlatformVideoSource\",\"description\":\"PlatformVideoSource\"}]},\"title\":{\"description\":\"用户填写或公开信息标题\",\"maxLength\":500,\"minLength\":0,\"type\":\"string\"},\"widthPercent\":{\"description\":\"自然宽null\",\"maximum\":100,\"minimum\":1,\"nullable\":true,\"type\":\"integer\"}},\"required\":[\"blockId\",\"source\",\"title\",\"description\",\"poster\",\"widthPercent\"],\"type\":\"object\"},\"type\":{\"enum\":[\"video\"]}},\"required\":[\"type\",\"attrs\"],\"type\":\"object\"},\"common.schema_AssetVersionRef\":{\"additionalProperties\":false,\"description\":\"完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖\",\"properties\":{\"assetId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"逻辑资源ID\"},\"byteSize\":{\"description\":\"字节数\",\"maximum\":2147483648,\"minimum\":0,\"type\":\"integer\"},\"mediaType\":{\"description\":\"嗅探确认MIME\",\"maxLength\":128,\"minLength\":1,\"type\":\"string\"},\"sha256\":{\"$ref\":\"#/components/schemas/Hash\",\"description\":\"Hash\"},\"version\":{\"$ref\":\"#/components/schemas/Revision\",\"description\":\"不可变对象版本\"}},\"required\":[\"assetId\",\"version\",\"sha256\",\"mediaType\",\"byteSize\"],\"type\":\"object\"}}},\"info\":{\"title\":\"运行载荷校验\",\"version\":\"1\"},\"openapi\":\"3.0.3\",\"paths\":{}}"
 
 // AnalyticsClient 调用analytics服务（自动附服务断言）。
-type AnalyticsClient struct{ *producerClient }
+type AnalyticsClient struct{ client *serviceclient.Client }
 
 func NewAnalyticsClient(baseURL, issuer string, key platform.SigningKey) *AnalyticsClient {
-	return &AnalyticsClient{newProducerClient("analytics", baseURL, issuer, key)}
+	return &AnalyticsClient{serviceclient.New("analytics", baseURL, issuer, key)}
 }
 
 // RecordCrawlerAccess POST /v1/crawler-access（analytics:recordCrawlerAccess）。
@@ -269,85 +29,67 @@ func (c *AnalyticsClient) RecordCrawlerAccess(ctx context.Context, body any, ide
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/crawler-access", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/crawler-access", body, idempotencyKey)
 }
 
 // ContentClient 调用content服务（自动附服务断言）。
-type ContentClient struct{ *producerClient }
+type ContentClient struct{ client *serviceclient.Client }
 
 func NewContentClient(baseURL, issuer string, key platform.SigningKey) *ContentClient {
-	return &ContentClient{newProducerClient("content", baseURL, issuer, key)}
+	return &ContentClient{serviceclient.New("content", baseURL, issuer, key)}
 }
 
 // CreatePreviewGrant POST /v1/previews（content:createPreviewGrant）。
 func (c *ContentClient) CreatePreviewGrant(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/previews", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/previews", body, "")
 }
 
 // ReadPublicTree GET /v1/public-tree（content:readPublicTree）。
 func (c *ContentClient) ReadPublicTree(ctx context.Context) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodGet, "/v1/public-tree", nil, "")
+	return c.client.JSON(ctx, http.MethodGet, "/v1/public-tree", nil, "")
 }
 
 // ReadPublishedRevision GET /v1/documents/{documentId}/published（content:readPublishedRevision）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *ContentClient) ReadPublishedRevision(ctx context.Context, documentId string, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/documents/" + url.PathEscape(documentId) + "/published"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/documents/"+url.PathEscape(documentId)+"/published", query), nil, "")
 }
 
 // ResolvePublicPath GET /v1/public-path:resolve（content:resolvePublicPath）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *ContentClient) ResolvePublicPath(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/public-path:resolve"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/public-path:resolve", query), nil, "")
 }
 
 // ValidatePreviewGrant POST /v1/previews:validate（content:validatePreviewGrant）。
 func (c *ContentClient) ValidatePreviewGrant(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/previews:validate", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/previews:validate", body, "")
 }
 
 // ValidatePublications POST /v1/publications:validate（content:validatePublications）。
 func (c *ContentClient) ValidatePublications(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/publications:validate", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/publications:validate", body, "")
 }
 
 // IdentityClient 调用identity服务（自动附服务断言）。
-type IdentityClient struct{ *producerClient }
+type IdentityClient struct{ client *serviceclient.Client }
 
 func NewIdentityClient(baseURL, issuer string, key platform.SigningKey) *IdentityClient {
-	return &IdentityClient{newProducerClient("identity", baseURL, issuer, key)}
+	return &IdentityClient{serviceclient.New("identity", baseURL, issuer, key)}
 }
 
 // CheckAuthorization POST /v1/authorizations/check（identity:checkAuthorization）。
 func (c *IdentityClient) CheckAuthorization(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/authorizations/check", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/authorizations/check", body, "")
 }
 
 // JobsClient 调用jobs服务（自动附服务断言）。
-type JobsClient struct{ *producerClient }
+type JobsClient struct{ client *serviceclient.Client }
 
 func NewJobsClient(baseURL, issuer string, key platform.SigningKey) *JobsClient {
-	return &JobsClient{newProducerClient("jobs", baseURL, issuer, key)}
+	return &JobsClient{serviceclient.New("jobs", baseURL, issuer, key)}
 }
 
 // AcknowledgeEvent POST /v1/events/{eventId}:ack（jobs:acknowledgeEvent）。
@@ -355,23 +97,14 @@ func (c *JobsClient) AcknowledgeEvent(ctx context.Context, eventId string, body 
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/events/"+url.PathEscape(eventId)+":ack", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/events/"+url.PathEscape(eventId)+":ack", body, idempotencyKey)
 }
 
 // CheckLease GET /v1/jobs/{jobId}/lease（jobs:checkLease）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *JobsClient) CheckLease(ctx context.Context, jobId string, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/jobs/" + url.PathEscape(jobId) + "/lease"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/jobs/"+url.PathEscape(jobId)+"/lease", query), nil, "")
 }
 
 // ClaimJob POST /v1/jobs:claim（jobs:claimJob）。
@@ -379,7 +112,7 @@ func (c *JobsClient) ClaimJob(ctx context.Context, body any, idempotencyKey stri
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs:claim", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs:claim", body, idempotencyKey)
 }
 
 // CompleteJob POST /v1/jobs/{jobId}:complete（jobs:completeJob）。
@@ -387,7 +120,7 @@ func (c *JobsClient) CompleteJob(ctx context.Context, jobId string, body any, id
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":complete", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":complete", body, idempotencyKey)
 }
 
 // CoordinateBarrier POST /v1/barriers:coordinate（jobs:coordinateBarrier）。
@@ -395,7 +128,7 @@ func (c *JobsClient) CoordinateBarrier(ctx context.Context, body any, idempotenc
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/barriers:coordinate", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/barriers:coordinate", body, idempotencyKey)
 }
 
 // CreateJob POST /v1/jobs（jobs:createJob）。
@@ -403,7 +136,7 @@ func (c *JobsClient) CreateJob(ctx context.Context, body any, idempotencyKey str
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs", body, idempotencyKey)
 }
 
 // FailJob POST /v1/jobs/{jobId}:fail（jobs:failJob）。
@@ -411,7 +144,7 @@ func (c *JobsClient) FailJob(ctx context.Context, jobId string, body any, idempo
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":fail", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":fail", body, idempotencyKey)
 }
 
 // HeartbeatJob POST /v1/jobs/{jobId}:heartbeat（jobs:heartbeatJob）。
@@ -419,7 +152,7 @@ func (c *JobsClient) HeartbeatJob(ctx context.Context, jobId string, body any, i
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":heartbeat", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":heartbeat", body, idempotencyKey)
 }
 
 // StartJob POST /v1/jobs/{jobId}:start（jobs:startJob）。
@@ -427,164 +160,106 @@ func (c *JobsClient) StartJob(ctx context.Context, jobId string, body any, idemp
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":start", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":start", body, idempotencyKey)
 }
 
 // SubscribeEvents GET /v1/events:subscribe（jobs:subscribeEvents）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *JobsClient) SubscribeEvents(ctx context.Context, lastEventId string, queries ...url.Values) (platform.EventStream, error) {
-	requestPath := "/v1/events:subscribe"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	reader, err := c.sse(ctx, http.MethodGet, requestPath, lastEventId)
-	if err != nil {
-		return nil, err
-	}
-	return eventEnvelopeStream{r: reader}, nil
+	query := serviceclient.Query(queries)
+	return c.client.Events(ctx, http.MethodGet, serviceclient.WithQuery("/v1/events:subscribe", query), lastEventId)
 }
 
 // LocalizationClient 调用localization服务（自动附服务断言）。
-type LocalizationClient struct{ *producerClient }
+type LocalizationClient struct{ client *serviceclient.Client }
 
 func NewLocalizationClient(baseURL, issuer string, key platform.SigningKey) *LocalizationClient {
-	return &LocalizationClient{newProducerClient("localization", baseURL, issuer, key)}
+	return &LocalizationClient{serviceclient.New("localization", baseURL, issuer, key)}
 }
 
 // ListLanguages GET /v1/languages（localization:listLanguages）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *LocalizationClient) ListLanguages(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/languages"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
+	query := serviceclient.Query(queries)
 	if query.Get("includeDisabled") == "" {
 		query.Set("includeDisabled", "false")
 	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/languages", query), nil, "")
 }
 
 // ListTranslationTitles GET /v1/translation-titles（localization:listTranslationTitles）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *LocalizationClient) ListTranslationTitles(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/translation-titles"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/translation-titles", query), nil, "")
 }
 
 // ReadInterfaceCatalog GET /v1/interface-strings/{language}（localization:readInterfaceCatalog）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *LocalizationClient) ReadInterfaceCatalog(ctx context.Context, language string, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/interface-strings/" + url.PathEscape(language) + ""
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/interface-strings/"+url.PathEscape(language), query), nil, "")
 }
 
 // ReadTranslation POST /v1/translations:read（localization:readTranslation）。
 func (c *LocalizationClient) ReadTranslation(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/translations:read", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/translations:read", body, "")
 }
 
 // MediaClient 调用media服务（自动附服务断言）。
-type MediaClient struct{ *producerClient }
+type MediaClient struct{ client *serviceclient.Client }
 
 func NewMediaClient(baseURL, issuer string, key platform.SigningKey) *MediaClient {
-	return &MediaClient{newProducerClient("media", baseURL, issuer, key)}
+	return &MediaClient{serviceclient.New("media", baseURL, issuer, key)}
 }
 
 // BuildDeliveryManifest POST /v1/delivery-manifests（media:buildDeliveryManifest）。
 func (c *MediaClient) BuildDeliveryManifest(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/delivery-manifests", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/delivery-manifests", body, "")
 }
 
 // SiteConfigClient 调用site-config服务（自动附服务断言）。
-type SiteConfigClient struct{ *producerClient }
+type SiteConfigClient struct{ client *serviceclient.Client }
 
 func NewSiteConfigClient(baseURL, issuer string, key platform.SigningKey) *SiteConfigClient {
-	return &SiteConfigClient{newProducerClient("site-config", baseURL, issuer, key)}
+	return &SiteConfigClient{serviceclient.New("site-config", baseURL, issuer, key)}
 }
 
 // ReadConfigObject GET /v1/objects/{objectId}（site-config:readConfigObject）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *SiteConfigClient) ReadConfigObject(ctx context.Context, objectId string, queries ...url.Values) (*http.Response, error) {
-	requestPath := "/v1/objects/" + url.PathEscape(objectId) + ""
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.binary(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.Binary(ctx, http.MethodGet, serviceclient.WithQuery("/v1/objects/"+url.PathEscape(objectId), query), nil, "")
 }
 
 // ReadPublicAppearance GET /v1/appearance/public（site-config:readPublicAppearance）。
 func (c *SiteConfigClient) ReadPublicAppearance(ctx context.Context) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodGet, "/v1/appearance/public", nil, "")
+	return c.client.JSON(ctx, http.MethodGet, "/v1/appearance/public", nil, "")
 }
 
 // ReadPublicHome GET /v1/home/public（site-config:readPublicHome）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *SiteConfigClient) ReadPublicHome(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/home/public"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/home/public", query), nil, "")
 }
 
 // ReadRuntimeState GET /v1/runtime-state（site-config:readRuntimeState）。
 func (c *SiteConfigClient) ReadRuntimeState(ctx context.Context) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
+	return c.client.JSON(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
 }
 
 // ReadSiteConfig GET /v1/config（site-config:readSiteConfig）。
 func (c *SiteConfigClient) ReadSiteConfig(ctx context.Context) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodGet, "/v1/config", nil, "")
+	return c.client.JSON(ctx, http.MethodGet, "/v1/config", nil, "")
 }
 
 // ReadThemePackage GET /v1/appearance/packages/{digest}（site-config:readThemePackage）。
 func (c *SiteConfigClient) ReadThemePackage(ctx context.Context, digest string) (*http.Response, error) {
-	return c.binary(ctx, http.MethodGet, "/v1/appearance/packages/"+url.PathEscape(digest)+"", nil, "")
+	return c.client.Binary(ctx, http.MethodGet, "/v1/appearance/packages/"+url.PathEscape(digest), nil, "")
 }
 
 // RegisterActivation POST /v1/runtime-state/activations（site-config:registerActivation）。
 func (c *SiteConfigClient) RegisterActivation(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
 }

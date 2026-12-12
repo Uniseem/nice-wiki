@@ -3,6 +3,7 @@ package transport
 import (
 	"encoding/json"
 	"net/http"
+	"nice-wiki/libs/platform/apivalidate"
 
 	"nice-wiki/libs/platform"
 	media "nice-wiki/modules/media/internal"
@@ -46,6 +47,6 @@ func libraryHandler(name string) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, result)
+		apivalidate.WriteJSON(w, http.StatusOK, result)
 	})
 }

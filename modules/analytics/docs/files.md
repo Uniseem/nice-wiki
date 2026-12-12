@@ -43,9 +43,9 @@
 | `modules/analytics/Makefile` | 配置 | generate校验并生成合同绑定；build执行go build ./cmd/analytics与本域UI build；run传配置；verify核编译和合同引用。无共享业务启动器，不创建测试样例 | 无 |
 | `modules/analytics/deploy/manifest.json` | 配置 | 唯一服务slug/image/command/http端口/本域data卷/外部secret refs/所需dependency endpoints/healthz-readyz探针；不塞真实主机凭证 | 无 |
 | `modules/analytics/internal/worker.go` | 手写 | 主动领取本域持久任务的循环 | `analytics.RunWorker` |
-| `modules/analytics/internal/gen/openapi.gen.go` | 生成 | make gen由oapi-codegen从本域contracts/openapi.json（含types.json与公共schema引用）生成DTO与严格服务端接口；不手改 | 无 |
-| `modules/analytics/internal/gen/clients.gen.go` | 生成 | make gen由oapi-codegen按本域dependencies中的生产方operation生成调用客户端，自动附platform服务断言；不手改 | 无 |
-| `modules/analytics/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen配置：输出包gen、strict-server、只生成本域与所需生产方operation | 无 |
+| `modules/analytics/internal/gen/openapi.gen.go` | 生成 | make gen 按本域 OpenAPI 生成代码引用的 DTO、完整的校验规格和 HTTP 路由；不手改 | 无 |
+| `modules/analytics/internal/gen/clients.gen.go` | 生成 | make gen 按本域依赖生成客户端，平台统一附加服务断言；不手改 | 无 |
+| `modules/analytics/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen 的本域模型与内嵌规格生成配置 | 无 |
 | `modules/analytics/web/src/gen/api.gen.ts` | 生成 | make gen由openapi-typescript从本域openapi.json生成浏览器类型，配合openapi-fetch经portal同源调用；不手改 | 无 |
 | `modules/analytics/internal/store.go` | 手写 | 本域真实持久与只读查询支持。 | `analytics.WithRuntime`（参考）、`analytics.OpenStore`（参考）、`analytics.Runtime.Close`（参考）、`analytics.runtimeFrom`（参考）、`analytics.storageError`（参考）、`analytics.syncDirectory`（参考）、`analytics.beginWrite`（参考）、`analytics.advanceWatermark`（参考） |
 | `modules/analytics/internal/types.go` | 手写 | 与业务合同一致的本域内部DTO，HTTP仍以生成schema为准。 | 无 |

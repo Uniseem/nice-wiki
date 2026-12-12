@@ -123,7 +123,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, status)
+			apivalidate.WriteJSON(w, http.StatusOK, status)
 		}),
 		"ready": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			status, err := Ready(r.Context(), a)
@@ -131,7 +131,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, status)
+			apivalidate.WriteJSON(w, http.StatusOK, status)
 		}),
 		"readSiteConfig":           serveJSON(siteconfig.ReadSiteConfig),
 		"updateSiteConfig":         serveJSON(siteconfig.UpdateSiteConfig),
@@ -166,7 +166,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeRequestProblem(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readThemePackage": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -208,7 +208,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readHomeReferenceDecision": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -217,7 +217,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeRequestProblem(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 	}
 }
@@ -238,7 +238,7 @@ func serveJSON[Input, Result any](handler func(context.Context, platform.Operati
 			writeRequestProblem(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, result)
+		apivalidate.WriteJSON(w, http.StatusOK, result)
 	})
 }
 
@@ -284,7 +284,7 @@ func serveReleaseBarrier(w http.ResponseWriter, r *http.Request, runtime sitecon
 		writeRequestProblem(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	apivalidate.WriteJSON(w, http.StatusOK, result)
 }
 
 func serveConfigHistory(w http.ResponseWriter, r *http.Request) {
@@ -310,7 +310,7 @@ func serveConfigHistory(w http.ResponseWriter, r *http.Request) {
 		writeRequestProblem(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	apivalidate.WriteJSON(w, http.StatusOK, result)
 }
 
 func serveRestoreConfigRevision(w http.ResponseWriter, r *http.Request) {
@@ -325,7 +325,7 @@ func serveRestoreConfigRevision(w http.ResponseWriter, r *http.Request) {
 		writeRequestProblem(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	apivalidate.WriteJSON(w, http.StatusOK, result)
 }
 
 func serveListResourceReferences(w http.ResponseWriter, r *http.Request) {
@@ -350,7 +350,7 @@ func serveListResourceReferences(w http.ResponseWriter, r *http.Request) {
 		writeRequestProblem(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	apivalidate.WriteJSON(w, http.StatusOK, result)
 }
 
 func serveConfigObject(w http.ResponseWriter, r *http.Request) {
@@ -401,7 +401,7 @@ func serveInstallTheme(w http.ResponseWriter, r *http.Request) {
 		writeRequestProblem(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	apivalidate.WriteJSON(w, http.StatusOK, result)
 }
 
 func serviceCallers() map[string][]string {
@@ -582,12 +582,6 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 		readiness.RuntimeRevision = state.Revision
 	}
 	return readiness, nil
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }
 
 func writeProblem(w http.ResponseWriter, err error) {

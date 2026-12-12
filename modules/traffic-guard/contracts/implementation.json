@@ -5274,19 +5274,19 @@
     {
       "path": "modules/traffic-guard/internal/gen/openapi.gen.go",
       "kind": "generated",
-      "purpose": "make gen由oapi-codegen从本域contracts/openapi.json（含types.json与公共schema引用）生成DTO与严格服务端接口；不手改",
+      "purpose": "make gen 按本域 OpenAPI 生成代码引用的 DTO 和完整的运行时校验规格；不手改",
       "functions": []
     },
     {
       "path": "modules/traffic-guard/internal/gen/clients.gen.go",
       "kind": "generated",
-      "purpose": "make gen由oapi-codegen按本域dependencies中的生产方operation生成调用客户端，自动附platform服务断言；不手改",
+      "purpose": "make gen 按本域依赖生成客户端，平台统一附加服务断言；不手改",
       "functions": []
     },
     {
       "path": "modules/traffic-guard/internal/gen/oapi-codegen.yaml",
       "kind": "config",
-      "purpose": "oapi-codegen配置：输出包gen、strict-server、只生成本域与所需生产方operation",
+      "purpose": "oapi-codegen 的本域模型与内嵌规格生成配置",
       "functions": []
     },
     {

@@ -147,7 +147,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"handlePreview": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -172,7 +172,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 			}
 			w.Header().Set("ETag", result.ETag)
 			w.Header().Set("Cache-Control", "no-cache")
-			writeJSON(w, http.StatusOK, result.Tree)
+			apivalidate.WriteJSON(w, http.StatusOK, result.Tree)
 		}),
 		"handleRobots": text("text/plain; charset=utf-8", func(ctx context.Context, op platform.OperationContext, r *http.Request) (int, string, error) {
 			result, err := publicsite.HandleRobots(ctx, op, publicsite.HandleRobotsInput{DataEpoch: string(op.DataEpoch)})

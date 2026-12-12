@@ -50,7 +50,7 @@ func RegisterDraftRoutes(app *Application, drafts content.DraftRuntime, locks co
 			writeProblem(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, result)
+		apivalidate.WriteJSON(w, http.StatusOK, result)
 	}
 	draftCtx := func(r *http.Request) context.Context {
 		return content.WithTreeRuntime(content.WithEditLockRuntime(content.WithDraftRuntime(r.Context(), drafts), locks), tree)

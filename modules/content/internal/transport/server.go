@@ -206,7 +206,7 @@ func (a *Application) registerStatusRoutes(mux *http.ServeMux) {
 			writeProblem(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, status)
+		apivalidate.WriteJSON(w, http.StatusOK, status)
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		readiness, err := Ready(r.Context(), a)
@@ -214,14 +214,8 @@ func (a *Application) registerStatusRoutes(mux *http.ServeMux) {
 			writeProblem(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, readiness)
+		apivalidate.WriteJSON(w, http.StatusOK, readiness)
 	})
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }
 
 func writeProblem(w http.ResponseWriter, err error) {
@@ -260,7 +254,7 @@ func RegisterReferenceRoutes(app *Application, runtime content.ReferenceRuntime,
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readReferenceDecision": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -270,7 +264,7 @@ func RegisterReferenceRoutes(app *Application, runtime content.ReferenceRuntime,
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 	}
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: app.runtime.ReadRuntimeState, OpenedDataEpoch: app.openedEpoch, AdmitBusiness: lifecycle.SimpleAdmission(app.runtime.ReadRuntimeState, app.openedEpoch),
@@ -313,7 +307,7 @@ func RegisterTreeRoutes(app *Application, runtime content.TreeRuntime, anchors p
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readDocumentTree": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -323,7 +317,7 @@ func RegisterTreeRoutes(app *Application, runtime content.TreeRuntime, anchors p
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"listDocuments": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -339,7 +333,7 @@ func RegisterTreeRoutes(app *Application, runtime content.TreeRuntime, anchors p
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"moveDocument": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -353,7 +347,7 @@ func RegisterTreeRoutes(app *Application, runtime content.TreeRuntime, anchors p
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"reorderChildren": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -367,7 +361,7 @@ func RegisterTreeRoutes(app *Application, runtime content.TreeRuntime, anchors p
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 	}
 	generalAuthorize := apivalidate.NewIdentityAuthorizer(runtime.Reference.Identity)
@@ -430,7 +424,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"suggestPublicationMetadata": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -445,7 +439,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"withdrawDocument": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -460,7 +454,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"trashDocument": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -475,7 +469,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"restoreDocument": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -490,7 +484,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"purgeDocuments": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -505,7 +499,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readRevisionHistory": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -515,7 +509,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readHistoricalRevision": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -524,7 +518,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"diffRevisions": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -540,7 +534,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readPublicTree": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -549,7 +543,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"resolvePublicPath": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -558,7 +552,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"validatePublications": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -573,7 +567,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readPublishedRevision": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -588,7 +582,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 	}
 	authorize := func(ctx context.Context, op platform.OperationContext, permission, action string) error {

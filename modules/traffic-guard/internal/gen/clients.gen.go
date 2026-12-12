@@ -5,275 +5,35 @@
 package gen
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/serviceclient"
 )
-
-// producerClient 生产方客户端公共机制：出站请求经服务断言传输层签名，
-// 操作上下文头由调用链上的OperationContext带入。
-type producerClient struct {
-	name   string
-	base   string
-	client *http.Client
-}
-
-func newProducerClient(name, baseURL, issuer string, key platform.SigningKey) *producerClient {
-	return &producerClient{
-		name:   name,
-		base:   strings.TrimRight(baseURL, "/"),
-		client: &http.Client{Transport: serviceauth.SigningTransport(issuer, name, key, nil), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-	}
-}
-
-// do 发送JSON请求；2xx返回响应体，非2xx把Problem映射为platform.Error。
-// idempotencyKey非空时写入Idempotency-Key头。
-func (c *producerClient) do(ctx context.Context, method, rawPath string, body any, idempotencyKey string) (json.RawMessage, error) {
-	var payload io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "请求体编码失败")
-		}
-		payload = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+rawPath, payload)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "请求构造失败")
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if idempotencyKey != "" {
-		req.Header.Set("Idempotency-Key", idempotencyKey)
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "生产方服务不可达")
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, true, "读取响应失败")
-	}
-	if resp.StatusCode >= 300 {
-		return nil, problemToError(raw)
-	}
-	return json.RawMessage(raw), nil
-}
-
-// binary只打开已签名的受控响应，调用方负责有界读取/hash核对并Close。
-func (c *producerClient) binary(ctx context.Context, method, rawPath string, body any, idempotencyKey string) (*http.Response, error) {
-	var payload io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "请求体编码失败")
-		}
-		payload = bytes.NewReader(raw)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, c.base+rawPath, payload)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "受控字节请求构造失败")
-	}
-	request.Header.Set("Accept", "application/octet-stream")
-	if body != nil {
-		request.Header.Set("Content-Type", "application/json")
-	}
-	if idempotencyKey != "" {
-		request.Header.Set("Idempotency-Key", idempotencyKey)
-	}
-	response, err := c.client.Do(request)
-	if err != nil {
-		return nil, platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, true, "受控字节拥有者不可达")
-	}
-	if response.StatusCode >= 300 {
-		defer response.Body.Close()
-		raw, readErr := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-		if readErr != nil {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "受控字节失败响应不可读")
-		}
-		return nil, problemToError(raw)
-	}
-	return response, nil
-}
-
-// sse 打开text/event-stream连接，返回帧读取器。
-func (c *producerClient) sse(ctx context.Context, method, rawPath, lastEventID string) (*sseReader, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.base+rawPath, nil)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "请求构造失败")
-	}
-	req.Header.Set("Accept", "text/event-stream")
-	if lastEventID != "" {
-		req.Header.Set("Last-Event-ID", lastEventID)
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "生产方服务不可达")
-	}
-	if resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		raw, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeInternal, true, "读取响应失败")
-		}
-		return nil, problemToError(raw)
-	}
-	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 64<<10), maxSSEFrameBytes+1024)
-	return &sseReader{scanner: scanner, resp: resp}, nil
-}
-
-// SSE data总界与默认内部HTTP载荷预算一致，不能被多data行绕过。
-const maxSSEFrameBytes = 16 << 20
-
-// sseReader 按SSE帧逐条读取；data行原文由适配层解析。
-type sseReader struct {
-	scanner   *bufio.Scanner
-	resp      *http.Response
-	lastID    string
-	lastEvent string
-}
-
-// next 返回下一帧的id与data；流结束返回io.EOF。
-func (s *sseReader) next(ctx context.Context) (string, []byte, error) {
-	if err := ctx.Err(); err != nil {
-		return "", nil, err
-	}
-	var id string
-	event := "message"
-	var data []byte
-	dataSeen := false
-	for s.scanner.Scan() {
-		line := s.scanner.Text()
-		switch {
-		case line == "":
-			if dataSeen {
-				if id != "" {
-					s.lastID = id
-				}
-				s.lastEvent = event
-				return id, data, nil
-			}
-			id = ""
-			event = "message"
-		case strings.HasPrefix(line, ":"):
-			// 心跳或注释，不作为业务进度。
-		case strings.HasPrefix(line, "id:"):
-			id = strings.TrimSpace(strings.TrimPrefix(line, "id:"))
-		case strings.HasPrefix(line, "event:"):
-			event = strings.TrimPrefix(strings.TrimPrefix(line, "event:"), " ")
-			if event == "" {
-				event = "message"
-			}
-		case strings.HasPrefix(line, "data:"):
-			value := strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ")
-			separator := 0
-			if dataSeen {
-				separator = 1
-			}
-			if len(data)+separator+len(value) > maxSSEFrameBytes {
-				return "", nil, platform.NewError(platform.CodeBudgetExceeded, false, "事件帧超过载荷上限")
-			}
-			if dataSeen {
-				data = append(data, '\n')
-			}
-			data = append(data, []byte(value)...)
-			dataSeen = true
-		}
-	}
-	if err := s.scanner.Err(); err != nil {
-		return "", nil, err
-	}
-	return "", nil, io.EOF
-}
-
-// eventEnvelopeStream 把jobs事件SSE适配为platform.EventStream。
-type eventEnvelopeStream struct{ r *sseReader }
-
-func (s eventEnvelopeStream) Next(ctx context.Context) (platform.EventEnvelope, error) {
-	_, data, err := s.r.next(ctx)
-	if err != nil {
-		return platform.EventEnvelope{}, err
-	}
-	var envelope platform.EventEnvelope
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return platform.EventEnvelope{}, platform.NewError(platform.CodeUnsupportedSchema, false, "事件信封不合法")
-	}
-	return envelope, nil
-}
-
-func (s eventEnvelopeStream) LastID() string { return s.r.lastID }
-
-func (s eventEnvelopeStream) Close() error { return s.r.resp.Body.Close() }
-
-// modelEventStream 把网关事件SSE适配为platform.ModelEventStream。
-type modelEventStream struct{ r *sseReader }
-
-// NextRaw把原始JSON交给平台适配器按生产方schema校验，避免先解码丢弃未知字段。
-func (s modelEventStream) NextRaw(ctx context.Context) (json.RawMessage, error) {
-	_, raw, err := s.r.next(ctx)
-	return json.RawMessage(raw), err
-}
-
-func (s modelEventStream) Next(ctx context.Context) (platform.StreamEvent, error) {
-	_, data, err := s.r.next(ctx)
-	if err != nil {
-		return platform.StreamEvent{}, err
-	}
-	var event platform.StreamEvent
-	if err := json.Unmarshal(data, &event); err != nil {
-		return platform.StreamEvent{}, platform.NewError(platform.CodeUnsupportedSchema, false, "网关事件不合法")
-	}
-	return event, nil
-}
-
-func (s modelEventStream) LastID() string { return s.r.lastID }
-
-func (s modelEventStream) Close() error { return s.r.resp.Body.Close() }
-
-// problemToError 把Problem响应映射为platform.Error。
-func problemToError(raw []byte) error {
-	var problem platform.Problem
-	_ = json.Unmarshal(raw, &problem)
-	code := problem.Code
-	if _, ok := platform.ProblemHTTPStatus[code]; !ok {
-		code = platform.CodeInternal
-	}
-	retryable := problem.Retryable || code == platform.CodeDependencyUnavailable
-	return platform.NewError(code, retryable, "%s", problem.Detail)
-}
 
 // PayloadValidationSpec保留显式登记的生产方载荷及引用闭包，不扩展HTTP接口。
 const PayloadValidationSpec = "{\"components\":{\"schemas\":{\"Identifier\":{\"description\":\"系统生成的不透明 ID，不含个人信息\",\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9._:-]+$\",\"type\":\"string\"},\"IdentityChanged\":{\"$ref\":\"#/components/schemas/types_IdentityChanged\"},\"Revision\":{\"description\":\"对象单调修订号\",\"minimum\":0,\"type\":\"integer\"},\"Timestamp\":{\"description\":\"RFC3339 UTC 时间\",\"format\":\"date-time\",\"type\":\"string\"},\"types_IdentityChanged\":{\"additionalProperties\":false,\"description\":\"不含口令/IP的撤销事件\",\"properties\":{\"accountId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"账户\"},\"credentialRevision\":{\"$ref\":\"#/components/schemas/Revision\",\"description\":\"凭据\"},\"occurredAt\":{\"$ref\":\"#/components/schemas/Timestamp\",\"description\":\"时间\"},\"permissionRevision\":{\"$ref\":\"#/components/schemas/Revision\",\"description\":\"权限\"},\"reason\":{\"description\":\"原因\",\"enum\":[\"permissions\",\"status\",\"password\",\"server_reset\",\"restore\",\"session\"],\"type\":\"string\"},\"siteId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"站点\"}},\"required\":[\"accountId\",\"siteId\",\"permissionRevision\",\"credentialRevision\",\"reason\",\"occurredAt\"],\"type\":\"object\"}}},\"info\":{\"title\":\"运行载荷校验\",\"version\":\"1\"},\"openapi\":\"3.0.3\",\"paths\":{}}"
 
 // IdentityClient 调用identity服务（自动附服务断言）。
-type IdentityClient struct{ *producerClient }
+type IdentityClient struct{ client *serviceclient.Client }
 
 func NewIdentityClient(baseURL, issuer string, key platform.SigningKey) *IdentityClient {
-	return &IdentityClient{newProducerClient("identity", baseURL, issuer, key)}
+	return &IdentityClient{serviceclient.New("identity", baseURL, issuer, key)}
 }
 
 // CheckAuthorization POST /v1/authorizations/check（identity:checkAuthorization）。
 func (c *IdentityClient) CheckAuthorization(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/authorizations/check", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/authorizations/check", body, "")
 }
 
 // JobsClient 调用jobs服务（自动附服务断言）。
-type JobsClient struct{ *producerClient }
+type JobsClient struct{ client *serviceclient.Client }
 
 func NewJobsClient(baseURL, issuer string, key platform.SigningKey) *JobsClient {
-	return &JobsClient{newProducerClient("jobs", baseURL, issuer, key)}
+	return &JobsClient{serviceclient.New("jobs", baseURL, issuer, key)}
 }
 
 // AcknowledgeEvent POST /v1/events/{eventId}:ack（jobs:acknowledgeEvent）。
@@ -281,7 +41,7 @@ func (c *JobsClient) AcknowledgeEvent(ctx context.Context, eventId string, body 
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/events/"+url.PathEscape(eventId)+":ack", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/events/"+url.PathEscape(eventId)+":ack", body, idempotencyKey)
 }
 
 // CoordinateBarrier POST /v1/barriers:coordinate（jobs:coordinateBarrier）。
@@ -289,7 +49,7 @@ func (c *JobsClient) CoordinateBarrier(ctx context.Context, body any, idempotenc
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/barriers:coordinate", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/barriers:coordinate", body, idempotencyKey)
 }
 
 // PublishEvent POST /v1/events（jobs:publishEvent）。
@@ -297,42 +57,29 @@ func (c *JobsClient) PublishEvent(ctx context.Context, body any, idempotencyKey 
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/events", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/events", body, idempotencyKey)
 }
 
 // SubscribeEvents GET /v1/events:subscribe（jobs:subscribeEvents）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *JobsClient) SubscribeEvents(ctx context.Context, lastEventId string, queries ...url.Values) (platform.EventStream, error) {
-	requestPath := "/v1/events:subscribe"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	reader, err := c.sse(ctx, http.MethodGet, requestPath, lastEventId)
-	if err != nil {
-		return nil, err
-	}
-	return eventEnvelopeStream{r: reader}, nil
+	query := serviceclient.Query(queries)
+	return c.client.Events(ctx, http.MethodGet, serviceclient.WithQuery("/v1/events:subscribe", query), lastEventId)
 }
 
 // SiteConfigClient 调用site-config服务（自动附服务断言）。
-type SiteConfigClient struct{ *producerClient }
+type SiteConfigClient struct{ client *serviceclient.Client }
 
 func NewSiteConfigClient(baseURL, issuer string, key platform.SigningKey) *SiteConfigClient {
-	return &SiteConfigClient{newProducerClient("site-config", baseURL, issuer, key)}
+	return &SiteConfigClient{serviceclient.New("site-config", baseURL, issuer, key)}
 }
 
 // ReadRuntimeState GET /v1/runtime-state（site-config:readRuntimeState）。
 func (c *SiteConfigClient) ReadRuntimeState(ctx context.Context) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
+	return c.client.JSON(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
 }
 
 // RegisterActivation POST /v1/runtime-state/activations（site-config:registerActivation）。
 func (c *SiteConfigClient) RegisterActivation(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
 }

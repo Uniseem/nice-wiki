@@ -80,7 +80,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeRequestProblem(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"ready": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			result, err := Ready(r.Context(), a)
@@ -88,7 +88,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeRequestProblem(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"beginUpload": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var input mediaDomain.BeginUploadInput
@@ -102,7 +102,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeRequestProblem(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readUpload": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -111,7 +111,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeRequestProblem(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"abortUpload": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -120,7 +120,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeRequestProblem(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"putUploadChunk": http.HandlerFunc(serveUploadChunk),
 		"readAssetBytes": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +147,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeRequestProblem(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"completeUpload": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var body struct {
@@ -163,7 +163,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeRequestProblem(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"confirmResourceReferences": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var input mediaDomain.ConfirmResourceReferencesInput
@@ -178,7 +178,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"releaseResourceReferences": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var input mediaDomain.ReleaseResourceReferencesInput
@@ -193,7 +193,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"acquireResourceReferences": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var input mediaDomain.AcquireResourceReferencesInput
@@ -208,7 +208,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"listAssets": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			page := mediaDomain.AssetPageRequest{Limit: 20, Cursor: r.URL.Query().Get("cursor")}
@@ -228,7 +228,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"listUnusedAssets": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			page := mediaDomain.AssetPageRequest{Limit: 20, Cursor: r.URL.Query().Get("cursor")}
@@ -248,7 +248,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readAssetReferences": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -258,7 +258,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readJobRecovery": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var input mediaDomain.ReadJobRecoveryInput
@@ -273,7 +273,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"listCleanupPlans": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -283,7 +283,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"proposeManualCleanup": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var input mediaDomain.ProposeManualCleanupInput
@@ -298,7 +298,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"confirmManualCleanup": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var input mediaDomain.ConfirmManualCleanupInput
@@ -314,7 +314,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"cancelManualCleanup": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -324,7 +324,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"attachImageVariants": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var body gen.AttachImageVariantsRequest
@@ -338,7 +338,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				writeRequestProblem(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 		"readAsset": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var version *gen.Revision
@@ -357,7 +357,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, result)
+			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 	}
 }
@@ -384,7 +384,7 @@ func serveUploadChunk(w http.ResponseWriter, r *http.Request) {
 		writeRequestProblem(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	apivalidate.WriteJSON(w, http.StatusOK, result)
 }
 
 func writeRequestProblem(w http.ResponseWriter, r *http.Request, err error) {
@@ -488,12 +488,6 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 		RuntimeRevision:       0,
 		SafePoint:             true,
 	}, nil
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }
 
 // InstallBackgroundTasks只由成功完成完整应用构造的启动链调用，不在此运行任务。

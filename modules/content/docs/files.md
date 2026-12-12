@@ -45,9 +45,9 @@
 | `modules/content/config/service.defaults.json` | 配置 | ServiceConfig默认值/严格字段及CLI>env>file>defaults覆盖；现有配置文件扩展基础启动字段而不重复维护；secret仅ref | 无 |
 | `modules/content/deploy/manifest.json` | 配置 | 唯一服务slug/image/command/http端口/本域data卷/外部secret refs/所需dependency endpoints/healthz-readyz探针；不塞真实主机凭证 | 无 |
 | `modules/content/internal/model_client.go` | 手写 | 经模型网关执行一次调用并读取到终态 | `content.InvokeModel`（参考） |
-| `modules/content/internal/gen/openapi.gen.go` | 生成 | make gen由oapi-codegen从本域contracts/openapi.json（含types.json与公共schema引用）生成DTO与严格服务端接口；不手改 | 无 |
-| `modules/content/internal/gen/clients.gen.go` | 生成 | make gen由oapi-codegen按本域dependencies中的生产方operation生成调用客户端，自动附platform服务断言；不手改 | 无 |
-| `modules/content/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen配置：输出包gen、strict-server、只生成本域与所需生产方operation | 无 |
+| `modules/content/internal/gen/openapi.gen.go` | 生成 | make gen 按本域 OpenAPI 生成代码引用的 DTO 和完整的运行时校验规格；不手改 | 无 |
+| `modules/content/internal/gen/clients.gen.go` | 生成 | make gen 按本域依赖生成客户端，平台统一附加服务断言；不手改 | 无 |
+| `modules/content/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen 的本域模型与内嵌规格生成配置 | 无 |
 | `modules/content/web/src/gen/api.gen.ts` | 生成 | make gen由openapi-typescript从本域openapi.json生成浏览器类型，配合openapi-fetch经portal同源调用；不手改 | 无 |
 | `modules/content/internal/storage.go` | 手写 | 正文私有SQLite、迁移、准备/提交资格/隔离与独占启动恢复适配 | `content.OpenDatabase`（参考）、`content.RunContentMigrations`（参考）、`content.ConfigureRevisionStorage`（参考）、`content.RevisionRoot`（参考）、`content.RevisionDataEpoch`（参考）、`content.RevisionMaxDocumentBytes`（参考）、`content.RevisionWriteWindow`（参考）、`content.FindRevisionPreparation`（参考）、`content.PrepareRevision`（参考）、`content.MarkRevisionPrepared`（参考）、`content.ReadCommittedRevision`（参考）、`content.QuarantineRevision`（参考）、`content.CurrentHead`（参考）、`content.HasCommittedReceipt`（参考）、`content.QuarantineDocument`（参考）、`content.RecoverDatabaseJournal`（参考）、`content.CloseDatabase`（参考）、`content.findRevisionPreparation`（参考）、`content.checkRevisionScope`（参考）、`content.hasCommittedReceipt`（参考）、`content.preparationJournalState`（参考）、`content.decodePreparation`（参考）、`content.decodeStorageJSON`（参考）、`content.sameStoredDraft`（参考）、`content.contentStorageError`（参考）、`content.validatePreparedJournalCoverage`（参考） |
 | `modules/content/migrations/migrations.go` | 手写 | 内嵌本域只追加迁移的唯一来源 | `content.All`（参考） |

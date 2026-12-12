@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/modules/memory/internal/assistant"
 	memorycontext "nice-wiki/modules/memory/internal/context"
 	"nice-wiki/modules/memory/internal/entry"
@@ -129,7 +130,7 @@ func respond(w http.ResponseWriter, r *http.Request, result any, err error, stat
 		writeProblem(w, err)
 		return
 	}
-	writeJSON(w, status, result)
+	apivalidate.WriteJSON(w, status, result)
 }
 func matchPath(body, path string) error {
 	if body != path {

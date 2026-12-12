@@ -232,7 +232,7 @@ func (s *server) Health(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, err)
 		return
 	}
-	_ = gen.Health200JSONResponse(status).VisitHealthResponse(w)
+	apivalidate.WriteJSON(w, http.StatusOK, status)
 }
 
 func (s *server) Ready(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +241,7 @@ func (s *server) Ready(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, err)
 		return
 	}
-	_ = gen.Ready200JSONResponse(readiness).VisitReadyResponse(w)
+	apivalidate.WriteJSON(w, http.StatusOK, readiness)
 }
 
 func (s *server) QueryAudits(w http.ResponseWriter, r *http.Request, params gen.QueryAuditsParams) {

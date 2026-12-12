@@ -4,7 +4,6 @@ package transport
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"sync"
@@ -163,7 +162,7 @@ func (a *Application) registerHealthRoutes(mux *http.ServeMux) {
 			writeProblem(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, status)
+		apivalidate.WriteJSON(w, http.StatusOK, status)
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		readiness, err := Ready(r.Context(), a)
@@ -171,18 +170,12 @@ func (a *Application) registerHealthRoutes(mux *http.ServeMux) {
 			writeProblem(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, readiness)
+		apivalidate.WriteJSON(w, http.StatusOK, readiness)
 	})
 }
 
 func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }
 func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
-}
 
 func writeProblem(w http.ResponseWriter, err error) {
 	_ = problem.WriteProblem(w, problem.FromError(err, platform.NewIdentifier()))

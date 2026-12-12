@@ -54,9 +54,9 @@
 | `modules/memory/internal/events/subscription.go` | 手写 | 订阅并分派本域登记的跨域事件 | `memory.ConsumeEvents` |
 | `modules/memory/internal/runtime/model_client.go` | 手写 | 经模型网关执行一次调用并读取到终态 | `memory.InvokeModel`（参考）、`memory.ConfigureGateway`（参考） |
 | `modules/memory/internal/events/publication-count.go` | 手写 | 统计新发布数以触发项目概述更新 | `memory.CountPublication` |
-| `modules/memory/internal/gen/openapi.gen.go` | 生成 | make gen由oapi-codegen从本域contracts/openapi.json（含types.json与公共schema引用）生成DTO与严格服务端接口；不手改 | 无 |
-| `modules/memory/internal/gen/clients.gen.go` | 生成 | make gen由oapi-codegen按本域dependencies中的生产方operation生成调用客户端，自动附platform服务断言；不手改 | 无 |
-| `modules/memory/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen配置：输出包gen、strict-server、只生成本域与所需生产方operation | 无 |
+| `modules/memory/internal/gen/openapi.gen.go` | 生成 | make gen 按本域 OpenAPI 生成代码引用的 DTO 和完整的运行时校验规格；不手改 | 无 |
+| `modules/memory/internal/gen/clients.gen.go` | 生成 | make gen 按本域依赖生成客户端，平台统一附加服务断言；不手改 | 无 |
+| `modules/memory/internal/gen/oapi-codegen.yaml` | 配置 | oapi-codegen 的本域模型与内嵌规格生成配置 | 无 |
 | `modules/memory/web/src/gen/api.gen.ts` | 生成 | make gen由openapi-typescript从本域openapi.json生成浏览器类型，配合openapi-fetch经portal同源调用；不手改 | 无 |
 | `modules/memory/internal/runtime/business.go` | 手写 | 本域实际业务实现与受信装配辅助；仅访问本域私有数据。 | `memory.ConfigureWrites`（参考）、`memory.ReadSnapshot`（参考）、`memory.Write`（参考）、`memory.RequireManager`（参考）、`memory.DBError`（参考）、`memory.ValidateTask`（参考）、`memory.ReadEntryObject`（参考）、`memory.decodeEntry`（参考）、`memory.SaveEntryObject`（参考）、`memory.InsertEntryVersion`（参考）、`memory.Emit`（参考）、`memory.ReadAllEntries`（参考）、`memory.NormalizeLineEndings`（参考）、`memory.SaveContextManifest`（参考）、`memory.ConfigurePublisher`（参考）、`memory.RelayBatch`（参考） |
 | `modules/memory/internal/runtime/tasks.go` | 手写 | 本域实际业务实现与受信装配辅助；仅访问本域私有数据。 | `memory.ConfigureAssistantClients`（参考）、`memory.SelectAssistantProfile`（参考）、`memory.SaveAssistantInput`（参考）、`memory.ReadAssistantInput`（参考）、`memory.DispatchAssistantInputs`（参考）、`memory.AssistantInput`（参考）、`memory.ReplayReceipt`（参考）、`memory.ValidateForeign`（参考）、`memory.ConfigureValidators`（参考）、`memory.CurrentAssistantState`（参考）、`memory.DispatchAssistantCancellations`（参考） |

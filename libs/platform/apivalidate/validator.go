@@ -642,3 +642,10 @@ func lowerKeys[V any](in map[string]V) map[string]V {
 	}
 	return out
 }
+
+// WriteJSON 按给定状态码写入 JSON，缓存策略由各域路由设置。
+func WriteJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}

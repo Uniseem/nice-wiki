@@ -5,298 +5,49 @@
 package gen
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/serviceclient"
 )
-
-// producerClient 生产方客户端公共机制：出站请求经服务断言传输层签名，
-// 操作上下文头由调用链上的OperationContext带入。
-type producerClient struct {
-	name   string
-	base   string
-	client *http.Client
-}
-
-func newProducerClient(name, baseURL, issuer string, key platform.SigningKey) *producerClient {
-	return &producerClient{
-		name:   name,
-		base:   strings.TrimRight(baseURL, "/"),
-		client: &http.Client{Transport: serviceauth.SigningTransport(issuer, name, key, nil), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-	}
-}
-
-// do 发送JSON请求；2xx返回响应体，非2xx把Problem映射为platform.Error。
-// idempotencyKey非空时写入Idempotency-Key头。
-func (c *producerClient) do(ctx context.Context, method, rawPath string, body any, idempotencyKey string) (json.RawMessage, error) {
-	var payload io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "请求体编码失败")
-		}
-		payload = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+rawPath, payload)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "请求构造失败")
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if idempotencyKey != "" {
-		req.Header.Set("Idempotency-Key", idempotencyKey)
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "生产方服务不可达")
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, true, "读取响应失败")
-	}
-	if resp.StatusCode >= 300 {
-		return nil, problemToError(raw)
-	}
-	return json.RawMessage(raw), nil
-}
-
-// binary只打开已签名的受控响应，调用方负责有界读取/hash核对并Close。
-func (c *producerClient) binary(ctx context.Context, method, rawPath string, body any, idempotencyKey string) (*http.Response, error) {
-	var payload io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "请求体编码失败")
-		}
-		payload = bytes.NewReader(raw)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, c.base+rawPath, payload)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "受控字节请求构造失败")
-	}
-	request.Header.Set("Accept", "application/octet-stream")
-	if body != nil {
-		request.Header.Set("Content-Type", "application/json")
-	}
-	if idempotencyKey != "" {
-		request.Header.Set("Idempotency-Key", idempotencyKey)
-	}
-	response, err := c.client.Do(request)
-	if err != nil {
-		return nil, platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, true, "受控字节拥有者不可达")
-	}
-	if response.StatusCode >= 300 {
-		defer response.Body.Close()
-		raw, readErr := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-		if readErr != nil {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "受控字节失败响应不可读")
-		}
-		return nil, problemToError(raw)
-	}
-	return response, nil
-}
-
-// sse 打开text/event-stream连接，返回帧读取器。
-func (c *producerClient) sse(ctx context.Context, method, rawPath, lastEventID string) (*sseReader, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.base+rawPath, nil)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "请求构造失败")
-	}
-	req.Header.Set("Accept", "text/event-stream")
-	if lastEventID != "" {
-		req.Header.Set("Last-Event-ID", lastEventID)
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "生产方服务不可达")
-	}
-	if resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		raw, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeInternal, true, "读取响应失败")
-		}
-		return nil, problemToError(raw)
-	}
-	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 64<<10), maxSSEFrameBytes+1024)
-	return &sseReader{scanner: scanner, resp: resp}, nil
-}
-
-// SSE data总界与默认内部HTTP载荷预算一致，不能被多data行绕过。
-const maxSSEFrameBytes = 16 << 20
-
-// sseReader 按SSE帧逐条读取；data行原文由适配层解析。
-type sseReader struct {
-	scanner   *bufio.Scanner
-	resp      *http.Response
-	lastID    string
-	lastEvent string
-}
-
-// next 返回下一帧的id与data；流结束返回io.EOF。
-func (s *sseReader) next(ctx context.Context) (string, []byte, error) {
-	if err := ctx.Err(); err != nil {
-		return "", nil, err
-	}
-	var id string
-	event := "message"
-	var data []byte
-	dataSeen := false
-	for s.scanner.Scan() {
-		line := s.scanner.Text()
-		switch {
-		case line == "":
-			if dataSeen {
-				if id != "" {
-					s.lastID = id
-				}
-				s.lastEvent = event
-				return id, data, nil
-			}
-			id = ""
-			event = "message"
-		case strings.HasPrefix(line, ":"):
-			// 心跳或注释，不作为业务进度。
-		case strings.HasPrefix(line, "id:"):
-			id = strings.TrimSpace(strings.TrimPrefix(line, "id:"))
-		case strings.HasPrefix(line, "event:"):
-			event = strings.TrimPrefix(strings.TrimPrefix(line, "event:"), " ")
-			if event == "" {
-				event = "message"
-			}
-		case strings.HasPrefix(line, "data:"):
-			value := strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ")
-			separator := 0
-			if dataSeen {
-				separator = 1
-			}
-			if len(data)+separator+len(value) > maxSSEFrameBytes {
-				return "", nil, platform.NewError(platform.CodeBudgetExceeded, false, "事件帧超过载荷上限")
-			}
-			if dataSeen {
-				data = append(data, '\n')
-			}
-			data = append(data, []byte(value)...)
-			dataSeen = true
-		}
-	}
-	if err := s.scanner.Err(); err != nil {
-		return "", nil, err
-	}
-	return "", nil, io.EOF
-}
-
-// eventEnvelopeStream 把jobs事件SSE适配为platform.EventStream。
-type eventEnvelopeStream struct{ r *sseReader }
-
-func (s eventEnvelopeStream) Next(ctx context.Context) (platform.EventEnvelope, error) {
-	_, data, err := s.r.next(ctx)
-	if err != nil {
-		return platform.EventEnvelope{}, err
-	}
-	var envelope platform.EventEnvelope
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return platform.EventEnvelope{}, platform.NewError(platform.CodeUnsupportedSchema, false, "事件信封不合法")
-	}
-	return envelope, nil
-}
-
-func (s eventEnvelopeStream) LastID() string { return s.r.lastID }
-
-func (s eventEnvelopeStream) Close() error { return s.r.resp.Body.Close() }
-
-// modelEventStream 把网关事件SSE适配为platform.ModelEventStream。
-type modelEventStream struct{ r *sseReader }
-
-// NextRaw把原始JSON交给平台适配器按生产方schema校验，避免先解码丢弃未知字段。
-func (s modelEventStream) NextRaw(ctx context.Context) (json.RawMessage, error) {
-	_, raw, err := s.r.next(ctx)
-	return json.RawMessage(raw), err
-}
-
-func (s modelEventStream) Next(ctx context.Context) (platform.StreamEvent, error) {
-	_, data, err := s.r.next(ctx)
-	if err != nil {
-		return platform.StreamEvent{}, err
-	}
-	var event platform.StreamEvent
-	if err := json.Unmarshal(data, &event); err != nil {
-		return platform.StreamEvent{}, platform.NewError(platform.CodeUnsupportedSchema, false, "网关事件不合法")
-	}
-	return event, nil
-}
-
-func (s modelEventStream) LastID() string { return s.r.lastID }
-
-func (s modelEventStream) Close() error { return s.r.resp.Body.Close() }
-
-// problemToError 把Problem响应映射为platform.Error。
-func problemToError(raw []byte) error {
-	var problem platform.Problem
-	_ = json.Unmarshal(raw, &problem)
-	code := problem.Code
-	if _, ok := platform.ProblemHTTPStatus[code]; !ok {
-		code = platform.CodeInternal
-	}
-	retryable := problem.Retryable || code == platform.CodeDependencyUnavailable
-	return platform.NewError(code, retryable, "%s", problem.Detail)
-}
 
 // PayloadValidationSpec保留显式登记的生产方载荷及引用闭包，不扩展HTTP接口。
 const PayloadValidationSpec = "{\"components\":{\"schemas\":{\"AcceptedJob\":{\"additionalProperties\":false,\"description\":\"已持久登记的异步任务引用，不代表任务执行成功\",\"properties\":{\"jobId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"持久任务ID\"},\"operationId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"可恢复操作ID\"},\"state\":{\"description\":\"精确枚举状态，未知值拒绝\",\"enum\":[\"queued\"]}},\"required\":[\"jobId\",\"operationId\",\"state\"],\"type\":\"object\"},\"AssistantModelOutput\":{\"$ref\":\"#/components/schemas/types_AssistantModelOutput\"},\"Attempt\":{\"additionalProperties\":false,\"description\":\"封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。\",\"properties\":{\"attemptId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"尝试ID\"},\"invocationId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"统一调用\"},\"modelId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"固定模型\"},\"modelSnapshotHash\":{\"$ref\":\"#/components/schemas/Hash\",\"description\":\"MG对该attempt实际固定Model的CanonicalJSON SHA256，含配置版本，旧无证据不伪造。\"},\"ordinal\":{\"description\":\"尝试序号\",\"maximum\":9007199254740991,\"minimum\":0,\"type\":\"integer\"},\"providerRequestId\":{\"description\":\"收费标识\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"reservationId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"独立费用预留\"},\"retryReason\":{\"description\":\"原因\",\"enum\":[\"initial\",\"fallback\",\"structured_retry\"],\"type\":\"string\"},\"state\":{\"description\":\"状态\",\"enum\":[\"reserved\",\"dispatching\",\"streaming\",\"succeeded\",\"failed\",\"charge_unknown\",\"reconciled\"],\"type\":\"string\"}},\"required\":[\"attemptId\",\"invocationId\",\"ordinal\",\"modelId\",\"state\",\"reservationId\",\"retryReason\"],\"type\":\"object\"},\"CancelInvocationResult\":{\"$ref\":\"#/components/schemas/types_CancelInvocationResult\"},\"CostClass\":{\"description\":\"可信服务上下文决定，公开请求不能指定\",\"enum\":[\"qa\",\"background\",\"admin-probe\"],\"type\":\"string\"},\"CreateInvocationResult\":{\"$ref\":\"#/components/schemas/types_CreateInvocationResult\"},\"CreateJobResult\":{\"additionalProperties\":false,\"description\":\"持久提交任务成功结果；失败不返回半成功结果\",\"properties\":{\"job\":{\"$ref\":\"#/components/schemas/AcceptedJob\",\"description\":\"公共 AcceptedJob 合同，遵守其字段和空值规则\"}},\"required\":[\"job\"],\"type\":\"object\"},\"EmbeddingSpace\":{\"additionalProperties\":false,\"description\":\"供应方、模型版本、维度与预处理版本共同定义空间；不同空间不得比相似度\",\"properties\":{\"dimensions\":{\"description\":\"向量维度正整数\",\"minimum\":1,\"type\":\"integer\"},\"modelVersion\":{\"description\":\"供应方模型版本，不只用展示名\",\"type\":\"string\"},\"preprocessingVersion\":{\"description\":\"规范预处理算法版本\",\"type\":\"string\"},\"provider\":{\"description\":\"供应方稳定标识\",\"type\":\"string\"},\"spaceId\":{\"$ref\":\"#/components/schemas/Hash\",\"description\":\"完整嵌入空间唯一ID\"}},\"required\":[\"spaceId\",\"provider\",\"modelVersion\",\"dimensions\",\"preprocessingVersion\"],\"type\":\"object\"},\"GatewayToolCall\":{\"additionalProperties\":false,\"description\":\"模型提出的一次工具调用；仅在完整结束且参数为JSON对象后交业务域执行。signature原样保留供应方的工具思考签名。\",\"properties\":{\"arguments\":{\"maxLength\":65536,\"minLength\":2,\"type\":\"string\"},\"id\":{\"maxLength\":256,\"minLength\":1,\"type\":\"string\"},\"name\":{\"pattern\":\"^[A-Za-z0-9_-]{1,64}$\",\"type\":\"string\"},\"signature\":{\"maxLength\":65536,\"type\":\"string\"}},\"required\":[\"id\",\"name\",\"arguments\"],\"type\":\"object\"},\"GetInvocationResult\":{\"$ref\":\"#/components/schemas/types_GetInvocationResult\"},\"Hash\":{\"description\":\"SHA-256 小写十六进制\",\"pattern\":\"^[0-9a-f]{64}$\",\"type\":\"string\"},\"Identifier\":{\"description\":\"系统生成的不透明 ID，不含个人信息\",\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9._:-]+$\",\"type\":\"string\"},\"Invocation\":{\"additionalProperties\":false,\"description\":\"封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。\",\"properties\":{\"attempts\":{\"description\":\"全部独立计费尝试\",\"items\":{\"$ref\":\"#/components/schemas/Attempt\"},\"maxItems\":256,\"type\":\"array\"},\"costClass\":{\"$ref\":\"#/components/schemas/CostClass\",\"description\":\"可信费用类别\"},\"deadline\":{\"$ref\":\"#/components/schemas/Timestamp\",\"description\":\"全链路截止\"},\"invocationId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"调用ID\"},\"lastSequence\":{\"description\":\"SSE最后序号\",\"maximum\":9007199254740991,\"minimum\":0,\"type\":\"integer\"},\"priceSnapshotId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"固定价目快照\"},\"providerRequestId\":{\"description\":\"供应方请求ID\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"rateLimitMessage\":{\"description\":\"访客 Token 额度不足时显示的公开提示。\",\"maxLength\":240,\"minLength\":1,\"type\":\"string\"},\"reservationId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"预留ID\"},\"resultAttemptId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"真实完整有效结果来源attempt，费用仍可unknown；对账不改写。\"},\"rootOperationId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"根操作ID\"},\"state\":{\"description\":\"调用状态\",\"enum\":[\"accepted\",\"reserved\",\"dispatching\",\"streaming\",\"succeeded\",\"failed\",\"cancel_requested\",\"cancelled\",\"charge_unknown\",\"reconciled\"],\"type\":\"string\"}},\"required\":[\"invocationId\",\"rootOperationId\",\"costClass\",\"state\",\"deadline\",\"priceSnapshotId\",\"lastSequence\",\"attempts\"],\"type\":\"object\"},\"JobsCreateJobResult\":{\"$ref\":\"#/components/schemas/CreateJobResult\"},\"JobsRequestCancelResult\":{\"$ref\":\"#/components/schemas/RequestCancelResult\"},\"LookupInvocationResult\":{\"$ref\":\"#/components/schemas/types_LookupInvocationResult\"},\"ModelOutput\":{\"additionalProperties\":false,\"description\":\"模型完整结果；聊天可携带工具调用，text仍为完整文本（纯工具调用时为空串）。工具参数不通过文本delta执行。\",\"oneOf\":[{\"not\":{\"anyOf\":[{\"required\":[\"text\"]},{\"required\":[\"candidateIds\"]},{\"required\":[\"decision\"]},{\"required\":[\"toolCalls\"]},{\"required\":[\"finishReason\"]}]},\"properties\":{\"capability\":{\"enum\":[\"embedding\"]}},\"required\":[\"embeddingSpace\",\"vectors\"]},{\"not\":{\"anyOf\":[{\"required\":[\"text\"]},{\"required\":[\"embeddingSpace\"]},{\"required\":[\"vectors\"]},{\"required\":[\"decision\"]},{\"required\":[\"toolCalls\"]},{\"required\":[\"finishReason\"]}]},\"properties\":{\"capability\":{\"enum\":[\"rerank\"]}},\"required\":[\"candidateIds\"]},{\"not\":{\"anyOf\":[{\"required\":[\"embeddingSpace\"]},{\"required\":[\"vectors\"]},{\"required\":[\"candidateIds\"]},{\"required\":[\"decision\"]}]},\"properties\":{\"capability\":{\"enum\":[\"chat\",\"vision\",\"translation\"]}},\"required\":[\"text\"]},{\"not\":{\"anyOf\":[{\"required\":[\"text\"]},{\"required\":[\"embeddingSpace\"]},{\"required\":[\"vectors\"]},{\"required\":[\"candidateIds\"]},{\"required\":[\"toolCalls\"]},{\"required\":[\"finishReason\"]}]},\"properties\":{\"capability\":{\"enum\":[\"decision\"]}},\"required\":[\"decision\"]}],\"properties\":{\"candidateIds\":{\"items\":{\"$ref\":\"#/components/schemas/Identifier\"},\"maxItems\":256,\"type\":\"array\",\"uniqueItems\":true},\"capability\":{\"enum\":[\"embedding\",\"rerank\",\"chat\",\"vision\",\"translation\",\"decision\"],\"type\":\"string\"},\"decision\":{\"additionalProperties\":{\"type\":\"object\"},\"description\":\"decision能力的类型化答案：题目ID→该题答案（noul概率、choice选项与各选项概率、score加权分）；不含文本。\",\"maxProperties\":32,\"minProperties\":1,\"type\":\"object\"},\"embeddingSpace\":{\"$ref\":\"#/components/schemas/EmbeddingSpace\"},\"finishReason\":{\"enum\":[\"stop\",\"tool_calls\",\"length\",\"content_filter\"],\"type\":\"string\"},\"text\":{\"description\":\"真实完整文本；生产方UTF8字节总数另限64KiB。显式空串是已证明空输出，字段缺失不是空结果。\",\"maxLength\":65536,\"type\":\"string\"},\"toolCalls\":{\"items\":{\"$ref\":\"#/components/schemas/GatewayToolCall\"},\"maxItems\":32,\"minItems\":1,\"type\":\"array\"},\"usage\":{\"additionalProperties\":false,\"description\":\"仅供应方实际报告的输入与输出词元；未知字段缺失，不用估算或零替代。\",\"minProperties\":1,\"properties\":{\"inputTokens\":{\"minimum\":0,\"type\":\"integer\"},\"outputTokens\":{\"minimum\":0,\"type\":\"integer\"}},\"type\":\"object\"},\"vectors\":{\"items\":{\"items\":{\"format\":\"double\",\"type\":\"number\"},\"maxItems\":65536,\"minItems\":1,\"type\":\"array\"},\"maxItems\":256,\"minItems\":1,\"type\":\"array\"}},\"required\":[\"capability\"],\"type\":\"object\"},\"Money\":{\"additionalProperties\":false,\"description\":\"美元整数微额，USD与micros；禁止浮点累计，0仅在明确额度配置中表示不限\",\"properties\":{\"currency\":{\"description\":\"唯一支持USD\",\"enum\":[\"USD\"]},\"micros\":{\"description\":\"百万分之一美元，整数，禁止浮点累计\",\"minimum\":0,\"type\":\"integer\"}},\"required\":[\"currency\",\"micros\"],\"type\":\"object\"},\"Profile\":{\"additionalProperties\":false,\"description\":\"封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。\",\"properties\":{\"concurrency\":{\"description\":\"并发上限\",\"maximum\":9007199254740991,\"minimum\":0,\"type\":\"integer\"},\"costClass\":{\"$ref\":\"#/components/schemas/CostClass\",\"description\":\"该档位配置面向的费用类别；不覆盖可信op.costClass\"},\"dailyLimitCost\":{\"$ref\":\"#/components/schemas/Money\",\"description\":\"site+UTC日+profile独立预算，0不限；profile已绑定costClass，background不占QA额度\"},\"maximumCost\":{\"$ref\":\"#/components/schemas/Money\",\"description\":\"本请求最大费用，0表示不限；不能释放或覆盖旧unknown held\"},\"orderedModelIds\":{\"description\":\"第一为主其余有序备用\",\"items\":{\"$ref\":\"#/components/schemas/Identifier\"},\"maxItems\":256,\"type\":\"array\",\"uniqueItems\":true},\"profileId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"档位ID\"},\"tier\":{\"description\":\"五档\",\"enum\":[\"fast\",\"accurate\",\"vision\",\"embedding\",\"rerank\",\"decision\"],\"type\":\"string\"},\"version\":{\"description\":\"CAS版本\",\"maximum\":9007199254740991,\"minimum\":0,\"type\":\"integer\"}},\"required\":[\"profileId\",\"version\",\"costClass\",\"tier\",\"orderedModelIds\",\"maximumCost\",\"concurrency\",\"dailyLimitCost\"],\"type\":\"object\"},\"ReadProfilesResult\":{\"$ref\":\"#/components/schemas/types_ReadProfilesResult\"},\"ReadTaskAssignmentsResult\":{\"$ref\":\"#/components/schemas/types_ReadTaskAssignmentsResult\"},\"RequestCancelResult\":{\"additionalProperties\":false,\"description\":\"请求取消任务成功结果；失败不返回半成功结果\",\"properties\":{\"state\":{\"description\":\"state；UTF-8；不得为 null\",\"maxLength\":2048,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"state\"],\"type\":\"object\"},\"StreamEvent\":{\"$ref\":\"#/components/schemas/types_StreamEvent\"},\"TaskAssignment\":{\"additionalProperties\":false,\"description\":\"封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。\",\"properties\":{\"overrideModelId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"单任务覆盖模型\"},\"taskId\":{\"description\":\"根唯一任务目录ID\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"tier\":{\"description\":\"根唯一AI任务目录登记的默认档位；不能用输入改写目录\",\"enum\":[\"fast\",\"accurate\",\"vision\",\"embedding\",\"rerank\",\"decision\"],\"type\":\"string\"},\"version\":{\"description\":\"CAS版本\",\"maximum\":9007199254740991,\"minimum\":0,\"type\":\"integer\"}},\"required\":[\"taskId\",\"tier\",\"version\"],\"type\":\"object\"},\"Timestamp\":{\"description\":\"RFC3339 UTC 时间\",\"format\":\"date-time\",\"type\":\"string\"},\"types_AssistantModelOutput\":{\"additionalProperties\":false,\"description\":\"模型仅输出业务候选；ID/hash/批准身份由本域建立，类型分支由ValidateProposal严格核验。\",\"properties\":{\"proposals\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"entryId\":{\"$ref\":\"#/components/schemas/Identifier\",\"description\":\"目标条目\"},\"expectedEntryVersion\":{\"description\":\"输入版本\",\"maximum\":9007199254740991,\"minimum\":0,\"type\":\"integer\"},\"expectedGlossaryGeneration\":{\"description\":\"术语输入版本\",\"maximum\":9007199254740991,\"minimum\":0,\"type\":\"integer\"},\"kind\":{\"description\":\"类型\",\"enum\":[\"entry_create\",\"entry_update\",\"entry_archive\",\"glossary\"],\"type\":\"string\"},\"proposedBody\":{\"description\":\"拟正文\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"proposedLanguage\":{\"description\":\"拟语言\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"proposedTitle\":{\"description\":\"拟标题\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"sourceLanguage\":{\"description\":\"glossary提议必须声明原文语言；非术语提议禁止\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"sourceTerm\":{\"description\":\"术语原文\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"targetLanguage\":{\"description\":\"术语目标\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"targetTerm\":{\"description\":\"术语译文\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"kind\"],\"type\":\"object\"},\"maxItems\":256,\"type\":\"array\"}},\"required\":[\"proposals\"],\"type\":\"object\"},\"types_CancelInvocationResult\":{\"additionalProperties\":false,\"description\":\"封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。\",\"properties\":{\"invocation\":{\"$ref\":\"#/components/schemas/Invocation\",\"description\":\"取消状态\"}},\"required\":[\"invocation\"],\"type\":\"object\"},\"types_CreateInvocationResult\":{\"additionalProperties\":false,\"description\":\"封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。\",\"properties\":{\"invocation\":{\"$ref\":\"#/components/schemas/Invocation\",\"description\":\"accepted状态\"}},\"required\":[\"invocation\"],\"type\":\"object\"},\"types_GetInvocationResult\":{\"additionalProperties\":false,\"description\":\"封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。\",\"properties\":{\"invocation\":{\"$ref\":\"#/components/schemas/Invocation\",\"description\":\"状态\"},\"output\":{\"$ref\":\"#/components/schemas/ModelOutput\",\"description\":\"兼容可选；仅winning完整文本/结构结果与原evidence及record摘要一致；旧单initial完整原SSE可保守只读派生，缺证据不造空/404或重新收费。\"}},\"required\":[\"invocation\"],\"type\":\"object\"},\"types_LookupInvocationResult\":{\"$ref\":\"#/components/schemas/types_GetInvocationResult\"},\"types_ReadProfilesResult\":{\"additionalProperties\":false,\"description\":\"封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。\",\"properties\":{\"profiles\":{\"description\":\"档位声明\",\"items\":{\"$ref\":\"#/components/schemas/Profile\"},\"maxItems\":256,\"type\":\"array\"}},\"required\":[\"profiles\"],\"type\":\"object\"},\"types_ReadTaskAssignmentsResult\":{\"additionalProperties\":false,\"description\":\"封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。\",\"properties\":{\"assignments\":{\"description\":\"任务/档位/覆盖声明\",\"items\":{\"$ref\":\"#/components/schemas/TaskAssignment\"},\"maxItems\":256,\"type\":\"array\"}},\"required\":[\"assignments\"],\"type\":\"object\"},\"types_StreamEvent\":{\"additionalProperties\":false,\"description\":\"封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。\",\"properties\":{\"code\":{\"description\":\"终态错误代码\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"delta\":{\"description\":\"文本增量\",\"maxLength\":65536,\"minLength\":1,\"type\":\"string\"},\"event\":{\"description\":\"SSE事件名\",\"enum\":[\"accepted\",\"delta\",\"usage\",\"completed\",\"error\",\"cancelled\"],\"type\":\"string\"},\"invocation\":{\"$ref\":\"#/components/schemas/Invocation\",\"description\":\"状态快照\"},\"output\":{\"$ref\":\"#/components/schemas/ModelOutput\",\"description\":\"仅completed事件携带的持久结构化结果，可选新增兼容旧文本消费者\"},\"sequence\":{\"description\":\"严格递增序号\",\"maximum\":9007199254740991,\"minimum\":0,\"type\":\"integer\"}},\"required\":[\"sequence\",\"event\"],\"type\":\"object\"}}},\"info\":{\"title\":\"运行载荷校验\",\"version\":\"1\"},\"openapi\":\"3.0.3\",\"paths\":{}}"
 
 // ContentClient 调用content服务（自动附服务断言）。
-type ContentClient struct{ *producerClient }
+type ContentClient struct{ client *serviceclient.Client }
 
 func NewContentClient(baseURL, issuer string, key platform.SigningKey) *ContentClient {
-	return &ContentClient{newProducerClient("content", baseURL, issuer, key)}
+	return &ContentClient{serviceclient.New("content", baseURL, issuer, key)}
 }
 
 // ReadPublishedRevision GET /v1/documents/{documentId}/published（content:readPublishedRevision）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *ContentClient) ReadPublishedRevision(ctx context.Context, documentId string, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/documents/" + url.PathEscape(documentId) + "/published"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/documents/"+url.PathEscape(documentId)+"/published", query), nil, "")
 }
 
 // IdentityClient 调用identity服务（自动附服务断言）。
-type IdentityClient struct{ *producerClient }
+type IdentityClient struct{ client *serviceclient.Client }
 
 func NewIdentityClient(baseURL, issuer string, key platform.SigningKey) *IdentityClient {
-	return &IdentityClient{newProducerClient("identity", baseURL, issuer, key)}
+	return &IdentityClient{serviceclient.New("identity", baseURL, issuer, key)}
 }
 
 // CheckAuthorization POST /v1/authorizations/check（identity:checkAuthorization）。
 func (c *IdentityClient) CheckAuthorization(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/authorizations/check", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/authorizations/check", body, "")
 }
 
 // JobsClient 调用jobs服务（自动附服务断言）。
-type JobsClient struct{ *producerClient }
+type JobsClient struct{ client *serviceclient.Client }
 
 func NewJobsClient(baseURL, issuer string, key platform.SigningKey) *JobsClient {
-	return &JobsClient{newProducerClient("jobs", baseURL, issuer, key)}
+	return &JobsClient{serviceclient.New("jobs", baseURL, issuer, key)}
 }
 
 // AcknowledgeEvent POST /v1/events/{eventId}:ack（jobs:acknowledgeEvent）。
@@ -304,7 +55,7 @@ func (c *JobsClient) AcknowledgeEvent(ctx context.Context, eventId string, body 
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/events/"+url.PathEscape(eventId)+":ack", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/events/"+url.PathEscape(eventId)+":ack", body, idempotencyKey)
 }
 
 // CancelJob POST /v1/jobs/{jobId}:cancel（jobs:cancelJob）。
@@ -312,23 +63,14 @@ func (c *JobsClient) CancelJob(ctx context.Context, jobId string, body any, idem
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":cancel", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":cancel", body, idempotencyKey)
 }
 
 // CheckLease GET /v1/jobs/{jobId}/lease（jobs:checkLease）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *JobsClient) CheckLease(ctx context.Context, jobId string, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/jobs/" + url.PathEscape(jobId) + "/lease"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/jobs/"+url.PathEscape(jobId)+"/lease", query), nil, "")
 }
 
 // ClaimJob POST /v1/jobs:claim（jobs:claimJob）。
@@ -336,7 +78,7 @@ func (c *JobsClient) ClaimJob(ctx context.Context, body any, idempotencyKey stri
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs:claim", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs:claim", body, idempotencyKey)
 }
 
 // CompleteJob POST /v1/jobs/{jobId}:complete（jobs:completeJob）。
@@ -344,7 +86,7 @@ func (c *JobsClient) CompleteJob(ctx context.Context, jobId string, body any, id
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":complete", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":complete", body, idempotencyKey)
 }
 
 // CreateJob POST /v1/jobs（jobs:createJob）。
@@ -352,7 +94,7 @@ func (c *JobsClient) CreateJob(ctx context.Context, body any, idempotencyKey str
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs", body, idempotencyKey)
 }
 
 // CreateSchedule POST /v1/schedules（jobs:createSchedule）。
@@ -360,7 +102,7 @@ func (c *JobsClient) CreateSchedule(ctx context.Context, body any, idempotencyKe
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/schedules", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/schedules", body, idempotencyKey)
 }
 
 // FailJob POST /v1/jobs/{jobId}:fail（jobs:failJob）。
@@ -368,7 +110,7 @@ func (c *JobsClient) FailJob(ctx context.Context, jobId string, body any, idempo
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":fail", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":fail", body, idempotencyKey)
 }
 
 // HeartbeatJob POST /v1/jobs/{jobId}:heartbeat（jobs:heartbeatJob）。
@@ -376,7 +118,7 @@ func (c *JobsClient) HeartbeatJob(ctx context.Context, jobId string, body any, i
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":heartbeat", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":heartbeat", body, idempotencyKey)
 }
 
 // PublishEvent POST /v1/events（jobs:publishEvent）。
@@ -384,7 +126,7 @@ func (c *JobsClient) PublishEvent(ctx context.Context, body any, idempotencyKey 
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/events", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/events", body, idempotencyKey)
 }
 
 // StartJob POST /v1/jobs/{jobId}:start（jobs:startJob）。
@@ -392,110 +134,73 @@ func (c *JobsClient) StartJob(ctx context.Context, jobId string, body any, idemp
 	if idempotencyKey == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
 	}
-	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":start", body, idempotencyKey)
+	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":start", body, idempotencyKey)
 }
 
 // SubscribeEvents GET /v1/events:subscribe（jobs:subscribeEvents）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *JobsClient) SubscribeEvents(ctx context.Context, lastEventId string, queries ...url.Values) (platform.EventStream, error) {
-	requestPath := "/v1/events:subscribe"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	reader, err := c.sse(ctx, http.MethodGet, requestPath, lastEventId)
-	if err != nil {
-		return nil, err
-	}
-	return eventEnvelopeStream{r: reader}, nil
+	query := serviceclient.Query(queries)
+	return c.client.Events(ctx, http.MethodGet, serviceclient.WithQuery("/v1/events:subscribe", query), lastEventId)
 }
 
 // LocalizationClient 调用localization服务（自动附服务断言）。
-type LocalizationClient struct{ *producerClient }
+type LocalizationClient struct{ client *serviceclient.Client }
 
 func NewLocalizationClient(baseURL, issuer string, key platform.SigningKey) *LocalizationClient {
-	return &LocalizationClient{newProducerClient("localization", baseURL, issuer, key)}
+	return &LocalizationClient{serviceclient.New("localization", baseURL, issuer, key)}
 }
 
 // ApplyApprovedGlossaryProposal POST /v1/glossary:apply-approved-proposal（localization:applyApprovedGlossaryProposal）。
 func (c *LocalizationClient) ApplyApprovedGlossaryProposal(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/glossary:apply-approved-proposal", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/glossary:apply-approved-proposal", body, "")
 }
 
 // ModelGatewayClient 调用model-gateway服务（自动附服务断言）。
-type ModelGatewayClient struct{ *producerClient }
+type ModelGatewayClient struct{ client *serviceclient.Client }
 
 func NewModelGatewayClient(baseURL, issuer string, key platform.SigningKey) *ModelGatewayClient {
-	return &ModelGatewayClient{newProducerClient("model-gateway", baseURL, issuer, key)}
+	return &ModelGatewayClient{serviceclient.New("model-gateway", baseURL, issuer, key)}
 }
 
 // CancelInference POST /v1/inferences/{invocationId}/cancel（model-gateway:cancelInference）。
 func (c *ModelGatewayClient) CancelInference(ctx context.Context, invocationId string, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/inferences/"+url.PathEscape(invocationId)+"/cancel", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/inferences/"+url.PathEscape(invocationId)+"/cancel", body, "")
 }
 
 // CreateInference POST /v1/inferences（model-gateway:createInference）。
 func (c *ModelGatewayClient) CreateInference(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/inferences", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/inferences", body, "")
 }
 
 // LookupInference POST /v1/inferences/lookup（model-gateway:lookupInference）。
 func (c *ModelGatewayClient) LookupInference(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/inferences/lookup", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/inferences/lookup", body, "")
 }
 
 // ReadInference GET /v1/inferences/{invocationId}（model-gateway:readInference）。
 func (c *ModelGatewayClient) ReadInference(ctx context.Context, invocationId string) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodGet, "/v1/inferences/"+url.PathEscape(invocationId)+"", nil, "")
+	return c.client.JSON(ctx, http.MethodGet, "/v1/inferences/"+url.PathEscape(invocationId), nil, "")
 }
 
 // ReadProfiles GET /v1/profiles（model-gateway:readProfiles）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *ModelGatewayClient) ReadProfiles(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/profiles"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/profiles", query), nil, "")
 }
 
 // ReadTaskAssignments GET /v1/task-assignments（model-gateway:readTaskAssignments）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *ModelGatewayClient) ReadTaskAssignments(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
-	requestPath := "/v1/task-assignments"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	return c.do(ctx, http.MethodGet, requestPath, nil, "")
+	query := serviceclient.Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/task-assignments", query), nil, "")
 }
 
 // ResumeInference GET /v1/inferences/{invocationId}/events（model-gateway:resumeInference）。
 // queries传递登记的查询参数；必填、类型和范围由拥有服务入口严格校验。
 func (c *ModelGatewayClient) ResumeInference(ctx context.Context, invocationId string, lastEventId string, queries ...url.Values) (platform.ModelEventStream, error) {
-	requestPath := "/v1/inferences/" + url.PathEscape(invocationId) + "/events"
-	query := url.Values{}
-	for _, values := range queries {
-		for key, entries := range values {
-			query[key] = append(query[key], entries...)
-		}
-	}
+	query := serviceclient.Query(queries)
 	if query.Get("afterSequence") == "" && query.Get("lastEventId") == "" {
 		if lastEventId == "" {
 			query.Set("afterSequence", "0")
@@ -506,29 +211,22 @@ func (c *ModelGatewayClient) ResumeInference(ctx context.Context, invocationId s
 	if query.Get("limit") == "" {
 		query.Set("limit", "20")
 	}
-	if encoded := query.Encode(); encoded != "" {
-		requestPath += "?" + encoded
-	}
-	reader, err := c.sse(ctx, http.MethodGet, requestPath, lastEventId)
-	if err != nil {
-		return nil, err
-	}
-	return modelEventStream{r: reader}, nil
+	return c.client.ModelEvents(ctx, http.MethodGet, serviceclient.WithQuery("/v1/inferences/"+url.PathEscape(invocationId)+"/events", query), lastEventId)
 }
 
 // SiteConfigClient 调用site-config服务（自动附服务断言）。
-type SiteConfigClient struct{ *producerClient }
+type SiteConfigClient struct{ client *serviceclient.Client }
 
 func NewSiteConfigClient(baseURL, issuer string, key platform.SigningKey) *SiteConfigClient {
-	return &SiteConfigClient{newProducerClient("site-config", baseURL, issuer, key)}
+	return &SiteConfigClient{serviceclient.New("site-config", baseURL, issuer, key)}
 }
 
 // ReadRuntimeState GET /v1/runtime-state（site-config:readRuntimeState）。
 func (c *SiteConfigClient) ReadRuntimeState(ctx context.Context) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
+	return c.client.JSON(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
 }
 
 // RegisterActivation POST /v1/runtime-state/activations（site-config:registerActivation）。
 func (c *SiteConfigClient) RegisterActivation(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.do(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
+	return c.client.JSON(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
 }
