@@ -1,52 +1,34 @@
-// Package transport 实现 analytics 域的HTTP生命周期、匿名健康/就绪和
-// 未实现业务能力的失败关闭路由。
+// Package transport 装配 analytics 服务的 HTTP 路由、探针和资源释放流程。
 package transport
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	analytics "nice-wiki/modules/analytics/internal"
 	"nice-wiki/modules/analytics/internal/gen"
 )
 
-const (
-	moduleName = "analytics"
-)
-
-const (
-	stateReady int32 = iota
-	stateDraining
-	stateClosed
-)
+const moduleName = "analytics"
 
 // Application 是本域装配完成后的内部容器；不作为HTTP DTO序列化。
 type Application struct {
-	config       platform.ServiceConfig
-	anchors      platform.TrustAnchors
-	runtime      platform.SiteConfigClient
-	serveStarted atomic.Bool
-	state        atomic.Int32
-	shutdownOnce sync.Once
-	shutdownErr  error
-	httpServer   *http.Server
+	config  platform.ServiceConfig
+	anchors platform.TrustAnchors
+	runtime platform.SiteConfigClient
 
-	// 业务存储、journal、worker及恢复回执待后续工作包接入。
+	host             *httpservice.Host
 	backgroundCancel context.CancelFunc
 	backgroundDone   chan struct{}
 	storage          *analytics.Runtime
@@ -126,7 +108,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		maintenance[id] = true
 	}
 	protected := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: lifecycle.CachedRuntime(runtime), OpenedDataEpoch: storage.Epoch, AllowedCallers: callers, ServiceActorCallers: services, MaintenanceOperations: maintenance, OperationBodyLimits: map[string]int64{"ingestBeacon": 2048, "ingestTrustedBeacon": 4096}, Authorize: apivalidate.NewIdentityAuthorizer(identity)}, handlers))
-	application.httpServer = &http.Server{Addr: config.Listen, Handler: protected, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
+	application.host = httpservice.NewHost(config.Listen, protected)
 	return application, nil
 }
 
@@ -135,7 +117,7 @@ func (a *Application) Serve(ctx context.Context) error {
 	return Serve(ctx, a)
 }
 
-// Shutdown 实现 platform.Application，供统一进程模板调用。
+// Shutdown 排空在途请求和后台统计，再提交余下的访问记录并关闭存储。
 func (a *Application) Shutdown(ctx context.Context) error {
 	return Shutdown(ctx, a)
 }
@@ -143,79 +125,51 @@ func (a *Application) Shutdown(ctx context.Context) error {
 // Serve 运行独立HTTP服务；ctx取消时触发同一条优雅关闭路径。
 func Serve(ctx context.Context, app *Application) (caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.httpServer == nil, platform.CodeInternal, false, "应用未完成装配")
-	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
-	background, cancelBackground := context.WithCancel(ctx)
-	app.backgroundCancel = cancelBackground
-	app.backgroundDone = make(chan struct{})
-	go func() { defer close(app.backgroundDone); _ = analytics.RunPageBackground(background, app.storage) }()
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = Shutdown(shutdownCtx, app)
-	}()
-	err := privatehttp.ListenAndServe(app.httpServer)
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	return nil
+	try.RejectIf(app == nil || app.host == nil, platform.CodeInternal, false, "应用未完成装配")
+	return app.host.ListenUntil(ctx, func() {
+		background, cancel := context.WithCancel(ctx)
+		app.backgroundCancel = cancel
+		app.backgroundDone = make(chan struct{})
+		go func() { defer close(app.backgroundDone); _ = analytics.RunPageBackground(background, app.storage) }()
+	}, app.Shutdown)
 }
 
-// Shutdown 拒绝新请求并等待HTTP在途响应到安全点；sync.Once保证重复调用
-// 返回同一次结果。本工作包没有业务DB或journal，相关资源由后续接入。
+// Shutdown 排空在途请求和后台统计，再提交余下的访问记录并关闭存储。
 func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil || app.httpServer == nil {
+	if app == nil || app.host == nil {
 		return platform.NewError(platform.CodeInternal, false, "应用未完成装配")
 	}
-	app.shutdownOnce.Do(func() {
-		app.state.CompareAndSwap(stateReady, stateDraining)
-		if err := app.httpServer.Shutdown(ctx); err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				app.shutdownErr = platform.NewError(platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
-				return
-			}
-			app.shutdownErr = platform.NewError(platform.CodeInternal, false, "关闭HTTP服务失败")
-			return
-		}
+	return app.host.Stop(ctx, func() error {
 		if app.backgroundCancel != nil {
 			app.backgroundCancel()
 			select {
 			case <-app.backgroundDone:
 			case <-ctx.Done():
-				app.shutdownErr = platform.NewError(platform.CodeDeadlineExceeded, true, "后台任务未能在期限内停止")
-				return
+				return platform.NewError(platform.CodeDeadlineExceeded, true, "后台任务未能在期限内停止")
 			}
 		}
 		if err := analytics.DrainBeacons(ctx, app.storage); err != nil {
-			app.shutdownErr = err
-			return
+			return err
 		}
 		if app.storage != nil {
-			if err := app.storage.Close(); err != nil {
-				app.shutdownErr = err
-				return
-			}
+			return app.storage.Close()
 		}
-		app.state.Store(stateClosed)
+		return nil
 	})
-	return app.shutdownErr
 }
 
-// Health 仅读本进程生命周期，不查询远程依赖、模型或业务数据库。
+// Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed {
+	if app == nil || app.host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
 }
 
-// Ready 只在运行权威可读且本域journal已恢复时就绪；当前工作包没有
-// 完整快照/journal恢复，因此按合同返回DEPENDENCY_UNAVAILABLE。
+// Ready 检查运行状态和统计存储的日志恢复结果。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.state.Load() == stateClosed, platform.CodeDependencyUnavailable, true, "进程已关闭")
+	try.RejectIf(app == nil || app.host.Closed(), platform.CodeDependencyUnavailable, true, "进程已关闭")
 	health := try.Value(Health(ctx, app))
 	view := try.Value(lifecycle.ReadRuntime(ctx, app.runtime))
 	try.RejectIf(!app.journalRecovered, platform.CodeDependencyUnavailable, true, "analytics本域存储与journal尚未实现")

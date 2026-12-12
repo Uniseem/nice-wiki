@@ -5,35 +5,26 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/try"
 )
 
 type Server struct {
-	server      *http.Server
-	router      *apivalidate.PathRouter
-	runtime     platform.SiteConfigClient
-	epoch       platform.Identifier
-	mounted     bool
-	closers     []func()
-	started     atomic.Bool
-	active      atomic.Bool
-	closed      atomic.Bool
-	once        sync.Once
-	shutdownErr error
+	host    *Host
+	router  *apivalidate.PathRouter
+	runtime platform.SiteConfigClient
+	epoch   platform.Identifier
+	mounted bool
+	closers []func()
 }
 
 func New(listen string, runtime platform.SiteConfigClient, epoch platform.Identifier, probes http.Handler) *Server {
 	router := apivalidate.NewPathRouter(probes)
 	return &Server{
-		server: &http.Server{Addr: listen, Handler: router, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10},
+		host:   NewHost(listen, router),
 		router: router, runtime: runtime, epoch: epoch,
 	}
 }
@@ -52,7 +43,7 @@ func (s *Server) Mount(handler http.Handler, paths map[string][]string, closer f
 	s.closers = append(s.closers, closer)
 }
 
-func (s *Server) Active() bool { return s != nil && !s.closed.Load() && s.active.Load() }
+func (s *Server) Active() bool { return s != nil && s.host.Active() }
 
 // ReadyView 先核对本服务恢复状态，再读取站点权威并核对数据代次。
 func (s *Server) ReadyView(ctx context.Context) (_ platform.RuntimeView, caught error) {
@@ -62,54 +53,31 @@ func (s *Server) ReadyView(ctx context.Context) (_ platform.RuntimeView, caught 
 	return ReadRuntime(ctx, s.runtime, s.epoch)
 }
 
-func (s *Server) Serve(ctx context.Context) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(s == nil || s.server == nil, platform.CodeValidation, false, "Application未装配")
-	try.RejectIf(!s.started.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
-	s.active.Store(true)
-	defer s.active.Store(false)
-	done := make(chan error, 1)
-	go func() { done <- privatehttp.ListenAndServe(s.server) }()
-	select {
-	case err := <-done:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		return s.Shutdown(shutdown)
+func (s *Server) Serve(ctx context.Context) error {
+	if s == nil || s.host == nil {
+		return platform.NewError(platform.CodeValidation, false, "Application未装配")
 	}
+	return s.host.Run(ctx, s.Shutdown)
 }
 
 // Drain 等待在途请求结束，后台任务停止前不关闭存储。
 func (s *Server) Drain(ctx context.Context) error {
-	if err := s.server.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := s.host.StopHTTP(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return platform.NormalizeIOError(err, platform.CodeInternal, false, "HTTP安全关闭未完成")
 	}
 	return nil
 }
 
 func (s *Server) Shutdown(ctx context.Context) error {
-	if s == nil || s.server == nil {
+	if s == nil || s.host == nil {
 		return platform.NewError(platform.CodeValidation, false, "Application未装配")
 	}
-	s.once.Do(func() {
-		if err := s.server.Shutdown(ctx); err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				s.shutdownErr = platform.NewError(platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
-			} else {
-				s.shutdownErr = platform.NewError(platform.CodeInternal, false, "关闭HTTP服务失败")
-			}
-			return
-		}
+	return s.host.Stop(ctx, func() error {
 		for _, closer := range s.closers {
 			closer()
 		}
-		s.closed.Store(true)
+		return nil
 	})
-	return s.shutdownErr
 }
 
 // HealthStatus 对应公共探针合同。不同服务的 status 可以是状态码或状态名。

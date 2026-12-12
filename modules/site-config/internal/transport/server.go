@@ -1,5 +1,4 @@
-// Package transport 实现 site-config 域的 HTTP 生命周期、业务路由、后台
-// 恢复与Relay装配；匿名健康/就绪和优雅关闭复用统一服务边界。
+// Package transport 装配 site-config 服务的 HTTP 路由、探针和资源释放流程。
 package transport
 
 import (
@@ -9,50 +8,33 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	siteconfig "nice-wiki/modules/site-config/internal"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
-const (
-	moduleName = "site-config"
-)
-
-// lifecycle 状态：ready 接受请求，draining 拒新入口，closed 资源已释放。
-const (
-	stateReady int32 = iota
-	stateDraining
-	stateClosed
-)
+const moduleName = "site-config"
 
 // Application 是 site-config 装配完成后的内部容器（x-internal，不序列化）。
 // runtime 是本域权威读取器：本域即运行状态权威，读取自身控制库而非
 // 远端 HTTP。
 type Application struct {
-	config          platform.ServiceConfig
-	anchors         platform.TrustAnchors
-	runtime         platform.SiteConfigClient
-	active          *siteconfig.ActiveStore
-	relay           siteconfig.RelayRuntime
-	openedEpoch     platform.Identifier
-	state           atomic.Int32
-	serveStarted    atomic.Bool
-	shutdownOnce    sync.Once
-	shutdownErr     error
+	config      platform.ServiceConfig
+	anchors     platform.TrustAnchors
+	runtime     platform.SiteConfigClient
+	active      *siteconfig.ActiveStore
+	relay       siteconfig.RelayRuntime
+	openedEpoch platform.Identifier
+
 	backgroundTasks []platform.BackgroundTask
-	drainOnce       sync.Once
-	drainErr        error
-	httpServer      *http.Server
+	host            *httpservice.Host
 }
 
 // NewApplication 只向统一入口提供真实已实现的handler；缺登记操作时
@@ -81,7 +63,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 			"updateSiteConfig": true, "updateHome": true, "updateBranding": true, "updateFooter": true, "updateBanner": true, "restoreConfigRevision": true, "readHomeReferenceDecision": true},
 		Authorize: authorize,
 	}, application.serviceHandlers()))
-	application.httpServer = &http.Server{Addr: config.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
+	application.host = httpservice.NewHost(config.Listen, handler)
 	if !startBackgroundTasks {
 		return application, nil
 	}
@@ -379,50 +361,37 @@ func runRelayLoop(ctx context.Context, app *Application) error {
 
 // Serve 运行独立HTTP服务；ctx 取消触发的停止由进程模板调用 Shutdown
 // 完成，Serve 只在监听结束后返回。
-func Serve(ctx context.Context, app *Application) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
-	err := privatehttp.ListenAndServe(app.httpServer)
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	return nil
+func Serve(ctx context.Context, app *Application) error {
+	return app.host.Listen()
 }
 
 // Shutdown 停止接受新请求并等待在途响应到安全点；sync.Once 保证重复
 // 调用返回同一次结果，deadline 未安全返回 DEADLINE_EXCEEDED。
 func Shutdown(ctx context.Context, app *Application) error {
-	app.shutdownOnce.Do(func() {
-		err := app.Drain(ctx)
-		if err == nil {
-			if app.active != nil {
-				if closeErr := app.active.Close(); closeErr != nil {
-					app.shutdownErr = platform.NewError(platform.CodeInternal, false, "关闭active业务库失败")
-					return
-				}
+	return app.host.CloseOnce(func() error {
+		if err := app.Drain(ctx); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return platform.NewError(platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
 			}
-			if closer, ok := app.runtime.(interface{ Close() error }); ok {
-				if closeErr := closer.Close(); closeErr != nil {
-					app.shutdownErr = platform.NewError(platform.CodeInternal, false, "关闭运行控制库失败")
-					return
-				}
+			return platform.NewError(platform.CodeInternal, false, "关闭HTTP服务失败")
+		}
+		if app.active != nil {
+			if err := app.active.Close(); err != nil {
+				return platform.NewError(platform.CodeInternal, false, "关闭active业务库失败")
 			}
-			app.state.Store(stateClosed)
-			return
 		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			app.shutdownErr = platform.NewError(platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
-			return
+		if closer, ok := app.runtime.(interface{ Close() error }); ok {
+			if err := closer.Close(); err != nil {
+				return platform.NewError(platform.CodeInternal, false, "关闭运行控制库失败")
+			}
 		}
-		app.shutdownErr = platform.NewError(platform.CodeInternal, false, "关闭HTTP服务失败")
+		return nil
 	})
-	return app.shutdownErr
 }
 
-// Health 仅读本进程lifecycle，不查询远程依赖、模型或数据库。
+// Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app.state.Load() == stateClosed {
+	if app.host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
@@ -462,17 +431,7 @@ func (a *Application) BackgroundTasks() []platform.BackgroundTask {
 
 // Drain 不关闭存储；公共生命周期先等后台结束，再调用Shutdown关闭资源。
 func (a *Application) Drain(ctx context.Context) error {
-	a.drainOnce.Do(func() {
-		a.state.CompareAndSwap(stateReady, stateDraining)
-		if err := a.httpServer.Shutdown(ctx); err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				a.drainErr = platform.NewError(platform.CodeDeadlineExceeded, true, "入口请求未在期限内排空")
-			} else {
-				a.drainErr = platform.NewError(platform.CodeInternal, false, "停止HTTP入口失败")
-			}
-		}
-	})
-	return a.drainErr
+	return a.host.DrainOnce(ctx, "入口请求未在期限内排空", "停止HTTP入口失败")
 }
 
 func (a *Application) homeRecoveryOperation(ctx context.Context) (platform.OperationContext, time.Time) {

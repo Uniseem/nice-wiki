@@ -1,32 +1,18 @@
-// Package transport 实现 model-gateway 的HTTP生命周期与匿名状态端点。
-// 业务路由、worker、journal和费用流程在后续工作包接入。
+// Package transport 装配 model-gateway 服务的 HTTP 路由、探针和资源释放流程。
 package transport
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	"nice-wiki/libs/platform/apivalidate"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/httpservice"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/try"
 )
 
-const (
-	moduleName = "model-gateway"
-)
-
-const (
-	stateReady int32 = iota
-	stateDraining
-	stateClosed
-)
+const moduleName = "model-gateway"
 
 // Application 是本域启动后的内部容器，不能作为HTTP DTO序列化。
 type Application struct {
@@ -38,12 +24,7 @@ type Application struct {
 	restoreControlReady bool
 	businessReady       bool
 
-	state              atomic.Int32
-	serveStarted       atomic.Bool
-	serveActive        atomic.Bool
-	shutdownOnce       sync.Once
-	shutdownErr        error
-	httpServer         *http.Server
+	host               *httpservice.Host
 	workerCancel       context.CancelFunc
 	background         []platform.BackgroundTask
 	closeResources     func(context.Context) error
@@ -70,12 +51,7 @@ func NewApplication(
 		businessReady:       businessReady,
 	}
 	mux := apivalidate.StatusMux(application, Health, Ready)
-	application.httpServer = &http.Server{
-		Addr:              config.Listen,
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-	}
+	application.host = httpservice.NewHost(config.Listen, mux)
 	return application
 }
 
@@ -86,51 +62,29 @@ func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx,
 // Serve 启动单个HTTP监听；ctx取消时进入统一安全关闭流程。
 func Serve(ctx context.Context, app *Application) (caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.httpServer == nil, platform.CodeValidation, false, "Application未装配")
-	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
-	app.serveActive.Store(true)
-	defer app.serveActive.Store(false)
-
-	serverErr := make(chan error, 1)
-	go func() { serverErr <- privatehttp.ListenAndServe(app.httpServer) }()
-	select {
-	case err := <-serverErr:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		return app.Drain(shutdownCtx)
-	}
+	try.RejectIf(app == nil || app.host == nil, platform.CodeValidation, false, "Application未装配")
+	return app.host.Run(ctx, app.Drain)
 }
 
-// Shutdown 拒绝新入口并等待HTTP在途请求到安全点；未来业务资源挂到同一
-// sync.Once关闭序列，不在当前工作包伪造journal、outbox或费用结算。
+// Shutdown 停止工作循环和 HTTP 入口后关闭本域资源。
 func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil || app.httpServer == nil {
+	if app == nil || app.host == nil {
 		return platform.NewError(platform.CodeValidation, false, "Application未装配")
 	}
-	app.shutdownOnce.Do(func() {
+	return app.host.CloseOnce(func() error {
 		if err := app.Drain(ctx); err != nil {
-			app.shutdownErr = err
-			return
+			return err
 		}
 		if app.closeResources != nil {
-			if err := app.closeResources(ctx); err != nil {
-				app.shutdownErr = err
-				return
-			}
+			return app.closeResources(ctx)
 		}
-		app.state.Store(stateClosed)
+		return nil
 	})
-	return app.shutdownErr
 }
 
-// Health 仅读本进程状态，不查询远程依赖、模型或业务数据库。
+// Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed || !app.serveActive.Load() {
+	if app == nil || !app.host.Active() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	}
 	return httpservice.Healthy(moduleName, "ready"), nil
@@ -140,7 +94,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 // 时保持失败，不以空数据库或未绑定handler宣称就绪。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.httpServer == nil || app.state.Load() == stateClosed || !app.serveActive.Load(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
+	try.RejectIf(app == nil || !app.host.Active(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	try.RejectIf(!app.restoreControlReady || !app.journalRecovered || !app.businessReady, platform.CodeDependencyUnavailable, true, "model-gateway启动依赖尚未完成")
 	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch))
 	activeEpoch := app.activeDataEpoch
@@ -154,13 +108,13 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 	ready := health.Readiness(view, httpservice.ActiveEpoch(activeEpoch), initialized)
 	ready.RuntimeRevision = view.Revision
 	ready.SafePoint = safePoint
-	ready.PublicRequestsAllowed = ready.PublicRequestsAllowed && app.state.Load() == stateReady
+	ready.PublicRequestsAllowed = ready.PublicRequestsAllowed && app.host.Ready()
 	return ready, nil
 }
 
 // ConfigureBusiness仅由完整本域启动装配调用，不持有或复制通用任务实现。
 func (a *Application) ConfigureBusiness(handler http.Handler, tasks []platform.BackgroundTask, closeResources func(context.Context) error, safePoint func(context.Context) (bool, error), readInitialization func(context.Context) (bool, error)) {
-	mux := a.httpServer.Handler.(*http.ServeMux)
+	mux := a.host.Handler.(*http.ServeMux)
 	mux.Handle("/", handler)
 	a.background = append([]platform.BackgroundTask{}, tasks...)
 	a.closeResources = closeResources
@@ -173,11 +127,11 @@ func (a *Application) BackgroundTasks() []platform.BackgroundTask {
 
 // Drain只停HTTP并等在途，等平台RunService取消并等完所有后台之后Shutdown才关私有库。
 func (a *Application) Drain(ctx context.Context) error {
-	a.state.CompareAndSwap(stateReady, stateDraining)
+	a.host.BeginDrain()
 	if a.workerCancel != nil {
 		a.workerCancel()
 	}
-	if err := a.httpServer.Shutdown(ctx); err != nil {
+	if err := a.host.StopHTTP(ctx); err != nil {
 		return platform.NormalizeIOError(err, platform.CodeDeadlineExceeded, true, "关闭期限内HTTP在途尚未排空")
 	}
 	return nil

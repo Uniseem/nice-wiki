@@ -1,23 +1,18 @@
-// Package transport 实现 public-site 的 HTTP 生命周期与匿名状态端点。
-// 未绑定的业务路由不在这里用占位结果冒充成功。
+// Package transport 装配 public-site 服务的 HTTP 路由、探针和资源释放流程。
 package transport
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	publicsite "nice-wiki/modules/public-site/internal"
@@ -29,12 +24,6 @@ const (
 	readyBudget = 1500 * time.Millisecond
 )
 
-const (
-	stateReady int32 = iota
-	stateDraining
-	stateClosed
-)
-
 // Application 是本域内部运行容器，不作为 HTTP DTO 序列化。
 type Application struct {
 	config              platform.ServiceConfig
@@ -43,11 +32,8 @@ type Application struct {
 	journalRecovered    bool
 	restoreControlReady bool
 	businessReady       bool
-	state               atomic.Int32
-	serveStarted        atomic.Bool
-	shutdownOnce        sync.Once
-	shutdownErr         error
-	httpServer          *http.Server
+
+	host *httpservice.Host
 }
 
 // NewApplication 创建尚未监听的容器。businessReady 只有全部处理函数、
@@ -61,12 +47,7 @@ func NewApplication(config platform.ServiceConfig, runtime platform.SiteConfigCl
 		restoreControlReady: restoreControlReady,
 		businessReady:       businessReady,
 	}
-	application.httpServer = &http.Server{
-		Addr:              config.Listen,
-		Handler:           http.NewServeMux(),
-		ReadHeaderTimeout: 5 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-	}
+	application.host = httpservice.NewHost(config.Listen, http.NewServeMux())
 	return application
 }
 
@@ -77,45 +58,21 @@ func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx,
 // Serve 启动单个 HTTP 监听。运行状态轮询与退出码 75 由平台 RunService 负责。
 func Serve(ctx context.Context, app *Application) (caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.httpServer == nil, platform.CodeInternal, false, "公开站点应用未装配")
-	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = Shutdown(shutdownCtx, app)
-	}()
-	err := privatehttp.ListenAndServe(app.httpServer)
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	return nil
+	try.RejectIf(app == nil || app.host == nil, platform.CodeInternal, false, "公开站点应用未装配")
+	return app.host.ListenUntil(ctx, nil, app.Shutdown)
 }
 
 // Shutdown 拒绝新入口并等待在途 HTTP 响应。重复调用返回同一次结果。
 func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil || app.httpServer == nil {
+	if app == nil || app.host == nil {
 		return platform.NewError(platform.CodeInternal, false, "公开站点应用未装配")
 	}
-	app.shutdownOnce.Do(func() {
-		app.state.CompareAndSwap(stateReady, stateDraining)
-		if err := app.httpServer.Shutdown(ctx); err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				app.shutdownErr = platform.NewError(platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
-				return
-			}
-			app.shutdownErr = platform.NewError(platform.CodeInternal, false, "关闭HTTP服务失败")
-			return
-		}
-		app.state.Store(stateClosed)
-	})
-	return app.shutdownErr
+	return app.host.Stop(ctx, nil)
 }
 
-// Health 只读本进程生命周期，不查询远程依赖、模型或数据库。
+// Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed {
+	if app == nil || app.host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
@@ -124,7 +81,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 // Ready 在 journal、业务路由或数据代次未对齐时失败关闭。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.httpServer == nil || app.state.Load() == stateClosed, platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
+	try.RejectIf(app == nil || app.host.Closed(), platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
 	try.RejectIf(!app.journalRecovered || !app.restoreControlReady || !app.businessReady, platform.CodeDependencyUnavailable, true, "公开站点journal或业务路由尚未就绪")
 	health := try.Value(Health(ctx, app))
 	readCtx, cancel := context.WithTimeout(ctx, readyBudget)
@@ -215,7 +172,6 @@ func writePageProblem(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // BindRoutes 把已实现的公开页面、导航、robots、sitemap 与 llms 入口挂到 mux；
-// 尚未实现的操作（预览、屏障、快照、.md、分片 sitemap）从规格里剔除，请求落到 404。
 func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publicsite.LinkDirectory) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(app == nil || app.runtime == nil || directory.SiteConfig == nil || directory.Content == nil || directory.Localization == nil, platform.CodeDependencyUnavailable, true, "公开站点权威依赖未装配")
@@ -445,10 +401,10 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 		AllowedCallers:      callers,
 		ServiceActorCallers: map[string][]string{"resolvePublishedLink": {"site-config", "qa"}},
 	}, handlers))
-	router := apivalidate.NewPathRouter(app.httpServer.Handler)
+	router := apivalidate.NewPathRouter(app.host.Handler)
 	for _, r := range mounted {
 		router.Handle(r.method, r.path, handler)
 	}
-	app.httpServer.Handler = router
+	app.host.Handler = router
 	return nil
 }

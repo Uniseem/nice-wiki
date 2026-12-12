@@ -1,5 +1,4 @@
-// Package transport 实现 localization 域的 HTTP 生命周期：匿名健康/就绪、
-// 优雅关闭与重复启动保护；业务路由随后续工作包接入。
+// Package transport 装配 localization 服务的 HTTP 路由、探针和资源释放流程。
 package transport
 
 import (
@@ -7,27 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 )
 
-const (
-	moduleName = "localization"
-)
-
-const (
-	stateReady int32 = iota
-	stateDraining
-	stateClosed
-)
+const moduleName = "localization"
 
 // Application 是 localization 装配完成后的内部容器，不序列化到 HTTP。
 type Application struct {
@@ -37,14 +24,11 @@ type Application struct {
 	openedEpoch         platform.Identifier
 	journalRecovered    bool
 	restoreControlReady bool
-	state               atomic.Int32
-	serveStarted        atomic.Bool
-	shutdownOnce        sync.Once
-	shutdownErr         error
-	httpServer          *http.Server
-	closers             []func()
-	router              *apivalidate.PathRouter
-	tasks               []platform.BackgroundTask
+
+	host    *httpservice.Host
+	closers []func()
+	router  *apivalidate.PathRouter
+	tasks   []platform.BackgroundTask
 }
 
 // NewApplication 组装 HTTP 容器并注册匿名健康/就绪路由。业务路由与
@@ -60,12 +44,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	mux := http.NewServeMux()
 	application.registerHealthRoutes(mux)
 	application.router = apivalidate.NewPathRouter(mux)
-	application.httpServer = &http.Server{
-		Addr:              config.Listen,
-		Handler:           application.router,
-		ReadHeaderTimeout: 5 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-	}
+	application.host = httpservice.NewHost(config.Listen, application.router)
 	return application
 }
 
@@ -84,7 +63,7 @@ func (a *Application) Mount(handler http.Handler, paths map[string][]string, clo
 	a.closers = append(a.closers, closer)
 }
 
-// Serve 运行独立 HTTP 服务；关闭由 platform 生命周期模板调用 Shutdown。
+// Serve 监听本域请求，翻译任务由进程模板独立调度。
 func (a *Application) Serve(ctx context.Context) error { return Serve(ctx, a) }
 
 // Shutdown 停止入口并等待 HTTP 在途请求到达安全点。
@@ -109,52 +88,32 @@ func (a *Application) registerHealthRoutes(mux *http.ServeMux) {
 	})
 }
 
-// Serve 只启动本域 HTTP server；不启动未实现的翻译、模型或任务循环。
+// Serve 监听本域请求，翻译任务由进程模板独立调度。
 func Serve(ctx context.Context, app *Application) (caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.httpServer == nil, platform.CodeDependencyUnavailable, true, "HTTP服务尚未装配")
-	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
-	_ = ctx
-	err := privatehttp.ListenAndServe(app.httpServer)
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	return nil
+	try.RejectIf(app == nil || app.host == nil, platform.CodeDependencyUnavailable, true, "HTTP服务尚未装配")
+	return app.host.Listen()
 }
 
-// Shutdown 使用sync.Once确保重复关闭返回同一结果；当前启动工作包只
-// 关闭 HTTP 资源，业务数据库、journal、outbox 与 worker 待后续接入。
+// Shutdown 等在途请求结束后关闭本域资源。
 func Shutdown(ctx context.Context, app *Application) error {
 	if app == nil {
 		return platform.NewError(platform.CodeValidation, false, "应用句柄缺失")
 	}
-	app.shutdownOnce.Do(func() {
-		app.state.CompareAndSwap(stateReady, stateDraining)
-		if app.httpServer == nil {
-			app.state.Store(stateClosed)
-			return
+	if app.host == nil {
+		return nil
+	}
+	return app.host.Stop(ctx, func() error {
+		for _, closer := range app.closers {
+			closer()
 		}
-		err := app.httpServer.Shutdown(ctx)
-		if err == nil {
-			for _, closer := range app.closers {
-				closer()
-			}
-			app.state.Store(stateClosed)
-			return
-		}
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			app.shutdownErr = platform.NewError(platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
-			return
-		}
-		app.shutdownErr = platform.NewError(platform.CodeInternal, false, "关闭HTTP服务失败")
+		return nil
 	})
-	return app.shutdownErr
 }
 
-// Health 只读取本进程生命周期，不查询远程依赖、模型或业务数据库。
+// Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app == nil || app.state.Load() == stateClosed || app.httpServer == nil {
+	if app == nil || app.host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或HTTP服务不可用")
 	}
 	return httpservice.Healthy(moduleName, "ready", "health", "ready"), nil
@@ -163,7 +122,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 // Ready 返回运行权威快照；未恢复本域 journal 或控制信任锚时不宣称就绪。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.state.Load() == stateClosed, platform.CodeDependencyUnavailable, true, "进程已关闭")
+	try.RejectIf(app == nil || app.host.Closed(), platform.CodeDependencyUnavailable, true, "进程已关闭")
 	health := try.Value(Health(ctx, app))
 	try.RejectIf(app.runtime == nil, platform.CodeDependencyUnavailable, true, "运行权威不可用")
 	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch))
@@ -191,8 +150,7 @@ func (a *Application) BackgroundTasks() []platform.BackgroundTask {
 
 // Drain 只停止接收新请求并等在途请求结束；私有库留给 Shutdown 关闭。
 func (a *Application) Drain(ctx context.Context) error {
-	a.state.CompareAndSwap(stateReady, stateDraining)
-	if err := a.httpServer.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := a.host.StopHTTP(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return platform.NormalizeIOError(err, platform.CodeInternal, false, "HTTP安全关闭未完成")
 	}
 	return nil

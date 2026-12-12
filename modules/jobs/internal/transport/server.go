@@ -1,21 +1,15 @@
-// Package transport 实现 jobs 域的 HTTP 生命周期：匿名健康/就绪、
-// 优雅关闭与重复启动保护；业务路由和后台循环随后续工作包接入。
+// Package transport 装配 jobs 服务的 HTTP 路由、探针和资源释放流程。
 package transport
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	"nice-wiki/libs/platform/apivalidate"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/httpservice"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/try"
 )
 
@@ -46,13 +40,6 @@ type ReadinessEvidence struct {
 
 type ReadinessReader func(context.Context) (ReadinessEvidence, error)
 
-// lifecycle 状态：ready 接受请求，draining 拒新入口，closed 资源已释放。
-const (
-	stateReady int32 = iota
-	stateDraining
-	stateClosed
-)
-
 // Application 是 jobs 装配完成后的内部容器（x-internal，不序列化）。
 // handlerBindingsComplete 在所有本域 OpenAPI handler 与后台任务落地前
 // 保持false，Ready不会把不完整装配报告成可用。
@@ -62,17 +49,11 @@ type Application struct {
 	runtime                 platform.SiteConfigClient
 	openedEpoch             platform.Identifier
 	handlerBindingsComplete bool
-	state                   atomic.Int32
-	serveStarted            atomic.Bool
-	drainOnce               sync.Once
-	drainErr                error
-	shutdownOnce            sync.Once
-	shutdownErr             error
-	httpServer              *http.Server
-	resources               io.Closer
-	backgroundTasks         []platform.BackgroundTask
-	readiness               ReadinessReader
-	serveActive             atomic.Bool
+
+	host            *httpservice.Host
+	resources       io.Closer
+	backgroundTasks []platform.BackgroundTask
+	readiness       ReadinessReader
 }
 
 // NewApplication 建立进程生命周期容器；完整路由和资源只在装配全部
@@ -104,18 +85,12 @@ func (a *Application) Install(handler http.Handler, resources io.Closer, backgro
 		taskNames[task.Name] = true
 	}
 	try.RejectIf(len(taskNames) != requiredBackgroundTaskCount, platform.CodeValidation, false, "Application后台任务未完整装配")
-	try.RejectIf(a.httpServer != nil || a.resources != nil || len(a.backgroundTasks) != 0, platform.CodeConflict, false, "Application重复安装运行资源")
+	try.RejectIf(a.host != nil || a.resources != nil || len(a.backgroundTasks) != 0, platform.CodeConflict, false, "Application重复安装运行资源")
 	a.resources = resources
 	a.backgroundTasks = append([]platform.BackgroundTask(nil), backgroundTasks...)
 	a.readiness = readiness
 	a.handlerBindingsComplete = true
-	a.httpServer = &http.Server{
-		Addr:              a.config.Listen,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-	}
-	a.state.Store(stateReady)
+	a.host = httpservice.NewHost(a.config.Listen, handler)
 	return nil
 }
 
@@ -134,62 +109,41 @@ func (a *Application) BackgroundTasks() []platform.BackgroundTask {
 // Drain 停止新 HTTP 并等待在途响应；不释放后台和存储，由统一进程模板
 // 等待后台退出后再调用 Shutdown。
 func (a *Application) Drain(ctx context.Context) error {
-	if a == nil || a.httpServer == nil {
+	if a == nil || a.host == nil {
 		return platform.NewError(platform.CodeValidation, false, "Application未装配")
 	}
-	a.drainOnce.Do(func() {
-		a.state.CompareAndSwap(stateReady, stateDraining)
-		if err := a.httpServer.Shutdown(ctx); err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				a.drainErr = platform.NewError(platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
-				return
-			}
-			a.drainErr = platform.NewError(platform.CodeInternal, false, "停止HTTP服务失败")
-		}
-	})
-	return a.drainErr
+	return a.host.DrainOnce(ctx, "关闭期限内未能安全停止在途操作", "停止HTTP服务失败")
 }
 
 // Serve 运行已通过完整路由和资源安装的HTTP服务。
 func Serve(ctx context.Context, app *Application) (caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.httpServer == nil, platform.CodeValidation, false, "Application未装配")
-	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
-	app.serveActive.Store(true)
-	defer app.serveActive.Store(false)
-	err := privatehttp.ListenAndServe(app.httpServer)
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	return nil
+	try.RejectIf(app == nil || app.host == nil, platform.CodeValidation, false, "Application未装配")
+	return app.host.Listen()
 }
 
 // Shutdown 停止接受新请求并等待在途响应到安全点；sync.Once 保证重复
 // 调用返回同一次结果，deadline 未安全返回 DEADLINE_EXCEEDED。
 func Shutdown(ctx context.Context, app *Application) error {
-	if app == nil || app.httpServer == nil {
+	if app == nil || app.host == nil {
 		return platform.NewError(platform.CodeValidation, false, "Application未装配")
 	}
-	app.shutdownOnce.Do(func() {
+	return app.host.CloseOnce(func() error {
 		if err := app.Drain(ctx); err != nil {
-			app.shutdownErr = err
-			return
+			return err
 		}
 		if app.resources != nil {
 			if err := app.resources.Close(); err != nil {
-				app.shutdownErr = platform.NewError(platform.CodeInternal, false, "关闭本域存储失败")
-				return
+				return platform.NewError(platform.CodeInternal, false, "关闭本域存储失败")
 			}
 		}
-		app.state.Store(stateClosed)
+		return nil
 	})
-	return app.shutdownErr
 }
 
-// Health 仅读本进程lifecycle，不查询远程依赖、模型或数据库。
+// Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed || !app.serveActive.Load() {
+	if app == nil || !app.host.Active() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
@@ -198,7 +152,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 // Ready 确认完整业务绑定、运行权威和当前打开的数据代次。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app == nil || app.httpServer == nil || app.state.Load() != stateReady || !app.serveActive.Load(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
+	try.RejectIf(app == nil || !app.host.Ready() || !app.host.Active(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	try.RejectIf(!app.handlerBindingsComplete || len(app.backgroundTasks) != requiredBackgroundTaskCount || app.resources == nil || app.readiness == nil, platform.CodeDependencyUnavailable, true, "本域完整业务、后台或就绪证据尚未装配")
 	health := try.Value(Health(ctx, app))
 	evidence := try.Value(app.readiness(ctx))

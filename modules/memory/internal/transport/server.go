@@ -1,21 +1,15 @@
-// Package transport 实现 memory 域的 HTTP 生命周期：匿名健康/就绪、
-// 优雅关闭与重复启动保护；业务路由随后续工作包接入。
+// Package transport 装配 memory 服务的 HTTP 路由、探针和资源释放流程。
 package transport
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/assistant"
@@ -26,15 +20,7 @@ import (
 	"nice-wiki/modules/memory/internal/proposal"
 )
 
-const (
-	moduleName = "memory"
-)
-
-const (
-	stateReady int32 = iota
-	stateDraining
-	stateClosed
-)
+const moduleName = "memory"
 
 // Application 是 memory 装配完成后的内部容器，不可作为HTTP业务DTO。
 type Application struct {
@@ -42,16 +28,11 @@ type Application struct {
 	anchors     platform.TrustAnchors
 	runtime     platform.SiteConfigClient
 	openedEpoch platform.Identifier
-	state       atomic.Int32
 
-	serveStarted atomic.Bool
-	shutdownOnce sync.Once
-	shutdownErr  error
-	httpServer   *http.Server
+	host *httpservice.Host
 }
 
-// NewApplication 组装匿名控制路由。当前业务 handler 尚未实现，
-// BuildApplication 会在调用该构造器前按合同返回 DEPENDENCY_UNAVAILABLE。
+// NewApplication 装配业务入口和匿名探针。
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, openedEpoch platform.Identifier, authorize func(context.Context, platform.OperationContext, string, string) error) (_ *Application, caught error) {
 	defer try.Return(&caught)
 	application := &Application{
@@ -68,56 +49,31 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	}
 	callers["resolveContext"] = []string{"qa", "knowledge", "localization", "memory", "content"}
 	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, OpenedDataEpoch: openedEpoch, Runtime: runtimeAuthority.ReadRuntimeState, AllowedCallers: callers, Authorize: authorize}, application.operationHandlers()))
-	application.httpServer = &http.Server{
-		Addr:              config.Listen,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-	}
+	application.host = httpservice.NewHost(config.Listen, handler)
 	return application, nil
 }
 
 // Serve 运行独立HTTP服务；进程模板在收到信号或恢复切换时调用
 // Shutdown 完成安全关闭。
-func Serve(ctx context.Context, app *Application) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
-	err := privatehttp.ListenAndServe(app.httpServer)
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	return nil
+func Serve(ctx context.Context, app *Application) error {
+	return app.host.Listen()
 }
 
 // Shutdown 停止接受新请求并等待在途响应到安全点；sync.Once 保证
 // 重复调用返回同一次结果，deadline 未安全返回 DEADLINE_EXCEEDED。
 func Shutdown(ctx context.Context, app *Application) error {
-	app.shutdownOnce.Do(func() {
-		app.state.CompareAndSwap(stateReady, stateDraining)
-		if err := app.httpServer.Shutdown(ctx); err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				app.shutdownErr = platform.NewError(platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
-				return
-			}
-			app.shutdownErr = platform.NewError(platform.CodeInternal, false, "关闭HTTP服务失败")
-			return
-		}
-		app.state.Store(stateClosed)
-	})
-	return app.shutdownErr
+	return app.host.Stop(ctx, nil)
 }
 
-// Health 仅读本进程lifecycle，不查询远程依赖、模型或数据库。
+// Health 只查看本进程状态，不访问远端服务。
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app.state.Load() == stateClosed {
+	if app.host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK), nil
 }
 
-// Ready 确认本域控制区、信任锚与运行权威可读；业务schema/journal
-// 尚未实现时不会由该函数伪造成功，BuildApplication也不会返回Application。
+// Ready 读取运行状态并核对当前代次。
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
 	health := try.Value(Health(ctx, app))
@@ -135,7 +91,7 @@ func writeProblem(w http.ResponseWriter, err error) {
 	_ = problem.WriteProblem(w, problem.FromError(err, platform.NewIdentifier()))
 }
 
-// operationHandlers 只登记已实现用例；统一工厂仍拒绝缺少其他操作的整个启动。
+// operationHandlers 绑定记忆管理和助手操作。
 func (a *Application) operationHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
 		"health": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

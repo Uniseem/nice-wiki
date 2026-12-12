@@ -1,24 +1,21 @@
-// Package transport 提供 portal 的 HTTP 生命周期和入口代理。
+// Package transport 装配 portal 服务的 HTTP 路由、探针和资源释放流程。
 package transport
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/geoip"
 	"nice-wiki/libs/platform/httpservice"
-	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	portal "nice-wiki/modules/portal/internal"
@@ -29,12 +26,6 @@ const (
 	moduleName    = "portal"
 	moduleVersion = "1"
 	maxProxyBody  = 16 << 20
-)
-
-const (
-	stateReady int32 = iota
-	stateDraining
-	stateClosed
 )
 
 type Application struct {
@@ -54,11 +45,8 @@ type Application struct {
 	registry           portal.RouteRegistry
 	openedEpoch        platform.Identifier
 	localHandlersReady bool
-	state              atomic.Int32
-	serveStarted       atomic.Bool
-	shutdownOnce       sync.Once
-	shutdownErr        error
-	httpServer         *http.Server
+
+	host *httpservice.Host
 }
 
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, signingKey platform.SigningKey, delegationKey platform.SigningKey, runtime portal.RuntimeReader, identity portal.IdentityVerifier, authResolver portal.AuthResolver, registry portal.RouteRegistry, openedEpoch platform.Identifier, siteID platform.Identifier) (_ *Application, caught error) {
@@ -73,10 +61,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	try.Check(application.registerLocalRoutes(mux))
 	try.Check(application.MountMCP(mux))
 	mux.HandleFunc("/", application.proxyHandler)
-	application.httpServer = &http.Server{
-		Addr: config.Listen, Handler: mux,
-		ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10,
-	}
+	application.host = httpservice.NewHost(config.Listen, mux)
 	return application, nil
 }
 
@@ -130,7 +115,7 @@ func (a *Application) MountWeb(assets fs.FS) {
 		return
 	}
 	files := http.StripPrefix("/_admin/", http.FileServerFS(assets))
-	mux := a.httpServer.Handler.(*http.ServeMux)
+	mux := a.host.Handler.(*http.ServeMux)
 	mux.HandleFunc("GET /_admin/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		files.ServeHTTP(w, r)
@@ -181,7 +166,7 @@ func (a *Application) currentSite(ctx context.Context) platform.Identifier {
 }
 
 func (a *Application) proxyHandler(w http.ResponseWriter, r *http.Request) {
-	if a.state.Load() != stateReady {
+	if !a.host.Ready() {
 		writeProblem(w, platform.NewError(platform.CodeLocked, true, "入口正在关闭"))
 		return
 	}
@@ -250,35 +235,16 @@ func (a *Application) proxyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func Serve(ctx context.Context, app *Application) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
-	err := privatehttp.ListenAndServe(app.httpServer)
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	return nil
+func Serve(ctx context.Context, app *Application) error {
+	return app.host.Listen()
 }
 
 func Shutdown(ctx context.Context, app *Application) error {
-	app.shutdownOnce.Do(func() {
-		app.state.CompareAndSwap(stateReady, stateDraining)
-		if err := app.httpServer.Shutdown(ctx); err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				app.shutdownErr = platform.NewError(platform.CodeDeadlineExceeded, true, "关闭期限内未能安全停止在途操作")
-			} else {
-				app.shutdownErr = platform.NewError(platform.CodeInternal, false, "关闭HTTP服务失败")
-			}
-			return
-		}
-		app.state.Store(stateClosed)
-	})
-	return app.shutdownErr
+	return app.host.Stop(ctx, nil)
 }
 
 func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
-	if app.state.Load() == stateClosed {
+	if app.host.Closed() {
 		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
 	return httpservice.Healthy(moduleName, http.StatusOK, "proxy", "route-gate"), nil
@@ -286,7 +252,7 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 
 func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(app.state.Load() == stateClosed || !app.localHandlersReady, platform.CodeDependencyUnavailable, true, "入口处理器未齐或进程已关闭")
+	try.RejectIf(app.host.Closed() || !app.localHandlersReady, platform.CodeDependencyUnavailable, true, "入口处理器未齐或进程已关闭")
 	try.RejectIf(app.runtime == nil, platform.CodeDependencyUnavailable, true, "运行状态依赖未装配")
 	view := try.Value(app.runtime.ReadRuntimeState(ctx))
 	try.RejectIf(app.openedEpoch != "" && view.DataEpoch != app.openedEpoch, platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")

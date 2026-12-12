@@ -108,7 +108,7 @@ func (a *Application) MountMCP(mux *http.ServeMux) (caught error) {
 			http.Error(w, "MCP 使用 Streamable HTTP POST", http.StatusMethodNotAllowed)
 			return
 		}
-		if a.state.Load() != stateReady {
+		if !a.host.Ready() {
 			http.Error(w, "站点入口正在关闭", http.StatusServiceUnavailable)
 			return
 		}
