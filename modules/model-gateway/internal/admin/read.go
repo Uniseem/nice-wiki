@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/catalog"
@@ -429,81 +429,42 @@ func GetPriceBook(ctx context.Context, op OperationContext, input GetPriceBookIn
 
 // NewAdminHandlers 绑定真实HTTP输入与平台已验证上下文；费用权限只在入口核一次。
 func NewAdminHandlers(authorize AdminAuthorizer) map[string]http.Handler {
-	handlers := make(map[string]http.Handler)
-	for _, operationID := range []string{"readModels", "readProfiles", "readAdminCatalog", "readFeeBudgetPolicy", "putFeeBudgetPolicy", "getPriceBook", "createConnectionProbe", "readConnectionProbe"} {
-		handlers[operationID] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			op, _ := platform.OperationContextFrom(r.Context())
+	read := func(operationID string, run apivalidate.Operation) http.Handler {
+		return gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
 			if (operationID == "readModels" || operationID == "readProfiles") && op.Actor.Kind == "admin" {
 				if authorize == nil {
-					_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeDependencyUnavailable, true, "模型配置当前授权尚未装配"), op.RequestID))
-					return
+					return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "模型配置当前授权尚未装配")
 				}
 				if err := authorize(r.Context(), op, "model.manage", "model-gateway:"+operationID); err != nil {
-					_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-					return
+					return nil, err
 				}
 			}
-			var result any
-			var err error
-			switch operationID {
-			case "readConnectionProbe":
-				result, err = ReadConnectionProbe(r.Context(), op, r.PathValue("providerId"), r.PathValue("invocationId"))
-			case "createConnectionProbe":
-				var input gen.CreateConnectionProbeInput
-				if json.NewDecoder(r.Body).Decode(&input) != nil {
-					err = platform.NewError(platform.CodeValidation, false, "诊断输入不可读")
-				} else if input.ProviderId != r.PathValue("providerId") {
-					err = platform.NewError(platform.CodeValidation, false, "诊断渠道路径不一致")
-				} else if key := r.Header.Get("Idempotency-Key"); key != "" && key != input.IdempotencyKey {
-					err = platform.NewError(platform.CodeValidation, false, "诊断幂等头不一致")
-				} else {
-					result, err = CreateConnectionProbe(r.Context(), op, input)
-				}
-			case "getPriceBook":
-				result, err = GetPriceBook(r.Context(), op, GetPriceBookInput{ModelId: r.PathValue("modelId"), EffectiveAt: r.URL.Query().Get("effectiveAt")})
-			case "readModels":
-				var input ReadModelsInput
-				if query := r.URL.Query(); query.Has("capability") {
-					value := query.Get("capability")
-					input.Capability = &value
-				}
-				result, err = ReadModels(r.Context(), op, input)
-			case "readProfiles":
-				var input ReadProfilesInput
-				if query := r.URL.Query(); query.Has("profileId") {
-					value := query.Get("profileId")
-					input.ProfileId = &value
-				}
-				result, err = ReadProfiles(r.Context(), op, input)
-			case "readAdminCatalog":
-				result, err = ReadAdminCatalog(r.Context(), op, ReadAdminCatalogInput{})
-			case "readFeeBudgetPolicy":
-				result, err = ReadFeeBudgetPolicy(r.Context(), op, ReadFeeBudgetPolicyInput{})
-			case "putFeeBudgetPolicy":
-				var input PutFeeBudgetPolicyInput
-				if decodeErr := json.NewDecoder(r.Body).Decode(&input); decodeErr != nil {
-					err = platform.NewError(platform.CodeValidation, false, "费用策略输入不可读")
-				} else if key := r.Header.Get("Idempotency-Key"); key != "" && key != input.IdempotencyKey {
-					err = platform.NewError(platform.CodeValidation, false, "费用策略幂等头与正文不一致")
-				} else {
-					ctx := context.WithValue(r.Context(), feePolicyAuthorizationKey{}, authorize)
-					result, err = PutFeeBudgetPolicy(ctx, op, input)
-				}
-			}
-			if err != nil {
-				_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			if operationID == "createConnectionProbe" {
-				w.WriteHeader(http.StatusAccepted)
-			}
-			_ = json.NewEncoder(w).Encode(result)
+			return run(r, op)
 		})
 	}
-	return handlers
+	return map[string]http.Handler{
+		"readModels":          read("readModels", apivalidate.Input(ReadModels)),
+		"readProfiles":        read("readProfiles", apivalidate.Input(ReadProfiles)),
+		"readAdminCatalog":    read("readAdminCatalog", apivalidate.Input(ReadAdminCatalog)),
+		"readFeeBudgetPolicy": read("readFeeBudgetPolicy", apivalidate.Input(ReadFeeBudgetPolicy)),
+		"getPriceBook":        read("getPriceBook", apivalidate.Input(GetPriceBook)),
+		"putFeeBudgetPolicy": read("putFeeBudgetPolicy", apivalidate.Body(PutFeeBudgetPolicy, "费用策略输入不可读", func(r *http.Request, input *PutFeeBudgetPolicyInput) error {
+			if err := gatewayruntime.MatchIdempotencyKey(r, input.IdempotencyKey); err != nil {
+				return err
+			}
+			*r = *r.WithContext(context.WithValue(r.Context(), feePolicyAuthorizationKey{}, authorize))
+			return nil
+		})),
+		"createConnectionProbe": gatewayruntime.CatalogHandler(http.StatusAccepted, apivalidate.Body(CreateConnectionProbe, "诊断输入不可读", func(r *http.Request, input *gen.CreateConnectionProbeInput) error {
+			if input.ProviderId != r.PathValue("providerId") {
+				return platform.NewError(platform.CodeValidation, false, "诊断渠道路径不一致")
+			}
+			return gatewayruntime.MatchIdempotencyKey(r, input.IdempotencyKey)
+		})),
+		"readConnectionProbe": gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+			return ReadConnectionProbe(r.Context(), op, r.PathValue("providerId"), r.PathValue("invocationId"))
+		}),
+	}
 }
 
 // GetLedger 读取固定水位下的真实费用事实与调用原价目，不写费用状态。

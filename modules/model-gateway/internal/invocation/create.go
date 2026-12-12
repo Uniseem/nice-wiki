@@ -383,7 +383,7 @@ func LookupInvocation(ctx context.Context, op OperationContext, input LookupInvo
 
 type OperationContext = platform.OperationContext
 type GetInvocationInput struct {
-	InvocationID string `json:"invocationId"`
+	InvocationID string `json:"invocationId" path:"invocationId"`
 }
 type GetInvocationResult struct {
 	Invocation gen.Invocation        `json:"invocation"`

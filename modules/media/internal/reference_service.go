@@ -171,7 +171,7 @@ func ReleaseResourceReferences(ctx context.Context, op OperationContext, input R
 }
 
 type ReadAssetReferencesInput struct {
-	AssetId Identifier `json:"assetId"`
+	AssetId Identifier `json:"assetId" path:"assetId"`
 }
 type ReadAssetReferencesResult = gen.ReadAssetReferencesResult
 

@@ -30,6 +30,14 @@ func CatalogHandler(status int, run apivalidate.Operation) http.Handler {
 	})
 }
 
+// MatchIdempotencyKey 核对可选幂等头与正文中的同一标识。
+func MatchIdempotencyKey(r *http.Request, expected string) error {
+	if key := r.Header.Get("Idempotency-Key"); key != "" && key != expected {
+		return platform.NewError(platform.CodeValidation, false, "请求幂等头与正文不一致")
+	}
+	return nil
+}
+
 // CatalogWrite 将路径资源和可选幂等头与正文核对后再写入。
 func CatalogWrite[I, O any](status int, run apivalidate.Business[I, O], path, label, invalid string, keys func(*I) (id, idempotencyKey string)) http.Handler {
 	return CatalogHandler(status, apivalidate.Body(run, invalid, func(r *http.Request, input *I) error {

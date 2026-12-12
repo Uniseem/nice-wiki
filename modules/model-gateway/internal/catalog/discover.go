@@ -366,9 +366,7 @@ func listProviderModels(ctx context.Context, op OperationContext, providerID, ad
 // NewDiscoveryHandlers 绑定供应方目录与模型拉取两个只读后台接口。
 func NewDiscoveryHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"readProviderCatalog": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Read(ReadProviderCatalog, nil)),
-		"discoverProviderModels": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Read(DiscoverProviderModels, func(r *http.Request) DiscoverProviderModelsInput {
-			return DiscoverProviderModelsInput{ProviderId: r.PathValue("providerId")}
-		})),
+		"readProviderCatalog":    gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Input(ReadProviderCatalog)),
+		"discoverProviderModels": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Input(DiscoverProviderModels)),
 	}
 }

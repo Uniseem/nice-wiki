@@ -27,7 +27,6 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/mcpauth"
 	"nice-wiki/libs/platform/outbox"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
@@ -394,31 +393,19 @@ func credentialPoolError(err error) error {
 }
 
 func credentialPoolHandler(toggle bool) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		op, _ := platform.OperationContextFrom(r.Context())
+	return gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
 		providerID := r.PathValue("providerId")
-		var result any
-		var err error
-		if toggle {
-			version, versionErr := strconv.Atoi(r.PathValue("credentialVersion"))
-			var input gen.SetProviderCredentialEnabledInput
-			if versionErr != nil || json.NewDecoder(r.Body).Decode(&input) != nil {
-				err = platform.NewError(platform.CodeValidation, false, "密钥启用状态输入不可读")
-			} else if key := r.Header.Get("Idempotency-Key"); key != "" && key != input.IdempotencyKey {
-				err = platform.NewError(platform.CodeValidation, false, "密钥幂等头与正文不一致")
-			} else {
-				result, err = SetProviderCredentialEnabled(r.Context(), op, providerID, version, input)
-			}
-		} else {
-			result, err = ListProviderCredentials(r.Context(), op, providerID)
+		if !toggle {
+			return ListProviderCredentials(r.Context(), op, providerID)
 		}
-		if err != nil {
-			_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-			return
+		version, err := strconv.Atoi(r.PathValue("credentialVersion"))
+		var input gen.SetProviderCredentialEnabledInput
+		if err != nil || json.NewDecoder(r.Body).Decode(&input) != nil {
+			return nil, platform.NewError(platform.CodeValidation, false, "密钥启用状态输入不可读")
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_ = json.NewEncoder(w).Encode(result)
+		if key := r.Header.Get("Idempotency-Key"); key != "" && key != input.IdempotencyKey {
+			return nil, platform.NewError(platform.CodeValidation, false, "密钥幂等头与正文不一致")
+		}
+		return SetProviderCredentialEnabled(r.Context(), op, providerID, version, input)
 	})
 }

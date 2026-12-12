@@ -55,18 +55,12 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 		"ready":            ok(func(r *http.Request, _ platform.OperationContext) (any, error) { return Ready(r.Context(), a) }),
 		"listAssetGroups":  private(api.Read(media.ListAssetGroups, nil)),
 		"createAssetGroup": private(api.Body(media.CreateAssetGroup, "分组名称不可读", nil)),
-		"deleteAssetGroup": private(api.Read(media.DeleteAssetGroup, func(r *http.Request) media.DeleteAssetGroupInput {
-			return media.DeleteAssetGroupInput{GroupID: r.PathValue("groupId")}
-		})),
-		"setAssetGroup": private(api.Body(media.SetAssetGroup, groupError, api.MatchPath("assetId", groupError, func(i *media.SetAssetGroupInput) string { return i.AssetID }))),
-		"beginUpload":   ok(api.Body(media.BeginUpload, "上传声明无法转换", nil)),
-		"readUpload": ok(api.Read(media.ReadUpload, func(r *http.Request) media.ReadUploadInput {
-			return media.ReadUploadInput{UploadId: r.PathValue("uploadId")}
-		})),
-		"abortUpload": ok(api.Read(media.AbortUpload, func(r *http.Request) media.AbortUploadInput {
-			return media.AbortUploadInput{UploadId: r.PathValue("uploadId")}
-		})),
-		"putUploadChunk": http.HandlerFunc(serveUploadChunk),
+		"deleteAssetGroup": private(api.Query(media.DeleteAssetGroup)),
+		"setAssetGroup":    private(api.Body(media.SetAssetGroup, groupError, api.MatchPath("assetId", groupError, func(i *media.SetAssetGroupInput) string { return i.AssetID }))),
+		"beginUpload":      ok(api.Body(media.BeginUpload, "上传声明无法转换", nil)),
+		"readUpload":       ok(api.Query(media.ReadUpload)),
+		"abortUpload":      ok(api.Query(media.AbortUpload)),
+		"putUploadChunk":   http.HandlerFunc(serveUploadChunk),
 		"completeUpload": ok(api.Body(media.CompleteUpload, "完成上传参数无法转换", func(r *http.Request, i *media.CompleteUploadInput) error {
 			i.UploadId = r.PathValue("uploadId")
 			return nil
@@ -87,32 +81,18 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 		"acquireResourceReferences": private(api.Body(media.AcquireResourceReferences, "引用预留参数无法转换", nil)),
 		"confirmResourceReferences": private(api.Body(media.ConfirmResourceReferences, "确认引用参数无法转换", nil)),
 		"releaseResourceReferences": private(api.Body(media.ReleaseResourceReferences, "释放引用参数无法转换", nil)),
-		"listAssets":                private(api.Read(media.ListAssets, assetPage)),
-		"listUnusedAssets":          private(api.Read(media.ListUnusedAssets, assetPage)),
-		"readAssetReferences": private(api.Read(media.ReadAssetReferences, func(r *http.Request) media.ReadAssetReferencesInput {
-			return media.ReadAssetReferencesInput{AssetId: r.PathValue("assetId")}
-		})),
-		"readJobRecovery":      private(api.Body(media.ReadJobRecovery, recoveryError, api.MatchPath("jobId", recoveryError, func(i *media.ReadJobRecoveryInput) string { return i.JobID }))),
-		"listCleanupPlans":     private(api.Read(media.ListCleanupPlans, nil)),
-		"proposeManualCleanup": private(api.Body(media.ProposeManualCleanup, "人工清理选择无法转换", nil)),
+		"listAssets":                private(api.Query(media.ListAssets, media.ListAssetsInput{Page: media.AssetPageRequest{Limit: 20}})),
+		"listUnusedAssets":          private(api.Query(media.ListUnusedAssets, media.ListUnusedAssetsInput{Page: media.AssetPageRequest{Limit: 20}})),
+		"readAssetReferences":       private(api.Query(media.ReadAssetReferences)),
+		"readJobRecovery":           private(api.Body(media.ReadJobRecovery, recoveryError, api.MatchPath("jobId", recoveryError, func(i *media.ReadJobRecoveryInput) string { return i.JobID }))),
+		"listCleanupPlans":          private(api.Read(media.ListCleanupPlans, nil)),
+		"proposeManualCleanup":      private(api.Body(media.ProposeManualCleanup, "人工清理选择无法转换", nil)),
 		"confirmManualCleanup": private(api.Body(media.ConfirmManualCleanup, "人工确认材料无法转换", func(r *http.Request, i *media.ConfirmManualCleanupInput) error {
 			i.PlanId = r.PathValue("planId")
 			return nil
 		})),
-		"cancelManualCleanup": private(api.Read(media.CancelManualCleanup, func(r *http.Request) media.CancelManualCleanupInput {
-			return media.CancelManualCleanupInput{PlanId: r.PathValue("planId")}
-		})),
-		"readAsset": private(func(r *http.Request, op platform.OperationContext) (any, error) {
-			input := media.ReadAssetInput{AssetId: r.PathValue("assetId")}
-			if text := r.URL.Query().Get("version"); text != "" {
-				value, err := strconv.Atoi(text)
-				if err != nil {
-					return nil, platform.NewError(platform.CodeValidation, false, "资源版本无法转换")
-				}
-				input.Version = &value
-			}
-			return media.ReadAsset(r.Context(), op, input)
-		}),
+		"cancelManualCleanup": private(api.Query(media.CancelManualCleanup)),
+		"readAsset":           private(api.Input(media.ReadAsset)),
 	}
 }
 
@@ -129,24 +109,6 @@ func respond(run api.Operation, noStore bool) http.HandlerFunc {
 		}
 		api.WriteJSON(w, http.StatusOK, result)
 	}
-}
-
-func assetPage(r *http.Request) media.ListAssetsInput {
-	q := r.URL.Query()
-	input := media.ListAssetsInput{Page: media.AssetPageRequest{Limit: 20, Cursor: q.Get("cursor")}}
-	if raw := q.Get("limit"); raw != "" {
-		value, _ := strconv.ParseInt(raw, 0, 64)
-		input.Page.Limit = int(value)
-	}
-	if raw := q.Get("kind"); raw != "" {
-		kind := gen.AssetKind(raw)
-		input.Kind = &kind
-	}
-	if q.Has("groupId") {
-		group := q.Get("groupId")
-		input.GroupID = &group
-	}
-	return input
 }
 
 func assetBytes(head bool) http.HandlerFunc {

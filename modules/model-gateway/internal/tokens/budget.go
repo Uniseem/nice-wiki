@@ -13,10 +13,11 @@ import (
 	"github.com/tiktoken-go/tokenizer"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/catalog"
 	"nice-wiki/modules/model-gateway/internal/gen"
+	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
 
 type OperationContext = platform.OperationContext
@@ -76,27 +77,12 @@ func EstimateTokens(ctx context.Context, op OperationContext, input EstimateToke
 
 // NewTokenHandlers 只绑定localization免费文本估算，严格结构与服务身份由公共入口建立。
 func NewTokenHandlers() map[string]http.Handler {
-	return map[string]http.Handler{"estimateTokens": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		op, _ := platform.OperationContextFrom(r.Context())
+	return map[string]http.Handler{"estimateTokens": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Post(func(ctx context.Context, op OperationContext, input EstimateTokensInput) (EstimateTokensResult, error) {
 		if op.CallerService != "localization" || op.Actor.Kind != "service" || op.Actor.SubjectID != "localization" {
-			_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeForbidden, false, "文本预算只允许localization纯服务"), op.RequestID))
-			return
+			return EstimateTokensResult{}, platform.NewError(platform.CodeForbidden, false, "文本预算只允许localization纯服务")
 		}
-		var input EstimateTokensInput
-		if json.NewDecoder(r.Body).Decode(&input) != nil {
-			_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "文本预算输入不可读"), op.RequestID))
-			return
-		}
-		result, err := EstimateTokens(r.Context(), op, input)
-		if err != nil {
-			_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_ = json.NewEncoder(w).Encode(result)
-	})}
+		return EstimateTokens(ctx, op, input)
+	}))}
 }
 
 // ValidateEmbeddingSpace核对MG原空间身份和原始有限向量；默认none，不擅自L2归一化。
@@ -172,21 +158,5 @@ func TokenizeText(ctx context.Context, op OperationContext, input TokenizeTextIn
 
 // NewTokenizerHandlers 由公共严格校验入口绑定免费分词操作。
 func NewTokenizerHandlers() map[string]http.Handler {
-	return map[string]http.Handler{"tokenizeText": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		op, _ := platform.OperationContextFrom(r.Context())
-		var input TokenizeTextInput
-		if json.NewDecoder(r.Body).Decode(&input) != nil {
-			_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "分词输入不可读"), op.RequestID))
-			return
-		}
-		result, err := TokenizeText(r.Context(), op, input)
-		if err != nil {
-			_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_ = json.NewEncoder(w).Encode(result)
-	})}
+	return map[string]http.Handler{"tokenizeText": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Post(TokenizeText))}
 }

@@ -127,39 +127,35 @@ func (a *Application) operationHandlers() map[string]http.Handler {
 		"health": apivalidate.Probe(a, Health),
 		"ready":  apivalidate.Probe(a, Ready),
 	}
-	handlers["listAccounts"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := a.identityContext(r.Context())
-		op, _ := platform.OperationContextFrom(ctx)
-		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		result, err := identity.ListAccounts(ctx, op, identity.ListAccountsInput{Page: identity.SessionPageRequest{Limit: limit, Cursor: r.URL.Query().Get("cursor")}})
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		apivalidate.WriteJSON(w, http.StatusOK, result)
+	handlers["listAccounts"] = apiOperation(a, identity.ListAccounts, func(i *identity.ListAccountsInput, r *http.Request) error {
+		i.Page.Limit, _ = strconv.Atoi(r.URL.Query().Get("limit"))
+		i.Page.Cursor = r.URL.Query().Get("cursor")
+		return nil
 	})
-	handlers["readSessions"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := a.identityContext(r.Context())
-		op, _ := platform.OperationContextFrom(ctx)
-		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		result, err := identity.ReadSessions(ctx, op, identity.ReadSessionsInput{Page: identity.SessionPageRequest{Limit: limit, Cursor: r.URL.Query().Get("cursor")}})
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		apivalidate.WriteJSON(w, http.StatusOK, result)
+	handlers["readSessions"] = apiOperation(a, identity.ReadSessions, func(i *identity.ReadSessionsInput, r *http.Request) error {
+		i.Page.Limit, _ = strconv.Atoi(r.URL.Query().Get("limit"))
+		i.Page.Cursor = r.URL.Query().Get("cursor")
+		return nil
 	})
-	handlers["revokeSession"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := a.identityContext(r.Context())
-		op, _ := platform.OperationContextFrom(ctx)
-		result, err := identity.RevokeSession(ctx, op, identity.RevokeSessionInput{SessionID: r.PathValue("sessionId")})
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		apivalidate.WriteJSON(w, http.StatusOK, result)
+	handlers["revokeSession"] = apiOperation(a, identity.RevokeSession, func(i *identity.RevokeSessionInput, r *http.Request) error {
+		i.SessionID = r.PathValue("sessionId")
+		return nil
 	})
 	return handlers
+}
+
+// apiOperation 复用平台的请求与响应处理，并注入身份存储上下文。
+func apiOperation[I, O any](a *Application, run operationExecutor[I, O], bind ...func(*I, *http.Request) error) http.Handler {
+	api := apivalidate.BoundAPI{Bind: func(ctx context.Context) context.Context { return a.identityContext(ctx) }, Missing: "可信服务入口缺失"}
+	return api.Handle(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
+		var input I
+		if bind != nil {
+			if err := bind[0](&input, r); err != nil {
+				return nil, err
+			}
+		}
+		return run(r.Context(), op, input)
+	})
 }
 
 // jsonOperation 只解码平台已验证的输入；内部敏感结果仅返回已限定的portal服务。

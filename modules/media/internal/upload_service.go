@@ -25,11 +25,11 @@ import (
 type BeginUploadInput = gen.BeginUploadInput
 type BeginUploadResult = gen.BeginUploadResult
 type ReadUploadInput struct {
-	UploadId Identifier `json:"uploadId"`
+	UploadId Identifier `json:"uploadId" path:"uploadId"`
 }
 type ReadUploadResult = gen.ReadUploadResult
 type AbortUploadInput struct {
-	UploadId Identifier `json:"uploadId"`
+	UploadId Identifier `json:"uploadId" path:"uploadId"`
 }
 type AbortUploadResult = gen.AbortUploadResult
 

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,32 +34,24 @@ func NewOperationHandlers(bind func(context.Context) context.Context) map[string
 	const invalid = "请求正文不可读"
 	ok := func(run apivalidate.Operation) http.Handler { return api.Handle(http.StatusOK, run) }
 	return map[string]http.Handler{
-		"estimateRebuildPlan":  ok(apivalidate.Body(build.EstimateRebuildPlan, invalid, nil)),
+		"estimateRebuildPlan":  ok(apivalidate.Post(build.EstimateRebuildPlan)),
 		"approveRebuildPlan":   ok(apivalidate.Body(build.ApproveRebuildPlan, "重建批准路径与正文不一致", apivalidate.MatchPath("planId", "重建批准路径与正文不一致", func(i *build.ApproveRebuildPlanInput) string { return i.PlanId }))),
 		"readJobRecovery":      ok(apivalidate.Body(domainruntime.ReadJobRecovery, "恢复路径与原任务不一致", apivalidate.MatchPath("jobId", "恢复路径与原任务不一致", func(i *domainruntime.ReadJobRecoveryInput) string { return i.JobID }))),
 		"readIndexOptions":     ok(apivalidate.Read(admin.ReadIndexOptions, nil)),
-		"putIndexConfig":       ok(apivalidate.Body(indexconfig.PutIndexConfig, invalid, nil)),
-		"createBuild":          api.Handle(http.StatusAccepted, apivalidate.Body(build.CreateBuild, invalid, nil)),
+		"putIndexConfig":       ok(apivalidate.Post(indexconfig.PutIndexConfig)),
+		"createBuild":          api.Handle(http.StatusAccepted, apivalidate.Post(build.CreateBuild)),
 		"cancelBuild":          ok(apivalidate.Body(build.CancelBuild, "构建取消路径与正文不一致", apivalidate.MatchPath("buildId", "构建取消路径与正文不一致", func(i *build.CancelBuildInput) string { return i.BuildId }))),
 		"readIndexConfig":      ok(apivalidate.Read(indexconfig.ReadIndexConfig, nil)),
-		"searchKnowledge":      ok(apivalidate.Body(search.Retrieve, invalid, nil)),
-		"readSections":         ok(apivalidate.Body(search.ReadSections, invalid, nil)),
-		"readDocumentIndex":    ok(apivalidate.Body(card.ReadDocumentIndex, invalid, nil)),
-		"readSiteOverview":     ok(apivalidate.Body(overview.ReadSiteOverview, invalid, nil)),
-		"refreshSiteOverview":  api.Handle(http.StatusAccepted, apivalidate.Body(overview.RefreshSiteOverview, invalid, nil)),
-		"readDocumentChunks":   ok(apivalidate.Body(search.ReadDocumentChunks, invalid, nil)),
-		"createQueryEmbedding": ok(apivalidate.Body(search.CreateQueryEmbedding, invalid, nil)),
-		"getBuild": ok(apivalidate.Read(admin.GetBuild, func(r *http.Request) admin.GetBuildInput {
-			return admin.GetBuildInput{BuildID: r.PathValue("buildId")}
-		})),
-		"listBuilds": ok(apivalidate.Read(admin.ListBuilds, func(r *http.Request) admin.ListBuildsInput {
-			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-			return admin.ListBuildsInput{DocumentID: r.URL.Query().Get("documentId"), Cursor: r.URL.Query().Get("cursor"), Limit: limit}
-		})),
-		"redactDiagnostics": ok(apivalidate.Read(admin.RedactDiagnostics, func(r *http.Request) admin.RedactDiagnosticsInput {
-			counts, _ := strconv.ParseBool(r.URL.Query().Get("includeCounts"))
-			return admin.RedactDiagnosticsInput{BuildID: r.PathValue("buildId"), IncludeCounts: counts}
-		})),
+		"searchKnowledge":      ok(apivalidate.Post(search.Retrieve)),
+		"readSections":         ok(apivalidate.Post(search.ReadSections)),
+		"readDocumentIndex":    ok(apivalidate.Post(card.ReadDocumentIndex)),
+		"readSiteOverview":     ok(apivalidate.Post(overview.ReadSiteOverview)),
+		"refreshSiteOverview":  api.Handle(http.StatusAccepted, apivalidate.Post(overview.RefreshSiteOverview)),
+		"readDocumentChunks":   ok(apivalidate.Post(search.ReadDocumentChunks)),
+		"createQueryEmbedding": ok(apivalidate.Post(search.CreateQueryEmbedding)),
+		"getBuild":             ok(apivalidate.Input(admin.GetBuild)),
+		"listBuilds":           ok(apivalidate.Input(admin.ListBuilds)),
+		"redactDiagnostics":    ok(apivalidate.Input(admin.RedactDiagnostics)),
 	}
 }
 

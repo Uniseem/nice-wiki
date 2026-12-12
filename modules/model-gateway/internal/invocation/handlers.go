@@ -25,78 +25,25 @@ import (
 
 func NewExecutionHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"lookupInference": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input LookupInvocationInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeExecutionResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "原调用查找输入不可读"))
-				return
-			}
-			if key := r.Header.Get("Idempotency-Key"); key != "" && key != input.IdempotencyKey {
-				writeExecutionResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "原调用查找键不一致"))
-				return
-			}
-			result, err := LookupInvocation(r.Context(), op, input)
-			writeExecutionResult(w, op, result, err)
-		}),
-		"createInference": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input CreateInvocationInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeExecutionResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "模型输入不可读"))
-				return
-			}
-			if key := r.Header.Get("Idempotency-Key"); key != "" && key != input.IdempotencyKey {
-				writeExecutionResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "模型输入幂等头不一致"))
-				return
-			}
-			result, err := CreateInvocation(r.Context(), op, input)
-			if err != nil {
-				writeExecutionResult(w, op, nil, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusAccepted)
-			_ = json.NewEncoder(w).Encode(result)
-		}),
-		"cancelInference": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input CancelInvocationInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeExecutionResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "模型取消输入不可读"))
-				return
-			}
+		"lookupInference": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Body(LookupInvocation, "原调用查找输入不可读", func(r *http.Request, input *LookupInvocationInput) error {
+			return gatewayruntime.MatchIdempotencyKey(r, input.IdempotencyKey)
+		})),
+		"createInference": gatewayruntime.CatalogHandler(http.StatusAccepted, apivalidate.Body(CreateInvocation, "模型输入不可读", func(r *http.Request, input *CreateInvocationInput) error {
+			return gatewayruntime.MatchIdempotencyKey(r, input.IdempotencyKey)
+		})),
+		"cancelInference": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Body(CancelInvocation, "模型取消输入不可读", func(r *http.Request, input *CancelInvocationInput) error {
 			if input.InvocationId != r.PathValue("invocationId") {
-				writeExecutionResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "取消路径与对象不一致"))
-				return
+				return platform.NewError(platform.CodeValidation, false, "取消路径与对象不一致")
 			}
-			if key := r.Header.Get("Idempotency-Key"); key != "" && key != input.IdempotencyKey {
-				writeExecutionResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "取消幂等头不一致"))
-				return
-			}
-			result, err := CancelInvocation(r.Context(), op, input)
-			writeExecutionResult(w, op, result, err)
-		}),
-		"readInference": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := GetInvocation(r.Context(), op, GetInvocationInput{InvocationID: r.PathValue("invocationId")})
-			writeExecutionResult(w, op, result, err)
-		}),
-		"reconcileCharge": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var input billing.ReconcileChargeInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeExecutionResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "费用证明请求不可读"))
-				return
-			}
+			return gatewayruntime.MatchIdempotencyKey(r, input.IdempotencyKey)
+		})),
+		"readInference": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Input(GetInvocation)),
+		"reconcileCharge": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Body(billing.ReconcileCharge, "费用证明请求不可读", func(r *http.Request, input *billing.ReconcileChargeInput) error {
 			if input.InvocationID != r.PathValue("invocationId") {
-				writeExecutionResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "费用证明路径与对象不一致"))
-				return
+				return platform.NewError(platform.CodeValidation, false, "费用证明路径与对象不一致")
 			}
-			result, err := billing.ReconcileCharge(r.Context(), op, input)
-			writeExecutionResult(w, op, result, err)
-		}),
+			return nil
+		})),
 		"resumeInference": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
 			after, _ := strconv.ParseInt(r.URL.Query().Get("afterSequence"), 0, 64)

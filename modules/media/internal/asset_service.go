@@ -22,8 +22,8 @@ import (
 )
 
 type ReadAssetInput struct {
-	AssetId Identifier    `json:"assetId"`
-	Version *gen.Revision `json:"version"`
+	AssetId Identifier    `json:"assetId" path:"assetId"`
+	Version *gen.Revision `json:"version" query:"version"`
 }
 type ReadAssetResult = gen.ReadAssetResult
 
@@ -53,13 +53,13 @@ func ReadAsset(ctx context.Context, op OperationContext, input ReadAssetInput) (
 
 // AssetPageRequest 由严格HTTP查询转换，省略limit时归一为20。
 type AssetPageRequest struct {
-	Limit  int    `json:"limit"`
-	Cursor string `json:"cursor"`
+	Limit  int    `json:"limit" query:"limit"`
+	Cursor string `json:"cursor" query:"cursor"`
 }
 type ListAssetsInput struct {
-	GroupID *string          `json:"groupId,omitempty"`
+	GroupID *string          `json:"groupId,omitempty" query:"groupId"`
 	Page    AssetPageRequest `json:"page"`
-	Kind    *gen.AssetKind   `json:"kind"`
+	Kind    *gen.AssetKind   `json:"kind" query:"kind"`
 }
 type ListAssetsResult = gen.ListAssetsResult
 
@@ -410,14 +410,14 @@ type CreateAssetGroupResult struct {
 	Group AssetGroup `json:"group"`
 }
 type DeleteAssetGroupInput struct {
-	GroupID string `json:"groupId"`
+	GroupID string `json:"groupId" path:"groupId"`
 }
 type DeleteAssetGroupResult struct {
 	Deleted bool `json:"deleted"`
 }
 type SetAssetGroupInput struct {
 	AssetID string `json:"assetId"`
-	GroupID string `json:"groupId"`
+	GroupID string `json:"groupId" path:"groupId"`
 }
 type SetAssetGroupResult struct {
 	Updated bool `json:"updated"`

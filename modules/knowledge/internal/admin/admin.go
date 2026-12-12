@@ -16,13 +16,13 @@ import (
 
 type OperationContext = platform.OperationContext
 type GetBuildInput struct {
-	BuildID string `json:"buildId"`
+	BuildID string `json:"buildId" path:"buildId"`
 }
 type GetBuildResult = gen.GetBuildResult
 type ListBuildsInput struct {
-	DocumentID string `json:"documentId,omitempty"`
-	Cursor     string `json:"cursor,omitempty"`
-	Limit      int    `json:"limit"`
+	DocumentID string `json:"documentId,omitempty" query:"documentId"`
+	Cursor     string `json:"cursor,omitempty" query:"cursor"`
+	Limit      int    `json:"limit" query:"limit"`
 }
 type ListBuildsResult = gen.ListBuildsResult
 
@@ -110,8 +110,8 @@ func ListBuilds(ctx context.Context, op OperationContext, input ListBuildsInput)
 }
 
 type RedactDiagnosticsInput struct {
-	BuildID       string `json:"buildId"`
-	IncludeCounts bool   `json:"includeCounts"`
+	BuildID       string `json:"buildId" path:"buildId"`
+	IncludeCounts bool   `json:"includeCounts" query:"includeCounts"`
 }
 type RedactDiagnosticsResult = gen.RedactDiagnosticsResult
 

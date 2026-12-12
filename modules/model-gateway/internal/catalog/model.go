@@ -14,8 +14,8 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/outbox"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/catalog/bundled"
@@ -602,24 +602,5 @@ func SaveCatalogPrice(tx *gatewayruntime.ExecutionTransaction, op OperationConte
 	return gatewayruntime.ExecutionStorageError(err)
 }
 func NewCatalogRefreshHandlers() map[string]http.Handler {
-	return map[string]http.Handler{"refreshModelCatalog": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		op, _ := platform.OperationContextFrom(r.Context())
-		var input RefreshModelCatalogInput
-		if json.NewDecoder(r.Body).Decode(&input) != nil {
-			_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "目录刷新输入不可读"), op.RequestID))
-			return
-		}
-		if key := r.Header.Get("Idempotency-Key"); key != "" && key != input.IdempotencyKey {
-			_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "目录刷新幂等头不一致"), op.RequestID))
-			return
-		}
-		result, err := RefreshModelCatalog(r.Context(), op, input)
-		w.Header().Set("Cache-Control", "no-store")
-		if err != nil {
-			_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(result)
-	})}
+	return map[string]http.Handler{"refreshModelCatalog": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Post(RefreshModelCatalog))}
 }

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
@@ -174,23 +174,7 @@ func QuoteCost(ctx context.Context, op OperationContext, input QuoteCostInput) (
 }
 
 func NewPriceHandlers() map[string]http.Handler {
-	return map[string]http.Handler{"quoteCost": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		op, _ := platform.OperationContextFrom(r.Context())
-		var input QuoteCostInput
-		if json.NewDecoder(r.Body).Decode(&input) != nil {
-			_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeValidation, false, "报价输入不可读"), op.RequestID))
-			return
-		}
-		result, err := QuoteCost(r.Context(), op, input)
-		if err != nil {
-			_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_ = json.NewEncoder(w).Encode(result)
-	})}
+	return map[string]http.Handler{"quoteCost": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Post(QuoteCost))}
 }
 
 // checkQATokenLimit 与预留在同一写事务内执行，窗口内已派发用量与待派发预留共享额度。

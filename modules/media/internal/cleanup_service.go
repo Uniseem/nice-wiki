@@ -25,7 +25,7 @@ type ConfirmManualCleanupInput struct {
 type ConfirmManualCleanupResult = gen.ConfirmManualCleanupResult
 
 type CancelManualCleanupInput struct {
-	PlanId Identifier `json:"planId"`
+	PlanId Identifier `json:"planId" path:"planId"`
 }
 type CancelManualCleanupResult = gen.CancelManualCleanupResult
 
