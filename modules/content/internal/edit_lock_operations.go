@@ -45,7 +45,7 @@ func WithEditLockRuntime(ctx context.Context, runtime EditLockRuntime) context.C
 }
 func editLockRuntimeFromContext(ctx context.Context) (EditLockRuntime, error) {
 	runtime, ok := ctx.Value(editLockRuntimeKey{}).(EditLockRuntime)
-	if !ok || runtime.Manager == nil || runtime.Identity == nil || runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+	if !ok || runtime.Manager == nil || runtime.Identity == nil || runtime.WriteWindow == nil {
 		return runtime, platform.NewError(platform.CodeDependencyUnavailable, true, "编辑锁用例依赖未装配")
 	}
 	return runtime, nil

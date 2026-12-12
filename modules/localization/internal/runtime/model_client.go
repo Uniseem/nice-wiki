@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"time"
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
@@ -240,14 +239,18 @@ func PublishBatch(ctx context.Context, limit int) (platform.RelayBatchResult, er
 	if store == nil || runtimeClient == nil || store.publisher == nil {
 		return platform.RelayBatchResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本地化事件发布依赖未装配")
 	}
-	return outbox.RunRelayBatch(ctx, outbox.NewStore(store.db), store.publisher, platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: runtimeClient.ReadRuntimeState, WriteWindow: func(work context.Context) (time.Time, error) {
+	return outbox.RunRelayBatch(ctx, outbox.NewStore(store.db), store.publisher, platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: func(work context.Context) (platform.RuntimeView, error) {
+		view, err := runtimeClient.ReadRuntimeState(work)
+		if err != nil {
+			return platform.RuntimeView{}, err
+		}
 		var state string
 		if err := store.db.QueryRowContext(work, `SELECT state FROM local_barrier WHERE singleton=1`).Scan(&state); err != nil {
-			return time.Time{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "本地化屏障不可读取")
+			return platform.RuntimeView{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "本地化屏障不可读取")
 		}
 		if state != "released" {
-			return time.Time{}, platform.NewError(platform.CodeLocked, true, "本地化屏障暂停事件转发")
+			return platform.RuntimeView{}, platform.NewError(platform.CodeLocked, true, "本地化屏障暂停事件转发")
 		}
-		return time.Time{}, nil
+		return view, nil
 	}})
 }

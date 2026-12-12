@@ -44,14 +44,6 @@ func (c *JobsClient) AcknowledgeEvent(ctx context.Context, eventId string, body 
 	return c.client.JSON(ctx, http.MethodPost, "/v1/events/"+url.PathEscape(eventId)+":ack", body, idempotencyKey)
 }
 
-// CoordinateBarrier POST /v1/barriers:coordinate（jobs:coordinateBarrier）。
-func (c *JobsClient) CoordinateBarrier(ctx context.Context, body any, idempotencyKey string) (json.RawMessage, error) {
-	if idempotencyKey == "" {
-		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
-	}
-	return c.client.JSON(ctx, http.MethodPost, "/v1/barriers:coordinate", body, idempotencyKey)
-}
-
 // PublishEvent POST /v1/events（jobs:publishEvent）。
 func (c *JobsClient) PublishEvent(ctx context.Context, body any, idempotencyKey string) (json.RawMessage, error) {
 	if idempotencyKey == "" {
@@ -65,21 +57,4 @@ func (c *JobsClient) PublishEvent(ctx context.Context, body any, idempotencyKey 
 func (c *JobsClient) SubscribeEvents(ctx context.Context, lastEventId string, queries ...url.Values) (platform.EventStream, error) {
 	query := serviceclient.Query(queries)
 	return c.client.Events(ctx, http.MethodGet, serviceclient.WithQuery("/v1/events:subscribe", query), lastEventId)
-}
-
-// SiteConfigClient 调用site-config服务（自动附服务断言）。
-type SiteConfigClient struct{ client *serviceclient.Client }
-
-func NewSiteConfigClient(baseURL, issuer string, key platform.SigningKey) *SiteConfigClient {
-	return &SiteConfigClient{serviceclient.New("site-config", baseURL, issuer, key)}
-}
-
-// ReadRuntimeState GET /v1/runtime-state（site-config:readRuntimeState）。
-func (c *SiteConfigClient) ReadRuntimeState(ctx context.Context) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
-}
-
-// RegisterActivation POST /v1/runtime-state/activations（site-config:registerActivation）。
-func (c *SiteConfigClient) RegisterActivation(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
 }

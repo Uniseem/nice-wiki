@@ -2441,41 +2441,6 @@
         "forbidden"
       ]
     },
-    "ReleaseBarrierInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "解除统计维护输入；未标可选字段均必填，空集合用[]，不传null",
-      "properties": {
-        "barrierId": {
-          "type": "string",
-          "description": "barrierId；UTF-8；不得为 null",
-          "maxLength": 128,
-          "minLength": 1
-        },
-        "dataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "不可复用的站点代次/密钥代次标识；不使用整数比较新旧"
-        }
-      },
-      "required": [
-        "barrierId",
-        "dataEpoch"
-      ]
-    },
-    "ReleaseBarrierResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "解除统计维护成功结果；失败不返回半成功结果",
-      "properties": {
-        "status": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus",
-          "description": "公共 BarrierStatus 合同，遵守其字段和空值规则"
-        }
-      },
-      "required": [
-        "status"
-      ]
-    },
     "LoadStatisticsInput": {
       "type": "object",
       "additionalProperties": false,
@@ -3162,13 +3127,6 @@
         "crawlerFamily",
         "status"
       ]
-    },
-    "ReleaseBarrierRequestBody": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "仅全域恢复完成或commit前全部abort确认后释放；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明",
-      "properties": {},
-      "required": []
     },
     "ServiceConfig": {
       "type": "object",
@@ -4058,14 +4016,6 @@
         "from",
         "to"
       ]
-    },
-    "SnapshotArchiveReadInput": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotArchiveReadInput",
-      "description": "本域已完成归档精确引用"
-    },
-    "SnapshotArchiveReadResult": {
-      "x-internal": true,
-      "description": "本域只读io.ReadCloser归档流及固定tar元数据；不序列化或暴露路径"
     },
     "UsageGatewayFetchInput": {
       "type": "object",

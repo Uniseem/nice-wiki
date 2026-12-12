@@ -52,7 +52,6 @@ type Application struct {
 	registry           portal.RouteRegistry
 	openedEpoch        platform.Identifier
 	localHandlersReady bool
-	gate               *portal.Gate
 	state              atomic.Int32
 	serveStarted       atomic.Bool
 	shutdownOnce       sync.Once
@@ -68,7 +67,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	application := &Application{
 		siteID: siteID, validateBeaconBody: validateBeacon,
 		config: config, anchors: anchors, signingKey: signingKey, delegationKey: delegationKey, runtime: runtime,
-		identity: identity, authResolver: authResolver, registry: registry, openedEpoch: openedEpoch, gate: portal.NewGate(),
+		identity: identity, authResolver: authResolver, registry: registry, openedEpoch: openedEpoch,
 	}
 	mux := http.NewServeMux()
 	if err := application.registerLocalRoutes(mux); err != nil {
@@ -232,7 +231,7 @@ func (a *Application) proxyHandler(w http.ResponseWriter, r *http.Request) {
 	runtime := &portal.ProxyRuntime{
 		SiteID: a.currentSite(r.Context()), ValidateBeaconBody: a.validateBeaconBody, Registry: a.registry, Dependencies: a.config.Dependencies, SigningKey: a.signingKey, DelegationKey: a.delegationKey,
 		Issuer: moduleName, Request: r, Body: body, Query: r.URL.RawQuery, Headers: headers,
-		Writer: w, Runtime: a.runtime, Identity: a.identity, Gate: a.gate,
+		Writer: w, Runtime: a.runtime, Identity: a.identity,
 		ConfiguredOrigins: origins, TrustedProxyCIDRs: a.config.TrustedProxyCIDRs, Countries: a.countries,
 	}
 	runtime.Anchors = a.anchors

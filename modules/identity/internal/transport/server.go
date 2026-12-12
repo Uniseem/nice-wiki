@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"sync"
@@ -18,7 +17,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
-	"nice-wiki/modules/identity/internal"
+	identity "nice-wiki/modules/identity/internal"
 	"nice-wiki/modules/identity/internal/gen"
 )
 
@@ -48,7 +47,7 @@ type Application struct {
 	sessionRuntime      identity.SessionRuntime
 	loginRuntime        identity.LoginRuntime
 	registrationRuntime identity.RegistrationClient
-	snapshot            *lifecycle.SnapshotManager
+	admission           *lifecycle.Admission
 	state               atomic.Int32
 	serveStarted        atomic.Bool
 	drainOnce           sync.Once
@@ -62,15 +61,12 @@ type Application struct {
 // NewApplication 组装真实认证组并要求公共入口核对完整OpenAPI覆盖。
 // 缺其余handler明确失败；openedEpoch绑定当前打开的业务代次。
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, store *identity.Store, openedEpoch platform.Identifier, sessionRuntime identity.SessionRuntime) (*Application, error) {
-	snapshot, err := identity.NewSnapshotManager(store, config.DataRoot, openedEpoch, runtimeAuthority)
-	if err != nil {
-		return nil, err
-	}
+	admission := lifecycle.NewAdmission(moduleName, runtimeAuthority.ReadRuntimeState, openedEpoch)
 	application := &Application{config: config, anchors: anchors, runtime: runtimeAuthority, store: store,
 		openedEpoch: openedEpoch, sessionRuntime: sessionRuntime,
 		loginRuntime:        identity.LoginRuntime{Client: gen.NewTrafficGuardClient(config.Dependencies["traffic-guard"], moduleName, sessionRuntime.Key)},
 		registrationRuntime: identity.RegistrationClient{Client: gen.NewSiteConfigClient(config.Dependencies["site-config"], moduleName, sessionRuntime.Key)},
-		snapshot:            snapshot}
+		admission:           admission}
 	spec, err := gen.GetSwagger()
 	if err != nil {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "身份HTTP规格不可读取")
@@ -82,23 +78,9 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 			callers[id] = []string{"portal"}
 		}
 	}
-	for _, id := range []string{"acquireBarrier", "releaseBarrier", "exportSnapshot", "stageSnapshot", "discardSnapshot", "readSnapshotArchive"} {
-		callers[id] = []string{"data-protection"}
-	}
-	callers["checkAuthorization"] = []string{"portal", "identity", "site-config", "content", "media", "public-site", "model-gateway", "knowledge", "qa", "localization", "memory", "traffic-guard", "jobs", "analytics", "data-protection"}
-	serviceCallers := map[string][]string{
-		"acquireBarrier": {"data-protection"}, "releaseBarrier": {"data-protection"},
-		"exportSnapshot": {"data-protection"}, "stageSnapshot": {"data-protection"},
-		"discardSnapshot": {"data-protection"},
-	}
-	controllerOperations := map[string]bool{
-		"acquireBarrier": true, "releaseBarrier": true, "exportSnapshot": true,
-		"stageSnapshot": true, "discardSnapshot": true, "readSnapshotArchive": true,
-	}
+	callers["checkAuthorization"] = []string{"portal", "identity", "site-config", "content", "media", "public-site", "model-gateway", "knowledge", "qa", "localization", "memory", "traffic-guard", "jobs", "analytics"}
 	maintenanceOperations := map[string]bool{
 		"checkAuthorization": true, "verifySessionCSRF": true,
-		"acquireBarrier": true, "releaseBarrier": true, "exportSnapshot": true,
-		"stageSnapshot": true, "discardSnapshot": true, "readSnapshotArchive": true,
 	}
 	limits := map[string]int64{}
 	for id := range handlers {
@@ -106,13 +88,10 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	}
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self: moduleName, Anchors: anchors, OpenedDataEpoch: openedEpoch, AllowedCallers: callers,
-		ServiceActorCallers: serviceCallers, ControllerOperations: controllerOperations,
-		AdmitBusiness: snapshot.AdmitBusiness, OperationBodyLimits: limits,
+		AdmitBusiness: admission.AdmitBusiness, OperationBodyLimits: limits,
 		MaintenanceOperations: maintenanceOperations,
-		Runtime: func(ctx context.Context) (platform.RuntimeView, error) {
-			return lifecycle.ReadRuntime(ctx, runtimeAuthority)
-		},
-		Authorize: application.authorizeOperation,
+		Runtime:               lifecycle.CachedRuntime(runtimeAuthority),
+		Authorize:             application.authorizeOperation,
 	}, handlers)
 	if err != nil {
 		return nil, err
@@ -127,9 +106,7 @@ func (a *Application) identityContext(ctx context.Context) context.Context {
 	ctx = identity.WithSessionRuntime(ctx, a.sessionRuntime)
 	ctx = identity.WithSessionCursorKey(ctx, a.sessionRuntime.Key)
 	ctx = identity.WithLoginRuntime(ctx, a.loginRuntime)
-	ctx = identity.WithRegistrationRuntime(ctx, a.registrationRuntime)
-	ctx = identity.WithSnapshotManager(ctx, a.snapshot)
-	return identity.WithSnapshotRuntime(ctx, a.runtime)
+	return identity.WithRegistrationRuntime(ctx, a.registrationRuntime)
 }
 
 func (a *Application) authorizeOperation(ctx context.Context, op OperationContext, permission, action string) error {
@@ -173,12 +150,8 @@ func (a *Application) operationHandlers() map[string]http.Handler {
 		"revokeMCPToken": jsonOperation(a, identity.RevokeMCPToken, func(input *identity.RevokeMCPTokenInput, r *http.Request) {
 			input.TokenId = r.PathValue("tokenId")
 		}),
-		"acquireBarrier":  jsonOperation(a, identity.AcquireBarrier),
-		"exportSnapshot":  jsonOperation(a, identity.ExportSnapshot),
-		"stageSnapshot":   jsonOperation(a, identity.StageSnapshot),
-		"discardSnapshot": jsonOperation(a, identity.DiscardSnapshot),
-		"health":          apivalidate.Probe(a, Health),
-		"ready":           apivalidate.Probe(a, Ready),
+		"health": apivalidate.Probe(a, Health),
+		"ready":  apivalidate.Probe(a, Ready),
 	}
 	handlers["listAccounts"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := a.identityContext(r.Context())
@@ -211,31 +184,6 @@ func (a *Application) operationHandlers() map[string]http.Handler {
 			return
 		}
 		apivalidate.WriteJSON(w, http.StatusOK, result)
-	})
-	handlers["releaseBarrier"] = jsonOperation(a, identity.ReleaseBarrier, func(input *identity.ReleaseBarrierInput, r *http.Request) {
-		input.BarrierID = r.PathValue("barrierId")
-	})
-	handlers["readSnapshotArchive"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := a.identityContext(r.Context())
-		op, _ := platform.OperationContextFrom(ctx)
-		byteSize, err := strconv.ParseInt(r.URL.Query().Get("byteSize"), 10, 64)
-		if err != nil {
-			writeProblem(w, platform.NewError(platform.CodeValidation, false, "归档长度不可解析"))
-			return
-		}
-		result, err := identity.ReadSnapshotArchive(ctx, op, identity.SnapshotArchiveReadInput{
-			SnapshotID: r.PathValue("snapshotId"), SHA256: r.URL.Query().Get("sha256"), ByteSize: byteSize,
-		})
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		defer result.Stream.Close()
-		w.Header().Set("Content-Type", "application/x-tar")
-		w.Header().Set("Content-Length", strconv.FormatInt(byteSize, 10))
-		if _, err := io.Copy(w, result.Stream); err != nil {
-			return
-		}
 	})
 	return handlers
 }
@@ -293,25 +241,20 @@ func (a *Application) BackgroundTasks() []platform.BackgroundTask {
 	return append([]platform.BackgroundTask(nil), a.backgroundTasks...)
 }
 
-// InstallBackgroundTasks 只由完整启动装配在真实SnapshotManager可用后调用。
-// 本域后台入口固定使用Manager准入/WriteWindow，任一依赖缺失均拒绝装配。
-func (a *Application) InstallBackgroundTasks(siteConfig platform.SiteConfigClient, snapshot *lifecycle.SnapshotManager, publisher platform.EventPublisher) error {
-	if siteConfig == nil || snapshot == nil || snapshot != a.snapshot || publisher == nil || !platform.ValidIdentifier(a.openedEpoch) {
+func (a *Application) InstallBackgroundTasks(siteConfig platform.SiteConfigClient, publisher platform.EventPublisher) error {
+	if siteConfig == nil || publisher == nil || !platform.ValidIdentifier(a.openedEpoch) {
 		return platform.NewError(platform.CodeDependencyUnavailable, false, "身份后台真实运行依赖未装配")
 	}
 	if len(a.backgroundTasks) != 0 {
 		return platform.NewError(platform.CodeConflict, false, "身份后台入口重复装配")
 	}
-	tasks, err := identity.NewBackgroundTasks(a.store, siteConfig, snapshot, publisher, a.openedEpoch)
+	tasks, err := identity.NewBackgroundTasks(a.store, siteConfig, a.admission, publisher, a.openedEpoch)
 	if err != nil {
 		return err
 	}
 	a.backgroundTasks = tasks
 	return nil
 }
-
-// SnapshotManager返回BuildApplication已装配的同一保护实例，供后台任务复用。
-func (a *Application) SnapshotManager() *lifecycle.SnapshotManager { return a.snapshot }
 
 // Drain 只停止HTTP入口并等待在途响应；后台任务先由上进程模板取消，
 // 完成后再由Shutdown关闭数据库。

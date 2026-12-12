@@ -168,7 +168,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -292,7 +292,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -515,7 +515,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -641,7 +641,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -825,7 +825,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -936,7 +936,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -1066,7 +1066,7 @@
             "2 按asset hash/extractorVersion去重",
             "3 记录来源授权",
             "4 排队独立租约",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
             "新build全量明批资源计划传入只内部非序列化ApprovedPlan；当前计划不匹配CONFLICT，已有关联同build仍先返回原owner",
             "意图改为稳定asset hash/MIME/size/task/extractor语义（不含可变记忆/模型），旧计划hash行回找最早真实owner再CAS建立语义索引；不同计划未终局拒新付费",
             "优先复用合法缓存或免费恢复原完整paid描述；只jobs真终局且完整原root费用无未决、无缺接受ID已外发、当前无可用完整结果时，新明批build可CAS替换意图新owner；原任务/paid输出/关联全部保留"
@@ -1093,7 +1093,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -1271,7 +1271,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -1410,7 +1410,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -1513,7 +1513,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -1650,7 +1650,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -1825,7 +1825,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -1906,7 +1906,7 @@
             "2 验证重复ID同hash",
             "3 一事务批量≤256",
             "4 不修改active pointer",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -1936,7 +1936,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2013,7 +2013,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2084,7 +2084,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2153,7 +2153,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2222,7 +2222,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2293,7 +2293,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2367,7 +2367,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2436,7 +2436,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2508,7 +2508,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2595,7 +2595,7 @@
             "2 中日韩使用连续bigram",
             "3 保留代码标识词",
             "4 写freq/length及BM25统计",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -2625,7 +2625,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2702,7 +2702,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2805,7 +2805,7 @@
             "2 64项且总输入≤模型预算",
             "3 继承ctx调用MG",
             "4 对每返回space和dimension严格校验",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
             "每次embedding请求显式携完整expectedEmbeddingSpace，由MG在费用预占及主备用派发前硬核；不只事后发现错空间",
             "每项完整检索文本重新真实BPE核embeddingTokenCount及权威模型实际总token预算；无装配假额度，输入摘要含完整检索文本hash"
           ],
@@ -2843,7 +2843,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -2926,7 +2926,7 @@
             "2 拒绝非有限数",
             "3 校验lease/chunkHash未变",
             "4 原子写vectorHash与向量",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -2956,7 +2956,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -3030,7 +3030,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -3111,7 +3111,7 @@
             "2 检查每chunk空间/hash",
             "3 校验索引文件checksum",
             "4 向content再次验证current/visible",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -3147,7 +3147,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -3237,7 +3237,7 @@
             "2 再校验dataEpoch",
             "3 文档和空间范围内核对请求代数为最新，并按当前活动代数切换索引",
             "4 成功写active及index.ready否则superseded",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
             "新退役状态同时记录真实retired_at_ns供24小时GC；旧未知退役时刻不回填"
           ],
           "errors": [
@@ -3268,7 +3268,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -3382,7 +3382,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -3496,7 +3496,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -3586,7 +3586,7 @@
             "2 trim首尾空白但保留代码大小写",
             "3 上限2048字符/8192字节",
             "4 空查询拒绝",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -3610,7 +3610,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -3684,7 +3684,7 @@
             "2 ctx继承调用",
             "3 dimension与有限数检查",
             "4 取消后不返回向量",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -3720,7 +3720,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -3802,7 +3802,7 @@
             "2 BM25 k1=1.2 b=0.75",
             "3 按score降序chunkId稳定排序",
             "4 取最多80项",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -3826,7 +3826,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -3912,7 +3912,7 @@
             "2 cosine距离并排除零向量",
             "3 只active索引",
             "4 分数降序chunkId稳定排序最多80",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -3936,7 +3936,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4011,7 +4011,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4080,7 +4080,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4161,7 +4161,7 @@
             "2 score=1/(60+lexicalRank)+1/(60+vectorRank)缺失项0",
             "3 hash冲突拒绝",
             "4 score/chunkId稳定排序40项",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -4185,7 +4185,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4266,7 +4266,7 @@
             "2 content批量validate",
             "3 visible且matchesCurrent且dataEpoch一致才留",
             "4 写visibilityRevision并拒绝不可用结果",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -4296,7 +4296,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4412,7 +4412,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4482,7 +4482,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4572,7 +4572,7 @@
             "2 按排序累计token",
             "3 超预算跳过整块不截断引用偏移",
             "4 记录truncated",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -4596,7 +4596,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4713,7 +4713,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4792,7 +4792,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4863,7 +4863,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -4932,7 +4932,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5001,7 +5001,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5073,7 +5073,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5142,7 +5142,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5211,7 +5211,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5296,7 +5296,7 @@
             "2 读build快照",
             "3 不返回源全文",
             "4 状态未知不自动重跑",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -5320,7 +5320,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5397,7 +5397,7 @@
             "2 按buildId稳定keyset",
             "3 limit默认20",
             "4 返回source ref与错误码",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -5421,7 +5421,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5493,7 +5493,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5562,7 +5562,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5631,7 +5631,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5843,7 +5843,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -5960,7 +5960,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -6102,7 +6102,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -6187,7 +6187,7 @@
             "2 不返全文或媒体凭证",
             "3 检查权限",
             "4 固定诊断无模型探测",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -6211,7 +6211,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -6295,7 +6295,7 @@
             "2 chunk必须active且来源与传入ref相同",
             "3 content批量校验current/visible/epoch",
             "4 返回完整sourceOffsets与hash",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
             "新sourcePath逐项回读私有固定发布body hash/原块/JSON叶与原文范围，绝不取latest；资源提取证据视图尚未装配则该分支失败关闭并保持partial"
           ],
           "errors": [
@@ -6326,7 +6326,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -6453,564 +6453,6 @@
       ]
     },
     {
-      "path": "modules/knowledge/internal/protection/protocol.go",
-      "kind": "handwritten",
-      "purpose": "取得本地维护屏障所属未来实现文件；Go包，禁止直接访问其他域私有存储。",
-      "functions": [
-        {
-          "id": "knowledge.AcquireBarrier",
-          "name": "AcquireBarrier",
-          "signature": "func AcquireBarrier(ctx context.Context, op OperationContext, input BarrierRequest) (BarrierStatus, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "Go取消与截止控制",
-              "constraints": "不可nil；与op.deadline取最早截止。"
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "可信执行元数据",
-              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
-            },
-            {
-              "name": "input",
-              "type": "BarrierRequest",
-              "description": "封闭业务输入；逐字段见types $defs/BarrierRequest",
-              "constraints": "required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。"
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "BarrierStatus",
-              "description": "成功结果；逐字段见types $defs/BarrierStatus",
-              "constraints": "仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。"
-            },
-            {
-              "name": "err",
-              "type": "error",
-              "description": "nil表示成功；非nil映射公共Problem与本函数错误集合",
-              "constraints": "只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。"
-            }
-          ],
-          "purpose": "取得本地维护屏障",
-          "steps": [
-            "1 校验data-protection服务身份（用户授权已由data-protection核验）",
-            "2 将本地control.db屏障draining并拒绝新业务写",
-            "3 屏障停止新build、active切换和staging写入，等待reader lease排空",
-            "导出active manifest/分块/词项/向量与空间身份。导入空间不匹配的代数隔离且不得自动发模型重建",
-            "派生索引可由管理员另发重建任务。",
-            "4 排空/终止worker到安全watermark后safe，deadline失败保持failed及拒写。",
-            "备份恢复控制只接受校验data-protection服务身份（用户授权已由data-protection核验），并校验本地safe屏障与op.dataEpoch；control区不随恢复替换。截止=min(ctx deadline,op.deadline,本函数120000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
-          ],
-          "errors": [
-            {
-              "code": "FORBIDDEN",
-              "httpStatus": 403,
-              "meaning": "身份、租户、对象拥有者或登记权限不满足。",
-              "retryable": false
-            },
-            {
-              "code": "LOCKED",
-              "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
-              "retryable": false
-            },
-            {
-              "code": "UNSUPPORTED_SCHEMA",
-              "httpStatus": 422,
-              "meaning": "输入/快照/模型输出不符合已登记版本或固定字段结构。",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "httpStatus": 422,
-              "meaning": "内容hash、向量空间、证据、插值或不可变记录不一致；隔离结果。",
-              "retryable": false
-            },
-            {
-              "code": "CONFLICT",
-              "httpStatus": 409,
-              "meaning": "幂等键不同请求、状态迁移或唯一约束冲突，返回原状态证据。",
-              "retryable": false
-            },
-            {
-              "code": "DEADLINE_EXCEEDED",
-              "httpStatus": 504,
-              "meaning": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
-              "retryable": false
-            },
-            {
-              "code": "UNAUTHENTICATED",
-              "httpStatus": 401,
-              "meaning": "服务凭证、访客凭证或管理会话缺失/过期。",
-              "retryable": false
-            },
-            {
-              "code": "CANCELLED",
-              "httpStatus": 409,
-              "meaning": "贯穿取消已经生效，禁止后续业务写入与流输出。",
-              "retryable": false
-            },
-            {
-              "code": "INTERNAL",
-              "httpStatus": 500,
-              "meaning": "本服务内部错误，事务回滚且记录脱敏requestId。",
-              "retryable": false
-            }
-          ],
-          "sideEffects": [
-            "持久控制屏障；不纳入业务快照"
-          ],
-          "authorization": {
-            "permission": "service",
-            "rule": "仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）"
-          },
-          "concurrency": "本域control区按barrierId/restoreId串行CAS；业务worker屏障排空，reader固定代数；active目录只在进程启动时换入或换回。",
-          "idempotency": "相同barrierId/restoreId+payload hash返回原控制回执；不同hash返回CONFLICT；暂存与丢弃均可安全重放。",
-          "dependencies": [
-            "site-config:readRuntimeState",
-            "platform.SnapshotManager.EnterBarrier"
-          ],
-          "resources": [],
-          "contract": "binding"
-        },
-        {
-          "id": "knowledge.ReleaseBarrier",
-          "name": "ReleaseBarrier",
-          "signature": "func ReleaseBarrier(ctx context.Context, op OperationContext, input BarrierRequest) (BarrierStatus, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "Go取消与截止控制",
-              "constraints": "不可nil；与op.deadline取最早截止。"
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "可信执行元数据",
-              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
-            },
-            {
-              "name": "input",
-              "type": "BarrierRequest",
-              "description": "封闭业务输入；逐字段见types $defs/BarrierRequest",
-              "constraints": "required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。"
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "BarrierStatus",
-              "description": "成功结果；逐字段见types $defs/BarrierStatus",
-              "constraints": "仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。"
-            },
-            {
-              "name": "err",
-              "type": "error",
-              "description": "nil表示成功；非nil映射公共Problem与本函数错误集合",
-              "constraints": "只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。"
-            }
-          ],
-          "purpose": "释放已授权维护屏障",
-          "steps": [
-            "1 校验相同barrierId/operationId与data-protection服务身份",
-            "2 暂存目录不影响释放；切换只在进程重启时发生",
-            "3 runtime处于restore_switching或restore_rolling_back时不恢复业务worker，等待重启换目录",
-            "4 released后开放该epoch业务写。",
-            "备份恢复控制只接受校验data-protection服务身份（用户授权已由data-protection核验），并校验本地safe屏障与op.dataEpoch；control区不随恢复替换。截止=min(ctx deadline,op.deadline,本函数120000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
-          ],
-          "errors": [
-            {
-              "code": "FORBIDDEN",
-              "httpStatus": 403,
-              "meaning": "身份、租户、对象拥有者或登记权限不满足。",
-              "retryable": false
-            },
-            {
-              "code": "LOCKED",
-              "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
-              "retryable": false
-            },
-            {
-              "code": "UNSUPPORTED_SCHEMA",
-              "httpStatus": 422,
-              "meaning": "输入/快照/模型输出不符合已登记版本或固定字段结构。",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "httpStatus": 422,
-              "meaning": "内容hash、向量空间、证据、插值或不可变记录不一致；隔离结果。",
-              "retryable": false
-            },
-            {
-              "code": "CONFLICT",
-              "httpStatus": 409,
-              "meaning": "幂等键不同请求、状态迁移或唯一约束冲突，返回原状态证据。",
-              "retryable": false
-            },
-            {
-              "code": "DEADLINE_EXCEEDED",
-              "httpStatus": 504,
-              "meaning": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
-              "retryable": false
-            },
-            {
-              "code": "UNAUTHENTICATED",
-              "httpStatus": 401,
-              "meaning": "服务凭证、访客凭证或管理会话缺失/过期。",
-              "retryable": false
-            },
-            {
-              "code": "CANCELLED",
-              "httpStatus": 409,
-              "meaning": "贯穿取消已经生效，禁止后续业务写入与流输出。",
-              "retryable": false
-            },
-            {
-              "code": "INTERNAL",
-              "httpStatus": 500,
-              "meaning": "本服务内部错误，事务回滚且记录脱敏requestId。",
-              "retryable": false
-            }
-          ],
-          "sideEffects": [
-            "更新本地control.db；不修改导入业务"
-          ],
-          "authorization": {
-            "permission": "service",
-            "rule": "仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）"
-          },
-          "concurrency": "本域control区按barrierId/restoreId串行CAS；业务worker屏障排空，reader固定代数；active目录只在进程启动时换入或换回。",
-          "idempotency": "相同barrierId/restoreId+payload hash返回原控制回执；不同hash返回CONFLICT；暂存与丢弃均可安全重放。",
-          "dependencies": [
-            "site-config:readRuntimeState",
-            "platform.SnapshotManager.ReleaseBarrier"
-          ],
-          "resources": [],
-          "contract": "binding"
-        },
-        {
-          "id": "knowledge.ExportSnapshot",
-          "name": "ExportSnapshot",
-          "signature": "func ExportSnapshot(ctx context.Context, op OperationContext, input SnapshotExportRequest) (SnapshotExportResult, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "Go取消与截止控制",
-              "constraints": "不可nil；与op.deadline取最早截止。"
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "可信执行元数据",
-              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
-            },
-            {
-              "name": "input",
-              "type": "SnapshotExportRequest",
-              "description": "封闭业务输入；逐字段见types $defs/SnapshotExportRequest",
-              "constraints": "required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。"
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "SnapshotExportResult",
-              "description": "成功结果；逐字段见types $defs/SnapshotExportResult",
-              "constraints": "仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。"
-            },
-            {
-              "name": "err",
-              "type": "error",
-              "description": "nil表示成功；非nil映射公共Problem与本函数错误集合",
-              "constraints": "只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。"
-            }
-          ],
-          "purpose": "导出安全watermark快照",
-          "steps": [
-            "1 验证safe屏障及dataEpoch",
-            "2 checkpoint本域私有数据并固定revisionWatermark",
-            "3 屏障停止新build、active切换和staging写入，等待reader lease排空",
-            "导出active manifest/分块/词项/向量与空间身份。导入空间不匹配的代数隔离且不得自动发模型重建",
-            "派生索引可由管理员另发重建任务。",
-            "4 写不可变ObjectRef及SHA256后返回SnapshotRef，失败删除本域临时输出不释放屏障。",
-            "备份恢复控制只接受校验data-protection服务身份（用户授权已由data-protection核验），并校验本地safe屏障与op.dataEpoch；control区不随恢复替换。截止=min(ctx deadline,op.deadline,本函数120000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
-          ],
-          "errors": [
-            {
-              "code": "FORBIDDEN",
-              "httpStatus": 403,
-              "meaning": "身份、租户、对象拥有者或登记权限不满足。",
-              "retryable": false
-            },
-            {
-              "code": "LOCKED",
-              "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
-              "retryable": false
-            },
-            {
-              "code": "UNSUPPORTED_SCHEMA",
-              "httpStatus": 422,
-              "meaning": "输入/快照/模型输出不符合已登记版本或固定字段结构。",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "httpStatus": 422,
-              "meaning": "内容hash、向量空间、证据、插值或不可变记录不一致；隔离结果。",
-              "retryable": false
-            },
-            {
-              "code": "CONFLICT",
-              "httpStatus": 409,
-              "meaning": "幂等键不同请求、状态迁移或唯一约束冲突，返回原状态证据。",
-              "retryable": false
-            },
-            {
-              "code": "DEADLINE_EXCEEDED",
-              "httpStatus": 504,
-              "meaning": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
-              "retryable": false
-            },
-            {
-              "code": "UNAUTHENTICATED",
-              "httpStatus": 401,
-              "meaning": "服务凭证、访客凭证或管理会话缺失/过期。",
-              "retryable": false
-            },
-            {
-              "code": "CANCELLED",
-              "httpStatus": 409,
-              "meaning": "贯穿取消已经生效，禁止后续业务写入与流输出。",
-              "retryable": false
-            },
-            {
-              "code": "INTERNAL",
-              "httpStatus": 500,
-              "meaning": "本服务内部错误，事务回滚且记录脱敏requestId。",
-              "retryable": false
-            }
-          ],
-          "sideEffects": [
-            "创建本服务不可变快照对象"
-          ],
-          "authorization": {
-            "permission": "service",
-            "rule": "仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）"
-          },
-          "concurrency": "本域control区按barrierId/restoreId串行CAS；业务worker屏障排空，reader固定代数；active目录只在进程启动时换入或换回。",
-          "idempotency": "相同barrierId/restoreId+payload hash返回原控制回执；不同hash返回CONFLICT；暂存与丢弃均可安全重放。",
-          "dependencies": [
-            "site-config:readRuntimeState",
-            "platform.SnapshotManager.Export"
-          ],
-          "resources": [],
-          "contract": "binding"
-        },
-        {
-          "id": "knowledge.StageSnapshot",
-          "name": "StageSnapshot",
-          "signature": "func StageSnapshot(ctx context.Context, op OperationContext, input SnapshotStageRequest) (SnapshotStageResult, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "取消与截止传播；不得携带正文到日志",
-              "constraints": [
-                "用户取消、进程退出或截止到达即停止新副作用"
-              ]
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "data-protection服务身份携带发起恢复的superadmin委托",
-              "constraints": [
-                "callerService=data-protection",
-                "dataEpoch等于site-config当前active epoch"
-              ]
-            },
-            {
-              "name": "input",
-              "type": "SnapshotStageRequest",
-              "description": "暂存请求",
-              "constraints": [
-                "必须通过公共schema",
-                "snapshot.owner等于本域"
-              ]
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "SnapshotStageResult",
-              "description": "暂存回执",
-              "constraints": [
-                "无error时有效"
-              ]
-            },
-            {
-              "name": "error",
-              "type": "Error",
-              "description": "失败时result无效，返回标准Problem",
-              "constraints": [
-                "只使用登记错误码",
-                "detail不含路径、密钥或正文"
-              ]
-            }
-          ],
-          "purpose": "把本域备份归档暂存到restore/<restoreId>/staged，不触碰active数据",
-          "steps": [
-            "校验data-protection服务身份（用户授权已由data-protection核验）；site-config runtime为restore_staging且restoreId一致；本域restore屏障为safe",
-            "经data-protection:serveRestoreArchive按restoreId拉取本域归档，边读边算SHA-256，写入<dataRoot>/restore/<restoreId>/staged.tmp",
-            "校验checksum、owner、manifest内文件hash，以及dataSchemaVersion不高于本版本可迁移范围；任一不符删除临时目录并返回INTEGRITY_ERROR或UNSUPPORTED_SCHEMA",
-            "fsync后改名为staged，在control区记录暂存回执（restoreId、snapshotId、checksum）；active目录与数据库连接保持不变"
-          ],
-          "errors": [
-            {
-              "code": "FORBIDDEN",
-              "when": "调用方不是data-protection或缺superadmin委托",
-              "retryable": false
-            },
-            {
-              "code": "LOCKED",
-              "when": "runtime阶段或restoreId不符，或本域屏障未safe",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "when": "归档hash、owner或manifest不一致；临时目录已删除",
-              "retryable": false
-            },
-            {
-              "code": "UNSUPPORTED_SCHEMA",
-              "when": "快照schema高于本版本可迁移范围",
-              "retryable": false
-            },
-            {
-              "code": "CONFLICT",
-              "when": "同restoreId已暂存不同checksum",
-              "retryable": false
-            },
-            {
-              "code": "DEPENDENCY_UNAVAILABLE",
-              "when": "拉取归档失败或磁盘空间不足；临时目录已删除",
-              "retryable": true
-            }
-          ],
-          "sideEffects": [
-            "写<dataRoot>/restore/<restoreId>/staged与control区回执",
-            "HTTP读取data-protection恢复归档"
-          ],
-          "authorization": {
-            "permission": "service",
-            "rule": "仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）"
-          },
-          "concurrency": "control区按restoreId串行；不锁active读写；同一时间只允许一个恢复",
-          "idempotency": "restoreId+checksum唯一；重复调用返回已记录回执",
-          "dependencies": [
-            "site-config:readRuntimeState",
-            "platform.SnapshotManager.Stage"
-          ],
-          "resources": [],
-          "contract": "binding"
-        },
-        {
-          "id": "knowledge.DiscardSnapshot",
-          "name": "DiscardSnapshot",
-          "signature": "func DiscardSnapshot(ctx context.Context, op OperationContext, input SnapshotDiscardRequest) (SnapshotDiscardResult, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "取消与截止传播；不得携带正文到日志",
-              "constraints": [
-                "用户取消、进程退出或截止到达即停止新副作用"
-              ]
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "data-protection服务身份携带发起恢复的superadmin委托",
-              "constraints": [
-                "callerService=data-protection",
-                "dataEpoch等于site-config当前active epoch"
-              ]
-            },
-            {
-              "name": "input",
-              "type": "SnapshotDiscardRequest",
-              "description": "丢弃请求",
-              "constraints": [
-                "必须通过公共schema"
-              ]
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "SnapshotDiscardResult",
-              "description": "丢弃结果",
-              "constraints": [
-                "无error时有效"
-              ]
-            },
-            {
-              "name": "error",
-              "type": "Error",
-              "description": "失败时result无效，返回标准Problem",
-              "constraints": [
-                "只使用登记错误码",
-                "detail不含路径、密钥或正文"
-              ]
-            }
-          ],
-          "purpose": "删除某次恢复的暂存目录或恢复完成后换出的旧数据目录",
-          "steps": [
-            "校验data-protection服务身份（用户授权已由data-protection核验）",
-            "scope=staged：仅当runtime不在restore_switching/restore_rolling_back、且control日志显示本域尚未换入该restoreId时删除restore/<restoreId>/staged",
-            "scope=before：仅当该恢复已completed或已整体换回、且control日志确认active不是该before时删除restore/<restoreId>/before",
-            "删除后在control区记录discarded；目录不存在返回removed=false"
-          ],
-          "errors": [
-            {
-              "code": "FORBIDDEN",
-              "when": "调用方不是data-protection或缺superadmin委托",
-              "retryable": false
-            },
-            {
-              "code": "LOCKED",
-              "when": "当前恢复阶段不允许删除该目录",
-              "retryable": false
-            }
-          ],
-          "sideEffects": [
-            "删除<dataRoot>/restore/<restoreId>下的目录",
-            "写control区回执"
-          ],
-          "authorization": {
-            "permission": "service",
-            "rule": "仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）"
-          },
-          "concurrency": "control区按restoreId串行",
-          "idempotency": "重复删除返回removed=false",
-          "dependencies": [
-            "site-config:readRuntimeState",
-            "platform.SnapshotManager.Discard"
-          ],
-          "resources": [],
-          "contract": "binding"
-        }
-      ]
-    },
-    {
       "path": "modules/knowledge/internal/chunk/context.go",
       "kind": "handwritten",
       "purpose": "发布后补检索片段上下文所属未来实现文件；Go包，禁止直接访问其他域私有存储。",
@@ -7097,7 +6539,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -7353,7 +6795,7 @@
             "2 只选择本次检索合法IDs，展开小节仍content当前校验",
             "3 3轮/5工具调用计数来自可信根任务状态CAS不由浏览器覆盖",
             "4 到上限用已有材料返回finished，费用继承qa costClass。",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。"
           ],
           "errors": [
             {
@@ -7383,7 +6825,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -7465,7 +6907,7 @@
             "2 根knowledge.embed embedding档0文本output",
             "3 MG保留独立attempt费用证据",
             "4 返回完整空间/vectorHash供QA cache与本域search复用",
-            "业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
+            "业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
             "每次embedding请求显式携完整expectedEmbeddingSpace，由MG在费用预占及主备用派发前硬核；不只事后发现错空间",
             "原结果优先复用，新调用按可信op.costClass选择主模型完整同空间的embedding档位；QA不复用background档位或改费用类别"
           ],
@@ -7503,7 +6945,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -7580,7 +7022,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -7696,7 +7138,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -7818,7 +7260,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -7958,8 +7400,7 @@
           "purpose": "独立进程可执行入口",
           "steps": [
             "在任何配置/密钥/DB加载前调用RunPDFParserChild；handled直接exit0/1，不记录PDF或详细错误",
-            "普通启动只装配本域Module/BuildApplication/RuntimeClient参数并调用platform.RunService统一配置/信号/后台/Drain/Shutdown/恢复重启",
-            "完整app未齐时由真实handler/worker缺失门禁拒绝启动，不暴露假业务服务"
+            "独立入口与单文件版复用本模块的 Service 装配，交由平台加载配置、启动服务及安全关闭。"
           ],
           "errors": [
             {
@@ -7987,7 +7428,6 @@
           "dependencies": [
             "knowledge.RunPDFParserChild",
             "knowledge.BuildApplication",
-            "knowledge.NewRuntimeClient",
             "platform.RunService",
             "knowledge.Serve",
             "knowledge.Shutdown"
@@ -8037,9 +7477,8 @@
           "purpose": "装配本域存储、客户端、函数路由与worker",
           "steps": [
             "验证module/listen/data目录/secretRef；建立本域控制区和业务数据区；portal不虚构业务DB",
-            "先读control区恢复日志与site-config runtime：phase为restore_switching且本域有该restoreId的staged目录、尚未换入时，把active改名为restore/<restoreId>/before、staged改名为active并fsync父目录后写control日志；phase为restore_rolling_back且已换入时反向换回；换目录后丢弃旧dataEpoch未转发outbox、租约与可重建缓存。随后打开active区DB运行schema迁移与文件journal恢复；control区不随恢复替换",
-            "按implementation登记dependencies装配HTTP/JSON/SSE客户端；绑定每个OpenAPI x-handler至本域手写函数；健康路由直接注册，缺任何handler则启动失败",
-            "读取runtime epoch/maintenance；维护期间只开放健康/就绪与控制管理接口、不启动worker；本次启动完成换目录或换回时调用site-config:registerActivation登记回执；注册本域主动claim worker，有登记生产/消费事件时启动本域outbox转发与事件订阅循环，并配置停止新副作用/安全点机制",
+            "核对站点运行状态和数据代次，旧版维护或恢复尚未结束时禁止业务写入。",
+            "按implementation登记dependencies装配HTTP/JSON/SSE客户端；绑定每个OpenAPI x-handler至本域手写函数；健康路由直接注册，未绑定的操作返回 DEPENDENCY_UNAVAILABLE",
             "UI仅加载本域dist静态资源；没有AI渠道仍装配基础文档/初始化能力，不探测模型；失败逆序关闭已打开资源",
             "启动后按implementation.json backgroundTasks登记的周期运行后台函数；维护期间暂停业务循环"
           ],
@@ -8076,7 +7515,6 @@
             "platform.LoadServiceIdentity",
             "platform.NewSiteConfigClient",
             "platform.ReadRuntime",
-            "platform.ApplyRestoreSwap",
             "platform.NewPayloadValidator",
             "platform.NewIdentityAuthorizer",
             "knowledge.OpenRepository",
@@ -8096,17 +7534,11 @@
             "knowledge.WithWorkerRuntime",
             "knowledge.ExecuteBuild",
             "knowledge.ExecuteExtraction",
-            "platform.NewSnapshotManager",
-            "platform.SnapshotManager.AdmitBusiness",
-            "platform.SnapshotManager.WriteWindow",
             "knowledge.RecoverBuildLeases",
             "knowledge.CollectRetiredIndexes",
             "knowledge.PublishOutbox",
             "knowledge.ConsumeEvents",
             "knowledge.RunWorker",
-            "platform.TaskGroup.SetAdmission",
-            "platform.TaskGroup.CancelActive",
-            "platform.TaskGroup.WaitIdle",
             "knowledge.RefreshSiteOverview"
           ],
           "resources": [
@@ -8115,31 +7547,6 @@
             "site-config.readRuntimeState（本域site-config读取自身权威）"
           ],
           "contract": "binding"
-        },
-        {
-          "id": "knowledge.NewRuntimeClient",
-          "name": "NewRuntimeClient",
-          "signature": "func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error)",
-          "inputs": [],
-          "outputs": [],
-          "purpose": "统一身份加载与运行权威客户端参数装配",
-          "steps": [
-            "统一身份加载与运行权威客户端参数装配"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": {
-            "permission": "service",
-            "rule": "仅已授权本域流程组合调用，不扩大服务权限"
-          },
-          "concurrency": "只读固定权威声明，无跨域业务表",
-          "idempotency": "只读，无模型调用或费用",
-          "dependencies": [
-            "platform.LoadServiceIdentity",
-            "platform.NewSiteConfigClient"
-          ],
-          "resources": [],
-          "contract": "reference"
         },
         {
           "id": "knowledge.serviceOperation",
@@ -8343,7 +7750,6 @@
           "idempotency": "重复Shutdown返回同一次关闭结果；已closed成功",
           "dependencies": [],
           "resources": [
-            "本域barrier安全点函数",
             "本域journal/outbox flush"
           ],
           "contract": "binding"
@@ -8505,7 +7911,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -8592,7 +7998,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -8664,7 +8070,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -8733,7 +8139,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -8975,7 +8381,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -9049,7 +8455,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -9119,7 +8525,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -9189,7 +8595,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -10103,7 +9509,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -11134,7 +10540,7 @@
             {
               "code": "LOCKED",
               "httpStatus": 409,
-              "meaning": "本地屏障阻止新业务写入或执行，恢复控制许可例外。",
+              "meaning": "维护状态阻止业务写入或执行。",
               "retryable": false
             },
             {
@@ -12119,114 +11525,6 @@
       "kind": "handwritten",
       "purpose": "原模型步骤prepared与真实外发前持久标记；旧记录默认已尝试外发保守unknown，不按空ID猜零费用",
       "functions": []
-    },
-    {
-      "path": "modules/knowledge/internal/snapshot_archive.go",
-      "purpose": "受控读取已完成域快照归档流",
-      "functions": [
-        {
-          "id": "knowledge.ReadSnapshotArchive",
-          "name": "ReadSnapshotArchive",
-          "signature": "func ReadSnapshotArchive(ctx context.Context, op OperationContext, input SnapshotArchiveReadInput) (SnapshotArchiveReadResult, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "流取消与既有截止",
-              "constraints": [
-                "透传IO"
-              ]
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "统一入口可信上下文",
-              "constraints": [
-                "data-protection服务及superadmin委托"
-              ]
-            },
-            {
-              "name": "input",
-              "type": "SnapshotArchiveReadInput",
-              "description": "精确完成归档引用",
-              "constraints": [
-                "严格生产方schema"
-              ]
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "SnapshotArchiveReadResult",
-              "description": "只读完成tar流",
-              "constraints": [
-                "不暴露磁盘路径"
-              ]
-            },
-            {
-              "name": "error",
-              "type": "error",
-              "description": "未知或不匹配拒绝",
-              "constraints": [
-                "不含秘密或原路径"
-              ]
-            }
-          ],
-          "purpose": "受控读取本域已完成且精确引用匹配的快照归档流",
-          "steps": [
-            "仅接受data-protection服务及已验证superadmin委托，当前维护backup/restore屏障与本域已完成归档绑定；不把匿名下载或任意URL转为文件读。",
-            "从本域固定owner/version=1/mediaType=application/x-tar与snapshotId/sha256/byteSize构造期望ObjectRef，委托公共SnapshotManager.OpenArchive核真实complete记录和完整hash后输出。",
-            "只有完整只读流，不写源数据、不删除历史归档；取消透传下游IO。"
-          ],
-          "errors": [
-            {
-              "code": "FORBIDDEN",
-              "when": "调用方不是data-protection或缺superadmin委托",
-              "retryable": false
-            },
-            {
-              "code": "LOCKED",
-              "when": "runtime阶段或restoreId不符，或本域屏障未safe",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "when": "归档hash、owner或manifest不一致；临时目录已删除",
-              "retryable": false
-            },
-            {
-              "code": "UNSUPPORTED_SCHEMA",
-              "when": "快照schema高于本版本可迁移范围",
-              "retryable": false
-            },
-            {
-              "code": "CONFLICT",
-              "when": "同restoreId已暂存不同checksum",
-              "retryable": false
-            },
-            {
-              "code": "DEPENDENCY_UNAVAILABLE",
-              "when": "拉取归档失败或磁盘空间不足；临时目录已删除",
-              "retryable": true
-            }
-          ],
-          "sideEffects": [
-            "读取本域已完成归档字节"
-          ],
-          "authorization": {
-            "permission": "superadmin",
-            "rule": "仅data-protection服务身份加已验证superadmin委托；绑定本域精确完成归档与维护屏障"
-          },
-          "concurrency": "只读流，接收方仍核完整ObjectRef/hash/EOF",
-          "idempotency": "同完整引用只读复用，不生成或重算归档",
-          "dependencies": [
-            "platform.SnapshotManager.OpenArchive"
-          ],
-          "resources": [],
-          "contract": "binding"
-        }
-      ],
-      "kind": "handwritten"
     },
     {
       "path": "modules/knowledge/internal/model/recovery.go",

@@ -25,11 +25,11 @@ func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutbox
 	if err != nil {
 		return PublishOutboxResult{}, err
 	}
-	if runtime.Jobs == nil || runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+	if runtime.Jobs == nil || runtime.WriteWindow == nil {
 		return PublishOutboxResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "索引事件转发依赖未装配")
 	}
-	config := platform.RelayConfig{BatchLimit: input.Limit, PollMillis: 1000, WriteWindow: runtime.WriteWindow.WriteWindow, Runtime: func(work context.Context) (platform.RuntimeView, error) {
-		view, err := runtime.WriteWindow.Runtime(work)
+	config := platform.RelayConfig{BatchLimit: input.Limit, PollMillis: 1000, Runtime: func(work context.Context) (platform.RuntimeView, error) {
+		view, err := runtime.WriteWindow(work)
 		if err != nil {
 			return platform.RuntimeView{}, err
 		}

@@ -37,14 +37,6 @@ func RunWorkerLoop(ctx context.Context, client platform.WorkerJobsClient, config
 
 // RunWorkerLoopWithResult 仅累计实际jobs回执；不把未确认的在途/取消算成终局。
 func RunWorkerLoopWithResult(ctx context.Context, client platform.WorkerJobsClient, config platform.WorkerConfig, executors platform.JobExecutorRegistry) (platform.WorkerRunResult, error) {
-	if config.AdmitBusiness == nil {
-		config.AdmitBusiness = func(ctx context.Context) (context.Context, func(), error) { return ctx, func() {}, nil }
-	}
-	if config.BindExecutionScope == nil {
-		config.BindExecutionScope = func(ctx context.Context, _ platform.OperationContext, _ platform.ClaimedJob) (context.Context, error) {
-			return ctx, nil
-		}
-	}
 	if client == nil || len(config.JobTypes) == 0 || config.Owner == "" || config.MaxConcurrency < 1 || config.MaxConcurrency > maxConcurrencyCap || len(config.JobTypes) > maxJobTypes || config.OperationContext == nil || config.Runtime == nil {
 		return platform.WorkerRunResult{}, platform.NewError(platform.CodeValidation, false, "worker配置不合法")
 	}
@@ -95,22 +87,15 @@ func (l *workerLoop) run(ctx context.Context, index int) {
 		if ctx.Err() != nil {
 			return
 		}
-		view, ok := readRuntime(ctx, l.config.Runtime)
-		if !ok || view.Maintenance || view.DataEpoch == "" {
-			if !sleep(ctx, maintenancePause) {
-				return
-			}
-			continue
-		}
-		scope, releaseScope, scopeErr := l.config.AdmitBusiness(ctx)
-		if scopeErr != nil {
+		view, err := l.config.Runtime(ctx)
+		if err != nil || !view.Running() {
 			if !sleep(ctx, maintenancePause) {
 				return
 			}
 			continue
 		}
 		// 领取属于owner队列控制；具体本站授权在领取后的域factory建立。
-		claimCtx, cancelClaim := context.WithTimeout(platform.WithPortalProof(scope, ""), 30*time.Second)
+		claimCtx, cancelClaim := context.WithTimeout(platform.WithPortalProof(ctx, ""), 30*time.Second)
 		deadline, _ := claimCtx.Deadline()
 		id := platform.NewIdentifier()
 		op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id,
@@ -121,7 +106,6 @@ func (l *workerLoop) run(ctx context.Context, index int) {
 		jobs, err := l.typed.ClaimJobTypes(platform.WithOperationContext(claimCtx, op), l.config.Owner, workerID, 1, l.config.JobTypes)
 		cancelClaim()
 		if err != nil {
-			releaseScope()
 			if ctx.Err() != nil {
 				return
 			}
@@ -140,15 +124,13 @@ func (l *workerLoop) run(ctx context.Context, index int) {
 			continue
 		}
 		if len(jobs) == 0 {
-			releaseScope()
 			if !sleep(ctx, idlePause) {
 				return
 			}
 			continue
 		}
 		l.claimed.Add(int64(len(jobs)))
-		l.execute(scope, workerID, jobs[0])
-		releaseScope()
+		l.execute(ctx, workerID, jobs[0])
 	}
 }
 
@@ -163,11 +145,6 @@ func (l *workerLoop) execute(ctx context.Context, workerID string, job platform.
 	deadline, err := platform.ParseTimestamp(op.Deadline)
 	if err != nil {
 		debugSkip(job, "解析任务期限", err)
-		return
-	}
-	ctx, err = l.config.BindExecutionScope(ctx, op, job)
-	if err != nil {
-		debugSkip(job, "绑定执行范围", err)
 		return
 	}
 	ctx, cancelTask := context.WithDeadline(ctx, deadline)
@@ -413,17 +390,6 @@ func (l *workerLoop) heartbeat(jobCtx context.Context, lease *executionLease) {
 			}
 		}
 	}
-}
-
-func readRuntime(ctx context.Context, provider func(context.Context) (platform.RuntimeView, error)) (platform.RuntimeView, bool) {
-	if provider == nil {
-		return platform.RuntimeView{}, false
-	}
-	view, err := provider(ctx)
-	if err != nil {
-		return platform.RuntimeView{}, false
-	}
-	return view, true
 }
 
 // isConfigRejected 配置类永久拒绝直接退出循环，由装配侧修正。

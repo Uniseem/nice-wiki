@@ -247,9 +247,9 @@ func RegisterReferenceRoutes(app *Application, runtime content.ReferenceRuntime,
 			apivalidate.WriteJSON(w, http.StatusOK, result)
 		}),
 	}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: app.runtime.ReadRuntimeState, OpenedDataEpoch: app.openedEpoch, AdmitBusiness: lifecycle.SimpleAdmission(app.runtime.ReadRuntimeState, app.openedEpoch),
-		AllowedCallers:        map[string][]string{"listResourceReferences": {"media", "site-config", "data-protection", "portal"}, "readReferenceDecision": {"media"}},
-		ServiceActorCallers:   map[string][]string{"listResourceReferences": {"media", "site-config", "data-protection"}},
+	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: app.runtime.ReadRuntimeState, OpenedDataEpoch: app.openedEpoch,
+		AllowedCallers:        map[string][]string{"listResourceReferences": {"media", "site-config", "portal"}, "readReferenceDecision": {"media"}},
+		ServiceActorCallers:   map[string][]string{"listResourceReferences": {"media", "site-config"}},
 		MaintenanceOperations: map[string]bool{"listResourceReferences": true, "readReferenceDecision": true}}, handlers)
 	if err != nil {
 		return err
@@ -354,7 +354,7 @@ func RegisterTreeRoutes(app *Application, runtime content.TreeRuntime, anchors p
 		}
 		return generalAuthorize(ctx, op, permission, action)
 	}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: app.runtime.ReadRuntimeState, OpenedDataEpoch: app.openedEpoch, AdmitBusiness: lifecycle.SimpleAdmission(app.runtime.ReadRuntimeState, app.openedEpoch), Authorize: authorize,
+	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: app.runtime.ReadRuntimeState, OpenedDataEpoch: app.openedEpoch, Authorize: authorize,
 		AllowedCallers:        map[string][]string{"readDocumentTree": {"portal"}, "listDocuments": {"portal"}, "moveDocument": {"portal"}, "reorderChildren": {"portal"}, "updateDocumentMetadata": {"portal"}},
 		MaintenanceOperations: map[string]bool{"readDocumentTree": true, "listDocuments": true}}, handlers)
 	if err != nil {
@@ -572,7 +572,7 @@ func RegisterPublicationRoutes(app *Application, runtime content.TreeRuntime, an
 		}
 		return platform.NewError(platform.CodeForbidden, false, "发布路由没有该操作的用户授权")
 	}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: app.runtime.ReadRuntimeState, OpenedDataEpoch: app.openedEpoch, AdmitBusiness: lifecycle.SimpleAdmission(app.runtime.ReadRuntimeState, app.openedEpoch), Authorize: authorize,
+	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: app.runtime.ReadRuntimeState, OpenedDataEpoch: app.openedEpoch, Authorize: authorize,
 		AllowedCallers: map[string][]string{
 			"publishDocument": {"portal"}, "suggestPublicationMetadata": {"portal"},
 			"readRevisionHistory": {"portal"}, "readHistoricalRevision": {"portal"}, "diffRevisions": {"portal"},

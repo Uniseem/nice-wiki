@@ -158,7 +158,7 @@ func beginExecution(ctx context.Context, op OperationContext, write, finalizing 
 		if err != nil {
 			return nil, err
 		}
-		if options.WriteWindow.Runtime == nil || options.WriteWindow.WriteWindow == nil {
+		if options.WriteWindow == nil {
 			return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "执行权威写窗口未装配")
 		}
 		var view platform.RuntimeView

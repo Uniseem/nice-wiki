@@ -17,8 +17,7 @@ import (
 // ModuleSlug 是本域固定的服务身份。
 const ModuleSlug = "public-site"
 
-// BuildApplication 校验启动配置、恢复换目录和权威依赖，并挂载已实现的公开路由；
-// 预览、屏障、快照等尚未实现的操作不注册。
+// BuildApplication 校验 public-site 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
 	if err := validateConfig(config); err != nil {
 		return nil, err
@@ -33,20 +32,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err = requireEndpoints(config); err != nil {
 		return nil, err
 	}
-	runtimeClient, err := newRuntimeClient(config, key)
+	runtimeClient, view, err := lifecycle.OpenRuntime(ctx, config, key)
 	if err != nil {
 		return nil, err
-	}
-	view, err := lifecycle.ReadRuntime(ctx, runtimeClient)
-	if err != nil {
-		return nil, err
-	}
-	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
-	if err != nil {
-		return nil, err
-	}
-	if swap.Action != platform.SwapNone {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录后的回执与journal尚未装配")
 	}
 	clients := assembleClients(config, key)
 	if err = clients.ready(); err != nil {
@@ -57,25 +45,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	return application, nil
-}
-
-// NewRuntimeClient 构造 site-config 运行权威客户端。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	if err := validateConfig(config); err != nil {
-		return nil, err
-	}
-	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
-	if err != nil {
-		return nil, err
-	}
-	return newRuntimeClient(config, key)
-}
-
-func newRuntimeClient(config platform.ServiceConfig, key platform.SigningKey) (platform.SiteConfigClient, error) {
-	if err := requireEndpoint(config.Dependencies["site-config"]); err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "缺少site-config依赖地址")
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
 }
 
 type domainClients struct {

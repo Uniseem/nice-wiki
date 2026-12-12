@@ -48,7 +48,7 @@ func PublishDocument(ctx context.Context, op OperationContext, input PublishDocu
 	if raw, found, err := readPublicationReceipt(ctx, runtime.Reference.Store.db, op, "publish", digest, runtime); err != nil || found {
 		return decodePublishReceipt(raw, found, err)
 	}
-	if runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+	if runtime.WriteWindow == nil {
 		return PublishDocumentResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "发布当前写窗口尚未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)
@@ -146,7 +146,7 @@ func WithdrawDocument(ctx context.Context, op OperationContext, input WithdrawDo
 	if raw, found, err := readPublicationReceipt(ctx, runtime.Reference.Store.db, op, "withdraw", digest, runtime); err != nil || found {
 		return decodeWithdrawReceipt(raw, found, err)
 	}
-	if runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+	if runtime.WriteWindow == nil {
 		return WithdrawDocumentResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "发布当前写窗口尚未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)

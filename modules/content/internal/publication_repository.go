@@ -131,7 +131,7 @@ func commitPublicationAlone(ctx context.Context, op OperationContext, input Comm
 	if raw, found, err := readPublicationReceipt(ctx, runtime.Reference.Store.db, op, "commit", digest, runtime); err != nil || found {
 		return decodeCommitReceipt(raw, found, err)
 	}
-	if runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+	if runtime.WriteWindow == nil {
 		return CommitPublicationResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "发布当前写窗口尚未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)

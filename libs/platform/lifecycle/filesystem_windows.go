@@ -1,8 +1,10 @@
 package lifecycle
 
 import (
-	"golang.org/x/sys/windows"
 	"os"
+
+	"golang.org/x/sys/windows"
+	"nice-wiki/libs/platform"
 )
 
 // OpenFileNoFollow 使用重解析点方式打开；不能让凭据路径在打开时跳转到链接目标。
@@ -22,7 +24,7 @@ func OpenFileNoFollow(path string) (*os.File, error) {
 	}
 	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
 		windows.CloseHandle(handle)
-		return nil, integrity("私有文件路径不能是重解析点")
+		return nil, platform.NewError(platform.CodeIntegrityError, false, "私有文件路径不能是重解析点")
 	}
 	return os.NewFile(uintptr(handle), path), nil
 }
@@ -43,26 +45,15 @@ func ReadFilesystemSpace(root string) (uint64, uint64, error) {
 func checkSingleFileLink(path string, _ os.FileInfo) error {
 	file, err := os.Open(path)
 	if err != nil {
-		return snapshotIOError(err)
+		return platform.NormalizeIOError(err, platform.CodeIntegrityError, false, "无法核验私有文件")
 	}
 	defer file.Close()
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info); err != nil {
-		return snapshotIOError(err)
+		return platform.NormalizeIOError(err, platform.CodeIntegrityError, false, "无法核验私有文件")
 	}
 	if info.NumberOfLinks != 1 {
-		return integrity("私有权威文件存在硬链接")
-	}
-	return nil
-}
-
-func checkSnapshotDiskSpace(root string, required int64) error {
-	available, _, err := ReadFilesystemSpace(root)
-	if err != nil {
-		return snapshotIOError(err)
-	}
-	if available < uint64(required) {
-		return snapshotBudget("快照隔离空间不足")
+		return platform.NewError(platform.CodeIntegrityError, false, "私有权威文件存在硬链接")
 	}
 	return nil
 }

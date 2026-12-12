@@ -378,10 +378,10 @@ func executePageAggregate(ctx context.Context, rt *Runtime, execution platform.J
 
 // admitAggregateScheduling在每次外部提交前重读真实运行权威，屏障期间不创建新任务。
 func admitAggregateScheduling(ctx context.Context, rt *Runtime) error {
-	if rt.Window.Runtime == nil {
+	if rt.Window == nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "任务运行权威未装配")
 	}
-	view, err := rt.Window.Runtime(ctx)
+	view, err := rt.Window(ctx)
 	if err != nil {
 		return err
 	}

@@ -27,12 +27,12 @@ import (
 	"nice-wiki/modules/localization"
 	"nice-wiki/modules/media"
 	"nice-wiki/modules/memory"
-	"nice-wiki/modules/model-gateway"
+	modelgateway "nice-wiki/modules/model-gateway"
 	"nice-wiki/modules/portal"
-	"nice-wiki/modules/public-site"
+	publicsite "nice-wiki/modules/public-site"
 	"nice-wiki/modules/qa"
-	"nice-wiki/modules/site-config"
-	"nice-wiki/modules/traffic-guard"
+	siteconfig "nice-wiki/modules/site-config"
+	trafficguard "nice-wiki/modules/traffic-guard"
 )
 
 var bootstrapServices = []platform.ServiceSpec{siteconfig.Service(), identity.Service(), jobs.Service(), trafficguard.Service()}
@@ -55,16 +55,7 @@ func main() {
 		}
 		return
 	}
-	code := start(os.Args[1:])
-	if code == lifecycle.ExitForRestore {
-		executable, err := os.Executable()
-		if err == nil {
-			err = syscall.Exec(executable, os.Args, os.Environ())
-		}
-		fmt.Fprintf(os.Stderr, "恢复后重启失败：%v\n", err)
-		code = lifecycle.ExitFailure
-	}
-	os.Exit(code)
+	os.Exit(start(os.Args[1:]))
 }
 
 func start(args []string) int {
@@ -245,7 +236,7 @@ func runModules(parent context.Context, network *privatehttp.Network, configs ma
 		}
 		for range started {
 			exit := <-done
-			if exit.code != lifecycle.ExitOK && (code == lifecycle.ExitOK || exit.code == lifecycle.ExitForRestore) {
+			if exit.code != lifecycle.ExitOK && code == lifecycle.ExitOK {
 				code = exit.code
 			}
 		}

@@ -71,7 +71,7 @@ beacon validated→queued→persisted/dropped；dropping只影响匿名计数
 #### `analytics.reconcile-usage`
 
 - 执行函数：`analytics.ReconcileUsage`
-- 触发：系统定时；ReleaseBarrier恢复后创建
+- 触发：系统定时
 - 系统定时：`30 3 * * *`
 
 1. 验system.manage

@@ -123,14 +123,6 @@ func (c *JobsClient) CompleteJob(ctx context.Context, jobId string, body any, id
 	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":complete", body, idempotencyKey)
 }
 
-// CoordinateBarrier POST /v1/barriers:coordinate（jobs:coordinateBarrier）。
-func (c *JobsClient) CoordinateBarrier(ctx context.Context, body any, idempotencyKey string) (json.RawMessage, error) {
-	if idempotencyKey == "" {
-		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
-	}
-	return c.client.JSON(ctx, http.MethodPost, "/v1/barriers:coordinate", body, idempotencyKey)
-}
-
 // CreateJob POST /v1/jobs（jobs:createJob）。
 func (c *JobsClient) CreateJob(ctx context.Context, body any, idempotencyKey string) (json.RawMessage, error) {
 	if idempotencyKey == "" {
@@ -244,11 +236,6 @@ func (c *SiteConfigClient) ReadPublicHome(ctx context.Context, queries ...url.Va
 	return c.client.JSON(ctx, http.MethodGet, serviceclient.WithQuery("/v1/home/public", query), nil, "")
 }
 
-// ReadRuntimeState GET /v1/runtime-state（site-config:readRuntimeState）。
-func (c *SiteConfigClient) ReadRuntimeState(ctx context.Context) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
-}
-
 // ReadSiteConfig GET /v1/config（site-config:readSiteConfig）。
 func (c *SiteConfigClient) ReadSiteConfig(ctx context.Context) (json.RawMessage, error) {
 	return c.client.JSON(ctx, http.MethodGet, "/v1/config", nil, "")
@@ -257,9 +244,4 @@ func (c *SiteConfigClient) ReadSiteConfig(ctx context.Context) (json.RawMessage,
 // ReadThemePackage GET /v1/appearance/packages/{digest}（site-config:readThemePackage）。
 func (c *SiteConfigClient) ReadThemePackage(ctx context.Context, digest string) (*http.Response, error) {
 	return c.client.Binary(ctx, http.MethodGet, "/v1/appearance/packages/"+url.PathEscape(digest), nil, "")
-}
-
-// RegisterActivation POST /v1/runtime-state/activations（site-config:registerActivation）。
-func (c *SiteConfigClient) RegisterActivation(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
 }

@@ -128,7 +128,7 @@ func BeginBuildWrite(ctx context.Context, op OperationContext, buildID, leaseID 
 	if err != nil {
 		return nil, nil, BuildRecord{}, nil, err
 	}
-	if runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+	if runtime.WriteWindow == nil {
 		return nil, nil, BuildRecord{}, nil, platform.NewError(platform.CodeDependencyUnavailable, false, "索引写窗口未装配")
 	}
 	work, view, cancelWindow, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)

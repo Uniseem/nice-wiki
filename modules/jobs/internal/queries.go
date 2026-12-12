@@ -335,7 +335,7 @@ func readJobSummary(ctx context.Context, work *leaseOperation, jobID string) (Jo
 	var result JobSummary
 	var root string
 	err := work.tx.QueryRowContext(ctx, `SELECT job_id,operation_id,root_operation_id,owner,type,state,revision,attempt,last_error_code,trigger_event,target_language,created_at
-        FROM jobs WHERE job_id=? AND data_epoch=?`, jobID, work.runtime.Runtime.DataEpoch).Scan(&result.JobID, &result.OperationID, &root, &result.Owner, &result.Type, &result.State, &result.Revision, &result.Attempt, &result.LastErrorCode, &result.Trigger, &result.TargetLanguage, &result.CreatedAt)
+        FROM jobs WHERE job_id=? AND data_epoch=?`, jobID, work.runtime.DataEpoch).Scan(&result.JobID, &result.OperationID, &root, &result.Owner, &result.Type, &result.State, &result.Revision, &result.Attempt, &result.LastErrorCode, &result.Trigger, &result.TargetLanguage, &result.CreatedAt)
 	if err != nil {
 		return JobSummary{}, mapQueueDBError(err)
 	}
@@ -395,9 +395,6 @@ func inspectManualRetry(ctx context.Context, op OperationContext, input RetryJob
 	if err != nil || prior != nil {
 		return retryCandidate{}, prior, err
 	}
-	if err := work.requireEventWrite(false); err != nil {
-		return retryCandidate{}, nil, err
-	}
 	if job.state != "dead-letter" || job.cancelRequested {
 		return retryCandidate{}, nil, platform.NewError(platform.CodeConflict, false, "只能人工处理未取消的失败终局")
 	}
@@ -441,9 +438,6 @@ func applyManualRetry(ctx context.Context, op OperationContext, input RetryJobIn
 	}
 	if prior != nil {
 		return *prior, nil
-	}
-	if err := work.requireEventWrite(false); err != nil {
-		return RetryJobResult{}, err
 	}
 	if job.state != "dead-letter" || job.cancelRequested || job.revision != candidate.job.revision || job.fence != candidate.job.fence {
 		return RetryJobResult{}, platform.NewError(platform.CodeConflict, false, "owner确认期间任务状态已变化")

@@ -940,7 +940,7 @@ func validatePreparedMaterial(op OperationContext, input WriteRevisionFileInput,
 
 func newRevisionWriteWindow(ctx context.Context, op OperationContext, store RevisionFileStore) (context.Context, context.CancelFunc, error) {
 	config := store.RevisionWriteWindow()
-	if config.Runtime == nil || config.WriteWindow == nil {
+	if config == nil {
 		return nil, nil, platform.NewError(platform.CodeDependencyUnavailable, true, "正文安全写窗口未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), config)

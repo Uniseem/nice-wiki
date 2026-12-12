@@ -41,7 +41,7 @@ type PurgeDocumentsResult = gen.PurgeDocumentsResult
 
 // writeTreeTx 取写窗口、站点锁并开事务，读取同快照的文档树；调用方负责 Commit。
 func writeTreeTx(ctx context.Context, op OperationContext, runtime TreeRuntime) (work context.Context, tx *sql.Tx, version int64, documents []gen.DocumentMetadata, done func(), err error) {
-	if runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+	if runtime.WriteWindow == nil {
 		return nil, nil, 0, nil, nil, platform.NewError(platform.CodeDependencyUnavailable, true, "当前写窗口尚未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)

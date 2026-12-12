@@ -48,9 +48,9 @@ func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInpu
 	if err != nil {
 		return RelayOutboxResult{}, err
 	}
-	if s.cleanupJobs == nil || s.window.Runtime == nil || s.window.WriteWindow == nil {
+	if s.cleanupJobs == nil || s.window == nil {
 		return RelayOutboxResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "资源事件转发依赖未装配")
 	}
 	work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
-	return outbox.RunRelayBatch(work, outbox.NewStore(s.db), outbox.NewEventPublisher(s.cleanupJobs), platform.RelayConfig{BatchLimit: input.BatchLimit, PollMillis: 1000, Runtime: s.window.Runtime, WriteWindow: s.window.WriteWindow})
+	return outbox.RunRelayBatch(work, outbox.NewStore(s.db), outbox.NewEventPublisher(s.cleanupJobs), platform.RelayConfig{BatchLimit: input.BatchLimit, PollMillis: 1000, Runtime: s.window})
 }

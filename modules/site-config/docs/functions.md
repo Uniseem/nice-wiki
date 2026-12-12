@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 117 个函数：约束 43 个，参考 74 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 97 个函数：约束 36 个，参考 61 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -1372,142 +1372,6 @@ func (s *ActiveStore) homeWriteContext(ctx context.Context, op OperationContext)
 - 幂等：保留原sourceOperationId/候选材料与完整digest；未知状态失败关闭
 - 依赖：`platform.NewWriteContext`、`site-config.homeDependencies`
 
-## site-config.ExportSnapshot
-
-- 级别：约束
-- 文件：`modules/site-config/internal/home_service.go`
-- 作用：导出屏障水位的一致快照
-
-```go
-func ExportSnapshot(ctx context.Context, op OperationContext, input SnapshotExportRequest) (SnapshotExportResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | 调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造 | deadline 未过期；dataEpoch 与 site-config 活动 epoch 一致；权限按资源再次检查 |
-| `input` | `SnapshotExportRequest` | 导出屏障水位的一致快照的已声明参数 | 必须通过 types.json 对应 schema；拒绝未知字段；字节/范围/空值按 schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `SnapshotExportResult` | 导出屏障水位的一致快照的完整成功值 | 无 error 时才有效；满足 types.json schema |
-| `error` | `Error` | 失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试 | FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配；VERSION_MISMATCH: expectedRevision、对象版本或 dataEpoch 已改变；LOCKED: 锁、屏障、删除 fence 或正在处理的互斥操作阻止执行；INTEGRITY_ERROR: 哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布；DEPENDENCY_UNAVAILABLE: 权威依赖、存储或密钥不可用；不可把未知状态当允许；DEADLINE_EXCEEDED: 依赖或本地操作未在期限内结束；提交状态以 operationId 回执为准 |
-
-**步骤**
-
-1. 验证本域 barrier=safe 和当前 dataEpoch；按 includeSecrets 策略封装敏感字段
-2. 流式复制私有数据库一致视图及所有权威文件到本服务只读对象；manifest 列 hash/size/schema
-3. fsync 完成后返回 SnapshotRef；失败只清理未完成临时对象，不修改活动数据
-
-**错误**
-
-- `FORBIDDEN`：主体没有所需操作权限，或站点/资源作用域不匹配（不可重试）
-- `VERSION_MISMATCH`：expectedRevision、对象版本或 dataEpoch 已改变（不可重试）
-- `LOCKED`：锁、屏障、删除 fence 或正在处理的互斥操作阻止执行（不可重试）
-- `INTEGRITY_ERROR`：哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：权威依赖、存储或密钥不可用；不可把未知状态当允许（可重试）
-- `DEADLINE_EXCEEDED`：依赖或本地操作未在期限内结束；提交状态以 operationId 回执为准（可重试）
-
-- 副作用：本服务屏障/快照/恢复日志与私有对象写入
-- 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
-- 并发：屏障与暂存按 barrierId/restoreId 串行；活动事务计数达到零后才 safe；恢复在进程重启时整体换入active目录
-- 幂等：operationId/backupId/restoreId+摘要去重；重复返回已记录阶段
-- 依赖：`site-config.ReadRuntimeState`、`platform.SnapshotManager.Export`、`site-config.WithSnapshotRuntime`
-
-## site-config.StageSnapshot
-
-- 级别：约束
-- 文件：`modules/site-config/internal/home_service.go`
-- 作用：把本域备份归档暂存到restore/<restoreId>/staged，不触碰active数据
-
-```go
-func StageSnapshot(ctx context.Context, op OperationContext, input SnapshotStageRequest) (SnapshotStageResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | data-protection服务身份携带发起恢复的superadmin委托 | callerService=data-protection；dataEpoch等于site-config当前active epoch |
-| `input` | `SnapshotStageRequest` | 暂存请求 | 必须通过公共schema；snapshot.owner等于本域 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `SnapshotStageResult` | 暂存回执 | 无error时有效 |
-| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含路径、密钥或正文 |
-
-**步骤**
-
-1. 校验data-protection服务身份（用户授权已由data-protection核验）；site-config runtime为restore_staging且restoreId一致；本域restore屏障为safe
-2. 经data-protection:serveRestoreArchive按restoreId拉取本域归档，边读边算SHA-256，写入<dataRoot>/restore/<restoreId>/staged.tmp
-3. 校验checksum、owner、manifest内文件hash，以及dataSchemaVersion不高于本版本可迁移范围；任一不符删除临时目录并返回INTEGRITY_ERROR或UNSUPPORTED_SCHEMA
-4. fsync后改名为staged，在control区记录暂存回执（restoreId、snapshotId、checksum）；active目录与数据库连接保持不变
-
-**错误**
-
-- `FORBIDDEN`：调用方不是data-protection或缺superadmin委托（不可重试）
-- `LOCKED`：runtime阶段或restoreId不符，或本域屏障未safe（不可重试）
-- `INTEGRITY_ERROR`：归档hash、owner或manifest不一致；临时目录已删除（不可重试）
-- `UNSUPPORTED_SCHEMA`：快照schema高于本版本可迁移范围（不可重试）
-- `CONFLICT`：同restoreId已暂存不同checksum（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：拉取归档失败或磁盘空间不足；临时目录已删除（可重试）
-
-- 副作用：写<dataRoot>/restore/<restoreId>/staged与control区回执；HTTP读取data-protection恢复归档
-- 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
-- 并发：control区按restoreId串行；不锁active读写；同一时间只允许一个恢复
-- 幂等：restoreId+checksum唯一；重复调用返回已记录回执
-- 依赖：`site-config.ReadRuntimeState`、`platform.SnapshotManager.Stage`、`site-config.WithSnapshotRuntime`
-
-## site-config.DiscardSnapshot
-
-- 级别：约束
-- 文件：`modules/site-config/internal/home_service.go`
-- 作用：删除某次恢复的暂存目录或恢复完成后换出的旧数据目录
-
-```go
-func DiscardSnapshot(ctx context.Context, op OperationContext, input SnapshotDiscardRequest) (SnapshotDiscardResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | data-protection服务身份携带发起恢复的superadmin委托 | callerService=data-protection；dataEpoch等于site-config当前active epoch |
-| `input` | `SnapshotDiscardRequest` | 丢弃请求 | 必须通过公共schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `SnapshotDiscardResult` | 丢弃结果 | 无error时有效 |
-| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含路径、密钥或正文 |
-
-**步骤**
-
-1. 校验data-protection服务身份（用户授权已由data-protection核验）
-2. scope=staged：仅当runtime不在restore_switching/restore_rolling_back、且control日志显示本域尚未换入该restoreId时删除restore/<restoreId>/staged
-3. scope=before：仅当该恢复已completed或已整体换回、且control日志确认active不是该before时删除restore/<restoreId>/before
-4. 删除后在control区记录discarded；目录不存在返回removed=false
-
-**错误**
-
-- `FORBIDDEN`：调用方不是data-protection或缺superadmin委托（不可重试）
-- `LOCKED`：当前恢复阶段不允许删除该目录（不可重试）
-
-- 副作用：删除<dataRoot>/restore/<restoreId>下的目录；写control区回执
-- 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
-- 并发：control区按restoreId串行
-- 幂等：重复删除返回removed=false
-- 依赖：`site-config.ReadRuntimeState`、`platform.SnapshotManager.Discard`、`site-config.WithSnapshotRuntime`
-
 ## site-config.ValidateHomeLinks
 
 - 级别：参考
@@ -1661,360 +1525,6 @@ func ReadRuntimeState(ctx context.Context, op OperationContext, input ReadRuntim
 - 幂等：只读
 - 依赖：无
 
-## site-config.observeSiteWork
-
-- 级别：参考
-- 文件：`modules/site-config/internal/snapshot_service.go`
-- 作用：在单一只读事务内观察本域全部持久工作
-
-```go
-func observeSiteWork(ctx context.Context, store *ActiveStore) (SnapshotWorkState, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 同一SQLite观察事务的取消与截止传播 | 取消时不得把未完成观察当作零水位 |
-| `store` | `*ActiveStore` | 本域active业务库与同库outbox | 必须是Build打开的当前active句柄 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `work` | `SnapshotWorkState` | 本域真实outbox与待决业务工作水位 | OutboxRevision与WorkRevision来自同一真实公共control revision；PendingWork不得以零值冒充未知 |
-| `error` | `error` | 观察事务或真实工作事实不可读 | 失败关闭屏障观察 |
-
-**步骤**
-
-1. 打开同库只读事务并读取公共Store.ObserveTx
-2. 在同一事务读取本域config、首页资源和初始化待决事实
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：仅SnapshotManager回调
-- 并发：事务快照；不写业务数据
-- 幂等：只读
-- 依赖：`site-config.observeSiteWorkFacts`
-
-## site-config.sealSiteWork
-
-- 级别：参考
-- 文件：`modules/site-config/internal/snapshot_service.go`
-- 作用：在同一事务内以真实水位CAS封住本域工作
-
-```go
-func sealSiteWork(ctx context.Context, store *ActiveStore, work SnapshotWorkState, proofHash string) error
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 同一封口事务的取消与截止传播 | 事务未提交不得报告封口成功 |
-| `store` | `*ActiveStore` | 本域active业务库与同库outbox | 必须是SnapshotManager绑定的当前句柄 |
-| `work` | `SnapshotWorkState` | 此前观察得到的本域工作水位 | 必须与封口事务内重新观察的水位完全一致 |
-| `proofHash` | `string` | 公共全域封口证明摘要 | 必须是合法hash |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `error` | `error` | 水位变化、待决工作或公共CAS封口失败 | 失败回滚同一事务并保持未封口 |
-
-**步骤**
-
-1. 同一事务重新ObserveTx并核对业务pending与此前水位
-2. 调用公共Store.SealTx并提交同一事务
-
-**错误**
-
-- 无
-
-- 副作用：同库outbox control封口
-- 授权：仅SnapshotManager回调
-- 并发：依赖SQLite事务CAS与公共outbox gate
-- 幂等：同revision同proofHash复用公共幂等封口
-- 依赖：`site-config.observeSiteWorkFacts`、`platform.Store.SealTx`
-
-## site-config.resumeSiteWork
-
-- 级别：参考
-- 文件：`modules/site-config/internal/snapshot_service.go`
-- 作用：只重开旧清理所需的本域公共outbox gate
-
-```go
-func resumeSiteWork(ctx context.Context, store *ActiveStore, proofHash string) error
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 同一重开事务的取消与截止传播 | 事务未提交不得报告重开成功 |
-| `store` | `*ActiveStore` | 本域active业务库与同库outbox | 必须是SnapshotManager绑定的当前句柄 |
-| `proofHash` | `string` | 原封口证明摘要 | 必须与公共control中的原封口绑定 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `error` | `error` | 公共重开CAS或事务提交失败 | 失败回滚并保持原封口状态 |
-
-**步骤**
-
-1. 打开同库事务并调用公共Store.ResumeTx
-2. 提交后才允许公共Manager恢复drain
-
-**错误**
-
-- 无
-
-- 副作用：同库outbox control恢复旧清理门
-- 授权：仅SnapshotManager回调
-- 并发：依赖SQLite事务CAS
-- 幂等：同proofHash复用公共幂等重开
-- 依赖：`platform.Store.ResumeTx`
-
-## site-config.observeSiteWorkFacts
-
-- 级别：参考
-- 文件：`modules/site-config/internal/snapshot_service.go`
-- 作用：组合公共outbox观察与本域待决事实
-
-```go
-func observeSiteWorkFacts(ctx context.Context, store *ActiveStore, tx *sql.Tx) (Observation, int64, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 已打开同库事务的取消与截止传播 | 不得在函数内提交或替换事务 |
-| `store` | `*ActiveStore` | 同库outbox Store来源 | 必须与tx属于同一active数据库 |
-| `tx` | `*sql.Tx` | 调用方持有的SQLite事务 | ObserveTx与本域pending读取必须共用此事务 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `observation` | `OutboxObservation` | 公共outbox真实观察 | revision来自公共control，不由MAX或COUNT计算 |
-| `pendingWork` | `int64` | 本域待决业务工作计数 | 只表示真实待决事实，不作为版本号 |
-| `error` | `error` | 公共观察或本域事实读取失败 | 未知状态失败关闭 |
-
-**步骤**
-
-1. 调用公共Store.ObserveTx
-2. 使用本域Reader读取初始化状态并查询已登记业务待决表
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：仅本域快照回调
-- 并发：只读事务快照
-- 幂等：只读
-- 依赖：`platform.Store.ObserveTx`、`site-config.ReadInitializationRecord`
-
-## site-config.drainSiteConfigReferences
-
-- 级别：参考
-- 文件：`modules/site-config/internal/snapshot_service.go`
-- 作用：在屏障drain期间收尾既有首页引用决定
-
-```go
-func drainSiteConfigReferences(ctx context.Context, cleanup *SnapshotCleanup, runtime func(context.Context) (RuntimeView, error), store *ActiveStore) error
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 公共屏障drain上下文 | 只允许既有恢复清理窗口，不开启普通业务写入 |
-| `cleanup` | `*SnapshotCleanup` | 同一SnapshotManager发出的私有cleanup句柄 | 不得由HTTP请求或随机root构造 |
-| `runtime` | `func(context.Context) (RuntimeView, error)` | 本域控制runtime读取器 | 必须读取当前真实phase、epoch和barrier |
-| `store` | `*ActiveStore` | 与SnapshotManager绑定的active业务库 | 必须仍是当前active句柄 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `error` | `error` | cleanup lease、首页引用收敛或权威读取失败 | 待决引用未清零时失败关闭并保持屏障draining |
-
-**步骤**
-
-1. 用公共SnapshotCleanup.Context取得本域受限清理窗口
-2. 调用RecoverHomeReferences收敛确认/释放，不重新Acquire、不提升为superadmin
-3. PendingCount非零返回可重试错误
-
-**错误**
-
-- 无
-
-- 副作用：既有首页引用决定与媒体确认/释放阶段推进
-- 授权：仅同一SnapshotManager的本域drain回调
-- 并发：由公共cleanup lease与本域settings锁串行
-- 幂等：复用持久sourceOperationId与既有终局
-- 依赖：`platform.SnapshotCleanup.Context`、`site-config.RecoverHomeReferences`
-
-## site-config.NewSnapshotManager
-
-- 级别：参考
-- 文件：`modules/site-config/internal/snapshot_service.go`
-- 作用：装配本域屏障、捕获、暂存、验证、归档及outbox水位回调
-
-```go
-func NewSnapshotManager(dataRoot string, openedEpoch Identifier, runtime func(context.Context) (RuntimeView, error), store *ActiveStore, relayDrain func(context.Context) error) (*SnapshotManager, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `dataRoot` | `string` | 本域受控数据根 | 必须为已校验的本域数据目录 |
-| `openedEpoch` | `Identifier` | Build已打开的活动数据代次 | 必须是Runtime权威当前或换入后的真实epoch |
-| `runtime` | `func(context.Context) (RuntimeView, error)` | 本域运行权威读取器 | 必须读取真实control.db，不返回占位状态 |
-| `store` | `ActiveStore` | 本域已打开的active存储 | 必须与openedEpoch及本域outbox同库 |
-| `relayDrain` | `func(context.Context) error` | 本域旧outbox排空回调 | 只能收尾已登记旧事件，不开启新业务或付费操作 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `manager` | `*SnapshotManager` | 同一本域真实SnapshotManager | 所有回调完整装配；未知GlobalSeal或库存失败关闭 |
-| `error` | `Error` | 装配失败 | 失败不返回可用manager |
-
-**步骤**
-
-1. 把本域RuntimeStore/ActiveStore/outbox和公共SnapshotManager绑定到同一openedEpoch
-2. 完整捕获真实文件、SQLite副本、对象/资源引用库存；未初始化或未知库存保留真实空数组，不伪造未知为空
-3. drain先排空已登记outbox，再用公共cleanup lease收敛既有首页引用决定；不打开新业务或付费操作
-4. 暂存只经公共SnapshotStageBinding读取隔离root，迁移后校验schema/epoch并准备恢复outbox；不触碰active目录
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：仅本域可信Build装配
-- 并发：一个Application一个Manager；公共Manager串行屏障/文件IO
-- 幂等：复用公共Manager持久journal和本域outbox水位
-- 依赖：`platform.NewSnapshotManager`、`platform.CaptureSnapshotFiles`、`platform.MigrateRestoredDatabase`、`site-config.observeSiteWork`、`site-config.sealSiteWork`、`site-config.resumeSiteWork`、`site-config.drainSiteConfigReferences`
-
-## site-config.ConfigureActivationVerifier
-
-- 级别：参考
-- 文件：`modules/site-config/internal/runtime_store.go`
-- 作用：把Build加载的信任锚绑定到本域控制库
-
-```go
-func ConfigureActivationVerifier(anchors TrustAnchors) error
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `anchors` | `TrustAnchors` | Build从受控secret加载的激活回执信任锚 | 不得来自HTTP请求或回执载荷；必须包含本域可验证的服务签名公钥 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `error` | `Error` | 运行控制库未打开时的装配失败 | 失败时不得宣称激活回执验签已启用 |
-
-**步骤**
-
-1. 取得当前RuntimeStore并保存不可由HTTP覆盖的信任锚
-2. 后续RegisterActivation只从该控制库读取信任锚
-
-**错误**
-
-- 无
-
-- 副作用：更新本进程RuntimeStore内存中的验签锚
-- 授权：仅可信Build装配
-- 并发：装配锁内替换，验签读取使用读锁
-- 幂等：同一锚重复装配安全
-- 依赖：`site-config.RuntimeStore.ConfigureActivationVerifier`
-
-## site-config.RuntimeStore.ConfigureActivationVerifier
-
-- 级别：参考
-- 文件：`modules/site-config/internal/runtime_store.go`
-- 作用：在锁内保存激活回执验签锚
-
-```go
-func (s *RuntimeStore) ConfigureActivationVerifier(anchors TrustAnchors)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `s` | `*RuntimeStore` | 本域已打开的运行控制库 | 必须是当前Build使用的control.db句柄 |
-| `anchors` | `TrustAnchors` | Build加载的激活回执信任锚 | 不得由请求方提供 |
-
-**输出**
-
-无
-
-**步骤**
-
-1. 写入锚并标记验签器已装配
-
-**错误**
-
-- 无
-
-- 副作用：更新RuntimeStore内存状态
-- 授权：本域可信Build
-- 并发：activationMu写锁
-- 幂等：重复写入同一可信锚安全
-- 依赖：无
-
-## site-config.RuntimeStore.activationVerifierAnchors
-
-- 级别：参考
-- 文件：`modules/site-config/internal/runtime_store.go`
-- 作用：读取可信激活回执验签锚
-
-```go
-func (s *RuntimeStore) activationVerifierAnchors() (TrustAnchors, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `s` | `*RuntimeStore` | 本域当前运行控制库 | 必须已完成Build信任锚装配 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `anchors` | `TrustAnchors` | 锁内复制的验签信任锚 | 不得返回未装配或空锚 |
-| `error` | `Error` | 验签锚未装配 | 失败关闭激活回执登记 |
-
-**步骤**
-
-1. 在读锁内复制已装配锚
-2. 未装配或服务公钥集合为空返回依赖不可用
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：RegisterActivation内部调用
-- 并发：activationMu读锁
-- 幂等：只读
-- 依赖：无
-
 ## site-config.OpenRuntimeStore
 
 - 级别：参考
@@ -2097,7 +1607,7 @@ func OpenActiveStore(ctx context.Context, dataRoot string, dataEpoch Identifier)
 - 授权：service启动控制面
 - 并发：一个进程单active句柄；SQLite事务串行写入
 - 幂等：重复启动读取已有active状态，不生成伪站点配置
-- 依赖：`site-config.registerSiteConfigWorkTables`
+- 依赖：无
 
 ## site-config.ActiveStore.OutboxStore
 
@@ -2134,44 +1644,6 @@ func (s *ActiveStore) OutboxStore() *outbox.Store
 - 并发：只读句柄适配
 - 幂等：同数据库句柄返回等价公共端口
 - 依赖：无
-
-## site-config.registerSiteConfigWorkTables
-
-- 级别：参考
-- 文件：`modules/site-config/internal/runtime_store.go`
-- 作用：登记本域已完成迁移的可信业务工作表
-
-```go
-func registerSiteConfigWorkTables(ctx context.Context, db *sql.DB) error
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 业务表登记的取消与截止传播 | 仅用于本域已完成迁移并已由本域持有的数据库；取消或截止不得把登记结果当作成功 |
-| `db` | `*sql.DB` | 本域active或已认证隔离stage数据库 | 不得传入control.db或其他域数据库；表名只能来自本域固定可信登记清单 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `error` | `error` | 任一业务表登记失败 | 失败时调用方不得继续宣称数据库可用于快照工作；不把缺少登记的表当作已覆盖 |
-
-**步骤**
-
-1. 按固定清单逐表调用公共RegisterWorkTable
-2. 任何登记失败立即返回并保留公共错误
-
-**错误**
-
-- 无
-
-- 副作用：更新同库公共work table登记
-- 授权：仅本域启动或已认证隔离stage迁移装配
-- 并发：由公共登记接口保证同库幂等
-- 幂等：重复登记同一表不改变业务事实
-- 依赖：`platform.RegisterWorkTable`
 
 ## site-config.ValidateActiveReady
 
@@ -2248,94 +1720,6 @@ func (s *RuntimeStore) ReadRuntimeView(ctx context.Context) (RuntimeView, error)
 - 幂等：只读
 - 依赖：无
 
-## site-config.verifyActivationReceipt
-
-- 级别：参考
-- 文件：`modules/site-config/internal/runtime_transition.go`
-- 作用：按统一ActivationReceiptClaims规范化规则核验完整回执
-
-```go
-func verifyActivationReceipt(anchors TrustAnchors, issuer string, input RegisterActivationInput) error
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `anchors` | `TrustAnchors` | RuntimeStore提供的可信信任锚 | 不得从input或HTTP载荷取得 |
-| `issuer` | `string` | 已鉴权调用方服务身份 | 必须等于receipt.module |
-| `input` | `RegisterActivationInput` | 已绑定restoreId与完整回执字段 | RecordedAt已规范化为UTC RFC3339Nano；不得包含自带信任锚 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `error` | `error` | 激活回执签名无效或字段不一致 | 验签失败必须阻止持久化；不得返回伪造成功结果 |
-
-**步骤**
-
-1. 按input全部回执字段构造Claims并将RecordedAt统一为UTC RFC3339Nano
-2. 调用公共VerifyActivationReceipt核验issuer、claims与signature
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：由RegisterActivation在caller、phase、epoch、CAS检查后调用
-- 并发：纯验签，可并发
-- 幂等：同Claims与签名产生同一结果
-- 依赖：`platform.VerifyActivationReceipt`
-
-## site-config.RegisterActivation
-
-- 级别：约束
-- 文件：`modules/site-config/internal/runtime_transition.go`
-- 作用：登记域恢复切换/换回回执
-
-```go
-func RegisterActivation(ctx context.Context, op OperationContext, input RegisterActivationInput) (RegisterActivationResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | 调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造 | deadline 未过期；dataEpoch 与 site-config 活动 epoch 一致；权限按资源再次检查 |
-| `input` | `RegisterActivationInput` | 登记域恢复切换/换回回执的已声明参数 | 必须通过 types.json 对应 schema；拒绝未知字段；字节/范围/空值按 schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `RegisterActivationResult` | 登记域恢复切换/换回回执的完整成功值 | 无 error 时才有效；满足 types.json schema |
-| `error` | `Error` | 失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试 | FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配；STALE_RESULT: 事件/计算针对已过期源版本，拒绝覆盖新状态；VERSION_MISMATCH: expectedRevision、对象版本或 dataEpoch 已改变；INTEGRITY_ERROR: 哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布 |
-
-**步骤**
-
-1. caller服务身份必须与receipt.module一致
-2. 校验restoreId、targetDataEpoch与当前phase：restore_switching只收switched，restore_rolling_back只收rolled-back；低状态不得覆盖高状态
-3. 同operation幂等回放先返回；新操作完成epoch与revision CAS后，从RuntimeStore读取可信锚并按UTC RFC3339Nano统一完整claims，调用公共VerifyActivationReceipt验签
-4. 将receipt.RecordedAt按公共Timestamp唯一规范统一为UTC RFC3339Nano；以规范化input计算operation摘要，control.db事务先读取已存操作，同operationId同摘要直接返回已记录结果，同operationId异摘要返回CONFLICT
-5. 新操作读取当前control.db状态，严格校验op.dataEpoch与活动epoch及input.expectedRevision与当前revision，并校验restoreId、targetDataEpoch与当前phase：restore_switching只收switched，restore_rolling_back只收rolled-back；低状态不得覆盖高状态
-6. 读取BuildApplication已装配的TrustAnchors，把input.restoreId与receipt.module、stageId、targetDataEpoch、state、manifestHash、recordedAt绑定为serviceauth.ActivationReceiptClaims；signature作为VerifyActivationReceipt的signature参数；Sign/Verify在hash前必须使用同一时间规范，不新增schemaVersion或签名框架
-7. 调用platform.VerifyActivationReceipt验证持久回执载荷；验签失败按INTEGRITY_ERROR失败关闭
-8. control.db事务upsert回执和revision；data-protection不能替任何域伪造回执
-
-**错误**
-
-- `FORBIDDEN`：主体没有所需操作权限，或站点/资源作用域不匹配（不可重试）
-- `STALE_RESULT`：事件/计算针对已过期源版本，拒绝覆盖新状态（不可重试）
-- `VERSION_MISMATCH`：expectedRevision、对象版本或 dataEpoch 已改变（不可重试）
-- `INTEGRITY_ERROR`：哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布（不可重试）
-
-- 副作用：control.db切换/换回回执
-- 授权：service：对应域服务身份
-- 并发：(restoreId,module)唯一键；多个域可并发但revision CAS串行
-- 幂等：写请求 operationId+规范请求摘要为唯一键；同键同摘要返回已存结果，同键异摘要 CONFLICT
-- 依赖：`site-config.RuntimeStore.activationVerifierAnchors`、`site-config.verifyActivationReceipt`
-
 ## site-config.CheckWriteEpoch
 
 - 级别：参考
@@ -2363,9 +1747,7 @@ func CheckWriteEpoch(ctx context.Context, op OperationContext, input CheckWriteE
 
 **步骤**
 
-1. 读control.db当前phase/dataEpoch
-2. 普通业务在非running或本域barrier非released时返回LOCKED；只有公共SnapshotManager发出的既有cleanup lease可在维护draining阶段继续收尾
-3. epoch不等返回VERSION_MISMATCH；检查在业务txn登记与控制gate同互斥区
+1. 检查操作期限、当前运行状态、维护标志、业务库可用性以及请求与站点的数据代次是否一致。
 
 **错误**
 
@@ -2377,7 +1759,7 @@ func CheckWriteEpoch(ctx context.Context, op OperationContext, input CheckWriteE
 - 授权：私有业务写入入口
 - 并发：与屏障登记及事务计数共享gate
 - 幂等：只读判定
-- 依赖：`platform.SnapshotManager.ReadBarrierStatus`、`platform.CleanupIssuerFrom`
+- 依赖：无
 
 ## site-config.All
 
@@ -3038,9 +2420,8 @@ func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInpu
 **步骤**
 
 1. 只接受本域service actor和启动装配注入的真实Store、jobs publisher、Runtime/WriteWindow、AdmitBatch及BindEventScope
-2. 把既有active outbox Store、jobs:publishEvent publisher及同一SnapshotManager scope传给platform.RunRelayBatch；不另造领取、发送、重试、隔离或epoch丢弃循环
+2. 把既有active outbox Store、jobs:publishEvent publisher及同一业务准入 scope传给platform.RunRelayBatch；不另造领取、发送、重试、隔离或epoch丢弃循环
 3. 返回该批真实relayed/pending/quarantined计数；网络失败或超时由平台保留行并退回重试，同eventId异hash或信封不合法由平台隔离
-4. 屏障draining与新epoch旧行处理由同一SnapshotManager及平台relay执行；本函数不把单批完成误报为全域已转发
 
 **错误**
 
@@ -3052,13 +2433,13 @@ func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInpu
 - 授权：permission：service；rule：本域后台worker以服务身份调用jobs；不接受外部请求触发
 - 并发：每进程一个转发循环；行级租约防多实例重复领取；同subject按outbox序号串行发送
 - 幂等：eventId在业务事务内固定；jobs按eventId+payloadHash去重，重复发送返回原确认
-- 依赖：`jobs:publishEvent`、`platform.RunRelayBatch`、`platform.NewEventPublisher`、`platform.SnapshotManager.AdmitEventBatch`、`platform.SnapshotManager.BindOutboxEventScope`、`site-config.WithRelayRuntime`
+- 依赖：`jobs:publishEvent`、`platform.RunRelayBatch`、`platform.NewEventPublisher`、`site-config.WithRelayRuntime`
 
 ## site-config.WithRelayRuntime
 
 - 级别：参考
 - 文件：`modules/site-config/internal/outbox_repository.go`
-- 作用：把完整Application同一SnapshotManager装配的真实relay依赖放入本域受信后台上下文
+- 作用：把完整Application同一业务准入装配的真实relay依赖放入本域受信后台上下文
 
 ```go
 func WithRelayRuntime(ctx context.Context, runtime RelayRuntime) context.Context
@@ -3069,7 +2450,7 @@ func WithRelayRuntime(ctx context.Context, runtime RelayRuntime) context.Context
 | 名称 | 类型 | 说明 | 约束 |
 |---|---|---|---|
 | `ctx` | `context.Context` | 本域后台转发父上下文 | 保留父上下文取消与截止；不得从外部HTTP请求构造后台依赖 |
-| `runtime` | `RelayRuntime` | Build装配的真实同库Store、jobs publisher与SnapshotManager scope | 所有端口必须来自同一Application；不得创建第二套relay循环或写入门 |
+| `runtime` | `RelayRuntime` | Build装配的真实同库Store、jobs publisher与业务准入 | 所有端口必须来自同一Application；不得创建第二套relay循环或写入门 |
 
 **输出**
 
@@ -3136,132 +2517,6 @@ func ReadConfigObject(ctx context.Context, op OperationContext, input ReadConfig
 - 并发：仅已提交历史对象；有界快照不受后续head变化或文件删除影响，不向客户端暴露文件句柄
 - 幂等：只读
 - 依赖：无
-
-## site-config.WithSnapshotRuntime
-
-- 级别：参考
-- 文件：`modules/site-config/internal/barrier_service.go`
-- 作用：把可信SnapshotManager端口绑定到当前调用上下文
-
-```go
-func WithSnapshotRuntime(ctx context.Context, runtime SnapshotRuntime) context.Context
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 已完成服务边界鉴权的父上下文 | 保留父上下文取消与截止；不从HTTP请求正文构造依赖 |
-| `runtime` | `SnapshotRuntime` | Build装配的同一SnapshotManager与受控归档读取端口 | API必须是本域真实SnapshotManager；RestoreArchive不得接受客户端路径或URL |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `context` | `context.Context` | 携带本域受信快照端口的子上下文 | 仅在本域快照入口内部消费；不序列化runtime或数据库句柄 |
-
-**步骤**
-
-1. 保留父上下文并写入Build装配的SnapshotRuntime
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：本域HTTP适配器或可信内部调用
-- 并发：纯context构造
-- 幂等：同上下文键值替换安全
-- 依赖：无
-
-## site-config.AcquireBarrier
-
-- 级别：约束
-- 文件：`modules/site-config/internal/barrier_service.go`
-- 作用：取得可恢复的数据屏障
-
-```go
-func AcquireBarrier(ctx context.Context, op OperationContext, input BarrierRequest) (BarrierStatus, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | 调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造 | deadline 未过期；dataEpoch 与 site-config 活动 epoch 一致；权限按资源再次检查 |
-| `input` | `BarrierRequest` | 取得可恢复的数据屏障的已声明参数 | 必须通过 types.json 对应 schema；拒绝未知字段；字节/范围/空值按 schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `BarrierStatus` | 取得可恢复的数据屏障的完整成功值 | 无 error 时才有效；满足 types.json schema |
-| `error` | `Error` | 失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试 | FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配；VERSION_MISMATCH: expectedRevision、对象版本或 dataEpoch 已改变；LOCKED: 锁、屏障、删除 fence 或正在处理的互斥操作阻止执行；INTEGRITY_ERROR: 哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布；DEPENDENCY_UNAVAILABLE: 权威依赖、存储或密钥不可用；不可把未知状态当允许；DEADLINE_EXCEEDED: 依赖或本地操作未在期限内结束；提交状态以 operationId 回执为准 |
-
-**步骤**
-
-1. 认证 data-protection 服务及 superadmin 委托；验证 epoch、operationId 与 deadline
-2. 私有事务登记屏障并拒绝新的业务写入；等待已登记提交完成
-3. 固定 revisionWatermark 并返回 safe；超时返回 draining/failed 且保持维护，不擅自释放
-
-**错误**
-
-- `FORBIDDEN`：主体没有所需操作权限，或站点/资源作用域不匹配（不可重试）
-- `VERSION_MISMATCH`：expectedRevision、对象版本或 dataEpoch 已改变（不可重试）
-- `LOCKED`：锁、屏障、删除 fence 或正在处理的互斥操作阻止执行（不可重试）
-- `INTEGRITY_ERROR`：哈希、引用、覆盖网格或提交日志不一致；隔离并禁止发布（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：权威依赖、存储或密钥不可用；不可把未知状态当允许（可重试）
-- `DEADLINE_EXCEEDED`：依赖或本地操作未在期限内结束；提交状态以 operationId 回执为准（可重试）
-
-- 副作用：本服务屏障/快照/恢复日志与私有对象写入
-- 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
-- 并发：屏障与暂存按 barrierId/restoreId 串行；活动事务计数达到零后才 safe；恢复在进程重启时整体换入active目录
-- 幂等：operationId/backupId/restoreId+摘要去重；重复返回已记录阶段
-- 依赖：`site-config.ReadRuntimeState`、`platform.SnapshotManager.PrepareBarrier`、`platform.SnapshotManager.DrainBarrier`、`platform.SnapshotManager.ObserveBarrier`、`platform.SnapshotManager.SealBarrier`、`platform.SnapshotManager.ResumeDrain`、`site-config.WithSnapshotRuntime`
-
-## site-config.ReleaseBarrier
-
-- 级别：约束
-- 文件：`modules/site-config/internal/barrier_service.go`
-- 作用：释放已协调完成的屏障
-
-```go
-func ReleaseBarrier(ctx context.Context, op OperationContext, input ReleaseBarrierInput) (ReleaseBarrierResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | 调用方、委托主体、operationId、期限与 dataEpoch；服务边界验签且禁止浏览器自造 | deadline 未过期；dataEpoch 与 site-config 活动 epoch 一致；权限按资源再次检查 |
-| `input` | `ReleaseBarrierInput` | 释放已协调完成的屏障的已声明参数 | 必须通过 types.json 对应 schema；拒绝未知字段；字节/范围/空值按 schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ReleaseBarrierResult` | 释放已协调完成的屏障的完整成功值 | 无 error 时才有效；满足 types.json schema |
-| `error` | `Error` | 失败时 result 无效，返回标准 Problem；已提交但客户端超时必须用相同 operationId 查询/重试 | FORBIDDEN: 主体没有所需操作权限，或站点/资源作用域不匹配；LOCKED: 锁、屏障、删除 fence 或正在处理的互斥操作阻止执行；VERSION_MISMATCH: expectedRevision、对象版本或 dataEpoch 已改变 |
-
-**步骤**
-
-1. 查询持久屏障
-2. 验证维护退出决定、全部域切换/换回回执已齐及 epoch 一致
-3. 原子改 released 并恢复业务接入
-
-**错误**
-
-- `FORBIDDEN`：主体没有所需操作权限，或站点/资源作用域不匹配（不可重试）
-- `LOCKED`：锁、屏障、删除 fence 或正在处理的互斥操作阻止执行（不可重试）
-- `VERSION_MISMATCH`：expectedRevision、对象版本或 dataEpoch 已改变（不可重试）
-
-- 副作用：私有屏障状态写入
-- 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
-- 并发：服务私有事务；检查 expectedRevision 或单调版本；恢复屏障期间拒绝业务写入
-- 幂等：写请求 operationId+规范请求摘要为唯一键；同键同摘要返回已存结果，同键异摘要 CONFLICT
-- 依赖：`site-config.ReadRuntimeState`、`platform.SnapshotManager.ReadBarrierStatus`、`platform.SnapshotManager.ReleaseBarrier`、`site-config.WithSnapshotRuntime`
 
 ## site-config.UpdateBranding
 
@@ -3720,9 +2975,7 @@ func main()
 
 **步骤**
 
-1. 读取--config/--data-dir/--listen及环境覆盖，严格解析ServiceConfig；配置错误安全stderr后exit2
-2. signal.NotifyContext注册SIGINT/SIGTERM；调用BuildApplication，失败exit1且只输出errorCode
-3. 调用Serve；正常关闭或signal后以30秒context调用Shutdown；安全退出0，无法安全关闭exit1且保留journal
+1. 独立入口与单文件版复用本模块的 Service 装配，交由平台加载配置、启动服务及安全关闭。
 
 **错误**
 
@@ -3734,49 +2987,6 @@ func main()
 - 并发：一个进程一个Application；OS信号处理只触发一次drain
 - 幂等：进程重启先journal恢复；不重放已付费任务
 - 依赖：`site-config.BuildApplication`、`site-config.Serve`、`site-config.Shutdown`、`platform.RunService`
-
-## site-config.registerActivationAfterSwap
-
-- 级别：参考
-- 文件：`modules/site-config/internal/app/wire.go`
-- 作用：把真实换目录终态登记为本域签名激活回执
-
-```go
-func registerActivationAfterSwap(ctx context.Context, runtime SiteConfigClient, key SigningKey, view RuntimeView, swap SwapResult, evidence lifecycle.SnapshotSwapEvidence) error
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 启动恢复回执登记的取消与截止传播 | 不得续用已过期恢复控制proof；失败不得把未持久回执当成功 |
-| `runtime` | `SiteConfigClient` | 本域control.db运行权威客户端 | 必须读取真实本域控制状态，不通过HTTP自调用 |
-| `key` | `SigningKey` | 本域受控签名密钥引用 | 私钥只由公共serviceauth签名函数读取，不写入日志或回执载荷 |
-| `view` | `RuntimeView` | ApplyRestoreSwap前读取的控制runtime host/target快照 | HostEpoch必须与证据HostEpoch一致；不得把host epoch清空以绕过校验 |
-| `swap` | `SwapResult` | 公共ApplyRestoreSwap真实动作结果 | 只接受switched或rolled-back |
-| `evidence` | `lifecycle.SnapshotSwapEvidence` | 公共ReadRestoreSwapState返回的完整本地stage/目录证据；合同类型引用libs/platform，实际Go类型为lifecycle.SnapshotSwapEvidence | 必须包含Known、动作标志、StageID、目标/host epoch和host/target manifest hash；不得另读公共私有日志或从目录存在推定成功 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `error` | `error` | 证据绑定、签名或RegisterActivation持久CAS失败 | 失败关闭启动，不返回伪造激活成功 |
-
-**步骤**
-
-1. 只读取公共ReadRestoreSwapState并核对Known、动作、host/target epoch、stage和hash
-2. 用公共SignActivationReceipt按统一UTC RecordedAt签名完整claims
-3. 调用RegisterActivation，由其核对当前控制phase、restore、caller、revision CAS并验签持久化
-
-**错误**
-
-- 无
-
-- 副作用：本域control.db激活回执与revision操作记录
-- 授权：仅可信Build启动装配；不接受HTTP或superadmin伪造
-- 并发：同restore/module由RegisterActivation串行CAS
-- 幂等：同一stage/target/state/manifest重复启动返回原持久回执
-- 依赖：`platform.ReadRestoreSwapState`、`platform.SignActivationReceipt`、`site-config.ReadRuntimeState`、`site-config.RegisterActivation`
 
 ## site-config.BuildApplication
 
@@ -3805,14 +3015,11 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 **步骤**
 
 1. 验证module/listen/data目录/secretRef；建立本域控制区和业务数据区；portal不虚构业务DB
-2. 由可信Build加载TrustAnchors并调用site-config.ConfigureActivationVerifier；进程runtime监视器只读取RuntimeStore，不接收或覆盖验签锚
-3. 先读control区恢复日志与site-config runtime：phase为restore_switching且本域有该restoreId的staged目录、尚未换入时，把active改名为restore/<restoreId>/before、staged改名为active并fsync父目录后写control日志；phase为restore_rolling_back且已换入时反向换回；换目录后丢弃旧dataEpoch未转发outbox、租约与可重建缓存。随后打开active区DB运行schema迁移与文件journal恢复；control区不随恢复替换
-4. 按implementation登记dependencies装配HTTP/JSON/SSE客户端；绑定每个OpenAPI x-handler至本域手写函数；健康路由直接注册，缺任何handler则启动失败
-5. 读取runtime epoch/maintenance；维护期间只开放健康/就绪与控制管理接口、不启动worker；本次启动完成换目录或换回时调用site-config:registerActivation登记回执；注册本域主动claim worker，有登记生产/消费事件时启动本域outbox转发与事件订阅循环，并配置停止新副作用/安全点机制
-6. UI仅加载本域dist静态资源；没有AI渠道仍装配基础文档/初始化能力，不探测模型；失败逆序关闭已打开资源
-7. 构造期仅收敛本地journal/COMMITTED与首页intent，不发外部confirm/release；RecoverHomeReferences只装配为BackgroundTasks闭包，BuildApplication返回成功后由统一RunService启动公共恢复循环；退出先取消和Drain、等后台退出再Shutdown关闭DB
-8. HTTP装配复用platform.NewServiceHandler与NewIdentityAuthorizer，固定caller及纯service actor子白名单，当前identity权威只校验用户分支；维护仅显式控制操作开放。全部OpenAPI操作必须有真实handler，剩余用例未实现时装配失败并逆序关闭，不填占位成功
-9. 完整装配须把同一SnapshotManager的AdmitBusiness/WriteWindow接真实HTTP、事件、worker与后台整在途scope；回调或清理/跨域封口未齐仍拒绝完整启动，不能仅计HTTP冒安全。
+2. 核对站点运行状态和数据代次，旧版维护或恢复尚未结束时禁止业务写入。
+3. 按implementation登记dependencies装配HTTP/JSON/SSE客户端；绑定每个OpenAPI x-handler至本域手写函数；健康路由直接注册，未绑定的操作返回 DEPENDENCY_UNAVAILABLE
+4. UI仅加载本域dist静态资源；没有AI渠道仍装配基础文档/初始化能力，不探测模型；失败逆序关闭已打开资源
+5. 构造期仅收敛本地journal/COMMITTED与首页intent，不发外部confirm/release；RecoverHomeReferences只装配为BackgroundTasks闭包，BuildApplication返回成功后由统一RunService启动公共恢复循环；退出先取消和Drain、等后台退出再Shutdown关闭DB
+6. HTTP装配复用platform.NewServiceHandler与NewIdentityAuthorizer，固定caller及纯service actor子白名单，当前identity权威只校验用户分支；维护仅显式控制操作开放。全部OpenAPI操作必须有真实handler，剩余用例未实现时装配失败并逆序关闭，不填占位成功
 
 **错误**
 
@@ -3824,7 +3031,7 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：装配单flight；ready前不接受业务；不共享DB或执行外域算法
 - 幂等：启动重入按journal和epoch恢复，不新建paid operation
-- 依赖：`site-config.OpenRuntimeStore`、`site-config.OpenActiveStore`、`site-config.ConfigureActivationVerifier`、`site-config.ActiveStore.OutboxStore`、`site-config.NewSnapshotManager`、`site-config.registerActivationAfterSwap`、`site-config.RegisterActivation`、`site-config.RecoverAnnouncementJournal`、`site-config.RelayOutbox`、`platform.ApplyRestoreSwap`、`platform.ReadRuntime`、`platform.NewRequestValidator`、`site-config.ConfigureInitialization`、`site-config.RecoverConfigJournal`、`site-config.ResumeInitialization`、`site-config.ReadInitializationStatus`、`identity:checkAuthorization`、`platform.NewServiceHandler`、`platform.NewIdentityAuthorizer`、`site-config.ConfigureHome`、`site-config.RecoverHomeReferenceState`、`site-config.BackgroundTasks`、`site-config.RecoverHomeReferences`、`site-config.RuntimeStore.ReadRuntimeView`、`platform.SnapshotManager.AdmitBusiness`、`platform.SnapshotManager.WriteWindow`
+- 依赖：`site-config.OpenRuntimeStore`、`site-config.OpenActiveStore`、`site-config.ActiveStore.OutboxStore`、`site-config.RecoverAnnouncementJournal`、`site-config.RelayOutbox`、`platform.ReadRuntime`、`platform.NewRequestValidator`、`site-config.ConfigureInitialization`、`site-config.RecoverConfigJournal`、`site-config.ResumeInitialization`、`site-config.ReadInitializationStatus`、`identity:checkAuthorization`、`platform.NewServiceHandler`、`platform.NewIdentityAuthorizer`、`site-config.ConfigureHome`、`site-config.RecoverHomeReferenceState`、`site-config.BackgroundTasks`、`site-config.RecoverHomeReferences`、`site-config.RuntimeStore.ReadRuntimeView`
 - 其他依赖说明：本域implementation全部x-handler；本域journal恢复函数；site-config.readRuntimeState（本域site-config读取自身权威）；已实现的config/init/runtime HTTP适配与固定caller策略在transport装配；Home/快照/屏障等未完成时维持blocked
 
 ## site-config.Serve
@@ -3854,8 +3061,7 @@ func Serve(ctx context.Context, app *Application) error
 
 1. 仅HTTP启动net/http.Server，ReadHeaderTimeout=5s、MaxHeaderBytes=64KiB；写deadline由各路由决定，SSE不用统一短WriteTimeout
 2. 启动本域worker循环，匿名Health/Ready优先可访问；普通路由执行权限/epoch/maintenance门禁，SSE响应X-Accel-Buffering:no
-3. 运行中每5秒读取site-config runtime；phase进入restore_switching或restore_rolling_back且本域有该restoreId的staged或已换入目录时，停止新请求、在途操作到安全点后以退出码75退出，由进程守护重启并在BuildApplication换目录
-4. ctx取消即停止新入口并调用Shutdown；ListenAndServe的http.ErrServerClosed为正常结束，其他错误保存安全失败状态
+3. ctx取消即停止新入口并调用Shutdown；ListenAndServe的http.ErrServerClosed为正常结束，其他错误保存安全失败状态
 
 **错误**
 
@@ -3866,7 +3072,7 @@ func Serve(ctx context.Context, app *Application) error
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：只有一Serve调用；每请求取消独立，worker只本域
 - 幂等：重复Serve返回CONFLICT语义，不开第二监听
-- 依赖：`site-config.BuildApplication`、`site-config.Shutdown`、`platform.WatchRuntime`、`platform.BuildOperationContext`、`platform.WriteProblem`
+- 依赖：`site-config.BuildApplication`、`site-config.Shutdown`、`platform.BuildOperationContext`、`platform.WriteProblem`
 - 其他依赖说明：本域OpenAPI路由
 
 ## site-config.Shutdown
@@ -3909,7 +3115,7 @@ func Shutdown(ctx context.Context, app *Application) error
 - 并发：sync.Once启动drain；其他调用等待同一次结果
 - 幂等：重复Shutdown返回同一次关闭结果；已closed成功
 - 依赖：`site-config.Drain`
-- 其他依赖说明：本域barrier安全点函数；本域journal/outbox flush
+- 其他依赖说明：本域journal/outbox flush
 
 ## site-config.Health
 
@@ -3978,8 +3184,7 @@ func Ready(ctx context.Context, app *Application) (ServiceReadiness, error)
 
 1. 确认配置/本域schema/journal/control区与服务身份信任锚完整并在lifecycle ready或维护控制ready；返回当前active数据代次与本域恢复回执状态
 2. 已初始化时核activeDataEpoch等于runtime目标代次；关键运行权威不可达或旧epoch返回503；site-config本域读取自身权威
-3. 维护中本域已换入目标数据可返回200 control-ready但publicRequestsAllowed=false，使全域回执检查不会和维护门禁互相等待；所有域完成后runtime解除维护才开放
-4. 未初始化可仅带初始化能力ready，activeDataEpoch=null；无AI渠道不使基础内容能力失败，能力缺项显式呈现
+3. 未初始化可仅带初始化能力ready，activeDataEpoch=null；无AI渠道不使基础内容能力失败，能力缺项显式呈现
 
 **错误**
 
@@ -3989,7 +3194,7 @@ func Ready(ctx context.Context, app *Application) (ServiceReadiness, error)
 - 授权：permission：anonymous；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：有界只读快照；依赖请求总deadline1500ms，禁止模型探测
 - 幂等：GET只读重复安全
-- 依赖：`site-config.ValidateActiveReady`、`platform.SnapshotManager.ReadBarrierStatus`
+- 依赖：`site-config.ValidateActiveReady`
 - 其他依赖说明：site-config.readRuntimeState（site-config本域自身读取）
 
 ## site-config.BackgroundTasks
@@ -4022,7 +3227,7 @@ func (a *Application) BackgroundTasks() []platform.BackgroundTask
 - 授权：只装配本域受信参数或在已授权调用链内工作；不重复入口schema/服务验签
 - 并发：受信启动单次或本域settings/config互斥与SQL CAS；纯函数不查ctx
 - 幂等：保留原sourceOperationId/候选材料与完整digest；未知状态失败关闭
-- 依赖：`platform.RunRecoveryLoop`、`platform.SnapshotManager.WriteWindow`、`site-config.RecoverHomeReferences`、`site-config.homeRecoveryOperation`
+- 依赖：`platform.RunRecoveryLoop`、`site-config.RecoverHomeReferences`、`site-config.homeRecoveryOperation`
 
 ## site-config.Drain
 
@@ -4087,52 +3292,6 @@ func (a *Application) homeRecoveryOperation(ctx context.Context) (OperationConte
 - 并发：受信启动单次或本域settings/config互斥与SQL CAS；纯函数不查ctx
 - 幂等：保留原sourceOperationId/候选材料与完整digest；未知状态失败关闭
 - 依赖：无
-
-## site-config.ReadSnapshotArchive
-
-- 级别：约束
-- 文件：`modules/site-config/internal/snapshot_archive.go`
-- 作用：受控读取本域已完成且精确引用匹配的快照归档流
-
-```go
-func ReadSnapshotArchive(ctx context.Context, op OperationContext, input SnapshotArchiveReadInput) (SnapshotArchiveReadResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 流取消与既有截止 | 透传IO |
-| `op` | `OperationContext` | 统一入口可信上下文 | data-protection服务及superadmin委托 |
-| `input` | `SnapshotArchiveReadInput` | 精确完成归档引用 | 严格生产方schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `SnapshotArchiveReadResult` | 只读完成tar流 | 不暴露磁盘路径 |
-| `error` | `error` | 未知或不匹配拒绝 | 不含秘密或原路径 |
-
-**步骤**
-
-1. 仅接受data-protection服务及已验证superadmin委托，当前维护backup/restore屏障与本域已完成归档绑定；不把匿名下载或任意URL转为文件读。
-2. 从本域固定owner/version=1/mediaType=application/x-tar与snapshotId/sha256/byteSize构造期望ObjectRef，委托公共SnapshotManager.OpenArchive核真实complete记录和完整hash后输出。
-3. 只有完整只读流，不写源数据、不删除历史归档；取消透传下游IO。
-
-**错误**
-
-- `FORBIDDEN`：调用方不是data-protection或缺superadmin委托（不可重试）
-- `LOCKED`：runtime阶段或restoreId不符，或本域屏障未safe（不可重试）
-- `INTEGRITY_ERROR`：归档hash、owner或manifest不一致；临时目录已删除（不可重试）
-- `UNSUPPORTED_SCHEMA`：快照schema高于本版本可迁移范围（不可重试）
-- `CONFLICT`：同restoreId已暂存不同checksum（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：拉取归档失败或磁盘空间不足；临时目录已删除（可重试）
-
-- 副作用：读取本域已完成归档字节
-- 授权：permission：superadmin；rule：仅data-protection服务身份加已验证superadmin委托；绑定本域精确完成归档与维护屏障
-- 并发：只读流，接收方仍核完整ObjectRef/hash/EOF
-- 幂等：同完整引用只读复用，不生成或重算归档
-- 依赖：`platform.SnapshotManager.OpenArchive`、`site-config.WithSnapshotRuntime`
 
 ## site-config.SitePage
 

@@ -25,8 +25,8 @@ const (
 // RunRelay 是outbox转发循环的通用实现：
 // 按提交顺序以30秒行租约领取pending行，逐条调用jobs:publishEvent，
 // 确认后标relayed；失败按1/2/4秒退避（上限60秒）；同eventId异hash
-// 或信封非法标quarantined；屏障draining时继续转发直到空；
-// 恢复换入后丢弃旧dataEpoch行。ctx取消即退出。
+// 或信封非法标记为 quarantined。
+// 清理旧代事件的投递资格。ctx取消即退出。
 func RunRelay(ctx context.Context, store platform.OutboxStore, client platform.EventPublisher, config platform.RelayConfig) error {
 	if config.PollMillis < minPollMillis || config.PollMillis > maxPollMillis {
 		return platform.NewError(platform.CodeValidation, false, "outbox轮询间隔不合法")
@@ -50,7 +50,7 @@ func RunRelay(ctx context.Context, store platform.OutboxStore, client platform.E
 // relayWriteContext 每次IO前读取最新运行权威和control窗口；未知不得改active。
 // 后台控制请求设置本次IO截止，保留父ctx的更早取消及原费用根。
 func relayWriteContext(ctx context.Context, config platform.RelayConfig) (context.Context, platform.RuntimeView, context.CancelFunc, error) {
-	return lifecycle.NewWriteContext(ctx, platform.WriteWindowConfig{Runtime: config.Runtime, WriteWindow: config.WriteWindow})
+	return lifecycle.NewWriteContext(ctx, config.Runtime)
 }
 
 // PublishClient 与生成的原始Jobs客户端同形，不要求虚假的租约方法。
@@ -94,7 +94,7 @@ func (p eventPublisher) PublishEvent(ctx context.Context, event platform.EventEn
 
 // RunRelayBatch领取并处理一批已提交事件；每次写入都重新取得安全窗口。
 func RunRelayBatch(ctx context.Context, store platform.OutboxStore, client platform.EventPublisher, config platform.RelayConfig) (platform.RelayBatchResult, error) {
-	// 未接入快照屏障的服务可以不提供准入与逐事件作用域，此时直接放行。
+	// 未提供额外准入的服务仍在写入前核对权威状态和写窗口。
 	if config.AdmitBatch == nil {
 		config.AdmitBatch = func(ctx context.Context) (context.Context, func(), error) { return ctx, func() {}, nil }
 	}
@@ -109,7 +109,7 @@ func RunRelayBatch(ctx context.Context, store platform.OutboxStore, client platf
 			return ctx, func() {}, nil
 		}
 	}
-	if config.BatchLimit < 1 || config.BatchLimit > maxBatchLimit || config.Runtime == nil || config.WriteWindow == nil {
+	if config.BatchLimit < 1 || config.BatchLimit > maxBatchLimit || config.Runtime == nil {
 		return platform.RelayBatchResult{}, platform.NewError(platform.CodeValidation, false, "outbox转发参数或写窗口未装配")
 	}
 	scoped, releaseScope, scopeErr := config.AdmitBatch(ctx)

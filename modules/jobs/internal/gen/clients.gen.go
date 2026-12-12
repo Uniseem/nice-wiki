@@ -101,8 +101,3 @@ func (c *SiteConfigClient) ReadRuntimeState(ctx context.Context) (json.RawMessag
 func (c *SiteConfigClient) ReadSiteConfig(ctx context.Context) (json.RawMessage, error) {
 	return c.client.JSON(ctx, http.MethodGet, "/v1/config", nil, "")
 }
-
-// RegisterActivation POST /v1/runtime-state/activations（site-config:registerActivation）。
-func (c *SiteConfigClient) RegisterActivation(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
-}

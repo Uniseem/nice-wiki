@@ -17,9 +17,7 @@ import (
 // ModuleSlug 是本域固定的服务身份，配置不能指向其他服务。
 const ModuleSlug = "traffic-guard"
 
-// BuildApplication 校验基础配置、建立本域目录、恢复运行代次并准备
-// 生命周期容器。业务存储、OpenAPI handler 和后台函数尚未实现时，按合同
-// 返回 DEPENDENCY_UNAVAILABLE，不注册空处理器伪装成可用服务。
+// BuildApplication 校验 traffic-guard 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
@@ -34,20 +32,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	runtimeAuthority, err := lifecycle.NewSiteConfigClient(config, key)
+	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
 	if err != nil {
 		return nil, err
-	}
-	view, err := lifecycle.ReadRuntime(ctx, runtimeAuthority)
-	if err != nil {
-		return nil, err
-	}
-	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
-	if err != nil {
-		return nil, err
-	}
-	if swap.Action != platform.SwapNone {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖后续屏障与暂存函数")
 	}
 	store, err := trafficguard.OpenPolicyStore(config.DataRoot, view.DataEpoch)
 	if err != nil {
@@ -78,24 +65,19 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	runtimeReader := func(work context.Context) (platform.RuntimeView, error) {
-		return lifecycle.ReadRuntime(work, runtimeAuthority)
-	}
-	snapshotManager, err := trafficguard.NewTrafficSnapshotManager(store, config.DataRoot, view.DataEpoch, runtimeAuthority)
-	if err != nil {
-		return nil, err
-	}
+	runtimeReader := lifecycle.CachedRuntime(runtimeAuthority)
+	admission := lifecycle.NewAdmission(ModuleSlug, runtimeReader, view.DataEpoch)
 	budgetKey, err := lifecycle.LoadBudgetKey(config)
 	if err != nil {
 		return nil, err
 	}
 	guardRuntime := trafficguard.GuardRuntime{
-		BudgetKey:             budgetKey,
-		Store:                 store,
-		Identity:              identityClient,
-		Runtime:               runtimeReader,
-		WriteWindow:           platform.WriteWindowConfig{Runtime: runtimeReader, WriteWindow: snapshotManager.WriteWindow},
-		Snapshot:              snapshotManager,
+		BudgetKey:   budgetKey,
+		Store:       store,
+		Identity:    identityClient,
+		Runtime:     runtimeReader,
+		WriteWindow: admission.WriteRuntime,
+
 		SigningKey:            key,
 		Anchors:               anchors,
 		Jobs:                  gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key),
@@ -106,7 +88,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		Anchors:         anchors,
 		Runtime:         runtimeReader,
 		OpenedDataEpoch: view.DataEpoch,
-		AdmitBusiness:   snapshotManager.AdmitBusiness,
+		AdmitBusiness:   admission.AdmitBusiness,
 		AllowedCallers: map[string][]string{
 			"beginLoginAttempt":     {"identity"},
 			"finishLoginAttempt":    {"identity"},
@@ -125,12 +107,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			"verifyAdmission":       {"qa"},
 			"issueChallenge":        {"portal"},
 			"verifyChallenge":       {"portal"},
-			"readSnapshotArchive":   {"data-protection"},
 		},
-		ServiceActorCallers:   map[string][]string{"getPolicy": {"traffic-guard"}},
-		ControllerOperations:  map[string]bool{"readSnapshotArchive": true},
-		MaintenanceOperations: map[string]bool{"readSnapshotArchive": true},
-		Authorize:             apivalidate.NewIdentityAuthorizer(identityClient),
+		ServiceActorCallers: map[string][]string{"getPolicy": {"traffic-guard"}},
+
+		Authorize: apivalidate.NewIdentityAuthorizer(identityClient),
 	}, trafficguard.NewGuardHandlers(guardRuntime))
 	if err != nil {
 		return nil, err
@@ -145,19 +125,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	retain = true
 	application.Mount(handler, paths, func() { _ = store.Close() })
 	return application, nil
-}
-
-// NewRuntimeClient 为 RunService 构造 site-config 运行权威客户端；它只
-// 通过版本化 HTTP 客户端读取运行状态，不读取外域文件或数据库。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
-	if err != nil {
-		return nil, err
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
 }
 
 func validateConfig(config platform.ServiceConfig) error {

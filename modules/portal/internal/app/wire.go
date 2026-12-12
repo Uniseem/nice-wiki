@@ -22,8 +22,7 @@ import (
 
 const ModuleSlug = "portal"
 
-// BuildApplication 完成 portal 无状态入口的装配。入口没有业务DB，
-// active/control/restore 目录仅为部署布局与后续恢复屏障保留。
+// BuildApplication 校验 portal 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
@@ -33,7 +32,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	config.PublicBaseURL = publicBaseURL
-	if err := ensureDataLayout(config.DataRoot); err != nil {
+	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
 		return nil, err
 	}
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
@@ -47,20 +46,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if anchors.DelegationKeyID(delegationKey.KeyID) == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "入口委托密钥未登记在专用信任锚")
 	}
-	runtimeClient, err := NewRuntimeClient(config)
+	runtimeClient, view, err := lifecycle.OpenRuntime(ctx, config, key)
 	if err != nil {
 		return nil, err
-	}
-	view, err := lifecycle.ReadRuntime(ctx, runtimeClient)
-	if err != nil {
-		return nil, err
-	}
-	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
-	if err != nil {
-		return nil, err
-	}
-	if swap.Action != platform.SwapNone {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执尚未装配")
 	}
 	routes, err := loadRouteRegistry()
 	if err != nil {
@@ -121,23 +109,6 @@ func webDirectory() string {
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
-}
-
-// NewRuntimeClient 构造 site-config 运行权威客户端，不在此函数中缓存
-// 业务数据；所有运行状态请求由已登记的服务断言客户端发出。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	base := config.Dependencies["site-config"]
-	if base == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "缺少site-config依赖地址")
-	}
-	_, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
 }
 
 type catalogRoute struct {
@@ -204,15 +175,6 @@ func loadRouteRegistry() (portal.RouteRegistry, error) {
 		return portal.RouteRegistry{}, err
 	}
 	return compiled.Registry, nil
-}
-
-func ensureDataLayout(dataRoot string) error {
-	for _, name := range []string{"active", "control", "restore"} {
-		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "建立portal数据布局失败")
-		}
-	}
-	return nil
 }
 
 func readSiteIdentity(ctx context.Context, config platform.ServiceConfig, key platform.SigningKey, epoch platform.Identifier) (platform.Identifier, error) {

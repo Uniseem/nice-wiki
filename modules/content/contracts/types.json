@@ -56,30 +56,6 @@
       "$ref": "../../../contracts/common.schema.json#/$defs/ObjectRef",
       "description": "ObjectRef"
     },
-    "BarrierRequest": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierRequest",
-      "description": "BarrierRequest"
-    },
-    "BarrierStatus": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus",
-      "description": "BarrierStatus"
-    },
-    "SnapshotRef": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotRef",
-      "description": "SnapshotRef"
-    },
-    "SnapshotExportRequest": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportRequest",
-      "description": "SnapshotExportRequest"
-    },
-    "SnapshotExportResult": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportResult",
-      "description": "SnapshotExportResult"
-    },
-    "SnapshotStageResult": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotStageResult",
-      "description": "SnapshotStageResult"
-    },
     "EventEnvelope": {
       "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope",
       "description": "EventEnvelope"
@@ -400,7 +376,11 @@
           "properties": {
             "align": {
               "type": "string",
-              "enum": ["left", "center", "right"],
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
               "description": "正文格式 2 的段落对齐"
             },
             "blockId": {
@@ -444,7 +424,11 @@
           "properties": {
             "align": {
               "type": "string",
-              "enum": ["left", "center", "right"],
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
               "description": "正文格式 2 的段落对齐"
             },
             "blockId": {
@@ -4729,39 +4713,6 @@
         "queued"
       ]
     },
-    "ReleaseBarrierInput": {
-      "type": "object",
-      "description": "释放已协调完成的屏障的输入",
-      "additionalProperties": false,
-      "properties": {
-        "barrierId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "当前屏障"
-        },
-        "expectedEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "活动 epoch"
-        }
-      },
-      "required": [
-        "barrierId",
-        "expectedEpoch"
-      ]
-    },
-    "ReleaseBarrierResult": {
-      "type": "object",
-      "description": "释放已协调完成的屏障的结果",
-      "additionalProperties": false,
-      "properties": {
-        "status": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus",
-          "description": "BarrierStatus"
-        }
-      },
-      "required": [
-        "status"
-      ]
-    },
     "PublicTreeNode": {
       "type": "object",
       "description": "仅已发布公共导航节点，无drafthead",
@@ -5597,20 +5548,6 @@
       },
       "required": [
         "columns"
-      ]
-    },
-    "releaseBarrierRequest": {
-      "type": "object",
-      "description": "释放屏障请求体",
-      "additionalProperties": false,
-      "properties": {
-        "expectedEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "活动 epoch"
-        }
-      },
-      "required": [
-        "expectedEpoch"
       ]
     },
     "updateDocumentMetadataRequest": {
@@ -6801,14 +6738,6 @@
         "changedDocumentIds",
         "dataEpoch"
       ]
-    },
-    "SnapshotArchiveReadInput": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotArchiveReadInput",
-      "description": "本域已完成归档精确引用"
-    },
-    "SnapshotArchiveReadResult": {
-      "x-internal": true,
-      "description": "本域只读io.ReadCloser归档流及固定tar元数据；不序列化或暴露路径"
     },
     "SuggestPublicationMetadataInput": {
       "type": "object",

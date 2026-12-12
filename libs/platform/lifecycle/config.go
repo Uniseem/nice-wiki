@@ -1,7 +1,6 @@
-// Package lifecycle 实现服务配置加载、运行状态读取、恢复换目录与进程模板。
+// Package lifecycle 实现服务配置加载、运行状态读取与进程模板。
 //
-// 各服务main只装配本域参数并调用RunService；启动、信号、关闭与
-// 恢复重启的退出码语义统一在本包实现。
+// 各服务 main 只装配本域参数并调用 RunService，统一处理启动、信号和关闭。
 package lifecycle
 
 import (
@@ -61,22 +60,9 @@ func LoadServiceConfig(args []string, env []string) (platform.ServiceConfig, err
 			return platform.ServiceConfig{}, platform.NewError(platform.CodeValidation, false, "报表时区必须为有效IANA名称")
 		}
 	}
-	if len(config.GitCredentialRefs) > 64 || (len(config.GitCredentialRefs) > 0 && config.Module != "data-protection") {
-		return platform.ServiceConfig{}, platform.NewError(platform.CodeValidation, false, "Git凭据索引只能由数据保护可信配置提供")
-	}
-	for id, ref := range config.GitCredentialRefs {
-		if !platform.ValidIdentifier(id) || !filepath.IsAbs(ref) || filepath.Clean(ref) != ref {
-			return platform.ServiceConfig{}, platform.NewError(platform.CodeValidation, false, "Git凭据索引必须绑定标识符与规范绝对私有路径")
-		}
-	}
-	if len(config.AllowedGitHosts) > 64 || (len(config.AllowedGitHosts) > 0 && config.Module != "data-protection") {
-		return platform.ServiceConfig{}, platform.NewError(platform.CodeValidation, false, "Git主机allowlist只能由数据保护可信配置提供")
-	}
-	for _, host := range config.AllowedGitHosts {
-		normalized, err := idna.Lookup.ToASCII(host)
-		if err != nil || normalized != strings.ToLower(host) || host == "" || strings.ContainsAny(host, "/\\:@*?#[ ]\r\n\t") {
-			return platform.ServiceConfig{}, platform.NewError(platform.CodeValidation, false, "Git主机allowlist须为规范小写主机名")
-		}
+	// 旧版允许空的 Git 配置。现有服务均不接收 Git 凭据或主机列表。
+	if len(config.GitCredentialRefs) != 0 || len(config.AllowedGitHosts) != 0 {
+		return platform.ServiceConfig{}, platform.NewError(platform.CodeValidation, false, "当前服务不支持备份 Git 配置")
 	}
 	if config.PublicBaseURL != "" {
 		config.PublicBaseURL, err = NormalizePublicURL(config.PublicBaseURL, config.AllowLocalHTTP)

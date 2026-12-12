@@ -42,7 +42,7 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 	if result, found, err := readMetadataReceipt(ctx, runtime.Reference.Store.db, op, digest, runtime); err != nil || found {
 		return result, err
 	}
-	if runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+	if runtime.WriteWindow == nil {
 		return UpdateDocumentMetadataResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "元数据当前写窗口尚未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)

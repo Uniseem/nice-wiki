@@ -8,7 +8,6 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/lifecycle"
 	content "nice-wiki/modules/content/internal"
 	"nice-wiki/modules/content/internal/gen"
 )
@@ -168,7 +167,7 @@ func RegisterDraftRoutes(app *Application, drafts content.DraftRuntime, locks co
 	// 各核心函数自带 content.edit/content.read/superadmin 即时授权，边界不重复远程核对。
 	authorize := func(ctx context.Context, op platform.OperationContext, permission, action string) error { return nil }
 	portal := []string{"portal"}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: app.runtime.ReadRuntimeState, OpenedDataEpoch: app.openedEpoch, AdmitBusiness: lifecycle.SimpleAdmission(app.runtime.ReadRuntimeState, app.openedEpoch), Authorize: authorize,
+	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: app.runtime.ReadRuntimeState, OpenedDataEpoch: app.openedEpoch, Authorize: authorize,
 		AllowedCallers: map[string][]string{
 			"createDocument": portal, "acquireEditLock": portal, "renewEditLock": portal, "releaseEditLock": portal,
 			"forceReleaseEditLock": portal, "readDraft": portal, "saveDraft": portal, "rollbackPublishedRevision": portal,

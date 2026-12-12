@@ -177,18 +177,17 @@ type AuthContext struct {
 
 // OperationContext 服务间可信操作元数据。
 type OperationContext struct {
-	CleanupScope        *CleanupScope `json:"-"`
-	RequestID           Identifier    `json:"requestId"`
-	OperationID         Identifier    `json:"operationId"`
-	RootOperationID     Identifier    `json:"rootOperationId"`
-	CallerService       string        `json:"callerService"`
-	Actor               AuthContext   `json:"actor"`
-	Deadline            Timestamp     `json:"deadline"`
-	DataEpoch           Identifier    `json:"dataEpoch"`
-	CostClass           string        `json:"costClass,omitempty"`
-	CancellationID      Identifier    `json:"cancellationId,omitempty"`
-	LoginNetworkScopes  []Hash        `json:"-"`
-	NetworkBudgetScopes []Hash        `json:"-"`
+	RequestID           Identifier  `json:"requestId"`
+	OperationID         Identifier  `json:"operationId"`
+	RootOperationID     Identifier  `json:"rootOperationId"`
+	CallerService       string      `json:"callerService"`
+	Actor               AuthContext `json:"actor"`
+	Deadline            Timestamp   `json:"deadline"`
+	DataEpoch           Identifier  `json:"dataEpoch"`
+	CostClass           string      `json:"costClass,omitempty"`
+	CancellationID      Identifier  `json:"cancellationId,omitempty"`
+	LoginNetworkScopes  []Hash      `json:"-"`
+	NetworkBudgetScopes []Hash      `json:"-"`
 }
 
 // EventEnvelope 持久至少一次事件信封；载荷须符合生产方events.json。
@@ -237,18 +236,17 @@ type SessionSecrets struct {
 
 // AssertionClaims 服务断言声明；expiresAt与issuedAt相差≤60秒。
 type AssertionClaims struct {
-	CleanupScope        *CleanupScope `json:"cleanupScope,omitempty"`
-	Issuer              string        `json:"iss"`
-	Audience            string        `json:"aud"`
-	Method              string        `json:"method"`
-	Path                string        `json:"path"`
-	BodyHash            Hash          `json:"bodyHash"`
-	IssuedAt            Timestamp     `json:"issuedAt"`
-	ExpiresAt           Timestamp     `json:"expiresAt"`
-	JTI                 Identifier    `json:"jti"`
-	LoginNetworkScopes  []Hash        `json:"loginNetworkScopes,omitempty"`
-	NetworkBudgetScopes []Hash        `json:"networkBudgetScopes,omitempty"`
-	SiteID              Identifier    `json:"siteId,omitempty"`
+	Issuer              string     `json:"iss"`
+	Audience            string     `json:"aud"`
+	Method              string     `json:"method"`
+	Path                string     `json:"path"`
+	BodyHash            Hash       `json:"bodyHash"`
+	IssuedAt            Timestamp  `json:"issuedAt"`
+	ExpiresAt           Timestamp  `json:"expiresAt"`
+	JTI                 Identifier `json:"jti"`
+	LoginNetworkScopes  []Hash     `json:"loginNetworkScopes,omitempty"`
+	NetworkBudgetScopes []Hash     `json:"networkBudgetScopes,omitempty"`
+	SiteID              Identifier `json:"siteId,omitempty"`
 }
 
 // AssertionExpectation 验证断言时的期望值。
@@ -325,49 +323,38 @@ type RuntimeView struct {
 	Maintenance     bool       `json:"maintenance"`
 }
 
-// 运行阶段，与site-config RuntimePhase枚举一致。
-const (
-	PhaseRunning            = "running"
-	PhaseBackupBarrier      = "backup_barrier"
-	PhaseRestoreStaging     = "restore_staging"
-	PhaseRestoreSwitching   = "restore_switching"
-	PhaseRestoreRollingBack = "restore_rolling_back"
-	PhaseRestoreBlocked     = "restore_blocked"
-)
+const PhaseRunning = "running"
 
-// WorkAdmission签发独立的进程内真实scope，调用者等实际IO与确认全结束才释放。
+// Running 只接受完整的运行状态，维护期间暂停后台任务和写入。
+func (v RuntimeView) Running() bool {
+	return v.DataEpoch != "" && v.Phase == PhaseRunning && !v.Maintenance && v.BarrierID == "" && v.RestoreID == ""
+}
+
+// WorkAdmission 返回本次工作的执行上下文和完成后的释放函数。
 type WorkAdmission func(context.Context) (context.Context, func(), error)
-type JobExecutionScopeBinder func(context.Context, OperationContext, ClaimedJob) (context.Context, error)
 
 // RelayConfig outbox转发循环参数；batchLimit≤100。
 type RelayConfig struct {
 	BindEventScope func(context.Context, OutboxRow) (context.Context, func(), error)
-	AdmitBatch     WorkAdmission `json:"-"`
-	BatchLimit     int           `json:"batchLimit"`
-	PollMillis     int           `json:"pollMillis"`
-	// Runtime 与 WriteWindow均必需；未知权威或关闭安全窗口时停止active写入。
-	Runtime     func(ctx context.Context) (RuntimeView, error) `json:"-"`
-	WriteWindow func(context.Context) (time.Time, error)       `json:"-"`
+	AdmitBatch     WorkAdmission     `json:"-"`
+	BatchLimit     int               `json:"batchLimit"`
+	PollMillis     int               `json:"pollMillis"`
+	Runtime        WriteWindowConfig `json:"-"`
 }
 
-// WriteWindowConfig 由受信装配提供当前运行权威及本域control安全截止。
-type WriteWindowConfig struct {
-	Runtime     func(context.Context) (RuntimeView, error)
-	WriteWindow func(context.Context) (time.Time, error)
-}
+// WriteWindowConfig 读取本次写入的运行状态，并执行服务自己的准入校验。
+type WriteWindowConfig func(context.Context) (RuntimeView, error)
 
 // RecoveryLoopConfig 的Recover只执行本域一个有界恢复批次，不执行付费重算。
 type RecoveryLoopConfig struct {
-	AdmitBatch  WorkAdmission
-	PollMillis  int
-	Runtime     func(context.Context) (RuntimeView, error)
-	WriteWindow func(context.Context) (time.Time, error)
-	Recover     func(context.Context) error
+	AdmitBatch WorkAdmission
+	PollMillis int
+	Runtime    WriteWindowConfig
+	Recover    func(context.Context) error
 }
 
 // ConsumerConfig 事件订阅循环参数；事件为“名称@版本”。
 type ConsumerConfig struct {
-	AllowDrain    func(context.Context, RuntimeView) (bool, error)
 	AdmitBatch    WorkAdmission `json:"-"`
 	AdmitDelivery WorkAdmission `json:"-"`
 	// SiteID由本域受信装配提供；空值仅用于system控制命名空间。
@@ -391,13 +378,11 @@ type ConsumerRunResult struct {
 // WorkerConfig 任务领取循环参数；owner为本域slug。
 type WorkerConfig struct {
 	OnCancellationObserved func(context.Context, OperationContext, ClaimedJob) error                `json:"-"`
-	AdmitBusiness          WorkAdmission                                                            `json:"-"`
-	BindExecutionScope     JobExecutionScopeBinder                                                  `json:"-"`
 	OnLeaseRenewed         func(context.Context, OperationContext, ClaimedJob, HeartbeatInfo) error `json:"-"`
 	Owner                  string                                                                   `json:"owner"`
 	JobTypes               []string                                                                 `json:"jobTypes"`
 	MaxConcurrency         int                                                                      `json:"maxConcurrency"`
-	// Runtime 读取当前运行状态；维护期间暂停领取。可为nil。
+	// Runtime 读取当前运行状态；维护期间暂停领取。
 	Runtime func(ctx context.Context) (RuntimeView, error) `json:"-"`
 	// OperationContext从本域持久任务读取获准主体与预算，不凭任务ID猜测授权。
 	OperationContext func(context.Context, ClaimedJob) (OperationContext, error) `json:"-"`
@@ -405,11 +390,7 @@ type WorkerConfig struct {
 
 // ServiceBoundaryConfig 只由服务启动时从合同装配，不接受请求自报策略。
 type ServiceBoundaryConfig struct {
-	CleanupOperations     map[string]CleanupOperationPolicy
-	AuthorizeCleanup      func(context.Context, OperationContext, CleanupScope, string) error
-	AdmitCleanup          func(context.Context, OperationContext, CleanupScope) (context.Context, func(), error)
 	AdmitBusiness         WorkAdmission
-	ControllerOperations  map[string]bool
 	Self                  string
 	Anchors               TrustAnchors
 	Runtime               func(context.Context) (RuntimeView, error)
@@ -723,19 +704,6 @@ type ServiceConfig struct {
 	GeoIPCountryDBRef string `json:"geoipCountryDBRef,omitempty"`
 }
 
-// SwapResult 启动时换目录结果。
-type SwapResult struct {
-	Action    string     `json:"action"`
-	RestoreID Identifier `json:"restoreId,omitempty"`
-}
-
-// 换目录动作。
-const (
-	SwapNone       = "none"
-	SwapSwitched   = "switched"
-	SwapRolledBack = "rolled-back"
-)
-
 // ClaimedJob jobs领取结果中的单个任务。
 type ClaimedJob struct {
 	// WorkerID为本轮平台领取者，不接受HTTP载荷自报。
@@ -983,10 +951,8 @@ type BackgroundApplication interface {
 // ServiceSpec 各服务main传入的装配说明。
 type ServiceSpec struct {
 	Module string
-	// BuildApplication 装配本域应用；其中先ApplyRestoreSwap再打开入口。
+	// BuildApplication 装配本域应用；打开业务库前检查维护状态。
 	BuildApplication func(ctx context.Context, cfg ServiceConfig) (Application, error)
-	// RuntimeClient 构造site-config运行状态客户端；无依赖域可为nil。
-	RuntimeClient func(cfg ServiceConfig) (SiteConfigClient, error)
 }
 
 // 服务间请求的公共头名称。

@@ -92,7 +92,7 @@ func RunPageBackground(ctx context.Context, rt *Runtime) error {
 
 // runAnalyticsPeriodic只装配本域可信操作，轮询/运行权威/安全窗口由平台统一执行。
 func runAnalyticsPeriodic(ctx context.Context, rt *Runtime, millis int, label string, run func(context.Context, OperationContext) error) error {
-	return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: millis, Runtime: rt.Window.Runtime, WriteWindow: rt.Window.WriteWindow, Recover: func(ctx context.Context) error {
+	return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: millis, Runtime: rt.Window, Recover: func(ctx context.Context) error {
 		call, cancel, op := backgroundOperation(ctx, rt, "", "", 30*time.Second)
 		defer cancel()
 		err := run(call, op)

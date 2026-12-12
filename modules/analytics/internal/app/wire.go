@@ -21,11 +21,7 @@ import (
 // ModuleSlug 是本域服务身份；配置指向其他域时拒绝装配。
 const ModuleSlug = "analytics"
 
-// BuildApplication 验证启动配置，建立本域控制区与业务区，加载服务身份，
-// 读取运行权威并执行启动时恢复换目录，然后绑定完整 OpenAPI 路由。
-//
-// 装配真实私有存储、统计任务与只读/审计入口；未完成的费用与恢复能力
-// 继续失败关闭，整体就绪仍等待完整快照和journal恢复。
+// BuildApplication 校验 analytics 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
@@ -38,20 +34,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 
-	runtimeAuthority, err := lifecycle.NewSiteConfigClient(config, key)
+	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
 	if err != nil {
 		return nil, err
-	}
-	view, err := lifecycle.ReadRuntime(ctx, runtimeAuthority)
-	if err != nil {
-		return nil, err
-	}
-	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
-	if err != nil {
-		return nil, err
-	}
-	if swap.Action != platform.SwapNone {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执与本域存储尚未实现")
 	}
 	if config.Dependencies["identity"] == "" {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "identity授权地址未配置")
@@ -74,9 +59,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		_ = store.Close()
 		return nil, err
 	}
-	store.Window = platform.WriteWindowConfig{Runtime: func(ctx context.Context) (platform.RuntimeView, error) {
-		return lifecycle.ReadRuntime(ctx, runtimeAuthority)
-	}, WriteWindow: func(context.Context) (time.Time, error) { return time.Time{}, nil }}
+	store.Window = lifecycle.CachedRuntime(runtimeAuthority)
 	store.Authorize = apivalidate.NewIdentityAuthorizer(identity)
 	if endpoint := config.Dependencies["model-gateway"]; endpoint != "" {
 		validateUsagePage, e := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsUsageStatisticsPageResult")
@@ -157,18 +140,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	return application, nil
-}
-
-// NewRuntimeClient 构造 site-config 运行权威客户端，供进程模板和Ready使用。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	_, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
 }
 
 // readSiteIdentity只消费生产方严格完整响应中的真实siteId，不自行生成站点身份。

@@ -216,20 +216,3 @@ func (c *ModelGatewayClient) ResumeInference(ctx context.Context, invocationId s
 	}
 	return c.client.ModelEvents(ctx, http.MethodGet, serviceclient.WithQuery("/v1/inferences/"+url.PathEscape(invocationId)+"/events", query), lastEventId)
 }
-
-// SiteConfigClient 调用site-config服务（自动附服务断言）。
-type SiteConfigClient struct{ client *serviceclient.Client }
-
-func NewSiteConfigClient(baseURL, issuer string, key platform.SigningKey) *SiteConfigClient {
-	return &SiteConfigClient{serviceclient.New("site-config", baseURL, issuer, key)}
-}
-
-// ReadRuntimeState GET /v1/runtime-state（site-config:readRuntimeState）。
-func (c *SiteConfigClient) ReadRuntimeState(ctx context.Context) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
-}
-
-// RegisterActivation POST /v1/runtime-state/activations（site-config:registerActivation）。
-func (c *SiteConfigClient) RegisterActivation(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/runtime-state/activations", body, "")
-}

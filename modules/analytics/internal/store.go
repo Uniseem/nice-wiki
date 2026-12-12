@@ -347,7 +347,7 @@ func beginWrite(ctx context.Context, op OperationContext) (context.Context, *Run
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	if rt.Window.Runtime == nil || rt.Window.WriteWindow == nil {
+	if rt.Window == nil {
 		return nil, nil, nil, nil, platform.NewError(platform.CodeDependencyUnavailable, true, "统计安全写窗口未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), rt.Window)

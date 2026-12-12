@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 157 个函数：约束 46 个，参考 111 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 151 个函数：约束 40 个，参考 111 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -37,7 +37,7 @@ func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInpu
 2. 校验默认语言唯一
 3. 加载术语代数
 4. 注册旧租约恢复
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数30000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数30000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -247,7 +247,7 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 4. 创建语言时自动启用，非基准语言默认开启自动翻译；更新时基准语言不能停用
 5. 按expectedVersion做CAS保存；同事务写7天原回执与localization.language.changed，不创建翻译任务
 6. 写入前核op.dataEpoch等于site-config当前active epoch和本域runtime_meta水位；local_barrier非released拒绝。缺少已核本站失败关闭，不用system代替
-7. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+7. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -300,7 +300,7 @@ func SetLanguageEnabled(ctx context.Context, op OperationContext, input SetLangu
 3. disabled只把本域该语言queued/running/review任务标为cancelled；不删除人工译文，不调用模型
 4. 保留人工译文历史
 5. 同事务写7天原回执与localization.language.changed；核代次水位和local_barrier，缺少已核本站失败关闭
-6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 7. 启用且automatic=true时必须来自ApproveLanguagePlan的已批准计划；直接调用只能启用为手动翻译
 
 **错误**
@@ -437,7 +437,7 @@ func ListLanguages(ctx context.Context, op OperationContext, input ListLanguages
 3. 默认语言先其余tag排序
 4. 禁止返回模型密钥
 5. 读取前核op.dataEpoch等于site-config当前active epoch和本域水位；维护阶段或local_barrier非released拒绝。public-site纯服务仅允许includeDisabled=false；站点缺失或为system时失败关闭，不自报未签名站点
-6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 7. HTTP includeDisabled query默认false；public-site已验证纯服务仅允许false只读，管理员仍需原语言管理权限，未知状态503，不把缺译当语言未启用
 
 **错误**
@@ -570,7 +570,7 @@ func HandlePublication(ctx context.Context, op OperationContext, input HandlePub
 2. 按enabled且automatic且profile已设语言
 3. 固定源revision和各generation
 4. 与jobs任务同事务
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -620,7 +620,7 @@ func CreateTranslation(ctx context.Context, op OperationContext, input CreateTra
 2. content当前可见
 3. 固定术语/memory/human代数
 4. source/target/generation唯一排队
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -706,7 +706,7 @@ func BuildTranslationPrompt(ctx context.Context,op OperationContext,input BuildT
 2. 整篇原文固定prefix仅本批标签块翻译，模型窗口不足明确缩上下文
 3. 前批译文+相邻译文+section title+仅本批出现terms
 4. 输出blockId完整和格式标签不变。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -756,7 +756,7 @@ func RunTranslationBatch(ctx context.Context, op OperationContext, input RunTran
 2. costClass/background可信继承
 3. localization.InvokeModel translation
 4. 解析候选不直接写target
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -842,7 +842,7 @@ func ValidateTranslationOutput(ctx context.Context,op OperationContext,input Val
 2. 编号inline标签完整有序/数量正确还原原URL及code
 3. 足够长原文≥20字译文完全相同且不同语言则失败
 4. 失败明确触发对半→逐块降级，最终失败用原文并后台显示。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -973,7 +973,7 @@ func CommitTranslationBatch(ctx context.Context, op OperationContext, input Comm
 2. CAS术语/memory/target/human代数
 3. protected单元跳过
 4. 一事务写machine文本/进度
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -1023,7 +1023,7 @@ func CompleteTranslation(ctx context.Context, op OperationContext, input Complet
 2. protected且源变需review
 3. content当前可见再次检查
 4. manifest ready并持久事件
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -1076,7 +1076,7 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 5. 返回兼容可选body与bodyHash：完整还原目标树绑定当前source publication/targetLanguage/generation，canonical目标hash另算，目标正文≤16MiB；返回前二次核content visibility及本地manifest/glossary。
 6. 人工/保护旧字段按最深真实blockId/rowId/cellId/itemId/columnId、节点类型与节点内部text/alt路径对应；只在固定/可译段形状一致时复用真实旧译值并重编号，固定URL/code取当前源。新增真实子节点原文partial/review并继承父保护，投影不改旧权威对象。归属/段形状无法证明或保护块只能source-only时失败关闭DEPENDENCY_UNAVAILABLE，不以原文冒充旧人工译文。
 7. 即时fallback及新投影没有独立权威unit时省略fileRef，不写null或借用旧父对象作证明；持久化单元返回真实fileRef。body/bodyHash绑定本次精确source/target generation。
-8. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+8. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 9. 公开units最多10000，与完整content树稳定节点上限及拆分一致；completed仅计无原文回退的实际单元，不超过total；partial为存在原文回退，review不等于fallback。
 10. 同一稳定anchor内无ID inline字段/数组结构变化或全部可译slot消失时失败关闭，禁止content/0/text误匹配新插入文本。
 
@@ -1173,7 +1173,7 @@ func CancelTranslation(ctx context.Context, op OperationContext, input CancelTra
 2. jobs CancelJob
 3. MG cancelInference
 4. 拒绝所有旧lease写入
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -1222,7 +1222,7 @@ func PutGlossaryTerm(ctx context.Context, op OperationContext, input PutGlossary
 2. 同scope原词唯一
 3. CAS并generation++
 4. 事件使受影响机翻stale不改protected单元
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -1273,7 +1273,7 @@ func DeleteGlossaryTerm(ctx context.Context, op OperationContext, input DeleteGl
 2. CAS软删除
 3. generation++
 4. 发布受影响范围
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -1479,7 +1479,7 @@ func ListGlossary(ctx context.Context, op OperationContext, input ListGlossaryIn
 2. 按termId稳定分页
 3. 固定首屏generation到游标
 4. generation改变提示重新查询
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -1599,7 +1599,7 @@ func ResolveGlossary(ctx context.Context,op OperationContext,input ResolveGlossa
 2. document term优先global
 3. 原词按长度降序避免短词抢占
 4. 相同scope原词冲突拒绝
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -1650,7 +1650,7 @@ func ApplyApprovedGlossaryProposal(ctx context.Context, op OperationContext, inp
 3. 命令同proposalId终身固定完整term、批准人/修订/hash、expected代数、站/根/epoch；终态重放返回原结果代数；不同内容CONFLICT。冲突持久rejected事件，不回调memory，不重试创建新词条。
 4. expectedGlossaryGeneration匹配才CAS term
 5. 发glossary.proposal.applied或rejected终态事件
-6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -1693,7 +1693,7 @@ func ValidateInterfaceCatalog(ctx context.Context,op OperationContext,input Vali
 2. placeholders与源逐字一致
 3. 禁HTML与新增key
 4. 规范hash
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -1860,7 +1860,7 @@ func PutInterfaceString(ctx context.Context, op OperationContext, input PutInter
 2. CAS
 3. origin=human protected=true
 4. 更新catalog generation与事件
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -1999,7 +1999,7 @@ func ReadInterfaceCatalog(ctx context.Context, op OperationContext, input ReadIn
 2. 按key合并目标与默认builtin
 3. 插值缺失视INTEGRITY
 4. 版本相同返回空strings/notModified
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -2127,7 +2127,7 @@ func SuggestLanguage(ctx context.Context, op OperationContext, input SuggestLang
 2. key=browserLanguages/timeZone/country+enabledLanguageGeneration缓存
 3. miss根task localization.suggest使用fast最多500output token且总5秒，timeout规则fallback
 4. confidence≥0.8且建议语言不同才提示，不存IP。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -2267,7 +2267,7 @@ func InvalidateDocumentTranslations(ctx context.Context, op OperationContext, in
 2. 更高可见性代数
 3. manifest stale
 4. 取消子任务并禁止公开读取
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -2316,7 +2316,7 @@ func RecoverTranslationLeases(ctx context.Context, op OperationContext, input Re
 2. 固定source/current和人工代数
 3. 旧任务superseded
 4. MG未知调用不重复消费只读其状态
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -2365,7 +2365,7 @@ func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutbox
 2. 只发布不可变引用和版本
 3. jobs ACK才标
 4. 有限重试三次后留待下轮
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数10000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数10000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -2382,251 +2382,6 @@ func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutbox
 - 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数10000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
 - 依赖：`jobs:publishEvent`、`platform.RunRelay`、`localization.PublishBatch`
-
-## localization.AcquireBarrier
-
-- 级别：约束
-- 文件：`modules/localization/internal/protection/protocol.go`
-- 作用：取得本地维护屏障
-
-```go
-func AcquireBarrier(ctx context.Context, op OperationContext, input BarrierRequest) (BarrierStatus, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `BarrierRequest` | 封闭业务输入；逐字段见types $defs/BarrierRequest | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `BarrierStatus` | 成功结果；逐字段见types $defs/BarrierStatus | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 校验data-protection服务身份（用户授权已由data-protection核验）
-2. 将本地control.db屏障draining并拒绝新业务写
-3. 屏障停止新翻译批次和人工写入，保留human/protected/generation及术语版本
-4. 导入必须恢复保护位与源ref，恢复切换完成前译文不能交付，不自动重翻。
-5. 排空/终止worker到安全watermark后safe，deadline失败保持failed及拒写。
-6. 备份恢复控制只接受校验data-protection服务身份（用户授权已由data-protection核验），并校验本地safe屏障与op.dataEpoch；control区不随恢复替换。截止=min(ctx deadline,op.deadline,本函数120000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `UNSUPPORTED_SCHEMA` / HTTP 422：（不可重试）
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `CONFLICT` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：持久控制屏障；不纳入业务快照
-- 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
-- 并发：本域control区按barrierId/restoreId串行CAS；业务worker屏障排空，reader固定代数；active目录只在进程启动时换入或换回。
-- 幂等：相同barrierId/restoreId+payload hash返回原控制回执；不同hash返回CONFLICT；暂存与丢弃均可安全重放。
-- 依赖：`site-config:readRuntimeState`、`platform.SnapshotManager.EnterBarrier`
-
-## localization.ReleaseBarrier
-
-- 级别：约束
-- 文件：`modules/localization/internal/protection/protocol.go`
-- 作用：释放已授权维护屏障
-
-```go
-func ReleaseBarrier(ctx context.Context, op OperationContext, input BarrierRequest) (BarrierStatus, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `BarrierRequest` | 封闭业务输入；逐字段见types $defs/BarrierRequest | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `BarrierStatus` | 成功结果；逐字段见types $defs/BarrierStatus | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 校验相同barrierId/operationId与data-protection服务身份
-2. 暂存目录不影响释放；切换只在进程重启时发生
-3. runtime处于restore_switching或restore_rolling_back时不恢复业务worker，等待重启换目录
-4. released后开放该epoch业务写。
-5. 备份恢复控制只接受校验data-protection服务身份（用户授权已由data-protection核验），并校验本地safe屏障与op.dataEpoch；control区不随恢复替换。截止=min(ctx deadline,op.deadline,本函数120000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `UNSUPPORTED_SCHEMA` / HTTP 422：（不可重试）
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `CONFLICT` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：更新本地control.db；不修改导入业务
-- 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
-- 并发：本域control区按barrierId/restoreId串行CAS；业务worker屏障排空，reader固定代数；active目录只在进程启动时换入或换回。
-- 幂等：相同barrierId/restoreId+payload hash返回原控制回执；不同hash返回CONFLICT；暂存与丢弃均可安全重放。
-- 依赖：`site-config:readRuntimeState`、`platform.SnapshotManager.ReleaseBarrier`
-
-## localization.ExportSnapshot
-
-- 级别：约束
-- 文件：`modules/localization/internal/protection/protocol.go`
-- 作用：导出安全watermark快照
-
-```go
-func ExportSnapshot(ctx context.Context, op OperationContext, input SnapshotExportRequest) (SnapshotExportResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `SnapshotExportRequest` | 封闭业务输入；逐字段见types $defs/SnapshotExportRequest | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `SnapshotExportResult` | 成功结果；逐字段见types $defs/SnapshotExportResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 验证safe屏障及dataEpoch
-2. checkpoint本域私有数据并固定revisionWatermark
-3. 屏障停止新翻译批次和人工写入，保留human/protected/generation及术语版本
-4. 导入必须恢复保护位与源ref，恢复切换完成前译文不能交付，不自动重翻。
-5. 写不可变ObjectRef及SHA256后返回SnapshotRef，失败删除本域临时输出不释放屏障。
-6. 备份恢复控制只接受校验data-protection服务身份（用户授权已由data-protection核验），并校验本地safe屏障与op.dataEpoch；control区不随恢复替换。截止=min(ctx deadline,op.deadline,本函数120000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `UNSUPPORTED_SCHEMA` / HTTP 422：（不可重试）
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `CONFLICT` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：创建本服务不可变快照对象
-- 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
-- 并发：本域control区按barrierId/restoreId串行CAS；业务worker屏障排空，reader固定代数；active目录只在进程启动时换入或换回。
-- 幂等：相同barrierId/restoreId+payload hash返回原控制回执；不同hash返回CONFLICT；暂存与丢弃均可安全重放。
-- 依赖：`site-config:readRuntimeState`、`platform.SnapshotManager.Export`
-
-## localization.StageSnapshot
-
-- 级别：约束
-- 文件：`modules/localization/internal/protection/protocol.go`
-- 作用：把本域备份归档暂存到restore/<restoreId>/staged，不触碰active数据
-
-```go
-func StageSnapshot(ctx context.Context, op OperationContext, input SnapshotStageRequest) (SnapshotStageResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | data-protection服务身份携带发起恢复的superadmin委托 | callerService=data-protection；dataEpoch等于site-config当前active epoch |
-| `input` | `SnapshotStageRequest` | 暂存请求 | 必须通过公共schema；snapshot.owner等于本域 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `SnapshotStageResult` | 暂存回执 | 无error时有效 |
-| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含路径、密钥或正文 |
-
-**步骤**
-
-1. 校验data-protection服务身份（用户授权已由data-protection核验）；site-config runtime为restore_staging且restoreId一致；本域restore屏障为safe
-2. 经data-protection:serveRestoreArchive按restoreId拉取本域归档，边读边算SHA-256，写入<dataRoot>/restore/<restoreId>/staged.tmp
-3. 校验checksum、owner、manifest内文件hash，以及dataSchemaVersion不高于本版本可迁移范围；任一不符删除临时目录并返回INTEGRITY_ERROR或UNSUPPORTED_SCHEMA
-4. fsync后改名为staged，在control区记录暂存回执（restoreId、snapshotId、checksum）；active目录与数据库连接保持不变
-
-**错误**
-
-- `FORBIDDEN`：调用方不是data-protection或缺superadmin委托（不可重试）
-- `LOCKED`：runtime阶段或restoreId不符，或本域屏障未safe（不可重试）
-- `INTEGRITY_ERROR`：归档hash、owner或manifest不一致；临时目录已删除（不可重试）
-- `UNSUPPORTED_SCHEMA`：快照schema高于本版本可迁移范围（不可重试）
-- `CONFLICT`：同restoreId已暂存不同checksum（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：拉取归档失败或磁盘空间不足；临时目录已删除（可重试）
-
-- 副作用：写<dataRoot>/restore/<restoreId>/staged与control区回执；HTTP读取data-protection恢复归档
-- 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
-- 并发：control区按restoreId串行；不锁active读写；同一时间只允许一个恢复
-- 幂等：restoreId+checksum唯一；重复调用返回已记录回执
-- 依赖：`site-config:readRuntimeState`、`platform.SnapshotManager.Stage`
-
-## localization.DiscardSnapshot
-
-- 级别：约束
-- 文件：`modules/localization/internal/protection/protocol.go`
-- 作用：删除某次恢复的暂存目录或恢复完成后换出的旧数据目录
-
-```go
-func DiscardSnapshot(ctx context.Context, op OperationContext, input SnapshotDiscardRequest) (SnapshotDiscardResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
-| `op` | `OperationContext` | data-protection服务身份携带发起恢复的superadmin委托 | callerService=data-protection；dataEpoch等于site-config当前active epoch |
-| `input` | `SnapshotDiscardRequest` | 丢弃请求 | 必须通过公共schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `SnapshotDiscardResult` | 丢弃结果 | 无error时有效 |
-| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含路径、密钥或正文 |
-
-**步骤**
-
-1. 校验data-protection服务身份（用户授权已由data-protection核验）
-2. scope=staged：仅当runtime不在restore_switching/restore_rolling_back、且control日志显示本域尚未换入该restoreId时删除restore/<restoreId>/staged
-3. scope=before：仅当该恢复已completed或已整体换回、且control日志确认active不是该before时删除restore/<restoreId>/before
-4. 删除后在control区记录discarded；目录不存在返回removed=false
-
-**错误**
-
-- `FORBIDDEN`：调用方不是data-protection或缺superadmin委托（不可重试）
-- `LOCKED`：当前恢复阶段不允许删除该目录（不可重试）
-
-- 副作用：删除<dataRoot>/restore/<restoreId>下的目录；写control区回执
-- 授权：permission：service；rule：仅data-protection服务身份；用户授权已由data-protection在发起时核验（手动备份/恢复需superadmin，定时备份按超管保存的设置）
-- 并发：control区按restoreId串行
-- 幂等：重复删除返回removed=false
-- 依赖：`site-config:readRuntimeState`、`platform.SnapshotManager.Discard`
 
 ## localization.ReuseTranslationMemory
 
@@ -2652,7 +2407,7 @@ func ReuseTranslationMemory(ctx context.Context,op OperationContext,input ReuseT
 2. sourceHash及语言一致且译文正常/当前术语兼容
 3. 只复用target text保留新blockId来源
 4. 短块因上下文变化不复用
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -2741,7 +2496,7 @@ func ExtractAutomaticGlossary(ctx context.Context, op OperationContext, input Ex
 2. 根task localization.terms使用accurate档max1000output token抽取
 3. manual词条优先绝不覆盖，auto冲突保留高version
 4. 新auto术语直接入库generation++且batchId可撤销。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -2791,7 +2546,7 @@ func RollbackAutomaticGlossaryBatch(ctx context.Context, op OperationContext, in
 2. CAS generation
 3. 仅删除source=auto且仍该batch，已转manual绝不删
 4. generation++并失效受影响机翻
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -2833,7 +2588,7 @@ func PlanTranslationFallback(ctx context.Context,op OperationContext,input PlanT
 2. halves仍失败逐块
 3. single仍失败保留原文并状态fallback
 4. length先减参考context仅1次，terminology提醒重译仅1次，所有新调用独立MG预留。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -2877,7 +2632,7 @@ func CheckTerminologyCompliance(ctx context.Context,op OperationContext,input Ch
 2. 目标包含固定译法或允许语言词形变体
 3. 第一次不符带提醒重译一次
 4. 仍不符review不阻止发布已译文
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -2926,7 +2681,7 @@ func ReflectTranslation(ctx context.Context, op OperationContext, input ReflectT
 2. 精确档对照source提供修改意见再改写两次bounded调用
 3. 输出仍固定blockIds/inline标签
 4. CAS人工保护/source/代数，费用约初译3倍以MG实际账本为准
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -3047,9 +2802,7 @@ func main()
 
 **步骤**
 
-1. 读取--config/--data-dir/--listen及环境覆盖，严格解析ServiceConfig；配置错误安全stderr后exit2
-2. signal.NotifyContext注册SIGINT/SIGTERM；调用BuildApplication，失败exit1且只输出errorCode
-3. 调用Serve；正常关闭或signal后以30秒context调用Shutdown；安全退出0，无法安全关闭exit1且保留journal
+1. 独立入口与单文件版复用本模块的 Service 装配，交由平台加载配置、启动服务及安全关闭。
 
 **错误**
 
@@ -3089,12 +2842,10 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 **步骤**
 
 1. 验证module/listen/data目录/secretRef；建立本域控制区和业务数据区；portal不虚构业务DB
-2. 先读control区恢复日志与site-config runtime：phase为restore_switching且本域有该restoreId的staged目录、尚未换入时，把active改名为restore/<restoreId>/before、staged改名为active并fsync父目录后写control日志；phase为restore_rolling_back且已换入时反向换回；换目录后丢弃旧dataEpoch未转发outbox、租约与可重建缓存。随后打开active区DB运行schema迁移与文件journal恢复；control区不随恢复替换
-3. 按implementation登记dependencies装配HTTP/JSON/SSE客户端；绑定每个OpenAPI x-handler至本域手写函数；健康路由直接注册，缺任何handler则启动失败
-4. 读取runtime epoch/maintenance；维护期间只开放健康/就绪与控制管理接口、不启动worker；本次启动完成换目录或换回时调用site-config:registerActivation登记回执；注册本域主动claim worker，有登记生产/消费事件时启动本域outbox转发与事件订阅循环，并配置停止新副作用/安全点机制
-5. UI仅加载本域dist静态资源；没有AI渠道仍装配基础文档/初始化能力，不探测模型；失败逆序关闭已打开资源
-6. 启动后按implementation.json backgroundTasks登记的周期运行后台函数；维护期间暂停业务循环
-7. 完整装配须把同一SnapshotManager的AdmitBusiness/WriteWindow接真实HTTP、事件、worker与后台整在途scope；回调或清理/跨域封口未齐仍拒绝完整启动，不能仅计HTTP冒安全。
+2. 核对站点运行状态和数据代次，旧版维护或恢复尚未结束时禁止业务写入。
+3. 按implementation登记dependencies装配HTTP/JSON/SSE客户端；绑定每个OpenAPI x-handler至本域手写函数；健康路由直接注册，未绑定的操作返回 DEPENDENCY_UNAVAILABLE
+4. UI仅加载本域dist静态资源；没有AI渠道仍装配基础文档/初始化能力，不探测模型；失败逆序关闭已打开资源
+5. 启动后按implementation.json backgroundTasks登记的周期运行后台函数；维护期间暂停业务循环
 
 **错误**
 
@@ -3106,7 +2857,7 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：装配单flight；ready前不接受业务；不共享DB或执行外域算法
 - 幂等：启动重入按journal和epoch恢复，不新建paid operation
-- 依赖：`site-config:registerActivation`、`localization.LoadRuntime`、`localization.RecoverTranslationLeases`、`localization.PublishOutbox`、`localization.ConsumeEvents`、`localization.RunWorker`、`platform.ApplyRestoreSwap`、`platform.ReadRuntime`、`platform.NewSiteConfigClient`、`platform.NewRequestValidator`、`localization.NewGlossaryHandlers`、`localization.NewTranslationHandlers`、`localization.NewInterfaceHandlers`、`localization.ConfigureExecutionAdapters`、`localization.ConfigureSourceClient`、`localization.NewPreferenceHandlers`、`localization.NewSuggestionPolicyHandlers`、`platform.NewSnapshotManager`、`platform.SnapshotManager.AdmitBusiness`、`platform.SnapshotManager.WriteWindow`、`model-gateway:readInference`、`model-gateway:lookupInference`、`localization.ConfigurePlanAdapters`
+- 依赖：`localization.LoadRuntime`、`localization.RecoverTranslationLeases`、`localization.PublishOutbox`、`localization.ConsumeEvents`、`localization.RunWorker`、`platform.ReadRuntime`、`platform.NewSiteConfigClient`、`platform.NewRequestValidator`、`localization.NewGlossaryHandlers`、`localization.NewTranslationHandlers`、`localization.NewInterfaceHandlers`、`localization.ConfigureExecutionAdapters`、`localization.ConfigureSourceClient`、`localization.NewPreferenceHandlers`、`localization.NewSuggestionPolicyHandlers`、`model-gateway:readInference`、`model-gateway:lookupInference`、`localization.ConfigurePlanAdapters`
 - 其他依赖说明：本域implementation全部x-handler；本域journal恢复函数；site-config.readRuntimeState（本域site-config读取自身权威）
 
 ## localization.Serve
@@ -3136,8 +2887,7 @@ func Serve(ctx context.Context, app *Application) error
 
 1. 仅HTTP启动net/http.Server，ReadHeaderTimeout=5s、MaxHeaderBytes=64KiB；写deadline由各路由决定，SSE不用统一短WriteTimeout
 2. 启动本域worker循环，匿名Health/Ready优先可访问；普通路由执行权限/epoch/maintenance门禁，SSE响应X-Accel-Buffering:no
-3. 运行中每5秒读取site-config runtime；phase进入restore_switching或restore_rolling_back且本域有该restoreId的staged或已换入目录时，停止新请求、在途操作到安全点后以退出码75退出，由进程守护重启并在BuildApplication换目录
-4. ctx取消即停止新入口并调用Shutdown；ListenAndServe的http.ErrServerClosed为正常结束，其他错误保存安全失败状态
+3. ctx取消即停止新入口并调用Shutdown；ListenAndServe的http.ErrServerClosed为正常结束，其他错误保存安全失败状态
 
 **错误**
 
@@ -3148,7 +2898,7 @@ func Serve(ctx context.Context, app *Application) error
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：只有一Serve调用；每请求取消独立，worker只本域
 - 幂等：重复Serve返回CONFLICT语义，不开第二监听
-- 依赖：`localization.BuildApplication`、`localization.Shutdown`、`platform.WatchRuntime`、`platform.BuildOperationContext`、`platform.WriteProblem`
+- 依赖：`localization.BuildApplication`、`localization.Shutdown`、`platform.BuildOperationContext`、`platform.WriteProblem`
 - 其他依赖说明：本域OpenAPI路由
 
 ## localization.Shutdown
@@ -3191,7 +2941,7 @@ func Shutdown(ctx context.Context, app *Application) error
 - 并发：sync.Once启动drain；其他调用等待同一次结果
 - 幂等：重复Shutdown返回同一次关闭结果；已closed成功
 - 依赖：无
-- 其他依赖说明：本域barrier安全点函数；本域journal/outbox flush
+- 其他依赖说明：本域journal/outbox flush
 
 ## localization.Health
 
@@ -3260,8 +3010,7 @@ func Ready(ctx context.Context, app *Application) (ServiceReadiness, error)
 
 1. 确认配置/本域schema/journal/control区与服务身份信任锚完整并在lifecycle ready或维护控制ready；返回当前active数据代次与本域恢复回执状态
 2. 已初始化时核activeDataEpoch等于runtime目标代次；关键运行权威不可达或旧epoch返回503；site-config本域读取自身权威
-3. 维护中本域已换入目标数据可返回200 control-ready但publicRequestsAllowed=false，使全域回执检查不会和维护门禁互相等待；所有域完成后runtime解除维护才开放
-4. 未初始化可仅带初始化能力ready，activeDataEpoch=null；无AI渠道不使基础内容能力失败，能力缺项显式呈现
+3. 未初始化可仅带初始化能力ready，activeDataEpoch=null；无AI渠道不使基础内容能力失败，能力缺项显式呈现
 
 **错误**
 
@@ -3305,7 +3054,7 @@ func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEvents
 2. 每条事件校验信封、生产方payloadSchema与dataEpoch：不在登记清单的事件隔离报警并确认；dataEpoch不等于当前active epoch时，若本域尚未换入该epoch则不确认等待重投，否则视为旧代事件记skipped并确认
 3. 按events.json该事件的handler字段调用本域处理函数；处理函数在同一本地事务内完成inbox(eventId+payloadHash)去重、subject revision单调检查与业务写入
 4. 处理函数成功提交（含重复或低revision的无操作）后才调用jobs:acknowledgeEvent；失败不确认，等jobs确认租约到期重投，连续失败由jobs转dead-letter供管理重放
-5. 屏障draining时停止领取新事件，等在途处理完成后报告安全点；维护期间不确认未处理事件
+5. 维护时停止领取新事件，等在途处理完成后报告安全点；维护期间不确认未处理事件
 
 **错误**
 
@@ -5043,7 +4792,7 @@ func PlanIncrementalTranslation(ctx context.Context,op OperationContext,input Pl
 2. changed/new块先同源hash且≥20字translation memory匹配
 3. human/protected源变不覆盖只review
 4. 未复用块按1000预计输出token均衡顺序分批。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -5211,7 +4960,7 @@ func EditTranslationUnit(ctx context.Context, op OperationContext, input EditTra
 2. 单元CAS
 3. origin=human protected=true humanGeneration++
 4. 取消旧待写批次
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -5261,7 +5010,7 @@ func SetUnitProtection(ctx context.Context, op OperationContext, input SetUnitPr
 2. CAS单元
 3. humanGeneration++
 4. 不自动重翻或覆盖现有文本
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -5421,7 +5170,7 @@ func SplitTranslationUnits(ctx context.Context,op OperationContext,input SplitTr
 3. inline粗体/链接/代码转编号标签，URL/code值保留在本服务不发模型
 4. code块/公式/嵌入不翻译但image alt/caption翻译
 5. 单块超预算仅table按行拆并保留父blockId，最终还原树。
-6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+6. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -5792,7 +5541,7 @@ func FetchTranslationSource(ctx context.Context,op OperationContext,input FetchT
 2. content readPublishedRevision
 3. hash/schema匹配
 4. 分块只读不复制草稿
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数10000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数10000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 **错误**
 
@@ -6686,52 +6435,6 @@ func NewSuggestionPolicyHandlers() map[string]http.Handler
 - 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数5000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
 - 依赖：`localization.JSONHandler`、`localization.ReadLanguageSuggestionPolicy`、`localization.PutLanguageSuggestionPolicy`、`localization.ReadLanguageSuggestionApproval`
-
-## localization.ReadSnapshotArchive
-
-- 级别：约束
-- 文件：`modules/localization/internal/snapshot_archive.go`
-- 作用：受控读取本域已完成且精确引用匹配的快照归档流
-
-```go
-func ReadSnapshotArchive(ctx context.Context, op OperationContext, input SnapshotArchiveReadInput) (SnapshotArchiveReadResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 流取消与既有截止 | 透传IO |
-| `op` | `OperationContext` | 统一入口可信上下文 | data-protection服务及superadmin委托 |
-| `input` | `SnapshotArchiveReadInput` | 精确完成归档引用 | 严格生产方schema |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `SnapshotArchiveReadResult` | 只读完成tar流 | 不暴露磁盘路径 |
-| `error` | `error` | 未知或不匹配拒绝 | 不含秘密或原路径 |
-
-**步骤**
-
-1. 仅接受data-protection服务及已验证superadmin委托，当前维护backup/restore屏障与本域已完成归档绑定；不把匿名下载或任意URL转为文件读。
-2. 从本域固定owner/version=1/mediaType=application/x-tar与snapshotId/sha256/byteSize构造期望ObjectRef，委托公共SnapshotManager.OpenArchive核真实complete记录和完整hash后输出。
-3. 只有完整只读流，不写源数据、不删除历史归档；取消透传下游IO。
-
-**错误**
-
-- `FORBIDDEN`：调用方不是data-protection或缺superadmin委托（不可重试）
-- `LOCKED`：runtime阶段或restoreId不符，或本域屏障未safe（不可重试）
-- `INTEGRITY_ERROR`：归档hash、owner或manifest不一致；临时目录已删除（不可重试）
-- `UNSUPPORTED_SCHEMA`：快照schema高于本版本可迁移范围（不可重试）
-- `CONFLICT`：同restoreId已暂存不同checksum（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：拉取归档失败或磁盘空间不足；临时目录已删除（可重试）
-
-- 副作用：读取本域已完成归档字节
-- 授权：permission：superadmin；rule：仅data-protection服务身份加已验证superadmin委托；绑定本域精确完成归档与维护屏障
-- 并发：只读流，接收方仍核完整ObjectRef/hash/EOF
-- 幂等：同完整引用只读复用，不生成或重算归档
-- 依赖：`platform.SnapshotManager.OpenArchive`
 
 ## localization.LanguagesPage
 

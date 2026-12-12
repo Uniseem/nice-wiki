@@ -22,7 +22,6 @@ import (
 	_ "modernc.org/sqlite"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/modules/site-config/internal/gen"
 	"nice-wiki/modules/site-config/internal/migrations"
@@ -30,7 +29,7 @@ import (
 
 const runtimeDatabaseName = "control.db"
 
-// requiredRuntimeModules 是需要登记恢复切换/换回回执的有状态域。
+// requiredRuntimeModules 保持历史控制库的成员和顺序，仅作格式校验。
 // portal 是无状态入口，不在 ActivationReceipt.module 枚举中。
 var requiredRuntimeModules = []string{
 	"identity",
@@ -51,12 +50,9 @@ var requiredRuntimeModules = []string{
 
 // RuntimeStore 是本域控制库句柄；同一进程仅允许一个活动实例。
 type RuntimeStore struct {
-	db                      *sql.DB
-	activationMu            sync.RWMutex
-	activationAnchors       platform.TrustAnchors
-	activationVerifierReady bool
-	closeOnce               sync.Once
-	closeErr                error
+	db        *sql.DB
+	closeOnce sync.Once
+	closeErr  error
 }
 
 var activeStore struct {
@@ -65,7 +61,7 @@ var activeStore struct {
 }
 
 // activeBusinessStore 是 active 区的独占句柄。它与 control.db 分离，
-// 恢复换目录只替换 active，不会覆盖运行状态权威。
+// 运行状态独立保存在控制库。
 var activeBusinessStore struct {
 	sync.RWMutex
 	store *ActiveStore
@@ -76,8 +72,6 @@ var activeBusinessStore struct {
 type ActiveStore struct {
 	db               *sql.DB
 	activeRoot       string
-	barrierMu        sync.RWMutex
-	barrierReader    snapshotBarrierStatusReader
 	configMu         sync.Mutex
 	settingsMu       sync.Mutex
 	initializationMu sync.Mutex
@@ -150,33 +144,6 @@ func OpenRuntimeStore(ctx context.Context, dataRoot string) (*RuntimeStore, erro
 	return store, nil
 }
 
-// ConfigureActivationVerifier 只由BuildApplication装配已加载的信任锚；HTTP输入不携带锚。
-func ConfigureActivationVerifier(anchors platform.TrustAnchors) error {
-	store := activeRuntimeStore()
-	if store == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "运行控制库不可用")
-	}
-	store.ConfigureActivationVerifier(anchors)
-	return nil
-}
-
-// ConfigureActivationVerifier 只由BuildApplication装配已加载的信任锚；HTTP输入不携带锚。
-func (s *RuntimeStore) ConfigureActivationVerifier(anchors platform.TrustAnchors) {
-	s.activationMu.Lock()
-	s.activationAnchors = anchors
-	s.activationVerifierReady = true
-	s.activationMu.Unlock()
-}
-
-func (s *RuntimeStore) activationVerifierAnchors() (platform.TrustAnchors, error) {
-	s.activationMu.RLock()
-	defer s.activationMu.RUnlock()
-	if !s.activationVerifierReady || len(s.activationAnchors.Services) == 0 {
-		return platform.TrustAnchors{}, platform.NewError(platform.CodeDependencyUnavailable, true, "激活回执验签锚未装配")
-	}
-	return s.activationAnchors, nil
-}
-
 // OpenActiveStore 打开 active/site-config.db，执行只追加迁移并校验活动
 // dataEpoch。新库只建立未初始化状态；不会生成虚假的站点配置或公告。
 func OpenActiveStore(ctx context.Context, dataRoot string, dataEpoch platform.Identifier) (*ActiveStore, error) {
@@ -214,9 +181,6 @@ func OpenActiveStore(ctx context.Context, dataRoot string, dataEpoch platform.Id
 		return closeOnError(err)
 	}
 	if err := outbox.EnsureSchema(ctx, db); err != nil {
-		return closeOnError(err)
-	}
-	if err := registerSiteConfigWorkTables(ctx, db); err != nil {
 		return closeOnError(err)
 	}
 	if err := store.ensureActiveState(ctx, dataEpoch); err != nil {
@@ -263,43 +227,6 @@ func (s *ActiveStore) OutboxStore() *outbox.Store {
 		return nil
 	}
 	return outbox.NewStore(s.db)
-}
-
-var siteConfigWorkTables = [...]string{
-	"site_config_state",
-	"config_revision_index",
-	"announcement_heads",
-	"initialization_decisions",
-	"initialization_state",
-	"config_operations",
-	"config_operation_materials",
-	"home_reference_decisions",
-}
-
-func registerSiteConfigWorkTables(ctx context.Context, db *sql.DB) error {
-	for _, table := range siteConfigWorkTables {
-		if err := outbox.RegisterWorkTable(ctx, db, table); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *ActiveStore) configureSnapshotBarrier(reader snapshotBarrierStatusReader) {
-	s.barrierMu.Lock()
-	s.barrierReader = reader
-	s.barrierMu.Unlock()
-}
-
-func (s *ActiveStore) readSnapshotBarrierStatus() (*lifecycle.SnapshotBarrierStatus, time.Time, bool) {
-	s.barrierMu.RLock()
-	reader := s.barrierReader
-	s.barrierMu.RUnlock()
-	if reader == nil {
-		return nil, time.Time{}, false
-	}
-	status, changedAt := reader.ReadBarrierStatus()
-	return status, changedAt, true
 }
 
 func (s *ActiveStore) runActiveMigrations(ctx context.Context) error {
@@ -866,52 +793,6 @@ func (s *RuntimeStore) readReceipts(ctx context.Context, q queryer, restoreID *g
 	return receipts, nil
 }
 
-func (s *RuntimeStore) readOperation(ctx context.Context, q queryer, operationID, kind, inputHash string) (gen.RuntimeState, bool, error) {
-	if operationID == "" {
-		return gen.RuntimeState{}, false, nil
-	}
-	var storedKind, storedHash, resultJSON string
-	err := q.QueryRowContext(ctx, `
-        SELECT kind, input_hash, result_json
-          FROM runtime_operation_receipts WHERE operation_id = ?`, string(operationID)).Scan(
-		&storedKind, &storedHash, &resultJSON)
-	if errors.Is(err, sql.ErrNoRows) {
-		return gen.RuntimeState{}, false, nil
-	}
-	if err != nil {
-		return gen.RuntimeState{}, false, platform.NewError(platform.CodeDependencyUnavailable, true, "读取运行操作回执失败")
-	}
-	if storedKind != kind || storedHash != inputHash {
-		return gen.RuntimeState{}, false, platform.NewError(platform.CodeConflict, false, "相同operationId对应不同请求")
-	}
-	var state gen.RuntimeState
-	if err := json.Unmarshal([]byte(resultJSON), &state); err != nil {
-		return gen.RuntimeState{}, false, platform.NewError(platform.CodeIntegrityError, false, "运行操作回执损坏")
-	}
-	if err := validateRuntimeStateShape(state); err != nil {
-		return gen.RuntimeState{}, false, err
-	}
-	return state, true, nil
-}
-
-func (s *RuntimeStore) writeOperation(ctx context.Context, tx *sql.Tx, operationID, kind, inputHash string, state gen.RuntimeState) error {
-	if operationID == "" {
-		return nil
-	}
-	resultJSON, err := json.Marshal(state)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "编码运行操作回执失败")
-	}
-	_, err = tx.ExecContext(ctx, `
-        INSERT INTO runtime_operation_receipts
-            (operation_id, kind, input_hash, result_json, created_at)
-		VALUES (?, ?, ?, ?, ?)`, string(operationID), kind, inputHash, string(resultJSON), string(platform.Now()))
-	if err != nil {
-		return platform.NewError(platform.CodeConflict, false, "保存运行操作回执失败")
-	}
-	return nil
-}
-
 func validateRequiredModules(modules []string) error {
 	if len(modules) != len(requiredRuntimeModules) {
 		return platform.NewError(platform.CodeIntegrityError, false, "requiredModules数量不符合14个有状态域")
@@ -1003,4 +884,19 @@ func stringContains(value, fragment string) bool {
 		}
 	}
 	return false
+}
+
+func boolInt(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func hashInput(input any) (string, error) {
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return "", platform.NewError(platform.CodeValidation, false, "运行操作参数不可编码")
+	}
+	return string(platform.HashBytes(raw)), nil
 }

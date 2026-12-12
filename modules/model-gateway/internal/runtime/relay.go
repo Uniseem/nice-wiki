@@ -22,5 +22,5 @@ func RelayOutbox(ctx context.Context, op OperationContext, limit int) (platform.
 	service := op
 	service.CallerService = "model-gateway"
 	service.Actor = platform.AuthContext{Kind: "service", SubjectID: "model-gateway", SiteID: op.Actor.SiteID, Grants: []string{}, ExpiresAt: op.Deadline}
-	return outbox.RunRelayBatch(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), outbox.NewStore(store.db), outbox.NewEventPublisher(options.Jobs), platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: options.WriteWindow.Runtime, WriteWindow: options.WriteWindow.WriteWindow})
+	return outbox.RunRelayBatch(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), outbox.NewStore(store.db), outbox.NewEventPublisher(options.Jobs), platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: options.WriteWindow})
 }

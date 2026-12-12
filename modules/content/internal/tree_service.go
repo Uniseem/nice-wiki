@@ -412,7 +412,7 @@ func executeTreeMutation(ctx context.Context, op OperationContext, action string
 	if raw, found, err := readTreeReceipt(ctx, runtime.Reference.Store.db, op, action, digest, runtime); err != nil || found {
 		return raw, err
 	}
-	if runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+	if runtime.WriteWindow == nil {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "文档树当前写窗口尚未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)

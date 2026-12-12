@@ -90,9 +90,6 @@
             "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
           },
           "description": "portal到traffic-guard的已签名网络预算范围"
-        },
-        "cleanupScope": {
-          "$ref": "#/$defs/CleanupScope"
         }
       },
       "required": [
@@ -213,62 +210,6 @@
       "required": [
         "services",
         "portalDelegationKeys"
-      ]
-    },
-    "ActivationReceiptClaims": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "有状态域完成恢复切换或换回后签名的规范载荷；HTTP服务断言另证调用方，签名独立绑定restoreId及全部持久回执字段",
-      "properties": {
-        "version": {
-          "type": "integer",
-          "const": 1,
-          "description": "载荷版本"
-        },
-        "restoreId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "当前恢复ID"
-        },
-        "module": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "description": "有状态域slug，也是签名发行方"
-        },
-        "stageId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "本域暂存回执ID"
-        },
-        "targetDataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "实际换入的目标数据代次"
-        },
-        "state": {
-          "type": "string",
-          "enum": [
-            "switched",
-            "rolled-back"
-          ],
-          "description": "切换或换回结果"
-        },
-        "manifestHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "该stage回执的完整目标树指纹"
-        },
-        "recordedAt": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-          "description": "域完成切换或换回的真实时间；参与签名摘要前统一为UTC RFC3339Nano"
-        }
-      },
-      "required": [
-        "version",
-        "restoreId",
-        "module",
-        "stageId",
-        "targetDataEpoch",
-        "state",
-        "manifestHash",
-        "recordedAt"
       ]
     },
     "DelegationClaims": {
@@ -415,12 +356,12 @@
     "ServiceSpec": {
       "type": "object",
       "x-internal": true,
-      "description": "本域slug与BuildApplication/Serve/Shutdown回调"
+      "description": "服务身份与应用工厂，供独立进程和单文件版共用。"
     },
     "RelayConfig": {
       "type": "object",
       "additionalProperties": false,
-      "description": "转发循环参数 AdmitBatch必需，完整claim/publish/确认批次scope。 BindEventScope必需，将实际原outbox行绑定eventID控制根，scope覆盖publish及最终mark/retry/quarantine；不从payload猜付费root。",
+      "description": "转发循环参数。每次持久化前读取当前运行状态。可为整个批次和每一行分别绑定执行上下文，按事件 ID 向 jobs 幂等投递。",
       "properties": {
         "batchLimit": {
           "type": "integer",
@@ -437,23 +378,18 @@
         "runtime": {
           "x-internal": true,
           "description": "必需当前RuntimeView回调；未知不得按running处理"
-        },
-        "writeWindow": {
-          "x-internal": true,
-          "description": "必需Go函数(context.Context)(time.Time,error)，返回本域control屏障截止；正常运行无屏障为零时间，未知/关闭直接报错"
         }
       },
       "required": [
         "batchLimit",
         "pollMillis",
-        "writeWindow",
         "runtime"
       ]
     },
     "ConsumerConfig": {
       "type": "object",
       "additionalProperties": false,
-      "description": "订阅循环参数 AdmitDelivery必需，入队前到handler+ack终结独立scope。 AdmitBatch与AdmitDelivery两个独立scope都必需。 AllowDrain只由真实当前barrier Manager判断有限旧事件清理。订阅批次与独立delivery都计数，后者直至真实本地提交和ack完成；旧epoch事件hold不假ack。",
+      "description": "订阅循环参数。订阅、投递、确认前检查运行状态和数据代次。可由本域为批次和每次投递提供额外准入。",
       "properties": {
         "consumerId": {
           "type": "string",
@@ -502,7 +438,7 @@
     "WorkerConfig": {
       "type": "object",
       "additionalProperties": false,
-      "description": "领取循环参数 AdmitBusiness必需，每一领取及执行全周期独立scope。 AdmitBusiness装AdmitJobClaim，BindExecutionScope装BindJobExecutionScope，未绑定claim不得付费cleanup。",
+      "description": "领取前按运行状态暂停或继续。执行前将任务与所属域的操作身份、数据代次和期限核对。",
       "properties": {
         "jobTypes": {
           "type": "array",
@@ -696,7 +632,7 @@
             "maxLength": 253
           },
           "maxItems": 64,
-          "description": "仅data-protection使用的可信Git主机allowlist，默认空拒远程；禁止由请求或Dependencies推导"
+          "description": "兼容旧版配置，仅接受空列表。"
         }
       },
       "required": [
@@ -706,28 +642,6 @@
         "trustAnchorRef",
         "signingKeyRef",
         "dependencies"
-      ]
-    },
-    "SwapResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "换目录结果",
-      "properties": {
-        "action": {
-          "enum": [
-            "none",
-            "switched",
-            "rolled-back"
-          ],
-          "description": "执行的动作"
-        },
-        "restoreId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "可选；恢复ID"
-        }
-      },
-      "required": [
-        "action"
       ]
     },
     "OpenAPIDocument": {
@@ -853,7 +767,7 @@
     "ServiceBoundaryConfig": {
       "type": "object",
       "x-internal": true,
-      "description": "Go内部入口策略：Self/Anchors/Runtime/OpenedDataEpoch/AllowedCallers/MaintenanceOperations/MaxBodyBytes/OperationBodyLimits/Authorize(context.Context,OperationContext,permission,action)error，启动只读；无HTTP序列化；ServiceActorCallers为按operation精确的纯service主体子白名单，不能用来绕过用户委托授权 AdmitBusiness与ControllerOperations必须可信启动固定，控制分类不绕过原身份/schema/权限/epoch。 CleanupOperations/AuthorizeCleanup/AdmitCleanup仅固定旧资源动作；ControllerOperations不免原身份/权限/epoch，cleanup也不免真实原对象归属，scope整个HTTP/SSE完成才release。"
+      "description": "服务启动时固定装配调用方、身份、用户授权、数据代次、维护期和载荷限制。每个业务调用在执行前通过 AdmitBusiness 准入。"
     },
     "HTTPHandlers": {
       "type": "object",
@@ -888,26 +802,12 @@
     "WriteWindowConfig": {
       "type": "object",
       "x-internal": true,
-      "description": "启动时已校验的当前运行权威与本域安全写窗口回调",
-      "properties": {
-        "runtime": {
-          "x-internal": true,
-          "description": "Go func(context.Context)(RuntimeView,error)，不能缺失或用缓存假running"
-        },
-        "writeWindow": {
-          "x-internal": true,
-          "description": "Go func(context.Context)(time.Time,error)，正常无屏障零时间、维护必须明确安全截止"
-        }
-      },
-      "required": [
-        "runtime",
-        "writeWindow"
-      ]
+      "description": "进程内函数 func(context.Context) (RuntimeView, error)，读取写入时的权威运行状态，本域可附加准入或数据代次核验。"
     },
     "RecoveryLoopConfig": {
       "type": "object",
       "x-internal": true,
-      "description": "一个有界本域持久恢复批次的串行周期装配，不执行业务付费重算 AdmitBatch必需，包住完整已批准的本域恢复批次，不以周期任务绕过屏障。",
+      "description": "串行执行本域有界恢复批次，不付费重算。每批重新核对运行状态，按需绑定本域执行上下文。",
       "properties": {
         "pollMillis": {
           "type": "integer",
@@ -915,9 +815,6 @@
           "maximum": 60000
         },
         "runtime": {
-          "x-internal": true
-        },
-        "writeWindow": {
           "x-internal": true
         },
         "recover": {
@@ -928,7 +825,6 @@
       "required": [
         "pollMillis",
         "runtime",
-        "writeWindow",
         "recover"
       ]
     },
@@ -1233,342 +1129,6 @@
       "description": "进程内可选强类型领取能力，不序列化；继承WorkerJobsClient且ClaimJobTypes经原claimJob操作按owner登记类型筛选。",
       "properties": {}
     },
-    "DomainSnapshotManifest": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/DomainSnapshotManifest"
-    },
-    "DomainSnapshotFile": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/DomainSnapshotFile"
-    },
-    "DomainSnapshotObject": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/DomainSnapshotObject"
-    },
-    "SnapshotPublishedRevisionRef": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef"
-    },
-    "DomainSnapshotReference": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/DomainSnapshotReference"
-    },
-    "SnapshotRef": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotRef"
-    },
-    "SnapshotBarrierInput": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierRequest"
-    },
-    "SnapshotBarrierStatus": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus"
-    },
-    "SnapshotSafeCut": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "公共快照进程内类型；不导出为影子HTTP契约",
-      "properties": {}
-    },
-    "SnapshotExportInput": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportRequest"
-    },
-    "SnapshotExportResult": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportResult"
-    },
-    "SnapshotStageInput": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotStageRequest"
-    },
-    "SnapshotStageResult": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotStageResult"
-    },
-    "SnapshotStageReceipt": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "私有stage回执；manifestHash仅完整目标树证明建立后出现，不用空摘要伪装已完成。",
-      "properties": {
-        "restoreId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "stageId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        },
-        "snapshotId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "manifestHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        },
-        "sourceEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "targetEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "inputHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        },
-        "state": {
-          "type": "string",
-          "enum": [
-            "preparing",
-            "prepared-stage",
-            "staged",
-            "discarding-staged",
-            "discarding-before",
-            "discarded-staged",
-            "discarded-before"
-          ]
-        }
-      },
-      "required": [
-        "restoreId",
-        "stageId",
-        "snapshotId",
-        "sourceEpoch",
-        "targetEpoch",
-        "inputHash",
-        "state"
-      ]
-    },
-    "SnapshotDiscardInput": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotDiscardRequest"
-    },
-    "SnapshotDiscardResult": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotDiscardResult"
-    },
-    "SnapshotSwapEvidence": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "公共快照进程内类型；不导出为影子HTTP契约",
-      "properties": {}
-    },
-    "SnapshotConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Go启动可信必需回调：Runtime/BeginDrain/Drain/Watermark/Capture/MigrateStage/ValidateStaged/StageBudget/ValidateManifest/ObserveWork/SealWork/ResumeWork/VerifyGlobalSeal。ObserveWork真实全未决持久活动，SealWork同域事务CAS全部写水位与gate；协调器先提供稳定零broker基础proof，非jobs的VerifyGlobalSeal只核持久prepare/drain/epoch，jobs最后重新核broker仍等基础proof并核13域回执，缺一或证据未知失败。CleanupRoutes固定编译策略，AuthorizeCleanupOrigin核drain回调原批准任务，不能以协调器随机root代替。",
-      "properties": {}
-    },
-    "SnapshotAPI": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "公共快照进程内类型；不导出为影子HTTP契约",
-      "properties": {}
-    },
-    "SnapshotArchiveResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "公共快照进程内类型；不导出为影子HTTP契约",
-      "properties": {}
-    },
-    "snapshotCountedReader": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "公共快照进程内类型；不导出为影子HTTP契约",
-      "properties": {}
-    },
-    "snapshotCountedWriter": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "公共快照进程内类型；不导出为影子HTTP契约",
-      "properties": {}
-    },
-    "snapshotBarrierRecord": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "私有屏障原输入和真实运行代次持久绑定。",
-      "properties": {
-        "input": {
-          "$ref": "#/$defs/SnapshotBarrierInput"
-        },
-        "epoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "inputHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        },
-        "status": {
-          "$ref": "#/$defs/SnapshotBarrierStatus"
-        }
-      },
-      "required": [
-        "input",
-        "epoch",
-        "inputHash",
-        "status"
-      ]
-    },
-    "SnapshotManager": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "公共快照进程内类型；不导出为影子HTTP契约",
-      "properties": {}
-    },
-    "snapshotAdmissionKey": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "公共快照进程内类型；不导出为影子HTTP契约",
-      "properties": {}
-    },
-    "snapshotAdmission": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "公共快照进程内类型；不导出为影子HTTP契约",
-      "properties": {}
-    },
-    "SnapshotCleanup": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "公共快照进程内类型；不导出为影子HTTP契约",
-      "properties": {}
-    },
-    "snapshotExportRecord": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "原导出回执，未完成不填假空清单或空引用。",
-      "properties": {
-        "input": {
-          "$ref": "#/$defs/SnapshotExportInput"
-        },
-        "inputHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        },
-        "snapshotId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "state": {
-          "type": "string",
-          "enum": [
-            "preparing",
-            "archive-prepared",
-            "complete"
-          ]
-        },
-        "result": {
-          "$ref": "#/$defs/SnapshotExportResult"
-        },
-        "manifest": {
-          "$ref": "#/$defs/DomainSnapshotManifest"
-        },
-        "sourceManifestHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        },
-        "resultHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        }
-      },
-      "required": [
-        "input",
-        "inputHash",
-        "snapshotId",
-        "state"
-      ],
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "state": {
-                "enum": [
-                  "archive-prepared",
-                  "complete"
-                ]
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "result",
-              "manifest",
-              "sourceManifestHash",
-              "resultHash"
-            ]
-          }
-        }
-      ]
-    },
-    "snapshotStageRecord": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "源备份epoch与本机HostEpoch分开；preparing未知清单/树缺失，完成不允许缺证据。",
-      "properties": {
-        "input": {
-          "$ref": "#/$defs/SnapshotStageInput"
-        },
-        "hostEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "receipt": {
-          "$ref": "#/$defs/SnapshotStageReceipt"
-        },
-        "manifest": {
-          "$ref": "#/$defs/DomainSnapshotManifest"
-        },
-        "targetTree": {
-          "$ref": "#/$defs/SnapshotTree"
-        },
-        "treeFingerprint": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        },
-        "sourceManifestHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        }
-      },
-      "required": [
-        "input",
-        "hostEpoch",
-        "receipt"
-      ],
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "receipt": {
-                "properties": {
-                  "state": {
-                    "enum": [
-                      "prepared-stage",
-                      "staged",
-                      "discarding-staged",
-                      "discarding-before",
-                      "discarded-staged",
-                      "discarded-before"
-                    ]
-                  }
-                }
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "manifest",
-              "targetTree",
-              "treeFingerprint",
-              "sourceManifestHash"
-            ]
-          }
-        }
-      ]
-    },
-    "SnapshotTree": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "完整目标文件与目录列表，含空目录；路径排序后canonical指纹。",
-      "properties": {
-        "files": {
-          "type": "array",
-          "maxItems": 100000,
-          "items": {
-            "$ref": "#/$defs/DomainSnapshotFile"
-          }
-        },
-        "directories": {
-          "type": "array",
-          "maxItems": 100000,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096
-          }
-        }
-      },
-      "required": [
-        "files",
-        "directories"
-      ]
-    },
     "restoreLogEntry": {
       "type": "object",
       "additionalProperties": false,
@@ -1655,13 +1215,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {},
-      "description": "Go进程内func(context.Context)(context.Context,func(),error)，成功为独立真实计数scope，释放必须等实际全部IO/确认结束；不序列化。"
-    },
-    "JobExecutionScopeBinder": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "description": "Go进程内func(context.Context,OperationContext,ClaimedJob)(context.Context,error)；仅公共worker核真实任务与factory后单次私有绑定，不序列化。"
+      "description": "进程内业务准入函数，返回本次工作使用的上下文和结束函数。"
     },
     "consumerDelivery": {
       "type": "object",
@@ -1671,314 +1225,6 @@
     },
     "AssetVersionRef": {
       "$ref": "../../../contracts/common.schema.json#/$defs/AssetVersionRef"
-    },
-    "SnapshotWorkState": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "outboxRevision": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "workRevision": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "pendingOutbox": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "pendingWork": {
-          "type": "integer",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "outboxRevision",
-        "workRevision",
-        "pendingOutbox",
-        "pendingWork"
-      ],
-      "description": "真实SQL水位，所有未来重试/leased/quarantined活动outbox均计入。冻结收费queued job与稳定未知费用审计保留不是活动事件delivery。"
-    },
-    "SnapshotBarrierObservation": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "owner": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2048
-        },
-        "activityRevision": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "work": {
-          "$ref": "#/$defs/SnapshotWorkState"
-        },
-        "revisionWatermark": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "business": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "cleanup": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "fileOps": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "drainCallbacks": {
-          "type": "integer",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "owner",
-        "activityRevision",
-        "work",
-        "revisionWatermark",
-        "business",
-        "cleanup",
-        "fileOps",
-        "drainCallbacks"
-      ],
-      "description": "同一区间真实进程/SQL水位；所有计数必须0才可seal，activity变化则冲突。"
-    },
-    "SnapshotBrokerObservation": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "revision": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "pendingDeliveries": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "activeLeases": {
-          "type": "integer",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "revision",
-        "pendingDeliveries",
-        "activeLeases"
-      ],
-      "description": "发布与ack等broker实际统一变更水位，不把冻结queued收费job当delivery。"
-    },
-    "SnapshotSealProof": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "barrierId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "dataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "observations": {
-          "type": "array",
-          "minItems": 14,
-          "maxItems": 14,
-          "items": {
-            "$ref": "#/$defs/SnapshotBarrierObservation"
-          }
-        },
-        "brokerBefore": {
-          "$ref": "#/$defs/SnapshotBrokerObservation"
-        },
-        "brokerAfter": {
-          "$ref": "#/$defs/SnapshotBrokerObservation"
-        },
-        "nonJobsSeals": {
-          "type": "array",
-          "minItems": 13,
-          "maxItems": 13,
-          "items": {
-            "$ref": "#/$defs/SnapshotSealReceipt"
-          }
-        },
-        "nonJobsProofHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        }
-      },
-      "required": [
-        "barrierId",
-        "dataEpoch",
-        "observations",
-        "brokerBefore",
-        "brokerAfter"
-      ],
-      "description": "14域按owner排序唯一全覆盖；协调器必须先提供可被最终复用的broker稳定零基础观察（broker前后同水位且pending/lease为0）。非jobs的VerifyGlobalSeal只核持久prepare/drain/epoch，不在本域封口后等待第二次broker回执；jobs最后重新读取真实broker，确认仍等于该基础观察，并核全部13回执与原non-jobs proof hash，由真实协调器核验，不信外部自报。"
-    },
-    "SnapshotSealReceipt": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "owner": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2048
-        },
-        "sealProofHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        }
-      },
-      "required": [
-        "owner",
-        "sealProofHash"
-      ],
-      "description": ""
-    },
-    "SnapshotInvocationRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "invocationId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "rootOperationId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "dataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        }
-      },
-      "required": [
-        "invocationId",
-        "rootOperationId",
-        "dataEpoch"
-      ],
-      "description": "原MG持久调用、原root、原source epoch，不重基或猜版本。"
-    },
-    "CleanupScope": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "version": {
-          "const": 1
-        },
-        "barrierId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "dataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "deadline": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
-        },
-        "sourceService": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2048
-        },
-        "targetService": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2048
-        },
-        "action": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2048
-        },
-        "resourceId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2048
-        },
-        "rootOperationId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "siteId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "costClass": {
-          "enum": [
-            "qa",
-            "background",
-            "admin-probe"
-          ]
-        },
-        "queryHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        },
-        "eventControl": {
-          "type": "boolean",
-          "description": "可选默认false；true仅持久event/consumer控制根，不得挪作原paid root。"
-        }
-      },
-      "required": [
-        "version",
-        "barrierId",
-        "dataEpoch",
-        "deadline",
-        "sourceService",
-        "targetService",
-        "action",
-        "resourceId",
-        "rootOperationId",
-        "siteId",
-        "queryHash"
-      ],
-      "description": "服务断言唯一来源；固定旧资源清理，30秒与barrier截止双上界，不延长模型授权。queryHash绑定实际URL.RawQuery空串也hash。"
-    },
-    "CleanupResource": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "x-internal": true,
-      "description": "Go启动固定资源提取规则，PathParameter/BodyPointer/Literal仅一个，禁止请求自报。"
-    },
-    "CleanupRoute": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "x-internal": true,
-      "description": "Go固定TargetService/Action/Method/PathTemplate/Resource；Control仅明确只读控制端口；BrokerControl只允许持久event/consumer控制根，不能作为paid root。"
-    },
-    "CleanupOperationPolicy": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "x-internal": true,
-      "description": "Go固定Callers与Resource，HTTP严格入站scope必须另经AuthorizeCleanup真实原对象归属核验。"
-    },
-    "CleanupRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "x-internal": true,
-      "description": "Go实际HTTP method/path/rawQuery/body/bodyHash，不序列化。"
-    },
-    "CleanupScopeIssuer": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "x-internal": true,
-      "description": "仅私有manager活跃scope实现，不序列化。"
-    },
-    "SnapshotCaptureExclude": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "x-internal": true,
-      "description": "Go启动固定私有相对路径排除表，无glob/请求输入。"
-    },
-    "OutboxObservation": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "x-internal": true,
-      "description": "实际SQL revision/全部pending/leased/quarantined/isolated与sealHash，不把未知当0。"
     },
     "ExpectedPriceSnapshot": {
       "type": "object",
@@ -2094,10 +1340,11 @@
       "x-internal": true,
       "description": "database/sql兼容的本域SQLite数据库句柄；不序列化。"
     },
-    "RestoredDatabaseMigration": {
+    "Admission": {
       "type": "object",
-      "x-internal": true,
-      "description": "在认证staged数据库同一sql.Tx内执行本域已登记schema/索引迁移的Go回调；不修改业务事实。"
+      "properties": {},
+      "additionalProperties": false,
+      "description": "进程内业务准入，核对运行状态与数据代次，写入和事件投递限于当前服务的有效请求或任务。"
     }
   }
 }

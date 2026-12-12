@@ -34,34 +34,21 @@ const ModuleSlug = "qa"
 
 var identityOnce sync.Once
 
-// BuildApplication 返回可运行的 Application。
+// BuildApplication 校验 qa 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Application, error) {
 	if config.Module != ModuleSlug || !filepath.IsAbs(config.DataRoot) || config.Listen == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "本域配置不合法")
 	}
-	for _, name := range []string{"active", "control", "restore"} {
-		if err := os.MkdirAll(filepath.Join(config.DataRoot, name), 0o700); err != nil {
-			return nil, platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
-		}
+	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
+		return nil, err
 	}
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
 	if err != nil {
 		return nil, err
 	}
-	runtimeAuthority, err := lifecycle.NewSiteConfigClient(config, key)
+	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
 	if err != nil {
 		return nil, err
-	}
-	view, err := lifecycle.ReadRuntime(ctx, runtimeAuthority)
-	if err != nil {
-		return nil, err
-	}
-	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
-	if err != nil {
-		return nil, err
-	}
-	if swap.Action != platform.SwapNone {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执尚未装配")
 	}
 	db, err := openDatabase(config.DataRoot)
 	if err != nil {
@@ -73,21 +60,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 			_ = db.Close()
 		}
 	}()
-	window := platform.WriteWindowConfig{
-		Runtime: func(work context.Context) (platform.RuntimeView, error) {
-			return lifecycle.ReadRuntime(work, runtimeAuthority)
-		},
-		WriteWindow: func(work context.Context) (time.Time, error) {
-			current, readErr := lifecycle.ReadRuntime(work, runtimeAuthority)
-			if readErr != nil {
-				return time.Time{}, readErr
-			}
-			if current.Maintenance {
-				return time.Time{}, platform.NewError(platform.CodeLocked, false, "本域维护写窗口关闭")
-			}
-			return time.Time{}, nil
-		},
-	}
+	window := lifecycle.CachedRuntime(runtimeAuthority)
 	dep := func(name string) string { return config.Dependencies[name] }
 	runtime, err := qaruntime.NewRuntime(qaruntime.Runtime{
 		DB: db, WriteWindow: window, SigningKey: key,
@@ -137,7 +110,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 	}
 	identity := gen.NewIdentityClient(dep("identity"), ModuleSlug, key)
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
-		Self: ModuleSlug, Anchors: anchors, Runtime: window.Runtime, OpenedDataEpoch: view.DataEpoch,
+		Self: ModuleSlug, Anchors: anchors, Runtime: window, OpenedDataEpoch: view.DataEpoch,
 		Authorize:      apivalidate.NewIdentityAuthorizer(identity),
 		AllowedCallers: callers(spec),
 		ServiceActorCallers: map[string][]string{
@@ -181,7 +154,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 	started := time.Now().UnixNano()
 	interruptedHandled := false
 	application.SetBackgroundTasks([]platform.BackgroundTask{{Name: "qa.outbox", Run: func(work context.Context) error {
-		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(tick context.Context) error {
+		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window, Recover: func(tick context.Context) error {
 			ctx, op, ok := serviceOp(tick)
 			if !ok {
 				return nil
@@ -191,7 +164,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 		}})
 	}}, {Name: "qa.housekeeping", Run: func(work context.Context) error {
 		// 启动后先收尾上次进程中断的轮次，之后每分钟按保留期清理过期会话、诊断记录和已终止轮次的事件。
-		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 60000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(tick context.Context) error {
+		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 60000, Runtime: window, Recover: func(tick context.Context) error {
 			ctx, op, ok := serviceOp(tick)
 			if !ok {
 				return nil
@@ -214,8 +187,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 // callers 为规格里每个业务接口指定调用方：访客与后台操作都经 portal，其余服务接口固定到对应服务。
 func callers(spec *openapi3.T) map[string][]string {
 	special := map[string][]string{
-		"acquireBarrier": {"data-protection"}, "releaseBarrier": {"data-protection"}, "exportSnapshot": {"data-protection"},
-		"stageSnapshot": {"data-protection"}, "discardSnapshot": {"data-protection"}, "readSnapshotArchive": {"data-protection"},
 		"readPublicCapability": {"portal", "public-site", "site-config"}, "readCacheTranslationSource": {"localization"},
 	}
 	result := map[string][]string{}
@@ -233,15 +204,6 @@ func callers(spec *openapi3.T) map[string][]string {
 		}
 	}
 	return result
-}
-
-// NewRuntimeClient 构造 site-config 运行权威客户端。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	_, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
 }
 
 func openDatabase(dataRoot string) (*sql.DB, error) {

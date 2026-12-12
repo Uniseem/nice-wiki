@@ -1,8 +1,4 @@
-// identity 服务可执行入口：只装配本域参数，进程模板、信号与退出码
-// 语义由 libs/platform/lifecycle.RunService 统一实现。
-//
-// 合同中的 `accounts` 运维子命令依赖 identity.ReadServerAccountIndex
-// （server_recovery.go，后续业务工作包），随该函数一并接线。
+// identity 独立进程与单文件版共用模块装配入口。
 package main
 
 import (
@@ -14,7 +10,8 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
-	identity "nice-wiki/modules/identity/internal"
+	"nice-wiki/modules/identity"
+	accounts "nice-wiki/modules/identity/internal"
 	"nice-wiki/modules/identity/internal/app"
 )
 
@@ -22,13 +19,7 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "accounts" {
 		os.Exit(runAccounts(os.Args[2:]))
 	}
-	os.Exit(lifecycle.RunService(platform.ServiceSpec{
-		Module: "identity",
-		BuildApplication: func(ctx context.Context, config platform.ServiceConfig) (platform.Application, error) {
-			return app.BuildApplication(ctx, config)
-		},
-		RuntimeClient: app.NewRuntimeClient,
-	}))
+	os.Exit(lifecycle.RunService(identity.Service()))
 }
 
 // runAccounts 执行本机账号查询，不启动HTTP服务；配置、运行代次和
@@ -48,13 +39,13 @@ func runAccounts(args []string) int {
 	if err != nil {
 		return reportAccountsError(err)
 	}
-	ctx = identity.WithServerAccountIndexContext(ctx, config.DataRoot, view.DataEpoch, view.Phase, view.Maintenance)
+	ctx = accounts.WithServerAccountIndexContext(ctx, config.DataRoot, view.DataEpoch, view.Phase, view.Maintenance)
 	deadline := time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)
-	result, err := identity.ReadServerAccountIndex(ctx, platform.OperationContext{
+	result, err := accounts.ReadServerAccountIndex(ctx, platform.OperationContext{
 		CallerService: "identity",
 		Deadline:      deadline,
 		DataEpoch:     view.DataEpoch,
-	}, identity.ReadServerAccountIndexInput{})
+	}, accounts.ReadServerAccountIndexInput{})
 	if err != nil {
 		return reportAccountsError(err)
 	}

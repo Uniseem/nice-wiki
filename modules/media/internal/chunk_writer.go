@@ -48,7 +48,7 @@ type chunkOperation struct {
 }
 
 func (s *localBlobStore) mediaWriteContext(ctx context.Context, op OperationContext) (context.Context, context.CancelFunc, error) {
-	if s.window.Runtime == nil || s.window.WriteWindow == nil {
+	if s.window == nil {
 		return nil, nil, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体写窗口未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), s.window)

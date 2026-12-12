@@ -52,9 +52,6 @@ func PublishEvent(ctx context.Context, op OperationContext, in PublishEventInput
 		if !errors.As(err, &problem) || problem.Code != platform.CodeNotFound {
 			return PublishEventResult{}, err
 		}
-		if err := work.requireEventWrite(true); err != nil {
-			return PublishEventResult{}, err
-		}
 		var seq int64
 		if err := work.tx.QueryRowContext(ctx, `UPDATE event_sequence SET last_seq=last_seq+1 WHERE singleton=1 RETURNING last_seq`).Scan(&seq); err != nil {
 			return PublishEventResult{}, mapQueueDBError(err)
@@ -72,9 +69,6 @@ func PublishEvent(ctx context.Context, op OperationContext, in PublishEventInput
 			}
 		}
 		result = PublishEventResult{Accepted: true, EventId: in.Event.EventID}
-	}
-	if err := work.requireEventWrite(true); err != nil {
-		return PublishEventResult{}, err
 	}
 	if err := work.saveEventReceipt(ctx, op, "publish", encoded, result); err != nil {
 		return PublishEventResult{}, err
@@ -109,7 +103,7 @@ func (work *leaseOperation) readEventRecord(ctx context.Context, eventID string)
 	if err != nil {
 		return eventRecord{}, mapQueueDBError(err)
 	}
-	if epoch != work.runtime.Runtime.DataEpoch {
+	if epoch != work.runtime.DataEpoch {
 		return eventRecord{}, epochMismatch()
 	}
 	if err := json.Unmarshal(encoded, &record.envelope); err != nil {
@@ -138,19 +132,6 @@ func (work *leaseOperation) readEventRecord(ctx context.Context, eventID string)
 		return eventRecord{}, platform.NewError(platform.CodeIntegrityError, false, "事件信封哈希不一致")
 	}
 	return record, nil
-}
-
-func (work *leaseOperation) requireEventWrite(draining bool) error {
-	if (work.runtime.Runtime.Maintenance && !work.runtime.SafePointRequested) || (work.runtime.SafePointRequested && work.runtime.BarrierDeadline.IsZero()) {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "事件维护安全点或屏障截止尚不可用")
-	}
-	if work.runtime.SafePointRequested && !work.runtime.BarrierDeadline.After(work.now) {
-		return platform.NewError(platform.CodeLocked, false, "事件屏障安全点后停止写入")
-	}
-	if !draining && (work.runtime.Runtime.Maintenance || work.runtime.SafePointRequested) {
-		return platform.NewError(platform.CodeLocked, false, "维护或屏障期间暂停事件调度")
-	}
-	return nil
 }
 
 func (work *leaseOperation) eventReceipt(ctx context.Context, op OperationContext, kind string, request []byte, result any) (bool, error) {
@@ -198,32 +179,14 @@ func RelayOutbox(ctx context.Context, op OperationContext, client EventPublisher
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
 	}
 	store.mu.RLock()
-	if store.closed || store.leaseRuntime == nil || store.backgroundAdmit == nil || store.backgroundEventScope == nil {
+	if store.closed || store.admission == nil {
 		store.mu.RUnlock()
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "任务后台业务scope尚未装配")
 	}
-	db, provider, admit, bindEventScope := store.db, store.leaseRuntime, store.backgroundAdmit, store.backgroundEventScope
+	db, admission := store.db, store.admission
 	store.mu.RUnlock()
 	return outbox.RunRelay(platform.WithOperationContext(ctx, op), outbox.NewStore(db), client, platform.RelayConfig{
-		BatchLimit: 100, PollMillis: 1000, AdmitBatch: admit, BindEventScope: bindEventScope, Runtime: func(ctx context.Context) (platform.RuntimeView, error) {
-			view, err := provider(ctx)
-			return view.Runtime, err
-		},
-		WriteWindow: func(ctx context.Context) (time.Time, error) {
-			view, err := provider(ctx)
-			if err != nil {
-				return time.Time{}, err
-			}
-			if view.SafePointRequested {
-				if view.BarrierDeadline.IsZero() {
-					return time.Time{}, platform.NewError(platform.CodeDependencyUnavailable, true, "事件转发缺少control屏障截止")
-				}
-				return view.BarrierDeadline, nil
-			}
-			if view.Runtime.Maintenance {
-				return time.Time{}, platform.NewError(platform.CodeLocked, true, "维护期间未开放事件转发写窗口")
-			}
-			return time.Time{}, nil
-		},
+		BatchLimit: 100, PollMillis: 1000, AdmitBatch: admission.AdmitBusiness, BindEventScope: admission.BindOutboxEventScope,
+		Runtime: admission.WriteRuntime,
 	})
 }

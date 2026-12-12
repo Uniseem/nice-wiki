@@ -29,7 +29,7 @@ func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) 
 	unavailable := func(context.Context, platform.JobExecutionInput) (platform.JobExecutionResult, error) {
 		return platform.JobExecutionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "费用聚合与对账权威协议尚未完整装配")
 	}
-	counts, err := worker.RunWorkerLoopWithResult(ctx, rt.Jobs, platform.WorkerConfig{Owner: "analytics", JobTypes: []string{"analytics.aggregate-hourly", "analytics.aggregate-daily", "analytics.aggregate-usage", "analytics.reconcile-usage"}, MaxConcurrency: input.MaxConcurrency, Runtime: rt.Window.Runtime, OperationContext: func(ctx context.Context, job platform.ClaimedJob) (OperationContext, error) {
+	counts, err := worker.RunWorkerLoopWithResult(ctx, rt.Jobs, platform.WorkerConfig{Owner: "analytics", JobTypes: []string{"analytics.aggregate-hourly", "analytics.aggregate-daily", "analytics.aggregate-usage", "analytics.reconcile-usage"}, MaxConcurrency: input.MaxConcurrency, Runtime: rt.Window, OperationContext: func(ctx context.Context, job platform.ClaimedJob) (OperationContext, error) {
 		return aggregateJobOperation(ctx, rt, job)
 	}, OnLeaseRenewed: recordAggregateLease, OnCancellationObserved: cancelAggregateLease}, platform.JobExecutorRegistry{"analytics.aggregate-hourly": execute, "analytics.aggregate-daily": execute, "analytics.aggregate-usage": unavailable, "analytics.reconcile-usage": unavailable})
 	return WorkerLoopResult{Completed: counts.Completed, Failed: counts.Failed + counts.Cancelled}, err

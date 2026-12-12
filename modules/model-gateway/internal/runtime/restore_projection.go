@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/lifecycle"
+
 	"nice-wiki/modules/model-gateway/internal/gen"
 	"strconv"
 )
@@ -24,7 +24,7 @@ func IsRestoredEpoch(ctx context.Context, tx *sql.Tx, source, target string) (bo
 	if err != nil {
 		return false, ExecutionStorageError(err)
 	}
-	var manifest lifecycle.DomainSnapshotManifest
+	var manifest domainSnapshotManifest
 	if platform.HashBytes(raw) != hash || json.Unmarshal(raw, &manifest) != nil || manifest.Owner != "model-gateway" || manifest.SchemaVersion != 2 || manifest.Invocations == nil {
 		return false, platform.NewError(platform.CodeIntegrityError, false, "恢复来源完整清单证明损坏")
 	}
@@ -99,4 +99,53 @@ func CheckProviderMaterial(ctx context.Context, tx *sql.Tx, op OperationContext,
 		}
 	}
 	return nil
+}
+
+// 只读兼容旧库中的来源清单，保留原字段类型以校验历史凭据和费用记录。
+type domainSnapshotManifest struct {
+	Format            string                         `json:"format"`
+	SchemaVersion     int                            `json:"schemaVersion"`
+	Owner             string                         `json:"owner"`
+	BackupID          string                         `json:"backupId"`
+	BarrierID         string                         `json:"barrierId"`
+	SnapshotID        string                         `json:"snapshotId"`
+	SourceEpoch       string                         `json:"sourceEpoch"`
+	DataSchemaVersion int                            `json:"dataSchemaVersion"`
+	RevisionWatermark int64                          `json:"revisionWatermark"`
+	ContainsSecrets   bool                           `json:"containsSecrets"`
+	Files             []domainSnapshotFile           `json:"files"`
+	Objects           []domainSnapshotObject         `json:"objects"`
+	Publications      []snapshotPublishedRevisionRef `json:"publications"`
+	References        []domainSnapshotReference      `json:"references"`
+	Assets            []platform.AssetVersionRef     `json:"assets"`
+	Invocations       []snapshotInvocationRef        `json:"invocations"`
+}
+type domainSnapshotFile struct {
+	Path     string `json:"path"`
+	SHA256   string `json:"sha256"`
+	ByteSize int64  `json:"byteSize"`
+}
+type domainSnapshotObject struct {
+	Reference platform.ObjectRef `json:"reference"`
+	Path      string             `json:"path"`
+}
+type snapshotPublishedRevisionRef struct {
+	DocumentID          string `json:"documentId"`
+	PublishedRevisionID string `json:"publishedRevisionId"`
+	DataEpoch           string `json:"dataEpoch"`
+	Revision            int64  `json:"revision"`
+	ContentHash         string `json:"contentHash"`
+	SchemaVersion       int    `json:"schemaVersion"`
+}
+type snapshotInvocationRef struct {
+	InvocationID    string `json:"invocationId"`
+	RootOperationID string `json:"rootOperationId"`
+	DataEpoch       string `json:"dataEpoch"`
+}
+type domainSnapshotReference struct {
+	Kind        string                        `json:"kind"`
+	Object      *platform.ObjectRef           `json:"object,omitempty"`
+	Publication *snapshotPublishedRevisionRef `json:"publication,omitempty"`
+	Asset       *platform.AssetVersionRef     `json:"asset,omitempty"`
+	Invocation  *snapshotInvocationRef        `json:"invocation,omitempty"`
 }

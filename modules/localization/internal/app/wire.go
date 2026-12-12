@@ -29,10 +29,7 @@ import (
 // ModuleSlug 是本域服务身份；配置指向其他域时拒绝装配。
 const ModuleSlug = "localization"
 
-// BuildApplication 验证本域配置，建立 active/control/restore 目录布局，
-// 加载服务身份材料，读取运行权威并执行恢复换目录，然后装配 HTTP 容器。
-//
-// 已实现的处理函数全部挂载；事件订阅、outbox 转发和任务循环留待后续。
+// BuildApplication 校验 localization 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
@@ -54,20 +51,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	runtimeAuthority, err := lifecycle.NewSiteConfigClient(config, key)
+	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
 	if err != nil {
 		return nil, err
-	}
-	view, err := lifecycle.ReadRuntime(ctx, runtimeAuthority)
-	if err != nil {
-		return nil, err
-	}
-	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
-	if err != nil {
-		return nil, err
-	}
-	if swap.Action != platform.SwapNone {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖本域屏障与持久化函数，尚未实现")
 	}
 	store, err := localizationruntime.OpenStore(config.DataRoot)
 	if err != nil {
@@ -146,11 +132,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		}
 	}
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
-		Self:    ModuleSlug,
-		Anchors: anchors,
-		Runtime: func(ctx context.Context) (platform.RuntimeView, error) {
-			return lifecycle.ReadRuntime(ctx, runtimeAuthority)
-		},
+		Self:            ModuleSlug,
+		Anchors:         anchors,
+		Runtime:         lifecycle.CachedRuntime(runtimeAuthority),
 		OpenedDataEpoch: view.DataEpoch,
 		AdmitBusiness:   lifecycle.SimpleAdmission(runtimeAuthority.ReadRuntimeState, view.DataEpoch),
 		Authorize:       apivalidate.NewIdentityAuthorizer(identity),
@@ -180,9 +164,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	siteHTTP := &http.Client{Transport: serviceauth.SigningTransport(ModuleSlug, "site-config", key, nil), Timeout: 5 * time.Second}
 	siteURL := strings.TrimRight(config.Dependencies["site-config"], "/") + "/v1/config"
 	application.SetBackgroundTasks([]platform.BackgroundTask{{Name: "localization.auto-translate", Run: func(work context.Context) error {
-		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 10000, Runtime: func(c context.Context) (platform.RuntimeView, error) {
-			return lifecycle.ReadRuntime(c, runtimeAuthority)
-		}, WriteWindow: func(context.Context) (time.Time, error) { return time.Time{}, nil }, Recover: func(tick context.Context) error {
+		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 10000, Runtime: lifecycle.CachedRuntime(runtimeAuthority), Recover: func(tick context.Context) error {
 			deadline := time.Now().UTC().Add(30 * time.Second)
 			id := platform.NewIdentifier()
 			op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Deadline: deadline.Format(time.RFC3339Nano), DataEpoch: view.DataEpoch, CostClass: platform.CostClassBackground,
@@ -219,20 +201,4 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		_ = store.Close()
 	})
 	return application, nil
-}
-
-// NewRuntimeClient 构造 site-config 运行权威客户端，供进程模板与 Ready
-// 读取当前 dataEpoch。它只装配客户端，不在构造阶段发起网络请求。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if config.SigningKeyRef == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可用")
-	}
-	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
-	if err != nil {
-		return nil, err
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
 }

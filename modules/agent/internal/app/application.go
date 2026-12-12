@@ -31,6 +31,7 @@ type Application struct {
 	shutdownError error
 }
 
+// BuildApplication 校验 agent 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Application, error) {
 	if config.Module != ModuleSlug || !filepath.IsAbs(config.DataRoot) || config.Listen == "" {
 		return nil, platform.NewError(platform.CodeValidation, false, "Agent 服务配置不完整")
@@ -72,22 +73,12 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 	for _, name := range []string{"startAgentRun", "readAgentEvents", "replyAgentRequest", "cancelAgentRun"} {
 		callers[name] = []string{"qa"}
 	}
-	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: ModuleSlug, Anchors: anchors, Runtime: func(work context.Context) (platform.RuntimeView, error) {
-		return lifecycle.ReadRuntime(work, authority)
-	}, OpenedDataEpoch: view.DataEpoch, AllowedCallers: callers, MaxBodyBytes: 64 << 20, MaintenanceOperations: map[string]bool{"readAgentEvents": true, "replyAgentRequest": true, "cancelAgentRun": true}}, handlers)
+	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: ModuleSlug, Anchors: anchors, Runtime: lifecycle.CachedRuntime(authority), OpenedDataEpoch: view.DataEpoch, AllowedCallers: callers, MaxBodyBytes: 64 << 20, MaintenanceOperations: map[string]bool{"readAgentEvents": true, "replyAgentRequest": true, "cancelAgentRun": true}}, handlers)
 	if err != nil {
 		return nil, err
 	}
 	a.server = &http.Server{Addr: config.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
 	return a, nil
-}
-
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	_, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
 }
 
 func (a *Application) Serve(ctx context.Context) error {

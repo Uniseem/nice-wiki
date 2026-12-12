@@ -28,8 +28,7 @@ var requiredDependencies = [...]string{
 	"site-config",
 }
 
-// BuildApplication 按启动合同完成本域基础装配，并在业务依赖尚未落地
-// 时如实返回 DEPENDENCY_UNAVAILABLE，不注册空业务路由或伪造就绪结果。
+// BuildApplication 校验 memory 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
@@ -49,20 +48,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	runtimeAuthority, err := lifecycle.NewSiteConfigClient(config, key)
+	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
 	if err != nil {
 		return nil, err
-	}
-	view, err := lifecycle.ReadRuntime(ctx, runtimeAuthority)
-	if err != nil {
-		return nil, err
-	}
-	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
-	if err != nil {
-		return nil, err
-	}
-	if swap.Action != platform.SwapNone {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖本域屏障与持久化，尚未实现")
 	}
 
 	id := platform.NewIdentifier()
@@ -77,19 +65,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		}
 		return nil, cause
 	}
-	err = memoryruntime.ConfigureWrites(platform.WriteWindowConfig{Runtime: runtimeAuthority.ReadRuntimeState, WriteWindow: func(work context.Context) (time.Time, error) {
-		current, readErr := runtimeAuthority.ReadRuntimeState(work)
-		if readErr != nil {
-			return time.Time{}, readErr
-		}
-		if current.DataEpoch != view.DataEpoch {
-			return time.Time{}, platform.NewError(platform.CodeVersionMismatch, false, "记忆写窗口代次已变化")
-		}
-		if current.Maintenance || current.Phase != platform.PhaseRunning {
-			return time.Time{}, platform.NewError(platform.CodeLocked, true, "维护期间记忆写窗口关闭")
-		}
-		return time.Time{}, nil
-	}})
+	err = memoryruntime.ConfigureWrites(lifecycle.NewAdmission(ModuleSlug, runtimeAuthority.ReadRuntimeState, view.DataEpoch).Runtime)
 	if err != nil {
 		return fail(err)
 	}
@@ -125,21 +101,4 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return fail(err)
 	}
 	return application, nil
-}
-
-// NewRuntimeClient 构造 site-config 运行权威客户端，供进程模板读取
-// active dataEpoch 与恢复阶段；不访问 memory 私有存储。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	baseURL := config.Dependencies["site-config"]
-	if baseURL == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "缺少site-config依赖地址")
-	}
-	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
-	if err != nil {
-		return nil, err
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
 }

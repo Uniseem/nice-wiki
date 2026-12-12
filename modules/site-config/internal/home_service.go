@@ -35,7 +35,6 @@ type HomeRuntime struct {
 	PublicLinks HomePublicLinkClient
 	QA          HomeQACapabilityClient
 	Runtime     func(context.Context) (platform.RuntimeView, error)
-	WriteWindow func(context.Context) (time.Time, error)
 }
 
 func (s *ActiveStore) ConfigureHome(runtime HomeRuntime) {
@@ -1111,10 +1110,10 @@ func (s *ActiveStore) RecoverHomeReferenceState(ctx context.Context, op platform
 // homeWriteContext 复用公共有界写窗口；本域只核对当前打开epoch，不自造截止机制。
 func (s *ActiveStore) homeWriteContext(ctx context.Context, op platform.OperationContext) (context.Context, platform.OperationContext, context.CancelFunc, error) {
 	runtime := s.homeDependencies()
-	if runtime.Runtime == nil || runtime.WriteWindow == nil {
+	if runtime.Runtime == nil {
 		return nil, op, nil, platform.NewError(platform.CodeDependencyUnavailable, true, "首页安全写窗口未装配")
 	}
-	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), platform.WriteWindowConfig{Runtime: runtime.Runtime, WriteWindow: runtime.WriteWindow})
+	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.Runtime)
 	if err != nil {
 		return nil, op, nil, err
 	}

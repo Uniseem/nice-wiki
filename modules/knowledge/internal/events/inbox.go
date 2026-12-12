@@ -24,7 +24,7 @@ func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEvents
 	if err != nil {
 		return ConsumeEventsResult{}, err
 	}
-	if runtime.Jobs == nil || runtime.WriteWindow.Runtime == nil || runtime.Validators["JobsAcknowledgeEventResult"] == nil || runtime.Validators["PublicationChangedPayload"] == nil || runtime.Validators["PublicationWithdrawnPayload"] == nil {
+	if runtime.Jobs == nil || runtime.WriteWindow == nil || runtime.Validators["JobsAcknowledgeEventResult"] == nil || runtime.Validators["PublicationChangedPayload"] == nil || runtime.Validators["PublicationWithdrawnPayload"] == nil {
 		return ConsumeEventsResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "索引事件订阅依赖未装配")
 	}
 	client, err := inbox.NewEventConsumer(runtime.Jobs, runtime.Validators["JobsAcknowledgeEventResult"])
@@ -74,6 +74,6 @@ func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEvents
 			return nil
 		},
 	}
-	config := platform.ConsumerConfig{ConsumerID: "knowledge", SiteID: op.Actor.SiteID, Events: []string{"content.publication.changed@1", "content.publication.withdrawn@1"}, MaxInFlight: input.MaxInFlight, ValidatePayload: validate, Runtime: runtime.WriteWindow.Runtime}
+	config := platform.ConsumerConfig{ConsumerID: "knowledge", SiteID: op.Actor.SiteID, Events: []string{"content.publication.changed@1", "content.publication.withdrawn@1"}, MaxInFlight: input.MaxInFlight, ValidatePayload: validate, Runtime: runtime.WriteWindow}
 	return inbox.RunConsumerWithResult(ctx, client, config, handlers)
 }

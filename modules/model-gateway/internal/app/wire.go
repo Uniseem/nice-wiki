@@ -1,5 +1,4 @@
 // Package app 装配 model-gateway 域的启动依赖、恢复入口与生命周期容器。
-// 供应方适配、模型调用、费用账本和额度业务由后续工作包接入。
 package app
 
 import (
@@ -26,11 +25,7 @@ import (
 // ModuleSlug 是本域固定的服务身份；配置不能装配成其他服务。
 const ModuleSlug = "model-gateway"
 
-// BuildApplication 按服务启动合同校验配置、建立本域目录、加载服务身份
-// 信任锚与签名密钥、读取运行权威并执行恢复换目录前置流程。
-//
-// 本包装配私有库和任务配置映射，不读取主密钥、不启动模型或费用任务。
-// 其余handler、恢复回执和后台未齐时，公共完整工厂仍拒绝启动。
+// BuildApplication 校验 model-gateway 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
 	if err := validateConfig(config); err != nil {
 		return nil, err
@@ -44,20 +39,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 
-	runtimeAuthority, err := lifecycle.NewSiteConfigClient(config, key)
+	runtimeAuthority, runtimeView, err := lifecycle.OpenRuntime(ctx, config, key)
 	if err != nil {
 		return nil, err
-	}
-	runtimeView, err := lifecycle.ReadRuntime(ctx, runtimeAuthority)
-	if err != nil {
-		return nil, err
-	}
-	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, runtimeView)
-	if err != nil {
-		return nil, err
-	}
-	if swap.Action != platform.SwapNone {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖本域后续工作包")
 	}
 
 	store, err := gatewayruntime.OpenDatabase(config.DataRoot)
@@ -75,11 +59,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			_ = store.Close()
 		}
 	}()
-	taskGroup, err := lifecycle.NewTaskGroup(ctx, 256)
+	taskGroup, err := lifecycle.NewTaskGroup(ctx, 256, lifecycle.SimpleAdmission(runtimeAuthority.ReadRuntimeState, runtimeView.DataEpoch))
 	if err != nil {
-		return nil, err
-	}
-	if err := taskGroup.SetAdmission(lifecycle.SimpleAdmission(runtimeAuthority.ReadRuntimeState, runtimeView.DataEpoch)); err != nil {
 		return nil, err
 	}
 	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
@@ -94,19 +75,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	mediaClient := gen.NewMediaClient(config.Dependencies["media"], ModuleSlug, key)
-	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Jobs: gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Validators: validators, WriteWindow: platform.WriteWindowConfig{Runtime: runtimeAuthority.ReadRuntimeState, WriteWindow: func(work context.Context) (time.Time, error) {
+	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Jobs: gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Validators: validators, WriteWindow: func(work context.Context) (platform.RuntimeView, error) {
 		view, err := runtimeAuthority.ReadRuntimeState(work)
-		if err != nil {
-			return time.Time{}, err
+		if err == nil && view.DataEpoch != runtimeView.DataEpoch {
+			return platform.RuntimeView{}, platform.NewError(platform.CodeStaleResult, false, "模型写窗口代际已变化")
 		}
-		if view.DataEpoch != runtimeView.DataEpoch {
-			return time.Time{}, platform.NewError(platform.CodeStaleResult, false, "模型写窗口代际已变化")
-		}
-		if view.Phase != platform.PhaseRunning && view.Phase != platform.PhaseBackupBarrier && view.Phase != platform.PhaseRestoreStaging {
-			return time.Time{}, platform.NewError(platform.CodeLocked, true, "模型写窗口已关闭")
-		}
-		return time.Time{}, nil
-	}}}
+		return view, err
+	}}
 	if base := config.Dependencies["localization"]; base != "" {
 		options.LanguageApprovals = gen.NewLocalizationClient(base, ModuleSlug, key)
 	}
@@ -169,11 +144,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		handlers[operationID] = handler
 	}
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
-		Self:    ModuleSlug,
-		Anchors: anchors,
-		Runtime: func(ctx context.Context) (platform.RuntimeView, error) {
-			return lifecycle.ReadRuntime(ctx, runtimeAuthority)
-		},
+		Self:            ModuleSlug,
+		Anchors:         anchors,
+		Runtime:         lifecycle.CachedRuntime(runtimeAuthority),
 		OpenedDataEpoch: runtimeView.DataEpoch,
 		Authorize:       authorize,
 		ServiceActorCallers: map[string][]string{"resolveTaskRoute": assignmentCallers[1:], "tokenizeText": {"knowledge"}, "lookupInference": assignmentCallers[1:],
@@ -225,19 +198,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	}
 	application.ConfigureBusiness(handler, nil, func(context.Context) error { return store.Close() }, func(context.Context) (bool, error) { return true, nil }, initialized)
 	return application, nil
-}
-
-// NewRuntimeClient 为进程模板构造 site-config 运行权威客户端；只通过
-// 版本化HTTP读取运行状态，不读取其他域的文件或数据库。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	if err := validateConfig(config); err != nil {
-		return nil, err
-	}
-	_, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
 }
 
 func validateConfig(config platform.ServiceConfig) error {

@@ -9,7 +9,6 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/lifecycle"
 	publicsite "nice-wiki/modules/public-site/internal"
 	"nice-wiki/modules/public-site/internal/gen"
 )
@@ -245,7 +244,6 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 		Runtime:             app.runtime.ReadRuntimeState,
 		OpenedDataEpoch:     app.openedEpoch,
 		Authorize:           apivalidate.NewIdentityAuthorizer(directory.Identity),
-		AdmitBusiness:       lifecycle.SimpleAdmission(app.runtime.ReadRuntimeState, app.openedEpoch),
 		AllowedCallers:      callers,
 		ServiceActorCallers: map[string][]string{"resolvePublishedLink": {"site-config", "qa"}},
 	}, handlers)

@@ -56,30 +56,6 @@
       "$ref": "../../../contracts/common.schema.json#/$defs/ObjectRef",
       "description": "ObjectRef"
     },
-    "BarrierRequest": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierRequest",
-      "description": "BarrierRequest"
-    },
-    "BarrierStatus": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus",
-      "description": "BarrierStatus"
-    },
-    "SnapshotRef": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotRef",
-      "description": "SnapshotRef"
-    },
-    "SnapshotExportRequest": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportRequest",
-      "description": "SnapshotExportRequest"
-    },
-    "SnapshotExportResult": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotExportResult",
-      "description": "SnapshotExportResult"
-    },
-    "SnapshotStageResult": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotStageResult",
-      "description": "SnapshotStageResult"
-    },
     "EventEnvelope": {
       "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope",
       "description": "EventEnvelope"
@@ -1308,44 +1284,6 @@
         "valid"
       ]
     },
-    "RegisterActivationInput": {
-      "type": "object",
-      "description": "登记域恢复切换/换回回执的输入",
-      "additionalProperties": false,
-      "properties": {
-        "receipt": {
-          "$ref": "#/$defs/ActivationReceipt",
-          "description": "ActivationReceipt"
-        },
-        "expectedRevision": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-          "description": "CAS"
-        },
-        "restoreId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "恢复"
-        }
-      },
-      "required": [
-        "receipt",
-        "expectedRevision",
-        "restoreId"
-      ]
-    },
-    "RegisterActivationResult": {
-      "type": "object",
-      "description": "登记域恢复切换/换回回执的结果",
-      "additionalProperties": false,
-      "properties": {
-        "state": {
-          "$ref": "#/$defs/RuntimeState",
-          "description": "RuntimeState"
-        }
-      },
-      "required": [
-        "state"
-      ]
-    },
     "CheckWriteEpochInput": {
       "type": "object",
       "description": "所有业务写入执行epoch与屏障检查的输入",
@@ -1898,39 +1836,6 @@
       "required": [
         "object",
         "reader"
-      ]
-    },
-    "ReleaseBarrierInput": {
-      "type": "object",
-      "description": "释放已协调完成的屏障的输入",
-      "additionalProperties": false,
-      "properties": {
-        "barrierId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "当前屏障"
-        },
-        "expectedEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "活动 epoch"
-        }
-      },
-      "required": [
-        "barrierId",
-        "expectedEpoch"
-      ]
-    },
-    "ReleaseBarrierResult": {
-      "type": "object",
-      "description": "释放已协调完成的屏障的结果",
-      "additionalProperties": false,
-      "properties": {
-        "status": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/BarrierStatus",
-          "description": "BarrierStatus"
-        }
-      },
-      "required": [
-        "status"
       ]
     },
     "LinkTarget": {
@@ -2771,20 +2676,6 @@
         "quarantined"
       ]
     },
-    "releaseBarrierRequest": {
-      "type": "object",
-      "description": "释放屏障请求体",
-      "additionalProperties": false,
-      "properties": {
-        "expectedEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "活动 epoch"
-        }
-      },
-      "required": [
-        "expectedEpoch"
-      ]
-    },
     "restoreConfigRevisionRequest": {
       "type": "object",
       "description": "回滚站点设置请求体",
@@ -3518,17 +3409,8 @@
     "RuntimeView": {
       "$ref": "../../../libs/platform/contracts/types.json#/$defs/RuntimeView"
     },
-    "OutboxObservation": {
-      "$ref": "../../../libs/platform/contracts/types.json#/$defs/OutboxObservation"
-    },
     "OutboxStore": {
       "$ref": "../../../libs/platform/contracts/types.json#/$defs/OutboxStore"
-    },
-    "SnapshotCleanup": {
-      "$ref": "../../../libs/platform/contracts/types.json#/$defs/SnapshotCleanup"
-    },
-    "SnapshotManager": {
-      "$ref": "../../../libs/platform/contracts/types.json#/$defs/SnapshotManager"
     },
     "SiteConfigClient": {
       "$ref": "../../../libs/platform/contracts/types.json#/$defs/SiteConfigClient"
@@ -3536,34 +3418,9 @@
     "SigningKey": {
       "$ref": "../../../libs/platform/contracts/types.json#/$defs/SigningKey"
     },
-    "SwapResult": {
-      "$ref": "../../../libs/platform/contracts/types.json#/$defs/SwapResult"
-    },
-    "SnapshotSwapEvidence": {
-      "$ref": "../../../libs/platform/contracts/types.json#/$defs/SnapshotSwapEvidence",
-      "description": "公共平台合同类型；实际Go类型为lifecycle.SnapshotSwapEvidence，由lifecycle.ReadRestoreSwapState返回"
-    },
-    "SnapshotRuntime": {
-      "type": "object",
-      "description": "本域Build装配的同一公共SnapshotManager与受控恢复归档读取端口",
-      "x-internal": true
-    },
-    "RestoreArchiveClient": {
-      "type": "object",
-      "description": "本域受控恢复归档读取回调；不接受客户端路径或URL",
-      "x-internal": true
-    },
     "TrustAnchors": {
       "$ref": "../../../libs/platform/contracts/types.json#/$defs/TrustAnchors",
       "description": "可信Build装配的服务公钥表"
-    },
-    "SnapshotArchiveReadInput": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/SnapshotArchiveReadInput",
-      "description": "本域已完成归档精确引用"
-    },
-    "SnapshotArchiveReadResult": {
-      "x-internal": true,
-      "description": "本域只读io.ReadCloser归档流及固定tar元数据；不序列化或暴露路径"
     },
     "HomeHeaderLink": {
       "type": "object",

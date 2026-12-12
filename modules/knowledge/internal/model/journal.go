@@ -20,7 +20,7 @@ func WithModelOwner(ctx context.Context, ownerID string) (context.Context, error
 }
 
 func beginModelWrite(ctx context.Context, op OperationContext, runtime ModelRuntime) (context.Context, *sql.Tx, context.CancelFunc, error) {
-	if runtime.DB == nil || runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+	if runtime.DB == nil || runtime.WriteWindow == nil {
 		return nil, nil, nil, platform.NewError(platform.CodeDependencyUnavailable, false, "模型步骤持久存储未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)

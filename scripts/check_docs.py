@@ -403,7 +403,7 @@ def check_wiring(modules, shared=()):
     for fid in functions:
         if fid not in seen and not files[fid].endswith(('.ts', '.tsx')):
             fail(fid, '从任何入口都不可达（接口处理、事件处理、启动入口）')
-    generic = ('acquireBarrier', 'releaseBarrier', 'exportSnapshot', 'stageSnapshot', 'discardSnapshot', 'health', 'ready')
+    generic = ('health', 'ready')
     for key, op in ops.items():
         if op.get('x-permission') == 'service' and key.split(':', 1)[1] not in generic and key not in callers:
             fail(key, 'service接口没有任何调用方')

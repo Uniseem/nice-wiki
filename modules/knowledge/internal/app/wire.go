@@ -19,24 +19,12 @@ import (
 	domainruntime "nice-wiki/modules/knowledge/internal/runtime"
 	"nice-wiki/modules/knowledge/internal/search"
 	"nice-wiki/modules/knowledge/internal/transport"
-	"os"
-	"path/filepath"
 	"time"
 )
 
 const ModuleSlug = "knowledge"
 
-// NewRuntimeClient 只绑定本域身份和统一运行权威客户端，不复制断言或缓存机制。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	_, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
-}
-
-// BuildApplication 已真实接存储/身份/源权威与现有用例；缺全部handler或worker时严格启动失败。
-// 恢复控制回执、提取/重建/worker未齐，完整应用保持partial，不返回假可运行容器。
+// BuildApplication 校验 knowledge 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
 	if config.Module != ModuleSlug {
 		return nil, platform.NewError(platform.CodeValidation, false, "配置module与知识域不一致")
@@ -50,29 +38,12 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "本域必需权威地址未配置")
 		}
 	}
-	for _, name := range []string{"active", "control", "restore"} {
-		path := filepath.Join(config.DataRoot, name)
-		if err = lifecycle.ValidatePrivatePath(path, "directory", true); err != nil {
-			return nil, err
-		}
-		if err = os.MkdirAll(path, 0700); err != nil {
-			return nil, platform.NormalizeIOError(err, platform.CodeInternal, false, "私有目录建立失败")
-		}
-	}
-	authority, err := lifecycle.NewSiteConfigClient(config, key)
-	if err != nil {
+	if err := lifecycle.EnsurePrivateDataLayout(config.DataRoot); err != nil {
 		return nil, err
 	}
-	view, err := lifecycle.ReadRuntime(ctx, authority)
+	authority, view, err := lifecycle.OpenRuntime(ctx, config, key)
 	if err != nil {
 		return nil, err
-	}
-	swapped, err := lifecycle.ApplyRestoreSwap(config.DataRoot, view)
-	if err != nil {
-		return nil, err
-	}
-	if swapped.Action != platform.SwapNone {
-		return nil, platform.NewError(platform.CodeLocked, false, "本域换目录后须先完成真实恢复激活回执")
 	}
 	operation := serviceOperation(ctx, "system", view.DataEpoch)
 	siteClient := gen.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
@@ -107,18 +78,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			_ = db.Close()
 		}
 	}()
-	window := platform.WriteWindowConfig{Runtime: func(work context.Context) (platform.RuntimeView, error) {
-		return lifecycle.ReadRuntime(work, authority)
-	}, WriteWindow: func(work context.Context) (time.Time, error) {
-		current, err := lifecycle.ReadRuntime(work, authority)
-		if err != nil {
-			return time.Time{}, err
-		}
-		if current.Maintenance {
-			return time.Time{}, platform.NewError(platform.CodeLocked, false, "本域维护写窗口关闭")
-		}
-		return time.Time{}, nil
-	}}
+	window := lifecycle.CachedRuntime(authority)
 	gateway := gen.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
 	model, err := modelruntime.NewModelRuntime(gateway, db, window)
 	if err != nil {
@@ -144,7 +104,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			return extract.ExecuteExtraction(work, op, input)
 		},
 	}
-	workers, err := domainruntime.NewWorkerRuntime(indexes.Jobs, executors, window.Runtime)
+	workers, err := domainruntime.NewWorkerRuntime(indexes.Jobs, executors, window)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +167,7 @@ func bindSearchRuntime(ctx context.Context, db *sql.DB, indexes indexer.Runtime)
 func assembleBackgroundTasks(bind func(context.Context) context.Context, siteID, epoch string, window platform.WriteWindowConfig) []platform.BackgroundTask {
 	batch := func(name string, pollMillis int, run func(context.Context, platform.OperationContext) error) platform.BackgroundTask {
 		return platform.BackgroundTask{Name: name, Run: func(ctx context.Context) error {
-			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: pollMillis, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(work context.Context) error {
+			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: pollMillis, Runtime: window, Recover: func(work context.Context) error {
 				op := serviceOperation(work, siteID, epoch)
 				return run(bind(platform.WithOperationContext(work, op)), op)
 			}})
@@ -227,7 +187,7 @@ func assembleBackgroundTasks(bind func(context.Context) context.Context, siteID,
 		{Name: "knowledge.overview", Run: func(ctx context.Context) error {
 			var runner overview.Runner
 			defer runner.Close()
-			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(work context.Context) error {
+			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window, Recover: func(work context.Context) error {
 				op := serviceOperation(work, siteID, epoch)
 				return runner.Tick(bind(platform.WithOperationContext(work, op)), op)
 			}})

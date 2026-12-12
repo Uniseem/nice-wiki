@@ -902,7 +902,7 @@ func openMediaRegular(root *os.Root, absoluteRoot, name string, flags int) (*os.
 // ConfigureWriteWindow 仅由受信装配注入运行权威；本轮维护直接关闭，不伪造屏障窗口。
 func ConfigureWriteWindow(config platform.WriteWindowConfig) error {
 	store, ok := currentBlobStore().(*localBlobStore)
-	if !ok || config.Runtime == nil || config.WriteWindow == nil {
+	if !ok || config == nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "媒体写窗口未完整装配")
 	}
 	store.mu.Lock()

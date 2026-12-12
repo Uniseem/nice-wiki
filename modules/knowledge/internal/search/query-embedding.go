@@ -77,7 +77,7 @@ func CreateQueryEmbedding(ctx context.Context, op OperationContext, input Create
 	if err != nil {
 		return CreateQueryEmbeddingResult{}, err
 	}
-	if store.WriteWindow.Runtime == nil || store.WriteWindow.WriteWindow == nil {
+	if store.WriteWindow == nil {
 		return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "查询嵌入写窗口未装配")
 	}
 	workKey, viewKey, cancelKey, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), store.WriteWindow)

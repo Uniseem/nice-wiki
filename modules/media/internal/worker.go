@@ -59,14 +59,11 @@ func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) 
 	if err != nil {
 		return WorkerLoopResult{}, err
 	}
-	if input.Client == nil || s.window.Runtime == nil {
+	if input.Client == nil || s.window == nil {
 		return WorkerLoopResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "任务租约客户端或运行权威未装配")
 	}
 	var completed, failed atomic.Int64
-	config := platform.WorkerConfig{Owner: "media", JobTypes: []string{"media.cleanup"}, MaxConcurrency: input.MaxConcurrency, Runtime: s.window.Runtime, OperationContext: s.cleanupWorkerOperation,
-		AdmitBusiness: lifecycle.SimpleAdmission(s.window.Runtime, ""), BindExecutionScope: func(scoped context.Context, _ platform.OperationContext, _ platform.ClaimedJob) (context.Context, error) {
-			return scoped, nil
-		}}
+	config := platform.WorkerConfig{Owner: "media", JobTypes: []string{"media.cleanup"}, MaxConcurrency: input.MaxConcurrency, Runtime: s.window, OperationContext: s.cleanupWorkerOperation}
 	executors := platform.JobExecutorRegistry{"media.cleanup": func(taskCtx context.Context, job platform.JobExecutionInput) (platform.JobExecutionResult, error) {
 		taskOp, ok := platform.OperationContextFrom(taskCtx)
 		if !ok {
@@ -169,7 +166,7 @@ func NewMediaBackgroundTasks(op OperationContext, jobs *gen.JobsClient) ([]platf
 	if err != nil {
 		return nil, err
 	}
-	if jobs == nil || s.cleanupJobs == nil || s.window.Runtime == nil || s.window.WriteWindow == nil {
+	if jobs == nil || s.cleanupJobs == nil || s.window == nil {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "资源后台真实客户端或窗口未装配")
 	}
 	workerJobs, err := NewCleanupWorkerClient(jobs)
@@ -186,7 +183,7 @@ func NewMediaBackgroundTasks(op OperationContext, jobs *gen.JobsClient) ([]platf
 			work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
 			_, err := ConsumeEvents(work, op, ConsumeEventsInput{
 				Client:        eventClient,
-				Runtime:       s.window.Runtime,
+				Runtime:       s.window,
 				AdmitBatch:    eventAdmission,
 				AdmitDelivery: eventAdmission,
 				ConsumerID:    "media",
@@ -200,7 +197,7 @@ func NewMediaBackgroundTasks(op OperationContext, jobs *gen.JobsClient) ([]platf
 		}},
 		{Name: "media.RelayOutbox", Run: func(ctx context.Context) error {
 			work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
-			return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 1000, AdmitBatch: lifecycle.SimpleAdmission(s.window.Runtime, ""), Runtime: s.window.Runtime, WriteWindow: s.window.WriteWindow, Recover: func(batchCtx context.Context) error {
+			return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: s.window, Recover: func(batchCtx context.Context) error {
 				batchOp, _ := platform.OperationContextFrom(batchCtx)
 				_, err := RelayOutbox(batchCtx, batchOp, RelayOutboxInput{BatchLimit: 100})
 				return err

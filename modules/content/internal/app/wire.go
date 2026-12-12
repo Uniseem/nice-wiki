@@ -17,10 +17,7 @@ import (
 // ModuleSlug 是本域固定的服务身份。
 const ModuleSlug = "content"
 
-// BuildApplication 按服务启动蓝图校验本域启动前置条件。
-//
-// 返回可运行的 Application：已实现的路由挂载，未实现的（回收站、回滚、预览、
-// 屏障、快照）暂不注册；恢复 activation 与后台生命周期留待后续。
+// BuildApplication 校验 content 启动配置，装配服务依赖与业务入口。
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
 	if err := validateConfig(config); err != nil {
 		return nil, err
@@ -32,21 +29,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	runtimeClient, err := lifecycle.NewSiteConfigClient(config, key)
+	runtimeClient, runtimeView, err := lifecycle.OpenRuntime(ctx, config, key)
 	if err != nil {
 		return nil, err
-	}
-	runtimeView, err := lifecycle.ReadRuntime(ctx, runtimeClient)
-	if err != nil {
-		return nil, err
-	}
-	swap, err := lifecycle.ApplyRestoreSwap(config.DataRoot, runtimeView)
-	if err != nil {
-		return nil, err
-	}
-	if swap.Action != platform.SwapNone {
-		// 换目录后的 activation 回执、journal 恢复和业务资源重建尚未接入。
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "恢复换目录回执依赖本域后续工作包")
 	}
 
 	store, err := content.OpenDatabase(ctx, config.DataRoot, runtimeView.DataEpoch)
@@ -76,18 +61,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	window := platform.WriteWindowConfig{Runtime: func(work context.Context) (platform.RuntimeView, error) {
-		return lifecycle.ReadRuntime(work, runtimeClient)
-	}, WriteWindow: func(work context.Context) (time.Time, error) {
-		current, err := lifecycle.ReadRuntime(work, runtimeClient)
-		if err != nil {
-			return time.Time{}, err
-		}
-		if current.Maintenance {
-			return time.Time{}, platform.NewError(platform.CodeLocked, false, "本域维护写窗口关闭")
-		}
-		return time.Time{}, nil
-	}}
+	window := lifecycle.CachedRuntime(runtimeClient)
 	application := transport.NewApplication(config, runtimeClient, runtimeView.DataEpoch, true, true, true)
 	if err = transport.RegisterReferenceRoutes(application, referenceRuntime, anchors); err != nil {
 		return nil, err
@@ -117,13 +91,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			return nil, err
 		}
 	}
-	// 屏障与快照等路由尚未实现，请求落到 404；服务本身可启动。
+
 	jobsClient := gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	relay := content.RelayRuntime{Store: store, Jobs: jobsClient, WriteWindow: window}
 	epoch := runtimeView.DataEpoch
 	application.SetBackground([]platform.BackgroundTask{
 		{Name: "content.relay-outbox", Run: func(ctx context.Context) error {
-			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(batch context.Context) error {
+			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window, Recover: func(batch context.Context) error {
 				site, bound := store.SiteID(batch)
 				if !bound {
 					return nil
@@ -133,7 +107,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			}})
 		}},
 		{Name: "content.expire-idle-locks", Run: func(ctx context.Context) error {
-			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 5000, Runtime: window.Runtime, WriteWindow: window.WriteWindow, Recover: func(batch context.Context) error {
+			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 5000, Runtime: window, Recover: func(batch context.Context) error {
 				site, bound := store.SiteID(batch)
 				if !bound {
 					return nil
@@ -147,23 +121,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	application.OnShutdown(store.CloseDatabase)
 	application.OnShutdown(editLocks.CloseEditLocks)
 	return application, nil
-}
-
-// NewRuntimeClient 构造 site-config 运行权威客户端；只保存外部引用，
-// 不把密钥原文或服务端点写入日志。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	baseURL := config.Dependencies["site-config"]
-	if baseURL == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "缺少site-config依赖地址")
-	}
-	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
-	if err != nil {
-		return nil, err
-	}
-	return lifecycle.NewSiteConfigClient(config, key)
 }
 
 func validateConfig(config platform.ServiceConfig) error {

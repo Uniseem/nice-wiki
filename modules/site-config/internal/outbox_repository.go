@@ -37,13 +37,12 @@ type RelayOutboxInput struct {
 
 type RelayOutboxResult = platform.RelayBatchResult
 
-// RelayRuntime 由完整Application从同一SnapshotManager和生成jobs客户端装配。
+// RelayRuntime 复用当前服务的业务准入和任务客户端。
 // 单批函数本身不接受请求或自行建立第二套租约。
 type RelayRuntime struct {
 	Store          *outbox.Store
 	Publisher      platform.EventPublisher
 	Runtime        func(context.Context) (platform.RuntimeView, error)
-	WriteWindow    func(context.Context) (time.Time, error)
 	AdmitBatch     platform.WorkAdmission
 	BindEventScope func(context.Context, platform.OutboxRow) (context.Context, func(), error)
 }
@@ -60,7 +59,7 @@ func RelayOutbox(ctx context.Context, op platform.OperationContext, input RelayO
 		return RelayOutboxResult{}, platform.NewError(platform.CodeForbidden, false, "配置事件转发仅允许本域可信后台")
 	}
 	runtime, ok := ctx.Value(relayRuntimeKey{}).(RelayRuntime)
-	if !ok || runtime.Store == nil || runtime.Publisher == nil || runtime.Runtime == nil || runtime.WriteWindow == nil || runtime.AdmitBatch == nil || runtime.BindEventScope == nil {
+	if !ok || runtime.Store == nil || runtime.Publisher == nil || runtime.Runtime == nil || runtime.AdmitBatch == nil || runtime.BindEventScope == nil {
 		return RelayOutboxResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "配置事件转发依赖未装配")
 	}
 	work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
@@ -70,7 +69,6 @@ func RelayOutbox(ctx context.Context, op platform.OperationContext, input RelayO
 		BatchLimit:     input.BatchLimit,
 		PollMillis:     1000,
 		Runtime:        runtime.Runtime,
-		WriteWindow:    runtime.WriteWindow,
 	})
 }
 

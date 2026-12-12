@@ -36,7 +36,7 @@
 2. fast task qa.compact且不注入长期记忆
 3. 继承本轮qa根与费用额度
 4. 固定recent retained范围，取消后不提交摘要。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
+5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 
 ### 后台任务
 

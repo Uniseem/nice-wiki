@@ -145,7 +145,7 @@ func beginTransaction(ctx context.Context, op OperationContext, write bool) (*Tr
 	work := ctx
 	cancel := func() {}
 	if write {
-		if runtime.WriteWindow.Runtime == nil || runtime.WriteWindow.WriteWindow == nil {
+		if runtime.WriteWindow == nil {
 			return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "问答写窗口未装配")
 		}
 		var view platform.RuntimeView

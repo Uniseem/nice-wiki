@@ -69,18 +69,13 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	for _, path := range spec.Paths.Map() {
 		for _, operation := range path.Operations() {
 			// 内嵌规格的 operationId 是大写开头；先归一成小写开头，否则平台归一键时会和下面单独放开的条目
-			// 撞成同一个键，谁生效取决于 map 遍历顺序（重启后随机拒绝审计、恢复归档等服务调用）。
+			// 撞成同一个键，谁生效取决于 map 遍历顺序（重启后随机拒绝审计等服务调用）。
 			id := strings.ToLower(operation.OperationID[:1]) + operation.OperationID[1:]
 			handlers[id] = routed
 			if id != "health" && id != "ready" {
 				callers[id] = []string{"portal"}
 			}
 		}
-	}
-	for _, id := range []string{"acquireBarrier", "releaseBarrier", "exportSnapshot", "stageSnapshot", "discardSnapshot"} {
-		callers[id] = []string{"data-protection"}
-		services[id] = []string{"data-protection"}
-		maintenance[id] = true
 	}
 	callers["ingestTrustedBeacon"] = []string{"portal"}
 	services["ingestTrustedBeacon"] = callers["ingestTrustedBeacon"]
@@ -94,7 +89,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	for _, id := range []string{"queryPageStatistics", "queryUsageStatistics", "queryAudits", "readAudit", "queryContentGaps", "downloadStatisticsExport", "downloadAuditExport"} {
 		maintenance[id] = true
 	}
-	protected, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: func(ctx context.Context) (platform.RuntimeView, error) { return lifecycle.ReadRuntime(ctx, runtime) }, OpenedDataEpoch: storage.Epoch, AllowedCallers: callers, ServiceActorCallers: services, MaintenanceOperations: maintenance, OperationBodyLimits: map[string]int64{"ingestBeacon": 2048, "ingestTrustedBeacon": 4096}, Authorize: apivalidate.NewIdentityAuthorizer(identity)}, handlers)
+	protected, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: lifecycle.CachedRuntime(runtime), OpenedDataEpoch: storage.Epoch, AllowedCallers: callers, ServiceActorCallers: services, MaintenanceOperations: maintenance, OperationBodyLimits: map[string]int64{"ingestBeacon": 2048, "ingestTrustedBeacon": 4096}, Authorize: apivalidate.NewIdentityAuthorizer(identity)}, handlers)
 	if err != nil {
 		return nil, err
 	}
@@ -315,14 +310,6 @@ func (s *server) ReadAudit(w http.ResponseWriter, r *http.Request, auditID strin
 	_ = json.NewEncoder(w).Encode(result)
 }
 
-func (s *server) AcquireBarrier(w http.ResponseWriter, r *http.Request, params gen.AcquireBarrierParams) {
-	writeUnavailable(w, r)
-}
-
-func (s *server) ReleaseBarrier(w http.ResponseWriter, r *http.Request, barrierID string, params gen.ReleaseBarrierParams) {
-	writeUnavailable(w, r)
-}
-
 func (s *server) IngestBeacon(w http.ResponseWriter, r *http.Request, params gen.IngestBeaconParams) {
 	writeUnavailable(w, r)
 }
@@ -389,18 +376,6 @@ func (s *server) ReadJobRecovery(w http.ResponseWriter, r *http.Request, jobId g
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(result)
-}
-
-func (s *server) DiscardSnapshot(w http.ResponseWriter, r *http.Request, params gen.DiscardSnapshotParams) {
-	writeUnavailable(w, r)
-}
-
-func (s *server) ExportSnapshot(w http.ResponseWriter, r *http.Request, params gen.ExportSnapshotParams) {
-	writeUnavailable(w, r)
-}
-
-func (s *server) StageSnapshot(w http.ResponseWriter, r *http.Request, params gen.StageSnapshotParams) {
-	writeUnavailable(w, r)
 }
 
 func (s *server) QueryContentGaps(w http.ResponseWriter, r *http.Request, params gen.QueryContentGapsParams) {
@@ -537,11 +512,6 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		requestID = platform.NewIdentifier()
 	}
 	_ = problem.WriteProblem(w, problem.FromError(err, requestID))
-}
-
-// ReadSnapshotArchive 等待真实归档manager，明确失败关闭。
-func (s *server) ReadSnapshotArchive(w http.ResponseWriter, r *http.Request, snapshotID gen.Identifier, params gen.ReadSnapshotArchiveParams) {
-	writeUnavailable(w, r)
 }
 
 // ListVisitors 仅经当前stats.read授权的后台读取访客活动。

@@ -26,7 +26,7 @@ func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutbox
 	if runtime.Jobs == nil {
 		return PublishOutboxResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "任务事件接收端未装配")
 	}
-	result, err := outbox.RunRelayBatch(qaruntime.ServiceReadContext(ctx, op), outbox.NewStore(runtime.DB), outbox.NewEventPublisher(runtime.Jobs), platform.RelayConfig{BatchLimit: input.Limit, PollMillis: 1000, Runtime: runtime.WriteWindow.Runtime, WriteWindow: runtime.WriteWindow.WriteWindow})
+	result, err := outbox.RunRelayBatch(qaruntime.ServiceReadContext(ctx, op), outbox.NewStore(runtime.DB), outbox.NewEventPublisher(runtime.Jobs), platform.RelayConfig{BatchLimit: input.Limit, PollMillis: 1000, Runtime: runtime.WriteWindow})
 	if err != nil {
 		return PublishOutboxResult{}, err
 	}

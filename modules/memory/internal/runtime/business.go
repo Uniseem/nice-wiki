@@ -63,7 +63,7 @@ func Write(ctx context.Context, op platform.OperationContext, functionID, key st
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	if s.window.Runtime == nil || s.window.WriteWindow == nil {
+	if s.window == nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "记忆安全写窗口未装配")
 	}
 	work, view, cancel, err := lifecycle.NewWriteContext(ctx, s.window)
@@ -417,5 +417,5 @@ func RelayBatch(ctx context.Context, limit int) (platform.RelayBatchResult, erro
 	if s == nil || s.publisher == nil {
 		return platform.RelayBatchResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "记忆事件发布器未装配")
 	}
-	return outbox.RunRelayBatch(ctx, outbox.NewStore(s.db), s.publisher, platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: s.window.Runtime, WriteWindow: s.window.WriteWindow})
+	return outbox.RunRelayBatch(ctx, outbox.NewStore(s.db), s.publisher, platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: s.window})
 }

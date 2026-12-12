@@ -278,11 +278,6 @@ func NewSiteConfigClient(baseURL, issuer string, key platform.SigningKey) *SiteC
 	return &SiteConfigClient{serviceclient.New("site-config", baseURL, issuer, key)}
 }
 
-// ReadRuntimeState GET /v1/runtime-state（site-config:readRuntimeState）。
-func (c *SiteConfigClient) ReadRuntimeState(ctx context.Context) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodGet, "/v1/runtime-state", nil, "")
-}
-
 // ReadSiteConfig GET /v1/config（site-config:readSiteConfig）。
 func (c *SiteConfigClient) ReadSiteConfig(ctx context.Context) (json.RawMessage, error) {
 	return c.client.JSON(ctx, http.MethodGet, "/v1/config", nil, "")
