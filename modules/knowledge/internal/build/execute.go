@@ -32,68 +32,37 @@ type EmbeddingPlan struct {
 
 // ExecuteBuild 仅执行持久原批准，免费分词/独立提取/背景/嵌入各阶段保留真实计划与付费结果。
 func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionInput) (result JobExecutionResult, failure error) {
-	defer func() {
-		if failure != nil {
-			result, failure = indexer.FinishExecutionFailure(ctx, op, input, failure)
-		}
-	}()
-	execution, err := indexer.ReadExecutionRecord(ctx, op, input)
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
-	if execution.State == "completed" {
-		return JobExecutionResult{State: platform.JobSucceeded, ResultRef: execution.ResultRef, PaidResultRefs: execution.PaidRefs}, nil
-	}
+	return indexer.RunExecution(ctx, op, input, runBuild)
+}
+
+func runBuild(ctx context.Context, op OperationContext, input JobExecutionInput, execution indexer.ExecutionRecord) (_ JobExecutionResult, caught error) {
+	defer try.Return(&caught)
 	var payload BuildJobInput
-	if json.Unmarshal(execution.Input, &payload) != nil || payload.BuildID != execution.ObjectID || payload.Document.DataEpoch != op.DataEpoch {
-		return JobExecutionResult{}, platform.NewError(platform.CodeIntegrityError, false, "原构建完整任务输入损坏")
-	}
-	if input.CheckLease == nil {
-		return JobExecutionResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "原构建缺权威租约检查")
-	}
+	try.RejectIf(json.Unmarshal(execution.Input, &payload) != nil || payload.BuildID != execution.ObjectID || payload.Document.DataEpoch != op.DataEpoch, platform.CodeIntegrityError, false, "原构建完整任务输入损坏")
+	try.RejectIf(input.CheckLease == nil, platform.CodeDependencyUnavailable, false, "原构建缺权威租约检查")
 	var approval RebuildPolicy
-	approved, err := ReadBuildPlan(ctx, op, payload.BuildID, "rebuild_approval", &approval)
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
+	approved := try.Value(ReadBuildPlan(ctx, op, payload.BuildID, "rebuild_approval", &approval))
 	if approved {
-		ctx, err = modelruntime.WithModelExpectations(ctx, map[string]modelruntime.ModelExpectation{"knowledge.embed": {RouteVersion: approval.Embedding.RouteVersion, Prices: approval.Embedding.Prices}, "knowledge.context": {RouteVersion: approval.Context.RouteVersion, Prices: approval.Context.Prices}})
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
+		ctx = try.Value(modelruntime.WithModelExpectations(ctx, map[string]modelruntime.ModelExpectation{"knowledge.embed": {RouteVersion: approval.Embedding.RouteVersion, Prices: approval.Embedding.Prices}, "knowledge.context": {RouteVersion: approval.Context.RouteVersion, Prices: approval.Context.Prices}}))
 	}
-	ctx, err = modelruntime.WithModelLease(ctx, func(work context.Context) error {
+	ctx = try.Value(modelruntime.WithModelLease(ctx, func(work context.Context) error {
 		if err := input.CheckLease(ctx); err != nil {
 			return err
 		}
 		return CheckRebuildApproval(work, op, payload.BuildID, payload.Config)
-	})
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
+	}))
 	leaseID := indexer.ExecutionLeaseID(input.JobID, input.FencingToken)
-	if err = input.CheckLease(ctx); err != nil {
-		return JobExecutionResult{}, err
-	}
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
+	try.Check(input.CheckLease(ctx))
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	var current bool
-	if err = runtime.DB.QueryRowContext(ctx, `SELECT b.generation=w.generation FROM builds b
+	try.IO(runtime.DB.QueryRowContext(ctx, `SELECT b.generation=w.generation FROM builds b
 		JOIN generation_watermarks w ON w.site_id=b.site_id AND w.data_epoch=b.data_epoch AND w.document_id=b.document_id AND w.space_id=b.space_id
-		WHERE b.site_id=? AND b.data_epoch=? AND b.build_id=?`, op.Actor.SiteID, op.DataEpoch, payload.BuildID).Scan(&current); err != nil {
-		return JobExecutionResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "最新请求代数读取失败")
-	}
+		WHERE b.site_id=? AND b.data_epoch=? AND b.build_id=?`, op.Actor.SiteID, op.DataEpoch, payload.BuildID).Scan(&current), platform.CodeInternal, false, "最新请求代数读取失败")
 	if !current {
 		return retireUnpublishedBuild(ctx, op, payload.BuildID, leaseID)
 	}
-	if err = SetBuildStage(ctx, op, payload.BuildID, leaseID, "fetching"); err != nil {
-		return JobExecutionResult{}, err
-	}
-	if err = CheckRebuildApproval(ctx, op, payload.BuildID, payload.Config); err != nil {
-		return JobExecutionResult{}, err
-	}
+	try.Check(SetBuildStage(ctx, op, payload.BuildID, leaseID, "fetching"))
+	try.Check(CheckRebuildApproval(ctx, op, payload.BuildID, payload.Config))
 	fetch := source.FetchPublishedSourceInput{BuildID: payload.BuildID, LeaseID: leaseID}
 	content, err := source.FetchPublishedSource(ctx, op, fetch)
 	// 读取期间正文有变化时再读一次：只是移动等改了可见性会读到同一版；撤回、删除或换了新版本则答 NOT_FOUND。
@@ -103,72 +72,32 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 	if code := errorCode(err); code == platform.CodeNotFound || code == platform.CodeStaleResult {
 		return retireUnpublishedBuild(ctx, op, payload.BuildID, leaseID)
 	}
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
+	try.Check(err)
 	rawChunks := []gen.Chunk{}
-	found, err := ReadBuildPlan(ctx, op, payload.BuildID, "raw_chunks", &rawChunks)
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
+	found := try.Value(ReadBuildPlan(ctx, op, payload.BuildID, "raw_chunks", &rawChunks))
 	var model indexer.ModelDeclaration
 	if !found {
-		catalog, err := indexer.ReadModelCatalog(ctx, op, runtime)
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
-		_, model, err = indexer.EmbeddingProfile(catalog, payload.Config.EmbeddingProfileId, op.CostClass, payload.Config.Space)
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
-		if err = SetBuildStage(ctx, op, payload.BuildID, leaseID, "extracting"); err != nil {
-			return JobExecutionResult{}, err
-		}
-		rawChunks, err = PrepareBuildChunks(ctx, op, payload, content, leaseID, model.ModelID)
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
-		if err = FreezeBuildPlan(ctx, op, payload.BuildID, leaseID, "raw_chunks", rawChunks); err != nil {
-			return JobExecutionResult{}, err
-		}
+		catalog := try.Value(indexer.ReadModelCatalog(ctx, op, runtime))
+		_, model = try.Pair(indexer.EmbeddingProfile(catalog, payload.Config.EmbeddingProfileId, op.CostClass, payload.Config.Space))
+		try.Check(SetBuildStage(ctx, op, payload.BuildID, leaseID, "extracting"))
+		rawChunks = try.Value(PrepareBuildChunks(ctx, op, payload, content, leaseID, model.ModelID))
+		try.Check(FreezeBuildPlan(ctx, op, payload.BuildID, leaseID, "raw_chunks", rawChunks))
 	}
 	enriched := []gen.Chunk{}
-	found, err = ReadBuildPlan(ctx, op, payload.BuildID, "enriched_chunks", &enriched)
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
+	found = try.Value(ReadBuildPlan(ctx, op, payload.BuildID, "enriched_chunks", &enriched))
 	if !found {
-		if err = SetBuildStage(ctx, op, payload.BuildID, leaseID, "chunking"); err != nil {
-			return JobExecutionResult{}, err
-		}
+		try.Check(SetBuildStage(ctx, op, payload.BuildID, leaseID, "chunking"))
 		var memory platform.MemoryContext
-		exists, err := ReadBuildPlan(ctx, op, payload.BuildID, "context_memory", &memory)
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
+		exists := try.Value(ReadBuildPlan(ctx, op, payload.BuildID, "context_memory", &memory))
 		if !exists {
-			memory, err = indexer.ResolveTaskMemory(ctx, op, "knowledge.context", payload.Config.Language)
-			if err != nil {
-				return JobExecutionResult{}, err
-			}
-			if err = FreezeBuildPlan(ctx, op, payload.BuildID, leaseID, "context_memory", memory); err != nil {
-				return JobExecutionResult{}, err
-			}
+			memory = try.Value(indexer.ResolveTaskMemory(ctx, op, "knowledge.context", payload.Config.Language))
+			try.Check(FreezeBuildPlan(ctx, op, payload.BuildID, leaseID, "context_memory", memory))
 		}
 		// 固定真实embedding模型只承担免费编码，不以目录主模型冒充context实际winning来源。
-		catalog, err := indexer.ReadModelCatalog(ctx, op, runtime)
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
-		_, model, err = indexer.EmbeddingProfile(catalog, payload.Config.EmbeddingProfileId, op.CostClass, payload.Config.Space)
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
+		catalog := try.Value(indexer.ReadModelCatalog(ctx, op, runtime))
+		_, model = try.Pair(indexer.EmbeddingProfile(catalog, payload.Config.EmbeddingProfileId, op.CostClass, payload.Config.Space))
 		// 背景短句按章节分批：每批只带全文目录和这批片段所在章节的原文，大小按背景模型窗口算，长文档也能建索引。
-		route, err := indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.context")
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
+		route := try.Value(indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.context"))
 		window := 0
 		for _, candidate := range route.Models {
 			if window == 0 || candidate.MaximumInputTokens < window {
@@ -178,56 +107,36 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 		fixed := []string{chunk.ContextInstruction, memory.Text}
 		batches := chunk.PlanContextBatches(content.Source, rawChunks, func(batch []gen.Chunk) int { return chunk.ContextRoom(window, fixed, batch) })
 		byBatch := make([][]gen.Chunk, len(batches))
-		err = platform.RunParallel(ctx, len(batches), route.Profile.Concurrency, func(work context.Context, index int) (caught error) {
+		try.Check(platform.RunParallel(ctx, len(batches), route.Profile.Concurrency, func(work context.Context, index int) (caught error) {
 			defer try.Return(&caught)
 			try.Check(input.CheckLease(ctx))
 			planned := batches[index]
 			group := planned.Chunks
-			contextResult, err := chunk.EnrichChunkContext(work, op, chunk.EnrichChunkContextInput{BuildID: payload.BuildID, Chunks: group, DocumentText: content.Source, Context: planned.Context, Memory: memory, LeaseID: leaseID})
-			try.Check(err)
-			byBatch[index], err = chunk.ApplyChunkContext(work, op, group, contextResult, model.ModelID, payload.Config.Space)
-			return err
-		})
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
+			contextResult := try.Value(chunk.EnrichChunkContext(work, op, chunk.EnrichChunkContextInput{BuildID: payload.BuildID, Chunks: group, DocumentText: content.Source, Context: planned.Context, Memory: memory, LeaseID: leaseID}))
+			byBatch[index] = try.Value(chunk.ApplyChunkContext(work, op, group, contextResult, model.ModelID, payload.Config.Space))
+			return nil
+		}))
 		for _, values := range byBatch {
 			enriched = append(enriched, values...)
 		}
-		if err = FreezeBuildPlan(ctx, op, payload.BuildID, leaseID, "enriched_chunks", enriched); err != nil {
-			return JobExecutionResult{}, err
-		}
+		try.Check(FreezeBuildPlan(ctx, op, payload.BuildID, leaseID, "enriched_chunks", enriched))
 	}
 	// 文档卡片只是问答路由的辅助：失败时保留旧卡片，索引照常上线，下次发布再补。
 	if err = card.RefreshCard(ctx, op, payload.BuildID, payload.Document, rawChunks); err != nil && os.Getenv("NW_DEBUG") != "" {
 		fmt.Fprintf(os.Stderr, "文档卡片未更新 document=%s err=%v\n", payload.Document.DocumentId, err)
 	}
 	for start := 0; start < len(enriched); start += 256 {
-		if _, err = indexer.WriteStagingChunks(ctx, op, indexer.WriteStagingChunksInput{BuildID: payload.BuildID, Chunks: enriched[start:min(start+256, len(enriched))], LeaseID: leaseID}); err != nil {
-			return JobExecutionResult{}, err
-		}
+		try.Value(indexer.WriteStagingChunks(ctx, op, indexer.WriteStagingChunksInput{BuildID: payload.BuildID, Chunks: enriched[start:min(start+256, len(enriched))], LeaseID: leaseID}))
 	}
-	if _, err = indexer.BuildLexicalIndex(ctx, op, indexer.BuildLexicalIndexInput{BuildID: payload.BuildID, Language: payload.Config.Language, LeaseID: leaseID}); err != nil {
-		return JobExecutionResult{}, err
-	}
-	if err = SetBuildStage(ctx, op, payload.BuildID, leaseID, "embedding"); err != nil {
-		return JobExecutionResult{}, err
-	}
+	try.Value(indexer.BuildLexicalIndex(ctx, op, indexer.BuildLexicalIndexInput{BuildID: payload.BuildID, Language: payload.Config.Language, LeaseID: leaseID}))
+	try.Check(SetBuildStage(ctx, op, payload.BuildID, leaseID, "embedding"))
 	plan := EmbeddingPlan{}
-	found, err = ReadBuildPlan(ctx, op, payload.BuildID, "embedding_batches", &plan)
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
+	found = try.Value(ReadBuildPlan(ctx, op, payload.BuildID, "embedding_batches", &plan))
 	if !found {
-		plan, err = PrepareEmbeddingPlan(ctx, op, payload.Config, enriched, runtime)
-		if err != nil {
-			return JobExecutionResult{}, err
-		}
-		if err = FreezeBuildPlan(ctx, op, payload.BuildID, leaseID, "embedding_batches", plan); err != nil {
-			return JobExecutionResult{}, err
-		}
+		plan = try.Value(PrepareEmbeddingPlan(ctx, op, payload.Config, enriched, runtime))
+		try.Check(FreezeBuildPlan(ctx, op, payload.BuildID, leaseID, "embedding_batches", plan))
 	}
-	err = platform.RunParallel(ctx, len(plan.Batches), plan.Profile.Concurrency, func(work context.Context, index int) (caught error) {
+	try.Check(platform.RunParallel(ctx, len(plan.Batches), plan.Profile.Concurrency, func(work context.Context, index int) (caught error) {
 		defer try.Return(&caught)
 		ids := plan.Batches[index]
 		complete, err := ReuseEmbeddingBatch(work, op, payload.BuildID, leaseID, ids, payload.Config.Space)
@@ -236,32 +145,19 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 		}
 		try.Check(input.CheckLease(ctx))
 		try.Check(CheckEmbeddingPlan(work, op, payload.BuildID, ids, payload.Config.Space, plan))
-		value, err := indexer.RequestEmbeddings(work, op, indexer.RequestEmbeddingsInput{BuildID: payload.BuildID, ChunkIDs: ids, Space: payload.Config.Space, LeaseID: leaseID})
-		try.Check(err)
+		value := try.Value(indexer.RequestEmbeddings(work, op, indexer.RequestEmbeddingsInput{BuildID: payload.BuildID, ChunkIDs: ids, Space: payload.Config.Space, LeaseID: leaseID}))
 		_, err = indexer.StoreEmbeddings(work, op, indexer.StoreEmbeddingsInput{BuildID: payload.BuildID, ChunkIDs: ids, Vectors: value.Vectors, Space: value.Space, LeaseID: leaseID})
 		return err
-	})
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
-	if err = input.CheckLease(ctx); err != nil {
-		return JobExecutionResult{}, err
-	}
-	if _, err = ValidateBuild(ctx, op, ValidateBuildInput{BuildID: payload.BuildID, LeaseID: leaseID}); err != nil {
-		return JobExecutionResult{}, err
-	}
+	}))
+	try.Check(input.CheckLease(ctx))
+	try.Value(ValidateBuild(ctx, op, ValidateBuildInput{BuildID: payload.BuildID, LeaseID: leaseID}))
 	var previous int
 	err = runtime.DB.QueryRowContext(ctx, `SELECT generation FROM active_indexes WHERE site_id=? AND data_epoch=? AND document_id=? AND space_id=?`, op.Actor.SiteID, op.DataEpoch, payload.Document.DocumentId, payload.Config.Space.SpaceId).Scan(&previous)
 	if err != nil && err != sql.ErrNoRows {
 		return JobExecutionResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "原活动代数不可读")
 	}
-	if _, err = ActivateBuild(ctx, op, ActivateBuildInput{BuildID: payload.BuildID, ExpectedActiveGeneration: previous, LeaseID: leaseID}); err != nil {
-		return JobExecutionResult{}, err
-	}
-	completed, err := indexer.ReadExecutionRecord(ctx, op, input)
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
+	try.Value(ActivateBuild(ctx, op, ActivateBuildInput{BuildID: payload.BuildID, ExpectedActiveGeneration: previous, LeaseID: leaseID}))
+	completed := try.Value(indexer.ReadExecutionRecord(ctx, op, input))
 	return JobExecutionResult{State: platform.JobSucceeded, ResultRef: completed.ResultRef, PaidResultRefs: completed.PaidRefs}, nil
 }
 

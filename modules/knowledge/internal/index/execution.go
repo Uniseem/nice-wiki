@@ -29,6 +29,24 @@ type ExecutionRecord struct {
 	PaidRefs                           []string
 }
 
+// RunExecution 复用持久结果。执行函数释放事务和租约检查资源后，再用原操作记录失败。
+func RunExecution(ctx context.Context, op OperationContext, input platform.JobExecutionInput,
+	run func(context.Context, OperationContext, platform.JobExecutionInput, ExecutionRecord) (platform.JobExecutionResult, error),
+) (platform.JobExecutionResult, error) {
+	record, err := ReadExecutionRecord(ctx, op, input)
+	if err == nil && record.State == "completed" {
+		return platform.JobExecutionResult{State: platform.JobSucceeded, ResultRef: record.ResultRef, PaidResultRefs: record.PaidRefs}, nil
+	}
+	if err == nil {
+		var result platform.JobExecutionResult
+		result, err = run(ctx, op, input, record)
+		if err == nil {
+			return result, nil
+		}
+	}
+	return FinishExecutionFailure(ctx, op, input, err)
+}
+
 // ExecutionLeaseID 只由jobs真实job/fence组成，不本地制造续租权限。
 func ExecutionLeaseID(jobID string, fence int64) string {
 	return jobID + "." + strconv.FormatInt(fence, 10)
