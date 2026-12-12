@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/modelagent"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	"strings"
 	"testing"
@@ -28,86 +27,6 @@ func sendToolStream(t *testing.T, adapter string, frames []string, done bool) (P
 	var text strings.Builder
 	outcome, err := SendProviderRequest(context.Background(), BuildProviderRequestResult{Method: "POST", URL: server.URL, Headers: http.Header{}, Body: `{}`, ModelVersion: "fake-model"}, gen.Provider{Adapter: gen.ProviderAdapter(adapter), ConnectTimeoutMs: 1000, RequestTimeoutMs: 5000, StreamIdleTimeoutMs: 1000}, "chat", nil, func(piece string) error { text.WriteString(piece); return nil })
 	return outcome, text.String(), err
-}
-
-func TestNativeAgentHTTPReadLoop(t *testing.T) {
-	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Messages []struct {
-				Role    string `json:"role"`
-				Content string `json:"content"`
-				CallID  string `json:"tool_call_id"`
-				Calls   []struct {
-					ID string `json:"id"`
-				} `json:"tool_calls"`
-			} `json:"messages"`
-			Tools []any `json:"tools"`
-		}
-		if json.NewDecoder(r.Body).Decode(&request) != nil || len(request.Tools) != 2 {
-			http.Error(w, "原生工具请求丢失", 400)
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		requests++
-		if requests == 3 {
-			last := request.Messages[len(request.Messages)-1]
-			if last.Role != "tool" || last.CallID != "c2" || !strings.Contains(last.Content, "citation.smoke") {
-				http.Error(w, "正文结果没有配对回传", 400)
-				return
-			}
-			fmt.Fprint(w, "data: {\"id\":\"fake\",\"choices\":[{\"delta\":{\"content\":\"答案 [[citation.smoke]]\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-			return
-		}
-		name, id, arguments := "read_guide", "c1", `{}`
-		if requests == 2 {
-			last := request.Messages[len(request.Messages)-1]
-			if last.Role != "tool" || last.CallID != "c1" {
-				http.Error(w, "目录结果没有配对回传", 400)
-				return
-			}
-			name, id, arguments = "read_document", "c2", `{"documentId":"doc"}`
-		}
-		frame := map[string]any{"id": "fake", "choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": id, "type": "function", "function": map[string]any{"name": name, "arguments": arguments}}}}, "finish_reason": "tool_calls"}}}
-		raw, _ := json.Marshal(frame)
-		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", raw)
-	}))
-	defer server.Close()
-	tools := []platform.GatewayTool{{Name: "read_guide", Description: "公开目录", Parameters: map[string]any{"type": "object"}}, {Name: "read_document", Description: "公开正文", Parameters: map[string]any{"type": "object"}}}
-	executed := 0
-	result, err := modelagent.Run(context.Background(), modelagent.Config{
-		Messages: []platform.GatewayMessage{{Role: "user", Content: "请阅读文档再回答"}}, Tools: tools, MaximumRounds: 4, MaximumToolCalls: 4, MaximumInputTokens: 12000, MaximumToolResultBytes: 8000,
-		Invoke: func(ctx context.Context, round int, messages []platform.GatewayMessage, choice string) (platform.ModelOutput, error) {
-			if err := platform.ValidateToolConversation(messages, tools, choice); err != nil {
-				return platform.ModelOutput{}, err
-			}
-			raw, _ := json.Marshal(platform.CreateInvocationInput{Messages: messages, Tools: tools, ToolChoice: choice})
-			var input gen.CreateInvocationInput
-			if err := json.Unmarshal(raw, &input); err != nil {
-				return platform.ModelOutput{}, err
-			}
-			payload, err := mapOpenAIChatPayload(input, "fake", 200, nil)
-			if err != nil {
-				return platform.ModelOutput{}, err
-			}
-			body, _ := json.Marshal(payload)
-			outcome, err := SendProviderRequest(ctx, BuildProviderRequestResult{Method: "POST", URL: server.URL, Headers: http.Header{}, Body: string(body)}, gen.Provider{Adapter: "openai_chat", ConnectTimeoutMs: 1000, RequestTimeoutMs: 5000}, "chat", nil, func(string) error { return nil })
-			if err != nil {
-				return platform.ModelOutput{}, err
-			}
-			return *outcome.Output, nil
-		},
-		Execute: func(_ context.Context, call platform.GatewayToolCall, _ int) (modelagent.ToolResult, error) {
-			executed++
-			if call.Name == "read_guide" {
-				return modelagent.ToolResult{Content: `{"markdown":"文档ID：doc"}`}, nil
-			}
-			return modelagent.ToolResult{Content: `{"sections":[{"citationId":"citation.smoke","text":"只读正文"}]}`}, nil
-		},
-	})
-	if err != nil || requests != 3 || executed != 2 || result.Output.Text == nil || *result.Output.Text != "答案 [[citation.smoke]]" {
-		t.Fatalf("原生HTTP工具循环没有走通：请求=%d，读取=%d，错误=%v", requests, executed, err)
-	}
 }
 
 func TestOpenAIToolArgumentsAcrossFrames(t *testing.T) {

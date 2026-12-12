@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 32 个：手写 30、生成 1、配置 1。函数 139 个：约束 19，参考 120。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 31 个：手写 29、生成 1、配置 1。函数 139 个：约束 19，参考 120。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -34,7 +34,6 @@
 | `libs/platform/lifecycle/parser_sandbox_other.go` | 手写 | 其他平台相同入口失败关闭，不降级非隔离PDF | 无 |
 | `libs/platform/web/module-api.ts` | 手写 | 浏览器非序列化模块API端口与bootstrap类型，不暴露HttpOnly秘密 | 无 |
 | `libs/platform/lifecycle/identity.go` | 手写 | 各域启动服务身份描述与本站签名公钥匹配共用边界 | `platform.LoadServiceIdentity`（参考）、`platform.readIdentityConfig`（参考）、`platform.LoadPortalDelegation`（参考） |
-| `libs/platform/lifecycle/task_secret.go` | 手写 | 通用有界异步任务秘密加密，不含业务授权与持久策略 | 无 |
 | `libs/platform/theme/theme.go` | 手写 | 外观包标准（docs/theme-standard.md）：解析、校验、摘要与确定性打包 | 无 |
 | `libs/platform/theme/css.go` | 手写 | 外观包 theme.css 安全检查与页面内联样式、版式开关 | 无 |
 | `libs/platform/theme/builtin.go` | 手写 | 随程序发布的内置外观 | 无 |

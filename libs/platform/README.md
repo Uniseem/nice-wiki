@@ -18,7 +18,7 @@ ServiceConfig的可选`masterKeyRef`（环境覆盖`NW_MASTER_KEY_REF`）只传�
 
 问答主链路现在使用 `zcode` 包连接独立 M16 服务中的 ZCode `AgentRuntime`。平台只承载 Node 进程、已签名 API 的请求帧及取消；模型决策、工具调度和接近默认模型窗口时的压缩直接使用原生框架。问答域仍负责模型网关身份、公开文档权限、引用复核及派生 checkpoint 保存。构建执行 `pnpm build:agent`，不运行本地模型。
 
-`modelagent.Run` 保留为旧循环的兼容实现，问答主链路不再调用；`modelagent.ToolResult` 仍用于既有工具回调。平台不访问业务数据，也不决定文档可见性。
+`modelagent.ToolResult` 用于既有工具回调。平台不访问业务数据，也不决定文档可见性。
 
 `GatewayMessage` 支持 assistant `toolCalls` 和 tool `toolCallId`；完整 `ModelOutput` 可携带 `toolCalls` 与 `finishReason`。`ValidateToolConversation` 校验成对历史，`ValidateToolCalls` 拒绝残缺 JSON、非对象参数和重复身份。角色与工具过程须由服务端持久记录重放，不解释访客 JSON 为角色。
 
@@ -41,7 +41,3 @@ ServiceConfig的可选`masterKeyRef`（环境覆盖`NW_MASTER_KEY_REF`）只传�
 owner恢复查询使用`modelclient.ObserveInvocation(ctx,client,op,knownInvocationId)`或`LookupModelInvocation(ctx,client,op,originalInvokeRequest)`，只读原ID或完整原body/key。二者即使原付费截止仍有效也没有Create、Cancel或模型分支，不调用可创建的InvokeModel，不回调SSE；即使原截止已过也可按原scope获得fresh5秒读取。业务owner必须锁外执行网络观察，再以原持久输入/hash/阶段证明决定本地恢复，不从工具返回推导新的收费许可。
 
 原键查找的普通NOT_FOUND可能为旧部署或路由缺失，绝不作为原调用未接受证明。只有lookup在真实marker和完整原键/body/root/site/epoch核对后产生的`INVOCATION_NOT_ACCEPTED`精确码才允许Invoke在原付费截止有效时Create原键。只读工具保留该精确码，已知ID的Get404仍Integrity。
-
-## 后台任务密钥
-
-`lifecycle.SealTaskSecret`/`OpenTaskSecret`为异步任务提供固定AES256-GCM有界秘密密文：原始明文≤64KiB、固定私有原始32B key文件，版本1与原owner/site/epoch/root/purpose完整AAD绑定。返回nonce/ciphertext，持久策略仍由本域负责；缺key准确503，不延长permit有效期，不把解密当付费授权。
