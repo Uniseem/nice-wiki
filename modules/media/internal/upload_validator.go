@@ -215,21 +215,6 @@ func validHash(value Hash) bool {
 	return true
 }
 
-func validMediaType(value string) bool {
-	if !utf8.ValidString(value) || strings.TrimSpace(value) != value {
-		return false
-	}
-	if utf8.RuneCountInString(value) < 1 || utf8.RuneCountInString(value) > 128 {
-		return false
-	}
-	for _, r := range value {
-		if unicode.IsControl(r) {
-			return false
-		}
-	}
-	return true
-}
-
 func isBidiControl(r rune) bool {
 	switch {
 	case r == '\u061c', r == '\u200e', r == '\u200f':

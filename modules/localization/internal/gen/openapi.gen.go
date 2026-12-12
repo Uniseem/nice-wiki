@@ -112,12 +112,6 @@ type GlossaryTerm struct {
 type GlossaryTermScope string
 type GlossaryTermSource string
 type Hash = string
-type HealthStatus struct {
-	Capabilities []string    `json:"capabilities"`
-	Module       string      `json:"module"`
-	Status       interface{} `json:"status"`
-	Version      string      `json:"version"`
-}
 type Identifier = string
 type InterfaceString struct {
 	Key          string                `json:"key"`
@@ -250,16 +244,6 @@ type SaveLanguagePreferenceInput struct {
 type SaveLanguagePreferenceResult struct {
 	ExpiresAt Timestamp `json:"expiresAt"`
 	Language  string    `json:"language"`
-}
-type ServiceReadiness struct {
-	ActiveDataEpoch       *string      `json:"activeDataEpoch"`
-	Health                HealthStatus `json:"health"`
-	Initialized           bool         `json:"initialized"`
-	JournalRecovered      bool         `json:"journalRecovered"`
-	Maintenance           bool         `json:"maintenance"`
-	PublicRequestsAllowed bool         `json:"publicRequestsAllowed"`
-	RuntimeRevision       Revision     `json:"runtimeRevision"`
-	SafePoint             bool         `json:"safePoint"`
 }
 type SetLanguageEnabledInput struct {
 	Enabled         bool   `json:"enabled"`

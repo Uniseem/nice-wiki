@@ -315,53 +315,6 @@ func loadActiveMigrations() ([]activeMigration, error) {
 	return all, nil
 }
 
-func (s *ActiveStore) runActiveMigrationsTx(ctx context.Context, tx *sql.Tx) error {
-	all, err := loadActiveMigrations()
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "active迁移集不合法")
-	}
-	applied := map[int64]string{}
-	rows, err := tx.QueryContext(ctx, `SELECT version, name FROM schema_migrations`)
-	if err != nil && !isMissingTable(err) {
-		return platform.NewError(platform.CodeIntegrityError, false, "读取active迁移记录失败")
-	}
-	if err == nil {
-		for rows.Next() {
-			var version int64
-			var name string
-			if err := rows.Scan(&version, &name); err != nil {
-				rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "active迁移记录损坏")
-			}
-			applied[version] = name
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "读取active迁移记录失败")
-		}
-		rows.Close()
-	}
-	for version, name := range applied {
-		if version < 1 || version > int64(len(all)) || all[version-1].Name != name {
-			return platform.NewError(platform.CodeIntegrityError, false, "active迁移版本或名称不匹配")
-		}
-	}
-	for _, item := range all {
-		if _, ok := applied[item.Version]; ok {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, item.SQL); err != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "active迁移执行失败")
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			item.Version, item.Name, string(platform.Now())); err != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "登记active迁移失败")
-		}
-	}
-	return nil
-}
-
 func (s *ActiveStore) ensureActiveState(ctx context.Context, dataEpoch platform.Identifier) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -442,10 +395,6 @@ func (s *ActiveStore) validateActiveSchema(ctx context.Context) error {
 	return s.validateActiveSchemaOn(ctx, s.db)
 }
 
-func (s *ActiveStore) validateActiveSchemaTx(ctx context.Context, tx *sql.Tx) error {
-	return s.validateActiveSchemaOn(ctx, tx)
-}
-
 func (s *ActiveStore) validateActiveSchemaOn(ctx context.Context, q queryer) error {
 	all, err := loadActiveMigrations()
 	if err != nil {
@@ -478,10 +427,6 @@ func (s *ActiveStore) validateActiveState(ctx context.Context, dataEpoch platfor
 
 func (s *ActiveStore) validateActiveStateWithResult(ctx context.Context, dataEpoch platform.Identifier) (bool, error) {
 	return s.validateActiveStateWithResultOn(ctx, s.db, dataEpoch)
-}
-
-func (s *ActiveStore) validateActiveStateWithResultTx(ctx context.Context, tx *sql.Tx, dataEpoch platform.Identifier) (bool, error) {
-	return s.validateActiveStateWithResultOn(ctx, tx, dataEpoch)
 }
 
 func (s *ActiveStore) validateActiveStateWithResultOn(ctx context.Context, q queryer, dataEpoch platform.Identifier) (bool, error) {

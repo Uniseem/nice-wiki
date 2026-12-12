@@ -7,7 +7,6 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
-	"nice-wiki/modules/traffic-guard/internal/gen"
 )
 
 type Application struct {
@@ -37,29 +36,24 @@ func Shutdown(ctx context.Context, app *Application) error {
 	return app.Server.Shutdown(ctx)
 }
 
-func Health(ctx context.Context, app *Application) (gen.HealthStatus, error) {
+func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	if app == nil || !app.Active() {
-		return gen.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
+		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	}
-	return gen.HealthStatus{Module: "traffic-guard", Version: "1", Status: "ready", Capabilities: []string{}}, nil
+	return httpservice.Healthy("traffic-guard", "ready"), nil
 }
 
-func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) {
+func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
 	if app == nil {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	}
 	view, err := app.ReadyView(ctx)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	health, err := Health(ctx, app)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
-	return gen.ServiceReadiness{
-		Health: health, ActiveDataEpoch: &view.DataEpoch,
-		Maintenance:           view.Maintenance,
-		PublicRequestsAllowed: !view.Maintenance && view.Phase == platform.PhaseRunning,
-		JournalRecovered:      true, SafePoint: true,
-	}, nil
+	return health.Readiness(view, &view.DataEpoch, false), nil
 }

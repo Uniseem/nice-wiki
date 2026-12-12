@@ -11,7 +11,6 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
 )
 
@@ -61,14 +60,7 @@ func (s *Server) ReadyView(ctx context.Context) (platform.RuntimeView, error) {
 	if !s.mounted {
 		return platform.RuntimeView{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域恢复控制或journal尚未就绪")
 	}
-	view, err := lifecycle.ReadRuntime(ctx, s.runtime)
-	if err != nil {
-		return platform.RuntimeView{}, err
-	}
-	if s.epoch != "" && view.DataEpoch != s.epoch {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
-	}
-	return view, nil
+	return ReadRuntime(ctx, s.runtime, s.epoch)
 }
 
 func (s *Server) Serve(ctx context.Context) error {

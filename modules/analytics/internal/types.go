@@ -55,17 +55,6 @@ type ValidateBeaconResult struct {
 	Valid bool `json:"valid"`
 }
 
-type HashDayTokenInput struct {
-	PeerAddress string `json:"peerAddress"`
-	UserAgent   string `json:"userAgent"`
-	Day         string `json:"day"`
-	SiteID      string `json:"siteId"`
-}
-
-type HashDayTokenResult struct {
-	DayHash string `json:"dayHash"`
-}
-
 type IngestBeaconInput struct {
 	VisitorID      string              `json:"visitorId"`
 	BeaconID       string              `json:"beaconId"`

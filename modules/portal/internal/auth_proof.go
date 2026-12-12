@@ -3,7 +3,6 @@ package internal
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"time"
 
 	"nice-wiki/libs/platform"
@@ -140,10 +139,6 @@ func AuthorizeRoute(input AuthorizeRouteInput) (AuthorizeRouteResult, error) {
 		}
 	}
 	return AuthorizeRouteResult{}, platform.NewError(platform.CodeForbidden, false, "缺少路由权限")
-}
-
-func proofRoute(route ResolvedRoute) string {
-	return strings.TrimSpace(route.Definition.PathTemplate)
 }
 
 // MCPPrincipal 是身份服务核对的外部客户端主体。

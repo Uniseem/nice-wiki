@@ -6,13 +6,6 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
-type HealthStatus struct {
-	Capabilities []string    `json:"capabilities"`
-	Module       string      `json:"module"`
-	Status       interface{} `json:"status"`
-	Version      string      `json:"version"`
-}
-
 //go:embed openapi.gen.json
 var specification []byte
 

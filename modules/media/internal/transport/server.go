@@ -14,7 +14,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	mediaDomain "nice-wiki/modules/media/internal"
@@ -22,8 +22,7 @@ import (
 )
 
 const (
-	moduleName    = "media"
-	moduleVersion = "1"
+	moduleName = "media"
 )
 
 const (
@@ -441,53 +440,31 @@ func Shutdown(ctx context.Context, app *Application) error {
 }
 
 // Health 仅读本进程状态，不查询远程依赖、模型或本域业务存储。
-func Health(ctx context.Context, app *Application) (gen.HealthStatus, error) {
+func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed {
-		return gen.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程不可用")
+		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程不可用")
 	}
-	return gen.HealthStatus{
-		Module:       moduleName,
-		Version:      moduleVersion,
-		Status:       http.StatusOK,
-		Capabilities: []string{},
-	}, nil
+	return httpservice.Healthy(moduleName, http.StatusOK), nil
 }
 
 // Ready 确认运行权威与控制区安全状态；本工作包未接入业务journal时，
 // 明确返回 DEPENDENCY_UNAVAILABLE，不以空状态冒充就绪。
-func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) {
+func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
 	if app == nil || app.httpServer == nil || app.state.Load() != stateReady {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务尚未处于就绪生命周期")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务尚未处于就绪生命周期")
 	}
 	health, err := Health(ctx, app)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	if !app.restoreControlReady || !app.journalRecovered {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域控制区或业务journal尚未恢复")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域控制区或业务journal尚未恢复")
 	}
-	view, err := lifecycle.ReadRuntime(ctx, app.runtime)
+	view, err := httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
-	if app.activeDataEpoch != "" && view.DataEpoch != app.activeDataEpoch {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
-	}
-	var epoch *string
-	if app.activeDataEpoch != "" {
-		value := string(app.activeDataEpoch)
-		epoch = &value
-	}
-	return gen.ServiceReadiness{
-		Health:                health,
-		ActiveDataEpoch:       epoch,
-		Initialized:           false,
-		JournalRecovered:      app.journalRecovered,
-		Maintenance:           view.Maintenance,
-		PublicRequestsAllowed: !view.Maintenance && view.Phase == platform.PhaseRunning,
-		RuntimeRevision:       0,
-		SafePoint:             true,
-	}, nil
+	return health.Readiness(view, httpservice.ActiveEpoch(app.activeDataEpoch), false), nil
 }
 
 // InstallBackgroundTasks只由成功完成完整应用构造的启动链调用，不在此运行任务。

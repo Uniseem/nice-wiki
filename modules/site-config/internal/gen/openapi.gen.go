@@ -120,12 +120,6 @@ type FooterLink struct {
 	Text   string     `json:"text"`
 }
 type Hash = string
-type HealthStatus struct {
-	Capabilities []string    `json:"capabilities"`
-	Module       string      `json:"module"`
-	Status       interface{} `json:"status"`
-	Version      string      `json:"version"`
-}
 type HeroBackground struct{ union json.RawMessage }
 type HeroBackground0 struct {
 	Color string      `json:"color"`
@@ -302,16 +296,6 @@ type SafeURL = string
 type SecurityPolicy struct {
 	PreviewTTLSeconds         int `json:"previewTTLSeconds"`
 	SessionAbsoluteTTLSeconds int `json:"sessionAbsoluteTTLSeconds"`
-}
-type ServiceReadiness struct {
-	ActiveDataEpoch       *string      `json:"activeDataEpoch"`
-	Health                HealthStatus `json:"health"`
-	Initialized           bool         `json:"initialized"`
-	JournalRecovered      bool         `json:"journalRecovered"`
-	Maintenance           bool         `json:"maintenance"`
-	PublicRequestsAllowed bool         `json:"publicRequestsAllowed"`
-	RuntimeRevision       Revision     `json:"runtimeRevision"`
-	SafePoint             bool         `json:"safePoint"`
 }
 type SiteConfig struct {
 	Banner            *Announcement    `json:"banner"`

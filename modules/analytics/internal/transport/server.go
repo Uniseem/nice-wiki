@@ -16,6 +16,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
@@ -24,8 +25,7 @@ import (
 )
 
 const (
-	moduleName    = "analytics"
-	moduleVersion = "1"
+	moduleName = "analytics"
 )
 
 const (
@@ -212,45 +212,33 @@ func Shutdown(ctx context.Context, app *Application) error {
 }
 
 // Health 仅读本进程生命周期，不查询远程依赖、模型或业务数据库。
-func Health(ctx context.Context, app *Application) (gen.HealthStatus, error) {
+func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed {
-		return gen.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
+		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
 	}
-	return gen.HealthStatus{
-		Module:       moduleName,
-		Version:      moduleVersion,
-		Status:       http.StatusOK,
-		Capabilities: []string{},
-	}, nil
+	return httpservice.Healthy(moduleName, http.StatusOK), nil
 }
 
 // Ready 只在运行权威可读且本域journal已恢复时就绪；当前工作包没有
 // 完整快照/journal恢复，因此按合同返回DEPENDENCY_UNAVAILABLE。
-func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) {
+func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
 	if app == nil || app.state.Load() == stateClosed {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
 	health, err := Health(ctx, app)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	view, err := lifecycle.ReadRuntime(ctx, app.runtime)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	if !app.journalRecovered {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "analytics本域存储与journal尚未实现")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "analytics本域存储与journal尚未实现")
 	}
-	return gen.ServiceReadiness{
-		Health:                health,
-		ActiveDataEpoch:       nil,
-		RuntimeRevision:       0,
-		Maintenance:           view.Maintenance,
-		PublicRequestsAllowed: false,
-		Initialized:           false,
-		JournalRecovered:      app.journalRecovered,
-		SafePoint:             true,
-	}, nil
+	ready := health.Readiness(view, nil, false)
+	ready.PublicRequestsAllowed = false
+	return ready, nil
 }
 
 type server struct {

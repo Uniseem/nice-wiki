@@ -354,8 +354,10 @@ def render_operation(struct, producer, oid, method, path, op):
         lines.append(f"\treturn c.client.{stream}(ctx, http.Method{method.title()}, {expr}, {header})")
     else:
         call = "Binary" if binary else "JSON"
-        if idempotency:
-            call = "idempotent" + call
+        if idempotency and binary:
+            lines.append('\tif idempotencyKey == "" { return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键") }')
+        elif idempotency:
+            call = "idempotentJSON"
         body_arg = "body" if has_body else "nil"
         key = "idempotencyKey" if idempotency else '""'
         lines.append(f"\treturn c.client.{call}(ctx, http.Method{method.title()}, {expr}, {body_arg}, {key})")
@@ -363,11 +365,13 @@ def render_operation(struct, producer, oid, method, path, op):
     return "\n".join(lines)
 
 
-def schema_refs(node):
+def schema_refs(node, *, strict=False):
     for obj in walk(node):
         ref = obj.get("$ref", "")
         if ref.startswith("#/components/schemas/"):
             yield ref.removeprefix("#/components/schemas/")
+        elif strict and ref:
+            raise SystemExit(f"载荷类型只允许引用本地 schema: {ref}")
 
 
 def include_schemas(slug, spec, selected, names):
@@ -381,7 +385,7 @@ def include_schemas(slug, spec, selected, names):
         if name not in available:
             raise SystemExit(f"{slug}: 运行规格缺少 schema {name}")
         selected[name] = available[name]
-        pending.extend(schema_refs(selected[name]))
+        pending.extend(schema_refs(selected[name], strict=True))
 
 
 def complete_spec(path, slug, source):
@@ -414,8 +418,6 @@ def render_clients(slug, impl, producer_specs):
         encoded = json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         lines.append("// PayloadValidationSpec保留显式登记的生产方载荷及引用闭包，不扩展HTTP接口。")
         lines.append("const PayloadValidationSpec = " + go_string(encoded) + "\n")
-    if slug == "portal":
-        lines.append(render_admin_routes(load(ROOT / "contracts/permission-groups.json")))
     if slug == "model-gateway":
         lines.append(render_ai_task_catalog(load(ROOT / "contracts/ai-tasks.json")))
     return "\n".join(lines)

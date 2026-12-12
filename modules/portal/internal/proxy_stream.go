@@ -429,21 +429,6 @@ func copyFlushing(writer http.ResponseWriter, body io.Reader) error {
 	}
 }
 
-func MapUpstreamFailure(input MapUpstreamFailureInput) (MapUpstreamFailureResult, error) {
-	if input.RequestID == "" || input.FailureCode == "" {
-		return MapUpstreamFailureResult{}, platform.NewError(platform.CodeValidation, false, "上游失败字段不完整")
-	}
-	code := input.FailureCode
-	if _, ok := platform.ProblemHTTPStatus[code]; !ok {
-		code = platform.CodeInternal
-	}
-	return MapUpstreamFailureResult{Problem: platform.Problem{
-		Type: "about:blank", Title: "请求未能完成", Code: code,
-		Status: platform.ProblemHTTPStatus[code], Detail: "上游请求未能完成。",
-		RequestID: input.RequestID, Retryable: code == platform.CodeDependencyUnavailable || code == platform.CodeDeadlineExceeded,
-	}}, nil
-}
-
 func applyHeaderMap(headers http.Header, values HeaderMap) {
 	for _, entry := range values.Entries {
 		for _, value := range entry.Values {

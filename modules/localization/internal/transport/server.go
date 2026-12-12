@@ -13,15 +13,13 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
-	"nice-wiki/modules/localization/internal/gen"
 )
 
 const (
-	moduleName    = "localization"
-	moduleVersion = "1"
+	moduleName = "localization"
 )
 
 const (
@@ -159,55 +157,33 @@ func Shutdown(ctx context.Context, app *Application) error {
 }
 
 // Health 只读取本进程生命周期，不查询远程依赖、模型或业务数据库。
-func Health(ctx context.Context, app *Application) (gen.HealthStatus, error) {
-	_ = ctx
+func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	if app == nil || app.state.Load() == stateClosed || app.httpServer == nil {
-		return gen.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或HTTP服务不可用")
+		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或HTTP服务不可用")
 	}
-	return gen.HealthStatus{
-		Module:       moduleName,
-		Version:      moduleVersion,
-		Status:       "ready",
-		Capabilities: []string{"health", "ready"},
-	}, nil
+	return httpservice.Healthy(moduleName, "ready", "health", "ready"), nil
 }
 
 // Ready 返回运行权威快照；未恢复本域 journal 或控制信任锚时不宣称就绪。
-func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) {
+func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
 	if app == nil || app.state.Load() == stateClosed {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
 	health, err := Health(ctx, app)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	if app.runtime == nil {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行权威不可用")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行权威不可用")
 	}
-	view, err := lifecycle.ReadRuntime(ctx, app.runtime)
+	view, err := httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
-	}
-	if app.openedEpoch != "" && view.DataEpoch != app.openedEpoch {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
+		return httpservice.ServiceReadiness{}, err
 	}
 	if !app.restoreControlReady || !app.journalRecovered {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域恢复资源尚未完成")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域恢复资源尚未完成")
 	}
-	activeEpoch := string(view.DataEpoch)
-	if app.openedEpoch != "" {
-		activeEpoch = string(app.openedEpoch)
-	}
-	return gen.ServiceReadiness{
-		Health:                health,
-		ActiveDataEpoch:       &activeEpoch,
-		Initialized:           false,
-		JournalRecovered:      app.journalRecovered,
-		Maintenance:           view.Maintenance,
-		PublicRequestsAllowed: !view.Maintenance && view.Phase == platform.PhaseRunning,
-		RuntimeRevision:       0,
-		SafePoint:             true,
-	}, nil
+	return health.Readiness(view, &view.DataEpoch, false), nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

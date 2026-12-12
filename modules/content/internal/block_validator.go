@@ -19,13 +19,6 @@ type ValidateBlockTreeResult struct {
 	Valid    bool         `json:"valid"`
 	BlockIDs []Identifier `json:"blockIds"`
 }
-type ValidateInlineInput struct {
-	Nodes []any `json:"nodes"`
-}
-type ValidateInlineResult struct {
-	Valid bool `json:"valid"`
-}
-
 type blockTreeValidation struct {
 	seen    map[string]bool
 	ids     []Identifier
@@ -101,13 +94,6 @@ func (state *blockTreeValidation) visit(node map[string]any, depth int) error {
 		}
 	}
 	return nil
-}
-
-func ValidateInline(input ValidateInlineInput) (ValidateInlineResult, error) {
-	if err := validateInlineNodes(input.Nodes, currentBodySchemaVersion); err != nil {
-		return ValidateInlineResult{}, err
-	}
-	return ValidateInlineResult{Valid: true}, nil
 }
 
 func validateInlineNodes(nodes []any, version int) error {

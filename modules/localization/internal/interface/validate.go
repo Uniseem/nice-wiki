@@ -5,23 +5,16 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"nice-wiki/libs/platform"
-	"nice-wiki/modules/localization/internal/gen"
-	"nice-wiki/modules/localization/internal/language"
 	"regexp"
 	"slices"
 	"sort"
+
+	"nice-wiki/libs/platform"
+	"nice-wiki/modules/localization/internal/gen"
+	"nice-wiki/modules/localization/internal/language"
 )
 
 type OperationContext = platform.OperationContext
-type ValidateInterfaceCatalogInput struct {
-	Language string                `json:"language"`
-	Strings  []gen.InterfaceString `json:"strings"`
-}
-type ValidateInterfaceCatalogResult struct {
-	Valid       bool   `json:"valid"`
-	CatalogHash string `json:"catalogHash"`
-}
 
 var placeholderPattern = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9_.]*)\}`)
 var htmlPattern = regexp.MustCompile(`(?i)<[/!A-Za-z][^>]*>`)
@@ -112,16 +105,4 @@ func ValidateInSnapshot(ctx context.Context, tx *sql.Tx, strings []gen.Interface
 		return "", platform.NewError(platform.CodeInternal, false, "界面字典编码失败")
 	}
 	return platform.HashBytes(raw), nil
-}
-func ValidateInterfaceCatalog(ctx context.Context, op OperationContext, input ValidateInterfaceCatalogInput) (ValidateInterfaceCatalogResult, error) {
-	var result ValidateInterfaceCatalogResult
-	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
-		hash, err := ValidateInSnapshot(ctx, tx, input.Strings)
-		if err != nil {
-			return err
-		}
-		result = ValidateInterfaceCatalogResult{Valid: true, CatalogHash: hash}
-		return nil
-	})
-	return result, err
 }

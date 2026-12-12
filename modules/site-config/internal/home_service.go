@@ -164,11 +164,6 @@ func homeReferenceMaterial(config gen.SiteConfig, revisionID string) ([]homeReso
 	return references, platform.HashBytes(raw), nil
 }
 
-// saveHomeReferenceIntent 与候选材料同事务，先持久acquire intent才允许远端请求。
-func saveHomeReferenceIntent(ctx context.Context, op platform.OperationContext, tx *sql.Tx, config gen.SiteConfig, revisionID string) error {
-	return saveReferenceIntent(ctx, op, tx, "home", config, revisionID)
-}
-
 // saveReferenceIntent 把首页或品牌候选写入同一张决定表；来源对象按种类分开。
 func saveReferenceIntent(ctx context.Context, op platform.OperationContext, tx *sql.Tx, kind string, config gen.SiteConfig, revisionID string) error {
 	references, digest, err := referenceMaterial(kind, config, revisionID)

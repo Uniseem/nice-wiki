@@ -17,12 +17,6 @@ type CreateMCPTokenResult struct {
 	Credential MCPTokenSummary `json:"credential"`
 	Token      string          `json:"token"`
 }
-type HealthStatus struct {
-	Capabilities []string    `json:"capabilities"`
-	Module       string      `json:"module"`
-	Status       interface{} `json:"status"`
-	Version      string      `json:"version"`
-}
 type Identifier = string
 type ListMCPTokensResult struct {
 	Tokens []MCPTokenSummary `json:"tokens"`
@@ -35,19 +29,8 @@ type MCPTokenSummary struct {
 	TokenId   Identifier           `json:"tokenId"`
 }
 type MCPTokenSummaryScope string
-type Revision = int
 type RevokeMCPTokenResult struct {
 	Revoked bool `json:"revoked"`
-}
-type ServiceReadiness struct {
-	ActiveDataEpoch       *string      `json:"activeDataEpoch"`
-	Health                HealthStatus `json:"health"`
-	Initialized           bool         `json:"initialized"`
-	JournalRecovered      bool         `json:"journalRecovered"`
-	Maintenance           bool         `json:"maintenance"`
-	PublicRequestsAllowed bool         `json:"publicRequestsAllowed"`
-	RuntimeRevision       Revision     `json:"runtimeRevision"`
-	SafePoint             bool         `json:"safePoint"`
 }
 type Timestamp = time.Time
 

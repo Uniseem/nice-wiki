@@ -218,12 +218,6 @@ type GetPriceBookResult struct {
 	PriceSnapshot PriceSnapshot `json:"priceSnapshot"`
 }
 type Hash = string
-type HealthStatus struct {
-	Capabilities []string    `json:"capabilities"`
-	Module       string      `json:"module"`
-	Status       interface{} `json:"status"`
-	Version      string      `json:"version"`
-}
 type Identifier = string
 type Invocation struct {
 	Attempts          []Attempt       `json:"attempts"`
@@ -450,7 +444,6 @@ type Reservation struct {
 	Version           int              `json:"version"`
 }
 type ReservationState string
-type Revision = int
 type RotateCredentialInput struct {
 	ExpectedVersion int        `json:"expectedVersion"`
 	IdempotencyKey  string     `json:"idempotencyKey"`
@@ -460,16 +453,6 @@ type RotateCredentialInput struct {
 type RotateCredentialResult struct {
 	CredentialVersion int `json:"credentialVersion"`
 	RetiredVersion    int `json:"retiredVersion"`
-}
-type ServiceReadiness struct {
-	ActiveDataEpoch       *string      `json:"activeDataEpoch"`
-	Health                HealthStatus `json:"health"`
-	Initialized           bool         `json:"initialized"`
-	JournalRecovered      bool         `json:"journalRecovered"`
-	Maintenance           bool         `json:"maintenance"`
-	PublicRequestsAllowed bool         `json:"publicRequestsAllowed"`
-	RuntimeRevision       Revision     `json:"runtimeRevision"`
-	SafePoint             bool         `json:"safePoint"`
 }
 type SetProviderCredentialEnabledInput struct {
 	Enabled                 bool   `json:"enabled"`

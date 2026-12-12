@@ -17,6 +17,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/geoip"
+	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	portal "nice-wiki/modules/portal/internal"
@@ -284,36 +285,32 @@ func Shutdown(ctx context.Context, app *Application) error {
 	return app.shutdownErr
 }
 
-func Health(ctx context.Context, app *Application) (gen.HealthStatus, error) {
+func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	if app.state.Load() == stateClosed {
-		return gen.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
+		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
-	return gen.HealthStatus{Module: moduleName, Version: moduleVersion, Status: http.StatusOK, Capabilities: []string{"proxy", "route-gate"}}, nil
+	return httpservice.Healthy(moduleName, http.StatusOK, "proxy", "route-gate"), nil
 }
 
-func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) {
+func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
 	if app.state.Load() == stateClosed || !app.localHandlersReady {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "入口处理器未齐或进程已关闭")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "入口处理器未齐或进程已关闭")
 	}
 	if app.runtime == nil {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行状态依赖未装配")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行状态依赖未装配")
 	}
 	view, err := app.runtime.ReadRuntimeState(ctx)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	if app.openedEpoch != "" && view.DataEpoch != app.openedEpoch {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
 	}
 	health, err := Health(ctx, app)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
-	epoch := string(view.DataEpoch)
-	return gen.ServiceReadiness{
-		Health: health, ActiveDataEpoch: &epoch, Initialized: app.currentSite(ctx) != "", JournalRecovered: true,
-		Maintenance: view.Maintenance, PublicRequestsAllowed: !view.Maintenance && view.Phase == platform.PhaseRunning, SafePoint: true,
-	}, nil
+	return health.Readiness(view, &view.DataEpoch, app.currentSite(ctx) != ""), nil
 }
 
 func headerMap(headers http.Header) portal.HeaderMap {

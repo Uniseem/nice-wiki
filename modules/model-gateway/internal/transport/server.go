@@ -6,20 +6,19 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"nice-wiki/libs/platform/apivalidate"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"nice-wiki/libs/platform/apivalidate"
+
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
-	"nice-wiki/modules/model-gateway/internal/gen"
 )
 
 const (
-	moduleName    = "model-gateway"
-	moduleVersion = "1"
+	moduleName = "model-gateway"
 )
 
 const (
@@ -132,70 +131,50 @@ func Shutdown(ctx context.Context, app *Application) error {
 }
 
 // Health 仅读本进程状态，不查询远程依赖、模型或业务数据库。
-func Health(ctx context.Context, app *Application) (gen.HealthStatus, error) {
+func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed || !app.serveActive.Load() {
-		return gen.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
+		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	}
-	return gen.HealthStatus{
-		Module:       moduleName,
-		Version:      moduleVersion,
-		Status:       "ready",
-		Capabilities: []string{},
-	}, nil
+	return httpservice.Healthy(moduleName, "ready"), nil
 }
 
 // Ready 检查控制区、运行权威、恢复状态和当前数据代次；业务依赖未完成
 // 时保持失败，不以空数据库或未绑定handler宣称就绪。
-func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) {
+func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
 	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed || !app.serveActive.Load() {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	}
 	if !app.restoreControlReady || !app.journalRecovered || !app.businessReady {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "model-gateway启动依赖尚未完成")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "model-gateway启动依赖尚未完成")
 	}
-	view, err := lifecycle.ReadRuntime(ctx, app.runtime)
+	view, err := httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
-	}
-	if app.activeDataEpoch != "" && view.DataEpoch != app.activeDataEpoch {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
+		return httpservice.ServiceReadiness{}, err
 	}
 	activeEpoch := app.activeDataEpoch
 	if activeEpoch == "" {
 		activeEpoch = view.DataEpoch
 	}
 	if app.safePoint == nil || app.readInitialization == nil {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, false, "实际控制安全点未装配")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, false, "实际控制安全点未装配")
 	}
 	safePoint, err := app.safePoint(ctx)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	initialized, err := app.readInitialization(ctx)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	health, err := Health(ctx, app)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
-	return gen.ServiceReadiness{
-		Health:                health,
-		ActiveDataEpoch:       stringPointer(activeEpoch),
-		RuntimeRevision:       gen.Revision(view.Revision),
-		Maintenance:           view.Maintenance,
-		PublicRequestsAllowed: !view.Maintenance && view.Phase == platform.PhaseRunning && app.state.Load() == stateReady,
-		Initialized:           initialized,
-		JournalRecovered:      app.journalRecovered,
-		SafePoint:             safePoint,
-	}, nil
-}
-
-func stringPointer(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
+	ready := health.Readiness(view, httpservice.ActiveEpoch(activeEpoch), initialized)
+	ready.RuntimeRevision = view.Revision
+	ready.SafePoint = safePoint
+	ready.PublicRequestsAllowed = ready.PublicRequestsAllowed && app.state.Load() == stateReady
+	return ready, nil
 }
 
 // ConfigureBusiness仅由完整本域启动装配调用，不持有或复制通用任务实现。

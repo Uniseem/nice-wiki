@@ -7,19 +7,19 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"nice-wiki/libs/platform/apivalidate"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"nice-wiki/libs/platform/apivalidate"
+
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
-	"nice-wiki/modules/jobs/internal/gen"
 )
 
 const (
-	moduleName    = "jobs"
-	moduleVersion = "1"
+	moduleName = "jobs"
 
 	requiredBackgroundTaskCount = 6
 )
@@ -199,45 +199,40 @@ func Shutdown(ctx context.Context, app *Application) error {
 }
 
 // Health 仅读本进程lifecycle，不查询远程依赖、模型或数据库。
-func Health(ctx context.Context, app *Application) (gen.HealthStatus, error) {
+func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed || !app.serveActive.Load() {
-		return gen.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
+		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	}
-	return gen.HealthStatus{
-		Module:       moduleName,
-		Version:      moduleVersion,
-		Status:       http.StatusOK,
-		Capabilities: []string{},
-	}, nil
+	return httpservice.Healthy(moduleName, http.StatusOK), nil
 }
 
 // Ready 确认完整业务绑定、运行权威和当前打开的数据代次。
-func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) {
+func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
 	if app == nil || app.httpServer == nil || app.state.Load() != stateReady || !app.serveActive.Load() {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
 	}
 	if !app.handlerBindingsComplete || len(app.backgroundTasks) != requiredBackgroundTaskCount || app.resources == nil || app.readiness == nil {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域完整业务、后台或就绪证据尚未装配")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域完整业务、后台或就绪证据尚未装配")
 	}
 	health, err := Health(ctx, app)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	evidence, err := app.readiness(ctx)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	if evidence.Runtime.DataEpoch == "" || evidence.Runtime.Revision < 1 {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行权威代次或revision不可用")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行权威代次或revision不可用")
 	}
 	if evidence.Runtime.DataEpoch != app.openedEpoch {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
 	}
 	if !evidence.JournalRecovered {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域journal尚未完成恢复")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域journal尚未完成恢复")
 	}
 	if evidence.Runtime.Maintenance && !evidence.SafePoint {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域安全点证据尚未完成")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域安全点证据尚未完成")
 	}
 	var activeEpoch *string
 	if evidence.Initialized {
@@ -248,14 +243,14 @@ func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) 
 	if !evidence.Initialized || evidence.Runtime.Maintenance || evidence.Runtime.Phase != platform.PhaseRunning {
 		publicRequestsAllowed = false
 	}
-	return gen.ServiceReadiness{
+	return httpservice.ServiceReadiness{
 		Health:                health,
 		Initialized:           evidence.Initialized,
 		JournalRecovered:      evidence.JournalRecovered,
 		ActiveDataEpoch:       activeEpoch,
 		Maintenance:           evidence.Runtime.Maintenance,
 		PublicRequestsAllowed: publicRequestsAllowed,
-		RuntimeRevision:       gen.Revision(evidence.Runtime.Revision),
+		RuntimeRevision:       evidence.Runtime.Revision,
 		SafePoint:             evidence.SafePoint,
 	}, nil
 }

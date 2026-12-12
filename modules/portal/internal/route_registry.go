@@ -428,11 +428,6 @@ type StreamResponseInput struct {
 	CurrentSessionID Identifier
 }
 type StreamResponseResult struct{ Accepted bool }
-type MapUpstreamFailureInput struct {
-	FailureCode string
-	RequestID   Identifier
-}
-type MapUpstreamFailureResult struct{ Problem platform.Problem }
 type ProxyRequestInput struct {
 	Method        string
 	RawPath       string
@@ -456,33 +451,6 @@ type CheckEntranceGateResult struct {
 	Allowed           bool
 	RetryAfterSeconds int
 }
-type SiteFeatureFlags struct {
-	QAEnabled            bool
-	LocalizationEnabled  bool
-	AnnouncementsEnabled bool
-}
-type Capability struct {
-	Key     Identifier
-	Enabled bool
-	Reason  *string
-}
-type NavigationItem struct {
-	Key                Identifier
-	Route              string
-	Label              string
-	RequiredCapability Identifier
-}
-type BuildCapabilitiesInput struct {
-	Grants []string
-	Flags  SiteFeatureFlags
-}
-type BuildCapabilitiesResult struct{ Capabilities []Capability }
-type BuildNavigationInput struct {
-	Capabilities []Capability
-	Locale       string
-}
-type BuildNavigationResult struct{ Navigation []NavigationItem }
-
 type RuntimeReader interface {
 	ReadRuntimeState(context.Context) (platform.RuntimeView, error)
 }

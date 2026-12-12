@@ -16,23 +16,6 @@ type GuardPolicy struct {
 	QaSiteConcurrency        int  `json:"qaSiteConcurrency"`
 	QaSubjectConcurrency     int  `json:"qaSubjectConcurrency"`
 }
-type HealthStatus struct {
-	Capabilities []string    `json:"capabilities"`
-	Module       string      `json:"module"`
-	Status       interface{} `json:"status"`
-	Version      string      `json:"version"`
-}
-type Revision = int
-type ServiceReadiness struct {
-	ActiveDataEpoch       *string      `json:"activeDataEpoch"`
-	Health                HealthStatus `json:"health"`
-	Initialized           bool         `json:"initialized"`
-	JournalRecovered      bool         `json:"journalRecovered"`
-	Maintenance           bool         `json:"maintenance"`
-	PublicRequestsAllowed bool         `json:"publicRequestsAllowed"`
-	RuntimeRevision       Revision     `json:"runtimeRevision"`
-	SafePoint             bool         `json:"safePoint"`
-}
 
 //go:embed openapi.gen.json
 var specification []byte

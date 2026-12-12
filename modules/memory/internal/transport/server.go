@@ -12,15 +12,14 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/modules/memory/internal/gen"
 )
 
 const (
-	moduleName    = "memory"
-	moduleVersion = "1"
+	moduleName = "memory"
 )
 
 const (
@@ -109,50 +108,28 @@ func Shutdown(ctx context.Context, app *Application) error {
 }
 
 // Health 仅读本进程lifecycle，不查询远程依赖、模型或数据库。
-func Health(ctx context.Context, app *Application) (gen.HealthStatus, error) {
+func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	if app.state.Load() == stateClosed {
-		return gen.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
+		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
 	}
-	return gen.HealthStatus{
-		Module:       moduleName,
-		Version:      moduleVersion,
-		Status:       http.StatusOK,
-		Capabilities: []string{},
-	}, nil
+	return httpservice.Healthy(moduleName, http.StatusOK), nil
 }
 
 // Ready 确认本域控制区、信任锚与运行权威可读；业务schema/journal
 // 尚未实现时不会由该函数伪造成功，BuildApplication也不会返回Application。
-func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) {
-	if app.state.Load() == stateClosed {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
-	}
+func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
 	health, err := Health(ctx, app)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
-	view, err := lifecycle.ReadRuntime(ctx, app.runtime)
+	view, err := httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
-	if app.openedEpoch != "" && view.DataEpoch != app.openedEpoch {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
-	}
-	var activeEpoch *string
-	if app.openedEpoch != "" {
-		value := string(app.openedEpoch)
-		activeEpoch = &value
-	}
-	return gen.ServiceReadiness{
-		Health:                health,
-		ActiveDataEpoch:       activeEpoch,
-		RuntimeRevision:       0,
-		Maintenance:           view.Maintenance,
-		PublicRequestsAllowed: false,
-		Initialized:           false,
-		JournalRecovered:      false,
-		SafePoint:             true,
-	}, nil
+	ready := health.Readiness(view, httpservice.ActiveEpoch(app.openedEpoch), false)
+	ready.PublicRequestsAllowed = false
+	ready.JournalRecovered = false
+	return ready, nil
 }
 
 func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a) }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
 	"nice-wiki/libs/platform"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
@@ -21,14 +22,6 @@ type ReuseTranslationMemoryResult struct {
 	Reused bool                 `json:"reused"`
 }
 
-func ReuseTranslationMemory(ctx context.Context, op OperationContext, input ReuseTranslationMemoryInput) (ReuseTranslationMemoryResult, error) {
-	var result ReuseTranslationMemoryResult
-	if VisibleCharacterCount(input.SourceText) < input.MinimumCharacters {
-		return result, nil
-	}
-	err := language.ReadData(ctx, op, func(tx *sql.Tx) error { var err error; result, err = ReuseInSnapshot(ctx, tx, op, input); return err })
-	return result, err
-}
 func ReuseInSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, input ReuseTranslationMemoryInput) (ReuseTranslationMemoryResult, error) {
 	if VisibleCharacterCount(input.SourceText) < input.MinimumCharacters {
 		return ReuseTranslationMemoryResult{}, nil

@@ -560,8 +560,7 @@ type superadminResetDigestInput struct {
 	FileHash platform.Hash `json:"fileHash"`
 }
 
-// ObserveSuperadminResetFile 读取固定重置文件。存在合法候选时交给
-// ApplySuperadminReset；本函数不启动后台循环。
+// ObserveSuperadminResetFile 持锁检查重置文件并应用通过校验的候选凭据。
 func ObserveSuperadminResetFile(ctx context.Context, op OperationContext, input ObserveSuperadminResetFileInput) (ObserveSuperadminResetFileResult, error) {
 	superadminResetMu.Lock()
 	defer superadminResetMu.Unlock()
@@ -581,14 +580,6 @@ func ObserveSuperadminResetFile(ctx context.Context, op OperationContext, input 
 		return ObserveSuperadminResetFileResult{}, err
 	}
 	return ObserveSuperadminResetFileResult{Candidate: candidate}, nil
-}
-
-// ApplySuperadminReset 用固定文件恢复当前唯一超管口令，并撤销其全部会话。
-// operationId 必须是该文件的 fileHash；不接受后台令牌作为授权。
-func ApplySuperadminReset(ctx context.Context, op OperationContext, input ApplySuperadminResetInput) (ApplySuperadminResetResult, error) {
-	superadminResetMu.Lock()
-	defer superadminResetMu.Unlock()
-	return applySuperadminResetLocked(ctx, op, input)
 }
 
 func applySuperadminResetLocked(ctx context.Context, op OperationContext, input ApplySuperadminResetInput) (ApplySuperadminResetResult, error) {

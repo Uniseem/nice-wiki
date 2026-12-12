@@ -3,7 +3,7 @@ package index
 import (
 	"context"
 	"encoding/json"
-	"net/url"
+
 	"nice-wiki/libs/platform"
 	"nice-wiki/modules/knowledge/internal/gen"
 )
@@ -112,57 +112,4 @@ type TaskAssignment struct {
 	Tier            string  `json:"tier"`
 	OverrideModelID *string `json:"overrideModelId,omitempty"`
 	Version         int64   `json:"version"`
-}
-
-// ReadTaskAssignment 只读本域原任务覆盖；空列表表示未设置，不伪造一条配置记录。
-func ReadTaskAssignment(ctx context.Context, op OperationContext, runtime Runtime, taskID string) (*TaskAssignment, error) {
-	validate := runtime.Validators["GatewayReadTaskAssignmentsResult"]
-	if runtime.Gateway == nil || validate == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "任务策略权威未装配")
-	}
-	service := op
-	service.CallerService = "knowledge"
-	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
-	raw, err := runtime.Gateway.ReadTaskAssignments(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service), url.Values{"taskId": {taskID}})
-	if err != nil {
-		return nil, err
-	}
-	if err = validate(raw); err != nil {
-		return nil, err
-	}
-	var result struct {
-		Assignments []TaskAssignment `json:"assignments"`
-	}
-	if json.Unmarshal(raw, &result) != nil || len(result.Assignments) > 1 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "单任务策略响应不完整")
-	}
-	if len(result.Assignments) == 0 {
-		return nil, nil
-	}
-	if result.Assignments[0].TaskID != taskID {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "任务策略响应范围不一致")
-	}
-	return &result.Assignments[0], nil
-}
-
-// ProfileModelSnapshots 只收集当前安全声明的opaque来源hash，不重算MG哈希或选择winning。
-func ProfileModelSnapshots(catalog ModelCatalog, profile ProfileDeclaration, assignment *TaskAssignment) []string {
-	ids := append([]string{}, profile.Models...)
-	if assignment != nil && assignment.OverrideModelID != nil {
-		ids = []string{*assignment.OverrideModelID}
-		if len(profile.Models) > 1 {
-			ids = append(ids, profile.Models[1:]...)
-		}
-	}
-	result := []string{}
-	seen := map[string]bool{}
-	for _, id := range ids {
-		for _, model := range catalog.Models {
-			if model.ModelID == id && model.Enabled && model.ModelSnapshotHash != "" && !seen[model.ModelSnapshotHash] {
-				result = append(result, model.ModelSnapshotHash)
-				seen[model.ModelSnapshotHash] = true
-			}
-		}
-	}
-	return result
 }

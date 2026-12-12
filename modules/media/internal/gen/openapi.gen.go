@@ -146,12 +146,6 @@ type DeliveryManifest struct {
 	PublishedReference *PublishedRevisionRef `json:"publishedReference"`
 }
 type Hash = string
-type HealthStatus struct {
-	Capabilities []string    `json:"capabilities"`
-	Module       string      `json:"module"`
-	Status       interface{} `json:"status"`
-	Version      string      `json:"version"`
-}
 type Identifier = string
 type ImageVariant struct {
 	Asset  AssetVersionRef `json:"asset"`
@@ -237,16 +231,6 @@ type ReleaseResourceReferencesResult struct {
 	Released bool `json:"released"`
 }
 type Revision = int
-type ServiceReadiness struct {
-	ActiveDataEpoch       *string      `json:"activeDataEpoch"`
-	Health                HealthStatus `json:"health"`
-	Initialized           bool         `json:"initialized"`
-	JournalRecovered      bool         `json:"journalRecovered"`
-	Maintenance           bool         `json:"maintenance"`
-	PublicRequestsAllowed bool         `json:"publicRequestsAllowed"`
-	RuntimeRevision       Revision     `json:"runtimeRevision"`
-	SafePoint             bool         `json:"safePoint"`
-}
 type Timestamp = time.Time
 type UploadSession struct {
 	ExpectedBytes  int                `json:"expectedBytes"`

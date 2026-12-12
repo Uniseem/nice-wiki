@@ -7,12 +7,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"nice-wiki/libs/platform/lifecycle"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"nice-wiki/libs/platform/lifecycle"
 
 	_ "modernc.org/sqlite" // 纯Go SQLite驱动，不依赖CGO。
 
@@ -25,19 +26,6 @@ const databaseName = "model-gateway.db"
 
 // OperationContext 是服务间可信操作上下文的本域别名。
 type OperationContext = platform.OperationContext
-
-// LoadRuntimeInput 是启动时由部署装配注入的私有目录和主密钥引用。
-type LoadRuntimeInput struct {
-	ServiceID     string `json:"serviceId"`
-	MasterKeyRef  string `json:"masterKeyRef,omitempty"`
-	DataDirectory string `json:"dataDirectory"`
-}
-
-// LoadRuntimeResult 是启动持久化检查的脱敏结果。
-type LoadRuntimeResult struct {
-	Ready          bool  `json:"ready"`
-	CatalogVersion int64 `json:"catalogVersion"`
-}
 
 // Store 是本域 active 数据库句柄。所有业务域写入都应在这个数据库内
 // 完成，不能把它作为HTTP DTO或跨域共享。
@@ -54,29 +42,6 @@ type Store struct {
 var activeStore struct {
 	sync.RWMutex
 	store *Store
-}
-
-// LoadRuntime 只建立本域私有持久化和迁移；不探测模型、不发起供应方请求。
-// 可选主密钥只装配可信引用，secret仅在凭据写入时读取。
-func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInput) (LoadRuntimeResult, error) {
-	if err := contextError(ctx); err != nil {
-		return LoadRuntimeResult{}, err
-	}
-	if input.ServiceID != "model-gateway" || input.DataDirectory == "" {
-		return LoadRuntimeResult{}, platform.NewError(platform.CodeValidation, false, "model-gateway运行参数不完整")
-	}
-	if (input.MasterKeyRef != "" && !filepath.IsAbs(input.MasterKeyRef)) || !filepath.IsAbs(input.DataDirectory) {
-		return LoadRuntimeResult{}, platform.NewError(platform.CodeValidation, false, "model-gateway路径必须为绝对路径")
-	}
-	if !platform.ValidIdentifier(op.DataEpoch) && op.DataEpoch != "" {
-		return LoadRuntimeResult{}, platform.NewError(platform.CodeValidation, false, "运行代次不合法")
-	}
-	store, err := OpenDatabase(input.DataDirectory)
-	if err != nil {
-		return LoadRuntimeResult{}, err
-	}
-	InstallStore(store, input.MasterKeyRef)
-	return LoadRuntimeResult{Ready: true, CatalogVersion: store.catalogVersion}, nil
 }
 
 // OpenDatabase 打开本域 active/model-gateway.db，启用WAL、外键和短忙等候，
@@ -284,22 +249,6 @@ func (s *Store) SetDataEpoch(ctx context.Context, dataEpoch platform.Identifier)
 	return nil
 }
 
-// CheckDataEpoch 拒绝已知旧代次；初次启动尚未从site-config写入水位时，
-// 由应用装配在首次业务写入前完成SetDataEpoch。
-func (s *Store) CheckDataEpoch(ctx context.Context, dataEpoch platform.Identifier) error {
-	if s == nil || !platform.ValidIdentifier(dataEpoch) {
-		return platform.NewError(platform.CodeVersionMismatch, false, "模型网关数据代次不合法")
-	}
-	var current string
-	if err := s.db.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_meta WHERE singleton = 1`).Scan(&current); err != nil {
-		return mapDatabaseError(err)
-	}
-	if current != "" && current != string(dataEpoch) {
-		return platform.NewError(platform.CodeVersionMismatch, false, "模型网关数据代次已变化")
-	}
-	return nil
-}
-
 // Close 关闭数据库并撤销进程内安装；重复关闭安全。
 func (s *Store) Close() error {
 	if s == nil {
@@ -394,21 +343,6 @@ func (s *Store) runMigrations() error {
 
 // MasterKeyRef只返回可信启动保存的引用，不读取secret。
 func (s *Store) MasterKeyRef() string { return s.masterKeyRef }
-
-func contextError(ctx context.Context) error {
-	if ctx == nil {
-		return platform.NewError(platform.CodeValidation, false, "模型网关上下文为空")
-	}
-	select {
-	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return platform.NewError(platform.CodeDeadlineExceeded, true, "模型网关启动已超过期限")
-		}
-		return platform.NewError(platform.CodeCancelled, true, "模型网关启动已取消")
-	default:
-		return nil
-	}
-}
 
 func mapDatabaseError(err error) error {
 	if err == nil {

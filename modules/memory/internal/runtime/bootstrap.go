@@ -3,15 +3,11 @@ package runtime
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -438,54 +434,6 @@ func validateEntries(ctx context.Context, s *Store, siteID platform.Identifier) 
 		}
 	}
 	return nil
-}
-
-func verifyObjectFile(objectsRoot, entryID string, version int64, ref platform.ObjectRef) error {
-	path := filepath.Join(objectsRoot, entryID, strconv.FormatInt(version, 10)+".md")
-	info, err := os.Stat(path)
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "记忆正文对象不可读")
-	}
-	if !info.Mode().IsRegular() || info.Size() != int64(ref.ByteSize) {
-		return platform.NewError(platform.CodeIntegrityError, false, "记忆正文对象大小不一致")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "记忆正文对象不可打开")
-	}
-	defer file.Close()
-	hash := sha256.New()
-	reader := io.TeeReader(file, hash)
-	if _, err := io.Copy(io.Discard, reader); err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "记忆正文对象读取失败")
-	}
-	prefix, err := readObjectPrefix(path, info.Size())
-	if err != nil || !utf8.Valid(prefix) {
-		return platform.NewError(platform.CodeIntegrityError, false, "记忆正文对象不是合法UTF8")
-	}
-	if hex.EncodeToString(hash.Sum(nil)) != ref.SHA256 {
-		return platform.NewError(platform.CodeIntegrityError, false, "记忆正文对象摘要不一致")
-	}
-	return nil
-}
-
-// readObjectPrefix 只用于 UTF-8 快速检查；正文语义和 frontmatter 由后续函数解析。
-func readObjectPrefix(path string, size int64) ([]byte, error) {
-	const prefixLimit = 1 << 20
-	limit := size
-	if limit > prefixLimit {
-		limit = prefixLimit
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, limit))
-	if err != nil {
-		return nil, err
-	}
-	return raw, nil
 }
 
 func validateMappings(ctx context.Context, s *Store, siteID platform.Identifier) error {

@@ -20,12 +20,6 @@ const (
 )
 
 type Hash = string
-type HealthStatus struct {
-	Capabilities []string    `json:"capabilities"`
-	Module       string      `json:"module"`
-	Status       interface{} `json:"status"`
-	Version      string      `json:"version"`
-}
 type Identifier = string
 type LanguageTag = TypesLanguageTag
 type PublicRelativeLink = string
@@ -63,16 +57,6 @@ type ResolvePublishedLinkResult1 struct {
 type ResolvePublishedLinkResult1Reason string
 type ResolvePublishedLinkResult1Visible bool
 type Revision = int
-type ServiceReadiness struct {
-	ActiveDataEpoch       *string      `json:"activeDataEpoch"`
-	Health                HealthStatus `json:"health"`
-	Initialized           bool         `json:"initialized"`
-	JournalRecovered      bool         `json:"journalRecovered"`
-	Maintenance           bool         `json:"maintenance"`
-	PublicRequestsAllowed bool         `json:"publicRequestsAllowed"`
-	RuntimeRevision       Revision     `json:"runtimeRevision"`
-	SafePoint             bool         `json:"safePoint"`
-}
 type TypesLanguageTag = string
 
 func (t *ResolvePublishedLinkResult) FromResolvePublishedLinkResult0(v ResolvePublishedLinkResult0) error {

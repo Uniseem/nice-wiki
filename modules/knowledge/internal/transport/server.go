@@ -15,6 +15,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
@@ -185,22 +186,6 @@ type Application struct {
 	closeOnce  sync.Once
 	closeError error
 }
-type HealthStatus struct {
-	Module       string   `json:"module"`
-	Version      string   `json:"version"`
-	Status       string   `json:"status"`
-	Capabilities []string `json:"capabilities"`
-}
-type ServiceReadiness struct {
-	Health                HealthStatus `json:"health"`
-	ActiveDataEpoch       *string      `json:"activeDataEpoch"`
-	RuntimeRevision       int64        `json:"runtimeRevision"`
-	Maintenance           bool         `json:"maintenance"`
-	PublicRequestsAllowed bool         `json:"publicRequestsAllowed"`
-	Initialized           bool         `json:"initialized"`
-	JournalRecovered      bool         `json:"journalRecovered"`
-	SafePoint             bool         `json:"safePoint"`
-}
 
 // NewApplication 核完整路由和后台入口；缺worker或控制操作时不返回假就绪容器。
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, authority platform.SiteConfigClient, epoch string, db *sql.DB, bind func(context.Context) context.Context, authorize func(context.Context, platform.OperationContext, string, string) error, tasks []platform.BackgroundTask) (*Application, error) {
@@ -284,27 +269,29 @@ func Shutdown(ctx context.Context, app *Application) error {
 	})
 	return app.closeError
 }
-func Health(ctx context.Context, app *Application) (HealthStatus, error) {
+func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	status := "ready"
 	if app.draining.Load() {
 		status = "unavailable"
 	}
-	return HealthStatus{Module: "knowledge", Version: "1", Status: status, Capabilities: []string{"knowledge.manage"}}, nil
+	return httpservice.Healthy("knowledge", status, "knowledge.manage"), nil
 }
-func Ready(ctx context.Context, app *Application) (ServiceReadiness, error) {
+func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
 	work, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
 	view, err := lifecycle.ReadRuntime(work, app.runtime)
 	if err != nil {
-		return ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	if !app.prepared || app.draining.Load() || view.DataEpoch != app.epoch {
-		return ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, false, "本域应用或当前代次尚未就绪")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, false, "本域应用或当前代次尚未就绪")
 	}
 	if err = app.db.PingContext(work); err != nil {
-		return ServiceReadiness{}, platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, false, "本域私有存储不可用")
+		return httpservice.ServiceReadiness{}, platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, false, "本域私有存储不可用")
 	}
 	health, _ := Health(work, app)
-	epoch := app.epoch
-	return ServiceReadiness{Health: health, ActiveDataEpoch: &epoch, RuntimeRevision: view.Revision, Maintenance: view.Maintenance, PublicRequestsAllowed: !view.Maintenance && view.Phase == platform.PhaseRunning, Initialized: true, JournalRecovered: true, SafePoint: false}, nil
+	ready := health.Readiness(view, &app.epoch, true)
+	ready.RuntimeRevision = view.Revision
+	ready.SafePoint = false
+	return ready, nil
 }

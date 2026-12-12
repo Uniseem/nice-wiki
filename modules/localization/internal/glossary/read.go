@@ -7,11 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+
 	"nice-wiki/libs/platform"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
-	"sort"
-	"unicode/utf8"
 )
 
 type OperationContext = platform.OperationContext
@@ -22,16 +21,6 @@ type ListGlossaryInput struct {
 	Limit          int     `json:"limit"`
 }
 type ListGlossaryResult = gen.ListGlossaryResult
-type ResolveGlossaryInput struct {
-	SourceLanguage string `json:"sourceLanguage"`
-	TargetLanguage string `json:"targetLanguage"`
-	DocumentId     string `json:"documentId"`
-	Generation     int    `json:"generation"`
-}
-type ResolveGlossaryResult struct {
-	Terms      []gen.GlossaryTerm `json:"terms"`
-	Generation int                `json:"generation"`
-}
 
 const termColumns = `term_id,version,source_language,target_language,source_term,target_term,scope,document_id,generation,source,extraction_batch_id`
 
@@ -120,72 +109,6 @@ func ListGlossary(ctx context.Context, op OperationContext, input ListGlossaryIn
 			next := base64.RawURLEncoding.EncodeToString(raw)
 			result.NextCursor = &next
 		}
-		return nil
-	})
-	return result, err
-}
-func ResolveGlossary(ctx context.Context, op OperationContext, input ResolveGlossaryInput) (ResolveGlossaryResult, error) {
-	a, normalizeErr := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.SourceLanguage})
-	if normalizeErr != nil {
-		return ResolveGlossaryResult{}, normalizeErr
-	}
-	b, normalizeErr := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.TargetLanguage})
-	if normalizeErr != nil {
-		return ResolveGlossaryResult{}, normalizeErr
-	}
-	input.SourceLanguage = a.Tag
-	input.TargetLanguage = b.Tag
-
-	var result ResolveGlossaryResult
-	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
-		generation, err := Generation(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if generation != input.Generation {
-			return platform.NewError(platform.CodeVersionMismatch, false, "固定术语代数已变化")
-		}
-		result.Generation = generation
-		rows, err := tx.QueryContext(ctx, `SELECT `+termColumns+` FROM glossary WHERE source_language=? AND target_language=? AND deleted=0 AND data_epoch=? AND (scope='global' OR (scope='document' AND document_id=?)) ORDER BY term_id`, input.SourceLanguage, input.TargetLanguage, op.DataEpoch, input.DocumentId)
-		if err != nil {
-			return language.StorageError(err)
-		}
-		defer rows.Close()
-		bySource := map[string]gen.GlossaryTerm{}
-		scopeSeen := map[string]bool{}
-		for rows.Next() {
-			t, err := scanTerm(rows)
-			if err != nil {
-				return err
-			}
-			key := string(t.Scope) + ":" + t.SourceTerm
-			if scopeSeen[key] {
-				return platform.NewError(platform.CodeIntegrityError, false, "同范围原词存在冲突术语")
-			}
-			scopeSeen[key] = true
-			prior, exists := bySource[t.SourceTerm]
-			if !exists || (prior.Scope == "global" && t.Scope == "document") {
-				bySource[t.SourceTerm] = t
-			}
-		}
-		if err = rows.Err(); err != nil {
-			return language.StorageError(err)
-		}
-		result.Terms = []gen.GlossaryTerm{}
-		for _, t := range bySource {
-			result.Terms = append(result.Terms, t)
-		}
-		sort.Slice(result.Terms, func(i, j int) bool {
-			a, b := result.Terms[i], result.Terms[j]
-			la, lb := utf8.RuneCountInString(a.SourceTerm), utf8.RuneCountInString(b.SourceTerm)
-			if la != lb {
-				return la > lb
-			}
-			if a.SourceTerm != b.SourceTerm {
-				return a.SourceTerm < b.SourceTerm
-			}
-			return a.TermId < b.TermId
-		})
 		return nil
 	})
 	return result, err

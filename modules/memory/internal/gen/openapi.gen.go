@@ -81,12 +81,6 @@ type DeleteAssistantConversationResult struct {
 	Deleted bool `json:"deleted"`
 }
 type Hash = string
-type HealthStatus struct {
-	Capabilities []string    `json:"capabilities"`
-	Module       string      `json:"module"`
-	Status       interface{} `json:"status"`
-	Version      string      `json:"version"`
-}
 type Identifier = string
 type ListEntriesResult struct {
 	Entries    []MemoryEntry `json:"entries"`
@@ -218,16 +212,6 @@ type RestoreEntryResult struct {
 	Entry MemoryEntry `json:"entry"`
 }
 type Revision = int
-type ServiceReadiness struct {
-	ActiveDataEpoch       *string      `json:"activeDataEpoch"`
-	Health                HealthStatus `json:"health"`
-	Initialized           bool         `json:"initialized"`
-	JournalRecovered      bool         `json:"journalRecovered"`
-	Maintenance           bool         `json:"maintenance"`
-	PublicRequestsAllowed bool         `json:"publicRequestsAllowed"`
-	RuntimeRevision       Revision     `json:"runtimeRevision"`
-	SafePoint             bool         `json:"safePoint"`
-}
 type TaskBudget struct {
 	MaximumBytes   int    `json:"maximumBytes"`
 	MaximumEntries int    `json:"maximumEntries"`

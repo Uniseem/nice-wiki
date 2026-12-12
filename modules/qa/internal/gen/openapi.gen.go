@@ -150,12 +150,6 @@ type GetConversationResult struct {
 	NextCursor   *string      `json:"nextCursor,omitempty"`
 }
 type Hash = string
-type HealthStatus struct {
-	Capabilities []string    `json:"capabilities"`
-	Module       string      `json:"module"`
-	Status       interface{} `json:"status"`
-	Version      string      `json:"version"`
-}
 type Identifier = string
 type Message struct {
 	MessageId Identifier  `json:"messageId"`
@@ -223,16 +217,6 @@ type SearchDocumentsResult struct {
 		Href    string `json:"href"`
 		Title   string `json:"title"`
 	} `json:"results"`
-}
-type ServiceReadiness struct {
-	ActiveDataEpoch       *string      `json:"activeDataEpoch"`
-	Health                HealthStatus `json:"health"`
-	Initialized           bool         `json:"initialized"`
-	JournalRecovered      bool         `json:"journalRecovered"`
-	Maintenance           bool         `json:"maintenance"`
-	PublicRequestsAllowed bool         `json:"publicRequestsAllowed"`
-	RuntimeRevision       Revision     `json:"runtimeRevision"`
-	SafePoint             bool         `json:"safePoint"`
 }
 type StartTurnInput struct {
 	Admission         AdmissionPermit       `json:"admission"`

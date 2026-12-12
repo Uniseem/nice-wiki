@@ -12,10 +12,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/getkin/kin-openapi/openapi3"
-
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
@@ -24,9 +23,8 @@ import (
 )
 
 const (
-	moduleName    = "public-site"
-	moduleVersion = "1"
-	readyBudget   = 1500 * time.Millisecond
+	moduleName  = "public-site"
+	readyBudget = 1500 * time.Millisecond
 )
 
 const (
@@ -119,111 +117,37 @@ func Shutdown(ctx context.Context, app *Application) error {
 }
 
 // Health 只读本进程生命周期，不查询远程依赖、模型或数据库。
-func Health(ctx context.Context, app *Application) (gen.HealthStatus, error) {
-	_ = ctx
+func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, error) {
 	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed {
-		return gen.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
+		return httpservice.HealthStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
 	}
-	return gen.HealthStatus{
-		Module:       moduleName,
-		Version:      moduleVersion,
-		Status:       http.StatusOK,
-		Capabilities: []string{},
-	}, nil
+	return httpservice.Healthy(moduleName, http.StatusOK), nil
 }
 
 // Ready 在 journal、业务路由或数据代次未对齐时失败关闭。
-func Ready(ctx context.Context, app *Application) (gen.ServiceReadiness, error) {
+func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
 	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
 	}
 	if !app.journalRecovered || !app.restoreControlReady || !app.businessReady {
-		return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "公开站点journal或业务路由尚未就绪")
+		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "公开站点journal或业务路由尚未就绪")
 	}
 	health, err := Health(ctx, app)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	readCtx, cancel := context.WithTimeout(ctx, readyBudget)
 	defer cancel()
 	view, err := lifecycle.ReadRuntime(readCtx, app.runtime)
 	if err != nil {
-		return gen.ServiceReadiness{}, err
+		return httpservice.ServiceReadiness{}, err
 	}
 	if app.openedEpoch != "" && view.DataEpoch != app.openedEpoch {
 		if !(view.Maintenance && view.TargetDataEpoch == app.openedEpoch) {
-			return gen.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
+			return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
 		}
 	}
-	var activeEpoch *string
-	if app.openedEpoch != "" {
-		value := string(app.openedEpoch)
-		activeEpoch = &value
-	}
-	return gen.ServiceReadiness{
-		Health:                health,
-		ActiveDataEpoch:       activeEpoch,
-		RuntimeRevision:       0,
-		Maintenance:           view.Maintenance,
-		PublicRequestsAllowed: !view.Maintenance && view.Phase == platform.PhaseRunning,
-		Initialized:           app.openedEpoch != "",
-		JournalRecovered:      app.journalRecovered,
-		SafePoint:             true,
-	}, nil
-}
-
-// BindPublishedLink 把 resolvePublishedLink、健康和就绪接到真实函数，并核对规格里的每个操作都有处理函数。
-// 缺任何一个操作时返回校验错误，不安装部分路由。
-func BindPublishedLink(app *Application, anchors platform.TrustAnchors, directory publicsite.LinkDirectory) error {
-	if app == nil || app.runtime == nil || directory.SiteConfig == nil || directory.Content == nil || directory.Localization == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "公开链接权威依赖未装配")
-	}
-	handlers := map[string]http.Handler{
-		"health":               healthHandler(app),
-		"ready":                readyHandler(app),
-		"resolvePublishedLink": publishedLinkHandler(directory),
-	}
-	subset, err := gen.GetSwagger()
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "公开站点接口规格不可读")
-	}
-	for path := range subset.Paths.Map() {
-		if path != "/healthz" && path != "/readyz" && path != "/v1/public-links:resolve" {
-			subset.Paths.Delete(path)
-		}
-	}
-	if _, err = apivalidate.NewServiceHandler(subset, platform.ServiceBoundaryConfig{
-		Self:                moduleName,
-		Anchors:             anchors,
-		Runtime:             app.runtime.ReadRuntimeState,
-		OpenedDataEpoch:     app.openedEpoch,
-		AllowedCallers:      map[string][]string{"resolvePublishedLink": {"site-config", "qa"}},
-		ServiceActorCallers: map[string][]string{"resolvePublishedLink": {"site-config", "qa"}},
-	}, handlers); err != nil {
-		return err
-	}
-	full, err := gen.GetSwagger()
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "公开站点接口规格不可读")
-	}
-	return requireAllHandlers(full, handlers)
-}
-
-func requireAllHandlers(spec *openapi3.T, handlers map[string]http.Handler) error {
-	if spec == nil || spec.Paths == nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "公开站点接口规格不可读")
-	}
-	for _, item := range spec.Paths.Map() {
-		if item == nil {
-			continue
-		}
-		for _, operation := range item.Operations() {
-			if operation == nil || operation.OperationID == "" || handlers[operation.OperationID] == nil {
-				return platform.NewError(platform.CodeValidation, false, "缺路由绑定")
-			}
-		}
-	}
-	return nil
+	return health.Readiness(view, httpservice.ActiveEpoch(app.openedEpoch), app.openedEpoch != ""), nil
 }
 
 func healthHandler(app *Application) http.Handler {

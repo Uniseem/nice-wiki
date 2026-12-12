@@ -6,18 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/privatehttp"
-	"nice-wiki/libs/platform/problem"
-	"nice-wiki/libs/platform/zcode"
-	"nice-wiki/modules/agent/internal/gen"
 	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
+
+	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/httpservice"
+	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/privatehttp"
+	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/zcode"
+	"nice-wiki/modules/agent/internal/gen"
 )
 
 const ModuleSlug = "agent"
@@ -141,7 +143,7 @@ func (a *Application) Cancel(w http.ResponseWriter, r *http.Request) {
 	write(w, map[string]bool{"cancelled": err == nil}, err)
 }
 func (a *Application) Health(w http.ResponseWriter, r *http.Request) {
-	write(w, gen.HealthStatus{Module: ModuleSlug, Version: "1", Status: "ready", Capabilities: []string{}}, nil)
+	write(w, httpservice.Healthy(ModuleSlug, "ready"), nil)
 }
 func (a *Application) Ready(w http.ResponseWriter, r *http.Request) {
 	if err := a.manager.Ready(); err != nil {
@@ -157,5 +159,5 @@ func (a *Application) Ready(w http.ResponseWriter, r *http.Request) {
 		write(w, nil, platform.NewError(platform.CodeDependencyUnavailable, false, "Agent 运行代次待更新"))
 		return
 	}
-	write(w, map[string]any{"health": gen.HealthStatus{Module: ModuleSlug, Version: "1", Status: "ready", Capabilities: []string{"zcode-native"}}, "activeDataEpoch": a.epoch, "runtimeRevision": view.Revision, "maintenance": view.Maintenance, "publicRequestsAllowed": !view.Maintenance, "initialized": view.DataEpoch != "", "journalRecovered": true, "safePoint": false}, nil)
+	write(w, map[string]any{"health": httpservice.Healthy(ModuleSlug, "ready", "zcode-native"), "activeDataEpoch": a.epoch, "runtimeRevision": view.Revision, "maintenance": view.Maintenance, "publicRequestsAllowed": !view.Maintenance, "initialized": view.DataEpoch != "", "journalRecovered": true, "safePoint": false}, nil)
 }
