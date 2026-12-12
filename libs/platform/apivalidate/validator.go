@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/getkin/kin-openapi/routers"
 	legacyrouter "github.com/getkin/kin-openapi/routers/legacy"
 
 	"nice-wiki/libs/platform"
@@ -70,14 +72,7 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 		}
 	}
 	stripUnsupportedKeywords(spec)
-	// 处理函数表的键同样按首字母小写归一，兼容用内嵌规格里的 PascalCase operationId 组表的服务。
-	normalized := make(map[string]http.Handler, len(handlers))
-	for id, handler := range handlers {
-		if id != "" {
-			normalized[strings.ToLower(id[:1])+id[1:]] = handler
-		}
-	}
-	handlers = normalized
+	handlers = lowerKeys(handlers)
 	config.AllowedCallers = lowerKeys(config.AllowedCallers)
 	config.ServiceActorCallers = lowerKeys(config.ServiceActorCallers)
 	config.MaintenanceOperations = lowerKeys(config.MaintenanceOperations)
@@ -86,13 +81,9 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 		config.AdmitBusiness = lifecycle.SimpleAdmission(config.Runtime, config.OpenedDataEpoch)
 	}
 	rewrite := rewriteColonRoutes(spec)
-	validate, err := newRequestValidator(spec, rewrite)
+	router, err := requestRouter(spec)
 	if err != nil {
 		return nil, err
-	}
-	router, err := legacyrouter.NewRouter(spec, openapi3.DisableExamplesValidation(), openapi3.DisableSchemaDefaultsValidation())
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "服务入口路由不可读")
 	}
 
 	// 尚未实现的接口不阻止服务启动：请求在身份校验前直接得到 DEPENDENCY_UNAVAILABLE。
@@ -123,7 +114,8 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		route, params, err := router.FindRoute(rewrite(r))
+		routed := rewrite(r)
+		route, params, err := router.FindRoute(routed)
 		if err != nil {
 			if os.Getenv("NW_DEBUG") != "" {
 				fmt.Fprintf(os.Stderr, "路由未命中 %s %s host=%s: %v\n", r.Method, r.URL.Path, r.Host, err)
@@ -141,7 +133,9 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 		}
 		handler := handlers[id]
 		if id == "health" || id == "ready" {
-			validate(handler).ServeHTTP(w, r)
+			if validateRequest(w, r, routed.URL, route, params) {
+				handler.ServeHTTP(w, r)
+			}
 			return
 		}
 		limit := config.MaxBodyBytes
@@ -215,17 +209,11 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 				return
 			}
 		}
-		validatedScope := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-			scoped, release, scopeErr := config.AdmitBusiness(request.Context())
-			if scopeErr != nil {
-				_ = problem.WriteProblem(w, problem.FromError(scopeErr, op.RequestID))
-				return
-			}
-			defer release()
-			handler.ServeHTTP(w, request.WithContext(scoped))
-		})
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		validate(validatedScope).ServeHTTP(recorder, r.WithContext(ctx))
+		request := r.WithContext(ctx)
+		if validateRequest(recorder, request, routed.URL, route, params) {
+			serveScoped(recorder, request, config, handler, op.RequestID)
+		}
 		audit.Record(config.Self, op, r.Method, id, params, recorder.status)
 		if recorder.status >= http.StatusInternalServerError && op.Actor.SiteID != "" {
 			fault := maintenance.Fault{Module: config.Self, Operation: id,
@@ -237,6 +225,16 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 			}
 		}
 	}), nil
+}
+
+func serveScoped(w http.ResponseWriter, r *http.Request, config platform.ServiceBoundaryConfig, handler http.Handler, requestID string) {
+	ctx, release, err := config.AdmitBusiness(r.Context())
+	if err != nil {
+		_ = problem.WriteProblem(w, problem.FromError(err, requestID))
+		return
+	}
+	defer release()
+	handler.ServeHTTP(w, r.WithContext(ctx))
 }
 
 // statusRecorder 记下响应状态码供审计使用；Unwrap 保留流式写出所需的 Flusher 等能力。
@@ -394,7 +392,15 @@ func NewPayloadValidator(document []byte, schemaName string) (func(json.RawMessa
 func NewPayloadValidators(document []byte, names ...string) (map[string]func(json.RawMessage) error, error) {
 	loader := openapi3.NewLoader()
 	spec, err := loader.LoadFromData(document)
-	if err != nil || spec.Components == nil {
+	if err != nil {
+		return nil, platform.NewError(platform.CodeIntegrityError, false, "消息载荷规格不可读")
+	}
+	return SchemaValidators(spec, names...)
+}
+
+// SchemaValidators 在服务启动时复用已加载的规格，调用方在开始处理请求前完成装配。
+func SchemaValidators(spec *openapi3.T, names ...string) (map[string]func(json.RawMessage) error, error) {
+	if spec == nil || spec.Components == nil {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "消息载荷规格不可读")
 	}
 	stripUnsupportedKeywords(spec)
@@ -493,10 +499,21 @@ func rewriteColonRoutes(spec *openapi3.T) func(*http.Request) *http.Request {
 // schema 关键字，不回显取值。服务身份、委托与运行代次由 opctx.BuildOperationContext
 // 校验，这里不重复；规格未登记的路径交给后续路由返回 404/405。
 func NewRequestValidator(spec *openapi3.T) (func(http.Handler) http.Handler, error) {
-	return newRequestValidator(spec, func(r *http.Request) *http.Request { return r })
+	router, err := requestRouter(spec)
+	if err != nil {
+		return nil, err
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			route, params, err := router.FindRoute(r)
+			if err != nil || validateRequest(w, r, r.URL, route, params) {
+				next.ServeHTTP(w, r)
+			}
+		})
+	}, nil
 }
 
-func newRequestValidator(spec *openapi3.T, rewrite func(*http.Request) *http.Request) (func(http.Handler) http.Handler, error) {
+func requestRouter(spec *openapi3.T) (routers.Router, error) {
 	if spec == nil {
 		return nil, platform.NewError(platform.CodeValidation, false, "接口规格缺失")
 	}
@@ -506,34 +523,30 @@ func newRequestValidator(spec *openapi3.T, rewrite func(*http.Request) *http.Req
 	if err != nil {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "接口规格无法建立校验路由")
 	}
-	options := &openapi3filter.Options{
-		AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
-		MultiError:         true,
+	return router, nil
+}
+
+// 复用首次匹配的路由和参数。只替换校验用的 URL，保留鉴权与限流后还原的请求体。
+func validateRequest(w http.ResponseWriter, r *http.Request, path *url.URL, route *routers.Route, params map[string]string) bool {
+	routed := r.WithContext(r.Context())
+	routed.URL = path
+	input := &openapi3filter.RequestValidationInput{
+		Request: routed, PathParams: params, Route: route,
+		Options: &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, MultiError: true},
 	}
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			routed := rewrite(r)
-			route, params, err := router.FindRoute(routed)
-			if err != nil {
-				next.ServeHTTP(w, r)
-				return
-			}
-			input := &openapi3filter.RequestValidationInput{Request: routed, PathParams: params, Route: route, Options: options}
-			err = openapi3filter.ValidateRequest(r.Context(), input)
-			r.Body = routed.Body // 校验会读取并还原请求体，副本上的结果要带回原请求
-			if err != nil {
-				requestID := platform.Identifier(r.Header.Get(platform.HeaderRequestID))
-				if !platform.ValidIdentifier(requestID) {
-					requestID = platform.NewIdentifier()
-				}
-				p := problem.FromError(platform.NewError(platform.CodeValidation, false, "请求不符合接口规格"), requestID)
-				p.Issues = fieldIssues(err)
-				_ = problem.WriteProblem(w, p)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}, nil
+	err := openapi3filter.ValidateRequest(r.Context(), input)
+	r.Body = routed.Body
+	if err == nil {
+		return true
+	}
+	requestID := r.Header.Get(platform.HeaderRequestID)
+	if !platform.ValidIdentifier(requestID) {
+		requestID = platform.NewIdentifier()
+	}
+	p := problem.FromError(platform.NewError(platform.CodeValidation, false, "请求不符合接口规格"), requestID)
+	p.Issues = fieldIssues(err)
+	_ = problem.WriteProblem(w, p)
+	return false
 }
 
 // fieldIssues 把校验错误转为字段位置与原因，不回显请求取值。

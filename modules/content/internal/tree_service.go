@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/getkin/kin-openapi/openapi3"
+
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
@@ -39,24 +41,23 @@ type TreeRuntime struct {
 }
 type treeRuntimeKey struct{}
 
-func NewTreeRuntime(reference ReferenceRuntime, window platform.WriteWindowConfig) (TreeRuntime, error) {
-	spec, err := gen.GetSwagger()
+func NewTreeRuntime(spec *openapi3.T, store *Store, identity *gen.IdentityClient, key platform.SigningKey, window platform.WriteWindowConfig) (TreeRuntime, error) {
+	check, err := apivalidate.SchemaValidators(spec, "ResourceReference", "DocumentMetadata",
+		"MoveDocumentResult", "ReorderChildrenResult", "UpdateDocumentMetadataResult", "PublishDocumentResult", "WithdrawDocumentResult")
 	if err != nil {
-		return TreeRuntime{}, platform.NewError(platform.CodeIntegrityError, false, "文档树规格不可读")
+		return TreeRuntime{}, err
 	}
-	raw, err := json.Marshal(spec)
-	if err != nil {
-		return TreeRuntime{}, platform.NewError(platform.CodeIntegrityError, false, "文档树规格无法编码")
-	}
-	validators := make(map[string]func(json.RawMessage) error)
-	for action, schema := range map[string]string{"move": "MoveDocumentResult", "reorder": "ReorderChildrenResult", "metadata": "UpdateDocumentMetadataResult", "publish": "PublishDocumentResult", "withdraw": "WithdrawDocumentResult"} {
-		validators[action], err = apivalidate.NewPayloadValidator(raw, schema)
-		if err != nil {
-			return TreeRuntime{}, err
-		}
-	}
-	return TreeRuntime{Reference: reference, WriteWindow: window, validateResult: validators}, nil
+	return TreeRuntime{
+		Reference: ReferenceRuntime{Store: store, Identity: identity, SigningKey: key,
+			validateReference: check["ResourceReference"], validateMetadata: check["DocumentMetadata"]},
+		WriteWindow: window,
+		validateResult: map[string]func(json.RawMessage) error{
+			"move": check["MoveDocumentResult"], "reorder": check["ReorderChildrenResult"],
+			"metadata": check["UpdateDocumentMetadataResult"], "publish": check["PublishDocumentResult"], "withdraw": check["WithdrawDocumentResult"],
+		},
+	}, nil
 }
+
 func WithTreeRuntime(ctx context.Context, runtime TreeRuntime) context.Context {
 	return context.WithValue(ctx, treeRuntimeKey{}, runtime)
 }

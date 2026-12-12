@@ -58,16 +58,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if endpoint := config.Dependencies["identity"]; endpoint != "" {
 		identity = serviceclient.NewIdentityClient(endpoint, ModuleSlug, key)
 	}
-	referenceRuntime, err := content.NewReferenceRuntime(store, identity, key)
+	spec, err := gen.GetSwagger()
 	if err != nil {
-		return nil, err
+		return nil, platform.NewError(platform.CodeIntegrityError, false, "内容服务 HTTP 规格不可读")
 	}
 	window := lifecycle.CachedRuntime(runtimeClient)
 	application := transport.NewApplication(config, runtimeClient, runtimeView.DataEpoch, true, true, true)
-	if err = transport.RegisterReferenceRoutes(application, referenceRuntime, anchors); err != nil {
-		return nil, err
-	}
-	treeRuntime, err := content.NewTreeRuntime(referenceRuntime, window)
+	treeRuntime, err := content.NewTreeRuntime(spec, store, identity, key, window)
 	if err != nil {
 		return nil, err
 	}
@@ -79,18 +76,12 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			return nil, err
 		}
 	}
-	if err = transport.RegisterTreeRoutes(application, treeRuntime, anchors); err != nil {
-		return nil, err
-	}
-	if err = transport.RegisterPublicationRoutes(application, treeRuntime, anchors); err != nil {
-		return nil, err
-	}
+	var drafts content.DraftRuntime
 	if identity != nil {
-		drafts := content.DraftRuntime{Store: store, Manager: editLocks, Identity: identity, SiteConfig: serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key), Media: treeRuntime.Media, WriteWindow: window}
-		locks := content.EditLockRuntime{Manager: editLocks, Identity: identity, WriteWindow: window}
-		if err = transport.RegisterDraftRoutes(application, drafts, locks, treeRuntime, anchors); err != nil {
-			return nil, err
-		}
+		drafts = content.DraftRuntime{Store: store, Manager: editLocks, Identity: identity, SiteConfig: serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key), Media: treeRuntime.Media, WriteWindow: window}
+	}
+	if err = transport.RegisterRoutes(application, spec, treeRuntime, drafts, anchors); err != nil {
+		return nil, err
 	}
 
 	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)

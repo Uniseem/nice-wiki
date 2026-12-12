@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/serviceauth"
 	"nice-wiki/modules/content/internal/gen"
 )
@@ -38,28 +37,6 @@ type ReferenceRuntime struct {
 }
 type referenceRuntimeKey struct{}
 
-func NewReferenceRuntime(store *Store, identity *gen.IdentityClient, key platform.SigningKey) (ReferenceRuntime, error) {
-	if store == nil {
-		return ReferenceRuntime{}, platform.NewError(platform.CodeDependencyUnavailable, true, "引用来源私有存储未装配")
-	}
-	spec, err := gen.GetSwagger()
-	if err != nil {
-		return ReferenceRuntime{}, platform.NewError(platform.CodeIntegrityError, false, "引用来源规格不可读")
-	}
-	raw, err := json.Marshal(spec)
-	if err != nil {
-		return ReferenceRuntime{}, platform.NewError(platform.CodeIntegrityError, false, "引用来源规格无法编码")
-	}
-	validate, err := apivalidate.NewPayloadValidator(raw, "ResourceReference")
-	if err != nil {
-		return ReferenceRuntime{}, err
-	}
-	validateMetadata, err := apivalidate.NewPayloadValidator(raw, "DocumentMetadata")
-	if err != nil {
-		return ReferenceRuntime{}, err
-	}
-	return ReferenceRuntime{Store: store, Identity: identity, SigningKey: key, validateReference: validate, validateMetadata: validateMetadata}, nil
-}
 func WithReferenceRuntime(ctx context.Context, runtime ReferenceRuntime) context.Context {
 	return context.WithValue(ctx, referenceRuntimeKey{}, runtime)
 }

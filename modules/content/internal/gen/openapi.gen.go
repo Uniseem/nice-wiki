@@ -325,9 +325,6 @@ type WithdrawDocumentResult struct {
 	Metadata           DocumentMetadata `json:"metadata"`
 	VisibilityRevision Revision         `json:"visibilityRevision"`
 }
-type AcquireEditLockRequest struct {
-	TabId Identifier `json:"tabId"`
-}
 type CommonSchemaAssetVersionRef struct {
 	AssetId   Identifier `json:"assetId"`
 	ByteSize  int        `json:"byteSize"`
@@ -346,55 +343,6 @@ type CommonSchemaObjectRef struct {
 type CommonSchemaPageInfo struct {
 	HasMore    bool    `json:"hasMore"`
 	NextCursor *string `json:"nextCursor,omitempty"`
-}
-type ForceReleaseEditLockRequest struct {
-	ExpectedLeaseId Identifier `json:"expectedLeaseId"`
-}
-type PublishDocumentRequest struct {
-	DraftRevisionId      Identifier `json:"draftRevisionId"`
-	ExpectedDraftVersion Revision   `json:"expectedDraftVersion"`
-	ExpectedRevision     Revision   `json:"expectedRevision"`
-	ManualPathSegment    *string    `json:"manualPathSegment"`
-	ManualSEO            *string    `json:"manualSEO"`
-}
-type ReleaseEditLockRequest struct {
-	LeaseId      Identifier `json:"leaseId"`
-	ServerBootId Identifier `json:"serverBootId"`
-}
-type RenewEditLockRequest struct {
-	FencingToken      int        `json:"fencingToken"`
-	HeartbeatSequence int        `json:"heartbeatSequence"`
-	InputSequence     int        `json:"inputSequence"`
-	LastInputAt       Timestamp  `json:"lastInputAt"`
-	LeaseId           Identifier `json:"leaseId"`
-	ServerBootId      Identifier `json:"serverBootId"`
-}
-type RestoreDocumentRequest struct {
-	ExpectedRevision Revision    `json:"expectedRevision"`
-	ParentId         *Identifier `json:"parentId"`
-	PathSegment      *string     `json:"pathSegment"`
-}
-type RollbackPublishedRevisionRequest struct {
-	AcknowledgeMissingAssets bool       `json:"acknowledgeMissingAssets"`
-	ExpectedRevision         Revision   `json:"expectedRevision"`
-	HistoryId                Identifier `json:"historyId"`
-}
-type SaveDraftRequest struct {
-	Body                    DocumentBody `json:"body"`
-	ExpectedDraftRevisionId Identifier   `json:"expectedDraftRevisionId"`
-	ExpectedDraftVersion    Revision     `json:"expectedDraftVersion"`
-	FencingToken            int          `json:"fencingToken"`
-	LeaseId                 Identifier   `json:"leaseId"`
-	ServerBootId            Identifier   `json:"serverBootId"`
-}
-type SuggestPublicationMetadataRequest struct {
-	DraftRevisionId Identifier `json:"draftRevisionId"`
-}
-type TrashDocumentRequest struct {
-	ExpectedRevision      Revision    `json:"expectedRevision"`
-	ExpectedTreeRevision  Revision    `json:"expectedTreeRevision"`
-	IncludeSubtree        bool        `json:"includeSubtree"`
-	ReplacementDocumentId *Identifier `json:"replacementDocumentId"`
 }
 type TypesCreateDraftCheckpointRequest struct {
 	BaseRevisionId  Identifier `json:"baseRevisionId"`
@@ -426,16 +374,6 @@ type TypesReadDraftCheckpointResult struct {
 	After      TypesDraftCheckpointSnapshot `json:"after"`
 	Before     TypesDraftCheckpointSnapshot `json:"before"`
 	Checkpoint TypesDraftCheckpoint         `json:"checkpoint"`
-}
-type UpdateDocumentMetadataRequest struct {
-	ExpectedRevision Revision         `json:"expectedRevision"`
-	PathSegment      *string          `json:"pathSegment"`
-	SeoDescription   *string          `json:"seoDescription"`
-	ShareImage       *AssetVersionRef `json:"shareImage"`
-	Title            string           `json:"title"`
-}
-type WithdrawDocumentRequest struct {
-	ExpectedRevision Revision `json:"expectedRevision"`
 }
 
 func (t Block) MarshalJSON() ([]byte, error) {

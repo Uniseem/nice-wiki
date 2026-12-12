@@ -532,15 +532,11 @@ func NewLedgerHandlers(key platform.SigningKey) (map[string]http.Handler, error)
 	if err != nil {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "账本内嵌规格不可读")
 	}
-	raw, err := json.Marshal(spec)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "账本内嵌规格不可编码")
-	}
-	runtime := ledgerReadRuntime{Key: key}
-	runtime.ValidatePrice, err = apivalidate.NewPayloadValidator(raw, "PriceSnapshot")
+	validators, err := apivalidate.SchemaValidators(spec, "PriceSnapshot")
 	if err != nil {
 		return nil, err
 	}
+	runtime := ledgerReadRuntime{Key: key, ValidatePrice: validators["PriceSnapshot"]}
 	handlers := map[string]http.Handler{}
 	for _, operation := range []string{"getLedger", "queryUsage", "readUsageStatisticsPage"} {
 		handlers[operation] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
