@@ -14,7 +14,6 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	siteconfig "nice-wiki/modules/site-config/internal"
 	"nice-wiki/modules/site-config/internal/gen"
@@ -119,7 +118,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 			op, _ := platform.OperationContextFrom(r.Context())
 			result, err := siteconfig.DeleteTheme(r.Context(), op, r.PathValue("digest"))
 			if err != nil {
-				writeRequestProblem(w, r, err)
+				apivalidate.WriteRequestProblem(w, r, err)
 				return
 			}
 			apivalidate.WriteJSON(w, http.StatusOK, result)
@@ -128,7 +127,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 			op, _ := platform.OperationContextFrom(r.Context())
 			raw, err := siteconfig.ReadThemePackage(r.Context(), op, r.PathValue("digest"))
 			if err != nil {
-				writeRequestProblem(w, r, err)
+				apivalidate.WriteRequestProblem(w, r, err)
 				return
 			}
 			w.Header().Set("Content-Type", "application/zip")
@@ -143,7 +142,7 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 			op, _ := platform.OperationContextFrom(r.Context())
 			raw, contentType, err := siteconfig.ReadMarketThemePreview(r.Context(), op, r.PathValue("themeId"), r.PathValue("version"))
 			if err != nil {
-				writeRequestProblem(w, r, err)
+				apivalidate.WriteRequestProblem(w, r, err)
 				return
 			}
 			w.Header().Set("Content-Type", contentType)
@@ -170,13 +169,13 @@ func serveJSON[Input, Result any](handler func(context.Context, platform.Operati
 		var input Input
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "请求正文无法转换"))
+				apivalidate.WriteRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "请求正文无法转换"))
 				return
 			}
 		}
 		result, err := handler(r.Context(), op, input)
 		if err != nil {
-			writeRequestProblem(w, r, err)
+			apivalidate.WriteRequestProblem(w, r, err)
 			return
 		}
 		apivalidate.WriteJSON(w, http.StatusOK, result)
@@ -187,18 +186,18 @@ func serveConfigObject(w http.ResponseWriter, r *http.Request) {
 	op, _ := platform.OperationContextFrom(r.Context())
 	version, err := strconv.Atoi(r.URL.Query().Get("version"))
 	if err != nil {
-		writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "对象版本无法转换"))
+		apivalidate.WriteRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "对象版本无法转换"))
 		return
 	}
 	result, err := siteconfig.ReadConfigObject(r.Context(), op, siteconfig.ReadConfigObjectInput{ObjectId: r.PathValue("objectId"), Version: version, ExpectedHash: r.URL.Query().Get("expectedHash")})
 	if err != nil {
-		writeRequestProblem(w, r, err)
+		apivalidate.WriteRequestProblem(w, r, err)
 		return
 	}
 	defer result.Reader.Close()
 	if deadline, ok := r.Context().Deadline(); ok {
 		if err := http.NewResponseController(w).SetWriteDeadline(deadline); err != nil {
-			writeRequestProblem(w, r, platform.NewError(platform.CodeDependencyUnavailable, false, "对象响应不支持写截止"))
+			apivalidate.WriteRequestProblem(w, r, platform.NewError(platform.CodeDependencyUnavailable, false, "对象响应不支持写截止"))
 			return
 		}
 	}
@@ -213,22 +212,17 @@ func serveConfigObject(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.CopyN(w, result.Reader, int64(result.Object.ByteSize))
 }
 
-func writeRequestProblem(w http.ResponseWriter, r *http.Request, err error) {
-	op, _ := platform.OperationContextFrom(r.Context())
-	_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-}
-
 // serveInstallTheme 读取上传的外观包（合同已限定 Content-Length 不超过 2MiB）。
 func serveInstallTheme(w http.ResponseWriter, r *http.Request) {
 	op, _ := platform.OperationContextFrom(r.Context())
 	raw, err := io.ReadAll(io.LimitReader(r.Body, r.ContentLength))
 	if err != nil || int64(len(raw)) != r.ContentLength {
-		writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "外观包读取不完整"))
+		apivalidate.WriteRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "外观包读取不完整"))
 		return
 	}
 	result, err := siteconfig.InstallTheme(r.Context(), op, raw)
 	if err != nil {
-		writeRequestProblem(w, r, err)
+		apivalidate.WriteRequestProblem(w, r, err)
 		return
 	}
 	apivalidate.WriteJSON(w, http.StatusOK, result)

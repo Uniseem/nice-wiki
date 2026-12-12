@@ -143,8 +143,7 @@ func publishedLinkHandler(directory publicsite.LinkDirectory) http.Handler {
 }
 
 func writeProblem(w http.ResponseWriter, err error) {
-	requestID := platform.NewIdentifier()
-	_ = problem.WriteProblem(w, problem.FromError(err, requestID))
+	_ = problem.WriteError(w, err, platform.NewIdentifier())
 }
 
 // writePageProblem 浏览器请求页面失败时给一页说人话的 HTML（状态码不变）；程序请求仍返回 problem+json。

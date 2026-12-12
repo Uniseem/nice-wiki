@@ -9,7 +9,6 @@ import (
 	"nice-wiki/libs/platform"
 	api "nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	media "nice-wiki/modules/media/internal"
 	"nice-wiki/modules/media/internal/gen"
@@ -97,39 +96,34 @@ func assetBytes(head bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		op, _ := platform.OperationContextFrom(r.Context())
 		if err := media.ServeAssetBytes(w, r, op, r.PathValue("assetId"), head); err != nil {
-			writeRequestProblem(w, r, err)
+			api.WriteRequestProblem(w, r, err)
 		}
 	}
 }
 
 func serveUploadChunk(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength < 1 || r.ContentLength > 8<<20 {
-		writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "分块必须有1至8MiB的明确Content-Length"))
+		api.WriteRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "分块必须有1至8MiB的明确Content-Length"))
 		return
 	}
 	offset, err := strconv.Atoi(r.Header.Get("X-Upload-Offset"))
 	if err != nil {
-		writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "上传offset无法转换"))
+		api.WriteRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "上传offset无法转换"))
 		return
 	}
 	revision, err := strconv.Atoi(r.Header.Get("If-Match"))
 	if err != nil {
-		writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "上传revision无法转换"))
+		api.WriteRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "上传revision无法转换"))
 		return
 	}
 	op, _ := platform.OperationContextFrom(r.Context())
 	result, err := media.PutUploadChunk(r.Context(), op, media.PutUploadChunkInput{UploadId: r.PathValue("uploadId"), ExpectedRevision: revision,
 		Chunk: media.BinaryChunk{Offset: offset, Length: int(r.ContentLength), SHA256: r.Header.Get("X-Chunk-SHA256"), Reader: r.Body}})
 	if err != nil {
-		writeRequestProblem(w, r, err)
+		api.WriteRequestProblem(w, r, err)
 		return
 	}
 	api.WriteJSON(w, http.StatusOK, result)
-}
-
-func writeRequestProblem(w http.ResponseWriter, r *http.Request, err error) {
-	op, _ := platform.OperationContextFrom(r.Context())
-	_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
 }
 
 // Serve 与 Shutdown 实现平台服务生命周期接口。

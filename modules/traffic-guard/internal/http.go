@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 )
 
@@ -21,33 +21,23 @@ func NewLoginHandlers(runtime GuardRuntime) map[string]http.Handler {
 			op, _ := platform.OperationContextFrom(r.Context())
 			var input BeginLoginAttemptInput
 			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				writeLoginResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "登录预留请求绑定失败"))
+				apivalidate.WriteResult(w, op, http.StatusOK, nil, platform.NewError(platform.CodeValidation, false, "登录预留请求绑定失败"))
 				return
 			}
 			result, err := BeginLoginAttempt(WithGuardRuntime(r.Context(), runtime), op, input)
-			writeLoginResponse(w, op.RequestID, result, err)
+			apivalidate.WriteResult(w, op, http.StatusOK, result, err)
 		}),
 		"finishLoginAttempt": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
 			var input FinishLoginAttemptInput
 			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				writeLoginResponse(w, op.RequestID, nil, platform.NewError(platform.CodeValidation, false, "登录终局请求绑定失败"))
+				apivalidate.WriteResult(w, op, http.StatusOK, nil, platform.NewError(platform.CodeValidation, false, "登录终局请求绑定失败"))
 				return
 			}
 			result, err := FinishLoginAttempt(WithGuardRuntime(r.Context(), runtime), op, r.PathValue("attemptId"), input)
-			writeLoginResponse(w, op.RequestID, result, err)
+			apivalidate.WriteResult(w, op, http.StatusOK, result, err)
 		}),
 	}
-}
-
-func writeLoginResponse(w http.ResponseWriter, requestID Identifier, result any, err error) {
-	if err != nil {
-		_ = problem.WriteProblem(w, problem.FromError(err, requestID))
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(result)
 }
 
 type HandleAdmissionInput struct {
@@ -221,7 +211,7 @@ func NewGuardHandlers(runtime GuardRuntime) map[string]http.Handler {
 			if errors.As(err, &limited) && limited.retryAfterMs > 0 {
 				w.Header().Set("Retry-After", strconv.FormatInt((limited.retryAfterMs+999)/1000, 10))
 			}
-			writeLoginResponse(w, op.RequestID, result, err)
+			apivalidate.WriteResult(w, op, http.StatusOK, result, err)
 		})
 	}
 	return handlers

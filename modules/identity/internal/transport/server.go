@@ -10,7 +10,6 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	identity "nice-wiki/modules/identity/internal"
@@ -232,8 +231,4 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 	ready := health.Readiness(view, &openedEpoch, initialized)
 	ready.JournalRecovered = app.store.JournalRecovered
 	return ready, nil
-}
-
-func writeProblem(w http.ResponseWriter, err error) {
-	_ = problem.WriteProblem(w, problem.FromError(err, platform.NewIdentifier()))
 }

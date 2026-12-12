@@ -41,6 +41,11 @@ func WriteProblem(w http.ResponseWriter, problem platform.Problem) error {
 	return nil
 }
 
+// WriteError 输出已映射的公共错误，调用方只提供可信请求号。
+func WriteError(w http.ResponseWriter, err error, requestID platform.Identifier) error {
+	return WriteProblem(w, FromError(err, requestID))
+}
+
 // FromError 把库错误映射为公共Problem；未知错误按INTERNAL。
 func FromError(err error, requestID platform.Identifier) platform.Problem {
 	p := platform.Problem{

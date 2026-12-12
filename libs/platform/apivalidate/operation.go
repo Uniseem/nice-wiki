@@ -219,15 +219,21 @@ func (api BoundAPI) Handle(status int, run Operation) http.Handler {
 
 func WriteResult(w http.ResponseWriter, op platform.OperationContext, status int, result any, err error) {
 	if err != nil {
-		_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
+		_ = problem.WriteError(w, err, op.RequestID)
 		return
 	}
 	raw, err := json.Marshal(result)
 	if err != nil {
-		_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeInternal, false, "结果编码失败"), op.RequestID))
+		_ = problem.WriteError(w, platform.NewError(platform.CodeInternal, false, "结果编码失败"), op.RequestID)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(raw)
+}
+
+// WriteRequestProblem 使用公共入口建立的可信操作请求号输出错误。
+func WriteRequestProblem(w http.ResponseWriter, r *http.Request, err error) {
+	op, _ := platform.OperationContextFrom(r.Context())
+	_ = problem.WriteError(w, err, op.RequestID)
 }
