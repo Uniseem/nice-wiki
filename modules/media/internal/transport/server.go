@@ -13,12 +13,12 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/apivalidate"
+	api "nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
-	mediaDomain "nice-wiki/modules/media/internal"
+	media "nice-wiki/modules/media/internal"
 	"nice-wiki/modules/media/internal/gen"
 )
 
@@ -53,10 +53,10 @@ type Application struct {
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, activeDataEpoch platform.Identifier,
 	authorize func(context.Context, platform.OperationContext, string, string) error) (_ *Application, caught error) {
 	defer try.Return(&caught)
-	application := &Application{config: config, runtime: runtimeAuthority, activeDataEpoch: activeDataEpoch, journalRecovered: mediaDomain.LocalStorageRecovered(activeDataEpoch), restoreControlReady: true}
+	application := &Application{config: config, runtime: runtimeAuthority, activeDataEpoch: activeDataEpoch, journalRecovered: media.LocalStorageRecovered(activeDataEpoch), restoreControlReady: true}
 	spec, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "媒体HTTP规格不可读")
-	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: runtimeAuthority.ReadRuntimeState, OpenedDataEpoch: activeDataEpoch,
+	handler := try.Value(api.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: runtimeAuthority.ReadRuntimeState, OpenedDataEpoch: activeDataEpoch,
 		AllowedCallers:        map[string][]string{"listAssetGroups": {"portal"}, "createAssetGroup": {"portal"}, "deleteAssetGroup": {"portal"}, "setAssetGroup": {"portal"}, "beginUpload": {"portal"}, "readUpload": {"portal"}, "abortUpload": {"portal"}, "putUploadChunk": {"portal"}, "completeUpload": {"portal"}, "attachImageVariants": {"portal"}, "readAsset": {"portal", "content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, "readAssetBytes": {"portal", "knowledge", "model-gateway"}, "headAssetBytes": {"portal", "knowledge", "model-gateway"}, "buildDeliveryManifest": {"public-site", "content", "portal"}, "acquireResourceReferences": {"content", "site-config"}, "confirmResourceReferences": {"content", "site-config"}, "releaseResourceReferences": {"content", "site-config"}, "readAssetReferences": {"portal"}, "listAssets": {"portal"}, "listUnusedAssets": {"portal"}, "listCleanupPlans": {"portal"}, "proposeManualCleanup": {"portal"}, "confirmManualCleanup": {"portal"}, "cancelManualCleanup": {"portal"}, "readJobRecovery": {"jobs"}},
 		ServiceActorCallers:   map[string][]string{"readJobRecovery": {"jobs"}, "buildDeliveryManifest": {"public-site", "content"}, "readAsset": {"content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, "acquireResourceReferences": {"content", "site-config"}, "confirmResourceReferences": {"content", "site-config"}, "releaseResourceReferences": {"content", "site-config"}},
 		MaintenanceOperations: map[string]bool{"putUploadChunk": true, "beginUpload": true, "completeUpload": true, "attachImageVariants": true, "acquireResourceReferences": true, "confirmResourceReferences": true, "releaseResourceReferences": true, "proposeManualCleanup": true, "confirmManualCleanup": true, "cancelManualCleanup": true, "readJobRecovery": true}, OperationBodyLimits: map[string]int64{"putUploadChunk": 8 << 20}, Authorize: authorize}, application.serviceHandlers()))
@@ -65,296 +65,115 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 }
 
 func (a *Application) serviceHandlers() map[string]http.Handler {
+	ok := func(run api.Operation) http.Handler { return respond(run, false) }
+	private := func(run api.Operation) http.Handler { return respond(run, true) }
+	const groupError = "资源分组路径与正文不一致"
+	const recoveryError = "恢复路径与原任务不一致"
 	return map[string]http.Handler{
-		"listAssetGroups":  libraryHandler("listAssetGroups"),
-		"createAssetGroup": libraryHandler("createAssetGroup"),
-		"deleteAssetGroup": libraryHandler("deleteAssetGroup"),
-		"setAssetGroup":    libraryHandler("setAssetGroup"),
-		"health": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			result, err := Health(r.Context(), a)
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"ready": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			result, err := Ready(r.Context(), a)
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"beginUpload": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var input mediaDomain.BeginUploadInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "上传声明无法转换"))
-				return
-			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.BeginUpload(r.Context(), op, input)
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"readUpload": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ReadUpload(r.Context(), op, mediaDomain.ReadUploadInput{UploadId: r.PathValue("uploadId")})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"abortUpload": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.AbortUpload(r.Context(), op, mediaDomain.AbortUploadInput{UploadId: r.PathValue("uploadId")})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
+		"health":           ok(func(r *http.Request, _ platform.OperationContext) (any, error) { return Health(r.Context(), a) }),
+		"ready":            ok(func(r *http.Request, _ platform.OperationContext) (any, error) { return Ready(r.Context(), a) }),
+		"listAssetGroups":  private(api.Read(media.ListAssetGroups, nil)),
+		"createAssetGroup": private(api.Body(media.CreateAssetGroup, "分组名称不可读", nil)),
+		"deleteAssetGroup": private(api.Read(media.DeleteAssetGroup, func(r *http.Request) media.DeleteAssetGroupInput {
+			return media.DeleteAssetGroupInput{GroupID: r.PathValue("groupId")}
+		})),
+		"setAssetGroup": private(api.Body(media.SetAssetGroup, groupError, api.MatchPath("assetId", groupError, func(i *media.SetAssetGroupInput) string { return i.AssetID }))),
+		"beginUpload":   ok(api.Body(media.BeginUpload, "上传声明无法转换", nil)),
+		"readUpload": ok(api.Read(media.ReadUpload, func(r *http.Request) media.ReadUploadInput {
+			return media.ReadUploadInput{UploadId: r.PathValue("uploadId")}
+		})),
+		"abortUpload": ok(api.Read(media.AbortUpload, func(r *http.Request) media.AbortUploadInput {
+			return media.AbortUploadInput{UploadId: r.PathValue("uploadId")}
+		})),
 		"putUploadChunk": http.HandlerFunc(serveUploadChunk),
-		"readAssetBytes": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			if err := mediaDomain.ServeAssetBytes(w, r, op, r.PathValue("assetId"), false); err != nil {
-				writeRequestProblem(w, r, err)
-			}
-		}),
-		"headAssetBytes": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			if err := mediaDomain.ServeAssetBytes(w, r, op, r.PathValue("assetId"), true); err != nil {
-				writeRequestProblem(w, r, err)
-			}
-		}),
-		"buildDeliveryManifest": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var input mediaDomain.BuildDeliveryManifestInput
+		"completeUpload": ok(api.Body(media.CompleteUpload, "完成上传参数无法转换", func(r *http.Request, i *media.CompleteUploadInput) error {
+			i.UploadId = r.PathValue("uploadId")
+			return nil
+		})),
+		"attachImageVariants": ok(api.Body(media.AttachImageVariants, "变体参数无法转换", func(r *http.Request, i *media.AttachImageVariantsInput) error {
+			i.AssetId = r.PathValue("assetId")
+			return nil
+		})),
+		"readAssetBytes": assetBytes(false),
+		"headAssetBytes": assetBytes(true),
+		"buildDeliveryManifest": ok(func(r *http.Request, op platform.OperationContext) (any, error) {
+			var input media.BuildDeliveryManifestInput
 			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "交付清单请求无法转换"))
-				return
+				return nil, platform.NewError(platform.CodeValidation, false, "交付清单请求无法转换")
 			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.BuildDeliveryManifest(r, op, input)
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
+			return media.BuildDeliveryManifest(r, op, input)
 		}),
-		"completeUpload": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var body struct {
-				ExpectedRevision gen.Revision `json:"expectedRevision"`
-			}
-			if json.NewDecoder(r.Body).Decode(&body) != nil {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "完成上传参数无法转换"))
-				return
-			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.CompleteUpload(r.Context(), op, mediaDomain.CompleteUploadInput{UploadId: r.PathValue("uploadId"), ExpectedRevision: body.ExpectedRevision})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"confirmResourceReferences": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var input mediaDomain.ConfirmResourceReferencesInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "确认引用参数无法转换"))
-				return
-			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ConfirmResourceReferences(r.Context(), op, input)
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"releaseResourceReferences": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var input mediaDomain.ReleaseResourceReferencesInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "释放引用参数无法转换"))
-				return
-			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ReleaseResourceReferences(r.Context(), op, input)
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"acquireResourceReferences": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var input mediaDomain.AcquireResourceReferencesInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "引用预留参数无法转换"))
-				return
-			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.AcquireResourceReferences(r.Context(), op, input)
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"listAssets": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			page := mediaDomain.AssetPageRequest{Limit: 20, Cursor: r.URL.Query().Get("cursor")}
-			if raw := r.URL.Query().Get("limit"); raw != "" {
-				value, _ := strconv.ParseInt(raw, 0, 64)
-				page.Limit = int(value)
-			}
-			var kind *gen.AssetKind
-			if raw := r.URL.Query().Get("kind"); raw != "" {
-				value := gen.AssetKind(raw)
-				kind = &value
-			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ListAssets(r.Context(), op, mediaDomain.ListAssetsInput{Page: page, Kind: kind, GroupID: groupFilter(r)})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"listUnusedAssets": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			page := mediaDomain.AssetPageRequest{Limit: 20, Cursor: r.URL.Query().Get("cursor")}
-			if raw := r.URL.Query().Get("limit"); raw != "" {
-				value, _ := strconv.ParseInt(raw, 0, 64)
-				page.Limit = int(value)
-			}
-			var kind *gen.AssetKind
-			if raw := r.URL.Query().Get("kind"); raw != "" {
-				value := gen.AssetKind(raw)
-				kind = &value
-			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ListUnusedAssets(r.Context(), op, mediaDomain.ListUnusedAssetsInput{Page: page, Kind: kind, GroupID: groupFilter(r)})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"readAssetReferences": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ReadAssetReferences(r.Context(), op, mediaDomain.ReadAssetReferencesInput{AssetId: r.PathValue("assetId")})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"readJobRecovery": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var input mediaDomain.ReadJobRecoveryInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil || input.JobID != r.PathValue("jobId") {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "恢复路径与原任务不一致"))
-				return
-			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ReadJobRecovery(r.Context(), op, input)
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"listCleanupPlans": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ListCleanupPlans(r.Context(), op, mediaDomain.ListCleanupPlansInput{})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"proposeManualCleanup": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var input mediaDomain.ProposeManualCleanupInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "人工清理选择无法转换"))
-				return
-			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ProposeManualCleanup(r.Context(), op, input)
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"confirmManualCleanup": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var input mediaDomain.ConfirmManualCleanupInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "人工确认材料无法转换"))
-				return
-			}
-			input.PlanId = r.PathValue("planId")
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ConfirmManualCleanup(r.Context(), op, input)
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"cancelManualCleanup": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.CancelManualCleanup(r.Context(), op, mediaDomain.CancelManualCleanupInput{PlanId: r.PathValue("planId")})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"attachImageVariants": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var body gen.AttachImageVariantsRequest
-			if json.NewDecoder(r.Body).Decode(&body) != nil {
-				writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "变体参数无法转换"))
-				return
-			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.AttachImageVariants(r.Context(), op, mediaDomain.AttachImageVariantsInput{AssetId: r.PathValue("assetId"), Original: body.Original, Variants: body.Variants, ExpectedRevision: body.ExpectedRevision})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"readAsset": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var version *gen.Revision
+		"acquireResourceReferences": private(api.Body(media.AcquireResourceReferences, "引用预留参数无法转换", nil)),
+		"confirmResourceReferences": private(api.Body(media.ConfirmResourceReferences, "确认引用参数无法转换", nil)),
+		"releaseResourceReferences": private(api.Body(media.ReleaseResourceReferences, "释放引用参数无法转换", nil)),
+		"listAssets":                private(api.Read(media.ListAssets, assetPage)),
+		"listUnusedAssets":          private(api.Read(media.ListUnusedAssets, assetPage)),
+		"readAssetReferences": private(api.Read(media.ReadAssetReferences, func(r *http.Request) media.ReadAssetReferencesInput {
+			return media.ReadAssetReferencesInput{AssetId: r.PathValue("assetId")}
+		})),
+		"readJobRecovery":      private(api.Body(media.ReadJobRecovery, recoveryError, api.MatchPath("jobId", recoveryError, func(i *media.ReadJobRecoveryInput) string { return i.JobID }))),
+		"listCleanupPlans":     private(api.Read(media.ListCleanupPlans, nil)),
+		"proposeManualCleanup": private(api.Body(media.ProposeManualCleanup, "人工清理选择无法转换", nil)),
+		"confirmManualCleanup": private(api.Body(media.ConfirmManualCleanup, "人工确认材料无法转换", func(r *http.Request, i *media.ConfirmManualCleanupInput) error {
+			i.PlanId = r.PathValue("planId")
+			return nil
+		})),
+		"cancelManualCleanup": private(api.Read(media.CancelManualCleanup, func(r *http.Request) media.CancelManualCleanupInput {
+			return media.CancelManualCleanupInput{PlanId: r.PathValue("planId")}
+		})),
+		"readAsset": private(func(r *http.Request, op platform.OperationContext) (any, error) {
+			input := media.ReadAssetInput{AssetId: r.PathValue("assetId")}
 			if text := r.URL.Query().Get("version"); text != "" {
 				value, err := strconv.Atoi(text)
 				if err != nil {
-					writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "资源版本无法转换"))
-					return
+					return nil, platform.NewError(platform.CodeValidation, false, "资源版本无法转换")
 				}
-				version = &value
+				input.Version = &value
 			}
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := mediaDomain.ReadAsset(r.Context(), op, mediaDomain.ReadAssetInput{AssetId: r.PathValue("assetId"), Version: version})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
+			return media.ReadAsset(r.Context(), op, input)
 		}),
+	}
+}
+
+func respond(run api.Operation, noStore bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		op, _ := platform.OperationContextFrom(r.Context())
+		result, err := run(r, op)
+		if err != nil {
+			writeRequestProblem(w, r, err)
+			return
+		}
+		if noStore {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		api.WriteJSON(w, http.StatusOK, result)
+	}
+}
+
+func assetPage(r *http.Request) media.ListAssetsInput {
+	q := r.URL.Query()
+	input := media.ListAssetsInput{Page: media.AssetPageRequest{Limit: 20, Cursor: q.Get("cursor")}}
+	if raw := q.Get("limit"); raw != "" {
+		value, _ := strconv.ParseInt(raw, 0, 64)
+		input.Page.Limit = int(value)
+	}
+	if raw := q.Get("kind"); raw != "" {
+		kind := gen.AssetKind(raw)
+		input.Kind = &kind
+	}
+	if q.Has("groupId") {
+		group := q.Get("groupId")
+		input.GroupID = &group
+	}
+	return input
+}
+
+func assetBytes(head bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		op, _ := platform.OperationContextFrom(r.Context())
+		if err := media.ServeAssetBytes(w, r, op, r.PathValue("assetId"), head); err != nil {
+			writeRequestProblem(w, r, err)
+		}
 	}
 }
 
@@ -374,13 +193,13 @@ func serveUploadChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op, _ := platform.OperationContextFrom(r.Context())
-	result, err := mediaDomain.PutUploadChunk(r.Context(), op, mediaDomain.PutUploadChunkInput{UploadId: r.PathValue("uploadId"), ExpectedRevision: revision,
-		Chunk: mediaDomain.BinaryChunk{Offset: offset, Length: int(r.ContentLength), SHA256: r.Header.Get("X-Chunk-SHA256"), Reader: r.Body}})
+	result, err := media.PutUploadChunk(r.Context(), op, media.PutUploadChunkInput{UploadId: r.PathValue("uploadId"), ExpectedRevision: revision,
+		Chunk: media.BinaryChunk{Offset: offset, Length: int(r.ContentLength), SHA256: r.Header.Get("X-Chunk-SHA256"), Reader: r.Body}})
 	if err != nil {
 		writeRequestProblem(w, r, err)
 		return
 	}
-	apivalidate.WriteJSON(w, http.StatusOK, result)
+	api.WriteJSON(w, http.StatusOK, result)
 }
 
 func writeRequestProblem(w http.ResponseWriter, r *http.Request, err error) {
@@ -418,7 +237,7 @@ func Shutdown(ctx context.Context, app *Application) error {
 			app.shutdownErr = err
 			return
 		}
-		if err := mediaDomain.CloseLocalBlobStore(); err != nil {
+		if err := media.CloseLocalBlobStore(); err != nil {
 			app.shutdownErr = err
 			return
 		}

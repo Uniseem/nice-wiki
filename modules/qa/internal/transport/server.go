@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
+	"time"
+
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/admin"
 	"nice-wiki/modules/qa/internal/answer"
@@ -18,153 +20,61 @@ import (
 	"nice-wiki/modules/qa/internal/gen"
 	"nice-wiki/modules/qa/internal/stream"
 	"nice-wiki/modules/qa/internal/turn"
-	"strconv"
-	"time"
 )
 
 // NewOperationHandlers 仅交平台NewServiceHandler装配，统一校验、鉴权及门禁在该入口完成。
 func NewOperationHandlers(bind func(context.Context) context.Context) map[string]http.Handler {
-	return map[string]http.Handler{
-		"cancelTurn": jsonOperation(bind, http.StatusOK, turn.CancelTurn, func(r *http.Request, input *gen.CancelTurnInput) error {
-			if input.TurnId != r.PathValue("turnId") {
-				return platform.NewError(platform.CodeValidation, false, "路径与取消轮次不一致")
-			}
-			return nil
-		}),
-		"deleteConversation": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, 0, nil, err)
-				return
-			}
-			result, err := conversation.DeleteConversation(ctx, op, conversation.DeleteConversationInput{ConversationId: r.PathValue("conversationId"), IdempotencyKey: r.Header.Get("Idempotency-Key")})
-			writeResult(w, op, 200, result, err)
-		}),
-		"createConversation": jsonOperation(bind, http.StatusCreated, conversation.CreateConversation, nil),
-		"startTurn":          jsonOperation(bind, http.StatusAccepted, turn.StartTurn, nil),
-		"searchDocuments":    jsonOperation(bind, http.StatusOK, answer.SearchDocuments, nil),
-		"createDebugTurn":    jsonOperation(bind, http.StatusAccepted, qadebug.CreateDebugTurn, nil),
-		"recordFeedback": jsonOperation(bind, http.StatusOK, feedback.RecordFeedback, func(r *http.Request, input *gen.RecordFeedbackInput) error {
-			if input.TurnId != r.PathValue("turnId") {
-				return platform.NewError(platform.CodeValidation, false, "路径与反馈轮次不一致")
-			}
-			return nil
-		}),
-		"getConversation": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, 0, nil, err)
-				return
-			}
-			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-			result, err := conversation.GetConversation(ctx, op, conversation.GetConversationInput{ConversationID: r.PathValue("conversationId"), Cursor: r.URL.Query().Get("cursor"), Limit: limit})
-			writeResult(w, op, 200, result, err)
-		}),
-		"putQaPolicy": jsonOperation(bind, http.StatusOK, admin.PutQaPolicy, nil),
-		"readQaPolicy": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, 0, nil, err)
-				return
-			}
-			result, err := admin.ReadQaPolicy(ctx, op, admin.ReadQaPolicyInput{})
-			writeResult(w, op, 200, result, err)
-		}),
-		"readPublicCapability": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	api := apivalidate.BoundAPI{Bind: bind, Missing: "缺少可信服务入口"}
+	const invalid = "请求正文不可读"
+	ok := func(run apivalidate.Operation) http.Handler { return api.Handle(http.StatusOK, run) }
+	noStore := func(run apivalidate.Operation) http.Handler {
+		handler := ok(run)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, 0, nil, err)
-				return
-			}
-			result, err := admin.ReadPublicCapability(ctx, op, admin.ReadPublicCapabilityInput{})
-			writeResult(w, op, 200, result, err)
-		}),
-		"listTurnRecords": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, 0, nil, err)
-				return
-			}
+			handler.ServeHTTP(w, r)
+		})
+	}
+	return map[string]http.Handler{
+		"cancelTurn": ok(apivalidate.Body(turn.CancelTurn, invalid, apivalidate.MatchPath("turnId", "路径与取消轮次不一致", func(i *gen.CancelTurnInput) string { return i.TurnId }))),
+		"deleteConversation": ok(apivalidate.Read(conversation.DeleteConversation, func(r *http.Request) conversation.DeleteConversationInput {
+			return conversation.DeleteConversationInput{ConversationId: r.PathValue("conversationId"), IdempotencyKey: r.Header.Get("Idempotency-Key")}
+		})),
+		"createConversation": api.Handle(http.StatusCreated, apivalidate.Body(conversation.CreateConversation, invalid, nil)),
+		"startTurn":          api.Handle(http.StatusAccepted, apivalidate.Body(turn.StartTurn, invalid, nil)),
+		"searchDocuments":    ok(apivalidate.Body(answer.SearchDocuments, invalid, nil)),
+		"createDebugTurn":    api.Handle(http.StatusAccepted, apivalidate.Body(qadebug.CreateDebugTurn, invalid, nil)),
+		"recordFeedback":     ok(apivalidate.Body(feedback.RecordFeedback, invalid, apivalidate.MatchPath("turnId", "路径与反馈轮次不一致", func(i *gen.RecordFeedbackInput) string { return i.TurnId }))),
+		"getConversation": ok(apivalidate.Read(conversation.GetConversation, func(r *http.Request) conversation.GetConversationInput {
+			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+			return conversation.GetConversationInput{ConversationID: r.PathValue("conversationId"), Cursor: r.URL.Query().Get("cursor"), Limit: limit}
+		})),
+		"putQaPolicy":          ok(apivalidate.Body(admin.PutQaPolicy, invalid, nil)),
+		"readQaPolicy":         ok(apivalidate.Read(admin.ReadQaPolicy, nil)),
+		"readPublicCapability": noStore(apivalidate.Read(admin.ReadPublicCapability, nil)),
+		"listTurnRecords": ok(apivalidate.Read(admin.ListTurnRecords, func(r *http.Request) admin.ListTurnRecordsInput {
 			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 			filter := r.URL.Query().Get("filter")
 			if filter == "" {
 				filter = "all"
 			}
-			result, err := admin.ListTurnRecords(ctx, op, admin.ListTurnRecordsInput{Page: admin.RecordPage{Cursor: r.URL.Query().Get("cursor"), Limit: limit}, Filter: filter, Language: r.URL.Query().Get("language")})
-			writeResult(w, op, 200, result, err)
-		}),
-		"readTurnRecord": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, 0, nil, err)
-				return
-			}
-			result, err := admin.ReadTurnRecord(ctx, op, admin.ReadTurnRecordInput{TurnID: r.PathValue("turnId")})
-			writeResult(w, op, 200, result, err)
-		}),
-		"readDebugTurn": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, 0, nil, err)
-				return
-			}
+			return admin.ListTurnRecordsInput{Page: admin.RecordPage{Cursor: r.URL.Query().Get("cursor"), Limit: limit}, Filter: filter, Language: r.URL.Query().Get("language")}
+		})),
+		"readTurnRecord": ok(apivalidate.Read(admin.ReadTurnRecord, func(r *http.Request) admin.ReadTurnRecordInput {
+			return admin.ReadTurnRecordInput{TurnID: r.PathValue("turnId")}
+		})),
+		"readDebugTurn": ok(apivalidate.Read(qadebug.ReadDebugTurn, func(r *http.Request) qadebug.ReadDebugTurnInput {
 			after, _ := strconv.Atoi(r.URL.Query().Get("afterSequence"))
-			result, err := qadebug.ReadDebugTurn(ctx, op, qadebug.ReadDebugTurnInput{DebugID: r.PathValue("debugId"), AfterSequence: after})
-			writeResult(w, op, 200, result, err)
-		}),
-		"resumeAnswerStream": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serveAnswerStream(w, r, bind) }),
+			return qadebug.ReadDebugTurnInput{DebugID: r.PathValue("debugId"), AfterSequence: after}
+		})),
+		"resumeAnswerStream": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serveAnswerStream(w, r, api) }),
 	}
-}
-func jsonOperation[I, R any](bind func(context.Context) context.Context, status int, run func(context.Context, platform.OperationContext, I) (R, error), path func(*http.Request, *I) error) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, op, err := operationContext(r, bind)
-		if err != nil {
-			writeResult(w, op, 0, nil, err)
-			return
-		}
-		var input I
-		if json.NewDecoder(r.Body).Decode(&input) != nil {
-			writeResult(w, op, 0, nil, platform.NewError(platform.CodeValidation, false, "请求正文不可读"))
-			return
-		}
-		if path != nil {
-			if err := path(r, &input); err != nil {
-				writeResult(w, op, 0, nil, err)
-				return
-			}
-		}
-		result, err := run(ctx, op, input)
-		writeResult(w, op, status, result, err)
-	})
-}
-func operationContext(r *http.Request, bind func(context.Context) context.Context) (context.Context, platform.OperationContext, error) {
-	op, ok := platform.OperationContextFrom(r.Context())
-	if !ok || bind == nil {
-		return nil, op, platform.NewError(platform.CodeUnauthenticated, false, "缺少可信服务入口")
-	}
-	return bind(r.Context()), op, nil
-}
-func writeResult(w http.ResponseWriter, op platform.OperationContext, status int, result any, err error) {
-	if err != nil {
-		_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-		return
-	}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeInternal, false, "结果编码失败"), op.RequestID))
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
 }
 
 // serveAnswerStream 排他续读，心跳不持久化；过期在发送headers前返回410。
-func serveAnswerStream(w http.ResponseWriter, r *http.Request, bind func(context.Context) context.Context) {
-	ctx, op, err := operationContext(r, bind)
+func serveAnswerStream(w http.ResponseWriter, r *http.Request, api apivalidate.BoundAPI) {
+	ctx, op, err := api.Context(r)
 	if err != nil {
-		writeResult(w, op, 0, nil, err)
+		apivalidate.WriteResult(w, op, 0, nil, err)
 		return
 	}
 	after, _ := strconv.Atoi(r.URL.Query().Get("afterSequence"))
@@ -172,7 +82,7 @@ func serveAnswerStream(w http.ResponseWriter, r *http.Request, bind func(context
 	if last := r.Header.Get("Last-Event-ID"); last != "" {
 		value, err := strconv.Atoi(last)
 		if err != nil || value < 0 {
-			writeResult(w, op, 0, nil, platform.NewError(platform.CodeValidation, false, "流续读游标不合法"))
+			apivalidate.WriteResult(w, op, 0, nil, platform.NewError(platform.CodeValidation, false, "流续读游标不合法"))
 			return
 		}
 		after = max(after, value)
@@ -180,7 +90,7 @@ func serveAnswerStream(w http.ResponseWriter, r *http.Request, bind func(context
 	input := stream.ResumeAnswerStreamInput{TurnID: r.PathValue("turnId"), AfterSequence: after, Limit: limit}
 	batch, err := stream.ResumeAnswerStream(ctx, op, input)
 	if err != nil {
-		writeResult(w, op, 0, nil, err)
+		apivalidate.WriteResult(w, op, 0, nil, err)
 		return
 	}
 	work, cancel := context.WithTimeout(ctx, 5*time.Minute)

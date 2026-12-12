@@ -4,7 +4,6 @@ package transport
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -18,7 +17,6 @@ import (
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
-	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/admin"
 	"nice-wiki/modules/knowledge/internal/build"
@@ -33,145 +31,37 @@ import (
 // NewOperationHandlers 返回真实已完成处理函数，交给平台 NewServiceHandler 完整校验。
 // bind 由服务装配注入存储、网关、基准配置及签名器；缺失的操作不伪造占位。
 func NewOperationHandlers(bind func(context.Context) context.Context) map[string]http.Handler {
+	api := apivalidate.BoundAPI{Bind: bind, Missing: "请求缺少可信服务入口"}
+	const invalid = "请求正文不可读"
+	ok := func(run apivalidate.Operation) http.Handler { return api.Handle(http.StatusOK, run) }
 	return map[string]http.Handler{
-		"estimateRebuildPlan": jsonOperation(bind, build.EstimateRebuildPlan, http.StatusOK),
-		"approveRebuildPlan": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, nil, err, http.StatusOK)
-				return
-			}
-			var input build.ApproveRebuildPlanInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil || input.PlanId != r.PathValue("planId") {
-				writeResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "重建批准路径与正文不一致"), http.StatusOK)
-				return
-			}
-			result, err := build.ApproveRebuildPlan(ctx, op, input)
-			writeResult(w, op, result, err, http.StatusOK)
-		}),
-		"readJobRecovery": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, nil, err, http.StatusOK)
-				return
-			}
-			var input domainruntime.ReadJobRecoveryInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil || input.JobID != r.PathValue("jobId") {
-				writeResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "恢复路径与原任务不一致"), http.StatusOK)
-				return
-			}
-			result, err := domainruntime.ReadJobRecovery(ctx, op, input)
-			writeResult(w, op, result, err, http.StatusOK)
-		}),
-		"readIndexOptions": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, nil, err, http.StatusOK)
-				return
-			}
-			result, err := admin.ReadIndexOptions(ctx, op, admin.ReadIndexOptionsInput{})
-			writeResult(w, op, result, err, http.StatusOK)
-		}),
-		"putIndexConfig": jsonOperation(bind, indexconfig.PutIndexConfig, http.StatusOK),
-		"createBuild":    jsonOperation(bind, build.CreateBuild, http.StatusAccepted),
-		"cancelBuild": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, nil, err, http.StatusOK)
-				return
-			}
-			var input build.CancelBuildInput
-			if json.NewDecoder(r.Body).Decode(&input) != nil || input.BuildId != r.PathValue("buildId") {
-				writeResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "构建取消路径与正文不一致"), http.StatusOK)
-				return
-			}
-			result, err := build.CancelBuild(ctx, op, input)
-			writeResult(w, op, result, err, http.StatusOK)
-		}),
-		"readIndexConfig": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, nil, err, http.StatusOK)
-				return
-			}
-			result, err := indexconfig.ReadIndexConfig(ctx, op, indexconfig.ReadIndexConfigInput{})
-			writeResult(w, op, result, err, http.StatusOK)
-		}),
-		"searchKnowledge":      jsonOperation(bind, search.Retrieve, http.StatusOK),
-		"readSections":         jsonOperation(bind, search.ReadSections, http.StatusOK),
-		"readDocumentIndex":    jsonOperation(bind, card.ReadDocumentIndex, http.StatusOK),
-		"readSiteOverview":     jsonOperation(bind, overview.ReadSiteOverview, http.StatusOK),
-		"refreshSiteOverview":  jsonOperation(bind, overview.RefreshSiteOverview, http.StatusAccepted),
-		"readDocumentChunks":   jsonOperation(bind, search.ReadDocumentChunks, http.StatusOK),
-		"createQueryEmbedding": jsonOperation(bind, search.CreateQueryEmbedding, http.StatusOK),
-		"getBuild": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, nil, err, http.StatusOK)
-				return
-			}
-			result, err := admin.GetBuild(ctx, op, admin.GetBuildInput{BuildID: r.PathValue("buildId")})
-			writeResult(w, op, result, err, http.StatusOK)
-		}),
-		"listBuilds": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, nil, err, http.StatusOK)
-				return
-			}
+		"estimateRebuildPlan":  ok(apivalidate.Body(build.EstimateRebuildPlan, invalid, nil)),
+		"approveRebuildPlan":   ok(apivalidate.Body(build.ApproveRebuildPlan, "重建批准路径与正文不一致", apivalidate.MatchPath("planId", "重建批准路径与正文不一致", func(i *build.ApproveRebuildPlanInput) string { return i.PlanId }))),
+		"readJobRecovery":      ok(apivalidate.Body(domainruntime.ReadJobRecovery, "恢复路径与原任务不一致", apivalidate.MatchPath("jobId", "恢复路径与原任务不一致", func(i *domainruntime.ReadJobRecoveryInput) string { return i.JobID }))),
+		"readIndexOptions":     ok(apivalidate.Read(admin.ReadIndexOptions, nil)),
+		"putIndexConfig":       ok(apivalidate.Body(indexconfig.PutIndexConfig, invalid, nil)),
+		"createBuild":          api.Handle(http.StatusAccepted, apivalidate.Body(build.CreateBuild, invalid, nil)),
+		"cancelBuild":          ok(apivalidate.Body(build.CancelBuild, "构建取消路径与正文不一致", apivalidate.MatchPath("buildId", "构建取消路径与正文不一致", func(i *build.CancelBuildInput) string { return i.BuildId }))),
+		"readIndexConfig":      ok(apivalidate.Read(indexconfig.ReadIndexConfig, nil)),
+		"searchKnowledge":      ok(apivalidate.Body(search.Retrieve, invalid, nil)),
+		"readSections":         ok(apivalidate.Body(search.ReadSections, invalid, nil)),
+		"readDocumentIndex":    ok(apivalidate.Body(card.ReadDocumentIndex, invalid, nil)),
+		"readSiteOverview":     ok(apivalidate.Body(overview.ReadSiteOverview, invalid, nil)),
+		"refreshSiteOverview":  api.Handle(http.StatusAccepted, apivalidate.Body(overview.RefreshSiteOverview, invalid, nil)),
+		"readDocumentChunks":   ok(apivalidate.Body(search.ReadDocumentChunks, invalid, nil)),
+		"createQueryEmbedding": ok(apivalidate.Body(search.CreateQueryEmbedding, invalid, nil)),
+		"getBuild": ok(apivalidate.Read(admin.GetBuild, func(r *http.Request) admin.GetBuildInput {
+			return admin.GetBuildInput{BuildID: r.PathValue("buildId")}
+		})),
+		"listBuilds": ok(apivalidate.Read(admin.ListBuilds, func(r *http.Request) admin.ListBuildsInput {
 			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-			result, err := admin.ListBuilds(ctx, op, admin.ListBuildsInput{DocumentID: r.URL.Query().Get("documentId"), Cursor: r.URL.Query().Get("cursor"), Limit: limit})
-			writeResult(w, op, result, err, http.StatusOK)
-		}),
-		"redactDiagnostics": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, op, err := operationContext(r, bind)
-			if err != nil {
-				writeResult(w, op, nil, err, http.StatusOK)
-				return
-			}
+			return admin.ListBuildsInput{DocumentID: r.URL.Query().Get("documentId"), Cursor: r.URL.Query().Get("cursor"), Limit: limit}
+		})),
+		"redactDiagnostics": ok(apivalidate.Read(admin.RedactDiagnostics, func(r *http.Request) admin.RedactDiagnosticsInput {
 			counts, _ := strconv.ParseBool(r.URL.Query().Get("includeCounts"))
-			result, err := admin.RedactDiagnostics(ctx, op, admin.RedactDiagnosticsInput{BuildID: r.PathValue("buildId"), IncludeCounts: counts})
-			writeResult(w, op, result, err, http.StatusOK)
-		}),
+			return admin.RedactDiagnosticsInput{BuildID: r.PathValue("buildId"), IncludeCounts: counts}
+		})),
 	}
-}
-
-func jsonOperation[I, R any](bind func(context.Context) context.Context, run func(context.Context, platform.OperationContext, I) (R, error), status int) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, op, err := operationContext(r, bind)
-		if err != nil {
-			writeResult(w, op, nil, err, http.StatusOK)
-			return
-		}
-		var input I
-		if json.NewDecoder(r.Body).Decode(&input) != nil {
-			writeResult(w, op, nil, platform.NewError(platform.CodeValidation, false, "请求正文不可读"), http.StatusOK)
-			return
-		}
-		result, err := run(ctx, op, input)
-		writeResult(w, op, result, err, status)
-	})
-}
-func operationContext(r *http.Request, bind func(context.Context) context.Context) (context.Context, platform.OperationContext, error) {
-	op, ok := platform.OperationContextFrom(r.Context())
-	if !ok || bind == nil {
-		return nil, op, platform.NewError(platform.CodeUnauthenticated, false, "请求缺少可信服务入口")
-	}
-	return bind(r.Context()), op, nil
-}
-func writeResult(w http.ResponseWriter, op platform.OperationContext, result any, err error, status int) {
-	if err != nil {
-		_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
-		return
-	}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		_ = problem.WriteProblem(w, problem.FromError(platform.NewError(platform.CodeInternal, false, "结果编码失败"), op.RequestID))
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
 }
 
 // Application 的HTTP与资源关闭顺序由platform.RunService统一监督。
@@ -195,11 +85,11 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	handlers := NewOperationHandlers(bind)
 	handlers["health"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		result, err := Health(r.Context(), app)
-		writeResult(w, platform.OperationContext{}, result, err, http.StatusOK)
+		apivalidate.WriteResult(w, platform.OperationContext{}, http.StatusOK, result, err)
 	})
 	handlers["ready"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		result, err := Ready(r.Context(), app)
-		writeResult(w, platform.OperationContext{}, result, err, http.StatusOK)
+		apivalidate.WriteResult(w, platform.OperationContext{}, http.StatusOK, result, err)
 	})
 	schema, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域HTTP合同不可读")

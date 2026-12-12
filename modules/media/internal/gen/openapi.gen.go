@@ -246,11 +246,6 @@ type UploadSession struct {
 }
 type UploadSessionKind string
 type UploadSessionState string
-type AttachImageVariantsRequest struct {
-	ExpectedRevision Revision        `json:"expectedRevision"`
-	Original         AssetVersionRef `json:"original"`
-	Variants         []ImageVariant  `json:"variants"`
-}
 type CommonSchemaAssetVersionRef struct {
 	AssetId   Identifier `json:"assetId"`
 	ByteSize  int        `json:"byteSize"`
