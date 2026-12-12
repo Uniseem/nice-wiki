@@ -135,7 +135,7 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 	result := PutProviderResult{Provider: provider}
 	receiptJSON, _ := json.Marshal(result)
 	_, found, err := gatewayruntime.ReadOperationReceipt(operationCtx, tx, op, providerFunctionID, input.IdempotencyKey, gatewayruntime.OperationReceipt{
-		InputHash: string(inputHash), ResultJSON: receiptJSON, LegacyHash: true, StorageFail: availabilityReadError,
+		InputHash: string(inputHash), ResultJSON: receiptJSON, StorageFail: availabilityReadError,
 		Validate: func(raw []byte) error {
 			if err := json.Unmarshal(raw, &result); err != nil || result.Provider.ProviderId != provider.ProviderId || result.Provider.Version != provider.Version {
 				return platform.NewError(platform.CodeIntegrityError, false, "供应方原安全回执损坏")

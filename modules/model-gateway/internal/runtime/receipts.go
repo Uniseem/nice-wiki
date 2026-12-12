@@ -3,6 +3,7 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -16,13 +17,12 @@ import (
 type OperationReceipt struct {
 	InputHash   string
 	ResultJSON  []byte
-	LegacyHash  bool
 	Sensitive   bool
 	Validate    func([]byte) error
 	StorageFail func(error) error
 }
 
-// ReadOperationReceipt 核对原输入、有效期和原结果。供应方旧回执只有无摘要的规范 JSON。
+// ReadOperationReceipt 核对原输入、有效期和原结果。
 func ReadOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function, key string, expected OperationReceipt) (_ []byte, _ bool, caught error) {
 	defer try.Return(&caught)
 	storageFail := expected.StorageFail
@@ -46,13 +46,13 @@ func ReadOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, 
 		return nil, false, nil
 	}
 	if expected.Sensitive {
-		try.RejectIf(storedHash != expected.InputHash, platform.CodeConflict, false, "幂等输入或部署主密钥协议不一致")
+		try.RejectIf(!hmac.Equal([]byte(storedHash), []byte(expected.InputHash)), platform.CodeConflict, false, "幂等输入或部署主密钥协议不一致")
 	} else {
 		try.RejectIf(storedHash != expected.InputHash, platform.CodeConflict, false, "幂等键已绑定不同输入或代次")
 	}
 	if resultHash.Valid {
 		try.RejectIf(resultHash.String != platform.HashBytes(resultJSON), platform.CodeIntegrityError, false, "原操作回执损坏")
-	} else if !expected.LegacyHash {
+	} else {
 		try.RejectIf(!bytes.Equal(resultJSON, expected.ResultJSON), platform.CodeIntegrityError, false, "原结果与摘要不一致")
 	}
 	if expected.Validate != nil {
@@ -74,6 +74,6 @@ func SaveOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, 
 		op.Actor.SiteID, op.Actor.SubjectID, function, key); err != nil {
 		return storageFail(err)
 	}
-	return storageFail(platform.Exec(ctx, tx, `INSERT INTO operation_receipts(site_id,actor_id,function_id,idempotency_key,input_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?)`,
-		op.Actor.SiteID, op.Actor.SubjectID, function, key, inputHash, raw, platform.Now()))
+	return storageFail(platform.Exec(ctx, tx, `INSERT INTO operation_receipts(site_id,actor_id,function_id,idempotency_key,input_hash,result_json,created_at,result_hash) VALUES(?,?,?,?,?,?,?,?)`,
+		op.Actor.SiteID, op.Actor.SubjectID, function, key, inputHash, raw, platform.Now(), platform.HashBytes(raw)))
 }
