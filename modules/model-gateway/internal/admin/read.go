@@ -2,16 +2,12 @@
 package admin
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
-	"time"
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
@@ -277,12 +273,16 @@ func PutFeeBudgetPolicy(ctx context.Context, op OperationContext, input PutFeeBu
 		ExpectedVersion int                 `json:"expectedVersion"`
 	}{op.CallerService, op.DataEpoch, input.Policy, input.ExpectedVersion})
 	try.RejectIf(err != nil, platform.CodeInternal, false, "费用策略摘要编码失败")
-	sum := sha256.Sum256(raw)
-	inputHash := hex.EncodeToString(sum[:])
-	if result, found, err := readFeePolicyReceipt(ctx, op, tx, input, inputHash); err != nil {
+	inputHash := platform.HashBytes(raw)
+	receiptJSON, _ := json.Marshal(PutFeeBudgetPolicyResult{Policy: input.Policy})
+	_, found, err := gatewayruntime.ReadOperationReceipt(ctx, tx, op, feePolicyFunctionID, input.IdempotencyKey, gatewayruntime.OperationReceipt{
+		InputHash: inputHash, ResultJSON: receiptJSON, StorageFail: adminStorageError,
+	})
+	if err != nil {
 		return PutFeeBudgetPolicyResult{}, err
-	} else if found {
-		return result, nil
+	}
+	if found {
+		return PutFeeBudgetPolicyResult{Policy: input.Policy}, nil
 	}
 	current, err := readFeePolicy(ctx, op, tx)
 	var public *platform.Error
@@ -302,10 +302,14 @@ func PutFeeBudgetPolicy(ctx context.Context, op OperationContext, input PutFeeBu
 	tx, err = beginAdminSnapshot(ctx, op)
 	try.Check(err)
 	defer tx.Rollback()
-	if result, found, err := readFeePolicyReceipt(ctx, op, tx, input, inputHash); err != nil {
+	_, found, err = gatewayruntime.ReadOperationReceipt(ctx, tx, op, feePolicyFunctionID, input.IdempotencyKey, gatewayruntime.OperationReceipt{
+		InputHash: inputHash, ResultJSON: receiptJSON, StorageFail: adminStorageError,
+	})
+	if err != nil {
 		return PutFeeBudgetPolicyResult{}, err
-	} else if found {
-		return result, nil
+	}
+	if found {
+		return PutFeeBudgetPolicyResult{Policy: input.Policy}, nil
 	}
 	var blocked bool
 	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked), adminStorageError)
@@ -347,12 +351,7 @@ func PutFeeBudgetPolicy(ctx context.Context, op OperationContext, input PutFeeBu
 		VALUES (?, ?, ?, ?, ?, ?, ?)`, op.Actor.SiteID, op.DataEpoch, input.Policy.Version, op.Actor.SubjectID,
 		op.RootOperationID, now, missing || (current.DailyQaLimit.Micros != input.Policy.DailyQaLimit.Micros || FeeProbeLimit(current) != FeeProbeLimit(input.Policy))), adminStorageError)
 	result := PutFeeBudgetPolicyResult{Policy: input.Policy}
-	resultJSON, err := json.Marshal(result)
-	try.RejectIf(err != nil, platform.CodeInternal, false, "费用策略回执编码失败")
-	try.Map(platform.Exec(ctx, tx, `DELETE FROM operation_receipts WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
-		op.Actor.SiteID, op.Actor.SubjectID, feePolicyFunctionID, input.IdempotencyKey), adminStorageError)
-	try.Map(platform.Exec(ctx, tx, `INSERT INTO operation_receipts (site_id, actor_id, function_id, idempotency_key, input_hash, result_json, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, op.Actor.SiteID, op.Actor.SubjectID, feePolicyFunctionID, input.IdempotencyKey, inputHash, resultJSON, now), adminStorageError)
+	try.Check(gatewayruntime.SaveOperationReceipt(ctx, tx, op, feePolicyFunctionID, input.IdempotencyKey, inputHash, result, adminStorageError))
 	try.Map(tx.Commit(), adminStorageError)
 	return result, nil
 }
@@ -384,31 +383,6 @@ func readFeePolicy(ctx context.Context, op OperationContext, tx *sql.Tx) (_ FeeB
 		try.RejectIf(json.Unmarshal([]byte(tokenLimitJSON.String), &policy.QaTokenLimit) != nil || !billing.ValidQATokenLimit(policy.QaTokenLimit), platform.CodeIntegrityError, false, "访客 Token 策略不可读")
 	}
 	return policy, nil
-}
-
-func readFeePolicyReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, input PutFeeBudgetPolicyInput, inputHash string) (_ PutFeeBudgetPolicyResult, _ bool, caught error) {
-	defer try.Return(&caught)
-	var storedHash, createdAt string
-	var resultJSON []byte
-	err := tx.QueryRowContext(ctx, `SELECT input_hash, result_json, created_at FROM operation_receipts
-		WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`, op.Actor.SiteID,
-		op.Actor.SubjectID, feePolicyFunctionID, input.IdempotencyKey).Scan(&storedHash, &resultJSON, &createdAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return PutFeeBudgetPolicyResult{}, false, nil
-	}
-	try.Map(err, adminStorageError)
-	created, err := platform.ParseTimestamp(createdAt)
-	now := time.Now().UTC()
-	try.RejectIf(err != nil || created.After(now), platform.CodeIntegrityError, false, "费用策略回执时间损坏")
-	if now.Sub(created) > 7*24*time.Hour {
-		return PutFeeBudgetPolicyResult{}, false, nil
-	}
-	try.RejectIf(storedHash != inputHash, platform.CodeConflict, false, "幂等键已绑定不同费用策略或代次")
-	var result PutFeeBudgetPolicyResult
-	try.RejectIf(json.Unmarshal(resultJSON, &result) != nil, platform.CodeIntegrityError, false, "费用策略原结果损坏")
-	expected, _ := json.Marshal(PutFeeBudgetPolicyResult{Policy: input.Policy})
-	try.RejectIf(!bytes.Equal(resultJSON, expected), platform.CodeIntegrityError, false, "费用策略原结果与摘要不一致")
-	return result, true, nil
 }
 
 type GetPriceBookInput struct {

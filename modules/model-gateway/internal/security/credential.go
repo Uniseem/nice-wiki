@@ -2,7 +2,6 @@
 package security
 
 import (
-	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -20,7 +19,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
@@ -105,9 +103,13 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 	try.Map(tx.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_meta WHERE singleton=1`).Scan(&epoch), credentialStorageError)
 	try.RejectIf(epoch == "", platform.CodeDependencyUnavailable, true, "凭据当前代次尚未知")
 	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "凭据当前代次已变化")
-	if found, err := readCredentialReceipt(ctx, op, tx, functionID, input.IdempotencyKey, digest, resultJSON); err != nil {
+	_, found, err := gatewayruntime.ReadOperationReceipt(ctx, tx, op, functionID, input.IdempotencyKey, gatewayruntime.OperationReceipt{
+		InputHash: digest, ResultJSON: resultJSON, Sensitive: true, StorageFail: credentialStorageError,
+	})
+	if err != nil {
 		return credentialWriteResult{}, err
-	} else if found {
+	}
+	if found {
 		return result, nil
 	}
 	var blocked bool
@@ -176,8 +178,7 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 	}{input.ProviderID, providerVersion + 1, enabled, op.DataEpoch})
 	try.RejectIf(err != nil, platform.CodeInternal, false, "供应方凭据事件编码失败")
 	try.Check(outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "provider.changed", EventVersion: 1, Producer: "model-gateway", SubjectID: input.ProviderID, Revision: platform.Revision(providerVersion + 1), OccurredAt: now, DataEpoch: op.DataEpoch, Payload: payload}))
-	try.Map(platform.Exec(ctx, tx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.Actor.SubjectID, functionID, input.IdempotencyKey), credentialStorageError)
-	try.Map(platform.Exec(ctx, tx, `INSERT INTO operation_receipts(site_id,actor_id,function_id,idempotency_key,input_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?)`, op.Actor.SiteID, op.Actor.SubjectID, functionID, input.IdempotencyKey, digest, resultJSON, now), credentialStorageError)
+	try.Check(gatewayruntime.SaveOperationReceipt(ctx, tx, op, functionID, input.IdempotencyKey, digest, receiptResult, credentialStorageError))
 	try.Check(gatewayruntime.DestroyRetiredSecrets(ctx, op, tx))
 	try.Map(tx.Commit(), credentialStorageError)
 	return result, nil
@@ -241,26 +242,6 @@ func credentialFingerprint(key []byte, providerID, secret string) (_ string, cau
 		suffix = secret[start:]
 	}
 	return "****" + suffix + "#" + digest[:12], nil
-}
-
-func readCredentialReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, functionID, key, digest string, expectedJSON []byte) (_ bool, caught error) {
-	defer try.Return(&caught)
-	var storedHash, createdAt string
-	var resultJSON []byte
-	err := tx.QueryRowContext(ctx, `SELECT input_hash,result_json,created_at FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.Actor.SubjectID, functionID, key).Scan(&storedHash, &resultJSON, &createdAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	try.Map(err, credentialStorageError)
-	created, err := platform.ParseTimestamp(createdAt)
-	now := time.Now().UTC()
-	try.RejectIf(err != nil || created.After(now), platform.CodeIntegrityError, false, "凭据回执时间损坏")
-	if now.Sub(created) > 7*24*time.Hour {
-		return false, nil
-	}
-	try.RejectIf(!hmac.Equal([]byte(storedHash), []byte(digest)), platform.CodeConflict, false, "凭据幂等输入或部署主密钥协议不一致")
-	try.RejectIf(!bytes.Equal(resultJSON, expectedJSON), platform.CodeIntegrityError, false, "凭据脱敏原结果回执损坏")
-	return true, nil
 }
 
 func credentialStorageError(err error) (caught error) {

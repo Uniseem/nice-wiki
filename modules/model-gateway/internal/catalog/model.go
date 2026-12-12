@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -132,10 +131,15 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (_ 
 		ManualPrice     *billing.ManualPrice `json:"manualPrice,omitempty"`
 	}{op.CallerService, op.DataEpoch, input.Model, input.ExpectedVersion, input.ManualPrice})
 	try.RejectIf(err != nil, platform.CodeInternal, false, "模型输入摘要计算失败")
-	if result, found, err := readModelReceipt(ctx, op, tx, input.IdempotencyKey, inputHash, input.Model); err != nil {
+	receiptJSON, _ := json.Marshal(PutModelResult{Model: input.Model})
+	_, found, err := gatewayruntime.ReadOperationReceipt(ctx, tx, op, modelFunctionID, input.IdempotencyKey, gatewayruntime.OperationReceipt{
+		InputHash: string(inputHash), ResultJSON: receiptJSON, StorageFail: availabilityReadError,
+	})
+	if err != nil {
 		return PutModelResult{}, err
-	} else if found {
-		return result, nil
+	}
+	if found {
+		return PutModelResult{Model: input.Model}, nil
 	}
 	var blocked bool
 	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked), availabilityReadError)
@@ -207,13 +211,7 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (_ 
 		try.Check(billing.SaveManualPrice(ctx, op, tx, model.ModelId, model.Version, *input.ManualPrice))
 	}
 	result := PutModelResult{Model: model}
-	resultJSON, err := json.Marshal(result)
-	try.RejectIf(err != nil, platform.CodeInternal, false, "模型回执编码失败")
-	try.Map(platform.Exec(ctx, tx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`,
-		op.Actor.SiteID, op.Actor.SubjectID, modelFunctionID, input.IdempotencyKey), availabilityReadError)
-	try.Map(platform.Exec(ctx, tx, `INSERT INTO operation_receipts
-		(site_id, actor_id, function_id, idempotency_key, input_hash, result_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		op.Actor.SiteID, op.Actor.SubjectID, modelFunctionID, input.IdempotencyKey, inputHash, resultJSON, now), availabilityReadError)
+	try.Check(gatewayruntime.SaveOperationReceipt(ctx, tx, op, modelFunctionID, input.IdempotencyKey, string(inputHash), result, availabilityReadError))
 	try.Map(tx.Commit(), availabilityReadError)
 	return result, nil
 }
@@ -248,29 +246,6 @@ func embeddingSpaceID(model Model) (platform.Hash, error) {
 		PreprocessingVersion string `json:"preprocessingVersion"`
 	}{string(model.ProviderId), model.ProviderModelVersion, model.Dimension, model.PreprocessorVersion}
 	return hashJSON(canonical)
-}
-
-func readModelReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, key string, inputHash platform.Hash, expected Model) (_ PutModelResult, _ bool, caught error) {
-	defer try.Return(&caught)
-	var storedHash, createdAt string
-	var resultJSON []byte
-	err := tx.QueryRowContext(ctx, `SELECT input_hash, result_json, created_at FROM operation_receipts
-		WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`,
-		op.Actor.SiteID, op.Actor.SubjectID, modelFunctionID, key).Scan(&storedHash, &resultJSON, &createdAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return PutModelResult{}, false, nil
-	}
-	try.Map(err, availabilityReadError)
-	created, err := platform.ParseTimestamp(createdAt)
-	now := time.Now().UTC()
-	try.RejectIf(err != nil || created.After(now), platform.CodeIntegrityError, false, "模型回执时间损坏")
-	if now.Sub(created) > 7*24*time.Hour {
-		return PutModelResult{}, false, nil
-	}
-	try.RejectIf(storedHash != inputHash, platform.CodeConflict, false, "幂等键已绑定不同模型输入或代次")
-	expectedJSON, _ := json.Marshal(PutModelResult{Model: expected})
-	try.RejectIf(!bytes.Equal(resultJSON, expectedJSON), platform.CodeIntegrityError, false, "模型原结果与摘要不一致")
-	return PutModelResult{Model: expected}, true, nil
 }
 
 // ModelEmbeddingSpace 是本域唯一五字段空间生产者，保留已有有序JSON哈希算法。

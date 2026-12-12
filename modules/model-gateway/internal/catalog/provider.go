@@ -3,11 +3,8 @@
 package catalog
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -135,9 +132,21 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 			}
 		}
 	}
-	if result, found, err := readProviderReceipt(operationCtx, op, tx, input.IdempotencyKey, inputHash, provider); err != nil {
+	result := PutProviderResult{Provider: provider}
+	receiptJSON, _ := json.Marshal(result)
+	_, found, err := gatewayruntime.ReadOperationReceipt(operationCtx, tx, op, providerFunctionID, input.IdempotencyKey, gatewayruntime.OperationReceipt{
+		InputHash: string(inputHash), ResultJSON: receiptJSON, LegacyHash: true, StorageFail: availabilityReadError,
+		Validate: func(raw []byte) error {
+			if err := json.Unmarshal(raw, &result); err != nil || result.Provider.ProviderId != provider.ProviderId || result.Provider.Version != provider.Version {
+				return platform.NewError(platform.CodeIntegrityError, false, "供应方原安全回执损坏")
+			}
+			return nil
+		},
+	})
+	if err != nil {
 		return rollback(err)
-	} else if found {
+	}
+	if found {
 		try.RejectIf(tx.Commit() != nil, platform.CodeInternal, true, "提交供应方幂等读取失败")
 		return result, nil
 	}
@@ -245,20 +254,8 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 	}); err != nil {
 		return rollback(platform.NewError(platform.CodeInternal, true, "保存供应方事件失败"))
 	}
-	result := PutProviderResult{Provider: provider}
-	resultJSON, err := json.Marshal(result)
-	if err != nil {
-		return rollback(platform.NewError(platform.CodeInternal, false, "供应方回执编码失败"))
-	}
-	if err := platform.Exec(operationCtx, tx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.Actor.SubjectID, providerFunctionID, input.IdempotencyKey); err != nil {
-		return rollback(availabilityReadError(err))
-	}
-	if err := platform.Exec(operationCtx, tx, `
-		INSERT INTO operation_receipts
-			(site_id, actor_id, function_id, idempotency_key, input_hash, result_json, created_at,result_hash)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, string(op.Actor.SiteID), string(op.Actor.SubjectID), providerFunctionID,
-		input.IdempotencyKey, inputHash, resultJSON, string(platform.Now()), platform.HashBytes(resultJSON)); err != nil {
-		return rollback(platform.NewError(platform.CodeInternal, true, "保存供应方幂等回执失败"))
+	if err := gatewayruntime.SaveOperationReceipt(operationCtx, tx, op, providerFunctionID, input.IdempotencyKey, string(inputHash), result, availabilityReadError); err != nil {
+		return rollback(err)
 	}
 	try.RejectIf(tx.Commit() != nil, platform.CodeInternal, true, "提交供应方配置失败")
 	return result, nil
@@ -360,38 +357,7 @@ func normalizeProviderURL(raw string) (_ string, caught error) {
 func hashJSON(value any) (_ platform.Hash, caught error) {
 	defer try.Return(&caught)
 	raw := try.Value(json.Marshal(value))
-	sum := sha256.Sum256(raw)
-	return platform.Hash(hex.EncodeToString(sum[:])), nil
-}
-
-func readProviderReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, key string, inputHash platform.Hash, expected Provider) (_ PutProviderResult, _ bool, caught error) {
-	defer try.Return(&caught)
-	var storedHash, createdAt string
-	var resultHash sql.NullString
-	var resultJSON []byte
-	err := tx.QueryRowContext(ctx, `
-		SELECT input_hash, result_json, created_at,result_hash FROM operation_receipts
-		WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
-		op.Actor.SiteID, op.Actor.SubjectID, providerFunctionID, key).Scan(&storedHash, &resultJSON, &createdAt, &resultHash)
-	if errors.Is(err, sql.ErrNoRows) {
-		return PutProviderResult{}, false, nil
-	}
-	try.Map(err, availabilityReadError)
-	created, err := platform.ParseTimestamp(createdAt)
-	now := time.Now().UTC()
-	try.RejectIf(err != nil || created.After(now), platform.CodeIntegrityError, false, "供应方回执时间损坏")
-	if now.Sub(created) > 7*24*time.Hour {
-		return PutProviderResult{}, false, nil
-	}
-	try.RejectIf(storedHash != inputHash, platform.CodeConflict, false, "幂等键已绑定不同供应方配置或代次")
-	if resultHash.Valid {
-		var result PutProviderResult
-		try.RejectIf(resultHash.String != platform.HashBytes(resultJSON) || json.Unmarshal(resultJSON, &result) != nil || result.Provider.ProviderId != expected.ProviderId || result.Provider.Version != expected.Version, platform.CodeIntegrityError, false, "供应方原安全回执损坏")
-		return result, true, nil
-	}
-	expectedJSON, _ := json.Marshal(PutProviderResult{Provider: expected})
-	try.RejectIf(!bytes.Equal(resultJSON, expectedJSON), platform.CodeIntegrityError, false, "供应方原结果与摘要不一致")
-	return PutProviderResult{Provider: expected}, true, nil
+	return platform.HashBytes(raw), nil
 }
 
 func boolInt(value bool) int {

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"sort"
-	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
@@ -71,9 +70,26 @@ func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput)
 		ExpectedVersion int                 `json:"expectedVersion"`
 	}{op.CallerService, op.DataEpoch, input.Profile, input.ExpectedVersion})
 	try.RejectIf(err != nil, platform.CodeInternal, false, "档位配置摘要编码失败")
-	if result, found, err := readProfileReceipt(ctx, op, snapshot, input, inputHash); err != nil {
+	result := PutProfileResult{Profile: input.Profile}
+	receiptJSON, _ := json.Marshal(result)
+	_, found, err := gatewayruntime.ReadOperationReceipt(ctx, snapshot.tx, op, profileFunctionID, input.IdempotencyKey, gatewayruntime.OperationReceipt{
+		InputHash: string(inputHash), ResultJSON: receiptJSON, StorageFail: availabilityReadError,
+		Validate: func(raw []byte) error {
+			var stored PutProfileResult
+			if err := json.Unmarshal(raw, &stored); err != nil {
+				return platform.NewError(platform.CodeIntegrityError, false, "档位原始回执损坏")
+			}
+			canonical, err := json.Marshal(stored)
+			if err != nil || !bytes.Equal(canonical, receiptJSON) {
+				return platform.NewError(platform.CodeIntegrityError, false, "档位原始结果与摘要不一致")
+			}
+			return nil
+		},
+	})
+	if err != nil {
 		return PutProfileResult{}, err
-	} else if found {
+	}
+	if found {
 		return result, nil
 	}
 	var blocked bool
@@ -140,44 +156,9 @@ func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput)
 		Producer: "model-gateway", SubjectID: input.Profile.ProfileId, Revision: platform.Revision(input.Profile.Version),
 		OccurredAt: now, DataEpoch: op.DataEpoch, Payload: payload,
 	}))
-	result := PutProfileResult{Profile: input.Profile}
-	resultJSON, err := json.Marshal(result)
-	try.RejectIf(err != nil, platform.CodeInternal, false, "档位原结果回执编码失败")
-	// 有效回执已原样返回，过期键只随成功的新配置事务一起替换。
-	try.Map(platform.Exec(ctx, snapshot.tx, `DELETE FROM operation_receipts
-		WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
-		op.Actor.SiteID, op.Actor.SubjectID, profileFunctionID, input.IdempotencyKey), availabilityReadError)
-	try.Map(platform.Exec(ctx, snapshot.tx, `INSERT INTO operation_receipts
-		(site_id, actor_id, function_id, idempotency_key, input_hash, result_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		op.Actor.SiteID, op.Actor.SubjectID, profileFunctionID, input.IdempotencyKey, inputHash, resultJSON, now), availabilityReadError)
+	try.Check(gatewayruntime.SaveOperationReceipt(ctx, snapshot.tx, op, profileFunctionID, input.IdempotencyKey, string(inputHash), result, availabilityReadError))
 	try.Map(snapshot.tx.Commit(), availabilityReadError)
 	return result, nil
-}
-
-func readProfileReceipt(ctx context.Context, op OperationContext, snapshot *availabilitySnapshot, input PutProfileInput, inputHash platform.Hash) (_ PutProfileResult, _ bool, caught error) {
-	defer try.Return(&caught)
-	var storedHash, createdAt string
-	var resultJSON []byte
-	err := snapshot.tx.QueryRowContext(ctx, `SELECT input_hash, result_json, created_at FROM operation_receipts
-		WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
-		op.Actor.SiteID, op.Actor.SubjectID, profileFunctionID, input.IdempotencyKey).Scan(&storedHash, &resultJSON, &createdAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return PutProfileResult{}, false, nil
-	}
-	try.Map(err, availabilityReadError)
-	created, err := platform.ParseTimestamp(createdAt)
-	now := time.Now().UTC()
-	try.RejectIf(err != nil || created.After(now), platform.CodeIntegrityError, false, "档位回执时间损坏")
-	if now.Sub(created) > 7*24*time.Hour {
-		return PutProfileResult{}, false, nil
-	}
-	try.RejectIf(storedHash != inputHash, platform.CodeConflict, false, "幂等键已绑定不同档位配置或代次")
-	var result PutProfileResult
-	try.RejectIf(json.Unmarshal(resultJSON, &result) != nil, platform.CodeIntegrityError, false, "档位原始回执损坏")
-	storedResult, _ := json.Marshal(result)
-	expectedResult, _ := json.Marshal(PutProfileResult{Profile: input.Profile})
-	try.RejectIf(!bytes.Equal(storedResult, expectedResult), platform.CodeIntegrityError, false, "档位原始结果与摘要不一致")
-	return result, true, nil
 }
 
 func validateProfileModels(ctx context.Context, snapshot *availabilitySnapshot, profile Profile) error {
