@@ -6,17 +6,16 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
@@ -428,27 +427,15 @@ func readConfigRecord(path string) (configJournalRecord, error) {
 }
 
 func decodeConfigJSON(raw []byte, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
+	if err := platform.DecodeJSON(raw, target); err != nil {
 		return platform.NewError(platform.CodeIntegrityError, false, "配置持久JSON格式不合法")
-	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return platform.NewError(platform.CodeIntegrityError, false, "配置持久JSON包含多余内容")
 	}
 	return nil
 }
 
 func canonicalConfigJSON(value any) (_ []byte, caught error) {
 	defer try.Return(&caught)
-	raw, err := json.Marshal(value)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "配置无法序列化")
-	var parsed any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	try.RejectIf(decoder.Decode(&parsed) != nil, platform.CodeIntegrityError, false, "配置无法规范序列化")
-	raw, err = json.Marshal(parsed)
+	raw, err := platform.CanonicalJSON(value)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "配置无法规范序列化")
 	return raw, nil
 }
@@ -472,94 +459,25 @@ func writeConfigHead(root string, record configJournalRecord) (caught error) {
 	return writeConfigFile(filepath.Join(root, "settings", record.SiteID, "head.json"), raw, false)
 }
 
-// writeConfigFile 所有路径组件都通过目录句柄逐段Lstat；对象不跟随
-// 符号链接。不可变对象以Link排他发布，head以Rename原子替换。
+// writeConfigFile 通过逐段核对的目录句柄发布配置对象或替换head。
 func writeConfigFile(path string, raw []byte, immutable bool) (caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(len(raw) > maxConfigFileBytes, platform.CodeIntegrityError, false, "配置持久JSON超过16MiB上限")
-	root, err := openConfigDirectory(filepath.Dir(path), true)
-	try.Detail(err, configIOError, "配置目录不可写")
+	root := try.Value(openConfigDirectory(filepath.Dir(path), true))
 	defer root.Close()
-	target := filepath.Base(path)
-	if info, err := root.Lstat(target); err == nil {
-		try.RejectIf(!info.Mode().IsRegular(), platform.CodeIntegrityError, false, "配置目标不是正规文件")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return configIOError(err, "配置目标状态不可读")
-	}
-	name := ".config-" + platform.NewIdentifier()
-	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
-	try.Detail(err, configIOError, "配置临时文件不可写")
-	defer root.Remove(name)
-	if _, err := file.Write(raw); err != nil {
-		file.Close()
+	err := lifecycle.WritePrivateFile(root, filepath.Base(path), raw, immutable, maxConfigFileBytes)
+	if err != nil {
 		return configIOError(err, "写入配置文件失败")
 	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return configIOError(err, "配置文件fsync失败")
-	}
-	try.Detail(file.Close(), configIOError, "关闭配置文件失败")
-	if immutable {
-		err = root.Link(name, target)
-		if errors.Is(err, os.ErrExist) {
-			existing := try.Value(readConfigRootFile(root, target))
-			try.RejectIf(!bytes.Equal(existing, raw), platform.CodeIntegrityError, false, "不可变配置文件被异内容复用")
-		} else if err != nil {
-			return configIOError(err, "发布不可变配置文件失败")
-		}
-	} else if err := root.Rename(name, target); err != nil {
-		return configIOError(err, "原子发布配置head失败")
-	}
-	return syncConfigRoot(root)
+	return nil
 }
 
 // openConfigDirectory 从文件系统根目录取得能力句柄，逐段拒绝symlink、
 // 特殊文件及非目录。持有已核对的目录句柄，后续IO不再解析绝对父路径。
 func openConfigDirectory(path string, create bool) (_ *os.Root, caught error) {
 	defer try.Return(&caught)
-	absolute, err := filepath.Abs(path)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "配置目录路径不合法")
-	volume := filepath.VolumeName(absolute)
-	root := try.Value(os.OpenRoot(volume + string(filepath.Separator)))
-	relative := strings.TrimPrefix(absolute, volume+string(filepath.Separator))
-	if relative == "" {
-		return root, nil
-	}
-	for _, part := range strings.Split(relative, string(filepath.Separator)) {
-		info, err := root.Lstat(part)
-		if errors.Is(err, os.ErrNotExist) && create {
-			if err := root.Mkdir(part, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-				root.Close()
-				return nil, err
-			}
-			if err := syncConfigRoot(root); err != nil {
-				root.Close()
-				return nil, err
-			}
-			info, err = root.Lstat(part)
-		}
-		if err != nil {
-			root.Close()
-			return nil, err
-		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			root.Close()
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "配置目录链包含符号链接或非目录")
-		}
-		next, err := root.OpenRoot(part)
-		if err != nil {
-			root.Close()
-			return nil, err
-		}
-		opened, statErr := next.Stat(".")
-		after, lstatErr := root.Lstat(part)
-		if statErr != nil || lstatErr != nil || !after.IsDir() || after.Mode()&os.ModeSymlink != 0 || !os.SameFile(info, opened) || !os.SameFile(info, after) {
-			next.Close()
-			root.Close()
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "配置目录在打开时改变")
-		}
-		root.Close()
-		root = next
+	root, err := lifecycle.OpenPrivateDirectory(path, create)
+	if err != nil {
+		return nil, configIOError(err, "配置目录不可读写")
 	}
 	return root, nil
 }
@@ -577,18 +495,10 @@ func readConfigFile(path string) ([]byte, error) {
 // 后阻塞。打开前后核对同一正规文件，并以LimitReader限制并发增长。
 func readConfigRootFile(root *os.Root, name string) (_ []byte, caught error) {
 	defer try.Return(&caught)
-	before, err := root.Lstat(name)
-	try.Detail(err, configIOError, "配置权威文件不可读")
-	try.RejectIf(!before.Mode().IsRegular() || before.Size() > maxConfigFileBytes, platform.CodeIntegrityError, false, "配置权威文件类型或大小不合法")
-	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	try.Detail(err, configIOError, "配置权威文件不可打开")
-	defer file.Close()
-	opened, err := file.Stat()
-	try.RejectIf(err != nil || !opened.Mode().IsRegular() || !os.SameFile(before, opened), platform.CodeIntegrityError, false, "配置权威文件在打开时改变")
-	raw, err := io.ReadAll(io.LimitReader(file, maxConfigFileBytes+1))
-	try.Detail(err, configIOError, "读取配置权威文件失败")
-	after, err := root.Lstat(name)
-	try.RejectIf(err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) || len(raw) > maxConfigFileBytes, platform.CodeIntegrityError, false, "配置权威文件读取边界发生变化")
+	raw, err := lifecycle.ReadPrivateFile(root, name, maxConfigFileBytes)
+	if err != nil {
+		return nil, configIOError(err, "读取配置权威文件失败")
+	}
 	return raw, nil
 }
 
@@ -625,15 +535,6 @@ func configJournalPaths(activeRoot, state string) (_ []string, caught error) {
 	}
 	sort.Strings(paths)
 	return paths, nil
-}
-
-func syncConfigRoot(root *os.Root) (caught error) {
-	defer try.Return(&caught)
-	dir, err := root.Open(".")
-	try.Detail(err, configIOError, "配置目录不可读")
-	defer dir.Close()
-	try.Detail(dir.Sync(), configIOError, "配置目录fsync失败")
-	return nil
 }
 
 func configIOError(err error, detail string) error {

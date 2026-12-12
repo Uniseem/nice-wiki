@@ -188,13 +188,13 @@ func WriteAccountIndex(ctx context.Context, op OperationContext, input WriteAcco
 	}
 	try.RejectIf(temporary.Close() != nil, platform.CodeDependencyUnavailable, true, "账号索引临时文件不可关闭")
 	try.Check(contextOperationError(ctx, op))
-	try.RejectIf(os.Rename(temporaryName, path) != nil, platform.CodeDependencyUnavailable, true, "账号索引替换失败")
+	root := try.Value(lifecycle.OpenPrivateDirectory(controlDir, false))
+	defer root.Close()
+	try.RejectIf(root.Rename(temporaryName, filepath.Base(path)) != nil, platform.CodeDependencyUnavailable, true, "账号索引替换失败")
 	keepTemporary = false
-	directory, err := os.Open(controlDir)
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "账号索引目录不可打开")
-	syncErr := directory.Sync()
-	closeErr := directory.Close()
-	try.RejectIf(syncErr != nil || closeErr != nil, platform.CodeDependencyUnavailable, true, "账号索引目录fsync失败")
+	directory := try.Value(root.Open("."))
+	defer directory.Close()
+	try.RejectIf(directory.Sync() != nil, platform.CodeDependencyUnavailable, true, "账号索引目录fsync失败")
 	return WriteAccountIndexResult{Index: index}, nil
 }
 

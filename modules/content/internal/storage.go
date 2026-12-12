@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -478,16 +477,7 @@ func decodePreparation(raw []byte, row *preparationRow, op OperationContext) (ca
 }
 
 func decodeStorageJSON(raw []byte, value any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(value); err != nil {
-		return err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return errors.New("正文私有记录包含额外JSON")
-	}
-	return nil
+	return platform.DecodeJSON(raw, value)
 }
 
 func sameStoredDraft(left, right DraftRevision) bool {

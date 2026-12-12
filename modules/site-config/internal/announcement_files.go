@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -193,13 +192,7 @@ func readAnnouncementJournal(activeRoot string) (_ []announcementJournalEntry, _
 		line := bytes.TrimSpace(scanner.Bytes())
 		try.RejectIf(len(line) == 0, platform.CodeIntegrityError, false, "公告journal含空记录")
 		var entry announcementJournalEntry
-		decoder := json.NewDecoder(bytes.NewReader(line))
-		decoder.DisallowUnknownFields()
-		try.RejectIf(decoder.Decode(&entry) != nil, platform.CodeIntegrityError, false, "公告journal记录格式不合法")
-		var extra any
-		if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-			return nil, "", platform.NewError(platform.CodeIntegrityError, false, "公告journal记录包含多余内容")
-		}
+		try.RejectIf(platform.DecodeJSON(line, &entry) != nil, platform.CodeIntegrityError, false, "公告journal记录格式不合法")
 		entries = append(entries, entry)
 	}
 	try.RejectIf(scanner.Err() != nil, platform.CodeIntegrityError, false, "公告journal记录过大或读取失败")
@@ -208,16 +201,10 @@ func readAnnouncementJournal(activeRoot string) (_ []announcementJournalEntry, _
 
 func readAnnouncementJournalEntry(path string) (_ announcementJournalEntry, caught error) {
 	defer try.Return(&caught)
-	raw, err := os.ReadFile(path)
+	raw, err := readConfigFile(path)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "公告head不可读")
 	var entry announcementJournalEntry
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	try.RejectIf(decoder.Decode(&entry) != nil, platform.CodeIntegrityError, false, "公告head格式不合法")
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return announcementJournalEntry{}, platform.NewError(platform.CodeIntegrityError, false, "公告head包含多余内容")
-	}
+	try.RejectIf(platform.DecodeJSON(raw, &entry) != nil, platform.CodeIntegrityError, false, "公告head格式不合法")
 	return entry, nil
 }
 
@@ -258,7 +245,7 @@ func validateCommittedAnnouncement(activeRoot string, entry announcementJournalE
 	head := try.Value(readAnnouncementJournalEntry(headPath))
 	try.RejectIf(head.State != announcementStateCommitted || !sameAnnouncementEntry(head, entry), platform.CodeIntegrityError, false, "公告head与COMMITTED记录不一致")
 	objectPath := filepath.Join(activeRoot, "announcements", string(entry.AnnouncementID), string(entry.RevisionID)+".json")
-	body, err := os.ReadFile(objectPath)
+	body, err := readConfigFile(objectPath)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "公告正文对象缺失")
 	try.RejectIf(len(body) != entry.Object.ByteSize || platform.HashBytes(body) != entry.Object.Sha256, platform.CodeIntegrityError, false, "公告正文对象hash或大小不一致")
 	try.Check(validateAnnouncementBody(body))

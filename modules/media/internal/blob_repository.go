@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -266,10 +265,7 @@ func (s *localBlobStore) isolatedPath(prefix, uploadID Identifier, sha256Hash Ha
 }
 
 func syncDirectory(path string) (caught error) {
-	defer try.Return(&caught)
-	directory := try.Value(os.Open(path))
-	defer directory.Close()
-	return directory.Sync()
+	return lifecycle.SyncDirectory(path)
 }
 
 func hashFile(path string) (_ Hash, _ int64, caught error) {
@@ -619,20 +615,11 @@ func mapBlobStoreError(err error, fallback string) error {
 
 // ensureMediaDirectory 逐段拒绝符号链接/特殊文件，目录创建后同步父目录。
 func ensureMediaDirectory(path string) (caught error) {
-	defer try.Return(&caught)
-	current := string(filepath.Separator)
-	for _, part := range strings.Split(strings.TrimPrefix(filepath.Clean(path), current), string(filepath.Separator)) {
-		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if errors.Is(err, os.ErrNotExist) {
-			try.RejectIf(os.Mkdir(current, 0o700) != nil, platform.CodeDependencyUnavailable, true, "创建媒体私有目录失败")
-			try.RejectIf(syncDirectory(filepath.Dir(current)) != nil, platform.CodeDependencyUnavailable, true, "持久化媒体私有目录失败")
-			continue
-		}
-		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "媒体私有目录不可读")
-		try.RejectIf(info.Mode()&os.ModeSymlink != 0 || !info.IsDir(), platform.CodeIntegrityError, false, "媒体私有目录包含链接或非目录")
+	root, err := lifecycle.OpenPrivateDirectory(path, true)
+	if err != nil {
+		return err
 	}
-	return nil
+	return root.Close()
 }
 
 func (s *localBlobStore) openMediaRoot() (_ *os.Root, caught error) {

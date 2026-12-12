@@ -523,7 +523,7 @@ func readRevisionHash(path string) (status int, hash Hash, err error) {
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxBodyBytes {
 		return bodyInvalid, "", nil
 	}
-	file, err := os.Open(path)
+	file, err := lifecycle.OpenFileNoFollow(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return bodyMissing, "", nil
@@ -693,13 +693,7 @@ func quarantineInvalidJournalMarker(ctx context.Context, store RevisionRecoveryS
 }
 
 func syncDirectory(path string) (caught error) {
-	defer try.Return(&caught)
-	directory := try.Value(os.Open(path))
-	if err := directory.Sync(); err != nil {
-		_ = directory.Close()
-		return err
-	}
-	return directory.Close()
+	return lifecycle.SyncDirectory(path)
 }
 
 func revisionBodyPath(root, siteID, documentID, revisionID string) string {
