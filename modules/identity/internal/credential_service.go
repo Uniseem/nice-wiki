@@ -494,7 +494,7 @@ type RevokeSessionFamilyResult struct {
 }
 
 type RevokeSessionInput struct {
-	SessionID platform.Identifier `json:"sessionId"`
+	SessionID platform.Identifier `json:"sessionId" path:"sessionId"`
 }
 type RevokeSessionResult struct {
 	Revoked bool `json:"revoked"`

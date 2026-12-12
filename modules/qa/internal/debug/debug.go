@@ -145,8 +145,8 @@ func executeDebug(ctx context.Context, op OperationContext, record gen.DebugTurn
 
 type OperationContext = platform.OperationContext
 type ReadDebugTurnInput struct {
-	DebugID       string `json:"debugId"`
-	AfterSequence int    `json:"afterSequence"`
+	DebugID       string `json:"debugId" path:"debugId"`
+	AfterSequence int    `json:"afterSequence" query:"afterSequence"`
 }
 type ReadDebugTurnResult = gen.ReadDebugTurnResult
 

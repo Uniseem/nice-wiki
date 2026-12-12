@@ -407,9 +407,9 @@ func footerInputMatches(config gen.SiteConfig, input gen.UpdateFooterInput) bool
 }
 
 type ReadConfigObjectInput struct {
-	ObjectId     gen.Identifier `json:"objectId"`
-	Version      gen.Revision   `json:"version"`
-	ExpectedHash gen.Hash       `json:"expectedHash"`
+	ObjectId     gen.Identifier `json:"objectId" path:"objectId"`
+	Version      gen.Revision   `json:"version" query:"version"`
+	ExpectedHash gen.Hash       `json:"expectedHash" query:"expectedHash"`
 }
 
 // ReadConfigObjectResult 仅在本进程流转；HTTP根据Object输出绑定头并消费Reader。

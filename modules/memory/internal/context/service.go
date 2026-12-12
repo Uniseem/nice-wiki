@@ -364,7 +364,7 @@ func RenderContext(ctx context.Context, op OperationContext, input RenderContext
 }
 
 type ReadContextManifestInput struct {
-	VersionHash string `json:"versionHash"`
+	VersionHash string `json:"versionHash" path:"versionHash"`
 }
 type ReadContextManifestResult struct {
 	Manifest ContextManifest `json:"manifest"`

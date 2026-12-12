@@ -91,17 +91,20 @@ func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx,
 
 func (a *Application) serviceHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"health":                   apivalidate.Probe(a, Health),
-		"ready":                    apivalidate.Probe(a, Ready),
-		"readSiteConfig":           serveJSON(siteconfig.ReadSiteConfig),
-		"updateSiteConfig":         serveJSON(siteconfig.UpdateSiteConfig),
-		"updateHome":               serveJSON(siteconfig.UpdateHome),
-		"updateBranding":           serveJSON(siteconfig.UpdateBranding),
-		"updateFooter":             serveJSON(siteconfig.UpdateFooter),
-		"updateBanner":             serveJSON(siteconfig.UpdateBanner),
-		"readConfigHistory":        http.HandlerFunc(serveConfigHistory),
-		"restoreConfigRevision":    http.HandlerFunc(serveRestoreConfigRevision),
-		"listResourceReferences":   http.HandlerFunc(serveListResourceReferences),
+		"health":            apivalidate.Probe(a, Health),
+		"ready":             apivalidate.Probe(a, Ready),
+		"readSiteConfig":    serveJSON(siteconfig.ReadSiteConfig),
+		"updateSiteConfig":  serveJSON(siteconfig.UpdateSiteConfig),
+		"updateHome":        serveJSON(siteconfig.UpdateHome),
+		"updateBranding":    serveJSON(siteconfig.UpdateBranding),
+		"updateFooter":      serveJSON(siteconfig.UpdateFooter),
+		"updateBanner":      serveJSON(siteconfig.UpdateBanner),
+		"readConfigHistory": queryOperation(siteconfig.ReadConfigHistory, siteconfig.ReadConfigHistoryInput{}),
+		"restoreConfigRevision": apivalidate.Handler(http.StatusOK, false, apivalidate.Body(siteconfig.RestoreConfigRevision, "请求正文无法转换", func(r *http.Request, i *siteconfig.RestoreConfigRevisionInput) error {
+			i.RevisionID = r.PathValue("revisionId")
+			return nil
+		})),
+		"listResourceReferences":   queryOperation(siteconfig.ListResourceReferences, siteconfig.ListResourceReferencesInput{Page: siteconfig.ResourceReferencePageRequest{Limit: 20}}),
 		"readRuntimeState":         serveJSON(siteconfig.ReadRuntimeState),
 		"readInitializationStatus": serveJSON(siteconfig.ReadInitializationStatus),
 		"initializeSite":           serveJSON(siteconfig.InitializeSite),
@@ -148,31 +151,16 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			_, _ = w.Write(raw)
 		}),
-		"readPublicHome": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			var language *string
-			if values, ok := r.URL.Query()["language"]; ok {
-				value := values[0]
-				language = &value
-			}
-			result, err := siteconfig.ReadPublicHome(r.Context(), op, siteconfig.ReadPublicHomeInput{Language: language})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
-		"readHomeReferenceDecision": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			op, _ := platform.OperationContextFrom(r.Context())
-			result, err := siteconfig.ReadHomeReferenceDecision(r.Context(), op, siteconfig.ReadHomeReferenceDecisionInput{SourceOperationID: r.PathValue("sourceOperationId")})
-			if err != nil {
-				writeRequestProblem(w, r, err)
-				return
-			}
-			apivalidate.WriteJSON(w, http.StatusOK, result)
-		}),
+		"readPublicHome":            apivalidate.Handler(http.StatusOK, true, apivalidate.Input(siteconfig.ReadPublicHome)),
+		"readHomeReferenceDecision": inputOperation(siteconfig.ReadHomeReferenceDecision),
 	}
+}
+
+func inputOperation[I, O any](run func(context.Context, platform.OperationContext, I) (O, error)) http.Handler {
+	return apivalidate.Handler(http.StatusOK, false, apivalidate.Input(run))
+}
+func queryOperation[I, O any](run func(context.Context, platform.OperationContext, I) (O, error), defaults I) http.Handler {
+	return apivalidate.Handler(http.StatusOK, false, apivalidate.Query(run, defaults))
 }
 
 func serveJSON[Input, Result any](handler func(context.Context, platform.OperationContext, Input) (Result, error)) http.Handler {
@@ -193,72 +181,6 @@ func serveJSON[Input, Result any](handler func(context.Context, platform.Operati
 		}
 		apivalidate.WriteJSON(w, http.StatusOK, result)
 	})
-}
-
-func serveConfigHistory(w http.ResponseWriter, r *http.Request) {
-	op, _ := platform.OperationContextFrom(r.Context())
-	var limit *int
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		value, err := strconv.Atoi(raw)
-		if err != nil {
-			writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "历史分页参数不合法"))
-			return
-		}
-		limit = &value
-	}
-	page := siteconfig.ConfigPageRequest{}
-	if limit != nil {
-		page.Limit = *limit
-	}
-	if raw := r.URL.Query().Get("cursor"); raw != "" {
-		page.Cursor = raw
-	}
-	result, err := siteconfig.ReadConfigHistory(r.Context(), op, siteconfig.ReadConfigHistoryInput{Page: page})
-	if err != nil {
-		writeRequestProblem(w, r, err)
-		return
-	}
-	apivalidate.WriteJSON(w, http.StatusOK, result)
-}
-
-func serveRestoreConfigRevision(w http.ResponseWriter, r *http.Request) {
-	op, _ := platform.OperationContextFrom(r.Context())
-	var body gen.RestoreConfigRevisionRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "请求正文无法转换"))
-		return
-	}
-	result, err := siteconfig.RestoreConfigRevision(r.Context(), op, siteconfig.RestoreConfigRevisionInput{RevisionID: r.PathValue("revisionId"), ExpectedRevision: body.ExpectedRevision})
-	if err != nil {
-		writeRequestProblem(w, r, err)
-		return
-	}
-	apivalidate.WriteJSON(w, http.StatusOK, result)
-}
-
-func serveListResourceReferences(w http.ResponseWriter, r *http.Request) {
-	op, _ := platform.OperationContextFrom(r.Context())
-	page := siteconfig.ResourceReferencePageRequest{Limit: 20}
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		limit, err := strconv.Atoi(raw)
-		if err != nil {
-			writeRequestProblem(w, r, platform.NewError(platform.CodeValidation, false, "资源引用分页参数不合法"))
-			return
-		}
-		page.Limit = limit
-	}
-	page.Cursor = r.URL.Query().Get("cursor")
-	var assetID *gen.Identifier
-	if values, ok := r.URL.Query()["assetId"]; ok {
-		value := gen.Identifier(values[0])
-		assetID = &value
-	}
-	result, err := siteconfig.ListResourceReferences(r.Context(), op, siteconfig.ListResourceReferencesInput{AssetID: assetID, Page: page})
-	if err != nil {
-		writeRequestProblem(w, r, err)
-		return
-	}
-	apivalidate.WriteJSON(w, http.StatusOK, result)
 }
 
 func serveConfigObject(w http.ResponseWriter, r *http.Request) {

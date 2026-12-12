@@ -32,8 +32,8 @@ type Session struct {
 
 // SessionPageRequest 使用公共分页协议；零值 limit 按默认20处理。
 type SessionPageRequest struct {
-	Limit  int    `json:"limit,omitempty"`
-	Cursor string `json:"cursor,omitempty"`
+	Limit  int    `json:"limit,omitempty" query:"limit"`
+	Cursor string `json:"cursor,omitempty" query:"cursor"`
 }
 
 // SessionPageInfo 保留公共分页响应的省略语义。

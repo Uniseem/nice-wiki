@@ -49,6 +49,11 @@ func Post[I, O any](run Business[I, O]) Operation {
 	return Body(run, "请求正文不可读")
 }
 
+// Idempotent 将路径参数和可选幂等头绑定到无需正文的 GET、HEAD 或 DELETE 操作。
+func Idempotent[I, O any](run Business[I, O]) Operation {
+	return Query(run)
+}
+
 // Input 按输入结构体的 path/query 标签绑定 GET 或 HEAD 参数。
 func Input[I, O any](run Business[I, O]) Operation {
 	return Query(run)
@@ -94,6 +99,20 @@ func bindTags(value reflect.Value, r *http.Request, query url.Values) error {
 			}
 		}
 		if path == "" && name == "" {
+			switch jsonName {
+			case "idempotencyKey":
+				if key := r.Header.Get("Idempotency-Key"); key != "" {
+					target.SetString(key)
+				}
+				continue
+			case "expectedRevision":
+				if raw := r.URL.Query().Get(jsonName); raw != "" {
+					if err := assignQuery(target, []string{raw}); err != nil {
+						return err
+					}
+				}
+				continue
+			}
 			if target.Kind() == reflect.Struct && target.Type() != reflect.TypeFor[platform.OperationContext]() && target.Type() != reflect.TypeFor[platform.AuthContext]() {
 				if err := bindTags(target, r, query); err != nil {
 					return err

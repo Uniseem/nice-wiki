@@ -28,45 +28,24 @@ func NewOperationHandlers(bind func(context.Context) context.Context) map[string
 	const invalid = "请求正文不可读"
 	ok := func(run apivalidate.Operation) http.Handler { return api.Handle(http.StatusOK, run) }
 	noStore := func(run apivalidate.Operation) http.Handler {
-		handler := ok(run)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			handler.ServeHTTP(w, r)
-		})
+		return apivalidate.Handler(http.StatusOK, true, run)
 	}
 	return map[string]http.Handler{
-		"cancelTurn": ok(apivalidate.Body(turn.CancelTurn, invalid, apivalidate.MatchPath("turnId", "路径与取消轮次不一致", func(i *gen.CancelTurnInput) string { return i.TurnId }))),
-		"deleteConversation": ok(apivalidate.Read(conversation.DeleteConversation, func(r *http.Request) conversation.DeleteConversationInput {
-			return conversation.DeleteConversationInput{ConversationId: r.PathValue("conversationId"), IdempotencyKey: r.Header.Get("Idempotency-Key")}
-		})),
-		"createConversation": api.Handle(http.StatusCreated, apivalidate.Body(conversation.CreateConversation, invalid, nil)),
-		"startTurn":          api.Handle(http.StatusAccepted, apivalidate.Body(turn.StartTurn, invalid, nil)),
-		"searchDocuments":    ok(apivalidate.Body(answer.SearchDocuments, invalid, nil)),
-		"createDebugTurn":    api.Handle(http.StatusAccepted, apivalidate.Body(qadebug.CreateDebugTurn, invalid, nil)),
-		"recordFeedback":     ok(apivalidate.Body(feedback.RecordFeedback, invalid, apivalidate.MatchPath("turnId", "路径与反馈轮次不一致", func(i *gen.RecordFeedbackInput) string { return i.TurnId }))),
-		"getConversation": ok(apivalidate.Read(conversation.GetConversation, func(r *http.Request) conversation.GetConversationInput {
-			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-			return conversation.GetConversationInput{ConversationID: r.PathValue("conversationId"), Cursor: r.URL.Query().Get("cursor"), Limit: limit}
-		})),
+		"cancelTurn":           ok(apivalidate.Body(turn.CancelTurn, invalid, apivalidate.MatchPath("turnId", "路径与取消轮次不一致", func(i *gen.CancelTurnInput) string { return i.TurnId }))),
+		"deleteConversation":   ok(apivalidate.Idempotent(conversation.DeleteConversation)),
+		"createConversation":   api.Handle(http.StatusCreated, apivalidate.Body(conversation.CreateConversation, invalid, nil)),
+		"startTurn":            api.Handle(http.StatusAccepted, apivalidate.Body(turn.StartTurn, invalid, nil)),
+		"searchDocuments":      ok(apivalidate.Body(answer.SearchDocuments, invalid, nil)),
+		"createDebugTurn":      api.Handle(http.StatusAccepted, apivalidate.Body(qadebug.CreateDebugTurn, invalid, nil)),
+		"recordFeedback":       ok(apivalidate.Body(feedback.RecordFeedback, invalid, apivalidate.MatchPath("turnId", "路径与反馈轮次不一致", func(i *gen.RecordFeedbackInput) string { return i.TurnId }))),
+		"getConversation":      ok(apivalidate.Input(conversation.GetConversation)),
 		"putQaPolicy":          ok(apivalidate.Body(admin.PutQaPolicy, invalid, nil)),
 		"readQaPolicy":         ok(apivalidate.Read(admin.ReadQaPolicy, nil)),
 		"readPublicCapability": noStore(apivalidate.Read(admin.ReadPublicCapability, nil)),
-		"listTurnRecords": ok(apivalidate.Read(admin.ListTurnRecords, func(r *http.Request) admin.ListTurnRecordsInput {
-			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-			filter := r.URL.Query().Get("filter")
-			if filter == "" {
-				filter = "all"
-			}
-			return admin.ListTurnRecordsInput{Page: admin.RecordPage{Cursor: r.URL.Query().Get("cursor"), Limit: limit}, Filter: filter, Language: r.URL.Query().Get("language")}
-		})),
-		"readTurnRecord": ok(apivalidate.Read(admin.ReadTurnRecord, func(r *http.Request) admin.ReadTurnRecordInput {
-			return admin.ReadTurnRecordInput{TurnID: r.PathValue("turnId")}
-		})),
-		"readDebugTurn": ok(apivalidate.Read(qadebug.ReadDebugTurn, func(r *http.Request) qadebug.ReadDebugTurnInput {
-			after, _ := strconv.Atoi(r.URL.Query().Get("afterSequence"))
-			return qadebug.ReadDebugTurnInput{DebugID: r.PathValue("debugId"), AfterSequence: after}
-		})),
-		"resumeAnswerStream": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serveAnswerStream(w, r, api) }),
+		"listTurnRecords":      ok(apivalidate.Query(admin.ListTurnRecords, admin.ListTurnRecordsInput{Filter: "all"})),
+		"readTurnRecord":       ok(apivalidate.Input(admin.ReadTurnRecord)),
+		"readDebugTurn":        ok(apivalidate.Input(qadebug.ReadDebugTurn)),
+		"resumeAnswerStream":   http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serveAnswerStream(w, r, api) }),
 	}
 }
 

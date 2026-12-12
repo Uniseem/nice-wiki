@@ -86,7 +86,7 @@ type homeReferenceIntent struct {
 }
 
 type ReadHomeReferenceDecisionInput struct {
-	SourceOperationID string `json:"sourceOperationId"`
+	SourceOperationID string `json:"sourceOperationId" path:"sourceOperationId"`
 }
 type ReadHomeReferenceDecisionResult struct {
 	State             string `json:"state"`
@@ -733,7 +733,7 @@ type PublicBranding struct {
 }
 
 type ReadPublicHomeInput struct {
-	Language *string `json:"language,omitempty"`
+	Language *string `json:"language,omitempty" query:"language"`
 }
 type ReadPublicHomeResult struct {
 	SiteName       string            `json:"siteName"`

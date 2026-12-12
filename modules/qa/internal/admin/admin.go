@@ -13,13 +13,13 @@ import (
 )
 
 type RecordPage struct {
-	Cursor string `json:"cursor,omitempty"`
-	Limit  int    `json:"limit"`
+	Cursor string `json:"cursor,omitempty" query:"cursor"`
+	Limit  int    `json:"limit" query:"limit"`
 }
 type ListTurnRecordsInput struct {
 	Page     RecordPage `json:"page"`
-	Filter   string     `json:"filter"`
-	Language string     `json:"language,omitempty"`
+	Filter   string     `json:"filter" query:"filter"`
+	Language string     `json:"language,omitempty" query:"language"`
 }
 type TurnRecordItem struct {
 	TurnID          string `json:"turnId"`
@@ -33,7 +33,7 @@ type ListTurnRecordsResult struct {
 	PageInfo gen.PageInfo     `json:"pageInfo"`
 }
 type ReadTurnRecordInput struct {
-	TurnID string `json:"turnId"`
+	TurnID string `json:"turnId" path:"turnId"`
 }
 type CitationStatus struct {
 	Block gen.BlockRef `json:"block"`

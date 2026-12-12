@@ -88,9 +88,9 @@ func CreateConversation(ctx context.Context, op OperationContext, input CreateCo
 }
 
 type GetConversationInput struct {
-	ConversationID string `json:"conversationId"`
-	Cursor         string `json:"cursor,omitempty"`
-	Limit          int    `json:"limit"`
+	ConversationID string `json:"conversationId" path:"conversationId"`
+	Cursor         string `json:"cursor,omitempty" query:"cursor"`
+	Limit          int    `json:"limit" query:"limit"`
 }
 type GetConversationResult = gen.GetConversationResult
 
@@ -129,7 +129,7 @@ func GetConversation(ctx context.Context, op OperationContext, input GetConversa
 }
 
 type DeleteConversationInput struct {
-	ConversationId string `json:"conversationId"`
+	ConversationId string `json:"conversationId" path:"conversationId"`
 	IdempotencyKey string `json:"idempotencyKey"`
 }
 type DeleteConversationResult = gen.DeleteConversationResult

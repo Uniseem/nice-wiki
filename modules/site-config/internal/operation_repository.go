@@ -168,12 +168,12 @@ func PublishConfigEvent(ctx context.Context, op platform.OperationContext, tx Wr
 }
 
 type ResourceReferencePageRequest struct {
-	Limit  int    `json:"limit"`
-	Cursor string `json:"cursor,omitempty"`
+	Limit  int    `json:"limit" query:"limit"`
+	Cursor string `json:"cursor,omitempty" query:"cursor"`
 }
 
 type ListResourceReferencesInput struct {
-	AssetID *gen.Identifier              `json:"assetId"`
+	AssetID *gen.Identifier              `json:"assetId" query:"assetId"`
 	Page    ResourceReferencePageRequest `json:"page"`
 }
 

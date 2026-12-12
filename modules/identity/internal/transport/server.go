@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"strconv"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
@@ -127,59 +126,46 @@ func (a *Application) operationHandlers() map[string]http.Handler {
 		"health": apivalidate.Probe(a, Health),
 		"ready":  apivalidate.Probe(a, Ready),
 	}
-	handlers["listAccounts"] = apiOperation(a, identity.ListAccounts, func(i *identity.ListAccountsInput, r *http.Request) error {
-		i.Page.Limit, _ = strconv.Atoi(r.URL.Query().Get("limit"))
-		i.Page.Cursor = r.URL.Query().Get("cursor")
-		return nil
-	})
-	handlers["readSessions"] = apiOperation(a, identity.ReadSessions, func(i *identity.ReadSessionsInput, r *http.Request) error {
-		i.Page.Limit, _ = strconv.Atoi(r.URL.Query().Get("limit"))
-		i.Page.Cursor = r.URL.Query().Get("cursor")
-		return nil
-	})
-	handlers["revokeSession"] = apiOperation(a, identity.RevokeSession, func(i *identity.RevokeSessionInput, r *http.Request) error {
-		i.SessionID = r.PathValue("sessionId")
-		return nil
-	})
+	handlers["listAccounts"] = apiOperation(a, identity.ListAccounts)
+	handlers["readSessions"] = apiOperation(a, identity.ReadSessions)
+	handlers["revokeSession"] = apiOperation(a, identity.RevokeSession)
 	return handlers
+}
+
+func (a *Application) BindIdentity(ctx context.Context) context.Context {
+	return a.identityContext(ctx)
 }
 
 // apiOperation 复用平台的请求与响应处理，并注入身份存储上下文。
 func apiOperation[I, O any](a *Application, run operationExecutor[I, O], bind ...func(*I, *http.Request) error) http.Handler {
-	api := apivalidate.BoundAPI{Bind: func(ctx context.Context) context.Context { return a.identityContext(ctx) }, Missing: "可信服务入口缺失"}
-	return api.Handle(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
-		var input I
-		if bind != nil {
-			if err := bind[0](&input, r); err != nil {
-				return nil, err
-			}
-		}
-		return run(r.Context(), op, input)
-	})
+	bound := apivalidate.BoundAPI{Bind: a.BindIdentity, Missing: "可信服务入口缺失"}
+	var operation apivalidate.Operation
+	execute := apivalidate.Business[I, O](run)
+	if len(bind) > 0 {
+		operation = apivalidate.Body(execute, "身份输入不可解码", func(r *http.Request, input *I) error { bind[0](input, r); return nil })
+	} else {
+		operation = apivalidate.Query(execute)
+	}
+	return bound.Handle(http.StatusOK, operation)
 }
 
 // jsonOperation 只解码平台已验证的输入；内部敏感结果仅返回已限定的portal服务。
 func jsonOperation[I any, O any](a *Application, execute operationExecutor[I, O], bindInput ...func(*I, *http.Request)) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := a.identityContext(r.Context())
-		op, _ := platform.OperationContextFrom(ctx)
+	return jsonOperationWithContext(a.BindIdentity, execute, bindInput...)
+}
+
+func jsonOperationWithContext[I any, O any](bind func(context.Context) context.Context, execute operationExecutor[I, O], bindInput ...func(*I, *http.Request)) http.Handler {
+	return apivalidate.Handler(http.StatusOK, true, func(r *http.Request, op platform.OperationContext) (any, error) {
 		var input I
 		if r.Body != nil && r.ContentLength != 0 {
 			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				writeProblem(w, platform.NewError(platform.CodeValidation, false, "身份输入不可解码"))
-				return
+				return nil, platform.NewError(platform.CodeValidation, false, "身份输入不可解码")
 			}
 		}
 		if len(bindInput) > 0 {
 			bindInput[0](&input, r)
 		}
-		result, err := execute(ctx, op, input)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		apivalidate.WriteJSON(w, http.StatusOK, result)
+		return execute(bind(r.Context()), op, input)
 	})
 }
 

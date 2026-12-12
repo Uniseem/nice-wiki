@@ -23,9 +23,9 @@ type OperationContext = platform.OperationContext
 type AppendAssistantMessageInput = gen.AppendAssistantMessageInput
 type AppendAssistantMessageResult = gen.AppendAssistantMessageResult
 type ReadAssistantConversationInput struct {
-	ConversationId string  `json:"conversationId"`
-	Cursor         *string `json:"cursor,omitempty"`
-	Limit          int     `json:"limit"`
+	ConversationId string  `json:"conversationId" path:"conversationId"`
+	Cursor         *string `json:"cursor,omitempty" query:"cursor"`
+	Limit          int     `json:"limit" query:"limit"`
 }
 type ReadAssistantConversationResult = gen.ReadAssistantConversationResult
 
@@ -74,7 +74,7 @@ func readConversation(ctx context.Context, q memoryruntime.Queryer, site, id str
 
 type conversationCursor struct {
 	Site           string `json:"site"`
-	ConversationId string `json:"conversationId"`
+	ConversationId string `json:"conversationId" path:"conversationId"`
 	After          int    `json:"after"`
 }
 
@@ -160,7 +160,7 @@ func DeleteAssistantConversation(ctx context.Context, op OperationContext, input
 }
 
 type ReadAssistantRunInput struct {
-	RunId string `json:"runId"`
+	RunId string `json:"runId" path:"runId"`
 }
 type ReadAssistantRunResult = gen.ReadAssistantRunResult
 

@@ -128,15 +128,15 @@ func RestoreEntry(ctx context.Context, op OperationContext, input RestoreEntryIn
 }
 
 type ReadEntryInput struct {
-	EntryId string `json:"entryId"`
-	Version *int   `json:"version,omitempty"`
+	EntryId string `json:"entryId" path:"entryId"`
+	Version *int   `json:"version,omitempty" query:"version"`
 }
 type ReadEntryResult = gen.ReadEntryResult
 type ListEntriesInput struct {
-	State    *string `json:"state,omitempty"`
-	Language *string `json:"language,omitempty"`
-	Cursor   *string `json:"cursor,omitempty"`
-	Limit    int     `json:"limit"`
+	State    *string `json:"state,omitempty" query:"state"`
+	Language *string `json:"language,omitempty" query:"language"`
+	Cursor   *string `json:"cursor,omitempty" query:"cursor"`
+	Limit    int     `json:"limit" query:"limit"`
 }
 type ListEntriesResult = gen.ListEntriesResult
 
@@ -214,9 +214,9 @@ func sameFilter(a, b *string) bool {
 }
 
 type ListEntryRevisionsInput struct {
-	EntryId       string `json:"entryId"`
-	BeforeVersion *int   `json:"beforeVersion,omitempty"`
-	Limit         int    `json:"limit"`
+	EntryId       string `json:"entryId" path:"entryId"`
+	BeforeVersion *int   `json:"beforeVersion,omitempty" query:"beforeVersion"`
+	Limit         int    `json:"limit" query:"limit"`
 }
 type ListEntryRevisionsResult = gen.ListEntryRevisionsResult
 

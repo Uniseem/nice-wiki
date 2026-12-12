@@ -18,7 +18,7 @@ import (
 type PutMappingInput = gen.PutMappingInput
 type PutMappingResult = gen.PutMappingResult
 type RemoveMappingInput struct {
-	MappingId        string `json:"mappingId"`
+	MappingId        string `json:"mappingId" path:"mappingId"`
 	ExpectedRevision int    `json:"expectedRevision"`
 	IdempotencyKey   string `json:"idempotencyKey"`
 }
@@ -92,8 +92,8 @@ func advance(ctx context.Context, tx *sql.Tx) (int, error) {
 
 type OperationContext = platform.OperationContext
 type ListMappingsInput struct {
-	TaskId   string  `json:"taskId"`
-	Language *string `json:"language,omitempty"`
+	TaskId   string  `json:"taskId" query:"taskId"`
+	Language *string `json:"language,omitempty" query:"language"`
 }
 type ListMappingsResult = gen.ListMappingsResult
 
