@@ -281,23 +281,15 @@ func QueryContentGaps(ctx context.Context, op OperationContext, in QueryContentG
 		}
 		return a.Locale < b.Locale
 	})
-	rows, err := tx.QueryContext(ctx, `SELECT record_id FROM unanswered_records WHERE occurred_at>=? AND occurred_at<? AND data_epoch=? ORDER BY occurred_at,record_id LIMIT 10001`, begin.Format(analyticsTimeLayout), end.Format(analyticsTimeLayout), rt.Epoch)
-	try.Map(err, storageError)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT record_id FROM unanswered_records WHERE occurred_at>=? AND occurred_at<? AND data_epoch=? ORDER BY occurred_at,record_id LIMIT 10001`, begin.Format(analyticsTimeLayout), end.Format(analyticsTimeLayout), rt.Epoch)) {
+		try.Map(queryErr, storageError)
 		var id string
-		if err = rows.Scan(&id); err != nil {
-			break
-		}
+		try.Map(rows.Scan(&id), storageError)
 		result.UnansweredRecordIDs = append(result.UnansweredRecordIDs, id)
 	}
-	if err == nil {
-		err = rows.Err()
-	}
-	_ = rows.Close()
-	try.Map(err, storageError)
 	try.RejectIf(len(result.UnansweredRecordIDs) > 10000, platform.CodeBudgetExceeded, false, "无答案引用超过响应预算")
 	dayBegin, dayEnd := begin.In(rt.CountingLocation).Format("2006-01-02"), end.In(rt.CountingLocation).Format("2006-01-02")
-	rows, err = tx.QueryContext(ctx, `SELECT kind,count FROM qa_turn_counts WHERE day>=? AND day<? AND data_epoch=?`, dayBegin, dayEnd, rt.Epoch)
+	rows, err := tx.QueryContext(ctx, `SELECT kind,count FROM qa_turn_counts WHERE day>=? AND day<? AND data_epoch=?`, dayBegin, dayEnd, rt.Epoch)
 	try.Map(err, storageError)
 	for rows.Next() {
 		var kind string
@@ -406,21 +398,13 @@ func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput
 	defer tx.Rollback()
 	try.Map(tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT visitor_id),COALESCE(SUM(event_type='page-view'),0) FROM visitor_activities WHERE data_epoch=? AND occurred_at>=? AND occurred_at<?`, op.DataEpoch, start, end).Scan(&result.TotalVisitors, &result.PageViews), storageError)
 	if in.VisitorID == "" {
-		rows, err := tx.QueryContext(ctx, `WITH visitors AS (SELECT visitor_id,MIN(occurred_at) first_seen,MAX(occurred_at) last_seen,SUM(event_type='page-view') views,COUNT(*) activities FROM visitor_activities WHERE data_epoch=? AND occurred_at>=? AND occurred_at<? GROUP BY visitor_id) SELECT v.visitor_id,v.first_seen,v.last_seen,v.views,v.activities,a.ip,a.user_agent,a.country FROM visitors v JOIN visitor_activities a ON a.activity_id=(SELECT activity_id FROM visitor_activities WHERE data_epoch=? AND visitor_id=v.visitor_id AND occurred_at>=? AND occurred_at<? ORDER BY occurred_at DESC,activity_id DESC LIMIT 1) WHERE (?='' OR v.last_seen<? OR (v.last_seen=? AND v.visitor_id<?)) ORDER BY v.last_seen DESC,v.visitor_id DESC LIMIT ?`, op.DataEpoch, start, end, op.DataEpoch, start, end, after.At, after.At, after.At, after.ID, in.Limit+1)
-		try.Map(err, storageError)
-		for rows.Next() {
+		for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `WITH visitors AS (SELECT visitor_id,MIN(occurred_at) first_seen,MAX(occurred_at) last_seen,SUM(event_type='page-view') views,COUNT(*) activities FROM visitor_activities WHERE data_epoch=? AND occurred_at>=? AND occurred_at<? GROUP BY visitor_id) SELECT v.visitor_id,v.first_seen,v.last_seen,v.views,v.activities,a.ip,a.user_agent,a.country FROM visitors v JOIN visitor_activities a ON a.activity_id=(SELECT activity_id FROM visitor_activities WHERE data_epoch=? AND visitor_id=v.visitor_id AND occurred_at>=? AND occurred_at<? ORDER BY occurred_at DESC,activity_id DESC LIMIT 1) WHERE (?='' OR v.last_seen<? OR (v.last_seen=? AND v.visitor_id<?)) ORDER BY v.last_seen DESC,v.visitor_id DESC LIMIT ?`, op.DataEpoch, start, end, op.DataEpoch, start, end, after.At, after.At, after.At, after.ID, in.Limit+1)) {
+			try.Map(queryErr, storageError)
 			var v VisitorSummary
-			if err = rows.Scan(&v.VisitorID, &v.FirstSeen, &v.LastSeen, &v.PageViews, &v.Activities, &v.IP, &v.UserAgent, &v.Country); err != nil {
-				break
-			}
+			try.Map(rows.Scan(&v.VisitorID, &v.FirstSeen, &v.LastSeen, &v.PageViews, &v.Activities, &v.IP, &v.UserAgent, &v.Country), storageError)
 			v.Device, v.Browser, v.OS = visitorDevice(v.UserAgent)
 			result.Visitors = append(result.Visitors, v)
 		}
-		if err == nil {
-			err = rows.Err()
-		}
-		rows.Close()
-		try.Map(err, storageError)
 		if len(result.Visitors) > in.Limit {
 			result.PageInfo.HasMore = true
 			result.Visitors = result.Visitors[:in.Limit]
@@ -428,20 +412,12 @@ func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput
 			after.At, after.ID = last.LastSeen, last.VisitorID
 		}
 	} else {
-		rows, err := tx.QueryContext(ctx, `SELECT activity_id,document_id,locale,event_type,ip,user_agent,occurred_at,referrer_domain FROM visitor_activities WHERE data_epoch=? AND visitor_id=? AND occurred_at>=? AND occurred_at<? AND (?='' OR occurred_at<? OR (occurred_at=? AND activity_id<?)) ORDER BY occurred_at DESC,activity_id DESC LIMIT ?`, op.DataEpoch, in.VisitorID, start, end, after.At, after.At, after.At, after.ID, in.Limit+1)
-		try.Map(err, storageError)
-		for rows.Next() {
+		for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT activity_id,document_id,locale,event_type,ip,user_agent,occurred_at,referrer_domain FROM visitor_activities WHERE data_epoch=? AND visitor_id=? AND occurred_at>=? AND occurred_at<? AND (?='' OR occurred_at<? OR (occurred_at=? AND activity_id<?)) ORDER BY occurred_at DESC,activity_id DESC LIMIT ?`, op.DataEpoch, in.VisitorID, start, end, after.At, after.At, after.At, after.ID, in.Limit+1)) {
+			try.Map(queryErr, storageError)
 			var a VisitorActivity
-			if err = rows.Scan(&a.ID, &a.DocumentID, &a.Locale, &a.EventType, &a.IP, &a.UserAgent, &a.OccurredAt, &a.ReferrerDomain); err != nil {
-				break
-			}
+			try.Map(rows.Scan(&a.ID, &a.DocumentID, &a.Locale, &a.EventType, &a.IP, &a.UserAgent, &a.OccurredAt, &a.ReferrerDomain), storageError)
 			result.Activities = append(result.Activities, a)
 		}
-		if err == nil {
-			err = rows.Err()
-		}
-		rows.Close()
-		try.Map(err, storageError)
 		if len(result.Activities) > in.Limit {
 			result.PageInfo.HasMore = true
 			result.Activities = result.Activities[:in.Limit]

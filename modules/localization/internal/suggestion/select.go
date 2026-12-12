@@ -51,17 +51,14 @@ func SuggestLanguage(ctx context.Context, op OperationContext, input SuggestLang
 	var policy localization.LanguageSuggestionPolicy
 	err := localization.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
-		rows, err := tx.QueryContext(ctx, `SELECT language_tag FROM languages WHERE data_epoch=? AND enabled=1 ORDER BY default_language DESC, language_tag`, op.DataEpoch)
-		try.Map(err, localization.StorageError)
-		defer rows.Close()
-		for rows.Next() {
+		for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT language_tag FROM languages WHERE data_epoch=? AND enabled=1 ORDER BY default_language DESC, language_tag`, op.DataEpoch)) {
+			try.Map(queryErr, localization.StorageError)
 			var tag string
 			try.Map(rows.Scan(&tag), localization.StorageError)
 			enabled = append(enabled, tag)
 		}
-		try.Map(rows.Err(), localization.StorageError)
-		policy, err = localization.CurrentSuggestionPolicy(ctx, tx, op)
-		return err
+		policy = try.Value(localization.CurrentSuggestionPolicy(ctx, tx, op))
+		return nil
 	})
 	try.Check(err)
 	current := ""

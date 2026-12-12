@@ -184,20 +184,13 @@ func ListEntries(ctx context.Context, op OperationContext, input ListEntriesInpu
 		}
 		query += ` ORDER BY e.entry_id LIMIT ?`
 		args = append(args, input.Limit+1)
-		rows, err := tx.QueryContext(ctx, query, args...)
-		try.Map(err, memoryruntime.DBError)
 		ids := []string{}
-		for rows.Next() {
+		for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, query, args...)) {
+			try.Map(queryErr, memoryruntime.DBError)
 			var id string
-			if err = rows.Scan(&id); err != nil {
-				rows.Close()
-				return memoryruntime.DBError(err)
-			}
+			try.Map(rows.Scan(&id), memoryruntime.DBError)
 			ids = append(ids, id)
 		}
-		err = rows.Err()
-		rows.Close()
-		try.Map(err, memoryruntime.DBError)
 		more := len(ids) > input.Limit
 		if more {
 			ids = ids[:input.Limit]
@@ -242,20 +235,13 @@ func ListEntryRevisions(ctx context.Context, op OperationContext, input ListEntr
 		}
 		query += ` ORDER BY version DESC LIMIT ?`
 		args = append(args, input.Limit+1)
-		rows, err := tx.QueryContext(ctx, query, args...)
-		try.Map(err, memoryruntime.DBError)
 		versions := []int{}
-		for rows.Next() {
+		for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, query, args...)) {
+			try.Map(queryErr, memoryruntime.DBError)
 			var v int
-			if err = rows.Scan(&v); err != nil {
-				rows.Close()
-				return memoryruntime.DBError(err)
-			}
+			try.Map(rows.Scan(&v), memoryruntime.DBError)
 			versions = append(versions, v)
 		}
-		err = rows.Err()
-		rows.Close()
-		try.Map(err, memoryruntime.DBError)
 		more := len(versions) > input.Limit
 		if more {
 			versions = versions[:input.Limit]

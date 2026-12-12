@@ -277,20 +277,13 @@ func Emit(tx *sql.Tx, op platform.OperationContext, eventType, subject string, r
 // ReadAllEntries 在事务内读取 current 对象，正文仍从权威文件核验。
 func (s *Store) ReadAllEntries(ctx context.Context, q Queryer, site string) (_ []gen.MemoryEntry, caught error) {
 	defer try.Return(&caught)
-	rows, err := q.QueryContext(ctx, `SELECT entry_id FROM entry_current WHERE site_id=? ORDER BY entry_id`, site)
-	try.Map(err, DBError)
 	ids := []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(q.QueryContext(ctx, `SELECT entry_id FROM entry_current WHERE site_id=? ORDER BY entry_id`, site)) {
+		try.Map(queryErr, DBError)
 		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, DBError(err)
-		}
+		try.Map(rows.Scan(&id), DBError)
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Map(err, DBError)
 	entries := make([]gen.MemoryEntry, 0, len(ids))
 	for _, id := range ids {
 		e := try.Value(s.ReadEntryObject(ctx, q, site, id, nil))

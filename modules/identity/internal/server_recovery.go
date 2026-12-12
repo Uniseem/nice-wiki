@@ -638,19 +638,16 @@ func resetControlDir(dataRoot string) (string, error) {
 // readUniqueSuperadmin 以账户权威表为准，不读取账号索引。
 func readUniqueSuperadmin(ctx context.Context, query sessionQueryer) (_ superadminResetAccount, caught error) {
 	defer try.Return(&caught)
-	rows, err := query.QueryContext(ctx, `
-		SELECT account_id, site_id, status
-		FROM accounts WHERE is_superadmin = 1`)
-	try.Replace(err, identityDBError)
-	defer rows.Close()
 	var found superadminResetAccount
 	count := 0
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(query.QueryContext(ctx, `
+		SELECT account_id, site_id, status
+		FROM accounts WHERE is_superadmin = 1`)) {
+		try.Replace(queryErr, identityDBError)
 		count++
 		try.RejectIf(count > 1, platform.CodeIntegrityError, false, "唯一超管权威不唯一")
 		try.RejectIf(rows.Scan(&found.AccountID, &found.SiteID, &found.Status) != nil, platform.CodeIntegrityError, false, "唯一超管权威记录损坏")
 	}
-	try.Replace(rows.Err(), identityDBError)
 	try.RejectIf(count == 0, platform.CodeIntegrityError, false, "缺少唯一超管权威")
 	try.RejectIf(found.Status != AccountStatusActive || !platform.ValidIdentifier(found.AccountID) || !platform.ValidIdentifier(found.SiteID), platform.CodeIntegrityError, false, "唯一超管权威不合法")
 	return found, nil

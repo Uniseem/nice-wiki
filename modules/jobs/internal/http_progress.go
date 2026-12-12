@@ -163,20 +163,13 @@ func readProgressFrame(ctx context.Context, op OperationContext, jobID string, a
 	try.RejectIf(after > latest, platform.CodeValidation, false, "进度游标超过已登记水位")
 	result := progressRead{store: work.store, after: after, terminal: job.state == "succeeded" || job.state == "cancelled" || job.state == "dead-letter"}
 	cutoff := work.now.Add(-7 * 24 * time.Hour)
-	rows, err := work.tx.QueryContext(ctx, `SELECT seq,phase,completed_units,total_units,created_at FROM progress WHERE job_id=? AND seq>? ORDER BY seq LIMIT 64`, jobID, result.after)
-	try.Map(err, mapQueueDBError)
 	batch := make([]progressRow, 0, 64)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(work.tx.QueryContext(ctx, `SELECT seq,phase,completed_units,total_units,created_at FROM progress WHERE job_id=? AND seq>? ORDER BY seq LIMIT 64`, jobID, result.after)) {
+		try.Map(queryErr, mapQueueDBError)
 		var row progressRow
-		if err := rows.Scan(&row.seq, &row.phase, &row.completed, &row.total, &row.created); err != nil {
-			rows.Close()
-			return progressRead{}, mapQueueDBError(err)
-		}
+		try.Map(rows.Scan(&row.seq, &row.phase, &row.completed, &row.total, &row.created), mapQueueDBError)
 		batch = append(batch, row)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Map(err, mapQueueDBError)
 	if len(batch) == 0 {
 		return result, nil
 	}

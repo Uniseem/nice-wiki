@@ -113,13 +113,11 @@ func beginAdminSnapshot(ctx context.Context, op OperationContext) (_ *sql.Tx, ca
 
 func readCatalogModels(ctx context.Context, op OperationContext, tx *sql.Tx, capability *string, limit int) (_ []gen.Model, caught error) {
 	defer try.Return(&caught)
-	rows, err := tx.QueryContext(ctx, `SELECT model_id, version, provider_id, provider_model_version, capabilities_json,
-		dimension, preprocessor_version, max_input_tokens, max_output_tokens, catalog_origin, manual_override, enabled, data_epoch, catalog_provider_id, catalog_model_id
-		FROM models ORDER BY model_id`)
-	try.Map(err, adminStorageError)
-	defer rows.Close()
 	result := make([]gen.Model, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT model_id, version, provider_id, provider_model_version, capabilities_json,
+		dimension, preprocessor_version, max_input_tokens, max_output_tokens, catalog_origin, manual_override, enabled, data_epoch, catalog_provider_id, catalog_model_id
+		FROM models ORDER BY model_id`)) {
+		try.Map(queryErr, adminStorageError)
 		var model gen.Model
 		var capabilities []byte
 		var epoch string
@@ -138,7 +136,6 @@ func readCatalogModels(ctx context.Context, op OperationContext, tx *sql.Tx, cap
 		try.RejectIf(len(result) == limit, platform.CodeBudgetExceeded, false, "模型目录超过响应条目上限")
 		result = append(result, model)
 	}
-	try.Map(rows.Err(), adminStorageError)
 	return result, nil
 }
 
@@ -155,11 +152,9 @@ func readCatalogProfiles(ctx context.Context, op OperationContext, tx *sql.Tx, p
 		query += ` AND cost_class = ?`
 		args = append(args, *costClass)
 	}
-	rows, err := tx.QueryContext(ctx, query+` ORDER BY profile_id`, args...)
-	try.Map(err, adminStorageError)
-	defer rows.Close()
 	result := make([]gen.Profile, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, query+` ORDER BY profile_id`, args...)) {
+		try.Map(queryErr, adminStorageError)
 		var profile gen.Profile
 		var ordered []byte
 		var epoch string
@@ -171,7 +166,6 @@ func readCatalogProfiles(ctx context.Context, op OperationContext, tx *sql.Tx, p
 		try.RejectIf(len(result) == limit, platform.CodeBudgetExceeded, false, "档位目录超过响应条目上限")
 		result = append(result, profile)
 	}
-	try.Map(rows.Err(), adminStorageError)
 	return result, nil
 }
 
@@ -210,17 +204,15 @@ func ReadAdminCatalog(ctx context.Context, op OperationContext, input ReadAdminC
 func readCatalogProviders(ctx context.Context, op OperationContext, tx *sql.Tx) (_ []gen.ProviderSummary, caught error) {
 	defer try.Return(&caught)
 	// 私有附加头secret引用、nonce和ciphertext正文均不选入查询。
-	rows, err := tx.QueryContext(ctx, `SELECT p.provider_id, p.version, p.adapter, p.base_url, p.enabled,
+	result := make([]gen.ProviderSummary, 0)
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT p.provider_id, p.version, p.adapter, p.base_url, p.enabled,
 		p.credential_version, p.connect_timeout_ms, p.request_timeout_ms, p.display_name, p.extra_header_names_json,
 		p.concurrency_limit, p.stream_idle_timeout_ms, p.data_epoch, c.data_epoch, length(c.nonce), length(c.ciphertext),r.source_database_hash,r.source_material_hash,
 		EXISTS(SELECT 1 FROM credentials k WHERE k.provider_id=p.provider_id AND k.data_epoch=p.data_epoch AND k.pool_member=1 AND k.enabled=1 AND length(k.nonce)=12 AND length(k.ciphertext)>16)
 		FROM providers p LEFT JOIN credentials c ON c.provider_id = p.provider_id AND c.credential_version = p.credential_version
 		LEFT JOIN snapshot_material_redactions r ON r.kind='credential' AND r.record_key=p.provider_id||'|'||p.credential_version
-		ORDER BY p.provider_id LIMIT 65`)
-	try.Map(err, adminStorageError)
-	defer rows.Close()
-	result := make([]gen.ProviderSummary, 0)
-	for rows.Next() {
+		ORDER BY p.provider_id LIMIT 65`)) {
+		try.Map(queryErr, adminStorageError)
 		var provider gen.ProviderSummary
 		var names []byte
 		var epoch string
@@ -236,17 +228,14 @@ func readCatalogProviders(ctx context.Context, op OperationContext, tx *sql.Tx) 
 		try.RejectIf(len(result) == 64, platform.CodeBudgetExceeded, false, "供应方目录超过响应条目上限")
 		result = append(result, provider)
 	}
-	try.Map(rows.Err(), adminStorageError)
 	return result, nil
 }
 
 func readCatalogAssignments(ctx context.Context, op OperationContext, tx *sql.Tx) (_ []gen.TaskAssignment, caught error) {
 	defer try.Return(&caught)
-	rows, err := tx.QueryContext(ctx, `SELECT task_id, tier, override_model_id, version, data_epoch FROM task_assignments ORDER BY task_id LIMIT 257`)
-	try.Map(err, adminStorageError)
-	defer rows.Close()
 	result := make([]gen.TaskAssignment, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT task_id, tier, override_model_id, version, data_epoch FROM task_assignments ORDER BY task_id LIMIT 257`)) {
+		try.Map(queryErr, adminStorageError)
 		var assignment gen.TaskAssignment
 		var override sql.NullString
 		var epoch string
@@ -260,7 +249,6 @@ func readCatalogAssignments(ctx context.Context, op OperationContext, tx *sql.Tx
 		try.RejectIf(len(result) == 256, platform.CodeBudgetExceeded, false, "任务分配超过响应条目上限")
 		result = append(result, assignment)
 	}
-	try.Map(rows.Err(), adminStorageError)
 	return result, nil
 }
 

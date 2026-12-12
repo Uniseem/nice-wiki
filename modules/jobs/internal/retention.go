@@ -177,7 +177,12 @@ func purgeAcknowledgedEvents(ctx context.Context, tx *sql.Tx, epoch platform.Ide
 		WHERE data_epoch=? AND (json_valid(CAST(envelope_json AS TEXT))=0
 		   OR json_type(CAST(envelope_json AS TEXT),'$.occurredAt')<>'text')`, epoch).Scan(&invalid), mapQueueDBError)
 	try.RejectIf(invalid != 0, platform.CodeIntegrityError, false, "存在无法核验发生时间的事件")
-	rows, err := tx.QueryContext(ctx, `
+	type candidate struct {
+		id     string
+		atText string
+	}
+	candidates := make([]candidate, 0)
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `
 		SELECT e.event_id,json_extract(CAST(e.envelope_json AS TEXT),'$.occurredAt')
 		FROM events e LEFT JOIN deliveries d ON d.event_id=e.event_id
 		WHERE e.data_epoch=?
@@ -185,33 +190,18 @@ func purgeAcknowledgedEvents(ctx context.Context, tx *sql.Tx, epoch platform.Ide
 		GROUP BY e.event_id,e.event_seq,json_extract(CAST(e.envelope_json AS TEXT),'$.occurredAt')
 		HAVING COUNT(d.event_id)=SUM(CASE WHEN d.state='acknowledged' THEN 1 ELSE 0 END)
 		ORDER BY e.event_seq
-		LIMIT ?`, epoch, cutoff.UTC().Format(time.RFC3339Nano), limit)
-	try.Map(err, mapQueueDBError)
-	type candidate struct {
-		id     string
-		atText string
-	}
-	candidates := make([]candidate, 0)
-	for rows.Next() {
+		LIMIT ?`, epoch, cutoff.UTC().Format(time.RFC3339Nano), limit)) {
+		try.Map(queryErr, mapQueueDBError)
 		var item candidate
-		if err := rows.Scan(&item.id, &item.atText); err != nil {
-			_ = rows.Close()
-			return 0, mapQueueDBError(err)
-		}
+		try.Map(rows.Scan(&item.id, &item.atText), mapQueueDBError)
 		expired, err := retentionTimeReached(item.atText, cutoff)
 		if err != nil {
-			_ = rows.Close()
 			return 0, err
 		}
 		if expired {
 			candidates = append(candidates, item)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return 0, mapQueueDBError(err)
-	}
-	_ = rows.Close()
 
 	var deleted int64
 	for _, candidate := range candidates {

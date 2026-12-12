@@ -202,14 +202,11 @@ func ListGlossary(ctx context.Context, op OperationContext, input ListGlossaryIn
 			try.RejectIf(err != nil || json.Unmarshal(raw, &cursor) != nil || cursor.Source != input.SourceLanguage || cursor.Target != input.TargetLanguage || cursor.Epoch != op.DataEpoch, platform.CodeValidation, false, "术语分页游标不匹配")
 			try.RejectIf(cursor.Generation != generation, platform.CodeVersionMismatch, false, "术语已变化，请重新查询")
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT `+termColumns+` FROM glossary WHERE source_language=? AND target_language=? AND term_id>? AND deleted=0 AND data_epoch=? ORDER BY term_id LIMIT ?`, input.SourceLanguage, input.TargetLanguage, cursor.Last, op.DataEpoch, input.Limit+1)
-		try.Map(err, language.StorageError)
-		defer rows.Close()
-		for rows.Next() {
+		for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT `+termColumns+` FROM glossary WHERE source_language=? AND target_language=? AND term_id>? AND deleted=0 AND data_epoch=? ORDER BY term_id LIMIT ?`, input.SourceLanguage, input.TargetLanguage, cursor.Last, op.DataEpoch, input.Limit+1)) {
+			try.Map(queryErr, language.StorageError)
 			t := try.Value(scanTerm(rows))
 			result.Terms = append(result.Terms, t)
 		}
-		try.Map(rows.Err(), language.StorageError)
 		if len(result.Terms) > input.Limit {
 			result.Terms = result.Terms[:input.Limit]
 			cursor.Last = result.Terms[len(result.Terms)-1].TermId
@@ -306,30 +303,22 @@ func RollbackAutomaticGlossaryBatch(ctx context.Context, op OperationContext, in
 		defer try.Return(&caught)
 		g := try.Value(Generation(ctx, tx))
 		try.RejectIf(g != input.ExpectedGeneration, platform.CodeVersionMismatch, false, "术语代数已变化")
-		rows, err := tx.QueryContext(ctx, `SELECT term_id,source_language,target_language FROM glossary WHERE extraction_batch_id=? AND source='auto' AND deleted=0 AND data_epoch=? ORDER BY term_id`, input.BatchId, op.DataEpoch)
-		try.Map(err, language.StorageError)
 		type pair struct{ source, target string }
 		groups := map[pair][]string{}
 		ids := []string{}
-		for rows.Next() {
+		for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT term_id,source_language,target_language FROM glossary WHERE extraction_batch_id=? AND source='auto' AND deleted=0 AND data_epoch=? ORDER BY term_id`, input.BatchId, op.DataEpoch)) {
+			try.Map(queryErr, language.StorageError)
 			var id, a, b string
-			if err = rows.Scan(&id, &a, &b); err != nil {
-				rows.Close()
-				return language.StorageError(err)
-			}
+			try.Map(rows.Scan(&id, &a, &b), language.StorageError)
 			ids = append(ids, id)
 			groups[pair{a, b}] = append(groups[pair{a, b}], id)
 		}
-		err = rows.Err()
-		rows.Close()
-		try.Map(err, language.StorageError)
 		try.RejectIf(len(ids) > 256, platform.CodeIntegrityError, false, "自动术语批次超过已登记上限")
 		if len(ids) == 0 {
 			result.Generation = g
 			return nil
 		}
-		result.Generation, err = AdvanceGeneration(ctx, tx)
-		try.Check(err)
+		result.Generation = try.Value(AdvanceGeneration(ctx, tx))
 		res, err := tx.ExecContext(ctx, `UPDATE glossary SET deleted=1,version=version+1,generation=?,updated_at=? WHERE extraction_batch_id=? AND source='auto' AND deleted=0 AND data_epoch=?`, result.Generation, platform.Now(), input.BatchId, op.DataEpoch)
 		try.Map(err, language.StorageError)
 		removed, _ := res.RowsAffected()

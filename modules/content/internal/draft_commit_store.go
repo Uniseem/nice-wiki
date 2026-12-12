@@ -396,38 +396,28 @@ func (t *draftCommitTransaction) Commit(ctx context.Context, request DraftCommit
 }
 func (t *draftCommitTransaction) commitStableIDs(ctx context.Context, op OperationContext, plan draftOperationPlan) (caught error) {
 	defer try.Return(&caught)
-	rows, err := t.tx.QueryContext(ctx, `SELECT stable_id,state FROM document_id_ledger WHERE site_id=? AND document_id=?`, op.Actor.SiteID, plan.DocumentID)
-	try.Replace(err, contentStorageError)
 	previous := map[Identifier]string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(t.tx.QueryContext(ctx, `SELECT stable_id,state FROM document_id_ledger WHERE site_id=? AND document_id=?`, op.Actor.SiteID, plan.DocumentID)) {
+		try.Replace(queryErr, contentStorageError)
 		var id Identifier
 		var state string
-		if err = rows.Scan(&id, &state); err != nil {
-			rows.Close()
-			return contentStorageError()
-		}
+		try.Replace(rows.Scan(&id, &state), contentStorageError)
 		previous[id] = state
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Replace(err, contentStorageError)
 	current := make(map[Identifier]bool, len(plan.BlockIDs))
 	for _, id := range plan.BlockIDs {
 		current[id] = true
 		// 本文档退役过的ID再次出现，是撤销或历史回滚恢复了同一节点，重新启用；复制节点由编辑器生成新ID。
 		if previous[id] == "retired" {
-			err = platform.Exec(ctx, t.tx, `UPDATE document_id_ledger SET state='active',retired_revision_id=NULL WHERE site_id=? AND document_id=? AND stable_id=? AND state='retired'`, op.Actor.SiteID, plan.DocumentID, id)
-			try.Replace(err, contentStorageError)
+			try.Replace(platform.Exec(ctx, t.tx, `UPDATE document_id_ledger SET state='active',retired_revision_id=NULL WHERE site_id=? AND document_id=? AND stable_id=? AND state='retired'`, op.Actor.SiteID, plan.DocumentID, id), contentStorageError)
 		}
 		if _, found := previous[id]; !found {
-			err = platform.Exec(ctx, t.tx, `INSERT INTO document_id_ledger(site_id,document_id,stable_id,state,introduced_revision_id) VALUES(?,?,?,'active',?)`, op.Actor.SiteID, plan.DocumentID, id, plan.RevisionID)
-			try.Replace(err, contentStorageError)
+			try.Replace(platform.Exec(ctx, t.tx, `INSERT INTO document_id_ledger(site_id,document_id,stable_id,state,introduced_revision_id) VALUES(?,?,?,'active',?)`, op.Actor.SiteID, plan.DocumentID, id, plan.RevisionID), contentStorageError)
 		}
 	}
 	for id, state := range previous {
 		if state == "active" && !current[id] {
-			err = platform.Exec(ctx, t.tx, `UPDATE document_id_ledger SET state='retired',retired_revision_id=? WHERE site_id=? AND document_id=? AND stable_id=? AND state='active'`, plan.RevisionID, op.Actor.SiteID, plan.DocumentID, id)
-			try.Replace(err, contentStorageError)
+			try.Replace(platform.Exec(ctx, t.tx, `UPDATE document_id_ledger SET state='retired',retired_revision_id=? WHERE site_id=? AND document_id=? AND stable_id=? AND state='active'`, plan.RevisionID, op.Actor.SiteID, plan.DocumentID, id), contentStorageError)
 		}
 	}
 	return nil

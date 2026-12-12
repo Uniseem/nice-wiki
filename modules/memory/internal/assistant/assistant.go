@@ -137,27 +137,18 @@ func DeleteAssistantConversation(ctx context.Context, op OperationContext, input
 		defer try.Return(&caught)
 		owner, _ := try.Pair(readConversation(ctx, tx, op.Actor.SiteID, input.ConversationId))
 		try.RejectIf(owner != op.Actor.SubjectID, platform.CodeForbidden, false, "只能删除自己的助手会话")
-		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT run_id FROM assistant_messages WHERE site_id=? AND conversation_id=? AND run_id IS NOT NULL`, op.Actor.SiteID, input.ConversationId)
-		try.Map(err, memoryruntime.DBError)
 		ids := []string{}
-		for rows.Next() {
+		for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT DISTINCT run_id FROM assistant_messages WHERE site_id=? AND conversation_id=? AND run_id IS NOT NULL`, op.Actor.SiteID, input.ConversationId)) {
+			try.Map(queryErr, memoryruntime.DBError)
 			var id string
-			if err = rows.Scan(&id); err != nil {
-				rows.Close()
-				return memoryruntime.DBError(err)
-			}
+			try.Map(rows.Scan(&id), memoryruntime.DBError)
 			ids = append(ids, id)
 		}
-		err = rows.Err()
-		rows.Close()
-		try.Map(err, memoryruntime.DBError)
 		for _, id := range ids {
-			_, err = CancelRunTransaction(ctx, tx, op, id)
-			try.Check(err)
+			try.Value(CancelRunTransaction(ctx, tx, op, id))
 		}
-		err = platform.Exec(ctx, tx, `DELETE FROM assistant_messages WHERE site_id=? AND conversation_id=?`, op.Actor.SiteID, input.ConversationId)
-		try.Map(err, memoryruntime.DBError)
-		err = platform.Exec(ctx, tx, `DELETE FROM assistant_conversations WHERE site_id=? AND conversation_id=?`, op.Actor.SiteID, input.ConversationId)
+		try.Map(platform.Exec(ctx, tx, `DELETE FROM assistant_messages WHERE site_id=? AND conversation_id=?`, op.Actor.SiteID, input.ConversationId), memoryruntime.DBError)
+		err := platform.Exec(ctx, tx, `DELETE FROM assistant_conversations WHERE site_id=? AND conversation_id=?`, op.Actor.SiteID, input.ConversationId)
 		result.Deleted = err == nil
 		return memoryruntime.DBError(err)
 	})

@@ -69,11 +69,9 @@ func ListTurnRecords(ctx context.Context, op OperationContext, input ListTurnRec
 		raw := try.Value(serviceauth.VerifyCursor(tx.Runtime.SigningKey, scope, input.Page.Cursor))
 		try.RejectIf(json.Unmarshal(raw, &after) != nil || after.CreatedAt == "" || !platform.ValidIdentifier(after.TurnID), platform.CodeValidation, false, "记录分页游标不合法")
 	}
-	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT t.turn_id,t.question,t.answer_kind,COALESCE(f.value,''),t.created_at FROM turns t LEFT JOIN feedback f ON f.turn_id=t.turn_id AND f.visitor_subject=t.visitor_subject WHERE t.site_id=? AND t.data_epoch=? AND t.redacted=0 AND (?='' OR t.created_at<? OR (t.created_at=? AND t.turn_id<?)) AND (?='' OR t.language=?) AND (?='all' OR (?='no_evidence' AND t.answer_kind='no_evidence') OR (?='unhelpful' AND f.value='unhelpful') OR (?='failed' AND t.state='failed')) ORDER BY t.created_at DESC, t.turn_id DESC LIMIT ?`, op.Actor.SiteID, op.DataEpoch, after.CreatedAt, after.CreatedAt, after.CreatedAt, after.TurnID, input.Language, input.Language, input.Filter, input.Filter, input.Filter, input.Filter, input.Page.Limit+1)
-	try.Map(err, qaruntime.StorageError)
-	defer rows.Close()
 	items := make([]TurnRecordItem, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.Tx.QueryContext(tx.Context, `SELECT t.turn_id,t.question,t.answer_kind,COALESCE(f.value,''),t.created_at FROM turns t LEFT JOIN feedback f ON f.turn_id=t.turn_id AND f.visitor_subject=t.visitor_subject WHERE t.site_id=? AND t.data_epoch=? AND t.redacted=0 AND (?='' OR t.created_at<? OR (t.created_at=? AND t.turn_id<?)) AND (?='' OR t.language=?) AND (?='all' OR (?='no_evidence' AND t.answer_kind='no_evidence') OR (?='unhelpful' AND f.value='unhelpful') OR (?='failed' AND t.state='failed')) ORDER BY t.created_at DESC, t.turn_id DESC LIMIT ?`, op.Actor.SiteID, op.DataEpoch, after.CreatedAt, after.CreatedAt, after.CreatedAt, after.TurnID, input.Language, input.Language, input.Filter, input.Filter, input.Filter, input.Filter, input.Page.Limit+1)) {
+		try.Map(queryErr, qaruntime.StorageError)
 		var item TurnRecordItem
 		var question string
 		try.Map(rows.Scan(&item.TurnID, &question, &item.AnswerKind, &item.Feedback, &item.CreatedAt), qaruntime.StorageError)
@@ -81,7 +79,6 @@ func ListTurnRecords(ctx context.Context, op OperationContext, input ListTurnRec
 		item.QuestionPreview = string(runes[:min(200, len(runes))])
 		items = append(items, item)
 	}
-	try.Map(rows.Err(), qaruntime.StorageError)
 	result := ListTurnRecordsResult{Items: items[:min(len(items), input.Page.Limit)], PageInfo: gen.PageInfo{HasMore: len(items) > input.Page.Limit}}
 	if result.PageInfo.HasMore {
 		last := items[input.Page.Limit-1]

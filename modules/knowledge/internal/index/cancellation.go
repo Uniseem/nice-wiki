@@ -118,23 +118,15 @@ func CancelBuildSideEffects(ctx context.Context, op OperationContext, buildID st
 func CancelDocumentSideEffects(ctx context.Context, op OperationContext, documentID string) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(RuntimeFromContext(ctx))
-	rows, err := runtime.DB.QueryContext(ctx, `SELECT d.build_id FROM build_dispatches d JOIN builds b ON b.build_id=d.build_id WHERE b.site_id=? AND b.data_epoch=? AND b.document_id=? AND d.cancel_requested=1 AND d.dispatch_state NOT IN ('cancelled','completed') ORDER BY d.build_id`, op.Actor.SiteID, op.DataEpoch, documentID)
-	try.Map(err, storageError)
 	ids := []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(runtime.DB.QueryContext(ctx, `SELECT d.build_id FROM build_dispatches d JOIN builds b ON b.build_id=d.build_id WHERE b.site_id=? AND b.data_epoch=? AND b.document_id=? AND d.cancel_requested=1 AND d.dispatch_state NOT IN ('cancelled','completed') ORDER BY d.build_id`, op.Actor.SiteID, op.DataEpoch, documentID)) {
+		try.Map(queryErr, storageError)
 		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return storageError(err)
-		}
+		try.Map(rows.Scan(&id), storageError)
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Map(err, storageError)
 	for _, id := range ids {
-		err = CancelBuildSideEffects(ctx, op, id)
-		try.Check(err)
+		try.Check(CancelBuildSideEffects(ctx, op, id))
 	}
 	return nil
 }
@@ -268,20 +260,13 @@ func RetireDocumentIndex(ctx context.Context, op OperationContext, input RetireD
 	}
 	err = platform.Exec(work, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,1) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=1`, op.Actor.SiteID, op.DataEpoch, input.DocumentID, input.VisibilityRevision)
 	try.Map(err, storageError)
-	rows, err := tx.QueryContext(work, `SELECT build_id FROM active_indexes WHERE site_id=? AND data_epoch=? AND document_id=? ORDER BY space_id`, op.Actor.SiteID, op.DataEpoch, input.DocumentID)
-	try.Map(err, storageError)
 	ids := []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(work, `SELECT build_id FROM active_indexes WHERE site_id=? AND data_epoch=? AND document_id=? ORDER BY space_id`, op.Actor.SiteID, op.DataEpoch, input.DocumentID)) {
+		try.Map(queryErr, storageError)
 		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return RetireDocumentIndexResult{}, storageError(err)
-		}
+		try.Map(rows.Scan(&id), storageError)
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Map(err, storageError)
 	active := []BuildRecord{}
 	for _, id := range ids {
 		row := try.Value(ReadBuildRecord(work, tx, op, id))

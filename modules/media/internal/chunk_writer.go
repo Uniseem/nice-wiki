@@ -193,20 +193,13 @@ func (s *localBlobStore) reconcileUploadFile(ctx context.Context, op OperationCo
 
 func (s *localBlobStore) verifyUploadChunks(ctx context.Context, file *os.File, record storedUpload) (caught error) {
 	defer try.Return(&caught)
-	rows, err := s.db.QueryContext(ctx, `SELECT operation_id FROM upload_chunks WHERE upload_id=? AND state='COMMITTED' ORDER BY byte_offset`, record.session.UploadId)
-	try.Detail(err, mapMediaDBError, "枚举已提交分块失败")
 	ids := []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT operation_id FROM upload_chunks WHERE upload_id=? AND state='COMMITTED' ORDER BY byte_offset`, record.session.UploadId)) {
+		try.Detail(queryErr, mapMediaDBError, "枚举已提交分块失败")
 		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return mapMediaDBError(err, "读取已提交分块失败")
-		}
+		try.Detail(rows.Scan(&id), mapMediaDBError, "读取已提交分块失败")
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Detail(err, mapMediaDBError, "枚举已提交分块失败")
 	offset := 0
 	for revision, id := range ids {
 		chunk, found := try.Pair(s.readChunkOperation(ctx, s.db, id))
@@ -323,20 +316,13 @@ func RecoverUploadChunks(ctx context.Context, op OperationContext) (caught error
 	try.RejectIf(op.DataEpoch != s.openedEpoch, platform.CodeVersionMismatch, false, "分块恢复数据代次不符")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.QueryContext(ctx, `SELECT upload_id FROM upload_sessions WHERE state='receiving' AND data_epoch IS NOT NULL ORDER BY upload_id`)
-	try.Detail(err, mapMediaDBError, "枚举待恢复上传失败")
 	ids := []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT upload_id FROM upload_sessions WHERE state='receiving' AND data_epoch IS NOT NULL ORDER BY upload_id`)) {
+		try.Detail(queryErr, mapMediaDBError, "枚举待恢复上传失败")
 		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return mapMediaDBError(err, "读取待恢复上传失败")
-		}
+		try.Detail(rows.Scan(&id), mapMediaDBError, "读取待恢复上传失败")
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Detail(err, mapMediaDBError, "枚举待恢复上传失败")
 	root, err := s.openMediaRoot()
 	try.Check(err)
 	defer root.Close()

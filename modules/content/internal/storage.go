@@ -422,10 +422,8 @@ func (s *Store) validatePreparedJournalCoverage(ctx context.Context, recovery Re
 		journals[entry.journal.CommitID] = entry.journal
 	}
 	// journal读锁已释放，之后才打开SQL快照；不持SQL事务跨文件IO。
-	rows, err := s.db.QueryContext(ctx, `SELECT p.commit_id,p.document_id,p.revision_id,p.state,p.request_hash,p.result_json,p.caller_service,p.actor_id,p.site_id,p.data_epoch,p.operation_id FROM revision_preparations p WHERE p.state IN ('prepared','committed') OR EXISTS(SELECT 1 FROM committed_revisions c WHERE c.commit_id=p.commit_id AND c.state='committed')`)
-	try.Replace(err, contentStorageError)
-	defer rows.Close()
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT p.commit_id,p.document_id,p.revision_id,p.state,p.request_hash,p.result_json,p.caller_service,p.actor_id,p.site_id,p.data_epoch,p.operation_id FROM revision_preparations p WHERE p.state IN ('prepared','committed') OR EXISTS(SELECT 1 FROM committed_revisions c WHERE c.commit_id=p.commit_id AND c.state='committed')`)) {
+		try.Replace(queryErr, contentStorageError)
 		var row preparationRow
 		var raw []byte
 		var op OperationContext
@@ -435,7 +433,6 @@ func (s *Store) validatePreparedJournalCoverage(ctx context.Context, recovery Re
 		journal, found := journals[row.commitID]
 		try.RejectIf(!found || !sameJournalIdentity(row.result.Journal, journal), platform.CodeIntegrityError, false, "正文持久准备或提交决定缺少完整匹配日志")
 	}
-	try.Replace(rows.Err(), contentStorageError)
 	return nil
 }
 

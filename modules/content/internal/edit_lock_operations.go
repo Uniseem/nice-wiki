@@ -362,20 +362,13 @@ func (manager *EditLockManager) expireEditLocks(ctx context.Context, op Operatio
 	defer try.Return(&caught)
 	try.Check(manager.store.checkRevisionScope(ctx, op))
 	// 将同一后台操作已完成的文档纳入遍历，局部失败后重试仍回原结果。
-	rows, err := manager.store.db.QueryContext(ctx, `SELECT document_id FROM edit_lock_receipts WHERE caller_service=? AND actor_id=? AND site_id=? AND data_epoch=? AND operation_id=? AND scope LIKE 'expire:%'`, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID)
-	try.Replace(err, contentStorageError)
 	idsByValue := map[Identifier]bool{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(manager.store.db.QueryContext(ctx, `SELECT document_id FROM edit_lock_receipts WHERE caller_service=? AND actor_id=? AND site_id=? AND data_epoch=? AND operation_id=? AND scope LIKE 'expire:%'`, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID)) {
+		try.Replace(queryErr, contentStorageError)
 		var id Identifier
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, contentStorageError()
-		}
+		try.Replace(rows.Scan(&id), contentStorageError)
 		idsByValue[id] = true
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Replace(err, contentStorageError)
 	manager.life.RLock()
 	if manager.closed {
 		manager.life.RUnlock()

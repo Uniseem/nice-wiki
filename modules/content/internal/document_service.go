@@ -156,11 +156,9 @@ func readCreationTree(ctx context.Context, q creationQuery, siteID Identifier, v
 	if validateMetadata != nil {
 		limit, activeScan = 10001, 1
 	}
-	rows, err := q.QueryContext(ctx, `SELECT d.document_id,d.state,d.revision,CASE WHEN length(CAST(m.metadata_json AS BLOB))<=16777216 THEN m.metadata_json ELSE NULL END,EXISTS(SELECT 1 FROM document_quarantines q WHERE q.site_id=d.site_id AND q.document_id=d.document_id) FROM documents d LEFT JOIN document_metadata m ON m.site_id=d.site_id AND m.document_id=d.document_id WHERE d.site_id=? AND (?=0 OR d.state<>'purged') LIMIT ?`, siteID, activeScan, limit)
-	try.Replace(err, contentStorageError)
-	defer rows.Close()
 	documents := make([]gen.DocumentMetadata, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(q.QueryContext(ctx, `SELECT d.document_id,d.state,d.revision,CASE WHEN length(CAST(m.metadata_json AS BLOB))<=16777216 THEN m.metadata_json ELSE NULL END,EXISTS(SELECT 1 FROM document_quarantines q WHERE q.site_id=d.site_id AND q.document_id=d.document_id) FROM documents d LEFT JOIN document_metadata m ON m.site_id=d.site_id AND m.document_id=d.document_id WHERE d.site_id=? AND (?=0 OR d.state<>'purged') LIMIT ?`, siteID, activeScan, limit)) {
+		try.Replace(queryErr, contentStorageError)
 		var id Identifier
 		var state string
 		var revision int
@@ -174,9 +172,6 @@ func readCreationTree(ctx context.Context, q creationQuery, siteID Identifier, v
 		try.RejectIf(decodeStorageJSON(raw, &metadata) != nil || metadata.DocumentId != id || metadata.SiteId != siteID || string(metadata.State) != state || metadata.Revision != revision || quarantined, platform.CodeIntegrityError, false, "文档树元数据或隔离状态不允许创建")
 		documents = append(documents, metadata)
 		try.RejectIf(validateMetadata != nil && len(documents) > 10000, platform.CodeDependencyUnavailable, true, "完整文档树超过登记扫描预算")
-	}
-	if rows.Err() != nil {
-		return 0, nil, contentStorageError()
 	}
 	try.RejectIf(len(documents) > 0 && version == 0, platform.CodeIntegrityError, false, "文档树缺少站点版本权威")
 	return version, documents, nil

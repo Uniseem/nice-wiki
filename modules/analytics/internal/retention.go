@@ -34,22 +34,14 @@ func PurgeBeacons(ctx context.Context, op OperationContext, in PurgeBeaconsInput
 		location, err = time.LoadLocation(zone)
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "原匿名计数日界线损坏")
 	}
-	rows, err := tx.QueryContext(work, `SELECT beacon_id,event_type,occurred_at FROM beacon_inbox WHERE occurred_at<? AND data_epoch=? ORDER BY occurred_at,beacon_id LIMIT ?`, now.UTC().AddDate(0, 0, -30).Format(analyticsTimeLayout), rt.Epoch, limit)
-	try.Map(err, storageError)
 	type item struct{ ID, Kind, At string }
 	items := []item{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(work, `SELECT beacon_id,event_type,occurred_at FROM beacon_inbox WHERE occurred_at<? AND data_epoch=? ORDER BY occurred_at,beacon_id LIMIT ?`, now.UTC().AddDate(0, 0, -30).Format(analyticsTimeLayout), rt.Epoch, limit)) {
+		try.Map(queryErr, storageError)
 		var row item
-		if err = rows.Scan(&row.ID, &row.Kind, &row.At); err != nil {
-			break
-		}
+		try.Map(rows.Scan(&row.ID, &row.Kind, &row.At), storageError)
 		items = append(items, row)
 	}
-	if err == nil {
-		err = rows.Err()
-	}
-	_ = rows.Close()
-	try.Map(err, storageError)
 	var lost int64
 	for _, item := range items {
 		if item.Kind == "page-view" {

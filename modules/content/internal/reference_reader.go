@@ -136,31 +136,21 @@ func validateReferenceCoverage(ctx context.Context, tx *sql.Tx, op OperationCont
 	try.Replace(tx.QueryRowContext(ctx, `SELECT data_epoch,site_id FROM store_identity WHERE singleton=1`).Scan(&epoch, &site), contentStorageError)
 	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "引用来源数据代次已变化")
 	try.RejectIf(site.Valid && site.String != op.Actor.SiteID, platform.CodeForbidden, false, "引用来源站点不匹配")
-	rows, err := tx.QueryContext(ctx, `SELECT CASE WHEN length(CAST(metadata_json AS BLOB))<=16777216 THEN metadata_json ELSE NULL END FROM document_metadata WHERE site_id=? LIMIT ?`, op.Actor.SiteID, referenceScanBudget+1)
-	try.Replace(err, contentStorageError)
 	count := 0
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT CASE WHEN length(CAST(metadata_json AS BLOB))<=16777216 THEN metadata_json ELSE NULL END FROM document_metadata WHERE site_id=? LIMIT ?`, op.Actor.SiteID, referenceScanBudget+1)) {
+		try.Replace(queryErr, contentStorageError)
 		var raw []byte
-		if err = rows.Scan(&raw); err != nil {
-			rows.Close()
-			return contentStorageError()
-		}
+		try.Replace(rows.Scan(&raw), contentStorageError)
 		count++
 		if count > referenceScanBudget {
-			rows.Close()
 			return platform.NewError(platform.CodeDependencyUnavailable, true, "文档资源来源完整扫描超出登记预算")
 		}
 		if runtime.validateMetadata(raw) != nil {
-			rows.Close()
 			return platform.NewError(platform.CodeIntegrityError, false, "文档元数据来源不符合唯一schema")
 		}
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Replace(err, contentStorageError)
 	var unknown int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents d LEFT JOIN document_metadata m ON m.site_id=d.site_id AND m.document_id=d.document_id LEFT JOIN draft_heads h ON h.site_id=d.site_id AND h.document_id=d.document_id LEFT JOIN draft_resource_references f ON f.site_id=h.site_id AND f.document_id=h.document_id AND f.revision_id=h.revision_id AND f.kind='current_draft' WHERE d.site_id=? AND (m.document_id IS NULL OR h.document_id IS NULL OR f.document_id IS NULL OR d.reference_version<1 OR f.source_version<>d.reference_version OR json_extract(m.metadata_json,'$.siteId') IS NOT d.site_id OR json_extract(m.metadata_json,'$.documentId') IS NOT d.document_id OR json_extract(m.metadata_json,'$.draftRevisionId') IS NOT h.revision_id OR json_extract(m.metadata_json,'$.state') IS NOT d.state OR json_extract(m.metadata_json,'$.shareImage') IS NOT NULL OR d.state NOT IN ('draft','trash','published','purged') OR (d.state<>'published' AND json_extract(m.metadata_json,'$.publishedReference') IS NOT NULL) OR (json_extract(m.metadata_json,'$.lastPublishedAt') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM publication_history y WHERE y.site_id=d.site_id AND y.document_id=d.document_id)) OR (d.state='published' AND (json_extract(m.metadata_json,'$.publishedReference.documentId') IS NOT d.document_id OR NOT EXISTS (SELECT 1 FROM publication_snapshots s WHERE s.site_id=d.site_id AND s.published_revision_id=json_extract(m.metadata_json,'$.publishedReference.publishedRevisionId') AND s.document_id=d.document_id AND s.content_hash=json_extract(m.metadata_json,'$.publishedReference.contentHash') AND s.schema_version=json_extract(m.metadata_json,'$.publishedReference.schemaVersion') AND s.revision=json_extract(m.metadata_json,'$.publishedReference.revision') AND s.visibility_revision=json_extract(m.metadata_json,'$.visibilityRevision') AND s.data_epoch=json_extract(m.metadata_json,'$.publishedReference.dataEpoch') AND EXISTS (SELECT 1 FROM committed_revisions c WHERE c.site_id=s.site_id AND c.document_id=s.document_id AND c.revision_id=s.draft_revision_id AND c.state='committed' AND c.data_epoch=s.data_epoch)) OR NOT EXISTS (SELECT 1 FROM publication_history y WHERE y.site_id=d.site_id AND y.published_revision_id=json_extract(m.metadata_json,'$.publishedReference.publishedRevisionId')) OR NOT EXISTS (SELECT 1 FROM publication_resource_references p WHERE p.site_id=d.site_id AND p.document_id=d.document_id AND p.published_revision_id=json_extract(m.metadata_json,'$.publishedReference.publishedRevisionId') AND p.kind='current_published'))))`, op.Actor.SiteID).Scan(&unknown)
-	try.Replace(err, contentStorageError)
+	try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents d LEFT JOIN document_metadata m ON m.site_id=d.site_id AND m.document_id=d.document_id LEFT JOIN draft_heads h ON h.site_id=d.site_id AND h.document_id=d.document_id LEFT JOIN draft_resource_references f ON f.site_id=h.site_id AND f.document_id=h.document_id AND f.revision_id=h.revision_id AND f.kind='current_draft' WHERE d.site_id=? AND (m.document_id IS NULL OR h.document_id IS NULL OR f.document_id IS NULL OR d.reference_version<1 OR f.source_version<>d.reference_version OR json_extract(m.metadata_json,'$.siteId') IS NOT d.site_id OR json_extract(m.metadata_json,'$.documentId') IS NOT d.document_id OR json_extract(m.metadata_json,'$.draftRevisionId') IS NOT h.revision_id OR json_extract(m.metadata_json,'$.state') IS NOT d.state OR json_extract(m.metadata_json,'$.shareImage') IS NOT NULL OR d.state NOT IN ('draft','trash','published','purged') OR (d.state<>'published' AND json_extract(m.metadata_json,'$.publishedReference') IS NOT NULL) OR (json_extract(m.metadata_json,'$.lastPublishedAt') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM publication_history y WHERE y.site_id=d.site_id AND y.document_id=d.document_id)) OR (d.state='published' AND (json_extract(m.metadata_json,'$.publishedReference.documentId') IS NOT d.document_id OR NOT EXISTS (SELECT 1 FROM publication_snapshots s WHERE s.site_id=d.site_id AND s.published_revision_id=json_extract(m.metadata_json,'$.publishedReference.publishedRevisionId') AND s.document_id=d.document_id AND s.content_hash=json_extract(m.metadata_json,'$.publishedReference.contentHash') AND s.schema_version=json_extract(m.metadata_json,'$.publishedReference.schemaVersion') AND s.revision=json_extract(m.metadata_json,'$.publishedReference.revision') AND s.visibility_revision=json_extract(m.metadata_json,'$.visibilityRevision') AND s.data_epoch=json_extract(m.metadata_json,'$.publishedReference.dataEpoch') AND EXISTS (SELECT 1 FROM committed_revisions c WHERE c.site_id=s.site_id AND c.document_id=s.document_id AND c.revision_id=s.draft_revision_id AND c.state='committed' AND c.data_epoch=s.data_epoch)) OR NOT EXISTS (SELECT 1 FROM publication_history y WHERE y.site_id=d.site_id AND y.published_revision_id=json_extract(m.metadata_json,'$.publishedReference.publishedRevisionId')) OR NOT EXISTS (SELECT 1 FROM publication_resource_references p WHERE p.site_id=d.site_id AND p.document_id=d.document_id AND p.published_revision_id=json_extract(m.metadata_json,'$.publishedReference.publishedRevisionId') AND p.kind='current_published'))))`, op.Actor.SiteID).Scan(&unknown), contentStorageError)
 	try.RejectIf(unknown != 0, platform.CodeDependencyUnavailable, true, "引用来源存在缺失或尚未支持的发布及元数据资格")
 	try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM publication_resource_references p LEFT JOIN document_metadata m ON m.site_id=p.site_id AND m.document_id=p.document_id WHERE p.site_id=? AND (json_extract(m.metadata_json,'$.documentId') IS NOT p.document_id OR NOT EXISTS (SELECT 1 FROM publication_snapshots s WHERE s.site_id=p.site_id AND s.published_revision_id=p.published_revision_id AND s.document_id=p.document_id AND s.draft_revision_id=p.revision_id) OR (p.kind='current_published' AND (json_extract(m.metadata_json,'$.state') IS NOT 'published' OR json_extract(m.metadata_json,'$.publishedReference.publishedRevisionId') IS NOT p.published_revision_id)))`, op.Actor.SiteID).Scan(&unknown), contentStorageError)
 	try.RejectIf(unknown != 0, platform.CodeDependencyUnavailable, true, "已发布资源引用与当前快照不一致")
@@ -179,20 +169,13 @@ type referenceSourceRecord struct {
 
 func readReferenceSources(ctx context.Context, tx *sql.Tx, op OperationContext, runtime ReferenceRuntime) (_ []gen.ResourceReference, caught error) {
 	defer try.Return(&caught)
-	rows, err := tx.QueryContext(ctx, `SELECT operation_id,action,state FROM draft_operation_intents WHERE site_id=? AND data_epoch=? AND (state IN ('pending','committed') OR EXISTS (SELECT 1 FROM revision_preparations p JOIN committed_revisions c ON c.commit_id=p.commit_id WHERE p.site_id=draft_operation_intents.site_id AND p.data_epoch=draft_operation_intents.data_epoch AND p.operation_id=draft_operation_intents.operation_id)) ORDER BY operation_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, referenceScanBudget+1)
-	try.Replace(err, contentStorageError)
 	sources := make([]referenceSourceRecord, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT operation_id,action,state FROM draft_operation_intents WHERE site_id=? AND data_epoch=? AND (state IN ('pending','committed') OR EXISTS (SELECT 1 FROM revision_preparations p JOIN committed_revisions c ON c.commit_id=p.commit_id WHERE p.site_id=draft_operation_intents.site_id AND p.data_epoch=draft_operation_intents.data_epoch AND p.operation_id=draft_operation_intents.operation_id)) ORDER BY operation_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, referenceScanBudget+1)) {
+		try.Replace(queryErr, contentStorageError)
 		var source referenceSourceRecord
-		if err = rows.Scan(&source.operation, &source.action, &source.state); err != nil {
-			rows.Close()
-			return nil, contentStorageError()
-		}
+		try.Replace(rows.Scan(&source.operation, &source.action, &source.state), contentStorageError)
 		sources = append(sources, source)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Replace(err, contentStorageError)
 	try.RejectIf(len(sources) > referenceScanBudget, platform.CodeDependencyUnavailable, true, "引用来源完整扫描超出登记预算")
 	// 彻底删除并已发出空集合释放事件的文档，它的草稿与发布引用不再占用资源；还没补发的旧文档照旧计入。
 	released, err := queryIdentifiers(ctx, tx, `SELECT document_id FROM purged_reference_releases WHERE site_id=?`, op.Actor.SiteID)

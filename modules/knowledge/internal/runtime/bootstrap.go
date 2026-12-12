@@ -40,24 +40,17 @@ func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInpu
 	try.RejectIf(site != op.Actor.SiteID || epoch != op.DataEpoch, platform.CodeStaleResult, false, "索引启动代次或站点不一致")
 	var integrity string
 	try.RejectIf(tx.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&integrity) != nil || integrity != "ok", platform.CodeIntegrityError, false, "索引私有库不可用")
-	rows, err := tx.QueryContext(ctx, `SELECT build_id,generation,document_id,space_id FROM active_indexes WHERE site_id=? AND data_epoch=? ORDER BY document_id,space_id`, site, epoch)
-	try.IO(err, platform.CodeInternal, false, "活动清单读取失败")
 	type pointer struct {
 		id, document, space string
 		generation          int
 	}
 	pointers := []pointer{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT build_id,generation,document_id,space_id FROM active_indexes WHERE site_id=? AND data_epoch=? ORDER BY document_id,space_id`, site, epoch)) {
+		try.IO(queryErr, platform.CodeInternal, false, "活动清单读取失败")
 		var p pointer
-		if err = rows.Scan(&p.id, &p.generation, &p.document, &p.space); err != nil {
-			rows.Close()
-			return LoadRuntimeResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动清单读取失败")
-		}
+		try.IO(rows.Scan(&p.id, &p.generation, &p.document, &p.space), platform.CodeInternal, false, "活动清单读取失败")
 		pointers = append(pointers, p)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.IO(err, platform.CodeInternal, false, "活动清单读取失败")
 	result := LoadRuntimeResult{Ready: true}
 	for _, p := range pointers {
 		record := try.Value(indexer.ReadBuildRecord(ctx, tx, op, p.id))
@@ -162,40 +155,29 @@ func CollectRetiredIndexes(ctx context.Context, op OperationContext, input Colle
 	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(work, `SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND generation_state='retired' AND retired_at_ns>0 AND retired_at_ns<=? ORDER BY retired_at_ns,build_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, cutoff.UnixNano(), input.Limit)
-	try.IO(err, platform.CodeInternal, false, "退役索引扫描失败")
 	ids := []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(work, `SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND generation_state='retired' AND retired_at_ns>0 AND retired_at_ns<=? ORDER BY retired_at_ns,build_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, cutoff.UnixNano(), input.Limit)) {
+		try.IO(queryErr, platform.CodeInternal, false, "退役索引扫描失败")
 		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return CollectRetiredIndexesResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "退役索引扫描失败")
-		}
+		try.IO(rows.Scan(&id), platform.CodeInternal, false, "退役索引扫描失败")
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.IO(err, platform.CodeInternal, false, "退役索引扫描失败")
 	result := CollectRetiredIndexesResult{}
 	for _, id := range ids {
 		var refs int
-		err = tx.QueryRowContext(work, `SELECT (SELECT COUNT(*) FROM active_indexes WHERE build_id=?)+(SELECT COUNT(*) FROM build_dispatches WHERE build_id=? AND dispatch_state NOT IN ('completed','cancelled'))+(SELECT COUNT(*) FROM model_steps WHERE owner_id=? AND state NOT IN ('completed','failed','cancelled'))`, id, id, id).Scan(&refs)
-		try.IO(err, platform.CodeInternal, false, "退役索引引用检查失败")
+		try.IO(tx.QueryRowContext(work, `SELECT (SELECT COUNT(*) FROM active_indexes WHERE build_id=?)+(SELECT COUNT(*) FROM build_dispatches WHERE build_id=? AND dispatch_state NOT IN ('completed','cancelled'))+(SELECT COUNT(*) FROM model_steps WHERE owner_id=? AND state NOT IN ('completed','failed','cancelled'))`, id, id, id).Scan(&refs), platform.CodeInternal, false, "退役索引引用检查失败")
 		if refs != 0 {
 			result.Retained++
 			continue
 		}
 		// 全部索引均在本域SQL，不存在额外文件句柄；SQLite保留并发只读快照所需旧页。
 		for _, table := range []string{"vectors", "terms", "chunks", "build_sources", "build_dispatches", "build_execution_plans"} {
-			err = platform.Exec(work, tx, "DELETE FROM "+table+" WHERE build_id=?", id)
-			try.IO(err, platform.CodeInternal, false, "退役索引删除失败")
+			try.IO(platform.Exec(work, tx, "DELETE FROM "+table+" WHERE build_id=?", id), platform.CodeInternal, false, "退役索引删除失败")
 		}
 		// 已付费完成结果独立保留，供哈希复用；回收索引不删除模型结果或费用未知引用。
-		err = platform.Exec(work, tx, `DELETE FROM builds WHERE build_id=? AND site_id=? AND data_epoch=? AND generation_state='retired'`, id, op.Actor.SiteID, op.DataEpoch)
-		try.IO(err, platform.CodeInternal, false, "退役代数删除失败")
+		try.IO(platform.Exec(work, tx, `DELETE FROM builds WHERE build_id=? AND site_id=? AND data_epoch=? AND generation_state='retired'`, id, op.Actor.SiteID, op.DataEpoch), platform.CodeInternal, false, "退役代数删除失败")
 		result.Deleted++
 	}
-	err = tx.Commit()
-	try.IO(err, platform.CodeInternal, false, "退役回收提交失败")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "退役回收提交失败")
 	return result, nil
 }

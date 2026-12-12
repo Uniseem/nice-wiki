@@ -493,25 +493,16 @@ func (s *Store) ClaimVisitorReview(ctx context.Context, scope Scope) (_ []Visito
 	if next > now.Unix() {
 		return nil, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT category,SUM(total-reviewed),SUM(total),MAX(last_seen)
-		FROM visitor_faults WHERE site_id IN(?, 'system') AND data_epoch=? AND total>reviewed GROUP BY category ORDER BY category`,
-		scope.SiteID, scope.DataEpoch)
-	try.Check(err)
 	var results []VisitorSummary
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT category,SUM(total-reviewed),SUM(total),MAX(last_seen)
+		FROM visitor_faults WHERE site_id IN(?, 'system') AND data_epoch=? AND total>reviewed GROUP BY category ORDER BY category`,
+		scope.SiteID, scope.DataEpoch)) {
+		try.Check(queryErr)
 		var item VisitorSummary
-		if err := rows.Scan(&item.Category, &item.New, &item.Total, &item.LastSeen); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
+		try.Check(rows.Scan(&item.Category, &item.New, &item.Total, &item.LastSeen))
 		item.Title = visitorTitles[item.Category]
 		results = append(results, item)
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, err
-	}
-	_ = rows.Close()
 	if len(results) == 0 {
 		return nil, nil
 	}

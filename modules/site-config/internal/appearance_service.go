@@ -51,10 +51,8 @@ func ReadAppearance(ctx context.Context, op platform.OperationContext, _ struct{
 	for _, pkg := range theme.Builtins() {
 		themes = append(themes, builtinEntry(pkg))
 	}
-	rows, err := store.db.QueryContext(ctx, `SELECT digest, manifest, byte_size, installed_at FROM theme_packages ORDER BY installed_at DESC`)
-	try.Map(err, appearanceStorageError)
-	defer rows.Close()
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(store.db.QueryContext(ctx, `SELECT digest, manifest, byte_size, installed_at FROM theme_packages ORDER BY installed_at DESC`)) {
+		try.Map(queryErr, appearanceStorageError)
 		var digest, manifest, installed string
 		var size int
 		try.Map(rows.Scan(&digest, &manifest, &size, &installed), appearanceStorageError)
@@ -65,7 +63,6 @@ func ReadAppearance(ctx context.Context, op platform.OperationContext, _ struct{
 		}
 		themes = append(themes, entry)
 	}
-	try.Map(rows.Err(), appearanceStorageError)
 	return gen.ReadAppearanceResult{Appearance: current, Themes: themes}, nil
 }
 

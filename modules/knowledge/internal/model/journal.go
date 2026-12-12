@@ -226,25 +226,18 @@ func ObserveOwnerModelSteps(ctx context.Context, op OperationContext, objectID s
 	defer try.Return(&caught)
 	runtime, ok := ctx.Value(modelRuntimeKey{}).(ModelRuntime)
 	try.RejectIf(!ok || runtime.Gateway == nil || runtime.DB == nil, platform.CodeDependencyUnavailable, false, "owner模型只读观察尚未装配")
-	rows, err := runtime.DB.QueryContext(ctx, `SELECT m.owner_id,m.step_key,m.operation_id,m.invocation_id,m.input_hash,m.request_json,m.request_hash,COALESCE((SELECT operation_json FROM build_dispatches WHERE build_id=m.owner_id),(SELECT operation_json FROM extraction_dispatches WHERE extraction_id=m.owner_id)) FROM model_steps m WHERE m.site_id=? AND m.data_epoch=? AND (m.owner_id=? OR m.owner_id IN (SELECT o.extraction_id FROM extraction_origins o WHERE o.build_id=? AND NOT EXISTS(SELECT 1 FROM execution_records f WHERE f.object_id=o.extraction_id AND f.job_type='knowledge.extract' AND f.state='completed' AND f.result_ref_json IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=o.extraction_id))) AND m.dispatch_started=1 AND (m.state NOT IN ('completed','failed','cancelled') OR m.result_json IS NULL OR m.observation_json IS NULL) ORDER BY m.created_at,m.owner_id,m.step_key LIMIT 17`, op.Actor.SiteID, op.DataEpoch, objectID, objectID)
-	try.IO(err, platform.CodeInternal, false, "原模型待观察事实不可读")
 	type pending struct {
 		owner, key, operation, inputHash, requestHash string
 		invocation                                    sql.NullString
 		request, metadata                             []byte
 	}
 	pendingSteps := []pending{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(runtime.DB.QueryContext(ctx, `SELECT m.owner_id,m.step_key,m.operation_id,m.invocation_id,m.input_hash,m.request_json,m.request_hash,COALESCE((SELECT operation_json FROM build_dispatches WHERE build_id=m.owner_id),(SELECT operation_json FROM extraction_dispatches WHERE extraction_id=m.owner_id)) FROM model_steps m WHERE m.site_id=? AND m.data_epoch=? AND (m.owner_id=? OR m.owner_id IN (SELECT o.extraction_id FROM extraction_origins o WHERE o.build_id=? AND NOT EXISTS(SELECT 1 FROM execution_records f WHERE f.object_id=o.extraction_id AND f.job_type='knowledge.extract' AND f.state='completed' AND f.result_ref_json IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=o.extraction_id))) AND m.dispatch_started=1 AND (m.state NOT IN ('completed','failed','cancelled') OR m.result_json IS NULL OR m.observation_json IS NULL) ORDER BY m.created_at,m.owner_id,m.step_key LIMIT 17`, op.Actor.SiteID, op.DataEpoch, objectID, objectID)) {
+		try.IO(queryErr, platform.CodeInternal, false, "原模型待观察事实不可读")
 		var value pending
-		if err = rows.Scan(&value.owner, &value.key, &value.operation, &value.invocation, &value.inputHash, &value.request, &value.requestHash, &value.metadata); err != nil {
-			rows.Close()
-			return platform.NormalizeIOError(err, platform.CodeInternal, false, "原模型待观察事实不可读")
-		}
+		try.IO(rows.Scan(&value.owner, &value.key, &value.operation, &value.invocation, &value.inputHash, &value.request, &value.requestHash, &value.metadata), platform.CodeInternal, false, "原模型待观察事实不可读")
 		pendingSteps = append(pendingSteps, value)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.IO(err, platform.CodeInternal, false, "原模型待观察事实不可读")
 	if len(pendingSteps) > 16 {
 		pendingSteps = pendingSteps[:16]
 	} // 每次最多16项实际观察；完整SQL未决集合仍阻止错误safeToRetry。
@@ -253,6 +246,7 @@ func ObserveOwnerModelSteps(ctx context.Context, op OperationContext, objectID s
 		try.RejectIf(json.Unmarshal(step.metadata, &original) != nil || original.CostClass != platform.CostClassBackground || original.Actor.SiteID != op.Actor.SiteID || original.DataEpoch != op.DataEpoch || original.OperationID != step.operation, platform.CodeIntegrityError, false, "原模型观察缺真实背景批准来源")
 		original.CallerService = "knowledge"
 		original.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: original.Deadline, Grants: []string{}}
+		var err error
 		var snapshot platform.GatewayInvocationSnapshot
 		if step.invocation.Valid && step.invocation.String != "" {
 			snapshot, err = modelclient.ObserveInvocation(ctx, runtime.Gateway, original, step.invocation.String)
@@ -500,34 +494,25 @@ func OwnerFeesFinal(ctx context.Context, op OperationContext, objectID, rootID s
 	}
 	runtime, ok := ctx.Value(modelRuntimeKey{}).(ModelRuntime)
 	try.RejectIf(!ok || runtime.DB == nil, platform.CodeDependencyUnavailable, false, "owner费用来源未装配")
-	rows, err := runtime.DB.QueryContext(ctx, `SELECT m.owner_id,COALESCE((SELECT operation_json FROM build_dispatches WHERE build_id=m.owner_id),(SELECT operation_json FROM extraction_dispatches WHERE extraction_id=m.owner_id)),(EXISTS(SELECT 1 FROM execution_records f WHERE f.object_id=m.owner_id AND f.job_type='knowledge.extract' AND f.state='completed' AND f.result_ref_json IS NOT NULL) OR EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=m.owner_id)) FROM model_steps m WHERE m.site_id=? AND m.data_epoch=? AND (m.owner_id=? OR m.owner_id IN (SELECT extraction_id FROM extraction_origins WHERE build_id=?)) AND m.invocation_id IS NOT NULL AND m.invocation_id<>''`, op.Actor.SiteID, op.DataEpoch, objectID, objectID)
-	try.IO(err, platform.CodeInternal, false, "原接受调用费用来源不可读")
 	roots := map[string]bool{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(runtime.DB.QueryContext(ctx, `SELECT m.owner_id,COALESCE((SELECT operation_json FROM build_dispatches WHERE build_id=m.owner_id),(SELECT operation_json FROM extraction_dispatches WHERE extraction_id=m.owner_id)),(EXISTS(SELECT 1 FROM execution_records f WHERE f.object_id=m.owner_id AND f.job_type='knowledge.extract' AND f.state='completed' AND f.result_ref_json IS NOT NULL) OR EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=m.owner_id)) FROM model_steps m WHERE m.site_id=? AND m.data_epoch=? AND (m.owner_id=? OR m.owner_id IN (SELECT extraction_id FROM extraction_origins WHERE build_id=?)) AND m.invocation_id IS NOT NULL AND m.invocation_id<>''`, op.Actor.SiteID, op.DataEpoch, objectID, objectID)) {
+		try.IO(queryErr, platform.CodeInternal, false, "原接受调用费用来源不可读")
 		var owner string
 		var raw []byte
 		var completed bool
-		if err = rows.Scan(&owner, &raw, &completed); err != nil {
-			rows.Close()
-			return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "原接受调用费用来源不可读")
-		}
+		try.IO(rows.Scan(&owner, &raw, &completed), platform.CodeInternal, false, "原接受调用费用来源不可读")
 		var original OperationContext
 		if json.Unmarshal(raw, &original) != nil || original.RootOperationID == "" || original.Actor.SiteID != op.Actor.SiteID || original.CostClass != platform.CostClassBackground {
-			rows.Close()
 			return false, platform.NewError(platform.CodeIntegrityError, false, "接受调用缺真实原根来源")
 		}
 		if completed && owner != objectID && original.RootOperationID != rootID {
 			continue
 		}
 		if original.DataEpoch != op.DataEpoch {
-			rows.Close()
 			return false, nil
 		}
 		roots[original.RootOperationID] = true
 	}
-	err = rows.Err()
-	rows.Close()
-	try.IO(err, platform.CodeInternal, false, "原接受调用费用来源不可读")
 	for root := range roots {
 		final := try.Value(RootFeesFinal(ctx, op, root))
 		if !final {

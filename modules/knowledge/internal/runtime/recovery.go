@@ -32,25 +32,18 @@ func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverB
 	try.RejectIf(now.After(time.Now()), platform.CodeValidation, false, "恢复时点不能来自未来")
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	try.RejectIf(runtime.Content == nil || runtime.ValidatePublicationResult == nil, platform.CodeDependencyUnavailable, false, "发布权威未装配")
-	rows, err := runtime.DB.QueryContext(ctx, `SELECT b.build_id,d.dispatch_state,d.cancel_requested,b.lease_until FROM builds b JOIN build_dispatches d ON d.build_id=b.build_id WHERE b.site_id=? AND b.data_epoch=? AND ((d.cancel_requested=1 AND d.dispatch_state NOT IN ('cancelled','completed')) OR (b.state NOT IN ('active','failed','cancelled','superseded') AND (b.lease_until='' OR julianday(b.lease_until)<=julianday(?) OR julianday(b.lease_until) IS NULL))) ORDER BY b.created_at,b.build_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, now.UTC().Format(time.RFC3339Nano), input.Limit)
-	try.IO(err, platform.CodeInternal, false, "构建恢复扫描失败")
 	type candidate struct {
 		id, state string
 		cancelled int
 		lease     string
 	}
 	candidates := []candidate{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(runtime.DB.QueryContext(ctx, `SELECT b.build_id,d.dispatch_state,d.cancel_requested,b.lease_until FROM builds b JOIN build_dispatches d ON d.build_id=b.build_id WHERE b.site_id=? AND b.data_epoch=? AND ((d.cancel_requested=1 AND d.dispatch_state NOT IN ('cancelled','completed')) OR (b.state NOT IN ('active','failed','cancelled','superseded') AND (b.lease_until='' OR julianday(b.lease_until)<=julianday(?) OR julianday(b.lease_until) IS NULL))) ORDER BY b.created_at,b.build_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, now.UTC().Format(time.RFC3339Nano), input.Limit)) {
+		try.IO(queryErr, platform.CodeInternal, false, "构建恢复扫描失败")
 		var value candidate
-		if err = rows.Scan(&value.id, &value.state, &value.cancelled, &value.lease); err != nil {
-			rows.Close()
-			return RecoverBuildLeasesResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "构建恢复扫描失败")
-		}
+		try.IO(rows.Scan(&value.id, &value.state, &value.cancelled, &value.lease), platform.CodeInternal, false, "构建恢复扫描失败")
 		candidates = append(candidates, value)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.IO(err, platform.CodeInternal, false, "构建恢复扫描失败")
 	result := RecoverBuildLeasesResult{}
 	for _, candidate := range candidates {
 		if candidate.cancelled == 0 && candidate.lease != "" {
@@ -63,7 +56,7 @@ func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverB
 			}
 		}
 		if candidate.cancelled != 0 {
-			if err = indexer.CancelBuildSideEffects(ctx, op, candidate.id); err != nil {
+			if err := indexer.CancelBuildSideEffects(ctx, op, candidate.id); err != nil {
 				return result, err
 			}
 			continue
@@ -145,31 +138,23 @@ func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverB
 func RecoverExtractionTasks(ctx context.Context, op OperationContext, limit int) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
-	rows, err := runtime.DB.QueryContext(ctx, `SELECT d.extraction_id,d.cancel_requested FROM extraction_dispatches d JOIN extractions e ON e.extraction_id=d.extraction_id WHERE e.site_id=? AND e.data_epoch=? AND ((d.cancel_requested=1 AND d.dispatch_state NOT IN ('cancelled','completed')) OR (d.cancel_requested=0 AND d.dispatch_state IN ('pending','dispatching'))) ORDER BY d.created_at,d.extraction_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, limit)
-	try.IO(err, platform.CodeInternal, false, "原提取恢复扫描失败")
 	type candidate struct {
 		id        string
 		cancelled int
 	}
 	values := []candidate{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(runtime.DB.QueryContext(ctx, `SELECT d.extraction_id,d.cancel_requested FROM extraction_dispatches d JOIN extractions e ON e.extraction_id=d.extraction_id WHERE e.site_id=? AND e.data_epoch=? AND ((d.cancel_requested=1 AND d.dispatch_state NOT IN ('cancelled','completed')) OR (d.cancel_requested=0 AND d.dispatch_state IN ('pending','dispatching'))) ORDER BY d.created_at,d.extraction_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, limit)) {
+		try.IO(queryErr, platform.CodeInternal, false, "原提取恢复扫描失败")
 		var value candidate
-		if err = rows.Scan(&value.id, &value.cancelled); err != nil {
-			rows.Close()
-			return platform.NormalizeIOError(err, platform.CodeInternal, false, "原提取恢复扫描失败")
-		}
+		try.IO(rows.Scan(&value.id, &value.cancelled), platform.CodeInternal, false, "原提取恢复扫描失败")
 		values = append(values, value)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.IO(err, platform.CodeInternal, false, "原提取恢复扫描失败")
 	for _, value := range values {
 		if value.cancelled != 0 {
-			err = indexer.CancelExtractionSideEffects(ctx, op, value.id)
+			try.Check(indexer.CancelExtractionSideEffects(ctx, op, value.id))
 		} else {
-			err = extract.DispatchExtraction(ctx, op, value.id)
+			try.Check(extract.DispatchExtraction(ctx, op, value.id))
 		}
-		try.Check(err)
 	}
 	return nil
 }
@@ -262,33 +247,25 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 		try.IO(err, platform.CodeInternal, false, "原费用及子任务恢复事实不可读")
 		if unsettled == 0 {
 			// 最终paid结果hash逐项回验；不以终态字符串代替原结果完整性。
-			rows, err := tx.QueryContext(ctx, `SELECT state,result_json,result_hash,not_accepted_json,not_accepted_hash,owner_id,step_key,operation_id,input_hash,COALESCE((SELECT operation_json FROM build_dispatches WHERE build_id=model_steps.owner_id),(SELECT operation_json FROM extraction_dispatches WHERE extraction_id=model_steps.owner_id)) FROM model_steps WHERE site_id=? AND data_epoch=? AND (owner_id=? OR owner_id IN (SELECT o.extraction_id FROM extraction_origins o WHERE o.build_id=? AND NOT EXISTS(SELECT 1 FROM execution_records f WHERE f.object_id=o.extraction_id AND f.job_type='knowledge.extract' AND f.state='completed' AND f.result_ref_json IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=o.extraction_id))) AND dispatch_started=1`, site, input.DataEpoch, record.ObjectID, record.ObjectID)
-			try.IO(err, platform.CodeInternal, false, "原模型结果证明不可读")
-			for rows.Next() {
+			for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT state,result_json,result_hash,not_accepted_json,not_accepted_hash,owner_id,step_key,operation_id,input_hash,COALESCE((SELECT operation_json FROM build_dispatches WHERE build_id=model_steps.owner_id),(SELECT operation_json FROM extraction_dispatches WHERE extraction_id=model_steps.owner_id)) FROM model_steps WHERE site_id=? AND data_epoch=? AND (owner_id=? OR owner_id IN (SELECT o.extraction_id FROM extraction_origins o WHERE o.build_id=? AND NOT EXISTS(SELECT 1 FROM execution_records f WHERE f.object_id=o.extraction_id AND f.job_type='knowledge.extract' AND f.state='completed' AND f.result_ref_json IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM extraction_recovered_results r WHERE r.extraction_id=o.extraction_id))) AND dispatch_started=1`, site, input.DataEpoch, record.ObjectID, record.ObjectID)) {
+				try.IO(queryErr, platform.CodeInternal, false, "原模型结果证明不可读")
 				var state, hash, negativeHash, owner, key, operation, inputHash string
 				var body, negative, metadata []byte
 				if err = rows.Scan(&state, &body, &hash, &negative, &negativeHash, &owner, &key, &operation, &inputHash, &metadata); err != nil {
-					rows.Close()
 					return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "原模型结果证明不可读")
 				}
 				if state == "not_accepted" {
 					var originalModel OperationContext
 					if json.Unmarshal(metadata, &originalModel) != nil || originalModel.OperationID != operation || originalModel.Actor.SiteID != site || originalModel.DataEpoch != input.DataEpoch || originalModel.CostClass != platform.CostClassBackground {
-						rows.Close()
 						return result, platform.NewError(platform.CodeIntegrityError, false, "原键未接受观察缺真实原root来源")
 					}
 					if err = modelruntime.ValidateModelNonAcceptance(negative, negativeHash, site, input.DataEpoch, owner, key, operation, originalModel.RootOperationID, inputHash); err != nil {
-						rows.Close()
 						return result, err
 					}
 				} else if hash != platform.HashBytes(body) || !json.Valid(body) {
-					rows.Close()
 					return result, platform.NewError(platform.CodeIntegrityError, false, "原模型终态结果hash损坏")
 				}
 			}
-			err = rows.Err()
-			rows.Close()
-			try.IO(err, platform.CodeInternal, false, "原模型结果证明不可读")
 			var workflowVersion int
 			query := `SELECT workflow_version FROM builds WHERE build_id=? AND site_id=? AND data_epoch=?`
 			if input.Type == "knowledge.extract" {

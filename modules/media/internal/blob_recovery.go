@@ -62,22 +62,17 @@ func (s *localBlobStore) RecoverBlobJournal(ctx context.Context) (_ RecoverBlobJ
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	try.Check(s.recoverCleanupExecutionsLocked(ctx))
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT event, site_id, upload_id, sha256, asset_id FROM blob_journal ORDER BY seq`)
-	try.Detail(err, mapMediaDBError, "读取媒体journal失败")
 	aggregates := make(map[string]journalAggregate)
 	order := make([]string, 0)
 	deletions := []blobJournalEvent{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `
+		SELECT event, site_id, upload_id, sha256, asset_id FROM blob_journal ORDER BY seq`)) {
+		try.Detail(queryErr, mapMediaDBError, "读取媒体journal失败")
 		var event blobJournalEvent
 		var assetID sql.NullString
-		if err := rows.Scan(&event.Event, &event.SiteID, &event.UploadID, &event.SHA256, &assetID); err != nil {
-			_ = rows.Close()
-			return RecoverBlobJournalResult{}, platform.NewError(platform.CodeIntegrityError, false, "媒体journal内容不合法")
-		}
+		try.RejectIf(rows.Scan(&event.Event, &event.SiteID, &event.UploadID, &event.SHA256, &assetID) != nil, platform.CodeIntegrityError, false, "媒体journal内容不合法")
 		event.AssetID = Identifier(assetID.String)
 		if !validJournalEvent(event) {
-			_ = rows.Close()
 			return RecoverBlobJournalResult{}, platform.NewError(platform.CodeIntegrityError, false, "媒体journal内容不合法")
 		}
 		key := string(event.SiteID) + "\x00" + string(event.UploadID) + "\x00" + string(event.SHA256)
@@ -91,7 +86,6 @@ func (s *localBlobStore) RecoverBlobJournal(ctx context.Context) (_ RecoverBlobJ
 			aggregate.event = event
 		case blobJournalCommitted:
 			if !validIdentifier(event.AssetID) {
-				_ = rows.Close()
 				return RecoverBlobJournalResult{}, platform.NewError(platform.CodeIntegrityError, false, "媒体COMMITTED journal缺少资源标识")
 			}
 			aggregate.committed = true
@@ -101,11 +95,6 @@ func (s *localBlobStore) RecoverBlobJournal(ctx context.Context) (_ RecoverBlobJ
 		}
 		aggregates[key] = aggregate
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return RecoverBlobJournalResult{}, mapMediaDBError(err, "读取媒体journal失败")
-	}
-	_ = rows.Close()
 
 	for _, event := range deletions {
 		var count int

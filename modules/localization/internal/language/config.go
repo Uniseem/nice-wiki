@@ -192,17 +192,14 @@ func rejectLanguageAlias(ctx context.Context, tx *sql.Tx, tag string) (caught er
 // EnabledEnglish 返回站点启用的英文标签（en、en-US 等）；没有启用英文时返回 NOT_FOUND。
 func EnabledEnglish(ctx context.Context, tx *sql.Tx, op OperationContext) (_ string, caught error) {
 	defer try.Return(&caught)
-	rows, err := tx.QueryContext(ctx, `SELECT language_tag FROM languages WHERE enabled=1 AND data_epoch=? ORDER BY language_tag`, string(op.DataEpoch))
-	try.Map(err, StorageError)
-	defer rows.Close()
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT language_tag FROM languages WHERE enabled=1 AND data_epoch=? ORDER BY language_tag`, string(op.DataEpoch))) {
+		try.Map(queryErr, StorageError)
 		var tag string
 		try.Map(rows.Scan(&tag), StorageError)
 		if platform.IsEnglishTag(tag) {
 			return tag, nil
 		}
 	}
-	try.Map(rows.Err(), StorageError)
 	return "", platform.NewError(platform.CodeNotFound, false, "站点没有启用英文")
 }
 
@@ -241,14 +238,12 @@ type ListLanguagesResult = gen.ListLanguagesResult
 func LanguageForTag(ctx context.Context, op OperationContext, tx *sql.Tx, tag string) (_ gen.Language, caught error) {
 	defer try.Return(&caught)
 	wanted := try.Value(NormalizeLanguageTag(ctx, OperationContext{}, NormalizeLanguageTagInput{Tag: tag}))
-	rows, err := tx.QueryContext(ctx, `SELECT language_tag, version, enabled, default_language, translation_profile,
+	var found gen.Language
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT language_tag, version, enabled, default_language, translation_profile,
 		automatic_translation, direction, reflection_enabled, batch_output_tokens,
 		translation_memory_minimum_characters, data_epoch
-		FROM languages WHERE data_epoch = ? ORDER BY language_tag`, string(op.DataEpoch))
-	try.IO(err, platform.CodeInternal, false, "语言配置不可读")
-	defer rows.Close()
-	var found gen.Language
-	for rows.Next() {
+		FROM languages WHERE data_epoch = ? ORDER BY language_tag`, string(op.DataEpoch))) {
+		try.IO(queryErr, platform.CodeInternal, false, "语言配置不可读")
 		item, _, scanErr := scanLanguage(rows)
 		try.IO(scanErr, platform.CodeInternal, false, "语言配置记录损坏")
 		normalized, normalizeErr := NormalizeLanguageTag(ctx, OperationContext{}, NormalizeLanguageTagInput{Tag: item.Tag})
@@ -258,7 +253,6 @@ func LanguageForTag(ctx context.Context, op OperationContext, tx *sql.Tx, tag st
 			found = item
 		}
 	}
-	try.IO(rows.Err(), platform.CodeInternal, false, "语言配置不可读")
 	try.RejectIf(found.Tag == "", platform.CodeNotFound, false, "语言配置不存在")
 	return found, nil
 }
@@ -286,17 +280,14 @@ func ListLanguages(ctx context.Context, op OperationContext, input ListLanguages
 	}
 	query += ` ORDER BY default_language DESC, language_tag ASC LIMIT ?`
 	args = append(args, maxLanguages+1)
-	rows, err := tx.QueryContext(ctx, query, args...)
-	try.IO(err, platform.CodeInternal, false, "语言列表不可读")
-	defer rows.Close()
 	languages := make([]gen.Language, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, query, args...)) {
+		try.IO(queryErr, platform.CodeInternal, false, "语言列表不可读")
 		item, _, err := scanLanguage(rows)
 		try.IO(err, platform.CodeInternal, false, "语言列表记录损坏")
 		languages = append(languages, item)
 		try.RejectIf(len(languages) > maxLanguages, platform.CodeInternal, false, "语言数量超过登记上限")
 	}
-	try.IO(rows.Err(), platform.CodeInternal, false, "语言列表不可读")
 	return ListLanguagesResult{Languages: languages}, nil
 }
 

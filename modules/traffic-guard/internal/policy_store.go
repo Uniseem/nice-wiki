@@ -340,14 +340,12 @@ func ListRiskEvents(ctx context.Context, op OperationContext, input ListRiskEven
 		raw := try.Value(serviceauth.VerifyCursor(t.runtime.SigningKey, scope, input.Page.Cursor))
 		try.RejectIf(json.Unmarshal(raw, &position) != nil, platform.CodeValidation, false, "INVALID_CURSOR")
 	}
-	rows, err := t.tx.QueryContext(t.ctx, `SELECT event_id,action,decision,network_key,occurred_at_ns,ip FROM guard_risk_events
-  WHERE site_id=? AND data_epoch=? AND occurred_at_ns>=? AND (occurred_at_ns<? OR (occurred_at_ns=? AND event_id<?))
-  ORDER BY occurred_at_ns DESC,event_id DESC LIMIT ?`, t.site, op.DataEpoch, sinceNS, position.At, position.At, position.ID, limit+1)
-	try.Replace(err, loginDBError)
-	defer rows.Close()
 	items := make([]RiskEvent, 0, limit+1)
 	timestamps := make([]int64, 0, limit+1)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(t.tx.QueryContext(t.ctx, `SELECT event_id,action,decision,network_key,occurred_at_ns,ip FROM guard_risk_events
+  WHERE site_id=? AND data_epoch=? AND occurred_at_ns>=? AND (occurred_at_ns<? OR (occurred_at_ns=? AND event_id<?))
+  ORDER BY occurred_at_ns DESC,event_id DESC LIMIT ?`, t.site, op.DataEpoch, sinceNS, position.At, position.At, position.ID, limit+1)) {
+		try.Replace(queryErr, loginDBError)
 		var item RiskEvent
 		var at int64
 		if rows.Scan(&item.EventID, &item.Action, &item.Decision, &item.NetworkKey, &at, &item.IP) != nil {
@@ -357,17 +355,13 @@ func ListRiskEvents(ctx context.Context, op OperationContext, input ListRiskEven
 		items = append(items, item)
 		timestamps = append(timestamps, at)
 	}
-	if rows.Err() != nil {
-		return ListRiskEventsResult{}, loginDBError()
-	}
 	result := ListRiskEventsResult{Items: items, PageInfo: GuardPageInfo{HasMore: len(items) > limit}}
 	if result.PageInfo.HasMore {
 		result.Items = items[:limit]
 		position.At = timestamps[limit-1]
 		position.ID = items[limit-1].EventID
 		raw, _ := json.Marshal(position)
-		result.PageInfo.NextCursor, err = serviceauth.SignCursor(t.runtime.SigningKey, scope, raw)
-		try.Check(err)
+		result.PageInfo.NextCursor = try.Value(serviceauth.SignCursor(t.runtime.SigningKey, scope, raw))
 	}
 	return result, nil
 }

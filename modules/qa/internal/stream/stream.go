@@ -32,11 +32,9 @@ func ResumeAnswerStream(ctx context.Context, op OperationContext, input ResumeAn
 	record := try.Value(qaruntime.ReadTurn(tx, op, input.TurnID, true))
 	try.RejectIf(record.TerminalNS > 0 && time.Since(time.Unix(0, record.TerminalNS)) > 24*time.Hour, platform.CodeGone, false, "流事件已超过保留期")
 	try.RejectIf(input.AfterSequence > record.Turn.LastSequence, platform.CodeValidation, false, "流游标超过最后持久事件")
-	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT event_json FROM turn_events WHERE turn_id=? AND sequence>? ORDER BY sequence LIMIT ?`, input.TurnID, input.AfterSequence, input.Limit)
-	try.Map(err, qaruntime.StorageError)
-	defer rows.Close()
 	result := ResumeAnswerStreamResult{Events: make([]gen.AnswerEvent, 0), LastSequence: input.AfterSequence}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.Tx.QueryContext(tx.Context, `SELECT event_json FROM turn_events WHERE turn_id=? AND sequence>? ORDER BY sequence LIMIT ?`, input.TurnID, input.AfterSequence, input.Limit)) {
+		try.Map(queryErr, qaruntime.StorageError)
 		var raw []byte
 		var event gen.AnswerEvent
 		try.Map(rows.Scan(&raw), qaruntime.StorageError)
@@ -44,7 +42,6 @@ func ResumeAnswerStream(ctx context.Context, op OperationContext, input ResumeAn
 		result.Events = append(result.Events, event)
 		result.LastSequence = event.Sequence
 	}
-	try.Map(rows.Err(), qaruntime.StorageError)
 	result.Terminal = qaruntime.IsTerminal(record.State) && result.LastSequence == record.Turn.LastSequence
 	return result, nil
 }

@@ -64,30 +64,23 @@ func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRev
 	var exists int
 	try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents WHERE site_id=? AND document_id=? AND state<>'purged'`, op.Actor.SiteID, input.DocumentId).Scan(&exists), contentStorageError)
 	try.RejectIf(exists != 1, platform.CodeNotFound, false, "历史所属文档不存在")
-	rows, err := tx.QueryContext(ctx, `SELECT history_id,reference_json,author_account_id,author_account_name,created_at,commit_mirror_state,git_commit_id,operation FROM publication_history WHERE site_id=? AND document_id=? ORDER BY created_at DESC,history_id DESC LIMIT ? OFFSET ?`, op.Actor.SiteID, input.DocumentId, input.Page.Limit+1, position.Offset)
-	try.Replace(err, contentStorageError)
 	result := ReadRevisionHistoryResult{History: []gen.HistoryEntry{}, PageInfo: gen.PageInfo{HasMore: false}}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT history_id,reference_json,author_account_id,author_account_name,created_at,commit_mirror_state,git_commit_id,operation FROM publication_history WHERE site_id=? AND document_id=? ORDER BY created_at DESC,history_id DESC LIMIT ? OFFSET ?`, op.Actor.SiteID, input.DocumentId, input.Page.Limit+1, position.Offset)) {
+		try.Replace(queryErr, contentStorageError)
 		var entry gen.HistoryEntry
 		var raw []byte
 		var when, mirror, operation string
 		var commit sql.NullString
-		if err = rows.Scan(&entry.HistoryId, &raw, &entry.AuthorAccountId, &entry.AuthorAccountName, &when, &mirror, &commit, &operation); err != nil {
-			rows.Close()
-			return ReadRevisionHistoryResult{}, contentStorageError()
-		}
+		try.Replace(rows.Scan(&entry.HistoryId, &raw, &entry.AuthorAccountId, &entry.AuthorAccountName, &when, &mirror, &commit, &operation), contentStorageError)
 		if json.Unmarshal(raw, &entry.Reference) != nil || entry.Reference.DocumentId != input.DocumentId || entry.Reference.DataEpoch != op.DataEpoch || entry.AuthorAccountName == "" || !platform.ValidIdentifier(entry.AuthorAccountId) || !platform.ValidIdentifier(entry.HistoryId) {
-			rows.Close()
 			return ReadRevisionHistoryResult{}, platform.NewError(platform.CodeIntegrityError, false, "原发布历史身份或引用损坏")
 		}
 		timestamp, err := platform.ParseTimestamp(when)
 		if err != nil {
-			rows.Close()
 			return ReadRevisionHistoryResult{}, platform.NewError(platform.CodeIntegrityError, false, "原发布时间损坏")
 		}
 		entry.CreatedAt = timestamp
 		if (mirror != "pending" && mirror != "mirrored" && mirror != "failed") || (operation != "publish" && operation != "rollback") || (mirror == "mirrored" && !commit.Valid) {
-			rows.Close()
 			return ReadRevisionHistoryResult{}, platform.NewError(platform.CodeIntegrityError, false, "发布历史镜像回执损坏")
 		}
 		entry.CommitMirrorState = gen.HistoryEntryCommitMirrorState(mirror)
@@ -97,9 +90,6 @@ func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRev
 		}
 		result.History = append(result.History, entry)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Replace(err, contentStorageError)
 	if len(result.History) > input.Page.Limit {
 		result.History = result.History[:input.Page.Limit]
 		result.PageInfo.HasMore = true

@@ -38,25 +38,21 @@ func mcpTokenStore(ctx context.Context, op OperationContext) (*Store, error) {
 func ListMCPTokens(ctx context.Context, op OperationContext, input ListMCPTokensInput) (_ ListMCPTokensResult, caught error) {
 	defer try.Return(&caught)
 	store := try.Value(mcpTokenStore(ctx, op))
-	rows, err := store.db.QueryContext(ctx, `SELECT t.token_id,t.label,t.scope,t.created_at,t.expires_at FROM mcp_tokens t
+	result := ListMCPTokensResult{Tokens: make([]gen.MCPTokenSummary, 0)}
+	for rows, queryErr := range platform.Rows(store.db.QueryContext(ctx, `SELECT t.token_id,t.label,t.scope,t.created_at,t.expires_at FROM mcp_tokens t
 		JOIN auth_state au ON au.singleton=1 AND au.auth_epoch=t.auth_epoch
 		WHERE t.site_id=? AND t.data_epoch=? AND t.expires_at>?
-		ORDER BY t.created_at DESC,t.token_id`, op.Actor.SiteID, op.DataEpoch, mcpTime(time.Now()))
-	try.Replace(err, mcpStoreError)
-	defer rows.Close()
-	result := ListMCPTokensResult{Tokens: make([]gen.MCPTokenSummary, 0)}
-	for rows.Next() {
+		ORDER BY t.created_at DESC,t.token_id`, op.Actor.SiteID, op.DataEpoch, mcpTime(time.Now()))) {
+		try.Replace(queryErr, mcpStoreError)
 		var item gen.MCPTokenSummary
 		var created, expires string
 		try.Replace(rows.Scan(&item.TokenId, &item.Label, &item.Scope, &created, &expires), mcpStoreError)
+		var err error
 		item.CreatedAt, err = time.Parse(time.RFC3339, created)
 		try.Replace(err, mcpStoreError)
 		item.ExpiresAt, err = time.Parse(time.RFC3339, expires)
 		try.Replace(err, mcpStoreError)
 		result.Tokens = append(result.Tokens, item)
-	}
-	if rows.Err() != nil {
-		return ListMCPTokensResult{}, mcpStoreError()
 	}
 	return result, nil
 }

@@ -166,12 +166,10 @@ func ReadDebugTurn(ctx context.Context, op OperationContext, input ReadDebugTurn
 	var record gen.DebugTurn
 	try.Check(qaruntime.DecodeResponse(tx.Runtime, "QaDebugTurn", raw, &record))
 	try.RejectIf(record.DebugId != input.DebugID || record.ActorId != actor || string(record.Namespace) != "debug", platform.CodeIntegrityError, false, "隔离诊断记录身份不一致")
-	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT event_json FROM debug_events WHERE debug_id=? AND sequence>? ORDER BY sequence LIMIT 256`, input.DebugID, input.AfterSequence)
-	try.Map(err, qaruntime.StorageError)
-	defer rows.Close()
 	result := ReadDebugTurnResult{Debug: record, Events: make([]gen.AnswerEvent, 0)}
 	last := input.AfterSequence
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.Tx.QueryContext(tx.Context, `SELECT event_json FROM debug_events WHERE debug_id=? AND sequence>? ORDER BY sequence LIMIT 256`, input.DebugID, input.AfterSequence)) {
+		try.Map(queryErr, qaruntime.StorageError)
 		var raw []byte
 		var event gen.AnswerEvent
 		try.Map(rows.Scan(&raw), qaruntime.StorageError)
@@ -179,6 +177,5 @@ func ReadDebugTurn(ctx context.Context, op OperationContext, input ReadDebugTurn
 		last = event.Sequence
 		result.Events = append(result.Events, event)
 	}
-	try.Map(rows.Err(), qaruntime.StorageError)
 	return result, nil
 }

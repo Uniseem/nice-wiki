@@ -314,35 +314,24 @@ func RequeueExpiredDeliveries(ctx context.Context, op OperationContext, in Reque
 	try.RejectIf(op.CallerService != "jobs", platform.CodeForbidden, false, "仅jobs后台可以回收事件确认租约")
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	rows, err := work.tx.QueryContext(ctx, `SELECT d.delivery_id,d.attempt,d.revision,d.lease_expires_at FROM deliveries d JOIN events e ON e.event_id=d.event_id
-		WHERE e.data_epoch=? AND d.state='delivering' AND (d.lease_expires_at IS NULL OR julianday(d.lease_expires_at)<=julianday(?))
-		ORDER BY julianday(d.lease_expires_at),e.event_seq,d.consumer_id LIMIT ?`, in.DataEpoch, work.now.Format(time.RFC3339Nano), in.Limit)
-	try.Map(err, mapQueueDBError)
 	expired := []deliveryRecord{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(work.tx.QueryContext(ctx, `SELECT d.delivery_id,d.attempt,d.revision,d.lease_expires_at FROM deliveries d JOIN events e ON e.event_id=d.event_id
+		WHERE e.data_epoch=? AND d.state='delivering' AND (d.lease_expires_at IS NULL OR julianday(d.lease_expires_at)<=julianday(?))
+		ORDER BY julianday(d.lease_expires_at),e.event_seq,d.consumer_id LIMIT ?`, in.DataEpoch, work.now.Format(time.RFC3339Nano), in.Limit)) {
+		try.Map(queryErr, mapQueueDBError)
 		var delivery deliveryRecord
-		if err := rows.Scan(&delivery.id, &delivery.attempt, &delivery.revision, &delivery.leaseExpiresAt); err != nil {
-			_ = rows.Close()
-			return RequeueExpiredDeliveriesResult{}, mapQueueDBError(err)
-		}
+		try.Map(rows.Scan(&delivery.id, &delivery.attempt, &delivery.revision, &delivery.leaseExpiresAt), mapQueueDBError)
 		if !delivery.leaseExpiresAt.Valid {
-			_ = rows.Close()
 			return RequeueExpiredDeliveriesResult{}, platform.NewError(platform.CodeIntegrityError, false, "活动事件投递缺少确认租约")
 		}
 		expires, err := time.Parse(time.RFC3339Nano, delivery.leaseExpiresAt.String)
 		if err != nil {
-			_ = rows.Close()
 			return RequeueExpiredDeliveriesResult{}, platform.NewError(platform.CodeIntegrityError, false, "事件确认租约截止损坏")
 		}
 		if !expires.After(work.now) {
 			expired = append(expired, delivery)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return RequeueExpiredDeliveriesResult{}, mapQueueDBError(err)
-	}
-	_ = rows.Close()
 	result := RequeueExpiredDeliveriesResult{}
 	for _, delivery := range expired {
 		attempt := delivery.attempt + 1

@@ -91,50 +91,39 @@ func collectOrphans(ctx context.Context, op OperationContext, in ReapExpiredLeas
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	rows, err := work.tx.QueryContext(ctx, `SELECT j.job_id,j.owner,j.state,j.revision,j.attempt,j.fencing_counter,COALESCE(l.worker_id,''),l.expires_at,COALESCE(l.fencing_token,j.fencing_counter),j.root_operation_id,j.cancel_requested
-		FROM jobs j LEFT JOIN leases l ON l.job_id=j.job_id WHERE j.data_epoch=?
-		AND ((j.root_operation_id='' AND j.state IN ('queued','leased','running','retry-wait','cancel-requested'))
-		OR (j.cancel_requested=1 AND j.state IN ('queued','retry-wait'))
-		OR (j.state IN ('leased','running','cancel-requested') AND julianday(l.expires_at)<=julianday(?)))
-		ORDER BY COALESCE(julianday(l.expires_at),0),j.job_id LIMIT 100`, in.DataEpoch, in.Now.Format(time.RFC3339Nano))
-	try.Map(err, mapQueueDBError)
 	type expiredLease struct {
 		job    jobRecord
 		worker string
 	}
 	expired := []expiredLease{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(work.tx.QueryContext(ctx, `SELECT j.job_id,j.owner,j.state,j.revision,j.attempt,j.fencing_counter,COALESCE(l.worker_id,''),l.expires_at,COALESCE(l.fencing_token,j.fencing_counter),j.root_operation_id,j.cancel_requested
+		FROM jobs j LEFT JOIN leases l ON l.job_id=j.job_id WHERE j.data_epoch=?
+		AND ((j.root_operation_id='' AND j.state IN ('queued','leased','running','retry-wait','cancel-requested'))
+		OR (j.cancel_requested=1 AND j.state IN ('queued','retry-wait'))
+		OR (j.state IN ('leased','running','cancel-requested') AND julianday(l.expires_at)<=julianday(?)))
+		ORDER BY COALESCE(julianday(l.expires_at),0),j.job_id LIMIT 100`, in.DataEpoch, in.Now.Format(time.RFC3339Nano))) {
+		try.Map(queryErr, mapQueueDBError)
 		item := expiredLease{}
 		item.job.epoch = in.DataEpoch
 		var expires sql.NullString
 		var rootOperationID string
 		var token int64
-		if err := rows.Scan(&item.job.id, &item.job.owner, &item.job.state, &item.job.revision, &item.job.attempt, &item.job.fence, &item.worker, &expires, &token, &rootOperationID, &item.job.cancelRequested); err != nil {
-			_ = rows.Close()
-			return nil, 0, mapQueueDBError(err)
-		}
+		try.Map(rows.Scan(&item.job.id, &item.job.owner, &item.job.state, &item.job.revision, &item.job.attempt, &item.job.fence, &item.worker, &expires, &token, &rootOperationID, &item.job.cancelRequested), mapQueueDBError)
 		due := rootOperationID == "" || (item.job.cancelRequested && (item.job.state == "queued" || item.job.state == "retry-wait"))
 		if expires.Valid {
 			expiry, err := time.Parse(time.RFC3339Nano, expires.String)
 			if err != nil {
-				_ = rows.Close()
 				return nil, 0, platform.NewError(platform.CodeIntegrityError, false, "任务租约截止损坏")
 			}
 			due = due || !expiry.After(in.Now)
 		}
 		if token != item.job.fence {
-			_ = rows.Close()
 			return nil, 0, platform.NewError(platform.CodeIntegrityError, false, "任务租约与持久fence不一致")
 		}
 		if due {
 			expired = append(expired, item)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, 0, mapQueueDBError(err)
-	}
-	_ = rows.Close()
 	for _, item := range expired {
 		job := item.job
 		updated, err := work.tx.ExecContext(ctx, `UPDATE jobs SET state='orphan',fencing_counter=fencing_counter+1,revision=revision+1,
@@ -148,21 +137,18 @@ func collectOrphans(ctx context.Context, op OperationContext, in ReapExpiredLeas
 		try.Map(platform.Exec(ctx, work.tx, `INSERT INTO job_orphans(job_id,expired_fence,worker_id,next_check_at) VALUES(?,?,?,?)`, job.id, job.fence, item.worker, work.now.Format(time.RFC3339Nano)), mapQueueDBError)
 		try.Check(work.enqueueState(job.id, job.owner, job.epoch, "orphan", job.revision+1))
 	}
-	rows, err = work.tx.QueryContext(ctx, `SELECT j.job_id,j.owner,j.type,j.immutable_input_ref,j.root_operation_id,j.revision,j.attempt,j.fencing_counter,j.cancel_requested,o.expired_fence,o.worker_id
-		FROM jobs j JOIN job_orphans o ON o.job_id=j.job_id WHERE j.data_epoch=? AND j.state='orphan'
-		AND julianday(o.next_check_at)<=julianday(?) ORDER BY julianday(o.next_check_at),j.job_id LIMIT 100`, in.DataEpoch, work.now.Format(time.RFC3339Nano))
-	try.Map(err, mapQueueDBError)
 	candidates := []orphanCandidate{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(work.tx.QueryContext(ctx, `SELECT j.job_id,j.owner,j.type,j.immutable_input_ref,j.root_operation_id,j.revision,j.attempt,j.fencing_counter,j.cancel_requested,o.expired_fence,o.worker_id
+		FROM jobs j JOIN job_orphans o ON o.job_id=j.job_id WHERE j.data_epoch=? AND j.state='orphan'
+		AND julianday(o.next_check_at)<=julianday(?) ORDER BY julianday(o.next_check_at),j.job_id LIMIT 100`, in.DataEpoch, work.now.Format(time.RFC3339Nano))) {
+		try.Map(queryErr, mapQueueDBError)
 		candidate := orphanCandidate{}
 		var raw []byte
 		if err := rows.Scan(&candidate.job.id, &candidate.job.owner, &candidate.request.Type, &raw, &candidate.request.RootOperationID,
 			&candidate.job.revision, &candidate.job.attempt, &candidate.job.fence, &candidate.job.cancelRequested, &candidate.request.ExpiredFence, &candidate.request.WorkerID); err != nil {
-			_ = rows.Close()
 			return nil, 0, mapQueueDBError(err)
 		}
 		if err := json.Unmarshal(raw, &candidate.request.InputRef); err != nil {
-			_ = rows.Close()
 			return nil, 0, platform.NewError(platform.CodeIntegrityError, false, "任务输入引用损坏")
 		}
 		candidate.job.epoch, candidate.job.state = in.DataEpoch, "orphan"
@@ -170,11 +156,6 @@ func collectOrphans(ctx context.Context, op OperationContext, in ReapExpiredLeas
 		candidate.request.Attempt, candidate.request.CancelRequested = candidate.job.attempt, candidate.job.cancelRequested
 		candidates = append(candidates, candidate)
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, 0, mapQueueDBError(err)
-	}
-	_ = rows.Close()
 	for _, candidate := range candidates {
 		try.Map(platform.Exec(ctx, work.tx, `UPDATE job_orphans SET next_check_at=? WHERE job_id=?`, work.now.Add(5*time.Second).Format(time.RFC3339Nano), candidate.job.id), mapQueueDBError)
 	}
@@ -230,28 +211,19 @@ func ArchivePreviousRetries(ctx context.Context, op OperationContext, in Archive
 	try.RejectIf(op.CallerService != "jobs", platform.CodeForbidden, false, "仅任务后台可以归档任务")
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	rows, err := work.tx.QueryContext(ctx, `SELECT job_id,owner,type,revision,attempt,last_error_code FROM jobs
-		WHERE data_epoch=? AND state='retry-wait' AND cancel_requested=0 ORDER BY job_id LIMIT ?`, in.DataEpoch, min(in.BatchSize, 100))
-	try.Map(err, mapQueueDBError)
 	type failedJob struct {
 		job  jobRecord
 		code sql.NullString
 	}
 	var failures []failedJob
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(work.tx.QueryContext(ctx, `SELECT job_id,owner,type,revision,attempt,last_error_code FROM jobs
+		WHERE data_epoch=? AND state='retry-wait' AND cancel_requested=0 ORDER BY job_id LIMIT ?`, in.DataEpoch, min(in.BatchSize, 100))) {
+		try.Map(queryErr, mapQueueDBError)
 		failure := failedJob{job: jobRecord{epoch: in.DataEpoch}}
 		job := &failure.job
-		if err := rows.Scan(&job.id, &job.owner, &job.jobType, &job.revision, &job.attempt, &failure.code); err != nil {
-			_ = rows.Close()
-			return ArchivePreviousRetriesResult{}, mapQueueDBError(err)
-		}
+		try.Map(rows.Scan(&job.id, &job.owner, &job.jobType, &job.revision, &job.attempt, &failure.code), mapQueueDBError)
 		failures = append(failures, failure)
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return ArchivePreviousRetriesResult{}, mapQueueDBError(err)
-	}
-	_ = rows.Close()
 	for _, failure := range failures {
 		job := failure.job
 		try.Map(platform.Exec(ctx, work.tx, `UPDATE jobs SET state='dead-letter',revision=revision+1,updated_at=?
@@ -337,12 +309,10 @@ func lastDueTick(expression, timezone string, nextAt, now time.Time) (_ time.Tim
 
 func readDueSchedules(ctx context.Context, work *leaseOperation, in TickSchedulesInput) (_ []dueSchedule, caught error) {
 	defer try.Return(&caught)
-	rows, err := work.tx.QueryContext(ctx, `SELECT schedule_id, owner, job_type, input_ref, cron, timezone, revision, next_fire_at
-		FROM schedules WHERE data_epoch=? AND enabled=1 ORDER BY schedule_id`, in.DataEpoch)
-	try.Map(err, mapQueueDBError)
-	defer rows.Close()
 	due := make([]dueSchedule, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(work.tx.QueryContext(ctx, `SELECT schedule_id, owner, job_type, input_ref, cron, timezone, revision, next_fire_at
+		FROM schedules WHERE data_epoch=? AND enabled=1 ORDER BY schedule_id`, in.DataEpoch)) {
+		try.Map(queryErr, mapQueueDBError)
 		var row dueSchedule
 		var nextText string
 		try.Map(rows.Scan(&row.id, &row.owner, &row.jobType, &row.inputRef, &row.cron, &row.timezone, &row.revision, &nextText), mapQueueDBError)
@@ -353,7 +323,6 @@ func readDueSchedules(ctx context.Context, work *leaseOperation, in TickSchedule
 			due = append(due, row)
 		}
 	}
-	try.Map(rows.Err(), mapQueueDBError)
 	return due, nil
 }
 

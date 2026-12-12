@@ -124,12 +124,10 @@ func ListBans(ctx context.Context, op OperationContext, in ListBansInput) (_ Lis
 		raw := try.Value(serviceauth.VerifyCursor(t.runtime.SigningKey, scope, in.Cursor))
 		try.RejectIf(json.Unmarshal(raw, &after) != nil, platform.CodeValidation, false, "INVALID_CURSOR")
 	}
-	rows, err := t.tx.QueryContext(t.ctx, `SELECT ban_id,network_key,scope,reason_code,starts_at_ns,expires_at_ns,state,revision,ip FROM guard_bans
-  WHERE site_id=? AND data_epoch=? AND ban_id>? ORDER BY ban_id LIMIT ?`, t.site, op.DataEpoch, after, limit+1)
-	try.Replace(err, loginDBError)
-	defer rows.Close()
 	items := make([]BanRecord, 0, limit+1)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(t.tx.QueryContext(t.ctx, `SELECT ban_id,network_key,scope,reason_code,starts_at_ns,expires_at_ns,state,revision,ip FROM guard_bans
+  WHERE site_id=? AND data_epoch=? AND ban_id>? ORDER BY ban_id LIMIT ?`, t.site, op.DataEpoch, after, limit+1)) {
+		try.Replace(queryErr, loginDBError)
 		var item BanRecord
 		var starts, expires int64
 		if rows.Scan(&item.BanID, &item.SubjectRef, &item.Scope, &item.ReasonCode, &starts, &expires, &item.State, &item.Revision, &item.IP) != nil {
@@ -139,15 +137,11 @@ func ListBans(ctx context.Context, op OperationContext, in ListBansInput) (_ Lis
 		item.ExpiresAt = time.Unix(0, expires).UTC().Format(time.RFC3339Nano)
 		items = append(items, item)
 	}
-	if rows.Err() != nil {
-		return ListBansResult{}, loginDBError()
-	}
 	result := ListBansResult{BanIDs: []string{}, Items: items, NextCursor: ""}
 	if len(items) > limit {
 		result.Items = items[:limit]
 		raw, _ := json.Marshal(result.Items[limit-1].BanID)
-		result.NextCursor, err = serviceauth.SignCursor(t.runtime.SigningKey, scope, raw)
-		try.Check(err)
+		result.NextCursor = try.Value(serviceauth.SignCursor(t.runtime.SigningKey, scope, raw))
 	}
 	for _, item := range result.Items {
 		result.BanIDs = append(result.BanIDs, item.BanID)

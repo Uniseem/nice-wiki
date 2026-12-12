@@ -363,27 +363,19 @@ func (s *Store) recoverJournal() (caught error) {
 
 func validateEntries(ctx context.Context, s *Store, siteID platform.Identifier) (caught error) {
 	defer try.Return(&caught)
-	rows, err := s.db.QueryContext(ctx, `SELECT site_id,entry_id,version FROM memory_entries ORDER BY site_id,entry_id,version`)
-	try.Detail(err, mapDatabaseError, "读取记忆条目索引失败")
 	type revision struct {
 		site, id string
 		version  int
 	}
 	revisions := []revision{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT site_id,entry_id,version FROM memory_entries ORDER BY site_id,entry_id,version`)) {
+		try.Detail(queryErr, mapDatabaseError, "读取记忆条目索引失败")
 		var r revision
-		if err = rows.Scan(&r.site, &r.id, &r.version); err != nil {
-			rows.Close()
-			return mapDatabaseError(err, "读取记忆条目索引失败")
-		}
+		try.Detail(rows.Scan(&r.site, &r.id, &r.version), mapDatabaseError, "读取记忆条目索引失败")
 		revisions = append(revisions, r)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Detail(err, mapDatabaseError, "读取记忆条目索引失败")
 	for _, r := range revisions {
-		_, err = s.ReadEntryObject(ctx, s.db, r.site, r.id, &r.version)
-		try.Check(err)
+		try.Value(s.ReadEntryObject(ctx, s.db, r.site, r.id, &r.version))
 	}
 	return nil
 }

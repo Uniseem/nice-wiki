@@ -371,21 +371,13 @@ func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput
 	try.RejectIf(err != nil, platform.CodeValidation, false, "清理时间不合法")
 	rt.exportMu.Lock()
 	defer rt.exportMu.Unlock()
-	rows, err := rt.DB.QueryContext(ctx, `SELECT export_id FROM export_runs WHERE expires_at<=? AND state<>'expired' AND data_epoch=? ORDER BY expires_at,export_id LIMIT 500`, now.UTC().Format(analyticsTimeLayout), rt.Epoch)
-	try.Map(err, storageError)
 	ids := []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(rt.DB.QueryContext(ctx, `SELECT export_id FROM export_runs WHERE expires_at<=? AND state<>'expired' AND data_epoch=? ORDER BY expires_at,export_id LIMIT 500`, now.UTC().Format(analyticsTimeLayout), rt.Epoch)) {
+		try.Map(queryErr, storageError)
 		var id string
-		if err = rows.Scan(&id); err != nil {
-			break
-		}
+		try.Map(rows.Scan(&id), storageError)
 		ids = append(ids, id)
 	}
-	if err == nil {
-		err = rows.Err()
-	}
-	_ = rows.Close()
-	try.Map(err, storageError)
 	result := PurgeExportsResult{}
 	for _, id := range ids {
 		if !exportObjectNameValid(id) {

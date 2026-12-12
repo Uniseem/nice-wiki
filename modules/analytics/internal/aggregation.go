@@ -217,22 +217,14 @@ func SchedulePageAggregates(ctx context.Context, op OperationContext) (caught er
 	if now.Sub(today) >= 10*time.Minute {
 		candidates["daily/"+today.AddDate(0, 0, -1).Format("2006-01-02")+"/"+rt.CountingLocation.String()] = "daily"
 	}
-	rows, err := rt.DB.QueryContext(ctx, `SELECT p.kind,p.period_key FROM beacon_period_watermarks p LEFT JOIN aggregate_runs a ON a.kind=p.kind AND a.period_key=p.period_key WHERE p.period_key>=? AND (a.source_watermark IS NULL OR a.source_watermark<p.revision) ORDER BY p.period_key,p.kind LIMIT 500`, now.AddDate(0, 0, -30).Format("2006-01-02"))
-	try.Map(err, storageError)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(rt.DB.QueryContext(ctx, `SELECT p.kind,p.period_key FROM beacon_period_watermarks p LEFT JOIN aggregate_runs a ON a.kind=p.kind AND a.period_key=p.period_key WHERE p.period_key>=? AND (a.source_watermark IS NULL OR a.source_watermark<p.revision) ORDER BY p.period_key,p.kind LIMIT 500`, now.AddDate(0, 0, -30).Format("2006-01-02"))) {
+		try.Map(queryErr, storageError)
 		var kind, key string
-		if err = rows.Scan(&kind, &key); err != nil {
-			break
-		}
+		try.Map(rows.Scan(&kind, &key), storageError)
 		if kind == "hourly" || kind == "daily" {
 			candidates[kind+"/"+key] = kind
 		}
 	}
-	if err == nil {
-		err = rows.Err()
-	}
-	_ = rows.Close()
-	try.Map(err, storageError)
 	for combined, kind := range candidates {
 		key := combined[len(kind)+1:]
 		period := key
@@ -257,8 +249,7 @@ func SchedulePageAggregates(ctx context.Context, op OperationContext) (caught er
 				continue
 			}
 		}
-		err = ensureAggregateIntent(ctx, op, kind, key, period, zone)
-		try.Check(err)
+		try.Check(ensureAggregateIntent(ctx, op, kind, key, period, zone))
 	}
 	return submitAggregateIntents(ctx, op)
 }

@@ -114,11 +114,9 @@ func readLedgerEntries(ctx context.Context, op OperationContext, tx *sql.Tx, run
 	defer try.Return(&caught)
 	query := `SELECT l.entry_id,l.invocation_id,l.provider_request_id,l.actual_micro_usd,l.input_tokens,l.output_tokens,l.status,l.created_at,l.attempt_id,l.pricing_known,i.owner_service,i.site_id,i.data_epoch,i.root_operation_id,i.cost_class,i.state,i.created_at,COALESCE(l.price_snapshot_json,i.price_snapshot_json) FROM ledger_entries l LEFT JOIN invocations i ON i.invocation_id=l.invocation_id WHERE ` + condition + ` ORDER BY ` + ledgerTimeKey + `,l.entry_id LIMIT ?`
 	args = append(args, limit)
-	rows, err := tx.QueryContext(ctx, query, args...)
-	try.Map(err, adminStorageError)
-	defer rows.Close()
 	result := make([]gen.LedgerEntry, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, query, args...)) {
+		try.Map(queryErr, adminStorageError)
 		var entry gen.LedgerEntry
 		var amount sql.NullInt64
 		var inputTokens, outputTokens, known int64
@@ -143,7 +141,6 @@ func readLedgerEntries(ctx context.Context, op OperationContext, tx *sql.Tx, run
 		try.RejectIf(!platform.ValidIdentifier(entry.EntryId) || !platform.ValidIdentifier(entry.AttemptId) || !utf8.ValidString(entry.ProviderRequestId) || utf8.RuneCountInString(entry.ProviderRequestId) < 1 || utf8.RuneCountInString(entry.ProviderRequestId) > 65536 || !slices.Contains([]string{"settled", "reconciled", "price_unknown"}, string(entry.Status)) || (string(entry.Status) == "price_unknown" && entry.PricingKnown), platform.CodeIntegrityError, false, "账本条目身份或价目状态矛盾")
 		result = append(result, entry)
 	}
-	try.Map(rows.Err(), adminStorageError)
 	return result, nil
 }
 
@@ -197,11 +194,9 @@ func readLedgerPage(ctx context.Context, op OperationContext, input GetLedgerInp
 
 func readRootMetadata(ctx context.Context, op OperationContext, tx *sql.Tx, runtime ledgerReadRuntime, root string) (_ []ledgerReadMetadata, caught error) {
 	defer try.Return(&caught)
-	rows, err := tx.QueryContext(ctx, `SELECT invocation_id,owner_service,site_id,data_epoch,root_operation_id,cost_class,state,created_at,price_snapshot_json FROM invocations WHERE root_operation_id=? ORDER BY invocation_id LIMIT 257`, root)
-	try.Map(err, adminStorageError)
-	defer rows.Close()
 	result := make([]ledgerReadMetadata, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT invocation_id,owner_service,site_id,data_epoch,root_operation_id,cost_class,state,created_at,price_snapshot_json FROM invocations WHERE root_operation_id=? ORDER BY invocation_id LIMIT 257`, root)) {
+		try.Map(queryErr, adminStorageError)
 		var id, epoch, recordRoot, costClass, state string
 		var owner, site, created sql.NullString
 		var price []byte
@@ -214,7 +209,6 @@ func readRootMetadata(ctx context.Context, op OperationContext, tx *sql.Tx, runt
 		result = append(result, metadata)
 		try.RejectIf(len(result) > 256, platform.CodeBudgetExceeded, false, "费用根完整调用集合超过响应预算")
 	}
-	try.Map(rows.Err(), adminStorageError)
 	try.RejectIf(len(result) == 0, platform.CodeNotFound, false, "费用根尚无可确认的持久归属")
 	return result, nil
 }

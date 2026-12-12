@@ -67,12 +67,10 @@ func ResumeStream(ctx context.Context, op OperationContext, input ResumeStreamIn
 	var minimum int
 	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT COALESCE(MIN(sequence),0) FROM stream_events WHERE invocation_id=?`, input.InvocationID).Scan(&minimum), gatewayruntime.ExecutionStorageError)
 	try.RejectIf(input.AfterSequence < record.Invocation.LastSequence && (minimum == 0 || input.AfterSequence < minimum-1), platform.CodeGone, false, "所需模型事件已超过保留区")
-	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT payload_json FROM stream_events WHERE invocation_id=? AND sequence>? ORDER BY sequence LIMIT ?`, input.InvocationID, input.AfterSequence, input.Limit)
-	try.Map(err, gatewayruntime.ExecutionStorageError)
-	defer rows.Close()
 	result := ResumeStreamResult{Events: make([]gatewayruntime.StreamEvent, 0), LastSequence: record.Invocation.LastSequence, Terminal: record.TerminalNS > 0}
 	sequence := input.AfterSequence
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.Tx.QueryContext(tx.Context, `SELECT payload_json FROM stream_events WHERE invocation_id=? AND sequence>? ORDER BY sequence LIMIT ?`, input.InvocationID, input.AfterSequence, input.Limit)) {
+		try.Map(queryErr, gatewayruntime.ExecutionStorageError)
 		var raw []byte
 		var event gatewayruntime.StreamEvent
 		if err := rows.Scan(&raw); err != nil {
@@ -82,7 +80,6 @@ func ResumeStream(ctx context.Context, op OperationContext, input ResumeStreamIn
 		sequence = event.Sequence
 		result.Events = append(result.Events, event)
 	}
-	try.Map(rows.Err(), gatewayruntime.ExecutionStorageError)
 	return result, nil
 }
 func InvocationTerminal(state string) bool {

@@ -907,20 +907,13 @@ func (s *ActiveStore) RecoverHomeReferenceState(ctx context.Context, op platform
 	for _, path := range paths {
 		committed[path] = true
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT operation_id FROM home_reference_decisions ORDER BY source_version,operation_id`)
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "枚举首页引用决定失败")
 	operations := []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT operation_id FROM home_reference_decisions ORDER BY source_version,operation_id`)) {
+		try.RejectIf(queryErr != nil, platform.CodeDependencyUnavailable, true, "枚举首页引用决定失败")
 		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return platform.NewError(platform.CodeIntegrityError, false, "首页引用决定损坏")
-		}
+		try.RejectIf(rows.Scan(&id) != nil, platform.CodeIntegrityError, false, "首页引用决定损坏")
 		operations = append(operations, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "枚举首页引用决定失败")
 	for _, id := range operations {
 		intent := try.Value(s.readHomeReferenceIntent(ctx, s.db, id))
 		try.RejectIf(intent.DataEpoch != epoch, platform.CodeVersionMismatch, false, "首页引用决定不属于活动代次")

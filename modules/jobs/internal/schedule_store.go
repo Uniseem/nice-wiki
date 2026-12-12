@@ -159,12 +159,10 @@ func ListSchedules(ctx context.Context, op OperationContext, input ListSchedules
 	try.Check(authorizeScheduleAdmin(ctx, op, "schedules"))
 	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
-	rows, err := work.tx.QueryContext(ctx, `SELECT schedule_id, owner, job_type, input_ref, cron, timezone, revision, enabled, next_fire_at, data_epoch
-		FROM schedules WHERE data_epoch=? ORDER BY schedule_id LIMIT ?`, op.DataEpoch, maxScheduleList+1)
-	try.Map(err, mapQueueDBError)
-	defer rows.Close()
 	items := make([]gen.Schedule, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(work.tx.QueryContext(ctx, `SELECT schedule_id, owner, job_type, input_ref, cron, timezone, revision, enabled, next_fire_at, data_epoch
+		FROM schedules WHERE data_epoch=? ORDER BY schedule_id LIMIT ?`, op.DataEpoch, maxScheduleList+1)) {
+		try.Map(queryErr, mapQueueDBError)
 		try.RejectIf(len(items) == maxScheduleList, platform.CodeValidation, false, "定时列表超过结果上限")
 		item := try.Value(scanSchedule(rows))
 		try.Value(scheduleRevision(item.revision))
@@ -173,7 +171,6 @@ func ListSchedules(ctx context.Context, op OperationContext, input ListSchedules
 			DataEpoch: item.dataEpoch, ScheduleId: item.id, Revision: gen.Revision(item.revision), NextAt: item.nextAt, Enabled: item.enabled,
 		})
 	}
-	try.Map(rows.Err(), mapQueueDBError)
 	return ListSchedulesResult{Schedules: items}, nil
 }
 

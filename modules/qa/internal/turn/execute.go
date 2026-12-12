@@ -568,18 +568,13 @@ func releaseTurnPermit(ctx context.Context, record qaruntime.TurnRecord) (caught
 // 已持久的 delta 可能为空或缺尾部。已送达的是答案前缀就补发剩下的部分；对不上就先发 invalidate 再整段重发。
 func alignDeliveredAnswer(tx *qaruntime.Transaction, record *qaruntime.TurnRecord, answer string) (caught error) {
 	defer try.Return(&caught)
-	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT event_json FROM turn_events WHERE turn_id=? ORDER BY sequence`, record.Turn.TurnId)
-	try.Map(err, qaruntime.StorageError)
 	var delivered strings.Builder
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.Tx.QueryContext(tx.Context, `SELECT event_json FROM turn_events WHERE turn_id=? ORDER BY sequence`, record.Turn.TurnId)) {
+		try.Map(queryErr, qaruntime.StorageError)
 		var raw []byte
 		var event gen.AnswerEvent
-		if err := rows.Scan(&raw); err != nil {
-			rows.Close()
-			return qaruntime.StorageError(err)
-		}
+		try.Map(rows.Scan(&raw), qaruntime.StorageError)
 		if json.Unmarshal(raw, &event) != nil {
-			rows.Close()
 			return platform.NewError(platform.CodeIntegrityError, false, "原流事件损坏")
 		}
 		switch event.Event {
@@ -591,11 +586,6 @@ func alignDeliveredAnswer(tx *qaruntime.Transaction, record *qaruntime.TurnRecor
 			delivered.Reset()
 		}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return qaruntime.StorageError(err)
-	}
-	rows.Close()
 	missing := answer
 	if sent := delivered.String(); strings.HasPrefix(answer, sent) {
 		missing = answer[len(sent):]

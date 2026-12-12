@@ -198,10 +198,8 @@ func LoadConversation(ctx context.Context, op OperationContext, conversationID, 
 	defer tx.Close()
 	conversation := Conversation{ID: conversationID, ModelTexts: map[string]string{}, AgentTurns: map[string]AgentTurn{}}
 	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT summary,summary_hash,summary_until,history_generation FROM conversations WHERE conversation_id=?`, conversationID).Scan(&conversation.Summary, &conversation.SummaryHash, &conversation.SummaryUntil, &conversation.Generation), qaruntime.StorageError)
-	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT message_id,ordinal,role,text,turn_id,revision,model_text,agent_messages_json FROM messages WHERE conversation_id=? AND turn_id<>? AND ordinal>=? ORDER BY ordinal`, conversationID, turnID, conversation.SummaryUntil)
-	try.Map(err, qaruntime.StorageError)
-	defer rows.Close()
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.Tx.QueryContext(tx.Context, `SELECT message_id,ordinal,role,text,turn_id,revision,model_text,agent_messages_json FROM messages WHERE conversation_id=? AND turn_id<>? AND ordinal>=? ORDER BY ordinal`, conversationID, turnID, conversation.SummaryUntil)) {
+		try.Map(queryErr, qaruntime.StorageError)
 		var message gen.Message
 		var modelText string
 		var agentRaw []byte
@@ -217,7 +215,6 @@ func LoadConversation(ctx context.Context, op OperationContext, conversationID, 
 		}
 		conversation.Messages = append(conversation.Messages, message)
 	}
-	try.Map(rows.Err(), qaruntime.StorageError)
 	english, err := tx.Tx.QueryContext(tx.Context, `SELECT english_question FROM turns WHERE conversation_id=? AND turn_id<>? AND english_question<>'' ORDER BY created_ns DESC LIMIT 4`, conversationID, turnID)
 	try.Map(err, qaruntime.StorageError)
 	defer english.Close()

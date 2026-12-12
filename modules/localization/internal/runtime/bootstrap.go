@@ -325,25 +325,16 @@ func validateSchema(ctx context.Context, db *sql.DB) (caught error) {
 	}
 	for table, columns := range required {
 		try.Check(checkContext(ctx))
-		rows, err := db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
-		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "读取本域表结构失败")
 		found := map[string]bool{}
-		for rows.Next() {
+		for rows, queryErr := range platform.Rows(db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)) {
+			try.RejectIf(queryErr != nil, platform.CodeIntegrityError, false, "读取本域表结构失败")
 			var cid int
 			var name, columnType string
 			var notNull, primaryKey int
 			var defaultValue any
-			if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-				rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "本域表结构记录损坏")
-			}
+			try.RejectIf(rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey) != nil, platform.CodeIntegrityError, false, "本域表结构记录损坏")
 			found[name] = true
 		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return platform.NewError(platform.CodeIntegrityError, false, "读取本域表结构失败")
-		}
-		rows.Close()
 		for _, column := range columns {
 			try.RejectIf(!found[column], platform.CodeIntegrityError, false, "本域表结构缺少登记字段")
 		}

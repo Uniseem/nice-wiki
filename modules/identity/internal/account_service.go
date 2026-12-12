@@ -96,20 +96,13 @@ func readAccount(ctx context.Context, query sessionQueryer, accountID, siteID st
 			&account.Revision, &account.PermissionRevision, &account.CreatedAt, &account.UpdatedAt)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "账户不存在")
 	try.Replace(err, identityDBError)
-	rows, err := query.QueryContext(ctx, `SELECT permission FROM account_permissions WHERE account_id=? ORDER BY permission`, accountID)
-	try.Replace(err, identityDBError)
 	account.Permissions = []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(query.QueryContext(ctx, `SELECT permission FROM account_permissions WHERE account_id=? ORDER BY permission`, accountID)) {
+		try.Replace(queryErr, identityDBError)
 		var permission string
-		if err := rows.Scan(&permission); err != nil {
-			rows.Close()
-			return Account{}, identityDBError()
-		}
+		try.Replace(rows.Scan(&permission), identityDBError)
 		account.Permissions = append(account.Permissions, permission)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Replace(err, identityDBError)
 	return account, nil
 }
 
@@ -307,22 +300,15 @@ func ListAccounts(ctx context.Context, op OperationContext, input ListAccountsIn
 		raw := try.Value(serviceauth.VerifyCursor(key, scope, input.Page.Cursor))
 		try.RejectIf(json.Unmarshal(raw, &position) != nil, platform.CodeValidation, false, "账户游标载荷不合法")
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT account_id FROM accounts WHERE site_id=? AND is_superadmin=0
-        AND (account_name>? OR (account_name=? AND account_id>?)) ORDER BY account_name,account_id LIMIT ?`,
-		op.Actor.SiteID, position.AccountName, position.AccountName, position.AccountID, limit+1)
-	try.Replace(err, identityDBError)
 	ids := make([]string, 0, limit+1)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT account_id FROM accounts WHERE site_id=? AND is_superadmin=0
+        AND (account_name>? OR (account_name=? AND account_id>?)) ORDER BY account_name,account_id LIMIT ?`,
+		op.Actor.SiteID, position.AccountName, position.AccountName, position.AccountID, limit+1)) {
+		try.Replace(queryErr, identityDBError)
 		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return ListAccountsResult{}, identityDBError()
-		}
+		try.Replace(rows.Scan(&id), identityDBError)
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Replace(err, identityDBError)
 	result := ListAccountsResult{Accounts: make([]Account, 0, limit)}
 	if len(ids) > limit {
 		result.PageInfo.HasMore = true

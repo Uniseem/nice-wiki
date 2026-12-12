@@ -827,11 +827,9 @@ type ListCleanupPlansResult = gen.ListCleanupPlansResult
 func ListCleanupPlans(ctx context.Context, op OperationContext, _ ListCleanupPlansInput) (_ ListCleanupPlansResult, caught error) {
 	defer try.Return(&caught)
 	s := try.Value(cleanupStore(op, true))
-	rows, err := s.db.QueryContext(ctx, `SELECT CASE WHEN length(CAST(plan_json AS BLOB))<=16777216 THEN plan_json ELSE NULL END,plan_hash FROM manual_cleanup_plans WHERE site_id=? AND data_epoch=? AND state IN ('proposed','confirmed','waiting') ORDER BY created_at DESC LIMIT 100`, op.Actor.SiteID, op.DataEpoch)
-	try.Detail(err, mapMediaDBError, "读取人工计划列表失败")
-	defer rows.Close()
 	result := ListCleanupPlansResult{Plans: []gen.CleanupPlan{}}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT CASE WHEN length(CAST(plan_json AS BLOB))<=16777216 THEN plan_json ELSE NULL END,plan_hash FROM manual_cleanup_plans WHERE site_id=? AND data_epoch=? AND state IN ('proposed','confirmed','waiting') ORDER BY created_at DESC LIMIT 100`, op.Actor.SiteID, op.DataEpoch)) {
+		try.Detail(queryErr, mapMediaDBError, "读取人工计划列表失败")
 		var raw sql.NullString
 		var digest string
 		try.Detail(rows.Scan(&raw, &digest), mapMediaDBError, "读取人工计划列表失败")
@@ -839,7 +837,6 @@ func ListCleanupPlans(ctx context.Context, op OperationContext, _ ListCleanupPla
 		try.RejectIf(!raw.Valid || platform.HashBytes([]byte(raw.String)) != digest || s.validateCleanupPlan(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &plan) != nil, platform.CodeIntegrityError, false, "人工计划原材料损坏")
 		result.Plans = append(result.Plans, plan)
 	}
-	try.Detail(rows.Err(), mapMediaDBError, "读取人工计划列表失败")
 	return result, nil
 }
 

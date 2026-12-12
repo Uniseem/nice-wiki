@@ -207,22 +207,15 @@ func listJobBatch(ctx context.Context, op OperationContext, input ListJobsInput,
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
-	rows, err := work.tx.QueryContext(ctx, `SELECT job_id FROM jobs WHERE data_epoch=? AND (?='' OR (created_at,job_id)<((SELECT created_at FROM jobs WHERE job_id=? AND data_epoch=?),?)) AND (?='' OR owner=?)
-        AND (?='all' OR state=? OR (?='active' AND state IN ('queued','leased','running','retry-wait','cancel-requested','orphan')) OR (?='failed' AND state IN ('retry-wait','dead-letter','orphan')))
-        ORDER BY created_at DESC,job_id DESC LIMIT 100`, op.DataEpoch, after, after, op.DataEpoch, after, input.Owner, input.Owner, input.State, input.State, input.State, input.State)
-	try.Map(err, mapQueueDBError)
 	ids := []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(work.tx.QueryContext(ctx, `SELECT job_id FROM jobs WHERE data_epoch=? AND (?='' OR (created_at,job_id)<((SELECT created_at FROM jobs WHERE job_id=? AND data_epoch=?),?)) AND (?='' OR owner=?)
+        AND (?='all' OR state=? OR (?='active' AND state IN ('queued','leased','running','retry-wait','cancel-requested','orphan')) OR (?='failed' AND state IN ('retry-wait','dead-letter','orphan')))
+        ORDER BY created_at DESC,job_id DESC LIMIT 100`, op.DataEpoch, after, after, op.DataEpoch, after, input.Owner, input.Owner, input.State, input.State, input.State, input.State)) {
+		try.Map(queryErr, mapQueueDBError)
 		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, mapQueueDBError(err)
-		}
+		try.Map(rows.Scan(&id), mapQueueDBError)
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Map(err, mapQueueDBError)
 	items := make([]managementItem, 0, len(ids))
 	for _, id := range ids {
 		summary := try.Value(readJobSummary(ctx, work, id))
@@ -236,20 +229,17 @@ func listDeliveryBatch(ctx context.Context, op OperationContext, input ListDeliv
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
-	rows, err := work.tx.QueryContext(ctx, `SELECT d.delivery_id,e.event_type,e.event_version,e.producer,d.consumer_id,d.attempt,d.last_error_code
-        FROM deliveries d JOIN events e ON e.event_id=d.event_id WHERE e.data_epoch=? AND d.state='dead-letter'
-        AND d.delivery_id>? AND (?='' OR e.producer=?) ORDER BY d.delivery_id LIMIT 100`, op.DataEpoch, after, input.Producer, input.Producer)
-	try.Map(err, mapQueueDBError)
-	defer rows.Close()
 	items := []managementItem{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(work.tx.QueryContext(ctx, `SELECT d.delivery_id,e.event_type,e.event_version,e.producer,d.consumer_id,d.attempt,d.last_error_code
+        FROM deliveries d JOIN events e ON e.event_id=d.event_id WHERE e.data_epoch=? AND d.state='dead-letter'
+        AND d.delivery_id>? AND (?='' OR e.producer=?) ORDER BY d.delivery_id LIMIT 100`, op.DataEpoch, after, input.Producer, input.Producer)) {
+		try.Map(queryErr, mapQueueDBError)
 		var summary DeliverySummary
 		try.Map(rows.Scan(&summary.DeliveryID, &summary.EventType, &summary.EventVersion, &summary.Producer, &summary.Consumer, &summary.Attempts, &summary.LastErrorCode), mapQueueDBError)
 		definition, err := findEventDefinition(summary.EventType, summary.EventVersion)
 		try.RejectIf(err != nil || definition.Producer != summary.Producer || definition.ManagementPermission == "", platform.CodeIntegrityError, false, "死信生产方或版本目录不一致")
 		items = append(items, managementItem{id: summary.DeliveryID, permission: definition.ManagementPermission, delivery: summary})
 	}
-	try.Map(rows.Err(), mapQueueDBError)
 	return items, nil
 }
 

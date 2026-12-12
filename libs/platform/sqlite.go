@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"iter"
 	"net/url"
 	"path/filepath"
 )
@@ -52,4 +53,24 @@ func OpenSQLite(path string, opts SQLiteOptions) (*sql.DB, error) {
 func Exec(ctx context.Context, tx Tx, query string, args ...any) error {
 	_, err := tx.ExecContext(ctx, query, args...)
 	return err
+}
+
+// Rows 将 QueryContext 的查询和迭代错误交给同一处处理。调用方先检查错误，再扫描当前行。
+// 循环提前退出或扫描失败时也会释放连接。
+func Rows(rows *sql.Rows, err error) iter.Seq2[*sql.Rows, error] {
+	return func(yield func(*sql.Rows, error) bool) {
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			if !yield(rows, nil) {
+				return
+			}
+		}
+		if err := rows.Err(); err != nil {
+			yield(nil, err)
+		}
+	}
 }

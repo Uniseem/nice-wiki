@@ -246,27 +246,19 @@ func ListTranslationProgress(ctx context.Context, op OperationContext, input Lis
 	result := ListTranslationProgressResult{Languages: []LanguageProgress{}, Active: []ActiveTranslation{}, Documents: []DocumentTranslation{}}
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
-		rows, err := tx.QueryContext(ctx, `SELECT language_tag FROM languages WHERE data_epoch=? ORDER BY language_tag`, op.DataEpoch)
-		try.Map(err, language.StorageError)
 		progress := map[string]LanguageProgress{}
-		for rows.Next() {
+		for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT language_tag FROM languages WHERE data_epoch=? ORDER BY language_tag`, op.DataEpoch)) {
+			try.Map(queryErr, language.StorageError)
 			var tag string
-			if err = rows.Scan(&tag); err != nil {
-				rows.Close()
-				return language.StorageError(err)
-			}
+			try.Map(rows.Scan(&tag), language.StorageError)
 			canonical, err := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: tag})
 			if err != nil {
-				rows.Close()
 				return platform.NewError(platform.CodeIntegrityError, false, "语言进度配置的标签不合法")
 			}
 			progress[canonical.Tag] = LanguageProgress{Language: tag}
 		}
-		err = rows.Err()
-		rows.Close()
-		try.Map(err, language.StorageError)
 		// 每个文档/目标仅统计最新manifest，历史结果与旧任务不重复累计。
-		rows, err = tx.QueryContext(ctx, `SELECT u.target_language,SUM(CASE WHEN u.status='normal' THEN 1 ELSE 0 END),SUM(CASE WHEN u.status='fallback' AND m.state IN('queued','running') THEN 1 ELSE 0 END),SUM(CASE WHEN u.status='review' THEN 1 ELSE 0 END) FROM translation_units u JOIN translation_manifests m ON m.translation_id=u.translation_id WHERE u.data_epoch=? AND m.data_epoch=? AND NOT EXISTS(SELECT 1 FROM translation_manifests newer WHERE newer.target_language=m.target_language AND newer.data_epoch=m.data_epoch AND json_extract(newer.publication_ref,'$.documentId')=json_extract(m.publication_ref,'$.documentId') AND newer.generation>m.generation) GROUP BY u.target_language`, op.DataEpoch, op.DataEpoch)
+		rows, err := tx.QueryContext(ctx, `SELECT u.target_language,SUM(CASE WHEN u.status='normal' THEN 1 ELSE 0 END),SUM(CASE WHEN u.status='fallback' AND m.state IN('queued','running') THEN 1 ELSE 0 END),SUM(CASE WHEN u.status='review' THEN 1 ELSE 0 END) FROM translation_units u JOIN translation_manifests m ON m.translation_id=u.translation_id WHERE u.data_epoch=? AND m.data_epoch=? AND NOT EXISTS(SELECT 1 FROM translation_manifests newer WHERE newer.target_language=m.target_language AND newer.data_epoch=m.data_epoch AND json_extract(newer.publication_ref,'$.documentId')=json_extract(m.publication_ref,'$.documentId') AND newer.generation>m.generation) GROUP BY u.target_language`, op.DataEpoch, op.DataEpoch)
 		try.Map(err, language.StorageError)
 		defer rows.Close()
 		for rows.Next() {

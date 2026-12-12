@@ -271,16 +271,15 @@ func (work *leaseOperation) claimCandidates(ctx context.Context, in ClaimJobInpu
 			args = append(args, jobType)
 		}
 	}
-	rows, err := work.tx.QueryContext(ctx, query, args...)
-	try.Map(err, mapQueueDBError)
-	defer rows.Close()
 	jobs := make([]claimCandidate, 0, claimBatchLimit)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(work.tx.QueryContext(ctx, query, args...)) {
+		try.Map(queryErr, mapQueueDBError)
 		var job claimCandidate
 		var input []byte
 		var notBefore, createdAt string
 		try.Map(rows.Scan(&job.claimed.Job.JobId, &job.claimed.Job.OperationId, &job.claimed.RootOperationId, &job.claimed.Type, &input, &job.claimed.Attempt,
 			&job.claimed.FencingToken, &job.revision, &notBefore, &createdAt), mapQueueDBError)
+		var err error
 		job.notBefore, err = time.Parse(time.RFC3339Nano, notBefore)
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "任务调度时间损坏")
 		if job.notBefore.After(work.now) {
@@ -310,7 +309,6 @@ func (work *leaseOperation) claimCandidates(ctx context.Context, in ClaimJobInpu
 		copy(jobs[position+1:], jobs[position:len(jobs)-1])
 		jobs[position] = job
 	}
-	try.Map(rows.Err(), mapQueueDBError)
 	return jobs, nil
 }
 

@@ -344,11 +344,9 @@ func storageError(err error) error {
 // ReadChunks 从同一事务读取完整确定性分块，不输出部分损坏的索引。
 func ReadChunks(ctx context.Context, tx *sql.Tx, buildID string) (_ []gen.Chunk, caught error) {
 	defer try.Return(&caught)
-	rows, err := tx.QueryContext(ctx, `SELECT chunk_id,chunk_hash,chunk_json FROM chunks WHERE build_id=? ORDER BY ordinal`, buildID)
-	try.Map(err, storageError)
-	defer rows.Close()
 	result := make([]gen.Chunk, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT chunk_id,chunk_hash,chunk_json FROM chunks WHERE build_id=? ORDER BY ordinal`, buildID)) {
+		try.Map(queryErr, storageError)
 		var id, hash string
 		var raw []byte
 		var chunk gen.Chunk
@@ -356,7 +354,6 @@ func ReadChunks(ctx context.Context, tx *sql.Tx, buildID string) (_ []gen.Chunk,
 		try.RejectIf(json.Unmarshal(raw, &chunk) != nil || chunk.ChunkId != id || chunk.ChunkHash != hash || platform.HashBytes([]byte(chunk.Text)) != hash || len(chunk.SourceOffsets) != len(chunk.Text), platform.CodeIntegrityError, false, "持久分块损坏")
 		result = append(result, chunk)
 	}
-	try.Map(rows.Err(), storageError)
 	return result, nil
 }
 

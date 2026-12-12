@@ -120,19 +120,12 @@ func DispatchAssistantInputs(ctx context.Context, limit int) (_ int, caught erro
 	s := CurrentStore()
 	try.RejectIf(s == nil || s.jobs == nil, platform.CodeDependencyUnavailable, true, "助手任务客户端未装配")
 	ids := []string{}
-	rows, err := s.db.QueryContext(ctx, `SELECT run_id FROM assistant_inputs WHERE dispatch_state='pending' ORDER BY run_id LIMIT ?`, limit)
-	try.Map(err, DBError)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT run_id FROM assistant_inputs WHERE dispatch_state='pending' ORDER BY run_id LIMIT ?`, limit)) {
+		try.Map(queryErr, DBError)
 		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, DBError(err)
-		}
+		try.Map(rows.Scan(&id), DBError)
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Map(err, DBError)
 	count := 0
 	for _, id := range ids {
 		r, err := ReadAssistantInput(ctx, s.db, id)
@@ -240,20 +233,13 @@ func DispatchAssistantCancellations(ctx context.Context, limit int) (caught erro
 	defer try.Return(&caught)
 	s := CurrentStore()
 	try.RejectIf(s == nil || s.jobs == nil, platform.CodeDependencyUnavailable, true, "助手任务客户端未装配")
-	rows, err := s.db.QueryContext(ctx, `SELECT run_id FROM assistant_inputs WHERE dispatch_state='cancelled' AND cancel_delivered=0 ORDER BY run_id LIMIT ?`, limit)
-	try.Map(err, DBError)
 	ids := []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT run_id FROM assistant_inputs WHERE dispatch_state='cancelled' AND cancel_delivered=0 ORDER BY run_id LIMIT ?`, limit)) {
+		try.Map(queryErr, DBError)
 		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return DBError(err)
-		}
+		try.Map(rows.Scan(&id), DBError)
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Map(err, DBError)
 	for _, id := range ids {
 		r, err := ReadAssistantInput(ctx, s.db, id)
 		try.Check(err)

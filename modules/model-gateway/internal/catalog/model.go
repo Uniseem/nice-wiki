@@ -551,24 +551,16 @@ func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationC
 		BindingHash                      string
 		Capabilities                     []byte
 	}
-	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT m.model_id,m.version,m.max_input_tokens,m.max_output_tokens,m.manual_override,m.catalog_origin,COALESCE(m.catalog_provider_id,''),COALESCE(m.catalog_model_id,''),COALESCE(b.source_hash,''),m.capabilities_json FROM models m LEFT JOIN model_catalog_bindings b ON b.model_id=m.model_id AND b.data_epoch=m.data_epoch AND b.provider_id=m.catalog_provider_id AND b.source_model_id=m.catalog_model_id ORDER BY m.model_id`)
-	try.Map(err, gatewayruntime.ExecutionStorageError)
 	items := make([]current, 0)
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.Tx.QueryContext(tx.Context, `SELECT m.model_id,m.version,m.max_input_tokens,m.max_output_tokens,m.manual_override,m.catalog_origin,COALESCE(m.catalog_provider_id,''),COALESCE(m.catalog_model_id,''),COALESCE(b.source_hash,''),m.capabilities_json FROM models m LEFT JOIN model_catalog_bindings b ON b.model_id=m.model_id AND b.data_epoch=m.data_epoch AND b.provider_id=m.catalog_provider_id AND b.source_model_id=m.catalog_model_id ORDER BY m.model_id`)) {
+		try.Map(queryErr, gatewayruntime.ExecutionStorageError)
 		var item current
 		if len(items) >= 1000 {
-			rows.Close()
 			return 0, 0, platform.NewError(platform.CodeBudgetExceeded, false, "当前模型超过目录更新预算")
 		}
-		if err := rows.Scan(&item.ID, &item.Version, &item.InputLimit, &item.OutputLimit, &item.Override, &item.Origin, &item.Provider, &item.Model, &item.BindingHash, &item.Capabilities); err != nil {
-			rows.Close()
-			return 0, 0, gatewayruntime.ExecutionStorageError(err)
-		}
+		try.Map(rows.Scan(&item.ID, &item.Version, &item.InputLimit, &item.OutputLimit, &item.Override, &item.Origin, &item.Provider, &item.Model, &item.BindingHash, &item.Capabilities), gatewayruntime.ExecutionStorageError)
 		items = append(items, item)
 	}
-	err = rows.Err()
-	rows.Close()
-	try.Map(err, gatewayruntime.ExecutionStorageError)
 	updated, preserved := 0, 0
 	for _, item := range items {
 		if item.Override {

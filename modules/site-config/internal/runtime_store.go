@@ -584,14 +584,12 @@ func (s *RuntimeStore) readReceipts(ctx context.Context, q queryer, restoreID *g
 	if restoreID == nil {
 		return []gen.ActivationReceipt{}, nil
 	}
-	rows, err := q.QueryContext(ctx, `
+	receipts := make([]gen.ActivationReceipt, 0)
+	for rows, queryErr := range platform.Rows(q.QueryContext(ctx, `
         SELECT module, stage_id, target_data_epoch, state, manifest_hash,
                recorded_at, signature
-          FROM activation_receipts WHERE restore_id = ? ORDER BY module`, *restoreID)
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取激活回执失败")
-	defer rows.Close()
-	receipts := make([]gen.ActivationReceipt, 0)
-	for rows.Next() {
+          FROM activation_receipts WHERE restore_id = ? ORDER BY module`, *restoreID)) {
+		try.RejectIf(queryErr != nil, platform.CodeDependencyUnavailable, true, "读取激活回执失败")
 		var module, stageID, targetEpoch, state, manifestHash, recordedAt, signature string
 		try.RejectIf(rows.Scan(&module, &stageID, &targetEpoch, &state, &manifestHash, &recordedAt, &signature) != nil, platform.CodeIntegrityError, false, "激活回执损坏")
 		parsedAt, err := time.Parse(time.RFC3339Nano, recordedAt)
@@ -607,7 +605,6 @@ func (s *RuntimeStore) readReceipts(ctx context.Context, q queryer, restoreID *g
 			Signature:       signature,
 		})
 	}
-	try.RejectIf(rows.Err() != nil, platform.CodeDependencyUnavailable, true, "读取激活回执失败")
 	try.RejectIf(len(receipts) > 30, platform.CodeIntegrityError, false, "激活回执数量超限")
 	return receipts, nil
 }

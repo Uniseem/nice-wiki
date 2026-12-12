@@ -186,19 +186,14 @@ func readPermitRecord(t *guardTransaction, id string) (_ permitRecord, caught er
 	if consumed.Valid {
 		row.consumed = consumed.String
 	}
-	rows, err := t.tx.QueryContext(t.ctx, `SELECT network_key FROM guard_permit_networks WHERE admission_id=? ORDER BY network_key`, id)
-	try.Replace(err, loginDBError)
-	defer rows.Close()
 	row.networks = []string{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(t.tx.QueryContext(t.ctx, `SELECT network_key FROM guard_permit_networks WHERE admission_id=? ORDER BY network_key`, id)) {
+		try.Replace(queryErr, loginDBError)
 		var network string
 		if rows.Scan(&network) != nil {
 			return permitRecord{}, loginDBError()
 		}
 		row.networks = append(row.networks, network)
-	}
-	if rows.Err() != nil {
-		return permitRecord{}, loginDBError()
 	}
 	try.RejectIf(len(row.networks) == 0, platform.CodeIntegrityError, false, "许可网络作用域关联缺失")
 	return row, nil

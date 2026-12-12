@@ -132,8 +132,6 @@ func ReadUsageStatisticsPage(ctx context.Context, op OperationContext, input Rea
 	var missing bool
 	try.Map(tx.QueryRowContext(work, `SELECT EXISTS(SELECT 1 FROM usage_statistics_timeline t LEFT JOIN usage_statistics_changes l ON t.kind='ledger' AND l.change_revision=t.source_revision LEFT JOIN usage_observation_changes o ON t.kind='observation' AND o.revision=t.source_revision WHERE t.sequence<=? AND (coalesce(l.site_id,o.site_id,'')='' OR coalesce(l.source_epoch,o.source_epoch,'')=''))`, cursor.Upper).Scan(&missing), adminStorageError)
 	try.RejectIf(missing, platform.CodeDependencyUnavailable, false, "历史费用/无账项观察缺真实站点与来源代次，不能过滤成空页")
-	rows, err := tx.QueryContext(work, `SELECT t.sequence,t.kind,coalesce(l.entry_id,o.entity_id),coalesce(l.ledger_revision,o.entity_revision),coalesce(l.snapshot_json,o.snapshot_json),coalesce(l.observed_at,o.observed_at),coalesce(o.kind,''),coalesce(o.deleted,0) FROM usage_statistics_timeline t LEFT JOIN usage_statistics_changes l ON t.kind='ledger' AND l.change_revision=t.source_revision LEFT JOIN usage_observation_changes o ON t.kind='observation' AND o.revision=t.source_revision WHERE coalesce(l.site_id,o.site_id)=? AND t.sequence>? AND t.sequence<=? ORDER BY t.sequence LIMIT ?`, options.SiteID, cursor.Through, cursor.Upper, limit+1)
-	try.Map(err, adminStorageError)
 	type row struct {
 		Change, Version                     int64
 		Kind, ID, Observed, ObservationKind string
@@ -141,18 +139,12 @@ func ReadUsageStatisticsPage(ctx context.Context, op OperationContext, input Rea
 		Deleted                             bool
 	}
 	page := []row{}
-	for rows.Next() {
+	for rows, queryErr := range platform.Rows(tx.QueryContext(work, `SELECT t.sequence,t.kind,coalesce(l.entry_id,o.entity_id),coalesce(l.ledger_revision,o.entity_revision),coalesce(l.snapshot_json,o.snapshot_json),coalesce(l.observed_at,o.observed_at),coalesce(o.kind,''),coalesce(o.deleted,0) FROM usage_statistics_timeline t LEFT JOIN usage_statistics_changes l ON t.kind='ledger' AND l.change_revision=t.source_revision LEFT JOIN usage_observation_changes o ON t.kind='observation' AND o.revision=t.source_revision WHERE coalesce(l.site_id,o.site_id)=? AND t.sequence>? AND t.sequence<=? ORDER BY t.sequence LIMIT ?`, options.SiteID, cursor.Through, cursor.Upper, limit+1)) {
+		try.Map(queryErr, adminStorageError)
 		var r row
-		if err = rows.Scan(&r.Change, &r.Kind, &r.ID, &r.Version, &r.Raw, &r.Observed, &r.ObservationKind, &r.Deleted); err != nil {
-			break
-		}
+		try.Map(rows.Scan(&r.Change, &r.Kind, &r.ID, &r.Version, &r.Raw, &r.Observed, &r.ObservationKind, &r.Deleted), adminStorageError)
 		page = append(page, r)
 	}
-	if err == nil {
-		err = rows.Err()
-	}
-	_ = rows.Close()
-	try.Map(err, adminStorageError)
 	result := ReadUsageStatisticsPageResult{SchemaVersion: 2, Watermark: cursor.Upper, ThroughRevision: cursor.Through, Changes: []UsageLedgerChange{}, Observations: []UsageObservation{}, FeeCoverage: "posted-and-inflight", CompleteFeeCoverage: true}
 	more := len(page) > limit
 	if more {
