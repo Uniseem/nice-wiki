@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 	"nice-wiki/modules/qa/internal/turn"
@@ -14,11 +15,9 @@ type DeleteConversationInput struct {
 }
 type DeleteConversationResult = gen.DeleteConversationResult
 
-func DeleteConversation(ctx context.Context, op OperationContext, input DeleteConversationInput) (DeleteConversationResult, error) {
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return DeleteConversationResult{}, err
-	}
+func DeleteConversation(ctx context.Context, op OperationContext, input DeleteConversationInput) (_ DeleteConversationResult, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	var result DeleteConversationResult
 	replay, err := qaruntime.ReplayReceipt(tx, op, "qa.DeleteConversation", input.IdempotencyKey, input, &result)
 	if err != nil {
@@ -89,11 +88,7 @@ func DeleteConversation(ctx context.Context, op OperationContext, input DeleteCo
 		return result, err
 	}
 	result.Deleted = true
-	if err := qaruntime.SaveReceipt(tx, op, "qa.DeleteConversation", input.IdempotencyKey, input, result); err != nil {
-		return DeleteConversationResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return DeleteConversationResult{}, err
-	}
+	try.Check(qaruntime.SaveReceipt(tx, op, "qa.DeleteConversation", input.IdempotencyKey, input, result))
+	try.Check(tx.Commit())
 	return result, nil
 }

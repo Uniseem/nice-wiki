@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/catalog"
 	"nice-wiki/modules/model-gateway/internal/gen"
@@ -19,32 +20,17 @@ import (
 type CreateInvocationInput = gen.CreateInvocationInput
 type CreateInvocationResult = gen.CreateInvocationResult
 
-func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvocationInput) (CreateInvocationResult, error) {
+func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvocationInput) (_ CreateInvocationResult, caught error) {
+	defer try.Return(&caught)
 	task, exists := gen.AITaskCatalog[input.TaskId]
-	if !exists || task.Owner != op.CallerService || op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService {
-		return CreateInvocationResult{}, platform.NewError(platform.CodeForbidden, false, "模型任务只允许目录owner纯服务执行")
-	}
-	if op.CostClass != platform.CostClassQA && op.CostClass != platform.CostClassBackground && !(input.TaskId == "memory.assistant" && op.CallerService == "memory" && op.CostClass == platform.CostClassAdminProbe) {
-		return CreateInvocationResult{}, platform.NewError(platform.CodeForbidden, false, "公开模型创建仅原QA/后台或已批准memory.assistant费用链")
-	}
-	if input.TaskId != "localization.suggest" && input.LanguageSuggestionApprovalId != nil {
-		return CreateInvocationResult{}, platform.NewError(platform.CodeValidation, false, "语言建议批准不能用于其他任务")
-	}
-	if err := ValidateInvocationPayload(input); err != nil {
-		return CreateInvocationResult{}, err
-	}
-	options, err := gatewayruntime.ExecutionDependencies()
-	if err != nil {
-		return CreateInvocationResult{}, err
-	}
-	if options.SiteID == "" || op.Actor.SiteID != options.SiteID {
-		return CreateInvocationResult{}, platform.NewError(platform.CodeForbidden, false, "新调用必须绑定当前实际站点")
-	}
+	try.RejectIf(!exists || task.Owner != op.CallerService || op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService, platform.CodeForbidden, false, "模型任务只允许目录owner纯服务执行")
+	try.RejectIf(op.CostClass != platform.CostClassQA && op.CostClass != platform.CostClassBackground && !(input.TaskId == "memory.assistant" && op.CallerService == "memory" && op.CostClass == platform.CostClassAdminProbe), platform.CodeForbidden, false, "公开模型创建仅原QA/后台或已批准memory.assistant费用链")
+	try.RejectIf(input.TaskId != "localization.suggest" && input.LanguageSuggestionApprovalId != nil, platform.CodeValidation, false, "语言建议批准不能用于其他任务")
+	try.Check(ValidateInvocationPayload(input))
+	options := try.Value(gatewayruntime.ExecutionDependencies())
+	try.RejectIf(options.SiteID == "" || op.Actor.SiteID != options.SiteID, platform.CodeForbidden, false, "新调用必须绑定当前实际站点")
 	canonical := CanonicalInvocationInput(op, input)
-	read, err := gatewayruntime.BeginExecution(ctx, op, false)
-	if err != nil {
-		return CreateInvocationResult{}, err
-	}
+	read := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	var result CreateInvocationResult
 	replay, err := gatewayruntime.ReplayExecutionReceipt(read, op, "model-gateway.CreateInvocation", input.IdempotencyKey, canonical, &result)
 	if err != nil {
@@ -73,9 +59,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 	if err := gatewayruntime.CheckLanguageSuggestionApproval(ctx, op, input); err != nil {
 		return result, err
 	}
-	if options.Tasks == nil {
-		return CreateInvocationResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "模型调用任务组未装配")
-	}
+	try.RejectIf(options.Tasks == nil, platform.CodeDependencyUnavailable, false, "模型调用任务组未装配")
 	var binding *gatewayruntime.FeeScopeBinding
 	if op.CostClass == platform.CostClassQA {
 		if input.AdmissionPermit == nil || input.AdmissionPermit.Token == "" {
@@ -247,11 +231,10 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 }
 
 // AcceptPreparedInvocation共享已批准调用的原子接受与本进程任务启动；入口权限仍由各自调用方完成。
-func AcceptPreparedInvocation(ctx context.Context, op OperationContext, tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, fixed gatewayruntime.FixedRoute, requestRaw []byte, profileRaw []byte, function string, key string, canonical any, options gatewayruntime.ExecutionOptions) (CreateInvocationResult, error) {
+func AcceptPreparedInvocation(ctx context.Context, op OperationContext, tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, fixed gatewayruntime.FixedRoute, requestRaw []byte, profileRaw []byte, function string, key string, canonical any, options gatewayruntime.ExecutionOptions) (_ CreateInvocationResult, caught error) {
+	defer try.Return(&caught)
 	for _, candidate := range fixed.Candidates {
-		if err := gatewayruntime.CheckProviderMaterial(ctx, tx.Tx, op, candidate.Provider); err != nil {
-			return CreateInvocationResult{}, err
-		}
+		try.Check(gatewayruntime.CheckProviderMaterial(ctx, tx.Tx, op, candidate.Provider))
 	}
 	invocation := record.Invocation
 	id := invocation.InvocationId
@@ -318,12 +301,8 @@ func AcceptPreparedInvocation(ctx context.Context, op OperationContext, tx *gate
 			return nil
 		}
 	})
-	if err != nil {
-		return CreateInvocationResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return CreateInvocationResult{}, err
-	}
+	try.Check(err)
+	try.Check(tx.Commit())
 	tx.Close()
 	committed = true
 	close(ready)
@@ -353,25 +332,18 @@ func CanonicalInvocationInput(op OperationContext, input CreateInvocationInput) 
 		Input                               CreateInvocationInput
 	}{op.CallerService, op.Actor.SiteID, op.DataEpoch, op.RootOperationID, op.CostClass, input}
 }
-func ValidateInvocationPayload(input CreateInvocationInput) error {
+func ValidateInvocationPayload(input CreateInvocationInput) (caught error) {
+	defer try.Return(&caught)
 	var toolRequest platform.CreateInvocationInput
 	raw, err := json.Marshal(input)
-	if err != nil || json.Unmarshal(raw, &toolRequest) != nil {
-		return platform.NewError(platform.CodeValidation, false, "模型工具请求无法解码")
-	}
-	if len(toolRequest.Tools) > 0 && input.Capability != "chat" && input.Capability != "vision" {
-		return platform.NewError(platform.CodeUnsupportedCapability, false, "工具只允许chat或vision调用")
-	}
-	if err := platform.ValidateToolConversation(toolRequest.Messages, toolRequest.Tools, toolRequest.ToolChoice); err != nil {
-		return err
-	}
+	try.RejectIf(err != nil || json.Unmarshal(raw, &toolRequest) != nil, platform.CodeValidation, false, "模型工具请求无法解码")
+	try.RejectIf(len(toolRequest.Tools) > 0 && input.Capability != "chat" && input.Capability != "vision", platform.CodeUnsupportedCapability, false, "工具只允许chat或vision调用")
+	try.Check(platform.ValidateToolConversation(toolRequest.Messages, toolRequest.Tools, toolRequest.ToolChoice))
 	for _, message := range input.Messages {
 		if message.Parts != nil {
 			for _, part := range *message.Parts {
 				if part.Kind != "text" {
-					if input.Capability != "vision" || message.Role != "user" {
-						return platform.NewError(platform.CodeUnsupportedCapability, false, "非文本媒体只允许vision用户消息")
-					}
+					try.RejectIf(input.Capability != "vision" || message.Role != "user", platform.CodeUnsupportedCapability, false, "非文本媒体只允许vision用户消息")
 					if _, err := provider.MediaPartAsset(part); err != nil {
 						return err
 					}
@@ -379,34 +351,20 @@ func ValidateInvocationPayload(input CreateInvocationInput) error {
 			}
 		}
 	}
-	if input.ExpectedEmbeddingSpace != nil && input.Capability != "embedding" {
-		return platform.NewError(platform.CodeValidation, false, "只有embedding调用可声明固定向量空间")
-	}
-	if input.Decision != nil && input.Capability != "decision" {
-		return platform.NewError(platform.CodeValidation, false, "只有decision调用可携带决策题目")
-	}
+	try.RejectIf(input.ExpectedEmbeddingSpace != nil && input.Capability != "embedding", platform.CodeValidation, false, "只有embedding调用可声明固定向量空间")
+	try.RejectIf(input.Decision != nil && input.Capability != "decision", platform.CodeValidation, false, "只有decision调用可携带决策题目")
 	switch string(input.Capability) {
 	case "embedding":
-		if len(input.Texts) == 0 || len(input.Texts) > 64 || len(input.Messages) != 0 || len(input.CandidateIds) != 0 || input.MaximumOutputTokens != 0 || input.Query != nil {
-			return platform.NewError(platform.CodeValidation, false, "嵌入只接受最多64段文本及0输出预算")
-		}
+		try.RejectIf(len(input.Texts) == 0 || len(input.Texts) > 64 || len(input.Messages) != 0 || len(input.CandidateIds) != 0 || input.MaximumOutputTokens != 0 || input.Query != nil, platform.CodeValidation, false, "嵌入只接受最多64段文本及0输出预算")
 	case "rerank":
-		if input.Query == nil || *input.Query == "" || len(input.Texts) == 0 || len(input.Texts) != len(input.CandidateIds) || len(input.Messages) != 0 {
-			return platform.NewError(platform.CodeValidation, false, "原生重排必须明确query与等长候选文本/ID")
-		}
+		try.RejectIf(input.Query == nil || *input.Query == "" || len(input.Texts) == 0 || len(input.Texts) != len(input.CandidateIds) || len(input.Messages) != 0, platform.CodeValidation, false, "原生重排必须明确query与等长候选文本/ID")
 	case "decision":
-		if input.Decision == nil || len(input.Decision.Questions) == 0 || len(input.Messages) != 0 || len(input.Texts) != 0 || len(input.CandidateIds) != 0 || input.Query != nil || input.MaximumOutputTokens != 0 {
-			return platform.NewError(platform.CodeValidation, false, "决策调用只接受状态与题目及0输出预算")
-		}
+		try.RejectIf(input.Decision == nil || len(input.Decision.Questions) == 0 || len(input.Messages) != 0 || len(input.Texts) != 0 || len(input.CandidateIds) != 0 || input.Query != nil || input.MaximumOutputTokens != 0, platform.CodeValidation, false, "决策调用只接受状态与题目及0输出预算")
 		for _, question := range input.Decision.Questions {
-			if (question.Type == "choice" || question.Type == "score") && question.Criteria == nil {
-				return platform.NewError(platform.CodeValidation, false, "单选和打分题必须给出选项或等级")
-			}
+			try.RejectIf((question.Type == "choice" || question.Type == "score") && question.Criteria == nil, platform.CodeValidation, false, "单选和打分题必须给出选项或等级")
 		}
 	case "chat", "vision", "translation":
-		if len(input.Messages) == 0 || len(input.Texts) != 0 || len(input.CandidateIds) != 0 || input.Query != nil || input.MaximumOutputTokens < 1 {
-			return platform.NewError(platform.CodeValidation, false, "聊天类调用必须明确消息及正输出预算")
-		}
+		try.RejectIf(len(input.Messages) == 0 || len(input.Texts) != 0 || len(input.CandidateIds) != 0 || input.Query != nil || input.MaximumOutputTokens < 1, platform.CodeValidation, false, "聊天类调用必须明确消息及正输出预算")
 	default:
 		return platform.NewError(platform.CodeValidation, false, "未知模型能力")
 	}
@@ -433,7 +391,8 @@ func ReadDispatchProvider(tx *gatewayruntime.ExecutionTransaction, op OperationC
 }
 
 // ValidateInputModel每个主/备用尝试在预留和派发前核原模型真实媒体能力。
-func ValidateInputModel(input CreateInvocationInput, model gen.Model, adapter string) error {
+func ValidateInputModel(input CreateInvocationInput, model gen.Model, adapter string) (caught error) {
+	defer try.Return(&caught)
 	for _, message := range input.Messages {
 		if message.Parts == nil {
 			continue
@@ -442,12 +401,8 @@ func ValidateInputModel(input CreateInvocationInput, model gen.Model, adapter st
 			if part.Kind == "text" {
 				continue
 			}
-			if !slices.Contains(model.Capabilities, "vision") || model.MaxInputTokens < 1 {
-				return platform.NewError(platform.CodeUnsupportedCapability, false, "媒体模型必须明确vision能力及完整输入窗口")
-			}
-			if part.Kind == "file" && (!slices.Contains(model.Capabilities, "file") || !slices.Contains([]string{"openai_chat", "anthropic_messages", "gemini"}, adapter)) {
-				return platform.NewError(platform.CodeUnsupportedCapability, false, "PDF模型必须明确file与vision能力")
-			}
+			try.RejectIf(!slices.Contains(model.Capabilities, "vision") || model.MaxInputTokens < 1, platform.CodeUnsupportedCapability, false, "媒体模型必须明确vision能力及完整输入窗口")
+			try.RejectIf(part.Kind == "file" && (!slices.Contains(model.Capabilities, "file") || !slices.Contains([]string{"openai_chat", "anthropic_messages", "gemini"}, adapter)), platform.CodeUnsupportedCapability, false, "PDF模型必须明确file与vision能力")
 		}
 	}
 	return nil

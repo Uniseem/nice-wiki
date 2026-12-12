@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
 
 // checkQATokenLimit 与预留在同一写事务内执行，窗口内已派发用量与待派发预留共享额度。
-func checkQATokenLimit(tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, additional int, now time.Time) error {
+func checkQATokenLimit(tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, additional int, now time.Time) (caught error) {
+	defer try.Return(&caught)
 	if record.Operation.CostClass != platform.CostClassQA {
 		return nil
 	}
@@ -24,13 +26,9 @@ func checkQATokenLimit(tx *gatewayruntime.ExecutionTransaction, record gatewayru
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !raw.Valid) {
 		return nil
 	}
-	if err != nil {
-		return gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	var policy gen.QaTokenLimit
-	if json.Unmarshal([]byte(raw.String), &policy) != nil || !ValidQATokenLimit(&policy) {
-		return platform.NewError(platform.CodeIntegrityError, false, "访客 Token 策略不可读")
-	}
+	try.RejectIf(json.Unmarshal([]byte(raw.String), &policy) != nil || !ValidQATokenLimit(&policy), platform.CodeIntegrityError, false, "访客 Token 策略不可读")
 	if !policy.Enabled {
 		return nil
 	}
@@ -52,9 +50,7 @@ func checkQATokenLimit(tx *gatewayruntime.ExecutionTransaction, record gatewayru
 		COALESCE(SUM(tokens),0) FROM current_usage`,
 		op.Actor.SiteID, op.DataEpoch, time.Unix(windowStart, 0).UnixNano(),
 		record.Binding.SessionBudgetScope, record.Binding.NetworkBudgetScope).Scan(&visitor, &network, &site)
-	if err != nil {
-		return gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	if exceedsTokenLimit(policy.VisitorTokens, visitor, additional) ||
 		exceedsTokenLimit(policy.NetworkTokens, network, additional) ||
 		exceedsTokenLimit(policy.SiteTokens, site, additional) {

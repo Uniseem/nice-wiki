@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"nice-wiki/libs/platform/try"
 	qaruntime "nice-wiki/modules/knowledge/internal/model"
 	"os"
 	"sync"
@@ -45,23 +46,16 @@ func acquireQueryFlight(ctx context.Context, key string) (func(), error) {
 
 // CreateQueryEmbedding 以可信根、规范查询、完整空间和代次复用一次持久调用。
 // 未终态调用重启后仍使用原 operationId，不自动创建新的付费 attempt。
-func CreateQueryEmbedding(ctx context.Context, op OperationContext, input CreateQueryEmbeddingInput) (CreateQueryEmbeddingResult, error) {
+func CreateQueryEmbedding(ctx context.Context, op OperationContext, input CreateQueryEmbeddingInput) (_ CreateQueryEmbeddingResult, caught error) {
+	defer try.Return(&caught)
 	var bindErr error
 	ctx, bindErr = qaruntime.BindAdmissionPermit(ctx, op, input.AdmissionPermit)
-	if bindErr != nil {
-		return CreateQueryEmbeddingResult{}, bindErr
-	}
+	try.Check(bindErr)
 	runtime, err := searchRuntime(ctx)
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, err
-	}
-	if runtime.Space != input.Space {
-		return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeIntegrityError, false, "查询嵌入空间不是当前配置")
-	}
+	try.Check(err)
+	try.RejectIf(runtime.Space != input.Space, platform.CodeIntegrityError, false, "查询嵌入空间不是当前配置")
 	query, err := NormalizeQuery(ctx, op, NormalizeQueryInput{Query: input.Query, Language: runtime.Language})
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, err
-	}
+	try.Check(err)
 	space, _ := platform.CanonicalJSON(input.Space)
 	identity, _ := platform.CanonicalJSON(struct {
 		Site, Epoch, Root, Query string
@@ -69,21 +63,13 @@ func CreateQueryEmbedding(ctx context.Context, op OperationContext, input Create
 	}{op.Actor.SiteID, op.DataEpoch, op.RootOperationID, query.QueryHash, input.Space})
 	key := platform.HashBytes(identity)
 	release, err := acquireQueryFlight(ctx, key)
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, err
-	}
+	try.Check(err)
 	defer release()
 	store, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, err
-	}
-	if store.WriteWindow == nil {
-		return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "查询嵌入写窗口未装配")
-	}
+	try.Check(err)
+	try.RejectIf(store.WriteWindow == nil, platform.CodeDependencyUnavailable, false, "查询嵌入写窗口未装配")
 	workKey, viewKey, cancelKey, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), store.WriteWindow)
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, err
-	}
+	try.Check(err)
 	if viewKey.DataEpoch != op.DataEpoch {
 		cancelKey()
 		return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeStaleResult, false, "查询嵌入键的代次已变化")
@@ -96,12 +82,8 @@ func CreateQueryEmbedding(ctx context.Context, op OperationContext, input Create
 	var storedHash string
 	err = store.DB.QueryRowContext(workKey, `SELECT payload_hash FROM query_embedding_keys WHERE site_id=? AND data_epoch=? AND actor_id=? AND idempotency_key=?`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, input.IdempotencyKey).Scan(&storedHash)
 	cancelKey()
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "查询嵌入幂等键读取失败")
-	}
-	if storedHash != key {
-		return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeConflict, false, "查询嵌入幂等键已用于其他输入")
-	}
+	try.IO(err, platform.CodeInternal, false, "查询嵌入幂等键读取失败")
+	try.RejectIf(storedHash != key, platform.CodeConflict, false, "查询嵌入幂等键已用于其他输入")
 	load := func(work context.Context) (string, []byte, error) {
 		var operationID string
 		var result, storedSpace []byte
@@ -119,18 +101,14 @@ func CreateQueryEmbedding(ctx context.Context, op OperationContext, input Create
 			cancel context.CancelFunc
 		)
 		work, view, cancel, err = lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), store.WriteWindow)
-		if err != nil {
-			return CreateQueryEmbeddingResult{}, err
-		}
+		try.Check(err)
 		if view.DataEpoch != op.DataEpoch {
 			cancel()
 			return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeStaleResult, false, "查询嵌入数据代次已变化")
 		}
 		_, err = store.DB.ExecContext(work, `INSERT INTO query_embeddings(site_id,data_epoch,root_operation_id,query_hash,space_id,space_json,operation_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, op.Actor.SiteID, op.DataEpoch, op.RootOperationID, query.QueryHash, input.Space.SpaceId, space, op.OperationID)
 		cancel()
-		if err != nil {
-			return CreateQueryEmbeddingResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "查询嵌入登记失败")
-		}
+		try.IO(err, platform.CodeInternal, false, "查询嵌入登记失败")
 		operationID, raw, err = load(ctx)
 	}
 	if err != nil {
@@ -141,55 +119,33 @@ func CreateQueryEmbedding(ctx context.Context, op OperationContext, input Create
 	}
 	if len(raw) > 0 {
 		var result CreateQueryEmbeddingResult
-		if json.Unmarshal(raw, &result) != nil || result.Embedding.QueryHash != query.QueryHash || result.Embedding.Space != input.Space || result.Embedding.DataEpoch != op.DataEpoch {
-			return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeIntegrityError, false, "持久查询嵌入身份损坏")
-		}
+		try.RejectIf(json.Unmarshal(raw, &result) != nil || result.Embedding.QueryHash != query.QueryHash || result.Embedding.Space != input.Space || result.Embedding.DataEpoch != op.DataEpoch, platform.CodeIntegrityError, false, "持久查询嵌入身份损坏")
 		encoded, err := platform.CanonicalJSON(result.Embedding.Vector)
-		if err != nil || platform.HashBytes(encoded) != result.Embedding.VectorHash {
-			return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeIntegrityError, false, "持久查询嵌入摘要不一致")
-		}
+		try.RejectIf(err != nil || platform.HashBytes(encoded) != result.Embedding.VectorHash, platform.CodeIntegrityError, false, "持久查询嵌入摘要不一致")
 		return result, nil
 	}
 	catalog, err := indexer.ReadModelCatalog(ctx, op, store)
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, err
-	}
+	try.Check(err)
 	profile, _, err := indexer.EmbeddingProfile(catalog, "", op.CostClass, input.Space)
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, err
-	}
+	try.Check(err)
 	expected := &platform.EmbeddingSpace{SpaceID: input.Space.SpaceId, Provider: input.Space.Provider, ModelVersion: input.Space.ModelVersion, Dimensions: int64(input.Space.Dimensions), PreprocessingVersion: input.Space.PreprocessingVersion}
 	call := op
 	call.OperationID = operationID
 	outcome, err := modelruntime.InvokeModel(ctx, call, modelruntime.InvokeModelInput{SemanticKey: "query-embedding." + key, Request: platform.CreateInvocationInput{TaskID: "knowledge.embed", ProfileID: profile.ProfileID, Capability: platform.CapabilityEmbedding, ExpectedEmbeddingSpace: expected, Texts: []string{query.Normalized}, MaximumOutputTokens: 0, IDempotencyKey: "query." + key}})
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, err
-	}
+	try.Check(err)
 	output, err := modelruntime.CompletedOutput(outcome, platform.CapabilityEmbedding)
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, err
-	}
-	if output.EmbeddingSpace == nil || len(output.Vectors) != 1 {
-		return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeIntegrityError, false, "查询嵌入结果缺失")
-	}
+	try.Check(err)
+	try.RejectIf(output.EmbeddingSpace == nil || len(output.Vectors) != 1, platform.CodeIntegrityError, false, "查询嵌入结果缺失")
 	actual := output.EmbeddingSpace
-	if actual.SpaceID != input.Space.SpaceId || actual.Provider != input.Space.Provider || actual.ModelVersion != input.Space.ModelVersion || actual.Dimensions != int64(input.Space.Dimensions) || actual.PreprocessingVersion != input.Space.PreprocessingVersion || !validVector(output.Vectors[0], input.Space.Dimensions) {
-		return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeIntegrityError, false, "查询嵌入结果空间不一致")
-	}
+	try.RejectIf(actual.SpaceID != input.Space.SpaceId || actual.Provider != input.Space.Provider || actual.ModelVersion != input.Space.ModelVersion || actual.Dimensions != int64(input.Space.Dimensions) || actual.PreprocessingVersion != input.Space.PreprocessingVersion || !validVector(output.Vectors[0], input.Space.Dimensions), platform.CodeIntegrityError, false, "查询嵌入结果空间不一致")
 	vectorRaw, _ := platform.CanonicalJSON(output.Vectors[0])
 	result := CreateQueryEmbeddingResult{Embedding: gen.QueryEmbedding{QueryHash: query.QueryHash, Space: input.Space, Vector: output.Vectors[0], VectorHash: platform.HashBytes(vectorRaw), InvocationId: outcome.InvocationID, DataEpoch: op.DataEpoch}}
 	raw, _ = platform.CanonicalJSON(result)
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), store.WriteWindow)
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
-	if view.DataEpoch != op.DataEpoch {
-		return CreateQueryEmbeddingResult{}, platform.NewError(platform.CodeStaleResult, false, "查询嵌入保存代次已变化")
-	}
+	try.RejectIf(view.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "查询嵌入保存代次已变化")
 	_, err = store.DB.ExecContext(work, `UPDATE query_embeddings SET result_json=? WHERE site_id=? AND data_epoch=? AND root_operation_id=? AND query_hash=? AND space_id=? AND operation_id=? AND result_json IS NULL`, raw, op.Actor.SiteID, op.DataEpoch, op.RootOperationID, query.QueryHash, input.Space.SpaceId, operationID)
-	if err != nil {
-		return CreateQueryEmbeddingResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "查询嵌入保存失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "查询嵌入保存失败")
 	return result, nil
 }

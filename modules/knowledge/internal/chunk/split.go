@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 )
 
@@ -41,47 +42,34 @@ type SplitChunksResult struct {
 }
 
 // SplitChunks 不跨源块或权限合并；长块按模型 token 边界切分并完整保留来源映射。
-func SplitChunks(ctx context.Context, op OperationContext, input SplitChunksInput) (SplitChunksResult, error) {
-	if input.ChunkTokens < 128 || input.ChunkTokens > 1024 || input.OverlapTokens < 0 || input.OverlapTokens > 128 || input.OverlapTokens >= input.ChunkTokens {
-		return SplitChunksResult{}, platform.NewError(platform.CodeValidation, false, "分块或重叠预算不合法")
-	}
+func SplitChunks(ctx context.Context, op OperationContext, input SplitChunksInput) (_ SplitChunksResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(input.ChunkTokens < 128 || input.ChunkTokens > 1024 || input.OverlapTokens < 0 || input.OverlapTokens > 128 || input.OverlapTokens >= input.ChunkTokens, platform.CodeValidation, false, "分块或重叠预算不合法")
 	result := SplitChunksResult{Chunks: make([]gen.Chunk, 0)}
 	seen := make(map[string]bool)
 	cursor := SplitCursor{}
 	if input.Cursor != nil {
 		cursor = *input.Cursor
 	}
-	if cursor.BlockIndex < 0 || cursor.BlockIndex > len(input.Blocks) || cursor.TokenIndex < 0 || cursor.Ordinal < 0 {
-		return SplitChunksResult{}, platform.NewError(platform.CodeValidation, false, "分块游标不合法")
-	}
+	try.RejectIf(cursor.BlockIndex < 0 || cursor.BlockIndex > len(input.Blocks) || cursor.TokenIndex < 0 || cursor.Ordinal < 0, platform.CodeValidation, false, "分块游标不合法")
 	for blockIndex, source := range input.Blocks {
 		identity, _ := platform.CanonicalJSON([]any{source.Block, source.SourcePath, source.SourceByteStart, source.SourceByteEnd})
 		key := platform.HashBytes(identity)
-		if source.Block.Document != input.Document || seen[key] || len(source.SourceOffsets) != len(source.Normalized) || !utf8.ValidString(source.Normalized) || source.SourceByteStart < 0 || source.SourceByteStart > source.SourceByteEnd {
-			return SplitChunksResult{}, platform.NewError(platform.CodeIntegrityError, false, "源片段身份或偏移映射不一致")
-		}
+		try.RejectIf(source.Block.Document != input.Document || seen[key] || len(source.SourceOffsets) != len(source.Normalized) || !utf8.ValidString(source.Normalized) || source.SourceByteStart < 0 || source.SourceByteStart > source.SourceByteEnd, platform.CodeIntegrityError, false, "源片段身份或偏移映射不一致")
 		seen[key] = true
 		if source.Normalized == "" {
-			if len(source.TokenEnds) != 0 {
-				return SplitChunksResult{}, platform.NewError(platform.CodeIntegrityError, false, "空源片段含分词边界")
-			}
+			try.RejectIf(len(source.TokenEnds) != 0, platform.CodeIntegrityError, false, "空源片段含分词边界")
 			continue
 		}
 		end := 0
 		for _, next := range source.TokenEnds {
 			// BPE token可切开UTF8码点；只要求真实字节覆盖，不能伪造rune=token。
-			if next <= end || next > len(source.Normalized) {
-				return SplitChunksResult{}, platform.NewError(platform.CodeIntegrityError, false, "模型分词字节边界不合法")
-			}
+			try.RejectIf(next <= end || next > len(source.Normalized), platform.CodeIntegrityError, false, "模型分词字节边界不合法")
 			end = next
 		}
-		if end != len(source.Normalized) {
-			return SplitChunksResult{}, platform.NewError(platform.CodeIntegrityError, false, "模型分词未覆盖完整片段")
-		}
+		try.RejectIf(end != len(source.Normalized), platform.CodeIntegrityError, false, "模型分词未覆盖完整片段")
 		for j, offset := range source.SourceOffsets {
-			if offset < source.SourceByteStart || offset >= source.SourceByteEnd || (j > 0 && offset < source.SourceOffsets[j-1]) {
-				return SplitChunksResult{}, platform.NewError(platform.CodeIntegrityError, false, "原片段偏移不是有效单调映射")
-			}
+			try.RejectIf(offset < source.SourceByteStart || offset >= source.SourceByteEnd || (j > 0 && offset < source.SourceOffsets[j-1]), platform.CodeIntegrityError, false, "原片段偏移不是有效单调映射")
 		}
 		if blockIndex < cursor.BlockIndex {
 			continue
@@ -90,17 +78,13 @@ func SplitChunks(ctx context.Context, op OperationContext, input SplitChunksInpu
 		if blockIndex == cursor.BlockIndex {
 			first = cursor.TokenIndex
 		}
-		if first > len(source.TokenEnds) {
-			return SplitChunksResult{}, platform.NewError(platform.CodeValidation, false, "分块游标超出原分词范围")
-		}
+		try.RejectIf(first > len(source.TokenEnds), platform.CodeValidation, false, "分块游标超出原分词范围")
 		for first < len(source.TokenEnds) {
 			startByte := 0
 			if first > 0 {
 				startByte = source.TokenEnds[first-1]
 			}
-			if startByte < len(source.Normalized) && !utf8.RuneStart(source.Normalized[startByte]) {
-				return SplitChunksResult{}, platform.NewError(platform.CodeIntegrityError, false, "分块游标不在完整UTF8边界")
-			}
+			try.RejectIf(startByte < len(source.Normalized) && !utf8.RuneStart(source.Normalized[startByte]), platform.CodeIntegrityError, false, "分块游标不在完整UTF8边界")
 			last := min(first+input.ChunkTokens, len(source.TokenEnds))
 			for last > first {
 				at := source.TokenEnds[last-1]
@@ -109,9 +93,7 @@ func SplitChunks(ctx context.Context, op OperationContext, input SplitChunksInpu
 				}
 				last--
 			}
-			if last == first {
-				return SplitChunksResult{}, platform.NewError(platform.CodeValidation, false, "模型分词无法在分块字节预算内保持完整UTF8")
-			}
+			try.RejectIf(last == first, platform.CodeValidation, false, "模型分词无法在分块字节预算内保持完整UTF8")
 			endByte := source.TokenEnds[last-1]
 			text := source.Normalized[startByte:endByte]
 			endOffset := source.SourceByteEnd

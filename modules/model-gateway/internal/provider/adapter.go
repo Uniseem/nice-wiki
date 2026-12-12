@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 	"nice-wiki/modules/model-gateway/internal/security"
 	"slices"
@@ -71,11 +72,9 @@ func EffectiveAdapter(adapter, capability string) string {
 	return adapter
 }
 
-func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildProviderRequestInput) (BuildProviderRequestResult, error) {
-	tx, err := gatewayruntime.BeginExecution(ctx, op, false)
-	if err != nil {
-		return BuildProviderRequestResult{}, err
-	}
+func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildProviderRequestInput) (_ BuildProviderRequestResult, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	record, err := gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID)
 	if err != nil {
 		tx.Close()
@@ -93,29 +92,17 @@ func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildP
 	}
 	attempt, err := gatewayruntime.ReadAttemptRecord(tx, selected)
 	tx.Close()
-	if err != nil {
-		return BuildProviderRequestResult{}, err
-	}
+	try.Check(err)
 	var route gatewayruntime.FixedRoute
-	if json.Unmarshal(record.Route, &route) != nil {
-		return BuildProviderRequestResult{}, platform.NewError(platform.CodeIntegrityError, false, "固定供应方路线损坏")
-	}
+	try.RejectIf(json.Unmarshal(record.Route, &route) != nil, platform.CodeIntegrityError, false, "固定供应方路线损坏")
 	images, err := LoadImages(ctx, op, record.Request.Messages, route.AssetVersions)
-	if err != nil {
-		return BuildProviderRequestResult{}, err
-	}
+	try.Check(err)
 	headers, err := security.OpenAttemptHeaders(ctx, op, selected)
-	if err != nil {
-		return BuildProviderRequestResult{}, err
-	}
+	try.Check(err)
 	key, err := security.OpenAttemptCredential(ctx, op, selected)
-	if err != nil {
-		return BuildProviderRequestResult{}, err
-	}
+	try.Check(err)
 	defer clear(key)
-	if len(key) == 0 || strings.ContainsAny(string(key), "\r\n\x00") {
-		return BuildProviderRequestResult{}, platform.NewError(platform.CodeValidation, false, "供应方主认证值不符合HTTP头规则")
-	}
+	try.RejectIf(len(key) == 0 || strings.ContainsAny(string(key), "\r\n\x00"), platform.CodeValidation, false, "供应方主认证值不符合HTTP头规则")
 	headers.Set("Content-Type", "application/json")
 	headers.Set("Accept", "application/json")
 	request := record.Request
@@ -129,20 +116,14 @@ func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildP
 	}
 	switch EffectiveAdapter(string(attempt.Provider.Adapter), string(request.Capability)) {
 	case "anthropic_messages":
-		mapped, err := MapAnthropicRequest(ctx, op, MapAnthropicRequestInput{Messages: request.Messages, ModelID: attempt.Model.ProviderModelVersion, MaximumOutputTokens: output, Images: images, Stream: true, Tools: request.Tools, ToolChoice: request.ToolChoice})
-		if err != nil {
-			return BuildProviderRequestResult{}, err
-		}
+		mapped := try.Value(MapAnthropicRequest(ctx, op, MapAnthropicRequestInput{Messages: request.Messages, ModelID: attempt.Model.ProviderModelVersion, MaximumOutputTokens: output, Images: images, Stream: true, Tools: request.Tools, ToolChoice: request.ToolChoice}))
 		body = mapped.Body
 		path = "/messages"
 		headers.Set("x-api-key", string(key))
 		headers.Set("anthropic-version", "2023-06-01")
 		headers.Set("Accept", "text/event-stream")
 	case "gemini", "gemini_embeddings":
-		mapped, err := MapGeminiRequest(ctx, op, MapGeminiRequestInput{Messages: request.Messages, ModelID: attempt.Model.ProviderModelVersion, MaximumOutputTokens: output, Capability: string(request.Capability), Texts: request.Texts, Dimensions: attempt.Model.Dimension, Images: images, Stream: request.Capability != "embedding", Tools: request.Tools, ToolChoice: request.ToolChoice})
-		if err != nil {
-			return BuildProviderRequestResult{}, err
-		}
+		mapped := try.Value(MapGeminiRequest(ctx, op, MapGeminiRequestInput{Messages: request.Messages, ModelID: attempt.Model.ProviderModelVersion, MaximumOutputTokens: output, Capability: string(request.Capability), Texts: request.Texts, Dimensions: attempt.Model.Dimension, Images: images, Stream: request.Capability != "embedding", Tools: request.Tools, ToolChoice: request.ToolChoice}))
 		body = mapped.Body
 		path = "/models/" + url.PathEscape(strings.TrimPrefix(attempt.Model.ProviderModelVersion, "models/")) + ":" + mapped.Method
 		if mapped.Method == "streamGenerateContent" {
@@ -156,17 +137,13 @@ func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildP
 		path = "/embeddings"
 		headers.Set("Authorization", "Bearer "+string(key))
 	case "rerank":
-		if request.Query == nil {
-			return BuildProviderRequestResult{}, platform.NewError(platform.CodeValidation, false, "原生重排缺少query")
-		}
+		try.RejectIf(request.Query == nil, platform.CodeValidation, false, "原生重排缺少query")
 		raw, _ := json.Marshal(map[string]any{"model": attempt.Model.ProviderModelVersion, "query": *request.Query, "documents": request.Texts, "top_n": len(request.CandidateIds), "return_documents": false})
 		body = string(raw)
 		path = "/rerank"
 		headers.Set("Authorization", "Bearer "+string(key))
 	case "openrouter_decisions":
-		if request.Decision == nil {
-			return BuildProviderRequestResult{}, platform.NewError(platform.CodeValidation, false, "决策请求缺少题目")
-		}
+		try.RejectIf(request.Decision == nil, platform.CodeValidation, false, "决策请求缺少题目")
 		raw, _ := json.Marshal(map[string]any{"model": attempt.Model.ProviderModelVersion, "state": request.Decision.State, "questions": request.Decision.Questions})
 		body = string(raw)
 		// 供应方地址按对话接口配置（…/api/v1），决策接口在同级的 /api/alpha/decisions。
@@ -174,10 +151,7 @@ func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildP
 		path = "/alpha/decisions"
 		headers.Set("Authorization", "Bearer "+string(key))
 	case "openai_chat":
-		payload, err := mapOpenAIChatPayload(request, attempt.Model.ProviderModelVersion, output, images)
-		if err != nil {
-			return BuildProviderRequestResult{}, err
-		}
+		payload := try.Value(mapOpenAIChatPayload(request, attempt.Model.ProviderModelVersion, output, images))
 		if !slices.Contains(attempt.Model.Capabilities, "reasoning") {
 			switch host {
 			case "openrouter.ai":
@@ -195,9 +169,7 @@ func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildP
 	default:
 		return BuildProviderRequestResult{}, platform.NewError(platform.CodeUnsupportedCapability, false, "供应方协议不支持固定请求")
 	}
-	if len(body) > 32<<20 {
-		return BuildProviderRequestResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "供应方编码请求超过32MiB预算")
-	}
+	try.RejectIf(len(body) > 32<<20, platform.CodeBudgetExceeded, false, "供应方编码请求超过32MiB预算")
 	reportedCurrency := ""
 	if host == "openrouter.ai" {
 		reportedCurrency = "USD"

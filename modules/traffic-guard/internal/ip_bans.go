@@ -5,67 +5,49 @@ import (
 	"net/netip"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"time"
 )
 
 // bindAdmissionIP 只接受portal签名的连接地址；不把IPv6前缀作为封禁对象。
-func bindAdmissionIP(ctx context.Context, op OperationContext, subject, raw string) (string, error) {
+func bindAdmissionIP(ctx context.Context, op OperationContext, subject, raw string) (_ string, caught error) {
+	defer try.Return(&caught)
 	peer, err := netip.ParseAddr(raw)
-	if err != nil || peer.Zone() != "" {
-		return "", platform.NewError(platform.CodeValidation, false, "准入连接地址不合法")
-	}
+	try.RejectIf(err != nil || peer.Zone() != "", platform.CodeValidation, false, "准入连接地址不合法")
 	ip := peer.Unmap().String()
 	t, err := beginGuardTransaction(ctx, op, true)
-	if err != nil {
-		return "", err
-	}
+	try.Check(err)
 	defer t.close()
-	if _, err = t.tx.ExecContext(t.ctx, `UPDATE guard_subjects SET ip=? WHERE site_id=? AND data_epoch=? AND subject_key=?`, ip, t.site, op.DataEpoch, subject); err != nil {
-		return "", loginDBError()
-	}
+	_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_subjects SET ip=? WHERE site_id=? AND data_epoch=? AND subject_key=?`, ip, t.site, op.DataEpoch, subject)
+	try.Replace(err, loginDBError)
 	var banned int
-	if err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND ip=? AND state='active' AND expires_at_ns>?`, t.site, op.DataEpoch, ip, t.now.UnixNano()).Scan(&banned); err != nil {
-		return "", loginDBError()
-	}
-	if err = t.commit(); err != nil {
-		return "", err
-	}
-	if banned > 0 {
-		return "", platform.NewError(platform.CodeForbidden, false, "该IP的AI功能暂被封禁")
-	}
+	err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND ip=? AND state='active' AND expires_at_ns>?`, t.site, op.DataEpoch, ip, t.now.UnixNano()).Scan(&banned)
+	try.Replace(err, loginDBError)
+	err = t.commit()
+	try.Check(err)
+	try.RejectIf(banned > 0, platform.CodeForbidden, false, "该IP的AI功能暂被封禁")
 	return ip, nil
 }
 
 // storeAdmissionIP 固定本次许可的连接IP，之后上报与撤销均按这份记录，不跟随会话的后续连接变化。
-func storeAdmissionIP(ctx context.Context, op OperationContext, admissionID, ip string) error {
-	t, err := beginGuardTransaction(ctx, op, true)
-	if err != nil {
-		return err
-	}
+func storeAdmissionIP(ctx context.Context, op OperationContext, admissionID, ip string) (caught error) {
+	defer try.Return(&caught)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	result, err := t.tx.ExecContext(t.ctx, `UPDATE guard_permits SET ip=? WHERE admission_id=? AND site_id=? AND data_epoch=? AND request_id=? AND (ip='' OR ip=?)`, ip, admissionID, t.site, op.DataEpoch, op.RootOperationID, ip)
-	if err != nil {
-		return loginDBError()
-	}
+	try.Replace(err, loginDBError)
 	changed, _ := result.RowsAffected()
-	if changed != 1 {
-		return platform.NewError(platform.CodeConflict, false, "本次准入已绑定其他连接IP")
-	}
+	try.RejectIf(changed != 1, platform.CodeConflict, false, "本次准入已绑定其他连接IP")
 	var banned int
-	if err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND ip=? AND state='active' AND expires_at_ns>?`, t.site, op.DataEpoch, ip, t.now.UnixNano()).Scan(&banned); err != nil {
-		return loginDBError()
-	}
+	err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND ip=? AND state='active' AND expires_at_ns>?`, t.site, op.DataEpoch, ip, t.now.UnixNano()).Scan(&banned)
+	try.Replace(err, loginDBError)
 	if banned > 0 {
-		if err = revokeIPPermits(t, ip); err != nil {
-			return err
-		}
+		err = revokeIPPermits(t, ip)
+		try.Check(err)
 	}
-	if err = t.commit(); err != nil {
-		return err
-	}
-	if banned > 0 {
-		return platform.NewError(platform.CodeForbidden, false, "该IP的AI功能暂被封禁")
-	}
+	err = t.commit()
+	try.Check(err)
+	try.RejectIf(banned > 0, platform.CodeForbidden, false, "该IP的AI功能暂被封禁")
 	return nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 	"sort"
 	"strconv"
@@ -33,14 +34,12 @@ type historyCursor struct {
 	Offset    int   `json:"offset"`
 }
 
-func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRevisionHistoryInput) (ReadRevisionHistoryResult, error) {
+func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRevisionHistoryInput) (_ ReadRevisionHistoryResult, caught error) {
+	defer try.Return(&caught)
 	runtime, err := treeRuntimeFromContext(ctx)
-	if err != nil {
-		return ReadRevisionHistoryResult{}, err
-	}
-	if err = authorizeTree(ctx, op, runtime, "content.publish", "readRevisionHistory"); err != nil {
-		return ReadRevisionHistoryResult{}, err
-	}
+	try.Check(err)
+	err = authorizeTree(ctx, op, runtime, "content.publish", "readRevisionHistory")
+	try.Check(err)
 	if input.Page.Limit == 0 {
 		input.Page.Limit = 20
 	}
@@ -52,37 +51,22 @@ func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRev
 	scope := "content.history.v1:" + platform.HashBytes(binding)
 	position := historyCursor{}
 	if input.Page.Cursor != "" {
-		raw, err := serviceauth.VerifyCursor(runtime.Reference.SigningKey, scope, input.Page.Cursor)
-		if err != nil {
-			return ReadRevisionHistoryResult{}, err
-		}
-		if json.Unmarshal(raw, &position) != nil || position.Offset < 1 || position.Watermark < 1 {
-			return ReadRevisionHistoryResult{}, platform.NewError(platform.CodeValidation, false, "历史游标不合法")
-		}
+		raw := try.Value(serviceauth.VerifyCursor(runtime.Reference.SigningKey, scope, input.Page.Cursor))
+		try.RejectIf(json.Unmarshal(raw, &position) != nil || position.Offset < 1 || position.Watermark < 1, platform.CodeValidation, false, "历史游标不合法")
 	}
 	tx, err := beginTreeRead(ctx, op, runtime)
-	if err != nil {
-		return ReadRevisionHistoryResult{}, err
-	}
+	try.Check(err)
 	defer tx.Rollback()
 	var revision int64
-	if err = tx.QueryRowContext(ctx, `SELECT revision FROM reference_scan_state WHERE singleton=1`).Scan(&revision); err != nil {
-		return ReadRevisionHistoryResult{}, contentStorageError()
-	}
-	if position.Watermark != 0 && position.Watermark != revision {
-		return ReadRevisionHistoryResult{}, platform.NewError(platform.CodeStaleResult, false, "发布历史已变化，请重新读取")
-	}
+	err = tx.QueryRowContext(ctx, `SELECT revision FROM reference_scan_state WHERE singleton=1`).Scan(&revision)
+	try.Replace(err, contentStorageError)
+	try.RejectIf(position.Watermark != 0 && position.Watermark != revision, platform.CodeStaleResult, false, "发布历史已变化，请重新读取")
 	var exists int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents WHERE site_id=? AND document_id=? AND state<>'purged'`, op.Actor.SiteID, input.DocumentId).Scan(&exists); err != nil {
-		return ReadRevisionHistoryResult{}, contentStorageError()
-	}
-	if exists != 1 {
-		return ReadRevisionHistoryResult{}, platform.NewError(platform.CodeNotFound, false, "历史所属文档不存在")
-	}
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents WHERE site_id=? AND document_id=? AND state<>'purged'`, op.Actor.SiteID, input.DocumentId).Scan(&exists)
+	try.Replace(err, contentStorageError)
+	try.RejectIf(exists != 1, platform.CodeNotFound, false, "历史所属文档不存在")
 	rows, err := tx.QueryContext(ctx, `SELECT history_id,reference_json,author_account_id,author_account_name,created_at,commit_mirror_state,git_commit_id,operation FROM publication_history WHERE site_id=? AND document_id=? ORDER BY created_at DESC,history_id DESC LIMIT ? OFFSET ?`, op.Actor.SiteID, input.DocumentId, input.Page.Limit+1, position.Offset)
-	if err != nil {
-		return ReadRevisionHistoryResult{}, contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	result := ReadRevisionHistoryResult{History: []gen.HistoryEntry{}, PageInfo: gen.PageInfo{HasMore: false}}
 	for rows.Next() {
 		var entry gen.HistoryEntry
@@ -116,78 +100,55 @@ func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRev
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return ReadRevisionHistoryResult{}, contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	if len(result.History) > input.Page.Limit {
 		result.History = result.History[:input.Page.Limit]
 		result.PageInfo.HasMore = true
 		raw, _ := platform.CanonicalJSON(historyCursor{Watermark: revision, Offset: position.Offset + len(result.History)})
-		cursor, err := serviceauth.SignCursor(runtime.Reference.SigningKey, scope, raw)
-		if err != nil {
-			return ReadRevisionHistoryResult{}, err
-		}
+		cursor := try.Value(serviceauth.SignCursor(runtime.Reference.SigningKey, scope, raw))
 		result.PageInfo.NextCursor = &cursor
 	}
 	return result, nil
 }
 
 // ReadHistoricalRevision 读取某条发布历史当时的正文，供后台查看历史版本、与当前版本对比；只读。
-func ReadHistoricalRevision(ctx context.Context, op OperationContext, input ReadHistoricalRevisionInput) (ReadHistoricalRevisionResult, error) {
+func ReadHistoricalRevision(ctx context.Context, op OperationContext, input ReadHistoricalRevisionInput) (_ ReadHistoricalRevisionResult, caught error) {
+	defer try.Return(&caught)
 	runtime, err := treeRuntimeFromContext(ctx)
-	if err != nil {
-		return ReadHistoricalRevisionResult{}, err
-	}
-	if err = authorizeTree(ctx, op, runtime, "content.publish", "readHistoricalRevision"); err != nil {
-		return ReadHistoricalRevisionResult{}, err
-	}
+	try.Check(err)
+	err = authorizeTree(ctx, op, runtime, "content.publish", "readHistoricalRevision")
+	try.Check(err)
 	var entry gen.HistoryEntry
 	var raw []byte
 	var when, mirror, operation string
 	var commit sql.NullString
 	err = runtime.Reference.Store.db.QueryRowContext(ctx, `SELECT history_id,reference_json,author_account_id,author_account_name,created_at,commit_mirror_state,git_commit_id,operation FROM publication_history WHERE site_id=? AND document_id=? AND history_id=?`, op.Actor.SiteID, input.DocumentId, input.HistoryId).
 		Scan(&entry.HistoryId, &raw, &entry.AuthorAccountId, &entry.AuthorAccountName, &when, &mirror, &commit, &operation)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ReadHistoricalRevisionResult{}, platform.NewError(platform.CodeNotFound, false, "指定发布历史不存在")
-	}
-	if err != nil {
-		return ReadHistoricalRevisionResult{}, contentStorageError()
-	}
-	if json.Unmarshal(raw, &entry.Reference) != nil || entry.Reference.DocumentId != input.DocumentId {
-		return ReadHistoricalRevisionResult{}, platform.NewError(platform.CodeIntegrityError, false, "原发布历史引用损坏")
-	}
-	if entry.CreatedAt, err = platform.ParseTimestamp(when); err != nil {
-		return ReadHistoricalRevisionResult{}, platform.NewError(platform.CodeIntegrityError, false, "原发布时间损坏")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "指定发布历史不存在")
+	try.Replace(err, contentStorageError)
+	try.RejectIf(json.Unmarshal(raw, &entry.Reference) != nil || entry.Reference.DocumentId != input.DocumentId, platform.CodeIntegrityError, false, "原发布历史引用损坏")
+	entry.CreatedAt, err = platform.ParseTimestamp(when)
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "原发布时间损坏")
 	entry.CommitMirrorState = gen.HistoryEntryCommitMirrorState(mirror)
 	entry.Operation = gen.HistoryEntryOperation(operation)
 	if commit.Valid {
 		entry.GitCommitId = &commit.String
 	}
 	body, err := readHistoricalBody(ctx, op, runtime, input.DocumentId, string(entry.Reference.PublishedRevisionId))
-	if err != nil {
-		return ReadHistoricalRevisionResult{}, err
-	}
+	try.Check(err)
 	return ReadHistoricalRevisionResult{Entry: entry, Body: body}, nil
 }
 
-func readHistoricalBody(ctx context.Context, op OperationContext, runtime TreeRuntime, documentID, publishedID string) (DocumentBody, error) {
+func readHistoricalBody(ctx context.Context, op OperationContext, runtime TreeRuntime, documentID, publishedID string) (_ DocumentBody, caught error) {
+	defer try.Return(&caught)
 	tx, err := beginTreeRead(ctx, op, runtime)
-	if err != nil {
-		return DocumentBody{}, err
-	}
+	try.Check(err)
 	var draft, hash, epoch string
 	err = tx.QueryRowContext(ctx, `SELECT p.draft_revision_id,p.content_hash,p.data_epoch FROM publication_snapshots p WHERE p.site_id=? AND p.document_id=? AND p.published_revision_id=? AND EXISTS(SELECT 1 FROM publication_history h WHERE h.site_id=p.site_id AND h.document_id=p.document_id AND h.published_revision_id=p.published_revision_id)`, op.Actor.SiteID, documentID, publishedID).Scan(&draft, &hash, &epoch)
 	tx.Rollback()
-	if errors.Is(err, sql.ErrNoRows) {
-		return DocumentBody{}, platform.NewError(platform.CodeNotFound, false, "指定发布历史不存在")
-	}
-	if err != nil {
-		return DocumentBody{}, contentStorageError()
-	}
-	if epoch != op.DataEpoch {
-		return DocumentBody{}, platform.NewError(platform.CodeVersionMismatch, false, "历史正文属于其他代次")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "指定发布历史不存在")
+	try.Replace(err, contentStorageError)
+	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "历史正文属于其他代次")
 	files := runtime.Reference.Store.ConfigureRevisionStorage(RevisionStorageConfig{})
 	result, err := ReadRevisionBody(WithRevisionFileStore(ctx, files), op, ReadRevisionBodyInput{DocumentID: documentID, RevisionID: draft, ExpectedHash: &hash})
 	return result.Body, err
@@ -205,20 +166,16 @@ func historyBlockMap(body DocumentBody) (map[string]historyBlock, error) {
 	}
 	result := map[string]historyBlock{}
 	var visit func(any, string, string, string) error
-	visit = func(value any, parent, container, previous string) error {
+	visit = func(value any, parent, container, previous string) (caught error) {
+		defer try.Return(&caught)
 		switch node := value.(type) {
 		case map[string]any:
 			if attrs, ok := node["attrs"].(map[string]any); ok {
 				if id, ok := attrs["blockId"].(string); ok && id != "" {
 					raw, _ := json.Marshal(node)
 					var block gen.Block
-					if json.Unmarshal(raw, &block) != nil {
-						return platform.NewError(platform.CodeIntegrityError, false, "历史块无法解码")
-					}
-					hashed, err := HashBlock(HashBlockInput{Block: block})
-					if err != nil {
-						return err
-					}
+					try.RejectIf(json.Unmarshal(raw, &block) != nil, platform.CodeIntegrityError, false, "历史块无法解码")
+					hashed := try.Value(HashBlock(HashBlockInput{Block: block}))
 					result[id] = historyBlock{Hash: hashed.BlockHash, Position: parent + "/" + container + "/" + previous}
 					parent = id
 					container = ""
@@ -241,9 +198,7 @@ func historyBlockMap(body DocumentBody) (map[string]historyBlock, error) {
 				if id == "" {
 					position += "/" + strconv.Itoa(i)
 				}
-				if err := visit(child, parent, position, previous); err != nil {
-					return err
-				}
+				try.Check(visit(child, parent, position, previous))
 				if id != "" {
 					previous = id
 				}
@@ -256,30 +211,20 @@ func historyBlockMap(body DocumentBody) (map[string]historyBlock, error) {
 	}
 	return result, nil
 }
-func DiffRevisions(ctx context.Context, op OperationContext, input DiffRevisionsInput) (DiffRevisionsResult, error) {
+func DiffRevisions(ctx context.Context, op OperationContext, input DiffRevisionsInput) (_ DiffRevisionsResult, caught error) {
+	defer try.Return(&caught)
 	runtime, err := treeRuntimeFromContext(ctx)
-	if err != nil {
-		return DiffRevisionsResult{}, err
-	}
-	if err = authorizeTree(ctx, op, runtime, "content.publish", "diffRevisions"); err != nil {
-		return DiffRevisionsResult{}, err
-	}
+	try.Check(err)
+	err = authorizeTree(ctx, op, runtime, "content.publish", "diffRevisions")
+	try.Check(err)
 	leftBody, err := readHistoricalBody(ctx, op, runtime, input.DocumentId, input.LeftRevisionId)
-	if err != nil {
-		return DiffRevisionsResult{}, err
-	}
+	try.Check(err)
 	rightBody, err := readHistoricalBody(ctx, op, runtime, input.DocumentId, input.RightRevisionId)
-	if err != nil {
-		return DiffRevisionsResult{}, err
-	}
+	try.Check(err)
 	left, err := historyBlockMap(leftBody)
-	if err != nil {
-		return DiffRevisionsResult{}, err
-	}
+	try.Check(err)
 	right, err := historyBlockMap(rightBody)
-	if err != nil {
-		return DiffRevisionsResult{}, err
-	}
+	try.Check(err)
 	result := DiffRevisionsResult{AddedBlockIds: []string{}, RemovedBlockIds: []string{}, ChangedBlockIds: []string{}, MovedBlockIds: []string{}}
 	for id, before := range left {
 		after, ok := right[id]

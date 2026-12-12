@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 	modelruntime "nice-wiki/modules/knowledge/internal/model"
 	"nice-wiki/modules/knowledge/internal/source"
@@ -150,82 +151,54 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 }
 
 // SaveRecoveredExtraction 只保存真实原paid输出的免费派生结果，保留失败任务/原费用/原执行证明，不伪造jobs完成回执。
-func SaveRecoveredExtraction(ctx context.Context, tx *sql.Tx, op OperationContext, resolution FailedExtractionResolution) error {
+func SaveRecoveredExtraction(ctx context.Context, tx *sql.Tx, op OperationContext, resolution FailedExtractionResolution) (caught error) {
+	defer try.Return(&caught)
 	if resolution.Artifact == nil {
 		return nil
 	}
 	raw, err := platform.CanonicalJSON(resolution.Artifact)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	var original []byte
 	var hash string
 	err = tx.QueryRowContext(ctx, `SELECT result_json,result_hash FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=?`, op.Actor.SiteID, op.DataEpoch, resolution.PreviousID, resolution.ModelStepKey).Scan(&original, &hash)
-	if err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "原paid免费恢复来源不可读")
-	}
-	if hash != resolution.ModelResultHash || platform.HashBytes(original) != hash {
-		return platform.NewError(platform.CodeStaleResult, false, "免费恢复期间原paid输出变化")
-	}
+	try.IO(err, platform.CodeInternal, false, "原paid免费恢复来源不可读")
+	try.RejectIf(hash != resolution.ModelResultHash || platform.HashBytes(original) != hash, platform.CodeStaleResult, false, "免费恢复期间原paid输出变化")
 	_, err = tx.ExecContext(ctx, `INSERT INTO extraction_recovered_results(extraction_id,artifact_json,artifact_hash,model_step_key,model_result_hash,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(extraction_id) DO NOTHING`, resolution.PreviousID, raw, platform.HashBytes(raw), resolution.ModelStepKey, hash, platform.Now())
-	if err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "原paid免费恢复结果保存失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "原paid免费恢复结果保存失败")
 	var saved []byte
 	var savedHash string
-	if err = tx.QueryRowContext(ctx, `SELECT artifact_json,artifact_hash FROM extraction_recovered_results WHERE extraction_id=?`, resolution.PreviousID).Scan(&saved, &savedHash); err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "原paid免费恢复回执不可读")
-	}
-	if savedHash != platform.HashBytes(raw) || savedHash != platform.HashBytes(saved) {
-		return platform.NewError(platform.CodeConflict, false, "原paid免费恢复已有不同结果")
-	}
+	err = tx.QueryRowContext(ctx, `SELECT artifact_json,artifact_hash FROM extraction_recovered_results WHERE extraction_id=?`, resolution.PreviousID).Scan(&saved, &savedHash)
+	try.IO(err, platform.CodeInternal, false, "原paid免费恢复回执不可读")
+	try.RejectIf(savedHash != platform.HashBytes(raw) || savedHash != platform.HashBytes(saved), platform.CodeConflict, false, "原paid免费恢复已有不同结果")
 	return nil
 }
 
 // ValidateRecoveredExtractions 在拥有者安全证明前逐项核免费恢复原artifact及真正paid输出，存在行不代替完整证据。
-func ValidateRecoveredExtractions(ctx context.Context, op OperationContext, objectID string) error {
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return err
-	}
+func ValidateRecoveredExtractions(ctx context.Context, op OperationContext, objectID string) (caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	rows, err := runtime.DB.QueryContext(ctx, `SELECT r.extraction_id,r.artifact_json,r.artifact_hash,r.model_result_hash,m.result_json,m.result_hash,e.source_json FROM extraction_recovered_results r JOIN extractions e ON e.extraction_id=r.extraction_id LEFT JOIN model_steps m ON m.site_id=e.site_id AND m.data_epoch=e.data_epoch AND m.owner_id=e.extraction_id AND m.step_key=r.model_step_key WHERE e.site_id=? AND e.data_epoch=? AND (e.extraction_id=? OR e.extraction_id IN (SELECT extraction_id FROM extraction_origins WHERE build_id=?)) LIMIT 102`, op.Actor.SiteID, op.DataEpoch, objectID, objectID)
-	if err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "免费恢复完整证据不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "免费恢复完整证据不可读")
 	defer rows.Close()
 	count := 0
 	for rows.Next() {
 		count++
-		if count > 101 {
-			return platform.NewError(platform.CodeBudgetExceeded, false, "免费恢复完整证据超过原资源数量预算")
-		}
+		try.RejectIf(count > 101, platform.CodeBudgetExceeded, false, "免费恢复完整证据超过原资源数量预算")
 		var id, artifactHash, modelHash string
 		var raw, modelRaw, originRaw []byte
 		var savedModelHash sql.NullString
-		if err = rows.Scan(&id, &raw, &artifactHash, &modelHash, &modelRaw, &savedModelHash, &originRaw); err != nil {
-			return platform.NormalizeIOError(err, platform.CodeInternal, false, "免费恢复完整证据不可读")
-		}
+		err = rows.Scan(&id, &raw, &artifactHash, &modelHash, &modelRaw, &savedModelHash, &originRaw)
+		try.IO(err, platform.CodeInternal, false, "免费恢复完整证据不可读")
 		var artifact ExtractionArtifact
 		var outcome modelruntime.InvokeModelResult
 		var origin source.AssetSource
-		if artifactHash != platform.HashBytes(raw) || !savedModelHash.Valid || savedModelHash.String != modelHash || modelHash != platform.HashBytes(modelRaw) || json.Unmarshal(raw, &artifact) != nil || json.Unmarshal(modelRaw, &outcome) != nil || json.Unmarshal(originRaw, &origin) != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "免费恢复原artifact或paid结果hash损坏")
-		}
-		text, err := DescriptionText(outcome)
-		if err != nil {
-			return err
-		}
-		snapshot, err := modelruntime.WinningModelSnapshot(outcome)
-		if err != nil {
-			return err
-		}
+		try.RejectIf(artifactHash != platform.HashBytes(raw) || !savedModelHash.Valid || savedModelHash.String != modelHash || modelHash != platform.HashBytes(modelRaw) || json.Unmarshal(raw, &artifact) != nil || json.Unmarshal(modelRaw, &outcome) != nil || json.Unmarshal(originRaw, &origin) != nil, platform.CodeIntegrityError, false, "免费恢复原artifact或paid结果hash损坏")
+		text := try.Value(DescriptionText(outcome))
+		snapshot := try.Value(modelruntime.WinningModelSnapshot(outcome))
 		value := artifact.Extraction
-		if value.ExtractionID != id || value.State != "ready" || value.Text == nil || *value.Text != text || value.ContentHash == nil || *value.ContentHash != platform.HashBytes([]byte(text)) || value.ModelSnapshotHash == nil || *value.ModelSnapshotHash != snapshot || value.Asset == nil || !SameAsset(*value.Asset, origin) || value.SourceBlock == nil || *value.SourceBlock != origin.Block || len(artifact.Pages) != 0 {
-			return platform.NewError(platform.CodeIntegrityError, false, "免费恢复artifact与原真实paid输出不一致")
-		}
+		try.RejectIf(value.ExtractionID != id || value.State != "ready" || value.Text == nil || *value.Text != text || value.ContentHash == nil || *value.ContentHash != platform.HashBytes([]byte(text)) || value.ModelSnapshotHash == nil || *value.ModelSnapshotHash != snapshot || value.Asset == nil || !SameAsset(*value.Asset, origin) || value.SourceBlock == nil || *value.SourceBlock != origin.Block || len(artifact.Pages) != 0, platform.CodeIntegrityError, false, "免费恢复artifact与原真实paid输出不一致")
 	}
-	if err = rows.Err(); err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "免费恢复完整证据读取失败")
-	}
+	err = rows.Err()
+	try.IO(err, platform.CodeInternal, false, "免费恢复完整证据读取失败")
 	return nil
 }

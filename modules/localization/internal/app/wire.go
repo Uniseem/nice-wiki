@@ -17,6 +17,7 @@ import (
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceauth"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/glossary"
 	interfacecatalog "nice-wiki/modules/localization/internal/interface"
@@ -31,35 +32,20 @@ import (
 const ModuleSlug = "localization"
 
 // BuildApplication 校验 localization 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
-	if config.TrustAnchorRef == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "服务身份信任锚不可用")
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
+	try.RejectIf(config.TrustAnchorRef == "", platform.CodeDependencyUnavailable, true, "服务身份信任锚不可用")
 	anchors, err := lifecycle.LoadTrustAnchors(config.TrustAnchorRef)
-	if err != nil {
-		return nil, err
-	}
-	if config.SigningKeyRef == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可用")
-	}
+	try.Check(err)
+	try.RejectIf(config.SigningKeyRef == "", platform.CodeDependencyUnavailable, true, "服务签名密钥引用不可用")
 	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	store, err := localizationruntime.OpenStore(config.DataRoot)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	loadInput := localizationruntime.NewLoadRuntimeInput(ModuleSlug, config.DataRoot, store)
 	startupOperation := platform.OperationContext{
 		RequestID:       platform.NewIdentifier(),
@@ -90,41 +76,27 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult",
 		"LookupInvocationResult",
 	)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	rawGateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
-	gateway, gatewayErr := modelclient.NewGatewayClient(rawGateway, validators)
-	if gatewayErr != nil {
-		return nil, gatewayErr
-	}
+	gateway := try.Value(modelclient.NewGatewayClient(rawGateway, validators))
 	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	publisher := outbox.NewEventPublisher(jobsClient)
-	if err = localizationruntime.ConfigureExecutionAdapters(gateway, publisher); err != nil {
-		return nil, err
-	}
+	err = localizationruntime.ConfigureExecutionAdapters(gateway, publisher)
+	try.Check(err)
 	planValidators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"GatewayResolveTaskRouteResult", "GatewayEstimateTokensResult", "GatewayQuoteCostResult", "JobsCreateJobResult",
 	)
-	if err != nil {
-		return nil, err
-	}
-	if err = localizationruntime.ConfigurePlanAdapters(rawGateway, jobsClient, planValidators); err != nil {
-		return nil, err
-	}
+	try.Check(err)
+	err = localizationruntime.ConfigurePlanAdapters(rawGateway, jobsClient, planValidators)
+	try.Check(err)
 	sourceValidators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"ContentDocumentBody", "ContentReadPublishedRevisionResult", "ContentValidatePublicationsResult", "ContentReadPublicTreeResult",
 	)
-	if err != nil {
-		return nil, err
-	}
-	if err = localizationruntime.ConfigureSourceClient(serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), sourceValidators, key); err != nil {
-		return nil, err
-	}
+	try.Check(err)
+	err = localizationruntime.ConfigureSourceClient(serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), sourceValidators, key)
+	try.Check(err)
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	handlers := language.NewLanguageHandlers()
 	for _, additional := range []map[string]http.Handler{language.NewSuggestionPolicyHandlers(), glossary.NewGlossaryHandlers(), translation.NewTranslationHandlers(), interfacecatalog.NewInterfaceHandlers(), suggestion.NewPreferenceHandlers(), suggestion.NewSuggestionHandlers()} {
@@ -152,9 +124,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			"saveLanguagePreference": {"public-site"}, "suggestLanguage": {"portal"}, "readTranslation": {"public-site", "qa"}, "listTranslationTitles": {"public-site"}, "listTranslationProgress": {"portal"}, "createTranslation": {"portal"}, "cancelTranslation": {"portal"}, "readTranslationUnits": {"portal"}, "editTranslationUnit": {"portal"}, "setUnitProtection": {"portal"}, "putInterfaceString": {"portal"}, "readInterfaceCatalog": {"portal", "public-site"}, "requestInterfaceTranslation": {"portal"},
 		},
 	}, handlers)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	paths := map[string][]string{}
 	for path, item := range spec.Paths.Map() {
 		for method := range item.Operations() {

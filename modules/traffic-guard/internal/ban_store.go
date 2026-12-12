@@ -10,6 +10,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 )
 
 type CreateBanInput struct {
@@ -55,19 +56,14 @@ type ListBansResult struct {
 }
 
 // CreateBan 按单个IP和时长限制AI问答，不影响公开阅读和管理员登录。
-func CreateBan(ctx context.Context, op OperationContext, in CreateBanInput) (CreateBanResult, error) {
-	if err := authorizeGuardManagement(ctx, op, "createBan"); err != nil {
-		return CreateBanResult{}, err
-	}
+func CreateBan(ctx context.Context, op OperationContext, in CreateBanInput) (_ CreateBanResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeGuardManagement(ctx, op, "createBan"))
 	peer, err := netip.ParseAddr(in.IP)
-	if err != nil || peer.Zone() != "" {
-		return CreateBanResult{}, platform.NewError(platform.CodeValidation, false, "请输入单个IPv4或IPv6地址")
-	}
+	try.RejectIf(err != nil || peer.Zone() != "", platform.CodeValidation, false, "请输入单个IPv4或IPv6地址")
 	in.IP = peer.Unmap().String()
 	t, err := beginGuardTransaction(ctx, op, true)
-	if err != nil {
-		return CreateBanResult{}, err
-	}
+	try.Check(err)
 	defer t.close()
 	var result CreateBanResult
 	if found, err := readGuardReceipt(t, "ban.create", in, &result); err != nil {
@@ -79,30 +75,21 @@ func CreateBan(ctx context.Context, op OperationContext, in CreateBanInput) (Cre
 	if ttl == 0 {
 		ttl = 600
 	}
-	if ttl < 1 || ttl > 2592000 || (in.ReasonCode != "manual" && in.ReasonCode != "abuse") {
-		return CreateBanResult{}, platform.NewError(platform.CodeValidation, false, "INVALID_BAN")
-	}
+	try.RejectIf(ttl < 1 || ttl > 2592000 || (in.ReasonCode != "manual" && in.ReasonCode != "abuse"), platform.CodeValidation, false, "INVALID_BAN")
 	result, err = createIPBan(t, in.IP, ttl, in.ReasonCode)
-	if err != nil {
-		return CreateBanResult{}, err
-	}
-	if err = saveGuardReceipt(t, "ban.create", in, result); err != nil {
-		return CreateBanResult{}, err
-	}
-	if err = t.commit(); err != nil {
-		return CreateBanResult{}, err
-	}
+	try.Check(err)
+	err = saveGuardReceipt(t, "ban.create", in, result)
+	try.Check(err)
+	err = t.commit()
+	try.Check(err)
 	return result, nil
 }
 
-func RevokeBan(ctx context.Context, op OperationContext, in RevokeBanInput) (RevokeBanResult, error) {
-	if err := authorizeGuardManagement(ctx, op, "revokeBan"); err != nil {
-		return RevokeBanResult{}, err
-	}
+func RevokeBan(ctx context.Context, op OperationContext, in RevokeBanInput) (_ RevokeBanResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeGuardManagement(ctx, op, "revokeBan"))
 	t, err := beginGuardTransaction(ctx, op, true)
-	if err != nil {
-		return RevokeBanResult{}, err
-	}
+	try.Check(err)
 	defer t.close()
 	var result RevokeBanResult
 	if found, err := readGuardReceipt(t, "ban.revoke", in, &result); err != nil {
@@ -113,64 +100,40 @@ func RevokeBan(ctx context.Context, op OperationContext, in RevokeBanInput) (Rev
 	var state string
 	var revision int64
 	err = t.tx.QueryRowContext(t.ctx, `SELECT state,revision FROM guard_bans WHERE ban_id=? AND site_id=? AND data_epoch=?`, in.BanID, t.site, op.DataEpoch).Scan(&state, &revision)
-	if errors.Is(err, sql.ErrNoRows) {
-		return RevokeBanResult{}, platform.NewError(platform.CodeNotFound, false, "禁令不存在")
-	}
-	if err != nil {
-		return RevokeBanResult{}, loginDBError()
-	}
-	if revision != in.ExpectedRevision || state != "active" || revision == 9223372036854775807 {
-		return RevokeBanResult{}, platform.NewError(platform.CodeVersionMismatch, false, "禁令状态或修订已变化")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "禁令不存在")
+	try.Replace(err, loginDBError)
+	try.RejectIf(revision != in.ExpectedRevision || state != "active" || revision == 9223372036854775807, platform.CodeVersionMismatch, false, "禁令状态或修订已变化")
 	result = RevokeBanResult{Revision: revision + 1, State: "revoked"}
 	_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_bans SET state='revoked',revision=? WHERE ban_id=? AND site_id=? AND data_epoch=? AND revision=?`, result.Revision, in.BanID, t.site, op.DataEpoch, revision)
-	if err != nil {
-		return RevokeBanResult{}, loginDBError()
-	}
-	if err = saveGuardReceipt(t, "ban.revoke", in, result); err != nil {
-		return RevokeBanResult{}, err
-	}
-	if err = enqueueGuardEvent(t, "traffic-guard.ban-changed.v1", in.BanID, result.Revision, map[string]any{"banId": in.BanID, "banRevision": result.Revision, "state": result.State}); err != nil {
-		return RevokeBanResult{}, err
-	}
-	if err = t.commit(); err != nil {
-		return RevokeBanResult{}, err
-	}
+	try.Replace(err, loginDBError)
+	err = saveGuardReceipt(t, "ban.revoke", in, result)
+	try.Check(err)
+	err = enqueueGuardEvent(t, "traffic-guard.ban-changed.v1", in.BanID, result.Revision, map[string]any{"banId": in.BanID, "banRevision": result.Revision, "state": result.State})
+	try.Check(err)
+	err = t.commit()
+	try.Check(err)
 	return result, nil
 }
 
-func ListBans(ctx context.Context, op OperationContext, in ListBansInput) (ListBansResult, error) {
-	if err := authorizeGuardManagement(ctx, op, "listBans"); err != nil {
-		return ListBansResult{}, err
-	}
-	t, err := beginGuardTransaction(ctx, op, false)
-	if err != nil {
-		return ListBansResult{}, err
-	}
+func ListBans(ctx context.Context, op OperationContext, in ListBansInput) (_ ListBansResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeGuardManagement(ctx, op, "listBans"))
+	t := try.Value(beginGuardTransaction(ctx, op, false))
 	defer t.close()
 	limit := in.Limit
 	if limit == 0 {
 		limit = 20
 	}
-	if limit < 1 || limit > 100 {
-		return ListBansResult{}, platform.NewError(platform.CodeValidation, false, "INVALID_LIMIT")
-	}
+	try.RejectIf(limit < 1 || limit > 100, platform.CodeValidation, false, "INVALID_LIMIT")
 	scope := "guard.bans:" + t.site + ":" + op.DataEpoch + ":" + op.Actor.SubjectID
 	after := ""
 	if in.Cursor != "" {
-		raw, err := serviceauth.VerifyCursor(t.runtime.SigningKey, scope, in.Cursor)
-		if err != nil {
-			return ListBansResult{}, err
-		}
-		if json.Unmarshal(raw, &after) != nil {
-			return ListBansResult{}, platform.NewError(platform.CodeValidation, false, "INVALID_CURSOR")
-		}
+		raw := try.Value(serviceauth.VerifyCursor(t.runtime.SigningKey, scope, in.Cursor))
+		try.RejectIf(json.Unmarshal(raw, &after) != nil, platform.CodeValidation, false, "INVALID_CURSOR")
 	}
 	rows, err := t.tx.QueryContext(t.ctx, `SELECT ban_id,network_key,scope,reason_code,starts_at_ns,expires_at_ns,state,revision,ip FROM guard_bans
   WHERE site_id=? AND data_epoch=? AND ban_id>? ORDER BY ban_id LIMIT ?`, t.site, op.DataEpoch, after, limit+1)
-	if err != nil {
-		return ListBansResult{}, loginDBError()
-	}
+	try.Replace(err, loginDBError)
 	defer rows.Close()
 	items := make([]BanRecord, 0, limit+1)
 	for rows.Next() {
@@ -191,9 +154,7 @@ func ListBans(ctx context.Context, op OperationContext, in ListBansInput) (ListB
 		result.Items = items[:limit]
 		raw, _ := json.Marshal(result.Items[limit-1].BanID)
 		result.NextCursor, err = serviceauth.SignCursor(t.runtime.SigningKey, scope, raw)
-		if err != nil {
-			return ListBansResult{}, err
-		}
+		try.Check(err)
 	}
 	for _, item := range result.Items {
 		result.BanIDs = append(result.BanIDs, item.BanID)

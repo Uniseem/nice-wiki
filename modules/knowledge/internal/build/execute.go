@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/card"
 	"nice-wiki/modules/knowledge/internal/chunk"
 	"nice-wiki/modules/knowledge/internal/extract"
@@ -174,16 +175,13 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 		fixed := []string{chunk.ContextInstruction, memory.Text}
 		batches := chunk.PlanContextBatches(content.Source, rawChunks, func(batch []gen.Chunk) int { return chunk.ContextRoom(window, fixed, batch) })
 		byBatch := make([][]gen.Chunk, len(batches))
-		err = platform.RunParallel(ctx, len(batches), route.Profile.Concurrency, func(work context.Context, index int) error {
-			if err := input.CheckLease(ctx); err != nil {
-				return err
-			}
+		err = platform.RunParallel(ctx, len(batches), route.Profile.Concurrency, func(work context.Context, index int) (caught error) {
+			defer try.Return(&caught)
+			try.Check(input.CheckLease(ctx))
 			planned := batches[index]
 			group := planned.Chunks
 			contextResult, err := chunk.EnrichChunkContext(work, op, chunk.EnrichChunkContextInput{BuildID: payload.BuildID, Chunks: group, DocumentText: content.Source, Context: planned.Context, Memory: memory, LeaseID: leaseID})
-			if err != nil {
-				return err
-			}
+			try.Check(err)
 			byBatch[index], err = chunk.ApplyChunkContext(work, op, group, contextResult, model.ModelID, payload.Config.Space)
 			return err
 		})
@@ -226,22 +224,17 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 			return JobExecutionResult{}, err
 		}
 	}
-	err = platform.RunParallel(ctx, len(plan.Batches), plan.Profile.Concurrency, func(work context.Context, index int) error {
+	err = platform.RunParallel(ctx, len(plan.Batches), plan.Profile.Concurrency, func(work context.Context, index int) (caught error) {
+		defer try.Return(&caught)
 		ids := plan.Batches[index]
 		complete, err := ReuseEmbeddingBatch(work, op, payload.BuildID, leaseID, ids, payload.Config.Space)
 		if err != nil || complete {
 			return err
 		}
-		if err := input.CheckLease(ctx); err != nil {
-			return err
-		}
-		if err := CheckEmbeddingPlan(work, op, payload.BuildID, ids, payload.Config.Space, plan); err != nil {
-			return err
-		}
+		try.Check(input.CheckLease(ctx))
+		try.Check(CheckEmbeddingPlan(work, op, payload.BuildID, ids, payload.Config.Space, plan))
 		value, err := indexer.RequestEmbeddings(work, op, indexer.RequestEmbeddingsInput{BuildID: payload.BuildID, ChunkIDs: ids, Space: payload.Config.Space, LeaseID: leaseID})
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		_, err = indexer.StoreEmbeddings(work, op, indexer.StoreEmbeddingsInput{BuildID: payload.BuildID, ChunkIDs: ids, Vectors: value.Vectors, Space: value.Space, LeaseID: leaseID})
 		return err
 	})
@@ -270,24 +263,19 @@ func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionIn
 }
 
 // PrepareBuildChunks 固定正文与真实资源文字分块；不合并跨块权限，不遗漏续读游标。
-func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJobInput, content source.FetchPublishedSourceResult, leaseID, modelID string) ([]gen.Chunk, error) {
+func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJobInput, content source.FetchPublishedSourceResult, leaseID, modelID string) (_ []gen.Chunk, caught error) {
+	defer try.Return(&caught)
 	blocks := []chunk.SourceBlock{}
 	var cursor *source.SourceCursor
 	for {
-		value, err := source.BuildSourceBlocks(ctx, op, source.BuildSourceBlocksInput{Document: payload.Document, Source: content.Source, ModelID: modelID, Space: payload.Config.Space, Cursor: cursor})
-		if err != nil {
-			return nil, err
-		}
+		value := try.Value(source.BuildSourceBlocks(ctx, op, source.BuildSourceBlocksInput{Document: payload.Document, Source: content.Source, ModelID: modelID, Space: payload.Config.Space, Cursor: cursor}))
 		blocks = append(blocks, value.Blocks...)
 		if value.Next == nil {
 			break
 		}
 		cursor = value.Next
 	}
-	assets, err := source.ListExtractableAssets(ctx, op, source.ListExtractableAssetsInput{Document: payload.Document, Source: content.Source})
-	if err != nil {
-		return nil, err
-	}
+	assets := try.Value(source.ListExtractableAssets(ctx, op, source.ListExtractableAssetsInput{Document: payload.Document, Source: content.Source}))
 	bytes := len(content.Source)
 	for _, origin := range assets.Sources {
 		asset := platform.AssetRef{AssetID: origin.Asset.AssetID, SHA256: origin.Asset.SHA256, MediaType: origin.Asset.MediaType, ByteSize: origin.Asset.ByteSize}
@@ -301,9 +289,7 @@ func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJ
 		var approved *extract.ExtractionPlan
 		var policy RebuildPolicy
 		hasApproval, err := ReadBuildPlan(ctx, op, payload.BuildID, "rebuild_approval", &policy)
-		if err != nil {
-			return nil, err
-		}
+		try.Check(err)
 		if hasApproval {
 			for _, resource := range policy.Resources {
 				if resource.Source == origin {
@@ -312,29 +298,21 @@ func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJ
 					break
 				}
 			}
-			if approved == nil && origin.Supported {
-				return nil, platform.NewError(platform.CodeConflict, false, "资源不在全量重建原明批计划内")
-			}
+			try.RejectIf(approved == nil && origin.Supported, platform.CodeConflict, false, "资源不在全量重建原明批计划内")
 		}
 		accepted, err := extract.CreateExtraction(ctx, op, extract.CreateExtractionInput{ApprovedPlan: approved, BuildID: payload.BuildID, LeaseID: leaseID, Asset: asset, Source: origin, ExtractorVersion: version, IDempotencyKey: "source." + platform.HashBytes([]byte(origin.Block.BlockId+asset.SHA256))})
-		if err != nil {
-			return nil, err
-		}
+		try.Check(err)
 		// 此等待不领取孩子，也不建立本地续租；专用extract平台worker负责独立执行。
 		var artifact extract.ExtractionArtifact
 		for {
 			artifact, err = extract.ReadExtraction(ctx, op, accepted.Extraction.ExtractionID, origin)
-			if err != nil {
-				return nil, err
-			}
+			try.Check(err)
 			if artifact.Extraction.State == "ready" || artifact.Extraction.State == "unsupported" {
 				break
 			}
 			if artifact.Extraction.State == "failed" {
 				state, err := extract.ReadExtractionJobState(ctx, op, accepted.Extraction.ExtractionID)
-				if err != nil {
-					return nil, err
-				}
+				try.Check(err)
 				switch state {
 				case "dead-letter":
 					return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "原资源任务已终止，保留原模型引用与结果")
@@ -342,12 +320,8 @@ func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJ
 					return nil, platform.NewError(platform.CodeCancelled, false, "原资源任务已权威取消")
 				case "succeeded":
 					artifact, err = extract.ReadExtraction(ctx, op, accepted.Extraction.ExtractionID, origin)
-					if err != nil {
-						return nil, err
-					}
-					if artifact.Extraction.State != "ready" && artifact.Extraction.State != "unsupported" {
-						return nil, platform.NewError(platform.CodeIntegrityError, false, "原任务成功但提取最终结果不存在")
-					}
+					try.Check(err)
+					try.RejectIf(artifact.Extraction.State != "ready" && artifact.Extraction.State != "unsupported", platform.CodeIntegrityError, false, "原任务成功但提取最终结果不存在")
 				}
 				if state == "succeeded" {
 					break
@@ -366,29 +340,19 @@ func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJ
 			continue
 		} // 题名/简介已有真实正文叶，不重复生成另一份检索文字。
 		leaves, err := extract.BindExtractionViews(ctx, op, payload.BuildID, leaseID, origin, artifact)
-		if err != nil {
-			return nil, err
-		}
+		try.Check(err)
 		for _, leaf := range leaves {
-			if len(leaf.Text) > 16<<20-bytes {
-				return nil, platform.NewError(platform.CodeBudgetExceeded, false, "完整资源原文超过16MiB构建预算")
-			}
+			try.RejectIf(len(leaf.Text) > 16<<20-bytes, platform.CodeBudgetExceeded, false, "完整资源原文超过16MiB构建预算")
 			bytes += len(leaf.Text)
 			ref := &gen.AssetRef{AssetId: asset.AssetID, Sha256: asset.SHA256, MediaType: asset.MediaType, ByteSize: int(asset.ByteSize)}
-			values, err := source.BuildMaterialBlocks(ctx, op, leaf, ref, modelID, payload.Config.Space)
-			if err != nil {
-				return nil, err
-			}
+			values := try.Value(source.BuildMaterialBlocks(ctx, op, leaf, ref, modelID, payload.Config.Space))
 			blocks = append(blocks, values...)
 		}
 	}
 	result := []gen.Chunk{}
 	var split *chunk.SplitCursor
 	for {
-		value, err := chunk.SplitChunks(ctx, op, chunk.SplitChunksInput{BuildID: payload.BuildID, Document: payload.Document, Blocks: blocks, ChunkTokens: payload.Config.ChunkTokens, OverlapTokens: payload.Config.OverlapTokens, Cursor: split})
-		if err != nil {
-			return nil, err
-		}
+		value := try.Value(chunk.SplitChunks(ctx, op, chunk.SplitChunksInput{BuildID: payload.BuildID, Document: payload.Document, Blocks: blocks, ChunkTokens: payload.Config.ChunkTokens, OverlapTokens: payload.Config.OverlapTokens, Cursor: split}))
 		result = append(result, value.Chunks...)
 		if value.NextCursor == nil {
 			break
@@ -400,24 +364,19 @@ func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJ
 
 // retireUnpublishedBuild 处理构建排队或读取期间文档被撤回、删除或换了新版本：这一版已无内容可索引，
 // 构建记为已被取代并正常结束任务，不算失败、不进死信；新版本发布时会另起构建。
-func retireUnpublishedBuild(ctx context.Context, op OperationContext, buildID, leaseID string) (JobExecutionResult, error) {
+func retireUnpublishedBuild(ctx context.Context, op OperationContext, buildID, leaseID string) (_ JobExecutionResult, caught error) {
+	defer try.Return(&caught)
 	work, tx, record, cancel, err := indexer.BeginBuildWrite(ctx, op, buildID, leaseID)
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(work, `UPDATE builds SET state='superseded',generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), buildID); err != nil {
-		return JobExecutionResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "过期构建写入失败")
-	}
+	_, err = tx.ExecContext(work, `UPDATE builds SET state='superseded',generation_state='retired',retired_at_ns=? WHERE build_id=?`, time.Now().UTC().UnixNano(), buildID)
+	try.IO(err, platform.CodeInternal, false, "过期构建写入失败")
 	record.Build.State = gen.IndexBuildState("superseded")
 	result, err := indexer.CommitExecutionResult(work, tx, op, "knowledge.build", buildID, leaseID, record.Build)
-	if err != nil {
-		return JobExecutionResult{}, err
-	}
-	if err = tx.Commit(); err != nil {
-		return JobExecutionResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "过期构建提交失败")
-	}
+	try.Check(err)
+	err = tx.Commit()
+	try.IO(err, platform.CodeInternal, false, "过期构建提交失败")
 	return result, nil
 }
 

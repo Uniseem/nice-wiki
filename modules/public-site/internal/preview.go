@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/try"
 	"time"
 )
 
@@ -34,25 +35,19 @@ type ValidatePreviewTokenResult struct {
 }
 
 // IssuePreviewToken 直接返回content的grant，保留旧revision字段但不用于选取草稿或授权。
-func IssuePreviewToken(ctx context.Context, op platform.OperationContext, in IssuePreviewTokenInput) (IssuePreviewTokenResult, error) {
-	if op.Actor.Kind != "admin" || op.Actor.SessionID == "" {
-		return IssuePreviewTokenResult{}, platform.NewError(platform.CodeUnauthenticated, false, "需要当前后台会话")
-	}
+func IssuePreviewToken(ctx context.Context, op platform.OperationContext, in IssuePreviewTokenInput) (_ IssuePreviewTokenResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "admin" || op.Actor.SessionID == "", platform.CodeUnauthenticated, false, "需要当前后台会话")
 	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return IssuePreviewTokenResult{}, err
-	}
+	try.Check(err)
 	if directory.Identity == nil {
 		return IssuePreviewTokenResult{}, dependency("即时授权客户端未装配")
 	}
 	authorize := apivalidate.NewIdentityAuthorizer(directory.Identity)
-	if err = authorize(ctx, op, "content.preview", "public-site:issuePreviewToken"); err != nil {
-		return IssuePreviewTokenResult{}, err
-	}
+	err = authorize(ctx, op, "content.preview", "public-site:issuePreviewToken")
+	try.Check(err)
 	raw, err := directory.Content.CreatePreviewGrant(ctx, map[string]any{"documentId": in.DocumentID, "draftRevisionId": in.DraftRevisionID})
-	if err != nil {
-		return IssuePreviewTokenResult{}, err
-	}
+	try.Check(err)
 	var result struct {
 		Grant *struct {
 			PreviewID       string    `json:"previewId"`
@@ -70,21 +65,12 @@ func IssuePreviewToken(ctx context.Context, op platform.OperationContext, in Iss
 }
 
 // ValidatePreviewToken 每次均由content重验本人、会话、epoch、expiry及精确草稿，不消费刷新许可。
-func ValidatePreviewToken(ctx context.Context, op platform.OperationContext, in ValidatePreviewTokenInput) (ValidatePreviewTokenResult, error) {
-	if op.Actor.Kind != "admin" || op.Actor.SessionID == "" {
-		return ValidatePreviewTokenResult{}, platform.NewError(platform.CodeUnauthenticated, false, "需要当前后台会话")
-	}
-	if !platform.ValidIdentifier(in.PreviewID) || len(in.Token) < 32 || len(in.Token) > 4096 {
-		return ValidatePreviewTokenResult{}, platform.NewError(platform.CodeValidation, false, "INVALID_PREVIEW_TOKEN")
-	}
-	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return ValidatePreviewTokenResult{}, err
-	}
-	raw, err := directory.Content.ValidatePreviewGrant(ctx, map[string]any{"previewId": in.PreviewID, "token": in.Token, "accountId": op.Actor.SubjectID})
-	if err != nil {
-		return ValidatePreviewTokenResult{}, err
-	}
+func ValidatePreviewToken(ctx context.Context, op platform.OperationContext, in ValidatePreviewTokenInput) (_ ValidatePreviewTokenResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "admin" || op.Actor.SessionID == "", platform.CodeUnauthenticated, false, "需要当前后台会话")
+	try.RejectIf(!platform.ValidIdentifier(in.PreviewID) || len(in.Token) < 32 || len(in.Token) > 4096, platform.CodeValidation, false, "INVALID_PREVIEW_TOKEN")
+	directory := try.Value(directoryFrom(ctx))
+	raw := try.Value(directory.Content.ValidatePreviewGrant(ctx, map[string]any{"previewId": in.PreviewID, "token": in.Token, "accountId": op.Actor.SubjectID}))
 	var result ValidatePreviewTokenResult
 	if json.Unmarshal(raw, &result) != nil || len(result.Body) == 0 || result.Metadata.DocumentID == "" || result.Metadata.DraftRevisionID == "" {
 		return ValidatePreviewTokenResult{}, dependency("预览正文权威不完整")

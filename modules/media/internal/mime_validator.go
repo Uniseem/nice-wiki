@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type SniffAssetTypeInput struct {
@@ -33,28 +34,17 @@ type SniffAssetTypeResult struct {
 const maxMetadataBytes = 16 << 20
 
 // SniffAssetType 只读取容器和尺寸元数据，不解码像素、视频帧或执行浏览器内容。
-func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTypeInput) (SniffAssetTypeResult, error) {
+func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTypeInput) (_ SniffAssetTypeResult, caught error) {
+	defer try.Return(&caught)
 	s, ok := currentBlobStore().(*localBlobStore)
-	if !ok {
-		return SniffAssetTypeResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")
-	}
-	record, found, err := readUploadRow(ctx, s.db, input.UploadID, s.validateUpload)
-	if err != nil {
-		return SniffAssetTypeResult{}, err
-	}
-	if !found {
-		return SniffAssetTypeResult{}, platform.NewError(platform.CodeNotFound, false, "上传不存在")
-	}
-	reader, err := s.OpenUpload(ctx, input.UploadID)
-	if err != nil {
-		return SniffAssetTypeResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")
+	record, found := try.Pair(readUploadRow(ctx, s.db, input.UploadID, s.validateUpload))
+	try.RejectIf(!found, platform.CodeNotFound, false, "上传不存在")
+	reader := try.Value(s.OpenUpload(ctx, input.UploadID))
 	defer reader.Close()
 	file := reader.(*os.File)
 	info, err := file.Stat()
-	if err != nil {
-		return SniffAssetTypeResult{}, mapMediaDBError(err, "读取上传大小失败")
-	}
+	try.Detail(err, mapMediaDBError, "读取上传大小失败")
 	result := SniffAssetTypeResult{Kind: string(record.session.Kind)}
 	// 附件始终以二进制下载交付，文件扩展和浏览器声明都不授予执行能力。
 	if result.Kind == "attachment" {
@@ -467,22 +457,18 @@ func inspectBMFF(ctx context.Context, r io.ReaderAt, size int64, avif bool) (int
 	hasData, hasConfig := false, false
 	metadata := int64(0)
 	var walk func(int64, int64, int) error
-	walk = func(start, end int64, depth int) error {
+	walk = func(start, end int64, depth int) (caught error) {
+		defer try.Return(&caught)
 		if depth > 12 {
 			return invalidMedia("媒体容器嵌套超限")
 		}
 		for offset := start; offset < end; {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
+			try.Check(ctx.Err())
 			boxes++
 			if boxes > 16384 {
 				return invalidMedia("媒体box数量超限")
 			}
-			box, err := readMediaBox(r, offset, end)
-			if err != nil {
-				return err
-			}
+			box := try.Value(readMediaBox(r, offset, end))
 			length := box.end - box.start
 			switch box.kind {
 			case "mdat", "idat":
@@ -490,16 +476,12 @@ func inspectBMFF(ctx context.Context, r io.ReaderAt, size int64, avif bool) (int
 					hasData = true
 				}
 			case "moov", "trak", "mdia", "minf", "stbl", "iprp", "ipco":
-				if err := walk(box.start, box.end, depth+1); err != nil {
-					return err
-				}
+				try.Check(walk(box.start, box.end, depth+1))
 			case "meta":
 				if length < 4 {
 					return invalidMedia("AVIF meta头不完整")
 				}
-				if err := walk(box.start+4, box.end, depth+1); err != nil {
-					return err
-				}
+				try.Check(walk(box.start+4, box.end, depth+1))
 			case "ispe":
 				if length != 12 {
 					return invalidMedia("AVIF尺寸头不完整")
@@ -534,14 +516,8 @@ func inspectBMFF(ctx context.Context, r io.ReaderAt, size int64, avif bool) (int
 				}
 				cursor := box.start + 8
 				for i := uint32(0); i < entries; i++ {
-					entry, err := readMediaBox(r, cursor, box.end)
-					if err != nil {
-						return err
-					}
-					isVideo, err := validateMP4SampleEntry(ctx, r, entry)
-					if err != nil {
-						return err
-					}
+					entry := try.Value(readMediaBox(r, cursor, box.end))
+					isVideo := try.Value(validateMP4SampleEntry(ctx, r, entry))
 					if isVideo {
 						codecs++
 					}
@@ -614,26 +590,19 @@ func inspectWebM(ctx context.Context, r io.ReaderAt, size int64) error {
 	docType, video, data := false, false, false
 	elements := 0
 	var walk func(int64, int64, int) error
-	walk = func(start, end int64, depth int) error {
+	walk = func(start, end int64, depth int) (caught error) {
+		defer try.Return(&caught)
 		if depth > 8 {
 			return invalidMedia("WebM嵌套超限")
 		}
 		for offset := start; offset < end; {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
+			try.Check(ctx.Err())
 			elements++
 			if elements > 16384 {
 				return invalidMedia("WebM元素数量超限")
 			}
-			id, n, err := readEBMLNumber(r, offset, end, true)
-			if err != nil {
-				return err
-			}
-			length, m, err := readEBMLNumber(r, offset+n, end, false)
-			if err != nil {
-				return err
-			}
+			id, n := try.Pair(readEBMLNumber(r, offset, end, true))
+			length, m := try.Pair(readEBMLNumber(r, offset+n, end, false))
 			payload := offset + n + m
 			unknown := length == (uint64(1)<<(7*m))-1
 			if unknown {
@@ -648,9 +617,7 @@ func inspectWebM(ctx context.Context, r io.ReaderAt, size int64) error {
 			next := payload + int64(length)
 			switch id {
 			case 0x1a45dfa3, 0x18538067, 0x1654ae6b:
-				if err := walk(payload, next, depth+1); err != nil {
-					return err
-				}
+				try.Check(walk(payload, next, depth+1))
 			case 0x4282:
 				if length != 4 {
 					return invalidMedia("媒体不是WebM")
@@ -661,10 +628,7 @@ func inspectWebM(ctx context.Context, r io.ReaderAt, size int64) error {
 				}
 				docType = string(p[:]) == "webm"
 			case 0xae:
-				isVideo, err := validateWebMTrack(ctx, r, payload, next)
-				if err != nil {
-					return err
-				}
+				isVideo := try.Value(validateWebMTrack(ctx, r, payload, next))
 				video = video || isVideo
 			case 0x6d80:
 				return invalidMedia("WebM不接受压缩或加密轨道")
@@ -687,7 +651,8 @@ func inspectWebM(ctx context.Context, r io.ReaderAt, size int64) error {
 }
 
 // validateMP4SampleEntry 以样本条目及对应配置声明确证编码，不解析压缩帧。
-func validateMP4SampleEntry(ctx context.Context, r io.ReaderAt, entry mediaBox) (bool, error) {
+func validateMP4SampleEntry(ctx context.Context, r io.ReaderAt, entry mediaBox) (_ bool, caught error) {
+	defer try.Return(&caught)
 	video := false
 	header := int64(28)
 	config := ""
@@ -726,17 +691,12 @@ func validateMP4SampleEntry(ctx context.Context, r io.ReaderAt, entry mediaBox) 
 	found := false
 	boxes := 0
 	for offset := entry.start + header; offset < entry.end; {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
+		try.Check(ctx.Err())
 		boxes++
 		if boxes > 256 {
 			return false, invalidMedia("MP4样本配置数量超限")
 		}
-		box, err := readMediaBox(r, offset, entry.end)
-		if err != nil {
-			return false, err
-		}
+		box := try.Value(readMediaBox(r, offset, entry.end))
 		if box.kind == config {
 			if found {
 				return false, invalidMedia("MP4样本配置重复")
@@ -768,9 +728,7 @@ func validateMP4SampleEntry(ctx context.Context, r io.ReaderAt, entry mediaBox) 
 					return false, invalidMedia("Opus配置声明不完整")
 				}
 			case "esds":
-				if err := validateAACDescriptor(data); err != nil {
-					return false, err
-				}
+				try.Check(validateAACDescriptor(data))
 			}
 		}
 		offset = box.end
@@ -805,14 +763,12 @@ func readMP4Descriptor(data []byte) (byte, []byte, []byte, error) {
 }
 
 // validateAACDescriptor 确认OTI=0x40、音频流类型及AudioSpecificConfig的AAC对象类型。
-func validateAACDescriptor(data []byte) error {
+func validateAACDescriptor(data []byte) (caught error) {
+	defer try.Return(&caught)
 	if len(data) < 4 || data[0] != 0 {
 		return invalidMedia("AAC esds版本不受支持")
 	}
-	tag, es, rest, err := readMP4Descriptor(data[4:])
-	if err != nil {
-		return err
-	}
+	tag, es, rest := try.Triple(readMP4Descriptor(data[4:]))
 	if tag != 3 || len(es) < 3 || len(rest) != 0 {
 		return invalidMedia("AAC缺少完整ES描述符")
 	}
@@ -836,10 +792,7 @@ func validateAACDescriptor(data []byte) error {
 	}
 	found := false
 	for children := es[offset:]; len(children) > 0; {
-		child, payload, next, err := readMP4Descriptor(children)
-		if err != nil {
-			return err
-		}
+		child, payload, next := try.Triple(readMP4Descriptor(children))
 		children = next
 		if child != 4 {
 			continue
@@ -850,19 +803,14 @@ func validateAACDescriptor(data []byte) error {
 		found = true
 		configured := false
 		for descriptors := payload[13:]; len(descriptors) > 0; {
-			config, audio, tail, err := readMP4Descriptor(descriptors)
-			if err != nil {
-				return err
-			}
+			config, audio, tail := try.Triple(readMP4Descriptor(descriptors))
 			descriptors = tail
 			if config == 5 {
 				if configured {
 					return invalidMedia("AAC音频配置重复")
 				}
 				configured = true
-				if err := validateAACConfig(audio); err != nil {
-					return err
-				}
+				try.Check(validateAACConfig(audio))
 			}
 		}
 		if !configured {
@@ -925,7 +873,8 @@ func validateAACConfig(data []byte) error {
 	return nil
 }
 
-func validateWebMTrack(ctx context.Context, r io.ReaderAt, start, end int64) (bool, error) {
+func validateWebMTrack(ctx context.Context, r io.ReaderAt, start, end int64) (_ bool, caught error) {
+	defer try.Return(&caught)
 	trackType := uint64(0)
 	codec := ""
 	elements := 0
@@ -933,21 +882,13 @@ func validateWebMTrack(ctx context.Context, r io.ReaderAt, start, end int64) (bo
 		return false, invalidMedia("WebM轨道元数据超过预算")
 	}
 	for offset := start; offset < end; {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
+		try.Check(ctx.Err())
 		elements++
 		if elements > 256 {
 			return false, invalidMedia("WebM轨道元素数量超限")
 		}
-		id, n, err := readEBMLNumber(r, offset, end, true)
-		if err != nil {
-			return false, err
-		}
-		length, m, err := readEBMLNumber(r, offset+n, end, false)
-		if err != nil {
-			return false, err
-		}
+		id, n := try.Pair(readEBMLNumber(r, offset, end, true))
+		length, m := try.Pair(readEBMLNumber(r, offset+n, end, false))
 		payload := offset + n + m
 		if length > uint64(end-payload) {
 			return false, invalidMedia("WebM轨道元素越界")

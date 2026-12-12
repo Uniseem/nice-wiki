@@ -3,6 +3,7 @@ package provider
 import (
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	"sort"
 	"strconv"
@@ -100,41 +101,32 @@ func appendProviderMessage(messages []map[string]any, role string, content []map
 	return append(messages, map[string]any{"role": role, "content": content})
 }
 
-func (outcome *ProviderOutcome) tool(index int) (*platform.GatewayToolCall, error) {
-	if index < 0 || index > 255 {
-		return nil, platform.NewError(platform.CodeUnsupportedSchema, false, "工具调用索引越界")
-	}
+func (outcome *ProviderOutcome) tool(index int) (_ *platform.GatewayToolCall, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(index < 0 || index > 255, platform.CodeUnsupportedSchema, false, "工具调用索引越界")
 	if outcome.toolCalls == nil {
 		outcome.toolCalls = map[int]*platform.GatewayToolCall{}
 	}
 	if call := outcome.toolCalls[index]; call != nil {
 		return call, nil
 	}
-	if len(outcome.toolCalls) >= 32 {
-		return nil, platform.NewError(platform.CodeBudgetExceeded, false, "一次工具调用超过32项")
-	}
+	try.RejectIf(len(outcome.toolCalls) >= 32, platform.CodeBudgetExceeded, false, "一次工具调用超过32项")
 	call := &platform.GatewayToolCall{}
 	outcome.toolCalls[index] = call
 	return call, nil
 }
 
-func (outcome *ProviderOutcome) consumeOpenAITools(items []providerToolCall, streamed bool) error {
+func (outcome *ProviderOutcome) consumeOpenAITools(items []providerToolCall, streamed bool) (caught error) {
+	defer try.Return(&caught)
 	for position, item := range items {
 		index := position
 		if item.Index != nil {
 			index = *item.Index
 		}
-		call, err := outcome.tool(index)
-		if err != nil {
-			return err
-		}
-		if item.Type != "" && item.Type != "function" {
-			return platform.NewError(platform.CodeUnsupportedSchema, false, "只支持函数工具调用")
-		}
+		call := try.Value(outcome.tool(index))
+		try.RejectIf(item.Type != "" && item.Type != "function", platform.CodeUnsupportedSchema, false, "只支持函数工具调用")
 		if item.ID != "" {
-			if call.ID != "" && call.ID != item.ID {
-				return platform.NewError(platform.CodeIntegrityError, false, "同索引工具调用ID变化")
-			}
+			try.RejectIf(call.ID != "" && call.ID != item.ID, platform.CodeIntegrityError, false, "同索引工具调用ID变化")
 			call.ID = item.ID
 		}
 		if streamed {
@@ -143,9 +135,7 @@ func (outcome *ProviderOutcome) consumeOpenAITools(items []providerToolCall, str
 		} else {
 			call.Name, call.Arguments = item.Function.Name, item.Function.Arguments
 		}
-		if len(call.Name) > 64 || len(call.Arguments) > 65536 {
-			return platform.NewError(platform.CodeBudgetExceeded, false, "工具名称或参数片段超界")
-		}
+		try.RejectIf(len(call.Name) > 64 || len(call.Arguments) > 65536, platform.CodeBudgetExceeded, false, "工具名称或参数片段超界")
 	}
 	return nil
 }
@@ -164,7 +154,8 @@ func normalizeFinishReason(reason string) string {
 	return ""
 }
 
-func (outcome *ProviderOutcome) completedTools() ([]platform.GatewayToolCall, error) {
+func (outcome *ProviderOutcome) completedTools() (_ []platform.GatewayToolCall, caught error) {
+	defer try.Return(&caught)
 	indices := []int{}
 	for index := range outcome.toolCalls {
 		indices = append(indices, index)
@@ -178,15 +169,9 @@ func (outcome *ProviderOutcome) completedTools() ([]platform.GatewayToolCall, er
 		}
 		calls = append(calls, call)
 	}
-	if len(calls) > 0 && outcome.finishReason != "tool_calls" {
-		return nil, platform.NewError(platform.CodeUnsupportedSchema, false, "工具参数缺少正常结束证明")
-	}
-	if outcome.finishReason == "tool_calls" && len(calls) == 0 {
-		return nil, platform.NewError(platform.CodeUnsupportedSchema, false, "工具结束帧缺少调用")
-	}
-	if err := platform.ValidateToolCalls(calls); err != nil {
-		return nil, err
-	}
+	try.RejectIf(len(calls) > 0 && outcome.finishReason != "tool_calls", platform.CodeUnsupportedSchema, false, "工具参数缺少正常结束证明")
+	try.RejectIf(outcome.finishReason == "tool_calls" && len(calls) == 0, platform.CodeUnsupportedSchema, false, "工具结束帧缺少调用")
+	try.Check(platform.ValidateToolCalls(calls))
 	return calls, nil
 }
 
@@ -200,49 +185,34 @@ func (outcome *ProviderOutcome) geminiCallID(id string, index int) string {
 	return "gemini.call." + outcome.toolPrefix + "." + strconv.Itoa(index)
 }
 
-func (outcome *ProviderOutcome) consumeNativeTools(frame providerFrame, adapter string) error {
+func (outcome *ProviderOutcome) consumeNativeTools(frame providerFrame, adapter string) (caught error) {
+	defer try.Return(&caught)
 	for _, choice := range frame.Choices {
-		if err := outcome.consumeOpenAITools(choice.Delta.ToolCalls, true); err != nil {
-			return err
-		}
-		if err := outcome.consumeOpenAITools(choice.Message.ToolCalls, false); err != nil {
-			return err
-		}
+		try.Check(outcome.consumeOpenAITools(choice.Delta.ToolCalls, true))
+		try.Check(outcome.consumeOpenAITools(choice.Message.ToolCalls, false))
 		if choice.FinishReason != nil {
 			outcome.finishReason = normalizeFinishReason(*choice.FinishReason)
 		}
 	}
 	if block := frame.ContentBlock; block != nil && block.Type == "tool_use" {
-		if frame.Index == nil {
-			return platform.NewError(platform.CodeUnsupportedSchema, false, "工具块缺少索引")
-		}
-		call, err := outcome.tool(*frame.Index)
-		if err != nil {
-			return err
-		}
+		try.RejectIf(frame.Index == nil, platform.CodeUnsupportedSchema, false, "工具块缺少索引")
+		call := try.Value(outcome.tool(*frame.Index))
 		call.ID, call.Name = block.ID, block.Name
 		if len(block.Input) > 0 && string(block.Input) != "{}" {
 			call.Arguments = string(block.Input)
 		}
 	}
 	if frame.Delta.PartialJSON != nil {
-		if frame.Index == nil || outcome.toolCalls[*frame.Index] == nil {
-			return platform.NewError(platform.CodeUnsupportedSchema, false, "工具参数片段缺少起始调用")
-		}
+		try.RejectIf(frame.Index == nil || outcome.toolCalls[*frame.Index] == nil, platform.CodeUnsupportedSchema, false, "工具参数片段缺少起始调用")
 		call := outcome.toolCalls[*frame.Index]
 		call.Arguments += *frame.Delta.PartialJSON
-		if len(call.Arguments) > 65536 {
-			return platform.NewError(platform.CodeBudgetExceeded, false, "工具参数片段超过64KiB")
-		}
+		try.RejectIf(len(call.Arguments) > 65536, platform.CodeBudgetExceeded, false, "工具参数片段超过64KiB")
 	}
 	for index, block := range frame.Content {
 		if block.Type != "tool_use" {
 			continue
 		}
-		call, err := outcome.tool(index)
-		if err != nil {
-			return err
-		}
+		call := try.Value(outcome.tool(index))
 		call.ID, call.Name, call.Arguments = block.ID, block.Name, string(block.Input)
 	}
 	for _, reason := range []*string{frame.StopReason, frame.Delta.StopReason} {
@@ -256,10 +226,7 @@ func (outcome *ProviderOutcome) consumeNativeTools(frame providerFrame, adapter 
 				continue
 			}
 			index := len(outcome.toolCalls)
-			call, err := outcome.tool(index)
-			if err != nil {
-				return err
-			}
+			call := try.Value(outcome.tool(index))
 			call.ID, call.Name, call.Arguments, call.Signature = outcome.geminiCallID(part.FunctionCall.ID, index), part.FunctionCall.Name, string(part.FunctionCall.Args), part.ThoughtSignature
 		}
 		if candidate.FinishReason != "" {

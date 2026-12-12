@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type HandleAskShellInput struct {
@@ -27,18 +28,13 @@ type askPage struct {
 
 // HandleAskShell 独立问答页：页面外壳（导航、页头、页脚）加一块问答区，与文档页右下角的问答面板共用同一个会话。
 // 公开问答没开放时回到当前语言的文档入口。
-func HandleAskShell(ctx context.Context, op platform.OperationContext, in HandleAskShellInput) (HandleAskShellResult, error) {
+func HandleAskShell(ctx context.Context, op platform.OperationContext, in HandleAskShellInput) (_ HandleAskShellResult, caught error) {
+	defer try.Return(&caught)
 	if !qaAvailable(ctx, op) {
 		return HandleAskShellResult{Status: http.StatusFound, Location: "/" + in.Locale + "/"}, nil
 	}
-	navigation, err := BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000})
-	if err != nil {
-		return HandleAskShellResult{}, err
-	}
-	tree, err := buildTree(navigation.Tree, "")
-	if err != nil {
-		return HandleAskShellResult{}, err
-	}
+	navigation := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))
+	tree := try.Value(buildTree(navigation.Tree, ""))
 	meta := loadSiteMeta(ctx)
 	footerHTML, sourceURL := loadFooter(ctx, op)
 	catalog := loadUIStrings(ctx, in.Locale)

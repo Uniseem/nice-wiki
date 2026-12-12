@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/public-site/internal/gen"
 )
 
@@ -16,14 +17,12 @@ type ResolvePublicMediaResult struct{ Assets []PublicAsset }
 
 // ResolvePublicMedia 只接收精确发布引用，不从单个revision数字推断文档权限。
 // media不可达时返回空清单，渲染器依合同输出固定占位，不生成未知地址。
-func ResolvePublicMedia(ctx context.Context, op platform.OperationContext, in ResolvePublicMediaInput) (ResolvePublicMediaResult, error) {
+func ResolvePublicMedia(ctx context.Context, op platform.OperationContext, in ResolvePublicMediaInput) (_ ResolvePublicMediaResult, caught error) {
+	defer try.Return(&caught)
 	if len(in.MediaRefs) == 0 {
 		return ResolvePublicMediaResult{[]PublicAsset{}}, nil
 	}
-	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return ResolvePublicMediaResult{}, err
-	}
+	directory := try.Value(directoryFrom(ctx))
 	if directory.Media == nil {
 		return ResolvePublicMediaResult{[]PublicAsset{}}, nil
 	}
@@ -61,9 +60,7 @@ func ResolvePublicMedia(ctx context.Context, op platform.OperationContext, in Re
 	}
 	assets := make([]PublicAsset, 0, len(response.Manifest.Items))
 	for _, item := range response.Manifest.Items {
-		if !requested[item.Asset] || item.CachePolicy != "immutable_public" || !safeLink(item.URL) {
-			return ResolvePublicMediaResult{}, platform.NewError(platform.CodeIntegrityError, false, "MEDIA_MANIFEST_MISMATCH")
-		}
+		try.RejectIf(!requested[item.Asset] || item.CachePolicy != "immutable_public" || !safeLink(item.URL), platform.CodeIntegrityError, false, "MEDIA_MANIFEST_MISMATCH")
 		asset := PublicAsset{Asset: item.Asset, URL: item.URL, Width: item.Width, Height: item.Height, Srcset: []ImageSource{}}
 		for _, variant := range item.Variants {
 			asset.Srcset = append(asset.Srcset, ImageSource{Width: variant.Width, URL: "/v1/assets/" + variant.Asset.AssetID + "/bytes?sha=" + variant.Asset.SHA256})

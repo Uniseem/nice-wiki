@@ -4,6 +4,7 @@ import (
 	"context"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/modelagent"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/zcode"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
@@ -37,18 +38,11 @@ type AgentAnswerResult struct {
 }
 
 // GenerateAgentAnswer 装配本域工具与问答费用身份；通用循环、参数完整性和窗口管理交平台。
-func GenerateAgentAnswer(ctx context.Context, op OperationContext, input AgentAnswerInput) (AgentAnswerResult, error) {
-	runtime, err := qaruntime.FromContext(ctx)
-	if err != nil {
-		return AgentAnswerResult{}, err
-	}
-	if runtime.Agents == nil {
-		return AgentAnswerResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "原生 Agent 服务未装配")
-	}
-	model, err := qaruntime.ResolveTaskModel(ctx, op, input.TaskID)
-	if err != nil {
-		return AgentAnswerResult{}, err
-	}
+func GenerateAgentAnswer(ctx context.Context, op OperationContext, input AgentAnswerInput) (_ AgentAnswerResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	try.RejectIf(runtime.Agents == nil, platform.CodeDependencyUnavailable, false, "原生 Agent 服务未装配")
+	model := try.Value(qaruntime.ResolveTaskModel(ctx, op, input.TaskID))
 	// 输出额度沿用管理员配置；输入上下文不受旧问答策略的固定窗口限制。
 	model.MaxOutputTokens = min(model.MaxOutputTokens, input.Policy.MaximumOutputTokens)
 	tools := AgentTools()
@@ -69,30 +63,23 @@ func GenerateAgentAnswer(ctx context.Context, op OperationContext, input AgentAn
 	riskReported := false
 	result, err := zcode.Run(qaruntime.ServiceReadContext(ctx, op), runtime.Agents, zcode.Config{
 		Input: zcode.Input{Model: model, Language: input.Language, Messages: input.Prompt.Messages, Tools: tools, TurnStart: input.Prompt.TurnMessageStart, State: input.State},
-		Invoke: func(ctx context.Context, round int, request zcode.Invocation) (zcode.InvokeResult, error) {
+		Invoke: func(ctx context.Context, round int, request zcode.Invocation) (_ zcode.InvokeResult, caught error) {
+			defer try.Return(&caught)
 			// 压缩模型关闭工具选择，但历史里的工具身份仍须在网关声明。
 			if len(request.Tools) == 0 {
 				request.Tools = AgentTools()
 				request.ToolChoice = "none"
 			}
 			if request.Public && input.OnModelStart != nil {
-				if err := input.OnModelStart(ctx, round+1); err != nil {
-					return zcode.InvokeResult{}, err
-				}
+				try.Check(input.OnModelStart(ctx, round+1))
 			}
 			// 原生压缩与内部模型请求不进入公开回答流。
 			outcome, err := qaruntime.InvokeModel(ctx, op, qaruntime.InvokeModelInput{Stream: request.Public, Request: platform.CreateInvocationInput{TaskID: input.TaskID, ProfileID: input.ProfileID, Capability: platform.CapabilityChat, Messages: request.Messages, MaximumOutputTokens: int64(request.MaximumOutputTokens), Tools: request.Tools, ToolChoice: request.ToolChoice, IDempotencyKey: "answer.agent." + strconv.Itoa(round)}})
-			if err != nil {
-				return zcode.InvokeResult{}, err
-			}
-			if outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil {
-				return zcode.InvokeResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "原模型调用尚无完整持久结果")
-			}
+			try.Check(err)
+			try.RejectIf(outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil, platform.CodeDependencyUnavailable, false, "原模型调用尚无完整持久结果")
 			output := *outcome.CurrentSnapshot.Output
 			if request.Public && input.OnModelDone != nil {
-				if err := input.OnModelDone(ctx, round+1, output); err != nil {
-					return zcode.InvokeResult{}, err
-				}
+				try.Check(input.OnModelDone(ctx, round+1, output))
 			}
 			// 网关切到备用模型时按真正完成调用的模型更新原生窗口。
 			actual := model
@@ -100,9 +87,7 @@ func GenerateAgentAnswer(ctx context.Context, op OperationContext, input AgentAn
 			for _, attempt := range invocation.Attempts {
 				if invocation.ResultAttemptID != nil && attempt.AttemptID == *invocation.ResultAttemptID && attempt.ModelID != model.ModelID {
 					actual, err = qaruntime.ResolveTaskModel(ctx, op, input.TaskID, attempt.ModelID)
-					if err != nil {
-						return zcode.InvokeResult{}, err
-					}
+					try.Check(err)
 					actual.MaxOutputTokens = min(actual.MaxOutputTokens, input.Policy.MaximumOutputTokens)
 					break
 				}
@@ -130,9 +115,7 @@ func GenerateAgentAnswer(ctx context.Context, op OperationContext, input AgentAn
 		},
 		OnToolRound: input.OnToolRound, OnToolStart: input.OnToolStart, OnToolDone: input.OnToolDone,
 	})
-	if err != nil {
-		return AgentAnswerResult{}, err
-	}
+	try.Check(err)
 	allowed := make([]gen.Citation, 0, len(order))
 	for _, id := range order {
 		allowed = append(allowed, citations[id])

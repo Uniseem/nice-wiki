@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/build"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
@@ -24,25 +25,20 @@ type HandlePublicationResult struct {
 }
 
 // HandlePublication 不反向同步回源；当前性在读取源和模型派发前再次由content证明。
-func HandlePublication(ctx context.Context, op OperationContext, input HandlePublicationInput) (HandlePublicationResult, error) {
+func HandlePublication(ctx context.Context, op OperationContext, input HandlePublicationInput) (_ HandlePublicationResult, caught error) {
+	defer try.Return(&caught)
 	var payload struct {
 		SiteID             string                   `json:"siteId"`
 		Reference          gen.PublishedRevisionRef `json:"reference"`
 		VisibilityRevision int                      `json:"visibilityRevision"`
 	}
-	if json.Unmarshal(input.Event.Payload, &payload) != nil || input.EventID != input.Event.EventID || input.Event.EventType != "content.publication.changed" || payload.SiteID != op.Actor.SiteID || payload.Reference != input.Document || input.Document.DocumentId != input.Event.SubjectID || input.Document.DataEpoch != op.DataEpoch || int64(payload.VisibilityRevision) != input.Event.Revision {
-		return HandlePublicationResult{}, platform.NewError(platform.CodeValidation, false, "发布事件引用或水位不一致")
-	}
+	try.RejectIf(json.Unmarshal(input.Event.Payload, &payload) != nil || input.EventID != input.Event.EventID || input.Event.EventType != "content.publication.changed" || payload.SiteID != op.Actor.SiteID || payload.Reference != input.Document || input.Document.DocumentId != input.Event.SubjectID || input.Document.DataEpoch != op.DataEpoch || int64(payload.VisibilityRevision) != input.Event.Revision, platform.CodeValidation, false, "发布事件引用或水位不一致")
 	work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
-	if err != nil {
-		return HandlePublicationResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
 	inbox, err := indexer.ConsumeInbox(work, op, indexer.ConsumeInboxInput{Event: input.Event}, tx)
-	if err != nil {
-		return HandlePublicationResult{}, err
-	}
+	try.Check(err)
 	result := HandlePublicationResult{Accepted: true}
 	if inbox.Duplicate {
 		return result, nil
@@ -53,18 +49,14 @@ func HandlePublication(ctx context.Context, op OperationContext, input HandlePub
 		return HandlePublicationResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "发布消费水位读取失败")
 	}
 	if known >= payload.VisibilityRevision {
-		if err = tx.Commit(); err != nil {
-			return HandlePublicationResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "旧发布事件消费提交失败")
-		}
+		err = tx.Commit()
+		try.IO(err, platform.CodeInternal, false, "旧发布事件消费提交失败")
 		return result, nil
 	}
 	_, err = tx.ExecContext(work, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,0) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=0`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId, payload.VisibilityRevision)
-	if err != nil {
-		return HandlePublicationResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "发布消费水位保存失败")
-	}
-	if err = overview.RequestRefresh(work, tx, op); err != nil {
-		return HandlePublicationResult{}, err
-	}
+	try.IO(err, platform.CodeInternal, false, "发布消费水位保存失败")
+	err = overview.RequestRefresh(work, tx, op)
+	try.Check(err)
 	config, err := indexer.ReadConfig(work, tx, op)
 	var failure *platform.Error
 	missing := errors.As(err, &failure) && failure.Code == platform.CodeNotFound
@@ -72,15 +64,11 @@ func HandlePublication(ctx context.Context, op OperationContext, input HandlePub
 		return HandlePublicationResult{}, err
 	}
 	if !missing && config.Enabled {
-		queued, err := build.QueueBuild(work, tx, op, config, input.Document, false)
-		if err != nil {
-			return HandlePublicationResult{}, err
-		}
+		queued := try.Value(build.QueueBuild(work, tx, op, config, input.Document, false))
 		result.BuildID = &queued.BuildId
 	}
-	if err = tx.Commit(); err != nil {
-		return HandlePublicationResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "发布消费与构建接受提交失败")
-	}
+	err = tx.Commit()
+	try.IO(err, platform.CodeInternal, false, "发布消费与构建接受提交失败")
 	if result.BuildID != nil {
 		_ = build.DispatchBuild(ctx, op, *result.BuildID)
 	}

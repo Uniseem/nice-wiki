@@ -8,6 +8,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/audit"
+	"nice-wiki/libs/platform/try"
 )
 
 // RedactAuditMetadataInput 是严格安全JSON元数据输入。
@@ -23,59 +24,45 @@ type RedactAuditMetadataResult struct {
 
 // RedactAuditMetadata只输出固定动作的安全结构化元数据。
 // metadata采用严格白名单JSON对象；未知字段拒绝，原文不进入输出。
-func RedactAuditMetadata(ctx context.Context, op OperationContext, in RedactAuditMetadataInput) (RedactAuditMetadataResult, error) {
+func RedactAuditMetadata(ctx context.Context, op OperationContext, in RedactAuditMetadataInput) (_ RedactAuditMetadataResult, caught error) {
+	defer try.Return(&caught)
 	if _, ok := audit.Producer(in.Action); !ok {
 		return RedactAuditMetadataResult{}, platform.NewError(platform.CodeForbidden, false, "审计动作未登记")
 	}
-	if len(in.Metadata) > 2048 {
-		return RedactAuditMetadataResult{}, platform.NewError(platform.CodeValidation, false, "审计元数据超过限制")
-	}
+	try.RejectIf(len(in.Metadata) > 2048, platform.CodeValidation, false, "审计元数据超过限制")
 	decoder := json.NewDecoder(bytes.NewBufferString(in.Metadata))
 	token, err := decoder.Token()
-	if err != nil || token != json.Delim('{') {
-		return RedactAuditMetadataResult{}, platform.NewError(platform.CodeValidation, false, "审计元数据必须为对象")
-	}
+	try.RejectIf(err != nil || token != json.Delim('{'), platform.CodeValidation, false, "审计元数据必须为对象")
 	values := map[string]any{}
 	for decoder.More() {
 		token, err = decoder.Token()
-		if err != nil {
-			return RedactAuditMetadataResult{}, platform.NewError(platform.CodeValidation, false, "审计元数据不合法")
-		}
+		try.RejectIf(err != nil, platform.CodeValidation, false, "审计元数据不合法")
 		key := token.(string)
 		if _, exists := values[key]; exists {
 			return RedactAuditMetadataResult{}, platform.NewError(platform.CodeValidation, false, "审计元数据字段重复")
 		}
 		var raw json.RawMessage
-		if err = decoder.Decode(&raw); err != nil {
-			return RedactAuditMetadataResult{}, platform.NewError(platform.CodeValidation, false, "审计元数据不合法")
-		}
+		err = decoder.Decode(&raw)
+		try.RejectIf(err != nil, platform.CodeValidation, false, "审计元数据不合法")
 		switch key {
 		case "revision", "count":
 			var n int64
-			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &n) != nil || n < 0 {
-				return RedactAuditMetadataResult{}, platform.NewError(platform.CodeValidation, false, "审计数值不合法")
-			}
+			try.RejectIf(bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &n) != nil || n < 0, platform.CodeValidation, false, "审计数值不合法")
 			values[key] = n
 		case "fromState", "toState":
 			var state string
-			if json.Unmarshal(raw, &state) != nil || !auditStateAllowed(state) {
-				return RedactAuditMetadataResult{}, platform.NewError(platform.CodeValidation, false, "审计状态未登记")
-			}
+			try.RejectIf(json.Unmarshal(raw, &state) != nil || !auditStateAllowed(state), platform.CodeValidation, false, "审计状态未登记")
 			values[key] = state
 		default:
 			return RedactAuditMetadataResult{}, platform.NewError(platform.CodeForbidden, false, "审计元数据字段未登记")
 		}
 	}
-	if _, err = decoder.Token(); err != nil {
-		return RedactAuditMetadataResult{}, platform.NewError(platform.CodeValidation, false, "审计元数据不完整")
-	}
-	if _, err = decoder.Token(); err != io.EOF {
-		return RedactAuditMetadataResult{}, platform.NewError(platform.CodeValidation, false, "审计元数据包含尾随内容")
-	}
+	_, err = decoder.Token()
+	try.RejectIf(err != nil, platform.CodeValidation, false, "审计元数据不完整")
+	_, err = decoder.Token()
+	try.RejectIf(err != io.EOF, platform.CodeValidation, false, "审计元数据包含尾随内容")
 	safe, err := platform.CanonicalJSON(values)
-	if err != nil {
-		return RedactAuditMetadataResult{}, err
-	}
+	try.Check(err)
 	return RedactAuditMetadataResult{SafeMetadata: string(safe)}, nil
 }
 

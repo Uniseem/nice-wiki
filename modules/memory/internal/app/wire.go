@@ -13,6 +13,7 @@ import (
 	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/gen"
 	memoryruntime "nice-wiki/modules/memory/internal/runtime"
 	"nice-wiki/modules/memory/internal/transport"
@@ -30,36 +31,24 @@ var requiredDependencies = [...]string{
 }
 
 // BuildApplication 校验 memory 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if !filepath.IsAbs(config.DataRoot) {
-		return nil, platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	try.RejectIf(!filepath.IsAbs(config.DataRoot), platform.CodeValidation, false, "数据根必须为绝对路径")
 	for _, dependency := range requiredDependencies {
-		if config.Dependencies[dependency] == "" {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "本域必需依赖尚未配置")
-		}
+		try.RejectIf(config.Dependencies[dependency] == "", platform.CodeDependencyUnavailable, true, "本域必需依赖尚未配置")
 	}
-	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
+	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
 	anchors, key, err := lifecycle.LoadServiceReferences(config)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 
 	id := platform.NewIdentifier()
 	deadline := time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)
 	startup := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, DataEpoch: view.DataEpoch, Deadline: deadline, Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system", ExpiresAt: deadline}}
-	if _, err = memoryruntime.LoadRuntime(ctx, startup, memoryruntime.LoadRuntimeInput{ServiceID: ModuleSlug, DataDirectory: config.DataRoot}); err != nil {
-		return nil, err
-	}
+	_, err = memoryruntime.LoadRuntime(ctx, startup, memoryruntime.LoadRuntimeInput{ServiceID: ModuleSlug, DataDirectory: config.DataRoot})
+	try.Check(err)
 	fail := func(cause error) (*transport.Application, error) {
 		if store := memoryruntime.CurrentStore(); store != nil {
 			_ = store.Close()

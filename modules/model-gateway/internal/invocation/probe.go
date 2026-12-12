@@ -3,6 +3,7 @@ package invocation
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
@@ -11,19 +12,15 @@ import (
 )
 
 // CreateProbeInvocation只接受本域已验证的超管诊断，不进入公开AI任务/档位入口。
-func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.CreateConnectionProbeInput, model gen.Model) (gen.CreateConnectionProbeResult, error) {
-	if op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin") {
-		return gen.CreateConnectionProbeResult{}, platform.NewError(platform.CodeForbidden, false, "连接探测须当前超管明确批准")
-	}
+func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.CreateConnectionProbeInput, model gen.Model) (_ gen.CreateConnectionProbeResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "连接探测须当前超管明确批准")
 	op.CostClass = platform.CostClassAdminProbe
 	canonical := struct {
 		Input                    gen.CreateConnectionProbeInput
 		Actor, Site, Epoch, Root string
 	}{input, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.RootOperationID}
-	tx, err := gatewayruntime.BeginExecution(ctx, op, false)
-	if err != nil {
-		return gen.CreateConnectionProbeResult{}, err
-	}
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	var result gen.CreateConnectionProbeResult
 	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.CreateConnectionProbe", input.IdempotencyKey, canonical, &result)
 	if err != nil {

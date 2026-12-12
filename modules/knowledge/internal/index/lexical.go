@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 	"strings"
 	"unicode"
@@ -61,20 +62,15 @@ type BuildLexicalIndexResult struct {
 }
 
 // BuildLexicalIndex 在同一租约事务内保存词频与长度；空词项也有一行完整记录。
-func BuildLexicalIndex(ctx context.Context, op OperationContext, input BuildLexicalIndexInput) (BuildLexicalIndexResult, error) {
+func BuildLexicalIndex(ctx context.Context, op OperationContext, input BuildLexicalIndexInput) (_ BuildLexicalIndexResult, caught error) {
+	defer try.Return(&caught)
 	work, tx, record, cancel, err := BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
-	if err != nil {
-		return BuildLexicalIndexResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	if record.Language != input.Language {
-		return BuildLexicalIndexResult{}, platform.NewError(platform.CodeIntegrityError, false, "词项索引语言不匹配")
-	}
+	try.RejectIf(record.Language != input.Language, platform.CodeIntegrityError, false, "词项索引语言不匹配")
 	chunks, err := ReadChunks(work, tx, input.BuildID)
-	if err != nil {
-		return BuildLexicalIndexResult{}, err
-	}
+	try.Check(err)
 	for _, chunk := range chunks {
 		frequency := make(map[string]int)
 		terms := TokenizeText(RetrievalText(chunk))
@@ -82,17 +78,11 @@ func BuildLexicalIndex(ctx context.Context, op OperationContext, input BuildLexi
 			frequency[term]++
 		}
 		raw, err := json.Marshal(frequency)
-		if err != nil {
-			return BuildLexicalIndexResult{}, platform.NewError(platform.CodeInternal, false, "词项无法编码")
-		}
+		try.RejectIf(err != nil, platform.CodeInternal, false, "词项无法编码")
 		_, err = tx.ExecContext(work, `INSERT INTO terms(build_id,chunk_id,language,tokenizer_version,terms_json,length) VALUES(?,?,?,?,?,?) ON CONFLICT(build_id,chunk_id) DO UPDATE SET language=excluded.language,tokenizer_version=excluded.tokenizer_version,terms_json=excluded.terms_json,length=excluded.length`, input.BuildID, chunk.ChunkId, input.Language, TokenizerVersion, raw, len(terms))
-		if err != nil {
-			return BuildLexicalIndexResult{}, storageError(err)
-		}
+		try.Map(err, storageError)
 	}
-	if err := tx.Commit(); err != nil {
-		return BuildLexicalIndexResult{}, storageError(err)
-	}
+	try.Map(tx.Commit(), storageError)
 	return BuildLexicalIndexResult{Indexed: len(chunks), TokenizerVersion: TokenizerVersion}, nil
 }
 

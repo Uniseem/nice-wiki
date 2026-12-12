@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	memorycontext "nice-wiki/modules/memory/internal/context"
 	"nice-wiki/modules/memory/internal/gen"
 	memoryruntime "nice-wiki/modules/memory/internal/runtime"
@@ -17,13 +18,10 @@ type ListMappingsInput struct {
 }
 type ListMappingsResult = gen.ListMappingsResult
 
-func ListMappings(ctx context.Context, op OperationContext, input ListMappingsInput) (ListMappingsResult, error) {
-	if err := memoryruntime.RequireManager(op); err != nil {
-		return ListMappingsResult{}, err
-	}
-	if err := memoryruntime.ValidateTask(input.TaskId); err != nil {
-		return ListMappingsResult{}, err
-	}
+func ListMappings(ctx context.Context, op OperationContext, input ListMappingsInput) (_ ListMappingsResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(memoryruntime.RequireManager(op))
+	try.Check(memoryruntime.ValidateTask(input.TaskId))
 	result := ListMappingsResult{Mappings: []gen.TaskMapping{}}
 	err := memoryruntime.ReadSnapshot(ctx, func(_ *memoryruntime.Store, tx *sql.Tx) error {
 		list, err := memorycontext.ReadMappings(ctx, tx, op.Actor.SiteID)

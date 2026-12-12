@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"strings"
 )
 
@@ -28,7 +29,8 @@ type RenderTiptapMarkdownInput struct {
 type RenderTiptapMarkdownResult struct{ Markdown string }
 
 // RenderTiptapMarkdown 不运行模型；未知资源只显示文字，不输出未经 manifest 授权的地址。
-func RenderTiptapMarkdown(ctx context.Context, op platform.OperationContext, in RenderTiptapMarkdownInput) (RenderTiptapMarkdownResult, error) {
+func RenderTiptapMarkdown(ctx context.Context, op platform.OperationContext, in RenderTiptapMarkdownInput) (_ RenderTiptapMarkdownResult, caught error) {
+	defer try.Return(&caught)
 	assets := make(map[string]PublicAsset)
 	for _, asset := range in.Assets {
 		assets[asset.Asset.AssetID+":"+asset.Asset.SHA256] = asset
@@ -46,7 +48,8 @@ func RenderTiptapMarkdown(ctx context.Context, op platform.OperationContext, in 
 		}
 		return output.String(), nil
 	}
-	render = func(node TiptapNode) (string, error) {
+	render = func(node TiptapNode) (_ string, caught error) {
+		defer try.Return(&caught)
 		if node.Type == "text" {
 			text := markdownEscape(node.Text)
 			for _, mark := range node.Marks {
@@ -136,10 +139,7 @@ func RenderTiptapMarkdown(ctx context.Context, op platform.OperationContext, in 
 			for i, row := range node.Content {
 				out.WriteString("|")
 				for _, cell := range row.Content {
-					text, err := children(cell)
-					if err != nil {
-						return "", err
-					}
+					text := try.Value(children(cell))
 					out.WriteString(" " + strings.ReplaceAll(strings.TrimSpace(text), "\n", "<br>") + " |")
 				}
 				out.WriteString("\n")
@@ -153,10 +153,7 @@ func RenderTiptapMarkdown(ctx context.Context, op platform.OperationContext, in 
 			}
 			return out.String() + "\n", nil
 		}
-		text, err := children(node)
-		if err != nil {
-			return "", err
-		}
+		text := try.Value(children(node))
 		switch node.Type {
 		case "paragraph":
 			return text + "\n\n", nil
@@ -173,10 +170,7 @@ func RenderTiptapMarkdown(ctx context.Context, op platform.OperationContext, in 
 		case "bulletList", "orderedList", "taskList":
 			var out strings.Builder
 			for i, child := range node.Content {
-				value, err := children(child)
-				if err != nil {
-					return "", err
-				}
+				value := try.Value(children(child))
 				prefix := "- "
 				if node.Type == "orderedList" {
 					prefix = fmt.Sprintf("%d. ", i+attrInt(node.Attrs, "start"))
@@ -197,13 +191,8 @@ func RenderTiptapMarkdown(ctx context.Context, op platform.OperationContext, in 
 		}
 	}
 	root := TiptapNode{Content: in.Document.Content}
-	markdown, err := children(root)
-	if err != nil {
-		return RenderTiptapMarkdownResult{}, err
-	}
-	if len(markdown) > publishedBodyLimit {
-		return RenderTiptapMarkdownResult{}, platform.NewError(platform.CodeValidation, false, "BODY_TOO_LARGE")
-	}
+	markdown := try.Value(children(root))
+	try.RejectIf(len(markdown) > publishedBodyLimit, platform.CodeValidation, false, "BODY_TOO_LARGE")
 	return RenderTiptapMarkdownResult{strings.TrimSpace(markdown) + "\n"}, nil
 }
 

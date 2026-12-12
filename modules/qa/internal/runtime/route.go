@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/zcode"
 )
 
@@ -25,25 +26,16 @@ type taskRoute struct {
 	} `json:"candidates"`
 }
 
-func resolveTaskRoute(ctx context.Context, op OperationContext, taskID string) (taskRoute, error) {
-	runtime, err := FromContext(ctx)
-	if err != nil {
-		return taskRoute{}, err
-	}
-	if runtime.Models == nil {
-		return taskRoute{}, platform.NewError(platform.CodeDependencyUnavailable, true, "模型任务路由未装配")
-	}
-	raw, err := runtime.Models.ResolveTaskRoute(ServiceReadContext(ctx, op), struct {
+func resolveTaskRoute(ctx context.Context, op OperationContext, taskID string) (_ taskRoute, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(FromContext(ctx))
+	try.RejectIf(runtime.Models == nil, platform.CodeDependencyUnavailable, true, "模型任务路由未装配")
+	raw := try.Value(runtime.Models.ResolveTaskRoute(ServiceReadContext(ctx, op), struct {
 		TaskID    string `json:"taskId"`
 		CostClass string `json:"costClass"`
-	}{taskID, op.CostClass})
-	if err != nil {
-		return taskRoute{}, err
-	}
+	}{taskID, op.CostClass}))
 	var route taskRoute
-	if json.Unmarshal(raw, &route) != nil || route.Resolved.Profile.ProfileID == "" {
-		return taskRoute{}, platform.NewError(platform.CodeDependencyUnavailable, true, "任务档位解析结果不完整")
-	}
+	try.RejectIf(json.Unmarshal(raw, &route) != nil || route.Resolved.Profile.ProfileID == "", platform.CodeDependencyUnavailable, true, "任务档位解析结果不完整")
 	return route, nil
 }
 
@@ -57,14 +49,10 @@ func ResolveTaskProfile(ctx context.Context, op OperationContext, taskID string)
 }
 
 // ResolveTaskModel 采用路由首选模型的默认窗口，备用模型不缩小主模型上下文。
-func ResolveTaskModel(ctx context.Context, op OperationContext, taskID string, selected ...string) (zcode.Model, error) {
-	route, err := resolveTaskRoute(ctx, op, taskID)
-	if err != nil {
-		return zcode.Model{}, err
-	}
-	if len(route.Candidates) == 0 {
-		return zcode.Model{}, platform.NewError(platform.CodeDependencyUnavailable, false, "回答模型未配置")
-	}
+func ResolveTaskModel(ctx context.Context, op OperationContext, taskID string, selected ...string) (_ zcode.Model, caught error) {
+	defer try.Return(&caught)
+	route := try.Value(resolveTaskRoute(ctx, op, taskID))
+	try.RejectIf(len(route.Candidates) == 0, platform.CodeDependencyUnavailable, false, "回答模型未配置")
 	model := route.Candidates[0].Model
 	if len(selected) > 0 && selected[0] != "" {
 		found := false
@@ -75,13 +63,9 @@ func ResolveTaskModel(ctx context.Context, op OperationContext, taskID string, s
 				break
 			}
 		}
-		if !found {
-			return zcode.Model{}, platform.NewError(platform.CodeDependencyUnavailable, false, "实际模型窗口元数据不可读")
-		}
+		try.RejectIf(!found, platform.CodeDependencyUnavailable, false, "实际模型窗口元数据不可读")
 	}
-	if model.MaxInputTokens < 1 || model.MaxOutputTokens < 1 {
-		return zcode.Model{}, platform.NewError(platform.CodeDependencyUnavailable, false, "模型默认窗口元数据不完整")
-	}
+	try.RejectIf(model.MaxInputTokens < 1 || model.MaxOutputTokens < 1, platform.CodeDependencyUnavailable, false, "模型默认窗口元数据不完整")
 	return zcode.Model{ProviderID: model.ProviderID, ModelID: model.ModelID, ContextWindow: model.MaxInputTokens, MaxOutputTokens: model.MaxOutputTokens}, nil
 }
 

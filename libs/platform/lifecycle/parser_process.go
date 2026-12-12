@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 const parserArgument = "--nw-isolated-parser="
@@ -18,14 +19,11 @@ const parserInputLimit = 50 << 20
 const parserOutputLimit = 16 << 20
 
 // RunBoundedParser 只启动当前二进制固定子入口，输入输出均为管道，不继承服务配置与密钥环境。
-func RunBoundedParser(ctx context.Context, kind string, input []byte) ([]byte, error) {
-	if !platform.ValidIdentifier(kind) || len(input) > parserInputLimit {
-		return nil, platform.NewError(platform.CodeValidation, false, "隔离解析请求超出限制")
-	}
+func RunBoundedParser(ctx context.Context, kind string, input []byte) (_ []byte, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!platform.ValidIdentifier(kind) || len(input) > parserInputLimit, platform.CodeValidation, false, "隔离解析请求超出限制")
 	executable, err := os.Executable()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "无法定位隔离解析入口")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, false, "无法定位隔离解析入口")
 	childCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(childCtx, executable, parserArgument+kind)
@@ -35,16 +33,12 @@ func RunBoundedParser(ctx context.Context, kind string, input []byte) ([]byte, e
 	cmd.Stdout = output
 	cmd.Stderr = io.Discard
 	err = cmd.Run()
-	if output.exceeded {
-		return nil, platform.NewError(platform.CodeValidation, false, "隔离解析输出超过预算")
-	}
+	try.RejectIf(output.exceeded, platform.CodeValidation, false, "隔离解析输出超过预算")
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if childCtx.Err() != nil {
-			return nil, platform.NewError(platform.CodeDeadlineExceeded, false, "隔离解析达到截止")
-		}
+		try.RejectIf(childCtx.Err() != nil, platform.CodeDeadlineExceeded, false, "隔离解析达到截止")
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "隔离解析失败或不受支持")
 	}
 	return output.buffer.Bytes(), nil

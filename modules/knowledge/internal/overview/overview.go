@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/admin"
 	"nice-wiki/modules/knowledge/internal/card"
 	"nice-wiki/modules/knowledge/internal/gen"
@@ -36,18 +37,11 @@ const (
 )
 
 // ReadSiteOverview 返回与当前公开目录一致的全站概括。
-func ReadSiteOverview(ctx context.Context, op OperationContext, input ReadSiteOverviewInput) (ReadSiteOverviewResult, error) {
-	if op.Actor.Kind != "service" || op.CallerService != "qa" {
-		return ReadSiteOverviewResult{}, platform.NewError(platform.CodeForbidden, false, "全站概括只给问答服务读取")
-	}
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return ReadSiteOverviewResult{}, err
-	}
-	text, english, updated, err := readCurrent(ctx, op, runtime)
-	if err != nil {
-		return ReadSiteOverviewResult{}, err
-	}
+func ReadSiteOverview(ctx context.Context, op OperationContext, input ReadSiteOverviewInput) (_ ReadSiteOverviewResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "service" || op.CallerService != "qa", platform.CodeForbidden, false, "全站概括只给问答服务读取")
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
+	text, english, updated := try.Triple(readCurrent(ctx, op, runtime))
 	result := ReadSiteOverviewResult{Overview: text, EnglishOverview: &english}
 	if !updated.IsZero() {
 		result.UpdatedAt = &updated
@@ -55,22 +49,19 @@ func ReadSiteOverview(ctx context.Context, op OperationContext, input ReadSiteOv
 	return result, nil
 }
 
-func readCurrent(ctx context.Context, op OperationContext, runtime indexer.Runtime) (string, string, time.Time, error) {
+func readCurrent(ctx context.Context, op OperationContext, runtime indexer.Runtime) (_ string, _ string, _ time.Time, caught error) {
+	defer try.Return(&caught)
 	var text, english, updated, sourceHash string
 	err := runtime.DB.QueryRowContext(ctx, `SELECT overview,overview_en,updated_at,source_tree_hash FROM site_overview WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch).Scan(&text, &english, &updated, &sourceHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", time.Time{}, nil
 	}
-	if err != nil {
-		return "", "", time.Time{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "全站概括不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "全站概括不可读")
 	if sourceHash == "" {
 		return "", "", time.Time{}, nil
 	}
 	nodes, err := card.PublishedTree(ctx, op, runtime)
-	if err != nil {
-		return "", "", time.Time{}, err
-	}
+	try.Check(err)
 	if sourceHash != publicTreeHash(nodes) {
 		return "", "", time.Time{}, nil
 	}
@@ -84,22 +75,17 @@ func publicTreeHash(nodes []card.TreeNode) string {
 }
 
 // RefreshSiteOverview 接受管理员重算请求，把最新代数交给后台循环。
-func RefreshSiteOverview(ctx context.Context, op OperationContext, input RefreshSiteOverviewInput) (RefreshSiteOverviewResult, error) {
-	if err := admin.AuthorizeAdmin(op); err != nil {
-		return RefreshSiteOverviewResult{}, err
-	}
+func RefreshSiteOverview(ctx context.Context, op OperationContext, input RefreshSiteOverviewInput) (_ RefreshSiteOverviewResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(admin.AuthorizeAdmin(op))
 	work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
-	if err != nil {
-		return RefreshSiteOverviewResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
-	if err = RequestRefresh(work, tx, op); err != nil {
-		return RefreshSiteOverviewResult{}, err
-	}
-	if err = tx.Commit(); err != nil {
-		return RefreshSiteOverviewResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "索引重算请求提交失败")
-	}
+	err = RequestRefresh(work, tx, op)
+	try.Check(err)
+	err = tx.Commit()
+	try.IO(err, platform.CodeInternal, false, "索引重算请求提交失败")
 	return RefreshSiteOverviewResult{Accepted: true}, nil
 }
 
@@ -123,15 +109,12 @@ type refreshedOverview struct {
 }
 
 // refresh 自底向上核对输入。叶子只按正文哈希和标题判断；父节点同时纳入直接子摘要。
-func refresh(ctx context.Context, op OperationContext) (string, *refreshedOverview, error) {
+func refresh(ctx context.Context, op OperationContext) (_ string, _ *refreshedOverview, caught error) {
+	defer try.Return(&caught)
 	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return "", nil, err
-	}
+	try.Check(err)
 	nodes, err := card.PublishedTree(ctx, op, runtime)
-	if err != nil {
-		return "", nil, err
-	}
+	try.Check(err)
 	sourceHash := publicTreeHash(nodes)
 	var currentHash, currentTree string
 	result := &refreshedOverview{}
@@ -267,20 +250,16 @@ func refresh(ctx context.Context, op OperationContext) (string, *refreshedOvervi
 }
 
 // finishRefresh 在同一事务中推进代数和索引，已被覆盖的计算没有写入资格。
-func finishRefresh(ctx context.Context, op OperationContext, generation int64, treeHash string, result *refreshedOverview) (bool, error) {
-	work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
-	if err != nil {
-		return false, err
-	}
+func finishRefresh(ctx context.Context, op OperationContext, generation int64, treeHash string, result *refreshedOverview) (_ bool, caught error) {
+	defer try.Return(&caught)
+	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
 	mutation, err := tx.ExecContext(work, `UPDATE site_overview SET completed_generation=?,
 		attempted_tree_hash=CASE WHEN ?='' THEN attempted_tree_hash ELSE ? END
 		WHERE site_id=? AND data_epoch=? AND requested_generation=? AND completed_generation<?`,
 		generation, treeHash, treeHash, op.Actor.SiteID, op.DataEpoch, generation, generation)
-	if err != nil {
-		return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "索引重算水位不可写")
-	}
+	try.IO(err, platform.CodeInternal, false, "索引重算水位不可写")
 	changed, err := mutation.RowsAffected()
 	if err != nil || changed == 0 {
 		return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "索引重算水位不可读")
@@ -293,9 +272,7 @@ func finishRefresh(ctx context.Context, op OperationContext, generation int64, t
 			_, err := tx.ExecContext(work, `INSERT INTO tree_summaries(site_id,data_epoch,document_id,input_hash,summary,updated_at) VALUES(?,?,?,?,?,?)
 				ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET input_hash=excluded.input_hash,summary=excluded.summary,updated_at=excluded.updated_at`,
 				op.Actor.SiteID, op.DataEpoch, id, summary.hash, summary.summary, platform.Now())
-			if err != nil {
-				return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "层级摘要保存失败")
-			}
+			try.IO(err, platform.CodeInternal, false, "层级摘要保存失败")
 		}
 		for id := range result.previous {
 			if _, ok := result.summaries[id]; !ok {
@@ -306,9 +283,7 @@ func finishRefresh(ctx context.Context, op OperationContext, generation int64, t
 		}
 		_, err = tx.ExecContext(work, `UPDATE site_overview SET input_hash=?,overview=?,overview_en=?,updated_at=?,source_tree_hash=? WHERE site_id=? AND data_epoch=?`,
 			result.inputHash, result.overview, result.english, result.updatedAt, treeHash, op.Actor.SiteID, op.DataEpoch)
-		if err != nil {
-			return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "全站概括保存失败")
-		}
+		try.IO(err, platform.CodeInternal, false, "全站概括保存失败")
 	}
 	err = tx.Commit()
 	return err == nil, platform.NormalizeIOError(err, platform.CodeInternal, false, "索引重算提交失败")
@@ -316,34 +291,26 @@ func finishRefresh(ctx context.Context, op OperationContext, generation int64, t
 
 type storedSummary struct{ hash, summary string }
 
-func readSummaries(ctx context.Context, op OperationContext, db *sql.DB) (map[string]storedSummary, error) {
+func readSummaries(ctx context.Context, op OperationContext, db *sql.DB) (_ map[string]storedSummary, caught error) {
+	defer try.Return(&caught)
 	rows, err := db.QueryContext(ctx, `SELECT document_id,input_hash,summary FROM tree_summaries WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch)
-	if err != nil {
-		return nil, platform.NormalizeIOError(err, platform.CodeInternal, false, "层级摘要不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "层级摘要不可读")
 	defer rows.Close()
 	result := map[string]storedSummary{}
 	for rows.Next() {
 		var id string
 		var item storedSummary
-		if err := rows.Scan(&id, &item.hash, &item.summary); err != nil {
-			return nil, platform.NormalizeIOError(err, platform.CodeInternal, false, "层级摘要损坏")
-		}
+		try.IO(rows.Scan(&id, &item.hash, &item.summary), platform.CodeInternal, false, "层级摘要损坏")
 		result[id] = item
 	}
 	return result, platform.NormalizeIOError(rows.Err(), platform.CodeInternal, false, "层级摘要读取中断")
 }
 
 // documentText 按发布正文的顺序读取文字，与可选的嵌入索引独立。
-func documentText(ctx context.Context, op OperationContext, ref gen.PublishedRevisionRef) (string, error) {
-	body, err := source.ReadPublishedBody(ctx, op, ref)
-	if err != nil {
-		return "", err
-	}
-	leaves, err := source.CollectSourceLeaves(body, ref)
-	if err != nil {
-		return "", err
-	}
+func documentText(ctx context.Context, op OperationContext, ref gen.PublishedRevisionRef) (_ string, caught error) {
+	defer try.Return(&caught)
+	body := try.Value(source.ReadPublishedBody(ctx, op, ref))
+	leaves := try.Value(source.CollectSourceLeaves(body, ref))
 	var text strings.Builder
 	remaining := textRunes
 	for _, leaf := range leaves {
@@ -359,19 +326,14 @@ func documentText(ctx context.Context, op OperationContext, ref gen.PublishedRev
 	return text.String(), nil
 }
 
-func complete(ctx context.Context, op OperationContext, route indexer.TaskRoute, key, system, data string, maximumTokens int64) (string, error) {
-	outcome, err := modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: key, Request: platform.CreateInvocationInput{
+func complete(ctx context.Context, op OperationContext, route indexer.TaskRoute, key, system, data string, maximumTokens int64) (_ string, caught error) {
+	defer try.Return(&caught)
+	outcome := try.Value(modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: key, Request: platform.CreateInvocationInput{
 		TaskID: "knowledge.summary", ProfileID: platform.Identifier(route.Profile.ProfileID), ExpectedRouteVersion: platform.Hash(route.RouteVersion), Capability: platform.CapabilityChat,
 		MaximumOutputTokens: maximumTokens, IDempotencyKey: key,
 		Messages: []platform.GatewayMessage{{Role: "system", Content: system}, {Role: "user", Content: data}},
-	}})
-	if err != nil {
-		return "", err
-	}
-	text, err := modelruntime.CompletedText(outcome, 65536)
-	if err != nil {
-		return "", err
-	}
+	}}))
+	text := try.Value(modelruntime.CompletedText(outcome, 65536))
 	return strings.TrimSpace(text), nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 )
 
 // ReadData 固定本域已核代次与屏障下的一致快照，不向调用方泄露其他域资源。
@@ -22,54 +23,41 @@ func ReadData(ctx context.Context, op OperationContext, read func(*sql.Tx) error
 }
 
 // WriteData 在本域代次和已释放屏障下执行无独立回执的内部事务。
-func WriteData(ctx context.Context, op OperationContext, write func(*sql.Tx) error) error {
+func WriteData(ctx context.Context, op OperationContext, write func(*sql.Tx) error) (caught error) {
+	defer try.Return(&caught)
 	tx, err := openLanguage(ctx, op)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	defer tx.Rollback()
-	if err = rejectHeldBarrier(ctx, tx); err != nil {
-		return err
-	}
-	if err = write(tx); err != nil {
-		return err
-	}
+	err = rejectHeldBarrier(ctx, tx)
+	try.Check(err)
+	err = write(tx)
+	try.Check(err)
 	return finishTx(tx)
 }
 
 // Mutate 复用既有语言写入的七天回执和事务；业务CAS、审计事件由用例写在同一事务。
-func Mutate[I, R any](ctx context.Context, op OperationContext, functionID, key string, input I, result *R, write func(*sql.Tx) error) error {
+func Mutate[I, R any](ctx context.Context, op OperationContext, functionID, key string, input I, result *R, write func(*sql.Tx) error) (caught error) {
+	defer try.Return(&caught)
 	tx, err := openLanguage(ctx, op)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	defer tx.Rollback()
 	digest, err := digestInput(struct {
 		Epoch string `json:"epoch"`
 		Input I      `json:"input"`
 	}{op.DataEpoch, input})
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	raw, found, err := readReceipt(ctx, tx, op, functionID, key, digest)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	if found {
-		if json.Unmarshal(raw, result) != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "本地化原回执损坏")
-		}
+		try.RejectIf(json.Unmarshal(raw, result) != nil, platform.CodeIntegrityError, false, "本地化原回执损坏")
 		return nil
 	}
-	if err = rejectHeldBarrier(ctx, tx); err != nil {
-		return err
-	}
-	if err = write(tx); err != nil {
-		return err
-	}
-	if err = writeReceipt(ctx, tx, op, functionID, key, digest, result); err != nil {
-		return err
-	}
+	err = rejectHeldBarrier(ctx, tx)
+	try.Check(err)
+	err = write(tx)
+	try.Check(err)
+	err = writeReceipt(ctx, tx, op, functionID, key, digest, result)
+	try.Check(err)
 	return finishTx(tx)
 }
 

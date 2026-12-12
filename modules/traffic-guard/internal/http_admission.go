@@ -7,6 +7,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 )
 
 // NewLoginHandlers 只供统一NewServiceHandler装配；服务身份、当前runtime、
@@ -65,34 +66,18 @@ func (e *admissionRateError) Error() string { return e.cause.Error() }
 func (e *admissionRateError) Unwrap() error { return e.cause }
 
 // HandleAdmission 需挑战时只返回公共码，不创建挑战或把ID塞入Problem文本。
-func HandleAdmission(ctx context.Context, op OperationContext, in HandleAdmissionInput) (HandleAdmissionResult, error) {
-	if op.CallerService != "portal" {
-		return HandleAdmissionResult{}, platform.NewError(platform.CodeForbidden, false, "仅可信入口可创建匿名准入")
-	}
-	if in.RequestID != op.RootOperationID {
-		return HandleAdmissionResult{}, platform.NewError(platform.CodeValidation, false, "准入必须使用原逻辑请求根")
-	}
+func HandleAdmission(ctx context.Context, op OperationContext, in HandleAdmissionInput) (_ HandleAdmissionResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "仅可信入口可创建匿名准入")
+	try.RejectIf(in.RequestID != op.RootOperationID, platform.CodeValidation, false, "准入必须使用原逻辑请求根")
 	runtime, ok := ctx.Value(guardRuntimeKey{}).(GuardRuntime)
-	if !ok {
-		return HandleAdmissionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "匿名风控运行配置未装配")
-	}
-	subject, err := DeriveSubject(ctx, op, DeriveSubjectInput{VisitorToken: in.VisitorToken, SiteID: op.Actor.SiteID, KeyEpoch: runtime.BudgetKey.KeyID})
-	if err != nil {
-		return HandleAdmissionResult{}, err
-	}
-	ip, err := bindAdmissionIP(ctx, op, subject.SubjectKey, in.IP)
-	if err != nil {
-		return HandleAdmissionResult{}, err
-	}
-	evaluated, err := EvaluateAdmission(ctx, op, EvaluateAdmissionInput{RequestID: in.RequestID, SubjectKey: subject.SubjectKey, Action: in.Action, DataEpoch: op.DataEpoch})
-	if err != nil {
-		return HandleAdmissionResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "匿名风控运行配置未装配")
+	subject := try.Value(DeriveSubject(ctx, op, DeriveSubjectInput{VisitorToken: in.VisitorToken, SiteID: op.Actor.SiteID, KeyEpoch: runtime.BudgetKey.KeyID}))
+	ip := try.Value(bindAdmissionIP(ctx, op, subject.SubjectKey, in.IP))
+	evaluated := try.Value(EvaluateAdmission(ctx, op, EvaluateAdmissionInput{RequestID: in.RequestID, SubjectKey: subject.SubjectKey, Action: in.Action, DataEpoch: op.DataEpoch}))
 	switch evaluated.Decision {
 	case "allow":
-		if err := storeAdmissionIP(ctx, op, evaluated.Permit.AdmissionID, ip); err != nil {
-			return HandleAdmissionResult{}, err
-		}
+		try.Check(storeAdmissionIP(ctx, op, evaluated.Permit.AdmissionID, ip))
 		return HandleAdmissionResult{Permit: *evaluated.Permit}, nil
 	case "challenge":
 		return HandleAdmissionResult{}, platform.NewError(platform.CodeChallengeRequired, false, "请先完成既有人机验证")

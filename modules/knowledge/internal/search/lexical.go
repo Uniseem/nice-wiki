@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 )
@@ -22,14 +23,10 @@ type SearchLexicalResult struct {
 }
 
 // SearchLexical 在固定 active 快照内使用 BM25，原始分数仅决定名次。
-func SearchLexical(ctx context.Context, op OperationContext, input SearchLexicalInput) (SearchLexicalResult, error) {
-	snapshot, err := activeSnapshot(ctx, op)
-	if err != nil {
-		return SearchLexicalResult{}, err
-	}
-	if snapshot.Language != input.Language {
-		return SearchLexicalResult{}, platform.NewError(platform.CodeIntegrityError, false, "检索语言与索引基准语言不一致")
-	}
+func SearchLexical(ctx context.Context, op OperationContext, input SearchLexicalInput) (_ SearchLexicalResult, caught error) {
+	defer try.Return(&caught)
+	snapshot := try.Value(activeSnapshot(ctx, op))
+	try.RejectIf(snapshot.Language != input.Language, platform.CodeIntegrityError, false, "检索语言与索引基准语言不一致")
 	queryTerms := make(map[string]bool)
 	for _, term := range indexer.TokenizeText(input.Normalized) {
 		queryTerms[term] = true

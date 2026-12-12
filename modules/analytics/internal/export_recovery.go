@@ -7,6 +7,7 @@ import (
 	"errors"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/try"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,17 +15,13 @@ import (
 )
 
 // RecoverExports只续接真实prepared对象；未完成字节不作为ready，未知旧记录拒绝。
-func RecoverExports(ctx context.Context, op OperationContext) error {
-	rt, err := runtimeFrom(ctx, op)
-	if err != nil {
-		return err
-	}
+func RecoverExports(ctx context.Context, op OperationContext) (caught error) {
+	defer try.Return(&caught)
+	rt := try.Value(runtimeFrom(ctx, op))
 	rt.exportMu.Lock()
 	defer rt.exportMu.Unlock()
 	rows, err := rt.DB.QueryContext(ctx, `SELECT export_id,state,object_ref FROM export_runs WHERE data_epoch=? AND state<>'expired'`, rt.Epoch)
-	if err != nil {
-		return storageError(err)
-	}
+	try.Map(err, storageError)
 	type saved struct{ ID, State, Ref string }
 	records := []saved{}
 	known := map[string]bool{}
@@ -45,57 +42,39 @@ func RecoverExports(ctx context.Context, op OperationContext) error {
 		err = rows.Err()
 	}
 	_ = rows.Close()
-	if err != nil {
-		return storageError(err)
-	}
+	try.Map(err, storageError)
 	entries, err := os.ReadDir(filepath.Join(rt.Root, "active", "exports"))
-	if err != nil {
-		return storageError(err)
-	}
+	try.Map(err, storageError)
 	for _, entry := range entries {
-		if !known[entry.Name()] || entry.IsDir() {
-			return platform.NewError(platform.CodeIntegrityError, false, "发现未登记导出对象，拒绝猜测删除或就绪")
-		}
+		try.RejectIf(!known[entry.Name()] || entry.IsDir(), platform.CodeIntegrityError, false, "发现未登记导出对象，拒绝猜测删除或就绪")
 	}
 	for _, rec := range records {
 		switch rec.State {
 		case "prepared":
-			if err = installPreparedExport(ctx, op, rt, rec.ID); err != nil {
-				return err
-			}
+			err = installPreparedExport(ctx, op, rt, rec.ID)
+			try.Check(err)
 		case "preparing":
 			path := filepath.Join(rt.Root, "active", "exports", rec.ID+".csv.part")
-			if err = lifecycle.ValidatePrivatePath(path, "regular-file", true); err != nil {
-				return err
-			}
+			err = lifecycle.ValidatePrivatePath(path, "regular-file", true)
+			try.Check(err)
 			if _, e := os.Lstat(path); e == nil {
 				work, _, cancel, e := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), rt.Window)
-				if e != nil {
-					return e
-				}
+				try.Check(e)
 				e = work.Err()
 				if e == nil {
 					e = os.Remove(path)
 				}
 				cancel()
-				if e != nil {
-					return storageError(e)
-				}
-				if e = syncDirectory(filepath.Dir(path), rt.Root); e != nil {
-					return e
-				}
+				try.Map(e, storageError)
+				e = syncDirectory(filepath.Dir(path), rt.Root)
+				try.Check(e)
 			} else if !errors.Is(e, os.ErrNotExist) {
 				return storageError(e)
 			}
 		case "ready":
 			var ref platform.ObjectRef
-			if json.Unmarshal([]byte(rec.Ref), &ref) != nil {
-				return platform.NewError(platform.CodeIntegrityError, false, "已封存导出引用损坏")
-			}
-			file, e := verifyExportFile(filepath.Join(rt.Root, "active", "exports", rec.ID+".csv"), ref)
-			if e != nil {
-				return e
-			}
+			try.RejectIf(json.Unmarshal([]byte(rec.Ref), &ref) != nil, platform.CodeIntegrityError, false, "已封存导出引用损坏")
+			file := try.Value(verifyExportFile(filepath.Join(rt.Root, "active", "exports", rec.ID+".csv"), ref))
 			_ = file.Close()
 		case "expired":
 		default:
@@ -106,21 +85,15 @@ func RecoverExports(ctx context.Context, op OperationContext) error {
 }
 
 // PurgeExports保留过期幂等墓碑，旧操作不会因清文件又获得新的24小时授权。
-func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput) (PurgeExportsResult, error) {
-	rt, err := runtimeFrom(ctx, op)
-	if err != nil {
-		return PurgeExportsResult{}, err
-	}
+func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput) (_ PurgeExportsResult, caught error) {
+	defer try.Return(&caught)
+	rt := try.Value(runtimeFrom(ctx, op))
 	now, err := time.Parse(time.RFC3339Nano, in.Now)
-	if err != nil {
-		return PurgeExportsResult{}, platform.NewError(platform.CodeValidation, false, "清理时间不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "清理时间不合法")
 	rt.exportMu.Lock()
 	defer rt.exportMu.Unlock()
 	rows, err := rt.DB.QueryContext(ctx, `SELECT export_id FROM export_runs WHERE expires_at<=? AND state<>'expired' AND data_epoch=? ORDER BY expires_at,export_id LIMIT 500`, now.UTC().Format(analyticsTimeLayout), rt.Epoch)
-	if err != nil {
-		return PurgeExportsResult{}, storageError(err)
-	}
+	try.Map(err, storageError)
 	ids := []string{}
 	for rows.Next() {
 		var id string
@@ -133,9 +106,7 @@ func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput
 		err = rows.Err()
 	}
 	_ = rows.Close()
-	if err != nil {
-		return PurgeExportsResult{}, storageError(err)
-	}
+	try.Map(err, storageError)
 	result := PurgeExportsResult{}
 	for _, id := range ids {
 		if !exportObjectNameValid(id) {
@@ -190,18 +161,13 @@ func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput
 }
 
 // ExportKind只读原记录，不把缺失类型默认为统计或审计。
-func ExportKind(ctx context.Context, rt *Runtime, id string) (string, error) {
+func ExportKind(ctx context.Context, rt *Runtime, id string) (_ string, caught error) {
+	defer try.Return(&caught)
 	var kind string
 	err := rt.DB.QueryRowContext(ctx, `SELECT kind FROM export_runs WHERE export_id=?`, id).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", platform.NewError(platform.CodeNotFound, false, "导出不存在")
-	}
-	if err != nil {
-		return "", storageError(err)
-	}
-	if kind != "pages" && kind != "usage" && kind != "audits" {
-		return "", platform.NewError(platform.CodeIntegrityError, false, "导出类型未登记")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "导出不存在")
+	try.Map(err, storageError)
+	try.RejectIf(kind != "pages" && kind != "usage" && kind != "audits", platform.CodeIntegrityError, false, "导出类型未登记")
 	return kind, nil
 }
 

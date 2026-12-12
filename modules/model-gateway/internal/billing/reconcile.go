@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 	"slices"
@@ -35,44 +36,25 @@ type ReconcileChargeResult struct {
 	Reservation gen.Reservation  `json:"reservation"`
 }
 
-func MarkUnknownCharge(ctx context.Context, op OperationContext, input MarkUnknownChargeInput) (MarkUnknownChargeResult, error) {
-	tx, err := gatewayruntime.BeginFinalization(ctx, op)
-	if err != nil {
-		return MarkUnknownChargeResult{}, err
-	}
+func MarkUnknownCharge(ctx context.Context, op OperationContext, input MarkUnknownChargeInput) (_ MarkUnknownChargeResult, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	defer tx.Close()
-	record, err := gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID)
-	if err != nil {
-		return MarkUnknownChargeResult{}, err
-	}
+	record := try.Value(gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID))
 	id := input.AttemptID
 	if id == "" {
 		id = record.ActiveAttemptID
 	}
-	attempt, err := gatewayruntime.ReadAttemptRecord(tx, id)
-	if err != nil {
-		return MarkUnknownChargeResult{}, err
-	}
-	if attempt.Attempt.InvocationId != input.InvocationID || attempt.DispatchedNS == 0 {
-		return MarkUnknownChargeResult{}, platform.NewError(platform.CodeConflict, false, "未派发尝试不能归为收费未知")
-	}
-	reservation, err := ReadReservation(tx, attempt.Attempt.ReservationId)
-	if err != nil {
-		return MarkUnknownChargeResult{}, err
-	}
-	if reservation.State != "held" {
-		return MarkUnknownChargeResult{}, platform.NewError(platform.CodeConflict, false, "已结算或明确释放的尝试不能重标未知")
-	}
+	attempt := try.Value(gatewayruntime.ReadAttemptRecord(tx, id))
+	try.RejectIf(attempt.Attempt.InvocationId != input.InvocationID || attempt.DispatchedNS == 0, platform.CodeConflict, false, "未派发尝试不能归为收费未知")
+	reservation := try.Value(ReadReservation(tx, attempt.Attempt.ReservationId))
+	try.RejectIf(reservation.State != "held", platform.CodeConflict, false, "已结算或明确释放的尝试不能重标未知")
 	if input.ProviderRequestID != nil {
-		if attempt.Attempt.ProviderRequestId != nil && *attempt.Attempt.ProviderRequestId != *input.ProviderRequestID {
-			return MarkUnknownChargeResult{}, platform.NewError(platform.CodeIntegrityError, false, "未知费用证据更换了供应方收费ID")
-		}
+		try.RejectIf(attempt.Attempt.ProviderRequestId != nil && *attempt.Attempt.ProviderRequestId != *input.ProviderRequestID, platform.CodeIntegrityError, false, "未知费用证据更换了供应方收费ID")
 		attempt.Attempt.ProviderRequestId = input.ProviderRequestID
 	}
 	attempt.Attempt.State = gen.AttemptState("charge_unknown")
-	if err := gatewayruntime.SaveAttemptRecord(tx, attempt); err != nil {
-		return MarkUnknownChargeResult{}, err
-	}
+	try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
 	for i := range record.Invocation.Attempts {
 		if record.Invocation.Attempts[i].AttemptId == id {
 			record.Invocation.Attempts[i] = attempt.Attempt
@@ -81,9 +63,7 @@ func MarkUnknownCharge(ctx context.Context, op OperationContext, input MarkUnkno
 	if id == record.ActiveAttemptID && record.TerminalNS == 0 {
 		record.Invocation.State = gen.InvocationState("charge_unknown")
 	}
-	if err := gatewayruntime.SaveInvocationRecord(tx, record); err != nil {
-		return MarkUnknownChargeResult{}, err
-	}
+	try.Check(gatewayruntime.SaveInvocationRecord(tx, record))
 	payload := struct {
 		InvocationID  string `json:"invocationId"`
 		AttemptID     string `json:"attemptId"`
@@ -92,9 +72,7 @@ func MarkUnknownCharge(ctx context.Context, op OperationContext, input MarkUnkno
 		Reason        string `json:"reason"`
 		Epoch         string `json:"dataEpoch"`
 	}{input.InvocationID, id, record.Invocation.RootOperationId, reservation.ReservationId, input.Reason, op.DataEpoch}
-	if err := gatewayruntime.EnqueueExecutionEvent(tx, record.Operation, "invocation.charge_unknown", input.InvocationID, attempt.Attempt.Ordinal, payload); err != nil {
-		return MarkUnknownChargeResult{}, err
-	}
+	try.Check(gatewayruntime.EnqueueExecutionEvent(tx, record.Operation, "invocation.charge_unknown", input.InvocationID, attempt.Attempt.Ordinal, payload))
 	reconcile := struct {
 		InvocationID  string  `json:"invocationId"`
 		AttemptID     string  `json:"attemptId"`
@@ -103,30 +81,18 @@ func MarkUnknownCharge(ctx context.Context, op OperationContext, input MarkUnkno
 		Root          string  `json:"rootOperationId"`
 		Epoch         string  `json:"dataEpoch"`
 	}{input.InvocationID, id, attempt.Attempt.ProviderRequestId, reservation.ReservationId, record.Invocation.RootOperationId, op.DataEpoch}
-	if err := gatewayruntime.EnqueueExecutionEvent(tx, record.Operation, "reconciliation.requested", input.InvocationID, attempt.Attempt.Ordinal, reconcile); err != nil {
-		return MarkUnknownChargeResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return MarkUnknownChargeResult{}, err
-	}
+	try.Check(gatewayruntime.EnqueueExecutionEvent(tx, record.Operation, "reconciliation.requested", input.InvocationID, attempt.Attempt.Ordinal, reconcile))
+	try.Check(tx.Commit())
 	return MarkUnknownChargeResult{Invocation: record.Invocation}, nil
 }
 
 // ReconcileCharge 仅处理当前超管明确提交的证明；不能凭网络超时推导未收费。
-func ReconcileCharge(ctx context.Context, op OperationContext, input ReconcileChargeInput) (ReconcileChargeResult, error) {
-	if op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin") {
-		return ReconcileChargeResult{}, platform.NewError(platform.CodeForbidden, false, "费用人工证明只允许当前超管")
-	}
-	if (input.InputTokens == nil) != (input.OutputTokens == nil) {
-		return ReconcileChargeResult{}, platform.NewError(platform.CodeValidation, false, "人工用量的输入与输出token必须同时给出")
-	}
-	if input.ProofKind == "not_charged" && input.ActualCost.Micros != 0 {
-		return ReconcileChargeResult{}, platform.NewError(platform.CodeValidation, false, "未收费证明不能带非零金额")
-	}
-	tx, err := gatewayruntime.BeginFinalization(ctx, op)
-	if err != nil {
-		return ReconcileChargeResult{}, err
-	}
+func ReconcileCharge(ctx context.Context, op OperationContext, input ReconcileChargeInput) (_ ReconcileChargeResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "费用人工证明只允许当前超管")
+	try.RejectIf((input.InputTokens == nil) != (input.OutputTokens == nil), platform.CodeValidation, false, "人工用量的输入与输出token必须同时给出")
+	try.RejectIf(input.ProofKind == "not_charged" && input.ActualCost.Micros != 0, platform.CodeValidation, false, "未收费证明不能带非零金额")
+	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	defer tx.Close()
 	var result ReconcileChargeResult
 	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.ReconcileCharge", input.IdempotencyKey, input, &result)
@@ -282,8 +248,6 @@ func ReconcileCharge(ctx context.Context, op OperationContext, input ReconcileCh
 	if err := gatewayruntime.SaveExecutionReceipt(tx, op, "model-gateway.ReconcileCharge", input.IdempotencyKey, input, result); err != nil {
 		return result, err
 	}
-	if err := tx.Commit(); err != nil {
-		return ReconcileChargeResult{}, err
-	}
+	try.Check(tx.Commit())
 	return result, nil
 }

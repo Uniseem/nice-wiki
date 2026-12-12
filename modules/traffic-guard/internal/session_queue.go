@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type QueueSessionAdmissionInput struct {
@@ -19,30 +20,22 @@ type QueueSessionAdmissionResult struct {
 }
 
 // QueueSessionAdmission 只保留FIFO引用；正文仍在QA，排队时不消耗频率或费用。
-func QueueSessionAdmission(ctx context.Context, op OperationContext, in QueueSessionAdmissionInput) (QueueSessionAdmissionResult, error) {
-	if op.CallerService != "qa" {
-		return QueueSessionAdmissionResult{}, platform.NewError(platform.CodeForbidden, false, "仅QA可维护问题队列引用")
-	}
+func QueueSessionAdmission(ctx context.Context, op OperationContext, in QueueSessionAdmissionInput) (_ QueueSessionAdmissionResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "qa", platform.CodeForbidden, false, "仅QA可维护问题队列引用")
 	t, err := beginGuardTransaction(ctx, op, true)
-	if err != nil {
-		return QueueSessionAdmissionResult{}, err
-	}
+	try.Check(err)
 	defer t.close()
 	var known int
 	if t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_subjects WHERE site_id=? AND data_epoch=? AND session_key=?`, t.site, op.DataEpoch, in.SessionKey).Scan(&known) != nil {
 		return QueueSessionAdmissionResult{}, loginDBError()
 	}
-	if known == 0 {
-		return QueueSessionAdmissionResult{}, platform.NewError(platform.CodeNotFound, false, "匿名会话不存在")
-	}
+	try.RejectIf(known == 0, platform.CodeNotFound, false, "匿名会话不存在")
 	if in.Mode == "cancel" {
 		_, err = t.tx.ExecContext(t.ctx, `DELETE FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, in.SessionKey, in.RequestID)
-		if err != nil {
-			return QueueSessionAdmissionResult{}, loginDBError()
-		}
-		if err = t.commit(); err != nil {
-			return QueueSessionAdmissionResult{}, err
-		}
+		try.Replace(err, loginDBError)
+		err = t.commit()
+		try.Check(err)
 		return QueueSessionAdmissionResult{Queued: false, Position: 0}, nil
 	}
 	var active, waiting int64
@@ -58,17 +51,11 @@ func QueueSessionAdmission(ctx context.Context, op OperationContext, in QueueSes
 		if active == 0 && waiting == 0 {
 			return QueueSessionAdmissionResult{Queued: false, Position: 0}, nil
 		}
-		if waiting >= 10 {
-			return QueueSessionAdmissionResult{}, platform.NewError(platform.CodeRateLimited, true, "该会话等待队列已满")
-		}
+		try.RejectIf(waiting >= 10, platform.CodeRateLimited, true, "该会话等待队列已满")
 		inserted, err := t.tx.ExecContext(t.ctx, `INSERT INTO guard_waiters(site_id,data_epoch,session_key,request_id,created_at_ns) VALUES(?,?,?,?,?)`, t.site, op.DataEpoch, in.SessionKey, in.RequestID, t.now.UnixNano())
-		if err != nil {
-			return QueueSessionAdmissionResult{}, loginDBError()
-		}
+		try.Replace(err, loginDBError)
 		sequence, err = inserted.LastInsertId()
-		if err != nil {
-			return QueueSessionAdmissionResult{}, loginDBError()
-		}
+		try.Replace(err, loginDBError)
 	} else if err != nil {
 		return QueueSessionAdmissionResult{}, loginDBError()
 	}
@@ -80,8 +67,7 @@ func QueueSessionAdmission(ctx context.Context, op OperationContext, in QueueSes
 	if !result.Queued {
 		result.Position = 0
 	}
-	if err = t.commit(); err != nil {
-		return QueueSessionAdmissionResult{}, err
-	}
+	err = t.commit()
+	try.Check(err)
 	return result, nil
 }

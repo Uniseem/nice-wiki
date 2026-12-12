@@ -9,6 +9,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 )
 
@@ -31,21 +32,16 @@ type Runtime struct {
 }
 type runtimeKey struct{}
 
-func NewIndexRuntime(runtime Runtime) (Runtime, error) {
-	validator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "ContentValidatePublicationsResult")
-	if err != nil {
-		return Runtime{}, err
-	}
+func NewIndexRuntime(runtime Runtime) (_ Runtime, caught error) {
+	defer try.Return(&caught)
+	validator := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "ContentValidatePublicationsResult"))
 	runtime.ValidatePublicationResult = validator
-	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+	validators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"MemoryResolveContextResult", "GatewayReadModelsResult", "GatewayReadProfilesResult", "GatewayReadTaskAssignmentsResult",
 		"GatewayTokenizeTextResult", "GatewayQuoteCostResult", "GatewayResolveTaskRouteResult", "JobsReadJobResult",
 		"JobsCreateJobResult", "JobsCancelJobResult", "JobsAcknowledgeEventResult", "ContentReadPublishedRevisionResult",
 		"ContentReadPublicTreeResult", "MediaReadAssetResult", "PublicationChangedPayload", "PublicationWithdrawnPayload",
-	)
-	if err != nil {
-		return Runtime{}, err
-	}
+	))
 	runtime.Validators = validators
 	return runtime, nil
 }
@@ -80,41 +76,28 @@ type BuildRecord struct {
 }
 
 // ReadBuildRecord 只在调用方同一事务内读取本域构建范围与不可变来源。
-func ReadBuildRecord(ctx context.Context, tx *sql.Tx, op OperationContext, id string) (BuildRecord, error) {
+func ReadBuildRecord(ctx context.Context, tx *sql.Tx, op OperationContext, id string) (_ BuildRecord, caught error) {
+	defer try.Return(&caught)
 	var record BuildRecord
 	var document, space []byte
 	var site, epoch, leaseUntil string
 	var state, failureCode string
 	var cancelled int
 	err := tx.QueryRowContext(ctx, `SELECT site_id,data_epoch,document_json,space_json,language,embedding_profile_id,state,generation,lease_id,lease_until,cancelled,completed_chunks,total_chunks,failure_code,manifest_hash FROM builds WHERE build_id=?`, id).Scan(&site, &epoch, &document, &space, &record.Language, &record.EmbeddingProfileID, &state, &record.Build.Generation, &record.LeaseID, &leaseUntil, &cancelled, &record.Build.CompletedChunks, &record.Build.TotalChunks, &failureCode, &record.ManifestHash)
-	if err == sql.ErrNoRows {
-		return BuildRecord{}, platform.NewError(platform.CodeNotFound, false, "构建不存在")
-	}
-	if err != nil {
-		return BuildRecord{}, storageError(err)
-	}
-	if site != op.Actor.SiteID {
-		return BuildRecord{}, platform.NewError(platform.CodeForbidden, false, "构建不属于当前站点")
-	}
-	if epoch != op.DataEpoch {
-		return BuildRecord{}, platform.NewError(platform.CodeStaleResult, false, "构建不属于当前数据代次")
-	}
-	if json.Unmarshal(document, &record.Build.Document) != nil || json.Unmarshal(space, &record.Build.Space) != nil {
-		return BuildRecord{}, platform.NewError(platform.CodeIntegrityError, false, "构建不可变来源损坏")
-	}
+	try.RejectIf(err == sql.ErrNoRows, platform.CodeNotFound, false, "构建不存在")
+	try.Map(err, storageError)
+	try.RejectIf(site != op.Actor.SiteID, platform.CodeForbidden, false, "构建不属于当前站点")
+	try.RejectIf(epoch != op.DataEpoch, platform.CodeStaleResult, false, "构建不属于当前数据代次")
+	try.RejectIf(json.Unmarshal(document, &record.Build.Document) != nil || json.Unmarshal(space, &record.Build.Space) != nil, platform.CodeIntegrityError, false, "构建不可变来源损坏")
 	if failureCode != "" {
 		record.Build.FailureCode = &failureCode
 	}
 	record.Build.BuildId = id
 	record.Build.State = gen.IndexBuildState(state)
-	if record.Build.Document.DataEpoch != epoch {
-		return BuildRecord{}, platform.NewError(platform.CodeIntegrityError, false, "构建来源代次不一致")
-	}
+	try.RejectIf(record.Build.Document.DataEpoch != epoch, platform.CodeIntegrityError, false, "构建来源代次不一致")
 	if leaseUntil != "" {
 		record.LeaseUntil, err = platform.ParseTimestamp(leaseUntil)
-		if err != nil {
-			return BuildRecord{}, platform.NewError(platform.CodeIntegrityError, false, "构建租约时间损坏")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "构建租约时间损坏")
 	}
 	if cancelled != 0 {
 		record.Build.State = gen.IndexBuildState("cancelled")
@@ -123,18 +106,11 @@ func ReadBuildRecord(ctx context.Context, tx *sql.Tx, op OperationContext, id st
 }
 
 // BeginBuildWrite 使用平台写窗口，且截止不晚于本次持久构建租约。
-func BeginBuildWrite(ctx context.Context, op OperationContext, buildID, leaseID string) (context.Context, *sql.Tx, BuildRecord, context.CancelFunc, error) {
-	runtime, err := RuntimeFromContext(ctx)
-	if err != nil {
-		return nil, nil, BuildRecord{}, nil, err
-	}
-	if runtime.WriteWindow == nil {
-		return nil, nil, BuildRecord{}, nil, platform.NewError(platform.CodeDependencyUnavailable, false, "索引写窗口未装配")
-	}
-	work, view, cancelWindow, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)
-	if err != nil {
-		return nil, nil, BuildRecord{}, nil, err
-	}
+func BeginBuildWrite(ctx context.Context, op OperationContext, buildID, leaseID string) (_ context.Context, _ *sql.Tx, _ BuildRecord, _ context.CancelFunc, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(RuntimeFromContext(ctx))
+	try.RejectIf(runtime.WriteWindow == nil, platform.CodeDependencyUnavailable, false, "索引写窗口未装配")
+	work, view, cancelWindow := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow))
 	fail := func(err error) (context.Context, *sql.Tx, BuildRecord, context.CancelFunc, error) {
 		cancelWindow()
 		return nil, nil, BuildRecord{}, nil, err
@@ -176,47 +152,35 @@ func BeginBuildWrite(ctx context.Context, op OperationContext, buildID, leaseID 
 }
 
 // WriteStagingChunks 在一个事务保存至多 256 块；重放必须与原完整块一致。
-func WriteStagingChunks(ctx context.Context, op OperationContext, input WriteStagingChunksInput) (WriteStagingChunksResult, error) {
-	if len(input.Chunks) > 256 {
-		return WriteStagingChunksResult{}, platform.NewError(platform.CodeValidation, false, "分块批次超过上限")
-	}
+func WriteStagingChunks(ctx context.Context, op OperationContext, input WriteStagingChunksInput) (_ WriteStagingChunksResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(len(input.Chunks) > 256, platform.CodeValidation, false, "分块批次超过上限")
 	work, tx, record, cancel, err := BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
-	if err != nil {
-		return WriteStagingChunksResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
 	result := WriteStagingChunksResult{Generation: record.Build.Generation}
 	for _, chunk := range input.Chunks {
-		if chunk.Document != record.Build.Document || chunk.Block.Document != chunk.Document || platform.HashBytes([]byte(chunk.Text)) != chunk.ChunkHash || len(chunk.SourceOffsets) != len(chunk.Text) {
-			return WriteStagingChunksResult{}, platform.NewError(platform.CodeIntegrityError, false, "分块来源或正文摘要不匹配")
-		}
+		try.RejectIf(chunk.Document != record.Build.Document || chunk.Block.Document != chunk.Document || platform.HashBytes([]byte(chunk.Text)) != chunk.ChunkHash || len(chunk.SourceOffsets) != len(chunk.Text), platform.CodeIntegrityError, false, "分块来源或正文摘要不匹配")
 		raw, err := platform.CanonicalJSON(chunk)
-		if err != nil {
-			return WriteStagingChunksResult{}, platform.NewError(platform.CodeIntegrityError, false, "分块无法编码")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "分块无法编码")
 		var previous []byte
 		err = tx.QueryRowContext(work, `SELECT chunk_json FROM chunks WHERE build_id=? AND chunk_id=?`, input.BuildID, chunk.ChunkId).Scan(&previous)
 		if err == nil {
-			if string(previous) != string(raw) {
-				return WriteStagingChunksResult{}, platform.NewError(platform.CodeIntegrityError, false, "同分块标识对应不同内容")
-			}
+			try.RejectIf(string(previous) != string(raw), platform.CodeIntegrityError, false, "同分块标识对应不同内容")
 			continue
 		}
 		if err != sql.ErrNoRows {
 			return WriteStagingChunksResult{}, storageError(err)
 		}
-		if _, err = tx.ExecContext(work, `INSERT INTO chunks(build_id,chunk_id,chunk_hash,chunk_json,ordinal) VALUES(?,?,?,?,?)`, input.BuildID, chunk.ChunkId, chunk.ChunkHash, raw, chunk.Ordinal); err != nil {
-			return WriteStagingChunksResult{}, storageError(err)
-		}
+		_, err = tx.ExecContext(work, `INSERT INTO chunks(build_id,chunk_id,chunk_hash,chunk_json,ordinal) VALUES(?,?,?,?,?)`, input.BuildID, chunk.ChunkId, chunk.ChunkHash, raw, chunk.Ordinal)
+		try.Map(err, storageError)
 		result.Written++
 	}
 	if _, err := tx.ExecContext(work, `UPDATE builds SET total_chunks=(SELECT COUNT(*) FROM chunks WHERE build_id=?) WHERE build_id=?`, input.BuildID, input.BuildID); err != nil {
 		return WriteStagingChunksResult{}, storageError(err)
 	}
-	if err := tx.Commit(); err != nil {
-		return WriteStagingChunksResult{}, storageError(err)
-	}
+	try.Map(tx.Commit(), storageError)
 	return result, nil
 }
 
@@ -225,28 +189,21 @@ func storageError(err error) error {
 }
 
 // ReadChunks 从同一事务读取完整确定性分块，不输出部分损坏的索引。
-func ReadChunks(ctx context.Context, tx *sql.Tx, buildID string) ([]gen.Chunk, error) {
+func ReadChunks(ctx context.Context, tx *sql.Tx, buildID string) (_ []gen.Chunk, caught error) {
+	defer try.Return(&caught)
 	rows, err := tx.QueryContext(ctx, `SELECT chunk_id,chunk_hash,chunk_json FROM chunks WHERE build_id=? ORDER BY ordinal`, buildID)
-	if err != nil {
-		return nil, storageError(err)
-	}
+	try.Map(err, storageError)
 	defer rows.Close()
 	result := make([]gen.Chunk, 0)
 	for rows.Next() {
 		var id, hash string
 		var raw []byte
 		var chunk gen.Chunk
-		if err := rows.Scan(&id, &hash, &raw); err != nil {
-			return nil, storageError(err)
-		}
-		if json.Unmarshal(raw, &chunk) != nil || chunk.ChunkId != id || chunk.ChunkHash != hash || platform.HashBytes([]byte(chunk.Text)) != hash || len(chunk.SourceOffsets) != len(chunk.Text) {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "持久分块损坏")
-		}
+		try.Map(rows.Scan(&id, &hash, &raw), storageError)
+		try.RejectIf(json.Unmarshal(raw, &chunk) != nil || chunk.ChunkId != id || chunk.ChunkHash != hash || platform.HashBytes([]byte(chunk.Text)) != hash || len(chunk.SourceOffsets) != len(chunk.Text), platform.CodeIntegrityError, false, "持久分块损坏")
 		result = append(result, chunk)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, storageError(err)
-	}
+	try.Map(rows.Err(), storageError)
 	return result, nil
 }
 
@@ -260,21 +217,13 @@ type GenerationEntry struct {
 }
 
 // ReadGeneration 在固定事务内核对各块对应的词项、空间及向量哈希。
-func ReadGeneration(ctx context.Context, tx *sql.Tx, record BuildRecord) ([]GenerationEntry, string, error) {
-	chunks, err := ReadChunks(ctx, tx, record.Build.BuildId)
-	if err != nil {
-		return nil, "", err
-	}
-	if len(chunks) != record.Build.TotalChunks {
-		return nil, "", platform.NewError(platform.CodeIntegrityError, false, "构建分块总数不一致")
-	}
+func ReadGeneration(ctx context.Context, tx *sql.Tx, record BuildRecord) (_ []GenerationEntry, _ string, caught error) {
+	defer try.Return(&caught)
+	chunks := try.Value(ReadChunks(ctx, tx, record.Build.BuildId))
+	try.RejectIf(len(chunks) != record.Build.TotalChunks, platform.CodeIntegrityError, false, "构建分块总数不一致")
 	var termsCount, vectorsCount int
-	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM terms WHERE build_id=?),(SELECT COUNT(*) FROM vectors WHERE build_id=?)`, record.Build.BuildId, record.Build.BuildId).Scan(&termsCount, &vectorsCount); err != nil {
-		return nil, "", storageError(err)
-	}
-	if termsCount != len(chunks) || vectorsCount != len(chunks) {
-		return nil, "", platform.NewError(platform.CodeIntegrityError, false, "构建词项或向量数量不一致")
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM terms WHERE build_id=?),(SELECT COUNT(*) FROM vectors WHERE build_id=?)`, record.Build.BuildId, record.Build.BuildId).Scan(&termsCount, &vectorsCount), storageError)
+	try.RejectIf(termsCount != len(chunks) || vectorsCount != len(chunks), platform.CodeIntegrityError, false, "构建词项或向量数量不一致")
 	entries := make([]GenerationEntry, 0, len(chunks))
 	for _, chunk := range chunks {
 		var termsRaw, vectorRaw, spaceRaw []byte
@@ -282,44 +231,30 @@ func ReadGeneration(ctx context.Context, tx *sql.Tx, record BuildRecord) ([]Gene
 		var length int
 		err := tx.QueryRowContext(ctx, `SELECT t.language,t.tokenizer_version,t.terms_json,t.length,v.chunk_hash,v.space_json,v.vector_json,v.vector_hash FROM terms t JOIN vectors v ON t.build_id=v.build_id AND t.chunk_id=v.chunk_id WHERE t.build_id=? AND t.chunk_id=?`, record.Build.BuildId, chunk.ChunkId).Scan(&language, &tokenizer, &termsRaw, &length, &chunkHash, &spaceRaw, &vectorRaw, &vectorHash)
 		if err != nil {
-			if err == sql.ErrNoRows {
-				return nil, "", platform.NewError(platform.CodeIntegrityError, false, "构建缺少词项或向量")
-			}
+			try.RejectIf(err == sql.ErrNoRows, platform.CodeIntegrityError, false, "构建缺少词项或向量")
 			return nil, "", storageError(err)
 		}
 		var terms map[string]int
 		var space gen.EmbeddingSpace
-		if language != record.Language || tokenizer != TokenizerVersion || chunkHash != chunk.ChunkHash || chunk.Document != record.Build.Document || json.Unmarshal(spaceRaw, &space) != nil || space != record.Build.Space || json.Unmarshal(termsRaw, &terms) != nil {
-			return nil, "", platform.NewError(platform.CodeIntegrityError, false, "派生索引来源或空间不一致")
-		}
+		try.RejectIf(language != record.Language || tokenizer != TokenizerVersion || chunkHash != chunk.ChunkHash || chunk.Document != record.Build.Document || json.Unmarshal(spaceRaw, &space) != nil || space != record.Build.Space || json.Unmarshal(termsRaw, &terms) != nil, platform.CodeIntegrityError, false, "派生索引来源或空间不一致")
 		count := 0
 		for _, frequency := range terms {
-			if frequency <= 0 {
-				return nil, "", platform.NewError(platform.CodeIntegrityError, false, "词项频率不合法")
-			}
+			try.RejectIf(frequency <= 0, platform.CodeIntegrityError, false, "词项频率不合法")
 			count += frequency
 		}
-		if count != length {
-			return nil, "", platform.NewError(platform.CodeIntegrityError, false, "词项长度不一致")
-		}
+		try.RejectIf(count != length, platform.CodeIntegrityError, false, "词项长度不一致")
 		expected := make(map[string]int)
 		for _, term := range TokenizeText(RetrievalText(chunk)) {
 			expected[term]++
 		}
 		expectedRaw, _ := platform.CanonicalJSON(expected)
 		actualRaw, _ := platform.CanonicalJSON(terms)
-		if string(expectedRaw) != string(actualRaw) {
-			return nil, "", platform.NewError(platform.CodeIntegrityError, false, "词项与源分块不一致")
-		}
+		try.RejectIf(string(expectedRaw) != string(actualRaw), platform.CodeIntegrityError, false, "词项与源分块不一致")
 		vector, err := DecodeVector(vectorRaw, vectorHash, space.Dimensions)
-		if err != nil {
-			return nil, "", err
-		}
+		try.Check(err)
 		entries = append(entries, GenerationEntry{Chunk: chunk, Terms: terms, Length: length, Vector: vector, VectorHash: vectorHash})
 	}
 	raw, err := platform.CanonicalJSON(entries)
-	if err != nil {
-		return nil, "", platform.NewError(platform.CodeIntegrityError, false, "索引清单无法编码")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "索引清单无法编码")
 	return entries, platform.HashBytes(raw), nil
 }

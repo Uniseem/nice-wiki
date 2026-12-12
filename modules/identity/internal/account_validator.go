@@ -7,6 +7,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // AccountName 与 types.json 的账号名标量对应。
@@ -51,24 +52,17 @@ const accountNameMaxRunes = 64
 
 // NormalizeAccountName 将账号名规范为 NFC，并拒绝无效 UTF-8、控制字符、
 // 首尾空白以及超出合同上限的输入。账号名不做trim或大小写折叠。
-func NormalizeAccountName(input NormalizeAccountNameInput) (NormalizeAccountNameResult, error) {
+func NormalizeAccountName(input NormalizeAccountNameInput) (_ NormalizeAccountNameResult, caught error) {
+	defer try.Return(&caught)
 	raw := string(input.AccountName)
-	if !utf8.ValidString(raw) {
-		return NormalizeAccountNameResult{}, platform.NewError(platform.CodeValidation, false, "账号名不合法")
-	}
+	try.RejectIf(!utf8.ValidString(raw), platform.CodeValidation, false, "账号名不合法")
 
 	normalized := norm.NFC.String(raw)
 	runes := []rune(normalized)
-	if len(runes) == 0 || len(runes) > accountNameMaxRunes {
-		return NormalizeAccountNameResult{}, platform.NewError(platform.CodeValidation, false, "账号名不合法")
-	}
-	if unicode.IsSpace(runes[0]) || unicode.IsSpace(runes[len(runes)-1]) {
-		return NormalizeAccountNameResult{}, platform.NewError(platform.CodeValidation, false, "账号名不合法")
-	}
+	try.RejectIf(len(runes) == 0 || len(runes) > accountNameMaxRunes, platform.CodeValidation, false, "账号名不合法")
+	try.RejectIf(unicode.IsSpace(runes[0]) || unicode.IsSpace(runes[len(runes)-1]), platform.CodeValidation, false, "账号名不合法")
 	for _, r := range runes {
-		if unicode.IsControl(r) {
-			return NormalizeAccountNameResult{}, platform.NewError(platform.CodeValidation, false, "账号名不合法")
-		}
+		try.RejectIf(unicode.IsControl(r), platform.CodeValidation, false, "账号名不合法")
 	}
 
 	return NormalizeAccountNameResult{Normalized: normalized}, nil
@@ -88,21 +82,16 @@ type AssertSuperadminImmutableResult struct {
 // AssertSuperadminImmutable 校验账户状态变更是否破坏唯一超管不变式。
 // 超管只能保持active；子账号遵循active↔disabled→deleted状态机，deleted为墓碑。
 // 权限列表只表示功能授权，不能改变isSuperadmin身份。
-func AssertSuperadminImmutable(input AssertSuperadminImmutableInput) (AssertSuperadminImmutableResult, error) {
-	if !validAccountStatus(input.Account.Status) || !validAccountStatus(input.RequestedStatus) {
-		return AssertSuperadminImmutableResult{}, platform.NewError(platform.CodeValidation, false, "账户状态不合法")
-	}
+func AssertSuperadminImmutable(input AssertSuperadminImmutableInput) (_ AssertSuperadminImmutableResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!validAccountStatus(input.Account.Status) || !validAccountStatus(input.RequestedStatus), platform.CodeValidation, false, "账户状态不合法")
 
 	if input.Account.IsSuperadmin {
-		if input.Account.Status != AccountStatusActive || input.RequestedStatus != AccountStatusActive {
-			return AssertSuperadminImmutableResult{}, platform.NewError(platform.CodeForbidden, false, "超管账户必须保持启用")
-		}
+		try.RejectIf(input.Account.Status != AccountStatusActive || input.RequestedStatus != AccountStatusActive, platform.CodeForbidden, false, "超管账户必须保持启用")
 		return AssertSuperadminImmutableResult{Allowed: true}, nil
 	}
 
-	if !validAccountStatusTransition(input.Account.Status, input.RequestedStatus) {
-		return AssertSuperadminImmutableResult{}, platform.NewError(platform.CodeForbidden, false, "账户状态迁移不允许")
-	}
+	try.RejectIf(!validAccountStatusTransition(input.Account.Status, input.RequestedStatus), platform.CodeForbidden, false, "账户状态迁移不允许")
 	return AssertSuperadminImmutableResult{Allowed: true}, nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 )
@@ -19,52 +20,39 @@ type OperationContext = platform.OperationContext
 var placeholderPattern = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9_.]*)\}`)
 var htmlPattern = regexp.MustCompile(`(?i)<[/!A-Za-z][^>]*>`)
 
-func SourceCatalog(ctx context.Context, tx *sql.Tx) (map[string]gen.InterfaceString, error) {
+func SourceCatalog(ctx context.Context, tx *sql.Tx) (_ map[string]gen.InterfaceString, caught error) {
+	defer try.Return(&caught)
 	var installed int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM interface_sources`).Scan(&installed); err != nil {
-		return nil, language.StorageError(err)
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM interface_sources`).Scan(&installed), language.StorageError)
 	// 新版本加了固定文字时，已有站点也要补进来（已存在的不动）。
 	if installed < len(builtinStrings) {
-		if err := installSource(ctx, tx); err != nil {
-			return nil, err
-		}
+		try.Check(installSource(ctx, tx))
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT key,value_text,source_hash,placeholders FROM interface_sources ORDER BY key`)
-	if err != nil {
-		return nil, language.StorageError(err)
-	}
+	try.Map(err, language.StorageError)
 	defer rows.Close()
 	source := map[string]gen.InterfaceString{}
 	for rows.Next() {
 		var s gen.InterfaceString
 		var raw []byte
-		if err = rows.Scan(&s.Key, &s.Value, &s.SourceHash, &raw); err != nil {
-			return nil, language.StorageError(err)
-		}
-		if json.Unmarshal(raw, &s.Placeholders) != nil || platform.HashBytes([]byte(s.Value)) != s.SourceHash {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "固定界面源目录损坏")
-		}
-		if err = CheckString(s, s); err != nil {
-			return nil, err
-		}
+		err = rows.Scan(&s.Key, &s.Value, &s.SourceHash, &raw)
+		try.Map(err, language.StorageError)
+		try.RejectIf(json.Unmarshal(raw, &s.Placeholders) != nil || platform.HashBytes([]byte(s.Value)) != s.SourceHash, platform.CodeIntegrityError, false, "固定界面源目录损坏")
+		err = CheckString(s, s)
+		try.Check(err)
 		s.Origin = "builtin"
 		s.Protected = false
 		s.Version = 0
 		source[s.Key] = s
 	}
-	if err = rows.Err(); err != nil {
-		return nil, language.StorageError(err)
-	}
-	if len(source) == 0 {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "固定界面源目录尚未安装")
-	}
+	err = rows.Err()
+	try.Map(err, language.StorageError)
+	try.RejectIf(len(source) == 0, platform.CodeDependencyUnavailable, false, "固定界面源目录尚未安装")
 	return source, nil
 }
-func CheckString(value gen.InterfaceString, source gen.InterfaceString) error {
-	if value.SourceHash != source.SourceHash {
-		return platform.NewError(platform.CodeVersionMismatch, false, "界面字符串来源已变化")
-	}
+func CheckString(value gen.InterfaceString, source gen.InterfaceString) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(value.SourceHash != source.SourceHash, platform.CodeVersionMismatch, false, "界面字符串来源已变化")
 	expected := append([]string{}, source.Placeholders...)
 	actual := append([]string{}, value.Placeholders...)
 	sort.Strings(expected)
@@ -74,35 +62,25 @@ func CheckString(value gen.InterfaceString, source gen.InterfaceString) error {
 		captured = append(captured, m[1])
 	}
 	sort.Strings(captured)
-	if !slices.Equal(expected, actual) || !slices.Equal(expected, captured) {
-		return platform.NewError(platform.CodeIntegrityError, false, "界面字符串插值名称或数量与来源不一致")
-	}
-	if htmlPattern.MatchString(value.Value) {
-		return platform.NewError(platform.CodeIntegrityError, false, "界面字符串禁止HTML")
-	}
+	try.RejectIf(!slices.Equal(expected, actual) || !slices.Equal(expected, captured), platform.CodeIntegrityError, false, "界面字符串插值名称或数量与来源不一致")
+	try.RejectIf(htmlPattern.MatchString(value.Value), platform.CodeIntegrityError, false, "界面字符串禁止HTML")
 	return nil
 }
-func ValidateInSnapshot(ctx context.Context, tx *sql.Tx, strings []gen.InterfaceString) (string, error) {
+func ValidateInSnapshot(ctx context.Context, tx *sql.Tx, strings []gen.InterfaceString) (_ string, caught error) {
+	defer try.Return(&caught)
 	source, err := SourceCatalog(ctx, tx)
-	if err != nil {
-		return "", err
-	}
+	try.Check(err)
 	seen := map[string]bool{}
 	for _, value := range strings {
 		s, known := source[value.Key]
-		if !known || seen[value.Key] {
-			return "", platform.NewError(platform.CodeValidation, false, "界面字符串有未知或重复key")
-		}
+		try.RejectIf(!known || seen[value.Key], platform.CodeValidation, false, "界面字符串有未知或重复key")
 		seen[value.Key] = true
-		if err = CheckString(value, s); err != nil {
-			return "", err
-		}
+		err = CheckString(value, s)
+		try.Check(err)
 	}
 	ordered := append([]gen.InterfaceString{}, strings...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
 	raw, err := platform.CanonicalJSON(ordered)
-	if err != nil {
-		return "", platform.NewError(platform.CodeInternal, false, "界面字典编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "界面字典编码失败")
 	return platform.HashBytes(raw), nil
 }

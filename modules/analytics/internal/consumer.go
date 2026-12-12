@@ -4,6 +4,7 @@ import (
 	"context"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/try"
 )
 
 type ConsumeEventsInput struct {
@@ -17,14 +18,10 @@ type ConsumeEventsResult struct {
 }
 
 // ConsumeEvents将费用事件交给权威页投影入口，提交成功后由平台确认。
-func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEventsInput) (ConsumeEventsResult, error) {
-	rt, err := runtimeFrom(ctx, op)
-	if err != nil {
-		return ConsumeEventsResult{}, err
-	}
-	if input.ConsumerID != "analytics" || rt.Consumer == nil || rt.ValidateEvent == nil {
-		return ConsumeEventsResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "事件consumer身份或真实依赖未装配")
-	}
+func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEventsInput) (_ ConsumeEventsResult, caught error) {
+	defer try.Return(&caught)
+	rt := try.Value(runtimeFrom(ctx, op))
+	try.RejectIf(input.ConsumerID != "analytics" || rt.Consumer == nil || rt.ValidateEvent == nil, platform.CodeDependencyUnavailable, false, "事件consumer身份或真实依赖未装配")
 	qa := func(ctx context.Context, event EventDelivery) error {
 		call, ok := platform.OperationContextFrom(ctx)
 		if !ok {

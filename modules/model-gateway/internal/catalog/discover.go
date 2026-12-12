@@ -21,6 +21,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/catalog/bundled"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
@@ -163,28 +164,19 @@ type listedModel struct {
 }
 
 // DiscoverProviderModels 先问供应方自己的模型列表，再用目录补全；列表拿不到时退回目录里的模型。
-func DiscoverProviderModels(ctx context.Context, op OperationContext, input DiscoverProviderModelsInput) (DiscoverProviderModelsResult, error) {
+func DiscoverProviderModels(ctx context.Context, op OperationContext, input DiscoverProviderModelsInput) (_ DiscoverProviderModelsResult, caught error) {
+	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return DiscoverProviderModelsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
 	tx, err := store.BeginTx(ctx)
-	if err != nil {
-		return DiscoverProviderModelsResult{}, availabilityReadError(err)
-	}
+	try.Map(err, availabilityReadError)
 	var adapter, baseURL string
 	err = tx.QueryRowContext(ctx, `SELECT adapter, base_url FROM providers WHERE provider_id = ? AND data_epoch = ?`, input.ProviderId, op.DataEpoch).Scan(&adapter, &baseURL)
 	_ = tx.Rollback()
-	if errors.Is(err, sql.ErrNoRows) {
-		return DiscoverProviderModelsResult{}, platform.NewError(platform.CodeNotFound, false, "供应方不存在")
-	}
-	if err != nil {
-		return DiscoverProviderModelsResult{}, availabilityReadError(err)
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "供应方不存在")
+	try.Map(err, availabilityReadError)
 	providers, err := loadDirectory()
-	if err != nil {
-		return DiscoverProviderModelsResult{}, err
-	}
+	try.Check(err)
 	result := DiscoverProviderModelsResult{Models: []gen.AvailableModel{}}
 	var entry *directoryProvider
 	base := strings.TrimRight(baseURL, "/")

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 	"time"
@@ -21,11 +22,9 @@ type SettleInvocationResult struct {
 	Reservation gen.Reservation `json:"reservation"`
 }
 
-func SettleInvocation(ctx context.Context, op OperationContext, input SettleInvocationInput) (SettleInvocationResult, error) {
-	tx, err := gatewayruntime.BeginFinalization(ctx, op)
-	if err != nil {
-		return SettleInvocationResult{}, err
-	}
+func SettleInvocation(ctx context.Context, op OperationContext, input SettleInvocationInput) (_ SettleInvocationResult, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	defer tx.Close()
 	var result SettleInvocationResult
 	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.SettleInvocation", input.IdempotencyKey, input, &result)
@@ -135,9 +134,7 @@ func SettleInvocation(ctx context.Context, op OperationContext, input SettleInvo
 	if err := gatewayruntime.SaveExecutionReceipt(tx, op, "model-gateway.SettleInvocation", input.IdempotencyKey, input, result); err != nil {
 		return result, err
 	}
-	if err := tx.Commit(); err != nil {
-		return SettleInvocationResult{}, err
-	}
+	try.Check(tx.Commit())
 	return result, nil
 }
 func InsertLedgerEntry(tx *gatewayruntime.ExecutionTransaction, entry gen.LedgerEntry, hash string, price gen.PriceSnapshot, supersedes string) error {

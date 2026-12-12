@@ -18,6 +18,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	publicsite "nice-wiki/modules/public-site/internal"
 	"nice-wiki/modules/public-site/internal/gen"
 )
@@ -73,13 +74,10 @@ func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a)
 func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
 
 // Serve 启动单个 HTTP 监听。运行状态轮询与退出码 75 由平台 RunService 负责。
-func Serve(ctx context.Context, app *Application) error {
-	if app == nil || app.httpServer == nil {
-		return platform.NewError(platform.CodeInternal, false, "公开站点应用未装配")
-	}
-	if !app.serveStarted.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func Serve(ctx context.Context, app *Application) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.httpServer == nil, platform.CodeInternal, false, "公开站点应用未装配")
+	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -90,9 +88,7 @@ func Serve(ctx context.Context, app *Application) error {
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
 	return nil
 }
 
@@ -125,27 +121,16 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 }
 
 // Ready 在 journal、业务路由或数据代次未对齐时失败关闭。
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
-	}
-	if !app.journalRecovered || !app.restoreControlReady || !app.businessReady {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "公开站点journal或业务路由尚未就绪")
-	}
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.httpServer == nil || app.state.Load() == stateClosed, platform.CodeDependencyUnavailable, true, "进程已关闭或服务循环不可用")
+	try.RejectIf(!app.journalRecovered || !app.restoreControlReady || !app.businessReady, platform.CodeDependencyUnavailable, true, "公开站点journal或业务路由尚未就绪")
+	health := try.Value(Health(ctx, app))
 	readCtx, cancel := context.WithTimeout(ctx, readyBudget)
 	defer cancel()
-	view, err := lifecycle.ReadRuntime(readCtx, app.runtime)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+	view := try.Value(lifecycle.ReadRuntime(readCtx, app.runtime))
 	if app.openedEpoch != "" && view.DataEpoch != app.openedEpoch {
-		if !(view.Maintenance && view.TargetDataEpoch == app.openedEpoch) {
-			return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
-		}
+		try.RejectIf(!(view.Maintenance && view.TargetDataEpoch == app.openedEpoch), platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
 	}
 	return health.Readiness(view, httpservice.ActiveEpoch(app.openedEpoch), app.openedEpoch != ""), nil
 }

@@ -11,6 +11,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/privatehttp"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -24,18 +25,13 @@ type ModelRuntime struct {
 
 var errPublicationModelNotConfigured = platform.NewError(platform.CodeUnsupportedCapability, false, "任务没有可用的模型档位")
 
-func NewModelRuntime(client *gen.ModelGatewayClient, store *Store) (*ModelRuntime, error) {
-	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+func NewModelRuntime(client *gen.ModelGatewayClient, store *Store) (_ *ModelRuntime, caught error) {
+	defer try.Return(&caught)
+	validators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult",
 		"LookupInvocationResult", "GatewayResolveTaskRouteResult",
-	)
-	if err != nil {
-		return nil, err
-	}
-	gateway, err := modelclient.NewGatewayClient(client, validators)
-	if err != nil {
-		return nil, err
-	}
+	))
+	gateway := try.Value(modelclient.NewGatewayClient(client, validators))
 	return &ModelRuntime{gateway: gateway, routes: client, validateRoute: validators["GatewayResolveTaskRouteResult"], store: store}, nil
 }
 
@@ -49,10 +45,9 @@ func modelOperation(op OperationContext) OperationContext {
 
 // InvokeModel 按任务当前档位取一次模型完整文本。同一任务、档位和输入哈希的结果存在本域，再次请求直接复用、不再付费；
 // 网关幂等键带本次根操作，只让同一请求的重试复用原调用。
-func InvokeModel(ctx context.Context, op OperationContext, models *ModelRuntime, taskID string, inputHash Hash, messages []platform.GatewayMessage, maxOutputTokens int64) (string, error) {
-	if err := privatehttp.AwaitReady(ctx, "model-gateway"); err != nil {
-		return "", platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, true, "模型网关未就绪")
-	}
+func InvokeModel(ctx context.Context, op OperationContext, models *ModelRuntime, taskID string, inputHash Hash, messages []platform.GatewayMessage, maxOutputTokens int64) (_ string, caught error) {
+	defer try.Return(&caught)
+	try.IO(privatehttp.AwaitReady(ctx, "model-gateway"), platform.CodeDependencyUnavailable, true, "模型网关未就绪")
 	work := modelOperation(op)
 	call := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), work)
 	raw, err := models.routes.ResolveTaskRoute(call, map[string]string{"taskId": taskID, "costClass": work.CostClass})
@@ -72,9 +67,7 @@ func InvokeModel(ctx context.Context, op OperationContext, models *ModelRuntime,
 		} `json:"resolved"`
 		RouteVersion Hash `json:"routeVersion"`
 	}
-	if models.validateRoute(raw) != nil || json.Unmarshal(raw, &route) != nil || route.Resolved.Profile.ProfileID == "" {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "模型任务档位解析结果不完整")
-	}
+	try.RejectIf(models.validateRoute(raw) != nil || json.Unmarshal(raw, &route) != nil || route.Resolved.Profile.ProfileID == "", platform.CodeDependencyUnavailable, true, "模型任务档位解析结果不完整")
 	inputKey := platform.HashBytes([]byte(route.Resolved.Profile.ProfileID + "\x00" + inputHash))
 	// 空回复不算结果（例如模型把输出额度都花在思考上），不复用，重新问。
 	if text, found, err := models.store.readModelSuggestion(ctx, op, taskID, inputKey); err != nil || found && strings.TrimSpace(text) != "" {
@@ -84,19 +77,13 @@ func InvokeModel(ctx context.Context, op OperationContext, models *ModelRuntime,
 	outcome, err := modelclient.InvokeModel(call, models.gateway, work, platform.InvokeModelRequest{IDempotencyKey: key, Request: platform.CreateInvocationInput{
 		TaskID: taskID, ProfileID: route.Resolved.Profile.ProfileID, ExpectedRouteVersion: route.RouteVersion, Capability: platform.CapabilityChat,
 		Messages: messages, MaximumOutputTokens: maxOutputTokens, IDempotencyKey: key}})
-	if err != nil {
-		return "", err
-	}
-	if outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "模型没有给出完整结果")
-	}
+	try.Check(err)
+	try.RejectIf(outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil, platform.CodeDependencyUnavailable, true, "模型没有给出完整结果")
 	text := *outcome.CurrentSnapshot.Output.Text
 	if strings.TrimSpace(text) == "" {
 		return "", nil
 	}
-	if err := models.store.saveModelSuggestion(ctx, op, taskID, inputKey, text); err != nil {
-		return "", err
-	}
+	try.Check(models.store.saveModelSuggestion(ctx, op, taskID, inputKey, text))
 	return text, nil
 }
 

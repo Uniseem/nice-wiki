@@ -20,6 +20,7 @@ import (
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	portal "nice-wiki/modules/portal/internal"
 	"nice-wiki/modules/portal/internal/gen"
 )
@@ -60,23 +61,17 @@ type Application struct {
 	httpServer         *http.Server
 }
 
-func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, signingKey platform.SigningKey, delegationKey platform.SigningKey, runtime portal.RuntimeReader, identity portal.IdentityVerifier, authResolver portal.AuthResolver, registry portal.RouteRegistry, openedEpoch platform.Identifier, siteID platform.Identifier) (*Application, error) {
-	validateBeacon, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "BeaconPublicRequest")
-	if err != nil {
-		return nil, err
-	}
+func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, signingKey platform.SigningKey, delegationKey platform.SigningKey, runtime portal.RuntimeReader, identity portal.IdentityVerifier, authResolver portal.AuthResolver, registry portal.RouteRegistry, openedEpoch platform.Identifier, siteID platform.Identifier) (_ *Application, caught error) {
+	defer try.Return(&caught)
+	validateBeacon := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "BeaconPublicRequest"))
 	application := &Application{
 		siteID: siteID, validateBeaconBody: validateBeacon,
 		config: config, anchors: anchors, signingKey: signingKey, delegationKey: delegationKey, runtime: runtime,
 		identity: identity, authResolver: authResolver, registry: registry, openedEpoch: openedEpoch,
 	}
 	mux := http.NewServeMux()
-	if err := application.registerLocalRoutes(mux); err != nil {
-		return nil, err
-	}
-	if err := application.MountMCP(mux); err != nil {
-		return nil, err
-	}
+	try.Check(application.registerLocalRoutes(mux))
+	try.Check(application.MountMCP(mux))
 	mux.HandleFunc("/", application.proxyHandler)
 	application.httpServer = &http.Server{
 		Addr: config.Listen, Handler: mux,
@@ -255,17 +250,14 @@ func (a *Application) proxyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func Serve(ctx context.Context, app *Application) error {
-	if !app.serveStarted.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func Serve(ctx context.Context, app *Application) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
 	return nil
 }
 
@@ -292,24 +284,13 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 	return httpservice.Healthy(moduleName, http.StatusOK, "proxy", "route-gate"), nil
 }
 
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	if app.state.Load() == stateClosed || !app.localHandlersReady {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "入口处理器未齐或进程已关闭")
-	}
-	if app.runtime == nil {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行状态依赖未装配")
-	}
-	view, err := app.runtime.ReadRuntimeState(ctx)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	if app.openedEpoch != "" && view.DataEpoch != app.openedEpoch {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
-	}
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app.state.Load() == stateClosed || !app.localHandlersReady, platform.CodeDependencyUnavailable, true, "入口处理器未齐或进程已关闭")
+	try.RejectIf(app.runtime == nil, platform.CodeDependencyUnavailable, true, "运行状态依赖未装配")
+	view := try.Value(app.runtime.ReadRuntimeState(ctx))
+	try.RejectIf(app.openedEpoch != "" && view.DataEpoch != app.openedEpoch, platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
+	health := try.Value(Health(ctx, app))
 	return health.Readiness(view, &view.DataEpoch, app.currentSite(ctx) != ""), nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 )
 
@@ -55,14 +56,10 @@ func unitVector(vector []float64) ([]float64, bool) {
 }
 
 // SearchVector 仅在完整同空间 active 快照中比较 cosine，零向量不召回。
-func SearchVector(ctx context.Context, op OperationContext, input SearchVectorInput) (SearchVectorResult, error) {
-	snapshot, err := activeSnapshot(ctx, op)
-	if err != nil {
-		return SearchVectorResult{}, err
-	}
-	if snapshot.Space != input.Space || !validVector(input.Vector, input.Space.Dimensions) {
-		return SearchVectorResult{}, platform.NewError(platform.CodeIntegrityError, false, "查询向量空间或维度不匹配")
-	}
+func SearchVector(ctx context.Context, op OperationContext, input SearchVectorInput) (_ SearchVectorResult, caught error) {
+	defer try.Return(&caught)
+	snapshot := try.Value(activeSnapshot(ctx, op))
+	try.RejectIf(snapshot.Space != input.Space || !validVector(input.Vector, input.Space.Dimensions), platform.CodeIntegrityError, false, "查询向量空间或维度不匹配")
 	result := SearchVectorResult{Candidates: make([]gen.Candidate, 0)}
 	query, nonzero := unitVector(input.Vector)
 	if !nonzero {
@@ -77,9 +74,7 @@ func SearchVector(ctx context.Context, op OperationContext, input SearchVectorIn
 		if len(input.Documents) > 0 && !input.Documents[row.Chunk.Document.DocumentId] {
 			continue
 		}
-		if !validVector(row.Vector, input.Space.Dimensions) {
-			return SearchVectorResult{}, platform.NewError(platform.CodeIntegrityError, false, "索引向量损坏")
-		}
+		try.RejectIf(!validVector(row.Vector, input.Space.Dimensions), platform.CodeIntegrityError, false, "索引向量损坏")
 		unit, nonzero := unitVector(row.Vector)
 		if !nonzero {
 			continue

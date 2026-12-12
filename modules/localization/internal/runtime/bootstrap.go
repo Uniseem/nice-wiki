@@ -18,6 +18,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	localizationmigrations "nice-wiki/modules/localization/migrations"
 )
@@ -84,15 +85,12 @@ type journalEntry struct {
 
 // OpenStore 打开active区SQLite、control区journal并初始化平台inbox/outbox
 // 表；任一资源失败都关闭已打开句柄。
-func OpenStore(dataRoot string) (*Store, error) {
-	if dataRoot == "" || !filepath.IsAbs(dataRoot) {
-		return nil, platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
-	}
+func OpenStore(dataRoot string) (_ *Store, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(dataRoot == "" || !filepath.IsAbs(dataRoot), platform.CodeValidation, false, "数据根必须为绝对路径")
 	root := filepath.Clean(dataRoot)
 	for _, name := range []string{"active", "control"} {
-		if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
-			return nil, platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
-		}
+		try.RejectIf(os.MkdirAll(filepath.Join(root, name), 0o700) != nil, platform.CodeInternal, false, "建立本域数据目录失败")
 	}
 
 	dsn := "file:" + filepath.Join(root, "active", databaseName) +
@@ -100,9 +98,7 @@ func OpenStore(dataRoot string) (*Store, error) {
 		"&_pragma=foreign_keys(ON)" +
 		"&_pragma=busy_timeout(3000)"
 	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "打开本域业务库失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "打开本域业务库失败")
 	db.SetMaxOpenConns(1)
 	if err := db.Ping(); err != nil {
 		_ = db.Close()
@@ -164,77 +160,47 @@ func LanguageGateway() (*Store, platform.SiteConfigClient) {
 }
 
 // SetDataEpoch 在迁移完成后写入本域代次水位。已有不同水位时拒绝覆盖。
-func (s *Store) SetDataEpoch(ctx context.Context, dataEpoch platform.Identifier) error {
-	if s == nil || s.db == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "本域代次水位存储未装配")
-	}
-	if !platform.ValidIdentifier(dataEpoch) {
-		return platform.NewError(platform.CodeValidation, false, "当前数据代次不合法")
-	}
+func (s *Store) SetDataEpoch(ctx context.Context, dataEpoch platform.Identifier) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(s == nil || s.db == nil, platform.CodeDependencyUnavailable, true, "本域代次水位存储未装配")
+	try.RejectIf(!platform.ValidIdentifier(dataEpoch), platform.CodeValidation, false, "当前数据代次不合法")
 	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, true, "开始代次水位事务失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, true, "开始代次水位事务失败")
 	defer func() { _ = tx.Rollback() }()
 	var current string
-	if err := tx.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_meta WHERE singleton = 1`).Scan(&current); err != nil {
-		return platform.NormalizeIOError(err, platform.CodeIntegrityError, false, "本域代次水位不可读")
-	}
+	try.IO(tx.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_meta WHERE singleton = 1`).Scan(&current), platform.CodeIntegrityError, false, "本域代次水位不可读")
 	if current == string(dataEpoch) {
 		return nil
 	}
-	if current != "" {
-		return platform.NewError(platform.CodeVersionMismatch, false, "本域代次水位与运行权威不一致")
-	}
+	try.RejectIf(current != "", platform.CodeVersionMismatch, false, "本域代次水位与运行权威不一致")
 	result, err := tx.ExecContext(ctx, `UPDATE runtime_meta SET data_epoch = ?, updated_at = ? WHERE singleton = 1 AND data_epoch = ''`, string(dataEpoch), string(platform.Now()))
-	if err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "写入本域代次水位失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "写入本域代次水位失败")
 	changed, err := result.RowsAffected()
-	if err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "写入本域代次水位失败")
-	}
-	if changed != 1 {
-		return platform.NewError(platform.CodeVersionMismatch, false, "本域代次水位已变化")
-	}
-	if err := tx.Commit(); err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "提交代次水位失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "写入本域代次水位失败")
+	try.RejectIf(changed != 1, platform.CodeVersionMismatch, false, "本域代次水位已变化")
+	try.IO(tx.Commit(), platform.CodeInternal, false, "提交代次水位失败")
 	return nil
 }
 
 // LoadRuntime 执行启动时schema、默认语言、术语代数和journal完整性检查。
 // 未传入store时函数自持有并关闭临时句柄；BuildApplication传入store时，
 // 成功后由应用生命周期负责关闭。
-func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInput) (LoadRuntimeResult, error) {
-	if ctx == nil {
-		return LoadRuntimeResult{}, platform.NewError(platform.CodeValidation, false, "启动上下文不可为空")
-	}
-	if input.ServiceID != moduleSlug {
-		return LoadRuntimeResult{}, platform.NewError(platform.CodeValidation, false, "启动服务身份不属于本域")
-	}
-	if input.DataDirectory == "" || !filepath.IsAbs(input.DataDirectory) {
-		return LoadRuntimeResult{}, platform.NewError(platform.CodeValidation, false, "私有数据目录必须为绝对路径")
-	}
-	if op.CallerService != "" && op.CallerService != input.ServiceID {
-		return LoadRuntimeResult{}, platform.NewError(platform.CodeForbidden, false, "启动操作服务身份不匹配")
-	}
+func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInput) (_ LoadRuntimeResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ctx == nil, platform.CodeValidation, false, "启动上下文不可为空")
+	try.RejectIf(input.ServiceID != moduleSlug, platform.CodeValidation, false, "启动服务身份不属于本域")
+	try.RejectIf(input.DataDirectory == "" || !filepath.IsAbs(input.DataDirectory), platform.CodeValidation, false, "私有数据目录必须为绝对路径")
+	try.RejectIf(op.CallerService != "" && op.CallerService != input.ServiceID, platform.CodeForbidden, false, "启动操作服务身份不匹配")
 	workCtx, cancel, err := runtimeContext(ctx, op)
-	if err != nil {
-		return LoadRuntimeResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
-	if err := checkContext(workCtx); err != nil {
-		return LoadRuntimeResult{}, err
-	}
+	try.Check(checkContext(workCtx))
 
 	store := input.store
 	owned := false
 	if store == nil {
 		store, err = OpenStore(input.DataDirectory)
-		if err != nil {
-			return LoadRuntimeResult{}, err
-		}
+		try.Check(err)
 		owned = true
 	}
 	if filepath.Clean(input.DataDirectory) != store.root {
@@ -247,44 +213,23 @@ func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInpu
 		defer func() { _ = store.Close() }()
 	}
 
-	if err := store.load(workCtx); err != nil {
-		return LoadRuntimeResult{}, err
-	}
+	try.Check(store.load(workCtx))
 	return LoadRuntimeResult{Ready: true, GlossaryGeneration: store.glossaryGeneration}, nil
 }
 
-func (s *Store) load(ctx context.Context) error {
-	if s == nil || s.db == nil || s.journal == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "本域启动存储未装配")
-	}
-	if err := checkContext(ctx); err != nil {
-		return err
-	}
-	if err := s.runMigrations(ctx); err != nil {
-		return err
-	}
-	if err := validateSchema(ctx, s.db); err != nil {
-		return err
-	}
-	if err := s.recoverJournal(); err != nil {
-		return err
-	}
+func (s *Store) load(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(s == nil || s.db == nil || s.journal == nil, platform.CodeDependencyUnavailable, true, "本域启动存储未装配")
+	try.Check(checkContext(ctx))
+	try.Check(s.runMigrations(ctx))
+	try.Check(validateSchema(ctx, s.db))
+	try.Check(s.recoverJournal())
 	var defaults int64
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM languages WHERE default_language = 1`).Scan(&defaults); err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "默认语言记录不可读")
-	}
-	if defaults > 1 {
-		return platform.NewError(platform.CodeIntegrityError, false, "默认语言不唯一")
-	}
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(generation), 0) FROM glossary`).Scan(&s.glossaryGeneration); err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "术语代数不可读")
-	}
-	if s.glossaryGeneration < 0 {
-		return platform.NewError(platform.CodeIntegrityError, false, "术语代数不合法")
-	}
-	if err := s.registerLeaseRecovery(ctx); err != nil {
-		return err
-	}
+	try.RejectIf(s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM languages WHERE default_language = 1`).Scan(&defaults) != nil, platform.CodeIntegrityError, false, "默认语言记录不可读")
+	try.RejectIf(defaults > 1, platform.CodeIntegrityError, false, "默认语言不唯一")
+	try.RejectIf(s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(generation), 0) FROM glossary`).Scan(&s.glossaryGeneration) != nil, platform.CodeIntegrityError, false, "术语代数不可读")
+	try.RejectIf(s.glossaryGeneration < 0, platform.CodeIntegrityError, false, "术语代数不合法")
+	try.Check(s.registerLeaseRecovery(ctx))
 	return checkContext(ctx)
 }
 
@@ -359,7 +304,8 @@ func (s *Store) runMigrations(ctx context.Context) error {
 	return nil
 }
 
-func validateSchema(ctx context.Context, db *sql.DB) error {
+func validateSchema(ctx context.Context, db *sql.DB) (caught error) {
+	defer try.Return(&caught)
 	required := map[string][]string{
 		"languages":               {"language_tag", "default_language", "automatic_translation"},
 		"translation_jobs":        {"job_id", "state", "lease_id"},
@@ -378,13 +324,9 @@ func validateSchema(ctx context.Context, db *sql.DB) error {
 		"language_plan_jobs":      {"plan_id", "kind", "input_hash", "dedupe_key", "state"},
 	}
 	for table, columns := range required {
-		if err := checkContext(ctx); err != nil {
-			return err
-		}
+		try.Check(checkContext(ctx))
 		rows, err := db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
-		if err != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "读取本域表结构失败")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "读取本域表结构失败")
 		found := map[string]bool{}
 		for rows.Next() {
 			var cid int
@@ -403,22 +345,16 @@ func validateSchema(ctx context.Context, db *sql.DB) error {
 		}
 		rows.Close()
 		for _, column := range columns {
-			if !found[column] {
-				return platform.NewError(platform.CodeIntegrityError, false, "本域表结构缺少登记字段")
-			}
+			try.RejectIf(!found[column], platform.CodeIntegrityError, false, "本域表结构缺少登记字段")
 		}
 	}
 	return nil
 }
 
-func (s *Store) recoverJournal() error {
-	if s == nil || s.journal == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "本域决定日志未装配")
-	}
-	entries, err := readJournal(s.journal.Name())
-	if err != nil {
-		return err
-	}
+func (s *Store) recoverJournal() (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(s == nil || s.journal == nil, platform.CodeDependencyUnavailable, true, "本域决定日志未装配")
+	entries := try.Value(readJournal(s.journal.Name()))
 	s.objectGenerations = map[string]int{}
 	for _, entry := range entries {
 		if entry.Kind == "object.generation" {
@@ -426,16 +362,12 @@ func (s *Store) recoverJournal() error {
 				Key        string `json:"key"`
 				Generation int    `json:"generation"`
 			}
-			if entry.State != "done" || json.Unmarshal(entry.Payload, &reserved) != nil || reserved.Key == "" || reserved.Generation < 1 {
-				return platform.NewError(platform.CodeIntegrityError, false, "译文对象代数日志损坏")
-			}
+			try.RejectIf(entry.State != "done" || json.Unmarshal(entry.Payload, &reserved) != nil || reserved.Key == "" || reserved.Generation < 1, platform.CodeIntegrityError, false, "译文对象代数日志损坏")
 			if reserved.Generation > s.objectGenerations[reserved.Key] {
 				s.objectGenerations[reserved.Key] = reserved.Generation
 			}
 		}
-		if entry.State == "open" {
-			return platform.NewError(platform.CodeIntegrityError, false, "本域决定日志存在未完成条目")
-		}
+		try.RejectIf(entry.State == "open", platform.CodeIntegrityError, false, "本域决定日志存在未完成条目")
 	}
 	s.journalRecovered = true
 	return nil
@@ -472,14 +404,13 @@ func (s *Store) Close() error {
 	return s.closeErr
 }
 
-func readJournal(name string) ([]journalEntry, error) {
+func readJournal(name string) (_ []journalEntry, caught error) {
+	defer try.Return(&caught)
 	raw, err := os.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "读取本域决定日志失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "读取本域决定日志失败")
 	states := map[string]journalEntry{}
 	for _, line := range strings.Split(string(raw), "\n") {
 		if line == "" {
@@ -489,9 +420,7 @@ func readJournal(name string) ([]journalEntry, error) {
 		if err := json.Unmarshal([]byte(line), &entry); err != nil || !platform.ValidIdentifier(entry.ID) || (entry.State == "open" && entry.Kind == "") {
 			return nil, platform.NewError(platform.CodeIntegrityError, false, "本域决定日志损坏")
 		}
-		if entry.State != "open" && entry.State != "done" && entry.State != "aborted" {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "本域决定日志状态不合法")
-		}
+		try.RejectIf(entry.State != "open" && entry.State != "done" && entry.State != "aborted", platform.CodeIntegrityError, false, "本域决定日志状态不合法")
 		if _, err := platform.ParseTimestamp(entry.At); err != nil {
 			return nil, platform.NewError(platform.CodeIntegrityError, false, "本域决定日志时间不合法")
 		}
@@ -538,7 +467,8 @@ func checkContext(ctx context.Context) error {
 func (s *Store) Root() string { return s.root }
 
 // ReserveObjectGeneration 在control日志只追加预留代数，不激活任何正文；失败事务的文件永远不会被复用覆盖。
-func (s *Store) ReserveObjectGeneration(key string, minimum int) (int, error) {
+func (s *Store) ReserveObjectGeneration(key string, minimum int) (_ int, caught error) {
+	defer try.Return(&caught)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.objectGenerations == nil {
@@ -548,23 +478,15 @@ func (s *Store) ReserveObjectGeneration(key string, minimum int) (int, error) {
 	if generation <= s.objectGenerations[key] {
 		generation = s.objectGenerations[key] + 1
 	}
-	if generation > 9007199254740991 {
-		return 0, platform.NewError(platform.CodeIntegrityError, false, "译文对象代数超过安全整数上限")
-	}
+	try.RejectIf(generation > 9007199254740991, platform.CodeIntegrityError, false, "译文对象代数超过安全整数上限")
 	payload, err := platform.CanonicalJSON(map[string]any{"key": key, "generation": generation})
-	if err != nil {
-		return 0, platform.NewError(platform.CodeInternal, false, "译文代数预留编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "译文代数预留编码失败")
 	raw, err := json.Marshal(journalEntry{ID: platform.NewIdentifier(), Kind: "object.generation", State: "done", Payload: payload, At: platform.Now()})
-	if err != nil {
-		return 0, platform.NewError(platform.CodeInternal, false, "译文代数日志编码失败")
-	}
-	if _, err = s.journal.Write(append(raw, '\n')); err != nil {
-		return 0, platform.NewError(platform.CodeInternal, false, "译文代数日志写入失败")
-	}
-	if err = s.journal.Sync(); err != nil {
-		return 0, platform.NewError(platform.CodeInternal, false, "译文代数日志同步失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "译文代数日志编码失败")
+	_, err = s.journal.Write(append(raw, '\n'))
+	try.RejectIf(err != nil, platform.CodeInternal, false, "译文代数日志写入失败")
+	err = s.journal.Sync()
+	try.RejectIf(err != nil, platform.CodeInternal, false, "译文代数日志同步失败")
 	s.objectGenerations[key] = generation
 	return generation, nil
 }

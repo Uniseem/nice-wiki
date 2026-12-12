@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // BuildCanonicalInput 是规范地址的已声明输入。baseURL 为已读取的 publicBaseURL。
@@ -22,51 +23,37 @@ type BuildCanonicalResult struct {
 
 // BuildCanonical 把 publicBaseURL 的 basePath 与调用方语言规范路径恰好拼接一次。
 // 输入没有配置对象 ID，因此不另调 readConfigObject，只信任传入的基址。
-func BuildCanonical(ctx context.Context, op platform.OperationContext, in BuildCanonicalInput) (BuildCanonicalResult, error) {
+func BuildCanonical(ctx context.Context, op platform.OperationContext, in BuildCanonicalInput) (_ BuildCanonicalResult, caught error) {
+	defer try.Return(&caught)
 	_ = ctx
 	_ = op
 	base, err := parsePublicBase(in.BaseURL)
-	if err != nil {
-		return BuildCanonicalResult{}, err
-	}
-	if !validEncodedPath(in.CanonicalPath) {
-		return BuildCanonicalResult{}, platform.NewError(platform.CodeValidation, false, "规范路径不合法")
-	}
+	try.Check(err)
+	try.RejectIf(!validEncodedPath(in.CanonicalPath), platform.CodeValidation, false, "规范路径不合法")
 	joined, err := joinBaseOnce(base.EscapedPath(), in.CanonicalPath)
-	if err != nil {
-		return BuildCanonicalResult{}, err
-	}
+	try.Check(err)
 	absolute := *base
 	absolute.RawQuery = ""
 	absolute.Fragment = ""
 	absolute.ForceQuery = false
-	if err = setEncodedPath(&absolute, joined); err != nil {
-		return BuildCanonicalResult{}, platform.NewError(platform.CodeValidation, false, "规范路径不合法")
-	}
-	if absolute.RawQuery != "" || absolute.Fragment != "" || absolute.User != nil {
-		return BuildCanonicalResult{}, platform.NewError(platform.CodeValidation, false, "规范地址含查询或来源信息")
-	}
+	err = setEncodedPath(&absolute, joined)
+	try.RejectIf(err != nil, platform.CodeValidation, false, "规范路径不合法")
+	try.RejectIf(absolute.RawQuery != "" || absolute.Fragment != "" || absolute.User != nil, platform.CodeValidation, false, "规范地址含查询或来源信息")
 	return BuildCanonicalResult{CanonicalURL: absolute.String()}, nil
 }
 
-func parsePublicBase(raw string) (*url.URL, error) {
+func parsePublicBase(raw string) (_ *url.URL, caught error) {
+	defer try.Return(&caught)
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return nil, platform.NewError(platform.CodeValidation, false, "公开基址不合法")
-	}
-	if parsed.Scheme != "https" && parsed.Scheme != "http" {
-		return nil, platform.NewError(platform.CodeValidation, false, "公开基址不合法")
-	}
+	try.RejectIf(err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "", platform.CodeValidation, false, "公开基址不合法")
+	try.RejectIf(parsed.Scheme != "https" && parsed.Scheme != "http", platform.CodeValidation, false, "公开基址不合法")
 	basePath := strings.TrimRight(parsed.EscapedPath(), "/")
 	if basePath == "" {
 		basePath = "/"
 	}
-	if basePath != "/" && !validEncodedPath(basePath) {
-		return nil, platform.NewError(platform.CodeValidation, false, "公开基址不合法")
-	}
-	if err = setEncodedPath(parsed, basePath); err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "公开基址不合法")
-	}
+	try.RejectIf(basePath != "/" && !validEncodedPath(basePath), platform.CodeValidation, false, "公开基址不合法")
+	err = setEncodedPath(parsed, basePath)
+	try.RejectIf(err != nil, platform.CodeValidation, false, "公开基址不合法")
 	return parsed, nil
 }
 

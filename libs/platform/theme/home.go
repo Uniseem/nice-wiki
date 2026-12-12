@@ -2,6 +2,7 @@ package theme
 
 import (
 	"net/url"
+	"nice-wiki/libs/platform/try"
 	"path"
 	"strings"
 	"unicode"
@@ -33,27 +34,22 @@ type HomeLink struct {
 	Href  string        `json:"href"`
 }
 
-func checkHome(home Home, files map[string][]byte) error {
+func checkHome(home Home, files map[string][]byte) (caught error) {
+	defer try.Return(&caught)
 	if !oneOf(home.Layout, "centered", "split", "editorial") || len(home.Sections) < 1 || len(home.Sections) > 12 {
 		return invalid("home 需要有效版式和 1–12 个区块")
 	}
 	if home.Image != "" && (!assetPattern.MatchString(home.Image) || files[home.Image] == nil || !strings.HasPrefix(assetTypes[path.Ext(home.Image)], "image/")) {
 		return invalid("home.image 应指向包内图片")
 	}
-	if err := checkLocalized("home.imageAlt", home.ImageAlt, 160, false); err != nil {
-		return err
-	}
+	try.Check(checkLocalized("home.imageAlt", home.ImageAlt, 160, false))
 	heroes := 0
 	for _, section := range home.Sections {
 		if !oneOf(section.Kind, "hero", "documents", "links", "text") {
 			return invalid("home.sections.kind 取值不合法")
 		}
-		if err := checkLocalized("home.sections.title", section.Title, 120, false); err != nil {
-			return err
-		}
-		if err := checkLocalized("home.sections.text", section.Text, 1000, section.Kind == "text"); err != nil {
-			return err
-		}
+		try.Check(checkLocalized("home.sections.title", section.Title, 120, false))
+		try.Check(checkLocalized("home.sections.text", section.Text, 1000, section.Kind == "text"))
 		if section.Kind == "hero" {
 			heroes++
 		}
@@ -64,12 +60,8 @@ func checkHome(home Home, files map[string][]byte) error {
 			return invalid("链接区块需要 1–8 个链接")
 		}
 		for _, link := range section.Links {
-			if err := checkLocalized("home.links.title", link.Title, 120, true); err != nil {
-				return err
-			}
-			if err := checkLocalized("home.links.text", link.Text, 400, false); err != nil {
-				return err
-			}
+			try.Check(checkLocalized("home.links.title", link.Title, 120, true))
+			try.Check(checkLocalized("home.links.text", link.Text, 400, false))
 			if !validHomeHref(link.Href) {
 				return invalid("首页链接应为站内绝对路径、HTTPS 地址、$docs 或 $ask")
 			}

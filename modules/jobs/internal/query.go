@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
@@ -19,23 +20,16 @@ type ReadJobInput struct {
 type ReadJobResult = gen.ReadJobResult
 
 // ReadJob 在最新功能授权下读取同一代次的安全状态及已有结果引用。
-func ReadJob(ctx context.Context, op OperationContext, in ReadJobInput) (ReadJobResult, error) {
+func ReadJob(ctx context.Context, op OperationContext, in ReadJobInput) (_ ReadJobResult, caught error) {
+	defer try.Return(&caught)
 	authorized, err := authorizeJobRead(ctx, op, in.JobID)
-	if err != nil {
-		return ReadJobResult{}, err
-	}
+	try.Check(err)
 	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return ReadJobResult{}, err
-	}
+	try.Check(err)
 	defer work.close()
 	job, err := work.readJobRecord(ctx, in.JobID, in.DataEpoch)
-	if err != nil {
-		return ReadJobResult{}, err
-	}
-	if job.owner != authorized.owner || job.jobType != authorized.jobType || job.epoch != authorized.epoch {
-		return ReadJobResult{}, platform.NewError(platform.CodeConflict, false, "任务授权作用域已变化")
-	}
+	try.Check(err)
+	try.RejectIf(job.owner != authorized.owner || job.jobType != authorized.jobType || job.epoch != authorized.epoch, platform.CodeConflict, false, "任务授权作用域已变化")
 	result := ReadJobResult{State: job.state, Revision: int(job.revision), ResultRefs: []string{}}
 	var primary string
 	var refs []byte
@@ -43,27 +37,20 @@ func ReadJob(ctx context.Context, op OperationContext, in ReadJobInput) (ReadJob
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, nil
 	}
-	if err != nil {
-		return ReadJobResult{}, mapQueueDBError(err)
-	}
-	if err := json.Unmarshal(refs, &result.ResultRefs); err != nil {
-		return ReadJobResult{}, platform.NewError(platform.CodeIntegrityError, false, "任务付费结果引用损坏")
-	}
+	try.Map(err, mapQueueDBError)
+	try.RejectIf(json.Unmarshal(refs, &result.ResultRefs) != nil, platform.CodeIntegrityError, false, "任务付费结果引用损坏")
 	if primary != "" {
 		var ref ObjectRef
-		if err := json.Unmarshal([]byte(primary), &ref); err != nil {
-			return ReadJobResult{}, platform.NewError(platform.CodeIntegrityError, false, "任务结果引用损坏")
-		}
+		try.RejectIf(json.Unmarshal([]byte(primary), &ref) != nil, platform.CodeIntegrityError, false, "任务结果引用损坏")
 		result.ResultRefs = append(result.ResultRefs, ref.ObjectId)
 	}
 	return result, nil
 }
 
-func authorizeJobManagement(ctx context.Context, op OperationContext, jobID string) (jobRecord, error) {
+func authorizeJobManagement(ctx context.Context, op OperationContext, jobID string) (_ jobRecord, caught error) {
+	defer try.Return(&caught)
 	store := currentStore()
-	if store == nil {
-		return jobRecord{}, platform.NewError(platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
 	store.mu.RLock()
 	if store.closed || store.identity == nil {
 		store.mu.RUnlock()
@@ -73,12 +60,8 @@ func authorizeJobManagement(ctx context.Context, op OperationContext, jobID stri
 	err := store.db.QueryRowContext(ctx, `SELECT owner,type,data_epoch FROM jobs WHERE job_id=?`, jobID).Scan(&job.owner, &job.jobType, &job.epoch)
 	client := store.identity
 	store.mu.RUnlock()
-	if errors.Is(err, sql.ErrNoRows) {
-		return jobRecord{}, platform.NewError(platform.CodeNotFound, false, "任务不存在")
-	}
-	if err != nil {
-		return jobRecord{}, mapQueueDBError(err)
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "任务不存在")
+	try.Map(err, mapQueueDBError)
 	if job.epoch != op.DataEpoch {
 		return jobRecord{}, epochMismatch()
 	}
@@ -88,16 +71,13 @@ func authorizeJobManagement(ctx context.Context, op OperationContext, jobID stri
 		return job, nil
 	}
 	permission, err := jobManagementPermission(job.owner, job.jobType)
-	if err != nil {
-		return jobRecord{}, err
-	}
-	if err := authorizePermission(ctx, op, client, permission, jobID); err != nil {
-		return jobRecord{}, err
-	}
+	try.Check(err)
+	try.Check(authorizePermission(ctx, op, client, permission, jobID))
 	return job, nil
 }
 
-func authorizePermission(ctx context.Context, op OperationContext, client *gen.IdentityClient, permission string, resourceID string) error {
+func authorizePermission(ctx context.Context, op OperationContext, client *gen.IdentityClient, permission string, resourceID string) (caught error) {
+	defer try.Return(&caught)
 	var sessionID *string
 	if op.Actor.SessionID != "" {
 		sessionID = &op.Actor.SessionID
@@ -110,19 +90,14 @@ func authorizePermission(ctx context.Context, op OperationContext, client *gen.I
 		ResourceID                 string  `json:"resourceId"`
 		ExpectedPermissionRevision *int64  `json:"expectedPermissionRevision"`
 	}{op.Actor.SubjectID, sessionID, op.Actor.SiteID, permission, resourceID, nil}
-	raw, err := client.CheckAuthorization(platform.WithOperationContext(ctx, op), body)
-	if err != nil {
-		return err
-	}
+	raw := try.Value(client.CheckAuthorization(platform.WithOperationContext(ctx, op), body))
 	var decision struct {
 		Authorized *bool `json:"authorized"`
 	}
 	if err := json.Unmarshal(raw, &decision); err != nil || decision.Authorized == nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "任务管理授权响应不可用")
 	}
-	if !*decision.Authorized {
-		return platform.NewError(platform.CodeForbidden, false, "没有该任务所属功能的管理权限")
-	}
+	try.RejectIf(!*decision.Authorized, platform.CodeForbidden, false, "没有该任务所属功能的管理权限")
 	return nil
 }
 
@@ -137,14 +112,13 @@ func jobManagementPermission(owner string, jobType string) (string, error) {
 }
 
 // authorizeJobRead 的纯服务路径只开放持久owner本人，不扩展管理功能。
-func authorizeJobRead(ctx context.Context, op OperationContext, jobID string) (jobRecord, error) {
+func authorizeJobRead(ctx context.Context, op OperationContext, jobID string) (_ jobRecord, caught error) {
+	defer try.Return(&caught)
 	if op.Actor.Kind != "service" {
 		return authorizeJobManagement(ctx, op, jobID)
 	}
 	store := currentStore()
-	if store == nil {
-		return jobRecord{}, platform.NewError(platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
 	store.mu.RLock()
 	if store.closed || store.siteID == nil {
 		store.mu.RUnlock()
@@ -153,28 +127,17 @@ func authorizeJobRead(ctx context.Context, op OperationContext, jobID string) (j
 	db, siteProvider := store.db, store.siteID
 	store.mu.RUnlock()
 	siteID, err := siteProvider(ctx, op.DataEpoch)
-	if err != nil {
-		return jobRecord{}, err
-	}
-	if siteID == "" || op.Actor.SubjectID != op.CallerService || op.Actor.SiteID != siteID {
-		return jobRecord{}, platform.NewError(platform.CodeForbidden, false, "任务读取身份不属于当前站点")
-	}
+	try.Check(err)
+	try.RejectIf(siteID == "" || op.Actor.SubjectID != op.CallerService || op.Actor.SiteID != siteID, platform.CodeForbidden, false, "任务读取身份不属于当前站点")
 	job := jobRecord{id: jobID}
 	err = db.QueryRowContext(ctx, `SELECT owner,type,data_epoch FROM jobs WHERE job_id=?`, jobID).Scan(&job.owner, &job.jobType, &job.epoch)
-	if errors.Is(err, sql.ErrNoRows) {
-		return jobRecord{}, platform.NewError(platform.CodeNotFound, false, "任务不存在")
-	}
-	if err != nil {
-		return jobRecord{}, mapQueueDBError(err)
-	}
-	if job.owner != op.CallerService {
-		return jobRecord{}, platform.NewError(platform.CodeForbidden, false, "只能读取本服务所属任务")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "任务不存在")
+	try.Map(err, mapQueueDBError)
+	try.RejectIf(job.owner != op.CallerService, platform.CodeForbidden, false, "只能读取本服务所属任务")
 	if job.epoch != op.DataEpoch {
 		return jobRecord{}, epochMismatch()
 	}
-	if _, err = jobManagementPermission(job.owner, job.jobType); err != nil {
-		return jobRecord{}, err
-	}
+	_, err = jobManagementPermission(job.owner, job.jobType)
+	try.Check(err)
 	return job, nil
 }

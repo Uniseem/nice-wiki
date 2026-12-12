@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/gen"
 	memoryruntime "nice-wiki/modules/memory/internal/runtime"
 	"sort"
@@ -21,15 +22,10 @@ type ValidateProjectedBudgetsResult struct {
 }
 
 // ValidateProjection 用与 resolve 同一渲染器投影全部受影响语言，任何超预算均拒绝提交。
-func ValidateProjectedBudgets(ctx context.Context, s *memoryruntime.Store, q memoryruntime.Queryer, site string, entry *gen.MemoryEntry, mapping *gen.TaskMapping, budget *gen.TaskBudget) (ValidateProjectedBudgetsResult, error) {
-	entries, err := s.ReadAllEntries(ctx, q, site)
-	if err != nil {
-		return ValidateProjectedBudgetsResult{}, err
-	}
-	mappings, err := ReadMappings(ctx, q, site)
-	if err != nil {
-		return ValidateProjectedBudgetsResult{}, err
-	}
+func ValidateProjectedBudgets(ctx context.Context, s *memoryruntime.Store, q memoryruntime.Queryer, site string, entry *gen.MemoryEntry, mapping *gen.TaskMapping, budget *gen.TaskBudget) (_ ValidateProjectedBudgetsResult, caught error) {
+	defer try.Return(&caught)
+	entries := try.Value(s.ReadAllEntries(ctx, q, site))
+	mappings := try.Value(ReadMappings(ctx, q, site))
 	affected := map[string]bool{}
 	if entry != nil {
 		found := false

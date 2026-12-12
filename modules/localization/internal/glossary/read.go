@@ -9,6 +9,7 @@ import (
 	"errors"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 )
@@ -55,53 +56,34 @@ type glossaryCursor struct {
 	Epoch      string `json:"epoch"`
 }
 
-func ListGlossary(ctx context.Context, op OperationContext, input ListGlossaryInput) (ListGlossaryResult, error) {
-	a, normalizeErr := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.SourceLanguage})
-	if normalizeErr != nil {
-		return ListGlossaryResult{}, normalizeErr
-	}
-	b, normalizeErr := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.TargetLanguage})
-	if normalizeErr != nil {
-		return ListGlossaryResult{}, normalizeErr
-	}
+func ListGlossary(ctx context.Context, op OperationContext, input ListGlossaryInput) (_ ListGlossaryResult, caught error) {
+	defer try.Return(&caught)
+	a := try.Value(language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.SourceLanguage}))
+	b := try.Value(language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.TargetLanguage}))
 	input.SourceLanguage = a.Tag
 	input.TargetLanguage = b.Tag
 
-	if err := language.RequireAdministrator(op); err != nil {
-		return ListGlossaryResult{}, err
-	}
+	try.Check(language.RequireAdministrator(op))
 	result := ListGlossaryResult{Terms: []gen.GlossaryTerm{}}
-	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
-		generation, err := Generation(ctx, tx)
-		if err != nil {
-			return err
-		}
+	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
+		generation := try.Value(Generation(ctx, tx))
 		result.Generation = generation
 		cursor := glossaryCursor{Source: input.SourceLanguage, Target: input.TargetLanguage, Generation: generation, Epoch: op.DataEpoch}
 		if input.Cursor != nil {
 			raw, err := base64.RawURLEncoding.DecodeString(*input.Cursor)
-			if err != nil || json.Unmarshal(raw, &cursor) != nil || cursor.Source != input.SourceLanguage || cursor.Target != input.TargetLanguage || cursor.Epoch != op.DataEpoch {
-				return platform.NewError(platform.CodeValidation, false, "术语分页游标不匹配")
-			}
-			if cursor.Generation != generation {
-				return platform.NewError(platform.CodeVersionMismatch, false, "术语已变化，请重新查询")
-			}
+			try.RejectIf(err != nil || json.Unmarshal(raw, &cursor) != nil || cursor.Source != input.SourceLanguage || cursor.Target != input.TargetLanguage || cursor.Epoch != op.DataEpoch, platform.CodeValidation, false, "术语分页游标不匹配")
+			try.RejectIf(cursor.Generation != generation, platform.CodeVersionMismatch, false, "术语已变化，请重新查询")
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT `+termColumns+` FROM glossary WHERE source_language=? AND target_language=? AND term_id>? AND deleted=0 AND data_epoch=? ORDER BY term_id LIMIT ?`, input.SourceLanguage, input.TargetLanguage, cursor.Last, op.DataEpoch, input.Limit+1)
-		if err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(err, language.StorageError)
 		defer rows.Close()
 		for rows.Next() {
-			t, err := scanTerm(rows)
-			if err != nil {
-				return err
-			}
+			t := try.Value(scanTerm(rows))
 			result.Terms = append(result.Terms, t)
 		}
-		if err = rows.Err(); err != nil {
-			return language.StorageError(err)
-		}
+		err = rows.Err()
+		try.Map(err, language.StorageError)
 		if len(result.Terms) > input.Limit {
 			result.Terms = result.Terms[:input.Limit]
 			cursor.Last = result.Terms[len(result.Terms)-1].TermId

@@ -6,6 +6,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 )
 
@@ -40,17 +41,11 @@ type RelayOutboxInput struct {
 type RelayOutboxResult = platform.RelayBatchResult
 
 // RelayOutbox只把本域私有outbox与真实生成客户端交给平台单批机制。
-func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInput) (RelayOutboxResult, error) {
-	if op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media" {
-		return RelayOutboxResult{}, platform.NewError(platform.CodeForbidden, false, "资源事件转发仅允许本域可信后台")
-	}
-	s, err := cleanupStore(op, false)
-	if err != nil {
-		return RelayOutboxResult{}, err
-	}
-	if s.cleanupJobs == nil || s.window == nil {
-		return RelayOutboxResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "资源事件转发依赖未装配")
-	}
+func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInput) (_ RelayOutboxResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media", platform.CodeForbidden, false, "资源事件转发仅允许本域可信后台")
+	s := try.Value(cleanupStore(op, false))
+	try.RejectIf(s.cleanupJobs == nil || s.window == nil, platform.CodeDependencyUnavailable, true, "资源事件转发依赖未装配")
 	work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
 	return outbox.RunRelayBatch(work, outbox.NewStore(s.db), outbox.NewEventPublisher(s.cleanupJobs), platform.RelayConfig{BatchLimit: input.BatchLimit, PollMillis: 1000, Runtime: s.window})
 }

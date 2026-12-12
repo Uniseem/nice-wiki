@@ -12,6 +12,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 )
 
 // IdentityCSRFClient 是已登记 identity:verifySessionCSRF 的最小适配；
@@ -24,31 +25,21 @@ type CSRFVerifier struct {
 	Client IdentityCSRFClient
 }
 
-func (v CSRFVerifier) VerifySessionCSRF(ctx context.Context, accessToken, csrfToken, origin string) (bool, error) {
-	if v.Client == nil {
-		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "身份校验客户端未装配")
-	}
-	if accessToken == "" || csrfToken == "" || origin == "" {
-		return false, platform.NewError(platform.CodeValidation, false, "CSRF校验请求不完整")
-	}
+func (v CSRFVerifier) VerifySessionCSRF(ctx context.Context, accessToken, csrfToken, origin string) (_ bool, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(v.Client == nil, platform.CodeDependencyUnavailable, true, "身份校验客户端未装配")
+	try.RejectIf(accessToken == "" || csrfToken == "" || origin == "", platform.CodeValidation, false, "CSRF校验请求不完整")
 	op, ok := platform.OperationContextFrom(ctx)
-	if !ok {
-		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "CSRF校验缺少可信操作上下文")
-	}
-	raw, err := v.Client.VerifySessionCSRF(platform.WithOperationContext(ctx, op), map[string]string{
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "CSRF校验缺少可信操作上下文")
+	raw := try.Value(v.Client.VerifySessionCSRF(platform.WithOperationContext(ctx, op), map[string]string{
 		"accessToken": accessToken,
 		"csrfToken":   csrfToken,
 		"origin":      origin,
-	})
-	if err != nil {
-		return false, err
-	}
+	}))
 	var result struct {
 		Valid bool `json:"valid"`
 	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "CSRF校验响应不合法")
-	}
+	try.RejectIf(json.Unmarshal(raw, &result) != nil, platform.CodeDependencyUnavailable, true, "CSRF校验响应不合法")
 	return result.Valid, nil
 }
 
@@ -63,18 +54,12 @@ func PublicRequestHost(r *http.Request, trustedProxyCIDRs []string) string {
 
 // AssertSameOrigin 要求写入请求带完整 Origin，并按规范化的 scheme、host
 // 和有效端口比较；不接受浏览器自造的任意来源。
-func AssertSameOrigin(input AssertSameOriginInput) (AssertSameOriginResult, error) {
-	if input.Origin == "" || input.Host == "" || len(input.ConfiguredOrigins) == 0 {
-		return AssertSameOriginResult{}, platform.NewError(platform.CodeValidation, false, "来源缺失")
-	}
-	origin, err := normalizeOrigin(input.Origin)
-	if err != nil {
-		return AssertSameOriginResult{}, err
-	}
+func AssertSameOrigin(input AssertSameOriginInput) (_ AssertSameOriginResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(input.Origin == "" || input.Host == "" || len(input.ConfiguredOrigins) == 0, platform.CodeValidation, false, "来源缺失")
+	origin := try.Value(normalizeOrigin(input.Origin))
 	host := strings.ToLower(strings.TrimSpace(input.Host))
-	if host == "" || strings.ContainsAny(host, "/\\?#") || strings.Contains(host, "@") {
-		return AssertSameOriginResult{}, platform.NewError(platform.CodeValidation, false, "入口host不合法")
-	}
+	try.RejectIf(host == "" || strings.ContainsAny(host, "/\\?#") || strings.Contains(host, "@"), platform.CodeValidation, false, "入口host不合法")
 	for _, configured := range input.ConfiguredOrigins {
 		candidate, candidateErr := normalizeOrigin(configured)
 		if candidateErr != nil {
@@ -89,47 +74,28 @@ func AssertSameOrigin(input AssertSameOriginInput) (AssertSameOriginResult, erro
 
 // VerifyCSRF 校验写请求的 X-CSRF-Token。权威判断是 identity 核对 token 与
 // 会话绑定；只有部署另行提供独立的 CSRF cookie 时才先做常量时间双提交比对。
-func VerifyCSRF(ctx context.Context, op OperationContext, input VerifyCSRFInput) (VerifyCSRFResult, error) {
-	if err := ctx.Err(); err != nil {
-		return VerifyCSRFResult{}, platform.NewError(platform.CodeCancelled, true, "请求已取消")
-	}
-	if input.Supplied == "" || input.Cookies.SessionToken == "" {
-		return VerifyCSRFResult{}, platform.NewError(platform.CodeUnauthenticated, false, "会话或CSRF凭据缺失")
-	}
-	if input.Cookies.CSRFCookie != "" && subtle.ConstantTimeCompare([]byte(input.Supplied), []byte(input.Cookies.CSRFCookie)) != 1 {
-		return VerifyCSRFResult{}, platform.NewError(platform.CodeUnauthenticated, false, "CSRF校验失败")
-	}
+func VerifyCSRF(ctx context.Context, op OperationContext, input VerifyCSRFInput) (_ VerifyCSRFResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ctx.Err() != nil, platform.CodeCancelled, true, "请求已取消")
+	try.RejectIf(input.Supplied == "" || input.Cookies.SessionToken == "", platform.CodeUnauthenticated, false, "会话或CSRF凭据缺失")
+	try.RejectIf(input.Cookies.CSRFCookie != "" && subtle.ConstantTimeCompare([]byte(input.Supplied), []byte(input.Cookies.CSRFCookie)) != 1, platform.CodeUnauthenticated, false, "CSRF校验失败")
 	origin := originFromContext(ctx)
-	if origin == "" {
-		return VerifyCSRFResult{}, platform.NewError(platform.CodeValidation, false, "CSRF来源缺失")
-	}
+	try.RejectIf(origin == "", platform.CodeValidation, false, "CSRF来源缺失")
 	identity, ok := proxyRuntimeFromContext(ctx)
-	if !ok || identity.Identity == nil {
-		return VerifyCSRFResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "身份校验依赖未装配")
-	}
-	valid, err := identity.Identity.VerifySessionCSRF(ctx, input.Cookies.SessionToken, input.Supplied, origin)
-	if err != nil {
-		return VerifyCSRFResult{}, err
-	}
-	if !valid {
-		return VerifyCSRFResult{}, platform.NewError(platform.CodeUnauthenticated, false, "CSRF校验失败")
-	}
+	try.RejectIf(!ok || identity.Identity == nil, platform.CodeDependencyUnavailable, true, "身份校验依赖未装配")
+	valid := try.Value(identity.Identity.VerifySessionCSRF(ctx, input.Cookies.SessionToken, input.Supplied, origin))
+	try.RejectIf(!valid, platform.CodeUnauthenticated, false, "CSRF校验失败")
 	return VerifyCSRFResult{Accepted: true}, nil
 }
 
-func normalizeOrigin(raw string) (string, error) {
+func normalizeOrigin(raw string) (_ string, caught error) {
+	defer try.Return(&caught)
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", platform.NewError(platform.CodeValidation, false, "Origin格式不合法")
-	}
+	try.RejectIf(err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "", platform.CodeValidation, false, "Origin格式不合法")
 	scheme := strings.ToLower(parsed.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return "", platform.NewError(platform.CodeValidation, false, "Origin协议不受支持")
-	}
+	try.RejectIf(scheme != "http" && scheme != "https", platform.CodeValidation, false, "Origin协议不受支持")
 	host := strings.ToLower(parsed.Hostname())
-	if host == "" {
-		return "", platform.NewError(platform.CodeValidation, false, "Origin主机不合法")
-	}
+	try.RejectIf(host == "", platform.CodeValidation, false, "Origin主机不合法")
 	port := parsed.Port()
 	if port == "" {
 		port = "443"
@@ -138,9 +104,7 @@ func normalizeOrigin(raw string) (string, error) {
 		}
 	}
 	value, err := strconv.Atoi(port)
-	if err != nil || value < 1 || value > 65535 {
-		return "", platform.NewError(platform.CodeValidation, false, "Origin端口不合法")
-	}
+	try.RejectIf(err != nil || value < 1 || value > 65535, platform.CodeValidation, false, "Origin端口不合法")
 	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(value)), nil
 }
 

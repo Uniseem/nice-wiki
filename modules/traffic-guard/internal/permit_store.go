@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"time"
 )
 
@@ -43,230 +44,156 @@ type permitRecord struct {
 }
 
 // AcquireConcurrency 复用外层准入事务，绝不单独提交一半扣桶结果。
-func AcquireConcurrency(ctx context.Context, op OperationContext, in AcquireConcurrencyInput) (AcquireConcurrencyResult, error) {
-	if in.RequestID != op.RootOperationID {
-		return AcquireConcurrencyResult{}, platform.NewError(platform.CodeValidation, false, "许可必须绑定原请求根")
-	}
-	t, err := beginGuardTransaction(ctx, op, true)
-	if err != nil {
-		return AcquireConcurrencyResult{}, err
-	}
+func AcquireConcurrency(ctx context.Context, op OperationContext, in AcquireConcurrencyInput) (_ AcquireConcurrencyResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(in.RequestID != op.RootOperationID, platform.CodeValidation, false, "许可必须绑定原请求根")
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	classification, err := ClassifyAction(t.ctx, op, ClassifyActionInput{Action: in.Action})
 	owner := classification.OwnerCaller
-	if err != nil {
-		return AcquireConcurrencyResult{}, err
-	}
+	try.Check(err)
 	digestInput, _ := platform.CanonicalJSON(struct{ Subject, Action, Request string }{in.SubjectKey, in.Action, in.RequestID})
 	digest := platform.HashBytes(digestInput)
 	var existingID, existingHash string
 	err = t.tx.QueryRowContext(t.ctx, `SELECT admission_id,input_hash FROM guard_permits WHERE site_id=? AND data_epoch=? AND owner_caller=? AND request_id=?`, t.site, op.DataEpoch, owner, in.RequestID).Scan(&existingID, &existingHash)
 	if err == nil {
-		if existingHash != digest {
-			return AcquireConcurrencyResult{}, platform.NewError(platform.CodeConflict, false, "原请求已绑定其他主体或动作")
-		}
-		row, err := readPermitRecord(t, existingID)
-		if err != nil {
-			return AcquireConcurrencyResult{}, err
-		}
+		try.RejectIf(existingHash != digest, platform.CodeConflict, false, "原请求已绑定其他主体或动作")
+		row := try.Value(readPermitRecord(t, existingID))
 		return AcquireConcurrencyResult{row.admissionID, time.Unix(0, row.expires).UTC().Format(time.RFC3339Nano)}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return AcquireConcurrencyResult{}, loginDBError()
 	}
 	policy, revision, err := readGuardPolicy(t)
-	if err != nil {
-		return AcquireConcurrencyResult{}, err
-	}
+	try.Check(err)
 	var session, network string
 	err = t.tx.QueryRowContext(t.ctx, `SELECT session_key,network_key FROM guard_subjects WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, in.SubjectKey).Scan(&session, &network)
-	if errors.Is(err, sql.ErrNoRows) {
-		return AcquireConcurrencyResult{}, platform.NewError(platform.CodeNotFound, false, "已验证匿名主体不存在")
-	}
-	if err != nil {
-		return AcquireConcurrencyResult{}, loginDBError()
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "已验证匿名主体不存在")
+	try.Replace(err, loginDBError)
 	var subjectCount, siteCount, sessionCount int
 	if t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*),COALESCE(SUM(subject_key=? AND owner_caller=?),0),COALESCE(SUM(session_key=? AND owner_caller='qa'),0) FROM guard_permits WHERE site_id=? AND data_epoch=? AND state='active' AND expires_at_ns>?`, in.SubjectKey, owner, session, t.site, op.DataEpoch, t.now.UnixNano()).Scan(&siteCount, &subjectCount, &sessionCount) != nil {
 		return AcquireConcurrencyResult{}, loginDBError()
 	}
-	if subjectCount >= policy.QaSubjectConcurrency || siteCount >= policy.QaSiteConcurrency || (owner == "qa" && sessionCount >= 1) {
-		return AcquireConcurrencyResult{}, platform.NewError(platform.CodeRateLimited, true, "当前并发已满，等待原请求释放")
-	}
+	try.RejectIf(subjectCount >= policy.QaSubjectConcurrency || siteCount >= policy.QaSiteConcurrency || (owner == "qa" && sessionCount >= 1), platform.CodeRateLimited, true, "当前并发已满，等待原请求释放")
 	if owner == "qa" {
 		var head string
 		err = t.tx.QueryRowContext(t.ctx, `SELECT request_id FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? ORDER BY sequence LIMIT 1`, t.site, op.DataEpoch, session).Scan(&head)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return AcquireConcurrencyResult{}, loginDBError()
 		}
-		if err == nil && head != in.RequestID {
-			return AcquireConcurrencyResult{}, platform.NewError(platform.CodeRateLimited, true, "原会话按FIFO等待")
-		}
+		try.RejectIf(err == nil && head != in.RequestID, platform.CodeRateLimited, true, "原会话按FIFO等待")
 	}
 	admissionID := platform.NewIdentifier()
 	expires := t.now.Add(30 * time.Second)
 	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_permits(admission_id,site_id,data_epoch,owner_caller,request_id,input_hash,subject_key,session_key,network_key,action,
   expires_at_ns,hard_deadline_ns,created_at_ns,state,consumed_request_id,revision,policy_revision)
   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'active',NULL,1,?)`, admissionID, t.site, op.DataEpoch, owner, in.RequestID, digest, in.SubjectKey, session, network, in.Action, expires.UnixNano(), t.now.Add(300*time.Second).UnixNano(), t.now.UnixNano(), revision)
-	if err != nil {
-		return AcquireConcurrencyResult{}, loginDBError()
-	}
+	try.Replace(err, loginDBError)
 	if in.Action == "qa.ask" {
-		if _, err = t.tx.ExecContext(t.ctx, `UPDATE guard_subjects SET questions_since_challenge=questions_since_challenge+1 WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, in.SubjectKey); err != nil {
-			return AcquireConcurrencyResult{}, loginDBError()
-		}
+		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_subjects SET questions_since_challenge=questions_since_challenge+1 WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, in.SubjectKey)
+		try.Replace(err, loginDBError)
 	}
 	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_permit_networks(admission_id,network_key)
   SELECT ?,network_key FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?`, admissionID, t.site, op.DataEpoch, in.SubjectKey)
-	if err != nil {
-		return AcquireConcurrencyResult{}, loginDBError()
-	}
+	try.Replace(err, loginDBError)
 	_, err = t.tx.ExecContext(t.ctx, `DELETE FROM guard_waiters WHERE site_id=? AND data_epoch=? AND session_key=? AND request_id=?`, t.site, op.DataEpoch, session, in.RequestID)
-	if err != nil {
-		return AcquireConcurrencyResult{}, loginDBError()
-	}
-	if err = t.commit(); err != nil {
-		return AcquireConcurrencyResult{}, err
-	}
+	try.Replace(err, loginDBError)
+	err = t.commit()
+	try.Check(err)
 	return AcquireConcurrencyResult{admissionID, expires.Format(time.RFC3339Nano)}, nil
 }
 
-func RenewPermit(ctx context.Context, op OperationContext, in RenewPermitInput) (RenewPermitResult, error) {
+func RenewPermit(ctx context.Context, op OperationContext, in RenewPermitInput) (_ RenewPermitResult, caught error) {
+	defer try.Return(&caught)
 	t, err := beginGuardTransaction(ctx, op, true)
-	if err != nil {
-		return RenewPermitResult{}, err
-	}
+	try.Check(err)
 	defer t.close()
 	row, err := readPermitRecord(t, in.AdmissionID)
-	if err != nil {
-		return RenewPermitResult{}, err
-	}
-	if in.CallerService != op.CallerService || row.owner != op.CallerService || row.requestID != op.RootOperationID {
-		return RenewPermitResult{}, platform.NewError(platform.CodeForbidden, false, "续租请求不属于原根和拥有者")
-	}
-	if row.state != "active" || row.expires <= t.now.UnixNano() || row.hardDeadline <= t.now.UnixNano() {
-		return RenewPermitResult{}, platform.NewError(platform.CodeStaleResult, false, "许可已终止或到期，不能复活")
-	}
+	try.Check(err)
+	try.RejectIf(in.CallerService != op.CallerService || row.owner != op.CallerService || row.requestID != op.RootOperationID, platform.CodeForbidden, false, "续租请求不属于原根和拥有者")
+	try.RejectIf(row.state != "active" || row.expires <= t.now.UnixNano() || row.hardDeadline <= t.now.UnixNano(), platform.CodeStaleResult, false, "许可已终止或到期，不能复活")
 	if row.owner == "qa" {
-		if row.consumed != row.requestID {
-			return RenewPermitResult{}, platform.NewError(platform.CodeConflict, false, "问答许可尚未消费")
-		}
-		banned, _, err := CheckBan(t, row.networks)
-		if err != nil {
-			return RenewPermitResult{}, err
-		}
-		if banned {
-			return RenewPermitResult{}, platform.NewError(platform.CodeForbidden, false, "该网络AI功能暂被限制")
-		}
+		try.RejectIf(row.consumed != row.requestID, platform.CodeConflict, false, "问答许可尚未消费")
+		banned, _ := try.Pair(CheckBan(t, row.networks))
+		try.RejectIf(banned, platform.CodeForbidden, false, "该网络AI功能暂被限制")
 	}
 	policy, policyRevision, err := readGuardPolicy(t)
-	if err != nil {
-		return RenewPermitResult{}, err
-	}
+	try.Check(err)
 	var siteCount, subjectCount, sessionCount int
 	if t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*),COALESCE(SUM(subject_key=? AND owner_caller=?),0),COALESCE(SUM(session_key=? AND owner_caller='qa'),0) FROM guard_permits WHERE site_id=? AND data_epoch=? AND state='active' AND expires_at_ns>?`, row.subject, row.owner, row.session, t.site, op.DataEpoch, t.now.UnixNano()).Scan(&siteCount, &subjectCount, &sessionCount) != nil {
 		return RenewPermitResult{}, loginDBError()
 	}
-	if siteCount > policy.QaSiteConcurrency || subjectCount > policy.QaSubjectConcurrency || (row.owner == "qa" && sessionCount > 1) {
-		return RenewPermitResult{}, platform.NewError(platform.CodeRateLimited, true, "最新并发策略不允许续租")
-	}
+	try.RejectIf(siteCount > policy.QaSiteConcurrency || subjectCount > policy.QaSubjectConcurrency || (row.owner == "qa" && sessionCount > 1), platform.CodeRateLimited, true, "最新并发策略不允许续租")
 	var receipt struct {
 		Expires int64 `json:"expires"`
 	}
 	receiptInput := struct{ AdmissionID string }{in.AdmissionID}
 	found, err := readGuardReceipt(t, "permit.renew", receiptInput, &receipt)
-	if err != nil {
-		return RenewPermitResult{}, err
-	}
+	try.Check(err)
 	if !found {
 		receipt.Expires = t.now.Add(30 * time.Second).UnixNano()
 		if receipt.Expires > row.hardDeadline {
 			receipt.Expires = row.hardDeadline
 		}
 		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_permits SET expires_at_ns=?,revision=revision+1,policy_revision=? WHERE admission_id=? AND site_id=? AND data_epoch=? AND revision=? AND state='active'`, receipt.Expires, policyRevision, row.admissionID, t.site, op.DataEpoch, row.revision)
-		if err != nil {
-			return RenewPermitResult{}, loginDBError()
-		}
-		if err = saveGuardReceipt(t, "permit.renew", receiptInput, receipt); err != nil {
-			return RenewPermitResult{}, err
-		}
+		try.Replace(err, loginDBError)
+		err = saveGuardReceipt(t, "permit.renew", receiptInput, receipt)
+		try.Check(err)
 	}
-	if receipt.Expires <= t.now.UnixNano() {
-		return RenewPermitResult{}, platform.NewError(platform.CodeStaleResult, false, "原续租期限已过，不得重签复活")
-	}
+	try.RejectIf(receipt.Expires <= t.now.UnixNano(), platform.CodeStaleResult, false, "原续租期限已过，不得重签复活")
 	var permit platform.AdmissionPermit
 	if row.owner == "qa" && (row.action == "qa.ask" || row.action == "qa.followup") {
 		expiry := time.Unix(0, receipt.Expires).UTC().Format(time.RFC3339Nano)
-		signed, err := SignPermit(t.ctx, op, SignPermitInput{AdmissionID: row.admissionID, ExpiresAt: &expiry})
-		if err != nil {
-			return RenewPermitResult{}, err
-		}
+		signed := try.Value(SignPermit(t.ctx, op, SignPermitInput{AdmissionID: row.admissionID, ExpiresAt: &expiry}))
 		permit = signed.Permit
 	} else {
 		row.expires = receipt.Expires
 		permit = permitMetadata(row, op.DataEpoch)
 	}
-	if err = t.commit(); err != nil {
-		return RenewPermitResult{}, err
-	}
+	err = t.commit()
+	try.Check(err)
 	return RenewPermitResult{Permit: permit}, nil
 }
 
-func ReleasePermit(ctx context.Context, op OperationContext, in ReleasePermitInput) (ReleasePermitResult, error) {
+func ReleasePermit(ctx context.Context, op OperationContext, in ReleasePermitInput) (_ ReleasePermitResult, caught error) {
+	defer try.Return(&caught)
 	t, err := beginGuardTransaction(ctx, op, true)
-	if err != nil {
-		return ReleasePermitResult{}, err
-	}
+	try.Check(err)
 	defer t.close()
 	row, err := readPermitRecord(t, in.AdmissionID)
-	if err != nil {
-		return ReleasePermitResult{}, err
-	}
-	if in.CallerService != op.CallerService || row.owner != op.CallerService || row.requestID != op.RootOperationID {
-		return ReleasePermitResult{}, platform.NewError(platform.CodeForbidden, false, "仅原拥有者可释放许可")
-	}
+	try.Check(err)
+	try.RejectIf(in.CallerService != op.CallerService || row.owner != op.CallerService || row.requestID != op.RootOperationID, platform.CodeForbidden, false, "仅原拥有者可释放许可")
 	var result ReleasePermitResult
 	found, err := readGuardReceipt(t, "permit.release", in, &result)
-	if err != nil {
-		return ReleasePermitResult{}, err
-	}
+	try.Check(err)
 	if found {
 		return result, nil
 	}
 	result.Released = true
 	if row.state == "active" {
 		_, err = t.tx.ExecContext(t.ctx, `UPDATE guard_permits SET state='released',revision=revision+1 WHERE admission_id=? AND site_id=? AND data_epoch=? AND state='active' AND revision=?`, row.admissionID, t.site, op.DataEpoch, row.revision)
-		if err != nil {
-			return ReleasePermitResult{}, loginDBError()
-		}
+		try.Replace(err, loginDBError)
 	}
-	if err = saveGuardReceipt(t, "permit.release", in, result); err != nil {
-		return ReleasePermitResult{}, err
-	}
-	if err = t.commit(); err != nil {
-		return ReleasePermitResult{}, err
-	}
+	err = saveGuardReceipt(t, "permit.release", in, result)
+	try.Check(err)
+	err = t.commit()
+	try.Check(err)
 	return result, nil
 }
 
-func readPermitRecord(t *guardTransaction, id string) (permitRecord, error) {
+func readPermitRecord(t *guardTransaction, id string) (_ permitRecord, caught error) {
+	defer try.Return(&caught)
 	var row permitRecord
 	var consumed sql.NullString
 	err := t.tx.QueryRowContext(t.ctx, `SELECT admission_id,request_id,owner_caller,subject_key,session_key,network_key,action,state,input_hash,consumed_request_id,
   expires_at_ns,hard_deadline_ns,created_at_ns,revision,policy_revision FROM guard_permits WHERE admission_id=? AND site_id=? AND data_epoch=?`, id, t.site, t.op.DataEpoch).Scan(&row.admissionID, &row.requestID, &row.owner, &row.subject, &row.session, &row.network, &row.action, &row.state, &row.inputHash, &consumed, &row.expires, &row.hardDeadline, &row.created, &row.revision, &row.policyRevision)
-	if errors.Is(err, sql.ErrNoRows) {
-		return permitRecord{}, platform.NewError(platform.CodeNotFound, false, "许可不存在")
-	}
-	if err != nil {
-		return permitRecord{}, loginDBError()
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "许可不存在")
+	try.Replace(err, loginDBError)
 	if consumed.Valid {
 		row.consumed = consumed.String
 	}
 	rows, err := t.tx.QueryContext(t.ctx, `SELECT network_key FROM guard_permit_networks WHERE admission_id=? ORDER BY network_key`, id)
-	if err != nil {
-		return permitRecord{}, loginDBError()
-	}
+	try.Replace(err, loginDBError)
 	defer rows.Close()
 	row.networks = []string{}
 	for rows.Next() {
@@ -279,9 +206,7 @@ func readPermitRecord(t *guardTransaction, id string) (permitRecord, error) {
 	if rows.Err() != nil {
 		return permitRecord{}, loginDBError()
 	}
-	if len(row.networks) == 0 {
-		return permitRecord{}, platform.NewError(platform.CodeIntegrityError, false, "许可网络作用域关联缺失")
-	}
+	try.RejectIf(len(row.networks) == 0, platform.CodeIntegrityError, false, "许可网络作用域关联缺失")
 	return row, nil
 }
 

@@ -3,10 +3,12 @@ package runtime
 import (
 	"database/sql"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // SelectProviderCredential 按版本轮询启用的密钥。人工诊断可以指定停用的密钥，且不移动轮询位置。
-func SelectProviderCredential(tx *ExecutionTransaction, op OperationContext, providerID string, requested *int, advance bool) (int, error) {
+func SelectProviderCredential(tx *ExecutionTransaction, op OperationContext, providerID string, requested *int, advance bool) (_ int, caught error) {
+	defer try.Return(&caught)
 	var version int
 	var err error
 	if requested != nil {
@@ -20,12 +22,8 @@ func SelectProviderCredential(tx *ExecutionTransaction, op OperationContext, pro
 			AND length(c.nonce)=12 AND length(c.ciphertext)>16
 			ORDER BY c.credential_version<=p.credential_cursor,c.credential_version LIMIT 1`, providerID, op.DataEpoch).Scan(&version)
 	}
-	if err == sql.ErrNoRows {
-		return 0, platform.NewError(platform.CodeDependencyUnavailable, false, "没有可用的供应方密钥")
-	}
-	if err != nil {
-		return 0, ExecutionStorageError(err)
-	}
+	try.RejectIf(err == sql.ErrNoRows, platform.CodeDependencyUnavailable, false, "没有可用的供应方密钥")
+	try.Map(err, ExecutionStorageError)
 	if advance {
 		_, err = tx.Tx.ExecContext(tx.Context, `UPDATE providers SET credential_cursor=? WHERE provider_id=? AND data_epoch=? AND credential_cursor<>?`, version, providerID, op.DataEpoch, version)
 	}

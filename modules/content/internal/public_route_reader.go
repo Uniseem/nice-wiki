@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 	"strings"
 )
@@ -16,30 +17,18 @@ type ResolvePublicPathInput struct {
 }
 type ResolvePublicPathResult = gen.ResolvePublicPathResult
 
-func ReadPublicTree(ctx context.Context, op OperationContext, input ReadPublicTreeInput) (ReadPublicTreeResult, error) {
-	if op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService) {
-		return ReadPublicTreeResult{}, platform.NewError(platform.CodeForbidden, false, "公开树仅供已登记服务只读")
-	}
-	runtime, err := treeRuntimeFromContext(ctx)
-	if err != nil {
-		return ReadPublicTreeResult{}, err
-	}
-	tx, err := beginTreeRead(ctx, op, runtime)
-	if err != nil {
-		return ReadPublicTreeResult{}, err
-	}
+func ReadPublicTree(ctx context.Context, op OperationContext, input ReadPublicTreeInput) (_ ReadPublicTreeResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService), platform.CodeForbidden, false, "公开树仅供已登记服务只读")
+	runtime := try.Value(treeRuntimeFromContext(ctx))
+	tx := try.Value(beginTreeRead(ctx, op, runtime))
 	defer tx.Rollback()
 	return readPublicRouteSnapshot(ctx, tx, op, runtime)
 }
-func readPublicRouteSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, runtime TreeRuntime) (ReadPublicTreeResult, error) {
-	revision, documents, err := readTreeSnapshot(ctx, tx, op, runtime)
-	if err != nil {
-		return ReadPublicTreeResult{}, err
-	}
-	paths, err := canonicalDocumentPaths(documents)
-	if err != nil {
-		return ReadPublicTreeResult{}, err
-	}
+func readPublicRouteSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, runtime TreeRuntime) (_ ReadPublicTreeResult, caught error) {
+	defer try.Return(&caught)
+	revision, documents := try.Pair(readTreeSnapshot(ctx, tx, op, runtime))
+	paths := try.Value(canonicalDocumentPaths(documents))
 	byID := map[string]string{}
 	for path, id := range paths {
 		byID[id] = path
@@ -51,10 +40,7 @@ func readPublicRouteSnapshot(ctx context.Context, tx *sql.Tx, op OperationContex
 		if document.State != "published" || document.PublishedReference == nil {
 			continue
 		}
-		checked, err := validatePublicationRef(ctx, tx, op, true, document, *document.PublishedReference)
-		if err != nil {
-			return ReadPublicTreeResult{}, err
-		}
+		checked := try.Value(validatePublicationRef(ctx, tx, op, true, document, *document.PublishedReference))
 		if checked.Visible && checked.MatchesCurrent {
 			visible[document.DocumentId] = true
 		}
@@ -65,49 +51,32 @@ func readPublicRouteSnapshot(ctx context.Context, tx *sql.Tx, op OperationContex
 			continue
 		}
 		path, ok := byID[document.DocumentId]
-		if !ok || document.PathSegment == nil {
-			return ReadPublicTreeResult{}, platform.NewError(platform.CodeIntegrityError, false, "公开文档缺少完整规范路径")
-		}
-		if document.LastPublishedAt == nil {
-			return ReadPublicTreeResult{}, platform.NewError(platform.CodeIntegrityError, false, "公开文档缺少发布时间")
-		}
+		try.RejectIf(!ok || document.PathSegment == nil, platform.CodeIntegrityError, false, "公开文档缺少完整规范路径")
+		try.RejectIf(document.LastPublishedAt == nil, platform.CodeIntegrityError, false, "公开文档缺少发布时间")
 		parent := document.ParentId
 		for parent != nil && !visible[*parent] {
 			ancestor, ok := metadata[*parent]
-			if !ok {
-				return ReadPublicTreeResult{}, platform.NewError(platform.CodeIntegrityError, false, "公开导航缺少祖先")
-			}
+			try.RejectIf(!ok, platform.CodeIntegrityError, false, "公开导航缺少祖先")
 			parent = ancestor.ParentId
 		}
 		nodes = append(nodes, gen.PublicTreeNode{DocumentId: document.DocumentId, ParentId: parent, Title: document.Title, PathSegment: *document.PathSegment, OrderKey: document.OrderKey, Reference: *document.PublishedReference, VisibilityRevision: document.VisibilityRevision, CanonicalPath: path, LastPublishedAt: *document.LastPublishedAt, SeoDescription: document.SeoDescription})
 	}
 	return ReadPublicTreeResult{Nodes: nodes, TreeRevision: int(revision)}, nil
 }
-func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePublicPathInput) (ResolvePublicPathResult, error) {
-	if op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService) {
-		return ResolvePublicPathResult{}, platform.NewError(platform.CodeForbidden, false, "公开路径仅供已登记服务只读")
-	}
-	if !strings.HasPrefix(input.Path, "/") || input.Path == "/" || len(input.Path) > 2048 {
-		return ResolvePublicPathResult{}, platform.NewError(platform.CodeValidation, false, "公开路径不符合规范")
-	}
+func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePublicPathInput) (_ ResolvePublicPathResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService), platform.CodeForbidden, false, "公开路径仅供已登记服务只读")
+	try.RejectIf(!strings.HasPrefix(input.Path, "/") || input.Path == "/" || len(input.Path) > 2048, platform.CodeValidation, false, "公开路径不符合规范")
 	for _, segment := range strings.Split(input.Path[1:], "/") {
-		if !pathSegmentPattern.MatchString(segment) {
-			return ResolvePublicPathResult{}, platform.NewError(platform.CodeValidation, false, "公开路径包含非规范段")
-		}
+		try.RejectIf(!pathSegmentPattern.MatchString(segment), platform.CodeValidation, false, "公开路径包含非规范段")
 	}
 	runtime, err := treeRuntimeFromContext(ctx)
-	if err != nil {
-		return ResolvePublicPathResult{}, err
-	}
+	try.Check(err)
 	tx, err := beginTreeRead(ctx, op, runtime)
-	if err != nil {
-		return ResolvePublicPathResult{}, err
-	}
+	try.Check(err)
 	defer tx.Rollback()
 	tree, err := readPublicRouteSnapshot(ctx, tx, op, runtime)
-	if err != nil {
-		return ResolvePublicPathResult{}, err
-	}
+	try.Check(err)
 	result := ResolvePublicPathResult{State: "not_found", RouteRevision: tree.TreeRevision}
 	current := map[string]gen.PublicTreeNode{}
 	for _, node := range tree.Nodes {

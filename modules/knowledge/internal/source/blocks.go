@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/chunk"
 	"nice-wiki/modules/knowledge/internal/gen"
 	modelruntime "nice-wiki/modules/knowledge/internal/model"
@@ -36,41 +37,24 @@ type SourceLeaf struct {
 
 // BuildSourceBlocks 每次只生成一个真实叶片段，避免NFKC膨胀映射积压整个正文。
 // 调用方必须续读Next；相同原块多个叶/范围不生成替代块ID。
-func BuildSourceBlocks(ctx context.Context, op OperationContext, input BuildSourceBlocksInput) (BuildSourceBlocksResult, error) {
-	canonical, err := platform.CanonicalJSON(json.RawMessage(input.Source))
-	if err != nil {
-		return BuildSourceBlocksResult{}, err
-	}
-	if len(canonical) > 16*1024*1024 || input.Document.DataEpoch != op.DataEpoch || platform.HashBytes(canonical) != input.Document.ContentHash {
-		return BuildSourceBlocksResult{}, platform.NewError(platform.CodeIntegrityError, false, "分词源不属于固定发布修订")
-	}
-	leaves, err := CollectSourceLeaves(canonical, input.Document)
-	if err != nil {
-		return BuildSourceBlocksResult{}, err
-	}
+func BuildSourceBlocks(ctx context.Context, op OperationContext, input BuildSourceBlocksInput) (_ BuildSourceBlocksResult, caught error) {
+	defer try.Return(&caught)
+	canonical := try.Value(platform.CanonicalJSON(json.RawMessage(input.Source)))
+	try.RejectIf(len(canonical) > 16*1024*1024 || input.Document.DataEpoch != op.DataEpoch || platform.HashBytes(canonical) != input.Document.ContentHash, platform.CodeIntegrityError, false, "分词源不属于固定发布修订")
+	leaves := try.Value(CollectSourceLeaves(canonical, input.Document))
 	cursor := SourceCursor{}
 	if input.Cursor != nil {
 		cursor = *input.Cursor
 	}
-	if cursor.LeafIndex < 0 || cursor.LeafIndex > len(leaves) || cursor.StartByte < 0 {
-		return BuildSourceBlocksResult{}, platform.NewError(platform.CodeValidation, false, "原叶游标不合法")
-	}
+	try.RejectIf(cursor.LeafIndex < 0 || cursor.LeafIndex > len(leaves) || cursor.StartByte < 0, platform.CodeValidation, false, "原叶游标不合法")
 	result := BuildSourceBlocksResult{Blocks: []chunk.SourceBlock{}}
 	if cursor.LeafIndex == len(leaves) {
-		if cursor.StartByte != 0 {
-			return BuildSourceBlocksResult{}, platform.NewError(platform.CodeValidation, false, "结束游标不合法")
-		}
+		try.RejectIf(cursor.StartByte != 0, platform.CodeValidation, false, "结束游标不合法")
 		return result, nil
 	}
 	leaf := leaves[cursor.LeafIndex]
-	normalized, err := chunk.NormalizeSource(ctx, op, chunk.NormalizeSourceInput{Source: leaf.Text, PreprocessingVersion: input.Space.PreprocessingVersion, StartByte: cursor.StartByte})
-	if err != nil {
-		return BuildSourceBlocksResult{}, err
-	}
-	tokenized, err := modelruntime.TokenizeSource(ctx, op, modelruntime.TokenizeSourceInput{ModelID: input.ModelID, Space: input.Space, Text: normalized.Normalized})
-	if err != nil {
-		return BuildSourceBlocksResult{}, err
-	}
+	normalized := try.Value(chunk.NormalizeSource(ctx, op, chunk.NormalizeSourceInput{Source: leaf.Text, PreprocessingVersion: input.Space.PreprocessingVersion, StartByte: cursor.StartByte}))
+	tokenized := try.Value(modelruntime.TokenizeSource(ctx, op, modelruntime.TokenizeSourceInput{ModelID: input.ModelID, Space: input.Space, Text: normalized.Normalized}))
 	offsets := make([]int, len(normalized.SourceOffsets))
 	for i, offset := range normalized.SourceOffsets {
 		offsets[i] = leaf.BlockStart + int(offset)
@@ -151,13 +135,12 @@ func CollectLegacySourceLeaves(body []byte, document gen.PublishedRevisionRef) (
 
 // collectTextNodes 原块文本视图为最近稳定块的text、alt及视频题名/简介按固定顺序直接串联，逐个文本节点给出；
 // 同时记下哪些块是标题。嵌套稳定块单独起算；sourcePath指向实际JSON字符串，offset不混入JSON转义字节。
-func collectTextNodes(body []byte, document gen.PublishedRevisionRef) ([]SourceLeaf, map[string]bool, error) {
+func collectTextNodes(body []byte, document gen.PublishedRevisionRef) (_ []SourceLeaf, _ map[string]bool, caught error) {
+	defer try.Return(&caught)
 	var root map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
-	if decoder.Decode(&root) != nil {
-		return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "源正文树不可读")
-	}
+	try.RejectIf(decoder.Decode(&root) != nil, platform.CodeIntegrityError, false, "源正文树不可读")
 	leaves := []SourceLeaf{}
 	headings := map[string]bool{}
 	positions := map[string]int{}
@@ -174,7 +157,8 @@ func collectTextNodes(body []byte, document gen.PublishedRevisionRef) ([]SourceL
 		positions[current.BlockId] += len(text)
 		return nil
 	}
-	walk = func(node map[string]any, path string, current *gen.BlockRef) error {
+	walk = func(node map[string]any, path string, current *gen.BlockRef) (caught error) {
+		defer try.Return(&caught)
 		attrs, _ := node["attrs"].(map[string]any)
 		if id, ok := attrs["blockId"].(string); ok {
 			raw, _ := platform.CanonicalJSON(node)
@@ -184,35 +168,21 @@ func collectTextNodes(body []byte, document gen.PublishedRevisionRef) ([]SourceL
 				headings[id] = true
 			}
 		}
-		if err := appendLeaf(node["text"], path+"/text", current); err != nil {
-			return err
-		}
+		try.Check(appendLeaf(node["text"], path+"/text", current))
 		if content, ok := node["content"].([]any); ok {
 			for i, child := range content {
 				n, ok := child.(map[string]any)
-				if !ok {
-					return platform.NewError(platform.CodeIntegrityError, false, "原正文节点不可读")
-				}
-				if err := walk(n, path+"/content/"+strconv.Itoa(i), current); err != nil {
-					return err
-				}
+				try.RejectIf(!ok, platform.CodeIntegrityError, false, "原正文节点不可读")
+				try.Check(walk(n, path+"/content/"+strconv.Itoa(i), current))
 			}
 		}
-		if err := appendLeaf(attrs["alt"], path+"/attrs/alt", current); err != nil {
-			return err
-		}
+		try.Check(appendLeaf(attrs["alt"], path+"/attrs/alt", current))
 		if node["type"] == "video" {
-			if err := appendLeaf(attrs["title"], path+"/attrs/title", current); err != nil {
-				return err
-			}
-			if err := appendLeaf(attrs["description"], path+"/attrs/description", current); err != nil {
-				return err
-			}
+			try.Check(appendLeaf(attrs["title"], path+"/attrs/title", current))
+			try.Check(appendLeaf(attrs["description"], path+"/attrs/description", current))
 		}
 		return nil
 	}
-	if err := walk(root, "", nil); err != nil {
-		return nil, nil, err
-	}
+	try.Check(walk(root, "", nil))
 	return leaves, headings, nil
 }

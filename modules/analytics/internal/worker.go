@@ -3,6 +3,7 @@ package analytics
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/worker"
 )
 
@@ -15,14 +16,10 @@ type WorkerLoopResult struct {
 }
 
 // RunWorker仅装配本域执行器与真实租约镜像，领取/续租/完成仍由公共平台处理。
-func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) (WorkerLoopResult, error) {
-	rt, err := runtimeFrom(ctx, op)
-	if err != nil {
-		return WorkerLoopResult{}, err
-	}
-	if rt.Jobs == nil {
-		return WorkerLoopResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "任务控制客户端未装配")
-	}
+func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) (_ WorkerLoopResult, caught error) {
+	defer try.Return(&caught)
+	rt := try.Value(runtimeFrom(ctx, op))
+	try.RejectIf(rt.Jobs == nil, platform.CodeDependencyUnavailable, true, "任务控制客户端未装配")
 	execute := func(ctx context.Context, in platform.JobExecutionInput) (platform.JobExecutionResult, error) {
 		return executePageAggregate(ctx, rt, in)
 	}

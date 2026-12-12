@@ -3,6 +3,7 @@ package publicsite
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,18 +20,15 @@ type HandleLLMsIndexResult struct {
 }
 
 // HandleLLMsIndex 禁索引时 404；公开摘要只能取同次权威快照。
-func HandleLLMsIndex(ctx context.Context, op platform.OperationContext, in HandleLLMsIndexInput) (HandleLLMsIndexResult, error) {
+func HandleLLMsIndex(ctx context.Context, op platform.OperationContext, in HandleLLMsIndexInput) (_ HandleLLMsIndexResult, caught error) {
+	defer try.Return(&caught)
 	enabled, err := readIndexingPolicy(ctx)
-	if err != nil {
-		return HandleLLMsIndexResult{}, err
-	}
+	try.Check(err)
 	if !enabled {
 		return HandleLLMsIndexResult{Status: 404, Text: ""}, nil
 	}
 	index, err := BuildLLMsIndex(ctx, op, BuildLLMsIndexInput{in.Locale, string(in.DataEpoch), publishedBodyLimit})
-	if err != nil {
-		return HandleLLMsIndexResult{}, err
-	}
+	try.Check(err)
 	if enabled, err = readIndexingPolicy(ctx); err != nil {
 		return HandleLLMsIndexResult{}, err
 	} else if !enabled {
@@ -51,18 +49,13 @@ type HandleLLMsFullResult struct {
 const llmsFullLimit = 4 << 20
 
 // HandleLLMsFull 把本语言全部公开文档的 Markdown 正文按导航顺序拼成一份文本；禁索引时 404，总量超限时报错而不是截断。
-func HandleLLMsFull(ctx context.Context, op platform.OperationContext, in HandleLLMsFullInput) (HandleLLMsFullResult, error) {
-	enabled, err := readIndexingPolicy(ctx)
-	if err != nil {
-		return HandleLLMsFullResult{}, err
-	}
+func HandleLLMsFull(ctx context.Context, op platform.OperationContext, in HandleLLMsFullInput) (_ HandleLLMsFullResult, caught error) {
+	defer try.Return(&caught)
+	enabled := try.Value(readIndexingPolicy(ctx))
 	if !enabled {
 		return HandleLLMsFullResult{Status: 404}, nil
 	}
-	navigation, err := BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000})
-	if err != nil {
-		return HandleLLMsFullResult{}, err
-	}
+	navigation := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))
 	// 导航只建一次；缓存里还有效的篇直接用，其余并发渲染（每篇要读正文、资源清单和译文），再按导航顺序拼接。
 	pages := make([]string, len(navigation.Tree))
 	var size atomic.Int64
@@ -105,9 +98,7 @@ func HandleLLMsFull(ctx context.Context, op platform.OperationContext, in Handle
 	if err := failed.Load(); err != nil {
 		return HandleLLMsFullResult{}, *err
 	}
-	if size.Load() > llmsFullLimit {
-		return HandleLLMsFullResult{}, platform.NewError(platform.CodeValidation, false, "LLMS_FULL_TOO_LARGE")
-	}
+	try.RejectIf(size.Load() > llmsFullLimit, platform.CodeValidation, false, "LLMS_FULL_TOO_LARGE")
 	llmsFullCache.keepOnly(in.Locale, navigation.Tree)
 	return HandleLLMsFullResult{Status: 200, Text: strings.Join(pages, "\n\n---\n\n") + "\n"}, nil
 }

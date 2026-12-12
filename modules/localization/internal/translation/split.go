@@ -6,6 +6,7 @@ import (
 	"errors"
 	"html"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 	"regexp"
@@ -50,31 +51,20 @@ var errUnitFragmentTooLarge = errors.New("单元编号文本超过允许大小")
 var protectedURLPattern = regexp.MustCompile(`(?i)(https?://|mailto:)[^\s<>]+`)
 
 // SplitTranslationUnits 保留完整树和真实块/行身份；外部值只在本地模板中保存。
-func SplitTranslationUnits(ctx context.Context, op OperationContext, input SplitTranslationUnitsInput) (SplitTranslationUnitsResult, error) {
-	if !utf8.ValidString(input.Source) {
-		return SplitTranslationUnitsResult{}, platform.NewError(platform.CodeIntegrityError, false, "翻译源不是UTF8")
-	}
-	if len([]byte(input.Source)) > 16<<20 {
-		return SplitTranslationUnitsResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "翻译源超过content的16MiB正文上限")
-	}
+func SplitTranslationUnits(ctx context.Context, op OperationContext, input SplitTranslationUnitsInput) (_ SplitTranslationUnitsResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!utf8.ValidString(input.Source), platform.CodeIntegrityError, false, "翻译源不是UTF8")
+	try.RejectIf(len([]byte(input.Source)) > 16<<20, platform.CodeBudgetExceeded, false, "翻译源超过content的16MiB正文上限")
 	var tree map[string]any
 	decoder := json.NewDecoder(strings.NewReader(input.Source))
 	decoder.UseNumber()
-	if decoder.Decode(&tree) != nil {
-		return SplitTranslationUnitsResult{}, platform.NewError(platform.CodeIntegrityError, false, "发布正文不是完整JSON树")
-	}
+	try.RejectIf(decoder.Decode(&tree) != nil, platform.CodeIntegrityError, false, "发布正文不是完整JSON树")
 	version, versionOK := tree["schemaVersion"].(json.Number)
-	if !versionOK || string(version) != strconv.Itoa(input.Document.SchemaVersion) {
-		return SplitTranslationUnitsResult{}, platform.NewError(platform.CodeIntegrityError, false, "源正文schemaVersion与发布引用不匹配")
-	}
+	try.RejectIf(!versionOK || string(version) != strconv.Itoa(input.Document.SchemaVersion), platform.CodeIntegrityError, false, "源正文schemaVersion与发布引用不匹配")
 	canonical, err := platform.CanonicalJSON(tree)
-	if err != nil || platform.HashBytes(canonical) != input.Document.ContentHash {
-		return SplitTranslationUnitsResult{}, platform.NewError(platform.CodeIntegrityError, false, "源树摘要与发布引用不一致")
-	}
+	try.RejectIf(err != nil || platform.HashBytes(canonical) != input.Document.ContentHash, platform.CodeIntegrityError, false, "源树摘要与发布引用不一致")
 	target, err := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.TargetLanguage})
-	if err != nil {
-		return SplitTranslationUnitsResult{}, err
-	}
+	try.Check(err)
 	result := SplitTranslationUnitsResult{Units: []gen.TranslationUnit{}, Templates: []UnitTemplate{}, SourceTree: canonical, FallbackBlockIds: []string{}}
 	ids := map[string]bool{}
 	fallback := map[string]bool{}
@@ -121,7 +111,8 @@ func SplitTranslationUnits(ctx context.Context, op OperationContext, input Split
 		return true, nil
 	}
 	var walk func(map[string]any, []string) error
-	walk = func(node map[string]any, path []string) error {
+	walk = func(node map[string]any, path []string) (caught error) {
+		defer try.Return(&caught)
 		kind, _ := node["type"].(string)
 		attrs, _ := node["attrs"].(map[string]any)
 		blockID, _ := attrs["blockId"].(string)
@@ -149,9 +140,7 @@ func SplitTranslationUnits(ctx context.Context, op OperationContext, input Split
 				row := value.(map[string]any)
 				rowAttrs, _ := row["attrs"].(map[string]any)
 				rowID, _ := rowAttrs["rowId"].(string)
-				if rowID == "" {
-					return platform.NewError(platform.CodeIntegrityError, false, "超大表格缺少稳定行标识")
-				}
+				try.RejectIf(rowID == "", platform.CodeIntegrityError, false, "超大表格缺少稳定行标识")
 				if _, err := addUnit(row, AppendPath(path, "content", strconv.Itoa(i)), rowID, blockID); err != nil {
 					return err
 				}
@@ -160,15 +149,12 @@ func SplitTranslationUnits(ctx context.Context, op OperationContext, input Split
 		}
 		children, _ := node["content"].([]any)
 		for index, value := range children {
-			if err := walk(value.(map[string]any), AppendPath(path, "content", strconv.Itoa(index))); err != nil {
-				return err
-			}
+			try.Check(walk(value.(map[string]any), AppendPath(path, "content", strconv.Itoa(index))))
 		}
 		return nil
 	}
-	if err = walk(tree, []string{}); err != nil {
-		return SplitTranslationUnitsResult{}, err
-	}
+	err = walk(tree, []string{})
+	try.Check(err)
 	var contextText strings.Builder
 	for _, u := range result.Units {
 		contextText.WriteString(u.UnitId)
@@ -177,9 +163,7 @@ func SplitTranslationUnits(ctx context.Context, op OperationContext, input Split
 		contextText.WriteByte('\n')
 	}
 	result.ModelText = contextText.String()
-	if len(canonical)+len([]byte(result.ModelText))*3 > 64<<20 {
-		return SplitTranslationUnitsResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "翻译源与候选聚合对象超过64MiB预算")
-	}
+	try.RejectIf(len(canonical)+len([]byte(result.ModelText))*3 > 64<<20, platform.CodeBudgetExceeded, false, "翻译源与候选聚合对象超过64MiB预算")
 	return result, nil
 }
 func AppendPath(path []string, parts ...string) []string {
@@ -188,7 +172,8 @@ func AppendPath(path []string, parts ...string) []string {
 }
 
 // CollectSlots 对每个文本节点编号；代码、公式、URL与换行只留下值标签。
-func CollectSlots(node map[string]any, path []string, slots *[]InlineSlot, text *strings.Builder) error {
+func CollectSlots(node map[string]any, path []string, slots *[]InlineSlot, text *strings.Builder) (caught error) {
+	defer try.Return(&caught)
 	kind, _ := node["type"].(string)
 	if kind == "codeBlock" || kind == "mathBlock" || kind == "video" || kind == "attachment" || kind == "drawing" {
 		return nil
@@ -213,38 +198,29 @@ func CollectSlots(node map[string]any, path []string, slots *[]InlineSlot, text 
 	if kind == "image" {
 		attrs, _ := node["attrs"].(map[string]any)
 		if alt, ok := attrs["alt"].(string); ok && alt != "" {
-			if err := AppendTextSlots(slots, text, AppendPath(path, "attrs", "alt"), alt); err != nil {
-				return err
-			}
+			try.Check(AppendTextSlots(slots, text, AppendPath(path, "attrs", "alt"), alt))
 		}
 		caption, _ := attrs["caption"].([]any)
 		for i, n := range caption {
-			if err := CollectSlots(n.(map[string]any), AppendPath(path, "attrs", "caption", strconv.Itoa(i)), slots, text); err != nil {
-				return err
-			}
+			try.Check(CollectSlots(n.(map[string]any), AppendPath(path, "attrs", "caption", strconv.Itoa(i)), slots, text))
 		}
 		return nil
 	}
 	children, _ := node["content"].([]any)
 	for i, n := range children {
-		if err := CollectSlots(n.(map[string]any), AppendPath(path, "content", strconv.Itoa(i)), slots, text); err != nil {
-			return err
-		}
+		try.Check(CollectSlots(n.(map[string]any), AppendPath(path, "content", strconv.Itoa(i)), slots, text))
 	}
 	return nil
 }
-func AppendTextSlots(slots *[]InlineSlot, text *strings.Builder, path []string, value string) error {
+func AppendTextSlots(slots *[]InlineSlot, text *strings.Builder, path []string, value string) (caught error) {
+	defer try.Return(&caught)
 	matches := protectedURLPattern.FindAllStringIndex(value, -1)
 	position := 0
 	for _, at := range matches {
 		if at[0] > position {
-			if err := AppendSlot(slots, text, path, value[position:at[0]], false); err != nil {
-				return err
-			}
+			try.Check(AppendSlot(slots, text, path, value[position:at[0]], false))
 		}
-		if err := AppendSlot(slots, text, path, value[at[0]:at[1]], true); err != nil {
-			return err
-		}
+		try.Check(AppendSlot(slots, text, path, value[at[0]:at[1]], true))
 		position = at[1]
 	}
 	if position < len(value) {

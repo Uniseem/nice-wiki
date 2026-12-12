@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 )
 
@@ -16,14 +17,10 @@ type ValidateCleanupSourcesResult struct {
 	SafeToDelete bool                  `json:"safeToDelete"`
 }
 
-func ValidateCleanupSources(ctx context.Context, op OperationContext, input ValidateCleanupSourcesInput) (ValidateCleanupSourcesResult, error) {
-	read, err := ReadAssetReferences(ctx, op, ReadAssetReferencesInput{AssetId: input.AssetId})
-	if err != nil {
-		return ValidateCleanupSourcesResult{}, err
-	}
-	if input.ExpectedGeneration != nil && *input.ExpectedGeneration != read.Snapshot.ReferenceGeneration {
-		return ValidateCleanupSourcesResult{}, platform.NewError(platform.CodeVersionMismatch, false, "清理扫描引用水位已变化")
-	}
+func ValidateCleanupSources(ctx context.Context, op OperationContext, input ValidateCleanupSourcesInput) (_ ValidateCleanupSourcesResult, caught error) {
+	defer try.Return(&caught)
+	read := try.Value(ReadAssetReferences(ctx, op, ReadAssetReferencesInput{AssetId: input.AssetId}))
+	try.RejectIf(input.ExpectedGeneration != nil && *input.ExpectedGeneration != read.Snapshot.ReferenceGeneration, platform.CodeVersionMismatch, false, "清理扫描引用水位已变化")
 	complete := len(read.Snapshot.SourceWatermarks) == 2
 	for _, source := range read.Snapshot.SourceWatermarks {
 		complete = complete && source.Complete

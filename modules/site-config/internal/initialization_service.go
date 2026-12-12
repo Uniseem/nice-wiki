@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
@@ -16,20 +17,15 @@ type ReadInitializationStatusInput struct{}
 
 // ReadInitializationStatus 返回匿名可安全读取的阶段；私有协调标识只
 // 附给identity/site-config或同站点超管，不能靠读取状态重新开放注册。
-func ReadInitializationStatus(ctx context.Context, op platform.OperationContext, input ReadInitializationStatusInput) (gen.ReadInitializationStatusResult, error) {
+func ReadInitializationStatus(ctx context.Context, op platform.OperationContext, input ReadInitializationStatusInput) (_ gen.ReadInitializationStatusResult, caught error) {
+	defer try.Return(&caught)
 	store := currentActiveStore()
-	if store == nil {
-		return gen.ReadInitializationStatusResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return gen.ReadInitializationStatusResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "打开初始化读取事务失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开初始化读取事务失败")
 	defer tx.Rollback()
 	state, initialized, err := store.ReadInitializationRecord(ctx, tx)
-	if err != nil {
-		return gen.ReadInitializationStatusResult{}, err
-	}
+	try.Check(err)
 	result := gen.ReadInitializationStatusResult{
 		Initialized: initialized,
 		State: gen.PublicInitializationState{
@@ -55,55 +51,31 @@ func (s *ActiveStore) ConfigureInitialization(publicBaseURL string, allowLocalHT
 }
 
 // InitializeSite 以唯一超管的已验证会话和siteId启动无AI初始化。
-func InitializeSite(ctx context.Context, op platform.OperationContext, input gen.InitializeSiteInput) (gen.InitializeSiteResult, error) {
-	if err := requireInitializationAdmin(op); err != nil {
-		return gen.InitializeSiteResult{}, err
-	}
+func InitializeSite(ctx context.Context, op platform.OperationContext, input gen.InitializeSiteInput) (_ gen.InitializeSiteResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(requireInitializationAdmin(op))
 	store := currentActiveStore()
-	if store == nil {
-		return gen.InitializeSiteResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	store.initializationMu.Lock()
 	defer store.initializationMu.Unlock()
-	language, err := ValidateLanguageTag(ValidateLanguageTagInput{Language: input.BaseLanguage})
-	if err != nil {
-		return gen.InitializeSiteResult{}, err
-	}
+	language := try.Value(ValidateLanguageTag(ValidateLanguageTagInput{Language: input.BaseLanguage}))
 	if _, ok := platform.FindSiteLanguage(language.Canonical); !ok {
 		return gen.InitializeSiteResult{}, platform.NewError(platform.CodeValidation, false, "基准语言只能从预设的站点语言里选")
 	}
-	requestHash, err := initializationRequestHash(input.Name, language.Canonical)
-	if err != nil {
-		return gen.InitializeSiteResult{}, err
-	}
-	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash})
-	if err != nil {
-		return gen.InitializeSiteResult{}, err
-	}
-	state, initialized, err := store.readCurrentInitialization(ctx)
-	if err != nil {
-		return gen.InitializeSiteResult{}, err
-	}
+	requestHash := try.Value(initializationRequestHash(input.Name, language.Canonical))
+	receipt := try.Value(ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash}))
+	state, initialized := try.Pair(store.readCurrentInitialization(ctx))
 	if receipt.State != "absent" {
-		if state.OperationId == nil || *state.OperationId != op.OperationID || state.Decision != gen.Commit {
-			return gen.InitializeSiteResult{}, platform.NewError(platform.CodeConflict, false, "此operationId不是可继续的初始化")
-		}
+		try.RejectIf(state.OperationId == nil || *state.OperationId != op.OperationID || state.Decision != gen.Commit, platform.CodeConflict, false, "此operationId不是可继续的初始化")
 		resumed, err := store.resumeInitializationLocked(ctx, op, op.OperationID)
 		return gen.InitializeSiteResult{State: resumed}, err
 	}
-	if initialized || state.Decision == gen.Commit {
-		return gen.InitializeSiteResult{}, platform.NewError(platform.CodeConflict, false, "站点已有初始化commit决定")
-	}
+	try.RejectIf(initialized || state.Decision == gen.Commit, platform.CodeConflict, false, "站点已有初始化commit决定")
 	store.stateMu.RLock()
 	publicBaseURL := store.publicBaseURL
 	store.stateMu.RUnlock()
-	if publicBaseURL == "" {
-		return gen.InitializeSiteResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "初始化尚未配置可信公开地址")
-	}
-	prepared, err := PrepareDefaultConfig(PrepareDefaultConfigInput{SiteID: op.Actor.SiteID, Name: input.Name, BaseLanguage: language.Canonical, PublicBaseURL: publicBaseURL, PreparedAt: time.Now().UTC()})
-	if err != nil {
-		return gen.InitializeSiteResult{}, err
-	}
+	try.RejectIf(publicBaseURL == "", platform.CodeDependencyUnavailable, false, "初始化尚未配置可信公开地址")
+	prepared := try.Value(PrepareDefaultConfig(PrepareDefaultConfigInput{SiteID: op.Actor.SiteID, Name: input.Name, BaseLanguage: language.Canonical, PublicBaseURL: publicBaseURL, PreparedAt: time.Now().UTC()}))
 	operationID, siteID := op.OperationID, op.Actor.SiteID
 	preparing := gen.InitializationState{OperationId: &operationID, SiteId: &siteID, Phase: gen.InitializationStatePhasePreparing,
 		Decision: gen.None, Revision: state.Revision, UpdatedAt: prepared.Config.UpdatedAt}
@@ -191,49 +163,30 @@ func (s *ActiveStore) resumeInitializationLocked(ctx context.Context, op platfor
 }
 
 // AbortInitialization 不撤销commit、不删除身份账号、不重新开放注册。
-func AbortInitialization(ctx context.Context, op platform.OperationContext, input gen.AbortInitializationInput) (gen.AbortInitializationResult, error) {
-	if err := requireInitializationAdmin(op); err != nil {
-		return gen.AbortInitializationResult{}, err
-	}
+func AbortInitialization(ctx context.Context, op platform.OperationContext, input gen.AbortInitializationInput) (_ gen.AbortInitializationResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(requireInitializationAdmin(op))
 	store := currentActiveStore()
-	if store == nil {
-		return gen.AbortInitializationResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	store.initializationMu.Lock()
 	defer store.initializationMu.Unlock()
-	requestHash, err := hashInput(struct {
+	requestHash := try.Value(hashInput(struct {
 		Kind             string       `json:"kind"`
 		OperationID      string       `json:"operationId"`
 		ExpectedRevision gen.Revision `json:"expectedRevision"`
-	}{"abort", input.OperationId, input.ExpectedRevision})
-	if err != nil {
-		return gen.AbortInitializationResult{}, err
-	}
-	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: input.OperationId, RequestHash: requestHash})
-	if err != nil {
-		return gen.AbortInitializationResult{}, err
-	}
+	}{"abort", input.OperationId, input.ExpectedRevision}))
+	receipt := try.Value(ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: input.OperationId, RequestHash: requestHash}))
 	if receipt.State == "committed" {
 		var raw string
-		if err := store.db.QueryRowContext(ctx, `SELECT result_state_json FROM config_operations WHERE operation_id=?`, input.OperationId).Scan(&raw); err != nil {
-			return gen.AbortInitializationResult{}, platform.NewError(platform.CodeIntegrityError, false, "取消初始化原始结果缺失")
-		}
+		try.RejectIf(store.db.QueryRowContext(ctx, `SELECT result_state_json FROM config_operations WHERE operation_id=?`, input.OperationId).Scan(&raw) != nil, platform.CodeIntegrityError, false, "取消初始化原始结果缺失")
 		state, err := decodeInitializationState(raw)
 		return gen.AbortInitializationResult{State: state}, err
 	}
-	state, _, err := store.readCurrentInitialization(ctx)
-	if err != nil {
-		return gen.AbortInitializationResult{}, err
-	}
-	if state.Decision == gen.Commit {
-		return gen.AbortInitializationResult{}, platform.NewError(platform.CodeConflict, false, "初始化commit决定不可撤销，须恢复完成")
-	}
+	state, _ := try.Pair(store.readCurrentInitialization(ctx))
+	try.RejectIf(state.Decision == gen.Commit, platform.CodeConflict, false, "初始化commit决定不可撤销，须恢复完成")
 	operationID, siteID := input.OperationId, op.Actor.SiteID
 	preparing := gen.InitializationState{OperationId: &operationID, SiteId: &siteID, Phase: gen.InitializationStatePhasePreparing, Decision: gen.None, Revision: input.ExpectedRevision, UpdatedAt: time.Now().UTC()}
-	decision, err := PersistInitializationDecision(ctx, op, PersistInitializationDecisionInput{State: preparing, Decision: "abort", ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash})
-	if err != nil {
-		return gen.AbortInitializationResult{}, err
-	}
+	decision := try.Value(PersistInitializationDecision(ctx, op, PersistInitializationDecisionInput{State: preparing, Decision: "abort", ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash}))
 	return gen.AbortInitializationResult{State: decision.State}, nil
 }
 

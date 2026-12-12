@@ -10,6 +10,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
@@ -69,15 +70,10 @@ func sameConfigTime(left, right *gen.Timestamp) bool {
 	return left.UTC().Equal(right.UTC())
 }
 
-func sameCanonical(left, right any) (bool, error) {
-	rawLeft, err := platform.CanonicalJSON(left)
-	if err != nil {
-		return false, err
-	}
-	rawRight, err := platform.CanonicalJSON(right)
-	if err != nil {
-		return false, err
-	}
+func sameCanonical(left, right any) (_ bool, caught error) {
+	defer try.Return(&caught)
+	rawLeft := try.Value(platform.CanonicalJSON(left))
+	rawRight := try.Value(platform.CanonicalJSON(right))
 	return bytes.Equal(rawLeft, rawRight), nil
 }
 
@@ -90,7 +86,8 @@ func sameBannerProjection(left, right *gen.Announcement) bool {
 		sameConfigTime(left.StartsAt, right.StartsAt) && sameConfigTime(left.EndsAt, right.EndsAt)
 }
 
-func configChangedSections(previous, next gen.SiteConfig) ([]string, error) {
+func configChangedSections(previous, next gen.SiteConfig) (_ []string, caught error) {
+	defer try.Return(&caught)
 	sections := make([]string, 0)
 	if previous.PublicBaseURL != next.PublicBaseURL {
 		sections = append(sections, "identity")
@@ -98,37 +95,25 @@ func configChangedSections(previous, next gen.SiteConfig) ([]string, error) {
 	if previous.Name != next.Name || previous.ThemeColor != next.ThemeColor || !sameAssetRef(previous.Logo, next.Logo) || !sameAssetRef(previous.Favicon, next.Favicon) || !sameAssetRef(previous.DefaultShareImage, next.DefaultShareImage) {
 		sections = append(sections, "branding")
 	}
-	homeSame, err := sameCanonical(previous.Home, next.Home)
-	if err != nil {
-		return nil, err
-	}
+	homeSame := try.Value(sameCanonical(previous.Home, next.Home))
 	if !homeSame {
 		sections = append(sections, "home")
 	}
 	if previous.TitleTemplate != next.TitleTemplate || previous.Description != next.Description || previous.IndexingEnabled != next.IndexingEnabled {
 		sections = append(sections, "seo")
 	}
-	securitySame, err := sameCanonical(previous.SecurityPolicy, next.SecurityPolicy)
-	if err != nil {
-		return nil, err
-	}
+	securitySame := try.Value(sameCanonical(previous.SecurityPolicy, next.SecurityPolicy))
 	if !securitySame {
 		sections = append(sections, "security")
 	}
-	limitsSame, err := sameCanonical(previous.ResourceLimits, next.ResourceLimits)
-	if err != nil {
-		return nil, err
-	}
+	limitsSame := try.Value(sameCanonical(previous.ResourceLimits, next.ResourceLimits))
 	if !limitsSame {
 		sections = append(sections, "limits")
 	}
 	if previous.BaseLanguage != next.BaseLanguage {
 		sections = append(sections, "language")
 	}
-	footerSame, err := sameCanonical(previous.Footer, next.Footer)
-	if err != nil {
-		return nil, err
-	}
+	footerSame := try.Value(sameCanonical(previous.Footer, next.Footer))
 	if !footerSame {
 		sections = append(sections, "footer")
 	}
@@ -139,62 +124,41 @@ func configChangedSections(previous, next gen.SiteConfig) ([]string, error) {
 }
 
 // ReadConfigHistory 按COMMITTED journal分页，不把SQL偏移当历史权威。
-func ReadConfigHistory(ctx context.Context, op platform.OperationContext, input ReadConfigHistoryInput) (gen.ReadConfigHistoryResult, error) {
-	if err := authorizeConfigWrite(op); err != nil {
-		return gen.ReadConfigHistoryResult{}, err
-	}
+func ReadConfigHistory(ctx context.Context, op platform.OperationContext, input ReadConfigHistoryInput) (_ gen.ReadConfigHistoryResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeConfigWrite(op))
 	limit := input.Page.Limit
 	if limit == 0 {
 		limit = 20
 	}
-	if limit < 1 || limit > 100 {
-		return gen.ReadConfigHistoryResult{}, platform.NewError(platform.CodeValidation, false, "历史分页参数不合法")
-	}
+	try.RejectIf(limit < 1 || limit > 100, platform.CodeValidation, false, "历史分页参数不合法")
 	store := currentActiveStore()
-	if store == nil {
-		return gen.ReadConfigHistoryResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
-	key, err := store.historyCursorKey()
-	if err != nil {
-		return gen.ReadConfigHistoryResult{}, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
+	key := try.Value(store.historyCursorKey())
 	store.configMu.Lock()
 	defer store.configMu.Unlock()
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return gen.ReadConfigHistoryResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "打开配置历史事务失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开配置历史事务失败")
 	defer tx.Rollback()
 	siteID, _, _, err := store.readConfigWatermark(ctx, op, tx)
-	if err != nil {
-		return gen.ReadConfigHistoryResult{}, err
-	}
+	try.Check(err)
 	binding, err := platform.CanonicalJSON(struct {
 		Actor string `json:"actor"`
 		Site  string `json:"site"`
 		Epoch string `json:"epoch"`
 		Limit int    `json:"limit"`
 	}{op.Actor.SubjectID, siteID, op.DataEpoch, limit})
-	if err != nil {
-		return gen.ReadConfigHistoryResult{}, err
-	}
+	try.Check(err)
 	scope := "site-config.history.v1:" + platform.HashBytes(binding)
 	before := int(^uint(0) >> 1)
 	if input.Page.Cursor != "" {
-		raw, err := serviceauth.VerifyCursor(key, scope, input.Page.Cursor)
-		if err != nil {
-			return gen.ReadConfigHistoryResult{}, err
-		}
+		raw := try.Value(serviceauth.VerifyCursor(key, scope, input.Page.Cursor))
 		var position historyCursor
-		if decodeConfigJSON(raw, &position) != nil || position.BeforeRevision < 1 {
-			return gen.ReadConfigHistoryResult{}, platform.NewError(platform.CodeValidation, false, "历史分页游标载荷不可用")
-		}
+		try.RejectIf(decodeConfigJSON(raw, &position) != nil || position.BeforeRevision < 1, platform.CodeValidation, false, "历史分页游标载荷不可用")
 		before = position.BeforeRevision
 	}
 	revisions, err := store.listCommittedRevisions(siteID, op.DataEpoch)
-	if err != nil {
-		return gen.ReadConfigHistoryResult{}, err
-	}
+	try.Check(err)
 	selected := make([]historyRevision, 0)
 	for _, revision := range revisions {
 		if revision.ConfigRevision < before {
@@ -224,39 +188,25 @@ func ReadConfigHistory(ctx context.Context, op platform.OperationContext, input 
 	}
 	if result.PageInfo.HasMore {
 		raw, err := json.Marshal(historyCursor{BeforeRevision: page[len(page)-1].ConfigRevision})
-		if err != nil {
-			return gen.ReadConfigHistoryResult{}, platform.NewError(platform.CodeIntegrityError, false, "历史游标无法编码")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "历史游标无法编码")
 		cursor, err := serviceauth.SignCursor(key, scope, raw)
-		if err != nil {
-			return gen.ReadConfigHistoryResult{}, err
-		}
+		try.Check(err)
 		result.PageInfo.NextCursor = &cursor
 	}
 	return result, nil
 }
 
-func (s *ActiveStore) listCommittedRevisions(siteID, epoch string) ([]historyRevision, error) {
-	paths, err := configJournalPaths(s.activeRoot, "COMMITTED")
-	if err != nil {
-		return nil, err
-	}
+func (s *ActiveStore) listCommittedRevisions(siteID, epoch string) (_ []historyRevision, caught error) {
+	defer try.Return(&caught)
+	paths := try.Value(configJournalPaths(s.activeRoot, "COMMITTED"))
 	revisions := make([]historyRevision, 0)
 	for _, path := range paths {
-		record, err := readConfigRecord(path)
-		if err != nil {
-			return nil, err
-		}
+		record := try.Value(readConfigRecord(path))
 		if record.SiteID != siteID || record.DataEpoch != epoch {
 			continue
 		}
-		config, err := readConfigDocument(s.activeRoot, record)
-		if err != nil {
-			return nil, err
-		}
-		if config.UpdatedAt.IsZero() || config.Revision != record.Object.Version {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "历史配置修订不完整")
-		}
+		config := try.Value(readConfigDocument(s.activeRoot, record))
+		try.RejectIf(config.UpdatedAt.IsZero() || config.Revision != record.Object.Version, platform.CodeIntegrityError, false, "历史配置修订不完整")
 		revisions = append(revisions, historyRevision{AuthorAccountId: record.ActorID, ConfigRevision: config.Revision, CreatedAt: config.UpdatedAt, Object: record.Object, RevisionId: record.RevisionID})
 	}
 	for i := 0; i < len(revisions); i++ {
@@ -270,25 +220,18 @@ func (s *ActiveStore) listCommittedRevisions(siteID, epoch string) ([]historyRev
 }
 
 // RestoreConfigRevision 只回到真实COMMITTED修订，并生成新的配置版本。
-func RestoreConfigRevision(ctx context.Context, op platform.OperationContext, input RestoreConfigRevisionInput) (gen.RestoreConfigRevisionResult, error) {
-	if err := authorizeConfigWrite(op); err != nil {
-		return gen.RestoreConfigRevisionResult{}, err
-	}
+func RestoreConfigRevision(ctx context.Context, op platform.OperationContext, input RestoreConfigRevisionInput) (_ gen.RestoreConfigRevisionResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeConfigWrite(op))
 	store := currentActiveStore()
-	if store == nil {
-		return gen.RestoreConfigRevisionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	store.settingsMu.Lock()
 	defer store.settingsMu.Unlock()
 	requestRaw, err := platform.CanonicalJSON(restoreRequest{Kind: "restore", Input: input})
-	if err != nil {
-		return gen.RestoreConfigRevisionResult{}, err
-	}
+	try.Check(err)
 	requestHash := platform.HashBytes(requestRaw)
 	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash})
-	if err != nil {
-		return gen.RestoreConfigRevisionResult{}, err
-	}
+	try.Check(err)
 	if receipt.State == "committed" {
 		config, err := store.readConfigOperationResult(ctx, op, requestHash, receipt.ResultRevision)
 		return gen.RestoreConfigRevisionResult{Config: config}, err
@@ -301,45 +244,26 @@ func RestoreConfigRevision(ctx context.Context, op platform.OperationContext, in
 	var sections []string
 	if receipt.State == "in_progress" {
 		candidate, err = store.readConfigCandidate(ctx, store.db, op.OperationID, "restore")
-		if err != nil {
-			return gen.RestoreConfigRevisionResult{}, err
-		}
+		try.Check(err)
 		updatedAt = candidate.Config.UpdatedAt
 	}
 	rebuilt, sections, err := store.buildRestoredConfig(ctx, op, input, updatedAt)
-	if err != nil {
-		return gen.RestoreConfigRevisionResult{}, err
-	}
+	try.Check(err)
 	if receipt.State == "in_progress" {
-		same, cmpErr := sameCanonical(rebuilt, candidate.Config)
-		if cmpErr != nil {
-			return gen.RestoreConfigRevisionResult{}, cmpErr
-		}
-		if !same || candidate.Config.Revision != input.ExpectedRevision+1 {
-			return gen.RestoreConfigRevisionResult{}, platform.NewError(platform.CodeIntegrityError, false, "恢复候选与原始历史修订不一致")
-		}
+		same := try.Value(sameCanonical(rebuilt, candidate.Config))
+		try.RejectIf(!same || candidate.Config.Revision != input.ExpectedRevision+1, platform.CodeIntegrityError, false, "恢复候选与原始历史修订不一致")
 	}
 	uses, err := restoredMediaUses(rebuilt)
-	if err != nil {
-		return gen.RestoreConfigRevisionResult{}, err
-	}
-	if err := validateMediaAssets(ctx, op, rebuilt.SiteId, uses); err != nil {
-		return gen.RestoreConfigRevisionResult{}, err
-	}
+	try.Check(err)
+	try.Check(validateMediaAssets(ctx, op, rebuilt.SiteId, uses))
 	if receipt.State != "in_progress" {
 		candidate, err = store.reserveConfigCandidate(ctx, op, "restore", requestHash, rebuilt)
-		if err != nil {
-			return gen.RestoreConfigRevisionResult{}, err
-		}
+		try.Check(err)
 	}
 	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
-	if err != nil {
-		return gen.RestoreConfigRevisionResult{}, err
-	}
+	try.Check(err)
 	committed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: sections})
-	if err != nil {
-		return gen.RestoreConfigRevisionResult{}, err
-	}
+	try.Check(err)
 	return gen.RestoreConfigRevisionResult{Config: committed.Config}, nil
 }
 
@@ -348,30 +272,15 @@ type restoreRequest struct {
 	Input RestoreConfigRevisionInput `json:"input"`
 }
 
-func (s *ActiveStore) buildRestoredConfig(ctx context.Context, op platform.OperationContext, input RestoreConfigRevisionInput, updatedAt time.Time) (gen.SiteConfig, []string, error) {
-	current, err := s.loadCurrentConfig(ctx, op)
-	if err != nil {
-		return gen.SiteConfig{}, nil, err
-	}
-	if current.Revision != input.ExpectedRevision {
-		return gen.SiteConfig{}, nil, platform.NewError(platform.CodeVersionMismatch, false, "配置expectedRevision已变化")
-	}
-	historical, record, err := s.readHistoricalConfig(string(input.RevisionID))
-	if err != nil {
-		return gen.SiteConfig{}, nil, err
-	}
-	if record.DataEpoch != op.DataEpoch {
-		return gen.SiteConfig{}, nil, platform.NewError(platform.CodeVersionMismatch, false, "历史修订不属于活动dataEpoch")
-	}
-	if historical.SiteId != current.SiteId || record.SiteID != current.SiteId {
-		return gen.SiteConfig{}, nil, platform.NewError(platform.CodeValidation, false, "历史修订不属于当前站点")
-	}
-	if historical.Banner != nil && historical.Banner.SiteId != current.SiteId {
-		return gen.SiteConfig{}, nil, platform.NewError(platform.CodeValidation, false, "历史公告不属于当前站点")
-	}
-	if err := historicalAnnouncementAvailable(s.activeRoot, historical.Banner); err != nil {
-		return gen.SiteConfig{}, nil, err
-	}
+func (s *ActiveStore) buildRestoredConfig(ctx context.Context, op platform.OperationContext, input RestoreConfigRevisionInput, updatedAt time.Time) (_ gen.SiteConfig, _ []string, caught error) {
+	defer try.Return(&caught)
+	current := try.Value(s.loadCurrentConfig(ctx, op))
+	try.RejectIf(current.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "配置expectedRevision已变化")
+	historical, record := try.Pair(s.readHistoricalConfig(string(input.RevisionID)))
+	try.RejectIf(record.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "历史修订不属于活动dataEpoch")
+	try.RejectIf(historical.SiteId != current.SiteId || record.SiteID != current.SiteId, platform.CodeValidation, false, "历史修订不属于当前站点")
+	try.RejectIf(historical.Banner != nil && historical.Banner.SiteId != current.SiteId, platform.CodeValidation, false, "历史公告不属于当前站点")
+	try.Check(historicalAnnouncementAvailable(s.activeRoot, historical.Banner))
 	next := historical
 	next.SiteId = current.SiteId
 	next.BaseLanguage = current.BaseLanguage
@@ -398,16 +307,12 @@ func (s *ActiveStore) buildRestoredConfig(ctx context.Context, op platform.Opera
 	return next, sections, nil
 }
 
-func (s *ActiveStore) readHistoricalConfig(revisionID string) (gen.SiteConfig, configJournalRecord, error) {
-	if !configPathID(revisionID) {
-		return gen.SiteConfig{}, configJournalRecord{}, platform.NewError(platform.CodeValidation, false, "历史修订标识不合法")
-	}
+func (s *ActiveStore) readHistoricalConfig(revisionID string) (_ gen.SiteConfig, _ configJournalRecord, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!configPathID(revisionID), platform.CodeValidation, false, "历史修订标识不合法")
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	paths, err := configJournalPaths(s.activeRoot, "COMMITTED")
-	if err != nil {
-		return gen.SiteConfig{}, configJournalRecord{}, err
-	}
+	paths := try.Value(configJournalPaths(s.activeRoot, "COMMITTED"))
 	path := configRecordPath(s.activeRoot, revisionID, "COMMITTED")
 	found := false
 	for _, candidate := range paths {
@@ -416,13 +321,8 @@ func (s *ActiveStore) readHistoricalConfig(revisionID string) (gen.SiteConfig, c
 			break
 		}
 	}
-	if !found {
-		return gen.SiteConfig{}, configJournalRecord{}, platform.NewError(platform.CodeValidation, false, "历史修订不存在")
-	}
-	record, err := readConfigRecord(path)
-	if err != nil {
-		return gen.SiteConfig{}, configJournalRecord{}, err
-	}
+	try.RejectIf(!found, platform.CodeValidation, false, "历史修订不存在")
+	record := try.Value(readConfigRecord(path))
 	config, err := readConfigDocument(s.activeRoot, record)
 	if err != nil {
 		return gen.SiteConfig{}, record, err
@@ -430,21 +330,14 @@ func (s *ActiveStore) readHistoricalConfig(revisionID string) (gen.SiteConfig, c
 	return config, record, nil
 }
 
-func historicalAnnouncementAvailable(root string, banner *gen.Announcement) error {
+func historicalAnnouncementAvailable(root string, banner *gen.Announcement) (caught error) {
+	defer try.Return(&caught)
 	if banner == nil {
 		return nil
 	}
-	raw, exists, err := readRegularConfigFile(announcementBodyPath(root, string(banner.AnnouncementId), string(banner.RevisionId)))
-	if err != nil {
-		return err
-	}
-	if !exists || platform.HashBytes(raw) != banner.BodyHash || validateAnnouncementBody(raw) != nil {
-		return platform.NewError(platform.CodeValidation, false, "历史公告正文缺失或不一致，拒绝回滚")
-	}
-	entries, _, err := readAnnouncementJournal(root)
-	if err != nil {
-		return err
-	}
+	raw, exists := try.Pair(readRegularConfigFile(announcementBodyPath(root, string(banner.AnnouncementId), string(banner.RevisionId))))
+	try.RejectIf(!exists || platform.HashBytes(raw) != banner.BodyHash || validateAnnouncementBody(raw) != nil, platform.CodeValidation, false, "历史公告正文缺失或不一致，拒绝回滚")
+	entries, _ := try.Pair(readAnnouncementJournal(root))
 	for _, entry := range entries {
 		if entry.State == announcementStateCommitted && entry.AnnouncementID == banner.AnnouncementId && entry.RevisionID == banner.RevisionId && entry.BodyHash == banner.BodyHash {
 			return nil
@@ -453,18 +346,14 @@ func historicalAnnouncementAvailable(root string, banner *gen.Announcement) erro
 	return platform.NewError(platform.CodeValidation, false, "历史公告正文缺失或不一致，拒绝回滚")
 }
 
-func restoredMediaUses(config gen.SiteConfig) ([]brandingAssetUse, error) {
-	_, assets, err := validateHomeStructure(config.Home)
-	if err != nil {
-		return nil, err
-	}
+func restoredMediaUses(config gen.SiteConfig) (_ []brandingAssetUse, caught error) {
+	defer try.Return(&caught)
+	_, assets := try.Pair(validateHomeStructure(config.Home))
 	var background struct {
 		Kind string `json:"kind"`
 	}
 	raw, err := config.Home.Background.MarshalJSON()
-	if err != nil || json.Unmarshal(raw, &background) != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "历史首页背景无法读取")
-	}
+	try.RejectIf(err != nil || json.Unmarshal(raw, &background) != nil, platform.CodeIntegrityError, false, "历史首页背景无法读取")
 	uses := make([]brandingAssetUse, 0, len(assets)+3)
 	for _, asset := range assets {
 		use := brandingAssetUse{ReferenceID: asset.ReferenceID, Asset: asset.Asset, Kind: "image"}

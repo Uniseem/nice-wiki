@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type LanguageSuggestionPolicy struct {
@@ -71,29 +72,19 @@ func PutLanguageSuggestionPolicy(ctx context.Context, op OperationContext, input
 		return LanguageSuggestionPolicy{}, err
 	}
 	var result LanguageSuggestionPolicy
-	err := Mutate(ctx, op, "localization.PutLanguageSuggestionPolicy", input.IdempotencyKey, input, &result, func(tx *sql.Tx) error {
-		current, err := readSuggestionPolicy(ctx, tx, op)
-		if err != nil {
-			return err
-		}
-		if current.Version != input.ExpectedVersion {
-			return platform.NewError(platform.CodeVersionMismatch, false, "语言建议开关版本已变化")
-		}
+	err := Mutate(ctx, op, "localization.PutLanguageSuggestionPolicy", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
+		current := try.Value(readSuggestionPolicy(ctx, tx, op))
+		try.RejectIf(current.Version != input.ExpectedVersion, platform.CodeVersionMismatch, false, "语言建议开关版本已变化")
 		result = LanguageSuggestionPolicy{Enabled: input.Enabled, Version: current.Version + 1, ApprovalID: platform.NewIdentifier(), SiteID: op.Actor.SiteID, DataEpoch: op.DataEpoch, ApprovedAt: platform.Now()}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO suggestion_approvals(approval_id,site_id,data_epoch,version,enabled,approved_at,approved_by,permission_revision,root_operation_id) VALUES(?,?,?,?,?,?,?,?,?)`, result.ApprovalID, result.SiteID, result.DataEpoch, result.Version, boolInt(result.Enabled), result.ApprovedAt, op.Actor.SubjectID, op.Actor.PermissionRevision, op.RootOperationID); err != nil {
 			return StorageError(err)
 		}
 		saved, err := tx.ExecContext(ctx, `INSERT INTO suggestion_policy(site_id,data_epoch,version,approval_id) VALUES(?,?,?,?) ON CONFLICT(site_id,data_epoch) DO UPDATE SET version=excluded.version,approval_id=excluded.approval_id WHERE suggestion_policy.version=?`, result.SiteID, result.DataEpoch, result.Version, result.ApprovalID, input.ExpectedVersion)
-		if err != nil {
-			return StorageError(err)
-		}
+		try.Map(err, StorageError)
 		count, err := saved.RowsAffected()
-		if err != nil {
-			return StorageError(err)
-		}
-		if count != 1 {
-			return platform.NewError(platform.CodeVersionMismatch, false, "语言建议开关并发改变")
-		}
+		try.Map(err, StorageError)
+		try.RejectIf(count != 1, platform.CodeVersionMismatch, false, "语言建议开关并发改变")
 		return nil
 	})
 	return result, err
@@ -105,15 +96,12 @@ func ReadLanguageSuggestionApproval(ctx context.Context, op OperationContext, in
 		return LanguageSuggestionPolicy{}, platform.NewError(platform.CodeForbidden, false, "批准核验只允许模型网关纯服务")
 	}
 	var result LanguageSuggestionPolicy
-	err := ReadData(ctx, op, func(tx *sql.Tx) error {
+	err := ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		var err error
 		result, err = readSuggestionPolicy(ctx, tx, op)
-		if err != nil {
-			return err
-		}
-		if result.ApprovalID == "" || result.ApprovalID != input.ApprovalID {
-			return platform.NewError(platform.CodeNotFound, false, "当前语言建议批准不存在")
-		}
+		try.Check(err)
+		try.RejectIf(result.ApprovalID == "" || result.ApprovalID != input.ApprovalID, platform.CodeNotFound, false, "当前语言建议批准不存在")
 		return nil
 	})
 	return result, err

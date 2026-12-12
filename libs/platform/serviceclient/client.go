@@ -13,6 +13,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 )
 
 type Client struct {
@@ -48,21 +49,18 @@ func WithQuery(path string, query url.Values) string {
 	return path
 }
 
-func (c *Client) request(ctx context.Context, method, path, accept string, body any, key, lastID string) (*http.Response, error) {
+func (c *Client) request(ctx context.Context, method, path, accept string, body any, key, lastID string) (_ *http.Response, caught error) {
+	defer try.Return(&caught)
 	var payload io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "请求体编码失败")
-		}
+		try.RejectIf(err != nil, platform.CodeValidation, false, "请求体编码失败")
 		payload = bytes.NewReader(raw)
 	}
 	binary := accept == "application/octet-stream"
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, payload)
 	if err != nil {
-		if binary {
-			return nil, platform.NewError(platform.CodeValidation, false, "受控字节请求构造失败")
-		}
+		try.RejectIf(binary, platform.CodeValidation, false, "受控字节请求构造失败")
 		return nil, platform.NewError(platform.CodeValidation, false, "请求构造失败")
 	}
 	req.Header.Set("Accept", accept)
@@ -92,9 +90,7 @@ func (c *Client) request(ctx context.Context, method, path, accept string, body 
 	}
 	raw, err := io.ReadAll(reader)
 	if err != nil {
-		if binary {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "受控字节失败响应不可读")
-		}
+		try.RejectIf(binary, platform.CodeDependencyUnavailable, true, "受控字节失败响应不可读")
 		return nil, platform.NewError(platform.CodeInternal, true, "读取响应失败")
 	}
 	var problem platform.Problem
@@ -114,16 +110,12 @@ func (c *Client) idempotentJSON(ctx context.Context, method, path string, body a
 	return c.JSON(ctx, method, path, body, key)
 }
 
-func (c *Client) JSON(ctx context.Context, method, path string, body any, key string) (json.RawMessage, error) {
-	resp, err := c.request(ctx, method, path, "application/json", body, key, "")
-	if err != nil {
-		return nil, err
-	}
+func (c *Client) JSON(ctx context.Context, method, path string, body any, key string) (_ json.RawMessage, caught error) {
+	defer try.Return(&caught)
+	resp := try.Value(c.request(ctx, method, path, "application/json", body, key, ""))
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, true, "读取响应失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, true, "读取响应失败")
 	return raw, nil
 }
 
@@ -154,10 +146,9 @@ type sseReader struct {
 }
 
 // next 返回下一帧的id与data；流结束返回io.EOF。
-func (s *sseReader) next(ctx context.Context) (string, []byte, error) {
-	if err := ctx.Err(); err != nil {
-		return "", nil, err
-	}
+func (s *sseReader) next(ctx context.Context) (_ string, _ []byte, caught error) {
+	defer try.Return(&caught)
+	try.Check(ctx.Err())
 	var id string
 	event := "message"
 	var data []byte
@@ -190,9 +181,7 @@ func (s *sseReader) next(ctx context.Context) (string, []byte, error) {
 			if dataSeen {
 				separator = 1
 			}
-			if len(data)+separator+len(value) > maxSSEFrameBytes {
-				return "", nil, platform.NewError(platform.CodeBudgetExceeded, false, "事件帧超过载荷上限")
-			}
+			try.RejectIf(len(data)+separator+len(value) > maxSSEFrameBytes, platform.CodeBudgetExceeded, false, "事件帧超过载荷上限")
 			if dataSeen {
 				data = append(data, '\n')
 			}
@@ -200,24 +189,18 @@ func (s *sseReader) next(ctx context.Context) (string, []byte, error) {
 			dataSeen = true
 		}
 	}
-	if err := s.scanner.Err(); err != nil {
-		return "", nil, err
-	}
+	try.Check(s.scanner.Err())
 	return "", nil, io.EOF
 }
 
 // eventEnvelopeStream 把jobs事件SSE适配为platform.EventStream。
 type eventEnvelopeStream struct{ r *sseReader }
 
-func (s eventEnvelopeStream) Next(ctx context.Context) (platform.EventEnvelope, error) {
-	_, data, err := s.r.next(ctx)
-	if err != nil {
-		return platform.EventEnvelope{}, err
-	}
+func (s eventEnvelopeStream) Next(ctx context.Context) (_ platform.EventEnvelope, caught error) {
+	defer try.Return(&caught)
+	_, data := try.Pair(s.r.next(ctx))
 	var envelope platform.EventEnvelope
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return platform.EventEnvelope{}, platform.NewError(platform.CodeUnsupportedSchema, false, "事件信封不合法")
-	}
+	try.RejectIf(json.Unmarshal(data, &envelope) != nil, platform.CodeUnsupportedSchema, false, "事件信封不合法")
 	return envelope, nil
 }
 
@@ -234,15 +217,11 @@ func (s modelEventStream) NextRaw(ctx context.Context) (json.RawMessage, error) 
 	return json.RawMessage(raw), err
 }
 
-func (s modelEventStream) Next(ctx context.Context) (platform.StreamEvent, error) {
-	_, data, err := s.r.next(ctx)
-	if err != nil {
-		return platform.StreamEvent{}, err
-	}
+func (s modelEventStream) Next(ctx context.Context) (_ platform.StreamEvent, caught error) {
+	defer try.Return(&caught)
+	_, data := try.Pair(s.r.next(ctx))
 	var event platform.StreamEvent
-	if err := json.Unmarshal(data, &event); err != nil {
-		return platform.StreamEvent{}, platform.NewError(platform.CodeUnsupportedSchema, false, "网关事件不合法")
-	}
+	try.RejectIf(json.Unmarshal(data, &event) != nil, platform.CodeUnsupportedSchema, false, "网关事件不合法")
 	return event, nil
 }
 
@@ -253,14 +232,10 @@ func (s modelEventStream) Close() error { return s.r.resp.Body.Close() }
 // jsonEventStream保留OpenAPI登记的业务JSON帧，不套事件信封。
 type jsonEventStream struct{ r *sseReader }
 
-func (s jsonEventStream) Next(ctx context.Context) (platform.SSEFrame, error) {
-	_, data, err := s.r.next(ctx)
-	if err != nil {
-		return platform.SSEFrame{}, err
-	}
-	if !json.Valid(data) {
-		return platform.SSEFrame{}, platform.NewError(platform.CodeUnsupportedSchema, false, "JSON事件帧不合法")
-	}
+func (s jsonEventStream) Next(ctx context.Context) (_ platform.SSEFrame, caught error) {
+	defer try.Return(&caught)
+	_, data := try.Pair(s.r.next(ctx))
+	try.RejectIf(!json.Valid(data), platform.CodeUnsupportedSchema, false, "JSON事件帧不合法")
 	return platform.SSEFrame{ID: s.r.lastID, Event: s.r.lastEvent, Data: json.RawMessage(data)}, nil
 }
 

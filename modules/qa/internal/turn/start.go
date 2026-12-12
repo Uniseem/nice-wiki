@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/admission"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
@@ -17,17 +18,11 @@ type StartTurnInput = gen.StartTurnInput
 type StartTurnResult = gen.StartTurnResult
 
 // StartTurn 接受访客提问：校验会话与准入、写入问题与 queued 轮次，随后在本进程里异步执行回答。
-func StartTurn(ctx context.Context, op OperationContext, input StartTurnInput) (StartTurnResult, error) {
-	if op.CallerService != "portal" || op.Actor.Kind != "visitor" {
-		return StartTurnResult{}, platform.NewError(platform.CodeForbidden, false, "仅允许当前伪名访客提问")
-	}
-	runtime, err := qaruntime.FromContext(ctx)
-	if err != nil {
-		return StartTurnResult{}, err
-	}
-	if runtime.BaseLanguage == "" {
-		return StartTurnResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "站点基准语言暂不可读，请稍后再试")
-	}
+func StartTurn(ctx context.Context, op OperationContext, input StartTurnInput) (_ StartTurnResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "visitor", platform.CodeForbidden, false, "仅允许当前伪名访客提问")
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	try.RejectIf(runtime.BaseLanguage == "", platform.CodeDependencyUnavailable, true, "站点基准语言暂不可读，请稍后再试")
 	var result StartTurnResult
 	// 业务幂等只看访客提交的内容：准入是入口每次按原根交来的短期凭据（续租还会改到期时间），不算业务输入。
 	request := input
@@ -108,12 +103,8 @@ func StartTurn(ctx context.Context, op OperationContext, input StartTurnInput) (
 		return result, err
 	}
 	result = StartTurnResult{Turn: record.Turn, StreamPath: "/v1/turns/" + turn.TurnId + "/events"}
-	if err := qaruntime.SaveReceipt(tx, op, "qa.StartTurn", input.IdempotencyKey, request, result); err != nil {
-		return StartTurnResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return StartTurnResult{}, err
-	}
+	try.Check(qaruntime.SaveReceipt(tx, op, "qa.StartTurn", input.IdempotencyKey, request, result))
+	try.Check(tx.Commit())
 	execution := stored
 	execution.Deadline = time.Now().UTC().Add(5 * time.Minute).Format(time.RFC3339Nano)
 	execution.Actor.ExpiresAt = execution.Deadline

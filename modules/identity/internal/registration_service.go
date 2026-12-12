@@ -10,6 +10,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/identity/internal/gen"
 )
 
@@ -75,67 +76,46 @@ func registrationRuntimeFromContext(ctx context.Context) RegistrationRuntime {
 
 // ReadRegistrationState 读取唯一超管索引与 site-config 初始化状态。
 // 注册开关只由账户权威决定；初始化状态不会在已有账户后重开注册。
-func ReadRegistrationState(ctx context.Context, op OperationContext, input ReadRegistrationStateInput) (ReadRegistrationStateResult, error) {
+func ReadRegistrationState(ctx context.Context, op OperationContext, input ReadRegistrationStateInput) (_ ReadRegistrationStateResult, caught error) {
+	defer try.Return(&caught)
 	_ = input
-	if err := validateIdentityOperation(ctx, op); err != nil {
-		return ReadRegistrationStateResult{}, err
-	}
+	try.Check(validateIdentityOperation(ctx, op))
 	store, ok := identityStoreFromContext(ctx)
 	runtime := registrationRuntimeFromContext(ctx)
-	if !ok || runtime == nil {
-		return ReadRegistrationStateResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "身份注册依赖尚未装配")
-	}
+	try.RejectIf(!ok || runtime == nil, platform.CodeDependencyUnavailable, true, "身份注册依赖尚未装配")
 	initialization, err := runtime.ReadInitializationStatus(ctx, op)
-	if err != nil {
-		return ReadRegistrationStateResult{}, mapRegistrationDependencyError(err)
-	}
+	try.Map(err, mapRegistrationDependencyError)
 
 	var accountCount int
-	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts`).Scan(&accountCount); err != nil {
-		return ReadRegistrationStateResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "账户权威表不可读")
-	}
+	try.RejectIf(store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts`).Scan(&accountCount) != nil, platform.CodeDependencyUnavailable, true, "账户权威表不可读")
 	result := ReadRegistrationStateResult{
 		RegistrationOpen: accountCount == 0,
 		Initialized:      initialization.Initialized,
 	}
 	if accountCount == 0 {
-		_, claimed, err := readBootstrapClaim(ctx, store.control)
-		if err != nil {
-			return ReadRegistrationStateResult{}, err
-		}
+		_, claimed := try.Pair(readBootstrapClaim(ctx, store.control))
 		result.RegistrationOpen = !claimed
 		return result, nil
 	}
 	var siteID string
 	var superadminCount int
-	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(site_id), '') FROM accounts WHERE is_superadmin = 1`).Scan(&superadminCount, &siteID); err != nil {
-		return ReadRegistrationStateResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "超管索引不可读")
-	}
-	if superadminCount != 1 || !platform.ValidIdentifier(siteID) {
-		return ReadRegistrationStateResult{}, platform.NewError(platform.CodeIntegrityError, false, "唯一超管索引不一致")
-	}
+	try.RejectIf(store.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(site_id), '') FROM accounts WHERE is_superadmin = 1`).Scan(&superadminCount, &siteID) != nil, platform.CodeDependencyUnavailable, true, "超管索引不可读")
+	try.RejectIf(superadminCount != 1 || !platform.ValidIdentifier(siteID), platform.CodeIntegrityError, false, "唯一超管索引不一致")
 	result.SiteID = &siteID
 	return result, nil
 }
 
 // RegisterFirstSuperadmin 先持久control不可逆决定，再提交active唯一超管与会话。
 // 跨库和索引以安全回执及控制决定恢复，不把cookie明文放入普通回执。
-func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input RegisterFirstSuperadminInput) (RegisterFirstSuperadminResult, error) {
+func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input RegisterFirstSuperadminInput) (_ RegisterFirstSuperadminResult, caught error) {
+	defer try.Return(&caught)
 	ctx, op, err := anonymousIdentityOperation(ctx, op)
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(err)
 	normalized, err := NormalizeAccountName(NormalizeAccountNameInput{AccountName: input.AccountName})
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
-	if subtle.ConstantTimeCompare([]byte(input.Password), []byte(input.PasswordConfirmation)) != 1 {
-		return RegisterFirstSuperadminResult{}, platform.NewError(platform.CodeValidation, false, "两次口令不一致")
-	}
+	try.Check(err)
+	try.RejectIf(subtle.ConstantTimeCompare([]byte(input.Password), []byte(input.PasswordConfirmation)) != 1, platform.CodeValidation, false, "两次口令不一致")
 	attempt, err := beginIdentityLogin(ctx, op, normalized.Normalized, "bootstrap", "", "")
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(err)
 	outcomeSent := false
 	defer func() {
 		if !outcomeSent {
@@ -144,79 +124,45 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 	}()
 	store, ok := identityStoreFromContext(ctx)
 	runtime := registrationRuntimeFromContext(ctx)
-	if !ok || runtime == nil {
-		return RegisterFirstSuperadminResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "注册依赖尚未装配")
-	}
+	try.RejectIf(!ok || runtime == nil, platform.CodeDependencyUnavailable, true, "注册依赖尚未装配")
 	digest, keyID, err := privateIdentityDigest(ctx, op, "registerFirstSuperadmin", input)
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(err)
 	initialized, err := runtime.ReadInitializationStatus(ctx, op)
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
-	if initialized.Initialized || initialized.SiteID != nil {
-		return RegisterFirstSuperadminResult{}, platform.NewError(platform.CodeConflict, false, "站点已有初始化身份，不能重新注册")
-	}
+	try.Check(err)
+	try.RejectIf(initialized.Initialized || initialized.SiteID != nil, platform.CodeConflict, false, "站点已有初始化身份，不能重新注册")
 	hashed, err := HashPassword(ctx, op, HashPasswordInput{Password: input.Password})
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
-	if err := outbox.EnsureSchema(ctx, store.db); err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(err)
+	try.Check(outbox.EnsureSchema(ctx, store.db))
 	store.accountMu.Lock()
 	defer store.accountMu.Unlock()
 	claim, err := reserveBootstrap(ctx, op, store, digest, keyID)
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(err)
 	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	defer tx.Rollback()
 	var receipt sensitiveOperationReceipt
 	found, err := readIdentityReceipt(ctx, op, tx, digest, keyID, &receipt)
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(err)
 	if found {
 		tx.Rollback()
-		if err := markBootstrapCommitted(ctx, store, claim); err != nil {
-			return RegisterFirstSuperadminResult{}, err
-		}
-		if err := syncAccountIndex(ctx, op, store); err != nil {
-			return RegisterFirstSuperadminResult{}, err
-		}
+		try.Check(markBootstrapCommitted(ctx, store, claim))
+		try.Check(syncAccountIndex(ctx, op, store))
 		outcomeSent = true
 		return RegisterFirstSuperadminResult{}, sensitiveReplayError()
 	}
-	if claim.State == "committed" {
-		return RegisterFirstSuperadminResult{}, platform.NewError(platform.CodeConflict, false, "站点已完成首次注册，禁止重开")
-	}
+	try.RejectIf(claim.State == "committed", platform.CodeConflict, false, "站点已完成首次注册，禁止重开")
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts`).Scan(&count); err != nil {
-		return RegisterFirstSuperadminResult{}, identityDBError()
-	}
-	if count != 0 {
-		return RegisterFirstSuperadminResult{}, platform.NewError(platform.CodeConflict, false, "首次注册已关闭")
-	}
+	try.Replace(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts`).Scan(&count), identityDBError)
+	try.RejectIf(count != 0, platform.CodeConflict, false, "首次注册已关闭")
 	account := Account{AccountID: claim.AccountID, SiteID: claim.SiteID, AccountName: normalized.Normalized, IsSuperadmin: true,
 		Permissions: selectedPermissionNames(nil), Status: AccountStatusActive, Revision: 1, PermissionRevision: 1,
 		CreatedAt: claim.ClaimedAt, UpdatedAt: platform.Now()}
-	if err := insertAccount(ctx, tx, account, hashed.EncodedHash); err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(insertAccount(ctx, tx, account, hashed.EncodedHash))
 	session, auth, err := insertSession(ctx, tx, account, 1, "")
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(err)
 	inner := WithIdentityTransaction(ctx, tx)
 	issued, err := IssueSessionTokens(inner, op, IssueSessionTokensInput{Session: session, Auth: auth})
-	if err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(err)
 	eventOp := op
 	eventOp.Actor = platform.AuthContext{Kind: "service", SubjectID: account.AccountID, SiteID: account.SiteID}
 	if _, err := PublishIdentityEvent(inner, eventOp, PublishIdentityEventInput{EventID: platform.NewIdentifier(), Event: IdentityChanged{
@@ -224,45 +170,25 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 		return RegisterFirstSuperadminResult{}, err
 	}
 	receipt = sensitiveOperationReceipt{AccountID: account.AccountID, SessionID: session.SessionID, CredentialRevision: 1}
-	if err := saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt); err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt))
 	outcomeSent = true
-	if err := finishIdentityLogin(ctx, op, attempt, "authenticated"); err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
-	if err := commitAccountWrite(ctx, op, store, tx); err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
-	if err := markBootstrapCommitted(ctx, store, claim); err != nil {
-		return RegisterFirstSuperadminResult{}, err
-	}
+	try.Check(finishIdentityLogin(ctx, op, attempt, "authenticated"))
+	try.Check(commitAccountWrite(ctx, op, store, tx))
+	try.Check(markBootstrapCommitted(ctx, store, claim))
 	return RegisterFirstSuperadminResult{Account: account, Tokens: issued.Tokens, NextRoute: "/admin/setup"}, nil
 }
 
-func validateIdentityOperation(ctx context.Context, op OperationContext) error {
-	if ctx == nil {
-		return platform.NewError(platform.CodeValidation, false, "操作上下文缺失")
-	}
+func validateIdentityOperation(ctx context.Context, op OperationContext) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ctx == nil, platform.CodeValidation, false, "操作上下文缺失")
 	if err := ctx.Err(); err != nil {
-		if err == context.DeadlineExceeded {
-			return platform.NewError(platform.CodeDeadlineExceeded, true, "操作期限已到")
-		}
+		try.RejectIf(err == context.DeadlineExceeded, platform.CodeDeadlineExceeded, true, "操作期限已到")
 		return platform.NewError(platform.CodeCancelled, true, "操作已取消")
 	}
-	if op.DataEpoch == "" {
-		return platform.NewError(platform.CodeValidation, false, "数据代次缺失")
-	}
-	if op.Deadline == "" {
-		return platform.NewError(platform.CodeValidation, false, "操作期限缺失")
-	}
-	deadline, err := platform.ParseTimestamp(op.Deadline)
-	if err != nil {
-		return err
-	}
-	if !deadline.After(time.Now().UTC()) {
-		return platform.NewError(platform.CodeDeadlineExceeded, true, "操作期限已到")
-	}
+	try.RejectIf(op.DataEpoch == "", platform.CodeValidation, false, "数据代次缺失")
+	try.RejectIf(op.Deadline == "", platform.CodeValidation, false, "操作期限缺失")
+	deadline := try.Value(platform.ParseTimestamp(op.Deadline))
+	try.RejectIf(!deadline.After(time.Now().UTC()), platform.CodeDeadlineExceeded, true, "操作期限已到")
 	return nil
 }
 
@@ -305,16 +231,13 @@ func readBootstrapClaim(ctx context.Context, control *sql.DB) (bootstrapClaim, b
 	return claim, true, nil
 }
 
-func reserveBootstrap(ctx context.Context, op OperationContext, store *Store, digest, keyID string) (bootstrapClaim, error) {
+func reserveBootstrap(ctx context.Context, op OperationContext, store *Store, digest, keyID string) (_ bootstrapClaim, caught error) {
+	defer try.Return(&caught)
 	claim, found, err := readBootstrapClaim(ctx, store.control)
-	if err != nil {
-		return bootstrapClaim{}, err
-	}
+	try.Check(err)
 	if found {
-		if claim.OperationID != op.OperationID || claim.CallerService != op.CallerService || claim.RequestDigest != digest ||
-			claim.DigestKeyID != keyID || claim.DataEpoch != op.DataEpoch || claim.ActorID != op.Actor.SubjectID || claim.ActorSiteID != op.Actor.SiteID {
-			return bootstrapClaim{}, platform.NewError(platform.CodeConflict, false, "首次注册已由另一不可逆决定保留")
-		}
+		try.RejectIf(claim.OperationID != op.OperationID || claim.CallerService != op.CallerService || claim.RequestDigest != digest ||
+			claim.DigestKeyID != keyID || claim.DataEpoch != op.DataEpoch || claim.ActorID != op.Actor.SubjectID || claim.ActorSiteID != op.Actor.SiteID, platform.CodeConflict, false, "首次注册已由另一不可逆决定保留")
 		return claim, nil
 	}
 	claim = bootstrapClaim{OperationID: op.OperationID, CallerService: op.CallerService, ActorID: op.Actor.SubjectID, ActorSiteID: op.Actor.SiteID,
@@ -323,9 +246,7 @@ func reserveBootstrap(ctx context.Context, op OperationContext, store *Store, di
         request_digest,digest_key_id,data_epoch,account_id,site_id,claimed_at,state) VALUES(1,1,?,?,?,?,?,?,?,?,?,?,?)`,
 		claim.OperationID, claim.CallerService, claim.ActorID, claim.ActorSiteID, claim.RequestDigest, claim.DigestKeyID, claim.DataEpoch,
 		claim.AccountID, claim.SiteID, claim.ClaimedAt, claim.State)
-	if err != nil {
-		return bootstrapClaim{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	return claim, nil
 }
 
@@ -341,7 +262,8 @@ func markBootstrapCommitted(ctx context.Context, store *Store, claim bootstrapCl
 	return nil
 }
 
-func recoverBootstrapClaim(store *Store) error {
+func recoverBootstrapClaim(store *Store) (caught error) {
+	defer try.Return(&caught)
 	ctx := context.Background()
 	claim, found, err := readBootstrapClaim(ctx, store.control)
 	if err != nil || !found {
@@ -350,45 +272,31 @@ func recoverBootstrapClaim(store *Store) error {
 	var accountID, siteID string
 	err = store.db.QueryRow(`SELECT account_id,site_id FROM accounts WHERE is_superadmin=1`).Scan(&accountID, &siteID)
 	if errors.Is(err, sql.ErrNoRows) {
-		if claim.State == "committed" {
-			return platform.NewError(platform.CodeIntegrityError, false, "已注册控制决定缺少活动超管，禁止重开注册")
-		}
+		try.RejectIf(claim.State == "committed", platform.CodeIntegrityError, false, "已注册控制决定缺少活动超管，禁止重开注册")
 		return nil
 	}
-	if err != nil {
-		return identityDBError()
-	}
-	if accountID != claim.AccountID || siteID != claim.SiteID {
-		return platform.NewError(platform.CodeIntegrityError, false, "活动超管与不可逆控制身份不一致")
-	}
+	try.Replace(err, identityDBError)
+	try.RejectIf(accountID != claim.AccountID || siteID != claim.SiteID, platform.CodeIntegrityError, false, "活动超管与不可逆控制身份不一致")
 	if claim.State == "committed" {
 		return nil
 	}
 	var digest, keyID, resultHash, state string
 	var raw sql.NullString
-	if err := store.db.QueryRow(`SELECT input_digest,digest_key_id,result_hash,state,result_json FROM operation_receipts WHERE site_id=? AND actor_id=? AND operation_id=?`,
-		claim.ActorSiteID, claim.ActorID, claim.OperationID).Scan(&digest, &keyID, &resultHash, &state, &raw); err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "注册活动提交缺少安全回执")
-	}
+	try.RejectIf(store.db.QueryRow(`SELECT input_digest,digest_key_id,result_hash,state,result_json FROM operation_receipts WHERE site_id=? AND actor_id=? AND operation_id=?`,
+		claim.ActorSiteID, claim.ActorID, claim.OperationID).Scan(&digest, &keyID, &resultHash, &state, &raw) != nil, platform.CodeIntegrityError, false, "注册活动提交缺少安全回执")
 	var receipt sensitiveOperationReceipt
-	if digest != claim.RequestDigest || keyID != claim.DigestKeyID || state != "committed" || !raw.Valid ||
-		platform.HashBytes([]byte(raw.String)) != resultHash || json.Unmarshal([]byte(raw.String), &receipt) != nil || receipt.AccountID != claim.AccountID {
-		return platform.NewError(platform.CodeIntegrityError, false, "注册安全回执与控制决定不一致")
-	}
+	try.RejectIf(digest != claim.RequestDigest || keyID != claim.DigestKeyID || state != "committed" || !raw.Valid ||
+		platform.HashBytes([]byte(raw.String)) != resultHash || json.Unmarshal([]byte(raw.String), &receipt) != nil || receipt.AccountID != claim.AccountID, platform.CodeIntegrityError, false, "注册安全回执与控制决定不一致")
 	return markBootstrapCommitted(ctx, store, claim)
 }
 
 // RegistrationClient 读取site-config的安全初始化阶段；未知状态不转成未初始化。
 type RegistrationClient struct{ Client *gen.SiteConfigClient }
 
-func (runtime RegistrationClient) ReadInitializationStatus(ctx context.Context, op OperationContext) (InitializationStatus, error) {
-	if runtime.Client == nil {
-		return InitializationStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "初始化客户端尚未装配")
-	}
-	raw, err := runtime.Client.ReadInitializationStatus(platform.WithOperationContext(ctx, op))
-	if err != nil {
-		return InitializationStatus{}, err
-	}
+func (runtime RegistrationClient) ReadInitializationStatus(ctx context.Context, op OperationContext) (_ InitializationStatus, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(runtime.Client == nil, platform.CodeDependencyUnavailable, true, "初始化客户端尚未装配")
+	raw := try.Value(runtime.Client.ReadInitializationStatus(platform.WithOperationContext(ctx, op)))
 	var response struct {
 		Initialized  *bool           `json:"initialized"`
 		State        json.RawMessage `json:"state"`
@@ -396,25 +304,17 @@ func (runtime RegistrationClient) ReadInitializationStatus(ctx context.Context, 
 			SiteID *string `json:"siteId"`
 		} `json:"coordination"`
 	}
-	if json.Unmarshal(raw, &response) != nil || response.Initialized == nil || len(response.State) == 0 || response.Coordination == nil {
-		return InitializationStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "初始化权威响应不完整")
-	}
+	try.RejectIf(json.Unmarshal(raw, &response) != nil || response.Initialized == nil || len(response.State) == 0 || response.Coordination == nil, platform.CodeDependencyUnavailable, true, "初始化权威响应不完整")
 	var phase struct {
 		Phase string `json:"phase"`
 	}
-	if json.Unmarshal(response.State, &phase) != nil {
-		return InitializationStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "初始化阶段响应不可用")
-	}
+	try.RejectIf(json.Unmarshal(response.State, &phase) != nil, platform.CodeDependencyUnavailable, true, "初始化阶段响应不可用")
 	switch phase.Phase {
 	case "uninitialized", "preparing", "config_committed", "completed", "aborting", "aborted", "blocked":
 	default:
 		return InitializationStatus{}, platform.NewError(platform.CodeDependencyUnavailable, true, "初始化阶段未知")
 	}
-	if response.Coordination.SiteID != nil && !platform.ValidIdentifier(*response.Coordination.SiteID) {
-		return InitializationStatus{}, platform.NewError(platform.CodeIntegrityError, false, "站点身份响应无效")
-	}
-	if *response.Initialized && response.Coordination.SiteID == nil {
-		return InitializationStatus{}, platform.NewError(platform.CodeIntegrityError, false, "已初始化站点缺少身份归属")
-	}
+	try.RejectIf(response.Coordination.SiteID != nil && !platform.ValidIdentifier(*response.Coordination.SiteID), platform.CodeIntegrityError, false, "站点身份响应无效")
+	try.RejectIf(*response.Initialized && response.Coordination.SiteID == nil, platform.CodeIntegrityError, false, "已初始化站点缺少身份归属")
 	return InitializationStatus{Initialized: *response.Initialized, SiteID: response.Coordination.SiteID}, nil
 }

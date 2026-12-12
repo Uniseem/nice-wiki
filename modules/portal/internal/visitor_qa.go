@@ -11,6 +11,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 )
 
 // visitorSubject 与 traffic-guard 的匿名主体推导一致：没有访客证明时按网络预算作用域区分。
@@ -95,20 +96,14 @@ func prepareVisitorQA(ctx context.Context, op OperationContext, runtime *ProxyRu
 }
 
 // createAdmission 以入口身份向 traffic-guard 申请本次提问/建会话的准入许可。
-func createAdmission(ctx context.Context, op OperationContext, runtime *ProxyRuntime, action, visitorToken string) (platform.AdmissionPermit, error) {
+func createAdmission(ctx context.Context, op OperationContext, runtime *ProxyRuntime, action, visitorToken string) (_ platform.AdmissionPermit, caught error) {
+	defer try.Return(&caught)
 	base := strings.TrimRight(runtime.Dependencies["traffic-guard"], "/")
-	if base == "" {
-		return platform.AdmissionPermit{}, platform.NewError(platform.CodeDependencyUnavailable, true, "风控服务地址未配置")
-	}
-	peer, err := serviceauth.ResolveVisitorAddress(runtime.Request.RemoteAddr, strings.Join(runtime.Request.Header.Values("X-Forwarded-For"), ","), runtime.TrustedProxyCIDRs)
-	if err != nil {
-		return platform.AdmissionPermit{}, err
-	}
+	try.RejectIf(base == "", platform.CodeDependencyUnavailable, true, "风控服务地址未配置")
+	peer := try.Value(serviceauth.ResolveVisitorAddress(runtime.Request.RemoteAddr, strings.Join(runtime.Request.Header.Values("X-Forwarded-For"), ","), runtime.TrustedProxyCIDRs))
 	raw, _ := json.Marshal(map[string]string{"requestId": op.RootOperationID, "action": action, "visitorToken": visitorToken, "ip": peer})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/admissions", bytes.NewReader(raw))
-	if err != nil {
-		return platform.AdmissionPermit{}, platform.NewError(platform.CodeInternal, false, "准入请求构造失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "准入请求构造失败")
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Idempotency-Key", op.RootOperationID)
@@ -118,9 +113,7 @@ func createAdmission(ctx context.Context, op OperationContext, runtime *ProxyRun
 	client := &http.Client{Transport: serviceauth.SigningTransport("portal", "traffic-guard", runtime.SigningKey, nil), Timeout: 5 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
-	if err != nil {
-		return platform.AdmissionPermit{}, platform.NewError(platform.CodeDependencyUnavailable, true, "风控服务不可达")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "风控服务不可达")
 	defer response.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 	if response.StatusCode >= 300 {
@@ -137,8 +130,6 @@ func createAdmission(ctx context.Context, op OperationContext, runtime *ProxyRun
 	var result struct {
 		Permit platform.AdmissionPermit `json:"permit"`
 	}
-	if json.Unmarshal(payload, &result) != nil || result.Permit.AdmissionID == "" {
-		return platform.AdmissionPermit{}, platform.NewError(platform.CodeIntegrityError, false, "准入许可响应不可读")
-	}
+	try.RejectIf(json.Unmarshal(payload, &result) != nil || result.Permit.AdmissionID == "", platform.CodeIntegrityError, false, "准入许可响应不可读")
 	return result.Permit, nil
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 const VisitorReviewInterval = 15 * time.Minute
@@ -145,11 +146,10 @@ func (s *Store) saveVisitorCounts(ctx context.Context, counts map[visitorKey]vis
 }
 
 // ClaimVisitorReview 领取当前汇总。额度随信箱落库，在进程重启后继续生效。
-func (s *Store) ClaimVisitorReview(ctx context.Context, scope Scope) ([]VisitorSummary, error) {
+func (s *Store) ClaimVisitorReview(ctx context.Context, scope Scope) (_ []VisitorSummary, caught error) {
+	defer try.Return(&caught)
 	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	defer tx.Rollback()
 	now := time.Now()
 	var next int64
@@ -163,9 +163,7 @@ func (s *Store) ClaimVisitorReview(ctx context.Context, scope Scope) ([]VisitorS
 	rows, err := tx.QueryContext(ctx, `SELECT category,SUM(total-reviewed),SUM(total),MAX(last_seen)
 		FROM visitor_faults WHERE site_id IN(?, 'system') AND data_epoch=? AND total>reviewed GROUP BY category ORDER BY category`,
 		scope.SiteID, scope.DataEpoch)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	var results []VisitorSummary
 	for rows.Next() {
 		var item VisitorSummary

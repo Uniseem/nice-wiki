@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"time"
 )
 
@@ -33,28 +34,19 @@ type ListRiskEventsResult struct {
 	PageInfo GuardPageInfo `json:"pageInfo"`
 }
 
-func ListRiskEvents(ctx context.Context, op OperationContext, input ListRiskEventsInput) (ListRiskEventsResult, error) {
-	if err := authorizeGuardManagement(ctx, op, "listRiskEvents"); err != nil {
-		return ListRiskEventsResult{}, err
-	}
-	t, err := beginGuardTransaction(ctx, op, false)
-	if err != nil {
-		return ListRiskEventsResult{}, err
-	}
+func ListRiskEvents(ctx context.Context, op OperationContext, input ListRiskEventsInput) (_ ListRiskEventsResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeGuardManagement(ctx, op, "listRiskEvents"))
+	t := try.Value(beginGuardTransaction(ctx, op, false))
 	defer t.close()
 	limit := input.Page.Limit
 	if limit == 0 {
 		limit = 20
 	}
-	if limit < 1 || limit > 100 {
-		return ListRiskEventsResult{}, platform.NewError(platform.CodeValidation, false, "INVALID_LIMIT")
-	}
+	try.RejectIf(limit < 1 || limit > 100, platform.CodeValidation, false, "INVALID_LIMIT")
 	sinceNS := int64(-9223372036854775808)
 	if input.Since != "" {
-		since, err := platform.ParseTimestamp(input.Since)
-		if err != nil {
-			return ListRiskEventsResult{}, err
-		}
+		since := try.Value(platform.ParseTimestamp(input.Since))
 		sinceNS = since.UnixNano()
 	}
 	scopeJSON, _ := platform.CanonicalJSON(map[string]any{"site": t.site, "epoch": op.DataEpoch, "actor": op.Actor.SubjectID, "since": input.Since})
@@ -64,20 +56,13 @@ func ListRiskEvents(ctx context.Context, op OperationContext, input ListRiskEven
 		ID string `json:"id"`
 	}{At: 9223372036854775807, ID: ""}
 	if input.Page.Cursor != "" {
-		raw, err := serviceauth.VerifyCursor(t.runtime.SigningKey, scope, input.Page.Cursor)
-		if err != nil {
-			return ListRiskEventsResult{}, err
-		}
-		if json.Unmarshal(raw, &position) != nil {
-			return ListRiskEventsResult{}, platform.NewError(platform.CodeValidation, false, "INVALID_CURSOR")
-		}
+		raw := try.Value(serviceauth.VerifyCursor(t.runtime.SigningKey, scope, input.Page.Cursor))
+		try.RejectIf(json.Unmarshal(raw, &position) != nil, platform.CodeValidation, false, "INVALID_CURSOR")
 	}
 	rows, err := t.tx.QueryContext(t.ctx, `SELECT event_id,action,decision,network_key,occurred_at_ns,ip FROM guard_risk_events
   WHERE site_id=? AND data_epoch=? AND occurred_at_ns>=? AND (occurred_at_ns<? OR (occurred_at_ns=? AND event_id<?))
   ORDER BY occurred_at_ns DESC,event_id DESC LIMIT ?`, t.site, op.DataEpoch, sinceNS, position.At, position.At, position.ID, limit+1)
-	if err != nil {
-		return ListRiskEventsResult{}, loginDBError()
-	}
+	try.Replace(err, loginDBError)
 	defer rows.Close()
 	items := make([]RiskEvent, 0, limit+1)
 	timestamps := make([]int64, 0, limit+1)
@@ -101,9 +86,7 @@ func ListRiskEvents(ctx context.Context, op OperationContext, input ListRiskEven
 		position.ID = items[limit-1].EventID
 		raw, _ := json.Marshal(position)
 		result.PageInfo.NextCursor, err = serviceauth.SignCursor(t.runtime.SigningKey, scope, raw)
-		if err != nil {
-			return ListRiskEventsResult{}, err
-		}
+		try.Check(err)
 	}
 	return result, nil
 }

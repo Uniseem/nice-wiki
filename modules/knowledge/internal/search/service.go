@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"nice-wiki/libs/platform/try"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 	qaruntime "nice-wiki/modules/knowledge/internal/model"
 	"sort"
@@ -68,49 +69,33 @@ func searchRuntime(ctx context.Context) (Runtime, error) {
 	}
 	return runtime, nil
 }
-func activeSnapshot(ctx context.Context, op OperationContext) (Snapshot, error) {
+func activeSnapshot(ctx context.Context, op OperationContext) (_ Snapshot, caught error) {
+	defer try.Return(&caught)
 	if snapshot, ok := ctx.Value(snapshotKey{}).(Snapshot); ok {
 		return snapshot, nil
 	}
-	runtime, err := searchRuntime(ctx)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	snapshot, err := runtime.Store.ReadActiveSnapshot(ctx, op, runtime.Space)
-	if err != nil {
-		return Snapshot{}, err
-	}
+	runtime := try.Value(searchRuntime(ctx))
+	snapshot := try.Value(runtime.Store.ReadActiveSnapshot(ctx, op, runtime.Space))
 	if snapshot.Language == "" && len(snapshot.Rows) == 0 {
 		snapshot.Language = runtime.Language
 	}
-	if snapshot.SiteID != op.Actor.SiteID || snapshot.DataEpoch != op.DataEpoch || snapshot.Space != runtime.Space || snapshot.Language != runtime.Language {
-		return Snapshot{}, platform.NewError(platform.CodeIntegrityError, false, "活动索引范围或空间不匹配")
-	}
+	try.RejectIf(snapshot.SiteID != op.Actor.SiteID || snapshot.DataEpoch != op.DataEpoch || snapshot.Space != runtime.Space || snapshot.Language != runtime.Language, platform.CodeIntegrityError, false, "活动索引范围或空间不匹配")
 	return snapshot, nil
 }
 
 // Retrieve 固定一次 active 快照，先权威过滤再重排，选材后再次核对可见性。
-func Retrieve(ctx context.Context, op OperationContext, input RetrieveInput) (RetrieveResult, error) {
+func Retrieve(ctx context.Context, op OperationContext, input RetrieveInput) (_ RetrieveResult, caught error) {
+	defer try.Return(&caught)
 	var bindErr error
 	ctx, bindErr = qaruntime.BindAdmissionPermit(ctx, op, input.AdmissionPermit)
-	if bindErr != nil {
-		return RetrieveResult{}, bindErr
-	}
+	try.Check(bindErr)
 	runtime, err := searchRuntime(ctx)
-	if err != nil {
-		return RetrieveResult{}, err
-	}
-	if input.Space != runtime.Space || input.Language != runtime.Language {
-		return RetrieveResult{}, platform.NewError(platform.CodeIntegrityError, false, "查询不是当前基准语言和空间")
-	}
+	try.Check(err)
+	try.RejectIf(input.Space != runtime.Space || input.Language != runtime.Language, platform.CodeIntegrityError, false, "查询不是当前基准语言和空间")
 	query, err := NormalizeQuery(ctx, op, NormalizeQueryInput{Query: input.Query, Language: input.Language})
-	if err != nil {
-		return RetrieveResult{}, err
-	}
+	try.Check(err)
 	snapshot, err := activeSnapshot(ctx, op)
-	if err != nil {
-		return RetrieveResult{}, err
-	}
+	try.Check(err)
 	ctx = context.WithValue(ctx, snapshotKey{}, snapshot)
 	// 问答按文档路由选出的文档：只在这些文档里检索。
 	documents := map[string]bool{}
@@ -120,9 +105,7 @@ func Retrieve(ctx context.Context, op OperationContext, input RetrieveInput) (Re
 		}
 	}
 	lexical, err := SearchLexical(ctx, op, SearchLexicalInput{Normalized: query.Normalized, Language: input.Language, Limit: 80, Documents: documents})
-	if err != nil {
-		return RetrieveResult{}, err
-	}
+	try.Check(err)
 	vector := SearchVectorResult{Candidates: make([]gen.Candidate, 0)}
 	if !input.LexicalOnly {
 		var embedding []float64
@@ -131,50 +114,30 @@ func Retrieve(ctx context.Context, op OperationContext, input RetrieveInput) (Re
 			for _, value := range provided.Vector {
 				embedding = append(embedding, float64(value))
 			}
-			if provided.QueryHash != query.QueryHash || provided.DataEpoch != op.DataEpoch || provided.Space != input.Space || !validVector(embedding, input.Space.Dimensions) {
-				return RetrieveResult{}, platform.NewError(platform.CodeIntegrityError, false, "复用查询嵌入身份不一致")
-			}
+			try.RejectIf(provided.QueryHash != query.QueryHash || provided.DataEpoch != op.DataEpoch || provided.Space != input.Space || !validVector(embedding, input.Space.Dimensions), platform.CodeIntegrityError, false, "复用查询嵌入身份不一致")
 			raw, err := platform.CanonicalJSON(provided.Vector)
-			if err != nil || platform.HashBytes(raw) != provided.VectorHash {
-				return RetrieveResult{}, platform.NewError(platform.CodeIntegrityError, false, "复用查询向量摘要不一致")
-			}
+			try.RejectIf(err != nil || platform.HashBytes(raw) != provided.VectorHash, platform.CodeIntegrityError, false, "复用查询向量摘要不一致")
 		} else {
-			result, err := EmbedQuery(ctx, op, EmbedQueryInput{Normalized: query.Normalized, Space: input.Space, ProfileID: runtime.EmbeddingProfileID, AdmissionPermit: input.AdmissionPermit})
-			if err != nil {
-				return RetrieveResult{}, err
-			}
+			result := try.Value(EmbedQuery(ctx, op, EmbedQueryInput{Normalized: query.Normalized, Space: input.Space, ProfileID: runtime.EmbeddingProfileID, AdmissionPermit: input.AdmissionPermit}))
 			embedding = result.Vector
 		}
 		vector, err = SearchVector(ctx, op, SearchVectorInput{Vector: embedding, Space: input.Space, Limit: 80, Documents: documents})
-		if err != nil {
-			return RetrieveResult{}, err
-		}
+		try.Check(err)
 	}
 	fused, err := FuseCandidates(ctx, op, FuseCandidatesInput{Lexical: lexical.Candidates, Vector: vector.Candidates, Limit: 40})
-	if err != nil {
-		return RetrieveResult{}, err
-	}
+	try.Check(err)
 	visible, err := ValidateCandidates(ctx, op, ValidateCandidatesInput{Candidates: fused.Candidates})
-	if err != nil {
-		return RetrieveResult{}, err
-	}
+	try.Check(err)
 	candidates := visible.Candidates
 	// 访客全文搜索要求不重排（SkipRerank）：按关键词与向量融合后的排名直接选材，省一次模型调用。
 	if len(candidates) > 0 && runtime.RerankEnabled && (input.SkipRerank == nil || !*input.SkipRerank) {
-		reranked, err := RerankCandidates(ctx, op, RerankCandidatesInput{Query: query.Normalized, Candidates: candidates, ProfileID: runtime.RerankProfileID})
-		if err != nil {
-			return RetrieveResult{}, err
-		}
+		reranked := try.Value(RerankCandidates(ctx, op, RerankCandidatesInput{Query: query.Normalized, Candidates: candidates, ProfileID: runtime.RerankProfileID}))
 		candidates = reranked.Candidates
 	}
 	selected, err := SelectContext(ctx, op, SelectContextInput{Candidates: candidates, MaximumTokens: input.MaximumTokens, MaximumChunks: 8})
-	if err != nil {
-		return RetrieveResult{}, err
-	}
+	try.Check(err)
 	visible, err = ValidateCandidates(ctx, op, ValidateCandidatesInput{Candidates: selected.Candidates})
-	if err != nil {
-		return RetrieveResult{}, err
-	}
+	try.Check(err)
 	return RetrieveResult{Result: gen.SearchResult{Candidates: visible.Candidates, Space: snapshot.Space, IndexVersionHash: snapshot.VersionHash, Degraded: input.LexicalOnly, Truncated: selected.Truncated || len(visible.Candidates) < len(selected.Candidates)}}, nil
 }
 
@@ -190,23 +153,16 @@ func sortedSnapshotRows(rows []SnapshotRow) {
 // SQLSnapshotReader 只读取本域私有 SQL 索引；事务固定快照后把材料载入内存。
 type SQLSnapshotReader struct{ DB *sql.DB }
 
-func (reader SQLSnapshotReader) ReadActiveSnapshot(ctx context.Context, op OperationContext, requested gen.EmbeddingSpace) (Snapshot, error) {
+func (reader SQLSnapshotReader) ReadActiveSnapshot(ctx context.Context, op OperationContext, requested gen.EmbeddingSpace) (_ Snapshot, caught error) {
+	defer try.Return(&caught)
 	tx, err := reader.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return Snapshot{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动索引读取失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "活动索引读取失败")
 	defer tx.Rollback()
 	snapshot := Snapshot{Rows: make([]SnapshotRow, 0), Space: requested}
-	if err := tx.QueryRowContext(ctx, `SELECT site_id,data_epoch FROM index_identity WHERE singleton=1`).Scan(&snapshot.SiteID, &snapshot.DataEpoch); err != nil {
-		return Snapshot{}, platform.NewError(platform.CodeIntegrityError, false, "活动索引身份缺失")
-	}
-	if snapshot.SiteID != op.Actor.SiteID || snapshot.DataEpoch != op.DataEpoch {
-		return Snapshot{}, platform.NewError(platform.CodeStaleResult, false, "活动索引站点或代次已改变")
-	}
+	try.RejectIf(tx.QueryRowContext(ctx, `SELECT site_id,data_epoch FROM index_identity WHERE singleton=1`).Scan(&snapshot.SiteID, &snapshot.DataEpoch) != nil, platform.CodeIntegrityError, false, "活动索引身份缺失")
+	try.RejectIf(snapshot.SiteID != op.Actor.SiteID || snapshot.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "活动索引站点或代次已改变")
 	rows, err := tx.QueryContext(ctx, `SELECT build_id,generation FROM active_indexes WHERE site_id=? AND data_epoch=? AND space_id=? ORDER BY document_id`, snapshot.SiteID, snapshot.DataEpoch, requested.SpaceId)
-	if err != nil {
-		return Snapshot{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动代数读取失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "活动代数读取失败")
 	type active struct {
 		id         string
 		generation int
@@ -222,35 +178,19 @@ func (reader SQLSnapshotReader) ReadActiveSnapshot(ctx context.Context, op Opera
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return Snapshot{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "活动代数读取中断")
-	}
+	try.IO(err, platform.CodeInternal, false, "活动代数读取中断")
 	manifest := make([]string, 0, len(activeBuilds))
 	seen := make(map[string]bool)
 	for _, active := range activeBuilds {
-		record, err := indexer.ReadBuildRecord(ctx, tx, op, active.id)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		if string(record.Build.State) != "active" || record.Build.Generation != active.generation || record.Build.Space != requested {
-			return Snapshot{}, platform.NewError(platform.CodeIntegrityError, false, "活动代数指针或空间不一致")
-		}
-		if snapshot.Language != "" && snapshot.Language != record.Language {
-			return Snapshot{}, platform.NewError(platform.CodeIntegrityError, false, "活动代数基准语言不一致")
-		}
+		record := try.Value(indexer.ReadBuildRecord(ctx, tx, op, active.id))
+		try.RejectIf(string(record.Build.State) != "active" || record.Build.Generation != active.generation || record.Build.Space != requested, platform.CodeIntegrityError, false, "活动代数指针或空间不一致")
+		try.RejectIf(snapshot.Language != "" && snapshot.Language != record.Language, platform.CodeIntegrityError, false, "活动代数基准语言不一致")
 		snapshot.Language = record.Language
-		entries, hash, err := indexer.ReadGeneration(ctx, tx, record)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		if hash != record.ManifestHash {
-			return Snapshot{}, platform.NewError(platform.CodeIntegrityError, false, "活动代数清单摘要不一致")
-		}
+		entries, hash := try.Pair(indexer.ReadGeneration(ctx, tx, record))
+		try.RejectIf(hash != record.ManifestHash, platform.CodeIntegrityError, false, "活动代数清单摘要不一致")
 		manifest = append(manifest, active.id+":"+hash)
 		for _, entry := range entries {
-			if seen[entry.Chunk.ChunkId] {
-				return Snapshot{}, platform.NewError(platform.CodeIntegrityError, false, "活动分块标识重复")
-			}
+			try.RejectIf(seen[entry.Chunk.ChunkId], platform.CodeIntegrityError, false, "活动分块标识重复")
 			seen[entry.Chunk.ChunkId] = true
 			snapshot.Rows = append(snapshot.Rows, SnapshotRow{Chunk: entry.Chunk, Terms: entry.Terms, Length: entry.Length, Vector: entry.Vector})
 		}

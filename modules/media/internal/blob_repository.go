@@ -22,6 +22,7 @@ import (
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 	mediamigrations "nice-wiki/modules/media/migrations"
 )
@@ -104,14 +105,10 @@ var (
 
 // InstallLocalBlobStore 打开本域 active 私有目录与 SQLite 元数据库并装配
 // 不可变 blob 边界。该入口只接受服务配置生成的数据根，不接受请求携带的路径。
-func InstallLocalBlobStore(dataRoot string, openedEpoch Identifier) error {
-	if !filepath.IsAbs(dataRoot) {
-		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
-	}
-	store, err := openLocalBlobStore(filepath.Join(dataRoot, "active"), openedEpoch)
-	if err != nil {
-		return err
-	}
+func InstallLocalBlobStore(dataRoot string, openedEpoch Identifier) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!filepath.IsAbs(dataRoot), platform.CodeValidation, false, "数据根必须为绝对路径")
+	store := try.Value(openLocalBlobStore(filepath.Join(dataRoot, "active"), openedEpoch))
 	activeBlobStoreMu.Lock()
 	previous := activeBlobStore
 	activeBlobStore = store
@@ -128,39 +125,26 @@ func currentBlobStore() blobStore {
 	return activeBlobStore
 }
 
-func openLocalBlobStore(activeRoot string, openedEpoch Identifier) (*localBlobStore, error) {
-	if !filepath.IsAbs(activeRoot) {
-		return nil, platform.NewError(platform.CodeValidation, false, "媒体存储根必须为绝对路径")
-	}
-	if !platform.ValidIdentifier(openedEpoch) {
-		return nil, platform.NewError(platform.CodeValidation, false, "媒体活动代次缺失")
-	}
-	if err := ensureMediaDirectory(activeRoot); err != nil {
-		return nil, err
-	}
+func openLocalBlobStore(activeRoot string, openedEpoch Identifier) (_ *localBlobStore, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!filepath.IsAbs(activeRoot), platform.CodeValidation, false, "媒体存储根必须为绝对路径")
+	try.RejectIf(!platform.ValidIdentifier(openedEpoch), platform.CodeValidation, false, "媒体活动代次缺失")
+	try.Check(ensureMediaDirectory(activeRoot))
 	root := filepath.Join(activeRoot, "media")
 	for _, directory := range []string{"blobs", "uploads", "staging", "isolated"} {
-		if err := ensureMediaDirectory(filepath.Join(root, directory)); err != nil {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "建立媒体私有目录失败")
-		}
+		try.RejectIf(ensureMediaDirectory(filepath.Join(root, directory)) != nil, platform.CodeDependencyUnavailable, true, "建立媒体私有目录失败")
 	}
 	databasePath := filepath.Join(activeRoot, mediaDatabaseName)
-	if err := lifecycle.ValidatePrivatePath(databasePath, "regular-file", true); err != nil {
-		return nil, err
-	}
+	try.Check(lifecycle.ValidatePrivatePath(databasePath, "regular-file", true))
 	databaseBefore, statErr := os.Lstat(databasePath)
-	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体数据库路径不可读")
-	}
+	try.RejectIf(statErr != nil && !errors.Is(statErr, os.ErrNotExist), platform.CodeDependencyUnavailable, true, "媒体数据库路径不可读")
 	dsn := "file:" + databasePath +
 		"?_pragma=journal_mode(WAL)" +
 		"&_pragma=foreign_keys(ON)" +
 		"&_pragma=busy_timeout(3000)" +
 		"&_pragma=synchronous(FULL)"
 	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "打开媒体元数据库失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "打开媒体元数据库失败")
 	db.SetMaxOpenConns(1)
 	store := &localBlobStore{root: root, db: db, openedEpoch: openedEpoch}
 	if err := db.Ping(); err != nil {
@@ -228,17 +212,14 @@ func (s *localBlobStore) Close() error {
 
 // runMigrations 按编号执行 migrations/ 内嵌的只追加迁移；首个迁移自建
 // schema_migrations，已应用版本超出迁移集或名称不符时拒绝启动。
-func (s *localBlobStore) runMigrations() error {
+func (s *localBlobStore) runMigrations() (caught error) {
+	defer try.Return(&caught)
 	all, err := mediamigrations.All()
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "媒体迁移集不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "媒体迁移集不合法")
 	applied := map[int64]string{}
 	rows, err := s.db.Query(`SELECT version, name FROM schema_migrations`)
 	if err != nil {
-		if !strings.Contains(err.Error(), "no such table") {
-			return platform.NewError(platform.CodeIntegrityError, false, "读取媒体迁移记录失败")
-		}
+		try.RejectIf(!strings.Contains(err.Error(), "no such table"), platform.CodeIntegrityError, false, "读取媒体迁移记录失败")
 	} else {
 		for rows.Next() {
 			var version int64
@@ -256,18 +237,14 @@ func (s *localBlobStore) runMigrations() error {
 		_ = rows.Close()
 	}
 	for version, name := range applied {
-		if version < 1 || version > int64(len(all)) || all[version-1].Name != name {
-			return platform.NewError(platform.CodeIntegrityError, false, "媒体迁移版本未知")
-		}
+		try.RejectIf(version < 1 || version > int64(len(all)) || all[version-1].Name != name, platform.CodeIntegrityError, false, "媒体迁移版本未知")
 	}
 	for _, migration := range all {
 		if _, ok := applied[migration.Version]; ok {
 			continue
 		}
 		tx, err := s.db.Begin()
-		if err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "开始媒体迁移事务失败")
-		}
+		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "开始媒体迁移事务失败")
 		if _, err := tx.Exec(migration.SQL); err != nil {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeIntegrityError, false, "执行媒体迁移失败")
@@ -277,9 +254,7 @@ func (s *localBlobStore) runMigrations() error {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeInternal, false, "登记媒体迁移失败")
 		}
-		if err := tx.Commit(); err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "提交媒体迁移失败")
-		}
+		try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "提交媒体迁移失败")
 	}
 	return nil
 }
@@ -330,18 +305,15 @@ func syncDirectory(path string) error {
 	return directory.Sync()
 }
 
-func hashFile(path string) (Hash, int64, error) {
-	if err := lifecycle.ValidatePrivatePath(path, "regular-file", false); err != nil {
-		return "", 0, err
-	}
+func hashFile(path string) (_ Hash, _ int64, caught error) {
+	defer try.Return(&caught)
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", false))
 	lstat, err := os.Lstat(path)
 	if err != nil || !lstat.Mode().IsRegular() {
 		return "", 0, errors.New("非普通文件")
 	}
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return "", 0, err
-	}
+	try.Check(err)
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || !os.SameFile(lstat, info) {
@@ -371,9 +343,7 @@ func hashFile(path string) (Hash, int64, error) {
 			return "", 0, errors.New("文件读取无进展")
 		}
 	}
-	if err := lifecycle.ValidatePrivatePath(path, "regular-file", false); err != nil {
-		return "", 0, err
-	}
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", false))
 	named, err := os.Lstat(path)
 	if err != nil || !os.SameFile(info, named) {
 		return "", 0, errors.New("资源路径身份变化")
@@ -387,7 +357,8 @@ type storedUpload struct {
 	dataEpoch Identifier
 }
 
-func readUploadRow(ctx context.Context, exec sqlExecer, uploadID Identifier, validate func(json.RawMessage) error) (storedUpload, bool, error) {
+func readUploadRow(ctx context.Context, exec sqlExecer, uploadID Identifier, validate func(json.RawMessage) error) (_ storedUpload, _ bool, caught error) {
+	defer try.Return(&caught)
 	var raw sql.NullString
 	var createdBy, site, state string
 	var expected int
@@ -396,21 +367,16 @@ func readUploadRow(ctx context.Context, exec sqlExecer, uploadID Identifier, val
 	if errors.Is(err, sql.ErrNoRows) {
 		return storedUpload{}, false, nil
 	}
-	if err != nil {
-		return storedUpload{}, false, mapMediaDBError(err, "读取上传会话失败")
-	}
+	try.Detail(err, mapMediaDBError, "读取上传会话失败")
 	var session gen.UploadSession
-	if !raw.Valid || validate == nil || validate(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &session) != nil || session.UploadId != uploadID || session.SiteId != site || string(session.State) != state || session.ExpectedBytes != expected || session.ReceivedBytes > session.ExpectedBytes || !platform.ValidIdentifier(createdBy) {
-		return storedUpload{}, false, platform.NewError(platform.CodeIntegrityError, false, "上传会话元数据损坏")
-	}
+	try.RejectIf(!raw.Valid || validate == nil || validate(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &session) != nil || session.UploadId != uploadID || session.SiteId != site || string(session.State) != state || session.ExpectedBytes != expected || session.ReceivedBytes > session.ExpectedBytes || !platform.ValidIdentifier(createdBy), platform.CodeIntegrityError, false, "上传会话元数据损坏")
 	return storedUpload{session: session, createdBy: Identifier(createdBy), dataEpoch: epoch.String}, true, nil
 }
 
-func writeUploadRow(ctx context.Context, exec sqlExecer, record storedUpload, insert bool) error {
+func writeUploadRow(ctx context.Context, exec sqlExecer, record storedUpload, insert bool) (caught error) {
+	defer try.Return(&caught)
 	raw, err := json.Marshal(record.session)
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "序列化上传会话失败")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "序列化上传会话失败")
 	now := string(platform.Now())
 	if insert {
 		_, err = exec.ExecContext(ctx, `
@@ -423,9 +389,7 @@ func writeUploadRow(ctx context.Context, exec sqlExecer, record storedUpload, in
 			UPDATE upload_sessions SET state = ?, session_json = ?, updated_at = ? WHERE upload_id = ?`,
 			string(record.session.State), string(raw), now, string(record.session.UploadId))
 	}
-	if err != nil {
-		return mapMediaDBError(err, "保存上传会话失败")
-	}
+	try.Detail(err, mapMediaDBError, "保存上传会话失败")
 	return nil
 }
 
@@ -476,7 +440,8 @@ func (s *localBlobStore) replayBeginUpload(ctx context.Context, op OperationCont
 	return result, true, nil
 }
 
-func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, session gen.UploadSession, quota uploadQuota, requestHash Hash) (gen.UploadSession, error) {
+func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, session gen.UploadSession, quota uploadQuota, requestHash Hash) (_ gen.UploadSession, caught error) {
+	defer try.Return(&caught)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	original, found, err := s.replayBeginUpload(ctx, op, s.db, requestHash)
@@ -484,14 +449,10 @@ func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, 
 		return original, err
 	}
 	work, cancel, err := s.mediaWriteContext(ctx, op)
-	if err != nil {
-		return gen.UploadSession{}, err
-	}
+	try.Check(err)
 	defer cancel()
 	tx, err := s.db.BeginTx(work, nil)
-	if err != nil {
-		return gen.UploadSession{}, mapMediaDBError(err, "开始上传会话事务失败")
-	}
+	try.Detail(err, mapMediaDBError, "开始上传会话事务失败")
 	defer tx.Rollback()
 	var chunkID string
 	if err := tx.QueryRowContext(work, `SELECT operation_id FROM upload_chunks WHERE operation_id=?`, op.OperationID).Scan(&chunkID); err == nil {
@@ -501,25 +462,15 @@ func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, 
 	}
 	var receivingCount int
 	var receivingBytes, readyBytes int64
-	if err := tx.QueryRowContext(work, `SELECT COUNT(CASE WHEN state='receiving' THEN 1 END),COALESCE(SUM(expected_bytes),0) FROM upload_sessions WHERE site_id=? AND state IN ('receiving','blocked')`, op.Actor.SiteID).Scan(&receivingCount, &receivingBytes); err != nil {
-		return gen.UploadSession{}, mapMediaDBError(err, "读取上传预留失败")
-	}
-	if err := tx.QueryRowContext(work, `SELECT COALESCE(SUM(byte_size),0) FROM assets WHERE site_id=? AND state='ready'`, op.Actor.SiteID).Scan(&readyBytes); err != nil {
-		return gen.UploadSession{}, mapMediaDBError(err, "读取站点存储用量失败")
-	}
-	if session.ExpectedBytes > quota.MaxUploadBytes || receivingCount >= quota.MaxUploadConcurrency || receivingBytes+readyBytes > quota.SiteStorageBytes-int64(session.ExpectedBytes) {
-		return gen.UploadSession{}, platform.NewError(platform.CodeConflict, false, "站点上传资源配额已满")
-	}
+	try.Detail(tx.QueryRowContext(work, `SELECT COUNT(CASE WHEN state='receiving' THEN 1 END),COALESCE(SUM(expected_bytes),0) FROM upload_sessions WHERE site_id=? AND state IN ('receiving','blocked')`, op.Actor.SiteID).Scan(&receivingCount, &receivingBytes), mapMediaDBError, "读取上传预留失败")
+	try.Detail(tx.QueryRowContext(work, `SELECT COALESCE(SUM(byte_size),0) FROM assets WHERE site_id=? AND state='ready'`, op.Actor.SiteID).Scan(&readyBytes), mapMediaDBError, "读取站点存储用量失败")
+	try.RejectIf(session.ExpectedBytes > quota.MaxUploadBytes || receivingCount >= quota.MaxUploadConcurrency || receivingBytes+readyBytes > quota.SiteStorageBytes-int64(session.ExpectedBytes), platform.CodeConflict, false, "站点上传资源配额已满")
 	root, err := s.openMediaRoot()
-	if err != nil {
-		return gen.UploadSession{}, err
-	}
+	try.Check(err)
 	defer root.Close()
 	name := "uploads/" + session.UploadId + ".part"
 	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return gen.UploadSession{}, platform.NewError(platform.CodeDependencyUnavailable, true, "创建上传临时对象失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "创建上传临时对象失败")
 	preserveTemporary := false
 	defer func() {
 		file.Close()
@@ -527,162 +478,91 @@ func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, 
 			_ = root.Remove(name)
 		}
 	}()
-	if err := file.Sync(); err != nil {
-		return gen.UploadSession{}, platform.NewError(platform.CodeDependencyUnavailable, true, "持久化上传临时对象失败")
-	}
-	if err := file.Close(); err != nil {
-		return gen.UploadSession{}, platform.NewError(platform.CodeDependencyUnavailable, true, "关闭上传临时对象失败")
-	}
+	try.RejectIf(file.Sync() != nil, platform.CodeDependencyUnavailable, true, "持久化上传临时对象失败")
+	try.RejectIf(file.Close() != nil, platform.CodeDependencyUnavailable, true, "关闭上传临时对象失败")
 	directory, err := root.Open("uploads")
-	if err != nil {
-		return gen.UploadSession{}, platform.NewError(platform.CodeDependencyUnavailable, true, "打开上传目录失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开上传目录失败")
 	defer directory.Close()
-	if err := directory.Sync(); err != nil {
-		return gen.UploadSession{}, platform.NewError(platform.CodeDependencyUnavailable, true, "持久化上传目录失败")
-	}
-	if err := writeUploadRow(work, tx, storedUpload{session: session, createdBy: op.Actor.SubjectID, dataEpoch: op.DataEpoch}, true); err != nil {
-		return gen.UploadSession{}, err
-	}
+	try.RejectIf(directory.Sync() != nil, platform.CodeDependencyUnavailable, true, "持久化上传目录失败")
+	try.Check(writeUploadRow(work, tx, storedUpload{session: session, createdBy: op.Actor.SubjectID, dataEpoch: op.DataEpoch}, true))
 	raw, err := platform.CanonicalJSON(session)
-	if err != nil {
-		return gen.UploadSession{}, platform.NewError(platform.CodeIntegrityError, false, "创建上传原结果无法编码")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "创建上传原结果无法编码")
 	if _, err := tx.ExecContext(work, `INSERT INTO upload_receipts(operation_id,request_hash,upload_id,created_at,result_json,result_hash) VALUES(?,?,?,?,?,?)`, op.OperationID, requestHash, session.UploadId, platform.Now(), string(raw), platform.HashBytes(raw)); err != nil {
 		return gen.UploadSession{}, mapMediaDBError(err, "持久化创建上传原回执失败")
 	}
 	// Commit返回错误可能无法确定是否已落库，保留文件但仍返回错误；同op查原回执确认。
 	preserveTemporary = true
-	if err := tx.Commit(); err != nil {
-		return gen.UploadSession{}, mapMediaDBError(err, "提交上传会话失败")
-	}
+	try.Detail(tx.Commit(), mapMediaDBError, "提交上传会话失败")
 	return session, nil
 }
 
-func (s *localBlobStore) ReadUpload(ctx context.Context, uploadID Identifier) (gen.UploadSession, Identifier, error) {
-	if err := ctx.Err(); err != nil {
-		return gen.UploadSession{}, "", contextError(err)
-	}
-	if !validIdentifier(uploadID) {
-		return gen.UploadSession{}, "", platform.NewError(platform.CodeValidation, false, "上传标识不合法")
-	}
-	record, exists, err := readUploadRow(ctx, s.db, uploadID, s.validateUpload)
-	if err != nil {
-		return gen.UploadSession{}, "", err
-	}
-	if !exists {
-		return gen.UploadSession{}, "", platform.NewError(platform.CodeNotFound, false, "上传不存在")
-	}
+func (s *localBlobStore) ReadUpload(ctx context.Context, uploadID Identifier) (_ gen.UploadSession, _ Identifier, caught error) {
+	defer try.Return(&caught)
+	try.Map(ctx.Err(), contextError)
+	try.RejectIf(!validIdentifier(uploadID), platform.CodeValidation, false, "上传标识不合法")
+	record, exists := try.Pair(readUploadRow(ctx, s.db, uploadID, s.validateUpload))
+	try.RejectIf(!exists, platform.CodeNotFound, false, "上传不存在")
 	return record.session, record.createdBy, nil
 }
 
-func (s *localBlobStore) AbortUpload(ctx context.Context, siteID, uploadID Identifier) error {
-	if err := ctx.Err(); err != nil {
-		return contextError(err)
-	}
-	if !validIdentifier(siteID) || !validIdentifier(uploadID) {
-		return platform.NewError(platform.CodeValidation, false, "上传标识不合法")
-	}
+func (s *localBlobStore) AbortUpload(ctx context.Context, siteID, uploadID Identifier) (caught error) {
+	defer try.Return(&caught)
+	try.Map(ctx.Err(), contextError)
+	try.RejectIf(!validIdentifier(siteID) || !validIdentifier(uploadID), platform.CodeValidation, false, "上传标识不合法")
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return mapMediaDBError(err, "开始取消上传事务失败")
-	}
+	try.Detail(err, mapMediaDBError, "开始取消上传事务失败")
 	defer func() { _ = tx.Rollback() }()
 	record, exists, err := readUploadRow(ctx, tx, uploadID, s.validateUpload)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return platform.NewError(platform.CodeNotFound, false, "上传不存在")
-	}
-	if record.session.SiteId != siteID {
-		return platform.NewError(platform.CodeForbidden, false, "上传不属于当前站点")
-	}
+	try.Check(err)
+	try.RejectIf(!exists, platform.CodeNotFound, false, "上传不存在")
+	try.RejectIf(record.session.SiteId != siteID, platform.CodeForbidden, false, "上传不属于当前站点")
 	if record.session.State == gen.Aborted || record.session.State == gen.Expired {
 		return nil
 	}
-	if record.session.State != gen.Receiving {
-		return platform.NewError(platform.CodeConflict, false, "上传状态不允许取消")
-	}
+	try.RejectIf(record.session.State != gen.Receiving, platform.CodeConflict, false, "上传状态不允许取消")
 	record.session.State = gen.Aborted
 	record.session.Revision++
-	if err := writeUploadRow(ctx, tx, record, false); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return mapMediaDBError(err, "提交取消上传失败")
-	}
+	try.Check(writeUploadRow(ctx, tx, record, false))
+	try.Detail(tx.Commit(), mapMediaDBError, "提交取消上传失败")
 	_ = os.Remove(s.uploadPath(uploadID))
 	return nil
 }
 
 // CommitVerifiedBlob 在调用方持有上传互斥锁时提交文件与完成事务。
-func (s *localBlobStore) CommitVerifiedBlob(ctx context.Context, op OperationContext, input CommitAssetBlobInput) (gen.Asset, error) {
+func (s *localBlobStore) CommitVerifiedBlob(ctx context.Context, op OperationContext, input CommitAssetBlobInput) (_ gen.Asset, caught error) {
+	defer try.Return(&caught)
 	// Complete持store互斥；未完成DELETING决定存在时不得复用或重建相同bytes。
 	var deleting int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM manual_cleanup_deletions d JOIN manual_cleanup_executions e ON e.plan_id=d.plan_id JOIN assets a ON a.asset_id=d.asset_id WHERE a.site_id=? AND a.sha256=? AND e.result_json IS NULL`, op.Actor.SiteID, input.SHA256).Scan(&deleting); err != nil {
-		return gen.Asset{}, mapMediaDBError(err, "核对共享blob删除决定失败")
-	}
-	if deleting != 0 {
-		return gen.Asset{}, platform.NewError(platform.CodeLocked, false, "共享blob的人工删除决定尚未完成")
-	}
-	record, found, err := readUploadRow(ctx, s.db, input.UploadID, s.validateUpload)
-	if err != nil {
-		return gen.Asset{}, err
-	}
-	if !found {
-		return gen.Asset{}, platform.NewError(platform.CodeNotFound, false, "上传不存在")
-	}
-	root, err := s.openMediaRoot()
-	if err != nil {
-		return gen.Asset{}, err
-	}
+	try.Detail(s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM manual_cleanup_deletions d JOIN manual_cleanup_executions e ON e.plan_id=d.plan_id JOIN assets a ON a.asset_id=d.asset_id WHERE a.site_id=? AND a.sha256=? AND e.result_json IS NULL`, op.Actor.SiteID, input.SHA256).Scan(&deleting), mapMediaDBError, "核对共享blob删除决定失败")
+	try.RejectIf(deleting != 0, platform.CodeLocked, false, "共享blob的人工删除决定尚未完成")
+	record, found := try.Pair(readUploadRow(ctx, s.db, input.UploadID, s.validateUpload))
+	try.RejectIf(!found, platform.CodeNotFound, false, "上传不存在")
+	root := try.Value(s.openMediaRoot())
 	defer root.Close()
-	prepare, cancel, err := s.mediaWriteContext(ctx, op)
-	if err != nil {
-		return gen.Asset{}, err
-	}
+	prepare, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
-	if err := appendJournal(prepare, s.db, blobJournalPrepared, op.Actor.SiteID, input.UploadID, input.SHA256, ""); err != nil {
-		return gen.Asset{}, err
-	}
+	try.Check(appendJournal(prepare, s.db, blobJournalPrepared, op.Actor.SiteID, input.UploadID, input.SHA256, ""))
 	s.blobNames.LoadOrStore(op.Actor.SiteID+"/"+input.SHA256, libraryName(input.SHA256, record.session.OriginalName, input.MediaType))
 	finalPath := s.blobPath(op.Actor.SiteID, input.SHA256)
-	if err := ensureMediaDirectory(filepath.Dir(finalPath)); err != nil {
-		return gen.Asset{}, err
-	}
+	try.Check(ensureMediaDirectory(filepath.Dir(finalPath)))
 	finalName := "blobs/" + op.Actor.SiteID + "/" + input.SHA256[:2] + "/" + s.libraryFileName(op.Actor.SiteID, input.SHA256)
 	finalInfo, err := root.Lstat(finalName)
 	if err == nil {
-		if !finalInfo.Mode().IsRegular() {
-			return gen.Asset{}, platform.NewError(platform.CodeIntegrityError, false, "不可变资源不是普通文件")
-		}
-		existing, err := openMediaRegular(root, s.root, finalName, os.O_RDONLY)
-		if err != nil {
-			return gen.Asset{}, err
-		}
+		try.RejectIf(!finalInfo.Mode().IsRegular(), platform.CodeIntegrityError, false, "不可变资源不是普通文件")
+		existing := try.Value(openMediaRegular(root, s.root, finalName, os.O_RDONLY))
 		digest := sha256.New()
 		size, err := io.CopyBuffer(digest, chunkContextReader{prepare, existing}, make([]byte, hashBufferSize))
 		existing.Close()
-		if err != nil {
-			return gen.Asset{}, mapMediaDBError(err, "核对同站点资源失败")
-		}
-		if size != int64(record.session.ExpectedBytes) || hex.EncodeToString(digest.Sum(nil)) != input.SHA256 {
-			return gen.Asset{}, platform.NewError(platform.CodeIntegrityError, false, "同站点不可变资源SHA或长度不一致")
-		}
+		try.Detail(err, mapMediaDBError, "核对同站点资源失败")
+		try.RejectIf(size != int64(record.session.ExpectedBytes) || hex.EncodeToString(digest.Sum(nil)) != input.SHA256, platform.CodeIntegrityError, false, "同站点不可变资源SHA或长度不一致")
 	} else if errors.Is(err, os.ErrNotExist) {
-		source, err := openMediaRegular(root, s.root, "uploads/"+input.UploadID+".part", os.O_RDONLY)
-		if err != nil {
-			return gen.Asset{}, err
-		}
+		source := try.Value(openMediaRegular(root, s.root, "uploads/"+input.UploadID+".part", os.O_RDONLY))
 		defer source.Close()
 		stageName := "staging/" + input.UploadID + "-" + input.SHA256 + ".part"
 		stage, err := root.OpenFile(stageName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err != nil {
-			return gen.Asset{}, platform.NewError(platform.CodeDependencyUnavailable, true, "创建资源暂存失败")
-		}
+		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "创建资源暂存失败")
 		preserve := false
 		defer func() {
 			stage.Close()
@@ -692,52 +572,30 @@ func (s *localBlobStore) CommitVerifiedBlob(ctx context.Context, op OperationCon
 		}()
 		digest := sha256.New()
 		size, err := io.CopyBuffer(io.MultiWriter(stage, digest), io.LimitReader(chunkContextReader{prepare, source}, int64(record.session.ExpectedBytes)+1), make([]byte, hashBufferSize))
-		if err != nil {
-			return gen.Asset{}, mapMediaDBError(err, "写入不可变资源失败")
-		}
-		if size != int64(record.session.ExpectedBytes) || hex.EncodeToString(digest.Sum(nil)) != input.SHA256 {
-			return gen.Asset{}, platform.NewError(platform.CodeIntegrityError, false, "提交时上传SHA或长度已变化")
-		}
-		if err := stage.Sync(); err != nil {
-			return gen.Asset{}, platform.NewError(platform.CodeDependencyUnavailable, true, "持久化资源暂存失败")
-		}
-		if err := stage.Close(); err != nil {
-			return gen.Asset{}, platform.NewError(platform.CodeDependencyUnavailable, true, "关闭资源暂存失败")
-		}
-		if err := root.Rename(stageName, finalName); err != nil {
-			return gen.Asset{}, platform.NewError(platform.CodeDependencyUnavailable, true, "提交不可变资源失败")
-		}
+		try.Detail(err, mapMediaDBError, "写入不可变资源失败")
+		try.RejectIf(size != int64(record.session.ExpectedBytes) || hex.EncodeToString(digest.Sum(nil)) != input.SHA256, platform.CodeIntegrityError, false, "提交时上传SHA或长度已变化")
+		try.RejectIf(stage.Sync() != nil, platform.CodeDependencyUnavailable, true, "持久化资源暂存失败")
+		try.RejectIf(stage.Close() != nil, platform.CodeDependencyUnavailable, true, "关闭资源暂存失败")
+		try.RejectIf(root.Rename(stageName, finalName) != nil, platform.CodeDependencyUnavailable, true, "提交不可变资源失败")
 		preserve = true
 	} else {
 		return gen.Asset{}, platform.NewError(platform.CodeDependencyUnavailable, true, "读取不可变资源路径失败")
 	}
 	// 目录确认失败时不能提交ready；已有文件也重新确认持久目录边界。
-	if err := syncDirectory(filepath.Dir(finalPath)); err != nil {
-		return gen.Asset{}, platform.NewError(platform.CodeDependencyUnavailable, true, "持久化资源目录失败")
-	}
-	if err := syncDirectory(filepath.Join(s.root, "staging")); err != nil {
-		return gen.Asset{}, platform.NewError(platform.CodeDependencyUnavailable, true, "持久化资源暂存目录失败")
-	}
+	try.RejectIf(syncDirectory(filepath.Dir(finalPath)) != nil, platform.CodeDependencyUnavailable, true, "持久化资源目录失败")
+	try.RejectIf(syncDirectory(filepath.Join(s.root, "staging")) != nil, platform.CodeDependencyUnavailable, true, "持久化资源暂存目录失败")
 	work, commitCancel, err := s.mediaWriteContext(ctx, op)
-	if err != nil {
-		return gen.Asset{}, err
-	}
+	try.Check(err)
 	defer commitCancel()
 	tx, err := s.db.BeginTx(work, nil)
-	if err != nil {
-		return gen.Asset{}, mapMediaDBError(err, "开始完成上传事务失败")
-	}
+	try.Detail(err, mapMediaDBError, "开始完成上传事务失败")
 	defer tx.Rollback()
 	asset, found, err := s.findReadyAsset(work, tx, op.Actor.SiteID, input.SHA256, record.session.ExpectedBytes, input.MediaType, gen.AssetKind(record.session.Kind))
-	if err != nil {
-		return gen.Asset{}, err
-	}
+	try.Check(err)
 	if !found {
 		asset = gen.Asset{Animated: input.Animated, CreatedAt: time.Now().UTC(), CreatedBy: record.createdBy, Height: input.Height, Width: input.Width, ImageVariants: []gen.ImageVariant{}, Kind: gen.AssetKind(record.session.Kind), OriginalName: record.session.OriginalName, Ref: gen.AssetVersionRef{AssetId: platform.NewIdentifier(), Version: 0, Sha256: input.SHA256, MediaType: input.MediaType, ByteSize: record.session.ExpectedBytes}, Revision: 0, SiteId: op.Actor.SiteID, State: gen.AssetStateReady}
 		raw, err := platform.CanonicalJSON(asset)
-		if err != nil {
-			return gen.Asset{}, platform.NewError(platform.CodeIntegrityError, false, "资源元数据无法编码")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "资源元数据无法编码")
 		if _, err := tx.ExecContext(work, `INSERT INTO assets(asset_id,site_id,sha256,byte_size,media_type,state,asset_json,updated_at) VALUES(?,?,?,?,?,'ready',?,?)`, asset.Ref.AssetId, asset.SiteId, asset.Ref.Sha256, asset.Ref.ByteSize, asset.Ref.MediaType, string(raw), platform.Now()); err != nil {
 			return gen.Asset{}, mapMediaDBError(err, "写入资源元数据失败")
 		}
@@ -748,42 +606,29 @@ func (s *localBlobStore) CommitVerifiedBlob(ctx context.Context, op OperationCon
 	record.session.State = gen.Complete
 	record.session.Revision++
 	completeInput := CompleteUploadInput{UploadId: input.UploadID, ExpectedRevision: input.ExpectedRevision}
-	if err := s.casCompleteSession(work, tx, op, completeInput, record); err != nil {
-		return gen.Asset{}, err
-	}
-	if err := appendJournal(work, tx, blobJournalCommitted, op.Actor.SiteID, input.UploadID, input.SHA256, asset.Ref.AssetId); err != nil {
-		return gen.Asset{}, err
-	}
-	if err := writeCompletionReceipt(work, tx, op, input.UploadID, input.RequestHash, completionReceipt{Version: 1, Kind: "complete_upload", Asset: &asset}); err != nil {
-		return gen.Asset{}, err
-	}
+	try.Check(s.casCompleteSession(work, tx, op, completeInput, record))
+	try.Check(appendJournal(work, tx, blobJournalCommitted, op.Actor.SiteID, input.UploadID, input.SHA256, asset.Ref.AssetId))
+	try.Check(writeCompletionReceipt(work, tx, op, input.UploadID, input.RequestHash, completionReceipt{Version: 1, Kind: "complete_upload", Asset: &asset}))
 	if !found {
-		if err := PublishAssetEvent(work, op, PublishAssetEventInput{Tx: tx, Asset: asset, EventID: platform.NewIdentifier(), OccurredAt: platform.Now()}); err != nil {
-			return gen.Asset{}, err
-		}
+		try.Check(PublishAssetEvent(work, op, PublishAssetEventInput{Tx: tx, Asset: asset, EventID: platform.NewIdentifier(), OccurredAt: platform.Now()}))
 	}
 	// 未知Commit不能删除临时或不可变文件；同operationId读取SQL原回执确认。
-	if err := tx.Commit(); err != nil {
-		return gen.Asset{}, mapMediaDBError(err, "提交完成上传失败")
-	}
+	try.Detail(tx.Commit(), mapMediaDBError, "提交完成上传失败")
 	_ = root.Remove("uploads/" + input.UploadID + ".part")
 	return asset, nil
 }
 
-func (s *localBlobStore) findReadyAsset(ctx context.Context, exec sqlExecer, siteID Identifier, sha256Hash Hash, byteSize int, mediaType string, kind gen.AssetKind) (gen.Asset, bool, error) {
+func (s *localBlobStore) findReadyAsset(ctx context.Context, exec sqlExecer, siteID Identifier, sha256Hash Hash, byteSize int, mediaType string, kind gen.AssetKind) (_ gen.Asset, _ bool, caught error) {
+	defer try.Return(&caught)
 	var raw sql.NullString
 	var assetID string
 	err := exec.QueryRowContext(ctx, `SELECT asset_id,CASE WHEN length(CAST(asset_json AS BLOB))<=16777216 THEN asset_json ELSE NULL END FROM assets WHERE site_id=? AND sha256=? AND byte_size=? AND media_type=? AND state='ready' AND json_extract(asset_json,'$.kind')=? ORDER BY asset_id LIMIT 1`, siteID, sha256Hash, byteSize, mediaType, kind).Scan(&assetID, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return gen.Asset{}, false, nil
 	}
-	if err != nil {
-		return gen.Asset{}, false, mapMediaDBError(err, "读取已有资源失败")
-	}
+	try.Detail(err, mapMediaDBError, "读取已有资源失败")
 	var asset gen.Asset
-	if !raw.Valid || s.validateAsset(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &asset) != nil || asset.Ref.AssetId != assetID || asset.Kind != kind || asset.SiteId != siteID || asset.Ref.Sha256 != sha256Hash || asset.Ref.ByteSize != byteSize || asset.Ref.MediaType != mediaType || asset.State != gen.AssetStateReady {
-		return gen.Asset{}, false, platform.NewError(platform.CodeIntegrityError, false, "已有ready资源元数据与索引不符")
-	}
+	try.RejectIf(!raw.Valid || s.validateAsset(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &asset) != nil || asset.Ref.AssetId != assetID || asset.Kind != kind || asset.SiteId != siteID || asset.Ref.Sha256 != sha256Hash || asset.Ref.ByteSize != byteSize || asset.Ref.MediaType != mediaType || asset.State != gen.AssetStateReady, platform.CodeIntegrityError, false, "已有ready资源元数据与索引不符")
 	return asset, true, nil
 }
 
@@ -822,38 +667,30 @@ func mapBlobStoreError(err error, fallback string) error {
 }
 
 // ensureMediaDirectory 逐段拒绝符号链接/特殊文件，目录创建后同步父目录。
-func ensureMediaDirectory(path string) error {
+func ensureMediaDirectory(path string) (caught error) {
+	defer try.Return(&caught)
 	current := string(filepath.Separator)
 	for _, part := range strings.Split(strings.TrimPrefix(filepath.Clean(path), current), string(filepath.Separator)) {
 		current = filepath.Join(current, part)
 		info, err := os.Lstat(current)
 		if errors.Is(err, os.ErrNotExist) {
-			if err = os.Mkdir(current, 0o700); err != nil {
-				return platform.NewError(platform.CodeDependencyUnavailable, true, "创建媒体私有目录失败")
-			}
-			if err = syncDirectory(filepath.Dir(current)); err != nil {
-				return platform.NewError(platform.CodeDependencyUnavailable, true, "持久化媒体私有目录失败")
-			}
+			err = os.Mkdir(current, 0o700)
+			try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "创建媒体私有目录失败")
+			err = syncDirectory(filepath.Dir(current))
+			try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "持久化媒体私有目录失败")
 			continue
 		}
-		if err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "媒体私有目录不可读")
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return platform.NewError(platform.CodeIntegrityError, false, "媒体私有目录包含链接或非目录")
-		}
+		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "媒体私有目录不可读")
+		try.RejectIf(info.Mode()&os.ModeSymlink != 0 || !info.IsDir(), platform.CodeIntegrityError, false, "媒体私有目录包含链接或非目录")
 	}
 	return nil
 }
 
-func (s *localBlobStore) openMediaRoot() (*os.Root, error) {
-	if err := ensureMediaDirectory(s.root); err != nil {
-		return nil, err
-	}
+func (s *localBlobStore) openMediaRoot() (_ *os.Root, caught error) {
+	defer try.Return(&caught)
+	try.Check(ensureMediaDirectory(s.root))
 	root, err := os.OpenRoot(s.root)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "打开媒体私有目录失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开媒体私有目录失败")
 	for _, dir := range []string{"uploads", "staging"} {
 		info, err := root.Lstat(dir)
 		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
@@ -865,23 +702,16 @@ func (s *localBlobStore) openMediaRoot() (*os.Root, error) {
 }
 
 // openMediaRegular 使用根目录能力和NOFOLLOW打开已存在的普通文件。
-func openMediaRegular(root *os.Root, absoluteRoot, name string, flags int) (*os.File, error) {
+func openMediaRegular(root *os.Root, absoluteRoot, name string, flags int) (_ *os.File, caught error) {
+	defer try.Return(&caught)
 	absolute := filepath.Join(absoluteRoot, name)
-	if err := lifecycle.ValidatePrivatePath(absolute, "regular-file", false); err != nil {
-		return nil, err
-	}
+	try.Check(lifecycle.ValidatePrivatePath(absolute, "regular-file", false))
 	before, err := root.Lstat(name)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "媒体上传文件缺失")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "媒体上传文件缺失")
 	namedBefore, err := os.Lstat(absolute)
-	if err != nil || !os.SameFile(before, namedBefore) {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "媒体目录能力与路径身份不一致")
-	}
+	try.RejectIf(err != nil || !os.SameFile(before, namedBefore), platform.CodeIntegrityError, false, "媒体目录能力与路径身份不一致")
 	file, err := root.OpenFile(name, flags|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "打开媒体上传文件失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开媒体上传文件失败")
 	after, err := file.Stat()
 	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
 		file.Close()

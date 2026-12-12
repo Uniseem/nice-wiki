@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type HandleNavigationInput struct {
@@ -18,14 +19,10 @@ type HandleNavigationResult struct {
 }
 
 // HandleNavigation 每次都读取权威；HTTP 绑定可在此完成之后处理 If-None-Match。
-func HandleNavigation(ctx context.Context, op platform.OperationContext, in HandleNavigationInput) (HandleNavigationResult, error) {
-	navigation, err := BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000})
-	if err != nil {
-		return HandleNavigationResult{}, err
-	}
+func HandleNavigation(ctx context.Context, op platform.OperationContext, in HandleNavigationInput) (_ HandleNavigationResult, caught error) {
+	defer try.Return(&caught)
+	navigation := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))
 	encoded, err := json.Marshal(navigation)
-	if err != nil {
-		return HandleNavigationResult{}, platform.NewError(platform.CodeInternal, false, "NAVIGATION_ENCODING_FAILED")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "NAVIGATION_ENCODING_FAILED")
 	return HandleNavigationResult{200, navigation.Tree, fmt.Sprintf("\"%s\"", platform.HashBytes(encoded))}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
@@ -14,32 +15,21 @@ type bannerRequest struct {
 }
 
 // UpdateBanner 写入不可变公告正文后，把横幅指针放进同一条 settings 提交。
-func UpdateBanner(ctx context.Context, op platform.OperationContext, input gen.UpdateBannerInput) (gen.UpdateBannerResult, error) {
-	if err := authorizeConfigWrite(op); err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
+func UpdateBanner(ctx context.Context, op platform.OperationContext, input gen.UpdateBannerInput) (_ gen.UpdateBannerResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeConfigWrite(op))
 	store := currentActiveStore()
-	if store == nil {
-		return gen.UpdateBannerResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	store.settingsMu.Lock()
 	defer store.settingsMu.Unlock()
 	validated, err := ValidateAnnouncementBody(ValidateAnnouncementBodyInput{Body: input.Body})
-	if err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
-	if err := validateBannerWindow(input); err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
+	try.Check(err)
+	try.Check(validateBannerWindow(input))
 	requestRaw, err := platform.CanonicalJSON(bannerRequest{Kind: "banner", Input: input})
-	if err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
+	try.Check(err)
 	requestHash := platform.HashBytes(requestRaw)
 	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash})
-	if err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
+	try.Check(err)
 	if receipt.State == "committed" {
 		config, err := store.readConfigOperationResult(ctx, op, requestHash, receipt.ResultRevision)
 		return gen.UpdateBannerResult{Config: config}, err
@@ -56,45 +46,25 @@ func UpdateBanner(ctx context.Context, op platform.OperationContext, input gen.U
 		}
 	} else {
 		current, err = store.loadCurrentConfig(ctx, op)
-		if err != nil {
-			return gen.UpdateBannerResult{}, err
-		}
-		if current.Revision != input.ExpectedRevision {
-			return gen.UpdateBannerResult{}, platform.NewError(platform.CodeVersionMismatch, false, "配置expectedRevision已变化")
-		}
-		announcementID, visibility, idErr := bannerIdentity(current, input, validated.Hash)
-		if idErr != nil {
-			return gen.UpdateBannerResult{}, idErr
-		}
-		config, buildErr := bannerFromInput(current, input, announcementID, gen.Identifier(platform.NewIdentifier()), visibility, time.Now().UTC(), validated.Hash)
-		if buildErr != nil {
-			return gen.UpdateBannerResult{}, buildErr
-		}
+		try.Check(err)
+		try.RejectIf(current.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "配置expectedRevision已变化")
+		announcementID, visibility := try.Pair(bannerIdentity(current, input, validated.Hash))
+		config := try.Value(bannerFromInput(current, input, announcementID, gen.Identifier(platform.NewIdentifier()), visibility, time.Now().UTC(), validated.Hash))
 		candidate, err = store.reserveConfigCandidate(ctx, op, "banner", requestHash, config)
 	}
-	if err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
-	if candidate.Config.Banner == nil {
-		return gen.UpdateBannerResult{}, platform.NewError(platform.CodeIntegrityError, false, "公告候选缺少横幅")
-	}
+	try.Check(err)
+	try.RejectIf(candidate.Config.Banner == nil, platform.CodeIntegrityError, false, "公告候选缺少横幅")
 	writtenBody, err := WriteAnnouncementRevision(ctx, op, WriteAnnouncementRevisionInput{
 		AnnouncementId: candidate.Config.Banner.AnnouncementId, RevisionId: candidate.Config.Banner.RevisionId, Body: input.Body, BodyHash: validated.Hash,
 	})
-	if err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
+	try.Check(err)
 	var expected *gen.Identifier
 	if input.AnnouncementId != nil {
 		if receipt.State == "in_progress" {
 			current, err = store.loadCurrentConfig(ctx, op)
-			if err != nil {
-				return gen.UpdateBannerResult{}, err
-			}
+			try.Check(err)
 		}
-		if current.Banner == nil || current.Banner.AnnouncementId != *input.AnnouncementId {
-			return gen.UpdateBannerResult{}, platform.NewError(platform.CodeValidation, false, "公告标识与当前横幅不一致")
-		}
+		try.RejectIf(current.Banner == nil || current.Banner.AnnouncementId != *input.AnnouncementId, platform.CodeValidation, false, "公告标识与当前横幅不一致")
 		id := current.Banner.RevisionId
 		expected = &id
 	}
@@ -102,37 +72,27 @@ func UpdateBanner(ctx context.Context, op platform.OperationContext, input gen.U
 		return gen.UpdateBannerResult{}, err
 	}
 	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
-	if err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
+	try.Check(err)
 	committed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: written.Object, ExpectedRevision: input.ExpectedRevision, RequestHash: requestHash, ChangedSections: []string{"banner"}})
-	if err != nil {
-		return gen.UpdateBannerResult{}, err
-	}
+	try.Check(err)
 	return gen.UpdateBannerResult{Config: committed.Config}, nil
 }
 
-func validateBannerWindow(input gen.UpdateBannerInput) error {
-	if (input.StartsAt != nil && input.StartsAt.IsZero()) || (input.EndsAt != nil && input.EndsAt.IsZero()) {
-		return platform.NewError(platform.CodeValidation, false, "公告时间窗不合法")
-	}
-	if input.StartsAt != nil && input.EndsAt != nil && input.EndsAt.Before(*input.StartsAt) {
-		return platform.NewError(platform.CodeValidation, false, "公告结束时间早于开始时间")
-	}
+func validateBannerWindow(input gen.UpdateBannerInput) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf((input.StartsAt != nil && input.StartsAt.IsZero()) || (input.EndsAt != nil && input.EndsAt.IsZero()), platform.CodeValidation, false, "公告时间窗不合法")
+	try.RejectIf(input.StartsAt != nil && input.EndsAt != nil && input.EndsAt.Before(*input.StartsAt), platform.CodeValidation, false, "公告结束时间早于开始时间")
 	return nil
 }
 
-func bannerIdentity(current gen.SiteConfig, input gen.UpdateBannerInput, hash gen.Hash) (gen.Identifier, gen.Revision, error) {
+func bannerIdentity(current gen.SiteConfig, input gen.UpdateBannerInput, hash gen.Hash) (_ gen.Identifier, _ gen.Revision, caught error) {
+	defer try.Return(&caught)
 	if input.AnnouncementId == nil {
 		return gen.Identifier(platform.NewIdentifier()), 1, nil
 	}
-	if !platform.ValidIdentifier(string(*input.AnnouncementId)) || current.Banner == nil || current.Banner.AnnouncementId != *input.AnnouncementId {
-		return "", 0, platform.NewError(platform.CodeValidation, false, "公告标识与当前横幅不一致")
-	}
+	try.RejectIf(!platform.ValidIdentifier(string(*input.AnnouncementId)) || current.Banner == nil || current.Banner.AnnouncementId != *input.AnnouncementId, platform.CodeValidation, false, "公告标识与当前横幅不一致")
 	visibility := current.Banner.VisibilityRevision
-	if visibility < 1 {
-		return "", 0, platform.NewError(platform.CodeIntegrityError, false, "当前公告可见性修订不合法")
-	}
+	try.RejectIf(visibility < 1, platform.CodeIntegrityError, false, "当前公告可见性修订不合法")
 	if current.Banner.BodyHash != hash || current.Banner.Enabled != input.Enabled || !sameConfigTime(current.Banner.StartsAt, input.StartsAt) || !sameConfigTime(current.Banner.EndsAt, input.EndsAt) {
 		visibility++
 	}

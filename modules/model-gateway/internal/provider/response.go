@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	"os"
 	"slices"
@@ -141,45 +142,35 @@ type providerUsage struct {
 }
 
 // ProviderReportedCost将供应方明确USD金额按整数微额向上表示，不经float64。
-func ProviderReportedCost(raw json.Number) (*gen.Money, error) {
+func ProviderReportedCost(raw json.Number) (_ *gen.Money, caught error) {
+	defer try.Return(&caught)
 	if raw == "" {
 		return nil, nil
 	}
-	if len(raw) > 128 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "供应方金额表示超过精度预算")
-	}
+	try.RejectIf(len(raw) > 128, platform.CodeIntegrityError, false, "供应方金额表示超过精度预算")
 	if index := strings.IndexAny(string(raw), "eE"); index >= 0 {
 		exponent, err := strconv.ParseInt(string(raw)[index+1:], 10, 32)
-		if err != nil || exponent < -128 || exponent > 128 {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "供应方金额指数超过有界精度预算")
-		}
+		try.RejectIf(err != nil || exponent < -128 || exponent > 128, platform.CodeIntegrityError, false, "供应方金额指数超过有界精度预算")
 	}
 	amount, ok := new(big.Rat).SetString(string(raw))
-	if !ok || amount.Sign() < 0 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "供应方金额不合法")
-	}
+	try.RejectIf(!ok || amount.Sign() < 0, platform.CodeIntegrityError, false, "供应方金额不合法")
 	amount.Mul(amount, big.NewRat(1000000, 1))
 	integer, remainder := new(big.Int).QuoRem(amount.Num(), amount.Denom(), new(big.Int))
 	if remainder.Sign() > 0 {
 		integer.Add(integer, big.NewInt(1))
 	}
-	if integer.Cmp(big.NewInt(9007199254740991)) > 0 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "供应方金额超出整数微额范围")
-	}
+	try.RejectIf(integer.Cmp(big.NewInt(9007199254740991)) > 0, platform.CodeIntegrityError, false, "供应方金额超出整数微额范围")
 	return &gen.Money{Currency: "USD", Micros: int(integer.Int64())}, nil
 }
-func MergeProviderUsage(outcome *ProviderOutcome, usage *providerUsage, nonText bool, currency string) error {
+func MergeProviderUsage(outcome *ProviderOutcome, usage *providerUsage, nonText bool, currency string) (caught error) {
+	defer try.Return(&caught)
 	if usage == nil {
 		return nil
 	}
 	for _, count := range []*int{usage.Prompt, usage.Completion, usage.Input, usage.Output, usage.Total} {
-		if count != nil && (*count < 0 || *count > 9007199254740991) {
-			return platform.NewError(platform.CodeIntegrityError, false, "供应方token数超出非负整数范围")
-		}
+		try.RejectIf(count != nil && (*count < 0 || *count > 9007199254740991), platform.CodeIntegrityError, false, "供应方token数超出非负整数范围")
 	}
-	if usage.CacheCreation < 0 || usage.CacheRead < 0 || usage.CacheCreation > 9007199254740991 || usage.CacheRead > 9007199254740991 {
-		return platform.NewError(platform.CodeIntegrityError, false, "供应方缓存token数不合法")
-	}
+	try.RejectIf(usage.CacheCreation < 0 || usage.CacheRead < 0 || usage.CacheCreation > 9007199254740991 || usage.CacheRead > 9007199254740991, platform.CodeIntegrityError, false, "供应方缓存token数不合法")
 	if usage.Prompt != nil {
 		outcome.InputTokens = usage.Prompt
 	}
@@ -218,9 +209,7 @@ func MergeProviderUsage(outcome *ProviderOutcome, usage *providerUsage, nonText 
 		outcome.PricingComplete = false
 	}
 	if usage.PromptDetails != nil {
-		if usage.PromptDetails.Cached < 0 || usage.PromptDetails.Cached > 9007199254740991 {
-			return platform.NewError(platform.CodeIntegrityError, false, "供应方缓存token详情越界")
-		}
+		try.RejectIf(usage.PromptDetails.Cached < 0 || usage.PromptDetails.Cached > 9007199254740991, platform.CodeIntegrityError, false, "供应方缓存token详情越界")
 		if usage.PromptDetails.Cached > 0 {
 			outcome.PricingComplete = false
 		}
@@ -230,30 +219,21 @@ func MergeProviderUsage(outcome *ProviderOutcome, usage *providerUsage, nonText 
 	if usage.Currency == "USD" || (usage.Currency == "" && currency == "USD") {
 		amount, err = ProviderReportedCost(usage.Cost)
 	}
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	if amount != nil {
 		outcome.ReportedCost = amount
 	}
 	for _, count := range []*int{outcome.InputTokens, outcome.OutputTokens} {
-		if count != nil && (*count < 0 || *count > 9007199254740991) {
-			return platform.NewError(platform.CodeIntegrityError, false, "供应方合计token数越界")
-		}
+		try.RejectIf(count != nil && (*count < 0 || *count > 9007199254740991), platform.CodeIntegrityError, false, "供应方合计token数越界")
 	}
 	return nil
 }
-func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, currency string, outcome *ProviderOutcome, emit func(string) error, safeMessage func(string) string) error {
-	if !utf8.Valid(raw) {
-		return platform.NewError(platform.CodeIntegrityError, false, "供应方响应不是有效UTF8")
-	}
+func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, currency string, outcome *ProviderOutcome, emit func(string) error, safeMessage func(string) string) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!utf8.Valid(raw), platform.CodeIntegrityError, false, "供应方响应不是有效UTF8")
 	var frame providerFrame
-	if json.Unmarshal(raw, &frame) != nil {
-		return platform.NewError(platform.CodeUnsupportedSchema, false, "供应方响应JSON结构不可读")
-	}
-	if len(frame.Choices) > 1 || len(frame.Candidates) > 1 {
-		return platform.NewError(platform.CodeUnsupportedSchema, false, "供应方返回多个未请求的候选答案")
-	}
+	try.RejectIf(json.Unmarshal(raw, &frame) != nil, platform.CodeUnsupportedSchema, false, "供应方响应JSON结构不可读")
+	try.RejectIf(len(frame.Choices) > 1 || len(frame.Candidates) > 1, platform.CodeUnsupportedSchema, false, "供应方返回多个未请求的候选答案")
 	if frame.ID != "" {
 		outcome.RequestID = frame.ID
 	}
@@ -264,13 +244,9 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 		if frame.Message.ID != "" {
 			outcome.RequestID = frame.Message.ID
 		}
-		if err := MergeProviderUsage(outcome, frame.Message.Usage, false, currency); err != nil {
-			return err
-		}
+		try.Check(MergeProviderUsage(outcome, frame.Message.Usage, false, currency))
 	}
-	if err := MergeProviderUsage(outcome, frame.Usage, capability == "embedding" || capability == "rerank" || capability == "decision", currency); err != nil {
-		return err
-	}
+	try.Check(MergeProviderUsage(outcome, frame.Usage, capability == "embedding" || capability == "rerank" || capability == "decision", currency))
 	if frame.UsageMetadata != nil {
 		usage := frame.UsageMetadata
 		if usage.Input != nil {
@@ -287,9 +263,7 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 			outcome.PricingComplete = false
 		}
 		for _, count := range []*int{outcome.InputTokens, outcome.OutputTokens, usage.Thoughts, usage.Cached} {
-			if count != nil && (*count < 0 || *count > 9007199254740991) {
-				return platform.NewError(platform.CodeIntegrityError, false, "供应方实际token元数据越界")
-			}
+			try.RejectIf(count != nil && (*count < 0 || *count > 9007199254740991), platform.CodeIntegrityError, false, "供应方实际token元数据越界")
 		}
 	}
 	if frame.Error != nil {
@@ -323,9 +297,7 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 		if adapter == "openai_embeddings" {
 			ordered := make([][]float64, len(frame.Data))
 			for _, item := range frame.Data {
-				if item.Index == nil || *item.Index < 0 || *item.Index >= len(ordered) || ordered[*item.Index] != nil {
-					return platform.NewError(platform.CodeIntegrityError, false, "向量响应index越界或重复")
-				}
+				try.RejectIf(item.Index == nil || *item.Index < 0 || *item.Index >= len(ordered) || ordered[*item.Index] != nil, platform.CodeIntegrityError, false, "向量响应index越界或重复")
 				ordered[*item.Index] = item.Embedding
 			}
 			vectors = ordered
@@ -345,31 +317,21 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 		return nil
 	}
 	if capability == "decision" && outcome.HTTPStatus < 400 {
-		if len(frame.Answers) == 0 || len(frame.Answers) > 32 {
-			return platform.NewError(platform.CodeUnsupportedSchema, false, "决策响应缺少答案或答案过多")
-		}
+		try.RejectIf(len(frame.Answers) == 0 || len(frame.Answers) > 32, platform.CodeUnsupportedSchema, false, "决策响应缺少答案或答案过多")
 		for _, answer := range frame.Answers {
-			if answer.Type != "noul" && answer.Type != "choice" && answer.Type != "score" {
-				return platform.NewError(platform.CodeUnsupportedSchema, false, "决策响应含未知题型")
-			}
+			try.RejectIf(answer.Type != "noul" && answer.Type != "choice" && answer.Type != "score", platform.CodeUnsupportedSchema, false, "决策响应含未知题型")
 		}
 		outcome.Output = &platform.ModelOutput{Capability: "decision", Decision: frame.Answers}
 		outcome.Completed = true
 		return nil
 	}
-	if err := outcome.consumeNativeTools(frame, adapter); err != nil {
-		return err
-	}
+	try.Check(outcome.consumeNativeTools(frame, adapter))
 	for _, choice := range frame.Choices {
 		if choice.Delta.Content != nil {
-			if err := emit(*choice.Delta.Content); err != nil {
-				return err
-			}
+			try.Check(emit(*choice.Delta.Content))
 		}
 		if choice.Message.Content != "" {
-			if err := emit(choice.Message.Content); err != nil {
-				return err
-			}
+			try.Check(emit(choice.Message.Content))
 		}
 		if choice.FinishReason != nil {
 			outcome.Completed = true
@@ -377,15 +339,11 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 	}
 	for _, block := range frame.Content {
 		if block.Type == "text" {
-			if err := emit(block.Text); err != nil {
-				return err
-			}
+			try.Check(emit(block.Text))
 		}
 	}
 	if frame.Delta.Text != nil {
-		if err := emit(*frame.Delta.Text); err != nil {
-			return err
-		}
+		try.Check(emit(*frame.Delta.Text))
 	}
 	if frame.Type == "message_stop" || frame.StopReason != nil || frame.Delta.StopReason != nil {
 		outcome.Completed = true
@@ -393,9 +351,7 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 	for _, candidate := range frame.Candidates {
 		for _, part := range candidate.Content.Parts {
 			if part.Text != "" && !part.Thought {
-				if err := emit(part.Text); err != nil {
-					return err
-				}
+				try.Check(emit(part.Text))
 			}
 		}
 		if candidate.FinishReason != "" {
@@ -470,13 +426,12 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 	}
 	textBytes := 0
 	var text strings.Builder
-	writeText := func(delta string) error {
+	writeText := func(delta string) (caught error) {
+		defer try.Return(&caught)
 		if delta == "" {
 			return nil
 		}
-		if !utf8.ValidString(delta) || textBytes+len(delta) > 65536 {
-			return platform.NewError(platform.CodeBudgetExceeded, false, "供应方文本输出超过64KiB预算")
-		}
+		try.RejectIf(!utf8.ValidString(delta) || textBytes+len(delta) > 65536, platform.CodeBudgetExceeded, false, "供应方文本输出超过64KiB预算")
 		textBytes += len(delta)
 		_, _ = text.WriteString(delta)
 		for len(delta) > 0 {
@@ -484,9 +439,7 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 			for end < len(delta) && !utf8.RuneStart(delta[end]) {
 				end--
 			}
-			if err := emit(delta[:end]); err != nil {
-				return err
-			}
+			try.Check(emit(delta[:end]))
 			outcome.OutputStarted = true
 			delta = delta[end:]
 		}

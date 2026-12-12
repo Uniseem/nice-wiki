@@ -19,6 +19,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	gatewaymigrations "nice-wiki/modules/model-gateway/migrations"
 )
 
@@ -46,36 +47,25 @@ var activeStore struct {
 
 // OpenDatabase 打开本域 active/model-gateway.db，启用WAL、外键和短忙等候，
 // 并在同一连接上执行严格的初始迁移。control目录不随业务快照替换。
-func OpenDatabase(dataDirectory string) (*Store, error) {
-	if dataDirectory == "" || !filepath.IsAbs(dataDirectory) {
-		return nil, platform.NewError(platform.CodeValidation, false, "模型网关数据目录必须为绝对路径")
-	}
+func OpenDatabase(dataDirectory string) (_ *Store, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(dataDirectory == "" || !filepath.IsAbs(dataDirectory), platform.CodeValidation, false, "模型网关数据目录必须为绝对路径")
 	cleanRoot, err := filepath.Abs(filepath.Clean(dataDirectory))
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "模型网关数据目录不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "模型网关数据目录不合法")
 	for _, child := range []string{"active", "control", "restore"} {
-		if err := os.MkdirAll(filepath.Join(cleanRoot, child), 0o700); err != nil {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "模型网关数据目录不可用")
-		}
+		try.RejectIf(os.MkdirAll(filepath.Join(cleanRoot, child), 0o700) != nil, platform.CodeDependencyUnavailable, true, "模型网关数据目录不可用")
 	}
 
 	entries, e := os.ReadDir(filepath.Join(cleanRoot, "active"))
-	if e != nil {
-		return nil, mapDatabaseError(e)
-	}
+	try.Map(e, mapDatabaseError)
 	exists := false
 	for _, entry := range entries {
 		if entry.Name() == databaseName {
 			exists = true
 		}
-		if (entry.Name() != databaseName && entry.Name() != databaseName+"-wal" && entry.Name() != databaseName+"-shm") || entry.IsDir() || !entry.Type().IsRegular() {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "模型active存在未知文件，拒绝创建新权威覆盖历史")
-		}
+		try.RejectIf((entry.Name() != databaseName && entry.Name() != databaseName+"-wal" && entry.Name() != databaseName+"-shm") || entry.IsDir() || !entry.Type().IsRegular(), platform.CodeIntegrityError, false, "模型active存在未知文件，拒绝创建新权威覆盖历史")
 	}
-	if !exists && len(entries) > 0 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "缺主库但存在旧WAL材料，不能宣称新建空历史")
-	}
+	try.RejectIf(!exists && len(entries) > 0, platform.CodeIntegrityError, false, "缺主库但存在旧WAL材料，不能宣称新建空历史")
 	birthPath := filepath.Join(cleanRoot, "control", "database-origin.json")
 	if !exists {
 		if _, e = os.Lstat(birthPath); e == nil {
@@ -85,14 +75,11 @@ func OpenDatabase(dataDirectory string) (*Store, error) {
 		}
 	}
 	databasePath := filepath.Join(cleanRoot, "active", databaseName)
-	if err = lifecycle.ValidatePrivatePath(databasePath, "regular-file", true); err != nil {
-		return nil, err
-	}
+	err = lifecycle.ValidatePrivatePath(databasePath, "regular-file", true)
+	try.Check(err)
 	created, createErr := os.OpenFile(databasePath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	fresh := createErr == nil
-	if createErr != nil && !errors.Is(createErr, os.ErrExist) {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "建立模型网关私有库失败")
-	}
+	try.RejectIf(createErr != nil && !errors.Is(createErr, os.ErrExist), platform.CodeDependencyUnavailable, true, "建立模型网关私有库失败")
 	if fresh {
 		if err = created.Sync(); err != nil {
 			_ = created.Close()
@@ -100,21 +87,15 @@ func OpenDatabase(dataDirectory string) (*Store, error) {
 		}
 		_ = created.Close()
 		directory, e := os.Open(filepath.Dir(databasePath))
-		if e != nil {
-			return nil, mapDatabaseError(e)
-		}
+		try.Map(e, mapDatabaseError)
 		e = directory.Sync()
 		_ = directory.Close()
-		if e != nil {
-			return nil, mapDatabaseError(e)
-		}
+		try.Map(e, mapDatabaseError)
 	}
 	dsn := "file:" + filepath.Join(cleanRoot, "active", databaseName) +
 		"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(3000)"
 	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "打开模型网关数据库失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "打开模型网关数据库失败")
 	db.SetMaxOpenConns(1)
 	store := &Store{db: db, dataDirectory: cleanRoot}
 	if err := db.Ping(); err != nil {
@@ -176,20 +157,15 @@ func InstallStore(store *Store, masterKeyRef string) {
 }
 
 // BeginTx 在数据库关闭或上下文取消时拒绝启动新的本域事务。
-func (s *Store) BeginTx(ctx context.Context) (*sql.Tx, error) {
-	if s == nil || ctx == nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "模型网关事务参数不完整")
-	}
+func (s *Store) BeginTx(ctx context.Context) (_ *sql.Tx, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(s == nil || ctx == nil, platform.CodeValidation, false, "模型网关事务参数不完整")
 	s.mu.RLock()
 	closed := s.closed
 	s.mu.RUnlock()
-	if closed {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "模型网关数据库已关闭")
-	}
+	try.RejectIf(closed, platform.CodeDependencyUnavailable, true, "模型网关数据库已关闭")
 	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, mapDatabaseError(err)
-	}
+	try.Map(err, mapDatabaseError)
 	return tx, nil
 }
 
@@ -203,22 +179,16 @@ func (s *Store) DB() *sql.DB {
 
 // SetDataEpoch 在应用装配读取site-config权威后写入本域水位；写业务前由
 // 子包比较该水位，避免旧代次继续修改模型目录。
-func (s *Store) SetDataEpoch(ctx context.Context, dataEpoch platform.Identifier) error {
-	if s == nil || !platform.ValidIdentifier(dataEpoch) {
-		return platform.NewError(platform.CodeValidation, false, "模型网关数据代次不合法")
-	}
+func (s *Store) SetDataEpoch(ctx context.Context, dataEpoch platform.Identifier) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(s == nil || !platform.ValidIdentifier(dataEpoch), platform.CodeValidation, false, "模型网关数据代次不合法")
 	tx, err := s.BeginTx(ctx)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	defer tx.Rollback()
 	var current string
-	if err = tx.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_meta WHERE singleton=1`).Scan(&current); err != nil {
-		return mapDatabaseError(err)
-	}
-	if current != "" && current != dataEpoch {
-		return platform.NewError(platform.CodeStaleResult, false, "启动不能重基既有业务代际，必须经过验证的恢复迁移")
-	}
+	err = tx.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_meta WHERE singleton=1`).Scan(&current)
+	try.Map(err, mapDatabaseError)
+	try.RejectIf(current != "" && current != dataEpoch, platform.CodeStaleResult, false, "启动不能重基既有业务代际，必须经过验证的恢复迁移")
 	if current == "" {
 		var raw []byte
 		var hash string
@@ -228,24 +198,17 @@ func (s *Store) SetDataEpoch(ctx context.Context, dataEpoch platform.Identifier)
 			return mapDatabaseError(err)
 		}
 		var proof struct{ Format, Owner, InstanceID, CreatedAt string }
-		if platform.HashBytes(raw) != hash || json.Unmarshal(raw, &proof) != nil || proof.Format != "nice-wiki.gateway-birth.v1" || proof.Owner != "model-gateway" || !platform.ValidIdentifier(proof.InstanceID) {
-			return platform.NewError(platform.CodeIntegrityError, false, "真实库创建来源损坏")
-		}
+		try.RejectIf(platform.HashBytes(raw) != hash || json.Unmarshal(raw, &proof) != nil || proof.Format != "nice-wiki.gateway-birth.v1" || proof.Owner != "model-gateway" || !platform.ValidIdentifier(proof.InstanceID), platform.CodeIntegrityError, false, "真实库创建来源损坏")
 		binding, _ := platform.CanonicalJSON(struct{ OriginHash, DataEpoch string }{hash, dataEpoch})
-		if _, err = tx.ExecContext(ctx, `INSERT INTO invocation_lookup_tracking(singleton,format_version,data_epoch,proof_kind,proof_hash,created_at) VALUES(1,1,?,'fresh_activation',?,?)`, dataEpoch, platform.HashBytes(binding), platform.Now()); err != nil {
-			return mapDatabaseError(err)
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE credential_tracking SET enabled=1 WHERE singleton=1`); err != nil {
-			return mapDatabaseError(err)
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE runtime_meta SET data_epoch=?,updated_at=? WHERE singleton=1`, dataEpoch, platform.Now()); err != nil {
-			return mapDatabaseError(err)
-		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO invocation_lookup_tracking(singleton,format_version,data_epoch,proof_kind,proof_hash,created_at) VALUES(1,1,?,'fresh_activation',?,?)`, dataEpoch, platform.HashBytes(binding), platform.Now())
+		try.Map(err, mapDatabaseError)
+		_, err = tx.ExecContext(ctx, `UPDATE credential_tracking SET enabled=1 WHERE singleton=1`)
+		try.Map(err, mapDatabaseError)
+		_, err = tx.ExecContext(ctx, `UPDATE runtime_meta SET data_epoch=?,updated_at=? WHERE singleton=1`, dataEpoch, platform.Now())
+		try.Map(err, mapDatabaseError)
 	}
 
-	if err := tx.Commit(); err != nil {
-		return mapDatabaseError(err)
-	}
+	try.Map(tx.Commit(), mapDatabaseError)
 	return nil
 }
 
@@ -274,10 +237,9 @@ func (s *Store) Close() error {
 
 // runMigrations 按编号执行 migrations/ 内嵌的只追加迁移（首个迁移自建
 // schema_migrations），并初始化运行水位单例；跨服务事件表由平台建立。
-func (s *Store) runMigrations() error {
-	if err := outbox.EnsureSchema(context.Background(), s.db); err != nil {
-		return err
-	}
+func (s *Store) runMigrations() (caught error) {
+	defer try.Return(&caught)
+	try.Check(outbox.EnsureSchema(context.Background(), s.db))
 	all, err := gatewaymigrations.All()
 	if err != nil {
 		return (platform.NewError(platform.CodeIntegrityError, false, "模型网关迁移集不合法"))
@@ -334,9 +296,7 @@ func (s *Store) runMigrations() error {
 		return platform.NewError(platform.CodeInternal, false, "初始化模型网关运行水位失败")
 	}
 	// 跨服务事件只写平台 nw_outbox，由平台转发循环经 jobs 投递（ADR0005）。
-	if err := outbox.EnsureSchema(context.Background(), s.db); err != nil {
-		return err
-	}
+	try.Check(outbox.EnsureSchema(context.Background(), s.db))
 	s.catalogVersion = int64(len(all))
 	return nil
 }
@@ -344,15 +304,12 @@ func (s *Store) runMigrations() error {
 // MasterKeyRef只返回可信启动保存的引用，不读取secret。
 func (s *Store) MasterKeyRef() string { return s.masterKeyRef }
 
-func mapDatabaseError(err error) error {
+func mapDatabaseError(err error) (caught error) {
+	defer try.Return(&caught)
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, context.Canceled) {
-		return platform.NewError(platform.CodeCancelled, true, "模型网关数据库操作已取消")
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return platform.NewError(platform.CodeDeadlineExceeded, true, "模型网关数据库操作已超过期限")
-	}
+	try.RejectIf(errors.Is(err, context.Canceled), platform.CodeCancelled, true, "模型网关数据库操作已取消")
+	try.RejectIf(errors.Is(err, context.DeadlineExceeded), platform.CodeDeadlineExceeded, true, "模型网关数据库操作已超过期限")
 	return platform.NewError(platform.CodeInternal, true, "模型网关数据库操作失败")
 }

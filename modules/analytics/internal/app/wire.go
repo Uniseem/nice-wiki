@@ -13,6 +13,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/worker"
 	analytics "nice-wiki/modules/analytics/internal"
 	"nice-wiki/modules/analytics/internal/gen"
@@ -23,39 +24,24 @@ import (
 const ModuleSlug = "analytics"
 
 // BuildApplication 校验 analytics 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 
 	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
-	if config.Dependencies["identity"] == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "identity授权地址未配置")
-	}
+	try.Check(err)
+	try.RejectIf(config.Dependencies["identity"] == "", platform.CodeDependencyUnavailable, false, "identity授权地址未配置")
 	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	site := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	validator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsSiteConfigResult")
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	siteID, err := readSiteIdentity(ctx, site, view.DataEpoch, validator)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	store, err := analytics.OpenStore(ctx, config.DataRoot, siteID, view.DataEpoch, key)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	if err = analytics.BindReportingTimeZone(ctx, store, config.ReportingTimeZone, view); err != nil {
 		_ = store.Close()
 		return nil, err
@@ -144,26 +130,22 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 }
 
 // readSiteIdentity只消费生产方严格完整响应中的真实siteId，不自行生成站点身份。
-func readSiteIdentity(ctx context.Context, client *gen.SiteConfigClient, epoch string, validate func(json.RawMessage) error) (string, error) {
+func readSiteIdentity(ctx context.Context, client *gen.SiteConfigClient, epoch string, validate func(json.RawMessage) error) (_ string, caught error) {
+	defer try.Return(&caught)
 	work, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	deadline, _ := work.Deadline()
 	id := platform.NewIdentifier()
 	op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug}, DataEpoch: epoch, Deadline: deadline.UTC().Format(time.RFC3339Nano)}
 	raw, err := client.ReadSiteConfig(platform.WithOperationContext(work, op))
-	if err != nil {
-		return "", err
-	}
-	if err = validate(raw); err != nil {
-		return "", platform.NewError(platform.CodeIntegrityError, false, "站点配置响应不符合生产合同")
-	}
+	try.Check(err)
+	err = validate(raw)
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "站点配置响应不符合生产合同")
 	var result struct {
 		Config struct {
 			SiteID string `json:"siteId"`
 		} `json:"config"`
 	}
-	if json.Unmarshal(raw, &result) != nil || result.Config.SiteID == "" {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "站点身份尚未建立")
-	}
+	try.RejectIf(json.Unmarshal(raw, &result) != nil || result.Config.SiteID == "", platform.CodeDependencyUnavailable, true, "站点身份尚未建立")
 	return result.Config.SiteID, nil
 }

@@ -13,6 +13,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	jobs "nice-wiki/modules/jobs/internal"
 	"nice-wiki/modules/jobs/internal/gen"
 	"nice-wiki/modules/jobs/internal/transport"
@@ -22,41 +23,24 @@ import (
 const ModuleSlug = "jobs"
 
 // BuildApplication 校验 jobs 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
-	anchors, key, err := lifecycle.LoadServiceReferences(config)
-	if err != nil {
-		return nil, err
-	}
-	if anchors.ServiceKeyID(ModuleSlug, key.KeyID) == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "本域服务身份未登记在信任锚中")
-	}
-	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
+	anchors, key := try.Pair(lifecycle.LoadServiceReferences(config))
+	try.RejectIf(anchors.ServiceKeyID(ModuleSlug, key.KeyID) == "", platform.CodeDependencyUnavailable, true, "本域服务身份未登记在信任锚中")
+	runtimeAuthority, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
 	openedDataEpoch := view.DataEpoch
 
 	// 实际建立已完成管理映射，并由统一工厂核完整规格；缺其他handler
 	// 仍拒绝启动，不能把已完成切片裸挂成可用服务。
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	identityBase := config.Dependencies["identity"]
-	if identityBase == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "任务管理缺少identity地址")
-	}
+	try.RejectIf(identityBase == "", platform.CodeDependencyUnavailable, true, "任务管理缺少identity地址")
 	identity := serviceclient.NewIdentityClient(identityBase, ModuleSlug, key)
 	store, err := jobs.OpenDatabase(config.DataRoot)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	storeOwnedByApplication := false
 	defer func() {
 		if !storeOwnedByApplication {
@@ -64,17 +48,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		}
 	}()
 	siteValidator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "QueueSiteConfigResult")
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	siteID := func(ctx context.Context, epoch platform.Identifier) (string, error) {
 		return ReadQueueSiteID(ctx, siteClient, string(epoch), siteValidator)
 	}
 	recovery, err := NewOwnerRecoveryChecker(config, key, siteID)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	admission := lifecycle.NewAdmission(ModuleSlug, lifecycle.CachedRuntime(runtimeAuthority), openedDataEpoch)
 	jobs.InstallStore(store, admission, identity, recovery, siteID)
 	// self publisher按配置可选；缺失时保留outbox，不让Relay任务错误终止整个进程。
@@ -103,15 +83,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return platform.BackgroundTask{Name: name, Run: func(ctx context.Context) error {
 			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{
 				AdmitBatch: admission.AdmitBusiness, PollMillis: pollMillis, Runtime: admission.WriteRuntime,
-				Recover: func(work context.Context) error {
-					view, err := admission.Runtime(work)
-					if err != nil {
-						return err
-					}
-					bound, op, err := operation(work, view.DataEpoch)
-					if err != nil {
-						return err
-					}
+				Recover: func(work context.Context) (caught error) {
+					defer try.Return(&caught)
+					view := try.Value(admission.Runtime(work))
+					bound, op := try.Pair(operation(work, view.DataEpoch))
 					return run(bound, op, view)
 				},
 			})
@@ -146,19 +121,14 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			purgeNext = now.Add(24 * time.Hour)
 			return nil
 		}),
-		{Name: "jobs.RelayOutbox", Run: func(ctx context.Context) error {
+		{Name: "jobs.RelayOutbox", Run: func(ctx context.Context) (caught error) {
+			defer try.Return(&caught)
 			if publisher == nil {
 				<-ctx.Done()
 				return nil
 			}
-			view, err := admission.Runtime(ctx)
-			if err != nil {
-				return err
-			}
-			bound, op, err := operation(ctx, view.DataEpoch)
-			if err != nil {
-				return err
-			}
+			view := try.Value(admission.Runtime(ctx))
+			bound, op := try.Pair(operation(ctx, view.DataEpoch))
 			return jobs.RelayOutbox(bound, op, publisher)
 		}},
 	}
@@ -250,17 +220,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		MaintenanceOperations: map[string]bool{"heartbeatJob": true, "checkLease": true, "completeJob": true, "failJob": true},
 		Authorize:             apivalidate.NewIdentityAuthorizer(identity),
 	}, handlers)
-	if err != nil {
-		return nil, err
-	}
-	readiness := func(work context.Context) (transport.ReadinessEvidence, error) {
-		runtimeView, err := lifecycle.ReadRuntime(work, runtimeAuthority)
-		if err != nil {
-			return transport.ReadinessEvidence{}, err
-		}
-		if runtimeView.DataEpoch != openedDataEpoch {
-			return transport.ReadinessEvidence{}, platform.NewError(platform.CodeVersionMismatch, true, "就绪读取发现数据代次变化")
-		}
+	try.Check(err)
+	readiness := func(work context.Context) (_ transport.ReadinessEvidence, caught error) {
+		defer try.Return(&caught)
+		runtimeView := try.Value(lifecycle.ReadRuntime(work, runtimeAuthority))
+		try.RejectIf(runtimeView.DataEpoch != openedDataEpoch, platform.CodeVersionMismatch, true, "就绪读取发现数据代次变化")
 		deadline := time.Now().UTC().Add(1500 * time.Millisecond)
 		if current, ok := work.Deadline(); ok && current.Before(deadline) {
 			deadline = current
@@ -271,33 +235,22 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			DataEpoch: runtimeView.DataEpoch, Deadline: deadline.UTC().Format(time.RFC3339Nano),
 			Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system", ExpiresAt: deadline.UTC().Format(time.RFC3339Nano)},
 		}
-		raw, err := siteClient.ReadSiteConfig(platform.WithOperationContext(work, op))
-		if err != nil {
-			return transport.ReadinessEvidence{}, err
-		}
-		if err := siteValidator(raw); err != nil {
-			return transport.ReadinessEvidence{}, platform.NewError(platform.CodeIntegrityError, false, "就绪读取的站点配置不符合合同")
-		}
+		raw := try.Value(siteClient.ReadSiteConfig(platform.WithOperationContext(work, op)))
+		try.RejectIf(siteValidator(raw) != nil, platform.CodeIntegrityError, false, "就绪读取的站点配置不符合合同")
 		var response struct {
 			Config struct {
 				Initialized bool `json:"initialized"`
 			} `json:"config"`
 		}
-		if err := json.Unmarshal(raw, &response); err != nil {
-			return transport.ReadinessEvidence{}, platform.NewError(platform.CodeIntegrityError, false, "就绪读取的站点配置不可解码")
-		}
-		journalRecovered, safePoint, publicRequestsAllowed, err := store.ReadReadinessEvidence(runtimeView, response.Config.Initialized)
-		if err != nil {
-			return transport.ReadinessEvidence{}, err
-		}
+		try.RejectIf(json.Unmarshal(raw, &response) != nil, platform.CodeIntegrityError, false, "就绪读取的站点配置不可解码")
+		journalRecovered, safePoint, publicRequestsAllowed := try.Triple(store.ReadReadinessEvidence(runtimeView, response.Config.Initialized))
 		return transport.ReadinessEvidence{
 			Runtime: runtimeView, Initialized: response.Config.Initialized,
 			JournalRecovered: journalRecovered, SafePoint: safePoint, PublicRequestsAllowed: publicRequestsAllowed,
 		}, nil
 	}
-	if err = application.Install(router, store, backgroundTasks, readiness); err != nil {
-		return nil, err
-	}
+	err = application.Install(router, store, backgroundTasks, readiness)
+	try.Check(err)
 	storeOwnedByApplication = true
 	return application, nil
 }

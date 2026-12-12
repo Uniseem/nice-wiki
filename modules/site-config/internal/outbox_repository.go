@@ -8,6 +8,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
@@ -54,14 +55,11 @@ func WithRelayRuntime(ctx context.Context, runtime RelayRuntime) context.Context
 }
 
 // RelayOutbox 只把已装配的真实Store、publisher和scope交给平台单批转发。
-func RelayOutbox(ctx context.Context, op platform.OperationContext, input RelayOutboxInput) (RelayOutboxResult, error) {
-	if op.CallerService != "site-config" || op.Actor.Kind != "service" || op.Actor.SubjectID != "site-config" {
-		return RelayOutboxResult{}, platform.NewError(platform.CodeForbidden, false, "配置事件转发仅允许本域可信后台")
-	}
+func RelayOutbox(ctx context.Context, op platform.OperationContext, input RelayOutboxInput) (_ RelayOutboxResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "site-config" || op.Actor.Kind != "service" || op.Actor.SubjectID != "site-config", platform.CodeForbidden, false, "配置事件转发仅允许本域可信后台")
 	runtime, ok := ctx.Value(relayRuntimeKey{}).(RelayRuntime)
-	if !ok || runtime.Store == nil || runtime.Publisher == nil || runtime.Runtime == nil || runtime.AdmitBatch == nil || runtime.BindEventScope == nil {
-		return RelayOutboxResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "配置事件转发依赖未装配")
-	}
+	try.RejectIf(!ok || runtime.Store == nil || runtime.Publisher == nil || runtime.Runtime == nil || runtime.AdmitBatch == nil || runtime.BindEventScope == nil, platform.CodeDependencyUnavailable, true, "配置事件转发依赖未装配")
 	work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
 	return outbox.RunRelayBatch(work, runtime.Store, runtime.Publisher, platform.RelayConfig{
 		AdmitBatch:     runtime.AdmitBatch,
@@ -73,19 +71,16 @@ func RelayOutbox(ctx context.Context, op platform.OperationContext, input RelayO
 }
 
 // PublishConfigEvent 仅在配置提交方持有的业务事务内登记平台outbox。
-func PublishConfigEvent(ctx context.Context, op platform.OperationContext, tx WriteTransaction, input PublishConfigEventInput) (PublishConfigEventResult, error) {
+func PublishConfigEvent(ctx context.Context, op platform.OperationContext, tx WriteTransaction, input PublishConfigEventInput) (_ PublishConfigEventResult, caught error) {
+	defer try.Return(&caught)
 	raw, err := json.Marshal(input.Event)
-	if err != nil {
-		return PublishConfigEventResult{}, platform.NewError(platform.CodeIntegrityError, false, "配置事件无法序列化")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "配置事件无法序列化")
 	envelope := platform.EventEnvelope{
 		EventID: input.EventId, EventType: "site.config.changed", EventVersion: 1,
 		Producer: "site-config", SubjectID: input.Event.SiteId,
 		Revision: platform.Revision(input.Event.ConfigRevision), DataEpoch: op.DataEpoch,
 		OccurredAt: platform.Timestamp(input.Event.OccurredAt.UTC().Format(time.RFC3339Nano)), Payload: raw,
 	}
-	if err := outbox.EnqueueEvent(tx, envelope); err != nil {
-		return PublishConfigEventResult{}, err
-	}
+	try.Check(outbox.EnqueueEvent(tx, envelope))
 	return PublishConfigEventResult{Queued: true}, nil
 }

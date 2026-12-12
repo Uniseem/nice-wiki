@@ -11,6 +11,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
@@ -107,51 +108,26 @@ func CreateSchedule(ctx context.Context, op OperationContext, in CreateScheduleI
 }
 
 // UpdateSchedule 按revision替换以后的触发时间。已排队任务保留，停用只是不再产生新tick。
-func UpdateSchedule(ctx context.Context, op OperationContext, in UpdateScheduleInput) (UpdateScheduleResult, error) {
-	if err := contextError(ctx); err != nil {
-		return UpdateScheduleResult{}, err
-	}
-	if err := authorizeScheduleAdmin(ctx, op, in.ScheduleID); err != nil {
-		return UpdateScheduleResult{}, err
-	}
-	if op.CallerService == "" || !platform.ValidIdentifier(op.OperationID) {
-		return UpdateScheduleResult{}, platform.NewError(platform.CodeValidation, false, "定时操作缺少幂等键")
-	}
-	validated, err := ValidateCron(ctx, op, ValidateCronInput{Expression: in.Cron, Timezone: in.Timezone})
-	if err != nil {
-		return UpdateScheduleResult{}, err
-	}
-	next, err := NextFireAt(ctx, op, NextFireAtInput{Expression: validated.Normalized, Timezone: in.Timezone, After: time.Now().UTC()})
-	if err != nil {
-		return UpdateScheduleResult{}, err
-	}
-	requestHash, err := scheduleHash(scheduleUpdateHash{
+func UpdateSchedule(ctx context.Context, op OperationContext, in UpdateScheduleInput) (_ UpdateScheduleResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(contextError(ctx))
+	try.Check(authorizeScheduleAdmin(ctx, op, in.ScheduleID))
+	try.RejectIf(op.CallerService == "" || !platform.ValidIdentifier(op.OperationID), platform.CodeValidation, false, "定时操作缺少幂等键")
+	validated := try.Value(ValidateCron(ctx, op, ValidateCronInput{Expression: in.Cron, Timezone: in.Timezone}))
+	next := try.Value(NextFireAt(ctx, op, NextFireAtInput{Expression: validated.Normalized, Timezone: in.Timezone, After: time.Now().UTC()}))
+	requestHash := try.Value(scheduleHash(scheduleUpdateHash{
 		ScheduleID: in.ScheduleID, ExpectedRevision: in.ExpectedRevision, Cron: validated.Normalized,
 		Timezone: in.Timezone, Enabled: in.Enabled, DataEpoch: string(in.DataEpoch),
-	})
-	if err != nil {
-		return UpdateScheduleResult{}, err
-	}
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return UpdateScheduleResult{}, err
-	}
+	}))
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	prior, err := readScheduleReceipt(ctx, work, op, requestHash)
-	if err != nil {
-		return UpdateScheduleResult{}, err
-	}
+	prior := try.Value(readScheduleReceipt(ctx, work, op, requestHash))
 	if prior != nil {
 		var result UpdateScheduleResult
-		if json.Unmarshal(prior, &result) != nil {
-			return UpdateScheduleResult{}, platform.NewError(platform.CodeIntegrityError, false, "定时回执损坏")
-		}
+		try.RejectIf(json.Unmarshal(prior, &result) != nil, platform.CodeIntegrityError, false, "定时回执损坏")
 		return result, nil
 	}
-	row, found, err := readSchedule(ctx, work.tx, in.ScheduleID)
-	if err != nil {
-		return UpdateScheduleResult{}, err
-	}
+	row, found := try.Pair(readSchedule(ctx, work.tx, in.ScheduleID))
 	if !found || row.dataEpoch != string(in.DataEpoch) || row.revision != in.ExpectedRevision {
 		return UpdateScheduleResult{}, scheduleConflict()
 	}
@@ -159,9 +135,7 @@ func UpdateSchedule(ctx context.Context, op OperationContext, in UpdateScheduleI
 	updated, err := work.tx.ExecContext(ctx, `UPDATE schedules SET cron=?, timezone=?, enabled=?, next_fire_at=?, revision=revision+1
 		WHERE schedule_id=? AND data_epoch=? AND revision=?`,
 		validated.Normalized, in.Timezone, boolInt(in.Enabled), nextAt.Format(time.RFC3339Nano), in.ScheduleID, in.DataEpoch, in.ExpectedRevision)
-	if err != nil {
-		return UpdateScheduleResult{}, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	if count, err := updated.RowsAffected(); err != nil || count != 1 {
 		return UpdateScheduleResult{}, scheduleConflict()
 	}
@@ -170,62 +144,39 @@ func UpdateSchedule(ctx context.Context, op OperationContext, in UpdateScheduleI
 	row.enabled = in.Enabled
 	row.nextAt = nextAt
 	row.revision++
-	if err := enqueueScheduleChanged(work, row); err != nil {
-		return UpdateScheduleResult{}, err
-	}
+	try.Check(enqueueScheduleChanged(work, row))
 	revision, err := scheduleRevision(row.revision)
-	if err != nil {
-		return UpdateScheduleResult{}, err
-	}
+	try.Check(err)
 	result := UpdateScheduleResult{Revision: revision, NextAt: nextAt}
-	if err := saveScheduleReceipt(ctx, work, op, requestHash, result); err != nil {
-		return UpdateScheduleResult{}, err
-	}
-	if err := work.tx.Commit(); err != nil {
-		return UpdateScheduleResult{}, mapQueueDBError(err)
-	}
+	try.Check(saveScheduleReceipt(ctx, work, op, requestHash, result))
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return result, nil
 }
 
 // ListSchedules 返回当前代次的系统定时和管理员定时。超过结果上限时失败关闭，不截断。
-func ListSchedules(ctx context.Context, op OperationContext, input ListSchedulesInput) (ListSchedulesResult, error) {
-	if err := contextError(ctx); err != nil {
-		return ListSchedulesResult{}, err
-	}
-	if err := authorizeScheduleAdmin(ctx, op, "schedules"); err != nil {
-		return ListSchedulesResult{}, err
-	}
-	work, err := beginLeaseOperation(ctx, op, op.DataEpoch)
-	if err != nil {
-		return ListSchedulesResult{}, err
-	}
+func ListSchedules(ctx context.Context, op OperationContext, input ListSchedulesInput) (_ ListSchedulesResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(contextError(ctx))
+	try.Check(authorizeScheduleAdmin(ctx, op, "schedules"))
+	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
 	rows, err := work.tx.QueryContext(ctx, `SELECT schedule_id, owner, job_type, input_ref, cron, timezone, revision, enabled, next_fire_at, data_epoch
 		FROM schedules WHERE data_epoch=? ORDER BY schedule_id LIMIT ?`, op.DataEpoch, maxScheduleList+1)
-	if err != nil {
-		return ListSchedulesResult{}, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	defer rows.Close()
 	items := make([]gen.Schedule, 0)
 	for rows.Next() {
-		if len(items) == maxScheduleList {
-			return ListSchedulesResult{}, platform.NewError(platform.CodeValidation, false, "定时列表超过结果上限")
-		}
+		try.RejectIf(len(items) == maxScheduleList, platform.CodeValidation, false, "定时列表超过结果上限")
 		item, err := scanSchedule(rows)
-		if err != nil {
-			return ListSchedulesResult{}, err
-		}
-		if _, err = scheduleRevision(item.revision); err != nil {
-			return ListSchedulesResult{}, err
-		}
+		try.Check(err)
+		_, err = scheduleRevision(item.revision)
+		try.Check(err)
 		items = append(items, gen.Schedule{
 			Owner: item.owner, Type: item.jobType, InputRef: item.inputRef, Cron: item.cron, Timezone: item.timezone,
 			DataEpoch: item.dataEpoch, ScheduleId: item.id, Revision: gen.Revision(item.revision), NextAt: item.nextAt, Enabled: item.enabled,
 		})
 	}
-	if err := rows.Err(); err != nil {
-		return ListSchedulesResult{}, mapQueueDBError(err)
-	}
+	try.Map(rows.Err(), mapQueueDBError)
 	return ListSchedulesResult{Schedules: items}, nil
 }
 
@@ -265,98 +216,52 @@ func NewScheduleHandlers() map[string]http.Handler {
 	}
 }
 
-func createSystemSchedule(ctx context.Context, op OperationContext, in CreateScheduleInput) (CreateScheduleResult, error) {
-	if op.CallerService == "" || op.CallerService != in.Owner {
-		return CreateScheduleResult{}, platform.NewError(platform.CodeForbidden, false, "只能登记本服务的系统定时")
-	}
+func createSystemSchedule(ctx context.Context, op OperationContext, in CreateScheduleInput) (_ CreateScheduleResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService == "" || op.CallerService != in.Owner, platform.CodeForbidden, false, "只能登记本服务的系统定时")
 	catalog, ok := catalogSchedule(in.Owner, in.Type)
-	if !ok {
-		return CreateScheduleResult{}, platform.NewError(platform.CodeForbidden, false, "该任务类型没有系统默认定时")
-	}
-	scheduleID, err := systemScheduleID(in.Owner, in.Type)
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
-	existing, found, err := lookupSchedule(ctx, op, in.DataEpoch, scheduleID)
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
-	if found && (existing.owner != in.Owner || existing.jobType != in.Type) {
-		return CreateScheduleResult{}, platform.NewError(platform.CodeIntegrityError, false, "系统定时记录与目录不一致")
-	}
+	try.RejectIf(!ok, platform.CodeForbidden, false, "该任务类型没有系统默认定时")
+	scheduleID := try.Value(systemScheduleID(in.Owner, in.Type))
+	existing, found := try.Pair(lookupSchedule(ctx, op, in.DataEpoch, scheduleID))
+	try.RejectIf(found && (existing.owner != in.Owner || existing.jobType != in.Type), platform.CodeIntegrityError, false, "系统定时记录与目录不一致")
 	if found && existing.dataEpoch == string(in.DataEpoch) {
 		return scheduleCreateResult(existing)
 	}
-	requested, err := ValidateCron(ctx, op, ValidateCronInput{Expression: in.Cron, Timezone: in.Timezone})
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
-	catalogNorm, err := ValidateCron(ctx, op, ValidateCronInput{Expression: catalog, Timezone: in.Timezone})
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
+	requested := try.Value(ValidateCron(ctx, op, ValidateCronInput{Expression: in.Cron, Timezone: in.Timezone}))
+	catalogNorm := try.Value(ValidateCron(ctx, op, ValidateCronInput{Expression: catalog, Timezone: in.Timezone}))
 	if requested.Normalized != catalogNorm.Normalized {
 		return CreateScheduleResult{}, invalidCron("系统定时表达式必须与目录一致")
 	}
-	if err := validateInputRef(in.Owner, in.InputRef); err != nil {
-		return CreateScheduleResult{}, err
-	}
+	try.Check(validateInputRef(in.Owner, in.InputRef))
 	now := time.Now().UTC()
 	if found {
 		return moveSystemSchedule(ctx, op, in, existing, now)
 	}
-	next, err := NextFireAt(ctx, op, NextFireAtInput{Expression: requested.Normalized, Timezone: in.Timezone, After: now})
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
+	next := try.Value(NextFireAt(ctx, op, NextFireAtInput{Expression: requested.Normalized, Timezone: in.Timezone, After: now}))
 	return insertSchedule(ctx, op, in.DataEpoch, scheduleRow{
 		id: scheduleID, owner: in.Owner, jobType: in.Type, inputRef: in.InputRef, cron: requested.Normalized,
 		timezone: in.Timezone, revision: 1, enabled: true, nextAt: next.NextAt.UTC(), dataEpoch: string(in.DataEpoch),
 	})
 }
 
-func createAdminSchedule(ctx context.Context, op OperationContext, in CreateScheduleInput) (CreateScheduleResult, error) {
-	if err := authorizeScheduleAdmin(ctx, op, "schedules"); err != nil {
-		return CreateScheduleResult{}, err
-	}
-	if op.CallerService == "" || !platform.ValidIdentifier(op.OperationID) {
-		return CreateScheduleResult{}, platform.NewError(platform.CodeValidation, false, "定时操作缺少幂等键")
-	}
-	if !knownJobType(in.Owner, in.Type) {
-		return CreateScheduleResult{}, platform.NewError(platform.CodeValidation, false, "任务类型不在白名单")
-	}
-	if err := validateInputRef(in.Owner, in.InputRef); err != nil {
-		return CreateScheduleResult{}, err
-	}
-	validated, err := ValidateCron(ctx, op, ValidateCronInput{Expression: in.Cron, Timezone: in.Timezone})
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
-	next, err := NextFireAt(ctx, op, NextFireAtInput{Expression: validated.Normalized, Timezone: in.Timezone, After: time.Now().UTC()})
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
-	requestHash, err := scheduleHash(scheduleCreateHash{
+func createAdminSchedule(ctx context.Context, op OperationContext, in CreateScheduleInput) (_ CreateScheduleResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeScheduleAdmin(ctx, op, "schedules"))
+	try.RejectIf(op.CallerService == "" || !platform.ValidIdentifier(op.OperationID), platform.CodeValidation, false, "定时操作缺少幂等键")
+	try.RejectIf(!knownJobType(in.Owner, in.Type), platform.CodeValidation, false, "任务类型不在白名单")
+	try.Check(validateInputRef(in.Owner, in.InputRef))
+	validated := try.Value(ValidateCron(ctx, op, ValidateCronInput{Expression: in.Cron, Timezone: in.Timezone}))
+	next := try.Value(NextFireAt(ctx, op, NextFireAtInput{Expression: validated.Normalized, Timezone: in.Timezone, After: time.Now().UTC()}))
+	requestHash := try.Value(scheduleHash(scheduleCreateHash{
 		Owner: in.Owner, Type: in.Type, InputRef: in.InputRef, Cron: validated.Normalized,
 		Timezone: in.Timezone, DataEpoch: string(in.DataEpoch),
-	})
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
+	}))
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	prior, err := readScheduleReceipt(ctx, work, op, requestHash)
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
+	prior := try.Value(readScheduleReceipt(ctx, work, op, requestHash))
 	if prior != nil {
 		var result CreateScheduleResult
-		if json.Unmarshal(prior, &result) != nil {
-			return CreateScheduleResult{}, platform.NewError(platform.CodeIntegrityError, false, "定时回执损坏")
-		}
+		try.RejectIf(json.Unmarshal(prior, &result) != nil, platform.CodeIntegrityError, false, "定时回执损坏")
 		return result, nil
 	}
 	row := scheduleRow{
@@ -364,124 +269,76 @@ func createAdminSchedule(ctx context.Context, op OperationContext, in CreateSche
 		cron: validated.Normalized, timezone: in.Timezone, revision: 1, enabled: true,
 		nextAt: next.NextAt.UTC(), dataEpoch: string(in.DataEpoch),
 	}
-	if err := persistSchedule(ctx, work, row); err != nil {
-		return CreateScheduleResult{}, mapScheduleWrite(err)
-	}
-	result, err := scheduleCreateResult(row)
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
-	if err := saveScheduleReceipt(ctx, work, op, requestHash, result); err != nil {
-		return CreateScheduleResult{}, err
-	}
-	if err := work.tx.Commit(); err != nil {
-		return CreateScheduleResult{}, mapQueueDBError(err)
-	}
+	try.Map(persistSchedule(ctx, work, row), mapScheduleWrite)
+	result := try.Value(scheduleCreateResult(row))
+	try.Check(saveScheduleReceipt(ctx, work, op, requestHash, result))
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return result, nil
 }
 
-func moveSystemSchedule(ctx context.Context, op OperationContext, in CreateScheduleInput, existing scheduleRow, now time.Time) (CreateScheduleResult, error) {
-	next, err := NextFireAt(ctx, op, NextFireAtInput{Expression: existing.cron, Timezone: existing.timezone, After: now})
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
+func moveSystemSchedule(ctx context.Context, op OperationContext, in CreateScheduleInput, existing scheduleRow, now time.Time) (_ CreateScheduleResult, caught error) {
+	defer try.Return(&caught)
+	next := try.Value(NextFireAt(ctx, op, NextFireAtInput{Expression: existing.cron, Timezone: existing.timezone, After: now}))
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	row, found, err := readSchedule(ctx, work.tx, existing.id)
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
-	if !found || row.owner != in.Owner || row.jobType != in.Type {
-		return CreateScheduleResult{}, platform.NewError(platform.CodeIntegrityError, false, "系统定时记录与目录不一致")
-	}
+	row, found := try.Pair(readSchedule(ctx, work.tx, existing.id))
+	try.RejectIf(!found || row.owner != in.Owner || row.jobType != in.Type, platform.CodeIntegrityError, false, "系统定时记录与目录不一致")
 	if row.dataEpoch == string(in.DataEpoch) {
 		return scheduleCreateResult(row)
 	}
-	count, err := countSchedules(ctx, work.tx, string(in.DataEpoch))
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
-	if count >= maxSchedulesPerEpoch {
-		return CreateScheduleResult{}, platform.NewError(platform.CodeValidation, false, "定时数量已达每站点上限")
-	}
+	count := try.Value(countSchedules(ctx, work.tx, string(in.DataEpoch)))
+	try.RejectIf(count >= maxSchedulesPerEpoch, platform.CodeValidation, false, "定时数量已达每站点上限")
 	if row.revision != existing.revision {
 		return CreateScheduleResult{}, scheduleConflict()
 	}
 	nextAt := next.NextAt.UTC()
 	updated, err := work.tx.ExecContext(ctx, `UPDATE schedules SET data_epoch=?, next_fire_at=?, revision=revision+1
 		WHERE schedule_id=? AND revision=?`, string(in.DataEpoch), nextAt.Format(time.RFC3339Nano), row.id, row.revision)
-	if err != nil {
-		return CreateScheduleResult{}, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	if count, err := updated.RowsAffected(); err != nil || count != 1 {
 		return CreateScheduleResult{}, scheduleConflict()
 	}
 	row.dataEpoch = string(in.DataEpoch)
 	row.nextAt = nextAt
 	row.revision++
-	if err := enqueueScheduleChanged(work, row); err != nil {
-		return CreateScheduleResult{}, err
-	}
-	if err := work.tx.Commit(); err != nil {
-		return CreateScheduleResult{}, mapQueueDBError(err)
-	}
+	try.Check(enqueueScheduleChanged(work, row))
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return scheduleCreateResult(row)
 }
 
-func insertSchedule(ctx context.Context, op OperationContext, epoch platform.Identifier, row scheduleRow) (CreateScheduleResult, error) {
-	work, err := beginLeaseOperation(ctx, op, epoch)
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
+func insertSchedule(ctx context.Context, op OperationContext, epoch platform.Identifier, row scheduleRow) (_ CreateScheduleResult, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, epoch))
 	defer work.close()
-	current, found, err := readSchedule(ctx, work.tx, row.id)
-	if err != nil {
-		return CreateScheduleResult{}, err
-	}
+	current, found := try.Pair(readSchedule(ctx, work.tx, row.id))
 	if found && current.dataEpoch == string(epoch) && current.owner == row.owner && current.jobType == row.jobType {
 		return scheduleCreateResult(current)
 	}
 	if err := persistSchedule(ctx, work, row); err != nil {
 		if isUniqueConstraint(err) {
-			current, found, readErr := readSchedule(ctx, work.tx, row.id)
-			if readErr != nil {
-				return CreateScheduleResult{}, readErr
-			}
+			current, found := try.Pair(readSchedule(ctx, work.tx, row.id))
 			if found && current.dataEpoch == string(epoch) && current.owner == row.owner && current.jobType == row.jobType {
 				return scheduleCreateResult(current)
 			}
 		}
 		return CreateScheduleResult{}, mapScheduleWrite(err)
 	}
-	if err := work.tx.Commit(); err != nil {
-		return CreateScheduleResult{}, mapQueueDBError(err)
-	}
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return scheduleCreateResult(row)
 }
 
-func persistSchedule(ctx context.Context, work *leaseOperation, row scheduleRow) error {
-	count, err := countSchedules(ctx, work.tx, row.dataEpoch)
-	if err != nil {
-		return err
-	}
-	if count >= maxSchedulesPerEpoch {
-		return platform.NewError(platform.CodeValidation, false, "定时数量已达每站点上限")
-	}
+func persistSchedule(ctx context.Context, work *leaseOperation, row scheduleRow) (caught error) {
+	defer try.Return(&caught)
+	count := try.Value(countSchedules(ctx, work.tx, row.dataEpoch))
+	try.RejectIf(count >= maxSchedulesPerEpoch, platform.CodeValidation, false, "定时数量已达每站点上限")
 	refJSON, err := json.Marshal(row.inputRef)
-	if err != nil {
-		return platform.NewError(platform.CodeValidation, false, "定时输入不可编码")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "定时输入不可编码")
 	_, err = work.tx.ExecContext(ctx, `INSERT INTO schedules (
 		schedule_id, owner, cron, timezone, revision, enabled, next_fire_at, last_tick, job_type, input_ref, data_epoch
 	) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
 		row.id, row.owner, row.cron, row.timezone, row.revision, boolInt(row.enabled), row.nextAt.UTC().Format(time.RFC3339Nano),
 		row.jobType, string(refJSON), row.dataEpoch)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	return enqueueScheduleChanged(work, row)
 }
 
@@ -507,7 +364,8 @@ func readSchedule(ctx context.Context, tx *sql.Tx, id string) (scheduleRow, bool
 	return item, true, nil
 }
 
-func scanSchedule(row interface{ Scan(...any) error }) (scheduleRow, error) {
+func scanSchedule(row interface{ Scan(...any) error }) (_ scheduleRow, caught error) {
+	defer try.Return(&caught)
 	var item scheduleRow
 	var rawRef, nextText string
 	var enabled int
@@ -520,12 +378,8 @@ func scanSchedule(row interface{ Scan(...any) error }) (scheduleRow, error) {
 	}
 	item.enabled = enabled != 0
 	item.nextAt, err = time.Parse(time.RFC3339Nano, nextText)
-	if err != nil {
-		return scheduleRow{}, platform.NewError(platform.CodeIntegrityError, false, "定时触发时刻损坏")
-	}
-	if rawRef == "" || json.Unmarshal([]byte(rawRef), &item.inputRef) != nil {
-		return scheduleRow{}, platform.NewError(platform.CodeIntegrityError, false, "定时输入引用损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "定时触发时刻损坏")
+	try.RejectIf(rawRef == "" || json.Unmarshal([]byte(rawRef), &item.inputRef) != nil, platform.CodeIntegrityError, false, "定时输入引用损坏")
 	return item, nil
 }
 
@@ -537,28 +391,24 @@ func countSchedules(ctx context.Context, tx *sql.Tx, epoch string) (int, error) 
 	return count, nil
 }
 
-func authorizeScheduleAdmin(ctx context.Context, op OperationContext, resourceID string) error {
-	if op.Actor.Kind != "admin" || op.Actor.SessionID == "" || op.Actor.SiteID == "" {
-		return platform.NewError(platform.CodeForbidden, false, "定时管理需要后台管理员")
-	}
+func authorizeScheduleAdmin(ctx context.Context, op OperationContext, resourceID string) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "admin" || op.Actor.SessionID == "" || op.Actor.SiteID == "", platform.CodeForbidden, false, "定时管理需要后台管理员")
 	store := currentStore()
-	if store == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
 	store.mu.RLock()
 	client := store.identity
 	closed := store.closed
 	store.mu.RUnlock()
-	if closed || client == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "定时管理授权尚未装配")
-	}
+	try.RejectIf(closed || client == nil, platform.CodeDependencyUnavailable, true, "定时管理授权尚未装配")
 	if resourceID == "" {
 		resourceID = "schedules"
 	}
 	return authorizePermission(ctx, op, client, schedulePermission, resourceID)
 }
 
-func readScheduleReceipt(ctx context.Context, work *leaseOperation, op OperationContext, requestHash platform.Hash) ([]byte, error) {
+func readScheduleReceipt(ctx context.Context, work *leaseOperation, op OperationContext, requestHash platform.Hash) (_ []byte, caught error) {
+	defer try.Return(&caught)
 	var hash string
 	var result []byte
 	err := work.tx.QueryRowContext(ctx, `SELECT request_hash, result_json FROM schedule_operations
@@ -566,12 +416,8 @@ func readScheduleReceipt(ctx context.Context, work *leaseOperation, op Operation
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, mapQueueDBError(err)
-	}
-	if hash != string(requestHash) {
-		return nil, platform.NewError(platform.CodeConflict, false, "定时操作键已绑定不同输入")
-	}
+	try.Map(err, mapQueueDBError)
+	try.RejectIf(hash != string(requestHash), platform.CodeConflict, false, "定时操作键已绑定不同输入")
 	return result, nil
 }
 

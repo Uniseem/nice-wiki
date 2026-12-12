@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"html"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // previewNotice 预览页顶部的提示条：提醒这是草稿，访客看不到（按页面语言显示）。
@@ -20,24 +21,16 @@ type RenderPreviewInput struct {
 type RenderPreviewResult struct{ HTML string }
 
 // RenderPreview 只消费本次已由content验证的草稿快照，受保护资源仍以原grant向media请求。
-func RenderPreview(ctx context.Context, op platform.OperationContext, in RenderPreviewInput) (RenderPreviewResult, error) {
-	parsed, err := ParseTiptapDocument(ctx, op, ParseTiptapDocumentInput{in.Snapshot.Body, publishedBodyLimit})
-	if err != nil {
-		return RenderPreviewResult{}, err
-	}
+func RenderPreview(ctx context.Context, op platform.OperationContext, in RenderPreviewInput) (_ RenderPreviewResult, caught error) {
+	defer try.Return(&caught)
+	parsed := try.Value(ParseTiptapDocument(ctx, op, ParseTiptapDocumentInput{in.Snapshot.Body, publishedBodyLimit}))
 	assets := []PublicAsset{}
 	if len(parsed.MediaRefs) > 0 {
-		directory, err := directoryFrom(ctx)
-		if err != nil {
-			return RenderPreviewResult{}, err
-		}
+		directory := try.Value(directoryFrom(ctx))
 		if directory.Media == nil {
 			return RenderPreviewResult{}, dependency("受保护预览资源未装配")
 		}
-		raw, err := directory.Media.BuildDeliveryManifest(ctx, map[string]any{"assets": parsed.MediaRefs, "publishedReference": nil, "previewId": in.PreviewID, "previewToken": in.PreviewToken})
-		if err != nil {
-			return RenderPreviewResult{}, err
-		}
+		raw := try.Value(directory.Media.BuildDeliveryManifest(ctx, map[string]any{"assets": parsed.MediaRefs, "publishedReference": nil, "previewId": in.PreviewID, "previewToken": in.PreviewToken}))
 		var manifest struct {
 			Manifest *struct {
 				PreviewID *string `json:"previewId"`
@@ -56,9 +49,7 @@ func RenderPreview(ctx context.Context, op platform.OperationContext, in RenderP
 			requested[asset] = true
 		}
 		for _, item := range manifest.Manifest.Items {
-			if !requested[item.Asset] || item.CachePolicy != "private_no_store" || !safeLink(item.URL) {
-				return RenderPreviewResult{}, platform.NewError(platform.CodeIntegrityError, false, "PREVIEW_MANIFEST_MISMATCH")
-			}
+			try.RejectIf(!requested[item.Asset] || item.CachePolicy != "private_no_store" || !safeLink(item.URL), platform.CodeIntegrityError, false, "PREVIEW_MANIFEST_MISMATCH")
 			assets = append(assets, PublicAsset{Asset: item.Asset, URL: item.URL, Srcset: []ImageSource{}})
 		}
 	}
@@ -66,31 +57,19 @@ func RenderPreview(ctx context.Context, op platform.OperationContext, in RenderP
 	links := map[string]string{}
 	if len(targets) > 0 {
 		// 公开导航是访客可见的数据，用本服务身份读：预览请求带着管理员委托，content 的公开树只接受服务身份。
-		resolved, err := RewriteInternalLinks(platform.WithPortalProof(ctx, ""), op, RewriteInternalLinksInput{targets, in.Snapshot.Metadata.SourceLanguage, string(op.DataEpoch)})
-		if err != nil {
-			return RenderPreviewResult{}, err
-		}
+		resolved := try.Value(RewriteInternalLinks(platform.WithPortalProof(ctx, ""), op, RewriteInternalLinksInput{targets, in.Snapshot.Metadata.SourceLanguage, string(op.DataEpoch)}))
 		links = resolved.Rewritten
 	}
-	rendered, err := RenderTiptapHTML(ctx, op, RenderTiptapHTMLInput{parsed.Document, in.Snapshot.Metadata.SourceLanguage, assets, links})
-	if err != nil {
-		return RenderPreviewResult{}, err
-	}
-	toc, err := BuildTOC(ctx, op, BuildTOCInput{parsed.Headings, 4})
-	if err != nil {
-		return RenderPreviewResult{}, err
-	}
+	rendered := try.Value(RenderTiptapHTML(ctx, op, RenderTiptapHTMLInput{parsed.Document, in.Snapshot.Metadata.SourceLanguage, assets, links}))
+	toc := try.Value(BuildTOC(ctx, op, BuildTOCInput{parsed.Headings, 4}))
 	// 页头的站名、站标和主题色与公开页一致，预览看到的就是发布后的样子。
 	meta := loadSiteMeta(ctx)
-	page, err := ComposeHTML(ctx, op, ComposeHTMLInput{
+	page := try.Value(ComposeHTML(ctx, op, ComposeHTMLInput{
 		SafeHTML: rendered.SafeHTML, Title: in.Snapshot.Metadata.Title, TOC: toc.Items, Navigation: []NavigationNode{},
 		Metadata: "<title>" + html.EscapeString(meta.pageTitle(in.Snapshot.Metadata.Title)) + "</title><meta name=\"robots\" content=\"noindex,nofollow\">",
 		Locale:   in.Snapshot.Metadata.SourceLanguage, DocumentID: in.Snapshot.Metadata.DocumentID, Announcement: previewNotice(in.Snapshot.Metadata.SourceLanguage),
 		SiteName: meta.Name, HeaderLinks: meta.Home.HeaderLinks, LogoURL: meta.Logo.url(), ThemeColor: meta.ThemeColor, Theme: meta.Theme,
-	})
-	if err != nil {
-		return RenderPreviewResult{}, err
-	}
+	}))
 	return RenderPreviewResult{page.HTML}, nil
 }
 

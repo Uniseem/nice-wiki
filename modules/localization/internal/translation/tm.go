@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 )
@@ -22,7 +23,8 @@ type ReuseTranslationMemoryResult struct {
 	Reused bool                 `json:"reused"`
 }
 
-func ReuseInSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, input ReuseTranslationMemoryInput) (ReuseTranslationMemoryResult, error) {
+func ReuseInSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, input ReuseTranslationMemoryInput) (_ ReuseTranslationMemoryResult, caught error) {
+	defer try.Return(&caught)
 	if VisibleCharacterCount(input.SourceText) < input.MinimumCharacters {
 		return ReuseTranslationMemoryResult{}, nil
 	}
@@ -31,18 +33,12 @@ func ReuseInSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, input
 	if errors.Is(err, sql.ErrNoRows) {
 		return ReuseTranslationMemoryResult{}, nil
 	}
-	if err != nil {
-		return ReuseTranslationMemoryResult{}, language.StorageError(err)
-	}
+	try.Map(err, language.StorageError)
 	object, err := ReadObject(ctx, tx, op, translationID)
-	if err != nil {
-		return ReuseTranslationMemoryResult{}, err
-	}
+	try.Check(err)
 	for _, stored := range object.Units {
 		if stored.UnitId == unitID {
-			if stored.SourceHash != input.SourceHash || stored.SourceText == nil || *stored.SourceText != input.SourceText || stored.Status != "normal" {
-				return ReuseTranslationMemoryResult{}, platform.NewError(platform.CodeIntegrityError, false, "翻译记忆索引与权威正文不一致")
-			}
+			try.RejectIf(stored.SourceHash != input.SourceHash || stored.SourceText == nil || *stored.SourceText != input.SourceText || stored.Status != "normal", platform.CodeIntegrityError, false, "翻译记忆索引与权威正文不一致")
 			unit := input.Candidate
 			unit.TargetText = stored.TargetText
 			unit.TargetHash = stored.TargetHash

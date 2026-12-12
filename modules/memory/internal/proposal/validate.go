@@ -4,6 +4,7 @@ package proposal
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/entry"
 	"nice-wiki/modules/memory/internal/gen"
 )
@@ -18,7 +19,8 @@ type ValidateProposalResult struct {
 	ProposalHash string `json:"proposalHash"`
 }
 
-func ValidateProposal(ctx context.Context, op OperationContext, input ValidateProposalInput) (ValidateProposalResult, error) {
+func ValidateProposal(ctx context.Context, op OperationContext, input ValidateProposalInput) (_ ValidateProposalResult, caught error) {
+	defer try.Return(&caught)
 	p := input.Proposal
 	bad := false
 	if p.State != "pending" || p.ApprovedBy != nil || p.ApprovalRevision != 0 {
@@ -38,18 +40,12 @@ func ValidateProposal(ctx context.Context, op OperationContext, input ValidatePr
 	default:
 		bad = true
 	}
-	if bad {
-		return ValidateProposalResult{}, platform.NewError(platform.CodeValidation, false, "提议类型与字段集合不匹配")
-	}
+	try.RejectIf(bad, platform.CodeValidation, false, "提议类型与字段集合不匹配")
 	for _, value := range []*string{p.ProposedTitle, p.ProposedBody, p.SourceTerm, p.TargetTerm} {
-		if value != nil && entry.ContainsPrivateMaterial(*value) {
-			return ValidateProposalResult{}, platform.NewError(platform.CodeValidation, false, "提议包含禁止公开的凭证或敏感标记")
-		}
+		try.RejectIf(value != nil && entry.ContainsPrivateMaterial(*value), platform.CodeValidation, false, "提议包含禁止公开的凭证或敏感标记")
 	}
 	p.PayloadHash = ""
 	raw, err := platform.CanonicalJSON(map[string]any{"proposal": p, "sourceGeneration": input.SourceGeneration})
-	if err != nil {
-		return ValidateProposalResult{}, platform.NewError(platform.CodeInternal, false, "提议摘要编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "提议摘要编码失败")
 	return ValidateProposalResult{Valid: true, ProposalHash: platform.HashBytes(raw)}, nil
 }

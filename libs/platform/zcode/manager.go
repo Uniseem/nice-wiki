@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type execution struct {
@@ -54,16 +55,15 @@ func unavailable() error {
 	return platform.NewError(platform.CodeDependencyUnavailable, true, "原生 Agent 运行时不可用")
 }
 
-func (m *Manager) startProcess() error {
+func (m *Manager) startProcess() (caught error) {
+	defer try.Return(&caught)
 	if m.closed {
 		return unavailable()
 	}
 	if m.command != nil {
 		return nil
 	}
-	if err := m.Ready(); err != nil {
-		return err
-	}
+	try.Check(m.Ready())
 	command := exec.Command(m.node, m.worker)
 	command.Dir = m.directory
 	command.Env = []string{}
@@ -73,9 +73,7 @@ func (m *Manager) startProcess() error {
 		}
 	}
 	input, err := command.StdinPipe()
-	if err != nil {
-		return unavailable()
-	}
+	try.Replace(err, unavailable)
 	output, err := command.StdoutPipe()
 	if err != nil {
 		_ = input.Close()
@@ -169,14 +167,11 @@ func (m *Manager) Start(owner string, input Input, deadline time.Time) (string, 
 	return id, nil
 }
 
-func (m *Manager) owned(owner, id string) (*execution, error) {
+func (m *Manager) owned(owner, id string) (_ *execution, caught error) {
+	defer try.Return(&caught)
 	run := m.runs[id]
-	if run == nil {
-		return nil, platform.NewError(platform.CodeNotFound, false, "Agent 运行不存在")
-	}
-	if run.owner != owner {
-		return nil, platform.NewError(platform.CodeForbidden, false, "Agent 运行不属于当前操作")
-	}
+	try.RejectIf(run == nil, platform.CodeNotFound, false, "Agent 运行不存在")
+	try.RejectIf(run.owner != owner, platform.CodeForbidden, false, "Agent 运行不属于当前操作")
 	return run, nil
 }
 

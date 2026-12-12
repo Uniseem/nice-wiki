@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/public-site/internal/gen"
 	"strings"
 	"time"
@@ -28,15 +29,12 @@ type LoadPublishedBundleResult struct {
 
 // LoadPublishedBundle 读取精确发布对象；复杂富文本无已确认回填规则时保留原文并明确提示。
 // 当前只实现不丢失格式的纯文本译文子集，本函数完整翻译合同仍为partial。
-func LoadPublishedBundle(ctx context.Context, op platform.OperationContext, in LoadPublishedBundleInput) (LoadPublishedBundleResult, error) {
+func LoadPublishedBundle(ctx context.Context, op platform.OperationContext, in LoadPublishedBundleInput) (_ LoadPublishedBundleResult, caught error) {
+	defer try.Return(&caught)
 	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return LoadPublishedBundleResult{}, err
-	}
+	try.Check(err)
 	raw, err := directory.Content.ReadPublishedRevision(ctx, in.Publication.DocumentId, url.Values{"publishedRevisionId": []string{in.Publication.PublishedRevisionId}})
-	if err != nil {
-		return LoadPublishedBundleResult{}, err
-	}
+	try.Check(err)
 	var envelope struct {
 		Reference gen.PublishedRevisionRef `json:"reference"`
 		Body      json.RawMessage          `json:"body"`
@@ -53,13 +51,10 @@ func LoadPublishedBundle(ctx context.Context, op platform.OperationContext, in L
 	if !samePublication(envelope.Reference, in.Publication) {
 		return LoadPublishedBundleResult{}, stale()
 	}
-	if err = verifyPublishedBody(envelope.Body, in.Publication); err != nil {
-		return LoadPublishedBundleResult{}, err
-	}
+	err = verifyPublishedBody(envelope.Body, in.Publication)
+	try.Check(err)
 	parsed, err := ParseTiptapDocument(ctx, op, ParseTiptapDocumentInput{envelope.Body, publishedBodyLimit})
-	if err != nil {
-		return LoadPublishedBundleResult{}, err
-	}
+	try.Check(err)
 	result := LoadPublishedBundleResult{Document: parsed.Document, Title: envelope.Metadata.Title, UpdatedAt: *envelope.Metadata.LastPublishedAt, MediaRefs: parsed.MediaRefs, UntranslatedBlockIDs: []string{}, Publication: in.Publication, SourceLanguage: envelope.Metadata.SourceLanguage}
 	if envelope.Metadata.SEODescription != nil {
 		result.Description = *envelope.Metadata.SEODescription
@@ -105,9 +100,7 @@ func LoadPublishedBundle(ctx context.Context, op platform.OperationContext, in L
 				if unit.Status == "fallback" {
 					text = unit.PreviousTargetText
 				}
-				if text != "" && unit.Status != "fallback" && string(platform.HashBytes([]byte(text))) != unit.TargetHash {
-					return LoadPublishedBundleResult{}, platform.NewError(platform.CodeIntegrityError, false, "TRANSLATION_HASH_MISMATCH")
-				}
+				try.RejectIf(text != "" && unit.Status != "fallback" && string(platform.HashBytes([]byte(text))) != unit.TargetHash, platform.CodeIntegrityError, false, "TRANSLATION_HASH_MISMATCH")
 				units[unit.UnitID] = text
 				if unit.Status == "fallback" {
 					result.UntranslatedBlockIDs = append(result.UntranslatedBlockIDs, unit.UnitID)
@@ -152,9 +145,7 @@ func LoadPublishedBundle(ctx context.Context, op platform.OperationContext, in L
 	}
 	revision := in.Publication.Revision
 	checked, err := CheckPublication(ctx, op, CheckPublicationInput{in.Publication.DocumentId, in.Locale, &revision, string(op.DataEpoch)})
-	if err != nil {
-		return LoadPublishedBundleResult{}, err
-	}
+	try.Check(err)
 	if !samePublication(checked.Publication, in.Publication) {
 		return LoadPublishedBundleResult{}, stale()
 	}

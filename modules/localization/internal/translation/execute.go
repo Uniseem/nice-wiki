@@ -15,6 +15,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/maintenance"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 	localizationruntime "nice-wiki/modules/localization/internal/runtime"
@@ -83,39 +84,27 @@ func ExecuteTranslation(ctx context.Context, op OperationContext, translationID 
 	}
 }
 
-func runTranslation(ctx context.Context, op OperationContext, translationID string) error {
+func runTranslation(ctx context.Context, op OperationContext, translationID string) (caught error) {
+	defer try.Return(&caught)
 	var document gen.PublishedRevisionRef
 	var target string
-	err := language.WriteData(ctx, op, func(tx *sql.Tx) error {
+	err := language.WriteData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		var ref string
-		if err := tx.QueryRowContext(ctx, `SELECT publication_ref,target_language FROM translation_manifests WHERE translation_id=? AND data_epoch=?`, translationID, op.DataEpoch).Scan(&ref, &target); err != nil {
-			return language.StorageError(err)
-		}
-		if json.Unmarshal([]byte(ref), &document) != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "译文来源引用损坏")
-		}
+		try.Map(tx.QueryRowContext(ctx, `SELECT publication_ref,target_language FROM translation_manifests WHERE translation_id=? AND data_epoch=?`, translationID, op.DataEpoch).Scan(&ref, &target), language.StorageError)
+		try.RejectIf(json.Unmarshal([]byte(ref), &document) != nil, platform.CodeIntegrityError, false, "译文来源引用损坏")
 		_, err := tx.ExecContext(ctx, `UPDATE translation_manifests SET state='running',updated_at=? WHERE translation_id=? AND state='queued'`, platform.Now(), translationID)
 		return language.StorageError(err)
 	})
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	source, err := localizationruntime.FetchPublishedSnapshot(ctx, op, document)
-	if err != nil {
-		return translationSourceError(err)
-	}
+	try.Map(err, translationSourceError)
 	split, err := SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: document, Source: string(source.Body), TargetLanguage: target})
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	route, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document")
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	prompt, err := maintenance.UsePrompt(ctx, documentPromptName)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	memory := platform.MemoryContext{TaskID: "localization.document", Language: target, VersionHash: platform.HashBytes(nil)}
 	// 这篇文档上一份完成的译文里，原文没变的单元直接沿用，只把新增或改过的单元交给模型。
 	// 人工改过或受保护的单元（及受保护整块下新出现的单元）不交给模型，规则同 PlanIncrementalTranslation。
@@ -145,9 +134,7 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	translated := make([]gen.TranslationUnit, 0, len(split.Units))
 	// 每次调用模型之前都确认译文没被取消，正文批次和标题一样。
 	templates := make(map[string]UnitTemplate, len(split.Templates))
@@ -287,9 +274,7 @@ func runTranslation(ctx context.Context, op OperationContext, translationID stri
 			}
 		}
 	}
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	for _, result := range results {
 		translated = append(translated, result...)
 	}
@@ -382,10 +367,9 @@ type translationValidationError struct {
 func (e *translationValidationError) Error() string { return e.Problem.Error() }
 func (e *translationValidationError) Unwrap() error { return e.Problem }
 
-func translateBatch(ctx context.Context, op OperationContext, translationID string, route localizationruntime.PlanTaskRoute, memory platform.MemoryContext, source localizationruntime.PublishedSnapshot, templates map[string]UnitTemplate, batch []gen.TranslationUnit, instruction string) ([]gen.TranslationUnit, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+func translateBatch(ctx context.Context, op OperationContext, translationID string, route localizationruntime.PlanTaskRoute, memory platform.MemoryContext, source localizationruntime.PublishedSnapshot, templates map[string]UnitTemplate, batch []gen.TranslationUnit, instruction string) (_ []gen.TranslationUnit, caught error) {
+	defer try.Return(&caught)
+	try.Check(ctx.Err())
 	if translationCancelled(ctx, op, translationID) {
 		return nil, errTranslationCancelled
 	}
@@ -401,26 +385,17 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 			segments[unit.UnitId] = []string{*unit.SourceText}
 		}
 	}
-	prompt, err := BuildTranslationPrompt(ctx, op, BuildTranslationPromptInput{
+	prompt := try.Value(BuildTranslationPrompt(ctx, op, BuildTranslationPromptInput{
 		SourceUnits: batch, SectionTitle: source.Title, Memory: memory, PromptBody: instruction, TextSegments: segments,
-	})
-	if err != nil {
-		return nil, err
-	}
+	}))
 	request := platform.CreateInvocationInput{
 		TaskID: "localization.document", ProfileID: route.ProfileID, ExpectedRouteVersion: route.RouteVersion,
 		Capability: platform.CapabilityChat, Messages: prompt.Messages, MaximumOutputTokens: 4000,
 	}
-	raw, err := platform.CanonicalJSON(request)
-	if err != nil {
-		return nil, err
-	}
+	raw := try.Value(platform.CanonicalJSON(request))
 	key := "translate." + platform.HashBytes(append([]byte(translationID+":"), raw...))
 	request.IDempotencyKey = key
-	outcome, err := localizationruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{IDempotencyKey: key, Request: request})
-	if err != nil {
-		return nil, err
-	}
+	outcome := try.Value(localizationruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{IDempotencyKey: key, Request: request}))
 	if outcome.State != "completed" {
 		for _, event := range outcome.Events {
 			if event.Code != "" {
@@ -504,30 +479,24 @@ func translateBatch(ctx context.Context, op OperationContext, translationID stri
 	return done, nil
 }
 
-func validateTranslatedTemplate(template UnitTemplate, source, target string) error {
+func validateTranslatedTemplate(template UnitTemplate, source, target string) (caught error) {
+	defer try.Return(&caught)
 	if template.UnitId == "" {
 		return checkMarkdownStructure(source, target)
 	}
-	values, err := ParseSlotValues(template.Slots, target)
-	if err != nil {
-		return err
-	}
+	values := try.Value(ParseSlotValues(template.Slots, target))
 	originals, replaced := map[string]string{}, map[string]string{}
 	for i, slot := range template.Slots {
 		if len(slot.Path) == 0 {
 			continue
 		}
-		if err := checkMarkdownStructure(slot.Value, values[i]); err != nil {
-			return err
-		}
+		try.Check(checkMarkdownStructure(slot.Value, values[i]))
 		key := strings.Join(slot.Path, "\x00")
 		originals[key] += slot.Value
 		replaced[key] += values[i]
 	}
 	for key, original := range originals {
-		if original != "" && replaced[key] == "" {
-			return platform.NewError(platform.CodeIntegrityError, false, "给原文有文字的节点提供完整译文")
-		}
+		try.RejectIf(original != "" && replaced[key] == "", platform.CodeIntegrityError, false, "给原文有文字的节点提供完整译文")
 	}
 	return nil
 }

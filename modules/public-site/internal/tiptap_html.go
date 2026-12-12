@@ -11,6 +11,7 @@ import (
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/alecthomas/chroma/v2/styles"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 const attachmentIcon = `<svg class="size-4 shrink-0 text-muted" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13.5 7.5-5.3 5.3a3.25 3.25 0 0 1-4.6-4.6l5.6-5.6a2.1 2.1 0 0 1 3 3L6.6 11.2a1 1 0 0 1-1.4-1.4L10.5 4.5"/></svg>`
@@ -45,7 +46,8 @@ func alignmentAttribute(attrs map[string]any) string {
 }
 
 // RenderTiptapHTML 完整呈现所有已登记块；平台播放器只输出本地封面及点击入口。
-func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in RenderTiptapHTMLInput) (RenderTiptapHTMLResult, error) {
+func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in RenderTiptapHTMLInput) (_ RenderTiptapHTMLResult, caught error) {
+	defer try.Return(&caught)
 	assets := make(map[string]PublicAsset)
 	for _, asset := range in.Assets {
 		assets[asset.Asset.AssetID+":"+asset.Asset.SHA256] = asset
@@ -101,7 +103,8 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 		delivery, ok := assets[asset.AssetID+":"+asset.SHA256]
 		return delivery, ok && safeLink(delivery.URL)
 	}
-	render = func(node TiptapNode) (string, error) {
+	render = func(node TiptapNode) (_ string, caught error) {
+		defer try.Return(&caught)
 		id := attrString(node.Attrs, "blockId")
 		idAttribute := ""
 		if id != "" {
@@ -169,9 +172,7 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 				// 用类名输出，配色（浅色 github / 深色 github-dark）由页面头部按明暗主题提供。
 				err = chromahtml.New(chromahtml.WithClasses(true)).Format(&output, styles.Get("github"), iterator)
 			}
-			if err != nil {
-				return "", platform.NewError(platform.CodeInternal, false, "CODE_HIGHLIGHT_FAILED")
-			}
+			try.RejectIf(err != nil, platform.CodeInternal, false, "CODE_HIGHLIGHT_FAILED")
 			return "<div" + idAttribute + " class=\"code-block\" data-language=\"" + html.EscapeString(language) + "\">" + output.String() + "</div>", nil
 		}
 		if node.Type == "image" || node.Type == "drawing" || node.Type == "attachment" || node.Type == "video" {
@@ -264,10 +265,7 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 			}
 			return figure(node, image)
 		}
-		text, err := children(node)
-		if err != nil {
-			return "", err
-		}
+		text := try.Value(children(node))
 		tag := ""
 		attributes := idAttribute
 		switch node.Type {
@@ -356,12 +354,7 @@ func RenderTiptapHTML(ctx context.Context, op platform.OperationContext, in Rend
 		}
 		return "<" + tag + attributes + ">" + text + "</" + tag + ">", nil
 	}
-	markup, err := children(TiptapNode{Content: in.Document.Content})
-	if err != nil {
-		return RenderTiptapHTMLResult{}, err
-	}
-	if len(markup) > publishedBodyLimit {
-		return RenderTiptapHTMLResult{}, platform.NewError(platform.CodeValidation, false, "BODY_TOO_LARGE")
-	}
+	markup := try.Value(children(TiptapNode{Content: in.Document.Content}))
+	try.RejectIf(len(markup) > publishedBodyLimit, platform.CodeValidation, false, "BODY_TOO_LARGE")
 	return RenderTiptapHTMLResult{markup, containsMath}, nil
 }

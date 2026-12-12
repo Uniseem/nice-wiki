@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // ValidateLanguageTagInput 是 ValidateLanguageTag 的严格输入。
@@ -21,17 +22,14 @@ type ValidateLanguageTagResult struct {
 // ValidateLanguageTag 按 BCP47 的结构校验语言标签，并规范语言、脚本、
 // 区域及扩展子标签的大小写。它不访问模型或翻译供应方，也不把未知
 // 子标签静默丢弃。
-func ValidateLanguageTag(input ValidateLanguageTagInput) (ValidateLanguageTagResult, error) {
+func ValidateLanguageTag(input ValidateLanguageTagInput) (_ ValidateLanguageTagResult, caught error) {
+	defer try.Return(&caught)
 	parts := strings.Split(input.Language, "-")
-	if len(input.Language) < 2 || len(input.Language) > 35 || len(parts) == 0 {
-		return ValidateLanguageTagResult{}, platform.NewError(platform.CodeValidation, false, "语言标签格式不合法")
-	}
+	try.RejectIf(len(input.Language) < 2 || len(input.Language) > 35 || len(parts) == 0, platform.CodeValidation, false, "语言标签格式不合法")
 
 	seen := make(map[string]struct{}, len(parts))
 	for _, part := range parts {
-		if part == "" || !isLanguageSubtag(part) {
-			return ValidateLanguageTagResult{}, platform.NewError(platform.CodeValidation, false, "语言标签格式不合法")
-		}
+		try.RejectIf(part == "" || !isLanguageSubtag(part), platform.CodeValidation, false, "语言标签格式不合法")
 		key := strings.ToLower(part)
 		if _, exists := seen[key]; exists {
 			return ValidateLanguageTagResult{}, platform.NewError(platform.CodeValidation, false, "语言标签含重复子标签")
@@ -40,9 +38,7 @@ func ValidateLanguageTag(input ValidateLanguageTagInput) (ValidateLanguageTagRes
 	}
 
 	canonical, ok := canonicalLanguageParts(parts)
-	if !ok || len(strings.Join(canonical, "-")) > 35 {
-		return ValidateLanguageTagResult{}, platform.NewError(platform.CodeValidation, false, "语言标签格式不合法")
-	}
+	try.RejectIf(!ok || len(strings.Join(canonical, "-")) > 35, platform.CodeValidation, false, "语言标签格式不合法")
 	return ValidateLanguageTagResult{Canonical: strings.Join(canonical, "-")}, nil
 }
 

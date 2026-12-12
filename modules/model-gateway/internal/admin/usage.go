@@ -17,6 +17,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
@@ -65,35 +66,20 @@ func ledgerRuntime(ctx context.Context, op OperationContext) (ledgerReadRuntime,
 }
 
 // validateLedgerCoverage 不将旧行缺归属、孤立账单或空价目过滤成无费用。
-func validateLedgerCoverage(ctx context.Context, op OperationContext, tx *sql.Tx) error {
+func validateLedgerCoverage(ctx context.Context, op OperationContext, tx *sql.Tx) (caught error) {
+	defer try.Return(&caught)
 	var missing bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_entries l LEFT JOIN invocations i ON i.invocation_id=l.invocation_id WHERE i.invocation_id IS NULL) OR EXISTS(SELECT 1 FROM reservations r LEFT JOIN invocations i ON i.invocation_id=r.invocation_id WHERE i.invocation_id IS NULL)`).Scan(&missing); err != nil {
-		return adminStorageError(err)
-	}
-	if missing {
-		return platform.NewError(platform.CodeIntegrityError, false, "账本或预留引用的调用权威行缺失")
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_entries l LEFT JOIN invocations i ON i.invocation_id=l.invocation_id WHERE i.invocation_id IS NULL) OR EXISTS(SELECT 1 FROM reservations r LEFT JOIN invocations i ON i.invocation_id=r.invocation_id WHERE i.invocation_id IS NULL)`).Scan(&missing), adminStorageError)
+	try.RejectIf(missing, platform.CodeIntegrityError, false, "账本或预留引用的调用权威行缺失")
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_entries l LEFT JOIN invocations i ON i.invocation_id=l.invocation_id WHERE i.invocation_id IS NULL OR i.owner_service IS NULL OR i.owner_service='' OR i.site_id IS NULL OR i.site_id='' OR i.created_at IS NULL OR i.created_at='' OR i.data_epoch='' OR l.created_at='' OR length(i.price_snapshot_json)=0)`).Scan(&missing)
-	if err != nil {
-		return adminStorageError(err)
-	}
-	if missing {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "历史账本缺必要调用归属、时间或固定价目，不能推断为空")
-	}
+	try.Map(err, adminStorageError)
+	try.RejectIf(missing, platform.CodeDependencyUnavailable, false, "历史账本缺必要调用归属、时间或固定价目，不能推断为空")
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM reservations r LEFT JOIN invocations i ON i.invocation_id=r.invocation_id WHERE i.invocation_id IS NULL OR i.owner_service IS NULL OR i.owner_service='' OR i.site_id IS NULL OR i.site_id='' OR i.created_at IS NULL OR i.created_at='' OR i.data_epoch='' OR length(i.price_snapshot_json)=0)`).Scan(&missing)
-	if err != nil {
-		return adminStorageError(err)
-	}
-	if missing {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "历史预留缺必要调用归属、时间或固定价目，不能忽略其占用")
-	}
+	try.Map(err, adminStorageError)
+	try.RejectIf(missing, platform.CodeDependencyUnavailable, false, "历史预留缺必要调用归属、时间或固定价目，不能忽略其占用")
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_invalid_timestamps)`).Scan(&missing)
-	if err != nil {
-		return adminStorageError(err)
-	}
-	if missing {
-		return platform.NewError(platform.CodeIntegrityError, false, "账本时刻不符合UTC持久格式，不能用于分页筛选")
-	}
+	try.Map(err, adminStorageError)
+	try.RejectIf(missing, platform.CodeIntegrityError, false, "账本时刻不符合UTC持久格式，不能用于分页筛选")
 	return nil
 }
 
@@ -127,13 +113,12 @@ func readLedgerMetadata(ctx context.Context, op OperationContext, runtime ledger
 }
 
 // readLedgerEntries 所有SQL片段由本域构造，业务筛选值只通过参数传入。
-func readLedgerEntries(ctx context.Context, op OperationContext, tx *sql.Tx, runtime ledgerReadRuntime, condition string, args []any, limit int) ([]gen.LedgerEntry, error) {
+func readLedgerEntries(ctx context.Context, op OperationContext, tx *sql.Tx, runtime ledgerReadRuntime, condition string, args []any, limit int) (_ []gen.LedgerEntry, caught error) {
+	defer try.Return(&caught)
 	query := `SELECT l.entry_id,l.invocation_id,l.provider_request_id,l.actual_micro_usd,l.input_tokens,l.output_tokens,l.status,l.created_at,l.attempt_id,l.pricing_known,i.owner_service,i.site_id,i.data_epoch,i.root_operation_id,i.cost_class,i.state,i.created_at,COALESCE(l.price_snapshot_json,i.price_snapshot_json) FROM ledger_entries l LEFT JOIN invocations i ON i.invocation_id=l.invocation_id WHERE ` + condition + ` ORDER BY ` + ledgerTimeKey + `,l.entry_id LIMIT ?`
 	args = append(args, limit)
 	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, adminStorageError(err)
-	}
+	try.Map(err, adminStorageError)
 	defer rows.Close()
 	result := make([]gen.LedgerEntry, 0)
 	for rows.Next() {
@@ -143,27 +128,13 @@ func readLedgerEntries(ctx context.Context, op OperationContext, tx *sql.Tx, run
 		var created string
 		var owner, site, epoch, root, costClass, state, invocationCreated sql.NullString
 		var price []byte
-		if err := rows.Scan(&entry.EntryId, &entry.InvocationId, &entry.ProviderRequestId, &amount, &inputTokens, &outputTokens, &entry.Status, &created, &entry.AttemptId, &known, &owner, &site, &epoch, &root, &costClass, &state, &invocationCreated, &price); err != nil {
-			return nil, adminStorageError(err)
-		}
-		metadata, err := readLedgerMetadata(ctx, op, runtime, entry.InvocationId, owner.String, site.String, epoch.String, root.String, costClass.String, state.String, invocationCreated.String, price)
-		if err != nil {
-			return nil, err
-		}
-		if metadata.Site != op.Actor.SiteID {
-			return nil, platform.NewError(platform.CodeForbidden, false, "账本条目不属于当前站点")
-		}
-		projected, e := gatewayruntime.IsRestoredEpoch(ctx, tx, metadata.Epoch, op.DataEpoch)
-		if e != nil {
-			return nil, e
-		}
-		if !projected {
-			return nil, platform.NewError(platform.CodeVersionMismatch, false, "账本条目属于其他数据代次")
-		}
+		try.Map(rows.Scan(&entry.EntryId, &entry.InvocationId, &entry.ProviderRequestId, &amount, &inputTokens, &outputTokens, &entry.Status, &created, &entry.AttemptId, &known, &owner, &site, &epoch, &root, &costClass, &state, &invocationCreated, &price), adminStorageError)
+		metadata := try.Value(readLedgerMetadata(ctx, op, runtime, entry.InvocationId, owner.String, site.String, epoch.String, root.String, costClass.String, state.String, invocationCreated.String, price))
+		try.RejectIf(metadata.Site != op.Actor.SiteID, platform.CodeForbidden, false, "账本条目不属于当前站点")
+		projected := try.Value(gatewayruntime.IsRestoredEpoch(ctx, tx, metadata.Epoch, op.DataEpoch))
+		try.RejectIf(!projected, platform.CodeVersionMismatch, false, "账本条目属于其他数据代次")
 		when, err := platform.ParseTimestamp(created)
-		if err != nil || (known != 0 && known != 1) || amount.Valid != (known == 1) || (amount.Valid && (amount.Int64 < 0 || amount.Int64 > 9007199254740991)) || inputTokens < 0 || inputTokens > 9007199254740991 || outputTokens < 0 || outputTokens > 9007199254740991 {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "账本金额、用量或时间材料矛盾")
-		}
+		try.RejectIf(err != nil || (known != 0 && known != 1) || amount.Valid != (known == 1) || (amount.Valid && (amount.Int64 < 0 || amount.Int64 > 9007199254740991)) || inputTokens < 0 || inputTokens > 9007199254740991 || outputTokens < 0 || outputTokens > 9007199254740991, platform.CodeIntegrityError, false, "账本金额、用量或时间材料矛盾")
 		entry.CreatedAt = gen.Timestamp(when)
 		entry.InputTokens = int(inputTokens)
 		entry.OutputTokens = int(outputTokens)
@@ -172,28 +143,18 @@ func readLedgerEntries(ctx context.Context, op OperationContext, tx *sql.Tx, run
 			entry.ActualCost = &gen.Money{Currency: "USD", Micros: int(amount.Int64)}
 		}
 		entry.PriceSnapshot = metadata.Price
-		if !platform.ValidIdentifier(entry.EntryId) || !platform.ValidIdentifier(entry.AttemptId) || !utf8.ValidString(entry.ProviderRequestId) || utf8.RuneCountInString(entry.ProviderRequestId) < 1 || utf8.RuneCountInString(entry.ProviderRequestId) > 65536 || !slices.Contains([]string{"settled", "reconciled", "price_unknown"}, string(entry.Status)) || (string(entry.Status) == "price_unknown" && entry.PricingKnown) {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "账本条目身份或价目状态矛盾")
-		}
+		try.RejectIf(!platform.ValidIdentifier(entry.EntryId) || !platform.ValidIdentifier(entry.AttemptId) || !utf8.ValidString(entry.ProviderRequestId) || utf8.RuneCountInString(entry.ProviderRequestId) < 1 || utf8.RuneCountInString(entry.ProviderRequestId) > 65536 || !slices.Contains([]string{"settled", "reconciled", "price_unknown"}, string(entry.Status)) || (string(entry.Status) == "price_unknown" && entry.PricingKnown), platform.CodeIntegrityError, false, "账本条目身份或价目状态矛盾")
 		result = append(result, entry)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, adminStorageError(err)
-	}
+	try.Map(rows.Err(), adminStorageError)
 	return result, nil
 }
 
-func readLedgerPage(ctx context.Context, op OperationContext, input GetLedgerInput) (GetLedgerResult, error) {
-	if op.CallerService != "portal" || op.Actor.Kind != "admin" {
-		return GetLedgerResult{}, platform.NewError(platform.CodeForbidden, false, "账本列表仅允许当前后台管理账户")
-	}
-	if !input.From.Before(input.Until) || input.Until.Sub(input.From) > 90*24*time.Hour {
-		return GetLedgerResult{}, platform.NewError(platform.CodeValidation, false, "账本时间窗必须大于零且不超过90天")
-	}
-	runtime, err := ledgerRuntime(ctx, op)
-	if err != nil {
-		return GetLedgerResult{}, err
-	}
+func readLedgerPage(ctx context.Context, op OperationContext, input GetLedgerInput) (_ GetLedgerResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin", platform.CodeForbidden, false, "账本列表仅允许当前后台管理账户")
+	try.RejectIf(!input.From.Before(input.Until) || input.Until.Sub(input.From) > 90*24*time.Hour, platform.CodeValidation, false, "账本时间窗必须大于零且不超过90天")
+	runtime := try.Value(ledgerRuntime(ctx, op))
 	binding, _ := platform.CanonicalJSON(struct {
 		Caller, Actor, Site, Epoch, Session, From, Until string
 		SessionRevision, PermissionRevision              int64
@@ -203,34 +164,17 @@ func readLedgerPage(ctx context.Context, op OperationContext, input GetLedgerInp
 	scope := "model-gateway.ledger.v1:" + platform.HashBytes(binding)
 	position := ledgerReadCursor{SchemaVersion: 1}
 	if input.Cursor != nil {
-		raw, err := serviceauth.VerifyCursor(runtime.Key, scope, *input.Cursor)
-		if err != nil {
-			return GetLedgerResult{}, err
-		}
-		if json.Unmarshal(raw, &position) != nil {
-			return GetLedgerResult{}, platform.NewError(platform.CodeValidation, false, "账本游标不可读")
-		}
+		raw := try.Value(serviceauth.VerifyCursor(runtime.Key, scope, *input.Cursor))
+		try.RejectIf(json.Unmarshal(raw, &position) != nil, platform.CodeValidation, false, "账本游标不可读")
 		canonical, _ := platform.CanonicalJSON(position)
 		when, err := time.Parse(ledgerTimeLayout, position.AfterTime)
-		if err != nil || when.UTC().Format(ledgerTimeLayout) != position.AfterTime || string(canonical) != string(raw) || position.SchemaVersion != 1 || position.Revision < 1 || !platform.ValidIdentifier(position.AfterId) {
-			return GetLedgerResult{}, platform.NewError(platform.CodeValidation, false, "账本游标材料不合法")
-		}
+		try.RejectIf(err != nil || when.UTC().Format(ledgerTimeLayout) != position.AfterTime || string(canonical) != string(raw) || position.SchemaVersion != 1 || position.Revision < 1 || !platform.ValidIdentifier(position.AfterId), platform.CodeValidation, false, "账本游标材料不合法")
 	}
-	tx, err := beginAdminSnapshot(ctx, op)
-	if err != nil {
-		return GetLedgerResult{}, err
-	}
+	tx := try.Value(beginAdminSnapshot(ctx, op))
 	defer tx.Rollback()
-	if err := validateLedgerCoverage(ctx, op, tx); err != nil {
-		return GetLedgerResult{}, err
-	}
-	revision, err := readLedgerRevision(ctx, op, tx)
-	if err != nil {
-		return GetLedgerResult{}, err
-	}
-	if input.Cursor != nil && revision != position.Revision {
-		return GetLedgerResult{}, platform.NewError(platform.CodeVersionMismatch, true, "账本水位已变化，请从第一页重读")
-	}
+	try.Check(validateLedgerCoverage(ctx, op, tx))
+	revision := try.Value(readLedgerRevision(ctx, op, tx))
+	try.RejectIf(input.Cursor != nil && revision != position.Revision, platform.CodeVersionMismatch, true, "账本水位已变化，请从第一页重读")
 	condition := `i.site_id=? AND ` + ledgerTimeKey + `>=? AND ` + ledgerTimeKey + `<?`
 	args := []any{op.Actor.SiteID, input.From.UTC().Format(ledgerTimeLayout), input.Until.UTC().Format(ledgerTimeLayout)}
 	if input.CostClass != nil {
@@ -241,69 +185,40 @@ func readLedgerPage(ctx context.Context, op OperationContext, input GetLedgerInp
 		condition += ` AND (` + ledgerTimeKey + `,l.entry_id)>(?,?)`
 		args = append(args, position.AfterTime, position.AfterId)
 	}
-	entries, err := readLedgerEntries(ctx, op, tx, runtime, condition, args, input.Limit+1)
-	if err != nil {
-		return GetLedgerResult{}, err
-	}
-	if err := tx.Rollback(); err != nil {
-		return GetLedgerResult{}, adminStorageError(err)
-	}
+	entries := try.Value(readLedgerEntries(ctx, op, tx, runtime, condition, args, input.Limit+1))
+	try.Map(tx.Rollback(), adminStorageError)
 	result := GetLedgerResult{Entries: entries}
 	if len(entries) > input.Limit {
 		result.Entries = entries[:input.Limit]
 		last := result.Entries[len(result.Entries)-1]
 		raw, _ := platform.CanonicalJSON(ledgerReadCursor{1, revision, time.Time(last.CreatedAt).UTC().Format(ledgerTimeLayout), last.EntryId})
-		cursor, err := serviceauth.SignCursor(runtime.Key, scope, raw)
-		if err != nil {
-			return GetLedgerResult{}, err
-		}
+		cursor := try.Value(serviceauth.SignCursor(runtime.Key, scope, raw))
 		result.NextCursor = &cursor
 	}
 	return result, nil
 }
 
-func readRootMetadata(ctx context.Context, op OperationContext, tx *sql.Tx, runtime ledgerReadRuntime, root string) ([]ledgerReadMetadata, error) {
+func readRootMetadata(ctx context.Context, op OperationContext, tx *sql.Tx, runtime ledgerReadRuntime, root string) (_ []ledgerReadMetadata, caught error) {
+	defer try.Return(&caught)
 	rows, err := tx.QueryContext(ctx, `SELECT invocation_id,owner_service,site_id,data_epoch,root_operation_id,cost_class,state,created_at,price_snapshot_json FROM invocations WHERE root_operation_id=? ORDER BY invocation_id LIMIT 257`, root)
-	if err != nil {
-		return nil, adminStorageError(err)
-	}
+	try.Map(err, adminStorageError)
 	defer rows.Close()
 	result := make([]ledgerReadMetadata, 0)
 	for rows.Next() {
 		var id, epoch, recordRoot, costClass, state string
 		var owner, site, created sql.NullString
 		var price []byte
-		if err := rows.Scan(&id, &owner, &site, &epoch, &recordRoot, &costClass, &state, &created, &price); err != nil {
-			return nil, adminStorageError(err)
-		}
-		metadata, err := readLedgerMetadata(ctx, op, runtime, id, owner.String, site.String, epoch, recordRoot, costClass, state, created.String, price)
-		if err != nil {
-			return nil, err
-		}
-		if metadata.Site != op.Actor.SiteID {
-			return nil, platform.NewError(platform.CodeForbidden, false, "费用根不属于当前站点")
-		}
-		projected, e := gatewayruntime.IsRestoredEpoch(ctx, tx, metadata.Epoch, op.DataEpoch)
-		if e != nil {
-			return nil, e
-		}
-		if !projected {
-			return nil, platform.NewError(platform.CodeVersionMismatch, false, "费用根含其他数据代次")
-		}
-		if op.Actor.Kind == "service" && metadata.Owner != op.CallerService && !(op.CallerService == "analytics" && op.Actor.SubjectID == "analytics") {
-			return nil, platform.NewError(platform.CodeForbidden, false, "费用根不完全属于调用服务")
-		}
+		try.Map(rows.Scan(&id, &owner, &site, &epoch, &recordRoot, &costClass, &state, &created, &price), adminStorageError)
+		metadata := try.Value(readLedgerMetadata(ctx, op, runtime, id, owner.String, site.String, epoch, recordRoot, costClass, state, created.String, price))
+		try.RejectIf(metadata.Site != op.Actor.SiteID, platform.CodeForbidden, false, "费用根不属于当前站点")
+		projected := try.Value(gatewayruntime.IsRestoredEpoch(ctx, tx, metadata.Epoch, op.DataEpoch))
+		try.RejectIf(!projected, platform.CodeVersionMismatch, false, "费用根含其他数据代次")
+		try.RejectIf(op.Actor.Kind == "service" && metadata.Owner != op.CallerService && !(op.CallerService == "analytics" && op.Actor.SubjectID == "analytics"), platform.CodeForbidden, false, "费用根不完全属于调用服务")
 		result = append(result, metadata)
-		if len(result) > 256 {
-			return nil, platform.NewError(platform.CodeBudgetExceeded, false, "费用根完整调用集合超过响应预算")
-		}
+		try.RejectIf(len(result) > 256, platform.CodeBudgetExceeded, false, "费用根完整调用集合超过响应预算")
 	}
-	if err := rows.Err(); err != nil {
-		return nil, adminStorageError(err)
-	}
-	if len(result) == 0 {
-		return nil, platform.NewError(platform.CodeNotFound, false, "费用根尚无可确认的持久归属")
-	}
+	try.Map(rows.Err(), adminStorageError)
+	try.RejectIf(len(result) == 0, platform.CodeNotFound, false, "费用根尚无可确认的持久归属")
 	return result, nil
 }
 
@@ -315,7 +230,8 @@ func sumLedgerMoney(ctx context.Context, op OperationContext, total *big.Int) (*
 }
 
 // QueryUsage 当前held与窗口内已结算金额分组；任一未知时省略完整相应总额。
-func QueryUsage(ctx context.Context, op OperationContext, input QueryUsageInput) (QueryUsageResult, error) {
+func QueryUsage(ctx context.Context, op OperationContext, input QueryUsageInput) (_ QueryUsageResult, caught error) {
+	defer try.Return(&caught)
 	admin := op.CallerService == "portal" && op.Actor.Kind == "admin"
 	service := op.Actor.Kind == "service" && op.Actor.SubjectID == op.CallerService
 	owner := false
@@ -325,28 +241,13 @@ func QueryUsage(ctx context.Context, op OperationContext, input QueryUsageInput)
 		}
 	}
 	statistics := service && op.CallerService == "analytics"
-	if !admin && !(service && owner) && !statistics {
-		return QueryUsageResult{}, platform.NewError(platform.CodeForbidden, false, "费用状态只允许所属任务服务或当前后台管理账户")
-	}
-	if !input.From.Before(input.Until) {
-		return QueryUsageResult{}, platform.NewError(platform.CodeValidation, false, "费用查询时间窗必须大于零")
-	}
-	runtime, err := ledgerRuntime(ctx, op)
-	if err != nil {
-		return QueryUsageResult{}, err
-	}
-	tx, err := beginAdminSnapshot(ctx, op)
-	if err != nil {
-		return QueryUsageResult{}, err
-	}
+	try.RejectIf(!admin && !(service && owner) && !statistics, platform.CodeForbidden, false, "费用状态只允许所属任务服务或当前后台管理账户")
+	try.RejectIf(!input.From.Before(input.Until), platform.CodeValidation, false, "费用查询时间窗必须大于零")
+	runtime := try.Value(ledgerRuntime(ctx, op))
+	tx := try.Value(beginAdminSnapshot(ctx, op))
 	defer tx.Rollback()
-	if err := validateLedgerCoverage(ctx, op, tx); err != nil {
-		return QueryUsageResult{}, err
-	}
-	metadata, err := readRootMetadata(ctx, op, tx, runtime, input.RootOperationId)
-	if err != nil {
-		return QueryUsageResult{}, err
-	}
+	try.Check(validateLedgerCoverage(ctx, op, tx))
+	metadata := try.Value(readRootMetadata(ctx, op, tx, runtime, input.RootOperationId))
 	unknown := map[string]bool{}
 	unknownState := map[string]bool{}
 	evidence := map[string]bool{}
@@ -360,17 +261,13 @@ func QueryUsage(ctx context.Context, op OperationContext, input QueryUsageInput)
 		var safeRaw []byte
 		var safeHash, initialized sql.NullString
 		var dispatched, attemptUnknown bool
-		if err := tx.QueryRowContext(ctx, `SELECT invocation_json,invocation_hash,execution_hash,EXISTS(SELECT 1 FROM invocation_attempts a WHERE a.invocation_id=i.invocation_id AND a.dispatched_ns>0),EXISTS(SELECT 1 FROM invocation_attempts a WHERE a.invocation_id=i.invocation_id AND json_extract(a.attempt_json,'$.state')='charge_unknown') FROM invocations i WHERE invocation_id=?`, record.Id).Scan(&safeRaw, &safeHash, &initialized, &dispatched, &attemptUnknown); err != nil {
-			return QueryUsageResult{}, adminStorageError(err)
-		}
+		try.Map(tx.QueryRowContext(ctx, `SELECT invocation_json,invocation_hash,execution_hash,EXISTS(SELECT 1 FROM invocation_attempts a WHERE a.invocation_id=i.invocation_id AND a.dispatched_ns>0),EXISTS(SELECT 1 FROM invocation_attempts a WHERE a.invocation_id=i.invocation_id AND json_extract(a.attempt_json,'$.state')='charge_unknown') FROM invocations i WHERE invocation_id=?`, record.Id).Scan(&safeRaw, &safeHash, &initialized, &dispatched, &attemptUnknown), adminStorageError)
 		if len(safeRaw) == 0 || !safeHash.Valid || !initialized.Valid || initialized.String == "" {
 			safeToRetry = false
 			allInvocationsFinal = false
 		} else {
 			var snapshot gen.Invocation
-			if platform.HashBytes(safeRaw) != safeHash.String || json.Unmarshal(safeRaw, &snapshot) != nil || snapshot.InvocationId != record.Id || snapshot.RootOperationId != input.RootOperationId || string(snapshot.State) != record.State {
-				return QueryUsageResult{}, platform.NewError(platform.CodeIntegrityError, false, "原root调用安全状态快照损坏")
-			}
+			try.RejectIf(platform.HashBytes(safeRaw) != safeHash.String || json.Unmarshal(safeRaw, &snapshot) != nil || snapshot.InvocationId != record.Id || snapshot.RootOperationId != input.RootOperationId || string(snapshot.State) != record.State, platform.CodeIntegrityError, false, "原root调用安全状态快照损坏")
 			proofOp := op
 			proofOp.RootOperationID = input.RootOperationId
 			proofOp.CostClass = record.CostClass
@@ -382,30 +279,19 @@ func QueryUsage(ctx context.Context, op OperationContext, input QueryUsageInput)
 			} else {
 				proof, err = gatewayruntime.ReadInvocationRecord(execution, proofOp, record.Id)
 			}
-			if err != nil {
-				return QueryUsageResult{}, err
-			}
+			try.Check(err)
 			var count int
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM invocation_attempts WHERE invocation_id=?`, record.Id).Scan(&count); err != nil {
-				return QueryUsageResult{}, adminStorageError(err)
-			}
-			if count != len(proof.Invocation.Attempts) {
-				return QueryUsageResult{}, platform.NewError(platform.CodeIntegrityError, false, "原root尝试列表与持久证据不完整")
-			}
+			try.Map(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM invocation_attempts WHERE invocation_id=?`, record.Id).Scan(&count), adminStorageError)
+			try.RejectIf(count != len(proof.Invocation.Attempts), platform.CodeIntegrityError, false, "原root尝试列表与持久证据不完整")
 			if proof.TerminalNS <= 0 || proof.LeaseID != "" || proof.LeaseUntilNS != 0 || !slices.Contains([]string{"succeeded", "failed", "cancelled", "reconciled"}, string(proof.Invocation.State)) {
 				allInvocationsFinal = false
 			}
 			seenAttempts := map[string]bool{}
 			for _, item := range proof.Invocation.Attempts {
-				stored, err := gatewayruntime.ReadAttemptRecord(execution, item.AttemptId)
-				if err != nil {
-					return QueryUsageResult{}, err
-				}
+				stored := try.Value(gatewayruntime.ReadAttemptRecord(execution, item.AttemptId))
 				actual, _ := platform.CanonicalJSON(stored.Attempt)
 				listed, _ := platform.CanonicalJSON(item)
-				if seenAttempts[item.AttemptId] || stored.Attempt.InvocationId != record.Id || platform.HashBytes(actual) != platform.HashBytes(listed) {
-					return QueryUsageResult{}, platform.NewError(platform.CodeIntegrityError, false, "原root尝试完整身份列表与持久事实矛盾")
-				}
+				try.RejectIf(seenAttempts[item.AttemptId] || stored.Attempt.InvocationId != record.Id || platform.HashBytes(actual) != platform.HashBytes(listed), platform.CodeIntegrityError, false, "原root尝试完整身份列表与持久事实矛盾")
 				seenAttempts[item.AttemptId] = true
 				if !slices.Contains([]string{"succeeded", "failed", "reconciled"}, string(stored.Attempt.State)) {
 					allInvocationsFinal = false
@@ -433,19 +319,12 @@ func QueryUsage(ctx context.Context, op OperationContext, input QueryUsageInput)
 		}
 	}
 	var outside bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_entries l JOIN invocations i ON i.invocation_id=l.invocation_id WHERE i.root_operation_id=? AND (`+ledgerTimeKey+`<? OR `+ledgerTimeKey+`>=?))`, input.RootOperationId, input.From.UTC().Format(ledgerTimeLayout), input.Until.UTC().Format(ledgerTimeLayout)).Scan(&outside); err != nil {
-		return QueryUsageResult{}, adminStorageError(err)
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ledger_entries l JOIN invocations i ON i.invocation_id=l.invocation_id WHERE i.root_operation_id=? AND (`+ledgerTimeKey+`<? OR `+ledgerTimeKey+`>=?))`, input.RootOperationId, input.From.UTC().Format(ledgerTimeLayout), input.Until.UTC().Format(ledgerTimeLayout)).Scan(&outside), adminStorageError)
 	if outside {
 		windowCoversRoot = false
 	}
-	entries, err := readLedgerEntries(ctx, op, tx, runtime, `i.root_operation_id=? AND NOT EXISTS(SELECT 1 FROM ledger_entries n WHERE n.supersedes_entry_id=l.entry_id) AND NOT EXISTS(SELECT 1 FROM ledger_voids v WHERE v.entry_id=l.entry_id) AND `+ledgerTimeKey+`>=? AND `+ledgerTimeKey+`<?`, []any{input.RootOperationId, input.From.UTC().Format(ledgerTimeLayout), input.Until.UTC().Format(ledgerTimeLayout)}, 257)
-	if err != nil {
-		return QueryUsageResult{}, err
-	}
-	if len(entries) > 256 {
-		return QueryUsageResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "费用根完整账本超过响应预算")
-	}
+	entries := try.Value(readLedgerEntries(ctx, op, tx, runtime, `i.root_operation_id=? AND NOT EXISTS(SELECT 1 FROM ledger_entries n WHERE n.supersedes_entry_id=l.entry_id) AND NOT EXISTS(SELECT 1 FROM ledger_voids v WHERE v.entry_id=l.entry_id) AND `+ledgerTimeKey+`>=? AND `+ledgerTimeKey+`<?`, []any{input.RootOperationId, input.From.UTC().Format(ledgerTimeLayout), input.Until.UTC().Format(ledgerTimeLayout)}, 257))
+	try.RejectIf(len(entries) > 256, platform.CodeBudgetExceeded, false, "费用根完整账本超过响应预算")
 	settled := big.NewInt(0)
 	settledKnown := true
 	for _, entry := range entries {
@@ -458,9 +337,7 @@ func QueryUsage(ctx context.Context, op OperationContext, input QueryUsageInput)
 		}
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT r.invocation_id,r.state,r.maximum_micro_usd,r.held_micro_usd,r.pricing_known,r.version,r.unknown_usage_count FROM reservations r JOIN invocations i ON i.invocation_id=r.invocation_id WHERE i.root_operation_id=?`, input.RootOperationId)
-	if err != nil {
-		return QueryUsageResult{}, adminStorageError(err)
-	}
+	try.Map(err, adminStorageError)
 	held := big.NewInt(0)
 	heldKnown := true
 	for rows.Next() {
@@ -495,17 +372,11 @@ func QueryUsage(ctx context.Context, op OperationContext, input QueryUsageInput)
 	}
 	rowErr := rows.Err()
 	rows.Close()
-	if rowErr != nil {
-		return QueryUsageResult{}, adminStorageError(rowErr)
-	}
+	try.Map(rowErr, adminStorageError)
 	for id := range unknownState {
-		if !evidence[id] {
-			return QueryUsageResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "收费未知调用缺必要held或未知账单证据，不能确认为无占用")
-		}
+		try.RejectIf(!evidence[id], platform.CodeDependencyUnavailable, false, "收费未知调用缺必要held或未知账单证据，不能确认为无占用")
 	}
-	if len(unknown) > 256 {
-		return QueryUsageResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "完整未知调用集合超过响应预算")
-	}
+	try.RejectIf(len(unknown) > 256, platform.CodeBudgetExceeded, false, "完整未知调用集合超过响应预算")
 	result := QueryUsageResult{Entries: entries, UnknownInvocationIds: make([]string, 0, len(unknown)), SafeToRetry: &safeToRetry, WindowCoversRoot: &windowCoversRoot, AllInvocationsFinal: &allInvocationsFinal}
 	for id := range unknown {
 		result.UnknownInvocationIds = append(result.UnknownInvocationIds, id)
@@ -513,29 +384,22 @@ func QueryUsage(ctx context.Context, op OperationContext, input QueryUsageInput)
 	slices.Sort(result.UnknownInvocationIds)
 	if heldKnown {
 		result.HeldCost, err = sumLedgerMoney(ctx, op, held)
-		if err != nil {
-			return QueryUsageResult{}, err
-		}
+		try.Check(err)
 	}
 	if settledKnown {
 		result.SettledCost, err = sumLedgerMoney(ctx, op, settled)
-		if err != nil {
-			return QueryUsageResult{}, err
-		}
+		try.Check(err)
 	}
 	return result, nil
 }
 
 // NewLedgerHandlers 将真实只读HTTP与schema/签名依赖装配，鉴权只在公共入口一次。
-func NewLedgerHandlers(key platform.SigningKey) (map[string]http.Handler, error) {
+func NewLedgerHandlers(key platform.SigningKey) (_ map[string]http.Handler, caught error) {
+	defer try.Return(&caught)
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "账本内嵌规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "账本内嵌规格不可读")
 	validators, err := apivalidate.SchemaValidators(spec, "PriceSnapshot")
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	runtime := ledgerReadRuntime{Key: key, ValidatePrice: validators["PriceSnapshot"]}
 	handlers := map[string]http.Handler{}
 	for _, operation := range []string{"getLedger", "queryUsage", "readUsageStatisticsPage"} {

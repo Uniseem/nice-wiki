@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/gen"
 	memoryruntime "nice-wiki/modules/memory/internal/runtime"
 )
@@ -47,38 +48,25 @@ func ListTaskBudgets(ctx context.Context, op OperationContext, input ListTaskBud
 	})
 	return result, err
 }
-func PutTaskBudget(ctx context.Context, op OperationContext, input PutTaskBudgetInput) (PutTaskBudgetResult, error) {
-	if err := memoryruntime.RequireManager(op); err != nil {
-		return PutTaskBudgetResult{}, err
-	}
-	if err := memoryruntime.ValidateTask(input.Budget.TaskId); err != nil {
-		return PutTaskBudgetResult{}, err
-	}
-	if input.Budget.MaximumBytes < 1024 || input.Budget.MaximumBytes > 65536 || input.Budget.MaximumEntries < 1 || input.Budget.MaximumEntries > 64 {
-		return PutTaskBudgetResult{}, platform.NewError(platform.CodeValidation, false, "记忆任务预算超出范围")
-	}
+func PutTaskBudget(ctx context.Context, op OperationContext, input PutTaskBudgetInput) (_ PutTaskBudgetResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(memoryruntime.RequireManager(op))
+	try.Check(memoryruntime.ValidateTask(input.Budget.TaskId))
+	try.RejectIf(input.Budget.MaximumBytes < 1024 || input.Budget.MaximumBytes > 65536 || input.Budget.MaximumEntries < 1 || input.Budget.MaximumEntries > 64, platform.CodeValidation, false, "记忆任务预算超出范围")
 	var result PutTaskBudgetResult
-	err := memoryruntime.Write(ctx, op, "memory.PutTaskBudget", input.IdempotencyKey, input, &result, func(s *memoryruntime.Store, tx *sql.Tx) error {
+	err := memoryruntime.Write(ctx, op, "memory.PutTaskBudget", input.IdempotencyKey, input, &result, func(s *memoryruntime.Store, tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		current, err := ReadTaskBudget(ctx, tx, op.Actor.SiteID, input.Budget.TaskId)
-		if err != nil {
-			return err
-		}
-		if current.Revision != input.ExpectedRevision {
-			return platform.NewError(platform.CodeVersionMismatch, false, "任务预算版本已变化")
-		}
+		try.Check(err)
+		try.RejectIf(current.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "任务预算版本已变化")
 		next := input.Budget
 		next.Revision = current.Revision + 1
-		if _, err = ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, nil, &next); err != nil {
-			return err
-		}
+		_, err = ValidateProjectedBudgets(ctx, s, tx, op.Actor.SiteID, nil, nil, &next)
+		try.Check(err)
 		_, err = tx.ExecContext(ctx, `INSERT INTO task_budgets(site_id,task_id,maximum_bytes,maximum_entries,revision) VALUES(?,?,?,?,?) ON CONFLICT(site_id,task_id) DO UPDATE SET maximum_bytes=excluded.maximum_bytes,maximum_entries=excluded.maximum_entries,revision=excluded.revision`, op.Actor.SiteID, next.TaskId, next.MaximumBytes, next.MaximumEntries, next.Revision)
-		if err != nil {
-			return memoryruntime.DBError(err)
-		}
+		try.Map(err, memoryruntime.DBError)
 		_, err = tx.ExecContext(ctx, `UPDATE runtime_state SET memory_generation=memory_generation+1,updated_at=? WHERE id=1`, platform.Now())
-		if err != nil {
-			return memoryruntime.DBError(err)
-		}
+		try.Map(err, memoryruntime.DBError)
 		result.Budget = next
 		return EmitContextChanged(ctx, tx, op, []string{next.TaskId})
 	})

@@ -4,20 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // DestroyRetiredSecrets只销毁有完整引用覆盖的旧密文；版本、引用和销毁时刻审计保留。
-func DestroyRetiredSecrets(ctx context.Context, op OperationContext, tx *sql.Tx) error {
+func DestroyRetiredSecrets(ctx context.Context, op OperationContext, tx *sql.Tx) (caught error) {
+	defer try.Return(&caught)
 	var legacy, enabled bool
-	if err := tx.QueryRowContext(ctx, `SELECT enabled FROM credential_tracking WHERE singleton=1`).Scan(&enabled); err != nil {
-		return ExecutionStorageError(err)
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT enabled FROM credential_tracking WHERE singleton=1`).Scan(&enabled), ExecutionStorageError)
 	if !enabled {
 		return nil
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM invocations WHERE execution_hash IS NULL OR execution_hash='')`).Scan(&legacy); err != nil {
-		return ExecutionStorageError(err)
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM invocations WHERE execution_hash IS NULL OR execution_hash='')`).Scan(&legacy), ExecutionStorageError)
 	if legacy {
 		return nil
 	} // 旧行不能从“没有引用”推断不会再消费，保持密文等待明确历史迁移。

@@ -4,19 +4,14 @@ import (
 	"context"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
-func CheckEntranceGate(ctx context.Context, op OperationContext, input CheckEntranceGateInput) (CheckEntranceGateResult, error) {
-	current, err := ReadRuntimeState(ctx, op, ReadRuntimeStateInput{})
-	if err != nil {
-		return CheckEntranceGateResult{}, err
-	}
-	if input.RuntimeRevision != 0 && input.RuntimeRevision != current.Revision {
-		return CheckEntranceGateResult{}, platform.NewError(platform.CodeVersionMismatch, false, "运行状态版本已变化")
-	}
-	if current.Maintenance && !maintenanceControlRoute(input.Route) {
-		return CheckEntranceGateResult{}, platform.NewError(platform.CodeLocked, true, "站点正在维护")
-	}
+func CheckEntranceGate(ctx context.Context, op OperationContext, input CheckEntranceGateInput) (_ CheckEntranceGateResult, caught error) {
+	defer try.Return(&caught)
+	current := try.Value(ReadRuntimeState(ctx, op, ReadRuntimeStateInput{}))
+	try.RejectIf(input.RuntimeRevision != 0 && input.RuntimeRevision != current.Revision, platform.CodeVersionMismatch, false, "运行状态版本已变化")
+	try.RejectIf(current.Maintenance && !maintenanceControlRoute(input.Route), platform.CodeLocked, true, "站点正在维护")
 	return CheckEntranceGateResult{Allowed: true, RetryAfterSeconds: 5}, nil
 }
 

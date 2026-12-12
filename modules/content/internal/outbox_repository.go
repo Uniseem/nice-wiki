@@ -7,6 +7,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -28,20 +29,13 @@ func WithRelayRuntime(ctx context.Context, runtime RelayRuntime) context.Context
 }
 
 // RelayOutbox只装配真实本域数据库和版本化jobs客户端，机制统一由平台执行。
-func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInput) (RelayOutboxResult, error) {
-	if op.CallerService != "content" || op.Actor.Kind != "service" || op.Actor.SubjectID != "content" {
-		return RelayOutboxResult{}, platform.NewError(platform.CodeForbidden, false, "事件转发仅允许本域后台服务")
-	}
+func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInput) (_ RelayOutboxResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "content" || op.Actor.Kind != "service" || op.Actor.SubjectID != "content", platform.CodeForbidden, false, "事件转发仅允许本域后台服务")
 	runtime, ok := ctx.Value(relayRuntimeKey{}).(RelayRuntime)
-	if !ok || runtime.Store == nil || runtime.Jobs == nil {
-		return RelayOutboxResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "文档事件转发依赖未装配")
-	}
-	if err := runtime.Store.checkRevisionScope(ctx, op); err != nil {
-		return RelayOutboxResult{}, err
-	}
-	if err := releasePurgedBacklog(ctx, op, runtime); err != nil {
-		return RelayOutboxResult{}, err
-	}
+	try.RejectIf(!ok || runtime.Store == nil || runtime.Jobs == nil, platform.CodeDependencyUnavailable, true, "文档事件转发依赖未装配")
+	try.Check(runtime.Store.checkRevisionScope(ctx, op))
+	try.Check(releasePurgedBacklog(ctx, op, runtime))
 	return outbox.RunRelayBatch(platform.WithOperationContext(ctx, op), outbox.NewStore(runtime.Store.db), outbox.NewEventPublisher(runtime.Jobs), platform.RelayConfig{BatchLimit: input.BatchLimit, PollMillis: 1000, Runtime: runtime.WriteWindow})
 }
 
@@ -97,14 +91,11 @@ func publicationTx(ctx context.Context) (*sql.Tx, bool) {
 }
 
 // PublishContentEvent只把一种发布载荷写入当前业务事务的outbox，不调用jobs。
-func PublishContentEvent(ctx context.Context, op OperationContext, input PublishContentEventInput) (PublishContentEventResult, error) {
-	if input.References != nil {
-		return PublishContentEventResult{}, platform.NewError(platform.CodeValidation, false, "发布事件不能生产旧版资源引用载荷")
-	}
+func PublishContentEvent(ctx context.Context, op OperationContext, input PublishContentEventInput) (_ PublishContentEventResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(input.References != nil, platform.CodeValidation, false, "发布事件不能生产旧版资源引用载荷")
 	tx, ok := publicationTx(ctx)
-	if !ok {
-		return PublishContentEventResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "发布事件只能写入当前业务事务")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "发布事件只能写入当前业务事务")
 	var payload any
 	var eventType string
 	var subject Identifier
@@ -122,11 +113,8 @@ func PublishContentEvent(ctx context.Context, op OperationContext, input Publish
 		revision = int64(input.Revision)
 	}
 	raw, err := json.Marshal(payload)
-	if err != nil {
-		return PublishContentEventResult{}, platform.NewError(platform.CodeIntegrityError, false, "发布事件载荷无法编码")
-	}
-	if err = outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: input.EventID, EventType: eventType, EventVersion: 1, Producer: "content", SubjectID: subject, Revision: revision, OccurredAt: occurred, DataEpoch: op.DataEpoch, Payload: raw}); err != nil {
-		return PublishContentEventResult{}, err
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "发布事件载荷无法编码")
+	err = outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: input.EventID, EventType: eventType, EventVersion: 1, Producer: "content", SubjectID: subject, Revision: revision, OccurredAt: occurred, DataEpoch: op.DataEpoch, Payload: raw})
+	try.Check(err)
 	return PublishContentEventResult{Queued: true}, nil
 }

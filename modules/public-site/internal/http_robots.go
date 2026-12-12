@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"sort"
 	"strings"
 )
@@ -33,32 +34,23 @@ func readIndexingPolicy(ctx context.Context) (bool, error) {
 }
 
 // HandleRobots 显式列出 AI 爬虫；禁索引时所有主体均 Disallow，不输出私有服务地址。
-func HandleRobots(ctx context.Context, op platform.OperationContext, in HandleRobotsInput) (HandleRobotsResult, error) {
+func HandleRobots(ctx context.Context, op platform.OperationContext, in HandleRobotsInput) (_ HandleRobotsResult, caught error) {
+	defer try.Return(&caught)
 	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return HandleRobotsResult{}, err
-	}
+	try.Check(err)
 	site, err := readSiteSnapshot(ctx, directory.SiteConfig)
-	if err != nil {
-		return HandleRobotsResult{}, err
-	}
+	try.Check(err)
 	languages, err := readLanguageSnapshot(ctx, directory.Localization)
-	if err != nil {
-		return HandleRobotsResult{}, err
-	}
+	try.Check(err)
 	enabled, err := readIndexingPolicy(ctx)
-	if err != nil {
-		return HandleRobotsResult{}, err
-	}
+	try.Check(err)
 	tags := make([]string, 0, len(languages.versions))
 	for tag := range languages.versions {
 		tags = append(tags, tag)
 	}
 	sort.Strings(tags)
 	base, err := parsePublicBase(site.publicBaseURL)
-	if err != nil {
-		return HandleRobotsResult{}, err
-	}
+	try.Check(err)
 	prefix := strings.TrimRight(base.EscapedPath(), "/")
 	var output strings.Builder
 	for _, agent := range []string{"*", "GPTBot", "ChatGPT-User", "ClaudeBot", "PerplexityBot"} {
@@ -76,8 +68,7 @@ func HandleRobots(ctx context.Context, op platform.OperationContext, in HandleRo
 			output.WriteString("Sitemap: " + strings.TrimRight(site.publicBaseURL, "/") + "/" + url.PathEscape(tag) + "/sitemap.xml\n")
 		}
 	}
-	if err = confirmWatermarks(ctx, directory, site, languages); err != nil {
-		return HandleRobotsResult{}, err
-	}
+	err = confirmWatermarks(ctx, directory, site, languages)
+	try.Check(err)
 	return HandleRobotsResult{Status: 200, Text: output.String()}, nil
 }

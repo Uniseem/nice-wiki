@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type Fault struct {
@@ -180,7 +181,8 @@ func (s *Store) notify() {
 	}
 }
 
-func (s *Store) Record(ctx context.Context, op platform.OperationContext, fault Fault) error {
+func (s *Store) Record(ctx context.Context, op platform.OperationContext, fault Fault) (caught error) {
+	defer try.Return(&caught)
 	fault.RequestID = op.RequestID
 	fault.OperationID = op.OperationID
 	fault.OccurredAt = platform.Now()
@@ -205,15 +207,9 @@ func (s *Store) Record(ctx context.Context, op platform.OperationContext, fault 
 		identity = platform.NewIdentifier()
 	}
 	eventKey := platform.HashBytes([]byte(strings.Join([]string{op.Actor.SiteID, op.DataEpoch, category, fault.Subject, identity}, "\x00")))
-	raw, err := json.Marshal(fault)
-	if err != nil {
-		return err
-	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO incidents(incident_key,site_id,data_epoch,category,fault)
-		VALUES(?,?,?,?,?) ON CONFLICT(incident_key) DO NOTHING`, eventKey, op.Actor.SiteID, op.DataEpoch, category, raw)
-	if err != nil {
-		return err
-	}
+	raw := try.Value(json.Marshal(fault))
+	result := try.Value(s.db.ExecContext(ctx, `INSERT INTO incidents(incident_key,site_id,data_epoch,category,fault)
+		VALUES(?,?,?,?,?) ON CONFLICT(incident_key) DO NOTHING`, eventKey, op.Actor.SiteID, op.DataEpoch, category, raw))
 	if rows, _ := result.RowsAffected(); rows == 1 {
 		s.notify()
 	}
@@ -254,23 +250,19 @@ func (s *Store) HasNewGroup(ctx context.Context, scope Scope, after int64) (bool
 }
 
 // Groups 每类给一条标题与摘要，游标按分类名字稳定分页。
-func (s *Store) Groups(ctx context.Context, scope Scope, after string, limit int) ([]Group, error) {
+func (s *Store) Groups(ctx context.Context, scope Scope, after string, limit int) (_ []Group, caught error) {
+	defer try.Return(&caught)
 	result := []Group{}
-	rows, err := s.db.QueryContext(ctx, `SELECT category, MIN(json_extract(fault,'$.summary')), COUNT(*), MIN(sequence), MAX(sequence),
+	rows := try.Value(s.db.QueryContext(ctx, `SELECT category, MIN(json_extract(fault,'$.summary')), COUNT(*), MIN(sequence), MAX(sequence),
 		COALESCE(MAX(json_extract(fault,'$.occurredAt')),''), COALESCE(MIN(json_extract(fault,'$.details.document.documentId')),''),
 		COALESCE(MIN(json_extract(fault,'$.details.document.publishedRevisionId')),''), COUNT(DISTINCT json_extract(fault,'$.details.targetLanguage'))
 		FROM incidents WHERE site_id IN(?, 'system') AND data_epoch=? AND resolution='' AND due_at<=? AND category>?
-		GROUP BY category ORDER BY category LIMIT ?`, scope.SiteID, scope.DataEpoch, time.Now().Unix(), after, pageSize(limit))
-	if err != nil {
-		return nil, err
-	}
+		GROUP BY category ORDER BY category LIMIT ?`, scope.SiteID, scope.DataEpoch, time.Now().Unix(), after, pageSize(limit)))
 	defer rows.Close()
 	for rows.Next() {
 		var group Group
-		if err := rows.Scan(&group.Category, &group.Summary, &group.Count, &group.First, &group.Through,
-			&group.LastSeen, &group.DocumentID, &group.PublishedRevisionID, &group.TargetLanguages); err != nil {
-			return nil, err
-		}
+		try.Check(rows.Scan(&group.Category, &group.Summary, &group.Count, &group.First, &group.Through,
+			&group.LastSeen, &group.DocumentID, &group.PublishedRevisionID, &group.TargetLanguages))
 		group.Title = group.Category
 		if group.DocumentID != "" {
 			group.Title = "文档翻译故障 · " + group.DocumentID
@@ -288,27 +280,24 @@ type FaultHeader struct {
 }
 
 // Headers 分页读取一个故障组的邮件摘要。
-func (s *Store) Headers(ctx context.Context, scope Scope, category string, after, through int64, limit int) ([]FaultHeader, error) {
+func (s *Store) Headers(ctx context.Context, scope Scope, category string, after, through int64, limit int) (_ []FaultHeader, caught error) {
+	defer try.Return(&caught)
 	result := []FaultHeader{}
-	rows, err := s.db.QueryContext(ctx, `SELECT sequence,json_extract(fault,'$.summary'),
+	rows := try.Value(s.db.QueryContext(ctx, `SELECT sequence,json_extract(fault,'$.summary'),
 		COALESCE(json_extract(fault,'$.occurredAt'),''),COALESCE(json_extract(fault,'$.details.targetLanguage'),'')
 		FROM incidents WHERE site_id IN(?, 'system') AND data_epoch=? AND category=? AND sequence>? AND sequence<=?
-		AND resolution='' AND due_at<=? ORDER BY sequence LIMIT ?`, scope.SiteID, scope.DataEpoch, category, after, through, time.Now().Unix(), pageSize(limit))
-	if err != nil {
-		return nil, err
-	}
+		AND resolution='' AND due_at<=? ORDER BY sequence LIMIT ?`, scope.SiteID, scope.DataEpoch, category, after, through, time.Now().Unix(), pageSize(limit)))
 	defer rows.Close()
 	for rows.Next() {
 		var header FaultHeader
-		if err := rows.Scan(&header.Sequence, &header.Summary, &header.OccurredAt, &header.TargetLanguage); err != nil {
-			return nil, err
-		}
+		try.Check(rows.Scan(&header.Sequence, &header.Summary, &header.OccurredAt, &header.TargetLanguage))
 		result = append(result, header)
 	}
 	return result, rows.Err()
 }
 
-func (s *Store) Read(ctx context.Context, scope Scope, category string, after, through, sequence int64, limit int) ([]Fault, error) {
+func (s *Store) Read(ctx context.Context, scope Scope, category string, after, through, sequence int64, limit int) (_ []Fault, caught error) {
+	defer try.Return(&caught)
 	result := []Fault{}
 	if sequence > 0 {
 		if sequence > through {
@@ -319,23 +308,16 @@ func (s *Store) Read(ctx context.Context, scope Scope, category string, after, t
 	if limit <= 0 {
 		limit = 3
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT sequence,fault FROM incidents WHERE site_id IN(?, 'system') AND data_epoch=? AND category=?
+	rows := try.Value(s.db.QueryContext(ctx, `SELECT sequence,fault FROM incidents WHERE site_id IN(?, 'system') AND data_epoch=? AND category=?
 		AND sequence>? AND sequence<=? AND resolution='' AND due_at<=? ORDER BY sequence LIMIT ?`,
-		scope.SiteID, scope.DataEpoch, category, after, through, time.Now().Unix(), min(limit, 8))
-	if err != nil {
-		return nil, err
-	}
+		scope.SiteID, scope.DataEpoch, category, after, through, time.Now().Unix(), min(limit, 8)))
 	defer rows.Close()
 	for rows.Next() {
 		var seq int64
 		var raw []byte
-		if err := rows.Scan(&seq, &raw); err != nil {
-			return nil, err
-		}
+		try.Check(rows.Scan(&seq, &raw))
 		var fault Fault
-		if err := json.Unmarshal(raw, &fault); err != nil {
-			return nil, err
-		}
+		try.Check(json.Unmarshal(raw, &fault))
 		fault.Sequence = seq
 		result = append(result, fault)
 	}
@@ -350,15 +332,11 @@ func pageSize(limit int) int {
 }
 
 // Resolve 以列表的水位为界处理邮件，后来到达的邮件独立保留。
-func (s *Store) Resolve(ctx context.Context, scope Scope, category string, through int64, resolution string, deferUntil int64) (int64, error) {
-	if category == "" || through < 1 || len(resolution) > 4000 || (strings.TrimSpace(resolution) == "" && deferUntil <= time.Now().Unix()) {
-		return 0, platform.NewError(platform.CodeValidation, false, "邮件处理范围和结果不完整")
-	}
-	result, err := s.db.ExecContext(ctx, `UPDATE incidents SET resolution=?,due_at=? WHERE site_id IN(?, 'system') AND data_epoch=?
-		AND category=? AND sequence<=? AND resolution='' AND due_at<=?`, resolution, deferUntil, scope.SiteID, scope.DataEpoch, category, through, time.Now().Unix())
-	if err != nil {
-		return 0, err
-	}
+func (s *Store) Resolve(ctx context.Context, scope Scope, category string, through int64, resolution string, deferUntil int64) (_ int64, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(category == "" || through < 1 || len(resolution) > 4000 || (strings.TrimSpace(resolution) == "" && deferUntil <= time.Now().Unix()), platform.CodeValidation, false, "邮件处理范围和结果不完整")
+	result := try.Value(s.db.ExecContext(ctx, `UPDATE incidents SET resolution=?,due_at=? WHERE site_id IN(?, 'system') AND data_epoch=?
+		AND category=? AND sequence<=? AND resolution='' AND due_at<=?`, resolution, deferUntil, scope.SiteID, scope.DataEpoch, category, through, time.Now().Unix()))
 	return result.RowsAffected()
 }
 

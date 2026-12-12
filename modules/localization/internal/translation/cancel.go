@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 )
@@ -20,29 +21,20 @@ func CancelTranslation(ctx context.Context, op OperationContext, input CancelTra
 		return CancelTranslationResult{}, err
 	}
 	var result CancelTranslationResult
-	err := language.Mutate(ctx, op, "localization.CancelTranslation", input.IdempotencyKey, input, &result, func(tx *sql.Tx) error {
+	err := language.Mutate(ctx, op, "localization.CancelTranslation", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		var ref, target, state string
 		err := tx.QueryRowContext(ctx, `SELECT publication_ref,target_language,state FROM translation_manifests WHERE translation_id=? AND data_epoch=?`, input.TranslationId, op.DataEpoch).Scan(&ref, &target, &state)
-		if errors.Is(err, sql.ErrNoRows) {
-			return platform.NewError(platform.CodeNotFound, false, "译文不存在")
-		}
-		if err != nil {
-			return language.StorageError(err)
-		}
-		if state != "queued" && state != "running" {
-			return platform.NewError(platform.CodeConflict, false, "只有排队或进行中的译文可以取消")
-		}
+		try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "译文不存在")
+		try.Map(err, language.StorageError)
+		try.RejectIf(state != "queued" && state != "running", platform.CodeConflict, false, "只有排队或进行中的译文可以取消")
 		if _, err := tx.ExecContext(ctx, `UPDATE translation_manifests SET state='cancelled',updated_at=? WHERE translation_id=? AND state IN('queued','running')`, platform.Now(), input.TranslationId); err != nil {
 			return language.StorageError(err)
 		}
 		var document gen.PublishedRevisionRef
-		if json.Unmarshal([]byte(ref), &document) != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "译文来源引用损坏")
-		}
+		try.RejectIf(json.Unmarshal([]byte(ref), &document) != nil, platform.CodeIntegrityError, false, "译文来源引用损坏")
 		var total int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM translation_units WHERE translation_id=?`, input.TranslationId).Scan(&total); err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM translation_units WHERE translation_id=?`, input.TranslationId).Scan(&total), language.StorageError)
 		result = CancelTranslationResult{Translation: gen.Translation{TranslationId: input.TranslationId, Document: document, TargetLanguage: target, State: gen.TranslationState("cancelled"), Total: total, MemoryVersionHash: platform.HashBytes(nil)}}
 		return nil
 	})

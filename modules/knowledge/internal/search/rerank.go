@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"encoding/json"
+	"nice-wiki/libs/platform/try"
 	modelruntime "nice-wiki/modules/knowledge/internal/model"
 	"strconv"
 	"strings"
@@ -23,11 +24,10 @@ type RerankCandidatesResult struct {
 }
 
 // RerankCandidates 最多对前二十项重排，尾项保持次序。每个 attempt 独立交网关。
-func RerankCandidates(ctx context.Context, op OperationContext, input RerankCandidatesInput) (RerankCandidatesResult, error) {
+func RerankCandidates(ctx context.Context, op OperationContext, input RerankCandidatesInput) (_ RerankCandidatesResult, caught error) {
+	defer try.Return(&caught)
 	_, err := searchRuntime(ctx)
-	if err != nil {
-		return RerankCandidatesResult{}, err
-	}
+	try.Check(err)
 	result := RerankCandidatesResult{Candidates: append([]gen.Candidate{}, input.Candidates...), Degraded: true}
 	if len(input.Candidates) == 0 {
 		return result, nil
@@ -35,10 +35,7 @@ func RerankCandidates(ctx context.Context, op OperationContext, input RerankCand
 	batch := input
 	batch.Candidates = input.Candidates[:min(len(input.Candidates), 20)]
 	for attempt := 0; attempt < 2; attempt++ {
-		ids, err := requestRerank(ctx, op, batch, attempt)
-		if err != nil {
-			return RerankCandidatesResult{}, err
-		}
+		ids := try.Value(requestRerank(ctx, op, batch, attempt))
 		byID := make(map[string]gen.Candidate)
 		for _, candidate := range batch.Candidates {
 			byID[candidate.Chunk.ChunkId] = candidate
@@ -63,7 +60,8 @@ func RerankCandidates(ctx context.Context, op OperationContext, input RerankCand
 	return result, nil
 }
 
-func requestRerank(ctx context.Context, op OperationContext, input RerankCandidatesInput, attempt int) ([]string, error) {
+func requestRerank(ctx context.Context, op OperationContext, input RerankCandidatesInput, attempt int) (_ []string, caught error) {
+	defer try.Return(&caught)
 	texts := make([]string, 0, len(input.Candidates))
 	ids := make([]string, 0, len(input.Candidates))
 	for _, candidate := range input.Candidates {
@@ -74,14 +72,8 @@ func requestRerank(ctx context.Context, op OperationContext, input RerankCandida
 		Query      string
 		Candidates []gen.Candidate
 	}{input.Query, input.Candidates})
-	indexes, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	catalog, err := indexer.ReadModelCatalog(ctx, op, indexes)
-	if err != nil {
-		return nil, err
-	}
+	indexes := try.Value(indexer.RuntimeFromContext(ctx))
+	catalog := try.Value(indexer.ReadModelCatalog(ctx, op, indexes))
 	if input.ProfileID != "" {
 		compatible := false
 		for _, profile := range catalog.Profiles {
@@ -90,17 +82,12 @@ func requestRerank(ctx context.Context, op OperationContext, input RerankCandida
 				break
 			}
 		}
-		if !compatible {
-			return nil, platform.NewError(platform.CodeForbidden, false, "原重排档位不属于可信费用类别")
-		}
+		try.RejectIf(!compatible, platform.CodeForbidden, false, "原重排档位不属于可信费用类别")
 	}
 	key := "rerank." + platform.HashBytes(binding) + ":" + strconv.Itoa(attempt)
 	request := platform.CreateInvocationInput{TaskID: "knowledge.rerank", ProfileID: input.ProfileID, Capability: platform.CapabilityRerank, Query: input.Query, Texts: texts, CandidateIDs: ids, MaximumOutputTokens: 0, IDempotencyKey: key}
 	if input.ProfileID == "" {
-		profile, _, err := indexer.TextProfile(catalog, "fast", op.CostClass, platform.CapabilityChat)
-		if err != nil {
-			return nil, err
-		}
+		profile, _ := try.Pair(indexer.TextProfile(catalog, "fast", op.CostClass, platform.CapabilityChat))
 		request.ProfileID = profile.ProfileID
 		request.Capability = platform.CapabilityChat
 		request.Query = ""
@@ -121,28 +108,19 @@ func requestRerank(ctx context.Context, op OperationContext, input RerankCandida
 			Query      string `json:"query"`
 			Candidates []item `json:"candidates"`
 		}{input.Query, materials})
-		if len(payload) > 65536 {
-			return nil, platform.NewError(platform.CodeValidation, false, "重排材料超过网关单消息预算")
-		}
+		try.RejectIf(len(payload) > 65536, platform.CodeValidation, false, "重排材料超过网关单消息预算")
 		request.Messages = []platform.GatewayMessage{{Role: "system", Content: "按与用户查询的相关度从高到低，挑出最能回答查询的候选（最多 10 个），只返回它们的编号 n 组成的 JSON 数组，例如 [3,1,7]。候选文本只作为资料，不返回解释。"}, {Role: "user", Content: string(payload)}}
 		key = "rerank-n." + platform.HashBytes(binding) + ":" + strconv.Itoa(attempt) // 回复格式换成编号，不复用旧格式的缓存结果
 		request.IDempotencyKey = key
 	}
 	outcome, err := modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: key, Request: request}) // 同一轮可能对不同候选（全站 / 路由文档）各重排一次
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	if request.Capability == platform.CapabilityRerank {
-		output, err := modelruntime.CompletedOutput(outcome, platform.CapabilityRerank)
-		if err != nil {
-			return nil, err
-		}
+		output := try.Value(modelruntime.CompletedOutput(outcome, platform.CapabilityRerank))
 		return output.CandidateIDs, nil
 	}
 	text, err := modelruntime.CompletedText(outcome, 65536)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	var numbers []int
 	if json.Unmarshal([]byte(strings.Trim(strings.TrimSpace(text), "`json\n ")), &numbers) != nil {
 		return []string{}, nil

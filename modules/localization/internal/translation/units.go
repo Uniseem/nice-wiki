@@ -7,6 +7,7 @@ import (
 	"errors"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 	localizationruntime "nice-wiki/modules/localization/internal/runtime"
@@ -39,49 +40,37 @@ type unitsCursor struct {
 	ExpiresAt int64  `json:"expiresAt"`
 }
 
-func ReadTranslationUnits(ctx context.Context, op OperationContext, input ReadTranslationUnitsInput) (ReadTranslationUnitsResult, error) {
-	if err := language.RequireAdministrator(op); err != nil {
-		return ReadTranslationUnitsResult{}, err
-	}
+func ReadTranslationUnits(ctx context.Context, op OperationContext, input ReadTranslationUnitsInput) (_ ReadTranslationUnitsResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(language.RequireAdministrator(op))
 	limit := input.Page.Limit
 	if limit == 0 {
 		limit = 20
 	}
 	var object TranslationObject
 	var glossary int
-	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
+	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		hasOutput := false
 		var documentJSON string
 		row := tx.QueryRowContext(ctx, `SELECT file_ref IS NOT NULL,publication_ref,target_language,generation,state
 			FROM translation_manifests WHERE translation_id=? AND data_epoch=?`, input.TranslationId, op.DataEpoch)
 		err := row.Scan(&hasOutput, &documentJSON, &object.Translation.TargetLanguage, &object.Translation.Generation, &object.Translation.State)
-		if errors.Is(err, sql.ErrNoRows) {
-			return platform.NewError(platform.CodeNotFound, false, "译文不存在")
-		}
-		if err != nil {
-			return language.StorageError(err)
-		}
+		try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "译文不存在")
+		try.Map(err, language.StorageError)
 		if hasOutput {
 			object, err = ReadObject(ctx, tx, op, input.TranslationId)
-			if err != nil {
-				return err
-			}
+			try.Check(err)
 		} else if json.Unmarshal([]byte(documentJSON), &object.Translation.Document) != nil {
 			return platform.NewError(platform.CodeIntegrityError, false, "译文来源索引损坏")
 		}
 		return language.StorageError(tx.QueryRowContext(ctx, `SELECT glossary_generation FROM domain_versions WHERE singleton=1`).Scan(&glossary))
 	})
-	if err != nil {
-		return ReadTranslationUnitsResult{}, err
-	}
+	try.Check(err)
 	source, err := localizationruntime.FetchCurrentPublishedSnapshot(ctx, op, object.Translation.Document.DocumentId)
-	if err != nil {
-		return ReadTranslationUnitsResult{}, err
-	}
+	try.Check(err)
 	split, err := SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: source.Reference, Source: string(source.Body), TargetLanguage: object.Translation.TargetLanguage})
-	if err != nil {
-		return ReadTranslationUnitsResult{}, err
-	}
+	try.Check(err)
 	binding := struct {
 		Site, Subject, Session, Epoch, Translation, Target string
 		SessionRevision, PermissionRevision                int64
@@ -91,16 +80,12 @@ func ReadTranslationUnits(ctx context.Context, op OperationContext, input ReadTr
 	bindingBytes, _ := platform.CanonicalJSON(binding)
 	scope := "localization.units.v1:" + platform.HashBytes(bindingBytes)
 	key, err := localizationruntime.CursorKey()
-	if err != nil {
-		return ReadTranslationUnitsResult{}, err
-	}
+	try.Check(err)
 	cursor := unitsCursor{ExpiresAt: time.Now().UTC().Add(10 * time.Minute).Unix()}
 	start := 0
 	if input.Page.Cursor != nil {
 		raw, verifyErr := serviceauth.VerifyCursor(key, scope, *input.Page.Cursor)
-		if verifyErr != nil || json.Unmarshal(raw, &cursor) != nil || cursor.ExpiresAt <= time.Now().UTC().Unix() {
-			return ReadTranslationUnitsResult{}, platform.NewError(platform.CodeStaleResult, false, "译文分页游标未知、过期或水位已变化")
-		}
+		try.RejectIf(verifyErr != nil || json.Unmarshal(raw, &cursor) != nil || cursor.ExpiresAt <= time.Now().UTC().Unix(), platform.CodeStaleResult, false, "译文分页游标未知、过期或水位已变化")
 		found := false
 		for i, u := range split.Units {
 			if u.UnitId == cursor.Last {
@@ -109,9 +94,7 @@ func ReadTranslationUnits(ctx context.Context, op OperationContext, input ReadTr
 				break
 			}
 		}
-		if !found {
-			return ReadTranslationUnitsResult{}, platform.NewError(platform.CodeStaleResult, false, "译文分页位置已不属于固定源树")
-		}
+		try.RejectIf(!found, platform.CodeStaleResult, false, "译文分页位置已不属于固定源树")
 	}
 	current := map[string]gen.TranslationUnit{}
 	wholeProtected := map[string]bool{}
@@ -165,31 +148,20 @@ func ReadTranslationUnits(ctx context.Context, op OperationContext, input ReadTr
 	if result.PageInfo.HasMore {
 		cursor.Last = split.Units[stop-1].UnitId
 		raw, _ := platform.CanonicalJSON(cursor)
-		next, signErr := serviceauth.SignCursor(key, scope, raw)
-		if signErr != nil {
-			return ReadTranslationUnitsResult{}, signErr
-		}
+		next := try.Value(serviceauth.SignCursor(key, scope, raw))
 		result.PageInfo.NextCursor = &next
 	}
-	if _, err = localizationruntime.CheckPublication(ctx, op, source.Reference, &source.VisibilityRevision); err != nil {
-		return ReadTranslationUnitsResult{}, err
-	}
-	err = language.ReadData(ctx, op, func(tx *sql.Tx) error {
+	_, err = localizationruntime.CheckPublication(ctx, op, source.Reference, &source.VisibilityRevision)
+	try.Check(err)
+	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		var generation, g int
 		var state string
-		if err := tx.QueryRowContext(ctx, `SELECT generation,state FROM translation_manifests WHERE translation_id=?`, input.TranslationId).Scan(&generation, &state); err != nil {
-			return language.StorageError(err)
-		}
-		if err := tx.QueryRowContext(ctx, `SELECT glossary_generation FROM domain_versions WHERE singleton=1`).Scan(&g); err != nil {
-			return language.StorageError(err)
-		}
-		if generation != object.Translation.Generation || g != glossary || state != string(object.Translation.State) {
-			return platform.NewError(platform.CodeStaleResult, false, "译文分页期间目标或术语状态变化")
-		}
+		try.Map(tx.QueryRowContext(ctx, `SELECT generation,state FROM translation_manifests WHERE translation_id=?`, input.TranslationId).Scan(&generation, &state), language.StorageError)
+		try.Map(tx.QueryRowContext(ctx, `SELECT glossary_generation FROM domain_versions WHERE singleton=1`).Scan(&g), language.StorageError)
+		try.RejectIf(generation != object.Translation.Generation || g != glossary || state != string(object.Translation.State), platform.CodeStaleResult, false, "译文分页期间目标或术语状态变化")
 		return nil
 	})
-	if err != nil {
-		return ReadTranslationUnitsResult{}, err
-	}
+	try.Check(err)
 	return result, nil
 }

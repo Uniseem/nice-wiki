@@ -4,6 +4,7 @@ import (
 	"context"
 	"html"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"time"
 )
 
@@ -21,23 +22,18 @@ type RenderAnnouncementResult struct {
 }
 
 // RenderAnnouncement 使用左闭右开的时间窗，关闭状态只存浏览器本机。
-func RenderAnnouncement(ctx context.Context, op platform.OperationContext, in RenderAnnouncementInput) (RenderAnnouncementResult, error) {
+func RenderAnnouncement(ctx context.Context, op platform.OperationContext, in RenderAnnouncementInput) (_ RenderAnnouncementResult, caught error) {
+	defer try.Return(&caught)
 	start, err := time.Parse(time.RFC3339Nano, in.StartAt)
-	if err != nil {
-		return RenderAnnouncementResult{}, platform.NewError(platform.CodeValidation, false, "INVALID_WINDOW")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "INVALID_WINDOW")
 	end, err := time.Parse(time.RFC3339Nano, in.EndAt)
-	if err != nil || !end.After(start) {
-		return RenderAnnouncementResult{}, platform.NewError(platform.CodeValidation, false, "INVALID_WINDOW")
-	}
+	try.RejectIf(err != nil || !end.After(start), platform.CodeValidation, false, "INVALID_WINDOW")
 	if in.Now.Before(start) || !in.Now.Before(end) {
 		return RenderAnnouncementResult{}, nil
 	}
 	text := html.EscapeString(in.Text)
 	if in.Link != "" {
-		if !safeLink(in.Link) {
-			return RenderAnnouncementResult{}, platform.NewError(platform.CodeValidation, false, "INVALID_LINK")
-		}
+		try.RejectIf(!safeLink(in.Link), platform.CodeValidation, false, "INVALID_LINK")
 		text = `<a class="font-medium underline decoration-accent-foreground/50 underline-offset-4 hover:decoration-accent-foreground" href="` + html.EscapeString(in.Link) + `"` + externalLinkAttributes(in.Link) + `>` + text + ` →</a>`
 	}
 	// 关闭状态只存浏览器本机；紧跟一段内联脚本，在页面脚本加载前就把已关闭的横幅藏起来，避免闪一下。

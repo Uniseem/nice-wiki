@@ -4,6 +4,7 @@ import (
 	"context"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/modelclient"
+	"nice-wiki/libs/platform/try"
 )
 
 type InvokeModelInput struct {
@@ -13,19 +14,13 @@ type InvokeModelInput struct {
 type InvokeModelResult = platform.InvokeModelOutcome
 
 // InvokeModel 只装配本域步骤与原准入许可，付费/续读/取消交平台。
-func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInput) (InvokeModelResult, error) {
-	runtime, err := FromContext(ctx)
-	if err != nil {
-		return InvokeModelResult{}, err
-	}
-	if runtime.Gateway == nil {
-		return InvokeModelResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "问答模型网关尚未装配")
-	}
+func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInput) (_ InvokeModelResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(FromContext(ctx))
+	try.RejectIf(runtime.Gateway == nil, platform.CodeDependencyUnavailable, false, "问答模型网关尚未装配")
 	if op.CostClass == platform.CostClassQA {
 		permit := runtime.Permit()
-		if permit == nil {
-			return InvokeModelResult{}, platform.NewError(platform.CodeForbidden, false, "问答模型调用缺少已消费许可")
-		}
+		try.RejectIf(permit == nil, platform.CodeForbidden, false, "问答模型调用缺少已消费许可")
 		input.Request.AdmissionPermit = permit
 	}
 	key := "qa." + platform.HashBytes([]byte(op.OperationID+":"+input.Request.IDempotencyKey))

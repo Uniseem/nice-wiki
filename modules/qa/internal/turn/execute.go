@@ -14,6 +14,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/modelagent"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/answer"
 	"nice-wiki/modules/qa/internal/gen"
 	"nice-wiki/modules/qa/internal/history"
@@ -297,10 +298,9 @@ func renewLease(ctx context.Context, op OperationContext, turnID, lease string) 
 
 // renewPermit 在原根和风控允许的最长窗口内续租准入，换上新签的许可。
 // 风控明确拒绝（封禁、到期、已释放）时返回错误，本轮随即停止，不再发起新的付费步骤；连不上风控就等下一次再试。
-func renewPermit(ctx context.Context, runtime qaruntime.Runtime, record qaruntime.TurnRecord) error {
-	if runtime.Guard == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "准入续租权威未装配")
-	}
+func renewPermit(ctx context.Context, runtime qaruntime.Runtime, record qaruntime.TurnRecord) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(runtime.Guard == nil, platform.CodeDependencyUnavailable, false, "准入续租权威未装配")
 	op := record.Operation
 	op.Deadline = time.Now().UTC().Add(10 * time.Second).Format(time.RFC3339Nano)
 	raw, err := runtime.Guard.RenewAdmission(qaruntime.ServiceReadContext(ctx, op), record.Permit.AdmissionID, struct{}{}, "qa.renew."+platform.NewIdentifier())
@@ -314,24 +314,17 @@ func renewPermit(ctx context.Context, runtime qaruntime.Runtime, record qaruntim
 	var response struct {
 		Permit platform.AdmissionPermit `json:"permit"`
 	}
-	if err := qaruntime.DecodeResponse(runtime, "GuardRenewPermitResult", raw, &response); err != nil {
-		return err
-	}
+	try.Check(qaruntime.DecodeResponse(runtime, "GuardRenewPermitResult", raw, &response))
 	runtime.SetPermit(response.Permit)
 	return nil
 }
 
 // recordInvocation 把网关已接受的模型调用记进轮次，取消时逐个取消；轮次已取消就拒绝，平台随即取消这次调用。
-func recordInvocation(ctx context.Context, op OperationContext, turnID string, id platform.Identifier) error {
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return err
-	}
+func recordInvocation(ctx context.Context, op OperationContext, turnID string, id platform.Identifier) (caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
-	record, err := qaruntime.ReadTurn(tx, op, turnID, false)
-	if err != nil {
-		return err
-	}
+	record := try.Value(qaruntime.ReadTurn(tx, op, turnID, false))
 	if qaruntime.IsTerminal(record.State) || record.CancelRequested {
 		return errTurnCancelled
 	}
@@ -415,11 +408,9 @@ func materialBudget(ctx context.Context, op OperationContext, policy gen.TypesQa
 
 // FailInterruptedTurns 收尾上次进程留下的未终止轮次：执行它们的协程已随进程退出，落 failed 并释放准入，同会话才能继续提问。
 // 只收尾、不重新执行，不会用新的幂等键再花一次钱。
-func FailInterruptedTurns(ctx context.Context, op OperationContext, startedNS int64) error {
-	read, err := qaruntime.BeginRead(ctx, op)
-	if err != nil {
-		return err
-	}
+func FailInterruptedTurns(ctx context.Context, op OperationContext, startedNS int64) (caught error) {
+	defer try.Return(&caught)
+	read := try.Value(qaruntime.BeginRead(ctx, op))
 	rows, err := read.Tx.QueryContext(read.Context, `SELECT turn_id FROM turns WHERE site_id=? AND data_epoch=? AND state NOT IN ('completed','cancelled','failed','invalidated') AND created_ns<?`, op.Actor.SiteID, op.DataEpoch, startedNS)
 	if err != nil {
 		read.Close()
@@ -438,9 +429,7 @@ func FailInterruptedTurns(ctx context.Context, op OperationContext, startedNS in
 	}
 	rows.Close()
 	read.Close()
-	if err != nil {
-		return qaruntime.StorageError(err)
-	}
+	try.Map(err, qaruntime.StorageError)
 	for _, id := range ids {
 		failTurn(ctx, op, id, platform.NewError(platform.CodeDependencyUnavailable, true, "服务重启，回答已中断"))
 	}

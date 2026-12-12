@@ -18,24 +18,19 @@ import (
 	"nice-wiki/libs/platform/mcpauth"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 )
 
 // ProxyRequest 按固定顺序执行入口准入、权限预检和一次有界转发。
-func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestInput) (ProxyRequestResult, error) {
+func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestInput) (_ ProxyRequestResult, caught error) {
+	defer try.Return(&caught)
 	ctx = platform.WithOperationContext(ctx, op)
 	runtime, ok := proxyRuntimeFromContext(ctx)
-	if !ok || runtime.Request == nil || runtime.Writer == nil {
-		return ProxyRequestResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "入口代理运行时未装配")
-	}
-	routeResult, err := ResolveRoute(ResolveRouteInput{Registry: runtime.Registry, Method: input.Method, EscapedPath: input.RawPath})
-	if err != nil {
-		return ProxyRequestResult{}, err
-	}
+	try.RejectIf(!ok || runtime.Request == nil || runtime.Writer == nil, platform.CodeDependencyUnavailable, true, "入口代理运行时未装配")
+	routeResult := try.Value(ResolveRoute(ResolveRouteInput{Registry: runtime.Registry, Method: input.Method, EscapedPath: input.RawPath}))
 	route := routeResult.Route
 	principal, viaMCP := ctx.Value(mcpPrincipalKey{}).(MCPPrincipal)
-	if viaMCP && !mcpauth.Allows(principal.Scope, route.Definition.Owner+":"+route.Definition.UpstreamOperationID) {
-		return ProxyRequestResult{}, platform.NewError(platform.CodeForbidden, false, "MCP 令牌无该工具权限")
-	}
+	try.RejectIf(viaMCP && !mcpauth.Allows(principal.Scope, route.Definition.Owner+":"+route.Definition.UpstreamOperationID), platform.CodeForbidden, false, "MCP 令牌无该工具权限")
 	publicAI := route.Definition.Permission.Permission == "anonymous" && (route.Definition.Owner == "qa" || route.Definition.Owner == "traffic-guard")
 	if publicAI {
 		// 入口校验提前拒绝的响应同样不能被浏览器或中间缓存复用。
@@ -47,30 +42,20 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 		runtime.Writer.Header().Set("Cache-Control", "no-store")
 		runtime.Writer.Header().Set("Pragma", "no-cache")
 	}
-	gate, err := CheckEntranceGate(ctx, op, CheckEntranceGateInput{Route: route, RuntimeRevision: 0})
-	if err != nil {
-		return ProxyRequestResult{}, err
-	}
-	if !gate.Allowed {
-		return ProxyRequestResult{}, platform.NewError(platform.CodeLocked, true, "站点正在维护")
-	}
+	gate := try.Value(CheckEntranceGate(ctx, op, CheckEntranceGateInput{Route: route, RuntimeRevision: 0}))
+	try.RejectIf(!gate.Allowed, platform.CodeLocked, true, "站点正在维护")
 	bodyLimit := route.Definition.MaxBodyBytes
 	if bodyLimit == 0 {
 		bodyLimit = 16 << 20
 	}
 	headers := runtime.Headers
-	validated, err := ValidateEnvelope(ctx, op, ValidateEnvelopeInput{
+	validated := try.Value(ValidateEnvelope(ctx, op, ValidateEnvelopeInput{
 		Request: IncomingRequest{Method: input.Method, EscapedPath: input.RawPath, Headers: headers, BodyHandle: platform.NewIdentifier()},
 		Limits:  RequestLimits{BodyBytes: bodyLimit, HeaderBytes: 64 << 10, QueryBytes: 8 << 10},
-	})
-	if err != nil {
-		return ProxyRequestResult{}, err
-	}
+	}))
 	validated.Envelope.BodyBytes = int64(len(runtime.Body))
 	validated.Envelope.BodyDigest = platform.HashBytes(runtime.Body)
-	if validated.Envelope.BodyBytes > bodyLimit {
-		return ProxyRequestResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "请求体超出路由上限")
-	}
+	try.RejectIf(validated.Envelope.BodyBytes > bodyLimit, platform.CodeBudgetExceeded, false, "请求体超出路由上限")
 
 	requestHasSession := cookieValue(runtime.Request, "nw_sid") != ""
 	isWrite := input.Method != http.MethodGet && input.Method != http.MethodHead
@@ -79,9 +64,7 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 	// 无Fetch Metadata的非浏览器客户端仍需通过原有来源、身份、挑战和额度检查。
 	if publicAI {
 		fetchSite := runtime.Request.Header.Get("Sec-Fetch-Site")
-		if fetchSite != "" && fetchSite != "same-origin" {
-			return ProxyRequestResult{}, platform.NewError(platform.CodeForbidden, false, "问答接口只接受本站页面请求")
-		}
+		try.RejectIf(fetchSite != "" && fetchSite != "same-origin", platform.CodeForbidden, false, "问答接口只接受本站页面请求")
 	}
 	// 写入请求必须带完整且同源的 Origin；带会话的读取请求在浏览器同源 GET
 	// 不发送 Origin 时放行，带了 Origin 就必须同源（会话 cookie 为 SameSite=Strict）。
@@ -99,28 +82,19 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 			Supplied: runtime.Request.Header.Get("X-CSRF-Token"),
 			Cookies:  SessionCookies{SessionToken: cookieValue(runtime.Request, "nw_sid")},
 		})
-		if err != nil {
-			return ProxyRequestResult{}, err
-		}
+		try.Check(err)
 	}
 
 	if authentication == "refreshSession" {
-		if err := prepareAuthenticationRequest(runtime); err != nil {
-			return ProxyRequestResult{}, err
-		}
+		try.Check(prepareAuthenticationRequest(runtime))
 		// 刷新由HttpOnly cookie构造内部正文，断言必须绑定改写后的真实字节。
 		validated.Envelope.BodyBytes = int64(len(runtime.Body))
 		validated.Envelope.BodyDigest = platform.HashBytes(runtime.Body)
-		if validated.Envelope.BodyBytes > bodyLimit {
-			return ProxyRequestResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "内部认证请求超出路由上限")
-		}
+		try.RejectIf(validated.Envelope.BodyBytes > bodyLimit, platform.CodeBudgetExceeded, false, "内部认证请求超出路由上限")
 	}
 	if authentication == "createSession" || authentication == "registerFirstSuperadmin" {
-		scopes, err := serviceauth.PrivateNetworkScopes(runtime.SigningKey, runtime.Request.RemoteAddr,
-			strings.Join(runtime.Request.Header.Values("X-Forwarded-For"), ","), runtime.TrustedProxyCIDRs, time.Now())
-		if err != nil {
-			return ProxyRequestResult{}, err
-		}
+		scopes := try.Value(serviceauth.PrivateNetworkScopes(runtime.SigningKey, runtime.Request.RemoteAddr,
+			strings.Join(runtime.Request.Header.Values("X-Forwarded-For"), ","), runtime.TrustedProxyCIDRs, time.Now()))
 		op.LoginNetworkScopes = scopes
 		ctx = platform.WithOperationContext(ctx, op)
 	}
@@ -164,26 +138,18 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 				op.CostClass = class
 			}
 			ctx = platform.WithOperationContext(ctx, op)
-			proofResult, proofErr := BuildInternalProof(WithPortalSigner(ctx, runtime.DelegationKey), op, BuildInternalProofInput{
+			proofResult := try.Value(BuildInternalProof(WithPortalSigner(ctx, runtime.DelegationKey), op, BuildInternalProofInput{
 				Auth: inputAuth(authResult.Auth), Route: route, RequestDigest: validated.Envelope.BodyDigest,
 				ExpiresAt: proofExpiry(op, authResult.Auth),
-			})
-			if proofErr != nil {
-				return ProxyRequestResult{}, proofErr
-			}
+			}))
 			proof = proofResult.Proof
 		}
 	}
 	if route.Definition.Owner == "traffic-guard" && route.Definition.Permission.Permission == "anonymous" {
-		if runtime.SiteID == "" || len(runtime.NetworkScopeKeys) == 0 || len(runtime.NetworkScopeKeys) > 2 {
-			return ProxyRequestResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "风控站点或预算密钥尚未装配")
-		}
+		try.RejectIf(runtime.SiteID == "" || len(runtime.NetworkScopeKeys) == 0 || len(runtime.NetworkScopeKeys) > 2, platform.CodeDependencyUnavailable, true, "风控站点或预算密钥尚未装配")
 		scopes := []platform.Hash{}
 		for _, key := range runtime.NetworkScopeKeys {
-			values, err := serviceauth.PrivateBudgetNetworkScopes(key, runtime.Request.RemoteAddr, strings.Join(runtime.Request.Header.Values("X-Forwarded-For"), ","), runtime.TrustedProxyCIDRs, runtime.SiteID, time.Now())
-			if err != nil {
-				return ProxyRequestResult{}, err
-			}
+			values := try.Value(serviceauth.PrivateBudgetNetworkScopes(key, runtime.Request.RemoteAddr, strings.Join(runtime.Request.Header.Values("X-Forwarded-For"), ","), runtime.TrustedProxyCIDRs, runtime.SiteID, time.Now()))
 			scopes = append(scopes, values...)
 		}
 		op.Actor.SiteID = runtime.SiteID
@@ -191,10 +157,7 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 		ctx = platform.WithOperationContext(ctx, op)
 	}
 	if route.Definition.Owner == "qa" && route.Definition.Permission.Permission == "anonymous" {
-		body, visitorProof, visitorOp, err := prepareVisitorQA(ctx, op, runtime, route)
-		if err != nil {
-			return ProxyRequestResult{}, err
-		}
+		body, visitorProof, visitorOp := try.Triple(prepareVisitorQA(ctx, op, runtime, route))
 		op, proof = visitorOp, visitorProof
 		runtime.Body = body
 		validated.Envelope.BodyBytes = int64(len(body))
@@ -204,10 +167,7 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 		return ProxyRequestResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "公开准入服务尚未装配")
 	}
 	if route.Definition.Owner == "analytics" && route.Definition.UpstreamOperationID == "ingestBeacon" {
-		body, err := prepareTrustedBeacon(ctx, op, runtime)
-		if err != nil {
-			return ProxyRequestResult{}, err
-		}
+		body := try.Value(prepareTrustedBeacon(ctx, op, runtime))
 		runtime.Body = body
 		validated.Envelope.BodyBytes = int64(len(body))
 		validated.Envelope.BodyDigest = platform.HashBytes(body)
@@ -218,10 +178,7 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 		ctx = platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
 	}
 
-	normalized, err := NormalizeForwardHeaders(NormalizeForwardHeadersInput{Headers: headers, Envelope: validated.Envelope})
-	if err != nil {
-		return ProxyRequestResult{}, err
-	}
+	normalized := try.Value(NormalizeForwardHeaders(NormalizeForwardHeadersInput{Headers: headers, Envelope: validated.Envelope}))
 	runtime.Headers = normalized.Headers
 	// 语言建议需要访客所在国家：入口用离线库查出国家代码转过去，地址本身不出入口。
 	if route.Definition.Owner == "localization" && route.Definition.UpstreamOperationID == "suggestLanguage" && runtime.Countries != nil {
@@ -231,10 +188,7 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 			}
 		}
 	}
-	forwarded, err := ForwardRequest(WithProxyRuntime(ctx, runtime), op, ForwardRequestInput{Route: route, Request: validated.Envelope, Proof: proof})
-	if err != nil {
-		return ProxyRequestResult{}, err
-	}
+	forwarded := try.Value(ForwardRequest(WithProxyRuntime(ctx, runtime), op, ForwardRequestInput{Route: route, Request: validated.Envelope, Proof: proof}))
 	if _, err := StreamResponse(ctx, op, StreamResponseInput{Upstream: forwarded.Response, WriterHandle: platform.NewIdentifier(), Route: route, CurrentSessionID: currentSessionID}); err != nil {
 		return ProxyRequestResult{}, err
 	}
@@ -243,24 +197,17 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 
 // ForwardRequest 只把路由解析结果拼接到受配置约束的依赖基址，禁止
 // 请求把任意 URL 带入上游。
-func ForwardRequest(ctx context.Context, op OperationContext, input ForwardRequestInput) (ForwardRequestResult, error) {
+func ForwardRequest(ctx context.Context, op OperationContext, input ForwardRequestInput) (_ ForwardRequestResult, caught error) {
+	defer try.Return(&caught)
 	runtime, ok := proxyRuntimeFromContext(ctx)
-	if !ok || runtime.Request == nil {
-		return ForwardRequestResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "上游代理运行时未装配")
-	}
+	try.RejectIf(!ok || runtime.Request == nil, platform.CodeDependencyUnavailable, true, "上游代理运行时未装配")
 	base, ok := runtime.Dependencies[input.Route.Definition.Owner]
-	if !ok || base == "" {
-		return ForwardRequestResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "拥有服务依赖未配置")
-	}
+	try.RejectIf(!ok || base == "", platform.CodeDependencyUnavailable, true, "拥有服务依赖未配置")
 	parsed, err := url.Parse(base)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
-		return ForwardRequestResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "拥有服务地址不可用")
-	}
+	try.RejectIf(err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil, platform.CodeDependencyUnavailable, true, "拥有服务地址不可用")
 	target := strings.TrimRight(base, "/") + input.Route.RelativePath
 	if runtime.Query != "" {
-		if strings.ContainsAny(runtime.Query, "#\r\n") || len(runtime.Query) > 8192 {
-			return ForwardRequestResult{}, platform.NewError(platform.CodeValidation, false, "查询参数不合法")
-		}
+		try.RejectIf(strings.ContainsAny(runtime.Query, "#\r\n") || len(runtime.Query) > 8192, platform.CodeValidation, false, "查询参数不合法")
 		target += "?" + runtime.Query
 	}
 	requestCtx, cancel := context.WithCancel(ctx)
@@ -301,12 +248,8 @@ func ForwardRequest(ctx context.Context, op OperationContext, input ForwardReque
 	if err != nil {
 		contextErr := requestCtx.Err()
 		cancel()
-		if contextErr == context.Canceled {
-			return ForwardRequestResult{}, platform.NewError(platform.CodeCancelled, false, "上游请求已取消")
-		}
-		if contextErr == context.DeadlineExceeded {
-			return ForwardRequestResult{}, platform.NewError(platform.CodeDeadlineExceeded, true, "上游请求超时")
-		}
+		try.RejectIf(contextErr == context.Canceled, platform.CodeCancelled, false, "上游请求已取消")
+		try.RejectIf(contextErr == context.DeadlineExceeded, platform.CodeDeadlineExceeded, true, "上游请求超时")
 		return ForwardRequestResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "拥有服务不可达")
 	}
 	return ForwardRequestResult{Response: UpstreamResponse{
@@ -326,11 +269,10 @@ var adminCostClasses = map[string]string{
 	"model-gateway:createConnectionProbe": platform.CostClassAdminProbe, "qa:createDebugTurn": platform.CostClassBackground,
 }
 
-func StreamResponse(ctx context.Context, op OperationContext, input StreamResponseInput) (StreamResponseResult, error) {
+func StreamResponse(ctx context.Context, op OperationContext, input StreamResponseInput) (_ StreamResponseResult, caught error) {
+	defer try.Return(&caught)
 	runtime, ok := proxyRuntimeFromContext(ctx)
-	if !ok || runtime.Writer == nil || input.Upstream.Response == nil || input.WriterHandle == "" {
-		return StreamResponseResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "响应流运行时未装配")
-	}
+	try.RejectIf(!ok || runtime.Writer == nil || input.Upstream.Response == nil || input.WriterHandle == "", platform.CodeDependencyUnavailable, true, "响应流运行时未装配")
 	response := input.Upstream.Response
 	defer input.Upstream.Cancel()
 	defer response.Body.Close()
@@ -345,9 +287,7 @@ func StreamResponse(ctx context.Context, op OperationContext, input StreamRespon
 		} else {
 			body, cookies, err = adaptAuthenticationResponse(response, operation)
 		}
-		if err != nil {
-			return StreamResponseResult{}, err
-		}
+		try.Check(err)
 		// 敏感结果完成解码和cookie构造后才写头；不沿用内部body的长度或缓存水位。
 		runtime.Writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if response.StatusCode != http.StatusOK {
@@ -394,9 +334,7 @@ func StreamResponse(ctx context.Context, op OperationContext, input StreamRespon
 		_, err = io.Copy(runtime.Writer, response.Body)
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return StreamResponseResult{}, platform.NewError(platform.CodeCancelled, true, "客户端已断开")
-		}
+		try.RejectIf(ctx.Err() != nil, platform.CodeCancelled, true, "客户端已断开")
 		return StreamResponseResult{}, platform.NewError(platform.CodeInternal, false, "转发响应失败")
 	}
 	return StreamResponseResult{Accepted: true}, nil
@@ -404,11 +342,10 @@ func StreamResponse(ctx context.Context, op OperationContext, input StreamRespon
 
 // copyFlushing 转发事件流：上游送来多少就立刻写出并刷新本进程的响应缓冲，进度和分批的回答文字及时到达浏览器。
 // 读写交替进行，客户端读得慢时自然反压上游；客户端断开时写入失败，请求上下文随之取消上游。
-func copyFlushing(writer http.ResponseWriter, body io.Reader) error {
+func copyFlushing(writer http.ResponseWriter, body io.Reader) (caught error) {
+	defer try.Return(&caught)
 	controller := http.NewResponseController(writer)
-	if err := controller.Flush(); err != nil {
-		return err
-	}
+	try.Check(controller.Flush())
 	buffer := make([]byte, 32<<10)
 	for {
 		n, readErr := body.Read(buffer)
@@ -416,16 +353,12 @@ func copyFlushing(writer http.ResponseWriter, body io.Reader) error {
 			if _, err := writer.Write(buffer[:n]); err != nil {
 				return err
 			}
-			if err := controller.Flush(); err != nil {
-				return err
-			}
+			try.Check(controller.Flush())
 		}
 		if errors.Is(readErr, io.EOF) {
 			return nil
 		}
-		if readErr != nil {
-			return readErr
-		}
+		try.Check(readErr)
 	}
 }
 
@@ -500,16 +433,13 @@ func authenticationOperation(route ResolvedRoute) string {
 }
 
 // prepareAuthenticationRequest 保持口令请求原字节；刷新秘密只允许来自HttpOnly cookie。
-func prepareAuthenticationRequest(runtime *ProxyRuntime) error {
+func prepareAuthenticationRequest(runtime *ProxyRuntime) (caught error) {
+	defer try.Return(&caught)
 	mediaType, _, err := mime.ParseMediaType(runtime.Request.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		return platform.NewError(platform.CodeValidation, false, "浏览器刷新请求必须为JSON")
-	}
+	try.RejectIf(err != nil || mediaType != "application/json", platform.CodeValidation, false, "浏览器刷新请求必须为JSON")
 	var empty struct{}
 	trimmed := bytes.TrimSpace(runtime.Body)
-	if len(trimmed) == 0 || trimmed[0] != '{' || decodeAuthenticationJSON(trimmed, &empty) != nil {
-		return platform.NewError(platform.CodeValidation, false, "浏览器刷新请求必须为空对象")
-	}
+	try.RejectIf(len(trimmed) == 0 || trimmed[0] != '{' || decodeAuthenticationJSON(trimmed, &empty) != nil, platform.CodeValidation, false, "浏览器刷新请求必须为空对象")
 	var refresh string
 	var count int
 	for _, cookie := range runtime.Request.Cookies() {
@@ -518,9 +448,7 @@ func prepareAuthenticationRequest(runtime *ProxyRuntime) error {
 			count++
 		}
 	}
-	if count != 1 || len(refresh) < 32 || len(refresh) > 4096 {
-		return platform.NewError(platform.CodeUnauthenticated, false, "会话刷新凭据缺失或不明确")
-	}
+	try.RejectIf(count != 1 || len(refresh) < 32 || len(refresh) > 4096, platform.CodeUnauthenticated, false, "会话刷新凭据缺失或不明确")
 	runtime.Body, _ = json.Marshal(struct {
 		RefreshToken string `json:"refreshToken"`
 	}{RefreshToken: refresh})
@@ -530,50 +458,33 @@ func prepareAuthenticationRequest(runtime *ProxyRuntime) error {
 const maxAuthenticationResponseBytes = 64 << 10
 
 // adaptAuthenticationResponse 隔离内部秘密DTO，只构造明确白名单中的浏览器字段。
-func adaptAuthenticationResponse(response *http.Response, operation string) ([]byte, []*http.Cookie, error) {
+func adaptAuthenticationResponse(response *http.Response, operation string) (_ []byte, _ []*http.Cookie, caught error) {
+	defer try.Return(&caught)
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxAuthenticationResponseBytes+1))
-	if err != nil || len(raw) > maxAuthenticationResponseBytes {
-		return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "身份响应不完整或超出上限")
-	}
+	try.RejectIf(err != nil || len(raw) > maxAuthenticationResponseBytes, platform.CodeIntegrityError, false, "身份响应不完整或超出上限")
 	if response.StatusCode != http.StatusOK {
 		body, err := authenticationProblem(response, raw)
 		return body, nil, err
 	}
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "身份成功响应媒体类型不符")
-	}
+	try.RejectIf(err != nil || mediaType != "application/json", platform.CodeIntegrityError, false, "身份成功响应媒体类型不符")
 	var result identityAuthenticationResult
-	if decodeAuthenticationJSON(raw, &result) != nil {
-		return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "身份成功响应不符合认证协议")
-	}
+	try.RejectIf(decodeAuthenticationJSON(raw, &result) != nil, platform.CodeIntegrityError, false, "身份成功响应不符合认证协议")
 	tokens := result.Tokens
 	switch operation {
 	case "createSession":
-		if tokens == nil || result.CurrentSessionTokens != nil || result.Account != nil || result.NextRoute == nil {
-			return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "登录成功响应字段不符")
-		}
+		try.RejectIf(tokens == nil || result.CurrentSessionTokens != nil || result.Account != nil || result.NextRoute == nil, platform.CodeIntegrityError, false, "登录成功响应字段不符")
 	case "registerFirstSuperadmin":
-		if tokens == nil || result.CurrentSessionTokens != nil || result.Account == nil || result.NextRoute == nil {
-			return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "注册成功响应字段不符")
-		}
+		try.RejectIf(tokens == nil || result.CurrentSessionTokens != nil || result.Account == nil || result.NextRoute == nil, platform.CodeIntegrityError, false, "注册成功响应字段不符")
 	case "refreshSession":
-		if tokens == nil || result.CurrentSessionTokens != nil || result.Account != nil || result.NextRoute != nil {
-			return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "刷新成功响应字段不符")
-		}
+		try.RejectIf(tokens == nil || result.CurrentSessionTokens != nil || result.Account != nil || result.NextRoute != nil, platform.CodeIntegrityError, false, "刷新成功响应字段不符")
 	case "changePassword":
-		if tokens != nil || result.CurrentSessionTokens == nil || result.Account == nil || result.NextRoute != nil {
-			return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "改密成功响应字段不符")
-		}
+		try.RejectIf(tokens != nil || result.CurrentSessionTokens == nil || result.Account == nil || result.NextRoute != nil, platform.CodeIntegrityError, false, "改密成功响应字段不符")
 		tokens = result.CurrentSessionTokens
 	}
-	if result.NextRoute != nil && *result.NextRoute != "/admin/me" && *result.NextRoute != "/admin/setup" && *result.NextRoute != "/admin" {
-		return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "身份返回路由不在白名单")
-	}
+	try.RejectIf(result.NextRoute != nil && *result.NextRoute != "/admin/me" && *result.NextRoute != "/admin/setup" && *result.NextRoute != "/admin", platform.CodeIntegrityError, false, "身份返回路由不在白名单")
 	cookies, err := authenticationCookies(*tokens)
-	if err != nil {
-		return nil, nil, err
-	}
+	try.Check(err)
 	browser := browserAuthenticationResult{
 		Session: BrowserSession{SessionID: tokens.SessionID, Auth: *tokens.Auth,
 			MustChangePassword: *tokens.MustChangePassword, ExpiresAt: tokens.ExpiresAt, CSRFToken: tokens.CSRFToken},
@@ -597,22 +508,19 @@ func decodeAuthenticationJSON(raw []byte, target any) error {
 }
 
 // authenticationCookies 不把refresh期限猜成访问期限或固定七天，服务端仍核绝对期限。
-func authenticationCookies(tokens identitySessionTokens) ([]*http.Cookie, error) {
+func authenticationCookies(tokens identitySessionTokens) (_ []*http.Cookie, caught error) {
+	defer try.Return(&caught)
 	expires, err := platform.ParseTimestamp(tokens.ExpiresAt)
-	if err != nil || !expires.After(time.Now()) || tokens.SessionID == "" || tokens.AccessToken == "" ||
+	try.RejectIf(err != nil || !expires.After(time.Now()) || tokens.SessionID == "" || tokens.AccessToken == "" ||
 		len(tokens.RefreshToken) < 32 || tokens.CSRFToken == "" || len(tokens.CSRFToken) > 2048 ||
 		tokens.Auth == nil || tokens.MustChangePassword == nil || tokens.Auth.SessionID != tokens.SessionID ||
-		tokens.Auth.ExpiresAt != tokens.ExpiresAt {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "身份会话cookie材料不完整")
-	}
+		tokens.Auth.ExpiresAt != tokens.ExpiresAt, platform.CodeIntegrityError, false, "身份会话cookie材料不完整")
 	cookies := []*http.Cookie{
 		{Name: "nw_sid", Value: tokens.AccessToken, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: expires},
 		{Name: "nw_refresh", Value: tokens.RefreshToken, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode},
 	}
 	for _, cookie := range cookies {
-		if cookie.Valid() != nil || len(cookie.String()) > 4096 {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "身份会话cookie不符合浏览器协议")
-		}
+		try.RejectIf(cookie.Valid() != nil || len(cookie.String()) > 4096, platform.CodeIntegrityError, false, "身份会话cookie不符合浏览器协议")
 	}
 	return cookies, nil
 }
@@ -649,11 +557,10 @@ func isCurrentSessionRevocation(route ResolvedRoute, currentSessionID Identifier
 }
 
 // adaptSessionRevocation 只有当前设备撤销的权威成功回执才删除两枚同属性cookie。
-func adaptSessionRevocation(response *http.Response) ([]byte, []*http.Cookie, error) {
+func adaptSessionRevocation(response *http.Response) (_ []byte, _ []*http.Cookie, caught error) {
+	defer try.Return(&caught)
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxAuthenticationResponseBytes+1))
-	if err != nil || len(raw) > maxAuthenticationResponseBytes {
-		return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "会话撤销响应不完整或超出上限")
-	}
+	try.RejectIf(err != nil || len(raw) > maxAuthenticationResponseBytes, platform.CodeIntegrityError, false, "会话撤销响应不完整或超出上限")
 	if response.StatusCode != http.StatusOK {
 		body, err := authenticationProblem(response, raw)
 		return body, nil, err
@@ -662,9 +569,7 @@ func adaptSessionRevocation(response *http.Response) ([]byte, []*http.Cookie, er
 	var result struct {
 		Revoked *bool `json:"revoked"`
 	}
-	if err != nil || mediaType != "application/json" || decodeAuthenticationJSON(raw, &result) != nil || result.Revoked == nil || !*result.Revoked {
-		return nil, nil, platform.NewError(platform.CodeIntegrityError, false, "会话撤销成功回执不符")
-	}
+	try.RejectIf(err != nil || mediaType != "application/json" || decodeAuthenticationJSON(raw, &result) != nil || result.Revoked == nil || !*result.Revoked, platform.CodeIntegrityError, false, "会话撤销成功回执不符")
 	cookies := []*http.Cookie{
 		{Name: "nw_sid", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0).UTC()},
 		{Name: "nw_refresh", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0).UTC()},
@@ -673,40 +578,20 @@ func adaptSessionRevocation(response *http.Response) ([]byte, []*http.Cookie, er
 }
 
 // prepareTrustedBeacon 从可信代理链取得地址，从本站签名cookie取得访客标识；不记录正文或地址日志。
-func prepareTrustedBeacon(ctx context.Context, op OperationContext, runtime *ProxyRuntime) ([]byte, error) {
-	if runtime.ValidateBeaconBody == nil || runtime.SiteID == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "统计入口权威尚未装配")
-	}
-	if len(runtime.Body) > 2048 {
-		return nil, platform.NewError(platform.CodeBudgetExceeded, false, "统计正文超出上限")
-	}
-	if err := runtime.ValidateBeaconBody(runtime.Body); err != nil {
-		return nil, err
-	}
-	peer, err := serviceauth.ResolveVisitorAddress(runtime.Request.RemoteAddr, strings.Join(runtime.Request.Header.Values("X-Forwarded-For"), ","), runtime.TrustedProxyCIDRs)
-	if err != nil {
-		return nil, err
-	}
+func prepareTrustedBeacon(ctx context.Context, op OperationContext, runtime *ProxyRuntime) (_ []byte, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(runtime.ValidateBeaconBody == nil || runtime.SiteID == "", platform.CodeDependencyUnavailable, true, "统计入口权威尚未装配")
+	try.RejectIf(len(runtime.Body) > 2048, platform.CodeBudgetExceeded, false, "统计正文超出上限")
+	try.Check(runtime.ValidateBeaconBody(runtime.Body))
+	peer := try.Value(serviceauth.ResolveVisitorAddress(runtime.Request.RemoteAddr, strings.Join(runtime.Request.Header.Values("X-Forwarded-For"), ","), runtime.TrustedProxyCIDRs))
 	agent := runtime.Request.UserAgent()
-	if len(agent) > 1024 || !utf8.ValidString(agent) {
-		return nil, platform.NewError(platform.CodeValidation, false, "统计客户端信息不合法")
-	}
+	try.RejectIf(len(agent) > 1024 || !utf8.ValidString(agent), platform.CodeValidation, false, "统计客户端信息不合法")
 	var body map[string]any
-	if err := json.Unmarshal(runtime.Body, &body); err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "统计正文不可读")
-	}
-	visitorID, err := analyticsVisitor(runtime)
-	if err != nil {
-		return nil, err
-	}
+	try.RejectIf(json.Unmarshal(runtime.Body, &body) != nil, platform.CodeValidation, false, "统计正文不可读")
+	visitorID := try.Value(analyticsVisitor(runtime))
 	body["peerAddress"], body["userAgent"], body["dataEpoch"], body["visitorId"] = peer, agent, op.DataEpoch, visitorID
-	encoded, err := platform.CanonicalJSON(body)
-	if err != nil {
-		return nil, err
-	}
-	if len(encoded) > 4096 {
-		return nil, platform.NewError(platform.CodeBudgetExceeded, false, "内部统计正文超出上限")
-	}
+	encoded := try.Value(platform.CanonicalJSON(body))
+	try.RejectIf(len(encoded) > 4096, platform.CodeBudgetExceeded, false, "内部统计正文超出上限")
 	return encoded, nil
 }
 

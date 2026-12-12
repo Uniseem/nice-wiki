@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 )
 
@@ -144,64 +145,32 @@ func (s *localBlobStore) readCleanupExecution(ctx context.Context, q sqlExecer, 
 }
 
 // ExecuteManualCleanup 先完整回源并持久整份决定，再按同一不可变决定删除与恢复。
-func ExecuteManualCleanup(ctx context.Context, op OperationContext, input ExecuteManualCleanupInput) (ExecuteManualCleanupResult, error) {
-	if op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media" || input.Job.CheckLease == nil {
-		return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeForbidden, false, "人工删除仅供持有平台租约guard的本域worker")
-	}
-	s, err := cleanupStore(op, false)
-	if err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
-	approval, found, err := s.loadCleanupApproval(ctx, s.db, input.PlanId)
-	if err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
-	if !found {
-		return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeNotFound, false, "人工批准对象不存在")
-	}
-	object, err := ReadCleanupApprovalObject(ctx, op, ReadCleanupApprovalObjectInput{input.PlanId, gen.Revision(input.Job.InputRef.Version), input.Job.InputRef.SHA256})
-	if err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
-	if object.UTF8 != approval.Raw {
-		return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeIntegrityError, false, "worker读取的原批准字节改变")
-	}
-	if err := checkCleanupJobBinding(op, approval, input.Job); err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
-	if input.ExpectedGeneration != approval.Approval.Plan.ReferenceGeneration {
-		return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeVersionMismatch, false, "执行原计划引用水位不符")
-	}
-	record, decided, err := s.readCleanupExecution(ctx, s.db, approval)
-	if err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
+func ExecuteManualCleanup(ctx context.Context, op OperationContext, input ExecuteManualCleanupInput) (_ ExecuteManualCleanupResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media" || input.Job.CheckLease == nil, platform.CodeForbidden, false, "人工删除仅供持有平台租约guard的本域worker")
+	s := try.Value(cleanupStore(op, false))
+	approval, found := try.Pair(s.loadCleanupApproval(ctx, s.db, input.PlanId))
+	try.RejectIf(!found, platform.CodeNotFound, false, "人工批准对象不存在")
+	object := try.Value(ReadCleanupApprovalObject(ctx, op, ReadCleanupApprovalObjectInput{input.PlanId, gen.Revision(input.Job.InputRef.Version), input.Job.InputRef.SHA256}))
+	try.RejectIf(object.UTF8 != approval.Raw, platform.CodeIntegrityError, false, "worker读取的原批准字节改变")
+	try.Check(checkCleanupJobBinding(op, approval, input.Job))
+	try.RejectIf(input.ExpectedGeneration != approval.Approval.Plan.ReferenceGeneration, platform.CodeVersionMismatch, false, "执行原计划引用水位不符")
+	record, decided := try.Pair(s.readCleanupExecution(ctx, s.db, approval))
 	if decided && record.Result != nil {
 		return *record.Result, nil
 	}
 	if !decided {
 		plan, err := s.readCleanupPlan(ctx, s.db, op, input.PlanId)
-		if err != nil {
-			return ExecuteManualCleanupResult{}, err
-		}
-		if !cleanupWaitingEqual(plan, approval) || time.Now().UTC().Before(plan.NotBefore) {
-			return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeLocked, false, "计划未在原waiting状态或批准保护期尚未结束")
-		}
+		try.Check(err)
+		try.RejectIf(!cleanupWaitingEqual(plan, approval) || time.Now().UTC().Before(plan.NotBefore), platform.CodeLocked, false, "计划未在原waiting状态或批准保护期尚未结束")
 		snapshots := make([]gen.ReferenceSnapshot, 0, len(plan.Assets))
 		for _, asset := range plan.Assets {
-			scan, err := ValidateCleanupSources(ctx, op, ValidateCleanupSourcesInput{AssetId: asset.AssetId})
-			if err != nil {
-				return ExecuteManualCleanupResult{}, err
-			}
+			scan := try.Value(ValidateCleanupSources(ctx, op, ValidateCleanupSourcesInput{AssetId: asset.AssetId}))
 			snapshots = append(snapshots, scan.Snapshot)
 			var originalRaw string
-			if err := s.db.QueryRowContext(ctx, `SELECT snapshot_json FROM manual_cleanup_assets WHERE plan_id=? AND asset_id=?`, plan.PlanId, asset.AssetId).Scan(&originalRaw); err != nil {
-				return ExecuteManualCleanupResult{}, mapMediaDBError(err, "读取人工批准原历史风险失败")
-			}
+			try.Detail(s.db.QueryRowContext(ctx, `SELECT snapshot_json FROM manual_cleanup_assets WHERE plan_id=? AND asset_id=?`, plan.PlanId, asset.AssetId).Scan(&originalRaw), mapMediaDBError, "读取人工批准原历史风险失败")
 			var original gen.ReferenceSnapshot
-			if len(originalRaw) > 16<<20 || json.Unmarshal([]byte(originalRaw), &original) != nil {
-				return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeIntegrityError, false, "人工批准原历史风险损坏")
-			}
+			try.RejectIf(len(originalRaw) > 16<<20 || json.Unmarshal([]byte(originalRaw), &original) != nil, platform.CodeIntegrityError, false, "人工批准原历史风险损坏")
 			a, _ := platform.CanonicalJSON(original.HistoryReferences)
 			b, _ := platform.CanonicalJSON(scan.Snapshot.HistoryReferences)
 			if !scan.SafeToDelete || string(a) != string(b) {
@@ -209,19 +178,12 @@ func ExecuteManualCleanup(ctx context.Context, op OperationContext, input Execut
 			}
 		}
 		// 公共租约RPC与运行窗口RPC必须先于任何asset/store/SQL锁。
-		if err := input.Job.CheckLease(ctx); err != nil {
-			return ExecuteManualCleanupResult{}, err
-		}
+		try.Check(input.Job.CheckLease(ctx))
 		record, err = s.decideCleanupExecution(ctx, op, approval, snapshots)
-		if err != nil {
-			return ExecuteManualCleanupResult{}, err
-		}
+		try.Check(err)
 	}
 	// 已持久DELETING只按原决定收敛，不再创造授权或重跑来源扫描。
-	work, cancel, err := s.mediaWriteContext(ctx, op)
-	if err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
+	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
 	release := s.lockReferenceAssets(approval.Approval.Plan.Assets)
 	defer release()
@@ -240,20 +202,16 @@ func cleanupWaitingEqual(plan gen.CleanupPlan, approval cleanupApprovalRecord) b
 }
 
 // blockCleanupExecution 不撤销精确标记；阻断计划可由管理员另行取消。
-func (s *localBlobStore) blockCleanupExecution(ctx context.Context, op OperationContext, approval cleanupApprovalRecord) (ExecuteManualCleanupResult, error) {
-	work, cancel, err := s.mediaWriteContext(ctx, op)
-	if err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
+func (s *localBlobStore) blockCleanupExecution(ctx context.Context, op OperationContext, approval cleanupApprovalRecord) (_ ExecuteManualCleanupResult, caught error) {
+	defer try.Return(&caught)
+	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
 	release := s.lockReferenceAssets(approval.Approval.Plan.Assets)
 	defer release()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(work, nil)
-	if err != nil {
-		return ExecuteManualCleanupResult{}, mapMediaDBError(err, "开始阻断清理执行失败")
-	}
+	try.Detail(err, mapMediaDBError, "开始阻断清理执行失败")
 	defer tx.Rollback()
 	if _, found, err := s.readCleanupExecution(work, tx, approval); err != nil {
 		return ExecuteManualCleanupResult{}, err
@@ -261,60 +219,36 @@ func (s *localBlobStore) blockCleanupExecution(ctx context.Context, op Operation
 		return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeConflict, false, "清理已存在持久删除决定")
 	}
 	plan, err := s.readCleanupPlan(work, tx, op, approval.Approval.Plan.PlanId)
-	if err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
-	if !cleanupWaitingEqual(plan, approval) {
-		return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeConflict, false, "阻断时原waiting计划已变化")
-	}
-	if plan.Revision == 9007199254740991 {
-		return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeLocked, false, "计划修订已耗尽")
-	}
-	if err := s.updateCleanupState(work, tx, op, plan, "blocked"); err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return ExecuteManualCleanupResult{}, mapMediaDBError(err, "提交阻断清理执行失败")
-	}
+	try.Check(err)
+	try.RejectIf(!cleanupWaitingEqual(plan, approval), platform.CodeConflict, false, "阻断时原waiting计划已变化")
+	try.RejectIf(plan.Revision == 9007199254740991, platform.CodeLocked, false, "计划修订已耗尽")
+	try.Check(s.updateCleanupState(work, tx, op, plan, "blocked"))
+	try.Detail(tx.Commit(), mapMediaDBError, "提交阻断清理执行失败")
 	return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeLocked, false, "最终来源发现新引用，清理已阻断")
 }
 
 // decideCleanupExecution 全计划在同一短事务提交DELETING，之后取消均失败关闭。
-func (s *localBlobStore) decideCleanupExecution(ctx context.Context, op OperationContext, approval cleanupApprovalRecord, snapshots []gen.ReferenceSnapshot) (cleanupExecutionRecord, error) {
-	work, cancel, err := s.mediaWriteContext(ctx, op)
-	if err != nil {
-		return cleanupExecutionRecord{}, err
-	}
+func (s *localBlobStore) decideCleanupExecution(ctx context.Context, op OperationContext, approval cleanupApprovalRecord, snapshots []gen.ReferenceSnapshot) (_ cleanupExecutionRecord, caught error) {
+	defer try.Return(&caught)
+	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
 	release := s.lockReferenceAssets(approval.Approval.Plan.Assets)
 	defer release()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(work, nil)
-	if err != nil {
-		return cleanupExecutionRecord{}, mapMediaDBError(err, "开始人工删除决定失败")
-	}
+	try.Detail(err, mapMediaDBError, "开始人工删除决定失败")
 	defer tx.Rollback()
 	if record, found, err := s.readCleanupExecution(work, tx, approval); found || err != nil {
 		return record, err
 	}
 	plan, err := s.readCleanupPlan(work, tx, op, approval.Approval.Plan.PlanId)
-	if err != nil {
-		return cleanupExecutionRecord{}, err
-	}
-	if !cleanupWaitingEqual(plan, approval) || time.Now().UTC().Before(plan.NotBefore) {
-		return cleanupExecutionRecord{}, platform.NewError(platform.CodeConflict, false, "最终决定前waiting计划或保护期限已变化")
-	}
-	if plan.Revision == 9007199254740991 {
-		return cleanupExecutionRecord{}, platform.NewError(platform.CodeLocked, false, "计划修订不足以完成删除")
-	}
+	try.Check(err)
+	try.RejectIf(!cleanupWaitingEqual(plan, approval) || time.Now().UTC().Before(plan.NotBefore), platform.CodeConflict, false, "最终决定前waiting计划或保护期限已变化")
+	try.RejectIf(plan.Revision == 9007199254740991, platform.CodeLocked, false, "计划修订不足以完成删除")
 	var markCount int
-	if err := tx.QueryRowContext(work, `SELECT COUNT(*) FROM manual_cleanup_marks WHERE plan_id=?`, plan.PlanId).Scan(&markCount); err != nil {
-		return cleanupExecutionRecord{}, mapMediaDBError(err, "核对最终完整marks失败")
-	}
-	if markCount != len(plan.Assets) {
-		return cleanupExecutionRecord{}, platform.NewError(platform.CodeIntegrityError, false, "最终删除缺完整人工marks")
-	}
+	try.Detail(tx.QueryRowContext(work, `SELECT COUNT(*) FROM manual_cleanup_marks WHERE plan_id=?`, plan.PlanId).Scan(&markCount), mapMediaDBError, "核对最终完整marks失败")
+	try.RejectIf(markCount != len(plan.Assets), platform.CodeIntegrityError, false, "最终删除缺完整人工marks")
 	record := cleanupExecutionRecord{Material: cleanupExecutionMaterial(approval), Decisions: make([]cleanupDeletion, 0, len(plan.Assets))}
 	ownIDs := map[Identifier]bool{}
 	for _, ref := range plan.Assets {
@@ -390,62 +324,36 @@ func (s *localBlobStore) decideCleanupExecution(ctx context.Context, op Operatio
 }
 
 // finishCleanupExecutionLocked 只收敛已持久决定；调用方持完整asset锁与store互斥。
-func (s *localBlobStore) finishCleanupExecutionLocked(ctx context.Context, op OperationContext, approval cleanupApprovalRecord, expected cleanupExecutionRecord) (ExecuteManualCleanupResult, error) {
-	record, found, err := s.readCleanupExecution(ctx, s.db, approval)
-	if err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
-	if !found || record.Material != expected.Material {
-		return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeIntegrityError, false, "待恢复人工删除决定缺失或改变")
-	}
+func (s *localBlobStore) finishCleanupExecutionLocked(ctx context.Context, op OperationContext, approval cleanupApprovalRecord, expected cleanupExecutionRecord) (_ ExecuteManualCleanupResult, caught error) {
+	defer try.Return(&caught)
+	record, found := try.Pair(s.readCleanupExecution(ctx, s.db, approval))
+	try.RejectIf(!found || record.Material != expected.Material, platform.CodeIntegrityError, false, "待恢复人工删除决定缺失或改变")
 	if record.Result != nil {
 		return *record.Result, nil
 	}
-	plan, err := s.readCleanupPlan(ctx, s.db, op, record.Material.PlanId)
-	if err != nil {
-		return ExecuteManualCleanupResult{}, err
-	}
-	if !cleanupWaitingEqual(plan, approval) {
-		return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeIntegrityError, false, "已有删除决定的原计划被改变")
-	}
+	plan := try.Value(s.readCleanupPlan(ctx, s.db, op, record.Material.PlanId))
+	try.RejectIf(!cleanupWaitingEqual(plan, approval), platform.CodeIntegrityError, false, "已有删除决定的原计划被改变")
 	for _, decision := range record.Decisions {
-		asset, fence, generation, err := s.readCleanupAsset(ctx, s.db, op.Actor.SiteID, decision.Asset.Ref.AssetId)
-		if err != nil {
-			return ExecuteManualCleanupResult{}, err
-		}
+		asset, fence, generation := try.Triple(s.readCleanupAsset(ctx, s.db, op.Actor.SiteID, decision.Asset.Ref.AssetId))
 		current, _ := platform.CanonicalJSON(asset)
 		original, _ := platform.CanonicalJSON(decision.Asset)
-		if string(current) != string(original) || fence != decision.Mark.DeletionFence || generation != decision.Mark.ReferenceGeneration {
-			return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeIntegrityError, false, "已决定删除的资源或水位被改变")
-		}
+		try.RejectIf(string(current) != string(original) || fence != decision.Mark.DeletionFence || generation != decision.Mark.ReferenceGeneration, platform.CodeIntegrityError, false, "已决定删除的资源或水位被改变")
 		var marks, protections, readers int
-		if err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM manual_cleanup_marks WHERE asset_id=? AND plan_id=? AND deletion_fence=? AND reference_generation=?),(SELECT COUNT(*) FROM asset_current_references WHERE asset_id=?)+(SELECT COUNT(*) FROM reference_pin_assets p JOIN reference_sources s ON s.pin_id=p.pin_id WHERE p.asset_id=? AND s.state='pending'),(SELECT COUNT(*) FROM asset_reader_leases WHERE asset_id=? AND expires_at_ns>?)`, asset.Ref.AssetId, plan.PlanId, fence, generation, asset.Ref.AssetId, asset.Ref.AssetId, asset.Ref.AssetId, time.Now().UnixNano()).Scan(&marks, &protections, &readers); err != nil {
-			return ExecuteManualCleanupResult{}, mapMediaDBError(err, "核对已决定资源的完整保护失败")
-		}
-		if marks != 1 || protections != 0 || readers != 0 {
-			return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeIntegrityError, false, "已决定资源的标记、引用或读者保护改变")
-		}
+		try.Detail(s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM manual_cleanup_marks WHERE asset_id=? AND plan_id=? AND deletion_fence=? AND reference_generation=?),(SELECT COUNT(*) FROM asset_current_references WHERE asset_id=?)+(SELECT COUNT(*) FROM reference_pin_assets p JOIN reference_sources s ON s.pin_id=p.pin_id WHERE p.asset_id=? AND s.state='pending'),(SELECT COUNT(*) FROM asset_reader_leases WHERE asset_id=? AND expires_at_ns>?)`, asset.Ref.AssetId, plan.PlanId, fence, generation, asset.Ref.AssetId, asset.Ref.AssetId, asset.Ref.AssetId, time.Now().UnixNano()).Scan(&marks, &protections, &readers), mapMediaDBError, "核对已决定资源的完整保护失败")
+		try.RejectIf(marks != 1 || protections != 0 || readers != 0, platform.CodeIntegrityError, false, "已决定资源的标记、引用或读者保护改变")
 		if decision.DeleteBytes {
 			var shared int
-			if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM assets WHERE site_id=? AND sha256=? AND state<>'deleted' AND asset_id NOT IN (SELECT asset_id FROM manual_cleanup_deletions WHERE plan_id=?)`, op.Actor.SiteID, asset.Ref.Sha256, plan.PlanId).Scan(&shared); err != nil {
-				return ExecuteManualCleanupResult{}, mapMediaDBError(err, "核对删除前共享blob保护失败")
-			}
-			if shared != 0 {
-				return ExecuteManualCleanupResult{}, platform.NewError(platform.CodeIntegrityError, false, "原bytes删除决定出现计划外共享资产")
-			}
+			try.Detail(s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM assets WHERE site_id=? AND sha256=? AND state<>'deleted' AND asset_id NOT IN (SELECT asset_id FROM manual_cleanup_deletions WHERE plan_id=?)`, op.Actor.SiteID, asset.Ref.Sha256, plan.PlanId).Scan(&shared), mapMediaDBError, "核对删除前共享blob保护失败")
+			try.RejectIf(shared != 0, platform.CodeIntegrityError, false, "原bytes删除决定出现计划外共享资产")
 		}
 	}
 	for _, decision := range record.Decisions {
 		if decision.DeleteBytes {
-			if err := s.removeDecidedBlob(ctx, decision); err != nil {
-				return ExecuteManualCleanupResult{}, err
-			}
+			try.Check(s.removeDecidedBlob(ctx, decision))
 		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return ExecuteManualCleanupResult{}, mapMediaDBError(err, "开始完成删除事务失败")
-	}
+	try.Detail(err, mapMediaDBError, "开始完成删除事务失败")
 	defer tx.Rollback()
 	result := ExecuteManualCleanupResult{DeletedAssetIds: make([]Identifier, 0, len(record.Decisions)), BlockedAssetIds: []Identifier{}}
 	for _, decision := range record.Decisions {
@@ -494,60 +402,39 @@ func (s *localBlobStore) finishCleanupExecutionLocked(ctx context.Context, op Op
 }
 
 // removeDecidedBlob 只访问服务生成路径；未知失败保留DELETING，缺失仅在既有决定下可恢复。
-func (s *localBlobStore) removeDecidedBlob(ctx context.Context, decision cleanupDeletion) error {
+func (s *localBlobStore) removeDecidedBlob(ctx context.Context, decision cleanupDeletion) (caught error) {
+	defer try.Return(&caught)
 	ref := decision.Asset.Ref
-	root, err := s.openMediaRoot()
-	if err != nil {
-		return err
-	}
+	root := try.Value(s.openMediaRoot())
 	defer root.Close()
 	name := "blobs/" + decision.Asset.SiteId + "/" + ref.Sha256[:2] + "/" + s.libraryFileName(decision.Asset.SiteId, ref.Sha256)
 	before, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
-		if err := syncDirectory(filepath.Dir(s.blobPath(decision.Asset.SiteId, ref.Sha256))); err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "确认已决定blob缺失的目录失败")
-		}
+		try.RejectIf(syncDirectory(filepath.Dir(s.blobPath(decision.Asset.SiteId, ref.Sha256))) != nil, platform.CodeDependencyUnavailable, true, "确认已决定blob缺失的目录失败")
 		return nil
 	}
-	if err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "读取已决定blob失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取已决定blob失败")
 	file, err := openMediaRegular(root, s.root, name, os.O_RDONLY)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	digest := sha256.New()
 	size, readErr := io.CopyBuffer(digest, chunkContextReader{ctx, file}, make([]byte, hashBufferSize))
 	after, statErr := file.Stat()
 	file.Close()
-	if readErr != nil {
-		return mapMediaDBError(readErr, "核对已决定删除blob失败")
-	}
-	if statErr != nil || !os.SameFile(before, after) || size != int64(ref.ByteSize) || hex.EncodeToString(digest.Sum(nil)) != ref.Sha256 {
-		return platform.NewError(platform.CodeIntegrityError, false, "已决定删除blob的身份、SHA或长度不符")
-	}
+	try.Detail(readErr, mapMediaDBError, "核对已决定删除blob失败")
+	try.RejectIf(statErr != nil || !os.SameFile(before, after) || size != int64(ref.ByteSize) || hex.EncodeToString(digest.Sum(nil)) != ref.Sha256, platform.CodeIntegrityError, false, "已决定删除blob的身份、SHA或长度不符")
 	actual, err := root.Lstat(name)
-	if err != nil || !os.SameFile(after, actual) {
-		return platform.NewError(platform.CodeIntegrityError, false, "删除前blob路径身份已改变")
-	}
-	if err := ctx.Err(); err != nil {
-		return mapMediaDBError(err, "删除blob前操作已取消")
-	}
-	if err := root.Remove(name); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "删除已决定blob失败")
-	}
-	if err := syncDirectory(filepath.Dir(s.blobPath(decision.Asset.SiteId, ref.Sha256))); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "持久化blob删除失败")
-	}
+	try.RejectIf(err != nil || !os.SameFile(after, actual), platform.CodeIntegrityError, false, "删除前blob路径身份已改变")
+	try.Detail(ctx.Err(), mapMediaDBError, "删除blob前操作已取消")
+	try.RejectIf(root.Remove(name) != nil, platform.CodeDependencyUnavailable, true, "删除已决定blob失败")
+	try.RejectIf(syncDirectory(filepath.Dir(s.blobPath(decision.Asset.SiteId, ref.Sha256))) != nil, platform.CodeDependencyUnavailable, true, "持久化blob删除失败")
 	return nil
 }
 
 // recoverCleanupExecutionsLocked 只读明确持久执行记录，启动exclusive调用，不扫描ready产生授权。
-func (s *localBlobStore) recoverCleanupExecutionsLocked(ctx context.Context) error {
+func (s *localBlobStore) recoverCleanupExecutionsLocked(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
 	rows, err := s.db.QueryContext(ctx, `SELECT plan_id FROM manual_cleanup_executions ORDER BY plan_id`)
-	if err != nil {
-		return mapMediaDBError(err, "读取待恢复人工删除决定失败")
-	}
+	try.Detail(err, mapMediaDBError, "读取待恢复人工删除决定失败")
 	ids := []Identifier{}
 	for rows.Next() {
 		var id Identifier
@@ -559,24 +446,12 @@ func (s *localBlobStore) recoverCleanupExecutionsLocked(ctx context.Context) err
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return mapMediaDBError(err, "读取人工删除恢复集合失败")
-	}
+	try.Detail(err, mapMediaDBError, "读取人工删除恢复集合失败")
 	for _, id := range ids {
-		approval, found, err := s.loadCleanupApproval(ctx, s.db, id)
-		if err != nil {
-			return err
-		}
-		if !found || approval.Approval.DataEpoch != s.openedEpoch {
-			return platform.NewError(platform.CodeIntegrityError, false, "删除恢复缺原批准或不属于已打开代次")
-		}
-		record, found, err := s.readCleanupExecution(ctx, s.db, approval)
-		if err != nil {
-			return err
-		}
-		if !found {
-			return platform.NewError(platform.CodeIntegrityError, false, "人工删除恢复记录缺失")
-		}
+		approval, found := try.Pair(s.loadCleanupApproval(ctx, s.db, id))
+		try.RejectIf(!found || approval.Approval.DataEpoch != s.openedEpoch, platform.CodeIntegrityError, false, "删除恢复缺原批准或不属于已打开代次")
+		record, found := try.Pair(s.readCleanupExecution(ctx, s.db, approval))
+		try.RejectIf(!found, platform.CodeIntegrityError, false, "人工删除恢复记录缺失")
 		if record.Result != nil {
 			continue
 		}
@@ -590,25 +465,14 @@ func (s *localBlobStore) recoverCleanupExecutionsLocked(ctx context.Context) err
 }
 
 // confirmDeletedAssetLocked 使历史COMMITTED只接受本资产完整终局删除证明。
-func (s *localBlobStore) confirmDeletedAssetLocked(ctx context.Context, asset gen.Asset) error {
+func (s *localBlobStore) confirmDeletedAssetLocked(ctx context.Context, asset gen.Asset) (caught error) {
+	defer try.Return(&caught)
 	var planID Identifier
-	if err := s.db.QueryRowContext(ctx, `SELECT plan_id FROM manual_cleanup_deletions WHERE asset_id=?`, asset.Ref.AssetId).Scan(&planID); err != nil {
-		return mapMediaDBError(err, "读取已删除资源的人工决定失败")
-	}
-	approval, found, err := s.loadCleanupApproval(ctx, s.db, planID)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return platform.NewError(platform.CodeIntegrityError, false, "已删除资源缺人工批准")
-	}
-	record, found, err := s.readCleanupExecution(ctx, s.db, approval)
-	if err != nil {
-		return err
-	}
-	if !found || record.Result == nil || !slices.Contains(record.Result.DeletedAssetIds, asset.Ref.AssetId) {
-		return platform.NewError(platform.CodeIntegrityError, false, "已删除资源缺完整终局结果")
-	}
+	try.Detail(s.db.QueryRowContext(ctx, `SELECT plan_id FROM manual_cleanup_deletions WHERE asset_id=?`, asset.Ref.AssetId).Scan(&planID), mapMediaDBError, "读取已删除资源的人工决定失败")
+	approval, found := try.Pair(s.loadCleanupApproval(ctx, s.db, planID))
+	try.RejectIf(!found, platform.CodeIntegrityError, false, "已删除资源缺人工批准")
+	record, found := try.Pair(s.readCleanupExecution(ctx, s.db, approval))
+	try.RejectIf(!found || record.Result == nil || !slices.Contains(record.Result.DeletedAssetIds, asset.Ref.AssetId), platform.CodeIntegrityError, false, "已删除资源缺完整终局结果")
 	for _, decision := range record.Decisions {
 		if decision.Asset.Ref.AssetId == asset.Ref.AssetId {
 			expected := decision.Asset

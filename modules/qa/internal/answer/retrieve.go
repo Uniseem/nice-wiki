@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 )
@@ -48,23 +49,17 @@ type evidenceChunk struct {
 	ByteEnd       int                      `json:"byteEnd"`
 }
 
-func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEvidenceInput) (RetrieveEvidenceResult, error) {
-	runtime, err := qaruntime.FromContext(ctx)
-	if err != nil {
-		return RetrieveEvidenceResult{}, err
-	}
-	if runtime.Knowledge == nil {
-		return RetrieveEvidenceResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "知识证据权威未装配")
-	}
+func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEvidenceInput) (_ RetrieveEvidenceResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "知识证据权威未装配")
 	embedding := input.Embedding
 	if embedding == nil && !input.LexicalOnly {
-		created, err := AcquireQueryEmbedding(ctx, op, AcquireQueryEmbeddingInput{CanonicalQuestion: input.Normalized, Space: input.Policy.RetrievalSpace})
-		if err != nil {
-			return RetrieveEvidenceResult{}, err
-		}
+		created := try.Value(AcquireQueryEmbedding(ctx, op, AcquireQueryEmbeddingInput{CanonicalQuestion: input.Normalized, Space: input.Policy.RetrievalSpace}))
 		embedding = &created.Embedding
 	}
-	search := func() ([]evidenceChunk, bool, string, error) {
+	search := func() (_ []evidenceChunk, _ bool, _ string, caught error) {
+		defer try.Return(&caught)
 		request := map[string]any{"query": input.Normalized, "language": runtime.BaseLanguage, "space": input.Policy.RetrievalSpace, "maximumTokens": min(4096, input.Policy.MaximumContextTokens), "lexicalOnly": input.LexicalOnly}
 		if embedding != nil {
 			request["embedding"] = embedding
@@ -75,10 +70,7 @@ func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEv
 		if input.SkipRerank {
 			request["skipRerank"] = true
 		}
-		raw, err := runtime.Knowledge.SearchKnowledge(qaruntime.ServiceReadContext(ctx, op), request)
-		if err != nil {
-			return nil, false, "", err
-		}
+		raw := try.Value(runtime.Knowledge.SearchKnowledge(qaruntime.ServiceReadContext(ctx, op), request))
 		var response struct {
 			Result struct {
 				Candidates []struct {
@@ -89,22 +81,15 @@ func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEv
 				Truncated        bool               `json:"truncated"`
 			} `json:"result"`
 		}
-		if err := qaruntime.DecodeResponse(runtime, "KnowledgeSearchResult", raw, &response); err != nil {
-			return nil, false, "", err
-		}
-		if response.Result.Space != input.Policy.RetrievalSpace || len(response.Result.Candidates) > 8 {
-			return nil, false, "", platform.NewError(platform.CodeIntegrityError, false, "证据结果空间或数量不一致")
-		}
+		try.Check(qaruntime.DecodeResponse(runtime, "KnowledgeSearchResult", raw, &response))
+		try.RejectIf(response.Result.Space != input.Policy.RetrievalSpace || len(response.Result.Candidates) > 8, platform.CodeIntegrityError, false, "证据结果空间或数量不一致")
 		chunks := make([]evidenceChunk, 0, len(response.Result.Candidates))
 		for _, candidate := range response.Result.Candidates {
 			chunks = append(chunks, candidate.Chunk)
 		}
 		return chunks, response.Result.Truncated, response.Result.IndexVersionHash, nil
 	}
-	found, truncated, indexVersion, err := search()
-	if err != nil {
-		return RetrieveEvidenceResult{}, err
-	}
+	found, truncated, indexVersion := try.Triple(search())
 	original := make(map[string]evidenceChunk)
 	candidates := make([]evidenceChunk, 0, len(found))
 	for _, chunk := range found {
@@ -143,27 +128,18 @@ func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEv
 	}
 	result := RetrieveEvidenceResult{Citations: make([]gen.Citation, 0), EvidenceText: "[]", IndexVersionHash: indexVersion, Truncated: truncated || len(ids) < len(candidates)}
 	if len(ids) == 0 {
-		if truncated && input.Select == nil {
-			return RetrieveEvidenceResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "材料预算不足，不能把未召回材料当作无来源答案")
-		}
+		try.RejectIf(truncated && input.Select == nil, platform.CodeBudgetExceeded, false, "材料预算不足，不能把未召回材料当作无来源答案")
 		return result, nil
 	}
-	raw, err := runtime.Knowledge.ReadSections(qaruntime.ServiceReadContext(ctx, op), struct {
+	raw := try.Value(runtime.Knowledge.ReadSections(qaruntime.ServiceReadContext(ctx, op), struct {
 		IDs  []string                   `json:"chunkIds"`
 		Refs []gen.PublishedRevisionRef `json:"documentRefs"`
-	}{ids, refs})
-	if err != nil {
-		return RetrieveEvidenceResult{}, err
-	}
+	}{ids, refs}))
 	var sections struct {
 		Chunks []evidenceChunk `json:"chunks"`
 	}
-	if err := qaruntime.DecodeResponse(runtime, "KnowledgeReadSectionsResult", raw, &sections); err != nil {
-		return RetrieveEvidenceResult{}, err
-	}
-	if len(sections.Chunks) != len(ids) {
-		return RetrieveEvidenceResult{}, platform.NewError(platform.CodeStaleResult, false, "证据片段读取不完整")
-	}
+	try.Check(qaruntime.DecodeResponse(runtime, "KnowledgeReadSectionsResult", raw, &sections))
+	try.RejectIf(len(sections.Chunks) != len(ids), platform.CodeStaleResult, false, "证据片段读取不完整")
 	type material struct {
 		CitationID string `json:"citationId"`
 		Text       string `json:"text"`
@@ -175,21 +151,13 @@ func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEv
 		prior, exists := original[chunk.ChunkID]
 		a, _ := platform.CanonicalJSON(prior)
 		b, _ := platform.CanonicalJSON(chunk)
-		if !exists || seen[chunk.ChunkID] || string(a) != string(b) || platform.HashBytes([]byte(chunk.Text)) != chunk.ChunkHash || len(chunk.SourceOffsets) != len(chunk.Text) || chunk.TokenCount > min(4096, input.Policy.MaximumContextTokens)-tokens {
-			return RetrieveEvidenceResult{}, platform.NewError(platform.CodeStaleResult, false, "证据来源、摘要、偏移或预算已变化")
-		}
+		try.RejectIf(!exists || seen[chunk.ChunkID] || string(a) != string(b) || platform.HashBytes([]byte(chunk.Text)) != chunk.ChunkHash || len(chunk.SourceOffsets) != len(chunk.Text) || chunk.TokenCount > min(4096, input.Policy.MaximumContextTokens)-tokens, platform.CodeStaleResult, false, "证据来源、摘要、偏移或预算已变化")
 		seen[chunk.ChunkID] = true
 		tokens += chunk.TokenCount
-		document, err := qaruntime.ReadPublishedDocument(ctx, op, chunk.Document)
-		if err != nil {
-			return RetrieveEvidenceResult{}, err
-		}
+		document := try.Value(qaruntime.ReadPublishedDocument(ctx, op, chunk.Document))
 		citationID := "citation." + platform.HashBytes([]byte(input.TurnID+":"+chunk.ChunkID))
 		citation := gen.Citation{CitationId: citationID, Document: chunk.Document, Block: chunk.Block, ChunkId: chunk.ChunkID, ExcerptHash: chunk.ChunkHash, Title: document.Metadata.Title, VisibilityRevision: document.VisibilityRevision}
-		checked, err := qaruntime.ValidateCitations(ctx, op, []gen.Citation{citation}, input.Language)
-		if err != nil {
-			return RetrieveEvidenceResult{}, err
-		}
+		checked := try.Value(qaruntime.ValidateCitations(ctx, op, []gen.Citation{citation}, input.Language))
 		result.Citations = append(result.Citations, checked[0])
 		materials = append(materials, material{citationID, chunk.Text})
 	}

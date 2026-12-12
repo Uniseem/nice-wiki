@@ -23,6 +23,7 @@ GO_MODULES := libs/platform $(patsubst %/go.mod,%,$(wildcard modules/*/go.mod))
 # 编译门槛（AGENTS“检查与记录”）：Go 代码记 implemented/verified 前必须通过。
 build:
 	@command -v go >/dev/null || { echo '未找到 go：把 Go 工具链目录加入 PATH（macOS Homebrew 默认 /opt/homebrew/bin）后重试'; exit 1; }
+	@GOFLAGS=-mod=readonly go run ./scripts/checktry libs modules cmd
 	@for m in $(GO_MODULES); do \
 		(cd $$m && GOFLAGS=-mod=readonly go build ./... && GOFLAGS=-mod=readonly go vet ./... \
 			&& out=$$(gofmt -l .) && test -z "$$out") || { echo "构建检查失败：$$m $$out"; exit 1; }; \

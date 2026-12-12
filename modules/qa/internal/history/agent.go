@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 )
@@ -106,7 +107,8 @@ func (c Conversation) ForAgentGateway() []platform.GatewayMessage {
 }
 
 // validateAgentSources 批量核对原生历史材料，版本变化或撤回后不把旧正文交给下一轮模型。
-func (c *Conversation) validateAgentSources(ctx context.Context, op OperationContext) error {
+func (c *Conversation) validateAgentSources(ctx context.Context, op OperationContext) (caught error) {
+	defer try.Return(&caught)
 	refs := []gen.PublishedRevisionRef{}
 	seen := map[gen.PublishedRevisionRef]bool{}
 	for _, turn := range c.AgentTurns {
@@ -120,22 +122,14 @@ func (c *Conversation) validateAgentSources(ctx context.Context, op OperationCon
 	if len(refs) == 0 {
 		return nil
 	}
-	runtime, err := qaruntime.FromContext(ctx)
-	if err != nil {
-		return err
-	}
-	if runtime.Content == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "历史材料发布权威未装配")
-	}
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	try.RejectIf(runtime.Content == nil, platform.CodeDependencyUnavailable, false, "历史材料发布权威未装配")
 	valid := map[gen.PublishedRevisionRef]bool{}
 	for start := 0; start < len(refs); start += 100 {
 		batch := refs[start:min(start+100, len(refs))]
-		raw, err := runtime.Content.ValidatePublications(qaruntime.ServiceReadContext(ctx, op), struct {
+		raw := try.Value(runtime.Content.ValidatePublications(qaruntime.ServiceReadContext(ctx, op), struct {
 			Refs []gen.PublishedRevisionRef `json:"refs"`
-		}{batch})
-		if err != nil {
-			return err
-		}
+		}{batch}))
 		var response struct {
 			Validations []struct {
 				Reference gen.PublishedRevisionRef `json:"reference"`
@@ -144,16 +138,10 @@ func (c *Conversation) validateAgentSources(ctx context.Context, op OperationCon
 				Revision  int                      `json:"currentRevision"`
 			} `json:"validations"`
 		}
-		if err := qaruntime.DecodeResponse(runtime, "ContentValidatePublicationsResult", raw, &response); err != nil {
-			return err
-		}
-		if len(response.Validations) != len(batch) {
-			return platform.NewError(platform.CodeIntegrityError, false, "历史材料发布核对不完整")
-		}
+		try.Check(qaruntime.DecodeResponse(runtime, "ContentValidatePublicationsResult", raw, &response))
+		try.RejectIf(len(response.Validations) != len(batch), platform.CodeIntegrityError, false, "历史材料发布核对不完整")
 		for index, item := range response.Validations {
-			if item.Reference != batch[index] {
-				return platform.NewError(platform.CodeIntegrityError, false, "历史材料发布身份不一致")
-			}
+			try.RejectIf(item.Reference != batch[index], platform.CodeIntegrityError, false, "历史材料发布身份不一致")
 			valid[item.Reference] = item.Visible && item.Matches && item.Revision == item.Reference.Revision
 		}
 	}
@@ -169,15 +157,12 @@ func (c *Conversation) validateAgentSources(ctx context.Context, op OperationCon
 	return nil
 }
 
-func SaveAgentTurn(ctx context.Context, op OperationContext, turnID string, turn AgentTurn) error {
+func SaveAgentTurn(ctx context.Context, op OperationContext, turnID string, turn AgentTurn) (caught error) {
+	defer try.Return(&caught)
 	raw, err := json.Marshal(turn)
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "本轮工具消息无法保存")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本轮工具消息无法保存")
 	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	defer tx.Close()
 	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE messages SET agent_messages_json=? WHERE message_id=?`, raw, "question."+turnID); err != nil {
 		return qaruntime.StorageError(err)

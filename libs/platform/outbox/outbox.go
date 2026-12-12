@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // SchemaSQL outbox表结构；各服务在启动时以platform为准建表，
@@ -58,10 +59,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, '', '')`
 // EnqueueEvent 在业务事务内登记outbox事件：
 // 校验信封与载荷不含正文、密钥、IP，按eventId唯一插入pending行，
 // 随调用方业务事务一起提交。同eventId同hash幂等成功，异hash返回CONFLICT。
-func EnqueueEvent(tx platform.Tx, envelope platform.EventEnvelope) error {
-	if err := validateEnvelope(envelope); err != nil {
-		return err
-	}
+func EnqueueEvent(tx platform.Tx, envelope platform.EventEnvelope) (caught error) {
+	defer try.Return(&caught)
+	try.Check(validateEnvelope(envelope))
 	payloadHash := platform.HashBytes(envelope.Payload)
 	now := platform.Now()
 	insert := func() error {
@@ -72,17 +72,10 @@ func EnqueueEvent(tx platform.Tx, envelope platform.EventEnvelope) error {
 		return err
 	}
 	if err := insert(); err != nil {
-		if !isUniqueViolation(err) {
-			return platform.NewError(platform.CodeInternal, true, "写入outbox失败")
-		}
+		try.RejectIf(!isUniqueViolation(err), platform.CodeInternal, true, "写入outbox失败")
 	}
-	existing, err := storedHash(tx, envelope.EventID)
-	if err != nil {
-		return err
-	}
-	if existing != payloadHash {
-		return platform.NewError(platform.CodeConflict, false, "同eventId的事件已存在且内容不同")
-	}
+	existing := try.Value(storedHash(tx, envelope.EventID))
+	try.RejectIf(existing != payloadHash, platform.CodeConflict, false, "同eventId的事件已存在且内容不同")
 	return nil
 }
 
@@ -139,29 +132,24 @@ WHERE event_id IN (
 ) RETURNING event_id, event_type, event_version, producer, subject_id, revision,
 	occurred_at, data_epoch, payload, payload_hash, state, attempts, next_attempt_at`
 
-func (s *Store) ClaimBatch(ctx context.Context, limit int, lease time.Duration) ([]platform.OutboxRow, error) {
+func (s *Store) ClaimBatch(ctx context.Context, limit int, lease time.Duration) (_ []platform.OutboxRow, caught error) {
+	defer try.Return(&caught)
 	now := platform.Now()
 	until := platform.Timestamp(time.Now().Add(lease).UTC().Format(time.RFC3339Nano))
 	rows, err := s.db.QueryContext(ctx, claimSQL, until, now, now, limit)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, true, "领取outbox失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, true, "领取outbox失败")
 	defer rows.Close()
 	var claimed []platform.OutboxRow
 	for rows.Next() {
 		var row platform.OutboxRow
 		var payload []byte
-		if err := rows.Scan(&row.EventID, &row.EventType, &row.EventVersion, &row.Producer,
+		try.RejectIf(rows.Scan(&row.EventID, &row.EventType, &row.EventVersion, &row.Producer,
 			&row.SubjectID, &row.Revision, &row.OccurredAt, &row.DataEpoch,
-			&payload, &row.PayloadHash, &row.State, &row.Attempts, &row.NextAttemptAt); err != nil {
-			return nil, platform.NewError(platform.CodeInternal, true, "读取outbox行失败")
-		}
+			&payload, &row.PayloadHash, &row.State, &row.Attempts, &row.NextAttemptAt) != nil, platform.CodeInternal, true, "读取outbox行失败")
 		row.Payload = payload
 		claimed = append(claimed, row)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, platform.NewError(platform.CodeInternal, true, "遍历outbox失败")
-	}
+	try.RejectIf(rows.Err() != nil, platform.CodeInternal, true, "遍历outbox失败")
 	return claimed, nil
 }
 

@@ -13,18 +13,16 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // PrivateOperationDigest 为含秘密的幂等输入生成不可公开猜测的私有摘要。
 // 调用方保存keyId并在轮换过渡期保留旧key；不保存payload或原始秘密。
-func PrivateOperationDigest(key platform.SigningKey, scope string, payload []byte) (platform.Hash, error) {
-	if scope == "" || len(scope) > 128 {
-		return "", platform.NewError(platform.CodeValidation, false, "私有操作摘要作用域不合法")
-	}
+func PrivateOperationDigest(key platform.SigningKey, scope string, payload []byte) (_ platform.Hash, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(scope == "" || len(scope) > 128, platform.CodeValidation, false, "私有操作摘要作用域不合法")
 	privateKey, err := LoadSigningKey(key)
-	if err != nil {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "私有操作摘要密钥不可用")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "私有操作摘要密钥不可用")
 	seed := privateKey.Seed()
 	defer clear(seed)
 	derive := hmac.New(sha256.New, seed)
@@ -42,18 +40,13 @@ func PrivateOperationDigest(key platform.SigningKey, scope string, payload []byt
 }
 
 // SignDelegation 签名机制由平台统一实现，portal只负责准备已授权声明。
-func SignDelegation(key platform.SigningKey, claims platform.DelegationClaims) (string, error) {
-	if err := checkDelegationClaims(claims); err != nil {
-		return "", platform.NewError(platform.CodeValidation, false, "委托声明不完整")
-	}
+func SignDelegation(key platform.SigningKey, claims platform.DelegationClaims) (_ string, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(checkDelegationClaims(claims) != nil, platform.CodeValidation, false, "委托声明不完整")
 	expires, err := platform.ParseTimestamp(claims.ExpiresAt)
-	if err != nil || !expires.After(time.Now()) || expires.After(time.Now().Add(DelegationTTL)) {
-		return "", platform.NewError(platform.CodeValidation, false, "委托有效期必须在十秒以内")
-	}
+	try.RejectIf(err != nil || !expires.After(time.Now()) || expires.After(time.Now().Add(DelegationTTL)), platform.CodeValidation, false, "委托有效期必须在十秒以内")
 	privateKey, err := LoadSigningKey(key)
-	if err != nil {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "委托签名密钥不可用")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "委托签名密钥不可用")
 	header, _ := json.Marshal(map[string]string{"alg": algEdDSA, "kid": key.KeyID, "typ": "JWT"})
 	body, _ := json.Marshal(claims)
 	input := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(body)
@@ -74,15 +67,12 @@ func GenerateSessionSecrets() (platform.SessionSecrets, error) {
 }
 
 // SignSessionAccess 固定发行方、接收方和用途，不能用客户端参数选算法。
-func SignSessionAccess(key platform.SigningKey, claims platform.SessionAccessClaims) (string, error) {
+func SignSessionAccess(key platform.SigningKey, claims platform.SessionAccessClaims) (_ string, caught error) {
+	defer try.Return(&caught)
 	claims.Issuer, claims.Audience = "identity", "portal"
-	if !validSessionClaims(claims) {
-		return "", platform.NewError(platform.CodeValidation, false, "会话访问声明不完整或期限不合法")
-	}
+	try.RejectIf(!validSessionClaims(claims), platform.CodeValidation, false, "会话访问声明不完整或期限不合法")
 	privateKey, err := LoadSigningKey(key)
-	if err != nil {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "会话签名密钥不可用")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话签名密钥不可用")
 	header, _ := json.Marshal(map[string]string{"alg": algEdDSA, "kid": key.KeyID, "typ": "NW-SESSION"})
 	body, _ := json.Marshal(claims)
 	input := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(body)
@@ -156,18 +146,13 @@ const MaxProofLength = 8192
 // 用portal委托公钥验签，拒绝未知key与过期；核对bodyHash，
 // route仅在期望值非空时核对（下游链路原样转发同一证明）。
 // 权限仍须由业务函数经identity:checkAuthorization核实。
-func VerifyDelegation(anchors platform.TrustAnchors, proof string, expect platform.DelegationExpectation) (platform.DelegationClaims, error) {
-	if proof == "" || len(proof) > MaxProofLength {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明缺失或超长")
-	}
+func VerifyDelegation(anchors platform.TrustAnchors, proof string, expect platform.DelegationExpectation) (_ platform.DelegationClaims, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(proof == "" || len(proof) > MaxProofLength, platform.CodeUnauthenticated, false, "委托证明缺失或超长")
 	parts := strings.Split(proof, ".")
-	if len(parts) != 3 {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明格式不合法")
-	}
+	try.RejectIf(len(parts) != 3, platform.CodeUnauthenticated, false, "委托证明格式不合法")
 	headerRaw, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明头不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeUnauthenticated, false, "委托证明头不合法")
 	var header struct {
 		Alg string `json:"alg"`
 		Kid string `json:"kid"`
@@ -177,63 +162,36 @@ func VerifyDelegation(anchors platform.TrustAnchors, proof string, expect platfo
 		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明算法不受支持")
 	}
 	payloadRaw, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明载荷不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeUnauthenticated, false, "委托证明载荷不合法")
 	var claims platform.DelegationClaims
-	if err := json.Unmarshal(payloadRaw, &claims); err != nil {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明载荷不合法")
-	}
+	try.RejectIf(json.Unmarshal(payloadRaw, &claims) != nil, platform.CodeUnauthenticated, false, "委托证明载荷不合法")
 	publicKeyRaw := anchors.DelegationKeyID(header.Kid)
-	if publicKeyRaw == "" {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托公钥未登记")
-	}
+	try.RejectIf(publicKeyRaw == "", platform.CodeUnauthenticated, false, "委托公钥未登记")
 	publicKeyBytes, err := base64.RawURLEncoding.DecodeString(publicKeyRaw)
-	if err != nil || len(publicKeyBytes) != ed25519.PublicKeySize {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "登记委托公钥不合法")
-	}
+	try.RejectIf(err != nil || len(publicKeyBytes) != ed25519.PublicKeySize, platform.CodeUnauthenticated, false, "登记委托公钥不合法")
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明签名不合法")
-	}
-	if !ed25519.Verify(ed25519.PublicKey(publicKeyBytes), []byte(parts[0]+"."+parts[1]), signature) {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明签名验证失败")
-	}
+	try.RejectIf(err != nil, platform.CodeUnauthenticated, false, "委托证明签名不合法")
+	try.RejectIf(!ed25519.Verify(ed25519.PublicKey(publicKeyBytes), []byte(parts[0]+"."+parts[1]), signature), platform.CodeUnauthenticated, false, "委托证明签名验证失败")
 	expiresAt, err := platform.ParseTimestamp(claims.ExpiresAt)
-	if err != nil {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明声明不完整")
-	}
+	try.RejectIf(err != nil, platform.CodeUnauthenticated, false, "委托证明声明不完整")
 	if now := time.Now(); !expiresAt.After(now) || expiresAt.After(now.Add(DelegationTTL)) {
 		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明已过期")
 	}
-	if err := checkDelegationClaims(claims); err != nil {
-		return platform.DelegationClaims{}, err
-	}
-	if expect.CallerService == "" {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeInternal, false, "委托验证缺少已认证服务来源")
-	}
+	try.Check(checkDelegationClaims(claims))
+	try.RejectIf(expect.CallerService == "", platform.CodeInternal, false, "委托验证缺少已认证服务来源")
 	// portal首跳绑定浏览器原文；后续请求正文由该跳服务断言绑定，
 	// 原委托只提供原始用户来源，各拥有服务仍即时核验权限和资源。
-	if expect.CallerService == "portal" && claims.BodyHash != expect.BodyHash {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明与请求正文不符")
-	}
-	if expect.Route != "" && claims.Route != expect.Route {
-		return platform.DelegationClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "委托证明与路由不符")
-	}
+	try.RejectIf(expect.CallerService == "portal" && claims.BodyHash != expect.BodyHash, platform.CodeUnauthenticated, false, "委托证明与请求正文不符")
+	try.RejectIf(expect.Route != "" && claims.Route != expect.Route, platform.CodeUnauthenticated, false, "委托证明与路由不符")
 	return claims, nil
 }
 
-func checkDelegationClaims(claims platform.DelegationClaims) error {
-	if claims.Actor.SubjectID == "" || claims.Actor.Kind == "" || claims.Actor.SiteID == "" {
-		return platform.NewError(platform.CodeUnauthenticated, false, "委托主体不完整")
-	}
-	if claims.Route == "" || !platform.ValidHash(claims.BodyHash) || claims.SessionVersion < 0 {
-		return platform.NewError(platform.CodeUnauthenticated, false, "委托声明不完整")
-	}
-	if int64(claims.SessionVersion) != claims.Actor.SessionRevision ||
-		(claims.Actor.Kind == "admin" && (claims.Actor.SessionID == "" || claims.SessionVersion < 1)) {
-		return platform.NewError(platform.CodeUnauthenticated, false, "委托会话版本不完整或不一致")
-	}
+func checkDelegationClaims(claims platform.DelegationClaims) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(claims.Actor.SubjectID == "" || claims.Actor.Kind == "" || claims.Actor.SiteID == "", platform.CodeUnauthenticated, false, "委托主体不完整")
+	try.RejectIf(claims.Route == "" || !platform.ValidHash(claims.BodyHash) || claims.SessionVersion < 0, platform.CodeUnauthenticated, false, "委托声明不完整")
+	try.RejectIf(int64(claims.SessionVersion) != claims.Actor.SessionRevision ||
+		(claims.Actor.Kind == "admin" && (claims.Actor.SessionID == "" || claims.SessionVersion < 1)), platform.CodeUnauthenticated, false, "委托会话版本不完整或不一致")
 	return nil
 }
 
@@ -245,14 +203,11 @@ type cursorEnvelope struct {
 
 // SignCursor 用本服务密钥签发分页游标。scope 由可信调用方构造；游标
 // 仅承载查询位置，不替代身份与资源授权。
-func SignCursor(key platform.SigningKey, scope string, payload []byte) (string, error) {
-	if scope == "" || len(scope) > 512 || len(payload) == 0 || len(payload) > 1024 {
-		return "", platform.NewError(platform.CodeValidation, false, "游标作用域或载荷长度不合法")
-	}
+func SignCursor(key platform.SigningKey, scope string, payload []byte) (_ string, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(scope == "" || len(scope) > 512 || len(payload) == 0 || len(payload) > 1024, platform.CodeValidation, false, "游标作用域或载荷长度不合法")
 	privateKey, err := LoadSigningKey(key)
-	if err != nil {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "游标签名密钥不可用")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "游标签名密钥不可用")
 	header, _ := json.Marshal(map[string]string{"alg": algEdDSA, "kid": key.KeyID, "typ": "NW-CURSOR"})
 	body, _ := json.Marshal(cursorEnvelope{Scope: scope, Payload: payload})
 	input := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(body)

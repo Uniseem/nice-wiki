@@ -20,6 +20,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -239,70 +240,46 @@ func recoveryStoreFromContext(ctx context.Context) (RevisionRecoveryStore, bool)
 	return store, ok
 }
 
-func checkRecoveryContext(ctx context.Context, op OperationContext) error {
-	if ctx == nil {
-		return platform.NewError(platform.CodeValidation, false, "恢复上下文为空")
-	}
+func checkRecoveryContext(ctx context.Context, op OperationContext) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ctx == nil, platform.CodeValidation, false, "恢复上下文为空")
 	select {
 	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return platform.NewError(platform.CodeDeadlineExceeded, true, "正文恢复已超过期限")
-		}
+		try.RejectIf(errors.Is(ctx.Err(), context.DeadlineExceeded), platform.CodeDeadlineExceeded, true, "正文恢复已超过期限")
 		return platform.NewError(platform.CodeCancelled, true, "正文恢复已取消")
 	default:
 	}
-	if op.DataEpoch == "" {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复缺少活动数据代次")
-	}
-	if op.Deadline == "" {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复缺少操作期限")
-	}
+	try.RejectIf(op.DataEpoch == "", platform.CodeDependencyUnavailable, true, "正文恢复缺少活动数据代次")
+	try.RejectIf(op.Deadline == "", platform.CodeDependencyUnavailable, true, "正文恢复缺少操作期限")
 	deadline, err := platform.ParseTimestamp(op.Deadline)
-	if err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复操作期限不可用")
-	}
-	if !time.Now().UTC().Before(deadline) {
-		return platform.NewError(platform.CodeDeadlineExceeded, true, "正文恢复已超过期限")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "正文恢复操作期限不可用")
+	try.RejectIf(!time.Now().UTC().Before(deadline), platform.CodeDeadlineExceeded, true, "正文恢复已超过期限")
 	return nil
 }
 
-func validateRecoveryStore(store RevisionRecoveryStore, op OperationContext) (Identifier, string, error) {
-	if store.ActiveRoot == "" || !filepath.IsAbs(store.ActiveRoot) {
-		return "", "", platform.NewError(platform.CodeValidation, false, "正文恢复数据根不合法")
-	}
+func validateRecoveryStore(store RevisionRecoveryStore, op OperationContext) (_ Identifier, _ string, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(store.ActiveRoot == "" || !filepath.IsAbs(store.ActiveRoot), platform.CodeValidation, false, "正文恢复数据根不合法")
 	root, err := filepath.Abs(filepath.Clean(store.ActiveRoot))
-	if err != nil {
-		return "", "", platform.NewError(platform.CodeValidation, false, "正文恢复数据根不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "正文恢复数据根不合法")
 	store.ActiveRoot = root
 
 	siteID := store.SiteID
 	if siteID == "" {
 		siteID = op.Actor.SiteID
 	}
-	if !platform.ValidIdentifier(siteID) {
-		return "", "", platform.NewError(platform.CodeValidation, false, "正文恢复站点标识不合法")
-	}
-	if store.DataEpoch != "" && store.DataEpoch != op.DataEpoch {
-		return "", "", platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复数据代次不匹配")
-	}
+	try.RejectIf(!platform.ValidIdentifier(siteID), platform.CodeValidation, false, "正文恢复站点标识不合法")
+	try.RejectIf(store.DataEpoch != "" && store.DataEpoch != op.DataEpoch, platform.CodeDependencyUnavailable, true, "正文恢复数据代次不匹配")
 
 	journalPath := store.JournalPath
 	if journalPath == "" {
 		journalPath = filepath.Join(root, journalRelativePath)
 	} else {
-		if !filepath.IsAbs(journalPath) {
-			return "", "", platform.NewError(platform.CodeValidation, false, "正文提交日志路径不合法")
-		}
+		try.RejectIf(!filepath.IsAbs(journalPath), platform.CodeValidation, false, "正文提交日志路径不合法")
 		journalPath, err = filepath.Abs(filepath.Clean(journalPath))
-		if err != nil {
-			return "", "", platform.NewError(platform.CodeValidation, false, "正文提交日志路径不合法")
-		}
+		try.RejectIf(err != nil, platform.CodeValidation, false, "正文提交日志路径不合法")
 	}
-	if !pathWithin(root, journalPath) || filepath.Clean(journalPath) == root {
-		return "", "", platform.NewError(platform.CodeValidation, false, "正文提交日志必须位于本域数据根内")
-	}
+	try.RejectIf(!pathWithin(root, journalPath) || filepath.Clean(journalPath) == root, platform.CodeValidation, false, "正文提交日志必须位于本域数据根内")
 	return siteID, journalPath, nil
 }
 
@@ -314,20 +291,14 @@ func pathWithin(root, path string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
 
-func enterRecoveryGate(ctx context.Context, store RevisionRecoveryStore) (func() error, error) {
+func enterRecoveryGate(ctx context.Context, store RevisionRecoveryStore) (_ func() error, caught error) {
+	defer try.Return(&caught)
 	if store.Gate != nil {
-		release, err := store.Gate.EnterRecovery(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if release == nil {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复屏障未返回释放句柄")
-		}
+		release := try.Value(store.Gate.EnterRecovery(ctx))
+		try.RejectIf(release == nil, platform.CodeDependencyUnavailable, true, "正文恢复屏障未返回释放句柄")
 		return release, nil
 	}
-	if !store.ExclusiveStartup {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复未在独占启动或安全屏障内")
-	}
+	try.RejectIf(!store.ExclusiveStartup, platform.CodeDependencyUnavailable, true, "正文恢复未在独占启动或安全屏障内")
 	select {
 	case startupRecoveryGate <- struct{}{}:
 		return func() error {
@@ -335,28 +306,24 @@ func enterRecoveryGate(ctx context.Context, store RevisionRecoveryStore) (func()
 			return nil
 		}, nil
 	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, platform.NewError(platform.CodeDeadlineExceeded, true, "等待正文恢复屏障已超过期限")
-		}
+		try.RejectIf(errors.Is(ctx.Err(), context.DeadlineExceeded), platform.CodeDeadlineExceeded, true, "等待正文恢复屏障已超过期限")
 		return nil, platform.NewError(platform.CodeCancelled, true, "等待正文恢复屏障已取消")
 	}
 }
 
-func ensureActiveRoot(root string) error {
+func ensureActiveRoot(root string) (caught error) {
+	defer try.Return(&caught)
 	info, err := os.Stat(root)
-	if err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "本域活动数据根不可读")
-	}
-	if !info.IsDir() {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "本域活动数据根不是目录")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "本域活动数据根不可读")
+	try.RejectIf(!info.IsDir(), platform.CodeDependencyUnavailable, true, "本域活动数据根不是目录")
 	return nil
 }
 
 // journal锁内只做文件IO；调用方拿Store互斥后可读journal，反向禁止。
 var revisionJournalMu sync.RWMutex
 
-func scanCommitJournal(ctx context.Context, store RevisionRecoveryStore, journalPath string) ([]journalEntry, bool, error) {
+func scanCommitJournal(ctx context.Context, store RevisionRecoveryStore, journalPath string) (_ []journalEntry, _ bool, caught error) {
+	defer try.Return(&caught)
 	revisionJournalMu.RLock()
 	defer revisionJournalMu.RUnlock()
 	file, err := openRevisionJournal(journalPath, false)
@@ -374,9 +341,7 @@ func scanCommitJournal(ctx context.Context, store RevisionRecoveryStore, journal
 	order := make([]Identifier, 0)
 	invalid := false
 	for scanner.Scan() {
-		if err := checkContextOnly(ctx); err != nil {
-			return nil, false, err
-		}
+		try.Check(checkContextOnly(ctx))
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {
 			continue
@@ -384,9 +349,7 @@ func scanCommitJournal(ctx context.Context, store RevisionRecoveryStore, journal
 		journal, decodeErr := decodeCommitJournal(line)
 		if decodeErr != nil {
 			invalid = true
-			if err := quarantineInvalidJournalMarker(ctx, store, line); err != nil {
-				return nil, false, err
-			}
+			try.Check(quarantineInvalidJournalMarker(ctx, store, line))
 			continue
 		}
 		entry, exists := latest[journal.CommitID]
@@ -402,13 +365,9 @@ func scanCommitJournal(ctx context.Context, store RevisionRecoveryStore, journal
 		entry.journal = journal
 		latest[journal.CommitID] = entry
 	}
-	if err := scanner.Err(); err != nil {
-		return nil, false, platform.NewError(platform.CodeIntegrityError, false, "正文提交日志记录过长或读取失败")
-	}
+	try.RejectIf(scanner.Err() != nil, platform.CodeIntegrityError, false, "正文提交日志记录过长或读取失败")
 
-	if err := validateRevisionJournalFile(file); err != nil {
-		return nil, false, err
-	}
+	try.Check(validateRevisionJournalFile(file))
 	entries := make([]journalEntry, 0, len(order))
 	for _, commitID := range order {
 		entries = append(entries, latest[commitID])
@@ -584,35 +543,23 @@ func readRevisionHash(path string) (status int, hash Hash, err error) {
 
 // quarantineCommit 把该次提交的正文移入隔离区并记 quarantined；closeDocument
 // 为 true 时（已提交正文损坏或 head 不一致）同时隔离文档并关闭公开。
-func quarantineCommit(ctx context.Context, store RevisionRecoveryStore, siteID Identifier, journalPath string, journal CommitJournal, reason string, closeDocument bool) error {
-	if store.State == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复事务状态未装配")
-	}
-	if err := checkContextOnly(ctx); err != nil {
-		return err
-	}
+func quarantineCommit(ctx context.Context, store RevisionRecoveryStore, siteID Identifier, journalPath string, journal CommitJournal, reason string, closeDocument bool) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(store.State == nil, platform.CodeDependencyUnavailable, true, "正文恢复事务状态未装配")
+	try.Check(checkContextOnly(ctx))
 	bodyPath := revisionBodyPath(store.ActiveRoot, siteID, journal.DocumentID, journal.RevisionID)
-	if err := moveBodyToQuarantine(ctx, store.ActiveRoot, siteID, journal, bodyPath); err != nil {
-		return err
-	}
-	if err := checkContextOnly(ctx); err != nil {
-		return err
-	}
+	try.Check(moveBodyToQuarantine(ctx, store.ActiveRoot, siteID, journal, bodyPath))
+	try.Check(checkContextOnly(ctx))
 	if closeDocument {
-		if err := store.State.QuarantineDocument(ctx, journal.DocumentID, reason); err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "正文文档隔离状态不可写")
-		}
+		try.RejectIf(store.State.QuarantineDocument(ctx, journal.DocumentID, reason) != nil, platform.CodeDependencyUnavailable, true, "正文文档隔离状态不可写")
 	}
-	if err := appendJournalState(ctx, journalPath, journal, "quarantined"); err != nil {
-		return err
-	}
+	try.Check(appendJournalState(ctx, journalPath, journal, "quarantined"))
 	return nil
 }
 
-func moveBodyToQuarantine(ctx context.Context, root, siteID string, journal CommitJournal, bodyPath string) error {
-	if err := checkContextOnly(ctx); err != nil {
-		return err
-	}
+func moveBodyToQuarantine(ctx context.Context, root, siteID string, journal CommitJournal, bodyPath string) (caught error) {
+	defer try.Return(&caught)
+	try.Check(checkContextOnly(ctx))
 	if _, err := os.Lstat(bodyPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -620,9 +567,7 @@ func moveBodyToQuarantine(ctx context.Context, root, siteID string, journal Comm
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "待隔离正文不可检查")
 	}
 	directory := filepath.Join(root, quarantineRelative, "revisions", siteID, journal.DocumentID)
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "建立正文隔离目录失败")
-	}
+	try.RejectIf(os.MkdirAll(directory, 0o700) != nil, platform.CodeDependencyUnavailable, true, "建立正文隔离目录失败")
 	base := journal.RevisionID + "." + journal.CommitID + ".json"
 	for suffix := 0; suffix < 1000; suffix++ {
 		name := base
@@ -644,33 +589,24 @@ func moveBodyToQuarantine(ctx context.Context, root, siteID string, journal Comm
 			}
 			return platform.NewError(platform.CodeDependencyUnavailable, true, "正文隔离失败")
 		}
-		if err := syncDirectory(filepath.Dir(bodyPath)); err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "正文目录持久化失败")
-		}
-		if err := syncDirectory(directory); err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "正文隔离目录持久化失败")
-		}
+		try.RejectIf(syncDirectory(filepath.Dir(bodyPath)) != nil, platform.CodeDependencyUnavailable, true, "正文目录持久化失败")
+		try.RejectIf(syncDirectory(directory) != nil, platform.CodeDependencyUnavailable, true, "正文隔离目录持久化失败")
 		return nil
 	}
 	return platform.NewError(platform.CodeDependencyUnavailable, true, "正文隔离目标冲突过多")
 }
 
-func appendJournalState(ctx context.Context, journalPath string, journal CommitJournal, state string) error {
+func appendJournalState(ctx context.Context, journalPath string, journal CommitJournal, state string) (caught error) {
+	defer try.Return(&caught)
 	revisionJournalMu.Lock()
 	defer revisionJournalMu.Unlock()
-	if err := checkContextOnly(ctx); err != nil {
-		return err
-	}
+	try.Check(checkContextOnly(ctx))
 	journal.State = state
 	data, err := json.Marshal(journal)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "正文恢复记录编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "正文恢复记录编码失败")
 	data = append(data, '\n')
 	file, err := openRevisionJournal(journalPath, true)
-	if err != nil {
-		return normalizeDraftCommitError(err, "正文恢复日志不可写")
-	}
+	try.Detail(err, normalizeDraftCommitError, "正文恢复日志不可写")
 	if _, err := file.Write(data); err != nil {
 		_ = file.Close()
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复日志写入失败")
@@ -683,25 +619,18 @@ func appendJournalState(ctx context.Context, journalPath string, journal CommitJ
 		_ = file.Close()
 		return err
 	}
-	if err := file.Close(); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文恢复日志关闭失败")
-	}
-	if err := syncDirectory(filepath.Dir(journalPath)); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文日志目录持久化失败")
-	}
+	try.RejectIf(file.Close() != nil, platform.CodeDependencyUnavailable, true, "正文恢复日志关闭失败")
+	try.RejectIf(syncDirectory(filepath.Dir(journalPath)) != nil, platform.CodeDependencyUnavailable, true, "正文日志目录持久化失败")
 	return nil
 }
 
 // openRevisionJournal在共享journal锁内使用；拒绝路径替换、符号链接和多硬链接。
-func openRevisionJournal(path string, appendMode bool) (*os.File, error) {
-	if err := lifecycle.ValidatePrivatePath(path, "regular-file", true); err != nil {
-		return nil, err
-	}
+func openRevisionJournal(path string, appendMode bool) (_ *os.File, caught error) {
+	defer try.Return(&caught)
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", true))
 	before, err := os.Lstat(path)
 	missing := errors.Is(err, os.ErrNotExist)
-	if err != nil && !missing {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "正文提交日志不可检查")
-	}
+	try.RejectIf(err != nil && !missing, platform.CodeDependencyUnavailable, true, "正文提交日志不可检查")
 	if missing && !appendMode {
 		return nil, os.ErrNotExist
 	}
@@ -713,9 +642,7 @@ func openRevisionJournal(path string, appendMode bool) (*os.File, error) {
 		}
 	}
 	fd, err := syscall.Open(path, flags, 0o600)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "正文提交日志不可打开")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "正文提交日志不可打开")
 	file := os.NewFile(uintptr(fd), path)
 	opened, err := file.Stat()
 	if err != nil || (before != nil && !os.SameFile(before, opened)) {
@@ -729,29 +656,21 @@ func openRevisionJournal(path string, appendMode bool) (*os.File, error) {
 	return file, nil
 }
 
-func validateRevisionJournalFile(file *os.File) error {
-	if err := lifecycle.ValidatePrivatePath(file.Name(), "regular-file", false); err != nil {
-		return err
-	}
+func validateRevisionJournalFile(file *os.File) (caught error) {
+	defer try.Return(&caught)
+	try.Check(lifecycle.ValidatePrivatePath(file.Name(), "regular-file", false))
 	current, err := os.Lstat(file.Name())
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "正文提交日志路径已变化")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "正文提交日志路径已变化")
 	opened, err := file.Stat()
-	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(current, opened) {
-		return platform.NewError(platform.CodeIntegrityError, false, "正文提交日志文件身份已变化")
-	}
+	try.RejectIf(err != nil || !opened.Mode().IsRegular() || !os.SameFile(current, opened), platform.CodeIntegrityError, false, "正文提交日志文件身份已变化")
 	return nil
 }
 
-func quarantineInvalidJournalMarker(ctx context.Context, store RevisionRecoveryStore, line []byte) error {
-	if err := checkContextOnly(ctx); err != nil {
-		return err
-	}
+func quarantineInvalidJournalMarker(ctx context.Context, store RevisionRecoveryStore, line []byte) (caught error) {
+	defer try.Return(&caught)
+	try.Check(checkContextOnly(ctx))
 	directory := filepath.Join(store.ActiveRoot, quarantineRelative, "journal")
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "建立日志隔离目录失败")
-	}
+	try.RejectIf(os.MkdirAll(directory, 0o700) != nil, platform.CodeDependencyUnavailable, true, "建立日志隔离目录失败")
 	digest := sha256.Sum256(line)
 	name := "invalid-" + hex.EncodeToString(digest[:]) + ".json"
 	path := filepath.Join(directory, name)
@@ -771,12 +690,8 @@ func quarantineInvalidJournalMarker(ctx context.Context, store RevisionRecoveryS
 		_ = file.Close()
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "日志隔离标记持久化失败")
 	}
-	if err := file.Close(); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "日志隔离标记关闭失败")
-	}
-	if err := syncDirectory(directory); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "日志隔离目录持久化失败")
-	}
+	try.RejectIf(file.Close() != nil, platform.CodeDependencyUnavailable, true, "日志隔离标记关闭失败")
+	try.RejectIf(syncDirectory(directory) != nil, platform.CodeDependencyUnavailable, true, "日志隔离目录持久化失败")
 	return nil
 }
 
@@ -825,23 +740,16 @@ type WriteRevisionFileResult struct {
 var revisionWriteGate = make(chan struct{}, 1)
 
 // WriteRevisionFile只准备不可变正文，业务head/ledger/refs/outbox仍由提交事务负责。
-func WriteRevisionFile(ctx context.Context, op OperationContext, input WriteRevisionFileInput) (WriteRevisionFileResult, error) {
+func WriteRevisionFile(ctx context.Context, op OperationContext, input WriteRevisionFileInput) (_ WriteRevisionFileResult, caught error) {
+	defer try.Return(&caught)
 	canonical, err := CanonicalizeBody(CanonicalizeBodyInput{Body: input.Body})
-	if err != nil {
-		return WriteRevisionFileResult{}, err
-	}
+	try.Check(err)
 	store, err := revisionFileStoreFromContext(ctx)
-	if err != nil {
-		return WriteRevisionFileResult{}, err
-	}
+	try.Check(err)
 	root, path, err := revisionFileLocation(store, op, input.DocumentID, input.RevisionID)
-	if err != nil {
-		return WriteRevisionFileResult{}, err
-	}
+	try.Check(err)
 	digest, err := revisionPreparationDigest(op, input, canonical.ContentHash)
-	if err != nil {
-		return WriteRevisionFileResult{}, err
-	}
+	try.Check(err)
 	select {
 	case revisionWriteGate <- struct{}{}:
 	case <-ctx.Done():
@@ -849,20 +757,14 @@ func WriteRevisionFile(ctx context.Context, op OperationContext, input WriteRevi
 	}
 	defer func() { <-revisionWriteGate }()
 	record, found, err := store.FindRevisionPreparation(ctx, op, digest)
-	if err != nil {
-		return WriteRevisionFileResult{}, err
-	}
+	try.Check(err)
 	if !found {
 		if _, err := ValidateBlockTree(ctx, op, ValidateBlockTreeInput{Body: input.Body, DocumentID: input.DocumentID}); err != nil {
 			return WriteRevisionFileResult{}, err
 		}
 		limit := store.RevisionMaxDocumentBytes()
-		if limit < 1024 || limit > maxBodyBytes {
-			return WriteRevisionFileResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "正文站点大小配置不可用")
-		}
-		if int64(len(canonical.UTF8)) > limit {
-			return WriteRevisionFileResult{}, platform.NewError(platform.CodeValidation, false, "正文超过当前站点大小上限")
-		}
+		try.RejectIf(limit < 1024 || limit > maxBodyBytes, platform.CodeDependencyUnavailable, true, "正文站点大小配置不可用")
+		try.RejectIf(int64(len(canonical.UTF8)) > limit, platform.CodeValidation, false, "正文超过当前站点大小上限")
 		createdAt := time.Now().UTC()
 		now := platform.Timestamp(createdAt.Format(time.RFC3339Nano))
 		candidate := WriteRevisionFileResult{Draft: DraftRevision{
@@ -872,18 +774,12 @@ func WriteRevisionFile(ctx context.Context, op OperationContext, input WriteRevi
 			Journal: CommitJournal{CommitID: platform.NewIdentifier(), OperationID: op.OperationID, DocumentID: input.DocumentID, RevisionID: input.RevisionID,
 				BodyHash: canonical.ContentHash, ExpectedHead: input.ExpectedHead, State: "prepared", CreatedAt: now}}
 		work, cancel, err := newRevisionWriteWindow(ctx, op, store)
-		if err != nil {
-			return WriteRevisionFileResult{}, err
-		}
+		try.Check(err)
 		record, err = store.PrepareRevision(work, op, digest, candidate)
 		cancel()
-		if err != nil {
-			return WriteRevisionFileResult{}, err
-		}
+		try.Check(err)
 	}
-	if err := validatePreparedMaterial(op, input, record.Result, canonical); err != nil {
-		return WriteRevisionFileResult{}, err
-	}
+	try.Check(validatePreparedMaterial(op, input, record.Result, canonical))
 	switch record.State {
 	case "prepared", "committed":
 		// 已完成文件准备不再消耗新配额、生成新ID或追加PREPARED。
@@ -901,14 +797,10 @@ func WriteRevisionFile(ctx context.Context, op OperationContext, input WriteRevi
 		return WriteRevisionFileResult{}, quarantineRevisionMaterial(ctx, op, store, input, err)
 	}
 	work, cancel, err := newRevisionWriteWindow(ctx, op, store)
-	if err != nil {
-		return WriteRevisionFileResult{}, err
-	}
+	try.Check(err)
 	err = store.MarkRevisionPrepared(work, op, record.Result.Journal.CommitID)
 	cancel()
-	if err != nil {
-		return WriteRevisionFileResult{}, err
-	}
+	try.Check(err)
 	return record.Result, nil
 }
 
@@ -926,27 +818,20 @@ func revisionPreparationDigest(op OperationContext, input WriteRevisionFileInput
 	return platform.HashBytes(raw), nil
 }
 
-func validatePreparedMaterial(op OperationContext, input WriteRevisionFileInput, result WriteRevisionFileResult, canonical CanonicalizeBodyResult) error {
-	if err := validateDraftCommitInput(op, CommitDraftJournalInput{Draft: result.Draft, Journal: result.Journal, ExpectedHead: input.ExpectedHead, ExpectedDraftVersion: input.ExpectedDraftVersion}); err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "正文准备原材料与请求不一致")
-	}
-	if result.Draft.DocumentId != input.DocumentID || result.Draft.RevisionId != input.RevisionID || result.Draft.AuthorAccountId != op.Actor.SubjectID ||
+func validatePreparedMaterial(op OperationContext, input WriteRevisionFileInput, result WriteRevisionFileResult, canonical CanonicalizeBodyResult) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(validateDraftCommitInput(op, CommitDraftJournalInput{Draft: result.Draft, Journal: result.Journal, ExpectedHead: input.ExpectedHead, ExpectedDraftVersion: input.ExpectedDraftVersion}) != nil, platform.CodeIntegrityError, false, "正文准备原材料与请求不一致")
+	try.RejectIf(result.Draft.DocumentId != input.DocumentID || result.Draft.RevisionId != input.RevisionID || result.Draft.AuthorAccountId != op.Actor.SubjectID ||
 		result.Draft.Object.ObjectId != input.RevisionID || result.Draft.Object.Version != 1 || result.Draft.Object.ByteSize != len(canonical.UTF8) ||
-		result.Draft.BodyHash != canonical.ContentHash || Timestamp(result.Draft.CreatedAt.UTC().Format(time.RFC3339Nano)) != result.Journal.CreatedAt {
-		return platform.NewError(platform.CodeIntegrityError, false, "正文准备结果归属或规范哈希不一致")
-	}
+		result.Draft.BodyHash != canonical.ContentHash || Timestamp(result.Draft.CreatedAt.UTC().Format(time.RFC3339Nano)) != result.Journal.CreatedAt, platform.CodeIntegrityError, false, "正文准备结果归属或规范哈希不一致")
 	return nil
 }
 
-func newRevisionWriteWindow(ctx context.Context, op OperationContext, store RevisionFileStore) (context.Context, context.CancelFunc, error) {
+func newRevisionWriteWindow(ctx context.Context, op OperationContext, store RevisionFileStore) (_ context.Context, _ context.CancelFunc, caught error) {
+	defer try.Return(&caught)
 	config := store.RevisionWriteWindow()
-	if config == nil {
-		return nil, nil, platform.NewError(platform.CodeDependencyUnavailable, true, "正文安全写窗口未装配")
-	}
-	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), config)
-	if err != nil {
-		return nil, nil, err
-	}
+	try.RejectIf(config == nil, platform.CodeDependencyUnavailable, true, "正文安全写窗口未装配")
+	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), config))
 	if view.DataEpoch != op.DataEpoch || store.RevisionDataEpoch() != op.DataEpoch {
 		cancel()
 		return nil, nil, platform.NewError(platform.CodeVersionMismatch, false, "正文安全窗口代次已变化")
@@ -954,102 +839,61 @@ func newRevisionWriteWindow(ctx context.Context, op OperationContext, store Revi
 	return work, cancel, nil
 }
 
-func persistPreparedRevision(ctx context.Context, op OperationContext, store RevisionFileStore, root, path string, result WriteRevisionFileResult, raw []byte) error {
-	work, cancel, err := newRevisionWriteWindow(ctx, op, store)
-	if err != nil {
-		return err
-	}
+func persistPreparedRevision(ctx context.Context, op OperationContext, store RevisionFileStore, root, path string, result WriteRevisionFileResult, raw []byte) (caught error) {
+	defer try.Return(&caught)
+	work, cancel := try.Pair(newRevisionWriteWindow(ctx, op, store))
 	defer cancel()
 	directory := filepath.Dir(path)
 	journalPath := filepath.Join(root, journalRelativePath)
 	for _, dir := range []string{directory, filepath.Dir(journalPath)} {
-		if err := lifecycle.ValidatePrivatePath(dir, "directory", true); err != nil {
-			return err
-		}
-		if err := checkContextOnly(work); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "正文私有目录不可建立")
-		}
-		if err := lifecycle.ValidatePrivatePath(dir, "directory", false); err != nil {
-			return err
-		}
+		try.Check(lifecycle.ValidatePrivatePath(dir, "directory", true))
+		try.Check(checkContextOnly(work))
+		try.RejectIf(os.MkdirAll(dir, 0o700) != nil, platform.CodeDependencyUnavailable, true, "正文私有目录不可建立")
+		try.Check(lifecycle.ValidatePrivatePath(dir, "directory", false))
 	}
 	// 新建site/doc/journal的每层目录项都先持久化；不返回尚未持久的路径。
 	for _, dir := range []string{root, filepath.Dir(directory), directory, filepath.Dir(journalPath)} {
-		if err := syncDirectory(dir); err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "正文私有目录不可持久化")
-		}
+		try.RejectIf(syncDirectory(dir) != nil, platform.CodeDependencyUnavailable, true, "正文私有目录不可持久化")
 	}
-	if err := lifecycle.ValidatePrivatePath(journalPath, "regular-file", true); err != nil {
-		return err
-	}
-	if err := appendJournalState(work, journalPath, result.Journal, "prepared"); err != nil {
-		return err
-	}
-	if err := lifecycle.ValidatePrivatePath(journalPath, "regular-file", false); err != nil {
-		return err
-	}
-	if err := lifecycle.ValidatePrivatePath(path, "regular-file", true); err != nil {
-		return err
-	}
+	try.Check(lifecycle.ValidatePrivatePath(journalPath, "regular-file", true))
+	try.Check(appendJournalState(work, journalPath, result.Journal, "prepared"))
+	try.Check(lifecycle.ValidatePrivatePath(journalPath, "regular-file", false))
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", true))
 	if _, err := os.Lstat(path); err == nil {
 		return verifyRevisionMaterialFile(work, path, result.Draft)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文不可检查")
 	}
-	if err := checkContextOnly(work); err != nil {
-		return err
-	}
+	try.Check(checkContextOnly(work))
 	file, err := os.CreateTemp(directory, ".revision-*")
-	if err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文临时文件不可建立")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "正文临时文件不可建立")
 	temporary := file.Name()
 	defer func() { _ = file.Close(); _ = os.Remove(temporary) }()
 	if _, err := io.Copy(file, revisionContextReader{ctx: work, reader: bytes.NewReader(raw)}); err != nil {
 		return normalizeDraftCommitError(err, "正文临时文件不可写")
 	}
-	if err := file.Sync(); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文临时文件不可持久化")
-	}
-	if err := file.Close(); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文临时文件不可关闭")
-	}
+	try.RejectIf(file.Sync() != nil, platform.CodeDependencyUnavailable, true, "正文临时文件不可持久化")
+	try.RejectIf(file.Close() != nil, platform.CodeDependencyUnavailable, true, "正文临时文件不可关闭")
 	// 文件IO之后再取当前窗口，旧epoch或关闭屏障不执行rename。
 	final, release, err := newRevisionWriteWindow(ctx, op, store)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	defer release()
-	if err := checkContextOnly(final); err != nil {
-		return err
-	}
-	if err := lifecycle.ValidatePrivatePath(path, "regular-file", true); err != nil {
-		return err
-	}
+	try.Check(checkContextOnly(final))
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", true))
 	if _, err := os.Lstat(path); err == nil {
 		return verifyRevisionMaterialFile(final, path, result.Draft)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文安装目标不可检查")
 	}
-	if err := os.Rename(temporary, path); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文不可原子安装")
-	}
-	if err := syncDirectory(directory); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "正文目录不可持久化")
-	}
+	try.RejectIf(os.Rename(temporary, path) != nil, platform.CodeDependencyUnavailable, true, "正文不可原子安装")
+	try.RejectIf(syncDirectory(directory) != nil, platform.CodeDependencyUnavailable, true, "正文目录不可持久化")
 	return verifyRevisionMaterialFile(final, path, result.Draft)
 }
 
-func verifyRevisionMaterialFile(ctx context.Context, path string, draft DraftRevision) error {
-	if err := lifecycle.ValidatePrivatePath(path, "regular-file", false); err != nil {
-		return err
-	}
-	if err := verifyPreparedRevisionFile(ctx, path, draft); err != nil {
-		return err
-	}
+func verifyRevisionMaterialFile(ctx context.Context, path string, draft DraftRevision) (caught error) {
+	defer try.Return(&caught)
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", false))
+	try.Check(verifyPreparedRevisionFile(ctx, path, draft))
 	return lifecycle.ValidatePrivatePath(path, "regular-file", false)
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
@@ -30,77 +31,44 @@ type PersistInitializationDecisionResult struct {
 
 // PersistInitializationDecision 仅供本域已授权用例调用。决定和完整准备
 // 配置在同一FULL同步事务提交，返回后仍须由恢复用例提交settings权威文件。
-func PersistInitializationDecision(ctx context.Context, op platform.OperationContext, input PersistInitializationDecisionInput) (PersistInitializationDecisionResult, error) {
-	if input.State.OperationId == nil || input.State.SiteId == nil {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeConflict, false, "初始化决定缺少协调标识")
-	}
-	if op.Actor.SiteID != "" && op.Actor.SiteID != *input.State.SiteId {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeForbidden, false, "初始化站点与委托主体不一致")
-	}
-	prepared, configHash, err := prepareInitializationBytes(input)
-	if err != nil {
-		return PersistInitializationDecisionResult{}, err
-	}
-	requestHash, err := hashInput(struct {
+func PersistInitializationDecision(ctx context.Context, op platform.OperationContext, input PersistInitializationDecisionInput) (_ PersistInitializationDecisionResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(input.State.OperationId == nil || input.State.SiteId == nil, platform.CodeConflict, false, "初始化决定缺少协调标识")
+	try.RejectIf(op.Actor.SiteID != "" && op.Actor.SiteID != *input.State.SiteId, platform.CodeForbidden, false, "初始化站点与委托主体不一致")
+	prepared, configHash := try.Pair(prepareInitializationBytes(input))
+	requestHash := try.Value(hashInput(struct {
 		OperationID string `json:"operationId"`
 		SiteID      string `json:"siteId"`
 		Decision    string `json:"decision"`
 		ConfigHash  string `json:"configHash"`
-	}{*input.State.OperationId, *input.State.SiteId, input.Decision, configHash})
-	if err != nil {
-		return PersistInitializationDecisionResult{}, err
-	}
+	}{*input.State.OperationId, *input.State.SiteId, input.Decision, configHash}))
 	store := currentActiveStore()
-	if store == nil {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "打开初始化决定事务失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开初始化决定事务失败")
 	defer tx.Rollback()
 	var dataEpoch string
-	if err := tx.QueryRowContext(ctx, `SELECT data_epoch FROM site_config_state WHERE singleton=1`).Scan(&dataEpoch); err != nil {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeIntegrityError, false, "active初始化水位不可读")
-	}
-	if op.DataEpoch != dataEpoch {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeVersionMismatch, false, "初始化dataEpoch已改变")
-	}
+	try.RejectIf(tx.QueryRowContext(ctx, `SELECT data_epoch FROM site_config_state WHERE singleton=1`).Scan(&dataEpoch) != nil, platform.CodeIntegrityError, false, "active初始化水位不可读")
+	try.RejectIf(op.DataEpoch != dataEpoch, platform.CodeVersionMismatch, false, "初始化dataEpoch已改变")
 	if state, found, err := readInitializationDecision(ctx, tx, *input.State.OperationId, requestHash); err != nil {
 		return PersistInitializationDecisionResult{}, err
 	} else if found {
 		var actorID, siteID, epoch, originalHash string
 		err := tx.QueryRowContext(ctx, `SELECT actor_id,site_id,data_epoch,request_hash FROM config_operations WHERE operation_id=?`, *state.OperationId).Scan(&actorID, &siteID, &epoch, &originalHash)
-		if err != nil {
-			return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeIntegrityError, false, "初始化决定缺少原始身份回执")
-		}
-		if actorID != op.Actor.SubjectID || siteID != *input.State.SiteId || epoch != op.DataEpoch || originalHash != input.RequestHash {
-			return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeConflict, false, "初始化operationId被不同请求或主体复用")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "初始化决定缺少原始身份回执")
+		try.RejectIf(actorID != op.Actor.SubjectID || siteID != *input.State.SiteId || epoch != op.DataEpoch || originalHash != input.RequestHash, platform.CodeConflict, false, "初始化operationId被不同请求或主体复用")
 		return PersistInitializationDecisionResult{State: state}, nil
 	}
 	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
 		return PersistInitializationDecisionResult{}, err
 	}
 	current, initialized, err := store.ReadInitializationRecord(ctx, tx)
-	if err != nil {
-		return PersistInitializationDecisionResult{}, err
-	}
-	if current.Revision != input.ExpectedRevision || input.State.Revision != input.ExpectedRevision {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeVersionMismatch, false, "初始化revision已改变")
-	}
-	if initialized || current.Decision == gen.Commit {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeConflict, false, "已有不可反悔的初始化commit决定")
-	}
-	if current.SiteId != nil && *current.SiteId != *input.State.SiteId {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeConflict, false, "初始化站点已被保留")
-	}
-	if current.OperationId != nil && *current.OperationId == *input.State.OperationId {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeIntegrityError, false, "当前初始化状态缺少决定回执")
-	}
-	if input.State.Phase != gen.InitializationStatePhasePreparing || input.State.Decision != gen.None || input.State.ConfigRevision != 0 || input.State.SafeError != nil {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeConflict, false, "初始化准备阶段不完整")
-	}
+	try.Check(err)
+	try.RejectIf(current.Revision != input.ExpectedRevision || input.State.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "初始化revision已改变")
+	try.RejectIf(initialized || current.Decision == gen.Commit, platform.CodeConflict, false, "已有不可反悔的初始化commit决定")
+	try.RejectIf(current.SiteId != nil && *current.SiteId != *input.State.SiteId, platform.CodeConflict, false, "初始化站点已被保留")
+	try.RejectIf(current.OperationId != nil && *current.OperationId == *input.State.OperationId, platform.CodeIntegrityError, false, "当前初始化状态缺少决定回执")
+	try.RejectIf(input.State.Phase != gen.InitializationStatePhasePreparing || input.State.Decision != gen.None || input.State.ConfigRevision != 0 || input.State.SafeError != nil, platform.CodeConflict, false, "初始化准备阶段不完整")
 	next := input.State
 	next.Decision = gen.InitializationStateDecision(input.Decision)
 	next.Revision = current.Revision + 1
@@ -109,9 +77,7 @@ func PersistInitializationDecision(ctx context.Context, op platform.OperationCon
 		next.Phase = gen.InitializationStatePhaseAborted
 	}
 	stateJSON, err := json.Marshal(next)
-	if err != nil {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeInternal, false, "编码初始化决定失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "编码初始化决定失败")
 	var preparedValue, hashValue any
 	if prepared != nil {
 		preparedValue, hashValue = string(prepared), configHash
@@ -141,111 +107,74 @@ func PersistInitializationDecision(ctx context.Context, op platform.OperationCon
 		result, err = tx.ExecContext(ctx, `UPDATE initialization_state SET operation_id=?,revision=?,state_json=? WHERE singleton=1 AND revision=?`, *next.OperationId, next.Revision, string(stateJSON), input.ExpectedRevision)
 		if err == nil {
 			count, countErr := result.RowsAffected()
-			if countErr != nil || count != 1 {
-				return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeVersionMismatch, false, "初始化revision已改变")
-			}
+			try.RejectIf(countErr != nil || count != 1, platform.CodeVersionMismatch, false, "初始化revision已改变")
 		}
 	}
-	if err != nil {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "持久化初始化状态失败")
-	}
-	if err := tx.Commit(); err != nil {
-		return PersistInitializationDecisionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "提交初始化决定失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "持久化初始化状态失败")
+	try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "提交初始化决定失败")
 	return PersistInitializationDecisionResult{State: next}, nil
 }
 
 // ReadInitializationRecord 在调用方事务内读取完整协调状态；公开字段裁剪
 // 留给ReadInitializationStatus，数据库未知字段或水位矛盾一律失败关闭。
-func (s *ActiveStore) ReadInitializationRecord(ctx context.Context, q ReadTransaction) (gen.InitializationState, bool, error) {
+func (s *ActiveStore) ReadInitializationRecord(ctx context.Context, q ReadTransaction) (_ gen.InitializationState, _ bool, caught error) {
+	defer try.Return(&caught)
 	var initialized, configRevision int64
 	var updatedAt string
-	if err := q.QueryRowContext(ctx, `SELECT initialized,config_revision,updated_at FROM site_config_state WHERE singleton=1`).Scan(&initialized, &configRevision, &updatedAt); err != nil {
-		return gen.InitializationState{}, false, platform.NewError(platform.CodeDependencyUnavailable, true, "读取初始化水位失败")
-	}
+	try.RejectIf(q.QueryRowContext(ctx, `SELECT initialized,config_revision,updated_at FROM site_config_state WHERE singleton=1`).Scan(&initialized, &configRevision, &updatedAt) != nil, platform.CodeDependencyUnavailable, true, "读取初始化水位失败")
 	var operationID, stateJSON, siteID, decision string
 	var revision int64
 	var configJSON, configHash sql.NullString
 	err := q.QueryRowContext(ctx, `SELECT s.operation_id,s.revision,s.state_json,d.site_id,d.decision,d.prepared_config_json,d.prepared_config_hash FROM initialization_state s LEFT JOIN initialization_decisions d ON d.operation_id=s.operation_id WHERE s.singleton=1`).Scan(&operationID, &revision, &stateJSON, &siteID, &decision, &configJSON, &configHash)
 	if errors.Is(err, sql.ErrNoRows) {
-		if initialized != 0 || configRevision != 0 {
-			return gen.InitializationState{}, false, platform.NewError(platform.CodeIntegrityError, false, "已初始化配置缺少协调记录")
-		}
+		try.RejectIf(initialized != 0 || configRevision != 0, platform.CodeIntegrityError, false, "已初始化配置缺少协调记录")
 		createdAt, err := time.Parse(time.RFC3339Nano, updatedAt)
-		if err != nil {
-			return gen.InitializationState{}, false, platform.NewError(platform.CodeIntegrityError, false, "初始化时间不合法")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "初始化时间不合法")
 		return gen.InitializationState{Phase: gen.InitializationStatePhaseUninitialized, Decision: gen.None, UpdatedAt: createdAt}, false, nil
 	}
-	if err != nil {
-		return gen.InitializationState{}, false, platform.NewError(platform.CodeDependencyUnavailable, true, "读取初始化协调状态失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取初始化协调状态失败")
 	state, err := decodeInitializationState(stateJSON)
-	if err != nil {
-		return gen.InitializationState{}, false, err
-	}
-	if err := validateInitializationMaterial(state, operationID, siteID, decision, configJSON, configHash); err != nil {
-		return gen.InitializationState{}, false, err
-	}
-	if (initialized != 0 && initialized != 1) || state.Revision != gen.Revision(revision) || (state.ConfigRevision != gen.Revision(configRevision) && (state.Phase != gen.InitializationStatePhaseCompleted || state.ConfigRevision > gen.Revision(configRevision))) || (state.Phase == gen.InitializationStatePhaseCompleted) != (initialized == 1) {
-		return gen.InitializationState{}, false, platform.NewError(platform.CodeIntegrityError, false, "初始化协调状态与active水位不一致")
-	}
+	try.Check(err)
+	try.Check(validateInitializationMaterial(state, operationID, siteID, decision, configJSON, configHash))
+	try.RejectIf((initialized != 0 && initialized != 1) || state.Revision != gen.Revision(revision) || (state.ConfigRevision != gen.Revision(configRevision) && (state.Phase != gen.InitializationStatePhaseCompleted || state.ConfigRevision > gen.Revision(configRevision))) || (state.Phase == gen.InitializationStatePhaseCompleted) != (initialized == 1), platform.CodeIntegrityError, false, "初始化协调状态与active水位不一致")
 	return state, initialized == 1, nil
 }
 
-func prepareInitializationBytes(input PersistInitializationDecisionInput) ([]byte, string, error) {
+func prepareInitializationBytes(input PersistInitializationDecisionInput) (_ []byte, _ string, caught error) {
+	defer try.Return(&caught)
 	if input.Decision == "abort" {
-		if input.PreparedConfig != nil {
-			return nil, "", platform.NewError(platform.CodeConflict, false, "abort不得附准备配置")
-		}
+		try.RejectIf(input.PreparedConfig != nil, platform.CodeConflict, false, "abort不得附准备配置")
 		return nil, "", nil
 	}
-	if input.Decision != "commit" || input.PreparedConfig == nil {
-		return nil, "", platform.NewError(platform.CodeConflict, false, "commit缺少完整准备配置")
-	}
+	try.RejectIf(input.Decision != "commit" || input.PreparedConfig == nil, platform.CodeConflict, false, "commit缺少完整准备配置")
 	config := input.PreparedConfig
-	if config.SiteId != *input.State.SiteId || config.Initialized || config.Revision != 0 || config.Home.Revision != 0 {
-		return nil, "", platform.NewError(platform.CodeConflict, false, "准备配置与初始化状态不一致")
-	}
+	try.RejectIf(config.SiteId != *input.State.SiteId || config.Initialized || config.Revision != 0 || config.Home.Revision != 0, platform.CodeConflict, false, "准备配置与初始化状态不一致")
 	raw, err := json.Marshal(config)
-	if err != nil {
-		return nil, "", platform.NewError(platform.CodeIntegrityError, false, "准备配置无法序列化")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "准备配置无法序列化")
 	// 联合类型内部保存RawMessage；重新按map排序所有对象键，保证字段
 	// 顺序变化不会改变同一准备配置的幂等摘要。
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	if err := decoder.Decode(&value); err != nil {
-		return nil, "", platform.NewError(platform.CodeIntegrityError, false, "准备配置无法规范序列化")
-	}
+	try.RejectIf(decoder.Decode(&value) != nil, platform.CodeIntegrityError, false, "准备配置无法规范序列化")
 	raw, err = json.Marshal(value)
-	if err != nil {
-		return nil, "", platform.NewError(platform.CodeIntegrityError, false, "准备配置无法规范序列化")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "准备配置无法规范序列化")
 	return raw, platform.HashBytes(raw), nil
 }
 
-func readInitializationDecision(ctx context.Context, q ReadTransaction, operationID, requestHash string) (gen.InitializationState, bool, error) {
+func readInitializationDecision(ctx context.Context, q ReadTransaction, operationID, requestHash string) (_ gen.InitializationState, _ bool, caught error) {
+	defer try.Return(&caught)
 	var storedHash, stateJSON, siteID, decision string
 	var configJSON, configHash sql.NullString
 	err := q.QueryRowContext(ctx, `SELECT request_hash,decision_state_json,site_id,decision,prepared_config_json,prepared_config_hash FROM initialization_decisions WHERE operation_id=?`, operationID).Scan(&storedHash, &stateJSON, &siteID, &decision, &configJSON, &configHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return gen.InitializationState{}, false, nil
 	}
-	if err != nil {
-		return gen.InitializationState{}, false, platform.NewError(platform.CodeDependencyUnavailable, true, "读取初始化决定回执失败")
-	}
-	if storedHash != requestHash {
-		return gen.InitializationState{}, false, platform.NewError(platform.CodeConflict, false, "初始化operationId被不同请求复用")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取初始化决定回执失败")
+	try.RejectIf(storedHash != requestHash, platform.CodeConflict, false, "初始化operationId被不同请求复用")
 	state, err := decodeInitializationState(stateJSON)
-	if err != nil {
-		return gen.InitializationState{}, false, err
-	}
-	if err := validateInitializationMaterial(state, operationID, siteID, decision, configJSON, configHash); err != nil {
-		return gen.InitializationState{}, false, err
-	}
+	try.Check(err)
+	try.Check(validateInitializationMaterial(state, operationID, siteID, decision, configJSON, configHash))
 	return state, true, nil
 }
 

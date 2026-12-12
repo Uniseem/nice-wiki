@@ -15,6 +15,7 @@ import (
 	"nice-wiki/libs/platform/geoip"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	portalconfig "nice-wiki/modules/portal/config"
 	portal "nice-wiki/modules/portal/internal"
 	"nice-wiki/modules/portal/internal/gen"
@@ -24,37 +25,17 @@ import (
 const ModuleSlug = "portal"
 
 // BuildApplication 校验 portal 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	publicBaseURL, err := lifecycle.NormalizePublicURL(config.PublicBaseURL, config.AllowLocalHTTP)
-	if err != nil {
-		return nil, err
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	publicBaseURL := try.Value(lifecycle.NormalizePublicURL(config.PublicBaseURL, config.AllowLocalHTTP))
 	config.PublicBaseURL = publicBaseURL
-	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
-	anchors, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
-	delegationKey, err := lifecycle.LoadPortalDelegation(config, anchors)
-	if err != nil {
-		return nil, err
-	}
-	if anchors.DelegationKeyID(delegationKey.KeyID) == "" {
-		return nil, platform.NewError(platform.CodeValidation, false, "入口委托密钥未登记在专用信任锚")
-	}
-	runtimeClient, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
-	routes, err := loadRouteRegistry()
-	if err != nil {
-		return nil, err
-	}
+	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
+	anchors, key := try.Pair(lifecycle.LoadServiceIdentity(config))
+	delegationKey := try.Value(lifecycle.LoadPortalDelegation(config, anchors))
+	try.RejectIf(anchors.DelegationKeyID(delegationKey.KeyID) == "", platform.CodeValidation, false, "入口委托密钥未登记在专用信任锚")
+	runtimeClient, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
+	routes := try.Value(loadRouteRegistry())
 	var csrfVerifier portal.IdentityVerifier
 	var authResolver portal.AuthResolver
 	if base := config.Dependencies["identity"]; base != "" {
@@ -68,22 +49,15 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	application, err := transport.NewApplication(config, anchors, key, delegationKey, runtimeClient, csrfVerifier, authResolver, routes, view.DataEpoch, siteID)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	application.SetSiteLoader(func(work context.Context) (platform.Identifier, error) {
 		return readSiteIdentity(work, config, key, view.DataEpoch)
 	})
 	budgetKey, err := lifecycle.LoadBudgetKey(config)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	application.SetBudgetKey(budgetKey)
 	if config.GeoIPCountryDBRef != "" {
-		countries, err := geoip.Open(config.GeoIPCountryDBRef)
-		if err != nil {
-			return nil, err
-		}
+		countries := try.Value(geoip.Open(config.GeoIPCountryDBRef))
 		application.SetCountries(countries)
 	}
 	assets := config.WebAssets
@@ -178,31 +152,22 @@ func loadRouteRegistry() (portal.RouteRegistry, error) {
 	return compiled.Registry, nil
 }
 
-func readSiteIdentity(ctx context.Context, config platform.ServiceConfig, key platform.SigningKey, epoch platform.Identifier) (platform.Identifier, error) {
-	validate, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "PortalSiteConfigResponse")
-	if err != nil {
-		return "", err
-	}
+func readSiteIdentity(ctx context.Context, config platform.ServiceConfig, key platform.SigningKey, epoch platform.Identifier) (_ platform.Identifier, caught error) {
+	defer try.Return(&caught)
+	validate := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "PortalSiteConfigResponse"))
 	deadline := time.Now().UTC().Add(30 * time.Second)
 	work, cancel := context.WithDeadline(platform.WithPortalProof(ctx, ""), deadline)
 	defer cancel()
 	id := platform.NewIdentifier()
 	op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Deadline: deadline.Format(time.RFC3339Nano), DataEpoch: epoch, Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system", ExpiresAt: deadline.Format(time.RFC3339Nano), Grants: []string{}}}
 	client := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
-	raw, err := client.ReadSiteConfig(platform.WithOperationContext(work, op))
-	if err != nil {
-		return "", err
-	}
-	if err := validate(raw); err != nil {
-		return "", err
-	}
+	raw := try.Value(client.ReadSiteConfig(platform.WithOperationContext(work, op)))
+	try.Check(validate(raw))
 	var result struct {
 		Config struct {
 			SiteID platform.Identifier `json:"siteId"`
 		} `json:"config"`
 	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return "", platform.NewError(platform.CodeIntegrityError, false, "站点身份响应不可读")
-	}
+	try.RejectIf(json.Unmarshal(raw, &result) != nil, platform.CodeIntegrityError, false, "站点身份响应不可读")
 	return result.Config.SiteID, nil
 }

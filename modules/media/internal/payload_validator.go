@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type ValidateAssetPayloadInput struct {
@@ -27,7 +28,8 @@ type ValidateAssetPayloadResult struct {
 }
 
 // ValidateAssetPayload 不修改字节；交付策略必须与已确证的类型一起使用。
-func ValidateAssetPayload(ctx context.Context, op OperationContext, input ValidateAssetPayloadInput) (ValidateAssetPayloadResult, error) {
+func ValidateAssetPayload(ctx context.Context, op OperationContext, input ValidateAssetPayloadInput) (_ ValidateAssetPayloadResult, caught error) {
+	defer try.Return(&caught)
 	if input.Kind == "attachment" {
 		if input.MediaType != "application/octet-stream" {
 			return ValidateAssetPayloadResult{}, invalidMedia("附件必须按二进制下载交付")
@@ -38,13 +40,8 @@ func ValidateAssetPayload(ctx context.Context, op OperationContext, input Valida
 		return ValidateAssetPayloadResult{Valid: true}, nil
 	}
 	s, ok := currentBlobStore().(*localBlobStore)
-	if !ok {
-		return ValidateAssetPayloadResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")
-	}
-	reader, err := s.OpenUpload(ctx, input.UploadID)
-	if err != nil {
-		return ValidateAssetPayloadResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")
+	reader := try.Value(s.OpenUpload(ctx, input.UploadID))
 	defer reader.Close()
 	limit := int64(maxMetadataBytes)
 	if input.Kind == "drawing_scene" {
@@ -52,22 +49,16 @@ func ValidateAssetPayload(ctx context.Context, op OperationContext, input Valida
 	}
 	file := reader.(*os.File)
 	info, err := file.Stat()
-	if err != nil {
-		return ValidateAssetPayloadResult{}, mapMediaDBError(err, "读取资源大小失败")
-	}
+	try.Detail(err, mapMediaDBError, "读取资源大小失败")
 	if info.Size() > limit {
 		return ValidateAssetPayloadResult{}, invalidMedia("SVG或画板场景超过解析预算")
 	}
 	if input.MediaType == "image/svg+xml" {
-		if err := validateSVG(ctx, chunkContextReader{ctx, io.LimitReader(reader, limit+1)}); err != nil {
-			return ValidateAssetPayloadResult{}, err
-		}
+		try.Check(validateSVG(ctx, chunkContextReader{ctx, io.LimitReader(reader, limit+1)}))
 		return ValidateAssetPayloadResult{Valid: true, CSPSandbox: true}, nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(chunkContextReader{ctx, reader}, limit+1))
-	if err != nil {
-		return ValidateAssetPayloadResult{}, mapMediaDBError(err, "读取画板场景失败")
-	}
+	try.Detail(err, mapMediaDBError, "读取画板场景失败")
 	if _, err := ValidateDrawingScene(ctx, op, ValidateDrawingSceneInput{Scene: json.RawMessage(raw)}); err != nil {
 		return ValidateAssetPayloadResult{}, err
 	}
@@ -77,7 +68,8 @@ func ValidateAssetPayload(ctx context.Context, op OperationContext, input Valida
 var svgCSSOpen = regexp.MustCompile(`(?i)url\s*\(`)
 var svgCSSURL = regexp.MustCompile(`(?i)url\s*\(([^)]*)\)`)
 
-func validateSVG(ctx context.Context, reader io.Reader) error {
+func validateSVG(ctx context.Context, reader io.Reader) (caught error) {
+	defer try.Return(&caught)
 	decoder := xml.NewDecoder(reader)
 	depth, tokens, roots := 0, 0, 0
 	inStyle := false
@@ -140,13 +132,8 @@ func validateSVG(ctx context.Context, reader io.Reader) error {
 						continue
 					}
 					if value.Name.Local == "image" && strings.HasPrefix(text, "data:image/") {
-						data, mediaType, err := decodeDrawingRaster(text, "")
-						if err != nil {
-							return err
-						}
-						if err := validateDrawingRaster(ctx, data, mediaType); err != nil {
-							return err
-						}
+						data, mediaType := try.Pair(decodeDrawingRaster(text, ""))
+						try.Check(validateDrawingRaster(ctx, data, mediaType))
 						continue
 					}
 					if value.Name.Local == "a" && safeDrawingLink(text) {
@@ -154,16 +141,12 @@ func validateSVG(ctx context.Context, reader io.Reader) error {
 					}
 					return invalidMedia("SVG禁止外部资源与不安全链接")
 				}
-				if err := validateSVGCSS(text, false); err != nil {
-					return err
-				}
+				try.Check(validateSVGCSS(text, false))
 			}
 		case xml.EndElement:
 			depth--
 			if value.Name.Local == "style" {
-				if err := validateSVGCSS(styleText.String(), true); err != nil {
-					return err
-				}
+				try.Check(validateSVGCSS(styleText.String(), true))
 				inStyle = false
 				styleText.Reset()
 			}

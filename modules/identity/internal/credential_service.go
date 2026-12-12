@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/argon2"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 )
 
 // Password 与 types.json 的敏感口令标量对应；本域不记录其原值。
@@ -79,19 +80,13 @@ const (
 var passwordSlots = make(chan struct{}, passwordConcurrency)
 
 // HashPassword 使用合同固定参数生成 PHC Argon2id v19 编码哈希。
-func HashPassword(ctx context.Context, op OperationContext, input HashPasswordInput) (HashPasswordResult, error) {
-	if !validPassword(input.Password) {
-		return HashPasswordResult{}, platform.NewError(platform.CodeValidation, false, "口令不合法")
-	}
+func HashPassword(ctx context.Context, op OperationContext, input HashPasswordInput) (_ HashPasswordResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!validPassword(input.Password), platform.CodeValidation, false, "口令不合法")
 
-	workCtx, cancel, err := credentialContext(ctx, op)
-	if err != nil {
-		return HashPasswordResult{}, err
-	}
+	workCtx, cancel := try.Pair(credentialContext(ctx, op))
 	defer cancel()
-	if err := acquirePasswordSlot(workCtx); err != nil {
-		return HashPasswordResult{}, err
-	}
+	try.Check(acquirePasswordSlot(workCtx))
 	defer func() { <-passwordSlots }()
 
 	salt := make([]byte, argonSaltBytes)
@@ -114,18 +109,12 @@ func HashPassword(ctx context.Context, op OperationContext, input HashPasswordIn
 
 // VerifyPassword 按 PHC 编码派生并以常量时间核对口令；超出当前成本上限
 // 的编码或损坏编码一律隔离为完整性错误，不执行降级算法。
-func VerifyPassword(input VerifyPasswordInput) (VerifyPasswordResult, error) {
-	if !validVerifyPassword(input.Password) || len(input.EncodedHash) == 0 || len(input.EncodedHash) > 512 || !utf8.ValidString(input.EncodedHash) {
-		return VerifyPasswordResult{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希不合法")
-	}
-	parsed, err := parseArgonHash(input.EncodedHash)
-	if err != nil {
-		return VerifyPasswordResult{}, err
-	}
+func VerifyPassword(input VerifyPasswordInput) (_ VerifyPasswordResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!validVerifyPassword(input.Password) || len(input.EncodedHash) == 0 || len(input.EncodedHash) > 512 || !utf8.ValidString(input.EncodedHash), platform.CodeIntegrityError, false, "口令哈希不合法")
+	parsed := try.Value(parseArgonHash(input.EncodedHash))
 
-	if err := acquirePasswordSlot(context.Background()); err != nil {
-		return VerifyPasswordResult{}, err
-	}
+	try.Check(acquirePasswordSlot(context.Background()))
 	defer func() { <-passwordSlots }()
 
 	passwordBytes := []byte(input.Password)
@@ -193,56 +182,39 @@ func encodeArgonHash(salt, digest []byte) string {
 	return "$argon2id$v=19$m=65536,t=3,p=4$" + encoding.EncodeToString(salt) + "$" + encoding.EncodeToString(digest)
 }
 
-func parseArgonHash(encoded string) (parsedArgonHash, error) {
+func parseArgonHash(encoded string) (_ parsedArgonHash, caught error) {
+	defer try.Return(&caught)
 	parts := strings.Split(encoded, "$")
-	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" || parts[2] != "v=19" {
-		return parsedArgonHash{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希编码不合法")
-	}
+	try.RejectIf(len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" || parts[2] != "v=19", platform.CodeIntegrityError, false, "口令哈希编码不合法")
 
 	var parsed parsedArgonHash
 	var seenMemory, seenTime, seenParallel bool
 	for _, parameter := range strings.Split(parts[3], ",") {
 		name, value, ok := strings.Cut(parameter, "=")
-		if !ok || value == "" {
-			return parsedArgonHash{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希参数不合法")
-		}
+		try.RejectIf(!ok || value == "", platform.CodeIntegrityError, false, "口令哈希参数不合法")
 		parsedValue, err := strconv.ParseUint(value, 10, 32)
-		if err != nil || parsedValue == 0 {
-			return parsedArgonHash{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希参数不合法")
-		}
+		try.RejectIf(err != nil || parsedValue == 0, platform.CodeIntegrityError, false, "口令哈希参数不合法")
 		switch name {
 		case "m":
-			if seenMemory {
-				return parsedArgonHash{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希参数重复")
-			}
+			try.RejectIf(seenMemory, platform.CodeIntegrityError, false, "口令哈希参数重复")
 			parsed.memory, seenMemory = uint32(parsedValue), true
 		case "t":
-			if seenTime {
-				return parsedArgonHash{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希参数重复")
-			}
+			try.RejectIf(seenTime, platform.CodeIntegrityError, false, "口令哈希参数重复")
 			parsed.time, seenTime = uint32(parsedValue), true
 		case "p":
-			if seenParallel || parsedValue > uint64(^uint8(0)) {
-				return parsedArgonHash{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希参数不合法")
-			}
+			try.RejectIf(seenParallel || parsedValue > uint64(^uint8(0)), platform.CodeIntegrityError, false, "口令哈希参数不合法")
 			parsed.parallelism, seenParallel = uint8(parsedValue), true
 		default:
 			return parsedArgonHash{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希参数不支持")
 		}
 	}
-	if !seenMemory || !seenTime || !seenParallel || parsed.memory > argonMemoryKiB || parsed.time > argonTime || parsed.parallelism > argonParallelism || parsed.memory < 8*uint32(parsed.parallelism) {
-		return parsedArgonHash{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希成本不合法")
-	}
+	try.RejectIf(!seenMemory || !seenTime || !seenParallel || parsed.memory > argonMemoryKiB || parsed.time > argonTime || parsed.parallelism > argonParallelism || parsed.memory < 8*uint32(parsed.parallelism), platform.CodeIntegrityError, false, "口令哈希成本不合法")
 
 	var err error
 	parsed.salt, err = decodeArgonBase64(parts[4])
-	if err != nil || len(parsed.salt) < argonMinSaltBytes || len(parsed.salt) > argonMaxSaltBytes {
-		return parsedArgonHash{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希盐不合法")
-	}
+	try.RejectIf(err != nil || len(parsed.salt) < argonMinSaltBytes || len(parsed.salt) > argonMaxSaltBytes, platform.CodeIntegrityError, false, "口令哈希盐不合法")
 	parsed.digest, err = decodeArgonBase64(parts[5])
-	if err != nil || len(parsed.digest) == 0 || len(parsed.digest) > argonMaxHashBytes {
-		return parsedArgonHash{}, platform.NewError(platform.CodeIntegrityError, false, "口令哈希摘要不合法")
-	}
+	try.RejectIf(err != nil || len(parsed.digest) == 0 || len(parsed.digest) > argonMaxHashBytes, platform.CodeIntegrityError, false, "口令哈希摘要不合法")
 	return parsed, nil
 }
 
@@ -254,23 +226,15 @@ func decodeArgonBase64(value string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(value)
 }
 
-func credentialContext(ctx context.Context, op OperationContext) (context.Context, context.CancelFunc, error) {
-	if ctx == nil {
-		return nil, nil, platform.NewError(platform.CodeValidation, false, "口令计算上下文缺失")
-	}
-	if err := credentialContextError(ctx.Err()); err != nil {
-		return nil, nil, err
-	}
+func credentialContext(ctx context.Context, op OperationContext) (_ context.Context, _ context.CancelFunc, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ctx == nil, platform.CodeValidation, false, "口令计算上下文缺失")
+	try.Check(credentialContextError(ctx.Err()))
 	if op.Deadline == "" {
 		return ctx, func() {}, nil
 	}
-	deadline, err := platform.ParseTimestamp(op.Deadline)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !deadline.After(time.Now()) {
-		return nil, nil, platform.NewError(platform.CodeDeadlineExceeded, true, "口令计算已超时")
-	}
+	deadline := try.Value(platform.ParseTimestamp(op.Deadline))
+	try.RejectIf(!deadline.After(time.Now()), platform.CodeDeadlineExceeded, true, "口令计算已超时")
 	workCtx, cancel := context.WithDeadline(ctx, deadline)
 	return workCtx, cancel, nil
 }
@@ -315,26 +279,15 @@ type sensitiveOperationReceipt struct {
 }
 
 // ChangePassword 原子更新凭据与当前设备，并撤销其他设备；回执只保存安全引用。
-func ChangePassword(ctx context.Context, op OperationContext, input ChangePasswordInput) (ChangePasswordResult, error) {
-	valid, err := ValidatePasswordChange(ValidatePasswordChangeInput{OldPassword: input.OldPassword, NewPassword: input.NewPassword, Confirmation: input.Confirmation})
-	if err != nil {
-		return ChangePasswordResult{}, err
-	}
-	if !valid.Valid {
-		return ChangePasswordResult{}, platform.NewError(platform.CodeValidation, false, "新口令须一致且与旧口令不同")
-	}
+func ChangePassword(ctx context.Context, op OperationContext, input ChangePasswordInput) (_ ChangePasswordResult, caught error) {
+	defer try.Return(&caught)
+	valid := try.Value(ValidatePasswordChange(ValidatePasswordChangeInput{OldPassword: input.OldPassword, NewPassword: input.NewPassword, Confirmation: input.Confirmation}))
+	try.RejectIf(!valid.Valid, platform.CodeValidation, false, "新口令须一致且与旧口令不同")
 	store, ok := identityStoreFromContext(ctx)
-	if !ok {
-		return ChangePasswordResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "账户存储尚未装配")
-	}
-	digest, keyID, err := privateIdentityDigest(ctx, op, "changePassword", input)
-	if err != nil {
-		return ChangePasswordResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "账户存储尚未装配")
+	digest, keyID := try.Pair(privateIdentityDigest(ctx, op, "changePassword", input))
 	readTx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return ChangePasswordResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	var receipt sensitiveOperationReceipt
 	found, err := readIdentityReceipt(ctx, op, readTx, digest, keyID, &receipt)
 	if err != nil {
@@ -357,48 +310,28 @@ func ChangePassword(ctx context.Context, op OperationContext, input ChangePasswo
 	var passwordHash string
 	err = readTx.QueryRowContext(ctx, `SELECT password_hash FROM credentials WHERE account_id=?`, op.Actor.SubjectID).Scan(&passwordHash)
 	readTx.Rollback()
-	if err != nil {
-		return ChangePasswordResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	verified, err := VerifyPassword(VerifyPasswordInput{Password: input.OldPassword, EncodedHash: passwordHash})
-	if err != nil {
-		return ChangePasswordResult{}, err
-	}
-	if !verified.Valid {
-		return ChangePasswordResult{}, platform.NewError(platform.CodeUnauthenticated, false, "原口令不正确")
-	}
+	try.Check(err)
+	try.RejectIf(!verified.Valid, platform.CodeUnauthenticated, false, "原口令不正确")
 	hashed, err := HashPassword(ctx, op, HashPasswordInput{Password: input.NewPassword})
-	if err != nil {
-		return ChangePasswordResult{}, err
-	}
-	if err := outbox.EnsureSchema(ctx, store.db); err != nil {
-		return ChangePasswordResult{}, err
-	}
+	try.Check(err)
+	try.Check(outbox.EnsureSchema(ctx, store.db))
 	store.accountMu.Lock()
 	defer store.accountMu.Unlock()
 	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return ChangePasswordResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	defer tx.Rollback()
 	found, err = readIdentityReceipt(ctx, op, tx, digest, keyID, &receipt)
-	if err != nil {
-		return ChangePasswordResult{}, err
-	}
+	try.Check(err)
 	if found {
 		return ChangePasswordResult{}, sensitiveReplayError()
 	}
 	snapshot, account, err := readActorAccount(ctx, op, tx, "account.self", "identity:changePassword")
-	if err != nil {
-		return ChangePasswordResult{}, err
-	}
-	if snapshot.CurrentCredentialRevision != input.ExpectedCredentialRevision {
-		return ChangePasswordResult{}, platform.NewError(platform.CodeConflict, false, "凭据版本已变化")
-	}
+	try.Check(err)
+	try.RejectIf(snapshot.CurrentCredentialRevision != input.ExpectedCredentialRevision, platform.CodeConflict, false, "凭据版本已变化")
 	changed, err := tx.ExecContext(ctx, `UPDATE credentials SET password_hash=?,credential_revision=credential_revision+1 WHERE account_id=? AND credential_revision=?`, hashed.EncodedHash, account.AccountID, input.ExpectedCredentialRevision)
-	if err != nil {
-		return ChangePasswordResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	if count, err := changed.RowsAffected(); err != nil || count != 1 {
 		return ChangePasswordResult{}, platform.NewError(platform.CodeConflict, false, "凭据版本已变化")
 	}
@@ -406,9 +339,7 @@ func ChangePassword(ctx context.Context, op OperationContext, input ChangePasswo
 	account.MustChangePassword = false
 	account.UpdatedAt = platform.Now()
 	changed, err = tx.ExecContext(ctx, `UPDATE accounts SET must_change_password=0,revision=?,updated_at=? WHERE account_id=? AND revision=?`, account.Revision, account.UpdatedAt, account.AccountID, account.Revision-1)
-	if err != nil {
-		return ChangePasswordResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	if count, err := changed.RowsAffected(); err != nil || count != 1 {
 		return ChangePasswordResult{}, platform.NewError(platform.CodeConflict, false, "账户版本已变化")
 	}
@@ -417,29 +348,19 @@ func ChangePassword(ctx context.Context, op OperationContext, input ChangePasswo
 		return ChangePasswordResult{}, err
 	}
 	current, err := readSessionSnapshot(ctx, tx, op.Actor.SessionID)
-	if err != nil {
-		return ChangePasswordResult{}, err
-	}
+	try.Check(err)
 	auth, err := sessionAuthContext(ctx, tx, current)
-	if err != nil {
-		return ChangePasswordResult{}, err
-	}
+	try.Check(err)
 	issued, err := IssueSessionTokens(inner, op, IssueSessionTokensInput{Session: current.Session, Auth: auth})
-	if err != nil {
-		return ChangePasswordResult{}, err
-	}
+	try.Check(err)
 	if _, err := PublishIdentityEvent(inner, op, PublishIdentityEventInput{EventID: platform.NewIdentifier(), Event: IdentityChanged{
 		AccountID: account.AccountID, SiteID: account.SiteID, PermissionRevision: account.PermissionRevision,
 		CredentialRevision: input.ExpectedCredentialRevision + 1, Reason: "password", OccurredAt: account.UpdatedAt}}); err != nil {
 		return ChangePasswordResult{}, err
 	}
 	receipt = sensitiveOperationReceipt{AccountID: account.AccountID, SessionID: op.Actor.SessionID, CredentialRevision: input.ExpectedCredentialRevision + 1}
-	if err := saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt); err != nil {
-		return ChangePasswordResult{}, err
-	}
-	if err := commitAccountWrite(ctx, op, store, tx); err != nil {
-		return ChangePasswordResult{}, err
-	}
+	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt))
+	try.Check(commitAccountWrite(ctx, op, store, tx))
 	return ChangePasswordResult{Account: account, CurrentSessionTokens: issued.Tokens}, nil
 }
 

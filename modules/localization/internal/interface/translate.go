@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 	localizationruntime "nice-wiki/modules/localization/internal/runtime"
@@ -20,25 +21,20 @@ type RequestInterfaceTranslationResult = gen.RequestInterfaceTranslationResult
 
 // RequestInterfaceTranslation 给启用语言补译还没有译文（且没有人工保护）的界面字符串：
 // 立即返回，翻译在本进程里异步完成，结果写入界面字典并推进字典代数。
-func RequestInterfaceTranslation(ctx context.Context, op OperationContext, input RequestInterfaceTranslationInput) (RequestInterfaceTranslationResult, error) {
-	if err := language.RequireAdministrator(op); err != nil {
-		return RequestInterfaceTranslationResult{}, err
-	}
+func RequestInterfaceTranslation(ctx context.Context, op OperationContext, input RequestInterfaceTranslationInput) (_ RequestInterfaceTranslationResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(language.RequireAdministrator(op))
 	var target string
 	var missing []gen.InterfaceString
-	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
+	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		var err error
-		if target, err = EnabledLanguage(ctx, tx, input.Language); err != nil {
-			return err
-		}
+		target, err = EnabledLanguage(ctx, tx, input.Language)
+		try.Check(err)
 		merged, err := ReadMerged(ctx, tx, op, target)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		source, err := SourceCatalog(ctx, tx)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		for _, s := range merged {
 			if s.Origin == "builtin" && s.Value == source[s.Key].Value {
 				missing = append(missing, source[s.Key])
@@ -46,9 +42,7 @@ func RequestInterfaceTranslation(ctx context.Context, op OperationContext, input
 		}
 		return nil
 	})
-	if err != nil {
-		return RequestInterfaceTranslationResult{}, err
-	}
+	try.Check(err)
 	state := "succeeded"
 	if len(missing) > 0 {
 		state = "running"
@@ -83,7 +77,8 @@ func translateInterface(ctx context.Context, op OperationContext, target string,
 	})
 }
 
-func translateInterfaceBatch(ctx context.Context, op OperationContext, target string, missing []gen.InterfaceString, route localizationruntime.PlanTaskRoute) error {
+func translateInterfaceBatch(ctx context.Context, op OperationContext, target string, missing []gen.InterfaceString, route localizationruntime.PlanTaskRoute) (caught error) {
+	defer try.Return(&caught)
 	type item struct {
 		Key   string `json:"key"`
 		Value string `json:"value"`
@@ -98,24 +93,18 @@ func translateInterfaceBatch(ctx context.Context, op OperationContext, target st
 		{Role: "system", Content: "把每项 value 译为 " + target + " 的简洁界面用语。返回单个 JSON 对象 {\"items\":[{\"key\":字符串,\"value\":字符串}]}。每项沿用原始 key、占位符、标点和 Markdown、AI 等术语。value 为纯文本。"},
 		{Role: "user", Content: string(payload)},
 	}
-	outcome, err := localizationruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{IDempotencyKey: key, Request: platform.CreateInvocationInput{TaskID: "localization.ui", ProfileID: route.ProfileID, ExpectedRouteVersion: route.RouteVersion, Capability: platform.CapabilityChat, Messages: messages, MaximumOutputTokens: 4000, IDempotencyKey: key}})
-	if err != nil {
-		return err
-	}
-	if outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "模型翻译结果未完成")
-	}
+	outcome := try.Value(localizationruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{IDempotencyKey: key, Request: platform.CreateInvocationInput{TaskID: "localization.ui", ProfileID: route.ProfileID, ExpectedRouteVersion: route.RouteVersion, Capability: platform.CapabilityChat, Messages: messages, MaximumOutputTokens: 4000, IDempotencyKey: key}}))
+	try.RejectIf(outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil, platform.CodeDependencyUnavailable, false, "模型翻译结果未完成")
 	var reply struct {
 		Items []item `json:"items"`
 	}
-	if json.Unmarshal([]byte(*outcome.CurrentSnapshot.Output.Text), &reply) != nil {
-		return platform.NewError(platform.CodeUnsupportedSchema, false, "模型翻译结果不是约定的JSON")
-	}
+	try.RejectIf(json.Unmarshal([]byte(*outcome.CurrentSnapshot.Output.Text), &reply) != nil, platform.CodeUnsupportedSchema, false, "模型翻译结果不是约定的JSON")
 	bySource := map[string]gen.InterfaceString{}
 	for _, s := range missing {
 		bySource[s.Key] = s
 	}
-	return language.WriteData(ctx, op, func(tx *sql.Tx) error {
+	return language.WriteData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		saved := 0
 		for _, got := range reply.Items {
 			source, known := bySource[got.Key]
@@ -147,16 +136,11 @@ func translateInterfaceBatch(ctx context.Context, op OperationContext, target st
 		if _, err := tx.ExecContext(ctx, `UPDATE domain_versions SET catalog_generation=catalog_generation+1 WHERE singleton=1`); err != nil {
 			return language.StorageError(err)
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&generation); err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&generation), language.StorageError)
 		if _, err := tx.ExecContext(ctx, `UPDATE interface_catalog SET generation=? WHERE language=? AND data_epoch=? AND generation=0`, generation, target, op.DataEpoch); err != nil {
 			return language.StorageError(err)
 		}
-		merged, err := ReadMerged(ctx, tx, op, target)
-		if err != nil {
-			return err
-		}
+		merged := try.Value(ReadMerged(ctx, tx, op, target))
 		raw, _ := platform.CanonicalJSON(merged)
 		return language.EmitReference(tx, op, "interface-catalog.changed", "interface-catalog", generation, map[string]any{"language": target, "generation": generation, "catalogHash": platform.HashBytes(raw), "dataEpoch": op.DataEpoch})
 	})

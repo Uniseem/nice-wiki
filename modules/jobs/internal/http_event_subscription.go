@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
@@ -32,13 +33,10 @@ type eventSubscription struct {
 }
 
 // SubscribeEvents 只建立登记服务的durable增量流；portal原payload广播保持关闭。
-func SubscribeEvents(ctx context.Context, op OperationContext, in SubscribeEventsInput) (SubscribeEventsResult, error) {
-	if in.Mode == "ephemeral" {
-		return SubscribeEventsResult{}, platform.NewError(platform.CodeUnsupportedCapability, false, "浏览器事件安全投影尚未开放")
-	}
-	if in.Mode != "durable" || in.ConsumerID != op.CallerService || in.ConsumerID == "portal" {
-		return SubscribeEventsResult{}, platform.NewError(platform.CodeForbidden, false, "只能订阅本服务登记的durable事件")
-	}
+func SubscribeEvents(ctx context.Context, op OperationContext, in SubscribeEventsInput) (_ SubscribeEventsResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(in.Mode == "ephemeral", platform.CodeUnsupportedCapability, false, "浏览器事件安全投影尚未开放")
+	try.RejectIf(in.Mode != "durable" || in.ConsumerID != op.CallerService || in.ConsumerID == "portal", platform.CodeForbidden, false, "只能订阅本服务登记的durable事件")
 	registered := false
 	for _, definition := range gen.EventTypes {
 		if consumerHasEvent(in.ConsumerID, definition.Name, definition.Version) {
@@ -46,26 +44,15 @@ func SubscribeEvents(ctx context.Context, op OperationContext, in SubscribeEvent
 			break
 		}
 	}
-	if !registered {
-		return SubscribeEventsResult{}, platform.NewError(platform.CodeForbidden, false, "服务未登记任何事件订阅")
-	}
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return SubscribeEventsResult{}, err
-	}
+	try.RejectIf(!registered, platform.CodeForbidden, false, "服务未登记任何事件订阅")
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
 	if in.LastEventID != "" {
 		cursor, err := strconv.ParseInt(in.LastEventID, 10, 64)
-		if err != nil || cursor < 0 {
-			return SubscribeEventsResult{}, platform.NewError(platform.CodeValidation, false, "事件续传游标不合法")
-		}
+		try.RejectIf(err != nil || cursor < 0, platform.CodeValidation, false, "事件续传游标不合法")
 		var latest int64
-		if err := work.tx.QueryRowContext(ctx, `SELECT last_seq FROM event_sequence WHERE singleton=1`).Scan(&latest); err != nil {
-			return SubscribeEventsResult{}, mapQueueDBError(err)
-		}
-		if cursor > latest {
-			return SubscribeEventsResult{}, platform.NewError(platform.CodeNotFound, false, "事件续传水位不存在")
-		}
+		try.Map(work.tx.QueryRowContext(ctx, `SELECT last_seq FROM event_sequence WHERE singleton=1`).Scan(&latest), mapQueueDBError)
+		try.RejectIf(cursor > latest, platform.CodeNotFound, false, "事件续传水位不存在")
 	}
 	store := work.store
 	store.eventMu.Lock()
@@ -73,9 +60,7 @@ func SubscribeEvents(ctx context.Context, op OperationContext, in SubscribeEvent
 	if store.eventStreams == nil {
 		store.eventStreams = make(map[string]int)
 	}
-	if store.eventStreams[in.ConsumerID] >= 2 {
-		return SubscribeEventsResult{}, platform.NewError(platform.CodeRateLimited, true, "该消费者事件连接已达上限")
-	}
+	try.RejectIf(store.eventStreams[in.ConsumerID] >= 2, platform.CodeRateLimited, true, "该消费者事件连接已达上限")
 	store.eventStreams[in.ConsumerID]++
 	return SubscribeEventsResult{Stream: &eventSubscription{store: store, op: op, consumer: in.ConsumerID, lastID: in.LastEventID, stop: make(chan struct{})}}, nil
 }
@@ -137,11 +122,10 @@ func (stream *eventSubscription) Close() error {
 	return nil
 }
 
-func (stream *eventSubscription) nextDelivery(ctx context.Context) (platform.EventEnvelope, int64, bool, error) {
+func (stream *eventSubscription) nextDelivery(ctx context.Context) (_ platform.EventEnvelope, _ int64, _ bool, caught error) {
+	defer try.Return(&caught)
 	work, err := beginLeaseOperation(ctx, stream.op, stream.op.DataEpoch)
-	if err != nil {
-		return platform.EventEnvelope{}, 0, false, err
-	}
+	try.Check(err)
 	defer work.close()
 	var id, eventID, retryAt string
 	var revision int64
@@ -154,33 +138,21 @@ func (stream *eventSubscription) nextDelivery(ctx context.Context) (platform.Eve
 	if errors.Is(err, sql.ErrNoRows) {
 		return platform.EventEnvelope{}, 0, false, nil
 	}
-	if err != nil {
-		return platform.EventEnvelope{}, 0, false, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	visibleAt, err := time.Parse(time.RFC3339Nano, retryAt)
-	if err != nil {
-		return platform.EventEnvelope{}, 0, false, platform.NewError(platform.CodeIntegrityError, false, "事件可见时间损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "事件可见时间损坏")
 	if visibleAt.After(work.now) {
 		return platform.EventEnvelope{}, 0, false, nil
 	}
 	record, err := work.readEventRecord(ctx, eventID)
-	if err != nil {
-		return platform.EventEnvelope{}, 0, false, err
-	}
-	if !consumerHasEvent(stream.consumer, record.envelope.EventType, record.envelope.EventVersion) {
-		return platform.EventEnvelope{}, 0, false, platform.NewError(platform.CodeForbidden, false, "持久投递不在消费者登记范围")
-	}
+	try.Check(err)
+	try.RejectIf(!consumerHasEvent(stream.consumer, record.envelope.EventType, record.envelope.EventVersion), platform.CodeForbidden, false, "持久投递不在消费者登记范围")
 	updated, err := work.tx.ExecContext(ctx, `UPDATE deliveries SET state='delivering',lease_expires_at=?,revision=revision+1
 		WHERE delivery_id=? AND consumer_id=? AND state='queued' AND revision=?`, work.now.Add(30*time.Second).Format(time.RFC3339Nano), id, stream.consumer, revision)
-	if err != nil {
-		return platform.EventEnvelope{}, 0, false, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	if n, err := updated.RowsAffected(); err != nil || n != 1 {
 		return platform.EventEnvelope{}, 0, false, platform.NewError(platform.CodeConflict, false, "事件投递已被其他连接领取")
 	}
-	if err := work.tx.Commit(); err != nil {
-		return platform.EventEnvelope{}, 0, false, mapQueueDBError(err)
-	}
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return record.envelope, record.seq, true, nil
 }

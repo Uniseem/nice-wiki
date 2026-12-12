@@ -19,6 +19,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	siteconfig "nice-wiki/modules/site-config/internal"
 	"nice-wiki/modules/site-config/internal/gen"
 )
@@ -57,12 +58,11 @@ type Application struct {
 // NewApplication 只向统一入口提供真实已实现的handler；缺登记操作时
 // 平台工厂返回错误，不能把部分业务接线伪装成完整服务就绪。
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, activeStore *siteconfig.ActiveStore, admission *lifecycle.Admission, relayRuntime siteconfig.RelayRuntime, openedEpoch platform.Identifier, startBackgroundTasks bool,
-	authorize func(context.Context, platform.OperationContext, string, string) error) (*Application, error) {
+	authorize func(context.Context, platform.OperationContext, string, string) error) (_ *Application, caught error) {
+	defer try.Return(&caught)
 	application := &Application{config: config, anchors: anchors, runtime: runtimeAuthority, active: activeStore, relay: relayRuntime, openedEpoch: openedEpoch}
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域HTTP规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域HTTP规格不可读")
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self: moduleName, Anchors: anchors, Runtime: runtimeAuthority.ReadRuntimeState, OpenedDataEpoch: openedEpoch,
 		AdmitBusiness:  admission.AdmitBusiness,
@@ -81,25 +81,20 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 			"updateSiteConfig": true, "updateHome": true, "updateBranding": true, "updateFooter": true, "updateBanner": true, "restoreConfigRevision": true, "readHomeReferenceDecision": true},
 		Authorize: authorize,
 	}, application.serviceHandlers())
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	application.httpServer = &http.Server{Addr: config.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
 	if !startBackgroundTasks {
 		return application, nil
 	}
 	application.backgroundTasks = []platform.BackgroundTask{{Name: "site-config.home-reference-recovery", Run: func(ctx context.Context) error {
 		return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: admission.WriteRuntime, AdmitBatch: admission.AdmitBusiness,
-			Recover: func(work context.Context) error {
+			Recover: func(work context.Context) (caught error) {
+				defer try.Return(&caught)
 				op, _ := application.homeRecoveryOperation(work)
 				result, err := siteconfig.RecoverHomeReferences(work, op, siteconfig.RecoverHomeReferencesInput{})
-				if err == nil && result.PendingCount > 0 {
-					return platform.NewError(platform.CodeDependencyUnavailable, true, "首页资源引用仍待收敛")
-				}
+				try.RejectIf(err == nil && result.PendingCount > 0, platform.CodeDependencyUnavailable, true, "首页资源引用仍待收敛")
 				var failure *platform.Error
-				if errors.As(err, &failure) && failure.Code == platform.CodeLocked {
-					return platform.NewError(platform.CodeLocked, true, "首页恢复写窗口已暂停")
-				}
+				try.RejectIf(errors.As(err, &failure) && failure.Code == platform.CodeLocked, platform.CodeLocked, true, "首页恢复写窗口已暂停")
 				return err
 			}})
 	}}}
@@ -385,17 +380,14 @@ func runRelayLoop(ctx context.Context, app *Application) error {
 
 // Serve 运行独立HTTP服务；ctx 取消触发的停止由进程模板调用 Shutdown
 // 完成，Serve 只在监听结束后返回。
-func Serve(ctx context.Context, app *Application) error {
-	if !app.serveStarted.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func Serve(ctx context.Context, app *Application) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
 	return nil
 }
 
@@ -441,26 +433,16 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 // 解除。本域即运行权威，经本地控制库读取（site-config本域读取自身权威），
 // 控制库、active schema 或公告 journal 不可用时如实返回
 // DEPENDENCY_UNAVAILABLE/INTEGRITY_ERROR（503/422），不以未知状态放行。
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	view, err := httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	health := try.Value(Health(ctx, app))
+	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch))
 	activeEpoch := string(app.openedEpoch)
 	if activeEpoch == "" {
 		activeEpoch = string(view.DataEpoch)
 	}
-	if app.active == nil {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库未装配")
-	}
-	initialized, err := app.active.ValidateActiveReady(ctx, platform.Identifier(activeEpoch))
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+	try.RejectIf(app.active == nil, platform.CodeDependencyUnavailable, true, "active业务库未装配")
+	initialized := try.Value(app.active.ValidateActiveReady(ctx, platform.Identifier(activeEpoch)))
 	readiness := health.Readiness(view, nil, initialized)
 	if initialized {
 		readiness.ActiveDataEpoch = &activeEpoch
@@ -468,10 +450,7 @@ func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness,
 	if detailed, ok := app.runtime.(interface {
 		ReadRuntimeStateDetails(context.Context) (gen.RuntimeState, error)
 	}); ok {
-		state, err := detailed.ReadRuntimeStateDetails(ctx)
-		if err != nil {
-			return httpservice.ServiceReadiness{}, err
-		}
+		state := try.Value(detailed.ReadRuntimeStateDetails(ctx))
 		readiness.RuntimeRevision = int64(state.Revision)
 	}
 	return readiness, nil

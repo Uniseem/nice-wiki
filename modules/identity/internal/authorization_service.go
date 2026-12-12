@@ -10,6 +10,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/mcpauth"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 )
 
 // AuthorizationRequest 的access和已验签委托两种来源不能混用。
@@ -56,7 +57,8 @@ type sessionSnapshot struct {
 }
 
 // readSessionSnapshot 从一个数据库快照同时读取会话、账户、族与认证代次权威。
-func readSessionSnapshot(ctx context.Context, query sessionQueryer, sessionID platform.Identifier) (sessionSnapshot, error) {
+func readSessionSnapshot(ctx context.Context, query sessionQueryer, sessionID platform.Identifier) (_ sessionSnapshot, caught error) {
+	defer try.Return(&caught)
 	var result sessionSnapshot
 	var sessionRevoked, familyRevoked sql.NullString
 	s := &result.Session
@@ -73,12 +75,8 @@ func readSessionSnapshot(ctx context.Context, query sessionQueryer, sessionID pl
 			&sessionRevoked, &s.Revision, &result.Status, &result.IsSuperadmin, &result.MustChangePassword,
 			&result.CurrentCredentialRevision, &result.CurrentPermissionRevision, &result.FamilyAuthEpoch,
 			&result.FamilyDataEpoch, &result.AccessDigest, &result.CSRFDigest, &familyRevoked, &result.CurrentAuthEpoch, &result.AccountName)
-	if errors.Is(err, sql.ErrNoRows) {
-		return sessionSnapshot{}, platform.NewError(platform.CodeUnauthenticated, false, "会话不存在或尚未签发")
-	}
-	if err != nil {
-		return sessionSnapshot{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话授权权威不可读")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeUnauthenticated, false, "会话不存在或尚未签发")
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话授权权威不可读")
 	if sessionRevoked.Valid {
 		s.RevokedAt = &sessionRevoked.String
 	}
@@ -87,39 +85,29 @@ func readSessionSnapshot(ctx context.Context, query sessionQueryer, sessionID pl
 }
 
 // validateSessionSnapshot 核验权威水位与撤销；refresh允许访问过期与旧权限版本，由同事务更新权限。
-func validateSessionSnapshot(snapshot sessionSnapshot, dataEpoch platform.Identifier, requireAccess bool) error {
+func validateSessionSnapshot(snapshot sessionSnapshot, dataEpoch platform.Identifier, requireAccess bool) (caught error) {
+	defer try.Return(&caught)
 	s := snapshot.Session
-	if s.RevokedAt != nil || snapshot.FamilyRevoked || snapshot.FamilyAuthEpoch != snapshot.CurrentAuthEpoch ||
+	try.RejectIf(s.RevokedAt != nil || snapshot.FamilyRevoked || snapshot.FamilyAuthEpoch != snapshot.CurrentAuthEpoch ||
 		snapshot.FamilyDataEpoch != dataEpoch || s.CredentialRevision != snapshot.CurrentCredentialRevision ||
-		(requireAccess && s.PermissionRevision != snapshot.CurrentPermissionRevision) || s.RestrictedToPasswordChange != snapshot.MustChangePassword {
-		return platform.NewError(platform.CodeUnauthenticated, false, "会话已撤销或授权水位已变化")
-	}
+		(requireAccess && s.PermissionRevision != snapshot.CurrentPermissionRevision) || s.RestrictedToPasswordChange != snapshot.MustChangePassword, platform.CodeUnauthenticated, false, "会话已撤销或授权水位已变化")
 	absolute, err := platform.ParseTimestamp(s.AbsoluteExpiresAt)
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "会话绝对期限损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "会话绝对期限损坏")
 	now := time.Now().UTC()
-	if !now.Before(absolute) {
-		return platform.NewError(platform.CodeUnauthenticated, false, "会话绝对期限已到")
-	}
+	try.RejectIf(!now.Before(absolute), platform.CodeUnauthenticated, false, "会话绝对期限已到")
 	if requireAccess {
 		expires, err := platform.ParseTimestamp(s.ExpiresAt)
-		if err != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "会话访问期限损坏")
-		}
-		if !now.Before(expires) {
-			return platform.NewError(platform.CodeUnauthenticated, false, "会话访问期限已到")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "会话访问期限损坏")
+		try.RejectIf(!now.Before(expires), platform.CodeUnauthenticated, false, "会话访问期限已到")
 	}
 	return nil
 }
 
 // sessionAuthContext 只从当前账户的功能表派生权限，不接收客户端grants。
-func sessionAuthContext(ctx context.Context, query sessionQueryer, snapshot sessionSnapshot) (platform.AuthContext, error) {
+func sessionAuthContext(ctx context.Context, query sessionQueryer, snapshot sessionSnapshot) (_ platform.AuthContext, caught error) {
+	defer try.Return(&caught)
 	rows, err := query.QueryContext(ctx, `SELECT permission FROM account_permissions WHERE account_id = ? ORDER BY permission`, snapshot.Session.AccountID)
-	if err != nil {
-		return platform.AuthContext{}, platform.NewError(platform.CodeDependencyUnavailable, true, "账户功能权限不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "账户功能权限不可读")
 	permissions := make(PermissionSelection, 0)
 	for rows.Next() {
 		var permission FunctionPermission
@@ -131,13 +119,9 @@ func sessionAuthContext(ctx context.Context, query sessionQueryer, snapshot sess
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return platform.AuthContext{}, platform.NewError(platform.CodeDependencyUnavailable, true, "账户功能权限读取失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "账户功能权限读取失败")
 	mapped, err := MapFunctionGrants(MapFunctionGrantsInput{Permissions: permissions, IsSuperadmin: snapshot.IsSuperadmin})
-	if err != nil {
-		return platform.AuthContext{}, platform.NewError(platform.CodeIntegrityError, false, "账户功能权限与登记不一致")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "账户功能权限与登记不一致")
 	grants := mapped.Grants
 	if snapshot.MustChangePassword {
 		grants = []string{"account.self"}
@@ -151,81 +135,51 @@ func sessionAuthContext(ctx context.Context, query sessionQueryer, snapshot sess
 }
 
 // verifySessionAccess 同时检查平台签名与本域摘要、水位；签名有效不代替即时撤销。
-func verifySessionAccess(ctx context.Context, query sessionQueryer, runtime SessionRuntime, dataEpoch platform.Identifier, token string) (sessionSnapshot, error) {
-	claims, err := serviceauth.VerifySessionAccess(runtime.Anchors, token)
-	if err != nil {
-		return sessionSnapshot{}, err
-	}
-	snapshot, err := readSessionSnapshot(ctx, query, claims.SessionID)
-	if err != nil {
-		return sessionSnapshot{}, err
-	}
+func verifySessionAccess(ctx context.Context, query sessionQueryer, runtime SessionRuntime, dataEpoch platform.Identifier, token string) (_ sessionSnapshot, caught error) {
+	defer try.Return(&caught)
+	claims := try.Value(serviceauth.VerifySessionAccess(runtime.Anchors, token))
+	snapshot := try.Value(readSessionSnapshot(ctx, query, claims.SessionID))
 	s := snapshot.Session
 	digest := platform.HashBytes([]byte(token))
-	if subtle.ConstantTimeCompare([]byte(snapshot.AccessDigest), []byte(digest)) != 1 ||
+	try.RejectIf(subtle.ConstantTimeCompare([]byte(snapshot.AccessDigest), []byte(digest)) != 1 ||
 		claims.AccountID != s.AccountID || claims.SiteID != s.SiteID || claims.CredentialRevision != s.CredentialRevision ||
 		claims.PermissionRevision != s.PermissionRevision || claims.SessionRevision != s.Revision ||
-		claims.AuthEpoch != snapshot.CurrentAuthEpoch || claims.DataEpoch != dataEpoch {
-		return sessionSnapshot{}, platform.NewError(platform.CodeUnauthenticated, false, "会话令牌与当前权威不一致")
-	}
-	if err := validateSessionSnapshot(snapshot, dataEpoch, true); err != nil {
-		return sessionSnapshot{}, err
-	}
+		claims.AuthEpoch != snapshot.CurrentAuthEpoch || claims.DataEpoch != dataEpoch, platform.CodeUnauthenticated, false, "会话令牌与当前权威不一致")
+	try.Check(validateSessionSnapshot(snapshot, dataEpoch, true))
 	return snapshot, nil
 }
 
 // CheckAuthorization 从固定access或可信委托解析主体，以当前功能权威作单次判断。
-func CheckAuthorization(ctx context.Context, op OperationContext, input AuthorizationRequest) (AuthorizationDecision, error) {
+func CheckAuthorization(ctx context.Context, op OperationContext, input AuthorizationRequest) (_ AuthorizationDecision, caught error) {
+	defer try.Return(&caught)
 	store, ok := identityStoreFromContext(ctx)
-	if !ok {
-		return AuthorizationDecision{}, platform.NewError(platform.CodeDependencyUnavailable, true, "授权私有存储尚未装配")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "授权私有存储尚未装配")
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return AuthorizationDecision{}, platform.NewError(platform.CodeDependencyUnavailable, true, "授权读取事务不可用")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "授权读取事务不可用")
 	defer tx.Rollback()
 	if input.MCPToken != "" || (input.AccessToken == "" && mcpauth.IsSession(op.Actor.SessionID)) {
 		return authorizeMCP(ctx, tx, op, input)
 	}
 	var snapshot sessionSnapshot
 	if input.AccessToken != "" {
-		if op.CallerService != "portal" {
-			return AuthorizationDecision{}, platform.NewError(platform.CodeForbidden, false, "access解析仅允许portal")
-		}
+		try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "access解析仅允许portal")
 		runtime, err := sessionRuntimeFromContext(ctx)
-		if err != nil {
-			return AuthorizationDecision{}, err
-		}
+		try.Check(err)
 		snapshot, err = verifySessionAccess(ctx, tx, runtime, op.DataEpoch, input.AccessToken)
-		if err != nil {
-			return AuthorizationDecision{}, err
-		}
+		try.Check(err)
 	} else {
-		if op.Actor.Kind != "admin" || input.SubjectID != op.Actor.SubjectID || input.SiteID != op.Actor.SiteID ||
-			input.SessionID == nil || *input.SessionID != op.Actor.SessionID {
-			return AuthorizationDecision{}, platform.NewError(platform.CodeForbidden, false, "授权主体必须来自可信用户委托")
-		}
+		try.RejectIf(op.Actor.Kind != "admin" || input.SubjectID != op.Actor.SubjectID || input.SiteID != op.Actor.SiteID ||
+			input.SessionID == nil || *input.SessionID != op.Actor.SessionID, platform.CodeForbidden, false, "授权主体必须来自可信用户委托")
 		snapshot, err = readSessionSnapshot(ctx, tx, *input.SessionID)
-		if err != nil {
-			return AuthorizationDecision{}, err
-		}
-		if snapshot.Session.AccountID != input.SubjectID || snapshot.Session.SiteID != input.SiteID ||
+		try.Check(err)
+		try.RejectIf(snapshot.Session.AccountID != input.SubjectID || snapshot.Session.SiteID != input.SiteID ||
 			snapshot.CurrentPermissionRevision != op.Actor.PermissionRevision || op.Actor.SessionRevision <= 0 ||
-			snapshot.Session.Revision != op.Actor.SessionRevision {
-			return AuthorizationDecision{}, platform.NewError(platform.CodeUnauthenticated, false, "委托会话或授权版本已变化")
-		}
-		if err := validateSessionSnapshot(snapshot, op.DataEpoch, true); err != nil {
-			return AuthorizationDecision{}, err
-		}
+			snapshot.Session.Revision != op.Actor.SessionRevision, platform.CodeUnauthenticated, false, "委托会话或授权版本已变化")
+		try.Check(validateSessionSnapshot(snapshot, op.DataEpoch, true))
 	}
-	if input.ExpectedPermissionRevision != nil && *input.ExpectedPermissionRevision != snapshot.CurrentPermissionRevision {
-		return AuthorizationDecision{}, platform.NewError(platform.CodeUnauthenticated, false, "观察权限版本已失效")
-	}
+	try.RejectIf(input.ExpectedPermissionRevision != nil && *input.ExpectedPermissionRevision != snapshot.CurrentPermissionRevision, platform.CodeUnauthenticated, false, "观察权限版本已失效")
 	auth, err := sessionAuthContext(ctx, tx, snapshot)
-	if err != nil {
-		return AuthorizationDecision{}, err
-	}
+	try.Check(err)
 	decision := AuthorizationDecision{AccountName: snapshot.AccountName, Auth: auth, EvaluatedRevision: snapshot.CurrentPermissionRevision, Reason: "allowed"}
 	switch {
 	case snapshot.Status == "disabled":

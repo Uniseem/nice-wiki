@@ -7,6 +7,7 @@ import (
 	"syscall"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // OpenFileNoFollow 只读打开最终路径，拒绝符号链接；调用方继续校验打开前后的文件身份。
@@ -19,14 +20,11 @@ func OpenFileNoFollow(path string) (*os.File, error) {
 }
 
 // ReadFilesystemSpace 返回调用进程实际可用空间与文件系统总空间，单位为字节。
-func ReadFilesystemSpace(root string) (uint64, uint64, error) {
+func ReadFilesystemSpace(root string) (_ uint64, _ uint64, caught error) {
+	defer try.Return(&caught)
 	var stat syscall.Statfs_t
-	if err := syscall.Statfs(root, &stat); err != nil {
-		return 0, 0, err
-	}
-	if stat.Bsize <= 0 {
-		return 0, 0, platform.NewError(platform.CodeIntegrityError, false, "文件系统空间单位未知")
-	}
+	try.Check(syscall.Statfs(root, &stat))
+	try.RejectIf(stat.Bsize <= 0, platform.CodeIntegrityError, false, "文件系统空间单位未知")
 	return stat.Bavail * uint64(stat.Bsize), stat.Blocks * uint64(stat.Bsize), nil
 }
 

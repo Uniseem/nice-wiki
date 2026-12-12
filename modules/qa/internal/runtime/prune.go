@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"time"
 )
 
@@ -34,11 +35,9 @@ func RedactConversation(tx *Transaction, id, state string) error {
 	return StorageError(err)
 }
 
-func PruneExpiredRecords(ctx context.Context, op OperationContext, input PruneExpiredRecordsInput) (PruneExpiredRecordsResult, error) {
-	tx, err := BeginWrite(ctx, op)
-	if err != nil {
-		return PruneExpiredRecordsResult{}, err
-	}
+func PruneExpiredRecords(ctx context.Context, op OperationContext, input PruneExpiredRecordsInput) (_ PruneExpiredRecordsResult, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(BeginWrite(ctx, op))
 	defer tx.Close()
 	result := PruneExpiredRecordsResult{}
 	policy, err := ReadPolicy(tx)
@@ -115,8 +114,6 @@ func PruneExpiredRecords(ctx context.Context, op OperationContext, input PruneEx
 		return result, StorageError(err)
 	}
 	result.DeletedEvents = int(count)
-	if err := tx.Commit(); err != nil {
-		return PruneExpiredRecordsResult{}, err
-	}
+	try.Check(tx.Commit())
 	return result, nil
 }

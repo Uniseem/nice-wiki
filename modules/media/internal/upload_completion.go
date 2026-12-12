@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 )
 
@@ -105,21 +106,13 @@ func completionRejectionCode(code string) bool {
 }
 
 // CompleteUpload 在同一上传互斥边界内完成校验、不可变文件及首次结果提交。
-func CompleteUpload(ctx context.Context, op OperationContext, input CompleteUploadInput) (CompleteUploadResult, error) {
-	if err := validateUploadActor(op, "media.upload"); err != nil {
-		return CompleteUploadResult{}, err
-	}
+func CompleteUpload(ctx context.Context, op OperationContext, input CompleteUploadInput) (_ CompleteUploadResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(validateUploadActor(op, "media.upload"))
 	s, ok := currentBlobStore().(*localBlobStore)
-	if !ok {
-		return CompleteUploadResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体上传存储未装配")
-	}
-	if op.DataEpoch != s.openedEpoch {
-		return CompleteUploadResult{}, platform.NewError(platform.CodeVersionMismatch, false, "完成上传不属于已打开活动代次")
-	}
-	hash, err := hashCompleteRequest(op, input)
-	if err != nil {
-		return CompleteUploadResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体上传存储未装配")
+	try.RejectIf(op.DataEpoch != s.openedEpoch, platform.CodeVersionMismatch, false, "完成上传不属于已打开活动代次")
+	hash := try.Value(hashCompleteRequest(op, input))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	original, found, err := s.replayCompletion(ctx, op, input, hash)
@@ -133,46 +126,24 @@ func CompleteUpload(ctx context.Context, op OperationContext, input CompleteUplo
 		return CompleteUploadResult{}, mapMediaDBError(err, "读取上传操作绑定失败")
 	}
 	work, cancel, err := s.mediaWriteContext(ctx, op)
-	if err != nil {
-		return CompleteUploadResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
 	record, found, err := readUploadRow(work, s.db, input.UploadId, s.validateUpload)
-	if err != nil {
-		return CompleteUploadResult{}, err
-	}
-	if !found {
-		return CompleteUploadResult{}, platform.NewError(platform.CodeNotFound, false, "上传不存在")
-	}
-	if record.createdBy != op.Actor.SubjectID || record.session.SiteId != op.Actor.SiteID {
-		return CompleteUploadResult{}, platform.NewError(platform.CodeForbidden, false, "只能完成本人同站点上传")
-	}
-	if record.dataEpoch == "" || record.dataEpoch != op.DataEpoch {
-		return CompleteUploadResult{}, platform.NewError(platform.CodeVersionMismatch, false, "上传创建代次未知或已变化")
-	}
-	if record.session.State != gen.Receiving || !record.session.ExpiresAt.After(time.Now()) {
-		return CompleteUploadResult{}, platform.NewError(platform.CodeConflict, false, "上传已结束或到期")
-	}
-	if record.session.Revision != input.ExpectedRevision {
-		return CompleteUploadResult{}, platform.NewError(platform.CodeVersionMismatch, false, "上传revision已变化")
-	}
-	if record.session.ReceivedBytes != record.session.ExpectedBytes {
-		return CompleteUploadResult{}, platform.NewError(platform.CodeConflict, false, "上传字节尚未收齐")
-	}
+	try.Check(err)
+	try.RejectIf(!found, platform.CodeNotFound, false, "上传不存在")
+	try.RejectIf(record.createdBy != op.Actor.SubjectID || record.session.SiteId != op.Actor.SiteID, platform.CodeForbidden, false, "只能完成本人同站点上传")
+	try.RejectIf(record.dataEpoch == "" || record.dataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "上传创建代次未知或已变化")
+	try.RejectIf(record.session.State != gen.Receiving || !record.session.ExpiresAt.After(time.Now()), platform.CodeConflict, false, "上传已结束或到期")
+	try.RejectIf(record.session.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "上传revision已变化")
+	try.RejectIf(record.session.ReceivedBytes != record.session.ExpectedBytes, platform.CodeConflict, false, "上传字节尚未收齐")
 	root, err := s.openMediaRoot()
-	if err != nil {
-		return CompleteUploadResult{}, err
-	}
+	try.Check(err)
 	defer root.Close()
 	file, err := s.reconcileUploadFile(work, op, root, record, true)
-	if err != nil {
-		return CompleteUploadResult{}, err
-	}
+	try.Check(err)
 	file.Close()
 	digest, err := HashUpload(work, op, HashUploadInput{UploadID: input.UploadId})
-	if err != nil {
-		return CompleteUploadResult{}, err
-	}
+	try.Check(err)
 	if digest.SHA256 != record.session.ExpectedSha256 || digest.ByteSize != record.session.ExpectedBytes {
 		return CompleteUploadResult{}, s.rejectCompletion(ctx, op, input, record, hash, platform.NewError(platform.CodeIntegrityError, false, "上传完整SHA或长度与声明不一致"))
 	}
@@ -191,48 +162,31 @@ func CompleteUpload(ctx context.Context, op OperationContext, input CompleteUplo
 	return CompleteUploadResult{Asset: result.Asset}, err
 }
 
-func (s *localBlobStore) rejectCompletion(ctx context.Context, op OperationContext, input CompleteUploadInput, record storedUpload, hash Hash, problem *platform.Error) error {
-	work, cancel, err := s.mediaWriteContext(ctx, op)
-	if err != nil {
-		return err
-	}
+func (s *localBlobStore) rejectCompletion(ctx context.Context, op OperationContext, input CompleteUploadInput, record storedUpload, hash Hash, problem *platform.Error) (caught error) {
+	defer try.Return(&caught)
+	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
 	tx, err := s.db.BeginTx(work, nil)
-	if err != nil {
-		return mapMediaDBError(err, "开始上传拒绝事务失败")
-	}
+	try.Detail(err, mapMediaDBError, "开始上传拒绝事务失败")
 	defer tx.Rollback()
 	record.session.State = gen.UploadSessionState("blocked")
 	record.session.Revision++
-	if err := s.casCompleteSession(work, tx, op, input, record); err != nil {
-		return err
-	}
+	try.Check(s.casCompleteSession(work, tx, op, input, record))
 	receipt := completionReceipt{Version: 1, Kind: "complete_upload", Problem: &completionProblem{Code: problem.Code, Message: problem.Message, Retryable: false}}
-	if err := writeCompletionReceipt(work, tx, op, input.UploadId, hash, receipt); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return mapMediaDBError(err, "提交上传拒绝结果失败")
-	}
+	try.Check(writeCompletionReceipt(work, tx, op, input.UploadId, hash, receipt))
+	try.Detail(tx.Commit(), mapMediaDBError, "提交上传拒绝结果失败")
 	return problem
 }
 
-func (s *localBlobStore) casCompleteSession(ctx context.Context, tx *sql.Tx, op OperationContext, input CompleteUploadInput, record storedUpload) error {
-	if !record.session.ExpiresAt.After(time.Now()) {
-		return platform.NewError(platform.CodeConflict, false, "上传在完成提交前已到期")
-	}
+func (s *localBlobStore) casCompleteSession(ctx context.Context, tx *sql.Tx, op OperationContext, input CompleteUploadInput, record storedUpload) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!record.session.ExpiresAt.After(time.Now()), platform.CodeConflict, false, "上传在完成提交前已到期")
 	raw, err := platform.CanonicalJSON(record.session)
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "完成上传状态无法编码")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "完成上传状态无法编码")
 	result, err := tx.ExecContext(ctx, `UPDATE upload_sessions SET state=?,session_json=?,updated_at=? WHERE upload_id=? AND site_id=? AND created_by=? AND data_epoch=? AND state='receiving' AND json_extract(session_json,'$.revision')=? AND json_extract(session_json,'$.receivedBytes')=expected_bytes`, record.session.State, string(raw), platform.Now(), input.UploadId, op.Actor.SiteID, op.Actor.SubjectID, op.DataEpoch, input.ExpectedRevision)
-	if err != nil {
-		return mapMediaDBError(err, "CAS完成上传失败")
-	}
+	try.Detail(err, mapMediaDBError, "CAS完成上传失败")
 	count, err := result.RowsAffected()
-	if err != nil || count != 1 {
-		return platform.NewError(platform.CodeVersionMismatch, false, "上传状态或revision已变化")
-	}
+	try.RejectIf(err != nil || count != 1, platform.CodeVersionMismatch, false, "上传状态或revision已变化")
 	return nil
 }
 

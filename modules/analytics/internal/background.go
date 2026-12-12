@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/try"
 	"os"
 	"sync"
 	"time"
@@ -30,36 +31,30 @@ func RunPageBackground(ctx context.Context, rt *Runtime) error {
 			}
 		}()
 	}
-	launchPageLoop(func(ctx context.Context) error {
+	launchPageLoop(func(ctx context.Context) (caught error) {
+		defer try.Return(&caught)
 		for ctx.Err() == nil {
 			call, done, op := backgroundOperation(ctx, rt, "", "", 24*time.Hour)
 			_, err := RunWorker(call, op, WorkerLoopInput{MaxConcurrency: 2})
 			expired := call.Err() == context.DeadlineExceeded
 			done()
-			if err != nil {
-				return err
-			}
-			if !expired && ctx.Err() == nil {
-				return platform.NewError(platform.CodeDependencyUnavailable, false, "公共任务循环提前退出")
-			}
+			try.Check(err)
+			try.RejectIf(!expired && ctx.Err() == nil, platform.CodeDependencyUnavailable, false, "公共任务循环提前退出")
 		}
 		return nil
 	})
 	launchPageLoop(func(ctx context.Context) error {
 		return runAnalyticsPeriodic(ctx, rt, 60000, "聚合调度", SchedulePageAggregates)
 	})
-	launchPageLoop(func(ctx context.Context) error {
+	launchPageLoop(func(ctx context.Context) (caught error) {
+		defer try.Return(&caught)
 		for ctx.Err() == nil {
 			call, done, op := backgroundOperation(ctx, rt, "", "", 24*time.Hour)
 			_, err := ConsumeEvents(call, op, ConsumeEventsInput{ConsumerID: "analytics", MaxInFlight: 4})
 			expired := call.Err() == context.DeadlineExceeded
 			done()
-			if err != nil {
-				return err
-			}
-			if !expired && ctx.Err() == nil {
-				return platform.NewError(platform.CodeDependencyUnavailable, false, "公共订阅循环提前退出")
-			}
+			try.Check(err)
+			try.RejectIf(!expired && ctx.Err() == nil, platform.CodeDependencyUnavailable, false, "公共订阅循环提前退出")
 		}
 		return nil
 	})
@@ -124,16 +119,12 @@ func DrainBeacons(ctx context.Context, rt *Runtime) error {
 // RunRetentionBackground有界续清，仅把本域保留策略回调交给平台周期机制。
 func RunRetentionBackground(ctx context.Context, rt *Runtime) error {
 	lastHour, lastAudit := "", ""
-	return runAnalyticsPeriodic(ctx, rt, 60000, "保留清理", func(call context.Context, op OperationContext) error {
+	return runAnalyticsPeriodic(ctx, rt, 60000, "保留清理", func(call context.Context, op OperationContext) (caught error) {
+		defer try.Return(&caught)
 		now := time.Now().UTC()
-		if err := PruneDaySalts(call, rt, now); err != nil {
-			return err
-		}
+		try.Check(PruneDaySalts(call, rt, now))
 		for batch := 0; batch < 50; batch++ {
-			result, err := PurgeBeacons(call, op, PurgeBeaconsInput{Now: now.Format(analyticsTimeLayout), BatchSize: 500})
-			if err != nil {
-				return err
-			}
+			result := try.Value(PurgeBeacons(call, op, PurgeBeaconsInput{Now: now.Format(analyticsTimeLayout), BatchSize: 500}))
 			if result.Deleted < 500 {
 				break
 			}
@@ -147,10 +138,7 @@ func RunRetentionBackground(ctx context.Context, rt *Runtime) error {
 		}
 		day := now.Format("2006-01-02")
 		if lastAudit != day {
-			result, err := PurgeAuditHistory(call, op, PurgeAuditHistoryInput{Now: now.Format(analyticsTimeLayout), RetentionDays: 180})
-			if err != nil {
-				return err
-			}
+			result := try.Value(PurgeAuditHistory(call, op, PurgeAuditHistoryInput{Now: now.Format(analyticsTimeLayout), RetentionDays: 180}))
 			if result.Deleted < 10000 {
 				lastAudit = day
 			}

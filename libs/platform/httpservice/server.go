@@ -12,6 +12,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/privatehttp"
+	"nice-wiki/libs/platform/try"
 )
 
 type Server struct {
@@ -53,23 +54,17 @@ func (s *Server) Mount(handler http.Handler, paths map[string][]string, closer f
 func (s *Server) Active() bool { return s != nil && !s.closed.Load() && s.active.Load() }
 
 // ReadyView 先核对本服务恢复状态，再读取站点权威并核对数据代次。
-func (s *Server) ReadyView(ctx context.Context) (platform.RuntimeView, error) {
-	if !s.Active() {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
-	}
-	if !s.mounted {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域恢复控制或journal尚未就绪")
-	}
+func (s *Server) ReadyView(ctx context.Context) (_ platform.RuntimeView, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!s.Active(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
+	try.RejectIf(!s.mounted, platform.CodeDependencyUnavailable, true, "本域恢复控制或journal尚未就绪")
 	return ReadRuntime(ctx, s.runtime, s.epoch)
 }
 
-func (s *Server) Serve(ctx context.Context) error {
-	if s == nil || s.server == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	if !s.started.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func (s *Server) Serve(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(s == nil || s.server == nil, platform.CodeValidation, false, "Application未装配")
+	try.RejectIf(!s.started.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	s.active.Store(true)
 	defer s.active.Store(false)
 	done := make(chan error, 1)

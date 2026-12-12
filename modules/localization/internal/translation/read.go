@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	interfacecatalog "nice-wiki/modules/localization/internal/interface"
 	"nice-wiki/modules/localization/internal/language"
@@ -43,76 +44,55 @@ func LatestManifest(ctx context.Context, tx *sql.Tx, op OperationContext, docume
 	}
 	return m, err == nil, language.StorageError(err)
 }
-func ReadTranslation(ctx context.Context, op OperationContext, input ReadTranslationInput) (ReadTranslationResult, error) {
+func ReadTranslation(ctx context.Context, op OperationContext, input ReadTranslationInput) (_ ReadTranslationResult, caught error) {
+	defer try.Return(&caught)
 	// 公开站点读访客要看的译文；问答只读英文译文，给决策模型筛选材料用。
-	if op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || (op.CallerService != "public-site" && op.CallerService != "qa") {
-		return ReadTranslationResult{}, platform.NewError(platform.CodeForbidden, false, "公开译文只接受公开站点和问答服务读取")
-	}
+	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || (op.CallerService != "public-site" && op.CallerService != "qa"), platform.CodeForbidden, false, "公开译文只接受公开站点和问答服务读取")
 	source, err := localizationruntime.FetchPublishedSnapshot(ctx, op, input.Document)
-	if err != nil {
-		return ReadTranslationResult{}, err
-	}
+	try.Check(err)
 	split, err := SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: input.Document, Source: string(source.Body), TargetLanguage: input.TargetLanguage})
-	if err != nil {
-		return ReadTranslationResult{}, err
-	}
+	try.Check(err)
 	var latest, prior manifestWatermark
 	var selected []manifestWatermark
 	var current, previous TranslationObject
 	var glossary int
 	target := ""
-	err = language.ReadData(ctx, op, func(tx *sql.Tx) error {
+	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		var err error
 		target, err = interfacecatalog.EnabledLanguage(ctx, tx, input.TargetLanguage)
 		if err != nil && op.CallerService == "qa" && platform.IsEnglishTag(input.TargetLanguage) {
 			// 问答只说要英文，不知道站点用的是 en 还是 en-US。
 			target, err = language.EnabledEnglish(ctx, tx, op)
 		}
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		var found bool
 		latest, found, err = LatestManifest(ctx, tx, op, input.Document.DocumentId, target, false)
-		if err != nil {
-			return err
-		}
-		if !found {
-			return platform.NewError(platform.CodeNotFound, false, "本语言暂无可交付译文")
-		}
+		try.Check(err)
+		try.RejectIf(!found, platform.CodeNotFound, false, "本语言暂无可交付译文")
 		selected = append(selected, latest)
 		prior, found, err = LatestManifest(ctx, tx, op, input.Document.DocumentId, target, true)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		if found && prior.ID != latest.ID {
 			selected = append(selected, prior)
 		}
 		total := int64(0)
 		for _, m := range selected {
 			var size int64
-			if err = tx.QueryRowContext(ctx, `SELECT json_extract(file_ref,'$.byteSize') FROM translation_manifests WHERE translation_id=?`, m.ID).Scan(&size); err != nil {
-				return language.StorageError(err)
-			}
+			err = tx.QueryRowContext(ctx, `SELECT json_extract(file_ref,'$.byteSize') FROM translation_manifests WHERE translation_id=?`, m.ID).Scan(&size)
+			try.Map(err, language.StorageError)
 			total += size
 		}
-		if total > 64<<20 {
-			return platform.NewError(platform.CodeBudgetExceeded, false, "新旧译文对象读取超过64MiB预算")
-		}
+		try.RejectIf(total > 64<<20, platform.CodeBudgetExceeded, false, "新旧译文对象读取超过64MiB预算")
 		current, err = ReadObject(ctx, tx, op, latest.ID)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		if len(selected) > 1 {
 			previous, err = ReadObject(ctx, tx, op, prior.ID)
-			if err != nil {
-				return err
-			}
+			try.Check(err)
 		}
 		return language.StorageError(tx.QueryRowContext(ctx, `SELECT glossary_generation FROM domain_versions WHERE singleton=1`).Scan(&glossary))
 	})
-	if err != nil {
-		return ReadTranslationResult{}, err
-	}
+	try.Check(err)
 	newest := map[string]gen.TranslationUnit{}
 	old := map[string]gen.TranslationUnit{}
 	var projectionSources []TranslationObject
@@ -122,13 +102,9 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 		}
 	}
 	projection, err := BuildProtectedProjection(ctx, op, source.Body, projectionSources)
-	if err != nil {
-		return ReadTranslationResult{}, err
-	}
+	try.Check(err)
 	for _, id := range split.FallbackBlockIds {
-		if projection.Whole[id] || projection.Rows[id] {
-			return ReadTranslationResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "受保护块超出可恢复模板范围，保留既有译文等待人工处理")
-		}
+		try.RejectIf(projection.Whole[id] || projection.Rows[id], platform.CodeDependencyUnavailable, false, "受保护块超出可恢复模板范围，保留既有译文等待人工处理")
 	}
 	for _, u := range current.Units {
 		newest[u.UnitId] = u
@@ -157,14 +133,9 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 				exists = true
 			}
 		}
-		if exists && chosen.Status == "fallback" && (chosen.Protected || chosen.Origin == "human") {
-			return ReadTranslationResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "人工或受保护旧译未形成可恢复正文")
-		}
+		try.RejectIf(exists && chosen.Status == "fallback" && (chosen.Protected || chosen.Origin == "human"), platform.CodeDependencyUnavailable, false, "人工或受保护旧译未形成可恢复正文")
 		if !exists || chosen.SourceHash != candidate.SourceHash || chosen.Status == "fallback" {
-			projected, found, partial, projectionErr := ProjectProtectedUnit(projection, split.Templates[i], candidate)
-			if projectionErr != nil {
-				return ReadTranslationResult{}, projectionErr
-			}
+			projected, found, partial := try.Triple(ProjectProtectedUnit(projection, split.Templates[i], candidate))
 			if found {
 				result.Units = append(result.Units, projected)
 				result.Partial = result.Partial || partial
@@ -182,9 +153,7 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 				result.Translation.Completed++
 				continue
 			}
-			if chosen.Protected || chosen.Origin == "human" {
-				return ReadTranslationResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "源模板变化后无法安全恢复人工或受保护译文")
-			}
+			try.RejectIf(chosen.Protected || chosen.Origin == "human", platform.CodeDependencyUnavailable, false, "源模板变化后无法安全恢复人工或受保护译文")
 			priorText := chosen.TargetText
 			candidate.PreviousTargetText = &priorText
 		}
@@ -199,50 +168,34 @@ func ReadTranslation(ctx context.Context, op OperationContext, input ReadTransla
 		}
 	}
 	result.Body, err = RestoreSourceTree(source.Body, split.Templates, result.Units)
-	if err != nil {
-		return ReadTranslationResult{}, err
-	}
-	if len(result.Body) > 16<<20 {
-		return ReadTranslationResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "目标正文超过公开渲染16MiB预算")
-	}
+	try.Check(err)
+	try.RejectIf(len(result.Body) > 16<<20, platform.CodeBudgetExceeded, false, "目标正文超过公开渲染16MiB预算")
 	result.BodyHash = platform.HashBytes(result.Body)
 	if result.Partial {
 		key := "translation.partial"
 		result.NoticeKey = &key
 	}
-	if _, err = localizationruntime.CheckPublication(ctx, op, input.Document, &source.VisibilityRevision); err != nil {
-		return ReadTranslationResult{}, err
-	}
+	_, err = localizationruntime.CheckPublication(ctx, op, input.Document, &source.VisibilityRevision)
+	try.Check(err)
 	// 远程IO之后再核本地精确水位，不能把新旧片段混装成新成功结果。
-	err = language.ReadData(ctx, op, func(tx *sql.Tx) error {
+	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		now, found, err := LatestManifest(ctx, tx, op, input.Document.DocumentId, target, false)
-		if err != nil {
-			return err
-		}
-		if !found || now != latest {
-			return platform.NewError(platform.CodeStaleResult, false, "译文读取期间目标水位改变")
-		}
+		try.Check(err)
+		try.RejectIf(!found || now != latest, platform.CodeStaleResult, false, "译文读取期间目标水位改变")
 		for _, m := range selected {
 			var generation int
 			var state string
-			if err = tx.QueryRowContext(ctx, `SELECT generation,state FROM translation_manifests WHERE translation_id=?`, m.ID).Scan(&generation, &state); err != nil {
-				return language.StorageError(err)
-			}
-			if generation != m.Generation || state != m.State {
-				return platform.NewError(platform.CodeStaleResult, false, "译文读取期间状态改变")
-			}
+			err = tx.QueryRowContext(ctx, `SELECT generation,state FROM translation_manifests WHERE translation_id=?`, m.ID).Scan(&generation, &state)
+			try.Map(err, language.StorageError)
+			try.RejectIf(generation != m.Generation || state != m.State, platform.CodeStaleResult, false, "译文读取期间状态改变")
 		}
 		var g int
-		if err = tx.QueryRowContext(ctx, `SELECT glossary_generation FROM domain_versions WHERE singleton=1`).Scan(&g); err != nil {
-			return language.StorageError(err)
-		}
-		if g != glossary {
-			return platform.NewError(platform.CodeStaleResult, false, "译文读取期间术语代数改变")
-		}
+		err = tx.QueryRowContext(ctx, `SELECT glossary_generation FROM domain_versions WHERE singleton=1`).Scan(&g)
+		try.Map(err, language.StorageError)
+		try.RejectIf(g != glossary, platform.CodeStaleResult, false, "译文读取期间术语代数改变")
 		return nil
 	})
-	if err != nil {
-		return ReadTranslationResult{}, err
-	}
+	try.Check(err)
 	return result, nil
 }

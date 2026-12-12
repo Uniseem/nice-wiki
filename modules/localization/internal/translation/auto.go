@@ -8,13 +8,15 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/privatehttp"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 	localizationruntime "nice-wiki/modules/localization/internal/runtime"
 )
 
 // AutoTranslate 先恢复排队译文，再按翻译档位为新发布修订安排首次翻译。
-func AutoTranslate(ctx context.Context, op OperationContext) error {
+func AutoTranslate(ctx context.Context, op OperationContext) (caught error) {
+	defer try.Return(&caught)
 	var languages, unfinished []string
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
 		var err error
@@ -24,24 +26,16 @@ func AutoTranslate(ctx context.Context, op OperationContext) error {
 		unfinished, err = queryStrings(ctx, tx, `SELECT translation_id FROM translation_manifests WHERE state IN('queued','running') AND data_epoch=? ORDER BY updated_at`, op.DataEpoch)
 		return err
 	})
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	if len(unfinished) == 0 && len(languages) == 0 {
 		return nil
 	}
 	// 先确认正文（content）和模型网关都能用了再开始或接着翻：进程刚重启时它们可能还在启动，
 	// 模型配置和正文就绪后开始处理。
-	if err := privatehttp.AwaitReady(ctx, "content"); err != nil {
-		return err
-	}
-	if err := privatehttp.AwaitReady(ctx, "model-gateway"); err != nil {
-		return err
-	}
+	try.Check(privatehttp.AwaitReady(ctx, "content"))
+	try.Check(privatehttp.AwaitReady(ctx, "model-gateway"))
 	tree, err := localizationruntime.ReadPublicTree(ctx, op)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	route, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document")
 	if err != nil || route.Concurrency == 0 {
 		return nil
@@ -67,18 +61,12 @@ func AutoTranslate(ctx context.Context, op OperationContext) error {
 			if running >= maximumRunningTranslations {
 				return firstErr
 			}
-			due, err := firstAttempt(ctx, op, document.DocumentID, document.Reference.PublishedRevisionId, tag)
-			if err != nil {
-				return err
-			}
+			due := try.Value(firstAttempt(ctx, op, document.DocumentID, document.Reference.PublishedRevisionId, tag))
 			if !due {
 				continue
 			}
 			key := "auto." + platform.HashBytes([]byte(tag+":"+document.Reference.PublishedRevisionId))
-			reported, err := maintenance.HasFault(ctx, op, "localization", "schedule-translation", key)
-			if err != nil {
-				return err
-			}
+			reported := try.Value(maintenance.HasFault(ctx, op, "localization", "schedule-translation", key))
 			if reported {
 				continue
 			}
@@ -109,18 +97,15 @@ func firstAttempt(ctx context.Context, op OperationContext, documentID, revision
 	return !exists, err
 }
 
-func queryStrings(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {
+func queryStrings(ctx context.Context, tx *sql.Tx, query string, args ...any) (_ []string, caught error) {
+	defer try.Return(&caught)
 	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, language.StorageError(err)
-	}
+	try.Map(err, language.StorageError)
 	defer rows.Close()
 	var values []string
 	for rows.Next() {
 		var value string
-		if err := rows.Scan(&value); err != nil {
-			return nil, language.StorageError(err)
-		}
+		try.Map(rows.Scan(&value), language.StorageError)
 		values = append(values, value)
 	}
 	return values, language.StorageError(rows.Err())

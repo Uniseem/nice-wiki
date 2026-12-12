@@ -3,6 +3,7 @@ package extract
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/source"
 )
 
@@ -18,10 +19,9 @@ type ExtractImageDescriptionResult struct {
 }
 
 // ExtractImageDescription 只接已发布任务批准的真实视觉资源，机器描述不覆盖caption。
-func ExtractImageDescription(ctx context.Context, op OperationContext, input ExtractImageDescriptionInput) (ExtractImageDescriptionResult, error) {
-	if !SameAsset(input.Asset, input.Source) {
-		return ExtractImageDescriptionResult{}, platform.NewError(platform.CodeIntegrityError, false, "视觉资源与授权版本不一致")
-	}
+func ExtractImageDescription(ctx context.Context, op OperationContext, input ExtractImageDescriptionInput) (_ ExtractImageDescriptionResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!SameAsset(input.Asset, input.Source), platform.CodeIntegrityError, false, "视觉资源与授权版本不一致")
 	switch input.Asset.MediaType {
 	case "image/png", "image/jpeg", "image/webp", "image/gif":
 	default:
@@ -30,9 +30,6 @@ func ExtractImageDescription(ctx context.Context, op OperationContext, input Ext
 	if _, err := DownloadExtractionAsset(ctx, op, input.Source); err != nil {
 		return ExtractImageDescriptionResult{}, err
 	}
-	extraction, err := DescribeResource(ctx, op, input.ExtractionID, input.Source, input.Memory, "knowledge.describe-visual", "vision", platform.CapabilityVision, "", []platform.GatewayPart{{Kind: "image", Image: &input.Asset}}, 800)
-	if err != nil {
-		return ExtractImageDescriptionResult{}, err
-	}
+	extraction := try.Value(DescribeResource(ctx, op, input.ExtractionID, input.Source, input.Memory, "knowledge.describe-visual", "vision", platform.CapabilityVision, "", []platform.GatewayPart{{Kind: "image", Image: &input.Asset}}, 800))
 	return ExtractImageDescriptionResult{Extraction: extraction}, nil
 }

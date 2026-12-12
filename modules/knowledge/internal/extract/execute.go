@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 	modelruntime "nice-wiki/modules/knowledge/internal/model"
 	"strings"
@@ -146,31 +147,25 @@ func ExecuteExtraction(ctx context.Context, op OperationContext, input JobExecut
 }
 
 // CheckExtractionPlan 首次付费前核仍为原声明；已有步骤只观察原key，不重选新模型/任务记忆。
-func CheckExtractionPlan(ctx context.Context, op OperationContext, payload ExtractionJobInput) error {
+func CheckExtractionPlan(ctx context.Context, op OperationContext, payload ExtractionJobInput) (caught error) {
+	defer try.Return(&caught)
 	if payload.Plan.TaskID == "" {
 		return nil
 	}
 	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	var steps int
-	if err = runtime.DB.QueryRowContext(ctx, `SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND dispatch_started=1`, op.Actor.SiteID, op.DataEpoch, payload.ExtractionID).Scan(&steps); err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "原提取模型阶段不可读")
-	}
+	err = runtime.DB.QueryRowContext(ctx, `SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND dispatch_started=1`, op.Actor.SiteID, op.DataEpoch, payload.ExtractionID).Scan(&steps)
+	try.IO(err, platform.CodeInternal, false, "原提取模型阶段不可读")
 	if steps > 0 {
 		return nil
 	}
 	current, err := PrepareExtractionPlan(ctx, op, payload.Source, payload.Plan.ExtractorVersion, payload.Plan.Memory.Language)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	current.ExpectedPriceSnapshots = payload.Plan.ExpectedPriceSnapshots
 	current.PriceQuotes = payload.Plan.PriceQuotes
 	oldRaw, _ := platform.CanonicalJSON(payload.Plan)
 	newRaw, _ := platform.CanonicalJSON(current)
-	if string(oldRaw) != string(newRaw) {
-		return platform.NewError(platform.CodeConflict, false, "原提取批准计划已变化，不能以新模型绕过原owner")
-	}
+	try.RejectIf(string(oldRaw) != string(newRaw), platform.CodeConflict, false, "原提取批准计划已变化，不能以新模型绕过原owner")
 	return nil
 }

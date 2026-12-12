@@ -8,6 +8,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
@@ -25,20 +26,14 @@ type payloadSchema struct {
 var eventPayloadSchemas sync.Map
 
 // ValidateEnvelope 只接受目录固定的生产者与版本，载荷校验机制统一在platform。
-func ValidateEnvelope(ctx context.Context, op OperationContext, in ValidateEnvelopeInput) (ValidateEnvelopeResult, error) {
-	definition, err := findEventDefinition(in.Event.EventType, in.Event.EventVersion)
-	if err != nil {
-		return ValidateEnvelopeResult{}, err
-	}
-	if definition.Producer != in.Event.Producer || op.CallerService != definition.Producer {
-		return ValidateEnvelopeResult{}, platform.NewError(platform.CodeForbidden, false, "事件生产方与服务身份不符")
-	}
+func ValidateEnvelope(ctx context.Context, op OperationContext, in ValidateEnvelopeInput) (_ ValidateEnvelopeResult, caught error) {
+	defer try.Return(&caught)
+	definition := try.Value(findEventDefinition(in.Event.EventType, in.Event.EventVersion))
+	try.RejectIf(definition.Producer != in.Event.Producer || op.CallerService != definition.Producer, platform.CodeForbidden, false, "事件生产方与服务身份不符")
 	if in.Event.DataEpoch != op.DataEpoch {
 		return ValidateEnvelopeResult{}, epochMismatch()
 	}
-	if err := validateEventPayload(definition, in.Event.Payload); err != nil {
-		return ValidateEnvelopeResult{}, err
-	}
+	try.Check(validateEventPayload(definition, in.Event.Payload))
 	return ValidateEnvelopeResult{Valid: true}, nil
 }
 

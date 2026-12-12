@@ -15,6 +15,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
+	"nice-wiki/libs/platform/try"
 )
 
 const (
@@ -83,13 +84,10 @@ func (a *Application) Serve(ctx context.Context) error    { return Serve(ctx, a)
 func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx, a) }
 
 // Serve 启动单个HTTP监听；ctx取消时进入统一安全关闭流程。
-func Serve(ctx context.Context, app *Application) error {
-	if app == nil || app.httpServer == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	if !app.serveStarted.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func Serve(ctx context.Context, app *Application) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.httpServer == nil, platform.CodeValidation, false, "Application未装配")
+	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	app.serveActive.Store(true)
 	defer app.serveActive.Store(false)
 
@@ -140,36 +138,19 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 
 // Ready 检查控制区、运行权威、恢复状态和当前数据代次；业务依赖未完成
 // 时保持失败，不以空数据库或未绑定handler宣称就绪。
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	if app == nil || app.httpServer == nil || app.state.Load() == stateClosed || !app.serveActive.Load() {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
-	}
-	if !app.restoreControlReady || !app.journalRecovered || !app.businessReady {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "model-gateway启动依赖尚未完成")
-	}
-	view, err := httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.httpServer == nil || app.state.Load() == stateClosed || !app.serveActive.Load(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
+	try.RejectIf(!app.restoreControlReady || !app.journalRecovered || !app.businessReady, platform.CodeDependencyUnavailable, true, "model-gateway启动依赖尚未完成")
+	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch))
 	activeEpoch := app.activeDataEpoch
 	if activeEpoch == "" {
 		activeEpoch = view.DataEpoch
 	}
-	if app.safePoint == nil || app.readInitialization == nil {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, false, "实际控制安全点未装配")
-	}
-	safePoint, err := app.safePoint(ctx)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	initialized, err := app.readInitialization(ctx)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+	try.RejectIf(app.safePoint == nil || app.readInitialization == nil, platform.CodeDependencyUnavailable, false, "实际控制安全点未装配")
+	safePoint := try.Value(app.safePoint(ctx))
+	initialized := try.Value(app.readInitialization(ctx))
+	health := try.Value(Health(ctx, app))
 	ready := health.Readiness(view, httpservice.ActiveEpoch(activeEpoch), initialized)
 	ready.RuntimeRevision = view.Revision
 	ready.SafePoint = safePoint

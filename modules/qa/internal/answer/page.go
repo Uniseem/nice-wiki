@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type ReadDocumentsInput struct {
@@ -15,14 +16,10 @@ type ReadDocumentsInput struct {
 }
 
 // ReadCurrentPage 从当前发布正文预读访客所在页面，不依赖索引；分页后仍可按nextOffset继续读。
-func ReadCurrentPage(ctx context.Context, op OperationContext, input ReadDocumentsInput) (RetrieveEvidenceResult, string, error) {
-	if len(input.DocumentIDs) == 0 {
-		return RetrieveEvidenceResult{}, "", platform.NewError(platform.CodeValidation, false, "当前页缺少文档ID")
-	}
-	read, err := readAgentDocument(ctx, op, agentDocumentArguments{DocumentID: input.DocumentIDs[0]}, AgentToolInput{TurnID: input.TurnID, Language: input.Language, MaximumBytes: min(56000, max(4096, input.MaximumTokens*5/3))})
-	if err != nil {
-		return RetrieveEvidenceResult{}, "", err
-	}
+func ReadCurrentPage(ctx context.Context, op OperationContext, input ReadDocumentsInput) (_ RetrieveEvidenceResult, _ string, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(len(input.DocumentIDs) == 0, platform.CodeValidation, false, "当前页缺少文档ID")
+	read := try.Value(readAgentDocument(ctx, op, agentDocumentArguments{DocumentID: input.DocumentIDs[0]}, AgentToolInput{TurnID: input.TurnID, Language: input.Language, MaximumBytes: min(56000, max(4096, input.MaximumTokens*5/3))}))
 	return RetrieveEvidenceResult{Citations: read.Citations, EvidenceText: read.Content}, read.Title, nil
 }
 

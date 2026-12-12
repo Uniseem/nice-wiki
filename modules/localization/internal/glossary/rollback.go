@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/language"
 	"sort"
 )
@@ -23,18 +24,12 @@ func RollbackAutomaticGlossaryBatch(ctx context.Context, op OperationContext, in
 		return RollbackAutomaticGlossaryBatchResult{}, err
 	}
 	var result RollbackAutomaticGlossaryBatchResult
-	err := language.Mutate(ctx, op, "localization.RollbackAutomaticGlossaryBatch", input.IdempotencyKey, input, &result, func(tx *sql.Tx) error {
-		g, err := Generation(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if g != input.ExpectedGeneration {
-			return platform.NewError(platform.CodeVersionMismatch, false, "术语代数已变化")
-		}
+	err := language.Mutate(ctx, op, "localization.RollbackAutomaticGlossaryBatch", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
+		g := try.Value(Generation(ctx, tx))
+		try.RejectIf(g != input.ExpectedGeneration, platform.CodeVersionMismatch, false, "术语代数已变化")
 		rows, err := tx.QueryContext(ctx, `SELECT term_id,source_language,target_language FROM glossary WHERE extraction_batch_id=? AND source='auto' AND deleted=0 AND data_epoch=? ORDER BY term_id`, input.BatchId, op.DataEpoch)
-		if err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(err, language.StorageError)
 		type pair struct{ source, target string }
 		groups := map[pair][]string{}
 		ids := []string{}
@@ -49,24 +44,16 @@ func RollbackAutomaticGlossaryBatch(ctx context.Context, op OperationContext, in
 		}
 		err = rows.Err()
 		rows.Close()
-		if err != nil {
-			return language.StorageError(err)
-		}
-		if len(ids) > 256 {
-			return platform.NewError(platform.CodeIntegrityError, false, "自动术语批次超过已登记上限")
-		}
+		try.Map(err, language.StorageError)
+		try.RejectIf(len(ids) > 256, platform.CodeIntegrityError, false, "自动术语批次超过已登记上限")
 		if len(ids) == 0 {
 			result.Generation = g
 			return nil
 		}
 		result.Generation, err = AdvanceGeneration(ctx, tx)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		res, err := tx.ExecContext(ctx, `UPDATE glossary SET deleted=1,version=version+1,generation=?,updated_at=? WHERE extraction_batch_id=? AND source='auto' AND deleted=0 AND data_epoch=?`, result.Generation, platform.Now(), input.BatchId, op.DataEpoch)
-		if err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(err, language.StorageError)
 		removed, _ := res.RowsAffected()
 		result.Removed = int(removed)
 		pairs := []pair{}
@@ -80,9 +67,8 @@ func RollbackAutomaticGlossaryBatch(ctx context.Context, op OperationContext, in
 			return pairs[i].target < pairs[j].target
 		})
 		for _, p := range pairs {
-			if err = PublishChange(ctx, tx, op, p.source, p.target, result.Generation, groups[p], "auto"); err != nil {
-				return err
-			}
+			err = PublishChange(ctx, tx, op, p.source, p.target, result.Generation, groups[p], "auto")
+			try.Check(err)
 		}
 		return nil
 	})

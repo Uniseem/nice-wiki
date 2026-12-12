@@ -18,6 +18,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 )
 
 // 未携带委托证明时服务调用方的统一站点身份。
@@ -29,14 +30,11 @@ const defaultDeadline = 30 * time.Second
 // BuildOperationContext 从入站请求构建可信OperationContext。
 // 验证服务断言确定callerService；携带X-Portal-Proof时验证委托得到actor；
 // dataEpoch取runtime当前active代次，请求声明不一致返回VERSION_MISMATCH。
-func BuildOperationContext(r *http.Request, anchors platform.TrustAnchors, self string, runtime platform.RuntimeView) (platform.OperationContext, error) {
-	if self == "" {
-		return platform.OperationContext{}, platform.NewError(platform.CodeInternal, false, "本服务身份缺失")
-	}
+func BuildOperationContext(r *http.Request, anchors platform.TrustAnchors, self string, runtime platform.RuntimeView) (_ platform.OperationContext, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(self == "", platform.CodeInternal, false, "本服务身份缺失")
 	bodyHash, err := hashRequestBody(r)
-	if err != nil {
-		return platform.OperationContext{}, err
-	}
+	try.Check(err)
 	token := strings.TrimPrefix(r.Header.Get(platform.HeaderAuthorization), platform.AssertionScheme)
 	claims, err := serviceauth.VerifyAssertion(anchors, token, platform.AssertionExpectation{
 		Audience: self,
@@ -44,9 +42,7 @@ func BuildOperationContext(r *http.Request, anchors platform.TrustAnchors, self 
 		Path:     r.URL.Path,
 		BodyHash: bodyHash,
 	})
-	if err != nil {
-		return platform.OperationContext{}, err
-	}
+	try.Check(err)
 	op := platform.OperationContext{
 		RequestID:     requestID(r),
 		OperationID:   operationID(r),
@@ -83,14 +79,9 @@ func BuildOperationContext(r *http.Request, anchors platform.TrustAnchors, self 
 		return platform.OperationContext{}, platform.NewError(platform.CodeVersionMismatch, false, "数据代次与服务端不一致")
 	}
 	if proof := r.Header.Get(platform.HeaderPortalProof); proof != "" {
-		delegation, err := serviceauth.VerifyDelegation(anchors, proof, platform.DelegationExpectation{CallerService: claims.Issuer, BodyHash: bodyHash})
-		if err != nil {
-			return platform.OperationContext{}, err
-		}
+		delegation := try.Value(serviceauth.VerifyDelegation(anchors, proof, platform.DelegationExpectation{CallerService: claims.Issuer, BodyHash: bodyHash}))
 		op.Actor = delegation.Actor
-		if claims.SiteID != "" && claims.SiteID != op.Actor.SiteID {
-			return platform.OperationContext{}, platform.NewError(platform.CodeForbidden, false, "服务断言站点与用户委托不一致")
-		}
+		try.RejectIf(claims.SiteID != "" && claims.SiteID != op.Actor.SiteID, platform.CodeForbidden, false, "服务断言站点与用户委托不一致")
 	} else {
 		op.Actor = serviceActor(claims.Issuer, op.Deadline)
 		if claims.SiteID != "" {
@@ -133,15 +124,12 @@ func operationID(r *http.Request) platform.Identifier {
 	return platform.NewIdentifier()
 }
 
-func deadline(r *http.Request) (platform.Timestamp, error) {
+func deadline(r *http.Request) (_ platform.Timestamp, caught error) {
+	defer try.Return(&caught)
 	if raw := r.Header.Get(platform.HeaderDeadline); raw != "" {
 		parsed, err := platform.ParseTimestamp(platform.Timestamp(raw))
-		if err != nil {
-			return "", platform.NewError(platform.CodeValidation, false, "请求截止不合法")
-		}
-		if !parsed.After(time.Now()) {
-			return "", platform.NewError(platform.CodeDeadlineExceeded, false, "请求已超过截止")
-		}
+		try.RejectIf(err != nil, platform.CodeValidation, false, "请求截止不合法")
+		try.RejectIf(!parsed.After(time.Now()), platform.CodeDeadlineExceeded, false, "请求已超过截止")
 		return platform.Timestamp(parsed.Format(time.RFC3339Nano)), nil
 	}
 	return platform.Timestamp(time.Now().Add(defaultDeadline).UTC().Format(time.RFC3339Nano)), nil

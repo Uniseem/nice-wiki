@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/catalog"
 	"slices"
 
@@ -27,16 +28,15 @@ type EstimateTokensResult struct {
 }
 
 // EstimateTokens 使用已确认的UTF8回退规则；文本无内置tokenizer；非文本用模型明确完整输入窗口保守预留。
-func EstimateTokens(ctx context.Context, op OperationContext, input EstimateTokensInput) (EstimateTokensResult, error) {
+func EstimateTokens(ctx context.Context, op OperationContext, input EstimateTokensInput) (_ EstimateTokensResult, caught error) {
+	defer try.Return(&caught)
 	size := 0
 	hasMedia, hasFile := false, false
 	for _, text := range input.Texts {
 		size += len(text)
 	}
 	for _, message := range input.Messages {
-		if len(message.Content) > 65536 {
-			return EstimateTokensResult{}, platform.NewError(platform.CodeValidation, false, "单条消息正文超过UTF8字节预算")
-		}
+		try.RejectIf(len(message.Content) > 65536, platform.CodeValidation, false, "单条消息正文超过UTF8字节预算")
 		size += len(message.Content)
 		if message.ToolCalls != nil {
 			raw, _ := json.Marshal(message.ToolCalls)
@@ -63,13 +63,8 @@ func EstimateTokens(ctx context.Context, op OperationContext, input EstimateToke
 		size += len(raw)
 	}
 	if hasMedia {
-		model, err := catalog.ReadInputBudgetModel(ctx, op, input.ModelId)
-		if err != nil {
-			return EstimateTokensResult{}, err
-		}
-		if !slices.Contains(model.Capabilities, "vision") || (hasFile && !slices.Contains(model.Capabilities, "file")) {
-			return EstimateTokensResult{}, platform.NewError(platform.CodeUnsupportedCapability, false, "媒体预算须模型明确vision/file能力")
-		}
+		model := try.Value(catalog.ReadInputBudgetModel(ctx, op, input.ModelId))
+		try.RejectIf(!slices.Contains(model.Capabilities, "vision") || (hasFile && !slices.Contains(model.Capabilities, "file")), platform.CodeUnsupportedCapability, false, "媒体预算须模型明确vision/file能力")
 		return EstimateTokensResult{InputTokens: model.MaxInputTokens, EstimatorVersion: "fixed-model-input-window-v1"}, nil
 	}
 	return EstimateTokensResult{InputTokens: platform.EstimateInputTokens(size, len(input.Messages)), EstimatorVersion: "utf8-half-message32-six-fifths-v1"}, nil
@@ -110,23 +105,15 @@ type ValidateEmbeddingSpaceResult struct {
 	EmbeddingSpaceID string `json:"embeddingSpaceId"`
 }
 
-func ValidateEmbeddingSpace(ctx context.Context, op OperationContext, input ValidateEmbeddingSpaceInput) (ValidateEmbeddingSpaceResult, error) {
+func ValidateEmbeddingSpace(ctx context.Context, op OperationContext, input ValidateEmbeddingSpaceInput) (_ ValidateEmbeddingSpaceResult, caught error) {
+	defer try.Return(&caught)
 	model := catalog.Model{ProviderId: input.Space.Provider, ProviderModelVersion: input.Space.ModelVersion, Dimension: input.Space.Dimensions, PreprocessorVersion: input.Space.PreprocessingVersion}
-	space, err := catalog.ModelEmbeddingSpace(model)
-	if err != nil {
-		return ValidateEmbeddingSpaceResult{}, err
-	}
-	if space.SpaceID != input.Space.SpaceId {
-		return ValidateEmbeddingSpaceResult{}, platform.NewError(platform.CodeIntegrityError, false, "嵌入空间摘要与原五字段身份不一致")
-	}
+	space := try.Value(catalog.ModelEmbeddingSpace(model))
+	try.RejectIf(space.SpaceID != input.Space.SpaceId, platform.CodeIntegrityError, false, "嵌入空间摘要与原五字段身份不一致")
 	for _, vector := range input.Vectors {
-		if len(vector) != space.Dimensions {
-			return ValidateEmbeddingSpaceResult{}, platform.NewError(platform.CodeIntegrityError, false, "向量维度与固定空间不一致")
-		}
+		try.RejectIf(len(vector) != space.Dimensions, platform.CodeIntegrityError, false, "向量维度与固定空间不一致")
 		for _, component := range vector {
-			if math.IsNaN(component) || math.IsInf(component, 0) {
-				return ValidateEmbeddingSpaceResult{}, platform.NewError(platform.CodeIntegrityError, false, "向量存在非有限分量")
-			}
+			try.RejectIf(math.IsNaN(component) || math.IsInf(component, 0), platform.CodeIntegrityError, false, "向量存在非有限分量")
 		}
 	}
 	return ValidateEmbeddingSpaceResult{Valid: true, EmbeddingSpaceID: space.SpaceID}, nil

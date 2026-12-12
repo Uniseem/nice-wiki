@@ -6,6 +6,7 @@ import (
 	"regexp"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 )
@@ -31,33 +32,23 @@ type Conversation struct {
 var citationMarker = regexp.MustCompile(`</?sup>|\[\[?[^\]\n]*\]?\]\(citation\.[0-9a-f]+\)|\[\[?citation\.[0-9a-f]+\]?\]|[(（]citation\.[0-9a-f]+[)）]|citation\.[0-9a-f]{8,64}`)
 
 // LoadConversation 读取会话摘要和摘要之后的全部消息；不按条数截断，是否放得下由回答前的窗口检查决定。
-func LoadConversation(ctx context.Context, op OperationContext, conversationID, turnID, guideVersion string) (Conversation, error) {
-	tx, err := qaruntime.BeginRead(ctx, op)
-	if err != nil {
-		return Conversation{}, err
-	}
+func LoadConversation(ctx context.Context, op OperationContext, conversationID, turnID, guideVersion string) (_ Conversation, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(qaruntime.BeginRead(ctx, op))
 	defer tx.Close()
 	conversation := Conversation{ID: conversationID, ModelTexts: map[string]string{}, AgentTurns: map[string]AgentTurn{}}
-	if err := tx.Tx.QueryRowContext(tx.Context, `SELECT summary,summary_hash,summary_until,history_generation FROM conversations WHERE conversation_id=?`, conversationID).Scan(&conversation.Summary, &conversation.SummaryHash, &conversation.SummaryUntil, &conversation.Generation); err != nil {
-		return Conversation{}, qaruntime.StorageError(err)
-	}
+	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT summary,summary_hash,summary_until,history_generation FROM conversations WHERE conversation_id=?`, conversationID).Scan(&conversation.Summary, &conversation.SummaryHash, &conversation.SummaryUntil, &conversation.Generation), qaruntime.StorageError)
 	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT message_id,ordinal,role,text,turn_id,revision,model_text,agent_messages_json FROM messages WHERE conversation_id=? AND turn_id<>? AND ordinal>=? ORDER BY ordinal`, conversationID, turnID, conversation.SummaryUntil)
-	if err != nil {
-		return Conversation{}, qaruntime.StorageError(err)
-	}
+	try.Map(err, qaruntime.StorageError)
 	defer rows.Close()
 	for rows.Next() {
 		var message gen.Message
 		var modelText string
 		var agentRaw []byte
-		if err := rows.Scan(&message.MessageId, &message.Ordinal, &message.Role, &message.Text, &message.TurnId, &message.Revision, &modelText, &agentRaw); err != nil {
-			return Conversation{}, qaruntime.StorageError(err)
-		}
+		try.Map(rows.Scan(&message.MessageId, &message.Ordinal, &message.Role, &message.Text, &message.TurnId, &message.Revision, &modelText, &agentRaw), qaruntime.StorageError)
 		if len(agentRaw) > 0 {
 			var agent AgentTurn
-			if json.Unmarshal(agentRaw, &agent) != nil || len(agent.Messages) == 0 || agent.Messages[0].Role != "user" {
-				return Conversation{}, platform.NewError(platform.CodeIntegrityError, false, "历史工具消息损坏")
-			}
+			try.RejectIf(json.Unmarshal(agentRaw, &agent) != nil || len(agent.Messages) == 0 || agent.Messages[0].Role != "user", platform.CodeIntegrityError, false, "历史工具消息损坏")
 			conversation.AgentTurns[message.MessageId] = agent
 		}
 		message.Text = citationMarker.ReplaceAllString(message.Text, "")
@@ -66,29 +57,19 @@ func LoadConversation(ctx context.Context, op OperationContext, conversationID, 
 		}
 		conversation.Messages = append(conversation.Messages, message)
 	}
-	if err := rows.Err(); err != nil {
-		return Conversation{}, qaruntime.StorageError(err)
-	}
+	try.Map(rows.Err(), qaruntime.StorageError)
 	english, err := tx.Tx.QueryContext(tx.Context, `SELECT english_question FROM turns WHERE conversation_id=? AND turn_id<>? AND english_question<>'' ORDER BY created_ns DESC LIMIT 4`, conversationID, turnID)
-	if err != nil {
-		return Conversation{}, qaruntime.StorageError(err)
-	}
+	try.Map(err, qaruntime.StorageError)
 	defer english.Close()
 	for english.Next() {
 		var question string
-		if err := english.Scan(&question); err != nil {
-			return Conversation{}, qaruntime.StorageError(err)
-		}
+		try.Map(english.Scan(&question), qaruntime.StorageError)
 		conversation.EnglishQuestions = append([]string{question}, conversation.EnglishQuestions...)
 	}
-	if err := english.Err(); err != nil {
-		return Conversation{}, qaruntime.StorageError(err)
-	}
+	try.Map(english.Err(), qaruntime.StorageError)
 	english.Close()
 	tx.Close()
 	conversation.matchGuide(guideVersion)
-	if err := conversation.validateAgentSources(ctx, op); err != nil {
-		return Conversation{}, err
-	}
+	try.Check(conversation.validateAgentSources(ctx, op))
 	return conversation, nil
 }

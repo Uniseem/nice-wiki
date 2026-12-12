@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // loadAnnouncement 读取站点配置里的公告横幅；没有、未启用、不在时间窗内或读取失败都返回空串，不影响页面。
@@ -112,14 +113,9 @@ func languageLinks(ctx context.Context, canonicalPath, current string) []Languag
 }
 
 // siteForSEO 站点公开地址（去掉末尾斜杠），读取失败时不输出规范链接。
-func siteForSEO(ctx context.Context) (string, error) {
-	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return "", err
-	}
-	snapshot, err := readSiteSnapshot(ctx, directory.SiteConfig)
-	if err != nil {
-		return "", err
-	}
+func siteForSEO(ctx context.Context) (_ string, caught error) {
+	defer try.Return(&caught)
+	directory := try.Value(directoryFrom(ctx))
+	snapshot := try.Value(readSiteSnapshot(ctx, directory.SiteConfig))
 	return strings.TrimRight(snapshot.publicBaseURL, "/"), nil
 }

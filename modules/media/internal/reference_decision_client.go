@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 )
 
@@ -32,10 +33,9 @@ func InstallReferenceDecisionClients(content *gen.ContentClient, config *gen.Sit
 	return nil
 }
 
-func (s *localBlobStore) readReferenceDecision(ctx context.Context, op OperationContext, material AcquireResourceReferencesInput) (ReferenceSourceDecision, error) {
-	if s.contentDecisions == nil || s.configDecisions == nil || s.validateDecision == nil {
-		return ReferenceSourceDecision{}, platform.NewError(platform.CodeDependencyUnavailable, true, "引用源决定读取未装配")
-	}
+func (s *localBlobStore) readReferenceDecision(ctx context.Context, op OperationContext, material AcquireResourceReferencesInput) (_ ReferenceSourceDecision, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(s.contentDecisions == nil || s.configDecisions == nil || s.validateDecision == nil, platform.CodeDependencyUnavailable, true, "引用源决定读取未装配")
 	source := op.CallerService
 	readOp := op
 	readOp.CallerService = "media"
@@ -50,9 +50,7 @@ func (s *localBlobStore) readReferenceDecision(ctx context.Context, op Operation
 	}
 	if err != nil {
 		var failure *platform.Error
-		if errors.As(err, &failure) && failure.Code == platform.CodeNotFound {
-			return ReferenceSourceDecision{}, platform.NewError(platform.CodeDependencyUnavailable, true, "引用源决定尚不可确认")
-		}
+		try.RejectIf(errors.As(err, &failure) && failure.Code == platform.CodeNotFound, platform.CodeDependencyUnavailable, true, "引用源决定尚不可确认")
 		return ReferenceSourceDecision{}, err
 	}
 	var decision ReferenceSourceDecision

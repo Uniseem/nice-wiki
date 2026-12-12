@@ -11,6 +11,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/admin"
 	"nice-wiki/modules/knowledge/internal/build"
 	"nice-wiki/modules/knowledge/internal/events"
@@ -27,53 +28,35 @@ import (
 const ModuleSlug = "knowledge"
 
 // BuildApplication 校验 knowledge 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与知识域不一致")
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与知识域不一致")
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	for _, name := range []string{"site-config", "content", "media", "jobs", "model-gateway", "memory", "identity"} {
-		if config.Dependencies[name] == "" {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "本域必需权威地址未配置")
-		}
+		try.RejectIf(config.Dependencies[name] == "", platform.CodeDependencyUnavailable, false, "本域必需权威地址未配置")
 	}
-	if err := lifecycle.EnsurePrivateDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
+	try.Check(lifecycle.EnsurePrivateDataLayout(config.DataRoot))
 	authority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	operation := serviceOperation(ctx, "system", view.DataEpoch)
 	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	validateSite, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "SiteConfigReadSiteConfigResult")
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	raw, err := siteClient.ReadSiteConfig(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), operation))
-	if err != nil {
-		return nil, err
-	}
-	if err = validateSite(raw); err != nil {
-		return nil, err
-	}
+	try.Check(err)
+	err = validateSite(raw)
+	try.Check(err)
 	var site struct {
 		Config struct {
 			SiteID       string `json:"siteId"`
 			BaseLanguage string `json:"baseLanguage"`
 		} `json:"config"`
 	}
-	if json.Unmarshal(raw, &site) != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "站点配置权威不可读")
-	}
+	try.RejectIf(json.Unmarshal(raw, &site) != nil, platform.CodeIntegrityError, false, "站点配置权威不可读")
 	operation.Actor.SiteID = site.Config.SiteID
 	db, err := indexer.OpenRepository(ctx, config.DataRoot, site.Config.SiteID, view.DataEpoch)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	retain := false
 	defer func() {
 		if !retain {
@@ -83,13 +66,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	window := lifecycle.CachedRuntime(authority)
 	gateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
 	model, err := modelruntime.NewModelRuntime(gateway, db, window)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	indexes, err := indexer.NewIndexRuntime(indexer.Runtime{DB: db, DataRoot: config.DataRoot, Gateway: gateway, InferenceClient: model.Gateway, Memory: serviceclient.NewMemoryClient(config.Dependencies["memory"], ModuleSlug, key), Jobs: serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Media: serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key), Content: serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), BaseLanguage: site.Config.BaseLanguage, WriteWindow: window})
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	executors := platform.JobExecutorRegistry{
 		"knowledge.build": func(work context.Context, input platform.JobExecutionInput) (platform.JobExecutionResult, error) {
 			op, ok := platform.OperationContextFrom(work)
@@ -107,9 +86,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		},
 	}
 	workers, err := domainruntime.NewWorkerRuntime(indexes.Jobs, executors, window)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	bind := func(work context.Context) context.Context {
 		work = indexer.WithIndexRuntime(work, indexes)
 		work = modelruntime.WithModelRuntime(work, model)
@@ -118,14 +95,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return bindSearchRuntime(work, db, indexes)
 	}
 	startup := bind(platform.WithOperationContext(ctx, operation))
-	if _, err = domainruntime.LoadRuntime(startup, operation, domainruntime.LoadRuntimeInput{DataDirectory: config.DataRoot, ServiceID: ModuleSlug}); err != nil {
-		return nil, err
-	}
+	_, err = domainruntime.LoadRuntime(startup, operation, domainruntime.LoadRuntimeInput{DataDirectory: config.DataRoot, ServiceID: ModuleSlug})
+	try.Check(err)
 	tasks := assembleBackgroundTasks(bind, site.Config.SiteID, view.DataEpoch, window)
 	application, err := transport.NewApplication(config, anchors, authority, view.DataEpoch, db, bind, apivalidate.NewIdentityAuthorizer(serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)), tasks)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	retain = true
 	return application, nil
 }

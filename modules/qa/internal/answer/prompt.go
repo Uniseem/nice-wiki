@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/maintenance"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 )
@@ -41,18 +42,11 @@ var retrievalPromptName = maintenance.RegisterPrompt("qa.retrieval", "Browse the
 
 // BuildAnswerPrompt 把稳定规则、背景资料、历史和本轮输入分开；外来字符串只进入JSON资料，不拼进系统指令。
 // 主模型依提示自行处理范围和注入要求，不依赖专用安全模型或访客提供的角色标签。
-func BuildAnswerPrompt(ctx context.Context, op OperationContext, input BuildAnswerPromptInput) (BuildAnswerPromptResult, error) {
-	if input.Memory.TaskID != "qa.answer" {
-		return BuildAnswerPromptResult{}, platform.NewError(platform.CodeIntegrityError, false, "回答不能复用其他任务记忆")
-	}
-	answerPrompt, err := maintenance.UsePrompt(ctx, answerPromptName)
-	if err != nil {
-		return BuildAnswerPromptResult{}, err
-	}
-	retrievalPrompt, err := maintenance.UsePrompt(ctx, retrievalPromptName)
-	if err != nil {
-		return BuildAnswerPromptResult{}, err
-	}
+func BuildAnswerPrompt(ctx context.Context, op OperationContext, input BuildAnswerPromptInput) (_ BuildAnswerPromptResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(input.Memory.TaskID != "qa.answer", platform.CodeIntegrityError, false, "回答不能复用其他任务记忆")
+	answerPrompt := try.Value(maintenance.UsePrompt(ctx, answerPromptName))
+	retrievalPrompt := try.Value(maintenance.UsePrompt(ctx, retrievalPromptName))
 	system := maintenance.Render(answerPrompt.Body, "{{language}}", input.Memory.Language) + "\n" + retrievalPrompt.Body
 	messages := []platform.GatewayMessage{{Role: "system", Content: system}}
 	if input.Materials.Guide != "" || input.Memory.Text != "" || input.Materials.Overview != "" {

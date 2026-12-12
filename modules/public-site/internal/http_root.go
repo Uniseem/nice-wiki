@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"sort"
 	"strings"
 )
@@ -24,35 +25,25 @@ type HandleRootRedirectResult struct {
 }
 
 // HandleRootRedirect 只由根路由调用；显式前缀页不会进入偏好选择。
-func HandleRootRedirect(ctx context.Context, op platform.OperationContext, in HandleRootRedirectInput) (HandleRootRedirectResult, error) {
+func HandleRootRedirect(ctx context.Context, op platform.OperationContext, in HandleRootRedirectInput) (_ HandleRootRedirectResult, caught error) {
+	defer try.Return(&caught)
 	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return HandleRootRedirectResult{}, err
-	}
+	try.Check(err)
 	site, err := readSiteSnapshot(ctx, directory.SiteConfig)
-	if err != nil {
-		return HandleRootRedirectResult{}, err
-	}
+	try.Check(err)
 	languages, err := readLanguageSnapshot(ctx, directory.Localization)
-	if err != nil {
-		return HandleRootRedirectResult{}, err
-	}
+	try.Check(err)
 	tags := make([]string, 0, len(languages.versions))
 	for tag := range languages.versions {
 		tags = append(tags, tag)
 	}
 	sort.Strings(tags)
 	selected, err := SelectLocale(ctx, op, SelectLocaleInput{Available: tags, Fallback: site.baseLanguage, LanguageCookie: in.LanguageCookie, AcceptLanguage: in.AcceptLanguage})
-	if err != nil {
-		return HandleRootRedirectResult{}, err
-	}
+	try.Check(err)
 	base, err := parsePublicBase(site.publicBaseURL)
-	if err != nil {
-		return HandleRootRedirectResult{}, err
-	}
+	try.Check(err)
 	location := strings.TrimRight(base.EscapedPath(), "/") + "/" + url.PathEscape(selected.Selected) + "/"
-	if err = confirmWatermarks(ctx, directory, site, languages); err != nil {
-		return HandleRootRedirectResult{}, err
-	}
+	err = confirmWatermarks(ctx, directory, site, languages)
+	try.Check(err)
 	return HandleRootRedirectResult{302, location, []Header{{"Vary", "Accept-Language, Cookie"}, {"Cache-Control", "no-store"}}}, nil
 }

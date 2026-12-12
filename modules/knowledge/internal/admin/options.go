@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 	"slices"
@@ -41,17 +42,11 @@ type ReadIndexOptionsResult struct {
 }
 
 // ReadIndexOptions 为现有管理选择框提供真实安全声明，不把跨域故障伪装成空目录。
-func ReadIndexOptions(ctx context.Context, op OperationContext, input ReadIndexOptionsInput) (ReadIndexOptionsResult, error) {
-	if err := AuthorizeAdmin(op); err != nil {
-		return ReadIndexOptionsResult{}, err
-	}
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return ReadIndexOptionsResult{}, err
-	}
-	if runtime.BaseLanguage == "" {
-		return ReadIndexOptionsResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "站点基准语言未装配")
-	}
+func ReadIndexOptions(ctx context.Context, op OperationContext, input ReadIndexOptionsInput) (_ ReadIndexOptionsResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(AuthorizeAdmin(op))
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
+	try.RejectIf(runtime.BaseLanguage == "", platform.CodeDependencyUnavailable, false, "站点基准语言未装配")
 	result := ReadIndexOptionsResult{BaseLanguage: runtime.BaseLanguage, ModelsState: "unavailable", DocumentsState: "unavailable", Profiles: []IndexProfileOption{}, Documents: []IndexDocumentOption{}}
 	// 全站概括（每天由层级摘要合成）一起给后台展示；还没生成时不提供。
 	_ = runtime.DB.QueryRowContext(ctx, `SELECT overview,updated_at FROM site_overview WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch).Scan(&result.SiteOverview, &result.OverviewUpdatedAt)

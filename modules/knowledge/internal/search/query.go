@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 )
 
@@ -23,14 +24,11 @@ type NormalizeQueryResult struct {
 }
 
 // NormalizeQuery 保留大小写、统一换行和 NFC；摘要只绑定规范后的查询。
-func NormalizeQuery(ctx context.Context, op OperationContext, input NormalizeQueryInput) (NormalizeQueryResult, error) {
-	if !utf8.ValidString(input.Query) || len(input.Query) > 8192 || utf8.RuneCountInString(input.Query) > 2048 {
-		return NormalizeQueryResult{}, platform.NewError(platform.CodeValidation, false, "查询超过字符或字节预算")
-	}
+func NormalizeQuery(ctx context.Context, op OperationContext, input NormalizeQueryInput) (_ NormalizeQueryResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!utf8.ValidString(input.Query) || len(input.Query) > 8192 || utf8.RuneCountInString(input.Query) > 2048, platform.CodeValidation, false, "查询超过字符或字节预算")
 	query := strings.TrimSpace(norm.NFC.String(strings.ReplaceAll(strings.ReplaceAll(input.Query, "\r\n", "\n"), "\r", "\n")))
-	if query == "" || len(query) > 8192 || utf8.RuneCountInString(query) > 2048 {
-		return NormalizeQueryResult{}, platform.NewError(platform.CodeValidation, false, "规范查询为空或超过预算")
-	}
+	try.RejectIf(query == "" || len(query) > 8192 || utf8.RuneCountInString(query) > 2048, platform.CodeValidation, false, "规范查询为空或超过预算")
 	return NormalizeQueryResult{Normalized: query, QueryHash: platform.HashBytes([]byte(query))}, nil
 }
 
@@ -46,24 +44,13 @@ type EmbedQueryResult struct {
 }
 
 // EmbedQuery 只接受网关返回的完整同空间向量，付费执行交由装配的网关调用链。
-func EmbedQuery(ctx context.Context, op OperationContext, input EmbedQueryInput) (EmbedQueryResult, error) {
-	runtime, err := searchRuntime(ctx)
-	if err != nil {
-		return EmbedQueryResult{}, err
-	}
-	if runtime.EmbeddingProfileID != input.ProfileID {
-		return EmbedQueryResult{}, platform.NewError(platform.CodeIntegrityError, false, "查询嵌入档位不匹配")
-	}
-	embedded, err := CreateQueryEmbedding(ctx, op, CreateQueryEmbeddingInput{Query: input.Normalized, Space: input.Space, AdmissionPermit: input.AdmissionPermit, IdempotencyKey: "query." + platform.HashBytes([]byte(op.RootOperationID+":"+input.Space.SpaceId+":"+input.Normalized))})
-	if err != nil {
-		return EmbedQueryResult{}, err
-	}
+func EmbedQuery(ctx context.Context, op OperationContext, input EmbedQueryInput) (_ EmbedQueryResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(searchRuntime(ctx))
+	try.RejectIf(runtime.EmbeddingProfileID != input.ProfileID, platform.CodeIntegrityError, false, "查询嵌入档位不匹配")
+	embedded := try.Value(CreateQueryEmbedding(ctx, op, CreateQueryEmbeddingInput{Query: input.Normalized, Space: input.Space, AdmissionPermit: input.AdmissionPermit, IdempotencyKey: "query." + platform.HashBytes([]byte(op.RootOperationID+":"+input.Space.SpaceId+":"+input.Normalized))}))
 	result := EmbedQueryResult{Vector: embedded.Embedding.Vector, Space: embedded.Embedding.Space}
-	if result.Space != input.Space || !validVector(result.Vector, input.Space.Dimensions) {
-		return EmbedQueryResult{}, platform.NewError(platform.CodeIntegrityError, false, "查询嵌入空间或向量不一致")
-	}
-	if err := ctx.Err(); err != nil {
-		return EmbedQueryResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "嵌入已停止")
-	}
+	try.RejectIf(result.Space != input.Space || !validVector(result.Vector, input.Space.Dimensions), platform.CodeIntegrityError, false, "查询嵌入空间或向量不一致")
+	try.IO(ctx.Err(), platform.CodeInternal, false, "嵌入已停止")
 	return result, nil
 }

@@ -10,6 +10,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	content "nice-wiki/modules/content/internal"
 	"nice-wiki/modules/content/internal/gen"
 	"nice-wiki/modules/content/internal/transport"
@@ -19,30 +20,15 @@ import (
 const ModuleSlug = "content"
 
 // BuildApplication 校验 content 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if err := validateConfig(config); err != nil {
-		return nil, err
-	}
-	if err := lifecycle.EnsurePrivateDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
-	anchors, key, err := lifecycle.LoadServiceReferences(config)
-	if err != nil {
-		return nil, err
-	}
-	runtimeClient, runtimeView, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.Check(validateConfig(config))
+	try.Check(lifecycle.EnsurePrivateDataLayout(config.DataRoot))
+	anchors, key := try.Pair(lifecycle.LoadServiceReferences(config))
+	runtimeClient, runtimeView := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
 
-	store, err := content.OpenDatabase(ctx, config.DataRoot, runtimeView.DataEpoch)
-	if err != nil {
-		return nil, err
-	}
-	editLocks, err := content.NewEditLockManager(store)
-	if err != nil {
-		return nil, err
-	}
+	store := try.Value(content.OpenDatabase(ctx, config.DataRoot, runtimeView.DataEpoch))
+	editLocks := try.Value(content.NewEditLockManager(store))
 	retain := false
 	defer func() {
 		if !retain {
@@ -50,39 +36,31 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			_ = store.CloseDatabase()
 		}
 	}()
-	if err := store.RecoverDatabaseJournal(ctx); err != nil {
-		return nil, err
-	}
+	try.Check(store.RecoverDatabaseJournal(ctx))
 
 	var identity *gen.IdentityClient
 	if endpoint := config.Dependencies["identity"]; endpoint != "" {
 		identity = serviceclient.NewIdentityClient(endpoint, ModuleSlug, key)
 	}
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "内容服务 HTTP 规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "内容服务 HTTP 规格不可读")
 	window := lifecycle.CachedRuntime(runtimeClient)
 	application := transport.NewApplication(config, runtimeClient, runtimeView.DataEpoch, true, true, true)
 	treeRuntime, err := content.NewTreeRuntime(spec, store, identity, key, window)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	if endpoint := config.Dependencies["media"]; endpoint != "" {
 		treeRuntime.Media = serviceclient.NewMediaClient(endpoint, ModuleSlug, key)
 	}
 	if endpoint := config.Dependencies["model-gateway"]; endpoint != "" {
-		if treeRuntime.Models, err = content.NewModelRuntime(serviceclient.NewModelGatewayClient(endpoint, ModuleSlug, key), store); err != nil {
-			return nil, err
-		}
+		treeRuntime.Models, err = content.NewModelRuntime(serviceclient.NewModelGatewayClient(endpoint, ModuleSlug, key), store)
+		try.Check(err)
 	}
 	var drafts content.DraftRuntime
 	if identity != nil {
 		drafts = content.DraftRuntime{Store: store, Manager: editLocks, Identity: identity, SiteConfig: serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key), Media: treeRuntime.Media, WriteWindow: window}
 	}
-	if err = transport.RegisterRoutes(application, spec, treeRuntime, drafts, anchors); err != nil {
-		return nil, err
-	}
+	err = transport.RegisterRoutes(application, spec, treeRuntime, drafts, anchors)
+	try.Check(err)
 
 	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	relay := content.RelayRuntime{Store: store, Jobs: jobsClient, WriteWindow: window}
@@ -115,18 +93,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	return application, nil
 }
 
-func validateConfig(config platform.ServiceConfig) error {
-	if config.Module != ModuleSlug {
-		return platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if config.Listen == "" || config.DataRoot == "" || !filepath.IsAbs(config.DataRoot) {
-		return platform.NewError(platform.CodeValidation, false, "本域监听或数据目录配置不合法")
-	}
-	if config.TrustAnchorRef == "" || config.SigningKeyRef == "" {
-		return platform.NewError(platform.CodeValidation, false, "本域服务身份引用不完整")
-	}
-	if config.Dependencies == nil || config.Dependencies["site-config"] == "" {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "content运行权威不可用")
-	}
+func validateConfig(config platform.ServiceConfig) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	try.RejectIf(config.Listen == "" || config.DataRoot == "" || !filepath.IsAbs(config.DataRoot), platform.CodeValidation, false, "本域监听或数据目录配置不合法")
+	try.RejectIf(config.TrustAnchorRef == "" || config.SigningKeyRef == "", platform.CodeValidation, false, "本域服务身份引用不完整")
+	try.RejectIf(config.Dependencies == nil || config.Dependencies["site-config"] == "", platform.CodeDependencyUnavailable, true, "content运行权威不可用")
 	return nil
 }

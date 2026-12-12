@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 	"strings"
 	"unicode/utf8"
@@ -41,35 +42,22 @@ func SecretHeaderName(name string) bool {
 	}
 	return true
 }
-func PrepareHeaderSecrets(ctx context.Context, op OperationContext, providerID string, providerVersion int, headers []SecretHeader, command any) ([]SealedHeader, string, error) {
+func PrepareHeaderSecrets(ctx context.Context, op OperationContext, providerID string, providerVersion int, headers []SecretHeader, command any) (_ []SealedHeader, _ string, caught error) {
+	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return nil, "", platform.NewError(platform.CodeDependencyUnavailable, false, "额外头私有存储未装配")
-	}
-	key, err := loadCredentialMasterKey(store.MasterKeyRef())
-	if err != nil {
-		return nil, "", err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "额外头私有存储未装配")
+	key := try.Value(loadCredentialMasterKey(store.MasterKeyRef()))
 	defer clear(key)
-	digest, err := credentialDigest(key, "provider-secret-headers", command)
-	if err != nil {
-		return nil, "", err
-	}
+	digest := try.Value(credentialDigest(key, "provider-secret-headers", command))
 	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, "", platform.NewError(platform.CodeInternal, false, "额外头加密初始化失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "额外头加密初始化失败")
 	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, "", platform.NewError(platform.CodeInternal, false, "额外头加密初始化失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "额外头加密初始化失败")
 	result := make([]SealedHeader, 0, len(headers))
 	seen := make(map[string]bool)
 	for _, header := range headers {
 		lower := strings.ToLower(header.Name)
-		if !SecretHeaderName(header.Name) || seen[lower] || header.Value == "" || len(header.Value) > 4096 || !utf8.ValidString(header.Value) || strings.ContainsAny(header.Value, "\r\n\x00") {
-			return nil, "", platform.NewError(platform.CodeValidation, false, "额外请求头名称或秘密值不合法")
-		}
+		try.RejectIf(!SecretHeaderName(header.Name) || seen[lower] || header.Value == "" || len(header.Value) > 4096 || !utf8.ValidString(header.Value) || strings.ContainsAny(header.Value, "\r\n\x00"), platform.CodeValidation, false, "额外请求头名称或秘密值不合法")
 		seen[lower] = true
 		ref := platform.NewIdentifier()
 		nonce := make([]byte, gcm.NonceSize())
@@ -98,15 +86,11 @@ func SaveHeaderSecrets(ctx context.Context, op OperationContext, tx *sql.Tx, pro
 }
 
 // OpenAttemptCredential只能解密已固定路线真实引用的原版本，不追随active指针。
-func OpenAttemptCredential(ctx context.Context, op OperationContext, attemptID string) ([]byte, error) {
+func OpenAttemptCredential(ctx context.Context, op OperationContext, attemptID string) (_ []byte, caught error) {
+	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "原凭据私有存储未装配")
-	}
-	tx, err := gatewayruntime.BeginExecution(ctx, op, false)
-	if err != nil {
-		return nil, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "原凭据私有存储未装配")
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	attempt, err := gatewayruntime.ReadAttemptRecord(tx, attemptID)
 	if err != nil {
 		tx.Close()
@@ -120,72 +104,49 @@ func OpenAttemptCredential(ctx context.Context, op OperationContext, attemptID s
 	var nonce, ciphertext []byte
 	err = tx.Tx.QueryRowContext(tx.Context, `SELECT c.data_epoch,c.nonce,c.ciphertext FROM credentials c JOIN route_credential_refs r ON r.provider_id=c.provider_id AND r.credential_version=c.credential_version AND r.data_epoch=c.data_epoch WHERE r.invocation_id=? AND r.provider_id=? AND r.credential_version=? AND r.released=0`, attempt.Attempt.InvocationId, attempt.Provider.ProviderId, attempt.CredentialVersion).Scan(&epoch, &nonce, &ciphertext)
 	tx.Close()
-	if err != nil {
-		return nil, credentialStorageError(err)
-	}
-	if epoch != op.DataEpoch {
-		return nil, platform.NewError(platform.CodeStaleResult, false, "原凭据引用代际已变化")
-	}
+	try.Map(err, credentialStorageError)
+	try.RejectIf(epoch != op.DataEpoch, platform.CodeStaleResult, false, "原凭据引用代际已变化")
 	return openCredential(store, attempt.Provider.ProviderId, attempt.CredentialVersion, nonce, ciphertext)
 }
 
 // OpenProviderCredential 取供应方当前有效密钥，供管理员拉取模型列表这类只读外呼；没有密钥返回 NOT_FOUND。
-func OpenProviderCredential(ctx context.Context, op OperationContext, providerID string) ([]byte, error) {
+func OpenProviderCredential(ctx context.Context, op OperationContext, providerID string) (_ []byte, caught error) {
+	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "凭据私有存储未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "凭据私有存储未装配")
 	tx, err := store.BeginTx(ctx)
-	if err != nil {
-		return nil, credentialStorageError(err)
-	}
+	try.Map(err, credentialStorageError)
 	var version int
 	var nonce, ciphertext []byte
 	err = tx.QueryRowContext(ctx, `SELECT c.credential_version,c.nonce,c.ciphertext FROM providers p JOIN credentials c ON c.provider_id=p.provider_id  AND c.data_epoch=p.data_epoch WHERE p.provider_id=? AND p.data_epoch=? AND c.pool_member=1 AND c.enabled=1 AND length(c.nonce)=12 AND length(c.ciphertext)>16 ORDER BY c.credential_version LIMIT 1`, providerID, op.DataEpoch).Scan(&version, &nonce, &ciphertext)
 	_ = tx.Rollback()
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, platform.NewError(platform.CodeNotFound, false, "供应方还没有设置密钥")
-	}
-	if err != nil {
-		return nil, credentialStorageError(err)
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "供应方还没有设置密钥")
+	try.Map(err, credentialStorageError)
 	return openCredential(store, providerID, version, nonce, ciphertext)
 }
 
-func openCredential(store *gatewayruntime.Store, providerID string, version int, nonce, ciphertext []byte) ([]byte, error) {
-	key, err := loadCredentialMasterKey(store.MasterKeyRef())
-	if err != nil {
-		return nil, err
-	}
+func openCredential(store *gatewayruntime.Store, providerID string, version int, nonce, ciphertext []byte) (_ []byte, caught error) {
+	defer try.Return(&caught)
+	key := try.Value(loadCredentialMasterKey(store.MasterKeyRef()))
 	defer clear(key)
 	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "原凭据加密材料损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "原凭据加密材料损坏")
 	gcm, err := cipher.NewGCM(block)
-	if err != nil || len(nonce) != gcm.NonceSize() {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "原凭据nonce损坏")
-	}
+	try.RejectIf(err != nil || len(nonce) != gcm.NonceSize(), platform.CodeIntegrityError, false, "原凭据nonce损坏")
 	aad, _ := platform.CanonicalJSON(struct {
 		Format            string `json:"format"`
 		ProviderID        string `json:"providerId"`
 		CredentialVersion int    `json:"credentialVersion"`
 	}{"credential-aes256gcm-v1", providerID, version})
 	plaintext, err := gcm.Open(nil, nonce, ciphertext, aad)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "原凭据认证失败")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "原凭据认证失败")
 	return plaintext, nil
 }
-func OpenAttemptHeaders(ctx context.Context, op OperationContext, attemptID string) (http.Header, error) {
+func OpenAttemptHeaders(ctx context.Context, op OperationContext, attemptID string) (_ http.Header, caught error) {
+	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "原额外头私有存储未装配")
-	}
-	tx, err := gatewayruntime.BeginExecution(ctx, op, false)
-	if err != nil {
-		return nil, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "原额外头私有存储未装配")
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	attempt, err := gatewayruntime.ReadAttemptRecord(tx, attemptID)
 	if err != nil {
 		tx.Close()
@@ -226,31 +187,21 @@ func OpenAttemptHeaders(ctx context.Context, op OperationContext, attemptID stri
 		return result, nil
 	}
 	key, err := loadCredentialMasterKey(store.MasterKeyRef())
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	defer clear(key)
 	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "额外头加密材料损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "额外头加密材料损坏")
 	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "额外头加密材料损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "额外头加密材料损坏")
 	for _, stored := range materials {
-		if len(stored.Nonce) != gcm.NonceSize() {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "额外头nonce损坏")
-		}
+		try.RejectIf(len(stored.Nonce) != gcm.NonceSize(), platform.CodeIntegrityError, false, "额外头nonce损坏")
 		aad, _ := platform.CanonicalJSON(struct {
 			Format, ProviderID string
 			ProviderVersion    int
 			Name, Ref, Epoch   string
 		}{"provider-header-aes256gcm-v1", attempt.Provider.ProviderId, stored.Version, stored.Name, stored.Ref, stored.Epoch})
 		value, err := gcm.Open(nil, stored.Nonce, stored.Ciphertext, aad)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "额外头认证失败")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "额外头认证失败")
 		if strings.ContainsAny(string(value), "\r\n\x00") {
 			clear(value)
 			return nil, platform.NewError(platform.CodeIntegrityError, false, "额外头秘密包含非法控制字符")

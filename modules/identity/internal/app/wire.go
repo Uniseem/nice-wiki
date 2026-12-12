@@ -9,6 +9,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	identity "nice-wiki/modules/identity/internal"
 	"nice-wiki/modules/identity/internal/transport"
 )
@@ -17,25 +18,13 @@ import (
 const ModuleSlug = "identity"
 
 // BuildApplication 校验 identity 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if err := lifecycle.EnsurePrivateDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
-	anchors, key, err := lifecycle.LoadServiceReferences(config)
-	if err != nil {
-		return nil, err
-	}
-	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
-	store, err := identity.OpenDatabase(config.DataRoot)
-	if err != nil {
-		return nil, err
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	try.Check(lifecycle.EnsurePrivateDataLayout(config.DataRoot))
+	anchors, key := try.Pair(lifecycle.LoadServiceReferences(config))
+	runtimeAuthority, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
+	store := try.Value(identity.OpenDatabase(config.DataRoot))
 	if err := store.RunMigrations(); err != nil {
 		store.Close()
 		return nil, err
@@ -72,17 +61,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 }
 
 // NewRuntimeClient 用于本机账号查询，读取站点的当前运行状态。
-func NewRuntimeClient(config platform.ServiceConfig) (platform.SiteConfigClient, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
+func NewRuntimeClient(config platform.ServiceConfig) (_ platform.SiteConfigClient, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
 	base := config.Dependencies["site-config"]
-	if base == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "缺少site-config依赖地址")
-	}
-	key, err := lifecycle.LoadSigningReference(config.SigningKeyRef)
-	if err != nil {
-		return nil, err
-	}
+	try.RejectIf(base == "", platform.CodeDependencyUnavailable, true, "缺少site-config依赖地址")
+	key := try.Value(lifecycle.LoadSigningReference(config.SigningKeyRef))
 	return lifecycle.NewSiteConfigClient(config, key)
 }

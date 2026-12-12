@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"time"
 )
 
@@ -24,23 +25,18 @@ type LoadSignalsResult struct {
 }
 
 // LoadSignals 在同一快照中读取匿名信号；已过期ban不依赖异步sweeper才失效。
-func LoadSignals(ctx context.Context, op OperationContext, in LoadSignalsInput) (LoadSignalsResult, error) {
+func LoadSignals(ctx context.Context, op OperationContext, in LoadSignalsInput) (_ LoadSignalsResult, caught error) {
+	defer try.Return(&caught)
 	t, err := beginGuardTransaction(ctx, op, false)
-	if err != nil {
-		return LoadSignalsResult{}, err
-	}
+	try.Check(err)
 	defer t.close()
 	var session, verdict string
 	var passedUntil, suspiciousUntil int64
 	var count, level int
 	err = t.tx.QueryRowContext(t.ctx, `SELECT session_key,model_verdict,challenge_passed_until_ns,questions_since_challenge,challenge_level,suspicious_until_ns
   FROM guard_subjects WHERE site_id=? AND data_epoch=? AND subject_key=?`, t.site, op.DataEpoch, in.SubjectKey).Scan(&session, &verdict, &passedUntil, &count, &level, &suspiciousUntil)
-	if errors.Is(err, sql.ErrNoRows) {
-		return LoadSignalsResult{}, platform.NewError(platform.CodeNotFound, false, "匿名主体不存在")
-	}
-	if err != nil {
-		return LoadSignalsResult{}, loginDBError()
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "匿名主体不存在")
+	try.Replace(err, loginDBError)
 	now := time.UnixMilli(in.NowMs)
 	if suspiciousUntil > now.UnixNano() {
 		verdict = "suspicious"
@@ -57,23 +53,17 @@ func LoadSignals(ctx context.Context, op OperationContext, in LoadSignalsInput) 
 	err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_bans WHERE site_id=? AND data_epoch=? AND scope='ai' AND state='active'
   AND starts_at_ns<=? AND expires_at_ns>? AND network_key IN
   (SELECT network_key FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?)`, t.site, op.DataEpoch, now.UnixNano(), now.UnixNano(), t.site, op.DataEpoch, in.SubjectKey).Scan(&bans)
-	if err != nil {
-		return LoadSignalsResult{}, loginDBError()
-	}
+	try.Replace(err, loginDBError)
 	result.ActiveBan = bans > 0
 	if verdict == "abuse" && !result.ActiveBan {
 		result.ModelVerdict = "normal"
 	}
 	err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM guard_risk_events WHERE site_id=? AND data_epoch=? AND action=? AND occurred_at_ns>?
   AND network_key IN (SELECT network_key FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=?)`, t.site, op.DataEpoch, in.Action, now.Add(-10*time.Minute).UnixNano(), t.site, op.DataEpoch, in.SubjectKey).Scan(&result.Denials10m)
-	if err != nil {
-		return LoadSignalsResult{}, loginDBError()
-	}
+	try.Replace(err, loginDBError)
 	var similarity sql.NullInt64
 	err = t.tx.QueryRowContext(t.ctx, `SELECT MAX(similarity_score) FROM guard_question_signals WHERE site_id=? AND data_epoch=? AND session_key=? AND occurred_at_ns>?`, t.site, op.DataEpoch, session, now.Add(-10*time.Minute).UnixNano()).Scan(&similarity)
-	if err != nil {
-		return LoadSignalsResult{}, loginDBError()
-	}
+	try.Replace(err, loginDBError)
 	if similarity.Valid {
 		value := similarity.Int64
 		result.SimilarityScore = &value

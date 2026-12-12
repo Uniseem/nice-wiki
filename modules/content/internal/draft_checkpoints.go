@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -19,45 +20,28 @@ type ListDraftCheckpointsResult = gen.ListDraftCheckpointsResult
 type ReadDraftCheckpointResult = gen.ReadDraftCheckpointResult
 
 // CreateDraftCheckpoint 记录两个已保存草稿之间的区块变更，正文由原草稿快照保留。
-func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID Identifier, input CreateDraftCheckpointRequest) (CreateDraftCheckpointResult, error) {
+func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID Identifier, input CreateDraftCheckpointRequest) (_ CreateDraftCheckpointResult, caught error) {
+	defer try.Return(&caught)
 	runtime, err := draftRuntimeFromContext(ctx)
-	if err != nil {
-		return CreateDraftCheckpointResult{}, err
-	}
+	try.Check(err)
 	account, err := authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "createDraftCheckpoint", documentID)
-	if err != nil {
-		return CreateDraftCheckpointResult{}, err
-	}
+	try.Check(err)
 	bodies, err := checkpointBodies(ctx, op, runtime, documentID, input.BaseRevisionId, input.DraftRevisionId)
-	if err != nil {
-		return CreateDraftCheckpointResult{}, err
-	}
+	try.Check(err)
 	changed, err := checkpointChanges(bodies[0].blocks, bodies[1].blocks)
-	if err != nil {
-		return CreateDraftCheckpointResult{}, err
-	}
+	try.Check(err)
 	work, cancel, err := draftWriteContext(ctx, op, runtime)
-	if err != nil {
-		return CreateDraftCheckpointResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
 	state, err := runtime.Store.ReadDocumentEditState(work, op, documentID)
-	if err != nil {
-		return CreateDraftCheckpointResult{}, err
-	}
+	try.Check(err)
 	fence, err := runtime.Manager.AcquireSaveFence(work, op, DraftFenceInput{DocumentID: documentID, LeaseID: input.LeaseId,
 		FencingToken: int64(input.FencingToken), ServerBootID: input.ServerBootId, ExpectedDeleteFence: state.DeleteFence})
-	if err != nil {
-		return CreateDraftCheckpointResult{}, err
-	}
+	try.Check(err)
 	defer fence.ReleaseFence()
 	_, head, err := runtime.Store.readDraftSnapshot(work, op, documentID)
-	if err != nil {
-		return CreateDraftCheckpointResult{}, err
-	}
-	if head.RevisionId != input.DraftRevisionId {
-		return CreateDraftCheckpointResult{}, platform.NewError(platform.CodeVersionMismatch, false, "区块历史所用的草稿版本已变化")
-	}
+	try.Check(err)
+	try.RejectIf(head.RevisionId != input.DraftRevisionId, platform.CodeVersionMismatch, false, "区块历史所用的草稿版本已变化")
 	if len(changed) == 0 {
 		return CreateDraftCheckpointResult{}, nil
 	}
@@ -65,21 +49,15 @@ func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID 
 	err = runtime.Store.db.QueryRowContext(work, `SELECT json_extract(r.result_json,'$.draft.draftVersion') FROM committed_revisions c
 		JOIN draft_commit_receipts r ON r.commit_id=c.commit_id WHERE c.site_id=? AND c.document_id=? AND c.data_epoch=? AND c.revision_id=?`,
 		op.Actor.SiteID, documentID, op.DataEpoch, input.BaseRevisionId).Scan(&baseVersion)
-	if err != nil {
-		return CreateDraftCheckpointResult{}, contentStorageError()
-	}
-	if baseVersion >= head.DraftVersion {
-		return CreateDraftCheckpointResult{}, platform.NewError(platform.CodeValidation, false, "区块历史起点须早于当前草稿")
-	}
+	try.Replace(err, contentStorageError)
+	try.RejectIf(baseVersion >= head.DraftVersion, platform.CodeValidation, false, "区块历史起点须早于当前草稿")
 	encoded, _ := json.Marshal(changed)
 	_, err = runtime.Store.db.ExecContext(work, `INSERT INTO draft_checkpoints(site_id,data_epoch,document_id,draft_revision_id,
 		base_revision_id,draft_version,block_ids_json,author_account_id,author_account_name,created_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,document_id,draft_revision_id) DO NOTHING`,
 		op.Actor.SiteID, op.DataEpoch, documentID, head.RevisionId, input.BaseRevisionId, head.DraftVersion,
 		encoded, op.Actor.SubjectID, account, platform.Now())
-	if err != nil {
-		return CreateDraftCheckpointResult{}, contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	return CreateDraftCheckpointResult{Recorded: true}, nil
 }
 
@@ -124,21 +102,13 @@ func ListDraftCheckpoints(ctx context.Context, op OperationContext, documentID, 
 }
 
 // ReadDraftCheckpoint 读取指定记录的前后区块。顺序用于恢复删除或移动的区块。
-func ReadDraftCheckpoint(ctx context.Context, op OperationContext, documentID, revisionID Identifier) (ReadDraftCheckpointResult, error) {
-	runtime, err := readCheckpointRuntime(ctx, op, documentID, "readDraftCheckpoint")
-	if err != nil {
-		return ReadDraftCheckpointResult{}, err
-	}
-	entry, err := scanCheckpoint(runtime.Store.db.QueryRowContext(ctx, `SELECT `+checkpointColumns+` FROM draft_checkpoints
+func ReadDraftCheckpoint(ctx context.Context, op OperationContext, documentID, revisionID Identifier) (_ ReadDraftCheckpointResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(readCheckpointRuntime(ctx, op, documentID, "readDraftCheckpoint"))
+	entry := try.Value(scanCheckpoint(runtime.Store.db.QueryRowContext(ctx, `SELECT `+checkpointColumns+` FROM draft_checkpoints
 		WHERE site_id=? AND data_epoch=? AND document_id=? AND draft_revision_id=?`,
-		op.Actor.SiteID, op.DataEpoch, documentID, revisionID))
-	if err != nil {
-		return ReadDraftCheckpointResult{}, err
-	}
-	bodies, err := checkpointBodies(ctx, op, runtime, documentID, entry.BaseRevisionId, entry.RevisionId)
-	if err != nil {
-		return ReadDraftCheckpointResult{}, err
-	}
+		op.Actor.SiteID, op.DataEpoch, documentID, revisionID)))
+	bodies := try.Value(checkpointBodies(ctx, op, runtime, documentID, entry.BaseRevisionId, entry.RevisionId))
 	ids := make(map[string]bool, len(entry.BlockIds))
 	for _, id := range entry.BlockIds {
 		ids[id] = true
@@ -211,7 +181,8 @@ func checkpointBodies(ctx context.Context, op OperationContext, runtime DraftRun
 	return revisions, nil
 }
 
-func checkpointChanges(before, after []checkpointBlock) ([]string, error) {
+func checkpointChanges(before, after []checkpointBlock) (_ []string, caught error) {
+	defer try.Return(&caught)
 	left := make(map[string]gen.Block, len(before))
 	right := make(map[string]bool, len(after))
 	for _, block := range before {
@@ -240,14 +211,8 @@ func checkpointChanges(before, after []checkpointBlock) ([]string, error) {
 			changed[block.id] = true
 		}
 		rank++
-		want, err := HashBlock(HashBlockInput{Block: old})
-		if err != nil {
-			return nil, err
-		}
-		got, err := HashBlock(HashBlockInput{Block: block.node})
-		if err != nil {
-			return nil, err
-		}
+		want := try.Value(HashBlock(HashBlockInput{Block: old}))
+		got := try.Value(HashBlock(HashBlockInput{Block: block.node}))
 		if want.BlockHash != got.BlockHash {
 			changed[block.id] = true
 		}

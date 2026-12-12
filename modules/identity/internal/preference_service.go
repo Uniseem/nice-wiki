@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/identity/internal/gen"
 )
 
@@ -30,74 +31,49 @@ type UpdatePreferencesResult struct {
 }
 
 // ReadPreferences 在同一授权快照读取本人偏好；未保存过时不创建默认行。
-func ReadPreferences(ctx context.Context, op OperationContext, input ReadPreferencesInput) (ReadPreferencesResult, error) {
+func ReadPreferences(ctx context.Context, op OperationContext, input ReadPreferencesInput) (_ ReadPreferencesResult, caught error) {
+	defer try.Return(&caught)
 	store, ok := identityStoreFromContext(ctx)
-	if !ok {
-		return ReadPreferencesResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "偏好私有存储尚未装配")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "偏好私有存储尚未装配")
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return ReadPreferencesResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	defer tx.Rollback()
 	if _, _, err := readActorAccount(ctx, op, tx, "portal.use", "identity:readPreferences"); err != nil {
 		return ReadPreferencesResult{}, err
 	}
 	preferences, _, err := readPreferenceRecord(ctx, tx, op.Actor.SubjectID)
-	if err != nil {
-		return ReadPreferencesResult{}, err
-	}
+	try.Check(err)
 	return ReadPreferencesResult{Preferences: preferences}, nil
 }
 
 // UpdatePreferences 只在本人事务写偏好与原安全结果，不改变账号或认证水位。
-func UpdatePreferences(ctx context.Context, op OperationContext, input UpdatePreferencesInput) (UpdatePreferencesResult, error) {
+func UpdatePreferences(ctx context.Context, op OperationContext, input UpdatePreferencesInput) (_ UpdatePreferencesResult, caught error) {
+	defer try.Return(&caught)
 	store, ok := identityStoreFromContext(ctx)
-	if !ok {
-		return UpdatePreferencesResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "偏好私有存储尚未装配")
-	}
-	digest, keyID, err := privateIdentityDigest(ctx, op, "updatePreferences", input)
-	if err != nil {
-		return UpdatePreferencesResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "偏好私有存储尚未装配")
+	digest, keyID := try.Pair(privateIdentityDigest(ctx, op, "updatePreferences", input))
 	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return UpdatePreferencesResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	defer tx.Rollback()
 	_, account, err := readActorAccount(ctx, op, tx, "portal.use", "identity:updatePreferences")
-	if err != nil {
-		return UpdatePreferencesResult{}, err
-	}
+	try.Check(err)
 	var result UpdatePreferencesResult
 	found, err := readIdentityReceipt(ctx, op, tx, digest, keyID, &result)
-	if err != nil {
-		return UpdatePreferencesResult{}, err
-	}
+	try.Check(err)
 	if found {
 		return result, nil
 	}
-	if input.Preferences.Revision != input.ExpectedRevision {
-		return UpdatePreferencesResult{}, platform.NewError(platform.CodeValidation, false, "偏好输入版本必须等于expectedRevision")
-	}
-	if err := validatePreferenceSelection(input.Preferences, account); err != nil {
-		return UpdatePreferencesResult{}, err
-	}
+	try.RejectIf(input.Preferences.Revision != input.ExpectedRevision, platform.CodeValidation, false, "偏好输入版本必须等于expectedRevision")
+	try.Check(validatePreferenceSelection(input.Preferences, account))
 	current, exists, err := readPreferenceRecord(ctx, tx, op.Actor.SubjectID)
-	if err != nil {
-		return UpdatePreferencesResult{}, err
-	}
-	if current.Revision != input.ExpectedRevision {
-		return UpdatePreferencesResult{}, platform.NewError(platform.CodeVersionMismatch, false, "偏好版本已变化")
-	}
+	try.Check(err)
+	try.RejectIf(current.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "偏好版本已变化")
 	result.Preferences = input.Preferences
 	result.Preferences.Revision = current.Revision + 1
 	if exists {
 		changed, err := tx.ExecContext(ctx, `UPDATE preferences SET theme=?,locale=?,default_route=?,revision=? WHERE account_id=? AND revision=?`,
 			result.Preferences.Theme, result.Preferences.Locale, result.Preferences.DefaultRoute, result.Preferences.Revision, op.Actor.SubjectID, input.ExpectedRevision)
-		if err != nil {
-			return UpdatePreferencesResult{}, identityDBError()
-		}
+		try.Replace(err, identityDBError)
 		if n, err := changed.RowsAffected(); err != nil || n != 1 {
 			return UpdatePreferencesResult{}, platform.NewError(platform.CodeVersionMismatch, false, "偏好版本已变化")
 		}
@@ -107,12 +83,8 @@ func UpdatePreferences(ctx context.Context, op OperationContext, input UpdatePre
 			return UpdatePreferencesResult{}, identityDBError()
 		}
 	}
-	if err := saveIdentityReceipt(ctx, op, tx, digest, keyID, result); err != nil {
-		return UpdatePreferencesResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return UpdatePreferencesResult{}, identityDBError()
-	}
+	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, result))
+	try.Replace(tx.Commit(), identityDBError)
 	return result, nil
 }
 

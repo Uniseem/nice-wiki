@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/chunk"
 	"nice-wiki/modules/knowledge/internal/extract"
 	"nice-wiki/modules/knowledge/internal/gen"
@@ -12,21 +13,19 @@ import (
 )
 
 // ReadRebuildExtractionCache 只读取当前安全模型声明覆盖的既有真实结果，不创建意图或恢复旧任务。
-func ReadRebuildExtractionCache(ctx context.Context, op OperationContext, runtime indexer.Runtime, resource RebuildResourcePlan) (extract.ExtractionArtifact, bool, error) {
+func ReadRebuildExtractionCache(ctx context.Context, op OperationContext, runtime indexer.Runtime, resource RebuildResourcePlan) (_ extract.ExtractionArtifact, _ bool, caught error) {
+	defer try.Return(&caught)
 	plan := resource.Plan
 	asset := resource.Source.Asset
 	binding, _ := platform.CanonicalJSON([]any{asset.SHA256, asset.MediaType, asset.ByteSize, plan.TaskID, plan.Memory.VersionHash, plan.Memory.MappingRevision, plan.ExtractorVersion})
 	rows, err := runtime.DB.QueryContext(ctx, `SELECT COALESCE(r.artifact_json,e.result_json),COALESCE(r.artifact_hash,e.result_hash) FROM extractions e LEFT JOIN extraction_recovered_results r ON r.extraction_id=e.extraction_id WHERE e.site_id=? AND e.data_epoch=? AND e.resource_key=? AND (e.state IN ('ready','unsupported') OR r.extraction_id IS NOT NULL) ORDER BY e.created_at,e.extraction_id`, op.Actor.SiteID, op.DataEpoch, platform.HashBytes(binding))
-	if err != nil {
-		return extract.ExtractionArtifact{}, false, platform.NormalizeIOError(err, platform.CodeInternal, false, "估价原资源结果不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "估价原资源结果不可读")
 	defer rows.Close()
 	for rows.Next() {
 		var raw []byte
 		var hash string
-		if err = rows.Scan(&raw, &hash); err != nil {
-			return extract.ExtractionArtifact{}, false, platform.NormalizeIOError(err, platform.CodeInternal, false, "估价原资源结果不可读")
-		}
+		err = rows.Scan(&raw, &hash)
+		try.IO(err, platform.CodeInternal, false, "估价原资源结果不可读")
 		var artifact extract.ExtractionArtifact
 		if hash != platform.HashBytes(raw) || json.Unmarshal(raw, &artifact) != nil {
 			return artifact, false, platform.NewError(platform.CodeIntegrityError, false, "估价原资源结果hash损坏")
@@ -44,9 +43,8 @@ func ReadRebuildExtractionCache(ctx context.Context, op OperationContext, runtim
 			return artifact, true, nil
 		}
 	}
-	if err = rows.Err(); err != nil {
-		return extract.ExtractionArtifact{}, false, platform.NormalizeIOError(err, platform.CodeInternal, false, "估价原资源结果读取失败")
-	}
+	err = rows.Err()
+	try.IO(err, platform.CodeInternal, false, "估价原资源结果读取失败")
 	return extract.ExtractionArtifact{}, false, nil
 }
 
@@ -72,33 +70,27 @@ func ReadRebuildCachedContext(ctx context.Context, op OperationContext, runtime 
 	return value, false, nil
 }
 
-func HasRebuildVector(ctx context.Context, op OperationContext, runtime indexer.Runtime, target gen.Chunk, space gen.EmbeddingSpace) (bool, error) {
+func HasRebuildVector(ctx context.Context, op OperationContext, runtime indexer.Runtime, target gen.Chunk, space gen.EmbeddingSpace) (_ bool, caught error) {
+	defer try.Return(&caught)
 	binding, _ := platform.CanonicalJSON(space)
 	rows, err := runtime.DB.QueryContext(ctx, `SELECT c.chunk_json,v.vector_json,v.vector_hash FROM vectors v JOIN chunks c ON c.build_id=v.build_id AND c.chunk_id=v.chunk_id JOIN builds b ON b.build_id=v.build_id WHERE b.site_id=? AND b.data_epoch=? AND v.space_json=? AND c.chunk_hash=? ORDER BY v.build_id,v.chunk_id`, op.Actor.SiteID, op.DataEpoch, binding, target.ChunkHash)
-	if err != nil {
-		return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "估价向量缓存不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "估价向量缓存不可读")
 	defer rows.Close()
 	for rows.Next() {
 		var sourceRaw, vectorRaw []byte
 		var hash string
-		if err = rows.Scan(&sourceRaw, &vectorRaw, &hash); err != nil {
-			return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "估价向量缓存不可读")
-		}
+		err = rows.Scan(&sourceRaw, &vectorRaw, &hash)
+		try.IO(err, platform.CodeInternal, false, "估价向量缓存不可读")
 		var old gen.Chunk
-		if json.Unmarshal(sourceRaw, &old) != nil || old.ChunkHash != platform.HashBytes([]byte(old.Text)) {
-			return false, platform.NewError(platform.CodeIntegrityError, false, "估价向量原文hash损坏")
-		}
+		try.RejectIf(json.Unmarshal(sourceRaw, &old) != nil || old.ChunkHash != platform.HashBytes([]byte(old.Text)), platform.CodeIntegrityError, false, "估价向量原文hash损坏")
 		if indexer.RetrievalText(old) != indexer.RetrievalText(target) {
 			continue
 		}
-		if _, err = indexer.DecodeVector(vectorRaw, hash, space.Dimensions); err != nil {
-			return false, err
-		}
+		_, err = indexer.DecodeVector(vectorRaw, hash, space.Dimensions)
+		try.Check(err)
 		return true, nil
 	}
-	if err = rows.Err(); err != nil {
-		return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "估价向量缓存读取失败")
-	}
+	err = rows.Err()
+	try.IO(err, platform.CodeInternal, false, "估价向量缓存读取失败")
 	return false, nil
 }

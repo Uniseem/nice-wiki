@@ -7,6 +7,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/audit"
 	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/try"
 	"strings"
 	"time"
 )
@@ -17,15 +18,11 @@ type trustedAuditFact struct {
 }
 
 // AppendAudit只在固定producer边界接收已提交事实，不拿服务主体冒充原用户。
-func AppendAudit(ctx context.Context, op OperationContext, in AppendAuditInput) (AppendAuditResult, error) {
-	rt, err := runtimeFrom(ctx, op)
-	if err != nil {
-		return AppendAuditResult{}, err
-	}
+func AppendAudit(ctx context.Context, op OperationContext, in AppendAuditInput) (_ AppendAuditResult, caught error) {
+	defer try.Return(&caught)
+	rt := try.Value(runtimeFrom(ctx, op))
 	producer, ok := audit.Producer(in.Action)
-	if !ok || producer != op.CallerService {
-		return AppendAuditResult{}, platform.NewError(platform.CodeForbidden, false, "审计动作不属于该生产者")
-	}
+	try.RejectIf(!ok || producer != op.CallerService, platform.CodeForbidden, false, "审计动作不属于该生产者")
 	present := 0
 	if in.ActorKind != nil {
 		present++
@@ -36,17 +33,13 @@ func AppendAudit(ctx context.Context, op OperationContext, in AppendAuditInput) 
 	if in.SourceOperationID != nil {
 		present++
 	}
-	if present != 0 && present != 3 {
-		return AppendAuditResult{}, platform.NewError(platform.CodeValidation, false, "历史审计来源字段必须完整同现")
-	}
+	try.RejectIf(present != 0 && present != 3, platform.CodeValidation, false, "历史审计来源字段必须完整同现")
 	historical := present == 3
 	actorKind := op.Actor.Kind
 	occurredAt := time.Now().UTC().Format(analyticsTimeLayout)
 	sourceOperationID := op.RootOperationID
 	if historical {
-		if op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService {
-			return AppendAuditResult{}, platform.NewError(platform.CodeForbidden, false, "历史审计必须由原固定生产者纯服务提交")
-		}
+		try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService, platform.CodeForbidden, false, "历史审计必须由原固定生产者纯服务提交")
 		actorKind = *in.ActorKind
 		occurredAt = *in.OccurredAt
 		sourceOperationID = *in.SourceOperationID
@@ -54,33 +47,25 @@ func AppendAudit(ctx context.Context, op OperationContext, in AppendAuditInput) 
 		return AppendAuditResult{}, platform.NewError(platform.CodeForbidden, false, "实时审计主体与可信委托不同")
 	}
 	payload := AuditRecordedPayload{AuditID: in.AuditID, ActorID: in.ActorID, ActorKind: actorKind, OccurredAt: occurredAt, SourceOperationID: sourceOperationID, SiteID: rt.SiteID, Action: in.Action, ResourceID: in.ResourceID, ResultCode: in.ResultCode, Metadata: in.Metadata, DataEpoch: op.DataEpoch}
-	record, err := normalizeAuditFact(ctx, op, producer, payload, historical)
-	if err != nil {
-		return AppendAuditResult{}, err
-	}
+	record := try.Value(normalizeAuditFact(ctx, op, producer, payload, historical))
 	result, _, err := appendTrustedAudit(ctx, op, trustedAuditFact{Record: record, Historical: historical}, nil)
 	return result, err
 }
 
 // appendTrustedAudit的origin只来自已经核验的HTTP producer或事件envelope，不重写op.CallerService。
-func appendTrustedAudit(ctx context.Context, op OperationContext, fact trustedAuditFact, envelope *platform.EventEnvelope) (AppendAuditResult, bool, error) {
+func appendTrustedAudit(ctx context.Context, op OperationContext, fact trustedAuditFact, envelope *platform.EventEnvelope) (_ AppendAuditResult, _ bool, caught error) {
+	defer try.Return(&caught)
 	record := fact.Record
 	work, _, tx, cancel, err := beginWrite(ctx, op)
-	if err != nil {
-		return AppendAuditResult{}, false, err
-	}
+	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
 	newInbox := false
 	if envelope != nil {
-		claimed, claimErr := inbox.ClaimInbox(tx, *envelope)
-		if claimErr != nil {
-			return AppendAuditResult{}, false, claimErr
-		}
+		claimed := try.Value(inbox.ClaimInbox(tx, *envelope))
 		if !claimed {
-			if err = tx.Commit(); err != nil {
-				return AppendAuditResult{}, false, storageError(err)
-			}
+			err = tx.Commit()
+			try.Map(err, storageError)
 			return AppendAuditResult{}, false, nil
 		}
 		newInbox = true
@@ -100,37 +85,30 @@ func appendTrustedAudit(ctx context.Context, op OperationContext, fact trustedAu
 	var seq int64
 	err = tx.QueryRowContext(work, `SELECT seq,input_hash,hash FROM audit_records WHERE audit_id=?`, record.AuditID).Scan(&seq, &oldDigest, &oldHash)
 	if err == nil {
-		if oldDigest != digest {
-			return AppendAuditResult{}, false, platform.NewError(platform.CodeConflict, false, "审计ID已用于不同原事实")
-		}
+		try.RejectIf(oldDigest != digest, platform.CodeConflict, false, "审计ID已用于不同原事实")
 		if newInbox {
-			if _, err = advanceWatermark(work, tx, "audit-inbox"); err != nil {
-				return AppendAuditResult{}, false, err
-			}
+			_, err = advanceWatermark(work, tx, "audit-inbox")
+			try.Check(err)
 		}
-		if err = tx.Commit(); err != nil {
-			return AppendAuditResult{}, false, storageError(err)
-		}
+		err = tx.Commit()
+		try.Map(err, storageError)
 		return AppendAuditResult{Seq: seq, Hash: oldHash}, false, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return AppendAuditResult{}, false, storageError(err)
 	}
 	result, err := insertAuditRecord(work, op, tx, record, fact.Historical, envelope, digest)
-	if err != nil {
-		return AppendAuditResult{}, false, err
-	}
-	if _, err = advanceWatermark(work, tx, "audits"); err != nil {
-		return AppendAuditResult{}, false, err
-	}
-	if err = tx.Commit(); err != nil {
-		return AppendAuditResult{}, false, storageError(err)
-	}
+	try.Check(err)
+	_, err = advanceWatermark(work, tx, "audits")
+	try.Check(err)
+	err = tx.Commit()
+	try.Map(err, storageError)
 	return result, true, nil
 }
 
 // insertAuditRecord只写已认证事实，与调用方保留期锚/业务动作同事务。
-func insertAuditRecord(work context.Context, op OperationContext, tx *sql.Tx, record AuditRecord, historical bool, envelope *platform.EventEnvelope, digest string) (AppendAuditResult, error) {
+func insertAuditRecord(work context.Context, op OperationContext, tx *sql.Tx, record AuditRecord, historical bool, envelope *platform.EventEnvelope, digest string) (_ AppendAuditResult, caught error) {
+	defer try.Return(&caught)
 	var err error
 	var seq int64
 	record.PreviousHash = strings.Repeat("0", 64)
@@ -141,13 +119,9 @@ func insertAuditRecord(work context.Context, op OperationContext, tx *sql.Tx, re
 			err = nil
 		}
 	}
-	if err != nil {
-		return AppendAuditResult{}, storageError(err)
-	}
+	try.Map(err, storageError)
 	hashed, err := ComputeAuditHash(work, op, ComputeAuditHashInput{PreviousHash: record.PreviousHash, AuditJSON: record})
-	if err != nil {
-		return AppendAuditResult{}, err
-	}
+	try.Check(err)
 	record.Hash = hashed.Hash
 	mode := "live"
 	if historical {
@@ -158,8 +132,6 @@ func insertAuditRecord(work context.Context, op OperationContext, tx *sql.Tx, re
 		eventID = envelope.EventID
 	}
 	err = tx.QueryRowContext(work, `INSERT INTO audit_records(audit_id,event_id,actor_id,actor_kind,action,resource_ref,result_code,occurred_at,hash,previous_hash,metadata,data_epoch,producer,source_operation_id,hash_schema_version,origin_mode,input_hash,origin_epoch,origin_site_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,2,?,?,?,?) RETURNING seq`, record.AuditID, eventID, record.ActorID, record.ActorKind, record.Action, record.ResourceID, record.ResultCode, record.OccurredAt, record.Hash, record.PreviousHash, record.Metadata, op.DataEpoch, record.Producer, record.SourceOperationID, mode, digest, record.OriginEpoch, record.SiteID).Scan(&seq)
-	if err != nil {
-		return AppendAuditResult{}, storageError(err)
-	}
+	try.Map(err, storageError)
 	return AppendAuditResult{Seq: seq, Hash: record.Hash}, nil
 }

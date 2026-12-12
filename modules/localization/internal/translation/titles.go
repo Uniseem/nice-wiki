@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	interfacecatalog "nice-wiki/modules/localization/internal/interface"
 	"nice-wiki/modules/localization/internal/language"
@@ -29,15 +30,11 @@ func ListTranslationTitles(ctx context.Context, op OperationContext, input ListT
 		Title               string         `json:"title"`
 	}
 	result := ListTranslationTitlesResult{Titles: []titleItem{}}
-	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
-		target, err := interfacecatalog.EnabledLanguage(ctx, tx, input.TargetLanguage)
-		if err != nil {
-			return err
-		}
+	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
+		target := try.Value(interfacecatalog.EnabledLanguage(ctx, tx, input.TargetLanguage))
 		rows, err := tx.QueryContext(ctx, `SELECT translation_id,publication_ref FROM translation_manifests WHERE target_language=? AND data_epoch=? AND file_ref IS NOT NULL AND file_ref<>'' AND state IN('ready','review','stale') ORDER BY generation DESC,translation_id DESC LIMIT 2000`, target, op.DataEpoch)
-		if err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(err, language.StorageError)
 		type candidate struct{ id, ref string }
 		var list []candidate
 		for rows.Next() {

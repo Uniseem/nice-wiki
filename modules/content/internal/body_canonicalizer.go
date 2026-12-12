@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -28,42 +29,27 @@ type HashBlockResult struct {
 }
 
 // CanonicalizeBody 保留文字与数组顺序，只规范键及可交换的mark类型顺序。
-func CanonicalizeBody(input CanonicalizeBodyInput) (CanonicalizeBodyResult, error) {
-	value, err := bodyJSONValue(input.Body)
-	if err != nil {
-		return CanonicalizeBodyResult{}, err
-	}
-	raw, err := canonicalContentValue(value)
-	if err != nil {
-		return CanonicalizeBodyResult{}, err
-	}
-	if len(raw) > maxBodyBytes {
-		return CanonicalizeBodyResult{}, platform.NewError(platform.CodeValidation, false, "正文规范JSON超过硬上限")
-	}
+func CanonicalizeBody(input CanonicalizeBodyInput) (_ CanonicalizeBodyResult, caught error) {
+	defer try.Return(&caught)
+	value := try.Value(bodyJSONValue(input.Body))
+	raw := try.Value(canonicalContentValue(value))
+	try.RejectIf(len(raw) > maxBodyBytes, platform.CodeValidation, false, "正文规范JSON超过硬上限")
 	return CanonicalizeBodyResult{UTF8: string(raw), ContentHash: platform.HashBytes(raw)}, nil
 }
 
 // HashBlock 包含稳定ID、全部呈现属性、不可变资源引用及有序后代。
-func HashBlock(input HashBlockInput) (HashBlockResult, error) {
-	value, err := bodyJSONValue(input.Block)
-	if err != nil {
-		return HashBlockResult{}, err
-	}
-	raw, err := canonicalContentValue(value)
-	if err != nil {
-		return HashBlockResult{}, err
-	}
+func HashBlock(input HashBlockInput) (_ HashBlockResult, caught error) {
+	defer try.Return(&caught)
+	value := try.Value(bodyJSONValue(input.Block))
+	raw := try.Value(canonicalContentValue(value))
 	return HashBlockResult{BlockHash: platform.HashBytes(raw)}, nil
 }
 
-func bodyJSONValue(input any) (any, error) {
+func bodyJSONValue(input any) (_ any, caught error) {
+	defer try.Return(&caught)
 	raw, err := json.Marshal(input)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "正文值无法编码")
-	}
-	if len(raw) > maxBodyBytes {
-		return nil, platform.NewError(platform.CodeValidation, false, "正文JSON超过硬上限")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "正文值无法编码")
+	try.RejectIf(len(raw) > maxBodyBytes, platform.CodeValidation, false, "正文JSON超过硬上限")
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	var value any

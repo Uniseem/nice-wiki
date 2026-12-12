@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
@@ -44,7 +45,8 @@ func decodeHomeTarget(target gen.LinkTarget) (homeLinkValue, error) {
 }
 
 // validateHomeStructure 不访问远端，不把文档ID猜成当前公开路径。
-func validateHomeStructure(home gen.HomeConfig) ([]homeDocumentTarget, []homeAssetUse, error) {
+func validateHomeStructure(home gen.HomeConfig) (_ []homeDocumentTarget, _ []homeAssetUse, caught error) {
+	defer try.Return(&caught)
 	documents := []homeDocumentTarget{}
 	assets := []homeAssetUse{}
 	ids := map[string]bool{}
@@ -58,51 +60,34 @@ func validateHomeStructure(home gen.HomeConfig) ([]homeDocumentTarget, []homeAss
 				}
 				return nil, nil, platform.NewError(platform.CodeValidation, false, "菜单链接的站内路径不合法")
 			}
-			if err := validateConfigWebLink(link.Url, false); err != nil {
-				return nil, nil, err
-			}
+			try.Check(validateConfigWebLink(link.Url, false))
 		}
 	}
 	for _, button := range home.Buttons {
-		if ids[button.ButtonId] {
-			return nil, nil, platform.NewError(platform.CodeValidation, false, "hero按钮ID重复")
-		}
+		try.RejectIf(ids[button.ButtonId], platform.CodeValidation, false, "hero按钮ID重复")
 		ids[button.ButtonId] = true
-		target, err := decodeHomeTarget(button.Target)
-		if err != nil {
-			return nil, nil, err
-		}
+		target := try.Value(decodeHomeTarget(button.Target))
 		switch target.Kind {
 		case "document":
 			documents = append(documents, homeDocumentTarget{ButtonID: button.ButtonId, DocumentID: target.DocumentID, BlockID: target.BlockID})
 		case "external":
-			if err := validateConfigWebLink(target.URL, true); err != nil {
-				return nil, nil, err
-			}
+			try.Check(validateConfigWebLink(target.URL, true))
 		}
 	}
 	raw, err := home.Background.MarshalJSON()
-	if err != nil {
-		return nil, nil, platform.NewError(platform.CodeValidation, false, "首页背景无法读取")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "首页背景无法读取")
 	var background struct {
 		Kind   string               `json:"kind"`
 		Asset  *gen.AssetVersionRef `json:"asset"`
 		Poster *gen.AssetVersionRef `json:"poster"`
 	}
-	if err := json.Unmarshal(raw, &background); err != nil {
-		return nil, nil, platform.NewError(platform.CodeValidation, false, "首页背景无法转换")
-	}
+	try.RejectIf(json.Unmarshal(raw, &background) != nil, platform.CodeValidation, false, "首页背景无法转换")
 	switch background.Kind {
 	case "image", "animation":
-		if !strings.HasPrefix(background.Asset.MediaType, "image/") {
-			return nil, nil, platform.NewError(platform.CodeValidation, false, "首页图片背景必须引用图像资源")
-		}
+		try.RejectIf(!strings.HasPrefix(background.Asset.MediaType, "image/"), platform.CodeValidation, false, "首页图片背景必须引用图像资源")
 		assets = append(assets, homeAssetUse{ReferenceID: "home.background", Asset: *background.Asset})
 	case "video":
-		if !strings.HasPrefix(background.Asset.MediaType, "video/") || !strings.HasPrefix(background.Poster.MediaType, "image/") {
-			return nil, nil, platform.NewError(platform.CodeValidation, false, "首页视频和封面资源类型不符")
-		}
+		try.RejectIf(!strings.HasPrefix(background.Asset.MediaType, "video/") || !strings.HasPrefix(background.Poster.MediaType, "image/"), platform.CodeValidation, false, "首页视频和封面资源类型不符")
 		assets = append(assets, homeAssetUse{ReferenceID: "home.background", Asset: *background.Asset}, homeAssetUse{ReferenceID: "home.poster", Asset: *background.Poster})
 	}
 	return documents, assets, nil
@@ -120,15 +105,11 @@ type ValidateHomeLinksResult struct {
 }
 
 // ValidateHomeLinks 只读取免费权威，不获取pin、不触发模型或资源处理。
-func ValidateHomeLinks(ctx context.Context, op platform.OperationContext, input ValidateHomeLinksInput) (ValidateHomeLinksResult, error) {
-	documents, uses, err := validateHomeStructure(input.Home)
-	if err != nil {
-		return ValidateHomeLinksResult{}, err
-	}
+func ValidateHomeLinks(ctx context.Context, op platform.OperationContext, input ValidateHomeLinksInput) (_ ValidateHomeLinksResult, caught error) {
+	defer try.Return(&caught)
+	documents, uses := try.Pair(validateHomeStructure(input.Home))
 	s := currentActiveStore()
-	if s == nil {
-		return ValidateHomeLinksResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
+	try.RejectIf(s == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	runtime := s.homeDependencies()
 	result := ValidateHomeLinksResult{DocumentRefs: []gen.PublishedRevisionRef{}, AssetIDs: []string{}}
 	for _, target := range documents {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 	"strings"
@@ -12,38 +13,25 @@ import (
 )
 
 // PrepareEmbeddingPlan 固定原模型声明和单块批次，缓存变化不能改组绕过已派发原语义。
-func PrepareEmbeddingPlan(ctx context.Context, op OperationContext, config gen.IndexConfig, chunks []gen.Chunk, runtime indexer.Runtime) (EmbeddingPlan, error) {
-	catalog, err := indexer.ReadModelCatalog(ctx, op, runtime)
-	if err != nil {
-		return EmbeddingPlan{}, err
-	}
-	profile, model, err := indexer.EmbeddingProfile(catalog, config.EmbeddingProfileId, op.CostClass, config.Space)
-	if err != nil {
-		return EmbeddingPlan{}, err
-	}
-	if model.ModelSnapshotHash == "" {
-		return EmbeddingPlan{}, platform.NewError(platform.CodeDependencyUnavailable, false, "嵌入计划缺实际模型目录snapshot证明")
-	}
+func PrepareEmbeddingPlan(ctx context.Context, op OperationContext, config gen.IndexConfig, chunks []gen.Chunk, runtime indexer.Runtime) (_ EmbeddingPlan, caught error) {
+	defer try.Return(&caught)
+	catalog := try.Value(indexer.ReadModelCatalog(ctx, op, runtime))
+	profile, model := try.Pair(indexer.EmbeddingProfile(catalog, config.EmbeddingProfileId, op.CostClass, config.Space))
+	try.RejectIf(model.ModelSnapshotHash == "", platform.CodeDependencyUnavailable, false, "嵌入计划缺实际模型目录snapshot证明")
 	plan := EmbeddingPlan{Profile: profile, Model: model, Batches: [][]string{}}
 	for _, value := range chunks {
-		if value.EmbeddingTokenCount == nil || *value.EmbeddingTokenCount > model.MaximumInputTokens || utf8.RuneCountInString(indexer.RetrievalText(value)) > 4096 {
-			return EmbeddingPlan{}, platform.NewError(platform.CodeBudgetExceeded, false, "完整嵌入文本超过固定模型输入预算")
-		}
+		try.RejectIf(value.EmbeddingTokenCount == nil || *value.EmbeddingTokenCount > model.MaximumInputTokens || utf8.RuneCountInString(indexer.RetrievalText(value)) > 4096, platform.CodeBudgetExceeded, false, "完整嵌入文本超过固定模型输入预算")
 		plan.Batches = append(plan.Batches, []string{value.ChunkId})
 	}
 	return plan, nil
 }
 
 // ReuseEmbeddingBatch 必须完整命中同检索文字/完整空间才写；部分缓存不改原分组或覆盖已付费向量。
-func ReuseEmbeddingBatch(ctx context.Context, op OperationContext, buildID, leaseID string, ids []string, space gen.EmbeddingSpace) (bool, error) {
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return false, err
-	}
+func ReuseEmbeddingBatch(ctx context.Context, op OperationContext, buildID, leaseID string, ids []string, space gen.EmbeddingSpace) (_ bool, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "原付费向量快照不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "原付费向量快照不可读")
 	vectors := [][]float64{}
 	spaceRaw, _ := platform.CanonicalJSON(space)
 	for _, id := range ids {
@@ -106,32 +94,24 @@ func ReuseEmbeddingBatch(ctx context.Context, op OperationContext, buildID, leas
 }
 
 // CheckEmbeddingPlan 只在没有原模型阶段时核冻结声明，已经派发的原语义仍只找回原key。
-func CheckEmbeddingPlan(ctx context.Context, op OperationContext, buildID string, ids []string, space gen.EmbeddingSpace, plan EmbeddingPlan) error {
+func CheckEmbeddingPlan(ctx context.Context, op OperationContext, buildID string, ids []string, space gen.EmbeddingSpace, plan EmbeddingPlan) (caught error) {
+	defer try.Return(&caught)
 	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	binding := strings.Join(ids, "\x00")
 	semantic := "embedding." + platform.HashBytes([]byte(binding))
 	var existing int
-	if err = runtime.DB.QueryRowContext(ctx, `SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND semantic_key=? AND dispatch_started=1`, op.Actor.SiteID, op.DataEpoch, buildID, semantic).Scan(&existing); err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "原嵌入语义阶段不可读")
-	}
+	err = runtime.DB.QueryRowContext(ctx, `SELECT count(*) FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND semantic_key=? AND dispatch_started=1`, op.Actor.SiteID, op.DataEpoch, buildID, semantic).Scan(&existing)
+	try.IO(err, platform.CodeInternal, false, "原嵌入语义阶段不可读")
 	if existing > 0 {
 		return nil
 	}
 	catalog, err := indexer.ReadModelCatalog(ctx, op, runtime)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	profile, model, err := indexer.EmbeddingProfile(catalog, plan.Profile.ProfileID, op.CostClass, space)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	oldRaw, _ := platform.CanonicalJSON([]any{plan.Profile, plan.Model})
 	currentRaw, _ := platform.CanonicalJSON([]any{profile, model})
-	if string(oldRaw) != string(currentRaw) {
-		return platform.NewError(platform.CodeConflict, false, "原嵌入批准模型计划已变化，保留原分组不另开付费")
-	}
+	try.RejectIf(string(oldRaw) != string(currentRaw), platform.CodeConflict, false, "原嵌入批准模型计划已变化，保留原分组不另开付费")
 	return nil
 }

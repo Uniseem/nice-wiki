@@ -10,31 +10,24 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
 type CreateDocumentInput = gen.CreateDocumentInput
 type CreateDocumentResult = gen.CreateDocumentResult
 
-func CreateDocument(ctx context.Context, op OperationContext, input CreateDocumentInput) (CreateDocumentResult, error) {
+func CreateDocument(ctx context.Context, op OperationContext, input CreateDocumentInput) (_ CreateDocumentResult, caught error) {
+	defer try.Return(&caught)
 	runtime, err := draftRuntimeFromContext(ctx)
-	if err != nil {
-		return CreateDocumentResult{}, err
-	}
-	if runtime.Identity == nil || runtime.SiteConfig == nil {
-		return CreateDocumentResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "创建文档授权或站点配置未装配")
-	}
-	if _, err = authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "createDocument", op.Actor.SiteID); err != nil {
-		return CreateDocumentResult{}, err
-	}
+	try.Check(err)
+	try.RejectIf(runtime.Identity == nil || runtime.SiteConfig == nil, platform.CodeDependencyUnavailable, true, "创建文档授权或站点配置未装配")
+	_, err = authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "createDocument", op.Actor.SiteID)
+	try.Check(err)
 	digest, err := draftRequestDigest("create", input)
-	if err != nil {
-		return CreateDocumentResult{}, err
-	}
+	try.Check(err)
 	record, found, err := runtime.Store.readDraftOperation(ctx, op, "create", digest)
-	if err != nil {
-		return CreateDocumentResult{}, err
-	}
+	try.Check(err)
 	if found && record.State == "committed" {
 		var result CreateDocumentResult
 		if decodeStorageJSON(record.Result, &result) != nil {
@@ -45,22 +38,14 @@ func CreateDocument(ctx context.Context, op OperationContext, input CreateDocume
 	body := DocumentBody{Type: "doc", SchemaVersion: currentBodySchemaVersion, Content: []gen.Block{}}
 	if !found {
 		language, _, err := readDraftSiteConfig(ctx, op, runtime)
-		if err != nil {
-			return CreateDocumentResult{}, err
-		}
+		try.Check(err)
 		plan, err := runtime.Store.planDocumentCreation(ctx, op, input, language, body)
-		if err != nil {
-			return CreateDocumentResult{}, err
-		}
+		try.Check(err)
 		work, cancel, err := draftWriteContext(ctx, op, runtime)
-		if err != nil {
-			return CreateDocumentResult{}, err
-		}
+		try.Check(err)
 		record, err = runtime.Store.prepareDraftOperation(work, op, draftOperation{Action: "create", RequestHash: digest, Plan: plan})
 		cancel()
-		if err != nil {
-			return CreateDocumentResult{}, err
-		}
+		try.Check(err)
 	}
 	if record.State == "committed" {
 		var result CreateDocumentResult
@@ -69,18 +54,12 @@ func CreateDocument(ctx context.Context, op OperationContext, input CreateDocume
 		}
 		return result, nil
 	}
-	if record.State != "pending" {
-		return CreateDocumentResult{}, platform.NewError(platform.CodeConflict, false, "创建文档意图已终止")
-	}
+	try.RejectIf(record.State != "pending", platform.CodeConflict, false, "创建文档意图已终止")
 	// 重试先复用持久IDs与CAS快照，不重新生成文档或初始语言。
 	_, limit, err := readDraftSiteConfig(ctx, op, runtime)
-	if err != nil {
-		return CreateDocumentResult{}, err
-	}
+	try.Check(err)
 	draft, err := executeDraftCommit(ctx, op, runtime, record, body, limit)
-	if err != nil {
-		return CreateDocumentResult{}, err
-	}
+	try.Check(err)
 	return CreateDocumentResult{Metadata: *record.Plan.Metadata, Draft: draft}, nil
 }
 
@@ -100,11 +79,9 @@ func contentServiceContext(ctx context.Context, op OperationContext) context.Con
 	op.Actor = platform.AuthContext{Kind: "service", SubjectID: "content", SiteID: op.Actor.SiteID, Grants: []string{}, ExpiresAt: op.Deadline}
 	return platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
 }
-func readDraftSiteConfig(ctx context.Context, op OperationContext, runtime DraftRuntime) (string, int64, error) {
-	raw, err := runtime.SiteConfig.ReadSiteConfig(contentServiceContext(ctx, op))
-	if err != nil {
-		return "", 0, err
-	}
+func readDraftSiteConfig(ctx context.Context, op OperationContext, runtime DraftRuntime) (_ string, _ int64, caught error) {
+	defer try.Return(&caught)
+	raw := try.Value(runtime.SiteConfig.ReadSiteConfig(contentServiceContext(ctx, op)))
 	var response struct {
 		Config struct {
 			SiteID         Identifier `json:"siteId"`
@@ -115,25 +92,18 @@ func readDraftSiteConfig(ctx context.Context, op OperationContext, runtime Draft
 			} `json:"resourceLimits"`
 		} `json:"config"`
 	}
-	if json.Unmarshal(raw, &response) != nil || response.Config.SiteID != op.Actor.SiteID || !response.Config.Initialized || response.Config.BaseLanguage == "" || response.Config.ResourceLimits.MaxDocumentBytes < 1024 || response.Config.ResourceLimits.MaxDocumentBytes > maxBodyBytes {
-		return "", 0, platform.NewError(platform.CodeDependencyUnavailable, true, "草稿站点配置权威不可用")
-	}
+	try.RejectIf(json.Unmarshal(raw, &response) != nil || response.Config.SiteID != op.Actor.SiteID || !response.Config.Initialized || response.Config.BaseLanguage == "" || response.Config.ResourceLimits.MaxDocumentBytes < 1024 || response.Config.ResourceLimits.MaxDocumentBytes > maxBodyBytes, platform.CodeDependencyUnavailable, true, "草稿站点配置权威不可用")
 	return response.Config.BaseLanguage, response.Config.ResourceLimits.MaxDocumentBytes, nil
 }
 
-func (s *Store) planDocumentCreation(ctx context.Context, op OperationContext, input CreateDocumentInput, language string, body DocumentBody) (draftOperationPlan, error) {
-	if err := s.checkRevisionScope(ctx, op); err != nil {
-		return draftOperationPlan{}, err
-	}
+func (s *Store) planDocumentCreation(ctx context.Context, op OperationContext, input CreateDocumentInput, language string, body DocumentBody) (_ draftOperationPlan, caught error) {
+	defer try.Return(&caught)
+	try.Check(s.checkRevisionScope(ctx, op))
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return draftOperationPlan{}, contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	defer tx.Rollback()
 	treeRevision, documents, err := readCreationTree(ctx, tx, op.Actor.SiteID, nil)
-	if err != nil {
-		return draftOperationPlan{}, err
-	}
+	try.Check(err)
 	id, revision := platform.NewIdentifier(), platform.NewIdentifier()
 	metadata := gen.DocumentMetadata{DocumentId: id, SiteId: op.Actor.SiteID, ParentId: input.ParentId, Title: input.Title, SourceLanguage: language, SeoDescriptionSource: "pending", State: "draft", Revision: 1, VisibilityRevision: 0, DraftRevisionId: revision}
 	siblings := make([]gen.DocumentMetadata, 0)
@@ -152,9 +122,7 @@ func (s *Store) planDocumentCreation(ctx context.Context, op OperationContext, i
 				break
 			}
 		}
-		if position < 0 {
-			return draftOperationPlan{}, platform.NewError(platform.CodeValidation, false, "相邻文档不是当前父节点的子节点")
-		}
+		try.RejectIf(position < 0, platform.CodeValidation, false, "相邻文档不是当前父节点的子节点")
 	}
 	lower, upper := "", ""
 	if position > 0 {
@@ -164,31 +132,22 @@ func (s *Store) planDocumentCreation(ctx context.Context, op OperationContext, i
 		upper = siblings[position].OrderKey
 	}
 	metadata.OrderKey, err = fractionalDocumentOrder(lower, upper)
-	if err != nil {
-		return draftOperationPlan{}, err
-	}
+	try.Check(err)
 	if input.ParentId != nil {
 		parentFound := false
 		for _, document := range documents {
 			if document.DocumentId == *input.ParentId {
 				parentFound = true
-				if document.State != "draft" && document.State != "published" {
-					return draftOperationPlan{}, platform.NewError(platform.CodeLocked, false, "父文档已在回收站或已清空")
-				}
+				try.RejectIf(document.State != "draft" && document.State != "published", platform.CodeLocked, false, "父文档已在回收站或已清空")
 			}
 		}
-		if !parentFound {
-			return draftOperationPlan{}, platform.NewError(platform.CodeNotFound, false, "父文档不存在")
-		}
+		try.RejectIf(!parentFound, platform.CodeNotFound, false, "父文档不存在")
 	}
 	documents = append(documents, metadata)
-	if _, err = EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents}); err != nil {
-		return draftOperationPlan{}, err
-	}
+	_, err = EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents})
+	try.Check(err)
 	canonical, err := CanonicalizeBody(CanonicalizeBodyInput{Body: body})
-	if err != nil {
-		return draftOperationPlan{}, err
-	}
+	try.Check(err)
 	return draftOperationPlan{DocumentID: id, RevisionID: revision, BodyHash: canonical.ContentHash, Metadata: &metadata, ExpectedTreeRevision: treeRevision, ExpectedReferenceVersion: 0, SourceVersion: 1, BlockIDs: []Identifier{}, References: []gen.ResourceReference{}, MediaReferences: []draftMediaReference{}}, nil
 }
 
@@ -197,7 +156,8 @@ type creationQuery interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func readCreationTree(ctx context.Context, q creationQuery, siteID Identifier, validateMetadata func(json.RawMessage) error) (int64, []gen.DocumentMetadata, error) {
+func readCreationTree(ctx context.Context, q creationQuery, siteID Identifier, validateMetadata func(json.RawMessage) error) (_ int64, _ []gen.DocumentMetadata, caught error) {
+	defer try.Return(&caught)
 	var version int64
 	err := q.QueryRowContext(ctx, `SELECT revision FROM content_tree_state WHERE site_id=?`, siteID).Scan(&version)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -208,9 +168,7 @@ func readCreationTree(ctx context.Context, q creationQuery, siteID Identifier, v
 		limit, activeScan = 10001, 1
 	}
 	rows, err := q.QueryContext(ctx, `SELECT d.document_id,d.state,d.revision,CASE WHEN length(CAST(m.metadata_json AS BLOB))<=16777216 THEN m.metadata_json ELSE NULL END,EXISTS(SELECT 1 FROM document_quarantines q WHERE q.site_id=d.site_id AND q.document_id=d.document_id) FROM documents d LEFT JOIN document_metadata m ON m.site_id=d.site_id AND m.document_id=d.document_id WHERE d.site_id=? AND (?=0 OR d.state<>'purged') LIMIT ?`, siteID, activeScan, limit)
-	if err != nil {
-		return 0, nil, contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	defer rows.Close()
 	documents := make([]gen.DocumentMetadata, 0)
 	for rows.Next() {
@@ -222,29 +180,22 @@ func readCreationTree(ctx context.Context, q creationQuery, siteID Identifier, v
 		if rows.Scan(&id, &state, &revision, &raw, &quarantined) != nil {
 			return 0, nil, contentStorageError()
 		}
-		if validateMetadata != nil && validateMetadata(raw) != nil {
-			return 0, nil, platform.NewError(platform.CodeIntegrityError, false, "文档树持久元数据不符合唯一schema")
-		}
+		try.RejectIf(validateMetadata != nil && validateMetadata(raw) != nil, platform.CodeIntegrityError, false, "文档树持久元数据不符合唯一schema")
 		var metadata gen.DocumentMetadata
-		if decodeStorageJSON(raw, &metadata) != nil || metadata.DocumentId != id || metadata.SiteId != siteID || string(metadata.State) != state || metadata.Revision != revision || quarantined {
-			return 0, nil, platform.NewError(platform.CodeIntegrityError, false, "文档树元数据或隔离状态不允许创建")
-		}
+		try.RejectIf(decodeStorageJSON(raw, &metadata) != nil || metadata.DocumentId != id || metadata.SiteId != siteID || string(metadata.State) != state || metadata.Revision != revision || quarantined, platform.CodeIntegrityError, false, "文档树元数据或隔离状态不允许创建")
 		documents = append(documents, metadata)
-		if validateMetadata != nil && len(documents) > 10000 {
-			return 0, nil, platform.NewError(platform.CodeDependencyUnavailable, true, "完整文档树超过登记扫描预算")
-		}
+		try.RejectIf(validateMetadata != nil && len(documents) > 10000, platform.CodeDependencyUnavailable, true, "完整文档树超过登记扫描预算")
 	}
 	if rows.Err() != nil {
 		return 0, nil, contentStorageError()
 	}
-	if len(documents) > 0 && version == 0 {
-		return 0, nil, platform.NewError(platform.CodeIntegrityError, false, "文档树缺少站点版本权威")
-	}
+	try.RejectIf(len(documents) > 0 && version == 0, platform.CodeIntegrityError, false, "文档树缺少站点版本权威")
 	return version, documents, nil
 }
 
 // fractionalDocumentOrder使用有界字典序中点；饱和时明确冲突，后续排序用例另行重排。
-func fractionalDocumentOrder(lower, upper string) (string, error) {
+func fractionalDocumentOrder(lower, upper string) (_ string, caught error) {
+	defer try.Return(&caught)
 	const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 	originalUpper := upper
 	prefix := ""
@@ -252,15 +203,11 @@ func fractionalDocumentOrder(lower, upper string) (string, error) {
 		lo, hi := 0, len(alphabet)-1
 		if i < len(lower) {
 			lo = strings.IndexByte(alphabet, lower[i])
-			if lo < 0 {
-				return "", platform.NewError(platform.CodeIntegrityError, false, "文档顺序key格式损坏")
-			}
+			try.RejectIf(lo < 0, platform.CodeIntegrityError, false, "文档顺序key格式损坏")
 		}
 		if i < len(upper) {
 			hi = strings.IndexByte(alphabet, upper[i])
-			if hi < 0 {
-				return "", platform.NewError(platform.CodeIntegrityError, false, "文档顺序key格式损坏")
-			}
+			try.RejectIf(hi < 0, platform.CodeIntegrityError, false, "文档顺序key格式损坏")
 		}
 		if hi-lo > 1 {
 			value := prefix + string(alphabet[(lo+hi)/2])
@@ -276,23 +223,16 @@ func fractionalDocumentOrder(lower, upper string) (string, error) {
 	}
 	return "", platform.NewError(platform.CodeConflict, false, "文档顺序key已饱和，需要显式重排")
 }
-func (t *draftCommitTransaction) validateCreateTransaction(ctx context.Context) error {
+func (t *draftCommitTransaction) validateCreateTransaction(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
 	plan := t.store.record.Plan
 	site := t.request.Operation.Actor.SiteID
 	version, documents, err := readCreationTree(ctx, t.tx, site, nil)
-	if err != nil {
-		return err
-	}
-	if version != plan.ExpectedTreeRevision || version >= maxEditFence {
-		return platform.NewError(platform.CodeVersionMismatch, false, "创建文档时站点树版本已变化")
-	}
+	try.Check(err)
+	try.RejectIf(version != plan.ExpectedTreeRevision || version >= maxEditFence, platform.CodeVersionMismatch, false, "创建文档时站点树版本已变化")
 	for _, document := range documents {
-		if document.DocumentId == plan.DocumentID {
-			return platform.NewError(platform.CodeConflict, false, "创建文档ID已存在")
-		}
-		if plan.Metadata.ParentId != nil && document.DocumentId == *plan.Metadata.ParentId && document.State != "draft" && document.State != "published" {
-			return platform.NewError(platform.CodeLocked, false, "创建文档父节点已删除")
-		}
+		try.RejectIf(document.DocumentId == plan.DocumentID, platform.CodeConflict, false, "创建文档ID已存在")
+		try.RejectIf(plan.Metadata.ParentId != nil && document.DocumentId == *plan.Metadata.ParentId && document.State != "draft" && document.State != "published", platform.CodeLocked, false, "创建文档父节点已删除")
 	}
 	documents = append(documents, *plan.Metadata)
 	_, err = EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: documents})

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/public-site/internal/gen"
 )
 
@@ -51,20 +52,16 @@ func WithLinkDirectory(ctx context.Context, directory LinkDirectory) context.Con
 
 // ResolvePublishedLink 为 site-config 纯服务返回当前安全公开相对 URL。
 // 未知依赖返回错误，不用 visible=false 掩盖。
-func ResolvePublishedLink(ctx context.Context, op platform.OperationContext, input gen.ResolvePublishedLinkInput) (gen.ResolvePublishedLinkResult, error) {
-	if err := authorizeLink(ctx, op); err != nil {
-		return gen.ResolvePublishedLinkResult{}, err
-	}
+func ResolvePublishedLink(ctx context.Context, op platform.OperationContext, input gen.ResolvePublishedLinkInput) (_ gen.ResolvePublishedLinkResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeLink(ctx, op))
 	ctx, cancel := context.WithTimeout(ctx, linkBudget)
 	defer cancel()
 	ctx = platform.WithOperationContext(ctx, op)
 	if err := ctx.Err(); err != nil {
 		return gen.ResolvePublishedLinkResult{}, normalizeLinkError(ctx, err)
 	}
-	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return gen.ResolvePublishedLinkResult{}, err
-	}
+	directory := try.Value(directoryFrom(ctx))
 
 	site, err := readSiteSnapshot(ctx, directory.SiteConfig)
 	if err != nil {
@@ -79,13 +76,10 @@ func ResolvePublishedLink(ctx context.Context, op platform.OperationContext, inp
 		return gen.ResolvePublishedLinkResult{}, normalizeLinkError(ctx, err)
 	}
 	node, found, err := findDocument(tree, input.DocumentId)
-	if err != nil {
-		return gen.ResolvePublishedLinkResult{}, err
-	}
+	try.Check(err)
 	if !found {
-		if err = confirmAbsence(ctx, directory, site, languages, tree.revision, input.DocumentId); err != nil {
-			return gen.ResolvePublishedLinkResult{}, err
-		}
+		err = confirmAbsence(ctx, directory, site, languages, tree.revision, input.DocumentId)
+		try.Check(err)
 		return hiddenResult(gen.Unavailable)
 	}
 	if !canonicalPathPattern.MatchString(node.canonicalPath) || !validEncodedPath(node.canonicalPath) {
@@ -135,16 +129,11 @@ func ResolvePublishedLink(ctx context.Context, op platform.OperationContext, inp
 	return visibleResult(href, input.Language, title, node.reference)
 }
 
-func authorizeLink(ctx context.Context, op platform.OperationContext) error {
-	if op.CallerService == "" || op.Actor.Kind == "" {
-		return platform.NewError(platform.CodeUnauthenticated, false, "服务身份缺失")
-	}
-	if (op.CallerService != linkCaller && op.CallerService != "qa") || op.Actor.Kind != "service" || op.Actor.SessionID != "" || platform.PortalProofFrom(ctx) != "" {
-		return platform.NewError(platform.CodeForbidden, false, "仅site-config纯服务可解析公开链接")
-	}
-	if op.DataEpoch == "" {
-		return platform.NewError(platform.CodeVersionMismatch, false, "数据代次不是当前权威代次")
-	}
+func authorizeLink(ctx context.Context, op platform.OperationContext) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService == "" || op.Actor.Kind == "", platform.CodeUnauthenticated, false, "服务身份缺失")
+	try.RejectIf((op.CallerService != linkCaller && op.CallerService != "qa") || op.Actor.Kind != "service" || op.Actor.SessionID != "" || platform.PortalProofFrom(ctx) != "", platform.CodeForbidden, false, "仅site-config纯服务可解析公开链接")
+	try.RejectIf(op.DataEpoch == "", platform.CodeVersionMismatch, false, "数据代次不是当前权威代次")
 	return nil
 }
 
@@ -281,16 +270,15 @@ func findDocument(tree treeSnapshot, documentID string) (publicNode, bool, error
 	return found, seen, nil
 }
 
-func anchorMissing(ctx context.Context, client *gen.ContentClient, ref gen.PublishedRevisionRef, blockID string) (bool, error) {
+func anchorMissing(ctx context.Context, client *gen.ContentClient, ref gen.PublishedRevisionRef, blockID string) (_ bool, caught error) {
+	defer try.Return(&caught)
 	if !platform.ValidIdentifier(blockID) {
 		return false, dependency("公开正文块标识无法核验")
 	}
 	query := url.Values{}
 	query.Set("publishedRevisionId", ref.PublishedRevisionId)
 	raw, err := client.ReadPublishedRevision(ctx, ref.DocumentId, query)
-	if err != nil {
-		return false, publicationReadError(err)
-	}
+	try.Map(err, publicationReadError)
 	var envelope struct {
 		Reference          *gen.PublishedRevisionRef `json:"reference"`
 		Body               json.RawMessage           `json:"body"`
@@ -302,13 +290,10 @@ func anchorMissing(ctx context.Context, client *gen.ContentClient, ref gen.Publi
 	if !samePublication(*envelope.Reference, ref) {
 		return false, stale()
 	}
-	if err = verifyPublishedBody(envelope.Body, ref); err != nil {
-		return false, err
-	}
+	err = verifyPublishedBody(envelope.Body, ref)
+	try.Check(err)
 	counts, err := blockIDCounts(envelope.Body)
-	if err != nil {
-		return false, err
-	}
+	try.Check(err)
 	for id, count := range counts {
 		if count > 1 || !platform.ValidIdentifier(id) {
 			return false, dependency("公开正文块标识无法核验")
@@ -357,7 +342,8 @@ func verifyPublishedBody(body json.RawMessage, ref gen.PublishedRevisionRef) err
 	return nil
 }
 
-func orderMarks(value any, depth int) error {
+func orderMarks(value any, depth int) (caught error) {
+	defer try.Return(&caught)
 	if depth > blockDepthLimit {
 		return dependency("公开正文无法核验")
 	}
@@ -383,15 +369,11 @@ func orderMarks(value any, depth int) error {
 			})
 		}
 		for _, child := range node {
-			if err := orderMarks(child, depth+1); err != nil {
-				return err
-			}
+			try.Check(orderMarks(child, depth+1))
 		}
 	case []any:
 		for _, child := range node {
-			if err := orderMarks(child, depth+1); err != nil {
-				return err
-			}
+			try.Check(orderMarks(child, depth+1))
 		}
 	}
 	return nil
@@ -409,7 +391,8 @@ func blockIDCounts(body json.RawMessage) (map[string]int, error) {
 	return counts, nil
 }
 
-func walkBlockIDs(value any, depth int, counts map[string]int) error {
+func walkBlockIDs(value any, depth int, counts map[string]int) (caught error) {
+	defer try.Return(&caught)
 	if depth > blockDepthLimit {
 		return dependency("公开正文块层级无法核验")
 	}
@@ -428,15 +411,11 @@ func walkBlockIDs(value any, depth int, counts map[string]int) error {
 			}
 		}
 		for _, child := range node {
-			if err := walkBlockIDs(child, depth+1, counts); err != nil {
-				return err
-			}
+			try.Check(walkBlockIDs(child, depth+1, counts))
 		}
 	case []any:
 		for _, child := range node {
-			if err := walkBlockIDs(child, depth+1, counts); err != nil {
-				return err
-			}
+			try.Check(walkBlockIDs(child, depth+1, counts))
 		}
 	}
 	return nil
@@ -467,10 +446,9 @@ func relativeLink(ctx context.Context, op platform.OperationContext, baseURL, la
 	return href, nil
 }
 
-func confirmAbsence(ctx context.Context, directory LinkDirectory, site siteSnapshot, languages languageSnapshot, treeRevision int, documentID string) error {
-	if err := confirmWatermarks(ctx, directory, site, languages); err != nil {
-		return err
-	}
+func confirmAbsence(ctx context.Context, directory LinkDirectory, site siteSnapshot, languages languageSnapshot, treeRevision int, documentID string) (caught error) {
+	defer try.Return(&caught)
+	try.Check(confirmWatermarks(ctx, directory, site, languages))
 	again, err := readTree(ctx, directory.Content)
 	if err != nil {
 		return normalizeLinkError(ctx, err)
@@ -479,19 +457,16 @@ func confirmAbsence(ctx context.Context, directory LinkDirectory, site siteSnaps
 		return stale()
 	}
 	_, found, err := findDocument(again, documentID)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	if found {
 		return stale()
 	}
 	return nil
 }
 
-func confirmPublication(ctx context.Context, directory LinkDirectory, op platform.OperationContext, site siteSnapshot, languages languageSnapshot, treeRevision int, node publicNode) error {
-	if err := confirmWatermarks(ctx, directory, site, languages); err != nil {
-		return err
-	}
+func confirmPublication(ctx context.Context, directory LinkDirectory, op platform.OperationContext, site siteSnapshot, languages languageSnapshot, treeRevision int, node publicNode) (caught error) {
+	defer try.Return(&caught)
+	try.Check(confirmWatermarks(ctx, directory, site, languages))
 	again, err := readTree(ctx, directory.Content)
 	if err != nil {
 		return normalizeLinkError(ctx, err)
@@ -500,9 +475,7 @@ func confirmPublication(ctx context.Context, directory LinkDirectory, op platfor
 		return stale()
 	}
 	current, found, err := findDocument(again, node.documentID)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	if !found {
 		return withdrawn()
 	}
@@ -515,9 +488,8 @@ func confirmPublication(ctx context.Context, directory LinkDirectory, op platfor
 	if err != nil {
 		return normalizeLinkError(ctx, err)
 	}
-	if err = confirmPath(pathRaw, node); err != nil {
-		return err
-	}
+	err = confirmPath(pathRaw, node)
+	try.Check(err)
 	validationRaw, err := directory.Content.ValidatePublications(ctx, map[string]any{
 		"refs": []gen.PublishedRevisionRef{node.reference},
 	})
@@ -662,16 +634,13 @@ func withdrawn() error {
 
 var errWithdrawn = errors.New("withdrawn")
 
-func normalizeLinkError(ctx context.Context, err error) error {
+func normalizeLinkError(ctx context.Context, err error) (caught error) {
+	defer try.Return(&caught)
 	if err == nil || errors.Is(err, errWithdrawn) {
 		return err
 	}
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-		return platform.NewError(platform.CodeDeadlineExceeded, true, "公开链接解析已到截止时间")
-	}
-	if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
-		return platform.NewError(platform.CodeCancelled, false, "公开链接解析已取消")
-	}
+	try.RejectIf(errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded), platform.CodeDeadlineExceeded, true, "公开链接解析已到截止时间")
+	try.RejectIf(errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled), platform.CodeCancelled, false, "公开链接解析已取消")
 	var public *platform.Error
 	if errors.As(err, &public) {
 		return public
@@ -695,20 +664,12 @@ type RewriteInternalLinksResult struct {
 }
 
 // RewriteInternalLinks 依据同次公开树解析 ID 链接；缺失目标只返回不可用标识。
-func RewriteInternalLinks(ctx context.Context, op platform.OperationContext, in RewriteInternalLinksInput) (RewriteInternalLinksResult, error) {
-	navigation, err := BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000})
-	if err != nil {
-		return RewriteInternalLinksResult{}, err
-	}
-	result, err := resolveInternalLinks(ctx, navigation, in.Links)
-	if err != nil {
-		return RewriteInternalLinksResult{}, err
-	}
+func RewriteInternalLinks(ctx context.Context, op platform.OperationContext, in RewriteInternalLinksInput) (_ RewriteInternalLinksResult, caught error) {
+	defer try.Return(&caught)
+	navigation := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))
+	result := try.Value(resolveInternalLinks(ctx, navigation, in.Links))
 	// 精确比较每个引用，防止仅树顺序未变时复用已被替换的发布修订。
-	again, err := BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000})
-	if err != nil {
-		return RewriteInternalLinksResult{}, err
-	}
+	again := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))
 	first, _ := json.Marshal(navigation)
 	second, _ := json.Marshal(again)
 	if !bytes.Equal(first, second) {
@@ -718,11 +679,9 @@ func RewriteInternalLinks(ctx context.Context, op platform.OperationContext, in 
 }
 
 // resolveInternalLinks 按给定的公开导航解析站内链接；正式页面渲染时直接用本页已经建好的导航。
-func resolveInternalLinks(ctx context.Context, navigation BuildNavigationResult, links []InternalLinkTarget) (RewriteInternalLinksResult, error) {
-	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return RewriteInternalLinksResult{}, err
-	}
+func resolveInternalLinks(ctx context.Context, navigation BuildNavigationResult, links []InternalLinkTarget) (_ RewriteInternalLinksResult, caught error) {
+	defer try.Return(&caught)
+	directory := try.Value(directoryFrom(ctx))
 	nodes := make(map[string]NavigationNode, len(navigation.Tree))
 	for _, node := range navigation.Tree {
 		nodes[node.DocumentID] = node
@@ -740,10 +699,7 @@ func resolveInternalLinks(ctx context.Context, navigation BuildNavigationResult,
 			continue
 		}
 		if block != "" {
-			missing, err := anchorMissing(ctx, directory.Content, node.Publication, block)
-			if err != nil {
-				return RewriteInternalLinksResult{}, err
-			}
+			missing := try.Value(anchorMissing(ctx, directory.Content, node.Publication, block))
 			if missing {
 				result.Unavailable = append(result.Unavailable, key)
 				continue

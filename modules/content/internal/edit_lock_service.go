@@ -11,6 +11,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -98,14 +99,11 @@ type SaveFenceGuard struct {
 }
 
 // NewEditLockManager持有control区单leader flock至Close，从不unlink锁文件。
-func NewEditLockManager(store *Store) (*EditLockManager, error) {
+func NewEditLockManager(store *Store) (_ *EditLockManager, caught error) {
+	defer try.Return(&caught)
 	path := filepath.Join(filepath.Dir(store.root), "control", "content-leader.lock")
-	if err := lifecycle.ValidatePrivatePath(filepath.Dir(path), "directory", false); err != nil {
-		return nil, err
-	}
-	if err := lifecycle.ValidatePrivatePath(path, "regular-file", true); err != nil {
-		return nil, err
-	}
+	try.Check(lifecycle.ValidatePrivatePath(filepath.Dir(path), "directory", false))
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", true))
 	before, err := os.Lstat(path)
 	missing := errors.Is(err, os.ErrNotExist)
 	if err != nil && !missing {
@@ -116,9 +114,7 @@ func NewEditLockManager(store *Store) (*EditLockManager, error) {
 		flags |= syscall.O_CREAT | syscall.O_EXCL
 	}
 	fd, err := syscall.Open(path, flags, 0o600)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "编辑leader文件不可打开")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "编辑leader文件不可打开")
 	file := os.NewFile(uintptr(fd), path)
 	success := false
 	defer func() {
@@ -127,44 +123,27 @@ func NewEditLockManager(store *Store) (*EditLockManager, error) {
 		}
 	}()
 	opened, err := file.Stat()
-	if err != nil || (before != nil && !os.SameFile(before, opened)) {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "编辑leader文件身份变化")
-	}
-	if err := validateEditLeader(file); err != nil {
-		return nil, err
-	}
+	try.RejectIf(err != nil || (before != nil && !os.SameFile(before, opened)), platform.CodeIntegrityError, false, "编辑leader文件身份变化")
+	try.Check(validateEditLeader(file))
 	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, platform.NewError(platform.CodeLocked, true, "已有content编辑leader")
-		}
+		try.RejectIf(errors.Is(err, syscall.EWOULDBLOCK), platform.CodeLocked, true, "已有content编辑leader")
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "编辑leader文件不可锁定")
 	}
-	if err := validateEditLeader(file); err != nil {
-		return nil, err
-	}
-	if err := file.Sync(); err != nil {
-		return nil, contentStorageError()
-	}
-	if err := syncDirectory(filepath.Dir(path)); err != nil {
-		return nil, contentStorageError()
-	}
+	try.Check(validateEditLeader(file))
+	try.Replace(file.Sync(), contentStorageError)
+	try.Replace(syncDirectory(filepath.Dir(path)), contentStorageError)
 	manager := &EditLockManager{store: store, bootID: platform.NewIdentifier(), leader: file, cells: map[editDocumentKey]*editLeaseCell{}}
 	success = true
 	return manager, nil
 }
 
-func validateEditLeader(file *os.File) error {
-	if err := lifecycle.ValidatePrivatePath(file.Name(), "regular-file", false); err != nil {
-		return err
-	}
+func validateEditLeader(file *os.File) (caught error) {
+	defer try.Return(&caught)
+	try.Check(lifecycle.ValidatePrivatePath(file.Name(), "regular-file", false))
 	current, err := os.Lstat(file.Name())
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "编辑leader路径已变化")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "编辑leader路径已变化")
 	opened, err := file.Stat()
-	if err != nil || !os.SameFile(current, opened) {
-		return platform.NewError(platform.CodeIntegrityError, false, "编辑leader文件身份已变化")
-	}
+	try.RejectIf(err != nil || !os.SameFile(current, opened), platform.CodeIntegrityError, false, "编辑leader文件身份已变化")
 	return nil
 }
 
@@ -268,13 +247,10 @@ func (manager *EditLockManager) matchEditLease(cell *editLeaseCell, op Operation
 	return nil
 }
 
-func requireEditableDocument(state DocumentEditState) error {
-	if state.Quarantined {
-		return platform.NewError(platform.CodeIntegrityError, false, "文档已隔离，不能编辑")
-	}
-	if state.State != "draft" && state.State != "published" {
-		return platform.NewError(platform.CodeLocked, false, "文档已删除或不接受编辑")
-	}
+func requireEditableDocument(state DocumentEditState) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(state.Quarantined, platform.CodeIntegrityError, false, "文档已隔离，不能编辑")
+	try.RejectIf(state.State != "draft" && state.State != "published", platform.CodeLocked, false, "文档已删除或不接受编辑")
 	return nil
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 )
 
@@ -20,41 +21,24 @@ type ReadAssetInput struct {
 type ReadAssetResult = gen.ReadAssetResult
 
 // ReadAsset 只读当前真实ready元数据；指定版本不存在时不构造历史。
-func ReadAsset(ctx context.Context, op OperationContext, input ReadAssetInput) (ReadAssetResult, error) {
+func ReadAsset(ctx context.Context, op OperationContext, input ReadAssetInput) (_ ReadAssetResult, caught error) {
+	defer try.Return(&caught)
 	service := op.Actor.Kind == "service" && slices.Contains([]string{"content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, op.CallerService)
-	if !service && (op.Actor.Kind != "admin" || op.Actor.SessionID == "" || (!hasGrant(op.Actor.Grants, "media.read") && !hasGrant(op.Actor.Grants, "media.upload") && !hasGrant(op.Actor.Grants, "media.manage") && !hasGrant(op.Actor.Grants, "superadmin"))) {
-		return ReadAssetResult{}, platform.NewError(platform.CodeForbidden, false, "没有读取资源元数据的权限")
-	}
+	try.RejectIf(!service && (op.Actor.Kind != "admin" || op.Actor.SessionID == "" || (!hasGrant(op.Actor.Grants, "media.read") && !hasGrant(op.Actor.Grants, "media.upload") && !hasGrant(op.Actor.Grants, "media.manage") && !hasGrant(op.Actor.Grants, "superadmin"))), platform.CodeForbidden, false, "没有读取资源元数据的权限")
 	s, ok := currentBlobStore().(*localBlobStore)
-	if !ok {
-		return ReadAssetResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")
-	}
-	if op.DataEpoch != s.openedEpoch {
-		return ReadAssetResult{}, platform.NewError(platform.CodeVersionMismatch, false, "媒体读取不属于已打开数据代次")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")
+	try.RejectIf(op.DataEpoch != s.openedEpoch, platform.CodeVersionMismatch, false, "媒体读取不属于已打开数据代次")
 	var raw sql.NullString
 	var id, site, sha, kind, state string
 	var size int
 	err := s.db.QueryRowContext(ctx, `SELECT asset_id,site_id,sha256,byte_size,media_type,state,CASE WHEN length(CAST(asset_json AS BLOB))<=16777216 THEN asset_json ELSE NULL END FROM assets WHERE asset_id=?`, input.AssetId).Scan(&id, &site, &sha, &size, &kind, &state, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ReadAssetResult{}, platform.NewError(platform.CodeNotFound, false, "资源不存在")
-	}
-	if err != nil {
-		return ReadAssetResult{}, mapMediaDBError(err, "读取资源元数据失败")
-	}
-	if !service && site != op.Actor.SiteID {
-		return ReadAssetResult{}, platform.NewError(platform.CodeForbidden, false, "资源不属于当前站点")
-	}
-	if !raw.Valid || s.validateAsset == nil || s.validateAsset(json.RawMessage(raw.String)) != nil {
-		return ReadAssetResult{}, platform.NewError(platform.CodeIntegrityError, false, "资源持久元数据不符合唯一schema")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "资源不存在")
+	try.Detail(err, mapMediaDBError, "读取资源元数据失败")
+	try.RejectIf(!service && site != op.Actor.SiteID, platform.CodeForbidden, false, "资源不属于当前站点")
+	try.RejectIf(!raw.Valid || s.validateAsset == nil || s.validateAsset(json.RawMessage(raw.String)) != nil, platform.CodeIntegrityError, false, "资源持久元数据不符合唯一schema")
 	var asset gen.Asset
-	if json.Unmarshal([]byte(raw.String), &asset) != nil || asset.Ref.AssetId != id || asset.SiteId != site || asset.Ref.Sha256 != sha || asset.Ref.ByteSize != size || asset.Ref.MediaType != kind || string(asset.State) != state {
-		return ReadAssetResult{}, platform.NewError(platform.CodeIntegrityError, false, "资源元数据与索引不符")
-	}
-	if asset.State != gen.AssetStateReady || (input.Version != nil && *input.Version != asset.Ref.Version) {
-		return ReadAssetResult{}, platform.NewError(platform.CodeNotFound, false, "指定ready资源版本不存在")
-	}
+	try.RejectIf(json.Unmarshal([]byte(raw.String), &asset) != nil || asset.Ref.AssetId != id || asset.SiteId != site || asset.Ref.Sha256 != sha || asset.Ref.ByteSize != size || asset.Ref.MediaType != kind || string(asset.State) != state, platform.CodeIntegrityError, false, "资源元数据与索引不符")
+	try.RejectIf(asset.State != gen.AssetStateReady || (input.Version != nil && *input.Version != asset.Ref.Version), platform.CodeNotFound, false, "指定ready资源版本不存在")
 	name := s.libraryFileName(asset.SiteId, asset.Ref.Sha256)
 	asset.FileName = &name
 	return ReadAssetResult{Asset: asset}, nil
@@ -106,20 +90,13 @@ func InstallAssetListingKey(key platform.SigningKey) error {
 	return nil
 }
 
-func assetListingStore(op OperationContext) (*localBlobStore, error) {
-	if op.Actor.Kind != "admin" || op.Actor.SessionID == "" || (!hasGrant(op.Actor.Grants, "media.read") && !hasGrant(op.Actor.Grants, "media.manage") && !hasGrant(op.Actor.Grants, "media.upload") && !hasGrant(op.Actor.Grants, "superadmin")) {
-		return nil, platform.NewError(platform.CodeForbidden, false, "没有读取资源库的权限")
-	}
+func assetListingStore(op OperationContext) (_ *localBlobStore, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "admin" || op.Actor.SessionID == "" || (!hasGrant(op.Actor.Grants, "media.read") && !hasGrant(op.Actor.Grants, "media.manage") && !hasGrant(op.Actor.Grants, "media.upload") && !hasGrant(op.Actor.Grants, "superadmin")), platform.CodeForbidden, false, "没有读取资源库的权限")
 	s, ok := currentBlobStore().(*localBlobStore)
-	if !ok {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "媒体存储未装配")
-	}
-	if op.DataEpoch != s.openedEpoch {
-		return nil, platform.NewError(platform.CodeVersionMismatch, false, "资源读取代次不匹配")
-	}
-	if s.listingKey == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "资源列表签名密钥未装配")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, false, "媒体存储未装配")
+	try.RejectIf(op.DataEpoch != s.openedEpoch, platform.CodeVersionMismatch, false, "资源读取代次不匹配")
+	try.RejectIf(s.listingKey == nil, platform.CodeDependencyUnavailable, true, "资源列表签名密钥未装配")
 	return s, nil
 }
 
@@ -154,32 +131,24 @@ func (s *localBlobStore) readAssetListingCursor(op OperationContext, input ListA
 	return position, scope, nil
 }
 
-func readAssetListingRevision(ctx context.Context, q sqlExecer) (int64, error) {
+func readAssetListingRevision(ctx context.Context, q sqlExecer) (_ int64, caught error) {
+	defer try.Return(&caught)
 	var revision int64
 	err := q.QueryRowContext(ctx, `SELECT revision FROM asset_listing_state WHERE singleton=1`).Scan(&revision)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && revision < 1) {
-		return 0, platform.NewError(platform.CodeIntegrityError, false, "资源列表权威水位缺失或损坏")
-	}
-	if err != nil {
-		return 0, mapMediaDBError(err, "读取资源列表水位失败")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows) || (err == nil && revision < 1), platform.CodeIntegrityError, false, "资源列表权威水位缺失或损坏")
+	try.Detail(err, mapMediaDBError, "读取资源列表水位失败")
 	return revision, nil
 }
 
 // readAssetListingPage 在单一短只读快照读水位和有界候选（按上传时间从新到旧），结束事务后才允许回源/签名。
-func (s *localBlobStore) readAssetListingPage(ctx context.Context, op OperationContext, input ListAssetsInput, position assetListingCursor, unused bool) (assetListingPage, error) {
+func (s *localBlobStore) readAssetListingPage(ctx context.Context, op OperationContext, input ListAssetsInput, position assetListingCursor, unused bool) (_ assetListingPage, caught error) {
+	defer try.Return(&caught)
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return assetListingPage{}, mapMediaDBError(err, "开始资源列表快照失败")
-	}
+	try.Detail(err, mapMediaDBError, "开始资源列表快照失败")
 	defer tx.Rollback()
 	revision, err := readAssetListingRevision(ctx, tx)
-	if err != nil {
-		return assetListingPage{}, err
-	}
-	if input.Page.Cursor != "" && position.LocalRevision != revision {
-		return assetListingPage{}, platform.NewError(platform.CodeVersionMismatch, true, "资源列表水位已变化，请从第一页重新读取")
-	}
+	try.Check(err)
+	try.RejectIf(input.Page.Cursor != "" && position.LocalRevision != revision, platform.CodeVersionMismatch, true, "资源列表水位已变化，请从第一页重新读取")
 	kind := ""
 	if input.Kind != nil {
 		kind = string(*input.Kind)
@@ -189,9 +158,7 @@ func (s *localBlobStore) readAssetListingPage(ctx context.Context, op OperationC
 		group = *input.GroupID
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT a.asset_id,a.site_id,a.sha256,a.byte_size,a.media_type,a.state,CASE WHEN length(CAST(a.asset_json AS BLOB))<=16777216 THEN a.asset_json ELSE NULL END,r.deletion_fence,r.reference_generation,json_extract(a.asset_json,'$.createdAt') FROM assets a LEFT JOIN reference_objects r ON r.asset_id=a.asset_id WHERE a.site_id=? AND (?=0 OR COALESCE(json_extract(a.asset_json,'$.groupId'),'')=?) AND (?='' OR json_extract(a.asset_json,'$.kind')=?) AND (?=0 OR a.state='ready') AND (?='' OR (json_extract(a.asset_json,'$.createdAt'),a.asset_id)<(?,?)) ORDER BY json_extract(a.asset_json,'$.createdAt') DESC,a.asset_id DESC LIMIT ?`, op.Actor.SiteID, input.GroupID != nil, group, kind, kind, unused, position.AfterAssetId, position.AfterCreatedAt, position.AfterAssetId, input.Page.Limit+1)
-	if err != nil {
-		return assetListingPage{}, mapMediaDBError(err, "读取资源列表候选失败")
-	}
+	try.Detail(err, mapMediaDBError, "读取资源列表候选失败")
 	page := assetListingPage{Revision: revision, Assets: make([]listedAsset, 0, input.Page.Limit+1)}
 	for rows.Next() {
 		var id, site, sha, mediaType, state string
@@ -250,29 +217,22 @@ func (s *localBlobStore) assetListingPageInfo(scope string, position assetListin
 }
 
 // ListAssets 只读本站真实安全元数据；引用详情通过独立ReadAssetReferences读取。
-func ListAssets(ctx context.Context, op OperationContext, input ListAssetsInput) (ListAssetsResult, error) {
+func ListAssets(ctx context.Context, op OperationContext, input ListAssetsInput) (_ ListAssetsResult, caught error) {
+	defer try.Return(&caught)
 	s, err := assetListingStore(op)
-	if err != nil {
-		return ListAssetsResult{}, err
-	}
+	try.Check(err)
 	if input.Page.Limit == 0 {
 		input.Page.Limit = 20
 	}
 	position, scope, err := s.readAssetListingCursor(op, input, false)
-	if err != nil {
-		return ListAssetsResult{}, err
-	}
+	try.Check(err)
 	page, err := s.readAssetListingPage(ctx, op, input, position, false)
-	if err != nil {
-		return ListAssetsResult{}, err
-	}
+	try.Check(err)
 	result := ListAssetsResult{Assets: make([]gen.Asset, 0, len(page.Assets))}
 	for _, listed := range page.Assets {
 		result.Assets = append(result.Assets, listed.Asset)
 	}
 	result.PageInfo, err = s.assetListingPageInfo(scope, position, page)
-	if err != nil {
-		return ListAssetsResult{}, err
-	}
+	try.Check(err)
 	return result, nil
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 )
 
@@ -31,10 +32,9 @@ type ModelCatalog struct {
 }
 
 // ReadModelCatalog 只读网关权威无密钥目录，配置、选项和构建共同使用，不计算spaceId。
-func ReadModelCatalog(ctx context.Context, op OperationContext, runtime Runtime) (ModelCatalog, error) {
-	if runtime.Gateway == nil || runtime.Validators["GatewayReadModelsResult"] == nil || runtime.Validators["GatewayReadProfilesResult"] == nil {
-		return ModelCatalog{}, platform.NewError(platform.CodeDependencyUnavailable, false, "模型目录权威未装配")
-	}
+func ReadModelCatalog(ctx context.Context, op OperationContext, runtime Runtime) (_ ModelCatalog, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(runtime.Gateway == nil || runtime.Validators["GatewayReadModelsResult"] == nil || runtime.Validators["GatewayReadProfilesResult"] == nil, platform.CodeDependencyUnavailable, false, "模型目录权威未装配")
 	service := op
 	service.CallerService = "knowledge"
 	if service.CostClass == "" {
@@ -43,28 +43,20 @@ func ReadModelCatalog(ctx context.Context, op OperationContext, runtime Runtime)
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
 	work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service)
 	modelsRaw, err := runtime.Gateway.ReadModels(work)
-	if err != nil {
-		return ModelCatalog{}, err
-	}
-	if err = runtime.Validators["GatewayReadModelsResult"](modelsRaw); err != nil {
-		return ModelCatalog{}, err
-	}
+	try.Check(err)
+	err = runtime.Validators["GatewayReadModelsResult"](modelsRaw)
+	try.Check(err)
 	profilesRaw, err := runtime.Gateway.ReadProfiles(work)
-	if err != nil {
-		return ModelCatalog{}, err
-	}
-	if err = runtime.Validators["GatewayReadProfilesResult"](profilesRaw); err != nil {
-		return ModelCatalog{}, err
-	}
+	try.Check(err)
+	err = runtime.Validators["GatewayReadProfilesResult"](profilesRaw)
+	try.Check(err)
 	var models struct {
 		Models []ModelDeclaration `json:"models"`
 	}
 	var profiles struct {
 		Profiles []ProfileDeclaration `json:"profiles"`
 	}
-	if json.Unmarshal(modelsRaw, &models) != nil || json.Unmarshal(profilesRaw, &profiles) != nil {
-		return ModelCatalog{}, platform.NewError(platform.CodeDependencyUnavailable, false, "模型目录响应不可读")
-	}
+	try.RejectIf(json.Unmarshal(modelsRaw, &models) != nil || json.Unmarshal(profilesRaw, &profiles) != nil, platform.CodeDependencyUnavailable, false, "模型目录响应不可读")
 	return ModelCatalog{Models: models.Models, Profiles: profiles.Profiles}, nil
 }
 

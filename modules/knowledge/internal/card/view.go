@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 )
@@ -23,26 +24,20 @@ type treeNode struct {
 	Reference     gen.PublishedRevisionRef `json:"reference"`
 }
 
-func publishedTree(ctx context.Context, op OperationContext, runtime indexer.Runtime) ([]treeNode, error) {
-	if runtime.Content == nil || runtime.Validators["ContentReadPublicTreeResult"] == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "发布树权威未装配")
-	}
+func publishedTree(ctx context.Context, op OperationContext, runtime indexer.Runtime) (_ []treeNode, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(runtime.Content == nil || runtime.Validators["ContentReadPublicTreeResult"] == nil, platform.CodeDependencyUnavailable, false, "发布树权威未装配")
 	service := op
 	service.CallerService = "knowledge"
 	service.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
 	raw, err := runtime.Content.ReadPublicTree(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service))
-	if err != nil {
-		return nil, err
-	}
-	if err = runtime.Validators["ContentReadPublicTreeResult"](raw); err != nil {
-		return nil, err
-	}
+	try.Check(err)
+	err = runtime.Validators["ContentReadPublicTreeResult"](raw)
+	try.Check(err)
 	var tree struct {
 		Nodes []treeNode `json:"nodes"`
 	}
-	if json.Unmarshal(raw, &tree) != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "发布树不可读")
-	}
+	try.RejectIf(json.Unmarshal(raw, &tree) != nil, platform.CodeIntegrityError, false, "发布树不可读")
 	return tree.Nodes, nil
 }
 
@@ -104,22 +99,15 @@ func cost(text string) int { return platform.EstimateInputTokens(len(text), 1) }
 // ReadDocumentIndex 按预算把卡片和发布树压缩成文档索引视图，不调模型：
 // 先全部用详细卡片；超预算时按重要度从低到高降到摘要、再降到只剩主题；还超预算或选项太多，就从最深、文档最多的子树开始折叠成分区选项。
 // rootDocumentId 指定时只看这篇文档及其子文档（展开分区）。另给一份 L1 的全量 Markdown（index.md）。
-func ReadDocumentIndex(ctx context.Context, op OperationContext, input ReadDocumentIndexInput) (ReadDocumentIndexResult, error) {
-	if op.Actor.Kind != "service" || op.CallerService != "qa" {
-		return ReadDocumentIndexResult{}, platform.NewError(platform.CodeForbidden, false, "文档索引只给问答服务读取")
-	}
+func ReadDocumentIndex(ctx context.Context, op OperationContext, input ReadDocumentIndexInput) (_ ReadDocumentIndexResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "service" || op.CallerService != "qa", platform.CodeForbidden, false, "文档索引只给问答服务读取")
 	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return ReadDocumentIndexResult{}, err
-	}
+	try.Check(err)
 	nodes, err := publishedTree(ctx, op, runtime)
-	if err != nil {
-		return ReadDocumentIndexResult{}, err
-	}
+	try.Check(err)
 	cards, err := readCards(ctx, op, runtime)
-	if err != nil {
-		return ReadDocumentIndexResult{}, err
-	}
+	try.Check(err)
 	for _, node := range nodes {
 		if value := cards[node.DocumentID]; value != nil && value.sourceHash != node.Reference.ContentHash {
 			delete(cards, node.DocumentID)
@@ -242,9 +230,7 @@ func ReadDocumentIndex(ctx context.Context, op OperationContext, input ReadDocum
 		limit = *input.GuideLimit
 	}
 	result.AgentsMarkdown, result.NextGuideOffset, err = renderAgentGuide(nodes, cards, root, offset, limit)
-	if err != nil {
-		return ReadDocumentIndexResult{}, err
-	}
+	try.Check(err)
 	for _, e := range entries {
 		kind := gen.DocumentIndexEntryKind("document")
 		ids := []string{e.node.DocumentID}
@@ -314,18 +300,15 @@ func foldDeepest(entries []*entry, parent map[string]string) []*entry {
 	return result
 }
 
-func readCards(ctx context.Context, op OperationContext, runtime indexer.Runtime) (map[string]*Card, error) {
+func readCards(ctx context.Context, op OperationContext, runtime indexer.Runtime) (_ map[string]*Card, caught error) {
+	defer try.Return(&caught)
 	rows, err := runtime.DB.QueryContext(ctx, `SELECT document_id,source_hash,card_json FROM document_cards WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch)
-	if err != nil {
-		return nil, platform.NormalizeIOError(err, platform.CodeInternal, false, "文档卡片不可读")
-	}
+	try.IO(err, platform.CodeInternal, false, "文档卡片不可读")
 	defer rows.Close()
 	cards := map[string]*Card{}
 	for rows.Next() {
 		var id, hash, raw string
-		if err := rows.Scan(&id, &hash, &raw); err != nil {
-			return nil, platform.NormalizeIOError(err, platform.CodeInternal, false, "文档卡片不可读")
-		}
+		try.IO(rows.Scan(&id, &hash, &raw), platform.CodeInternal, false, "文档卡片不可读")
 		// 没有基准语言卡片时，导航直接使用发布原文的标题。
 		var card Card
 		if json.Unmarshal([]byte(raw), &card) == nil && card.usableIn(runtime.BaseLanguage) {

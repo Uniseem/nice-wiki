@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 	modelruntime "nice-wiki/modules/knowledge/internal/model"
@@ -36,11 +37,10 @@ const cardInstruction = "从下一条消息的文档资料提炼导航卡片。�
 
 // RefreshCard 在正文或卡片语言变化时用快速文本模型更新文档卡片。
 // 卡片只是路由辅助，调用方忽略它的失败，索引照常上线。
-func RefreshCard(ctx context.Context, op OperationContext, buildID string, document gen.PublishedRevisionRef, chunks []gen.Chunk) error {
+func RefreshCard(ctx context.Context, op OperationContext, buildID string, document gen.PublishedRevisionRef, chunks []gen.Chunk) (caught error) {
+	defer try.Return(&caught)
 	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	var sourceHash, raw string
 	err = runtime.DB.QueryRowContext(ctx, `SELECT source_hash,card_json FROM document_cards WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, document.DocumentId).Scan(&sourceHash, &raw)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -51,18 +51,12 @@ func RefreshCard(ctx context.Context, op OperationContext, buildID string, docum
 		return nil
 	}
 	title, err := documentTitle(ctx, op, runtime, document.DocumentId)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	text := documentText(chunks)
 	ctx, err = modelruntime.WithModelOwner(ctx, buildID)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	generated, err := writeCard(ctx, op, runtime, document, title, text)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	return saveCard(ctx, op, runtime, buildID, document, generated, "generated")
 }
 
@@ -91,33 +85,23 @@ func clip(text string, limit int) string {
 }
 
 // writeCard 用文本模型读正文写卡片。
-func writeCard(ctx context.Context, op OperationContext, runtime indexer.Runtime, document gen.PublishedRevisionRef, title, text string) (Card, error) {
-	route, err := indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.summary")
-	if err != nil {
-		return Card{}, err
-	}
+func writeCard(ctx context.Context, op OperationContext, runtime indexer.Runtime, document gen.PublishedRevisionRef, title, text string) (_ Card, caught error) {
+	defer try.Return(&caught)
+	route := try.Value(indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.summary"))
 	payload, _ := json.Marshal(struct {
 		Title string `json:"title"`
 		Text  string `json:"text"`
 	}{title, text})
 	key := "card." + platform.HashBytes([]byte(runtime.BaseLanguage+"\x00"+document.ContentHash))
-	outcome, err := modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: key, Request: platform.CreateInvocationInput{
+	outcome := try.Value(modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: key, Request: platform.CreateInvocationInput{
 		TaskID: "knowledge.summary", ProfileID: platform.Identifier(route.Profile.ProfileID), ExpectedRouteVersion: platform.Hash(route.RouteVersion), Capability: platform.CapabilityChat,
 		MaximumOutputTokens: 600, IDempotencyKey: key,
 		Messages: []platform.GatewayMessage{{Role: "system", Content: fmt.Sprintf(cardInstruction, runtime.BaseLanguage)}, {Role: "user", Content: string(payload)}},
-	}})
-	if err != nil {
-		return Card{}, err
-	}
-	reply, err := modelruntime.CompletedText(outcome, 16384)
-	if err != nil {
-		return Card{}, err
-	}
+	}}))
+	reply := try.Value(modelruntime.CompletedText(outcome, 16384))
 	reply = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(reply), "```json"), "```"))
 	var card Card
-	if json.Unmarshal([]byte(reply), &card) != nil || strings.TrimSpace(card.Summary) == "" {
-		return Card{}, platform.NewError(platform.CodeUnsupportedSchema, false, "文档卡片不是约定的JSON")
-	}
+	try.RejectIf(json.Unmarshal([]byte(reply), &card) != nil || strings.TrimSpace(card.Summary) == "", platform.CodeUnsupportedSchema, false, "文档卡片不是约定的JSON")
 	card.Language = runtime.BaseLanguage
 	card.Title = clip(strings.TrimSpace(card.Title), 200)
 	if card.Title == "" {

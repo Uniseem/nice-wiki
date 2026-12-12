@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 )
@@ -16,21 +17,12 @@ type ConsumeEventsInput struct {
 type ConsumeEventsResult = platform.ConsumerRunResult
 
 // ConsumeEvents 只装配本域登记的原信封处理函数；订阅、代次、确认和统计由平台拥有。
-func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEventsInput) (ConsumeEventsResult, error) {
-	if op.CallerService != "knowledge" || op.Actor.Kind != "service" || input.ConsumerID != "knowledge" {
-		return ConsumeEventsResult{}, platform.NewError(platform.CodeForbidden, false, "仅本域后台可订阅索引事件")
-	}
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return ConsumeEventsResult{}, err
-	}
-	if runtime.Jobs == nil || runtime.WriteWindow == nil || runtime.Validators["JobsAcknowledgeEventResult"] == nil || runtime.Validators["PublicationChangedPayload"] == nil || runtime.Validators["PublicationWithdrawnPayload"] == nil {
-		return ConsumeEventsResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "索引事件订阅依赖未装配")
-	}
-	client, err := inbox.NewEventConsumer(runtime.Jobs, runtime.Validators["JobsAcknowledgeEventResult"])
-	if err != nil {
-		return ConsumeEventsResult{}, err
-	}
+func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEventsInput) (_ ConsumeEventsResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service" || input.ConsumerID != "knowledge", platform.CodeForbidden, false, "仅本域后台可订阅索引事件")
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
+	try.RejectIf(runtime.Jobs == nil || runtime.WriteWindow == nil || runtime.Validators["JobsAcknowledgeEventResult"] == nil || runtime.Validators["PublicationChangedPayload"] == nil || runtime.Validators["PublicationWithdrawnPayload"] == nil, platform.CodeDependencyUnavailable, false, "索引事件订阅依赖未装配")
+	client := try.Value(inbox.NewEventConsumer(runtime.Jobs, runtime.Validators["JobsAcknowledgeEventResult"]))
 	validate := func(eventType string, version int, payload json.RawMessage) error {
 		if version != 1 {
 			return platform.NewError(platform.CodeValidation, false, "索引事件版本未登记")
@@ -55,19 +47,15 @@ func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEvents
 			_, err := HandlePublication(work, current, HandlePublicationInput{EventID: delivery.Envelope.EventID, Document: payload.Reference, Event: delivery.Envelope})
 			return err
 		},
-		"content.publication.withdrawn": func(work context.Context, delivery platform.EventDelivery) error {
+		"content.publication.withdrawn": func(work context.Context, delivery platform.EventDelivery) (caught error) {
+			defer try.Return(&caught)
 			current, _ := platform.OperationContextFrom(work)
 			var payload struct {
 				DocumentID         string `json:"documentId"`
 				VisibilityRevision int    `json:"visibilityRevision"`
 			}
-			if json.Unmarshal(delivery.Envelope.Payload, &payload) != nil {
-				return platform.NewError(platform.CodeValidation, false, "撤回事件绑定失败")
-			}
-			result, err := indexer.RetireDocumentIndex(work, current, indexer.RetireDocumentIndexInput{DocumentID: payload.DocumentID, VisibilityRevision: payload.VisibilityRevision, EventID: delivery.Envelope.EventID, Event: delivery.Envelope})
-			if err != nil {
-				return err
-			}
+			try.RejectIf(json.Unmarshal(delivery.Envelope.Payload, &payload) != nil, platform.CodeValidation, false, "撤回事件绑定失败")
+			result := try.Value(indexer.RetireDocumentIndex(work, current, indexer.RetireDocumentIndexInput{DocumentID: payload.DocumentID, VisibilityRevision: payload.VisibilityRevision, EventID: delivery.Envelope.EventID, Event: delivery.Envelope}))
 			if result.Retired == 0 {
 				return inbox.ErrEventSkipped
 			}

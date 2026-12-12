@@ -8,6 +8,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 )
@@ -35,18 +36,12 @@ func AuthorizeAdmin(op OperationContext) error {
 	}
 	return nil
 }
-func beginAdminRead(ctx context.Context, op OperationContext) (*sql.Tx, error) {
-	if err := AuthorizeAdmin(op); err != nil {
-		return nil, err
-	}
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return nil, err
-	}
+func beginAdminRead(ctx context.Context, op OperationContext) (_ *sql.Tx, caught error) {
+	defer try.Return(&caught)
+	try.Check(AuthorizeAdmin(op))
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	tx, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, platform.NormalizeIOError(err, platform.CodeInternal, false, "索引管理快照读取失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "索引管理快照读取失败")
 	var site, epoch string
 	if err := tx.QueryRowContext(ctx, `SELECT site_id,data_epoch FROM index_identity WHERE singleton=1`).Scan(&site, &epoch); err != nil {
 		tx.Rollback()
@@ -59,53 +54,35 @@ func beginAdminRead(ctx context.Context, op OperationContext) (*sql.Tx, error) {
 	return tx, nil
 }
 
-func GetBuild(ctx context.Context, op OperationContext, input GetBuildInput) (GetBuildResult, error) {
-	tx, err := beginAdminRead(ctx, op)
-	if err != nil {
-		return GetBuildResult{}, err
-	}
+func GetBuild(ctx context.Context, op OperationContext, input GetBuildInput) (_ GetBuildResult, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(beginAdminRead(ctx, op))
 	defer tx.Rollback()
-	record, err := indexer.ReadBuildRecord(ctx, tx, op, input.BuildID)
-	if err != nil {
-		return GetBuildResult{}, err
-	}
+	record := try.Value(indexer.ReadBuildRecord(ctx, tx, op, input.BuildID))
 	return GetBuildResult{Build: record.Build}, nil
 }
 
 // ListBuilds 只按 buildId keyset 扫描；游标签名绑定管理主体、代次及过滤条件。
-func ListBuilds(ctx context.Context, op OperationContext, input ListBuildsInput) (ListBuildsResult, error) {
+func ListBuilds(ctx context.Context, op OperationContext, input ListBuildsInput) (_ ListBuildsResult, caught error) {
+	defer try.Return(&caught)
 	if input.Limit == 0 {
 		input.Limit = 20
 	}
-	if input.Limit < 1 || input.Limit > 100 {
-		return ListBuildsResult{}, platform.NewError(platform.CodeValidation, false, "索引管理分页数量不合法")
-	}
-	tx, err := beginAdminRead(ctx, op)
-	if err != nil {
-		return ListBuildsResult{}, err
-	}
+	try.RejectIf(input.Limit < 1 || input.Limit > 100, platform.CodeValidation, false, "索引管理分页数量不合法")
+	tx := try.Value(beginAdminRead(ctx, op))
 	defer tx.Rollback()
 	key, ok := ctx.Value(adminRuntimeKey{}).(platform.SigningKey)
-	if !ok {
-		return ListBuildsResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "管理游标签名器未装配")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, false, "管理游标签名器未装配")
 	binding, _ := platform.CanonicalJSON([]any{op.Actor.SubjectID, op.Actor.SiteID, op.Actor.SessionID, op.Actor.SessionRevision, op.Actor.PermissionRevision, op.DataEpoch, input.DocumentID, input.Limit})
 
 	scope := "knowledge.builds.v1:" + platform.HashBytes(binding)
 	position := ""
 	if input.Cursor != "" {
-		raw, err := serviceauth.VerifyCursor(key, scope, input.Cursor)
-		if err != nil {
-			return ListBuildsResult{}, err
-		}
-		if json.Unmarshal(raw, &position) != nil || !platform.ValidIdentifier(position) {
-			return ListBuildsResult{}, platform.NewError(platform.CodeValidation, false, "索引管理游标不合法")
-		}
+		raw := try.Value(serviceauth.VerifyCursor(key, scope, input.Cursor))
+		try.RejectIf(json.Unmarshal(raw, &position) != nil || !platform.ValidIdentifier(position), platform.CodeValidation, false, "索引管理游标不合法")
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT build_id FROM builds WHERE site_id=? AND data_epoch=? AND build_id>? AND (?='' OR document_id=?) ORDER BY build_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, position, input.DocumentID, input.DocumentID, input.Limit+1)
-	if err != nil {
-		return ListBuildsResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "构建列表读取失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "构建列表读取失败")
 	ids := make([]string, 0)
 	for rows.Next() {
 		var id string
@@ -117,23 +94,15 @@ func ListBuilds(ctx context.Context, op OperationContext, input ListBuildsInput)
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return ListBuildsResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "构建列表读取中断")
-	}
+	try.IO(err, platform.CodeInternal, false, "构建列表读取中断")
 	result := ListBuildsResult{Builds: make([]gen.IndexBuild, 0)}
 	for _, id := range ids[:min(input.Limit, len(ids))] {
-		record, err := indexer.ReadBuildRecord(ctx, tx, op, id)
-		if err != nil {
-			return ListBuildsResult{}, err
-		}
+		record := try.Value(indexer.ReadBuildRecord(ctx, tx, op, id))
 		result.Builds = append(result.Builds, record.Build)
 	}
 	if len(ids) > input.Limit {
 		raw, _ := json.Marshal(ids[input.Limit-1])
-		cursor, err := serviceauth.SignCursor(key, scope, raw)
-		if err != nil {
-			return ListBuildsResult{}, err
-		}
+		cursor := try.Value(serviceauth.SignCursor(key, scope, raw))
 		result.NextCursor = &cursor
 	}
 	return result, nil

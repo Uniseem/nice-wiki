@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // SchemaSQL inbox表结构；各服务启动时以platform为准建表。
@@ -55,35 +56,27 @@ func ClaimInbox(tx platform.Tx, envelope platform.EventEnvelope) (bool, error) {
 
 // ClaimInboxBeforeWrite 必须是事务中的首项写操作；commitClaim只能提交此隔离写入。
 // 隔离成功先提交再返回原完整性错误，避免通常的错误回滚把隔离标记抹掉。
-func ClaimInboxBeforeWrite(ctx context.Context, tx platform.Tx, envelope platform.EventEnvelope, commitClaim func() error) (bool, error) {
-	if commitClaim == nil {
-		return false, platform.NewError(platform.CodeValidation, false, "缺少事件隔离提交回调")
-	}
+func ClaimInboxBeforeWrite(ctx context.Context, tx platform.Tx, envelope platform.EventEnvelope, commitClaim func() error) (_ bool, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(commitClaim == nil, platform.CodeValidation, false, "缺少事件隔离提交回调")
 	fresh, quarantined, err := claimInbox(ctx, tx, envelope)
 	if quarantined {
-		if commitErr := commitClaim(); commitErr != nil {
-			return false, commitErr
-		}
+		try.Check(commitClaim())
 	}
 	return fresh, err
 }
 
-func claimInbox(ctx context.Context, tx platform.Tx, envelope platform.EventEnvelope) (bool, bool, error) {
-	if err := validateEnvelope(envelope); err != nil {
-		return false, false, err
-	}
+func claimInbox(ctx context.Context, tx platform.Tx, envelope platform.EventEnvelope) (_ bool, _ bool, caught error) {
+	defer try.Return(&caught)
+	try.Check(validateEnvelope(envelope))
 	payloadHash := platform.HashBytes(envelope.Payload)
 	var existingHash, state, eventType, producer, subject string
 	var version, revision int64
 	err := tx.QueryRowContext(ctx, lookupSQL, envelope.EventID).Scan(&existingHash, &state, &eventType, &version, &producer, &subject, &revision)
 	switch {
 	case err == nil:
-		if state == "quarantined" {
-			return false, false, platform.NewError(platform.CodeIntegrityError, false, "事件已隔离，不能确认或继续处理")
-		}
-		if state != "applied" {
-			return false, false, platform.NewError(platform.CodeIntegrityError, false, "事件处理状态损坏")
-		}
+		try.RejectIf(state == "quarantined", platform.CodeIntegrityError, false, "事件已隔离，不能确认或继续处理")
+		try.RejectIf(state != "applied", platform.CodeIntegrityError, false, "事件处理状态损坏")
 		if existingHash != payloadHash || eventType != envelope.EventType || version != int64(envelope.EventVersion) || producer != envelope.Producer || subject != envelope.SubjectID || revision != envelope.Revision {
 			if _, err := tx.ExecContext(ctx, quarantineSQL, envelope.EventID); err != nil {
 				return false, false, platform.NewError(platform.CodeInternal, true, "隔离inbox行失败")
@@ -95,17 +88,13 @@ func claimInbox(ctx context.Context, tx platform.Tx, envelope platform.EventEnve
 		return false, false, platform.NewError(platform.CodeInternal, true, "读取inbox失败")
 	}
 	var maxRevision sql.NullInt64
-	if err := tx.QueryRowContext(ctx, maxRevisionSQL, envelope.Producer, envelope.EventType, envelope.EventVersion, envelope.SubjectID).Scan(&maxRevision); err != nil {
-		return false, false, platform.NewError(platform.CodeInternal, true, "读取inbox修订失败")
-	}
+	try.RejectIf(tx.QueryRowContext(ctx, maxRevisionSQL, envelope.Producer, envelope.EventType, envelope.EventVersion, envelope.SubjectID).Scan(&maxRevision) != nil, platform.CodeInternal, true, "读取inbox修订失败")
 	if maxRevision.Valid && envelope.Revision < maxRevision.Int64 {
 		return false, false, nil
 	}
 	if _, err := tx.ExecContext(ctx, insertSQL, envelope.EventID, envelope.EventType, envelope.EventVersion, envelope.Producer, envelope.SubjectID, envelope.Revision, payloadHash, platform.Now()); err != nil {
 		// 并发冲突不能未经核对就确认；保留原事件，交由jobs下一次投递读取完整身份。
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
-			return false, false, platform.NewError(platform.CodeConflict, true, "事件并发认领尚未确认")
-		}
+		try.RejectIf(strings.Contains(err.Error(), "UNIQUE constraint failed"), platform.CodeConflict, true, "事件并发认领尚未确认")
 		return false, false, platform.NewError(platform.CodeInternal, true, "写入inbox失败")
 	}
 	return true, false, nil

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"time"
 )
 
@@ -145,20 +146,17 @@ func gatewayReadContext(ctx context.Context, op platform.OperationContext) (cont
 	op.OperationID = platform.NewIdentifier()
 	return platform.WithOperationContext(work, op), cancel
 }
-func readCurrentGatewaySnapshot(ctx context.Context, client platform.CurrentInvocationReader, op platform.OperationContext, outcome *platform.InvokeModelOutcome) error {
+func readCurrentGatewaySnapshot(ctx context.Context, client platform.CurrentInvocationReader, op platform.OperationContext, outcome *platform.InvokeModelOutcome) (caught error) {
+	defer try.Return(&caught)
 	read, cancel := gatewayReadContext(ctx, op)
 	defer cancel()
 	snapshot, err := client.GetInference(read, outcome.InvocationID)
 	if err != nil {
 		var problem *platform.Error
-		if errors.As(err, &problem) && problem.Code == platform.CodeNotFound {
-			return platform.NewError(platform.CodeIntegrityError, false, "已接受调用的当前权威记录缺失，禁止重新付费")
-		}
+		try.RejectIf(errors.As(err, &problem) && problem.Code == platform.CodeNotFound, platform.CodeIntegrityError, false, "已接受调用的当前权威记录缺失，禁止重新付费")
 		return err
 	}
-	if snapshot.Invocation.InvocationID != outcome.InvocationID {
-		return platform.NewError(platform.CodeIntegrityError, false, "当前模型读取更换了原调用ID")
-	}
+	try.RejectIf(snapshot.Invocation.InvocationID != outcome.InvocationID, platform.CodeIntegrityError, false, "当前模型读取更换了原调用ID")
 	outcome.CurrentSnapshot = &snapshot
 	return nil
 }
@@ -304,30 +302,22 @@ func modelInvokeSleep(ctx context.Context, d time.Duration) bool {
 }
 
 // ObserveInvocation仅观察原已知调用，供owner锁外恢复查询；没有Create或Cancel分支。
-func ObserveInvocation(ctx context.Context, client platform.GatewayClient, op platform.OperationContext, invocationID platform.Identifier) (platform.GatewayInvocationSnapshot, error) {
+func ObserveInvocation(ctx context.Context, client platform.GatewayClient, op platform.OperationContext, invocationID platform.Identifier) (_ platform.GatewayInvocationSnapshot, caught error) {
+	defer try.Return(&caught)
 	reader, ok := client.(platform.CurrentInvocationReader)
-	if !ok {
-		return platform.GatewayInvocationSnapshot{}, platform.NewError(platform.CodeUnsupportedCapability, false, "模型客户端缺当前权威只读能力")
-	}
-	if invocationID == "" {
-		return platform.GatewayInvocationSnapshot{}, platform.NewError(platform.CodeValidation, false, "原调用ID缺失")
-	}
+	try.RejectIf(!ok, platform.CodeUnsupportedCapability, false, "模型客户端缺当前权威只读能力")
+	try.RejectIf(invocationID == "", platform.CodeValidation, false, "原调用ID缺失")
 	outcome := platform.InvokeModelOutcome{InvocationID: invocationID}
-	if err := readCurrentGatewaySnapshot(ctx, reader, op, &outcome); err != nil {
-		return platform.GatewayInvocationSnapshot{}, err
-	}
+	try.Check(readCurrentGatewaySnapshot(ctx, reader, op, &outcome))
 	return *outcome.CurrentSnapshot, nil
 }
 
 // LookupModelInvocation仅按原完整请求和原键只读查找，原付费截止有效也不会Create。
-func LookupModelInvocation(ctx context.Context, client platform.GatewayClient, op platform.OperationContext, input platform.InvokeModelRequest) (platform.GatewayInvocationSnapshot, error) {
+func LookupModelInvocation(ctx context.Context, client platform.GatewayClient, op platform.OperationContext, input platform.InvokeModelRequest) (_ platform.GatewayInvocationSnapshot, caught error) {
+	defer try.Return(&caught)
 	reader, ok := client.(platform.InvocationLookupReader)
-	if !ok {
-		return platform.GatewayInvocationSnapshot{}, platform.NewError(platform.CodeUnsupportedCapability, false, "模型客户端缺原键只读查找能力")
-	}
-	if input.IDempotencyKey == "" || len(input.IDempotencyKey) > maxIdempotency {
-		return platform.GatewayInvocationSnapshot{}, platform.NewError(platform.CodeValidation, false, "模型原键查找请求不完整")
-	}
+	try.RejectIf(!ok, platform.CodeUnsupportedCapability, false, "模型客户端缺原键只读查找能力")
+	try.RejectIf(input.IDempotencyKey == "" || len(input.IDempotencyKey) > maxIdempotency, platform.CodeValidation, false, "模型原键查找请求不完整")
 	read, cancel := gatewayReadContext(ctx, op)
 	defer cancel()
 	return reader.LookupInference(read, input.IDempotencyKey, input.Request)

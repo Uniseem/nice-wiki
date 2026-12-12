@@ -9,6 +9,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 )
 
 const identityAuthorizationChangedEvent = "identity.authorization.changed"
@@ -87,13 +88,10 @@ func identityTransactionFromContext(ctx context.Context) (*sql.Tx, bool) {
 
 // PublishIdentityEvent 在身份业务事务内登记唯一事件和幂等回执。
 // 提交后的投递由 RelayOutbox 经 jobs 完成，本函数不直接调用 jobs。
-func PublishIdentityEvent(ctx context.Context, op OperationContext, input PublishIdentityEventInput) (PublishIdentityEventResult, error) {
-	if err := checkIdentityRepositoryContext(ctx, op); err != nil {
-		return PublishIdentityEventResult{}, err
-	}
-	if err := validateIdentityChanged(input, op); err != nil {
-		return PublishIdentityEventResult{}, err
-	}
+func PublishIdentityEvent(ctx context.Context, op OperationContext, input PublishIdentityEventInput) (_ PublishIdentityEventResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(checkIdentityRepositoryContext(ctx, op))
+	try.Check(validateIdentityChanged(input, op))
 
 	var (
 		tx          *sql.Tx
@@ -107,17 +105,11 @@ func PublishIdentityEvent(ctx context.Context, op OperationContext, input Publis
 	} else {
 		var ok bool
 		store, ok = identityStoreFromContext(ctx)
-		if !ok || store.db == nil {
-			return PublishIdentityEventResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "身份私有存储尚未装配")
-		}
-		if err := outbox.EnsureSchema(ctx, store.db); err != nil {
-			return PublishIdentityEventResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "身份事件outbox不可用")
-		}
+		try.RejectIf(!ok || store.db == nil, platform.CodeDependencyUnavailable, true, "身份私有存储尚未装配")
+		try.RejectIf(outbox.EnsureSchema(ctx, store.db) != nil, platform.CodeDependencyUnavailable, true, "身份事件outbox不可用")
 		var err error
 		tx, err = store.db.BeginTx(ctx, nil)
-		if err != nil {
-			return PublishIdentityEventResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "身份事件事务不可用")
-		}
+		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "身份事件事务不可用")
 		ownedTx = true
 	}
 	if ownedTx {
@@ -137,26 +129,18 @@ func PublishIdentityEvent(ctx context.Context, op OperationContext, input Publis
 		).Scan(&existingDigest, &state)
 		switch {
 		case err == nil:
-			if existingDigest != requestHash {
-				return PublishIdentityEventResult{}, platform.NewError(platform.CodeConflict, false, "幂等操作摘要不一致")
-			}
-			if state != "committed" {
-				return PublishIdentityEventResult{}, platform.NewError(platform.CodeConflict, false, "幂等回执状态不一致")
-			}
+			try.RejectIf(existingDigest != requestHash, platform.CodeConflict, false, "幂等操作摘要不一致")
+			try.RejectIf(state != "committed", platform.CodeConflict, false, "幂等回执状态不一致")
 		case errors.Is(err, sql.ErrNoRows):
 			// 首次登记，继续在同一事务写入outbox和receipt。
 		case err != nil:
 			return PublishIdentityEventResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "幂等回执不可读")
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return PublishIdentityEventResult{}, identityContextError(err)
-	}
+	try.Map(ctx.Err(), identityContextError)
 
 	payload, err := json.Marshal(input.Event)
-	if err != nil {
-		return PublishIdentityEventResult{}, platform.NewError(platform.CodeIntegrityError, false, "身份事件载荷不可编码")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "身份事件载荷不可编码")
 	envelope := platform.EventEnvelope{
 		EventID:      input.EventID,
 		EventType:    identityAuthorizationChangedEvent,
@@ -168,67 +152,44 @@ func PublishIdentityEvent(ctx context.Context, op OperationContext, input Publis
 		DataEpoch:    op.DataEpoch,
 		Payload:      payload,
 	}
-	if err := outbox.EnqueueEvent(tx, envelope); err != nil {
-		return PublishIdentityEventResult{}, mapIdentityOutboxError(err)
-	}
+	try.Map(outbox.EnqueueEvent(tx, envelope), mapIdentityOutboxError)
 	if ownedTx && existingDigest == "" {
-		if err := ctx.Err(); err != nil {
-			return PublishIdentityEventResult{}, identityContextError(err)
-		}
+		try.Map(ctx.Err(), identityContextError)
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO operation_receipts
 			(operation_id, site_id, actor_id, input_digest, result_hash, state, created_at)
 			VALUES (?, ?, ?, ?, ?, 'committed', ?)`,
 			op.OperationID, op.Actor.SiteID, op.Actor.SubjectID, requestHash, resultHash, platform.Now()); err != nil {
-			if stringsContains(err.Error(), "UNIQUE constraint failed") {
-				return PublishIdentityEventResult{}, platform.NewError(platform.CodeConflict, false, "幂等回执已被其他请求提交")
-			}
+			try.RejectIf(stringsContains(err.Error(), "UNIQUE constraint failed"), platform.CodeConflict, false, "幂等回执已被其他请求提交")
 			return PublishIdentityEventResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "写入幂等回执失败")
 		}
 	}
 	if ownedTx {
-		if err := tx.Commit(); err != nil {
-			return PublishIdentityEventResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "提交身份事件事务失败")
-		}
+		try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "提交身份事件事务失败")
 	}
 	return PublishIdentityEventResult{Queued: true}, nil
 }
 
 // RelayOutbox 只装配本域持久outbox、jobs发布端口与Admission真实scope，
 // 单批领取、重试、隔离和旧代次处理由平台统一实现。
-func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInput) (RelayOutboxResult, error) {
-	if input.BatchLimit < 1 || input.BatchLimit > 100 {
-		return RelayOutboxResult{}, platform.NewError(platform.CodeValidation, false, "outbox批量上限不合法")
-	}
-	if err := checkIdentityRepositoryContext(ctx, op); err != nil {
-		return RelayOutboxResult{}, err
-	}
-	if op.CallerService != "identity" || op.Actor.Kind != "service" || !platform.ValidIdentifier(op.Actor.SiteID) {
-		return RelayOutboxResult{}, platform.NewError(platform.CodeForbidden, false, "outbox转发只允许身份服务后台")
-	}
+func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInput) (_ RelayOutboxResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(input.BatchLimit < 1 || input.BatchLimit > 100, platform.CodeValidation, false, "outbox批量上限不合法")
+	try.Check(checkIdentityRepositoryContext(ctx, op))
+	try.RejectIf(op.CallerService != "identity" || op.Actor.Kind != "service" || !platform.ValidIdentifier(op.Actor.SiteID), platform.CodeForbidden, false, "outbox转发只允许身份服务后台")
 	runtime, ok := relayRuntimeFromContext(ctx)
-	if !ok {
-		return RelayOutboxResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "outbox转发运行依赖尚未装配")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "outbox转发运行依赖尚未装配")
 	relayCtx := platform.WithOperationContext(ctx, op)
-	view, err := runtime.siteConfig.ReadRuntimeState(relayCtx)
-	if err != nil {
-		return RelayOutboxResult{}, err
-	}
-	if view.DataEpoch != op.DataEpoch {
-		return RelayOutboxResult{}, platform.NewError(platform.CodeVersionMismatch, false, "outbox转发代次与运行权威不一致")
-	}
+	view := try.Value(runtime.siteConfig.ReadRuntimeState(relayCtx))
+	try.RejectIf(view.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "outbox转发代次与运行权威不一致")
 
-	result, err := outbox.RunRelayBatch(relayCtx, runtime.store, runtime.publisher, platform.RelayConfig{
+	result := try.Value(outbox.RunRelayBatch(relayCtx, runtime.store, runtime.publisher, platform.RelayConfig{
 		BatchLimit:     input.BatchLimit,
 		PollMillis:     1000,
 		AdmitBatch:     runtime.admission.AdmitBusiness,
 		BindEventScope: runtime.admission.BindOutboxEventScope,
 		Runtime:        runtime.admission.WriteRuntime,
-	})
-	if err != nil {
-		return RelayOutboxResult{}, err
-	}
+	}))
 	return RelayOutboxResult{
 		Relayed:     result.Relayed,
 		Pending:     result.Pending,

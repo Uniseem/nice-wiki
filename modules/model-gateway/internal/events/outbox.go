@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
 
@@ -16,13 +17,9 @@ type PublishOutboxResult struct {
 	Pending   int `json:"pending"`
 }
 
-func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutboxInput) (PublishOutboxResult, error) {
-	if op.CallerService != "model-gateway" || op.Actor.Kind != "service" || op.Actor.SubjectID != "model-gateway" {
-		return PublishOutboxResult{}, platform.NewError(platform.CodeForbidden, false, "模型outbox只能由本域后台转发")
-	}
-	result, err := gatewayruntime.RelayOutbox(ctx, op, input.Limit)
-	if err != nil {
-		return PublishOutboxResult{}, err
-	}
+func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutboxInput) (_ PublishOutboxResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "model-gateway" || op.Actor.Kind != "service" || op.Actor.SubjectID != "model-gateway", platform.CodeForbidden, false, "模型outbox只能由本域后台转发")
+	result := try.Value(gatewayruntime.RelayOutbox(ctx, op, input.Limit))
 	return PublishOutboxResult{Published: int(result.Relayed), Pending: int(result.Pending)}, nil
 }

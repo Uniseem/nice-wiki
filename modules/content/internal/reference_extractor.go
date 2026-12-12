@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -38,24 +39,21 @@ type resourceReferenceCollector struct {
 }
 
 // CollectResourceReferences 按正文前序抽取精确引用；当前稿、发布稿和历史由调用方分类。
-func CollectResourceReferences(input CollectResourceReferencesInput) (CollectResourceReferencesResult, error) {
-	value, err := bodyJSONValue(input.Body)
-	if err != nil {
-		return CollectResourceReferencesResult{}, err
-	}
+func CollectResourceReferences(input CollectResourceReferencesInput) (_ CollectResourceReferencesResult, caught error) {
+	defer try.Return(&caught)
+	value := try.Value(bodyJSONValue(input.Body))
 	collector := resourceReferenceCollector{
 		input: input, references: make([]gen.ResourceReference, 0),
 		assets: make(map[resourceAssetKey]gen.AssetVersionRef), seen: make(map[resourceSourceKey]bool),
 	}
 	for _, child := range value.(map[string]any)["content"].([]any) {
-		if err := collector.visitReferenceNode(child.(map[string]any)); err != nil {
-			return CollectResourceReferencesResult{}, err
-		}
+		try.Check(collector.visitReferenceNode(child.(map[string]any)))
 	}
 	return CollectResourceReferencesResult{References: collector.references}, nil
 }
 
-func (collector *resourceReferenceCollector) visitReferenceNode(node map[string]any) error {
+func (collector *resourceReferenceCollector) visitReferenceNode(node map[string]any) (caught error) {
+	defer try.Return(&caught)
 	attrs, _ := node["attrs"].(map[string]any)
 	blockID, _ := attrs["blockId"].(string)
 	var assets []any
@@ -74,28 +72,23 @@ func (collector *resourceReferenceCollector) visitReferenceNode(node map[string]
 		assets = append(assets, attrs["poster"])
 	}
 	for _, asset := range assets {
-		if err := collector.appendResourceReference(blockID, asset); err != nil {
-			return err
-		}
+		try.Check(collector.appendResourceReference(blockID, asset))
 	}
 	children, _ := node["content"].([]any)
 	for _, child := range children {
-		if err := collector.visitReferenceNode(child.(map[string]any)); err != nil {
-			return err
-		}
+		try.Check(collector.visitReferenceNode(child.(map[string]any)))
 	}
 	return nil
 }
 
-func (collector *resourceReferenceCollector) appendResourceReference(blockID Identifier, value any) error {
+func (collector *resourceReferenceCollector) appendResourceReference(blockID Identifier, value any) (caught error) {
+	defer try.Return(&caught)
 	if value == nil {
 		return nil
 	}
 	object := value.(map[string]any)
 	version, err := strconv.Atoi(object["version"].(json.Number).String())
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "资源版本不能表示为服务修订号")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "资源版本不能表示为服务修订号")
 	asset := gen.AssetVersionRef{
 		AssetId: object["assetId"].(string), Version: version,
 		Sha256: object["sha256"].(string), ByteSize: contentInteger(object["byteSize"]), MediaType: object["mediaType"].(string),
@@ -109,9 +102,7 @@ func (collector *resourceReferenceCollector) appendResourceReference(blockID Ide
 	if collector.seen[sourceKey] {
 		return nil
 	}
-	if len(collector.references) == 10000 {
-		return platform.NewError(platform.CodeValidation, false, "正文资源引用超过10000项")
-	}
+	try.RejectIf(len(collector.references) == 10000, platform.CodeValidation, false, "正文资源引用超过10000项")
 	collector.seen[sourceKey] = true
 	collector.references = append(collector.references, gen.ResourceReference{
 		SourceService: "content", DocumentId: collector.input.DocumentID, SourceRevisionId: collector.input.RevisionID,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"html"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"strconv"
 	"strings"
@@ -75,7 +76,8 @@ func ProtectedAnchorShape(root any) string {
 }
 
 // StableSlotKey 只使用最深真实节点身份及该节点内路径；祖先数组位置不参与对应。
-func StableSlotKey(tree any, path []string) (string, any, error) {
+func StableSlotKey(tree any, path []string) (_ string, _ any, caught error) {
+	defer try.Return(&caught)
 	cursor := tree
 	anchor := []string{}
 	relative := []string{}
@@ -106,23 +108,20 @@ func StableSlotKey(tree any, path []string) (string, any, error) {
 			cursor = node[segment]
 		case []any:
 			position, err := strconv.Atoi(segment)
-			if err != nil || position < 0 || position >= len(node) {
-				return "", nil, platform.NewError(platform.CodeIntegrityError, false, "保护模板路径不属于原树")
-			}
+			try.RejectIf(err != nil || position < 0 || position >= len(node), platform.CodeIntegrityError, false, "保护模板路径不属于原树")
 			cursor = node[position]
 		default:
 			return "", nil, platform.NewError(platform.CodeIntegrityError, false, "保护模板路径无法定位")
 		}
 	}
-	if len(anchor) == 0 {
-		return "", nil, platform.NewError(platform.CodeIntegrityError, false, "保护文本没有真实稳定节点身份")
-	}
+	try.RejectIf(len(anchor) == 0, platform.CodeIntegrityError, false, "保护文本没有真实稳定节点身份")
 	raw, _ := platform.CanonicalJSON(struct{ Anchor, Path []string }{anchor, relative})
 	return string(raw), anchored, nil
 }
 
 // CollectSlotFields 把同一text/alt的URL分段放在一起，不能用段号跨字段猜译文。
-func CollectSlotFields(tree any, slots []InlineSlot) ([]slotField, error) {
+func CollectSlotFields(tree any, slots []InlineSlot) (_ []slotField, caught error) {
+	defer try.Return(&caught)
 	result := []slotField{}
 	byPath := map[string]int{}
 	byStable := map[string]string{}
@@ -137,14 +136,9 @@ func CollectSlotFields(tree any, slots []InlineSlot) ([]slotField, error) {
 			result[position].Indices = append(result[position].Indices, index)
 			continue
 		}
-		key, anchored, err := StableSlotKey(tree, slot.Path)
-		if err != nil {
-			return nil, err
-		}
+		key, anchored := try.Pair(StableSlotKey(tree, slot.Path))
 		var identity struct{ Anchor, Path []string }
-		if json.Unmarshal([]byte(key), &identity) != nil {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "稳定字段身份无法编码")
-		}
+		try.RejectIf(json.Unmarshal([]byte(key), &identity) != nil, platform.CodeIntegrityError, false, "稳定字段身份无法编码")
 		anchorBytes, _ := platform.CanonicalJSON(identity.Anchor)
 		anchor := string(anchorBytes)
 		signature, known := shapes[anchor]
@@ -163,13 +157,12 @@ func CollectSlotFields(tree any, slots []InlineSlot) ([]slotField, error) {
 }
 
 // BuildProtectedProjection 当前对象优先于上一完整代；只读取真实人工/保护单元。
-func BuildProtectedProjection(ctx context.Context, op OperationContext, current json.RawMessage, objects []TranslationObject) (ProtectedProjection, error) {
+func BuildProtectedProjection(ctx context.Context, op OperationContext, current json.RawMessage, objects []TranslationObject) (_ ProtectedProjection, caught error) {
+	defer try.Return(&caught)
 	result := ProtectedProjection{Fields: map[string]protectedField{}, Shapes: map[string]string{}, Units: map[string]bool{}, Whole: map[string]bool{}, Rows: map[string]bool{}}
 	decoder := json.NewDecoder(strings.NewReader(string(current)))
 	decoder.UseNumber()
-	if decoder.Decode(&result.Tree) != nil {
-		return ProtectedProjection{}, platform.NewError(platform.CodeIntegrityError, false, "当前保护投影缺少完整源树")
-	}
+	try.RejectIf(decoder.Decode(&result.Tree) != nil, platform.CodeIntegrityError, false, "当前保护投影缺少完整源树")
 	for _, object := range objects {
 		if object.Translation.TranslationId == "" {
 			continue
@@ -194,16 +187,11 @@ func BuildProtectedProjection(ctx context.Context, op OperationContext, current 
 		if len(protected) == 0 {
 			continue
 		}
-		split, err := SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: object.Translation.Document, Source: string(object.SourceTree), TargetLanguage: object.Translation.TargetLanguage})
-		if err != nil {
-			return ProtectedProjection{}, err
-		}
+		split := try.Value(SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: object.Translation.Document, Source: string(object.SourceTree), TargetLanguage: object.Translation.TargetLanguage}))
 		var tree any
 		decoder = json.NewDecoder(strings.NewReader(string(object.SourceTree)))
 		decoder.UseNumber()
-		if decoder.Decode(&tree) != nil {
-			return ProtectedProjection{}, platform.NewError(platform.CodeIntegrityError, false, "人工译文原树损坏")
-		}
+		try.RejectIf(decoder.Decode(&tree) != nil, platform.CodeIntegrityError, false, "人工译文原树损坏")
 		priorAnchors := map[string]bool{}
 		for anchor := range result.Shapes {
 			priorAnchors[anchor] = true
@@ -213,17 +201,9 @@ func BuildProtectedProjection(ctx context.Context, op OperationContext, current 
 			if !found {
 				continue
 			}
-			if unit.Status == "fallback" {
-				return ProtectedProjection{}, platform.NewError(platform.CodeDependencyUnavailable, false, "人工或受保护旧译缺少可恢复结果")
-			}
-			values, err := ParseSlotValues(template.Slots, unit.TargetText)
-			if err != nil {
-				return ProtectedProjection{}, err
-			}
-			fields, err := CollectSlotFields(tree, template.Slots)
-			if err != nil {
-				return ProtectedProjection{}, err
-			}
+			try.RejectIf(unit.Status == "fallback", platform.CodeDependencyUnavailable, false, "人工或受保护旧译缺少可恢复结果")
+			values := try.Value(ParseSlotValues(template.Slots, unit.TargetText))
+			fields := try.Value(CollectSlotFields(tree, template.Slots))
 			for _, field := range fields {
 				if priorAnchors[field.Anchor] {
 					continue
@@ -245,13 +225,12 @@ func BuildProtectedProjection(ctx context.Context, op OperationContext, current 
 	known := map[string]string{}
 	for anchor := range result.Shapes {
 		var identity []string
-		if json.Unmarshal([]byte(anchor), &identity) != nil || len(identity) != 3 {
-			return ProtectedProjection{}, platform.NewError(platform.CodeIntegrityError, false, "保护节点身份损坏")
-		}
+		try.RejectIf(json.Unmarshal([]byte(anchor), &identity) != nil || len(identity) != 3, platform.CodeIntegrityError, false, "保护节点身份损坏")
 		known[identity[1]+":"+identity[2]] = anchor
 	}
 	var inspect func(any) error
-	inspect = func(value any) error {
+	inspect = func(value any) (caught error) {
+		defer try.Return(&caught)
 		switch node := value.(type) {
 		case map[string]any:
 			kind, _ := node["type"].(string)
@@ -260,38 +239,28 @@ func BuildProtectedProjection(ctx context.Context, op OperationContext, current 
 				if id, ok := attrs[name].(string); ok {
 					if anchor, found := known[name+":"+id]; found {
 						raw, _ := platform.CanonicalJSON([]string{kind, name, id})
-						if string(raw) != anchor || ProtectedAnchorShape(node) != result.Shapes[anchor] {
-							return platform.NewError(platform.CodeDependencyUnavailable, false, "同一稳定节点的无ID结构已变化，旧人工文本归属不能证明")
-						}
+						try.RejectIf(string(raw) != anchor || ProtectedAnchorShape(node) != result.Shapes[anchor], platform.CodeDependencyUnavailable, false, "同一稳定节点的无ID结构已变化，旧人工文本归属不能证明")
 					}
 				}
 			}
 			for _, child := range node {
-				if err := inspect(child); err != nil {
-					return err
-				}
+				try.Check(inspect(child))
 			}
 		case []any:
 			for _, child := range node {
-				if err := inspect(child); err != nil {
-					return err
-				}
+				try.Check(inspect(child))
 			}
 		}
 		return nil
 	}
-	if err := inspect(result.Tree); err != nil {
-		return ProtectedProjection{}, err
-	}
+	try.Check(inspect(result.Tree))
 	return result, nil
 }
 
 // ProjectProtectedUnit 只复用证明同归属且段形状一致的译值，固定值永远取当前源。
-func ProjectProtectedUnit(projection ProtectedProjection, template UnitTemplate, candidate gen.TranslationUnit) (gen.TranslationUnit, bool, bool, error) {
-	fields, err := CollectSlotFields(projection.Tree, template.Slots)
-	if err != nil {
-		return gen.TranslationUnit{}, false, false, err
-	}
+func ProjectProtectedUnit(projection ProtectedProjection, template UnitTemplate, candidate gen.TranslationUnit) (_ gen.TranslationUnit, _ bool, _ bool, caught error) {
+	defer try.Return(&caught)
+	fields := try.Value(CollectSlotFields(projection.Tree, template.Slots))
 	parent := template.ParentBlockId
 	inherited := projection.Whole[parent] || (template.UnitId == parent && projection.Rows[parent])
 	values := make([]string, len(template.Slots))
@@ -319,14 +288,10 @@ func ProjectProtectedUnit(projection ProtectedProjection, template UnitTemplate,
 			partial = true
 			continue
 		}
-		if len(old.Values) != len(field.Indices) {
-			return gen.TranslationUnit{}, false, false, platform.NewError(platform.CodeDependencyUnavailable, false, "人工字段的URL或代码分段形状已改变")
-		}
+		try.RejectIf(len(old.Values) != len(field.Indices), platform.CodeDependencyUnavailable, false, "人工字段的URL或代码分段形状已改变")
 		for position, index := range field.Indices {
 			slot := template.Slots[index]
-			if old.Fixed[position] != slot.Fixed {
-				return gen.TranslationUnit{}, false, false, platform.NewError(platform.CodeDependencyUnavailable, false, "人工字段的固定值归属无法证明")
-			}
+			try.RejectIf(old.Fixed[position] != slot.Fixed, platform.CodeDependencyUnavailable, false, "人工字段的固定值归属无法证明")
 			if !slot.Fixed {
 				values[index] = old.Values[position]
 				reused = true
@@ -335,9 +300,7 @@ func ProjectProtectedUnit(projection ProtectedProjection, template UnitTemplate,
 		}
 	}
 	if !reused && !inherited {
-		if projection.Units[candidate.UnitId] {
-			return gen.TranslationUnit{}, false, false, platform.NewError(platform.CodeDependencyUnavailable, false, "人工单元仍在当前源但原文本归属无法证明")
-		}
+		try.RejectIf(projection.Units[candidate.UnitId], platform.CodeDependencyUnavailable, false, "人工单元仍在当前源但原文本归属无法证明")
 		return candidate, false, false, nil
 	}
 	var target strings.Builder
@@ -349,9 +312,7 @@ func ProjectProtectedUnit(projection ProtectedProjection, template UnitTemplate,
 			encoded = "<i" + number + ">" + html.EscapeString(values[index]) + "</i" + number + ">"
 		}
 		characters += utf8.RuneCountInString(encoded)
-		if characters > 65536 {
-			return gen.TranslationUnit{}, false, false, platform.NewError(platform.CodeBudgetExceeded, false, "保护译文投影超过单元65536字符预算")
-		}
+		try.RejectIf(characters > 65536, platform.CodeBudgetExceeded, false, "保护译文投影超过单元65536字符预算")
 		target.WriteString(encoded)
 	}
 	candidate.TargetText = target.String()

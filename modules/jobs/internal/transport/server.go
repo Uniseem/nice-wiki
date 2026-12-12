@@ -16,6 +16,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
+	"nice-wiki/libs/platform/try"
 )
 
 const (
@@ -94,23 +95,16 @@ func (a *Application) ControlHandlers() map[string]http.Handler {
 }
 
 // Install 只接受完整服务路由；成功后由 Application 独占 HTTP 和存储资源。
-func (a *Application) Install(handler http.Handler, resources io.Closer, backgroundTasks []platform.BackgroundTask, readiness ReadinessReader) error {
-	if a == nil || handler == nil || resources == nil || readiness == nil || len(backgroundTasks) != requiredBackgroundTaskCount {
-		return platform.NewError(platform.CodeValidation, false, "Application完整路由未装配")
-	}
+func (a *Application) Install(handler http.Handler, resources io.Closer, backgroundTasks []platform.BackgroundTask, readiness ReadinessReader) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(a == nil || handler == nil || resources == nil || readiness == nil || len(backgroundTasks) != requiredBackgroundTaskCount, platform.CodeValidation, false, "Application完整路由未装配")
 	taskNames := map[string]bool{}
 	for _, task := range backgroundTasks {
-		if !platform.ValidIdentifier(task.Name) || !requiredBackgroundTasks[task.Name] || task.Run == nil || taskNames[task.Name] {
-			return platform.NewError(platform.CodeValidation, false, "Application后台任务未完整装配")
-		}
+		try.RejectIf(!platform.ValidIdentifier(task.Name) || !requiredBackgroundTasks[task.Name] || task.Run == nil || taskNames[task.Name], platform.CodeValidation, false, "Application后台任务未完整装配")
 		taskNames[task.Name] = true
 	}
-	if len(taskNames) != requiredBackgroundTaskCount {
-		return platform.NewError(platform.CodeValidation, false, "Application后台任务未完整装配")
-	}
-	if a.httpServer != nil || a.resources != nil || len(a.backgroundTasks) != 0 {
-		return platform.NewError(platform.CodeConflict, false, "Application重复安装运行资源")
-	}
+	try.RejectIf(len(taskNames) != requiredBackgroundTaskCount, platform.CodeValidation, false, "Application后台任务未完整装配")
+	try.RejectIf(a.httpServer != nil || a.resources != nil || len(a.backgroundTasks) != 0, platform.CodeConflict, false, "Application重复安装运行资源")
 	a.resources = resources
 	a.backgroundTasks = append([]platform.BackgroundTask(nil), backgroundTasks...)
 	a.readiness = readiness
@@ -157,22 +151,17 @@ func (a *Application) Drain(ctx context.Context) error {
 }
 
 // Serve 运行已通过完整路由和资源安装的HTTP服务。
-func Serve(ctx context.Context, app *Application) error {
-	if app == nil || app.httpServer == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	if !app.serveStarted.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func Serve(ctx context.Context, app *Application) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.httpServer == nil, platform.CodeValidation, false, "Application未装配")
+	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	app.serveActive.Store(true)
 	defer app.serveActive.Store(false)
 	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
 	return nil
 }
 
@@ -207,33 +196,16 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 }
 
 // Ready 确认完整业务绑定、运行权威和当前打开的数据代次。
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	if app == nil || app.httpServer == nil || app.state.Load() != stateReady || !app.serveActive.Load() {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
-	}
-	if !app.handlerBindingsComplete || len(app.backgroundTasks) != requiredBackgroundTaskCount || app.resources == nil || app.readiness == nil {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域完整业务、后台或就绪证据尚未装配")
-	}
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	evidence, err := app.readiness(ctx)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	if evidence.Runtime.DataEpoch == "" || evidence.Runtime.Revision < 1 {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行权威代次或revision不可用")
-	}
-	if evidence.Runtime.DataEpoch != app.openedEpoch {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
-	}
-	if !evidence.JournalRecovered {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域journal尚未完成恢复")
-	}
-	if evidence.Runtime.Maintenance && !evidence.SafePoint {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域安全点证据尚未完成")
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.httpServer == nil || app.state.Load() != stateReady || !app.serveActive.Load(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
+	try.RejectIf(!app.handlerBindingsComplete || len(app.backgroundTasks) != requiredBackgroundTaskCount || app.resources == nil || app.readiness == nil, platform.CodeDependencyUnavailable, true, "本域完整业务、后台或就绪证据尚未装配")
+	health := try.Value(Health(ctx, app))
+	evidence := try.Value(app.readiness(ctx))
+	try.RejectIf(evidence.Runtime.DataEpoch == "" || evidence.Runtime.Revision < 1, platform.CodeDependencyUnavailable, true, "运行权威代次或revision不可用")
+	try.RejectIf(evidence.Runtime.DataEpoch != app.openedEpoch, platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
+	try.RejectIf(!evidence.JournalRecovered, platform.CodeDependencyUnavailable, true, "本域journal尚未完成恢复")
+	try.RejectIf(evidence.Runtime.Maintenance && !evidence.SafePoint, platform.CodeDependencyUnavailable, true, "本域安全点证据尚未完成")
 	var activeEpoch *string
 	if evidence.Initialized {
 		value := string(app.openedEpoch)

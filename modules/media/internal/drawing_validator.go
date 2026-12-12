@@ -15,6 +15,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 )
 
@@ -64,13 +65,12 @@ var sceneSchema struct {
 }
 
 // ValidateDrawingScene 先使用唯一schema，再检查图元/文件引用及嵌入资源语义。
-func ValidateDrawingScene(ctx context.Context, op OperationContext, input ValidateDrawingSceneInput) (ValidateDrawingSceneResult, error) {
+func ValidateDrawingScene(ctx context.Context, op OperationContext, input ValidateDrawingSceneInput) (_ ValidateDrawingSceneResult, caught error) {
+	defer try.Return(&caught)
 	sceneSchema.Do(func() {
 		sceneSchema.validate, sceneSchema.err = apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "DrawingScene")
 	})
-	if sceneSchema.err != nil {
-		return ValidateDrawingSceneResult{}, platform.NewError(platform.CodeIntegrityError, false, "画板场景schema未完整装配")
-	}
+	try.RejectIf(sceneSchema.err != nil, platform.CodeIntegrityError, false, "画板场景schema未完整装配")
 	var scene struct {
 		Type     string                 `json:"type"`
 		Version  int                    `json:"version"`
@@ -80,12 +80,8 @@ func ValidateDrawingScene(ctx context.Context, op OperationContext, input Valida
 	if json.Unmarshal(input.Scene, &scene) != nil {
 		return ValidateDrawingSceneResult{}, invalidMedia("画板场景JSON不合法")
 	}
-	if scene.Version != 2 {
-		return ValidateDrawingSceneResult{}, platform.NewError(platform.CodeUnsupportedSchema, false, "画板场景版本不受支持，不能自动丢弃字段")
-	}
-	if err := sceneSchema.validate(input.Scene); err != nil {
-		return ValidateDrawingSceneResult{}, err
-	}
+	try.RejectIf(scene.Version != 2, platform.CodeUnsupportedSchema, false, "画板场景版本不受支持，不能自动丢弃字段")
+	try.Check(sceneSchema.validate(input.Scene))
 	elements := make(map[string]drawingElement, len(scene.Elements))
 	for _, element := range scene.Elements {
 		if _, found := elements[element.ID]; found {
@@ -110,13 +106,8 @@ func ValidateDrawingScene(ctx context.Context, op OperationContext, input Valida
 		if !drawingFileKey.MatchString(key) || key != file.ID {
 			return ValidateDrawingSceneResult{}, invalidMedia("画板文件键与ID不一致")
 		}
-		data, mediaType, err := decodeDrawingRaster(file.DataURL, file.MIMEType)
-		if err != nil {
-			return ValidateDrawingSceneResult{}, err
-		}
-		if err := validateDrawingRaster(ctx, data, mediaType); err != nil {
-			return ValidateDrawingSceneResult{}, err
-		}
+		data, mediaType := try.Pair(decodeDrawingRaster(file.DataURL, file.MIMEType))
+		try.Check(validateDrawingRaster(ctx, data, mediaType))
 	}
 	var text strings.Builder
 	for _, element := range scene.Elements {

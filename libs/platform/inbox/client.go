@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // RawEventClient与生成的JobsClient同形，不伪造任务领取/租约方法。
@@ -27,25 +28,19 @@ func NewEventConsumer(raw RawEventClient, validateAck func(json.RawMessage) erro
 func (c *eventConsumer) SubscribeEvents(ctx context.Context, consumerID, lastID string) (platform.EventStream, error) {
 	return c.raw.SubscribeEvents(ctx, lastID, url.Values{"consumerId": {consumerID}, "mode": {"durable"}})
 }
-func (c *eventConsumer) AcknowledgeEvent(ctx context.Context, consumerID, eventID string) error {
+func (c *eventConsumer) AcknowledgeEvent(ctx context.Context, consumerID, eventID string) (caught error) {
+	defer try.Return(&caught)
 	op, ok := platform.OperationContextFrom(ctx)
-	if !ok {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "事件确认缺少可信上下文")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, false, "事件确认缺少可信上下文")
 	key := "event.ack." + platform.HashBytes([]byte(consumerID+":"+eventID))
 	op.OperationID = key
 	op.RootOperationID = eventID
-	raw, err := c.raw.AcknowledgeEvent(platform.WithOperationContext(ctx, op), eventID, struct {
+	raw := try.Value(c.raw.AcknowledgeEvent(platform.WithOperationContext(ctx, op), eventID, struct {
 		ConsumerID string `json:"consumerId"`
-	}{consumerID}, key)
-	if err != nil {
-		return err
-	}
+	}{consumerID}, key))
 	var result struct {
 		Acknowledged bool `json:"acknowledged"`
 	}
-	if c.validateAck(raw) != nil || json.Unmarshal(raw, &result) != nil || !result.Acknowledged {
-		return platform.NewError(platform.CodeIntegrityError, false, "事件确认回执不符合生产方合同")
-	}
+	try.RejectIf(c.validateAck(raw) != nil || json.Unmarshal(raw, &result) != nil || !result.Acknowledged, platform.CodeIntegrityError, false, "事件确认回执不符合生产方合同")
 	return nil
 }

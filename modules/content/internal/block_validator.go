@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type ValidateBlockTreeInput struct {
@@ -26,35 +27,26 @@ type blockTreeValidation struct {
 }
 
 // ValidateBlockTree 核本树语义与所有节点ID；历史退役ID由提交事务的ledger核验。
-func ValidateBlockTree(ctx context.Context, op OperationContext, input ValidateBlockTreeInput) (ValidateBlockTreeResult, error) {
-	value, err := bodyJSONValue(input.Body)
-	if err != nil {
-		return ValidateBlockTreeResult{}, err
-	}
+func ValidateBlockTree(ctx context.Context, op OperationContext, input ValidateBlockTreeInput) (_ ValidateBlockTreeResult, caught error) {
+	defer try.Return(&caught)
+	value := try.Value(bodyJSONValue(input.Body))
 	state := blockTreeValidation{seen: map[string]bool{}, ids: make([]Identifier, 0), version: input.Body.SchemaVersion}
 	for _, child := range value.(map[string]any)["content"].([]any) {
-		if err := state.visit(child.(map[string]any), 1); err != nil {
-			return ValidateBlockTreeResult{}, err
-		}
+		try.Check(state.visit(child.(map[string]any), 1))
 	}
 	return ValidateBlockTreeResult{Valid: true, BlockIDs: state.ids}, nil
 }
 
-func (state *blockTreeValidation) visit(node map[string]any, depth int) error {
-	if depth > 32 {
-		return platform.NewError(platform.CodeValidation, false, "正文块树超过32层")
-	}
+func (state *blockTreeValidation) visit(node map[string]any, depth int) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(depth > 32, platform.CodeValidation, false, "正文块树超过32层")
 	attrs, _ := node["attrs"].(map[string]any)
 	for _, key := range []string{"blockId", "itemId", "cellId", "rowId", "columnId"} {
 		if id, ok := attrs[key].(string); ok {
-			if state.seen[id] {
-				return platform.NewError(platform.CodeValidation, false, "正文稳定ID重复")
-			}
+			try.RejectIf(state.seen[id], platform.CodeValidation, false, "正文稳定ID重复")
 			state.seen[id] = true
 			state.ids = append(state.ids, id)
-			if len(state.ids) > 10000 {
-				return platform.NewError(platform.CodeValidation, false, "正文节点总数超过10000")
-			}
+			try.RejectIf(len(state.ids) > 10000, platform.CodeValidation, false, "正文节点总数超过10000")
 		}
 	}
 	kind := node["type"].(string)
@@ -71,9 +63,7 @@ func (state *blockTreeValidation) visit(node map[string]any, depth int) error {
 		return validateContentMath(attrs["latex"].(string))
 	case "listItem", "taskItem":
 		children := node["content"].([]any)
-		if children[0].(map[string]any)["type"] != "paragraph" {
-			return platform.NewError(platform.CodeValidation, false, "列表项首块必须为段落")
-		}
+		try.RejectIf(children[0].(map[string]any)["type"] != "paragraph", platform.CodeValidation, false, "列表项首块必须为段落")
 	case "table":
 		if _, err := ValidateTableGrid(ValidateTableGridInput{Table: node}); err != nil {
 			return err
@@ -83,51 +73,38 @@ func (state *blockTreeValidation) visit(node map[string]any, depth int) error {
 			return err
 		}
 	case "image", "drawing":
-		if err := validateInlineNodes(attrs["caption"].([]any), state.version); err != nil {
-			return err
-		}
+		try.Check(validateInlineNodes(attrs["caption"].([]any), state.version))
 	}
 	children, _ := node["content"].([]any)
 	for _, child := range children {
-		if err := state.visit(child.(map[string]any), depth+1); err != nil {
-			return err
-		}
+		try.Check(state.visit(child.(map[string]any), depth+1))
 	}
 	return nil
 }
 
-func validateInlineNodes(nodes []any, version int) error {
+func validateInlineNodes(nodes []any, version int) (caught error) {
+	defer try.Return(&caught)
 	for _, value := range nodes {
 		node := value.(map[string]any)
 		switch node["type"] {
 		case "text":
-			if strings.ContainsRune(node["text"].(string), 0) {
-				return platform.NewError(platform.CodeValidation, false, "行内文本不能包含NUL")
-			}
+			try.RejectIf(strings.ContainsRune(node["text"].(string), 0), platform.CodeValidation, false, "行内文本不能包含NUL")
 			seen := map[string]bool{}
 			for _, markValue := range node["marks"].([]any) {
 				mark := markValue.(map[string]any)
 				kind := mark["type"].(string)
-				if kind == "annotation" && version < 2 {
-					return platform.NewError(platform.CodeValidation, false, "手绘标注需要正文格式 2")
-				}
-				if seen[kind] {
-					return platform.NewError(platform.CodeValidation, false, "同种行内格式不能重复")
-				}
+				try.RejectIf(kind == "annotation" && version < 2, platform.CodeValidation, false, "手绘标注需要正文格式 2")
+				try.RejectIf(seen[kind], platform.CodeValidation, false, "同种行内格式不能重复")
 				seen[kind] = true
 				if kind == "link" {
 					target := mark["attrs"].(map[string]any)["target"].(map[string]any)
 					if target["kind"] == "external" {
-						if err := validateContentLink(target["href"].(string)); err != nil {
-							return err
-						}
+						try.Check(validateContentLink(target["href"].(string)))
 					}
 				}
 			}
 		case "inlineMath":
-			if err := validateContentMath(node["attrs"].(map[string]any)["latex"].(string)); err != nil {
-				return err
-			}
+			try.Check(validateContentMath(node["attrs"].(map[string]any)["latex"].(string)))
 		}
 	}
 	return nil

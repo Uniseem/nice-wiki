@@ -9,6 +9,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 )
 
@@ -38,15 +39,12 @@ func ConfigureExecutionAdapters(gateway platform.GatewayClient, publisher platfo
 }
 
 // ConfigurePlanAdapters 装配免费路由、token 估价、报价与任务提交端口。
-func ConfigurePlanAdapters(gateway *gen.ModelGatewayClient, jobs *gen.JobsClient, validators map[string]func(json.RawMessage) error) error {
+func ConfigurePlanAdapters(gateway *gen.ModelGatewayClient, jobs *gen.JobsClient, validators map[string]func(json.RawMessage) error) (caught error) {
+	defer try.Return(&caught)
 	store, _ := LanguageGateway()
-	if store == nil || gateway == nil || jobs == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "本地化计划生产方未装配")
-	}
+	try.RejectIf(store == nil || gateway == nil || jobs == nil, platform.CodeDependencyUnavailable, true, "本地化计划生产方未装配")
 	for _, name := range []string{"GatewayResolveTaskRouteResult", "GatewayEstimateTokensResult", "GatewayQuoteCostResult", "JobsCreateJobResult"} {
-		if validators[name] == nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "本地化计划响应校验器未装配")
-		}
+		try.RejectIf(validators[name] == nil, platform.CodeDependencyUnavailable, true, "本地化计划响应校验器未装配")
 	}
 	store.planGateway = gateway
 	store.planJobs = jobs
@@ -63,21 +61,17 @@ func validatePlanPayload(name string, raw json.RawMessage) error {
 }
 
 // ResolvePlanTaskRoute 只读取当前 eligible 主候选，不创建调用或费用。
-func ResolvePlanTaskRoute(ctx context.Context, op OperationContext, taskID string) (PlanTaskRoute, error) {
+func ResolvePlanTaskRoute(ctx context.Context, op OperationContext, taskID string) (_ PlanTaskRoute, caught error) {
+	defer try.Return(&caught)
 	store, _ := LanguageGateway()
-	if store == nil || store.planGateway == nil {
-		return PlanTaskRoute{}, platform.NewError(platform.CodeDependencyUnavailable, true, "模型任务路由未装配")
-	}
+	try.RejectIf(store == nil || store.planGateway == nil, platform.CodeDependencyUnavailable, true, "模型任务路由未装配")
 	raw, err := store.planGateway.ResolveTaskRoute(SourceOperation(ctx, op), struct {
 		TaskID    string `json:"taskId"`
 		CostClass string `json:"costClass"`
 	}{taskID, op.CostClass})
-	if err != nil {
-		return PlanTaskRoute{}, err
-	}
-	if err = validatePlanPayload("GatewayResolveTaskRouteResult", raw); err != nil {
-		return PlanTaskRoute{}, err
-	}
+	try.Check(err)
+	err = validatePlanPayload("GatewayResolveTaskRouteResult", raw)
+	try.Check(err)
 	var response struct {
 		Resolved struct {
 			Profile struct {
@@ -97,13 +91,11 @@ func ResolvePlanTaskRoute(ctx context.Context, op OperationContext, taskID strin
 		} `json:"candidates"`
 		RouteVersion string `json:"routeVersion"`
 	}
-	if json.Unmarshal(raw, &response) != nil || response.Resolved.Assignment.TaskID != taskID ||
+	try.RejectIf(json.Unmarshal(raw, &response) != nil || response.Resolved.Assignment.TaskID != taskID ||
 		response.Resolved.Profile.CostClass != op.CostClass || response.Resolved.Profile.ProfileID == "" ||
 		len(response.Candidates) == 0 || !platform.ValidHash(response.RouteVersion) ||
 		!platform.ValidIdentifier(response.Candidates[0].Model.ModelID) ||
-		!platform.ValidHash(response.Candidates[0].ModelSnapshotHash) {
-		return PlanTaskRoute{}, platform.NewError(platform.CodeIntegrityError, false, "模型任务路由作用域或主候选不一致")
-	}
+		!platform.ValidHash(response.Candidates[0].ModelSnapshotHash), platform.CodeIntegrityError, false, "模型任务路由作用域或主候选不一致")
 	return PlanTaskRoute{
 		TaskID:            taskID,
 		ProfileID:         response.Resolved.Profile.ProfileID,
@@ -116,17 +108,15 @@ func ResolvePlanTaskRoute(ctx context.Context, op OperationContext, taskID strin
 }
 
 // EstimatePlanTextTokens 按生产方接口上限分批估算完整 Unicode 文本，不截断。
-func EstimatePlanTextTokens(ctx context.Context, op OperationContext, modelID string, texts []string) (int64, error) {
+func EstimatePlanTextTokens(ctx context.Context, op OperationContext, modelID string, texts []string) (_ int64, caught error) {
+	defer try.Return(&caught)
 	store, _ := LanguageGateway()
-	if store == nil || store.planGateway == nil {
-		return 0, platform.NewError(platform.CodeDependencyUnavailable, true, "免费token估算未装配")
-	}
-	if !platform.ValidIdentifier(modelID) {
-		return 0, platform.NewError(platform.CodeValidation, false, "token估算模型标识不合法")
-	}
+	try.RejectIf(store == nil || store.planGateway == nil, platform.CodeDependencyUnavailable, true, "免费token估算未装配")
+	try.RejectIf(!platform.ValidIdentifier(modelID), platform.CodeValidation, false, "token估算模型标识不合法")
 	chunks := make([]string, 0, 256)
 	var total int64
-	flush := func() error {
+	flush := func() (caught error) {
+		defer try.Return(&caught)
 		if len(chunks) == 0 {
 			return nil
 		}
@@ -135,28 +125,21 @@ func EstimatePlanTextTokens(ctx context.Context, op OperationContext, modelID st
 			Texts    []string                  `json:"texts"`
 			Messages []platform.GatewayMessage `json:"messages"`
 		}{modelID, chunks, []platform.GatewayMessage{}})
-		if err != nil {
-			return err
-		}
-		if err = validatePlanPayload("GatewayEstimateTokensResult", raw); err != nil {
-			return err
-		}
+		try.Check(err)
+		err = validatePlanPayload("GatewayEstimateTokensResult", raw)
+		try.Check(err)
 		var response struct {
 			InputTokens      int64  `json:"inputTokens"`
 			EstimatorVersion string `json:"estimatorVersion"`
 		}
-		if json.Unmarshal(raw, &response) != nil || response.InputTokens < 0 || response.EstimatorVersion == "" ||
-			response.InputTokens > math.MaxInt64-total {
-			return platform.NewError(platform.CodeIntegrityError, false, "免费token估算回执不合法")
-		}
+		try.RejectIf(json.Unmarshal(raw, &response) != nil || response.InputTokens < 0 || response.EstimatorVersion == "" ||
+			response.InputTokens > math.MaxInt64-total, platform.CodeIntegrityError, false, "免费token估算回执不合法")
 		total += response.InputTokens
 		chunks = chunks[:0]
 		return nil
 	}
 	for _, text := range texts {
-		if !utf8.ValidString(text) {
-			return 0, platform.NewError(platform.CodeIntegrityError, false, "待估文本不是有效UTF8")
-		}
+		try.RejectIf(!utf8.ValidString(text), platform.CodeIntegrityError, false, "待估文本不是有效UTF8")
 		for len(text) > 0 {
 			end := 0
 			for end < len(text) && end < 4096 {
@@ -166,63 +149,47 @@ func EstimatePlanTextTokens(ctx context.Context, op OperationContext, modelID st
 			chunks = append(chunks, text[:end])
 			text = text[end:]
 			if len(chunks) == 256 {
-				if err := flush(); err != nil {
-					return 0, err
-				}
+				try.Check(flush())
 			}
 		}
 	}
-	if err := flush(); err != nil {
-		return 0, err
-	}
+	try.Check(flush())
 	return total, nil
 }
 
 // QuotePlanCost 只读当前真实固定价目，不写预算、额度或账本。
-func QuotePlanCost(ctx context.Context, op OperationContext, modelID string, inputTokens, maximumOutputTokens int64) (gen.QuoteCostResult, error) {
+func QuotePlanCost(ctx context.Context, op OperationContext, modelID string, inputTokens, maximumOutputTokens int64) (_ gen.QuoteCostResult, caught error) {
+	defer try.Return(&caught)
 	store, _ := LanguageGateway()
-	if store == nil || store.planGateway == nil {
-		return gen.QuoteCostResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "免费费用报价未装配")
-	}
+	try.RejectIf(store == nil || store.planGateway == nil, platform.CodeDependencyUnavailable, true, "免费费用报价未装配")
 	raw, err := store.planGateway.QuoteCost(SourceOperation(ctx, op), struct {
 		ModelID             string `json:"modelId"`
 		InputTokens         int64  `json:"inputTokens"`
 		MaximumOutputTokens int64  `json:"maximumOutputTokens"`
 	}{modelID, inputTokens, maximumOutputTokens})
-	if err != nil {
-		return gen.QuoteCostResult{}, err
-	}
-	if err = validatePlanPayload("GatewayQuoteCostResult", raw); err != nil {
-		return gen.QuoteCostResult{}, err
-	}
+	try.Check(err)
+	err = validatePlanPayload("GatewayQuoteCostResult", raw)
+	try.Check(err)
 	var result gen.QuoteCostResult
-	if json.Unmarshal(raw, &result) != nil || result.PriceSnapshot.ModelId != modelID ||
-		(result.PricingKnown && result.MaximumCost == nil) || (!result.PricingKnown && result.MaximumCost != nil) {
-		return gen.QuoteCostResult{}, platform.NewError(platform.CodeIntegrityError, false, "免费费用报价回执不合法")
-	}
+	try.RejectIf(json.Unmarshal(raw, &result) != nil || result.PriceSnapshot.ModelId != modelID ||
+		(result.PricingKnown && result.MaximumCost == nil) || (!result.PricingKnown && result.MaximumCost != nil), platform.CodeIntegrityError, false, "免费费用报价回执不合法")
 	return result, nil
 }
 
 // CreatePlanJob 持久提交一条任务并按严格响应识别真实接受回执。
-func CreatePlanJob(ctx context.Context, op OperationContext, input any, idempotencyKey string) (gen.AcceptedJob, error) {
+func CreatePlanJob(ctx context.Context, op OperationContext, input any, idempotencyKey string) (_ gen.AcceptedJob, caught error) {
+	defer try.Return(&caught)
 	store, _ := LanguageGateway()
-	if store == nil || store.planJobs == nil {
-		return gen.AcceptedJob{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本地化计划任务端口未装配")
-	}
+	try.RejectIf(store == nil || store.planJobs == nil, platform.CodeDependencyUnavailable, true, "本地化计划任务端口未装配")
 	raw, err := store.planJobs.CreateJob(SourceOperation(ctx, op), input, idempotencyKey)
-	if err != nil {
-		return gen.AcceptedJob{}, err
-	}
-	if err = validatePlanPayload("JobsCreateJobResult", raw); err != nil {
-		return gen.AcceptedJob{}, err
-	}
+	try.Check(err)
+	err = validatePlanPayload("JobsCreateJobResult", raw)
+	try.Check(err)
 	var response struct {
 		Job gen.AcceptedJob `json:"job"`
 	}
-	if json.Unmarshal(raw, &response) != nil || !platform.ValidIdentifier(response.Job.JobId) ||
-		!platform.ValidIdentifier(response.Job.OperationId) || response.Job.State != "queued" {
-		return gen.AcceptedJob{}, platform.NewError(platform.CodeIntegrityError, false, "任务接受回执不合法")
-	}
+	try.RejectIf(json.Unmarshal(raw, &response) != nil || !platform.ValidIdentifier(response.Job.JobId) ||
+		!platform.ValidIdentifier(response.Job.OperationId) || response.Job.State != "queued", platform.CodeIntegrityError, false, "任务接受回执不合法")
 	return response.Job, nil
 }
 func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInput) (InvokeModelResult, error) {
@@ -239,18 +206,12 @@ func PublishBatch(ctx context.Context, limit int) (platform.RelayBatchResult, er
 	if store == nil || runtimeClient == nil || store.publisher == nil {
 		return platform.RelayBatchResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本地化事件发布依赖未装配")
 	}
-	return outbox.RunRelayBatch(ctx, outbox.NewStore(store.db), store.publisher, platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: func(work context.Context) (platform.RuntimeView, error) {
-		view, err := runtimeClient.ReadRuntimeState(work)
-		if err != nil {
-			return platform.RuntimeView{}, err
-		}
+	return outbox.RunRelayBatch(ctx, outbox.NewStore(store.db), store.publisher, platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: func(work context.Context) (_ platform.RuntimeView, caught error) {
+		defer try.Return(&caught)
+		view := try.Value(runtimeClient.ReadRuntimeState(work))
 		var state string
-		if err := store.db.QueryRowContext(work, `SELECT state FROM local_barrier WHERE singleton=1`).Scan(&state); err != nil {
-			return platform.RuntimeView{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "本地化屏障不可读取")
-		}
-		if state != "released" {
-			return platform.RuntimeView{}, platform.NewError(platform.CodeLocked, true, "本地化屏障暂停事件转发")
-		}
+		try.IO(store.db.QueryRowContext(work, `SELECT state FROM local_barrier WHERE singleton=1`).Scan(&state), platform.CodeInternal, false, "本地化屏障不可读取")
+		try.RejectIf(state != "released", platform.CodeLocked, true, "本地化屏障暂停事件转发")
 		return view, nil
 	}})
 }

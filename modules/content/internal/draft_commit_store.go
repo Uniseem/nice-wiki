@@ -10,6 +10,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -186,7 +187,8 @@ type draftCommitTransaction struct {
 	managerLife bool
 }
 
-func (t *draftCommitTransaction) FindReceipt(ctx context.Context, operationID Identifier, digest Hash) (CommitDraftJournalResult, bool, error) {
+func (t *draftCommitTransaction) FindReceipt(ctx context.Context, operationID Identifier, digest Hash) (_ CommitDraftJournalResult, _ bool, caught error) {
+	defer try.Return(&caught)
 	op := t.request.Operation
 	var stored Hash
 	var raw, preparedRaw []byte
@@ -194,12 +196,8 @@ func (t *draftCommitTransaction) FindReceipt(ctx context.Context, operationID Id
 	if errors.Is(err, sql.ErrNoRows) {
 		return CommitDraftJournalResult{}, false, nil
 	}
-	if err != nil {
-		return CommitDraftJournalResult{}, false, contentStorageError()
-	}
-	if stored != digest {
-		return CommitDraftJournalResult{}, false, platform.NewError(platform.CodeConflict, false, "草稿提交同操作摘要不同")
-	}
+	try.Replace(err, contentStorageError)
+	try.RejectIf(stored != digest, platform.CodeConflict, false, "草稿提交同操作摘要不同")
 	var result CommitDraftJournalResult
 	var prepared WriteRevisionFileResult
 	if decodeStorageJSON(raw, &result) != nil || decodeStorageJSON(preparedRaw, &prepared) != nil || !sameStoredDraft(result.Draft, prepared.Draft) {
@@ -207,39 +205,31 @@ func (t *draftCommitTransaction) FindReceipt(ctx context.Context, operationID Id
 	}
 	return result, true, nil
 }
-func (t *draftCommitTransaction) ValidateFence(ctx context.Context, input CommitDraftJournalInput) error {
+func (t *draftCommitTransaction) ValidateFence(ctx context.Context, input CommitDraftJournalInput) (caught error) {
+	defer try.Return(&caught)
 	op := t.request.Operation
 	work, view, cancel, err := lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), t.store.runtime.WriteWindow)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	t.cancel = cancel
 	t.work = work
-	if view.DataEpoch != op.DataEpoch || t.store.runtime.Store.epoch != op.DataEpoch {
-		return platform.NewError(platform.CodeVersionMismatch, false, "草稿提交安全窗口代次已变化")
-	}
+	try.RejectIf(view.DataEpoch != op.DataEpoch || t.store.runtime.Store.epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "草稿提交安全窗口代次已变化")
 	if t.store.record.Action == "save" {
 		t.guard, err = t.store.runtime.Manager.AcquireSaveFence(work, op, t.store.record.Plan.Fence)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 	} else if t.store.record.Action != "create" || t.store.record.Plan.Metadata == nil || input.ExpectedHead != nil || input.ExpectedDraftVersion != 0 {
 		return platform.NewError(platform.CodeForbidden, false, "首次草稿必须来自受信创建意图")
 	} else {
 		t.store.runtime.Manager.life.RLock()
 		t.managerLife = true
-		if t.store.runtime.Manager.closed {
-			return platform.NewError(platform.CodeLocked, false, "创建文档leader已关闭")
-		}
+		try.RejectIf(t.store.runtime.Manager.closed, platform.CodeLocked, false, "创建文档leader已关闭")
 	}
 	t.tx, err = t.store.runtime.Store.db.BeginTx(work, nil)
-	if err != nil {
-		return contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	return t.validateDraftTransaction(work, input)
 }
 
-func (t *draftCommitTransaction) validateDraftTransaction(ctx context.Context, input CommitDraftJournalInput) error {
+func (t *draftCommitTransaction) validateDraftTransaction(ctx context.Context, input CommitDraftJournalInput) (caught error) {
+	defer try.Return(&caught)
 	op := t.request.Operation
 	record := t.store.record
 	var action, state, caller, actor string
@@ -247,49 +237,31 @@ func (t *draftCommitTransaction) validateDraftTransaction(ctx context.Context, i
 	var planRaw []byte
 	var pin *Identifier
 	err := t.tx.QueryRowContext(ctx, `SELECT action,state,caller_service,actor_id,request_hash,plan_json,pin_id FROM draft_operation_intents WHERE site_id=? AND data_epoch=? AND operation_id=?`, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&action, &state, &caller, &actor, &digest, &planRaw, &pin)
-	if err != nil {
-		return contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	raw, _ := json.Marshal(record.Plan)
-	if action != record.Action || caller != op.CallerService || actor != op.Actor.SubjectID || digest != record.RequestHash || string(raw) != string(planRaw) {
-		return platform.NewError(platform.CodeIntegrityError, false, "草稿提交与首次持久意图不一致")
-	}
+	try.RejectIf(action != record.Action || caller != op.CallerService || actor != op.Actor.SubjectID || digest != record.RequestHash || string(raw) != string(planRaw), platform.CodeIntegrityError, false, "草稿提交与首次持久意图不一致")
 	if state == "committed" {
 		var receiptRaw []byte
 		var receiptHash Hash
-		if err = t.tx.QueryRowContext(ctx, `SELECT request_hash,result_json FROM draft_commit_receipts WHERE `+preparationScopeSQL, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&receiptHash, &receiptRaw); err != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "并发草稿提交缺少原回执")
-		}
+		err = t.tx.QueryRowContext(ctx, `SELECT request_hash,result_json FROM draft_commit_receipts WHERE `+preparationScopeSQL, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&receiptHash, &receiptRaw)
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "并发草稿提交缺少原回执")
 		var receipt CommitDraftJournalResult
-		if receiptHash != t.request.CanonicalDigest || decodeStorageJSON(receiptRaw, &receipt) != nil || !sameStoredDraft(receipt.Draft, input.Draft) {
-			return platform.NewError(platform.CodeIntegrityError, false, "并发草稿提交原回执矛盾")
-		}
+		try.RejectIf(receiptHash != t.request.CanonicalDigest || decodeStorageJSON(receiptRaw, &receipt) != nil || !sameStoredDraft(receipt.Draft, input.Draft), platform.CodeIntegrityError, false, "并发草稿提交原回执矛盾")
 		t.replayed = &receipt
 		return nil
 	}
-	if state != "pending" {
-		return platform.NewError(platform.CodeConflict, false, "草稿意图已终局，不能迟到提交")
-	}
-	if record.Action == "save" && pin == nil {
-		return platform.NewError(platform.CodeLocked, false, "草稿资源pin尚未持久")
-	}
+	try.RejectIf(state != "pending", platform.CodeConflict, false, "草稿意图已终局，不能迟到提交")
+	try.RejectIf(record.Action == "save" && pin == nil, platform.CodeLocked, false, "草稿资源pin尚未持久")
 	var preparedRaw []byte
 	var prepState string
 	err = t.tx.QueryRowContext(ctx, `SELECT result_json,state FROM revision_preparations WHERE commit_id=? AND `+preparationScopeSQL, input.Journal.CommitID, op.CallerService, op.Actor.SubjectID, op.Actor.SiteID, op.DataEpoch, op.OperationID).Scan(&preparedRaw, &prepState)
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "草稿提交缺少同操作准备")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "草稿提交缺少同操作准备")
 	var prepared WriteRevisionFileResult
-	if decodeStorageJSON(preparedRaw, &prepared) != nil || prepState != "prepared" || !sameStoredDraft(prepared.Draft, input.Draft) || !sameJournalIdentity(prepared.Journal, input.Journal) || record.Plan.DocumentID != input.Draft.DocumentId || record.Plan.RevisionID != input.Draft.RevisionId || record.Plan.BodyHash != input.Draft.BodyHash || !sameIdentifierPointer(record.Plan.ExpectedHead, input.ExpectedHead) || record.Plan.ExpectedDraftVersion != input.ExpectedDraftVersion {
-		return platform.NewError(platform.CodeIntegrityError, false, "草稿准备或固定材料不一致")
-	}
+	try.RejectIf(decodeStorageJSON(preparedRaw, &prepared) != nil || prepState != "prepared" || !sameStoredDraft(prepared.Draft, input.Draft) || !sameJournalIdentity(prepared.Journal, input.Journal) || record.Plan.DocumentID != input.Draft.DocumentId || record.Plan.RevisionID != input.Draft.RevisionId || record.Plan.BodyHash != input.Draft.BodyHash || !sameIdentifierPointer(record.Plan.ExpectedHead, input.ExpectedHead) || record.Plan.ExpectedDraftVersion != input.ExpectedDraftVersion, platform.CodeIntegrityError, false, "草稿准备或固定材料不一致")
 	var epoch, site string
-	if err = t.tx.QueryRowContext(ctx, `SELECT data_epoch,site_id FROM store_identity WHERE singleton=1`).Scan(&epoch, &site); err != nil {
-		return contentStorageError()
-	}
-	if epoch != op.DataEpoch || site != op.Actor.SiteID {
-		return platform.NewError(platform.CodeVersionMismatch, false, "草稿持久站点或代次已变化")
-	}
+	err = t.tx.QueryRowContext(ctx, `SELECT data_epoch,site_id FROM store_identity WHERE singleton=1`).Scan(&epoch, &site)
+	try.Replace(err, contentStorageError)
+	try.RejectIf(epoch != op.DataEpoch || site != op.Actor.SiteID, platform.CodeVersionMismatch, false, "草稿持久站点或代次已变化")
 	if record.Action == "create" {
 		return t.validateCreateTransaction(ctx)
 	}
@@ -297,34 +269,20 @@ func (t *draftCommitTransaction) validateDraftTransaction(ctx context.Context, i
 	var fence, referenceVersion int64
 	var quarantined bool
 	err = t.tx.QueryRowContext(ctx, `SELECT state,delete_fence,reference_version,EXISTS(SELECT 1 FROM document_quarantines q WHERE q.site_id=d.site_id AND q.document_id=d.document_id) FROM documents d WHERE site_id=? AND document_id=?`, site, input.Draft.DocumentId).Scan(&stateDoc, &fence, &referenceVersion, &quarantined)
-	if errors.Is(err, sql.ErrNoRows) {
-		return platform.NewError(platform.CodeNotFound, false, "保存文档不存在")
-	}
-	if err != nil {
-		return contentStorageError()
-	}
-	if err = requireEditableDocument(DocumentEditState{State: stateDoc, Quarantined: quarantined}); err != nil {
-		return err
-	}
-	if fence != record.Plan.Fence.ExpectedDeleteFence {
-		return platform.NewError(platform.CodeVersionMismatch, false, "保存文档删除fence已变化")
-	}
-	if referenceVersion != record.Plan.ExpectedReferenceVersion {
-		return platform.NewError(platform.CodeVersionMismatch, false, "文档引用水位已变化")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "保存文档不存在")
+	try.Replace(err, contentStorageError)
+	err = requireEditableDocument(DocumentEditState{State: stateDoc, Quarantined: quarantined})
+	try.Check(err)
+	try.RejectIf(fence != record.Plan.Fence.ExpectedDeleteFence, platform.CodeVersionMismatch, false, "保存文档删除fence已变化")
+	try.RejectIf(referenceVersion != record.Plan.ExpectedReferenceVersion, platform.CodeVersionMismatch, false, "文档引用水位已变化")
 	// guard一直持有同doc mutex；纯内存再核只覆盖短SQL内自然到期。
-	if err = t.store.runtime.Manager.matchEditLease(t.guard.cell, op, record.Plan.Fence, time.Now().UTC()); err != nil {
-		return err
-	}
+	err = t.store.runtime.Manager.matchEditLease(t.guard.cell, op, record.Plan.Fence, time.Now().UTC())
+	try.Check(err)
 	var head Identifier
 	var version int
 	err = t.tx.QueryRowContext(ctx, `SELECT revision_id,draft_version FROM draft_heads WHERE site_id=? AND document_id=?`, site, input.Draft.DocumentId).Scan(&head, &version)
-	if err != nil {
-		return contentStorageError()
-	}
-	if input.ExpectedHead == nil || head != *input.ExpectedHead || version != input.ExpectedDraftVersion {
-		return platform.NewError(platform.CodeVersionMismatch, false, "共享草稿head或版本已变化")
-	}
+	try.Replace(err, contentStorageError)
+	try.RejectIf(input.ExpectedHead == nil || head != *input.ExpectedHead || version != input.ExpectedDraftVersion, platform.CodeVersionMismatch, false, "共享草稿head或版本已变化")
 	return nil
 }
 
@@ -441,11 +399,10 @@ func (t *draftCommitTransaction) Commit(ctx context.Context, request DraftCommit
 	}
 	return result, nil
 }
-func (t *draftCommitTransaction) commitStableIDs(ctx context.Context, op OperationContext, plan draftOperationPlan) error {
+func (t *draftCommitTransaction) commitStableIDs(ctx context.Context, op OperationContext, plan draftOperationPlan) (caught error) {
+	defer try.Return(&caught)
 	rows, err := t.tx.QueryContext(ctx, `SELECT stable_id,state FROM document_id_ledger WHERE site_id=? AND document_id=?`, op.Actor.SiteID, plan.DocumentID)
-	if err != nil {
-		return contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	previous := map[Identifier]string{}
 	for rows.Next() {
 		var id Identifier
@@ -458,29 +415,24 @@ func (t *draftCommitTransaction) commitStableIDs(ctx context.Context, op Operati
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	current := make(map[Identifier]bool, len(plan.BlockIDs))
 	for _, id := range plan.BlockIDs {
 		current[id] = true
 		// 本文档退役过的ID再次出现，是撤销或历史回滚恢复了同一节点，重新启用；复制节点由编辑器生成新ID。
 		if previous[id] == "retired" {
-			if _, err = t.tx.ExecContext(ctx, `UPDATE document_id_ledger SET state='active',retired_revision_id=NULL WHERE site_id=? AND document_id=? AND stable_id=? AND state='retired'`, op.Actor.SiteID, plan.DocumentID, id); err != nil {
-				return contentStorageError()
-			}
+			_, err = t.tx.ExecContext(ctx, `UPDATE document_id_ledger SET state='active',retired_revision_id=NULL WHERE site_id=? AND document_id=? AND stable_id=? AND state='retired'`, op.Actor.SiteID, plan.DocumentID, id)
+			try.Replace(err, contentStorageError)
 		}
 		if _, found := previous[id]; !found {
-			if _, err = t.tx.ExecContext(ctx, `INSERT INTO document_id_ledger(site_id,document_id,stable_id,state,introduced_revision_id) VALUES(?,?,?,'active',?)`, op.Actor.SiteID, plan.DocumentID, id, plan.RevisionID); err != nil {
-				return contentStorageError()
-			}
+			_, err = t.tx.ExecContext(ctx, `INSERT INTO document_id_ledger(site_id,document_id,stable_id,state,introduced_revision_id) VALUES(?,?,?,'active',?)`, op.Actor.SiteID, plan.DocumentID, id, plan.RevisionID)
+			try.Replace(err, contentStorageError)
 		}
 	}
 	for id, state := range previous {
 		if state == "active" && !current[id] {
-			if _, err = t.tx.ExecContext(ctx, `UPDATE document_id_ledger SET state='retired',retired_revision_id=? WHERE site_id=? AND document_id=? AND stable_id=? AND state='active'`, plan.RevisionID, op.Actor.SiteID, plan.DocumentID, id); err != nil {
-				return contentStorageError()
-			}
+			_, err = t.tx.ExecContext(ctx, `UPDATE document_id_ledger SET state='retired',retired_revision_id=? WHERE site_id=? AND document_id=? AND stable_id=? AND state='active'`, plan.RevisionID, op.Actor.SiteID, plan.DocumentID, id)
+			try.Replace(err, contentStorageError)
 		}
 	}
 	return nil
@@ -508,27 +460,18 @@ func (t *draftCommitTransaction) Rollback(ctx context.Context) error {
 	return nil
 }
 
-func validateDraftOperationPlan(action string, plan draftOperationPlan) error {
-	if !platform.ValidIdentifier(plan.DocumentID) || !platform.ValidIdentifier(plan.RevisionID) || !platform.ValidHash(plan.BodyHash) || plan.ExpectedDraftVersion < 0 || plan.ExpectedReferenceVersion < 0 || plan.ExpectedReferenceVersion >= maxEditFence || int64(plan.SourceVersion) != plan.ExpectedReferenceVersion+1 {
-		return platform.NewError(platform.CodeIntegrityError, false, "草稿固定身份或正文摘要损坏")
-	}
+func validateDraftOperationPlan(action string, plan draftOperationPlan) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!platform.ValidIdentifier(plan.DocumentID) || !platform.ValidIdentifier(plan.RevisionID) || !platform.ValidHash(plan.BodyHash) || plan.ExpectedDraftVersion < 0 || plan.ExpectedReferenceVersion < 0 || plan.ExpectedReferenceVersion >= maxEditFence || int64(plan.SourceVersion) != plan.ExpectedReferenceVersion+1, platform.CodeIntegrityError, false, "草稿固定身份或正文摘要损坏")
 	if action == "create" {
-		if plan.Metadata == nil || plan.ExpectedHead != nil || plan.ExpectedDraftVersion != 0 || plan.ExpectedReferenceVersion != 0 || plan.SourceVersion != 1 || plan.Metadata.DocumentId != plan.DocumentID || plan.Metadata.DraftRevisionId != plan.RevisionID {
-			return platform.NewError(platform.CodeIntegrityError, false, "创建意图元数据或首次CAS损坏")
-		}
+		try.RejectIf(plan.Metadata == nil || plan.ExpectedHead != nil || plan.ExpectedDraftVersion != 0 || plan.ExpectedReferenceVersion != 0 || plan.SourceVersion != 1 || plan.Metadata.DocumentId != plan.DocumentID || plan.Metadata.DraftRevisionId != plan.RevisionID, platform.CodeIntegrityError, false, "创建意图元数据或首次CAS损坏")
 		return nil
 	}
-	if action != "save" || plan.Metadata != nil || plan.ExpectedHead == nil || plan.Fence.DocumentID != plan.DocumentID || plan.ExpectedDraftVersion < 1 {
-		return platform.NewError(platform.CodeIntegrityError, false, "保存意图CAS或fence材料损坏")
-	}
+	try.RejectIf(action != "save" || plan.Metadata != nil || plan.ExpectedHead == nil || plan.Fence.DocumentID != plan.DocumentID || plan.ExpectedDraftVersion < 1, platform.CodeIntegrityError, false, "保存意图CAS或fence材料损坏")
 	raw, err := platform.CanonicalJSON(plan.MediaReferences)
-	if err != nil || platform.HashBytes(raw) != plan.ReferenceDigest {
-		return platform.NewError(platform.CodeIntegrityError, false, "保存意图资源摘要损坏")
-	}
+	try.RejectIf(err != nil || platform.HashBytes(raw) != plan.ReferenceDigest, platform.CodeIntegrityError, false, "保存意图资源摘要损坏")
 	for _, ref := range plan.MediaReferences {
-		if ref.SourceService != "content" || ref.SourceObjectID != plan.DocumentID || ref.SourceRevisionID != plan.RevisionID || ref.SourceVersion != plan.SourceVersion || ref.Kind != "pending_pin" || ref.Confirmed || ref.ExpiresAt != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "保存意图资源来源材料损坏")
-		}
+		try.RejectIf(ref.SourceService != "content" || ref.SourceObjectID != plan.DocumentID || ref.SourceRevisionID != plan.RevisionID || ref.SourceVersion != plan.SourceVersion || ref.Kind != "pending_pin" || ref.Confirmed || ref.ExpiresAt != nil, platform.CodeIntegrityError, false, "保存意图资源来源材料损坏")
 	}
 	return nil
 }

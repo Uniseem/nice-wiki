@@ -9,6 +9,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/admin"
 	"nice-wiki/modules/qa/internal/answer"
 	"nice-wiki/modules/qa/internal/conversation"
@@ -195,16 +196,15 @@ type answerEventStream struct {
 	cancel context.CancelFunc
 }
 
-func (reader *answerEventStream) Next(ctx context.Context) (platform.SSEFrame, error) {
+func (reader *answerEventStream) Next(ctx context.Context) (_ platform.SSEFrame, caught error) {
+	defer try.Return(&caught)
 	for {
 		if len(reader.batch.Events) > 0 {
 			event := reader.batch.Events[0]
 			reader.batch.Events = reader.batch.Events[1:]
 			reader.input.AfterSequence = event.Sequence
 			raw, err := json.Marshal(event)
-			if err != nil {
-				return platform.SSEFrame{}, platform.NewError(platform.CodeIntegrityError, false, "流事件无法编码")
-			}
+			try.RejectIf(err != nil, platform.CodeIntegrityError, false, "流事件无法编码")
 			return platform.SSEFrame{ID: strconv.Itoa(event.Sequence), Event: string(event.Event), Data: raw}, nil
 		}
 		if reader.batch.Terminal {
@@ -217,10 +217,7 @@ func (reader *answerEventStream) Next(ctx context.Context) (platform.SSEFrame, e
 			return platform.SSEFrame{}, ctx.Err()
 		case <-timer.C:
 		}
-		batch, err := stream.ResumeAnswerStream(ctx, reader.op, reader.input)
-		if err != nil {
-			return platform.SSEFrame{}, err
-		}
+		batch := try.Value(stream.ResumeAnswerStream(ctx, reader.op, reader.input))
 		reader.batch = batch
 	}
 }

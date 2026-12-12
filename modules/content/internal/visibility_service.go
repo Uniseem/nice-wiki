@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -23,37 +24,26 @@ type storedPublication struct {
 }
 
 // ValidatePublications在一个只读快照里判断精确引用是否仍是当前公开版本。
-func ValidatePublications(ctx context.Context, op OperationContext, input ValidatePublicationsInput) (ValidatePublicationsResult, error) {
-	if op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService) {
-		return ValidatePublicationsResult{}, platform.NewError(platform.CodeForbidden, false, "发布可见性仅允许已登记的纯服务读取")
-	}
+func ValidatePublications(ctx context.Context, op OperationContext, input ValidatePublicationsInput) (_ ValidatePublicationsResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService), platform.CodeForbidden, false, "发布可见性仅允许已登记的纯服务读取")
 	runtime, err := treeRuntimeFromContext(ctx)
-	if err != nil {
-		return ValidatePublicationsResult{}, publicationDependency(err)
-	}
-	if err = runtime.Reference.Store.checkRevisionScope(ctx, op); err != nil {
-		return ValidatePublicationsResult{}, publicationDependency(err)
-	}
+	try.Map(err, publicationDependency)
+	err = runtime.Reference.Store.checkRevisionScope(ctx, op)
+	try.Map(err, publicationDependency)
 	tx, err := runtime.Reference.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return ValidatePublicationsResult{}, contentStorageError()
-	}
+	try.Replace(err, contentStorageError)
 	defer tx.Rollback()
 	ids := make([]Identifier, 0, len(input.Refs))
 	for _, ref := range input.Refs {
 		ids = append(ids, ref.DocumentId)
 	}
 	index, err := readDocuments(ctx, tx, op, runtime, ids)
-	if err != nil {
-		return ValidatePublicationsResult{}, publicationDependency(err)
-	}
+	try.Map(err, publicationDependency)
 	validations := make([]gen.PublicationValidation, 0, len(input.Refs))
 	for _, ref := range input.Refs {
 		document, found := index[ref.DocumentId]
-		item, err := validatePublicationRef(ctx, tx, op, found, document, ref)
-		if err != nil {
-			return ValidatePublicationsResult{}, err
-		}
+		item := try.Value(validatePublicationRef(ctx, tx, op, found, document, ref))
 		validations = append(validations, item)
 	}
 	return ValidatePublicationsResult{Validations: validations}, nil

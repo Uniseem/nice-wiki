@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // defaults 仅由各模块装配时注册；版本零是随程序交付的初始提示词。
@@ -27,11 +28,10 @@ type PromptVersion struct {
 	Active    bool   `json:"active"`
 }
 
-func (s *Store) Prompt(ctx context.Context, name string, version *int) (PromptVersion, error) {
+func (s *Store) Prompt(ctx context.Context, name string, version *int) (_ PromptVersion, caught error) {
+	defer try.Return(&caught)
 	body, found := defaults[name]
-	if !found {
-		return PromptVersion{}, platform.NewError(platform.CodeNotFound, false, "提示词未登记")
-	}
+	try.RejectIf(!found, platform.CodeNotFound, false, "提示词未登记")
 	active := 0
 	err := s.db.QueryRowContext(ctx, "SELECT version FROM active_prompts WHERE name=?", name).Scan(&active)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -44,12 +44,8 @@ func (s *Store) Prompt(ctx context.Context, name string, version *int) (PromptVe
 	result := PromptVersion{Name: name, Version: selected, Body: body, Active: active == selected}
 	if selected != 0 {
 		err = s.db.QueryRowContext(ctx, "SELECT body,created_at FROM prompt_versions WHERE name=? AND version=?", name, selected).Scan(&result.Body, &result.CreatedAt)
-		if errors.Is(err, sql.ErrNoRows) {
-			return PromptVersion{}, platform.NewError(platform.CodeNotFound, false, "提示词版本不存在")
-		}
-		if err != nil {
-			return PromptVersion{}, err
-		}
+		try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "提示词版本不存在")
+		try.Check(err)
 	}
 	return result, nil
 }
@@ -75,33 +71,26 @@ func (s *Store) DraftPrompt(ctx context.Context, name, body string) (PromptVersi
 }
 
 // ActivatePrompt 使用当前版本作并发比较。启用任一历史版本即为回滚。
-func (s *Store) ActivatePrompt(ctx context.Context, name string, expected, version int) (PromptVersion, error) {
+func (s *Store) ActivatePrompt(ctx context.Context, name string, expected, version int) (_ PromptVersion, caught error) {
+	defer try.Return(&caught)
 	selected, err := s.Prompt(ctx, name, &version)
-	if err != nil {
-		return PromptVersion{}, err
-	}
+	try.Check(err)
 	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return PromptVersion{}, err
-	}
+	try.Check(err)
 	defer tx.Rollback()
 	current := 0
 	err = tx.QueryRowContext(ctx, "SELECT version FROM active_prompts WHERE name=?", name).Scan(&current)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return PromptVersion{}, err
 	}
-	if current != expected {
-		return PromptVersion{}, platform.NewError(platform.CodeVersionMismatch, false, "提示词已被另一次操作修改")
-	}
+	try.RejectIf(current != expected, platform.CodeVersionMismatch, false, "提示词已被另一次操作修改")
 	if version == 0 {
 		_, err = tx.ExecContext(ctx, "DELETE FROM active_prompts WHERE name=?", name)
 	} else {
 		_, err = tx.ExecContext(ctx, `INSERT INTO active_prompts(name,version) VALUES(?,?)
 			ON CONFLICT(name) DO UPDATE SET version=excluded.version`, name, version)
 	}
-	if err != nil {
-		return PromptVersion{}, err
-	}
+	try.Check(err)
 	selected.Active = true
 	return selected, tx.Commit()
 }

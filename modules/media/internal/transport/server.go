@@ -17,6 +17,7 @@ import (
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	mediaDomain "nice-wiki/modules/media/internal"
 	"nice-wiki/modules/media/internal/gen"
 )
@@ -50,19 +51,16 @@ type Application struct {
 
 // NewApplication 只绑定真实已实现handler；缺任一OpenAPI处理器则失败关闭。
 func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, activeDataEpoch platform.Identifier,
-	authorize func(context.Context, platform.OperationContext, string, string) error) (*Application, error) {
+	authorize func(context.Context, platform.OperationContext, string, string) error) (_ *Application, caught error) {
+	defer try.Return(&caught)
 	application := &Application{config: config, runtime: runtimeAuthority, activeDataEpoch: activeDataEpoch, journalRecovered: mediaDomain.LocalStorageRecovered(activeDataEpoch), restoreControlReady: true}
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "媒体HTTP规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "媒体HTTP规格不可读")
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: runtimeAuthority.ReadRuntimeState, OpenedDataEpoch: activeDataEpoch,
 		AllowedCallers:        map[string][]string{"listAssetGroups": {"portal"}, "createAssetGroup": {"portal"}, "deleteAssetGroup": {"portal"}, "setAssetGroup": {"portal"}, "beginUpload": {"portal"}, "readUpload": {"portal"}, "abortUpload": {"portal"}, "putUploadChunk": {"portal"}, "completeUpload": {"portal"}, "attachImageVariants": {"portal"}, "readAsset": {"portal", "content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, "readAssetBytes": {"portal", "knowledge", "model-gateway"}, "headAssetBytes": {"portal", "knowledge", "model-gateway"}, "buildDeliveryManifest": {"public-site", "content", "portal"}, "acquireResourceReferences": {"content", "site-config"}, "confirmResourceReferences": {"content", "site-config"}, "releaseResourceReferences": {"content", "site-config"}, "readAssetReferences": {"portal"}, "listAssets": {"portal"}, "listUnusedAssets": {"portal"}, "listCleanupPlans": {"portal"}, "proposeManualCleanup": {"portal"}, "confirmManualCleanup": {"portal"}, "cancelManualCleanup": {"portal"}, "readJobRecovery": {"jobs"}},
 		ServiceActorCallers:   map[string][]string{"readJobRecovery": {"jobs"}, "buildDeliveryManifest": {"public-site", "content"}, "readAsset": {"content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, "acquireResourceReferences": {"content", "site-config"}, "confirmResourceReferences": {"content", "site-config"}, "releaseResourceReferences": {"content", "site-config"}},
 		MaintenanceOperations: map[string]bool{"putUploadChunk": true, "beginUpload": true, "completeUpload": true, "attachImageVariants": true, "acquireResourceReferences": true, "confirmResourceReferences": true, "releaseResourceReferences": true, "proposeManualCleanup": true, "confirmManualCleanup": true, "cancelManualCleanup": true, "readJobRecovery": true}, OperationBodyLimits: map[string]int64{"putUploadChunk": 8 << 20}, Authorize: authorize}, application.serviceHandlers())
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	application.httpServer = &http.Server{Addr: config.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
 	return application, nil
 }
@@ -397,26 +395,17 @@ func (a *Application) Shutdown(ctx context.Context) error { return Shutdown(ctx,
 
 // Serve 启动本域 HTTP server；平台进程模板负责在信号或恢复切换时调用
 // Shutdown，重复启动不打开第二个监听器。
-func Serve(ctx context.Context, app *Application) error {
-	if app == nil || app.httpServer == nil || ctx == nil {
-		return platform.NewError(platform.CodeValidation, false, "HTTP应用句柄不完整")
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if app.state.Load() != stateReady {
-		return platform.NewError(platform.CodeConflict, false, "Application已不在可启动状态")
-	}
-	if !app.serveStarted.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func Serve(ctx context.Context, app *Application) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.httpServer == nil || ctx == nil, platform.CodeValidation, false, "HTTP应用句柄不完整")
+	try.Check(ctx.Err())
+	try.RejectIf(app.state.Load() != stateReady, platform.CodeConflict, false, "Application已不在可启动状态")
+	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
 	return nil
 }
 
@@ -449,21 +438,12 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 
 // Ready 确认运行权威与控制区安全状态；本工作包未接入业务journal时，
 // 明确返回 DEPENDENCY_UNAVAILABLE，不以空状态冒充就绪。
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	if app == nil || app.httpServer == nil || app.state.Load() != stateReady {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务尚未处于就绪生命周期")
-	}
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	if !app.restoreControlReady || !app.journalRecovered {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域控制区或业务journal尚未恢复")
-	}
-	view, err := httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.httpServer == nil || app.state.Load() != stateReady, platform.CodeDependencyUnavailable, true, "服务尚未处于就绪生命周期")
+	health := try.Value(Health(ctx, app))
+	try.RejectIf(!app.restoreControlReady || !app.journalRecovered, platform.CodeDependencyUnavailable, true, "本域控制区或业务journal尚未恢复")
+	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.activeDataEpoch))
 	return health.Readiness(view, httpservice.ActiveEpoch(app.activeDataEpoch), false), nil
 }
 

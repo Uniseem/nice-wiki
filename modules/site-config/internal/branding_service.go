@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
@@ -83,14 +84,11 @@ func brandingAssets(config gen.SiteConfig) []brandingAssetUse {
 	return uses
 }
 
-func validateBrandingInput(input gen.UpdateBrandingInput) error {
-	if len([]rune(input.Name)) < 1 || len([]rune(input.Name)) > 120 || strings.IndexFunc(input.Name, unicode.IsControl) >= 0 || !themeColorPattern.MatchString(input.ThemeColor) {
-		return platform.NewError(platform.CodeValidation, false, "站名或主题色格式不合法")
-	}
+func validateBrandingInput(input gen.UpdateBrandingInput) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(len([]rune(input.Name)) < 1 || len([]rune(input.Name)) > 120 || strings.IndexFunc(input.Name, unicode.IsControl) >= 0 || !themeColorPattern.MatchString(input.ThemeColor), platform.CodeValidation, false, "站名或主题色格式不合法")
 	for _, asset := range []*gen.AssetVersionRef{input.Logo, input.Favicon, input.DefaultShareImage} {
-		if asset != nil && !strings.HasPrefix(asset.MediaType, "image/") {
-			return platform.NewError(platform.CodeValidation, false, "品牌资源必须是图片")
-		}
+		try.RejectIf(asset != nil && !strings.HasPrefix(asset.MediaType, "image/"), platform.CodeValidation, false, "品牌资源必须是图片")
 	}
 	return nil
 }
@@ -119,22 +117,17 @@ func validateMediaAssets(ctx context.Context, op platform.OperationContext, site
 	return nil
 }
 
-func readReadyMediaAsset(ctx context.Context, op platform.OperationContext, siteID string, use brandingAssetUse) error {
+func readReadyMediaAsset(ctx context.Context, op platform.OperationContext, siteID string, use brandingAssetUse) (caught error) {
+	defer try.Return(&caught)
 	store := currentActiveStore()
-	if store == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	client := store.homeDependencies().Media
-	if client == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "媒体资源客户端未装配")
-	}
+	try.RejectIf(client == nil, platform.CodeDependencyUnavailable, true, "媒体资源客户端未装配")
 	remoteCtx, _ := homeServiceContext(ctx, op, siteID)
 	raw, err := client.ReadAsset(remoteCtx, use.Asset.AssetId, url.Values{"version": []string{strconv.Itoa(use.Asset.Version)}})
 	if err != nil {
 		var failure *platform.Error
-		if errors.As(err, &failure) && failure.Code == platform.CodeNotFound {
-			return platform.NewError(platform.CodeValidation, false, "资源不存在或版本不符")
-		}
+		try.RejectIf(errors.As(err, &failure) && failure.Code == platform.CodeNotFound, platform.CodeValidation, false, "资源不存在或版本不符")
 		return err
 	}
 	var response struct {
@@ -146,16 +139,10 @@ func readReadyMediaAsset(ctx context.Context, op platform.OperationContext, site
 			Animated bool                `json:"animated"`
 		} `json:"asset"`
 	}
-	if json.Unmarshal(raw, &response) != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "媒体资源响应损坏")
-	}
+	try.RejectIf(json.Unmarshal(raw, &response) != nil, platform.CodeIntegrityError, false, "媒体资源响应损坏")
 	asset := response.Asset
-	if asset.SiteID != siteID || asset.Ref != use.Asset || asset.State != "ready" || asset.Kind != use.Kind {
-		return platform.NewError(platform.CodeValidation, false, "资源不属于本站、版本不符或尚未ready")
-	}
-	if use.Animated != nil && asset.Animated != *use.Animated {
-		return platform.NewError(platform.CodeValidation, false, "资源动图声明与权威不符")
-	}
+	try.RejectIf(asset.SiteID != siteID || asset.Ref != use.Asset || asset.State != "ready" || asset.Kind != use.Kind, platform.CodeValidation, false, "资源不属于本站、版本不符或尚未ready")
+	try.RejectIf(use.Animated != nil && asset.Animated != *use.Animated, platform.CodeValidation, false, "资源动图声明与权威不符")
 	return nil
 }
 
@@ -165,48 +152,33 @@ func brandingInputMatches(config gen.SiteConfig, input gen.UpdateBrandingInput) 
 }
 
 // UpdateBranding 把品牌资源接到既有 settings 提交链和首页 pin 决定表。
-func UpdateBranding(ctx context.Context, op platform.OperationContext, input gen.UpdateBrandingInput) (gen.UpdateBrandingResult, error) {
-	if err := authorizeConfigWrite(op); err != nil {
-		return gen.UpdateBrandingResult{}, err
-	}
+func UpdateBranding(ctx context.Context, op platform.OperationContext, input gen.UpdateBrandingInput) (_ gen.UpdateBrandingResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeConfigWrite(op))
 	store := currentActiveStore()
-	if store == nil {
-		return gen.UpdateBrandingResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	store.settingsMu.Lock()
 	defer store.settingsMu.Unlock()
 	requestRaw, err := platform.CanonicalJSON(brandingRequest{Kind: "branding", Input: input})
-	if err != nil {
-		return gen.UpdateBrandingResult{}, err
-	}
+	try.Check(err)
 	requestHash := platform.HashBytes(requestRaw)
 	receipt, err := ResolveConfigOperation(ctx, op, ResolveConfigOperationInput{OperationId: op.OperationID, RequestHash: requestHash})
-	if err != nil {
-		return gen.UpdateBrandingResult{}, err
-	}
+	try.Check(err)
 	if receipt.State == "committed" {
 		config, err := store.readConfigOperationResult(ctx, op, requestHash, receipt.ResultRevision)
 		return gen.UpdateBrandingResult{Config: config}, err
 	}
 	if receipt.State == "in_progress" {
-		intent, err := store.readHomeReferenceIntent(ctx, store.db, op.OperationID)
-		if err != nil {
-			return gen.UpdateBrandingResult{}, err
-		}
+		intent := try.Value(store.readHomeReferenceIntent(ctx, store.db, op.OperationID))
 		store.configMu.Lock()
 		decided, decisionErr := store.committedHomeReference(ctx, intent)
 		store.configMu.Unlock()
-		if decisionErr != nil {
-			return gen.UpdateBrandingResult{}, decisionErr
-		}
+		try.Check(decisionErr)
 		if decided {
 			if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
 				return gen.UpdateBrandingResult{}, err
 			}
-			record, err := readConfigRecord(configRecordPath(store.activeRoot, intent.SourceRevisionID, "COMMITTED"))
-			if err != nil {
-				return gen.UpdateBrandingResult{}, err
-			}
+			record := try.Value(readConfigRecord(configRecordPath(store.activeRoot, intent.SourceRevisionID, "COMMITTED")))
 			completed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: record.Object, ExpectedRevision: record.ExpectedRevision, RequestHash: requestHash, ChangedSections: record.ChangedSections})
 			return gen.UpdateBrandingResult{Config: completed.Config}, err
 		}
@@ -217,9 +189,7 @@ func UpdateBranding(ctx context.Context, op platform.OperationContext, input gen
 	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
 		return gen.UpdateBrandingResult{}, err
 	}
-	if err := validateBrandingInput(input); err != nil {
-		return gen.UpdateBrandingResult{}, err
-	}
+	try.Check(validateBrandingInput(input))
 	var candidate configCandidate
 	if receipt.State == "in_progress" {
 		candidate, err = store.readConfigCandidate(ctx, store.db, op.OperationID, "branding")
@@ -227,34 +197,21 @@ func UpdateBranding(ctx context.Context, op platform.OperationContext, input gen
 			err = platform.NewError(platform.CodeIntegrityError, false, "品牌候选与原始请求不一致")
 		}
 	} else {
-		current, readErr := store.loadCurrentConfig(ctx, op)
-		if readErr != nil {
-			return gen.UpdateBrandingResult{}, readErr
-		}
-		if current.Revision != input.ExpectedRevision {
-			return gen.UpdateBrandingResult{}, platform.NewError(platform.CodeVersionMismatch, false, "配置expectedRevision已变化")
-		}
+		current := try.Value(store.loadCurrentConfig(ctx, op))
+		try.RejectIf(current.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "配置expectedRevision已变化")
 		config := current
 		config.Name, config.Logo, config.Favicon, config.ThemeColor, config.DefaultShareImage = input.Name, input.Logo, input.Favicon, input.ThemeColor, input.DefaultShareImage
 		config.Revision, config.UpdatedAt = current.Revision+1, time.Now().UTC()
 		candidate = configCandidate{Config: config}
 	}
-	if err != nil {
-		return gen.UpdateBrandingResult{}, err
-	}
-	if err := validateBrandingAssets(ctx, op, candidate.Config.SiteId, candidate.Config); err != nil {
-		return gen.UpdateBrandingResult{}, err
-	}
+	try.Check(err)
+	try.Check(validateBrandingAssets(ctx, op, candidate.Config.SiteId, candidate.Config))
 	if receipt.State != "in_progress" {
 		candidate, err = store.reserveConfigCandidate(ctx, op, "branding", requestHash, candidate.Config)
-		if err != nil {
-			return gen.UpdateBrandingResult{}, err
-		}
+		try.Check(err)
 	}
 	intent, err := store.readHomeReferenceIntent(ctx, store.db, op.OperationID)
-	if err != nil {
-		return gen.UpdateBrandingResult{}, err
-	}
+	try.Check(err)
 	intent, err = store.acquireHomePin(ctx, op, intent)
 	if err != nil {
 		return gen.UpdateBrandingResult{}, store.finishHomeFailure(ctx, op, err)

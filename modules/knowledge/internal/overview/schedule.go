@@ -8,6 +8,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/maintenance"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/card"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 )
@@ -44,16 +45,13 @@ func readRefreshState(ctx context.Context, db *sql.DB, op OperationContext) (ref
 }
 
 // checkTree 只给公开树实际变动补一个请求。已有发布任务时由它读取最新目录。
-func checkTree(ctx context.Context, op OperationContext, runtime indexer.Runtime) error {
+func checkTree(ctx context.Context, op OperationContext, runtime indexer.Runtime) (caught error) {
+	defer try.Return(&caught)
 	nodes, err := card.PublishedTree(ctx, op, runtime)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	hash := publicTreeHash(nodes)
 	work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	defer cancel()
 	defer tx.Rollback()
 	_, err = tx.ExecContext(work, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at,source_tree_hash,requested_generation)
@@ -62,9 +60,7 @@ func checkTree(ctx context.Context, op OperationContext, runtime indexer.Runtime
 			WHEN site_overview.requested_generation=site_overview.completed_generation
 			AND site_overview.source_tree_hash<>? AND site_overview.attempted_tree_hash<>? THEN 1 ELSE 0 END`,
 		op.Actor.SiteID, op.DataEpoch, platform.Now(), hash, hash)
-	if err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "索引检查水位不可写")
-	}
+	try.IO(err, platform.CodeInternal, false, "索引检查水位不可写")
 	return platform.NormalizeIOError(tx.Commit(), platform.CodeInternal, false, "索引检查水位提交失败")
 }
 
@@ -77,15 +73,10 @@ type refreshRun struct {
 // Runner 由单个站点后台循环驱动。更新的持久请求到达时终止旧计算，等待其退出再启动最新一代。
 type Runner struct{ active *refreshRun }
 
-func (r *Runner) Tick(ctx context.Context, op OperationContext) error {
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return err
-	}
-	state, err := readRefreshState(ctx, runtime.DB, op)
-	if err != nil {
-		return err
-	}
+func (r *Runner) Tick(ctx context.Context, op OperationContext) (caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
+	state := try.Value(readRefreshState(ctx, runtime.DB, op))
 	if r.active != nil {
 		select {
 		case <-r.active.done:

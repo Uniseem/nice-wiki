@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"time"
 )
 
@@ -25,17 +26,13 @@ type AuditRecordedPayload struct {
 	DataEpoch         string `json:"dataEpoch"`
 }
 
-func normalizeAuditFact(ctx context.Context, op OperationContext, origin string, payload AuditRecordedPayload, historical bool) (AuditRecord, error) {
+func normalizeAuditFact(ctx context.Context, op OperationContext, origin string, payload AuditRecordedPayload, historical bool) (_ AuditRecord, caught error) {
+	defer try.Return(&caught)
 	if _, err := ValidateAudit(ctx, op, ValidateAuditInput{VerifiedOrigin: origin, Historical: historical, AuditID: payload.AuditID, ActorID: payload.ActorID, Action: payload.Action, ResourceID: payload.ResourceID, ResultCode: payload.ResultCode, OccurredAt: payload.OccurredAt}); err != nil {
 		return AuditRecord{}, err
 	}
-	if payload.ActorKind != "admin" && payload.ActorKind != "visitor" && payload.ActorKind != "service" || !platform.ValidIdentifier(payload.SourceOperationID) {
-		return AuditRecord{}, platform.NewError(platform.CodeValidation, false, "原审计主体类别或操作引用不合法")
-	}
-	safe, err := RedactAuditMetadata(ctx, op, RedactAuditMetadataInput{Action: payload.Action, Metadata: payload.Metadata})
-	if err != nil {
-		return AuditRecord{}, err
-	}
+	try.RejectIf(payload.ActorKind != "admin" && payload.ActorKind != "visitor" && payload.ActorKind != "service" || !platform.ValidIdentifier(payload.SourceOperationID), platform.CodeValidation, false, "原审计主体类别或操作引用不合法")
+	safe := try.Value(RedactAuditMetadata(ctx, op, RedactAuditMetadataInput{Action: payload.Action, Metadata: payload.Metadata}))
 	at, _ := time.Parse(time.RFC3339Nano, payload.OccurredAt)
 	code := payload.ResultCode
 	if code == "SUCCESS" {
@@ -45,26 +42,15 @@ func normalizeAuditFact(ctx context.Context, op OperationContext, origin string,
 }
 
 // ConsumeAuditEvent的schema由公共订阅边界一次校验；这里只核本入口独有的来源/站点/版本绑定。
-func ConsumeAuditEvent(ctx context.Context, op OperationContext, input EventDelivery) (EventHandled, error) {
-	rt, err := runtimeFrom(ctx, op)
-	if err != nil {
-		return EventHandled{}, err
-	}
+func ConsumeAuditEvent(ctx context.Context, op OperationContext, input EventDelivery) (_ EventHandled, caught error) {
+	defer try.Return(&caught)
+	rt := try.Value(runtimeFrom(ctx, op))
 	event := input.Envelope
-	if event.EventType != event.Producer+".audit-recorded" || event.EventVersion != 1 || event.Revision != 1 {
-		return EventHandled{}, platform.NewError(platform.CodeForbidden, false, "审计事件来源或版本不合法")
-	}
+	try.RejectIf(event.EventType != event.Producer+".audit-recorded" || event.EventVersion != 1 || event.Revision != 1, platform.CodeForbidden, false, "审计事件来源或版本不合法")
 	var payload AuditRecordedPayload
-	if json.Unmarshal(event.Payload, &payload) != nil {
-		return EventHandled{}, platform.NewError(platform.CodeIntegrityError, false, "审计事实载荷不可读")
-	}
-	if event.DataEpoch != rt.Epoch || payload.DataEpoch != rt.Epoch || payload.SiteID != rt.SiteID || event.SubjectID != payload.AuditID {
-		return EventHandled{}, platform.NewError(platform.CodeVersionMismatch, false, "审计事实站点/代次或引用不匹配")
-	}
-	record, err := normalizeAuditFact(ctx, op, event.Producer, payload, true)
-	if err != nil {
-		return EventHandled{}, err
-	}
+	try.RejectIf(json.Unmarshal(event.Payload, &payload) != nil, platform.CodeIntegrityError, false, "审计事实载荷不可读")
+	try.RejectIf(event.DataEpoch != rt.Epoch || payload.DataEpoch != rt.Epoch || payload.SiteID != rt.SiteID || event.SubjectID != payload.AuditID, platform.CodeVersionMismatch, false, "审计事实站点/代次或引用不匹配")
+	record := try.Value(normalizeAuditFact(ctx, op, event.Producer, payload, true))
 	_, applied, err := appendTrustedAudit(ctx, op, trustedAuditFact{Record: record, Historical: true}, &event)
 	return EventHandled{Applied: applied}, err
 }

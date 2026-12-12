@@ -10,6 +10,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/maintenance"
+	"nice-wiki/libs/platform/try"
 )
 
 type HermesConsoleResult = maintenance.ConsoleView
@@ -47,7 +48,8 @@ func RestartHermes(ctx context.Context, op OperationContext, id Identifier) (Her
 }
 
 // serveHermesConsole 由入口在同源、会话、权限和 CSRF 检查完成后调用。
-func serveHermesConsole(ctx context.Context, op OperationContext, runtime *ProxyRuntime, action string) (ProxyRequestResult, error) {
+func serveHermesConsole(ctx context.Context, op OperationContext, runtime *ProxyRuntime, action string) (_ ProxyRequestResult, caught error) {
+	defer try.Return(&caught)
 	status := http.StatusAccepted
 	var value any
 	var err error
@@ -55,42 +57,28 @@ func serveHermesConsole(ctx context.Context, op OperationContext, runtime *Proxy
 	switch action {
 	case "readHermesConsole":
 		query, parseErr := url.ParseQuery(runtime.Query)
-		if parseErr != nil {
-			return ProxyRequestResult{}, platform.NewError(platform.CodeValidation, false, "维护历史分页参数不合法")
-		}
+		try.RejectIf(parseErr != nil, platform.CodeValidation, false, "维护历史分页参数不合法")
 		cursor := map[string]int64{}
 		for key, values := range query {
-			if len(values) != 1 || (key != "after" && key != "before") {
-				return ProxyRequestResult{}, platform.NewError(platform.CodeValidation, false, "维护历史分页参数不合法")
-			}
+			try.RejectIf(len(values) != 1 || (key != "after" && key != "before"), platform.CodeValidation, false, "维护历史分页参数不合法")
 			n, parseErr := strconv.ParseInt(values[0], 10, 64)
-			if parseErr != nil || n <= 0 {
-				return ProxyRequestResult{}, platform.NewError(platform.CodeValidation, false, "维护历史分页参数不合法")
-			}
+			try.RejectIf(parseErr != nil || n <= 0, platform.CodeValidation, false, "维护历史分页参数不合法")
 			cursor[key] = n
 		}
-		if len(cursor) > 1 {
-			return ProxyRequestResult{}, platform.NewError(platform.CodeValidation, false, "维护历史一次只能沿一个方向读取")
-		}
+		try.RejectIf(len(cursor) > 1, platform.CodeValidation, false, "维护历史一次只能沿一个方向读取")
 		value, err = ReadHermesConsole(ctx, op, cursor["after"], cursor["before"])
 		status = http.StatusOK
 	case "sendHermesMessage":
 		var input SendHermesMessageInput
-		if maintenance.Decode(bytes.NewReader(runtime.Body), &input) != nil {
-			return ProxyRequestResult{}, platform.NewError(platform.CodeValidation, false, "维护消息格式不合法")
-		}
+		try.RejectIf(maintenance.Decode(bytes.NewReader(runtime.Body), &input) != nil, platform.CodeValidation, false, "维护消息格式不合法")
 		value, err = SendHermesMessage(ctx, op, id, input)
 	case "restartHermes":
-		if len(runtime.Body) != 0 {
-			return ProxyRequestResult{}, platform.NewError(platform.CodeValidation, false, "重启请求使用空正文")
-		}
+		try.RejectIf(len(runtime.Body) != 0, platform.CodeValidation, false, "重启请求使用空正文")
 		value, err = RestartHermes(ctx, op, id)
 	default:
 		return ProxyRequestResult{}, platform.NewError(platform.CodeNotFound, false, "维护面板操作未登记")
 	}
-	if err != nil {
-		return ProxyRequestResult{}, err
-	}
+	try.Check(err)
 	runtime.Writer.Header().Set("Cache-Control", "no-store")
 	runtime.Writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	runtime.Writer.WriteHeader(status)

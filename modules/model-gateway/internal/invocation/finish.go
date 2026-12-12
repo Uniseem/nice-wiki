@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
@@ -14,36 +15,18 @@ import (
 )
 
 // ReleaseUnacceptedAttempt只凭未派发或持久明确未接收证明释放，不凭超时推零。
-func ReleaseUnacceptedAttempt(ctx context.Context, op OperationContext, invocationID, attemptID string) error {
-	tx, err := gatewayruntime.BeginFinalization(ctx, op)
-	if err != nil {
-		return err
-	}
+func ReleaseUnacceptedAttempt(ctx context.Context, op OperationContext, invocationID, attemptID string) (caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	defer tx.Close()
-	record, err := gatewayruntime.ReadInvocationRecord(tx, op, invocationID)
-	if err != nil {
-		return err
-	}
-	attempt, err := gatewayruntime.ReadAttemptRecord(tx, attemptID)
-	if err != nil {
-		return err
-	}
-	if attempt.Attempt.InvocationId != invocationID {
-		return platform.NewError(platform.CodeForbidden, false, "未收费证明不属于本调用")
-	}
+	record := try.Value(gatewayruntime.ReadInvocationRecord(tx, op, invocationID))
+	attempt := try.Value(gatewayruntime.ReadAttemptRecord(tx, attemptID))
+	try.RejectIf(attempt.Attempt.InvocationId != invocationID, platform.CodeForbidden, false, "未收费证明不属于本调用")
 	if attempt.DispatchedNS > 0 {
-		evidence, err := ReadAttemptEvidence(tx, attemptID)
-		if err != nil {
-			return err
-		}
-		if evidence.AcceptanceProof != "not_accepted" {
-			return platform.NewError(platform.CodeConflict, false, "供应方接收未知不能释放held")
-		}
+		evidence := try.Value(ReadAttemptEvidence(tx, attemptID))
+		try.RejectIf(evidence.AcceptanceProof != "not_accepted", platform.CodeConflict, false, "供应方接收未知不能释放held")
 	}
-	reservation, err := billing.ReadReservation(tx, attempt.Attempt.ReservationId)
-	if err != nil {
-		return err
-	}
+	reservation := try.Value(billing.ReadReservation(tx, attempt.Attempt.ReservationId))
 	if reservation.State != "held" {
 		return nil
 	}
@@ -58,41 +41,28 @@ func ReleaseUnacceptedAttempt(ctx context.Context, op OperationContext, invocati
 		return gatewayruntime.ExecutionStorageError(err)
 	}
 	attempt.Attempt.State = gen.AttemptState("failed")
-	if err := gatewayruntime.SaveAttemptRecord(tx, attempt); err != nil {
-		return err
-	}
+	try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
 	for i := range record.Invocation.Attempts {
 		if record.Invocation.Attempts[i].AttemptId == attemptID {
 			record.Invocation.Attempts[i] = attempt.Attempt
 		}
 	}
-	if err := gatewayruntime.SaveInvocationRecord(tx, record); err != nil {
-		return err
-	}
+	try.Check(gatewayruntime.SaveInvocationRecord(tx, record))
 	return tx.Commit()
 }
-func FinishCancelledInvocation(ctx context.Context, op OperationContext, record gatewayruntime.InvocationRecord) (string, error) {
+func FinishCancelledInvocation(ctx context.Context, op OperationContext, record gatewayruntime.InvocationRecord) (_ string, caught error) {
+	defer try.Return(&caught)
 	if record.ActiveAttemptID != "" {
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		attempt, err := ReadExecutionAttempt(work, op, record.ActiveAttemptID)
-		if err != nil {
-			return "", err
-		}
+		attempt := try.Value(ReadExecutionAttempt(work, op, record.ActiveAttemptID))
 		if attempt.DispatchedNS == 0 {
-			if err := ReleaseUnacceptedAttempt(ctx, op, record.Invocation.InvocationId, attempt.Attempt.AttemptId); err != nil {
-				return "", err
-			}
+			try.Check(ReleaseUnacceptedAttempt(ctx, op, record.Invocation.InvocationId, attempt.Attempt.AttemptId))
 		} else {
-			tx, err := gatewayruntime.BeginFinalization(ctx, op)
-			if err != nil {
-				return "", err
-			}
+			tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 			reservation, err := billing.ReadReservation(tx, attempt.Attempt.ReservationId)
 			tx.Close()
-			if err != nil {
-				return "", err
-			}
+			try.Check(err)
 			if reservation.State == "held" {
 				if _, err := billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: record.Invocation.InvocationId, AttemptID: attempt.Attempt.AttemptId, Reason: "cancel_after_dispatch", ProviderRequestID: attempt.Attempt.ProviderRequestId}); err != nil {
 					return "", err
@@ -100,9 +70,7 @@ func FinishCancelledInvocation(ctx context.Context, op OperationContext, record 
 			}
 		}
 	}
-	if err := FinishInvocation(ctx, op, record.Invocation.InvocationId, "cancelled", platform.CodeCancelled); err != nil {
-		return "", err
-	}
+	try.Check(FinishInvocation(ctx, op, record.Invocation.InvocationId, "cancelled", platform.CodeCancelled))
 	return "cancelled", nil
 }
 func FinishInvocation(ctx context.Context, op OperationContext, id, state, code string) error {
@@ -118,19 +86,14 @@ func finishInvocationAfterError(ctx context.Context, op OperationContext, id, st
 	return finishInvocation(ctx, op, id, state, ErrorCode(cause), message)
 }
 
-func finishInvocation(ctx context.Context, op OperationContext, id, state, code string, rateLimitMessage *string) error {
+func finishInvocation(ctx context.Context, op OperationContext, id, state, code string, rateLimitMessage *string) (caught error) {
+	defer try.Return(&caught)
 	if os.Getenv("NW_DEBUG") != "" && state != "succeeded" {
 		fmt.Fprintf(os.Stderr, "调用结束 invocation=%s 状态=%s 错误码=%s\n%s\n", id, state, code, debugStack())
 	}
-	tx, err := gatewayruntime.BeginFinalization(ctx, op)
-	if err != nil {
-		return err
-	}
+	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	defer tx.Close()
-	record, err := gatewayruntime.ReadInvocationRecord(tx, op, id)
-	if err != nil {
-		return err
-	}
+	record := try.Value(gatewayruntime.ReadInvocationRecord(tx, op, id))
 	if record.Invocation.State == "succeeded" || record.Invocation.State == "cancelled" || record.Invocation.State == "failed" || record.Invocation.State == "reconciled" {
 		return nil
 	}
@@ -140,18 +103,10 @@ func finishInvocation(ctx context.Context, op OperationContext, id, state, code 
 		rateLimitMessage = nil
 	}
 	if record.ActiveAttemptID != "" {
-		attempt, err := gatewayruntime.ReadAttemptRecord(tx, record.ActiveAttemptID)
-		if err != nil {
-			return err
-		}
+		attempt := try.Value(gatewayruntime.ReadAttemptRecord(tx, record.ActiveAttemptID))
 		if state == "succeeded" {
-			evidence, err := ReadAttemptEvidence(tx, attempt.Attempt.AttemptId)
-			if err != nil {
-				return err
-			}
-			if !evidence.Completed || evidence.Code != "" || record.Invocation.ResultAttemptId == nil || *record.Invocation.ResultAttemptId != attempt.Attempt.AttemptId {
-				return platform.NewError(platform.CodeIntegrityError, false, "未完成校验的供应方结果不能成功交付")
-			}
+			evidence := try.Value(ReadAttemptEvidence(tx, attempt.Attempt.AttemptId))
+			try.RejectIf(!evidence.Completed || evidence.Code != "" || record.Invocation.ResultAttemptId == nil || *record.Invocation.ResultAttemptId != attempt.Attempt.AttemptId, platform.CodeIntegrityError, false, "未完成校验的供应方结果不能成功交付")
 		}
 		if attempt.Attempt.State != "charge_unknown" && attempt.Attempt.State != "reconciled" {
 			if state == "succeeded" {
@@ -159,9 +114,7 @@ func finishInvocation(ctx context.Context, op OperationContext, id, state, code 
 			} else {
 				attempt.Attempt.State = gen.AttemptState("failed")
 			}
-			if err := gatewayruntime.SaveAttemptRecord(tx, attempt); err != nil {
-				return err
-			}
+			try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
 			for i := range record.Invocation.Attempts {
 				if record.Invocation.Attempts[i].AttemptId == attempt.Attempt.AttemptId {
 					record.Invocation.Attempts[i] = attempt.Attempt
@@ -182,21 +135,15 @@ func finishInvocation(ctx context.Context, op OperationContext, id, state, code 
 	} else if state == "cancelled" {
 		event.Event = "cancelled"
 	}
-	if err := gatewayruntime.SaveInvocationEvent(tx, &record, event); err != nil {
-		return err
-	}
-	if err := gatewayruntime.ReleaseResolvedReferences(tx, record); err != nil {
-		return err
-	}
+	try.Check(gatewayruntime.SaveInvocationEvent(tx, &record, event))
+	try.Check(gatewayruntime.ReleaseResolvedReferences(tx, record))
 	return tx.Commit()
 }
 
 // FinishInterruptedInvocation在本地IO失败后仅收敛已持久派发事实，不重发供应方请求。
-func FinishInterruptedInvocation(ctx context.Context, op OperationContext, id, state, code string) error {
-	tx, err := gatewayruntime.BeginFinalization(ctx, op)
-	if err != nil {
-		return err
-	}
+func FinishInterruptedInvocation(ctx context.Context, op OperationContext, id, state, code string) (caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	record, err := gatewayruntime.ReadInvocationRecord(tx, op, id)
 	if err != nil {
 		tx.Close()
@@ -213,14 +160,10 @@ func FinishInterruptedInvocation(ctx context.Context, op OperationContext, id, s
 		}
 	}
 	tx.Close()
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	if record.ActiveAttemptID != "" && held {
 		if attempt.DispatchedNS == 0 {
-			if err := ReleaseUnacceptedAttempt(ctx, op, id, attempt.Attempt.AttemptId); err != nil {
-				return err
-			}
+			try.Check(ReleaseUnacceptedAttempt(ctx, op, id, attempt.Attempt.AttemptId))
 		} else {
 			if _, err := billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: id, AttemptID: attempt.Attempt.AttemptId, Reason: "local_evidence_unavailable", ProviderRequestID: attempt.Attempt.ProviderRequestId}); err != nil {
 				return err

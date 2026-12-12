@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/url"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/gen"
 	"time"
 )
@@ -38,42 +39,33 @@ func ConfigureAssistantClients(jobs *gen.JobsClient, gateway *gen.ModelGatewayCl
 }
 
 // SelectAssistantProfile 免费读取已有配置，不修改任务分配或模型。
-func SelectAssistantProfile(ctx context.Context, op OperationContext) (string, error) {
+func SelectAssistantProfile(ctx context.Context, op OperationContext) (_ string, caught error) {
+	defer try.Return(&caught)
 	s := CurrentStore()
-	if s == nil || s.gatewayRaw == nil {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "记忆模型配置客户端未装配")
-	}
+	try.RejectIf(s == nil || s.gatewayRaw == nil, platform.CodeDependencyUnavailable, true, "记忆模型配置客户端未装配")
 	service := op
 	service.CallerService = "memory"
 	service.CostClass = platform.CostClassAdminProbe
 	service.Actor = platform.AuthContext{Kind: "service", SubjectID: "memory", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
 	work := platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service)
 	raw, err := s.gatewayRaw.ReadTaskAssignments(work, url.Values{"taskId": {"memory.assistant"}})
-	if err != nil {
-		return "", err
-	}
+	try.Check(err)
 	var assignments struct {
 		Assignments []struct {
 			TaskID string `json:"taskId"`
 			Tier   string `json:"tier"`
 		} `json:"assignments"`
 	}
-	if ValidateForeign("ReadTaskAssignmentsResult", raw) != nil || json.Unmarshal(raw, &assignments) != nil {
-		return "", platform.NewError(platform.CodeIntegrityError, false, "模型任务目录响应损坏")
-	}
+	try.RejectIf(ValidateForeign("ReadTaskAssignmentsResult", raw) != nil || json.Unmarshal(raw, &assignments) != nil, platform.CodeIntegrityError, false, "模型任务目录响应损坏")
 	tier := ""
 	for _, a := range assignments.Assignments {
 		if a.TaskID == "memory.assistant" {
 			tier = a.Tier
 		}
 	}
-	if tier != "accurate" {
-		return "", platform.NewError(platform.CodeUnsupportedCapability, false, "记忆助手尚未配置精确模型")
-	}
+	try.RejectIf(tier != "accurate", platform.CodeUnsupportedCapability, false, "记忆助手尚未配置精确模型")
 	raw, err = s.gatewayRaw.ReadProfiles(work)
-	if err != nil {
-		return "", err
-	}
+	try.Check(err)
 	var profiles struct {
 		Profiles []struct {
 			ProfileID string   `json:"profileId"`
@@ -82,21 +74,15 @@ func SelectAssistantProfile(ctx context.Context, op OperationContext) (string, e
 			Models    []string `json:"orderedModelIds"`
 		} `json:"profiles"`
 	}
-	if ValidateForeign("ReadProfilesResult", raw) != nil || json.Unmarshal(raw, &profiles) != nil {
-		return "", platform.NewError(platform.CodeIntegrityError, false, "模型档位目录响应损坏")
-	}
+	try.RejectIf(ValidateForeign("ReadProfilesResult", raw) != nil || json.Unmarshal(raw, &profiles) != nil, platform.CodeIntegrityError, false, "模型档位目录响应损坏")
 	id := ""
 	for _, p := range profiles.Profiles {
 		if p.Tier == tier && p.CostClass == service.CostClass && len(p.Models) > 0 {
-			if id != "" {
-				return "", platform.NewError(platform.CodeIntegrityError, false, "模型档位声明不唯一")
-			}
+			try.RejectIf(id != "", platform.CodeIntegrityError, false, "模型档位声明不唯一")
 			id = p.ProfileID
 		}
 	}
-	if id == "" {
-		return "", platform.NewError(platform.CodeUnsupportedCapability, false, "记忆助手尚未配置可用档位")
-	}
+	try.RejectIf(id == "", platform.CodeUnsupportedCapability, false, "记忆助手尚未配置可用档位")
 	return id, nil
 }
 func SaveAssistantInput(ctx context.Context, tx *sql.Tx, op OperationContext, snapshot AssistantSnapshot) error {
@@ -129,16 +115,13 @@ func ReadAssistantInput(ctx context.Context, q Queryer, runID string) (Assistant
 }
 
 // DispatchAssistantInputs 固定原始任务/root，远程成功后才把本地待投递行置submitted。
-func DispatchAssistantInputs(ctx context.Context, limit int) (int, error) {
+func DispatchAssistantInputs(ctx context.Context, limit int) (_ int, caught error) {
+	defer try.Return(&caught)
 	s := CurrentStore()
-	if s == nil || s.jobs == nil {
-		return 0, platform.NewError(platform.CodeDependencyUnavailable, true, "助手任务客户端未装配")
-	}
+	try.RejectIf(s == nil || s.jobs == nil, platform.CodeDependencyUnavailable, true, "助手任务客户端未装配")
 	ids := []string{}
 	rows, err := s.db.QueryContext(ctx, `SELECT run_id FROM assistant_inputs WHERE dispatch_state='pending' ORDER BY run_id LIMIT ?`, limit)
-	if err != nil {
-		return 0, DBError(err)
-	}
+	try.Map(err, DBError)
 	for rows.Next() {
 		var id string
 		if err = rows.Scan(&id); err != nil {
@@ -149,9 +132,7 @@ func DispatchAssistantInputs(ctx context.Context, limit int) (int, error) {
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return 0, DBError(err)
-	}
+	try.Map(err, DBError)
 	count := 0
 	for _, id := range ids {
 		r, err := ReadAssistantInput(ctx, s.db, id)
@@ -204,49 +185,35 @@ func AssistantInput(ctx context.Context, id string) (AssistantInputRecord, error
 }
 
 // ReplayReceipt 让收费任务创建的原结果重放不依赖再次查询模型配置。
-func ReplayReceipt(ctx context.Context, op OperationContext, functionID, key string, input, result any) (bool, error) {
+func ReplayReceipt(ctx context.Context, op OperationContext, functionID, key string, input, result any) (_ bool, caught error) {
+	defer try.Return(&caught)
 	s := CurrentStore()
-	if s == nil {
-		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "记忆存储未打开")
-	}
+	try.RejectIf(s == nil, platform.CodeDependencyUnavailable, true, "记忆存储未打开")
 	var raw []byte
 	var digest, expiry string
 	err := s.db.QueryRowContext(ctx, `SELECT input_hash,result_json,expires_at FROM memory_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND key_hash=? AND data_epoch=?`, op.Actor.SiteID, op.Actor.SubjectID, functionID, platform.HashBytes([]byte(key)), op.DataEpoch).Scan(&digest, &raw, &expiry)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	if err != nil {
-		return false, DBError(err)
-	}
+	try.Map(err, DBError)
 	expires, err := platform.ParseTimestamp(expiry)
-	if err != nil {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "记忆原回执时间损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "记忆原回执时间损坏")
 	if !expires.After(time.Now()) {
 		return false, nil
 	}
 	encoded, err := platform.CanonicalJSON(input)
-	if err != nil {
-		return false, platform.NewError(platform.CodeInternal, false, "记忆请求不可编码")
-	}
-	if digest != platform.HashBytes(encoded) {
-		return false, platform.NewError(platform.CodeConflict, false, "同幂等键的记忆请求不同")
-	}
-	if json.Unmarshal(raw, result) != nil {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "记忆原结果损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "记忆请求不可编码")
+	try.RejectIf(digest != platform.HashBytes(encoded), platform.CodeConflict, false, "同幂等键的记忆请求不同")
+	try.RejectIf(json.Unmarshal(raw, result) != nil, platform.CodeIntegrityError, false, "记忆原结果损坏")
 	return true, nil
 }
 
 // ValidateForeign 强制验证生产方成功响应；生成器保留生产方 schema 引用闭包。
-func ValidateForeign(name string, raw json.RawMessage) error {
+func ValidateForeign(name string, raw json.RawMessage) (caught error) {
+	defer try.Return(&caught)
 	s := CurrentStore()
-	if s == nil || s.validators[name] == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "记忆响应校验器未装配")
-	}
-	if err := s.validators[name](raw); err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "记忆依赖响应不符合合同")
-	}
+	try.RejectIf(s == nil || s.validators[name] == nil, platform.CodeDependencyUnavailable, true, "记忆响应校验器未装配")
+	try.RejectIf(s.validators[name](raw) != nil, platform.CodeIntegrityError, false, "记忆依赖响应不符合合同")
 	return nil
 }
 func ConfigureValidators(validators map[string]func(json.RawMessage) error) error {
@@ -269,15 +236,12 @@ func CurrentAssistantState(ctx context.Context, site, run string) (string, int, 
 }
 
 // DispatchAssistantCancellations 恢复原任务/root取消，不推算费用或创建新模型调用。
-func DispatchAssistantCancellations(ctx context.Context, limit int) error {
+func DispatchAssistantCancellations(ctx context.Context, limit int) (caught error) {
+	defer try.Return(&caught)
 	s := CurrentStore()
-	if s == nil || s.jobs == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "助手任务客户端未装配")
-	}
+	try.RejectIf(s == nil || s.jobs == nil, platform.CodeDependencyUnavailable, true, "助手任务客户端未装配")
 	rows, err := s.db.QueryContext(ctx, `SELECT run_id FROM assistant_inputs WHERE dispatch_state='cancelled' AND cancel_delivered=0 ORDER BY run_id LIMIT ?`, limit)
-	if err != nil {
-		return DBError(err)
-	}
+	try.Map(err, DBError)
 	ids := []string{}
 	for rows.Next() {
 		var id string
@@ -289,14 +253,10 @@ func DispatchAssistantCancellations(ctx context.Context, limit int) error {
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return DBError(err)
-	}
+	try.Map(err, DBError)
 	for _, id := range ids {
 		r, err := ReadAssistantInput(ctx, s.db, id)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		op := r.Operation
 		op.CallerService = "memory"
 		op.Deadline = time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano)
@@ -305,49 +265,37 @@ func DispatchAssistantCancellations(ctx context.Context, limit int) error {
 		// pending投递可能已远端提交但本地未收到jobId；用原dedupe请求取回同一任务再取消。
 		jobID := r.JobID
 		if jobID == "" {
-			raw, err := s.jobs.CreateJob(work, struct {
+			raw := try.Value(s.jobs.CreateJob(work, struct {
 				Owner string             `json:"owner"`
 				Type  string             `json:"type"`
 				Ref   platform.ObjectRef `json:"inputRef"`
 				Key   string             `json:"dedupeKey"`
-			}{"memory", "memory.assistant", r.Ref, id}, id)
-			if err != nil {
-				return err
-			}
+			}{"memory", "memory.assistant", r.Ref, id}, id))
 			var result struct {
 				Job struct {
 					ID string `json:"jobId"`
 				} `json:"job"`
 			}
-			if ValidateForeign("JobsCreateJobResult", raw) != nil || json.Unmarshal(raw, &result) != nil {
-				return platform.NewError(platform.CodeIntegrityError, false, "助手任务接收回执损坏")
-			}
+			try.RejectIf(ValidateForeign("JobsCreateJobResult", raw) != nil || json.Unmarshal(raw, &result) != nil, platform.CodeIntegrityError, false, "助手任务接收回执损坏")
 			jobID = result.Job.ID
 		}
 		raw, err := s.jobs.CancelJob(work, jobID, struct{}{}, id+":cancel")
-		if err != nil {
-			return err
-		}
-		if ValidateForeign("JobsRequestCancelResult", raw) != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "助手任务取消回执损坏")
-		}
+		try.Check(err)
+		try.RejectIf(ValidateForeign("JobsRequestCancelResult", raw) != nil, platform.CodeIntegrityError, false, "助手任务取消回执损坏")
 		var invocation sql.NullString
-		if err = s.db.QueryRowContext(work, `SELECT invocation_id FROM assistant_runs WHERE site_id=? AND run_id=?`, r.SiteID, id).Scan(&invocation); err != nil {
-			return DBError(err)
-		}
+		err = s.db.QueryRowContext(work, `SELECT invocation_id FROM assistant_runs WHERE site_id=? AND run_id=?`, r.SiteID, id).Scan(&invocation)
+		try.Map(err, DBError)
 		if invocation.Valid && s.gateway != nil {
-			if err = s.gateway.CancelInference(work, id+":cancel", invocation.String, "记忆助手已取消"); err != nil {
-				return err
-			}
+			err = s.gateway.CancelInference(work, id+":cancel", invocation.String, "记忆助手已取消")
+			try.Check(err)
 		}
 		var result struct{ Saved bool }
-		if err = Write(work, op, "memory.DispatchAssistantCancellation", id, id, &result, func(_ *Store, tx *sql.Tx) error {
+		err = Write(work, op, "memory.DispatchAssistantCancellation", id, id, &result, func(_ *Store, tx *sql.Tx) error {
 			_, err := tx.ExecContext(work, `UPDATE assistant_inputs SET job_id=?,cancel_delivered=1 WHERE run_id=? AND dispatch_state='cancelled'`, jobID, id)
 			result.Saved = err == nil
 			return DBError(err)
-		}); err != nil {
-			return err
-		}
+		})
+		try.Check(err)
 	}
 	return nil
 }

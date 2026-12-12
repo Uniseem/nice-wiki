@@ -11,6 +11,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/identity/internal/gen"
 )
 
@@ -65,33 +66,20 @@ func WithSessionCursorKey(ctx context.Context, key platform.SigningKey) context.
 }
 
 // ReadSessions 仅查询当前主体的会话，按签发时间、会话ID升序进行键集分页。
-func ReadSessions(ctx context.Context, op OperationContext, input ReadSessionsInput) (ReadSessionsResult, error) {
-	if op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "account.self") {
-		return ReadSessionsResult{}, platform.NewError(platform.CodeUnauthenticated, false, "需要账户自身会话")
-	}
+func ReadSessions(ctx context.Context, op OperationContext, input ReadSessionsInput) (_ ReadSessionsResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "account.self"), platform.CodeUnauthenticated, false, "需要账户自身会话")
 	store, ok := identityStoreFromContext(ctx)
-	if !ok {
-		return ReadSessionsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话私有存储尚未装配")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "会话私有存储尚未装配")
 	readTx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return ReadSessionsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话列表快照不可用")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话列表快照不可用")
 	defer readTx.Rollback()
 	snapshot, err := readSessionSnapshot(ctx, readTx, op.Actor.SessionID)
-	if err != nil {
-		return ReadSessionsResult{}, err
-	}
-	if snapshot.Session.AccountID != op.Actor.SubjectID || snapshot.Session.SiteID != op.Actor.SiteID || snapshot.Status != "active" ||
-		op.Actor.SessionRevision <= 0 || snapshot.Session.Revision != op.Actor.SessionRevision {
-		return ReadSessionsResult{}, platform.NewError(platform.CodeUnauthenticated, false, "账户当前会话不匹配")
-	}
-	if err := validateSessionSnapshot(snapshot, op.DataEpoch, true); err != nil {
-		return ReadSessionsResult{}, err
-	}
-	if snapshot.MustChangePassword {
-		return ReadSessionsResult{}, platform.NewError(platform.CodeForbidden, false, "初始口令必须先修改")
-	}
+	try.Check(err)
+	try.RejectIf(snapshot.Session.AccountID != op.Actor.SubjectID || snapshot.Session.SiteID != op.Actor.SiteID || snapshot.Status != "active" ||
+		op.Actor.SessionRevision <= 0 || snapshot.Session.Revision != op.Actor.SessionRevision, platform.CodeUnauthenticated, false, "账户当前会话不匹配")
+	try.Check(validateSessionSnapshot(snapshot, op.DataEpoch, true))
+	try.RejectIf(snapshot.MustChangePassword, platform.CodeForbidden, false, "初始口令必须先修改")
 	limit := input.Page.Limit
 	if limit == 0 {
 		limit = 20
@@ -101,17 +89,10 @@ func ReadSessions(ctx context.Context, op OperationContext, input ReadSessionsIn
 	cursor := SessionPageCursor{}
 	key, signed := ctx.Value(sessionCursorKey{}).(platform.SigningKey)
 	if input.Page.Cursor != "" {
-		if !signed {
-			return ReadSessionsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话游标签名器尚未装配")
-		}
-		raw, err := serviceauth.VerifyCursor(key, scope, input.Page.Cursor)
-		if err != nil {
-			return ReadSessionsResult{}, err
-		}
+		try.RejectIf(!signed, platform.CodeDependencyUnavailable, true, "会话游标签名器尚未装配")
+		raw := try.Value(serviceauth.VerifyCursor(key, scope, input.Page.Cursor))
 		var position SessionPageCursor
-		if err := json.Unmarshal(raw, &position); err != nil {
-			return ReadSessionsResult{}, platform.NewError(platform.CodeValidation, false, "会话游标载荷不合法")
-		}
+		try.RejectIf(json.Unmarshal(raw, &position) != nil, platform.CodeValidation, false, "会话游标载荷不合法")
 
 		cursor = position
 	}
@@ -123,20 +104,16 @@ func ReadSessions(ctx context.Context, op OperationContext, input ReadSessionsIn
             AND (issued_at > ? OR (issued_at = ? AND session_id > ?))
         ORDER BY issued_at, session_id LIMIT ?`,
 		op.Actor.SubjectID, op.Actor.SiteID, cursor.IssuedAt, cursor.IssuedAt, cursor.SessionID, limit+1)
-	if err != nil {
-		return ReadSessionsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话列表不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话列表不可读")
 	defer rows.Close()
 	result := ReadSessionsResult{Sessions: make([]Session, 0, limit)}
 	for rows.Next() {
 		var session Session
 		var revoked sql.NullString
-		if err := rows.Scan(&session.SessionID, &session.AccountID, &session.SiteID,
+		try.RejectIf(rows.Scan(&session.SessionID, &session.AccountID, &session.SiteID,
 			&session.CredentialRevision, &session.PermissionRevision, &session.IssuedAt,
 			&session.ExpiresAt, &session.AbsoluteExpiresAt, &session.DeviceLabel,
-			&session.RestrictedToPasswordChange, &revoked, &session.Revision); err != nil {
-			return ReadSessionsResult{}, platform.NewError(platform.CodeIntegrityError, false, "会话记录不可读")
-		}
+			&session.RestrictedToPasswordChange, &revoked, &session.Revision) != nil, platform.CodeIntegrityError, false, "会话记录不可读")
 		if len(result.Sessions) == limit {
 			result.PageInfo.HasMore = true
 			continue
@@ -146,20 +123,14 @@ func ReadSessions(ctx context.Context, op OperationContext, input ReadSessionsIn
 		}
 		result.Sessions = append(result.Sessions, session)
 	}
-	if err := rows.Err(); err != nil {
-		return ReadSessionsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话列表读取失败")
-	}
+	try.RejectIf(rows.Err() != nil, platform.CodeDependencyUnavailable, true, "会话列表读取失败")
 	if result.PageInfo.HasMore {
-		if !signed {
-			return ReadSessionsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话游标签名器尚未装配")
-		}
+		try.RejectIf(!signed, platform.CodeDependencyUnavailable, true, "会话游标签名器尚未装配")
 		last := result.Sessions[len(result.Sessions)-1]
 		cursor.IssuedAt, cursor.SessionID = last.IssuedAt, last.SessionID
 		raw, _ := json.Marshal(cursor)
 		result.PageInfo.NextCursor, err = serviceauth.SignCursor(key, scope, raw)
-		if err != nil {
-			return ReadSessionsResult{}, err
-		}
+		try.Check(err)
 	}
 	return result, nil
 }
@@ -196,31 +167,21 @@ type IssueSessionTokensResult struct {
 }
 
 // IssueSessionTokens 在外层私有事务内轮换独立秘密，只将摘要写入数据库。
-func IssueSessionTokens(ctx context.Context, op OperationContext, input IssueSessionTokensInput) (IssueSessionTokensResult, error) {
+func IssueSessionTokens(ctx context.Context, op OperationContext, input IssueSessionTokensInput) (_ IssueSessionTokensResult, caught error) {
+	defer try.Return(&caught)
 	tx, ok := identityTransactionFromContext(ctx)
-	if !ok {
-		return IssueSessionTokensResult{}, platform.NewError(platform.CodeForbidden, false, "会话签发仅允许身份私有事务")
-	}
-	runtime, err := sessionRuntimeFromContext(ctx)
-	if err != nil {
-		return IssueSessionTokensResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeForbidden, false, "会话签发仅允许身份私有事务")
+	runtime := try.Value(sessionRuntimeFromContext(ctx))
 	if _, err := tx.ExecContext(ctx, `INSERT INTO auth_state (singleton, auth_epoch) VALUES (1, ?)
         ON CONFLICT (singleton) DO NOTHING`, platform.NewIdentifier()); err != nil {
 		return IssueSessionTokensResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "认证代次初始化失败")
 	}
 	var authEpoch platform.Identifier
-	if err := tx.QueryRowContext(ctx, `SELECT auth_epoch FROM auth_state WHERE singleton = 1`).Scan(&authEpoch); err != nil {
-		return IssueSessionTokensResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "认证代次不可读")
-	}
+	try.RejectIf(tx.QueryRowContext(ctx, `SELECT auth_epoch FROM auth_state WHERE singleton = 1`).Scan(&authEpoch) != nil, platform.CodeDependencyUnavailable, true, "认证代次不可读")
 	absolute, err := platform.ParseTimestamp(input.Session.AbsoluteExpiresAt)
-	if err != nil {
-		return IssueSessionTokensResult{}, platform.NewError(platform.CodeIntegrityError, false, "会话绝对期限损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "会话绝对期限损坏")
 	issued, err := platform.ParseTimestamp(input.Session.IssuedAt)
-	if err != nil {
-		return IssueSessionTokensResult{}, platform.NewError(platform.CodeIntegrityError, false, "会话签发时间损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "会话签发时间损坏")
 	if cap := issued.Add(7 * 24 * time.Hour); cap.Before(absolute) {
 		absolute = cap
 	}
@@ -229,22 +190,16 @@ func IssueSessionTokens(ctx context.Context, op OperationContext, input IssueSes
 	if absolute.Before(expires) {
 		expires = absolute.Truncate(time.Second)
 	}
-	if !now.Before(expires) {
-		return IssueSessionTokensResult{}, platform.NewError(platform.CodeUnauthenticated, false, "会话绝对期限已到")
-	}
+	try.RejectIf(!now.Before(expires), platform.CodeUnauthenticated, false, "会话绝对期限已到")
 	secrets, err := serviceauth.GenerateSessionSecrets()
-	if err != nil {
-		return IssueSessionTokensResult{}, err
-	}
+	try.Check(err)
 	token, err := serviceauth.SignSessionAccess(runtime.Key, platform.SessionAccessClaims{
 		SessionID: input.Session.SessionID, AccountID: input.Session.AccountID, SiteID: input.Session.SiteID,
 		CredentialRevision: input.Session.CredentialRevision, PermissionRevision: input.Session.PermissionRevision,
 		SessionRevision: input.Session.Revision, AuthEpoch: authEpoch, DataEpoch: op.DataEpoch,
 		IssuedAt: now.Unix(), ExpiresAt: expires.Unix(), TokenID: secrets.AccessNonce,
 	})
-	if err != nil {
-		return IssueSessionTokensResult{}, err
-	}
+	try.Check(err)
 	var familyID, oldDigest string
 	var familyRevision platform.Revision
 	var revoked sql.NullString
@@ -262,9 +217,7 @@ func IssueSessionTokens(ctx context.Context, op OperationContext, input IssueSes
 	case err != nil:
 		return IssueSessionTokensResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话族不可读")
 	default:
-		if revoked.Valid {
-			return IssueSessionTokensResult{}, platform.NewError(platform.CodeUnauthenticated, false, "会话族已撤销")
-		}
+		try.RejectIf(revoked.Valid, platform.CodeUnauthenticated, false, "会话族已撤销")
 		if _, err := tx.ExecContext(ctx, `INSERT INTO consumed_refresh_tokens (refresh_digest, family_id, consumed_at)
             VALUES (?, ?, ?)`, oldDigest, familyID, platform.Now()); err != nil {
 			return IssueSessionTokensResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "已消费会话摘要写入失败")
@@ -273,24 +226,16 @@ func IssueSessionTokens(ctx context.Context, op OperationContext, input IssueSes
             auth_epoch = ?, data_epoch = ?, revision = revision + 1 WHERE family_id = ? AND revision = ? AND revoked_at IS NULL`,
 			platform.HashBytes([]byte(secrets.RefreshToken)), platform.HashBytes([]byte(token)), platform.HashBytes([]byte(secrets.CSRFToken)),
 			authEpoch, op.DataEpoch, familyID, familyRevision)
-		if err != nil {
-			return IssueSessionTokensResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话秘密轮换失败")
-		}
+		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话秘密轮换失败")
 		count, err := changed.RowsAffected()
-		if err != nil || count != 1 {
-			return IssueSessionTokensResult{}, platform.NewError(platform.CodeConflict, false, "会话族版本已变化")
-		}
+		try.RejectIf(err != nil || count != 1, platform.CodeConflict, false, "会话族版本已变化")
 	}
 	expiresAt := platform.Timestamp(expires.Format(time.RFC3339Nano))
 	changed, err := tx.ExecContext(ctx, `UPDATE sessions SET expires_at = ? WHERE session_id = ? AND revision = ? AND revoked_at IS NULL`,
 		expiresAt, input.Session.SessionID, input.Session.Revision)
-	if err != nil {
-		return IssueSessionTokensResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话访问期限写入失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话访问期限写入失败")
 	count, err := changed.RowsAffected()
-	if err != nil || count != 1 {
-		return IssueSessionTokensResult{}, platform.NewError(platform.CodeConflict, false, "会话版本已变化")
-	}
+	try.RejectIf(err != nil || count != 1, platform.CodeConflict, false, "会话版本已变化")
 	auth := input.Auth
 	auth.ExpiresAt = expiresAt
 	auth.SessionRevision = input.Session.Revision
@@ -307,21 +252,14 @@ type RefreshSessionResult struct {
 }
 
 // RefreshSession 单次消费refresh；重用旧值须先提交族撤销，再返回未认证。
-func RefreshSession(ctx context.Context, op OperationContext, input RefreshSessionInput) (RefreshSessionResult, error) {
-	if op.CallerService != "portal" {
-		return RefreshSessionResult{}, platform.NewError(platform.CodeForbidden, false, "会话刷新仅允许portal")
-	}
+func RefreshSession(ctx context.Context, op OperationContext, input RefreshSessionInput) (_ RefreshSessionResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "会话刷新仅允许portal")
 	store, ok := identityStoreFromContext(ctx)
-	if !ok {
-		return RefreshSessionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话私有存储尚未装配")
-	}
-	if err := outbox.EnsureSchema(ctx, store.db); err != nil {
-		return RefreshSessionResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "会话私有存储尚未装配")
+	try.Check(outbox.EnsureSchema(ctx, store.db))
 	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return RefreshSessionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话刷新事务不可用")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话刷新事务不可用")
 	defer tx.Rollback()
 	digest := platform.HashBytes([]byte(input.RefreshToken))
 	var sessionID string
@@ -331,59 +269,35 @@ func RefreshSession(ctx context.Context, op OperationContext, input RefreshSessi
 		err = tx.QueryRowContext(ctx, `SELECT c.family_id, s.account_id, s.site_id FROM consumed_refresh_tokens c
             JOIN session_families f ON f.family_id = c.family_id JOIN sessions s ON s.session_id = f.session_id
             WHERE c.refresh_digest = ?`, digest).Scan(&familyID, &accountID, &siteID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return RefreshSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "会话刷新凭据无效")
-		}
-		if err != nil {
-			return RefreshSessionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话刷新摘要不可读")
-		}
+		try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeUnauthenticated, false, "会话刷新凭据无效")
+		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话刷新摘要不可读")
 		revokeOp := op
 		revokeOp.Actor = platform.AuthContext{Kind: "service", SubjectID: accountID, SiteID: siteID}
 		if _, err := RevokeSessionFamily(WithIdentityTransaction(ctx, tx), revokeOp,
 			RevokeSessionFamilyInput{FamilyID: familyID, Reason: "refresh_reuse"}); err != nil {
 			return RefreshSessionResult{}, err
 		}
-		if err := tx.Commit(); err != nil {
-			return RefreshSessionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "旧会话凭据撤销提交失败")
-		}
+		try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "旧会话凭据撤销提交失败")
 		return RefreshSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "会话刷新凭据已被消费")
 	}
-	if err != nil {
-		return RefreshSessionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话刷新权威不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话刷新权威不可读")
 	snapshot, err := readSessionSnapshot(ctx, tx, sessionID)
-	if err != nil {
-		return RefreshSessionResult{}, err
-	}
-	if err := validateSessionSnapshot(snapshot, op.DataEpoch, false); err != nil {
-		return RefreshSessionResult{}, err
-	}
-	if snapshot.Status != "active" {
-		return RefreshSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "账户不可登录")
-	}
+	try.Check(err)
+	try.Check(validateSessionSnapshot(snapshot, op.DataEpoch, false))
+	try.RejectIf(snapshot.Status != "active", platform.CodeUnauthenticated, false, "账户不可登录")
 	auth, err := sessionAuthContext(ctx, tx, snapshot)
-	if err != nil {
-		return RefreshSessionResult{}, err
-	}
+	try.Check(err)
 	changed, err := tx.ExecContext(ctx, `UPDATE sessions SET permission_revision = ?, revision = revision + 1 WHERE session_id = ? AND revision = ? AND revoked_at IS NULL`,
 		snapshot.CurrentPermissionRevision, snapshot.Session.SessionID, snapshot.Session.Revision)
-	if err != nil {
-		return RefreshSessionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话轮换水位写入失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话轮换水位写入失败")
 	count, err := changed.RowsAffected()
-	if err != nil || count != 1 {
-		return RefreshSessionResult{}, platform.NewError(platform.CodeConflict, false, "会话版本已变化")
-	}
+	try.RejectIf(err != nil || count != 1, platform.CodeConflict, false, "会话版本已变化")
 	snapshot.Session.Revision++
 	snapshot.Session.PermissionRevision = snapshot.CurrentPermissionRevision
 	issued, err := IssueSessionTokens(WithIdentityTransaction(ctx, tx), op,
 		IssueSessionTokensInput{Session: snapshot.Session, Auth: auth})
-	if err != nil {
-		return RefreshSessionResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return RefreshSessionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话刷新提交失败")
-	}
+	try.Check(err)
+	try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "会话刷新提交失败")
 	return RefreshSessionResult{Tokens: issued.Tokens}, nil
 }
 
@@ -413,22 +327,13 @@ func WithLoginRuntime(ctx context.Context, runtime LoginRuntime) context.Context
 }
 
 // challengeID/challengeProof 是账号近期多次失败后风控要求的 login-pow 证明，平时为空。
-func beginIdentityLogin(ctx context.Context, op OperationContext, accountName, action, challengeID, challengeProof string) (loginAttempt, error) {
+func beginIdentityLogin(ctx context.Context, op OperationContext, accountName, action, challengeID, challengeProof string) (_ loginAttempt, caught error) {
+	defer try.Return(&caught)
 	runtime, ok := ctx.Value(loginRuntimeContextKey{}).(LoginRuntime)
-	if !ok || runtime.Client == nil {
-		return loginAttempt{}, platform.NewError(platform.CodeDependencyUnavailable, true, "登录风控尚未装配")
-	}
-	if op.CallerService != "portal" || len(op.LoginNetworkScopes) < 1 || len(op.LoginNetworkScopes) > 2 {
-		return loginAttempt{}, platform.NewError(platform.CodeForbidden, false, "登录缺少受信网络作用域")
-	}
-	session, err := sessionRuntimeFromContext(ctx)
-	if err != nil {
-		return loginAttempt{}, err
-	}
-	accountKey, err := serviceauth.PrivateOperationDigest(session.Key, "login-account/v1", []byte(accountName))
-	if err != nil {
-		return loginAttempt{}, err
-	}
+	try.RejectIf(!ok || runtime.Client == nil, platform.CodeDependencyUnavailable, true, "登录风控尚未装配")
+	try.RejectIf(op.CallerService != "portal" || len(op.LoginNetworkScopes) < 1 || len(op.LoginNetworkScopes) > 2, platform.CodeForbidden, false, "登录缺少受信网络作用域")
+	session := try.Value(sessionRuntimeFromContext(ctx))
+	accountKey := try.Value(serviceauth.PrivateOperationDigest(session.Key, "login-account/v1", []byte(accountName)))
 	body := struct {
 		RequestID      string          `json:"requestId"`
 		AccountKey     string          `json:"accountKey"`
@@ -438,44 +343,32 @@ func beginIdentityLogin(ctx context.Context, op OperationContext, accountName, a
 		ChallengeProof string          `json:"challengeProof,omitempty"`
 	}{
 		op.OperationID, accountKey, op.LoginNetworkScopes, action, challengeID, challengeProof}
-	raw, err := runtime.Client.BeginLoginAttempt(platform.WithOperationContext(ctx, op), body, op.OperationID)
-	if err != nil {
-		return loginAttempt{}, err
-	}
+	raw := try.Value(runtime.Client.BeginLoginAttempt(platform.WithOperationContext(ctx, op), body, op.OperationID))
 	var attempt loginAttempt
-	if json.Unmarshal(raw, &attempt) != nil || !platform.ValidIdentifier(attempt.AttemptID) || attempt.Revision < 1 {
-		return loginAttempt{}, platform.NewError(platform.CodeDependencyUnavailable, true, "登录风控响应不可用")
-	}
+	try.RejectIf(json.Unmarshal(raw, &attempt) != nil || !platform.ValidIdentifier(attempt.AttemptID) || attempt.Revision < 1, platform.CodeDependencyUnavailable, true, "登录风控响应不可用")
 	expires, err := platform.ParseTimestamp(attempt.ExpiresAt)
-	if err != nil || !time.Now().UTC().Before(expires) {
-		return loginAttempt{}, platform.NewError(platform.CodeUnauthenticated, false, "登录准入已到期")
-	}
+	try.RejectIf(err != nil || !time.Now().UTC().Before(expires), platform.CodeUnauthenticated, false, "登录准入已到期")
 	return attempt, nil
 }
 
-func finishIdentityLogin(ctx context.Context, op OperationContext, attempt loginAttempt, outcome string) error {
+func finishIdentityLogin(ctx context.Context, op OperationContext, attempt loginAttempt, outcome string) (caught error) {
+	defer try.Return(&caught)
 	runtime, ok := ctx.Value(loginRuntimeContextKey{}).(LoginRuntime)
-	if !ok || runtime.Client == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "登录风控尚未装配")
-	}
+	try.RejectIf(!ok || runtime.Client == nil, platform.CodeDependencyUnavailable, true, "登录风控尚未装配")
 	body := struct {
 		Outcome string `json:"outcome"`
 	}{outcome}
-	raw, err := runtime.Client.FinishLoginAttempt(platform.WithOperationContext(ctx, op), attempt.AttemptID, body, op.OperationID)
-	if err != nil {
-		return err
-	}
+	raw := try.Value(runtime.Client.FinishLoginAttempt(platform.WithOperationContext(ctx, op), attempt.AttemptID, body, op.OperationID))
 	var response struct {
 		Accepted  bool   `json:"accepted"`
 		AttemptID string `json:"attemptId"`
 	}
-	if json.Unmarshal(raw, &response) != nil || !response.Accepted || response.AttemptID != attempt.AttemptID {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "登录风控终局响应不可用")
-	}
+	try.RejectIf(json.Unmarshal(raw, &response) != nil || !response.Accepted || response.AttemptID != attempt.AttemptID, platform.CodeDependencyUnavailable, true, "登录风控终局响应不可用")
 	return nil
 }
 
-func insertSession(ctx context.Context, tx *sql.Tx, account Account, credentialRevision platform.Revision, deviceLabel string) (Session, platform.AuthContext, error) {
+func insertSession(ctx context.Context, tx *sql.Tx, account Account, credentialRevision platform.Revision, deviceLabel string) (_ Session, _ platform.AuthContext, caught error) {
+	defer try.Return(&caught)
 	now := time.Now().UTC()
 	session := Session{SessionID: platform.NewIdentifier(), AccountID: account.AccountID, SiteID: account.SiteID,
 		CredentialRevision: credentialRevision, PermissionRevision: account.PermissionRevision,
@@ -485,13 +378,9 @@ func insertSession(ctx context.Context, tx *sql.Tx, account Account, credentialR
         issued_at,expires_at,absolute_expires_at,device_label,restricted_to_password_change,revision) VALUES(?,?,?,?,?,?,?,?,?,?,1)`,
 		session.SessionID, session.AccountID, session.SiteID, session.CredentialRevision, session.PermissionRevision,
 		session.IssuedAt, session.ExpiresAt, session.AbsoluteExpiresAt, session.DeviceLabel, session.RestrictedToPasswordChange)
-	if err != nil {
-		return Session{}, platform.AuthContext{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	mapped, err := MapFunctionGrants(MapFunctionGrantsInput{Permissions: toFunctionPermissions(account.Permissions), IsSuperadmin: account.IsSuperadmin})
-	if err != nil {
-		return Session{}, platform.AuthContext{}, err
-	}
+	try.Check(err)
 	grants := mapped.Grants
 	if account.MustChangePassword {
 		grants = []string{"account.self"}
@@ -502,19 +391,14 @@ func insertSession(ctx context.Context, tx *sql.Tx, account Account, credentialR
 }
 
 // CreateSession 先完成账号与网络的风控终局，再原子签发本次唯一敏感结果。
-func CreateSession(ctx context.Context, op OperationContext, input CreateSessionInput) (CreateSessionResult, error) {
+func CreateSession(ctx context.Context, op OperationContext, input CreateSessionInput) (_ CreateSessionResult, caught error) {
+	defer try.Return(&caught)
 	ctx, op, err := anonymousIdentityOperation(ctx, op)
-	if err != nil {
-		return CreateSessionResult{}, err
-	}
+	try.Check(err)
 	normalized, err := NormalizeAccountName(NormalizeAccountNameInput{AccountName: input.AccountName})
-	if err != nil {
-		return CreateSessionResult{}, err
-	}
+	try.Check(err)
 	attempt, err := beginIdentityLogin(ctx, op, normalized.Normalized, "login", input.ChallengeID, input.ChallengeProof)
-	if err != nil {
-		return CreateSessionResult{}, err
-	}
+	try.Check(err)
 	outcomeSent := false
 	defer func() {
 		if !outcomeSent {
@@ -522,17 +406,11 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 		}
 	}()
 	store, ok := identityStoreFromContext(ctx)
-	if !ok {
-		return CreateSessionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "会话存储尚未装配")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "会话存储尚未装配")
 	digest, keyID, err := privateIdentityDigest(ctx, op, "createSession", input)
-	if err != nil {
-		return CreateSessionResult{}, err
-	}
+	try.Check(err)
 	readTx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return CreateSessionResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	var receipt sensitiveOperationReceipt
 	found, err := readIdentityReceipt(ctx, op, readTx, digest, keyID, &receipt)
 	if err != nil {
@@ -554,91 +432,54 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 			return CreateSessionResult{}, err
 		}
 		outcomeSent = true
-		if err := finishIdentityLogin(ctx, op, attempt, "rejected"); err != nil {
-			return CreateSessionResult{}, err
-		}
+		try.Check(finishIdentityLogin(ctx, op, attempt, "rejected"))
 		return CreateSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "账号或口令不正确")
 	}
-	if err != nil {
-		return CreateSessionResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	verified, err := VerifyPassword(VerifyPasswordInput{Password: input.Password, EncodedHash: passwordHash})
-	if err != nil {
-		return CreateSessionResult{}, err
-	}
+	try.Check(err)
 	if !verified.Valid || status != "active" {
 		outcomeSent = true
-		if err := finishIdentityLogin(ctx, op, attempt, "rejected"); err != nil {
-			return CreateSessionResult{}, err
-		}
+		try.Check(finishIdentityLogin(ctx, op, attempt, "rejected"))
 		return CreateSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "账号或口令不正确")
 	}
 	rehashed := ""
 	if verified.NeedsRehash {
-		hash, err := HashPassword(ctx, op, HashPasswordInput{Password: input.Password})
-		if err != nil {
-			return CreateSessionResult{}, err
-		}
+		hash := try.Value(HashPassword(ctx, op, HashPasswordInput{Password: input.Password}))
 		rehashed = hash.EncodedHash
 	}
 	runtime := registrationRuntimeFromContext(ctx)
-	if runtime == nil {
-		return CreateSessionResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "初始化状态客户端尚未装配")
-	}
+	try.RejectIf(runtime == nil, platform.CodeDependencyUnavailable, true, "初始化状态客户端尚未装配")
 	initialization, err := runtime.ReadInitializationStatus(ctx, op)
-	if err != nil {
-		return CreateSessionResult{}, err
-	}
-	if initialization.SiteID != nil && *initialization.SiteID != siteID {
-		return CreateSessionResult{}, platform.NewError(platform.CodeIntegrityError, false, "站点配置与账号归属不一致")
-	}
+	try.Check(err)
+	try.RejectIf(initialization.SiteID != nil && *initialization.SiteID != siteID, platform.CodeIntegrityError, false, "站点配置与账号归属不一致")
 	outcomeSent = true
-	if err := finishIdentityLogin(ctx, op, attempt, "authenticated"); err != nil {
-		return CreateSessionResult{}, err
-	}
+	try.Check(finishIdentityLogin(ctx, op, attempt, "authenticated"))
 	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return CreateSessionResult{}, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	defer tx.Rollback()
 	found, err = readIdentityReceipt(ctx, op, tx, digest, keyID, &receipt)
-	if err != nil {
-		return CreateSessionResult{}, err
-	}
+	try.Check(err)
 	if found {
 		return CreateSessionResult{}, sensitiveReplayError()
 	}
 	account, err := readAccount(ctx, tx, accountID, siteID)
-	if err != nil {
-		return CreateSessionResult{}, err
-	}
+	try.Check(err)
 	var currentRevision platform.Revision
-	if err := tx.QueryRowContext(ctx, `SELECT credential_revision FROM credentials WHERE account_id=?`, accountID).Scan(&currentRevision); err != nil {
-		return CreateSessionResult{}, identityDBError()
-	}
-	if account.Status != AccountStatusActive || currentRevision != credentialRevision {
-		return CreateSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "账号或口令不正确")
-	}
+	try.Replace(tx.QueryRowContext(ctx, `SELECT credential_revision FROM credentials WHERE account_id=?`, accountID).Scan(&currentRevision), identityDBError)
+	try.RejectIf(account.Status != AccountStatusActive || currentRevision != credentialRevision, platform.CodeUnauthenticated, false, "账号或口令不正确")
 	if rehashed != "" {
 		if _, err := tx.ExecContext(ctx, `UPDATE credentials SET password_hash=? WHERE account_id=? AND credential_revision=? AND password_hash=?`, rehashed, accountID, credentialRevision, passwordHash); err != nil {
 			return CreateSessionResult{}, identityDBError()
 		}
 	}
 	session, auth, err := insertSession(ctx, tx, account, credentialRevision, input.DeviceLabel)
-	if err != nil {
-		return CreateSessionResult{}, err
-	}
+	try.Check(err)
 	issued, err := IssueSessionTokens(WithIdentityTransaction(ctx, tx), op, IssueSessionTokensInput{Session: session, Auth: auth})
-	if err != nil {
-		return CreateSessionResult{}, err
-	}
+	try.Check(err)
 	receipt = sensitiveOperationReceipt{AccountID: accountID, SessionID: session.SessionID, CredentialRevision: credentialRevision}
-	if err := saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt); err != nil {
-		return CreateSessionResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return CreateSessionResult{}, identityDBError()
-	}
+	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt))
+	try.Replace(tx.Commit(), identityDBError)
 	next := "/admin"
 	if account.MustChangePassword {
 		next = "/admin/me"

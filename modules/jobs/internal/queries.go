@@ -9,6 +9,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 )
 
 type ManagementPageRequest struct {
@@ -95,7 +96,8 @@ func WithManagementKey(ctx context.Context, key platform.SigningKey) context.Con
 }
 
 // ListJobs 先逐资源核当前业务权限，再从有权条目计算分页。
-func ListJobs(ctx context.Context, op OperationContext, input ListJobsInput) (ListJobsResult, error) {
+func ListJobs(ctx context.Context, op OperationContext, input ListJobsInput) (_ ListJobsResult, caught error) {
+	defer try.Return(&caught)
 	if input.Page.Limit == 0 {
 		input.Page.Limit = 20
 	}
@@ -106,33 +108,21 @@ func ListJobs(ctx context.Context, op OperationContext, input ListJobsInput) (Li
 		Owner, State string
 		Limit        int
 	}{input.Owner, input.State, input.Page.Limit})
-	position, scope, err := managementPage(ctx, op, "jobs", string(filters), input.Page)
-	if err != nil {
-		return ListJobsResult{}, err
-	}
+	position, scope := try.Pair(managementPage(ctx, op, "jobs", string(filters), input.Page))
 	items := []managementItem{}
 	for len(items) <= input.Page.Limit {
-		batch, err := listJobBatch(ctx, op, input, position.ID)
-		if err != nil {
-			return ListJobsResult{}, err
-		}
+		batch := try.Value(listJobBatch(ctx, op, input, position.ID))
 		if len(batch) == 0 {
 			break
 		}
 		position.ID = batch[len(batch)-1].id
-		allowed, err := filterManagementBatch(ctx, op, batch, input.Page.Limit+1-len(items))
-		if err != nil {
-			return ListJobsResult{}, err
-		}
+		allowed := try.Value(filterManagementBatch(ctx, op, batch, input.Page.Limit+1-len(items)))
 		items = append(items, allowed...)
 		if len(batch) < 100 {
 			break
 		}
 	}
-	page, err := finishManagementPage(ctx, scope, items, input.Page.Limit)
-	if err != nil {
-		return ListJobsResult{}, err
-	}
+	page := try.Value(finishManagementPage(ctx, scope, items, input.Page.Limit))
 	if len(items) > input.Page.Limit {
 		items = items[:input.Page.Limit]
 	}
@@ -144,7 +134,8 @@ func ListJobs(ctx context.Context, op OperationContext, input ListJobsInput) (Li
 }
 
 // ListDeliveries 只暴露经过生产方具体管理权限过滤的死信元数据。
-func ListDeliveries(ctx context.Context, op OperationContext, input ListDeliveriesInput) (ListDeliveriesResult, error) {
+func ListDeliveries(ctx context.Context, op OperationContext, input ListDeliveriesInput) (_ ListDeliveriesResult, caught error) {
+	defer try.Return(&caught)
 	if input.Page.Limit == 0 {
 		input.Page.Limit = 20
 	}
@@ -152,33 +143,21 @@ func ListDeliveries(ctx context.Context, op OperationContext, input ListDeliveri
 		Producer string
 		Limit    int
 	}{input.Producer, input.Page.Limit})
-	position, scope, err := managementPage(ctx, op, "deliveries", string(filters), input.Page)
-	if err != nil {
-		return ListDeliveriesResult{}, err
-	}
+	position, scope := try.Pair(managementPage(ctx, op, "deliveries", string(filters), input.Page))
 	items := []managementItem{}
 	for len(items) <= input.Page.Limit {
-		batch, err := listDeliveryBatch(ctx, op, input, position.ID)
-		if err != nil {
-			return ListDeliveriesResult{}, err
-		}
+		batch := try.Value(listDeliveryBatch(ctx, op, input, position.ID))
 		if len(batch) == 0 {
 			break
 		}
 		position.ID = batch[len(batch)-1].id
-		allowed, err := filterManagementBatch(ctx, op, batch, input.Page.Limit+1-len(items))
-		if err != nil {
-			return ListDeliveriesResult{}, err
-		}
+		allowed := try.Value(filterManagementBatch(ctx, op, batch, input.Page.Limit+1-len(items)))
 		items = append(items, allowed...)
 		if len(batch) < 100 {
 			break
 		}
 	}
-	page, err := finishManagementPage(ctx, scope, items, input.Page.Limit)
-	if err != nil {
-		return ListDeliveriesResult{}, err
-	}
+	page := try.Value(finishManagementPage(ctx, scope, items, input.Page.Limit))
 	if len(items) > input.Page.Limit {
 		items = items[:input.Page.Limit]
 	}
@@ -189,14 +168,11 @@ func ListDeliveries(ctx context.Context, op OperationContext, input ListDeliveri
 	return result, nil
 }
 
-func managementPage(ctx context.Context, op OperationContext, kind string, filters string, page ManagementPageRequest) (managementCursor, string, error) {
-	if op.Actor.Kind != "admin" {
-		return managementCursor{}, "", platform.NewError(platform.CodeForbidden, false, "管理列表仅接受当前后台主体")
-	}
+func managementPage(ctx context.Context, op OperationContext, kind string, filters string, page ManagementPageRequest) (_ managementCursor, _ string, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "admin", platform.CodeForbidden, false, "管理列表仅接受当前后台主体")
 	key, ok := ctx.Value(managementKeyContext{}).(platform.SigningKey)
-	if !ok {
-		return managementCursor{}, "", platform.NewError(platform.CodeDependencyUnavailable, true, "管理游标签名器尚未装配")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "管理游标签名器尚未装配")
 	binding, _ := json.Marshal(struct {
 		Kind, Filters, Caller, Epoch, Subject, Site, Session string
 		SessionRevision, PermissionRevision                  int64
@@ -204,13 +180,8 @@ func managementPage(ctx context.Context, op OperationContext, kind string, filte
 	scope := "jobs.management.v1:" + platform.HashBytes(binding)
 	position := managementCursor{}
 	if page.Cursor != "" {
-		raw, err := serviceauth.VerifyCursor(key, scope, page.Cursor)
-		if err != nil {
-			return managementCursor{}, "", err
-		}
-		if json.Unmarshal(raw, &position) != nil || position.ID == "" {
-			return managementCursor{}, "", platform.NewError(platform.CodeValidation, false, "管理游标载荷不可用")
-		}
+		raw := try.Value(serviceauth.VerifyCursor(key, scope, page.Cursor))
+		try.RejectIf(json.Unmarshal(raw, &position) != nil || position.ID == "", platform.CodeValidation, false, "管理游标载荷不可用")
 	}
 	return position, scope, nil
 }
@@ -230,18 +201,14 @@ func finishManagementPage(ctx context.Context, scope string, items []managementI
 	return page, nil
 }
 
-func listJobBatch(ctx context.Context, op OperationContext, input ListJobsInput, after string) ([]managementItem, error) {
-	work, err := beginLeaseOperation(ctx, op, op.DataEpoch)
-	if err != nil {
-		return nil, err
-	}
+func listJobBatch(ctx context.Context, op OperationContext, input ListJobsInput, after string) (_ []managementItem, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
 	rows, err := work.tx.QueryContext(ctx, `SELECT job_id FROM jobs WHERE data_epoch=? AND (?='' OR (created_at,job_id)<((SELECT created_at FROM jobs WHERE job_id=? AND data_epoch=?),?)) AND (?='' OR owner=?)
         AND (?='all' OR state=? OR (?='active' AND state IN ('queued','leased','running','retry-wait','cancel-requested','orphan')) OR (?='failed' AND state IN ('retry-wait','dead-letter','orphan')))
         ORDER BY created_at DESC,job_id DESC LIMIT 100`, op.DataEpoch, after, after, op.DataEpoch, after, input.Owner, input.Owner, input.State, input.State, input.State, input.State)
-	if err != nil {
-		return nil, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	ids := []string{}
 	for rows.Next() {
 		var id string
@@ -253,67 +220,46 @@ func listJobBatch(ctx context.Context, op OperationContext, input ListJobsInput,
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return nil, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	items := make([]managementItem, 0, len(ids))
 	for _, id := range ids {
-		summary, err := readJobSummary(ctx, work, id)
-		if err != nil {
-			return nil, err
-		}
-		permission, err := jobManagementPermission(summary.Owner, summary.Type)
-		if err != nil {
-			return nil, err
-		}
+		summary := try.Value(readJobSummary(ctx, work, id))
+		permission := try.Value(jobManagementPermission(summary.Owner, summary.Type))
 		items = append(items, managementItem{id: id, permission: permission, job: summary})
 	}
 	return items, nil
 }
 
-func listDeliveryBatch(ctx context.Context, op OperationContext, input ListDeliveriesInput, after string) ([]managementItem, error) {
-	work, err := beginLeaseOperation(ctx, op, op.DataEpoch)
-	if err != nil {
-		return nil, err
-	}
+func listDeliveryBatch(ctx context.Context, op OperationContext, input ListDeliveriesInput, after string) (_ []managementItem, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
 	rows, err := work.tx.QueryContext(ctx, `SELECT d.delivery_id,e.event_type,e.event_version,e.producer,d.consumer_id,d.attempt,d.last_error_code
         FROM deliveries d JOIN events e ON e.event_id=d.event_id WHERE e.data_epoch=? AND d.state='dead-letter'
         AND d.delivery_id>? AND (?='' OR e.producer=?) ORDER BY d.delivery_id LIMIT 100`, op.DataEpoch, after, input.Producer, input.Producer)
-	if err != nil {
-		return nil, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	defer rows.Close()
 	items := []managementItem{}
 	for rows.Next() {
 		var summary DeliverySummary
-		if err := rows.Scan(&summary.DeliveryID, &summary.EventType, &summary.EventVersion, &summary.Producer, &summary.Consumer, &summary.Attempts, &summary.LastErrorCode); err != nil {
-			return nil, mapQueueDBError(err)
-		}
+		try.Map(rows.Scan(&summary.DeliveryID, &summary.EventType, &summary.EventVersion, &summary.Producer, &summary.Consumer, &summary.Attempts, &summary.LastErrorCode), mapQueueDBError)
 		definition, err := findEventDefinition(summary.EventType, summary.EventVersion)
-		if err != nil || definition.Producer != summary.Producer || definition.ManagementPermission == "" {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "死信生产方或版本目录不一致")
-		}
+		try.RejectIf(err != nil || definition.Producer != summary.Producer || definition.ManagementPermission == "", platform.CodeIntegrityError, false, "死信生产方或版本目录不一致")
 		items = append(items, managementItem{id: summary.DeliveryID, permission: definition.ManagementPermission, delivery: summary})
 	}
-	if err := rows.Err(); err != nil {
-		return nil, mapQueueDBError(err)
-	}
+	try.Map(rows.Err(), mapQueueDBError)
 	return items, nil
 }
 
-func filterManagementBatch(ctx context.Context, op OperationContext, batch []managementItem, needed int) ([]managementItem, error) {
+func filterManagementBatch(ctx context.Context, op OperationContext, batch []managementItem, needed int) (_ []managementItem, caught error) {
+	defer try.Return(&caught)
 	store := currentStore()
-	if store == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "管理存储尚未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "管理存储尚未装配")
 	store.mu.RLock()
 	client := store.identity
 	closed := store.closed
 	store.mu.RUnlock()
-	if closed || client == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "当前业务授权尚未装配")
-	}
+	try.RejectIf(closed || client == nil, platform.CodeDependencyUnavailable, true, "当前业务授权尚未装配")
 	items := []managementItem{}
 	for _, item := range batch {
 		if err := authorizePermission(ctx, op, client, item.permission, item.id); err != nil {
@@ -353,98 +299,53 @@ func readJobSummary(ctx context.Context, work *leaseOperation, jobID string) (Jo
 }
 
 // RetryJob 先回原回执；只有owner证明无未决费用时才沿原付费根重排。
-func RetryJob(ctx context.Context, op OperationContext, input RetryJobInput) (RetryJobResult, error) {
-	authorized, err := authorizeJobManagement(ctx, op, input.JobID)
-	if err != nil {
-		return RetryJobResult{}, err
-	}
-	candidate, prior, err := inspectManualRetry(ctx, op, input, authorized)
-	if err != nil {
-		return RetryJobResult{}, err
-	}
+func RetryJob(ctx context.Context, op OperationContext, input RetryJobInput) (_ RetryJobResult, caught error) {
+	defer try.Return(&caught)
+	authorized := try.Value(authorizeJobManagement(ctx, op, input.JobID))
+	candidate, prior := try.Pair(inspectManualRetry(ctx, op, input, authorized))
 	if prior != nil {
 		return *prior, nil
 	}
-	recovery, err := candidate.checker(ctx, op, candidate.request)
-	if err != nil {
-		return RetryJobResult{}, err
-	}
-	if recovery.Status != "completed" && recovery.Status != "safeToRetry" {
-		return RetryJobResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "owner尚未确认任务结果或费用安全")
-	}
-	if recovery.Status == "safeToRetry" && candidate.request.RootOperationID == "" {
-		return RetryJobResult{}, platform.NewError(platform.CodeConflict, false, "历史任务付费根未知，不能人工重排")
-	}
+	recovery := try.Value(candidate.checker(ctx, op, candidate.request))
+	try.RejectIf(recovery.Status != "completed" && recovery.Status != "safeToRetry", platform.CodeDependencyUnavailable, true, "owner尚未确认任务结果或费用安全")
+	try.RejectIf(recovery.Status == "safeToRetry" && candidate.request.RootOperationID == "", platform.CodeConflict, false, "历史任务付费根未知，不能人工重排")
 	return applyManualRetry(ctx, op, input, candidate, recovery)
 }
 
-func inspectManualRetry(ctx context.Context, op OperationContext, input RetryJobInput, authorized jobRecord) (retryCandidate, *RetryJobResult, error) {
-	work, err := beginLeaseOperation(ctx, op, op.DataEpoch)
-	if err != nil {
-		return retryCandidate{}, nil, err
-	}
+func inspectManualRetry(ctx context.Context, op OperationContext, input RetryJobInput, authorized jobRecord) (_ retryCandidate, _ *RetryJobResult, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
-	job, err := work.readJobRecord(ctx, input.JobID, op.DataEpoch)
-	if err != nil {
-		return retryCandidate{}, nil, err
-	}
-	if job.owner != authorized.owner || job.jobType != authorized.jobType || job.epoch != authorized.epoch {
-		return retryCandidate{}, nil, platform.NewError(platform.CodeConflict, false, "任务授权作用域已变化")
-	}
+	job := try.Value(work.readJobRecord(ctx, input.JobID, op.DataEpoch))
+	try.RejectIf(job.owner != authorized.owner || job.jobType != authorized.jobType || job.epoch != authorized.epoch, platform.CodeConflict, false, "任务授权作用域已变化")
 	prior, err := readRetryReceipt(ctx, op, work, input)
 	if err != nil || prior != nil {
 		return retryCandidate{}, prior, err
 	}
-	if job.state != "dead-letter" || job.cancelRequested {
-		return retryCandidate{}, nil, platform.NewError(platform.CodeConflict, false, "只能人工处理未取消的失败终局")
-	}
+	try.RejectIf(job.state != "dead-letter" || job.cancelRequested, platform.CodeConflict, false, "只能人工处理未取消的失败终局")
 	request := OwnerRecoveryRequest{JobID: job.id, Owner: job.owner, Type: job.jobType, DataEpoch: job.epoch, ExpiredFence: job.fence, Attempt: job.attempt}
 	var encoded []byte
-	if err := work.tx.QueryRowContext(ctx, `SELECT immutable_input_ref,root_operation_id FROM jobs WHERE job_id=?`, job.id).Scan(&encoded, &request.RootOperationID); err != nil {
-		return retryCandidate{}, nil, mapQueueDBError(err)
-	}
-	if json.Unmarshal(encoded, &request.InputRef) != nil || request.InputRef.Owner != job.owner {
-		return retryCandidate{}, nil, platform.NewError(platform.CodeIntegrityError, false, "原任务输入引用不可用")
-	}
+	try.Map(work.tx.QueryRowContext(ctx, `SELECT immutable_input_ref,root_operation_id FROM jobs WHERE job_id=?`, job.id).Scan(&encoded, &request.RootOperationID), mapQueueDBError)
+	try.RejectIf(json.Unmarshal(encoded, &request.InputRef) != nil || request.InputRef.Owner != job.owner, platform.CodeIntegrityError, false, "原任务输入引用不可用")
 	var leaseCount int
-	if err := work.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM leases WHERE job_id=?`, job.id).Scan(&leaseCount); err != nil {
-		return retryCandidate{}, nil, mapQueueDBError(err)
-	}
-	if leaseCount != 0 {
-		return retryCandidate{}, nil, platform.NewError(platform.CodeIntegrityError, false, "失败终局仍有执行租约")
-	}
-	if work.store.recovery == nil {
-		return retryCandidate{}, nil, platform.NewError(platform.CodeDependencyUnavailable, true, "owner持久恢复确认尚未装配")
-	}
+	try.Map(work.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM leases WHERE job_id=?`, job.id).Scan(&leaseCount), mapQueueDBError)
+	try.RejectIf(leaseCount != 0, platform.CodeIntegrityError, false, "失败终局仍有执行租约")
+	try.RejectIf(work.store.recovery == nil, platform.CodeDependencyUnavailable, true, "owner持久恢复确认尚未装配")
 	return retryCandidate{job: job, request: request, checker: work.store.recovery}, nil, nil
 }
 
-func applyManualRetry(ctx context.Context, op OperationContext, input RetryJobInput, candidate retryCandidate, recovery OwnerRecoveryResult) (RetryJobResult, error) {
-	work, err := beginLeaseOperation(ctx, op, op.DataEpoch)
-	if err != nil {
-		return RetryJobResult{}, err
-	}
+func applyManualRetry(ctx context.Context, op OperationContext, input RetryJobInput, candidate retryCandidate, recovery OwnerRecoveryResult) (_ RetryJobResult, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
-	job, err := work.readJobRecord(ctx, input.JobID, op.DataEpoch)
-	if err != nil {
-		return RetryJobResult{}, err
-	}
-	if job.owner != candidate.job.owner || job.jobType != candidate.job.jobType || job.epoch != candidate.job.epoch {
-		return RetryJobResult{}, platform.NewError(platform.CodeConflict, false, "任务授权作用域已变化")
-	}
-	prior, err := readRetryReceipt(ctx, op, work, input)
-	if err != nil {
-		return RetryJobResult{}, err
-	}
+	job := try.Value(work.readJobRecord(ctx, input.JobID, op.DataEpoch))
+	try.RejectIf(job.owner != candidate.job.owner || job.jobType != candidate.job.jobType || job.epoch != candidate.job.epoch, platform.CodeConflict, false, "任务授权作用域已变化")
+	prior := try.Value(readRetryReceipt(ctx, op, work, input))
 	if prior != nil {
 		return *prior, nil
 	}
-	if job.state != "dead-letter" || job.cancelRequested || job.revision != candidate.job.revision || job.fence != candidate.job.fence {
-		return RetryJobResult{}, platform.NewError(platform.CodeConflict, false, "owner确认期间任务状态已变化")
-	}
-	if err := preserveRetryResults(ctx, work, job, recovery); err != nil {
-		return RetryJobResult{}, err
-	}
+	try.RejectIf(job.state != "dead-letter" || job.cancelRequested || job.revision != candidate.job.revision || job.fence != candidate.job.fence, platform.CodeConflict, false, "owner确认期间任务状态已变化")
+	try.Check(preserveRetryResults(ctx, work, job, recovery))
 	state := "queued"
 	attempt := int64(0)
 	if recovery.Status == "completed" {
@@ -453,48 +354,35 @@ func applyManualRetry(ctx context.Context, op OperationContext, input RetryJobIn
 	updated, err := work.tx.ExecContext(ctx, `UPDATE jobs SET state=?,attempt=?,fencing_counter=fencing_counter+1,revision=revision+1,last_error_code='',not_before=?,updated_at=?
         WHERE job_id=? AND data_epoch=? AND state='dead-letter' AND cancel_requested=0 AND revision=? AND fencing_counter=?`,
 		state, attempt, work.now.Format(time.RFC3339Nano), work.now.Format(time.RFC3339Nano), job.id, job.epoch, job.revision, job.fence)
-	if err != nil {
-		return RetryJobResult{}, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	if count, err := updated.RowsAffected(); err != nil || count != 1 {
 		return RetryJobResult{}, platform.NewError(platform.CodeConflict, false, "失败终局已被其他操作处理")
 	}
-	if err := work.enqueueState(job.id, job.owner, job.epoch, state, job.revision+1); err != nil {
-		return RetryJobResult{}, err
-	}
+	try.Check(work.enqueueState(job.id, job.owner, job.epoch, state, job.revision+1))
 	summary, err := readJobSummary(ctx, work, job.id)
-	if err != nil {
-		return RetryJobResult{}, err
-	}
+	try.Check(err)
 	result := RetryJobResult{Job: summary}
 	encoded, _ := json.Marshal(result)
 	if _, err := work.tx.ExecContext(ctx, `INSERT INTO job_management_operations(caller,data_epoch,operation_id,request_hash,result_json,created_at) VALUES(?,?,?,?,?,?)`,
 		op.CallerService, op.DataEpoch, op.OperationID, retryRequestHash(input, op.Actor.SubjectID, op.Actor.SiteID), encoded, work.now.Format(time.RFC3339Nano)); err != nil {
 		return RetryJobResult{}, mapQueueDBError(err)
 	}
-	if err := work.tx.Commit(); err != nil {
-		return RetryJobResult{}, mapQueueDBError(err)
-	}
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return result, nil
 }
 
-func readRetryReceipt(ctx context.Context, op OperationContext, work *leaseOperation, input RetryJobInput) (*RetryJobResult, error) {
+func readRetryReceipt(ctx context.Context, op OperationContext, work *leaseOperation, input RetryJobInput) (_ *RetryJobResult, caught error) {
+	defer try.Return(&caught)
 	var hash string
 	var encoded []byte
 	err := work.tx.QueryRowContext(ctx, `SELECT request_hash,result_json FROM job_management_operations WHERE caller=? AND data_epoch=? AND operation_id=?`, op.CallerService, op.DataEpoch, op.OperationID).Scan(&hash, &encoded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, mapQueueDBError(err)
-	}
-	if hash != retryRequestHash(input, op.Actor.SubjectID, op.Actor.SiteID) {
-		return nil, platform.NewError(platform.CodeConflict, false, "人工操作键已绑定其他输入或主体")
-	}
+	try.Map(err, mapQueueDBError)
+	try.RejectIf(hash != retryRequestHash(input, op.Actor.SubjectID, op.Actor.SiteID), platform.CodeConflict, false, "人工操作键已绑定其他输入或主体")
 	var result RetryJobResult
-	if json.Unmarshal(encoded, &result) != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "人工任务操作回执损坏")
-	}
+	try.RejectIf(json.Unmarshal(encoded, &result) != nil, platform.CodeIntegrityError, false, "人工任务操作回执损坏")
 	return &result, nil
 }
 
@@ -503,10 +391,9 @@ func retryRequestHash(input RetryJobInput, subjectID string, siteID string) stri
 	return platform.HashBytes(encoded)
 }
 
-func preserveRetryResults(ctx context.Context, work *leaseOperation, job jobRecord, recovery OwnerRecoveryResult) error {
-	if recovery.ResultRef != nil && recovery.ResultRef.Owner != job.owner {
-		return platform.NewError(platform.CodeIntegrityError, false, "owner确认结果不属于原任务")
-	}
+func preserveRetryResults(ctx context.Context, work *leaseOperation, job jobRecord, recovery OwnerRecoveryResult) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(recovery.ResultRef != nil && recovery.ResultRef.Owner != job.owner, platform.CodeIntegrityError, false, "owner确认结果不属于原任务")
 	var encoded, hash string
 	err := work.tx.QueryRowContext(ctx, `SELECT result_ref,result_hash FROM job_results WHERE job_id=?`, job.id).Scan(&encoded, &hash)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -514,12 +401,8 @@ func preserveRetryResults(ctx context.Context, work *leaseOperation, job jobReco
 	}
 	if encoded != "" {
 		var old ObjectRef
-		if json.Unmarshal([]byte(encoded), &old) != nil || old.Sha256 != hash || old.Owner != job.owner {
-			return platform.NewError(platform.CodeIntegrityError, false, "原任务完整结果引用损坏")
-		}
-		if recovery.ResultRef != nil && old != *recovery.ResultRef {
-			return platform.NewError(platform.CodeIntegrityError, false, "owner确认与原完整结果引用矛盾")
-		}
+		try.RejectIf(json.Unmarshal([]byte(encoded), &old) != nil || old.Sha256 != hash || old.Owner != job.owner, platform.CodeIntegrityError, false, "原任务完整结果引用损坏")
+		try.RejectIf(recovery.ResultRef != nil && old != *recovery.ResultRef, platform.CodeIntegrityError, false, "owner确认与原完整结果引用矛盾")
 	}
 	return work.mergePaidResults(ctx, job.id, recovery.PaidResultRefs, recovery.ResultRef)
 }

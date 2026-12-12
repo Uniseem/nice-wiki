@@ -10,6 +10,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	"os"
 	"slices"
@@ -146,26 +147,19 @@ func BeginFinalization(ctx context.Context, op OperationContext) (*ExecutionTran
 	tx.cancel = func() { release(); cancel() }
 	return tx, nil
 }
-func beginExecution(ctx context.Context, op OperationContext, write, finalizing bool) (*ExecutionTransaction, error) {
+func beginExecution(ctx context.Context, op OperationContext, write, finalizing bool) (_ *ExecutionTransaction, caught error) {
+	defer try.Return(&caught)
 	store := CurrentStore()
-	if store == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "模型执行存储未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "模型执行存储未装配")
 	work := ctx
 	cancel := func() {}
 	if write {
 		options, err := ExecutionDependencies()
-		if err != nil {
-			return nil, err
-		}
-		if options.WriteWindow == nil {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "执行权威写窗口未装配")
-		}
+		try.Check(err)
+		try.RejectIf(options.WriteWindow == nil, platform.CodeDependencyUnavailable, false, "执行权威写窗口未装配")
 		var view platform.RuntimeView
 		work, view, cancel, err = lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), options.WriteWindow)
-		if err != nil {
-			return nil, err
-		}
+		try.Check(err)
 		if view.DataEpoch != op.DataEpoch {
 			cancel()
 			return nil, platform.NewError(platform.CodeStaleResult, false, "执行权威代际已变化")
@@ -220,7 +214,8 @@ func ReadStatisticsInvocationRecord(tx *ExecutionTransaction, op OperationContex
 	}
 	return readInvocationRecord(tx, op, id, true)
 }
-func readInvocationRecord(tx *ExecutionTransaction, op OperationContext, id string, statistics bool) (InvocationRecord, error) {
+func readInvocationRecord(tx *ExecutionTransaction, op OperationContext, id string, statistics bool) (_ InvocationRecord, caught error) {
+	defer try.Return(&caught)
 	var record InvocationRecord
 	var invocationRaw, requestRaw, operationRaw, profileRaw, bindingRaw, outputRaw []byte
 	var hash, owner, site, epoch, state, executionHash, root, costClass, deadline string
@@ -235,56 +230,30 @@ func readInvocationRecord(tx *ExecutionTransaction, op OperationContext, id stri
 	}
 	admin := op.CallerService == "portal" && op.Actor.Kind == "admin" && (slices.Contains(op.Actor.Grants, "model.manage") || slices.Contains(op.Actor.Grants, "superadmin"))
 	projected, err := IsRestoredEpoch(tx.Context, tx.Tx, epoch, op.DataEpoch)
-	if err != nil {
-		return InvocationRecord{}, err
-	}
-	if epoch != op.DataEpoch && tx.write && !(tx.finalizing && admin && slices.Contains(op.Actor.Grants, "superadmin")) {
-		return InvocationRecord{}, platform.NewError(platform.CodeForbidden, false, "原代付费记录仅认证读取或当前超管人工对账，不能复活旧执行")
-	}
-	if site != op.Actor.SiteID || !projected || (!admin && !statistics && owner != op.CallerService) {
-		return InvocationRecord{}, platform.NewError(platform.CodeForbidden, false, "不能读取其他站点或owner的模型调用")
-	}
-	if len(invocationRaw) == 0 || platform.HashBytes(invocationRaw) != hash || json.Unmarshal(invocationRaw, &record.Invocation) != nil || json.Unmarshal(requestRaw, &record.Request) != nil || json.Unmarshal(operationRaw, &record.Operation) != nil {
-		return InvocationRecord{}, platform.NewError(platform.CodeIntegrityError, false, "模型调用持久快照不完整")
-	}
+	try.Check(err)
+	try.RejectIf(epoch != op.DataEpoch && tx.write && !(tx.finalizing && admin && slices.Contains(op.Actor.Grants, "superadmin")), platform.CodeForbidden, false, "原代付费记录仅认证读取或当前超管人工对账，不能复活旧执行")
+	try.RejectIf(site != op.Actor.SiteID || !projected || (!admin && !statistics && owner != op.CallerService), platform.CodeForbidden, false, "不能读取其他站点或owner的模型调用")
+	try.RejectIf(len(invocationRaw) == 0 || platform.HashBytes(invocationRaw) != hash || json.Unmarshal(invocationRaw, &record.Invocation) != nil || json.Unmarshal(requestRaw, &record.Request) != nil || json.Unmarshal(operationRaw, &record.Operation) != nil, platform.CodeIntegrityError, false, "模型调用持久快照不完整")
 	if costClass == platform.CostClassAdminProbe && owner == "portal" {
 		var policy ProbePolicy
-		if json.Unmarshal(profileRaw, &policy) != nil || policy.Kind != "admin-probe" || policy.SchemaVersion != 1 || policy.ApprovedBy != record.Operation.Actor.SubjectID || policy.PermissionRevision != int64(record.Operation.Actor.PermissionRevision) || record.Operation.CallerService != "portal" || record.Operation.Actor.Kind != "admin" {
-			return InvocationRecord{}, platform.NewError(platform.CodeIntegrityError, false, "原连接探测人工批准策略损坏")
-		}
+		try.RejectIf(json.Unmarshal(profileRaw, &policy) != nil || policy.Kind != "admin-probe" || policy.SchemaVersion != 1 || policy.ApprovedBy != record.Operation.Actor.SubjectID || policy.PermissionRevision != int64(record.Operation.Actor.PermissionRevision) || record.Operation.CallerService != "portal" || record.Operation.Actor.Kind != "admin", platform.CodeIntegrityError, false, "原连接探测人工批准策略损坏")
 		record.Probe = &policy
 	} else if json.Unmarshal(profileRaw, &record.Profile) != nil {
 		return InvocationRecord{}, platform.NewError(platform.CodeIntegrityError, false, "原AI档位快照损坏")
 	}
-	if createKey.Valid && createKey.String != record.Request.IdempotencyKey {
-		return InvocationRecord{}, platform.NewError(platform.CodeIntegrityError, false, "原创建键与不可变请求不一致")
-	}
-	if len(bindingRaw) > 0 && json.Unmarshal(bindingRaw, &record.Binding) != nil {
-		return InvocationRecord{}, platform.NewError(platform.CodeIntegrityError, false, "模型调用费用绑定损坏")
-	}
-	if len(outputRaw) > 0 && json.Unmarshal(outputRaw, &record.Output) != nil {
-		return InvocationRecord{}, platform.NewError(platform.CodeIntegrityError, false, "模型调用结构输出损坏")
-	}
+	try.RejectIf(createKey.Valid && createKey.String != record.Request.IdempotencyKey, platform.CodeIntegrityError, false, "原创建键与不可变请求不一致")
+	try.RejectIf(len(bindingRaw) > 0 && json.Unmarshal(bindingRaw, &record.Binding) != nil, platform.CodeIntegrityError, false, "模型调用费用绑定损坏")
+	try.RejectIf(len(outputRaw) > 0 && json.Unmarshal(outputRaw, &record.Output) != nil, platform.CodeIntegrityError, false, "模型调用结构输出损坏")
 	if len(outputRaw) > 0 {
 		stored, e := platform.CanonicalJSON(json.RawMessage(outputRaw))
 		decoded, e2 := platform.CanonicalJSON(record.Output)
-		if record.Output == nil || e != nil || e2 != nil || platform.HashBytes(stored) != platform.HashBytes(decoded) {
-			return InvocationRecord{}, platform.NewError(platform.CodeIntegrityError, false, "原结果JSON含未知字段或显式空值，不能损失信息读取")
-		}
+		try.RejectIf(record.Output == nil || e != nil || e2 != nil || platform.HashBytes(stored) != platform.HashBytes(decoded), platform.CodeIntegrityError, false, "原结果JSON含未知字段或显式空值，不能损失信息读取")
 	}
-	if executionHash == "" || executionHash != ExecutionSnapshotHash(requestRaw, operationRaw, record.Route, profileRaw, record.Binding, record.CreatedNS, owner, site, epoch) {
-		return InvocationRecord{}, platform.NewError(platform.CodeIntegrityError, false, "不可变调用输入/路线/费用绑定摘要不一致")
-	}
+	try.RejectIf(executionHash == "" || executionHash != ExecutionSnapshotHash(requestRaw, operationRaw, record.Route, profileRaw, record.Binding, record.CreatedNS, owner, site, epoch), platform.CodeIntegrityError, false, "不可变调用输入/路线/费用绑定摘要不一致")
 	deadlineValue, err := platform.ParseTimestamp(deadline)
-	if err != nil || !deadlineValue.Equal(record.Invocation.Deadline) || root != record.Invocation.RootOperationId || costClass != string(record.Invocation.CostClass) || costClass != record.Operation.CostClass {
-		return InvocationRecord{}, platform.NewError(platform.CodeIntegrityError, false, "调用截止、原根或费用分类矛盾")
-	}
-	if record.Invocation.InvocationId != id || string(record.Invocation.State) != state || record.Operation.RootOperationID != record.Invocation.RootOperationId || record.Operation.CallerService != owner || record.Operation.Actor.SiteID != site || record.Operation.DataEpoch != epoch {
-		return InvocationRecord{}, platform.NewError(platform.CodeIntegrityError, false, "模型调用归属或状态矛盾")
-	}
-	if !admin && !statistics && (record.Operation.RootOperationID != op.RootOperationID || record.Operation.CostClass != op.CostClass) {
-		return InvocationRecord{}, platform.NewError(platform.CodeForbidden, false, "模型调用根操作或费用类别不能变化")
-	}
+	try.RejectIf(err != nil || !deadlineValue.Equal(record.Invocation.Deadline) || root != record.Invocation.RootOperationId || costClass != string(record.Invocation.CostClass) || costClass != record.Operation.CostClass, platform.CodeIntegrityError, false, "调用截止、原根或费用分类矛盾")
+	try.RejectIf(record.Invocation.InvocationId != id || string(record.Invocation.State) != state || record.Operation.RootOperationID != record.Invocation.RootOperationId || record.Operation.CallerService != owner || record.Operation.Actor.SiteID != site || record.Operation.DataEpoch != epoch, platform.CodeIntegrityError, false, "模型调用归属或状态矛盾")
+	try.RejectIf(!admin && !statistics && (record.Operation.RootOperationID != op.RootOperationID || record.Operation.CostClass != op.CostClass), platform.CodeForbidden, false, "模型调用根操作或费用类别不能变化")
 	record.CancelRequested = cancelled != 0
 	return record, nil
 }
@@ -300,7 +269,8 @@ func SaveInvocationRecord(tx *ExecutionTransaction, record InvocationRecord) err
 	_, err = tx.Tx.ExecContext(tx.Context, `UPDATE invocations SET invocation_json=?,invocation_hash=?,state=?,active_attempt_id=?,lease_id=?,lease_until_ns=?,cancel_requested=?,terminal_ns=?,terminal_output_json=?,updated_at=? WHERE invocation_id=?`, raw, platform.HashBytes(raw), record.Invocation.State, record.ActiveAttemptID, record.LeaseID, record.LeaseUntilNS, record.CancelRequested, record.TerminalNS, output, platform.Now(), record.Invocation.InvocationId)
 	return ExecutionStorageError(err)
 }
-func ReadAttemptRecord(tx *ExecutionTransaction, id string) (AttemptRecord, error) {
+func ReadAttemptRecord(tx *ExecutionTransaction, id string) (_ AttemptRecord, caught error) {
+	defer try.Return(&caught)
 	var record AttemptRecord
 	var attemptRaw, modelRaw, providerRaw, priceRaw []byte
 	var usage sql.NullString
@@ -311,17 +281,10 @@ func ReadAttemptRecord(tx *ExecutionTransaction, id string) (AttemptRecord, erro
 	if err != nil {
 		return record, ExecutionStorageError(err)
 	}
-	if json.Unmarshal(attemptRaw, &record.Attempt) != nil || json.Unmarshal(modelRaw, &record.Model) != nil || json.Unmarshal(providerRaw, &record.Provider) != nil || json.Unmarshal(priceRaw, &record.Price) != nil || record.Attempt.AttemptId != id || record.Attempt.ModelId != record.Model.ModelId || record.Model.ProviderId != record.Provider.ProviderId {
-		return AttemptRecord{}, platform.NewError(platform.CodeIntegrityError, false, "独立尝试快照损坏")
-	}
+	try.RejectIf(json.Unmarshal(attemptRaw, &record.Attempt) != nil || json.Unmarshal(modelRaw, &record.Model) != nil || json.Unmarshal(providerRaw, &record.Provider) != nil || json.Unmarshal(priceRaw, &record.Price) != nil || record.Attempt.AttemptId != id || record.Attempt.ModelId != record.Model.ModelId || record.Model.ProviderId != record.Provider.ProviderId, platform.CodeIntegrityError, false, "独立尝试快照损坏")
 	if record.Attempt.ModelSnapshotHash != nil {
-		hash, err := ModelSnapshotHash(record.Model)
-		if err != nil {
-			return AttemptRecord{}, err
-		}
-		if hash != *record.Attempt.ModelSnapshotHash {
-			return AttemptRecord{}, platform.NewError(platform.CodeIntegrityError, false, "尝试模型快照摘要不一致")
-		}
+		hash := try.Value(ModelSnapshotHash(record.Model))
+		try.RejectIf(hash != *record.Attempt.ModelSnapshotHash, platform.CodeIntegrityError, false, "尝试模型快照摘要不一致")
 	}
 	record.UsageHash = usage.String
 	return record, nil
@@ -331,26 +294,19 @@ func SaveAttemptRecord(tx *ExecutionTransaction, record AttemptRecord) error {
 	_, err := tx.Tx.ExecContext(tx.Context, `UPDATE invocation_attempts SET attempt_json=?,lease_id=?,lease_until_ns=?,dispatched_ns=?,usage_hash=? WHERE attempt_id=?`, raw, record.LeaseID, record.LeaseUntilNS, record.DispatchedNS, record.UsageHash, record.Attempt.AttemptId)
 	return ExecutionStorageError(err)
 }
-func ReplayExecutionReceipt(tx *ExecutionTransaction, op OperationContext, function, key string, input, result any) (bool, error) {
+func ReplayExecutionReceipt(tx *ExecutionTransaction, op OperationContext, function, key string, input, result any) (_ bool, caught error) {
+	defer try.Return(&caught)
 	raw, err := platform.CanonicalJSON(input)
-	if err != nil {
-		return false, platform.NewError(platform.CodeValidation, false, "执行输入不能编码")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "执行输入不能编码")
 	var inputHash, resultHash string
 	var stored []byte
 	err = tx.Tx.QueryRowContext(tx.Context, `SELECT input_hash,result_json,result_hash FROM execution_receipts WHERE site_id=? AND data_epoch=? AND owner_service=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.DataEpoch, op.CallerService, function, key).Scan(&inputHash, &stored, &resultHash)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
-	if err != nil {
-		return false, ExecutionStorageError(err)
-	}
-	if inputHash != platform.HashBytes(raw) {
-		return false, platform.NewError(platform.CodeConflict, false, "同执行幂等键对应不同输入")
-	}
-	if platform.HashBytes(stored) != resultHash || json.Unmarshal(stored, result) != nil {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "执行原回执损坏")
-	}
+	try.Map(err, ExecutionStorageError)
+	try.RejectIf(inputHash != platform.HashBytes(raw), platform.CodeConflict, false, "同执行幂等键对应不同输入")
+	try.RejectIf(platform.HashBytes(stored) != resultHash || json.Unmarshal(stored, result) != nil, platform.CodeIntegrityError, false, "执行原回执损坏")
 	return true, nil
 }
 func SaveExecutionReceipt(tx *ExecutionTransaction, op OperationContext, function, key string, input, result any) error {

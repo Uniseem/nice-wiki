@@ -25,6 +25,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
@@ -69,18 +70,13 @@ func RotateCredential(ctx context.Context, op OperationContext, input RotateCred
 	return RotateCredentialResult{CredentialVersion: result.Version, RetiredVersion: result.RetiredVersion}, nil
 }
 
-func writeCredential(ctx context.Context, op OperationContext, input credentialCommand) (credentialWriteResult, error) {
-	if err := requireCredentialAdmin(op); err != nil {
-		return credentialWriteResult{}, err
-	}
+func writeCredential(ctx context.Context, op OperationContext, input credentialCommand) (_ credentialWriteResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(requireCredentialAdmin(op))
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return credentialWriteResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "凭据存储尚未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "凭据存储尚未装配")
 	masterKey, err := loadCredentialMasterKey(store.MasterKeyRef())
-	if err != nil {
-		return credentialWriteResult{}, err
-	}
+	try.Check(err)
 	defer clear(masterKey)
 	functionID := "model-gateway.PutCredential"
 	if input.Rotate {
@@ -96,106 +92,61 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 		Append          bool   `json:"append,omitempty"`
 		Label           string `json:"label,omitempty"`
 	}{op.CallerService, op.DataEpoch, functionID, input.ProviderID, input.ExpectedVersion, input.Secret, input.Append, input.Label})
-	if err != nil {
-		return credentialWriteResult{}, err
-	}
+	try.Check(err)
 	result := credentialWriteResult{Version: input.ExpectedVersion + 1, RetiredVersion: input.ExpectedVersion}
 	var receiptResult any
 	if input.Rotate {
 		receiptResult = RotateCredentialResult{CredentialVersion: result.Version, RetiredVersion: result.RetiredVersion}
 	} else {
 		result.Fingerprint, err = credentialFingerprint(masterKey, input.ProviderID, input.Secret)
-		if err != nil {
-			return credentialWriteResult{}, err
-		}
+		try.Check(err)
 		receiptResult = PutCredentialResult{CredentialVersion: result.Version, Fingerprint: result.Fingerprint}
 	}
 	resultJSON, err := json.Marshal(receiptResult)
-	if err != nil {
-		return credentialWriteResult{}, platform.NewError(platform.CodeInternal, false, "凭据脱敏结果编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "凭据脱敏结果编码失败")
 	tx, err := store.BeginTx(ctx)
-	if err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
+	try.Map(err, credentialStorageError)
 	defer tx.Rollback()
 	var epoch string
-	if err := tx.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_meta WHERE singleton=1`).Scan(&epoch); err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
-	if epoch == "" {
-		return credentialWriteResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "凭据当前代次尚未知")
-	}
-	if epoch != op.DataEpoch {
-		return credentialWriteResult{}, platform.NewError(platform.CodeVersionMismatch, false, "凭据当前代次已变化")
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT data_epoch FROM runtime_meta WHERE singleton=1`).Scan(&epoch), credentialStorageError)
+	try.RejectIf(epoch == "", platform.CodeDependencyUnavailable, true, "凭据当前代次尚未知")
+	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "凭据当前代次已变化")
 	if found, err := readCredentialReceipt(ctx, op, tx, functionID, input.IdempotencyKey, digest, resultJSON); err != nil {
 		return credentialWriteResult{}, err
 	} else if found {
 		return result, nil
 	}
 	var blocked bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state<>'released')`).Scan(&blocked); err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
-	if blocked {
-		return credentialWriteResult{}, platform.NewError(platform.CodeLocked, false, "凭据配置屏障尚未释放")
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state<>'released')`).Scan(&blocked), credentialStorageError)
+	try.RejectIf(blocked, platform.CodeLocked, false, "凭据配置屏障尚未释放")
 	var providerVersion, currentVersion int
 	var providerEpoch string
 	var enabled bool
 	err = tx.QueryRowContext(ctx, `SELECT version,credential_version,data_epoch,enabled FROM providers WHERE provider_id=?`, input.ProviderID).Scan(&providerVersion, &currentVersion, &providerEpoch, &enabled)
-	if errors.Is(err, sql.ErrNoRows) {
-		return credentialWriteResult{}, platform.NewError(platform.CodeNotFound, false, "凭据供应方不存在")
-	}
-	if err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
-	if providerEpoch != op.DataEpoch || currentVersion != input.ExpectedVersion {
-		return credentialWriteResult{}, platform.NewError(platform.CodeVersionMismatch, false, "供应方凭据版本或代次已变化")
-	}
-	if providerVersion >= 9007199254740991 {
-		return credentialWriteResult{}, platform.NewError(platform.CodeVersionMismatch, false, "供应方版本已达到上限")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "凭据供应方不存在")
+	try.Map(err, credentialStorageError)
+	try.RejectIf(providerEpoch != op.DataEpoch || currentVersion != input.ExpectedVersion, platform.CodeVersionMismatch, false, "供应方凭据版本或代次已变化")
+	try.RejectIf(providerVersion >= 9007199254740991, platform.CodeVersionMismatch, false, "供应方版本已达到上限")
 	if input.Rotate {
 		var oldEpoch string
 		var nonceSize, ciphertextSize int
 		err := tx.QueryRowContext(ctx, `SELECT data_epoch,length(nonce),length(ciphertext) FROM credentials WHERE provider_id=? AND credential_version=?`, input.ProviderID, currentVersion).Scan(&oldEpoch, &nonceSize, &ciphertextSize)
-		if errors.Is(err, sql.ErrNoRows) {
-			return credentialWriteResult{}, platform.NewError(platform.CodeIntegrityError, false, "当前凭据材料缺失，不能轮转")
-		}
-		if err != nil {
-			return credentialWriteResult{}, credentialStorageError(err)
-		}
-		if oldEpoch != op.DataEpoch {
-			return credentialWriteResult{}, platform.NewError(platform.CodeVersionMismatch, false, "当前凭据代次已变化")
-		}
+		try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeIntegrityError, false, "当前凭据材料缺失，不能轮转")
+		try.Map(err, credentialStorageError)
+		try.RejectIf(oldEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "当前凭据代次已变化")
 		if nonceSize != 12 || ciphertextSize <= 16 {
-			redacted, e := gatewayruntime.IsRedactedMaterial(ctx, tx, "credential", input.ProviderID+"|"+strconv.Itoa(currentVersion))
-			if e != nil {
-				return credentialWriteResult{}, e
-			}
-			if !redacted || nonceSize != 0 || ciphertextSize != 0 {
-				return credentialWriteResult{}, platform.NewError(platform.CodeIntegrityError, false, "当前凭据材料不完整")
-			}
+			redacted := try.Value(gatewayruntime.IsRedactedMaterial(ctx, tx, "credential", input.ProviderID+"|"+strconv.Itoa(currentVersion)))
+			try.RejectIf(!redacted || nonceSize != 0 || ciphertextSize != 0, platform.CodeIntegrityError, false, "当前凭据材料不完整")
 		}
 	}
 	var reused bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM credentials WHERE provider_id=? AND credential_version=?) OR EXISTS(SELECT 1 FROM credential_retirements WHERE provider_id=? AND credential_version=?)`, input.ProviderID, result.Version, input.ProviderID, result.Version).Scan(&reused); err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
-	if reused {
-		return credentialWriteResult{}, platform.NewError(platform.CodeIntegrityError, false, "新凭据版本已存在历史材料")
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM credentials WHERE provider_id=? AND credential_version=?) OR EXISTS(SELECT 1 FROM credential_retirements WHERE provider_id=? AND credential_version=?)`, input.ProviderID, result.Version, input.ProviderID, result.Version).Scan(&reused), credentialStorageError)
+	try.RejectIf(reused, platform.CodeIntegrityError, false, "新凭据版本已存在历史材料")
 
 	block, err := aes.NewCipher(masterKey)
-	if err != nil {
-		return credentialWriteResult{}, platform.NewError(platform.CodeInternal, false, "凭据加密初始化失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "凭据加密初始化失败")
 	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return credentialWriteResult{}, platform.NewError(platform.CodeInternal, false, "凭据加密初始化失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "凭据加密初始化失败")
 	nonce := make([]byte, gcm.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return credentialWriteResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "凭据随机材料不可用")
@@ -205,20 +156,14 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 		ProviderID        string `json:"providerId"`
 		CredentialVersion int    `json:"credentialVersion"`
 	}{"credential-aes256gcm-v1", input.ProviderID, result.Version})
-	if err != nil {
-		return credentialWriteResult{}, platform.NewError(platform.CodeInternal, false, "凭据认证材料编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "凭据认证材料编码失败")
 	plaintext := []byte(input.Secret)
 	defer clear(plaintext)
 	ciphertext := gcm.Seal(nil, nonce, plaintext, aad)
 	if input.Append {
 		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM credentials WHERE provider_id=? AND data_epoch=? AND pool_member=1`, input.ProviderID, op.DataEpoch).Scan(&count); err != nil {
-			return credentialWriteResult{}, credentialStorageError(err)
-		}
-		if count >= 64 {
-			return credentialWriteResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "每个供应方最多可管理 64 个密钥")
-		}
+		try.Map(tx.QueryRowContext(ctx, `SELECT count(*) FROM credentials WHERE provider_id=? AND data_epoch=? AND pool_member=1`, input.ProviderID, op.DataEpoch).Scan(&count), credentialStorageError)
+		try.RejectIf(count >= 64, platform.CodeBudgetExceeded, false, "每个供应方最多可管理 64 个密钥")
 	} else if _, err := tx.ExecContext(ctx, `UPDATE credentials SET pool_member=0 WHERE provider_id=? AND credential_version=? AND data_epoch=?`, input.ProviderID, currentVersion, op.DataEpoch); err != nil {
 		return credentialWriteResult{}, credentialStorageError(err)
 	}
@@ -227,63 +172,40 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 	}
 	now := platform.Now()
 	updated, err := tx.ExecContext(ctx, `UPDATE providers SET credential_version=?,version=version+1,updated_at=? WHERE provider_id=? AND version=? AND credential_version=? AND data_epoch=?`, result.Version, now, input.ProviderID, providerVersion, input.ExpectedVersion, op.DataEpoch)
-	if err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
+	try.Map(err, credentialStorageError)
 	affected, err := updated.RowsAffected()
-	if err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
-	if affected != 1 {
-		return credentialWriteResult{}, platform.NewError(platform.CodeVersionMismatch, false, "供应方或凭据版本已变化")
-	}
+	try.Map(err, credentialStorageError)
+	try.RejectIf(affected != 1, platform.CodeVersionMismatch, false, "供应方或凭据版本已变化")
 	payload, err := json.Marshal(struct {
 		ProviderID string `json:"providerId"`
 		Version    int    `json:"version"`
 		Enabled    bool   `json:"enabled"`
 		DataEpoch  string `json:"dataEpoch"`
 	}{input.ProviderID, providerVersion + 1, enabled, op.DataEpoch})
-	if err != nil {
-		return credentialWriteResult{}, platform.NewError(platform.CodeInternal, false, "供应方凭据事件编码失败")
-	}
-	if err := outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "provider.changed", EventVersion: 1, Producer: "model-gateway", SubjectID: input.ProviderID, Revision: platform.Revision(providerVersion + 1), OccurredAt: now, DataEpoch: op.DataEpoch, Payload: payload}); err != nil {
-		return credentialWriteResult{}, err
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "供应方凭据事件编码失败")
+	try.Check(outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "provider.changed", EventVersion: 1, Producer: "model-gateway", SubjectID: input.ProviderID, Revision: platform.Revision(providerVersion + 1), OccurredAt: now, DataEpoch: op.DataEpoch, Payload: payload}))
 	if _, err := tx.ExecContext(ctx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.Actor.SubjectID, functionID, input.IdempotencyKey); err != nil {
 		return credentialWriteResult{}, credentialStorageError(err)
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO operation_receipts(site_id,actor_id,function_id,idempotency_key,input_hash,result_json,created_at) VALUES(?,?,?,?,?,?,?)`, op.Actor.SiteID, op.Actor.SubjectID, functionID, input.IdempotencyKey, digest, resultJSON, now); err != nil {
 		return credentialWriteResult{}, credentialStorageError(err)
 	}
-	if err := gatewayruntime.DestroyRetiredSecrets(ctx, op, tx); err != nil {
-		return credentialWriteResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return credentialWriteResult{}, credentialStorageError(err)
-	}
+	try.Check(gatewayruntime.DestroyRetiredSecrets(ctx, op, tx))
+	try.Map(tx.Commit(), credentialStorageError)
 	return result, nil
 }
 
-func loadCredentialMasterKey(ref string) ([]byte, error) {
-	if ref == "" || !filepath.IsAbs(ref) {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "凭据主密钥引用尚未装配")
-	}
+func loadCredentialMasterKey(ref string) (_ []byte, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ref == "" || !filepath.IsAbs(ref), platform.CodeDependencyUnavailable, true, "凭据主密钥引用尚未装配")
 	before, err := os.Lstat(ref)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "凭据主密钥不可读取")
-	}
-	if err := lifecycle.ValidatePrivatePath(ref, "regular-file", false); err != nil {
-		return nil, err
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "凭据主密钥不可读取")
+	try.Check(lifecycle.ValidatePrivatePath(ref, "regular-file", false))
 	file, err := lifecycle.OpenFileNoFollow(ref)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "凭据主密钥不可打开")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "凭据主密钥不可打开")
 	defer file.Close()
 	opened, err := file.Stat()
-	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "凭据主密钥打开期间身份变化")
-	}
+	try.RejectIf(err != nil || !opened.Mode().IsRegular() || !os.SameFile(before, opened), platform.CodeIntegrityError, false, "凭据主密钥打开期间身份变化")
 	raw, err := io.ReadAll(io.LimitReader(file, 33))
 	valid := false
 	defer func() {
@@ -291,19 +213,11 @@ func loadCredentialMasterKey(ref string) ([]byte, error) {
 			clear(raw)
 		}
 	}()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "凭据主密钥不可读取")
-	}
-	if len(raw) != 32 {
-		return nil, platform.NewError(platform.CodeValidation, false, "凭据主密钥必须恰好32字节")
-	}
-	if err := lifecycle.ValidatePrivatePath(ref, "regular-file", false); err != nil {
-		return nil, err
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "凭据主密钥不可读取")
+	try.RejectIf(len(raw) != 32, platform.CodeValidation, false, "凭据主密钥必须恰好32字节")
+	try.Check(lifecycle.ValidatePrivatePath(ref, "regular-file", false))
 	current, err := os.Lstat(ref)
-	if err != nil || !os.SameFile(current, opened) || current.Size() != 32 || !current.ModTime().Equal(opened.ModTime()) {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "凭据主密钥路径或内容身份变化")
-	}
+	try.RejectIf(err != nil || !os.SameFile(current, opened) || current.Size() != 32 || !current.ModTime().Equal(opened.ModTime()), platform.CodeIntegrityError, false, "凭据主密钥路径或内容身份变化")
 	valid = true
 	return raw, nil
 }
@@ -343,44 +257,34 @@ func credentialFingerprint(key []byte, providerID, secret string) (string, error
 	return "****" + suffix + "#" + digest[:12], nil
 }
 
-func readCredentialReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, functionID, key, digest string, expectedJSON []byte) (bool, error) {
+func readCredentialReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, functionID, key, digest string, expectedJSON []byte) (_ bool, caught error) {
+	defer try.Return(&caught)
 	var storedHash, createdAt string
 	var resultJSON []byte
 	err := tx.QueryRowContext(ctx, `SELECT input_hash,result_json,created_at FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.Actor.SubjectID, functionID, key).Scan(&storedHash, &resultJSON, &createdAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	if err != nil {
-		return false, credentialStorageError(err)
-	}
+	try.Map(err, credentialStorageError)
 	created, err := platform.ParseTimestamp(createdAt)
 	now := time.Now().UTC()
-	if err != nil || created.After(now) {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "凭据回执时间损坏")
-	}
+	try.RejectIf(err != nil || created.After(now), platform.CodeIntegrityError, false, "凭据回执时间损坏")
 	if now.Sub(created) > 7*24*time.Hour {
 		return false, nil
 	}
-	if !hmac.Equal([]byte(storedHash), []byte(digest)) {
-		return false, platform.NewError(platform.CodeConflict, false, "凭据幂等输入或部署主密钥协议不一致")
-	}
-	if !bytes.Equal(resultJSON, expectedJSON) {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "凭据脱敏原结果回执损坏")
-	}
+	try.RejectIf(!hmac.Equal([]byte(storedHash), []byte(digest)), platform.CodeConflict, false, "凭据幂等输入或部署主密钥协议不一致")
+	try.RejectIf(!bytes.Equal(resultJSON, expectedJSON), platform.CodeIntegrityError, false, "凭据脱敏原结果回执损坏")
 	return true, nil
 }
 
-func credentialStorageError(err error) error {
+func credentialStorageError(err error) (caught error) {
+	defer try.Return(&caught)
 	var public *platform.Error
 	if errors.As(err, &public) {
 		return public
 	}
-	if errors.Is(err, context.Canceled) {
-		return platform.NewError(platform.CodeCancelled, false, "凭据存储操作已取消")
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return platform.NewError(platform.CodeDeadlineExceeded, false, "凭据存储操作已到截止")
-	}
+	try.RejectIf(errors.Is(err, context.Canceled), platform.CodeCancelled, false, "凭据存储操作已取消")
+	try.RejectIf(errors.Is(err, context.DeadlineExceeded), platform.CodeDeadlineExceeded, false, "凭据存储操作已到截止")
 	return platform.NewError(platform.CodeDependencyUnavailable, true, "凭据权威存储暂不可用")
 }
 

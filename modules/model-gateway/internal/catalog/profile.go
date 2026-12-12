@@ -15,6 +15,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
@@ -56,21 +57,13 @@ type ResolveRouteResult struct {
 const profileFunctionID = "model-gateway.PutProfile"
 
 // PutProfile 保存有序档位与费用配置，不调用供应方或重算既有付费结果。
-func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput) (PutProfileResult, error) {
-	if op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin") {
-		return PutProfileResult{}, platform.NewError(platform.CodeForbidden, false, "仅超管可修改模型档位")
-	}
-	if input.Profile.Version != input.ExpectedVersion+1 {
-		return PutProfileResult{}, platform.NewError(platform.CodeVersionMismatch, false, "档位版本必须为预期版本加一")
-	}
+func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput) (_ PutProfileResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "仅超管可修改模型档位")
+	try.RejectIf(input.Profile.Version != input.ExpectedVersion+1, platform.CodeVersionMismatch, false, "档位版本必须为预期版本加一")
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return PutProfileResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
-	}
-	snapshot, err := beginAvailabilitySnapshot(ctx, op, store)
-	if err != nil {
-		return PutProfileResult{}, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
+	snapshot := try.Value(beginAvailabilitySnapshot(ctx, op, store))
 	defer snapshot.tx.Rollback()
 	inputHash, err := hashJSON(struct {
 		CallerService   string              `json:"callerService"`
@@ -78,21 +71,15 @@ func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput)
 		Profile         Profile             `json:"profile"`
 		ExpectedVersion int                 `json:"expectedVersion"`
 	}{op.CallerService, op.DataEpoch, input.Profile, input.ExpectedVersion})
-	if err != nil {
-		return PutProfileResult{}, platform.NewError(platform.CodeInternal, false, "档位配置摘要编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "档位配置摘要编码失败")
 	if result, found, err := readProfileReceipt(ctx, op, snapshot, input, inputHash); err != nil {
 		return PutProfileResult{}, err
 	} else if found {
 		return result, nil
 	}
 	var blocked bool
-	if err := snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked); err != nil {
-		return PutProfileResult{}, availabilityReadError(err)
-	}
-	if blocked {
-		return PutProfileResult{}, platform.NewError(platform.CodeLocked, false, "模型配置屏障尚未释放")
-	}
+	try.Map(snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked), availabilityReadError)
+	try.RejectIf(blocked, platform.CodeLocked, false, "模型配置屏障尚未释放")
 
 	var currentVersion int
 	var currentEpoch, previousTier string
@@ -102,28 +89,18 @@ func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput)
 		return PutProfileResult{}, availabilityReadError(err)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		if input.ExpectedVersion != 0 {
-			return PutProfileResult{}, platform.NewError(platform.CodeNotFound, false, "档位配置尚未创建")
-		}
+		try.RejectIf(input.ExpectedVersion != 0, platform.CodeNotFound, false, "档位配置尚未创建")
 	} else if currentEpoch != op.DataEpoch || currentVersion != input.ExpectedVersion {
 		return PutProfileResult{}, platform.NewError(platform.CodeVersionMismatch, false, "档位版本或代次已变化")
 	}
 	var occupied bool
-	if err := snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM profiles
+	try.Map(snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM profiles
 		WHERE data_epoch = ? AND cost_class = ? AND tier = ? AND profile_id <> ?)`,
-		op.DataEpoch, input.Profile.CostClass, input.Profile.Tier, input.Profile.ProfileId).Scan(&occupied); err != nil {
-		return PutProfileResult{}, availabilityReadError(err)
-	}
-	if occupied {
-		return PutProfileResult{}, platform.NewError(platform.CodeConflict, false, "该费用类别的档位已由其他配置占用")
-	}
-	if err := validateProfileModels(ctx, snapshot, input.Profile); err != nil {
-		return PutProfileResult{}, err
-	}
+		op.DataEpoch, input.Profile.CostClass, input.Profile.Tier, input.Profile.ProfileId).Scan(&occupied), availabilityReadError)
+	try.RejectIf(occupied, platform.CodeConflict, false, "该费用类别的档位已由其他配置占用")
+	try.Check(validateProfileModels(ctx, snapshot, input.Profile))
 	orderedJSON, err := json.Marshal(input.Profile.OrderedModelIds)
-	if err != nil {
-		return PutProfileResult{}, platform.NewError(platform.CodeInternal, false, "档位候选编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "档位候选编码失败")
 	now := platform.Now()
 	var changed sql.Result
 	if input.ExpectedVersion == 0 {
@@ -139,16 +116,10 @@ func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput)
 			input.Profile.Version, input.Profile.CostClass, input.Profile.Tier, orderedJSON, input.Profile.MaximumCost.Micros,
 			input.Profile.Concurrency, input.Profile.DailyLimitCost.Micros, now, input.Profile.ProfileId, input.ExpectedVersion, op.DataEpoch)
 	}
-	if err != nil {
-		return PutProfileResult{}, availabilityReadError(err)
-	}
+	try.Map(err, availabilityReadError)
 	affected, err := changed.RowsAffected()
-	if err != nil {
-		return PutProfileResult{}, availabilityReadError(err)
-	}
-	if affected != 1 {
-		return PutProfileResult{}, platform.NewError(platform.CodeVersionMismatch, false, "档位版本已变化")
-	}
+	try.Map(err, availabilityReadError)
+	try.RejectIf(affected != 1, platform.CodeVersionMismatch, false, "档位版本已变化")
 	taskIDs := make([]string, 0)
 	fastChanged := previousTier == "fast" || input.Profile.Tier == "fast"
 	for taskID, task := range gen.AITaskCatalog {
@@ -164,21 +135,15 @@ func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput)
 		TaskIDs   []string            `json:"taskIds"`
 		DataEpoch platform.Identifier `json:"dataEpoch"`
 	}{input.Profile.ProfileId, input.Profile.Version, taskIDs, op.DataEpoch})
-	if err != nil {
-		return PutProfileResult{}, platform.NewError(platform.CodeInternal, false, "档位变更事件编码失败")
-	}
-	if err := outbox.EnqueueEvent(snapshot.tx, platform.EventEnvelope{
+	try.RejectIf(err != nil, platform.CodeInternal, false, "档位变更事件编码失败")
+	try.Check(outbox.EnqueueEvent(snapshot.tx, platform.EventEnvelope{
 		EventID: platform.NewIdentifier(), EventType: "profile.changed", EventVersion: 1,
 		Producer: "model-gateway", SubjectID: input.Profile.ProfileId, Revision: platform.Revision(input.Profile.Version),
 		OccurredAt: now, DataEpoch: op.DataEpoch, Payload: payload,
-	}); err != nil {
-		return PutProfileResult{}, err
-	}
+	}))
 	result := PutProfileResult{Profile: input.Profile}
 	resultJSON, err := json.Marshal(result)
-	if err != nil {
-		return PutProfileResult{}, platform.NewError(platform.CodeInternal, false, "档位原结果回执编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "档位原结果回执编码失败")
 	// 有效回执已原样返回，过期键只随成功的新配置事务一起替换。
 	if _, err := snapshot.tx.ExecContext(ctx, `DELETE FROM operation_receipts
 		WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
@@ -190,13 +155,12 @@ func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput)
 		op.Actor.SiteID, op.Actor.SubjectID, profileFunctionID, input.IdempotencyKey, inputHash, resultJSON, now); err != nil {
 		return PutProfileResult{}, availabilityReadError(err)
 	}
-	if err := snapshot.tx.Commit(); err != nil {
-		return PutProfileResult{}, availabilityReadError(err)
-	}
+	try.Map(snapshot.tx.Commit(), availabilityReadError)
 	return result, nil
 }
 
-func readProfileReceipt(ctx context.Context, op OperationContext, snapshot *availabilitySnapshot, input PutProfileInput, inputHash platform.Hash) (PutProfileResult, bool, error) {
+func readProfileReceipt(ctx context.Context, op OperationContext, snapshot *availabilitySnapshot, input PutProfileInput, inputHash platform.Hash) (_ PutProfileResult, _ bool, caught error) {
+	defer try.Return(&caught)
 	var storedHash, createdAt string
 	var resultJSON []byte
 	err := snapshot.tx.QueryRowContext(ctx, `SELECT input_hash, result_json, created_at FROM operation_receipts
@@ -205,29 +169,19 @@ func readProfileReceipt(ctx context.Context, op OperationContext, snapshot *avai
 	if errors.Is(err, sql.ErrNoRows) {
 		return PutProfileResult{}, false, nil
 	}
-	if err != nil {
-		return PutProfileResult{}, false, availabilityReadError(err)
-	}
+	try.Map(err, availabilityReadError)
 	created, err := platform.ParseTimestamp(createdAt)
 	now := time.Now().UTC()
-	if err != nil || created.After(now) {
-		return PutProfileResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "档位回执时间损坏")
-	}
+	try.RejectIf(err != nil || created.After(now), platform.CodeIntegrityError, false, "档位回执时间损坏")
 	if now.Sub(created) > 7*24*time.Hour {
 		return PutProfileResult{}, false, nil
 	}
-	if storedHash != inputHash {
-		return PutProfileResult{}, false, platform.NewError(platform.CodeConflict, false, "幂等键已绑定不同档位配置或代次")
-	}
+	try.RejectIf(storedHash != inputHash, platform.CodeConflict, false, "幂等键已绑定不同档位配置或代次")
 	var result PutProfileResult
-	if err := json.Unmarshal(resultJSON, &result); err != nil {
-		return PutProfileResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "档位原始回执损坏")
-	}
+	try.RejectIf(json.Unmarshal(resultJSON, &result) != nil, platform.CodeIntegrityError, false, "档位原始回执损坏")
 	storedResult, _ := json.Marshal(result)
 	expectedResult, _ := json.Marshal(PutProfileResult{Profile: input.Profile})
-	if !bytes.Equal(storedResult, expectedResult) {
-		return PutProfileResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "档位原始结果与摘要不一致")
-	}
+	try.RejectIf(!bytes.Equal(storedResult, expectedResult), platform.CodeIntegrityError, false, "档位原始结果与摘要不一致")
 	return result, true, nil
 }
 
@@ -242,49 +196,34 @@ func validateProfileModels(ctx context.Context, snapshot *availabilitySnapshot, 
 }
 
 // ResolveProfile 在调用者的同代快照内解析真实配置，不保证供应方或费用可用。
-func ResolveProfile(ctx context.Context, op OperationContext, snapshot *availabilitySnapshot, input ResolveProfileInput) (ResolveProfileResult, error) {
+func ResolveProfile(ctx context.Context, op OperationContext, snapshot *availabilitySnapshot, input ResolveProfileInput) (_ ResolveProfileResult, caught error) {
+	defer try.Return(&caught)
 	task, ok := gen.AITaskCatalog[input.TaskId]
-	if !ok {
-		return ResolveProfileResult{}, platform.NewError(platform.CodeValidation, false, "任务未在目录登记")
-	}
-	if task.Owner != op.CallerService || input.CostClass != op.CostClass {
-		return ResolveProfileResult{}, platform.NewError(platform.CodeForbidden, false, "任务拥有者或费用类别不符")
-	}
+	try.RejectIf(!ok, platform.CodeValidation, false, "任务未在目录登记")
+	try.RejectIf(task.Owner != op.CallerService || input.CostClass != op.CostClass, platform.CodeForbidden, false, "任务拥有者或费用类别不符")
 	var result ResolveProfileResult
 	var override sql.NullString
 	var epoch string
 	err := snapshot.tx.QueryRowContext(ctx, `SELECT task_id, tier, override_model_id, version, data_epoch
 		FROM task_assignments WHERE task_id = ?`, input.TaskId).Scan(&result.Assignment.TaskId,
 		&result.Assignment.Tier, &override, &result.Assignment.Version, &epoch)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ResolveProfileResult{}, platform.NewError(platform.CodeNotFound, false, "任务模型分配尚未配置")
-	}
-	if err != nil {
-		return ResolveProfileResult{}, availabilityReadError(err)
-	}
-	if epoch != snapshot.epoch {
-		return ResolveProfileResult{}, platform.NewError(platform.CodeVersionMismatch, false, "任务模型分配代次已变化")
-	}
-	if string(result.Assignment.Tier) != task.DefaultTier || result.Assignment.Version < 1 ||
-		result.Assignment.Version > 9007199254740991 || (override.Valid && !platform.ValidIdentifier(override.String)) {
-		return ResolveProfileResult{}, platform.NewError(platform.CodeIntegrityError, false, "任务模型分配损坏")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "任务模型分配尚未配置")
+	try.Map(err, availabilityReadError)
+	try.RejectIf(epoch != snapshot.epoch, platform.CodeVersionMismatch, false, "任务模型分配代次已变化")
+	try.RejectIf(string(result.Assignment.Tier) != task.DefaultTier || result.Assignment.Version < 1 ||
+		result.Assignment.Version > 9007199254740991 || (override.Valid && !platform.ValidIdentifier(override.String)), platform.CodeIntegrityError, false, "任务模型分配损坏")
 	if override.Valid {
 		result.Assignment.OverrideModelId = &override.String
 	}
 	profile, found, err := readRouteProfile(ctx, snapshot, op.CostClass, task.DefaultTier)
-	if err != nil {
-		return ResolveProfileResult{}, err
-	}
+	try.Check(err)
 	result.RequiredCapabilities = append([]string{}, task.RequiredCapabilities...)
 	if found {
 		result.OrderedModelIds = applyTaskOverride(profile.OrderedModelIds, result.Assignment.OverrideModelId)
 	}
 	if (!found || len(result.OrderedModelIds) == 0) && (task.DefaultTier == "vision" || task.DefaultTier == "rerank") {
 		profile, found, err = readRouteProfile(ctx, snapshot, op.CostClass, "fast")
-		if err != nil {
-			return ResolveProfileResult{}, err
-		}
+		try.Check(err)
 		if found {
 			result.Fallback = true
 			result.OrderedModelIds = applyTaskOverride(profile.OrderedModelIds, result.Assignment.OverrideModelId)
@@ -293,14 +232,13 @@ func ResolveProfile(ctx context.Context, op OperationContext, snapshot *availabi
 			}
 		}
 	}
-	if !found {
-		return ResolveProfileResult{}, platform.NewError(platform.CodeNotFound, false, "任务所需档位尚未配置")
-	}
+	try.RejectIf(!found, platform.CodeNotFound, false, "任务所需档位尚未配置")
 	result.Profile = profile
 	return result, nil
 }
 
-func readRouteProfile(ctx context.Context, snapshot *availabilitySnapshot, costClass string, tier string) (Profile, bool, error) {
+func readRouteProfile(ctx context.Context, snapshot *availabilitySnapshot, costClass string, tier string) (_ Profile, _ bool, caught error) {
+	defer try.Return(&caught)
 	var profile Profile
 	var orderedJSON []byte
 	err := snapshot.tx.QueryRowContext(ctx, `SELECT profile_id, version, cost_class, tier, ordered_model_ids_json,
@@ -311,21 +249,15 @@ func readRouteProfile(ctx context.Context, snapshot *availabilitySnapshot, costC
 	if errors.Is(err, sql.ErrNoRows) {
 		return Profile{}, false, nil
 	}
-	if err != nil {
-		return Profile{}, false, availabilityReadError(err)
-	}
-	if !platform.ValidIdentifier(profile.ProfileId) || profile.Version < 1 || profile.Version > 9007199254740991 ||
+	try.Map(err, availabilityReadError)
+	try.RejectIf(!platform.ValidIdentifier(profile.ProfileId) || profile.Version < 1 || profile.Version > 9007199254740991 ||
 		profile.MaximumCost.Micros < 0 || profile.MaximumCost.Micros > 9007199254740991 ||
 		profile.DailyLimitCost.Micros < 0 || profile.DailyLimitCost.Micros > 9007199254740991 ||
 		profile.Concurrency < 0 || profile.Concurrency > 9007199254740991 ||
-		json.Unmarshal(orderedJSON, &profile.OrderedModelIds) != nil || profile.OrderedModelIds == nil || len(profile.OrderedModelIds) > 256 {
-		return Profile{}, false, platform.NewError(platform.CodeIntegrityError, false, "档位持久配置损坏")
-	}
+		json.Unmarshal(orderedJSON, &profile.OrderedModelIds) != nil || profile.OrderedModelIds == nil || len(profile.OrderedModelIds) > 256, platform.CodeIntegrityError, false, "档位持久配置损坏")
 	seen := make(map[string]bool, len(profile.OrderedModelIds))
 	for _, modelID := range profile.OrderedModelIds {
-		if !platform.ValidIdentifier(modelID) || seen[modelID] {
-			return Profile{}, false, platform.NewError(platform.CodeIntegrityError, false, "档位候选引用损坏")
-		}
+		try.RejectIf(!platform.ValidIdentifier(modelID) || seen[modelID], platform.CodeIntegrityError, false, "档位候选引用损坏")
 		seen[modelID] = true
 	}
 	profile.MaximumCost.Currency = "USD"
@@ -353,45 +285,33 @@ func applyTaskOverride(ordered []string, override *string) []string {
 }
 
 // SelectCandidates 只解析安全元数据；持久派发引用与费用准入留在执行链。
-func SelectCandidates(ctx context.Context, op OperationContext, input ResolveRouteInput) (ResolveRouteResult, error) {
+func SelectCandidates(ctx context.Context, op OperationContext, input ResolveRouteInput) (_ ResolveRouteResult, caught error) {
+	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return ResolveRouteResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
-	}
-	snapshot, err := beginAvailabilitySnapshot(ctx, op, store)
-	if err != nil {
-		return ResolveRouteResult{}, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
+	snapshot := try.Value(beginAvailabilitySnapshot(ctx, op, store))
 	defer snapshot.tx.Rollback()
 	return SelectCandidatesInTransaction(ctx, op, snapshot.tx, input)
 }
 
 // SelectCandidatesInTransaction供实际接受写事务重算完整候选资格，避免预读过滤结果发生变化。
-func SelectCandidatesInTransaction(ctx context.Context, op OperationContext, tx *sql.Tx, input ResolveRouteInput) (ResolveRouteResult, error) {
+func SelectCandidatesInTransaction(ctx context.Context, op OperationContext, tx *sql.Tx, input ResolveRouteInput) (_ ResolveRouteResult, caught error) {
+	defer try.Return(&caught)
 	snapshot := &availabilitySnapshot{tx: tx, epoch: op.DataEpoch}
 	resolved, err := ResolveProfile(ctx, op, snapshot, input)
-	if err != nil {
-		return ResolveRouteResult{}, err
-	}
+	try.Check(err)
 	result := ResolveRouteResult{Resolved: resolved, Candidates: make([]RouteCandidate, 0, 16)}
 	var spaceID platform.Hash
 	eligibleCandidates := []RouteCandidate{}
 	for _, modelID := range resolved.OrderedModelIds {
-		candidate, eligible, err := readRouteCandidate(ctx, snapshot, modelID, resolved.RequiredCapabilities)
-		if err != nil {
-			return ResolveRouteResult{}, err
-		}
+		candidate, eligible := try.Pair(readRouteCandidate(ctx, snapshot, modelID, resolved.RequiredCapabilities))
 		if !eligible {
 			continue
 		}
 		if hasGrant(resolved.RequiredCapabilities, "embedding") {
 			candidateSpace, err := embeddingSpaceID(candidate.Model)
-			if err != nil {
-				return ResolveRouteResult{}, platform.NewError(platform.CodeInternal, false, "嵌入空间摘要编码失败")
-			}
-			if spaceID != "" && spaceID != candidateSpace {
-				return ResolveRouteResult{}, platform.NewError(platform.CodeIntegrityError, false, "嵌入备用模型空间不一致")
-			}
+			try.RejectIf(err != nil, platform.CodeInternal, false, "嵌入空间摘要编码失败")
+			try.RejectIf(spaceID != "" && spaceID != candidateSpace, platform.CodeIntegrityError, false, "嵌入备用模型空间不一致")
 			spaceID = candidateSpace
 		}
 		eligibleCandidates = append(eligibleCandidates, candidate)
@@ -411,13 +331,12 @@ func SelectCandidatesInTransaction(ctx context.Context, op OperationContext, tx 
 		Resolved   ResolveProfileResult `json:"resolved"`
 		Candidates []RouteCandidate     `json:"candidates"`
 	}{snapshot.epoch, resolved, eligibleCandidates})
-	if err != nil {
-		return ResolveRouteResult{}, platform.NewError(platform.CodeInternal, false, "路线版本摘要编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "路线版本摘要编码失败")
 	return result, nil
 }
 
-func readRouteCandidate(ctx context.Context, snapshot *availabilitySnapshot, modelID string, requiredCapabilities []string) (RouteCandidate, bool, error) {
+func readRouteCandidate(ctx context.Context, snapshot *availabilitySnapshot, modelID string, requiredCapabilities []string) (_ RouteCandidate, _ bool, caught error) {
+	defer try.Return(&caught)
 	var candidate RouteCandidate
 	var capabilitiesJSON, headerNamesJSON, headerRefsJSON []byte
 	var modelEpoch string
@@ -438,45 +357,29 @@ func readRouteCandidate(ctx context.Context, snapshot *availabilitySnapshot, mod
 	if errors.Is(err, sql.ErrNoRows) {
 		return RouteCandidate{}, false, nil
 	}
-	if err != nil {
-		return RouteCandidate{}, false, availabilityReadError(err)
-	}
-	if !providerEnabled.Valid || !providerVersion.Valid || !credentialVersion.Valid || !providerEpoch.Valid {
-		return RouteCandidate{}, false, platform.NewError(platform.CodeIntegrityError, false, "模型供应方引用损坏")
-	}
-	if modelEpoch != snapshot.epoch || providerEpoch.String != snapshot.epoch {
-		return RouteCandidate{}, false, platform.NewError(platform.CodeVersionMismatch, false, "模型或供应方代次已变化")
-	}
+	try.Map(err, availabilityReadError)
+	try.RejectIf(!providerEnabled.Valid || !providerVersion.Valid || !credentialVersion.Valid || !providerEpoch.Valid, platform.CodeIntegrityError, false, "模型供应方引用损坏")
+	try.RejectIf(modelEpoch != snapshot.epoch || providerEpoch.String != snapshot.epoch, platform.CodeVersionMismatch, false, "模型或供应方代次已变化")
 	var names, refs []string
-	if !platform.ValidIdentifier(model.ProviderId) || model.Version < 1 || model.Version > 9007199254740991 ||
+	try.RejectIf(!platform.ValidIdentifier(model.ProviderId) || model.Version < 1 || model.Version > 9007199254740991 ||
 		!validModelString(model.ProviderModelVersion) || !validModelString(model.PreprocessorVersion) || !validCatalogOrigin(model.CatalogOrigin) ||
 		model.MaxInputTokens < 0 || model.MaxInputTokens > 9007199254740991 || model.MaxOutputTokens < 0 || model.MaxOutputTokens > 9007199254740991 ||
 		providerVersion.Int64 < 1 || providerVersion.Int64 > 9007199254740991 || credentialVersion.Int64 < 0 || credentialVersion.Int64 > 9007199254740991 ||
 		json.Unmarshal(capabilitiesJSON, &model.Capabilities) != nil || len(model.Capabilities) == 0 || len(model.Capabilities) > 256 ||
 		json.Unmarshal(headerNamesJSON, &names) != nil || names == nil || len(names) > 256 ||
-		json.Unmarshal(headerRefsJSON, &refs) != nil || refs == nil || len(names) != len(refs) {
-		return RouteCandidate{}, false, platform.NewError(platform.CodeIntegrityError, false, "模型或供应方元数据损坏")
-	}
-	if catalogProvider.Valid != catalogModel.Valid || (catalogProvider.Valid && (!validModelString(catalogProvider.String) || !validModelString(catalogModel.String))) {
-		return RouteCandidate{}, false, platform.NewError(platform.CodeIntegrityError, false, "模型来源身份不完整")
-	}
+		json.Unmarshal(headerRefsJSON, &refs) != nil || refs == nil || len(names) != len(refs), platform.CodeIntegrityError, false, "模型或供应方元数据损坏")
+	try.RejectIf(catalogProvider.Valid != catalogModel.Valid || (catalogProvider.Valid && (!validModelString(catalogProvider.String) || !validModelString(catalogModel.String))), platform.CodeIntegrityError, false, "模型来源身份不完整")
 	if catalogProvider.Valid {
 		model.CatalogRef = &gen.ModelCatalogRef{ProviderId: catalogProvider.String, ModelId: catalogModel.String}
 	}
 	for _, capability := range model.Capabilities {
-		if !validCapability(capability) {
-			return RouteCandidate{}, false, platform.NewError(platform.CodeIntegrityError, false, "模型能力损坏")
-		}
+		try.RejectIf(!validCapability(capability), platform.CodeIntegrityError, false, "模型能力损坏")
 	}
-	if (hasGrant(model.Capabilities, "embedding") && (model.Dimension < 1 || model.Dimension > maxEmbeddingDimension)) ||
+	try.RejectIf((hasGrant(model.Capabilities, "embedding") && (model.Dimension < 1 || model.Dimension > maxEmbeddingDimension)) ||
 		(!hasGrant(model.Capabilities, "embedding") && model.Dimension != 0) ||
-		((hasGrant(model.Capabilities, "chat") || hasGrant(model.Capabilities, "translation")) && model.MaxOutputTokens < 1) {
-		return RouteCandidate{}, false, platform.NewError(platform.CodeIntegrityError, false, "模型能力边界损坏")
-	}
+		((hasGrant(model.Capabilities, "chat") || hasGrant(model.Capabilities, "translation")) && model.MaxOutputTokens < 1), platform.CodeIntegrityError, false, "模型能力边界损坏")
 	for i, name := range names {
-		if name == "" || refs[i] == "" {
-			return RouteCandidate{}, false, platform.NewError(platform.CodeIntegrityError, false, "供应方附加头引用不完整")
-		}
+		try.RejectIf(name == "" || refs[i] == "", platform.CodeIntegrityError, false, "供应方附加头引用不完整")
 	}
 	if !model.Enabled || !providerEnabled.Bool || credentialVersion.Int64 == 0 {
 		return RouteCandidate{}, false, nil
@@ -489,23 +392,16 @@ func readRouteCandidate(ctx context.Context, snapshot *availabilitySnapshot, mod
 	var configured bool
 	err = snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM credentials
 		WHERE provider_id=? AND data_epoch=? AND pool_member=1 AND enabled=1 AND length(nonce)=12 AND length(ciphertext)>16)`, model.ProviderId, snapshot.epoch).Scan(&configured)
-	if err != nil {
-		return RouteCandidate{}, false, availabilityReadError(err)
-	}
+	try.Map(err, availabilityReadError)
 	if !configured {
 		return RouteCandidate{}, false, nil
 	}
 	candidate.ProviderVersion = int(providerVersion.Int64)
 	candidate.CredentialVersion = int(credentialVersion.Int64)
 	candidate.ModelSnapshotHash, err = gatewayruntime.ModelSnapshotHash(candidate.Model)
-	if err != nil {
-		return RouteCandidate{}, false, err
-	}
+	try.Check(err)
 	if hasGrant(model.Capabilities, "embedding") {
-		space, e := ModelEmbeddingSpace(candidate.Model)
-		if e != nil {
-			return RouteCandidate{}, false, e
-		}
+		space := try.Value(ModelEmbeddingSpace(candidate.Model))
 		candidate.EmbeddingSpace = &space
 	}
 	return candidate, true, nil

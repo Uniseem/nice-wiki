@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 
 	"nice-wiki/libs/platform"
@@ -22,17 +23,11 @@ func ResolveRoute(ctx context.Context, op OperationContext, input ResolveRouteIn
 }
 
 // ResolveTaskRoute是免费纯owner读取，创建入口仍负责原批准与实际事务条件。
-func ResolveTaskRoute(ctx context.Context, op OperationContext, input ResolveRouteInput) (ResolveRouteResult, error) {
-	if op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService {
-		return ResolveRouteResult{}, platform.NewError(platform.CodeForbidden, false, "任务路线只允许目录owner纯服务读取")
-	}
-	options, err := gatewayruntime.ExecutionDependencies()
-	if err != nil {
-		return ResolveRouteResult{}, err
-	}
-	if options.SiteID == "" || op.Actor.SiteID != options.SiteID {
-		return ResolveRouteResult{}, platform.NewError(platform.CodeForbidden, false, "任务路线须当前实际站点")
-	}
+func ResolveTaskRoute(ctx context.Context, op OperationContext, input ResolveRouteInput) (_ ResolveRouteResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService, platform.CodeForbidden, false, "任务路线只允许目录owner纯服务读取")
+	options := try.Value(gatewayruntime.ExecutionDependencies())
+	try.RejectIf(options.SiteID == "" || op.Actor.SiteID != options.SiteID, platform.CodeForbidden, false, "任务路线须当前实际站点")
 	return ResolveRoute(ctx, op, input)
 }
 func NewRouteHandlers() map[string]http.Handler {

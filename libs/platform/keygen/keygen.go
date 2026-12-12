@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"nice-wiki/libs/platform/try"
 	"os"
 	"path/filepath"
 	"sort"
@@ -65,7 +66,8 @@ func FromFile(servicesPath, anchorsPath string, rotate bool, delegationCount int
 }
 
 // Ensure 为模块准备密钥，并汇总公开信任锚。
-func Ensure(services []Service, anchorsPath string, rotate bool, delegationCount int, budgetDir string) error {
+func Ensure(services []Service, anchorsPath string, rotate bool, delegationCount int, budgetDir string) (caught error) {
+	defer try.Return(&caught)
 	if delegationCount < 1 || delegationCount > maxDelegationKeys {
 		return usageError("portal委托密钥对数量必须在1到4之间")
 	}
@@ -78,13 +80,9 @@ func Ensure(services []Service, anchorsPath string, rotate bool, delegationCount
 		return usageError("公钥表不可读")
 	}
 	for _, service := range services {
-		if err := ensureServiceKeys(service, rotate, &anchors); err != nil {
-			return err
-		}
+		try.Check(ensureServiceKeys(service, rotate, &anchors))
 	}
-	if err := ensureDelegationKeys(services, rotate, delegationCount, &anchors); err != nil {
-		return err
-	}
+	try.Check(ensureDelegationKeys(services, rotate, delegationCount, &anchors))
 	if budgetDir != "" {
 		if err := os.MkdirAll(budgetDir, privateDirMode); err != nil {
 			return usageError("创建预算密钥目录失败")

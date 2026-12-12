@@ -19,6 +19,7 @@ import (
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	identity "nice-wiki/modules/identity/internal"
 	"nice-wiki/modules/identity/internal/gen"
 )
@@ -61,7 +62,8 @@ type Application struct {
 
 // NewApplication 组装真实认证组并要求公共入口核对完整OpenAPI覆盖。
 // 缺其余handler明确失败；openedEpoch绑定当前打开的业务代次。
-func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, store *identity.Store, openedEpoch platform.Identifier, sessionRuntime identity.SessionRuntime) (*Application, error) {
+func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, store *identity.Store, openedEpoch platform.Identifier, sessionRuntime identity.SessionRuntime) (_ *Application, caught error) {
+	defer try.Return(&caught)
 	admission := lifecycle.NewAdmission(moduleName, runtimeAuthority.ReadRuntimeState, openedEpoch)
 	application := &Application{config: config, anchors: anchors, runtime: runtimeAuthority, store: store,
 		openedEpoch: openedEpoch, sessionRuntime: sessionRuntime,
@@ -69,9 +71,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		registrationRuntime: identity.RegistrationClient{Client: serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], moduleName, sessionRuntime.Key)},
 		admission:           admission}
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "身份HTTP规格不可读取")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "身份HTTP规格不可读取")
 	handlers := application.operationHandlers()
 	callers := map[string][]string{}
 	for id := range handlers {
@@ -94,9 +94,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		Runtime:               lifecycle.CachedRuntime(runtimeAuthority),
 		Authorize:             application.authorizeOperation,
 	}, handlers)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	application.httpServer = &http.Server{Addr: config.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
 	return application, nil
 }
@@ -110,16 +108,12 @@ func (a *Application) identityContext(ctx context.Context) context.Context {
 	return identity.WithRegistrationRuntime(ctx, a.registrationRuntime)
 }
 
-func (a *Application) authorizeOperation(ctx context.Context, op OperationContext, permission, action string) error {
+func (a *Application) authorizeOperation(ctx context.Context, op OperationContext, permission, action string) (caught error) {
+	defer try.Return(&caught)
 	sessionID := op.Actor.SessionID
-	decision, err := identity.CheckAuthorization(a.identityContext(ctx), op, identity.AuthorizationRequest{
-		SubjectID: op.Actor.SubjectID, SessionID: &sessionID, SiteID: op.Actor.SiteID, Permission: permission, Action: action})
-	if err != nil {
-		return err
-	}
-	if !decision.Authorized {
-		return platform.NewError(platform.CodeForbidden, false, "当前账户没有该操作权限")
-	}
+	decision := try.Value(identity.CheckAuthorization(a.identityContext(ctx), op, identity.AuthorizationRequest{
+		SubjectID: op.Actor.SubjectID, SessionID: &sessionID, SiteID: op.Actor.SiteID, Permission: permission, Action: action}))
+	try.RejectIf(!decision.Authorized, platform.CodeForbidden, false, "当前账户没有该操作权限")
 	return nil
 }
 
@@ -223,17 +217,14 @@ var _ platform.BackgroundApplication = (*Application)(nil)
 
 // Serve 运行独立HTTP服务；ctx 取消触发的停止由进程模板调用 Shutdown
 // 完成，Serve 只在监听结束后返回。
-func Serve(ctx context.Context, app *Application) error {
-	if !app.serveStarted.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func Serve(ctx context.Context, app *Application) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
 	return nil
 }
 
@@ -242,17 +233,11 @@ func (a *Application) BackgroundTasks() []platform.BackgroundTask {
 	return append([]platform.BackgroundTask(nil), a.backgroundTasks...)
 }
 
-func (a *Application) InstallBackgroundTasks(siteConfig platform.SiteConfigClient, publisher platform.EventPublisher) error {
-	if siteConfig == nil || publisher == nil || !platform.ValidIdentifier(a.openedEpoch) {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "身份后台真实运行依赖未装配")
-	}
-	if len(a.backgroundTasks) != 0 {
-		return platform.NewError(platform.CodeConflict, false, "身份后台入口重复装配")
-	}
-	tasks, err := identity.NewBackgroundTasks(a.store, siteConfig, a.admission, publisher, a.openedEpoch)
-	if err != nil {
-		return err
-	}
+func (a *Application) InstallBackgroundTasks(siteConfig platform.SiteConfigClient, publisher platform.EventPublisher) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(siteConfig == nil || publisher == nil || !platform.ValidIdentifier(a.openedEpoch), platform.CodeDependencyUnavailable, false, "身份后台真实运行依赖未装配")
+	try.RejectIf(len(a.backgroundTasks) != 0, platform.CodeConflict, false, "身份后台入口重复装配")
+	tasks := try.Value(identity.NewBackgroundTasks(a.store, siteConfig, a.admission, publisher, a.openedEpoch))
 	a.backgroundTasks = tasks
 	return nil
 }
@@ -301,19 +286,11 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 
 // Ready 确认本域配置、信任锚、业务库schema与决定日志完整且运行权威
 // 可达；数据代次与打开时不一致返回503。就绪不代表维护已解除。
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	view, err := httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	initialized, err := app.store.HasSuperadmin(ctx)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	health := try.Value(Health(ctx, app))
+	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch))
+	initialized := try.Value(app.store.HasSuperadmin(ctx))
 	openedEpoch := string(app.openedEpoch)
 	ready := health.Readiness(view, &openedEpoch, initialized)
 	ready.JournalRecovered = app.store.JournalRecovered

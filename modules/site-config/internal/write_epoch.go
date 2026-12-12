@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
@@ -18,27 +19,15 @@ type CheckWriteEpochResult struct {
 }
 
 // CheckWriteEpoch 在提交业务写入前核对权威运行状态和当前数据代次。
-func CheckWriteEpoch(ctx context.Context, op platform.OperationContext, input CheckWriteEpochInput) (CheckWriteEpochResult, error) {
-	if err := checkOperationDeadline(ctx, op); err != nil {
-		return CheckWriteEpochResult{}, err
-	}
+func CheckWriteEpoch(ctx context.Context, op platform.OperationContext, input CheckWriteEpochInput) (_ CheckWriteEpochResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(checkOperationDeadline(ctx, op))
 	store := activeRuntimeStore()
-	if store == nil {
-		return CheckWriteEpochResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行控制库不可用")
-	}
-	state, err := store.readState(ctx)
-	if err != nil {
-		return CheckWriteEpochResult{}, err
-	}
-	if state.Phase != gen.Running || state.Maintenance {
-		return CheckWriteEpochResult{}, platform.NewError(platform.CodeLocked, false, "运行状态处于维护阶段")
-	}
-	if input.DataEpoch == "" || input.DataEpoch != state.DataEpoch || op.DataEpoch != input.DataEpoch {
-		return CheckWriteEpochResult{}, platform.NewError(platform.CodeVersionMismatch, false, "写入dataEpoch已变化")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "运行控制库不可用")
+	state := try.Value(store.readState(ctx))
+	try.RejectIf(state.Phase != gen.Running || state.Maintenance, platform.CodeLocked, false, "运行状态处于维护阶段")
+	try.RejectIf(input.DataEpoch == "" || input.DataEpoch != state.DataEpoch || op.DataEpoch != input.DataEpoch, platform.CodeVersionMismatch, false, "写入dataEpoch已变化")
 	active := currentActiveStore()
-	if active == nil {
-		return CheckWriteEpochResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
+	try.RejectIf(active == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	return CheckWriteEpochResult{Allowed: true}, nil
 }

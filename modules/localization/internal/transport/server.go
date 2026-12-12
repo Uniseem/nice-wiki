@@ -16,6 +16,7 @@ import (
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 )
 
 const (
@@ -109,21 +110,16 @@ func (a *Application) registerHealthRoutes(mux *http.ServeMux) {
 }
 
 // Serve 只启动本域 HTTP server；不启动未实现的翻译、模型或任务循环。
-func Serve(ctx context.Context, app *Application) error {
-	if app == nil || app.httpServer == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "HTTP服务尚未装配")
-	}
-	if !app.serveStarted.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func Serve(ctx context.Context, app *Application) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.httpServer == nil, platform.CodeDependencyUnavailable, true, "HTTP服务尚未装配")
+	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	_ = ctx
 	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
 	return nil
 }
 
@@ -165,24 +161,13 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 }
 
 // Ready 返回运行权威快照；未恢复本域 journal 或控制信任锚时不宣称就绪。
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	if app == nil || app.state.Load() == stateClosed {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
-	}
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	if app.runtime == nil {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行权威不可用")
-	}
-	view, err := httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	if !app.restoreControlReady || !app.journalRecovered {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本域恢复资源尚未完成")
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.state.Load() == stateClosed, platform.CodeDependencyUnavailable, true, "进程已关闭")
+	health := try.Value(Health(ctx, app))
+	try.RejectIf(app.runtime == nil, platform.CodeDependencyUnavailable, true, "运行权威不可用")
+	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch))
+	try.RejectIf(!app.restoreControlReady || !app.journalRecovered, platform.CodeDependencyUnavailable, true, "本域恢复资源尚未完成")
 	return health.Readiness(view, &view.DataEpoch, false), nil
 }
 

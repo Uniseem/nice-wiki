@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -21,7 +22,8 @@ type PlanOldPathRedirectsResult struct {
 }
 
 // PlanOldPathRedirects只规划精确已知旧路径，不提交manifest，也不将未知已发布路径当空。
-func PlanOldPathRedirects(input PlanOldPathRedirectsInput) (PlanOldPathRedirectsResult, error) {
+func PlanOldPathRedirects(input PlanOldPathRedirectsInput) (_ PlanOldPathRedirectsResult, caught error) {
+	defer try.Return(&caught)
 	if _, err := EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: input.Documents}); err != nil {
 		return PlanOldPathRedirectsResult{}, err
 	}
@@ -32,10 +34,7 @@ func PlanOldPathRedirects(input PlanOldPathRedirectsInput) (PlanOldPathRedirects
 	if _, found := index[input.DocumentId]; !found {
 		return PlanOldPathRedirectsResult{}, platform.NewError(platform.CodeNotFound, false, "旧路径规划节点不存在")
 	}
-	subtree, err := EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: input.Documents, MovingID: &input.DocumentId})
-	if err != nil {
-		return PlanOldPathRedirectsResult{}, err
-	}
+	subtree := try.Value(EnsureTreeAcyclic(EnsureTreeAcyclicInput{Documents: input.Documents, MovingID: &input.DocumentId}))
 	included := make(map[Identifier]bool, len(subtree.Descendants)+1)
 	included[input.DocumentId] = true
 	for _, id := range subtree.Descendants {
@@ -78,9 +77,7 @@ func PlanOldPathRedirects(input PlanOldPathRedirectsInput) (PlanOldPathRedirects
 		}
 		paths[path] = document.DocumentId
 		target := document.DocumentId
-		if len(result.Redirects) == 10000 {
-			return PlanOldPathRedirectsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "旧路径规划输出超出登记预算")
-		}
+		try.RejectIf(len(result.Redirects) == 10000, platform.CodeDependencyUnavailable, true, "旧路径规划输出超出登记预算")
 		result.Redirects = append(result.Redirects, gen.RouteTombstone{OldPath: path, DocumentId: document.DocumentId, Status: gen.RouteTombstoneStatus("redirect"), TargetDocumentId: &target, Revision: input.TreeRevision})
 	}
 	return result, nil
@@ -103,31 +100,22 @@ func ValidatePathSegment(ctx context.Context, op OperationContext, input Validat
 	return validatePathSnapshot(input)
 }
 
-func validatePathSnapshot(input ValidatePathSegmentInput) (ValidatePathSegmentResult, error) {
-	if len(input.Segment) < 1 || len(input.Segment) > 128 || !pathSegmentPattern.MatchString(input.Segment) {
-		return ValidatePathSegmentResult{}, platform.NewError(platform.CodeValidation, false, "文档路径名不符合英文slug规则")
-	}
-	if input.ParentId == nil && (input.Segment == "navigation" || input.Segment == "ask") {
-		return ValidatePathSegmentResult{}, platform.NewError(platform.CodeConflict, false, "根级路径与固定公开入口冲突")
-	}
+func validatePathSnapshot(input ValidatePathSegmentInput) (_ ValidatePathSegmentResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(len(input.Segment) < 1 || len(input.Segment) > 128 || !pathSegmentPattern.MatchString(input.Segment), platform.CodeValidation, false, "文档路径名不符合英文slug规则")
+	try.RejectIf(input.ParentId == nil && (input.Segment == "navigation" || input.Segment == "ask"), platform.CodeConflict, false, "根级路径与固定公开入口冲突")
 	parentFound := input.ParentId == nil
 	for _, document := range input.Documents {
 		if input.ParentId != nil && document.DocumentId == *input.ParentId {
 			parentFound = true
-			if document.State != "draft" && document.State != "published" {
-				return ValidatePathSegmentResult{}, platform.NewError(platform.CodeLocked, false, "路径父节点不是活动文档")
-			}
+			try.RejectIf(document.State != "draft" && document.State != "published", platform.CodeLocked, false, "路径父节点不是活动文档")
 		}
 		if document.DocumentId == input.DocumentId || (document.State != "draft" && document.State != "published") || !sameIdentifierPointer(document.ParentId, input.ParentId) {
 			continue
 		}
-		if document.PathSegment != nil && *document.PathSegment == input.Segment {
-			return ValidatePathSegmentResult{}, platform.NewError(platform.CodeConflict, false, "同父活动文档已使用该路径")
-		}
+		try.RejectIf(document.PathSegment != nil && *document.PathSegment == input.Segment, platform.CodeConflict, false, "同父活动文档已使用该路径")
 	}
-	if !parentFound {
-		return ValidatePathSegmentResult{}, platform.NewError(platform.CodeNotFound, false, "路径父节点不存在")
-	}
+	try.RejectIf(!parentFound, platform.CodeNotFound, false, "路径父节点不存在")
 	return ValidatePathSegmentResult{Valid: true}, nil
 }
 
@@ -170,7 +158,8 @@ func ensurePublishedAncestorPaths(documents []gen.DocumentMetadata, rootID Ident
 }
 
 // commitRedirectManifest把本轮旧路径并入新的完整清单版本。调用方必须已持有同一业务事务。
-func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext, redirects []gen.RouteTombstone, documents []gen.DocumentMetadata) ([]gen.RouteTombstone, error) {
+func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext, redirects []gen.RouteTombstone, documents []gen.DocumentMetadata) (_ []gen.RouteTombstone, caught error) {
+	defer try.Return(&caught)
 	if len(redirects) == 0 {
 		return []gen.RouteTombstone{}, nil
 	}
@@ -181,15 +170,11 @@ func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext
 	} else if err != nil {
 		return nil, contentStorageError()
 	}
-	if head >= maxEditFence {
-		return nil, platform.NewError(platform.CodeVersionMismatch, false, "重定向清单水位耗尽")
-	}
+	try.RejectIf(head >= maxEditFence, platform.CodeVersionMismatch, false, "重定向清单水位耗尽")
 	current := map[string]gen.RouteTombstone{}
 	if head > 0 {
 		rows, queryErr := tx.QueryContext(ctx, `SELECT old_path,document_id,status,target_document_id,tree_revision FROM redirect_manifest_entries WHERE site_id=? AND manifest_revision=?`, op.Actor.SiteID, head)
-		if queryErr != nil {
-			return nil, contentStorageError()
-		}
+		try.Replace(queryErr, contentStorageError)
 		for rows.Next() {
 			var path, documentID, status string
 			var target sql.NullString
@@ -218,9 +203,7 @@ func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext
 		current[redirect.OldPath] = redirect
 	}
 	canonical, err := canonicalDocumentPaths(documents)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	for path, entry := range current {
 		owner, taken := canonical[path]
 		if !taken {
@@ -234,17 +217,13 @@ func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext
 	}
 	next := head + 1
 	if head == 0 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO redirect_manifest_heads(site_id,revision) VALUES(?,?)`, op.Actor.SiteID, next); err != nil {
-			return nil, contentStorageError()
-		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO redirect_manifest_heads(site_id,revision) VALUES(?,?)`, op.Actor.SiteID, next)
+		try.Replace(err, contentStorageError)
 	} else {
 		updated, updateErr := tx.ExecContext(ctx, `UPDATE redirect_manifest_heads SET revision=? WHERE site_id=? AND revision=?`, next, op.Actor.SiteID, head)
-		if updateErr != nil {
-			return nil, contentStorageError()
-		}
-		if err = onePublicationRow(updated, "重定向清单CAS失败"); err != nil {
-			return nil, err
-		}
+		try.Replace(updateErr, contentStorageError)
+		err = onePublicationRow(updated, "重定向清单CAS失败")
+		try.Check(err)
 	}
 	kept := make([]gen.RouteTombstone, 0, len(redirects))
 	seen := map[string]bool{}
@@ -253,9 +232,8 @@ func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext
 		if entry.TargetDocumentId != nil {
 			target = *entry.TargetDocumentId
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO redirect_manifest_entries(site_id,manifest_revision,old_path,document_id,status,target_document_id,tree_revision,data_epoch) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, next, path, entry.DocumentId, string(entry.Status), target, entry.Revision, op.DataEpoch); err != nil {
-			return nil, contentStorageError()
-		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO redirect_manifest_entries(site_id,manifest_revision,old_path,document_id,status,target_document_id,tree_revision,data_epoch) VALUES(?,?,?,?,?,?,?,?)`, op.Actor.SiteID, next, path, entry.DocumentId, string(entry.Status), target, entry.Revision, op.DataEpoch)
+		try.Replace(err, contentStorageError)
 		seen[path] = true
 	}
 	for _, redirect := range redirects {
@@ -266,7 +244,8 @@ func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext
 	return kept, nil
 }
 
-func canonicalDocumentPaths(documents []gen.DocumentMetadata) (map[string]Identifier, error) {
+func canonicalDocumentPaths(documents []gen.DocumentMetadata) (_ map[string]Identifier, caught error) {
+	defer try.Return(&caught)
 	index := make(map[Identifier]gen.DocumentMetadata, len(documents))
 	for _, document := range documents {
 		index[document.DocumentId] = document
@@ -289,13 +268,9 @@ func canonicalDocumentPaths(documents []gen.DocumentMetadata) (map[string]Identi
 				break
 			}
 			parent, found := index[*current.ParentId]
-			if !found {
-				return nil, platform.NewError(platform.CodeIntegrityError, false, "规范路径缺少父文档")
-			}
+			try.RejectIf(!found, platform.CodeIntegrityError, false, "规范路径缺少父文档")
 			current = parent
-			if depth == 31 && current.ParentId != nil {
-				return nil, platform.NewError(platform.CodeIntegrityError, false, "规范路径超过树深限制")
-			}
+			try.RejectIf(depth == 31 && current.ParentId != nil, platform.CodeIntegrityError, false, "规范路径超过树深限制")
 		}
 		if !complete {
 			continue

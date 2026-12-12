@@ -10,6 +10,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/try"
 )
 
 // 转发循环参数边界与退避上限。
@@ -65,35 +66,28 @@ func NewEventPublisher(client PublishClient) platform.EventPublisher {
 	return eventPublisher{client: client}
 }
 
-func (p eventPublisher) PublishEvent(ctx context.Context, event platform.EventEnvelope) error {
+func (p eventPublisher) PublishEvent(ctx context.Context, event platform.EventEnvelope) (caught error) {
+	defer try.Return(&caught)
 	op, ok := platform.OperationContextFrom(ctx)
-	if !ok {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "事件转发缺少可信操作上下文")
-	}
-	if op.RootOperationID != event.EventID {
-		return platform.NewError(platform.CodeIntegrityError, false, "事件转发必须使用已绑定的event控制根")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, false, "事件转发缺少可信操作上下文")
+	try.RejectIf(op.RootOperationID != event.EventID, platform.CodeIntegrityError, false, "事件转发必须使用已绑定的event控制根")
 	op.OperationID = event.EventID
 	op.DataEpoch = event.DataEpoch
 	ctx = platform.WithOperationContext(ctx, op)
-	raw, err := p.client.PublishEvent(ctx, struct {
+	raw := try.Value(p.client.PublishEvent(ctx, struct {
 		Event platform.EventEnvelope `json:"event"`
-	}{event}, event.EventID)
-	if err != nil {
-		return err
-	}
+	}{event}, event.EventID))
 	var result struct {
 		Accepted bool   `json:"accepted"`
 		EventID  string `json:"eventId"`
 	}
-	if json.Unmarshal(raw, &result) != nil || !result.Accepted || result.EventID != event.EventID {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "事件接收回执与请求不一致")
-	}
+	try.RejectIf(json.Unmarshal(raw, &result) != nil || !result.Accepted || result.EventID != event.EventID, platform.CodeDependencyUnavailable, true, "事件接收回执与请求不一致")
 	return nil
 }
 
 // RunRelayBatch领取并处理一批已提交事件；每次写入都重新取得安全窗口。
-func RunRelayBatch(ctx context.Context, store platform.OutboxStore, client platform.EventPublisher, config platform.RelayConfig) (platform.RelayBatchResult, error) {
+func RunRelayBatch(ctx context.Context, store platform.OutboxStore, client platform.EventPublisher, config platform.RelayConfig) (_ platform.RelayBatchResult, caught error) {
+	defer try.Return(&caught)
 	// 未提供额外准入的服务仍在写入前核对权威状态和写窗口。
 	if config.AdmitBatch == nil {
 		config.AdmitBatch = func(ctx context.Context) (context.Context, func(), error) { return ctx, func() {}, nil }
@@ -109,53 +103,34 @@ func RunRelayBatch(ctx context.Context, store platform.OutboxStore, client platf
 			return ctx, func() {}, nil
 		}
 	}
-	if config.BatchLimit < 1 || config.BatchLimit > maxBatchLimit || config.Runtime == nil {
-		return platform.RelayBatchResult{}, platform.NewError(platform.CodeValidation, false, "outbox转发参数或写窗口未装配")
-	}
-	scoped, releaseScope, scopeErr := config.AdmitBatch(ctx)
-	if scopeErr != nil {
-		return platform.RelayBatchResult{}, scopeErr
-	}
+	try.RejectIf(config.BatchLimit < 1 || config.BatchLimit > maxBatchLimit || config.Runtime == nil, platform.CodeValidation, false, "outbox转发参数或写窗口未装配")
+	scoped, releaseScope := try.Pair(config.AdmitBatch(ctx))
 	defer releaseScope()
 	ctx = scoped
 	work, view, cancel, err := relayWriteContext(ctx, config)
-	if err != nil {
-		return platform.RelayBatchResult{}, err
-	}
+	try.Check(err)
 	_, err = store.DiscardOtherEpochs(work, view.DataEpoch)
 	cancel()
-	if err != nil {
-		return platform.RelayBatchResult{}, err
-	}
+	try.Check(err)
 	work, _, cancel, err = relayWriteContext(ctx, config)
-	if err != nil {
-		return platform.RelayBatchResult{}, err
-	}
+	try.Check(err)
 	rows, err := store.ClaimBatch(work, config.BatchLimit, rowLease)
 	cancel()
-	if err != nil {
-		return platform.RelayBatchResult{}, err
-	}
+	try.Check(err)
 	result := platform.RelayBatchResult{Pending: int64(len(rows))}
 	for _, row := range rows {
-		if err := func() error {
-			eventContext, releaseEvent, eventErr := config.BindEventScope(ctx, row)
-			if eventErr != nil {
-				return eventErr
-			}
+		if err := func() (caught error) {
+			defer try.Return(&caught)
+			eventContext, releaseEvent := try.Pair(config.BindEventScope(ctx, row))
 			defer releaseEvent()
 			ctx := eventContext
 
 			work, view, cancel, err := relayWriteContext(ctx, config)
-			if err != nil {
-				return err
-			}
+			try.Check(err)
 			if row.DataEpoch != view.DataEpoch {
 				err = store.Discard(work, row.EventID, view.DataEpoch)
 				cancel()
-				if err != nil {
-					return err
-				}
+				try.Check(err)
 				result.Pending--
 				return nil
 			}
@@ -166,9 +141,7 @@ func RunRelayBatch(ctx context.Context, store platform.OutboxStore, client platf
 			cancel()
 			// 网络调用后重新核对窗口，不能在安全截止后写确认或重试状态。
 			work, view, cancel, err = relayWriteContext(ctx, config)
-			if err != nil {
-				return err
-			}
+			try.Check(err)
 			if row.DataEpoch != view.DataEpoch {
 				err = store.Discard(work, row.EventID, view.DataEpoch)
 				result.Pending--
@@ -187,9 +160,7 @@ func RunRelayBatch(ctx context.Context, store platform.OutboxStore, client platf
 				}
 			}
 			cancel()
-			if err != nil {
-				return err
-			}
+			try.Check(err)
 			return nil
 		}(); err != nil {
 			return platform.RelayBatchResult{}, err

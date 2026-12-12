@@ -7,6 +7,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/httpservice"
+	"nice-wiki/libs/platform/try"
 )
 
 type Application struct {
@@ -44,18 +45,11 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 	return httpservice.Healthy("qa", "ready"), nil
 }
 
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	if app == nil {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "服务循环不可用")
-	}
-	view, err := app.ReadyView(ctx)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil, platform.CodeDependencyUnavailable, true, "服务循环不可用")
+	view := try.Value(app.ReadyView(ctx))
+	health := try.Value(Health(ctx, app))
 	return health.Readiness(view, &view.DataEpoch, false), nil
 }
 

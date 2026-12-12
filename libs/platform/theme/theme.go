@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 const (
@@ -192,11 +193,10 @@ func hasEntry(entries []*zip.File, name string) bool {
 }
 
 // FromFiles 校验一组已展开的文件（路径相对外观包根目录）。
-func FromFiles(files map[string][]byte) (*Package, error) {
+func FromFiles(files map[string][]byte) (_ *Package, caught error) {
+	defer try.Return(&caught)
 	for name, data := range files {
-		if err := checkFile(name, data); err != nil {
-			return nil, err
-		}
+		try.Check(checkFile(name, data))
 	}
 	raw, ok := files["theme.json"]
 	if !ok {
@@ -214,16 +214,12 @@ func FromFiles(files map[string][]byte) (*Package, error) {
 	if decoder.Decode(new(any)) != io.EOF {
 		return nil, invalid("theme.json 应包含一个清单对象")
 	}
-	if err := checkManifest(manifest, files); err != nil {
-		return nil, err
-	}
+	try.Check(checkManifest(manifest, files))
 	if css, ok := files["theme.css"]; ok {
 		if manifest.Stylesheet != "theme.css" {
 			return nil, invalid("有 theme.css 时 theme.json 的 stylesheet 必须写 \"theme.css\"")
 		}
-		if err := CheckStylesheet(css, files); err != nil {
-			return nil, err
-		}
+		try.Check(CheckStylesheet(css, files))
 	}
 	return &Package{Manifest: manifest, Files: files, Digest: digestOf(files)}, nil
 }
@@ -277,7 +273,8 @@ func magicMatches(ext string, data []byte) bool {
 	return false
 }
 
-func checkManifest(m Manifest, files map[string][]byte) error {
+func checkManifest(m Manifest, files map[string][]byte) (caught error) {
+	defer try.Return(&caught)
 	if m.SchemaVersion != 1 && m.SchemaVersion != SchemaVersion {
 		return invalid("schemaVersion 必须是 1 或 %d", SchemaVersion)
 	}
@@ -287,12 +284,8 @@ func checkManifest(m Manifest, files map[string][]byte) error {
 	if !versionPattern.MatchString(m.Version) {
 		return invalid("version 必须是 主.次.修订 形式，如 1.0.0")
 	}
-	if err := checkLocalized("name", m.Name, 60, true); err != nil {
-		return err
-	}
-	if err := checkLocalized("description", m.Description, 280, false); err != nil {
-		return err
-	}
+	try.Check(checkLocalized("name", m.Name, 60, true))
+	try.Check(checkLocalized("description", m.Description, 280, false))
 	if !plainText(m.Author, 80) {
 		return invalid("author 必须是 1–80 个字符的纯文本")
 	}
@@ -350,9 +343,7 @@ func checkManifest(m Manifest, files map[string][]byte) error {
 		return invalid("首页区块和扩展版式需要 schemaVersion 2")
 	}
 	if m.Home != nil {
-		if err := checkHome(*m.Home, files); err != nil {
-			return err
-		}
+		try.Check(checkHome(*m.Home, files))
 	}
 	if len(m.Fonts) > 8 {
 		return invalid("fonts 最多 8 项")

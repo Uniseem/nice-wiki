@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 const (
@@ -28,38 +29,21 @@ type PurgeExpiredHistoryResult struct {
 // PurgeExpiredHistory 在一个短事务内清理过期进度、已全确认事件和无结果引用的
 // 终局任务。批量上限按每类记录计算；任何付费结果引用、活动租约、orphan 或
 // 未知活动依赖都保留任务，宁可多留历史也不丢弃无法证明安全的引用。
-func PurgeExpiredHistory(ctx context.Context, op OperationContext, in PurgeExpiredHistoryInput) (PurgeExpiredHistoryResult, error) {
-	if op.CallerService != "jobs" {
-		return PurgeExpiredHistoryResult{}, platform.NewError(platform.CodeForbidden, false, "仅jobs后台可以清理历史")
-	}
-	if in.Now.IsZero() || in.BatchSize < 1 || in.BatchSize > maxRetentionBatch {
-		return PurgeExpiredHistoryResult{}, platform.NewError(platform.CodeValidation, false, "历史清理时间或批量不合法")
-	}
-	work, err := beginLeaseOperation(ctx, op, op.DataEpoch)
-	if err != nil {
-		return PurgeExpiredHistoryResult{}, err
-	}
+func PurgeExpiredHistory(ctx context.Context, op OperationContext, in PurgeExpiredHistoryInput) (_ PurgeExpiredHistoryResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "jobs", platform.CodeForbidden, false, "仅jobs后台可以清理历史")
+	try.RejectIf(in.Now.IsZero() || in.BatchSize < 1 || in.BatchSize > maxRetentionBatch, platform.CodeValidation, false, "历史清理时间或批量不合法")
+	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
 	now := in.Now.UTC()
 	progressCutoff := now.Add(-progressRetention)
 	eventCutoff := now.Add(-eventRetention)
 	terminalCutoff := now.Add(-terminalRetention)
 
-	progressCount, err := purgeProgress(ctx, work.tx, op.DataEpoch, progressCutoff, in.BatchSize)
-	if err != nil {
-		return PurgeExpiredHistoryResult{}, err
-	}
-	eventCount, err := purgeAcknowledgedEvents(ctx, work.tx, op.DataEpoch, eventCutoff, in.BatchSize)
-	if err != nil {
-		return PurgeExpiredHistoryResult{}, err
-	}
-	jobCount, err := purgeTerminalJobs(ctx, work.tx, op.DataEpoch, terminalCutoff, in.BatchSize)
-	if err != nil {
-		return PurgeExpiredHistoryResult{}, err
-	}
-	if err := work.tx.Commit(); err != nil {
-		return PurgeExpiredHistoryResult{}, mapQueueDBError(err)
-	}
+	progressCount := try.Value(purgeProgress(ctx, work.tx, op.DataEpoch, progressCutoff, in.BatchSize))
+	eventCount := try.Value(purgeAcknowledgedEvents(ctx, work.tx, op.DataEpoch, eventCutoff, in.BatchSize))
+	jobCount := try.Value(purgeTerminalJobs(ctx, work.tx, op.DataEpoch, terminalCutoff, in.BatchSize))
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return PurgeExpiredHistoryResult{DeletedCount: progressCount + eventCount + jobCount}, nil
 }
 
@@ -185,17 +169,14 @@ func purgeTerminalJobs(ctx context.Context, tx *sql.Tx, epoch platform.Identifie
 	return deleted, nil
 }
 
-func purgeAcknowledgedEvents(ctx context.Context, tx *sql.Tx, epoch platform.Identifier, cutoff time.Time, limit int) (int64, error) {
+func purgeAcknowledgedEvents(ctx context.Context, tx *sql.Tx, epoch platform.Identifier, cutoff time.Time, limit int) (_ int64, caught error) {
+	defer try.Return(&caught)
 	var invalid int64
-	if err := tx.QueryRowContext(ctx, `
+	try.Map(tx.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM events
 		WHERE data_epoch=? AND (json_valid(CAST(envelope_json AS TEXT))=0
-		   OR json_type(CAST(envelope_json AS TEXT),'$.occurredAt')<>'text')`, epoch).Scan(&invalid); err != nil {
-		return 0, mapQueueDBError(err)
-	}
-	if invalid != 0 {
-		return 0, platform.NewError(platform.CodeIntegrityError, false, "存在无法核验发生时间的事件")
-	}
+		   OR json_type(CAST(envelope_json AS TEXT),'$.occurredAt')<>'text')`, epoch).Scan(&invalid), mapQueueDBError)
+	try.RejectIf(invalid != 0, platform.CodeIntegrityError, false, "存在无法核验发生时间的事件")
 	rows, err := tx.QueryContext(ctx, `
 		SELECT e.event_id,json_extract(CAST(e.envelope_json AS TEXT),'$.occurredAt')
 		FROM events e LEFT JOIN deliveries d ON d.event_id=e.event_id
@@ -205,9 +186,7 @@ func purgeAcknowledgedEvents(ctx context.Context, tx *sql.Tx, epoch platform.Ide
 		HAVING COUNT(d.event_id)=SUM(CASE WHEN d.state='acknowledged' THEN 1 ELSE 0 END)
 		ORDER BY e.event_seq
 		LIMIT ?`, epoch, cutoff.UTC().Format(time.RFC3339Nano), limit)
-	if err != nil {
-		return 0, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	type candidate struct {
 		id     string
 		atText string

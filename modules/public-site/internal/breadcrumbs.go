@@ -3,6 +3,7 @@ package publicsite
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type Breadcrumb struct {
@@ -17,7 +18,8 @@ type BuildBreadcrumbsInput struct {
 type BuildBreadcrumbsResult struct{ Items []Breadcrumb }
 
 // BuildBreadcrumbs 沿公开父链返回首页、祖先与当前文档，绝不按标题重建路径。
-func BuildBreadcrumbs(ctx context.Context, op platform.OperationContext, in BuildBreadcrumbsInput) (BuildBreadcrumbsResult, error) {
+func BuildBreadcrumbs(ctx context.Context, op platform.OperationContext, in BuildBreadcrumbsInput) (_ BuildBreadcrumbsResult, caught error) {
+	defer try.Return(&caught)
 	nodes := make(map[string]NavigationNode, len(in.Tree))
 	for _, node := range in.Tree {
 		if _, ok := nodes[node.DocumentID]; ok {
@@ -29,14 +31,10 @@ func BuildBreadcrumbs(ctx context.Context, op platform.OperationContext, in Buil
 	seen := make(map[string]bool)
 	id := in.DocumentID
 	for id != "" {
-		if seen[id] {
-			return BuildBreadcrumbsResult{}, platform.NewError(platform.CodeIntegrityError, false, "TREE_CYCLE")
-		}
+		try.RejectIf(seen[id], platform.CodeIntegrityError, false, "TREE_CYCLE")
 		seen[id] = true
 		node, ok := nodes[id]
-		if !ok {
-			return BuildBreadcrumbsResult{}, platform.NewError(platform.CodeNotFound, false, "NODE_NOT_FOUND")
-		}
+		try.RejectIf(!ok, platform.CodeNotFound, false, "NODE_NOT_FOUND")
 		chain = append(chain, Breadcrumb{node.Title, node.CanonicalPath})
 		id = ""
 		if node.ParentID != nil {

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 const (
@@ -93,7 +94,8 @@ func NextFireAt(ctx context.Context, op OperationContext, in NextFireAtInput) (N
 	return NextFireAtResult{}, platform.NewError(platform.CodeValidation, false, "未来366天内没有下一次触发")
 }
 
-func compileCron(expression, timezone string) (cronSchedule, string, error) {
+func compileCron(expression, timezone string) (_ cronSchedule, _ string, caught error) {
+	defer try.Return(&caught)
 	if expression == "" || !utf8.ValidString(expression) || utf8.RuneCountInString(expression) > maxCronRunes || strings.Contains(expression, "@") {
 		return cronSchedule{}, "", invalidCron("定时表达式须为分、时、日、月、周五个字段，不接受秒字段或宏")
 	}
@@ -109,22 +111,10 @@ func compileCron(expression, timezone string) (cronSchedule, string, error) {
 	if fields[4] != "*" {
 		return cronSchedule{}, "", invalidCron("周字段编号没有合同句子，只接受星号")
 	}
-	minute, err := parseCronField(fields[0], 0, 59)
-	if err != nil {
-		return cronSchedule{}, "", err
-	}
-	hour, err := parseCronField(fields[1], 0, 23)
-	if err != nil {
-		return cronSchedule{}, "", err
-	}
-	day, err := parseCronField(fields[2], 1, 31)
-	if err != nil {
-		return cronSchedule{}, "", err
-	}
-	month, err := parseCronField(fields[3], 1, 12)
-	if err != nil {
-		return cronSchedule{}, "", err
-	}
+	minute := try.Value(parseCronField(fields[0], 0, 59))
+	hour := try.Value(parseCronField(fields[1], 0, 23))
+	day := try.Value(parseCronField(fields[2], 1, 31))
+	month := try.Value(parseCronField(fields[3], 1, 12))
 	gap := 60
 	if minute.star {
 		gap = 1
@@ -132,10 +122,7 @@ func compileCron(expression, timezone string) (cronSchedule, string, error) {
 	if gap < 1 {
 		return cronSchedule{}, "", invalidCron("分钟间隔小于1")
 	}
-	loc, err := loadIANA(timezone)
-	if err != nil {
-		return cronSchedule{}, "", err
-	}
+	loc := try.Value(loadIANA(timezone))
 	normalized := strings.Join([]string{formatCronField(minute), formatCronField(hour), formatCronField(day), formatCronField(month), "*"}, " ")
 	return cronSchedule{minute: minute, hour: hour, day: day, month: month, loc: loc}, normalized, nil
 }

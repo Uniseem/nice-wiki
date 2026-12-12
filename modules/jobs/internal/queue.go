@@ -21,6 +21,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
 	jobsmigrations "nice-wiki/modules/jobs/migrations"
 )
@@ -94,23 +95,18 @@ func currentStore() *Store {
 
 // OpenDatabase 打开 active/jobs.db，执行本域迁移并建立 platform outbox 表。
 // dataRoot 只能是绝对路径；控制区不在本函数内替换或恢复。
-func OpenDatabase(dataRoot string) (*Store, error) {
-	if dataRoot == "" || !filepath.IsAbs(dataRoot) {
-		return nil, platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
-	}
+func OpenDatabase(dataRoot string) (_ *Store, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(dataRoot == "" || !filepath.IsAbs(dataRoot), platform.CodeValidation, false, "数据根必须为绝对路径")
 	activeRoot := filepath.Join(dataRoot, "active")
-	if err := os.MkdirAll(activeRoot, 0o700); err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "建立任务数据目录失败")
-	}
+	try.RejectIf(os.MkdirAll(activeRoot, 0o700) != nil, platform.CodeInternal, false, "建立任务数据目录失败")
 
 	dsn := "file:" + filepath.Join(activeRoot, databaseName) +
 		"?_pragma=journal_mode(WAL)" +
 		"&_pragma=foreign_keys(ON)" +
 		"&_pragma=busy_timeout(3000)"
 	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "打开任务数据库失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "打开任务数据库失败")
 	db.SetMaxOpenConns(1)
 	store := &Store{db: db}
 	if err := db.Ping(); err != nil {
@@ -151,22 +147,14 @@ func (s *Store) Close() error {
 
 // CreateJob 按 owner、代次和去重键原子提交任务及初始状态事件。
 // 同输入哈希的重复提交复用原任务；同去重键但输入不同返回 CONFLICT。
-func CreateJob(ctx context.Context, op OperationContext, in CreateJobInput) (CreateJobResult, error) {
-	if err := contextError(ctx); err != nil {
-		return CreateJobResult{}, err
-	}
-	if err := validateCreateJobInput(ctx, op, in); err != nil {
-		return CreateJobResult{}, err
-	}
+func CreateJob(ctx context.Context, op OperationContext, in CreateJobInput) (_ CreateJobResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(contextError(ctx))
+	try.Check(validateCreateJobInput(ctx, op, in))
 
 	store := currentStore()
-	if store == nil {
-		return CreateJobResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
-	}
-	result, err := store.createJob(ctx, op, in)
-	if err != nil {
-		return CreateJobResult{}, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
+	result := try.Value(store.createJob(ctx, op, in))
 	return result, nil
 }
 
@@ -186,15 +174,10 @@ func validateCreateJobInput(ctx context.Context, op OperationContext, in CreateJ
 	return err
 }
 
-func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJobInput) (CreateJobResult, error) {
-	inputHash, inputRefJSON, err := hashCreateJobInput(in)
-	if err != nil {
-		return CreateJobResult{}, err
-	}
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return CreateJobResult{}, err
-	}
+func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJobInput) (_ CreateJobResult, caught error) {
+	defer try.Return(&caught)
+	inputHash, inputRefJSON := try.Pair(hashCreateJobInput(in))
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
 	tx := work.tx
 	rollback := func(cause error) (CreateJobResult, error) {
@@ -216,9 +199,7 @@ func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJob
 				return rollback(mapQueueDBError(err))
 			}
 		}
-		if err := tx.Commit(); err != nil {
-			return CreateJobResult{}, mapQueueDBError(err)
-		}
+		try.Map(tx.Commit(), mapQueueDBError)
 		return acceptedJob(existing.JobID, existing.OperationID), nil
 	}
 
@@ -244,9 +225,7 @@ func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJob
 				return rollback(mapQueueDBError(lookupErr))
 			}
 			if found && existing.InputHash == inputHash {
-				if commitErr := tx.Commit(); commitErr != nil {
-					return CreateJobResult{}, mapQueueDBError(commitErr)
-				}
+				try.Map(tx.Commit(), mapQueueDBError)
 				return acceptedJob(existing.JobID, existing.OperationID), nil
 			}
 			return rollback(platform.NewError(platform.CodeConflict, false, "任务去重键已绑定不同输入"))
@@ -280,9 +259,7 @@ func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJob
 	if err := outbox.EnqueueEvent(tx, event); err != nil {
 		return rollback(err)
 	}
-	if err := tx.Commit(); err != nil {
-		return CreateJobResult{}, mapQueueDBError(err)
-	}
+	try.Map(tx.Commit(), mapQueueDBError)
 	return acceptedJob(jobID, operationID), nil
 }
 
@@ -308,11 +285,10 @@ func findByDedupe(ctx context.Context, tx *sql.Tx, owner, epoch, dedupeKey strin
 	return job, true, nil
 }
 
-func hashCreateJobInput(in CreateJobInput) (platform.Hash, []byte, error) {
+func hashCreateJobInput(in CreateJobInput) (_ platform.Hash, _ []byte, caught error) {
+	defer try.Return(&caught)
 	inputRefJSON, err := json.Marshal(in.InputRef)
-	if err != nil {
-		return "", nil, platform.NewError(platform.CodeValidation, false, "任务引用不可编码")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "任务引用不可编码")
 	var notBefore *string
 	if in.NotBefore != nil {
 		value := in.NotBefore.UTC().Format(time.RFC3339Nano)
@@ -326,9 +302,7 @@ func hashCreateJobInput(in CreateJobInput) (platform.Hash, []byte, error) {
 		DataEpoch string    `json:"dataEpoch"`
 		NotBefore *string   `json:"notBefore,omitempty"`
 	}{in.Owner, in.Type, in.InputRef, in.DedupeKey, in.DataEpoch, notBefore})
-	if err != nil {
-		return "", nil, platform.NewError(platform.CodeValidation, false, "任务输入不可编码")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "任务输入不可编码")
 	return platform.HashBytes(canonical), inputRefJSON, nil
 }
 
@@ -373,17 +347,14 @@ func acceptedJob(jobID, operationID platform.Identifier) CreateJobResult {
 
 // runMigrations 按编号升序执行 migrations/ 内嵌的只追加迁移。首个迁移自建
 // schema_migrations；数据库出现迁移集之外或名称不符的版本时拒绝启动。
-func (s *Store) runMigrations() error {
+func (s *Store) runMigrations() (caught error) {
+	defer try.Return(&caught)
 	all, err := jobsmigrations.All()
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "任务迁移集不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "任务迁移集不合法")
 	applied := map[int64]string{}
 	rows, err := s.db.Query(`SELECT version, name FROM schema_migrations`)
 	if err != nil {
-		if !strings.Contains(err.Error(), "no such table") {
-			return platform.NewError(platform.CodeIntegrityError, false, "读取任务迁移记录失败")
-		}
+		try.RejectIf(!strings.Contains(err.Error(), "no such table"), platform.CodeIntegrityError, false, "读取任务迁移记录失败")
 	} else {
 		for rows.Next() {
 			var version int64
@@ -401,21 +372,15 @@ func (s *Store) runMigrations() error {
 		_ = rows.Close()
 	}
 	for version, name := range applied {
-		if version < 1 || version > int64(len(all)) || all[version-1].Name != name {
-			return platform.NewError(platform.CodeIntegrityError, false, "任务迁移版本未知")
-		}
+		try.RejectIf(version < 1 || version > int64(len(all)) || all[version-1].Name != name, platform.CodeIntegrityError, false, "任务迁移版本未知")
 	}
-	if err := outbox.EnsureSchema(context.Background(), s.db); err != nil {
-		return err
-	}
+	try.Check(outbox.EnsureSchema(context.Background(), s.db))
 	for _, migration := range all {
 		if _, ok := applied[migration.Version]; ok {
 			continue
 		}
 		tx, err := s.db.Begin()
-		if err != nil {
-			return platform.NewError(platform.CodeInternal, true, "开始任务迁移事务失败")
-		}
+		try.RejectIf(err != nil, platform.CodeInternal, true, "开始任务迁移事务失败")
 		if _, err := tx.Exec(migration.SQL); err != nil {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeIntegrityError, false, "执行任务迁移失败")
@@ -425,26 +390,19 @@ func (s *Store) runMigrations() error {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeInternal, false, "登记任务迁移失败")
 		}
-		if err := tx.Commit(); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "提交任务迁移失败")
-		}
+		try.RejectIf(tx.Commit() != nil, platform.CodeInternal, false, "提交任务迁移失败")
 	}
 	return nil
 }
 
-func mapQueueDBError(err error) error {
+func mapQueueDBError(err error) (caught error) {
+	defer try.Return(&caught)
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, context.Canceled) {
-		return platform.NewError(platform.CodeCancelled, true, "任务提交已取消")
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return platform.NewError(platform.CodeDeadlineExceeded, true, "任务提交已超过截止时间")
-	}
-	if isBusyError(err) {
-		return platform.NewError(platform.CodeLocked, true, "任务数据库暂时被占用")
-	}
+	try.RejectIf(errors.Is(err, context.Canceled), platform.CodeCancelled, true, "任务提交已取消")
+	try.RejectIf(errors.Is(err, context.DeadlineExceeded), platform.CodeDeadlineExceeded, true, "任务提交已超过截止时间")
+	try.RejectIf(isBusyError(err), platform.CodeLocked, true, "任务数据库暂时被占用")
 	return platform.NewError(platform.CodeInternal, true, "任务持久化失败")
 }
 
@@ -472,50 +430,30 @@ type FailJobResult struct {
 	RetryAt *time.Time `json:"retryAt,omitempty"`
 }
 
-func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (FailJobResult, error) {
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return FailJobResult{}, err
-	}
+func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (_ FailJobResult, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	job, err := work.readJobRecord(ctx, in.JobID, in.DataEpoch)
-	if err != nil {
-		return FailJobResult{}, err
-	}
+	job := try.Value(work.readJobRecord(ctx, in.JobID, in.DataEpoch))
 	leaseInput := StartJobInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, DataEpoch: in.DataEpoch}
 	request, _ := json.Marshal(in)
 	var result FailJobResult
-	found, err := work.terminalReplay(ctx, op, job, leaseInput, "fail", request, &result)
-	if err != nil {
-		return FailJobResult{}, err
-	}
+	found := try.Value(work.terminalReplay(ctx, op, job, leaseInput, "fail", request, &result))
 	if found {
 		return result, nil
 	}
-	lease, err := work.readLease(ctx, op, leaseInput)
-	if err != nil {
-		return FailJobResult{}, err
-	}
+	lease := try.Value(work.readLease(ctx, op, leaseInput))
 	if lease.state != "running" && lease.state != "cancel-requested" {
 		return FailJobResult{}, leaseLost()
 	}
-	failure, err := ClassifyFailure(ctx, op, ClassifyFailureInput{ErrorCode: in.ErrorCode, Attempt: job.attempt, CancelRequested: job.cancelRequested})
-	if err != nil {
-		return FailJobResult{}, err
-	}
+	failure := try.Value(ClassifyFailure(ctx, op, ClassifyFailureInput{ErrorCode: in.ErrorCode, Attempt: job.attempt, CancelRequested: job.cancelRequested}))
 	result.State = failure.TerminalState
 	if failure.TerminalState == "cancelled" {
 		_, err := ConfirmCancelled(ctx, op, work, ConfirmCancelledInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, ResultRefs: in.PaidResultRefs, DataEpoch: in.DataEpoch})
-		if err != nil {
-			return FailJobResult{}, err
-		}
+		try.Check(err)
 	} else {
-		if err := work.mergePaidResults(ctx, in.JobID, in.PaidResultRefs, nil); err != nil {
-			return FailJobResult{}, err
-		}
-		if err := work.finishJob(ctx, job, result.State, result.RetryAt, in.ErrorCode); err != nil {
-			return FailJobResult{}, err
-		}
+		try.Check(work.mergePaidResults(ctx, in.JobID, in.PaidResultRefs, nil))
+		try.Check(work.finishJob(ctx, job, result.State, result.RetryAt, in.ErrorCode))
 		if result.State == "orphan" {
 			if _, err := work.tx.ExecContext(ctx, `INSERT INTO job_orphans(job_id,expired_fence,worker_id,next_check_at) VALUES(?,?,?,?)`,
 				job.id, in.FencingToken, in.WorkerID, work.now.Format(time.RFC3339Nano)); err != nil {
@@ -523,12 +461,8 @@ func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (FailJob
 			}
 		}
 	}
-	if err := work.saveTerminal(ctx, op, leaseInput, "fail", request, result); err != nil {
-		return FailJobResult{}, err
-	}
-	if err := work.tx.Commit(); err != nil {
-		return FailJobResult{}, mapQueueDBError(err)
-	}
+	try.Check(work.saveTerminal(ctx, op, leaseInput, "fail", request, result))
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	if result.State == "dead-letter" {
 		reportJobFailure(op, job, in.ErrorCode)
 	}
@@ -548,18 +482,13 @@ func jobMetadataText(value *string) string {
 	return *value
 }
 
-func (s *Store) ReadReadinessEvidence(runtime platform.RuntimeView, initialized bool) (bool, bool, bool, error) {
-	if s == nil {
-		return false, false, false, platform.NewError(platform.CodeDependencyUnavailable, true, "本域journal尚未完成恢复")
-	}
+func (s *Store) ReadReadinessEvidence(runtime platform.RuntimeView, initialized bool) (_ bool, _ bool, _ bool, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(s == nil, platform.CodeDependencyUnavailable, true, "本域journal尚未完成恢复")
 	s.mu.RLock()
 	closed, recovered := s.closed, s.journalRecovered
 	s.mu.RUnlock()
-	if closed || !recovered {
-		return false, false, false, platform.NewError(platform.CodeDependencyUnavailable, true, "本域journal尚未完成恢复")
-	}
-	if runtime.Phase != platform.PhaseRunning || runtime.Maintenance || runtime.BarrierID != "" {
-		return false, false, false, platform.NewError(platform.CodeLocked, true, "站点维护中，任务服务未就绪")
-	}
+	try.RejectIf(closed || !recovered, platform.CodeDependencyUnavailable, true, "本域journal尚未完成恢复")
+	try.RejectIf(runtime.Phase != platform.PhaseRunning || runtime.Maintenance || runtime.BarrierID != "", platform.CodeLocked, true, "站点维护中，任务服务未就绪")
 	return true, false, initialized, nil
 }

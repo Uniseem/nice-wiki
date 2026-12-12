@@ -10,6 +10,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	publicsite "nice-wiki/modules/public-site/internal"
 	"nice-wiki/modules/public-site/internal/gen"
 	"nice-wiki/modules/public-site/internal/transport"
@@ -19,32 +20,22 @@ import (
 const ModuleSlug = "public-site"
 
 // BuildApplication 校验 public-site 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if err := validateConfig(config); err != nil {
-		return nil, err
-	}
-	if err := lifecycle.EnsurePrivateDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.Check(validateConfig(config))
+	try.Check(lifecycle.EnsurePrivateDataLayout(config.DataRoot))
 	anchors, key, err := lifecycle.LoadServiceReferences(config)
-	if err != nil {
-		return nil, err
-	}
-	if err = requireEndpoints(config); err != nil {
-		return nil, err
-	}
+	try.Check(err)
+	err = requireEndpoints(config)
+	try.Check(err)
 	runtimeClient, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	clients := assembleClients(config, key)
-	if err = clients.ready(); err != nil {
-		return nil, err
-	}
+	err = clients.ready()
+	try.Check(err)
 	application := transport.NewApplication(config, runtimeClient, view.DataEpoch, true, true, true)
-	if err = transport.BindRoutes(application, anchors, clients.directory()); err != nil {
-		return nil, err
-	}
+	err = transport.BindRoutes(application, anchors, clients.directory())
+	try.Check(err)
 	return application, nil
 }
 
@@ -97,19 +88,12 @@ func (c domainClients) directory() publicsite.LinkDirectory {
 	}
 }
 
-func validateConfig(config platform.ServiceConfig) error {
-	if config.Module != ModuleSlug {
-		return platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if config.Listen == "" || config.DataRoot == "" || !filepath.IsAbs(config.DataRoot) {
-		return platform.NewError(platform.CodeValidation, false, "本域监听或数据目录配置不合法")
-	}
-	if config.TrustAnchorRef == "" || config.SigningKeyRef == "" {
-		return platform.NewError(platform.CodeValidation, false, "本域服务身份引用不完整")
-	}
-	if config.Dependencies == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "公开站点权威依赖不可用")
-	}
+func validateConfig(config platform.ServiceConfig) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	try.RejectIf(config.Listen == "" || config.DataRoot == "" || !filepath.IsAbs(config.DataRoot), platform.CodeValidation, false, "本域监听或数据目录配置不合法")
+	try.RejectIf(config.TrustAnchorRef == "" || config.SigningKeyRef == "", platform.CodeValidation, false, "本域服务身份引用不完整")
+	try.RejectIf(config.Dependencies == nil, platform.CodeDependencyUnavailable, true, "公开站点权威依赖不可用")
 	return nil
 }
 

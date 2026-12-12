@@ -4,6 +4,7 @@ import (
 	"context"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/worker"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
@@ -23,19 +24,14 @@ type WorkerRuntime struct {
 type workerRuntimeKey struct{}
 
 // NewWorkerRuntime 只装配真实生成客户端和严格生产schema，不模拟jobs接口。
-func NewWorkerRuntime(raw *gen.JobsClient, executors platform.JobExecutorRegistry, runtime func(context.Context) (platform.RuntimeView, error)) (WorkerRuntime, error) {
+func NewWorkerRuntime(raw *gen.JobsClient, executors platform.JobExecutorRegistry, runtime func(context.Context) (platform.RuntimeView, error)) (_ WorkerRuntime, caught error) {
+	defer try.Return(&caught)
 	validators := worker.ResponseValidators{}
 	for _, name := range []string{"ClaimJobResult", "StartJobResult", "HeartbeatJobResult", "CheckLeaseResult", "CompleteJobResult", "FailJobResult"} {
-		validate, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "Jobs"+name)
-		if err != nil {
-			return WorkerRuntime{}, err
-		}
+		validate := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "Jobs"+name))
 		validators[name] = validate
 	}
-	client, err := worker.NewJobsClient(raw, validators)
-	if err != nil {
-		return WorkerRuntime{}, err
-	}
+	client := try.Value(worker.NewJobsClient(raw, validators))
 	return WorkerRuntime{Jobs: client, Executors: executors, Runtime: runtime}, nil
 }
 func WithWorkerRuntime(ctx context.Context, runtime WorkerRuntime) context.Context {
@@ -43,17 +39,12 @@ func WithWorkerRuntime(ctx context.Context, runtime WorkerRuntime) context.Conte
 }
 
 // RunWorker 原workerId仅兼容调用标签，真正租约worker由平台生成并以jobs回执验证。
-func RunWorker(ctx context.Context, op OperationContext, input RunWorkerInput) (RunWorkerResult, error) {
-	if op.CallerService != "knowledge" || op.Actor.Kind != "service" {
-		return RunWorkerResult{}, platform.NewError(platform.CodeForbidden, false, "仅本域后台能运行知识任务")
-	}
-	if input.MaximumConcurrentJobs != 4 {
-		return RunWorkerResult{}, platform.NewError(platform.CodeValidation, false, "知识worker固定一个构建槽和三个独立提取槽")
-	}
+func RunWorker(ctx context.Context, op OperationContext, input RunWorkerInput) (_ RunWorkerResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service", platform.CodeForbidden, false, "仅本域后台能运行知识任务")
+	try.RejectIf(input.MaximumConcurrentJobs != 4, platform.CodeValidation, false, "知识worker固定一个构建槽和三个独立提取槽")
 	runtime, ok := ctx.Value(workerRuntimeKey{}).(WorkerRuntime)
-	if !ok || runtime.Jobs == nil || runtime.Runtime == nil {
-		return RunWorkerResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "真实任务worker尚未装配")
-	}
+	try.RejectIf(!ok || runtime.Jobs == nil || runtime.Runtime == nil, platform.CodeDependencyUnavailable, false, "真实任务worker尚未装配")
 	work, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type outcome struct {

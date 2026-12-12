@@ -6,6 +6,7 @@ import (
 	"errors"
 	"golang.org/x/text/unicode/norm"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
 	"strings"
@@ -42,14 +43,11 @@ func NormalizeTerm(ctx context.Context, op OperationContext, t gen.GlossaryTerm)
 	}
 	return t, nil
 }
-func PutGlossaryTerm(ctx context.Context, op OperationContext, input PutGlossaryTermInput) (PutGlossaryTermResult, error) {
-	if err := language.RequireAdministrator(op); err != nil {
-		return PutGlossaryTermResult{}, err
-	}
+func PutGlossaryTerm(ctx context.Context, op OperationContext, input PutGlossaryTermInput) (_ PutGlossaryTermResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(language.RequireAdministrator(op))
 	normalized, err := NormalizeTerm(ctx, op, input.Term)
-	if err != nil {
-		return PutGlossaryTermResult{}, err
-	}
+	try.Check(err)
 	normalized.Source = "manual"
 	normalized.ExtractionBatchId = nil
 	var result PutGlossaryTermResult
@@ -117,22 +115,15 @@ func DeleteGlossaryTerm(ctx context.Context, op OperationContext, input DeleteGl
 		return DeleteGlossaryTermResult{}, err
 	}
 	var result DeleteGlossaryTermResult
-	err := language.Mutate(ctx, op, "localization.DeleteGlossaryTerm", input.IdempotencyKey, input, &result, func(tx *sql.Tx) error {
+	err := language.Mutate(ctx, op, "localization.DeleteGlossaryTerm", input.IdempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		t, err := scanTerm(tx.QueryRowContext(ctx, `SELECT `+termColumns+` FROM glossary WHERE term_id=? AND deleted=0 AND data_epoch=?`, input.TermId, op.DataEpoch))
-		if err != nil {
-			return err
-		}
-		if t.Version != input.ExpectedVersion {
-			return platform.NewError(platform.CodeVersionMismatch, false, "术语版本已变化")
-		}
+		try.Check(err)
+		try.RejectIf(t.Version != input.ExpectedVersion, platform.CodeVersionMismatch, false, "术语版本已变化")
 		generation, err := AdvanceGeneration(ctx, tx)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		_, err = tx.ExecContext(ctx, `UPDATE glossary SET deleted=1,version=version+1,generation=?,updated_at=? WHERE term_id=? AND version=? AND data_epoch=? AND deleted=0`, generation, platform.Now(), t.TermId, t.Version, op.DataEpoch)
-		if err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(err, language.StorageError)
 		result = DeleteGlossaryTermResult{Deleted: true, Generation: generation}
 		return PublishChange(ctx, tx, op, t.SourceLanguage, t.TargetLanguage, generation, []string{t.TermId}, string(t.Source))
 	})

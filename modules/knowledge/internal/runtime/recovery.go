@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/build"
 	"nice-wiki/modules/knowledge/internal/extract"
 	indexer "nice-wiki/modules/knowledge/internal/index"
@@ -21,28 +22,15 @@ type RecoverBuildLeasesResult struct {
 }
 
 // RecoverBuildLeases 只续派原意图或隔离失效来源；原jobs孤立任务由owner恢复证明决策，不造新dedupe绕过。
-func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverBuildLeasesInput) (RecoverBuildLeasesResult, error) {
-	if op.CallerService != "knowledge" || op.Actor.Kind != "service" {
-		return RecoverBuildLeasesResult{}, platform.NewError(platform.CodeForbidden, false, "只允许本域后台恢复构建")
-	}
-	now, err := platform.ParseTimestamp(input.Now)
-	if err != nil {
-		return RecoverBuildLeasesResult{}, err
-	}
-	if now.After(time.Now()) {
-		return RecoverBuildLeasesResult{}, platform.NewError(platform.CodeValidation, false, "恢复时点不能来自未来")
-	}
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return RecoverBuildLeasesResult{}, err
-	}
-	if runtime.Content == nil || runtime.ValidatePublicationResult == nil {
-		return RecoverBuildLeasesResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "发布权威未装配")
-	}
+func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverBuildLeasesInput) (_ RecoverBuildLeasesResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service", platform.CodeForbidden, false, "只允许本域后台恢复构建")
+	now := try.Value(platform.ParseTimestamp(input.Now))
+	try.RejectIf(now.After(time.Now()), platform.CodeValidation, false, "恢复时点不能来自未来")
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
+	try.RejectIf(runtime.Content == nil || runtime.ValidatePublicationResult == nil, platform.CodeDependencyUnavailable, false, "发布权威未装配")
 	rows, err := runtime.DB.QueryContext(ctx, `SELECT b.build_id,d.dispatch_state,d.cancel_requested,b.lease_until FROM builds b JOIN build_dispatches d ON d.build_id=b.build_id WHERE b.site_id=? AND b.data_epoch=? AND ((d.cancel_requested=1 AND d.dispatch_state NOT IN ('cancelled','completed')) OR (b.state NOT IN ('active','failed','cancelled','superseded') AND (b.lease_until='' OR julianday(b.lease_until)<=julianday(?) OR julianday(b.lease_until) IS NULL))) ORDER BY b.created_at,b.build_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, now.UTC().Format(time.RFC3339Nano), input.Limit)
-	if err != nil {
-		return RecoverBuildLeasesResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "构建恢复扫描失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "构建恢复扫描失败")
 	type candidate struct {
 		id, state string
 		cancelled int
@@ -59,9 +47,7 @@ func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverB
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return RecoverBuildLeasesResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "构建恢复扫描失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "构建恢复扫描失败")
 	result := RecoverBuildLeasesResult{}
 	for _, candidate := range candidates {
 		if candidate.cancelled == 0 && candidate.lease != "" {
@@ -153,15 +139,11 @@ func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverB
 }
 
 // RecoverExtractionTasks 有界续派原意图及取消清理，已派发租约由jobs原owner证明恢复。
-func RecoverExtractionTasks(ctx context.Context, op OperationContext, limit int) error {
-	runtime, err := indexer.RuntimeFromContext(ctx)
-	if err != nil {
-		return err
-	}
+func RecoverExtractionTasks(ctx context.Context, op OperationContext, limit int) (caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	rows, err := runtime.DB.QueryContext(ctx, `SELECT d.extraction_id,d.cancel_requested FROM extraction_dispatches d JOIN extractions e ON e.extraction_id=d.extraction_id WHERE e.site_id=? AND e.data_epoch=? AND ((d.cancel_requested=1 AND d.dispatch_state NOT IN ('cancelled','completed')) OR (d.cancel_requested=0 AND d.dispatch_state IN ('pending','dispatching'))) ORDER BY d.created_at,d.extraction_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, limit)
-	if err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "原提取恢复扫描失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "原提取恢复扫描失败")
 	type candidate struct {
 		id        string
 		cancelled int
@@ -177,18 +159,14 @@ func RecoverExtractionTasks(ctx context.Context, op OperationContext, limit int)
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return platform.NormalizeIOError(err, platform.CodeInternal, false, "原提取恢复扫描失败")
-	}
+	try.IO(err, platform.CodeInternal, false, "原提取恢复扫描失败")
 	for _, value := range values {
 		if value.cancelled != 0 {
 			err = indexer.CancelExtractionSideEffects(ctx, op, value.id)
 		} else {
 			err = extract.DispatchExtraction(ctx, op, value.id)
 		}
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 	}
 	return nil
 }

@@ -13,6 +13,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
@@ -40,25 +41,15 @@ type availabilitySnapshot struct {
 }
 
 // PutTaskAssignment 只修改任务模型覆盖，不调用供应方或创建费用任务。
-func PutTaskAssignment(ctx context.Context, op OperationContext, input PutTaskAssignmentInput) (PutTaskAssignmentResult, error) {
-	if op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin") {
-		return PutTaskAssignmentResult{}, platform.NewError(platform.CodeForbidden, false, "仅超管可修改任务模型分配")
-	}
+func PutTaskAssignment(ctx context.Context, op OperationContext, input PutTaskAssignmentInput) (_ PutTaskAssignmentResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "仅超管可修改任务模型分配")
 	task, ok := gen.AITaskCatalog[input.Assignment.TaskId]
-	if !ok || string(input.Assignment.Tier) != task.DefaultTier {
-		return PutTaskAssignmentResult{}, platform.NewError(platform.CodeValidation, false, "任务或默认档位不符合目录")
-	}
-	if input.Assignment.Version != input.ExpectedVersion+1 {
-		return PutTaskAssignmentResult{}, platform.NewError(platform.CodeVersionMismatch, false, "任务分配版本必须为预期版本加一")
-	}
+	try.RejectIf(!ok || string(input.Assignment.Tier) != task.DefaultTier, platform.CodeValidation, false, "任务或默认档位不符合目录")
+	try.RejectIf(input.Assignment.Version != input.ExpectedVersion+1, platform.CodeVersionMismatch, false, "任务分配版本必须为预期版本加一")
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return PutTaskAssignmentResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
-	}
-	snapshot, err := beginAvailabilitySnapshot(ctx, op, store)
-	if err != nil {
-		return PutTaskAssignmentResult{}, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
+	snapshot := try.Value(beginAvailabilitySnapshot(ctx, op, store))
 	defer snapshot.tx.Rollback()
 	inputHash, err := hashJSON(struct {
 		CallerService   string              `json:"callerService"`
@@ -66,25 +57,17 @@ func PutTaskAssignment(ctx context.Context, op OperationContext, input PutTaskAs
 		Assignment      TaskAssignment      `json:"assignment"`
 		ExpectedVersion int                 `json:"expectedVersion"`
 	}{op.CallerService, op.DataEpoch, input.Assignment, input.ExpectedVersion})
-	if err != nil {
-		return PutTaskAssignmentResult{}, platform.NewError(platform.CodeInternal, false, "任务分配摘要编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "任务分配摘要编码失败")
 	if result, found, err := readTaskAssignmentReceipt(ctx, op, snapshot, input, inputHash); err != nil {
 		return PutTaskAssignmentResult{}, err
 	} else if found {
 		return result, nil
 	}
 	var blocked bool
-	if err := snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked); err != nil {
-		return PutTaskAssignmentResult{}, availabilityReadError(err)
-	}
-	if blocked {
-		return PutTaskAssignmentResult{}, platform.NewError(platform.CodeLocked, false, "模型配置屏障尚未释放")
-	}
+	try.Map(snapshot.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked), availabilityReadError)
+	try.RejectIf(blocked, platform.CodeLocked, false, "模型配置屏障尚未释放")
 	if input.Assignment.OverrideModelId != nil {
-		if err := validateTaskOverride(ctx, snapshot, *input.Assignment.OverrideModelId, task.RequiredCapabilities); err != nil {
-			return PutTaskAssignmentResult{}, err
-		}
+		try.Check(validateTaskOverride(ctx, snapshot, *input.Assignment.OverrideModelId, task.RequiredCapabilities))
 	}
 	var currentVersion int
 	var currentEpoch string
@@ -94,9 +77,7 @@ func PutTaskAssignment(ctx context.Context, op OperationContext, input PutTaskAs
 		return PutTaskAssignmentResult{}, availabilityReadError(err)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		if input.ExpectedVersion != 0 {
-			return PutTaskAssignmentResult{}, platform.NewError(platform.CodeVersionMismatch, false, "任务分配尚未创建")
-		}
+		try.RejectIf(input.ExpectedVersion != 0, platform.CodeVersionMismatch, false, "任务分配尚未创建")
 	} else if currentEpoch != op.DataEpoch || currentVersion != input.ExpectedVersion {
 		return PutTaskAssignmentResult{}, platform.NewError(platform.CodeVersionMismatch, false, "任务分配版本或代次已变化")
 	}
@@ -116,36 +97,24 @@ func PutTaskAssignment(ctx context.Context, op OperationContext, input PutTaskAs
 			WHERE task_id = ? AND version = ? AND data_epoch = ?`, input.Assignment.Tier, override, input.Assignment.Version,
 			now, input.Assignment.TaskId, input.ExpectedVersion, op.DataEpoch)
 	}
-	if err != nil {
-		return PutTaskAssignmentResult{}, availabilityReadError(err)
-	}
+	try.Map(err, availabilityReadError)
 	affected, err := changed.RowsAffected()
-	if err != nil {
-		return PutTaskAssignmentResult{}, availabilityReadError(err)
-	}
-	if affected != 1 {
-		return PutTaskAssignmentResult{}, platform.NewError(platform.CodeVersionMismatch, false, "任务分配版本已变化")
-	}
+	try.Map(err, availabilityReadError)
+	try.RejectIf(affected != 1, platform.CodeVersionMismatch, false, "任务分配版本已变化")
 	payload, err := json.Marshal(struct {
 		TaskID    string              `json:"taskId"`
 		Version   int                 `json:"version"`
 		DataEpoch platform.Identifier `json:"dataEpoch"`
 	}{input.Assignment.TaskId, input.Assignment.Version, op.DataEpoch})
-	if err != nil {
-		return PutTaskAssignmentResult{}, platform.NewError(platform.CodeInternal, false, "任务分配事件编码失败")
-	}
-	if err := outbox.EnqueueEvent(snapshot.tx, platform.EventEnvelope{
+	try.RejectIf(err != nil, platform.CodeInternal, false, "任务分配事件编码失败")
+	try.Check(outbox.EnqueueEvent(snapshot.tx, platform.EventEnvelope{
 		EventID: platform.NewIdentifier(), EventType: "assignment.changed", EventVersion: 1,
 		Producer: "model-gateway", SubjectID: input.Assignment.TaskId, Revision: platform.Revision(input.Assignment.Version),
 		OccurredAt: now, DataEpoch: op.DataEpoch, Payload: payload,
-	}); err != nil {
-		return PutTaskAssignmentResult{}, err
-	}
+	}))
 	result := PutTaskAssignmentResult{Assignment: input.Assignment}
 	resultJSON, err := json.Marshal(result)
-	if err != nil {
-		return PutTaskAssignmentResult{}, platform.NewError(platform.CodeInternal, false, "任务分配回执编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "任务分配回执编码失败")
 	// 有效回执已经原样返回；此处只会替换当前事务先前读到的过期回执。
 	if _, err := snapshot.tx.ExecContext(ctx, `DELETE FROM operation_receipts
 		WHERE site_id = ? AND actor_id = ? AND function_id = ? AND idempotency_key = ?`,
@@ -157,13 +126,12 @@ func PutTaskAssignment(ctx context.Context, op OperationContext, input PutTaskAs
 		op.Actor.SiteID, op.Actor.SubjectID, taskAssignmentFunctionID, input.IdempotencyKey, inputHash, resultJSON, now); err != nil {
 		return PutTaskAssignmentResult{}, availabilityReadError(err)
 	}
-	if err := snapshot.tx.Commit(); err != nil {
-		return PutTaskAssignmentResult{}, availabilityReadError(err)
-	}
+	try.Map(snapshot.tx.Commit(), availabilityReadError)
 	return result, nil
 }
 
-func readTaskAssignmentReceipt(ctx context.Context, op OperationContext, snapshot *availabilitySnapshot, input PutTaskAssignmentInput, inputHash platform.Hash) (PutTaskAssignmentResult, bool, error) {
+func readTaskAssignmentReceipt(ctx context.Context, op OperationContext, snapshot *availabilitySnapshot, input PutTaskAssignmentInput, inputHash platform.Hash) (_ PutTaskAssignmentResult, _ bool, caught error) {
+	defer try.Return(&caught)
 	var storedHash, createdAt string
 	var resultJSON []byte
 	err := snapshot.tx.QueryRowContext(ctx, `SELECT input_hash, result_json, created_at FROM operation_receipts
@@ -172,68 +140,46 @@ func readTaskAssignmentReceipt(ctx context.Context, op OperationContext, snapsho
 	if errors.Is(err, sql.ErrNoRows) {
 		return PutTaskAssignmentResult{}, false, nil
 	}
-	if err != nil {
-		return PutTaskAssignmentResult{}, false, availabilityReadError(err)
-	}
+	try.Map(err, availabilityReadError)
 	created, err := platform.ParseTimestamp(createdAt)
-	if err != nil || created.After(time.Now().UTC()) {
-		return PutTaskAssignmentResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "任务分配回执时间损坏")
-	}
+	try.RejectIf(err != nil || created.After(time.Now().UTC()), platform.CodeIntegrityError, false, "任务分配回执时间损坏")
 	if time.Since(created) > 7*24*time.Hour {
 		return PutTaskAssignmentResult{}, false, nil
 	}
-	if storedHash != inputHash {
-		return PutTaskAssignmentResult{}, false, platform.NewError(platform.CodeConflict, false, "幂等键已绑定不同任务分配或代次")
-	}
+	try.RejectIf(storedHash != inputHash, platform.CodeConflict, false, "幂等键已绑定不同任务分配或代次")
 	var result PutTaskAssignmentResult
-	if err := json.Unmarshal(resultJSON, &result); err != nil {
-		return PutTaskAssignmentResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "任务分配原始回执损坏")
-	}
+	try.RejectIf(json.Unmarshal(resultJSON, &result) != nil, platform.CodeIntegrityError, false, "任务分配原始回执损坏")
 	storedResult, _ := json.Marshal(result)
 	expectedResult, _ := json.Marshal(PutTaskAssignmentResult{Assignment: input.Assignment})
-	if !bytes.Equal(storedResult, expectedResult) {
-		return PutTaskAssignmentResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "任务分配原始结果与摘要不一致")
-	}
+	try.RejectIf(!bytes.Equal(storedResult, expectedResult), platform.CodeIntegrityError, false, "任务分配原始结果与摘要不一致")
 	return result, true, nil
 }
 
-func validateTaskOverride(ctx context.Context, snapshot *availabilitySnapshot, modelID string, requiredCapabilities []string) error {
+func validateTaskOverride(ctx context.Context, snapshot *availabilitySnapshot, modelID string, requiredCapabilities []string) (caught error) {
+	defer try.Return(&caught)
 	var enabled bool
 	var capabilitiesJSON []byte
 	var epoch string
 	err := snapshot.tx.QueryRowContext(ctx, `SELECT enabled, capabilities_json, data_epoch FROM models WHERE model_id = ?`, modelID).
 		Scan(&enabled, &capabilitiesJSON, &epoch)
-	if errors.Is(err, sql.ErrNoRows) {
-		return platform.NewError(platform.CodeValidation, false, "所选模型不存在")
-	}
-	if err != nil {
-		return availabilityReadError(err)
-	}
-	if epoch != snapshot.epoch {
-		return platform.NewError(platform.CodeVersionMismatch, false, "所选模型代次已变化")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeValidation, false, "所选模型不存在")
+	try.Map(err, availabilityReadError)
+	try.RejectIf(epoch != snapshot.epoch, platform.CodeVersionMismatch, false, "所选模型代次已变化")
 	var capabilities []string
-	if json.Unmarshal(capabilitiesJSON, &capabilities) != nil || len(capabilities) == 0 || len(capabilities) > 256 {
-		return platform.NewError(platform.CodeIntegrityError, false, "所选模型能力损坏")
-	}
+	try.RejectIf(json.Unmarshal(capabilitiesJSON, &capabilities) != nil || len(capabilities) == 0 || len(capabilities) > 256, platform.CodeIntegrityError, false, "所选模型能力损坏")
 	for _, capability := range capabilities {
-		if !validCapability(capability) {
-			return platform.NewError(platform.CodeIntegrityError, false, "所选模型能力损坏")
-		}
+		try.RejectIf(!validCapability(capability), platform.CodeIntegrityError, false, "所选模型能力损坏")
 	}
-	if !enabled {
-		return platform.NewError(platform.CodeValidation, false, "所选模型未启用")
-	}
+	try.RejectIf(!enabled, platform.CodeValidation, false, "所选模型未启用")
 	for _, required := range requiredCapabilities {
-		if !hasGrant(capabilities, required) {
-			return platform.NewError(platform.CodeValidation, false, "所选模型能力不满足目录")
-		}
+		try.RejectIf(!hasGrant(capabilities, required), platform.CodeValidation, false, "所选模型能力不满足目录")
 	}
 	return nil
 }
 
 // ReadTaskAssignments 按任务owner过滤本域真实赋值，不把默认目录当已保存配置。
-func ReadTaskAssignments(ctx context.Context, op OperationContext, input ReadTaskAssignmentsInput) (ReadTaskAssignmentsResult, error) {
+func ReadTaskAssignments(ctx context.Context, op OperationContext, input ReadTaskAssignmentsInput) (_ ReadTaskAssignmentsResult, caught error) {
+	defer try.Return(&caught)
 	admin := op.CallerService == "portal" && op.Actor.Kind == "admin" && hasGrant(op.Actor.Grants, "superadmin")
 	allowed := admin
 	if op.Actor.Kind == "service" {
@@ -241,26 +187,15 @@ func ReadTaskAssignments(ctx context.Context, op OperationContext, input ReadTas
 			allowed = allowed || task.Owner == op.CallerService
 		}
 	}
-	if !allowed {
-		return ReadTaskAssignmentsResult{}, platform.NewError(platform.CodeForbidden, false, "调用主体不能读取任务模型分配")
-	}
+	try.RejectIf(!allowed, platform.CodeForbidden, false, "调用主体不能读取任务模型分配")
 	if input.TaskId != nil {
 		task, ok := gen.AITaskCatalog[*input.TaskId]
-		if !ok {
-			return ReadTaskAssignmentsResult{}, platform.NewError(platform.CodeValidation, false, "任务未在目录登记")
-		}
-		if !admin && task.Owner != op.CallerService {
-			return ReadTaskAssignmentsResult{}, platform.NewError(platform.CodeForbidden, false, "任务不属于调用服务")
-		}
+		try.RejectIf(!ok, platform.CodeValidation, false, "任务未在目录登记")
+		try.RejectIf(!admin && task.Owner != op.CallerService, platform.CodeForbidden, false, "任务不属于调用服务")
 	}
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return ReadTaskAssignmentsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
-	}
-	snapshot, err := beginAvailabilitySnapshot(ctx, op, store)
-	if err != nil {
-		return ReadTaskAssignmentsResult{}, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
+	snapshot := try.Value(beginAvailabilitySnapshot(ctx, op, store))
 	defer snapshot.tx.Rollback()
 	taskIDs := make([]string, 0, len(gen.AITaskCatalog))
 	for taskID, task := range gen.AITaskCatalog {
@@ -279,15 +214,9 @@ func ReadTaskAssignments(ctx context.Context, op OperationContext, input ReadTas
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
-		if err != nil {
-			return ReadTaskAssignmentsResult{}, availabilityReadError(err)
-		}
-		if epoch != op.DataEpoch {
-			return ReadTaskAssignmentsResult{}, platform.NewError(platform.CodeVersionMismatch, false, "任务模型分配代次已变化")
-		}
-		if string(assignment.Tier) != gen.AITaskCatalog[taskID].DefaultTier || assignment.Version < 1 || assignment.Version > 9007199254740991 || (override.Valid && !platform.ValidIdentifier(override.String)) {
-			return ReadTaskAssignmentsResult{}, platform.NewError(platform.CodeIntegrityError, false, "任务模型分配损坏")
-		}
+		try.Map(err, availabilityReadError)
+		try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "任务模型分配代次已变化")
+		try.RejectIf(string(assignment.Tier) != gen.AITaskCatalog[taskID].DefaultTier || assignment.Version < 1 || assignment.Version > 9007199254740991 || (override.Valid && !platform.ValidIdentifier(override.String)), platform.CodeIntegrityError, false, "任务模型分配损坏")
 		if override.Valid {
 			assignment.OverrideModelId = &override.String
 		}
@@ -297,25 +226,16 @@ func ReadTaskAssignments(ctx context.Context, op OperationContext, input ReadTas
 }
 
 // ReadTaskAvailability 对一次请求使用同一当前代次快照，不探测或调用模型。
-func ReadTaskAvailability(ctx context.Context, op OperationContext, input ReadTaskAvailabilityInput) (ReadTaskAvailabilityResult, error) {
-	if op.CallerService != "qa" || op.Actor.Kind != "service" {
-		return ReadTaskAvailabilityResult{}, platform.NewError(platform.CodeForbidden, false, "仅QA纯服务可读取任务配置能力")
-	}
+func ReadTaskAvailability(ctx context.Context, op OperationContext, input ReadTaskAvailabilityInput) (_ ReadTaskAvailabilityResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "qa" || op.Actor.Kind != "service", platform.CodeForbidden, false, "仅QA纯服务可读取任务配置能力")
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return ReadTaskAvailabilityResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
-	}
-	snapshot, err := beginAvailabilitySnapshot(ctx, op, store)
-	if err != nil {
-		return ReadTaskAvailabilityResult{}, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
+	snapshot := try.Value(beginAvailabilitySnapshot(ctx, op, store))
 	defer snapshot.tx.Rollback()
 	result := ReadTaskAvailabilityResult{Tasks: make([]TaskAvailability, 0, len(input.TaskIds))}
 	for _, taskID := range input.TaskIds {
-		task, err := readAvailabilityTask(ctx, snapshot, string(taskID))
-		if err != nil {
-			return ReadTaskAvailabilityResult{}, err
-		}
+		task := try.Value(readAvailabilityTask(ctx, snapshot, string(taskID)))
 		result.Tasks = append(result.Tasks, task)
 	}
 	return result, nil
@@ -342,7 +262,8 @@ func beginAvailabilitySnapshot(ctx context.Context, op OperationContext, store *
 	return &availabilitySnapshot{tx: tx, epoch: op.DataEpoch}, nil
 }
 
-func readAvailabilityTask(ctx context.Context, snapshot *availabilitySnapshot, taskID string) (TaskAvailability, error) {
+func readAvailabilityTask(ctx context.Context, snapshot *availabilitySnapshot, taskID string) (_ TaskAvailability, caught error) {
+	defer try.Return(&caught)
 	result := TaskAvailability{TaskId: gen.TaskAvailabilityTaskId(taskID), Reason: gen.NotConfigured}
 	var tier, epoch string
 	var override sql.NullString
@@ -351,38 +272,26 @@ func readAvailabilityTask(ctx context.Context, snapshot *availabilitySnapshot, t
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, nil
 	}
-	if err != nil {
-		return TaskAvailability{}, availabilityReadError(err)
-	}
-	if epoch != snapshot.epoch {
-		return TaskAvailability{}, platform.NewError(platform.CodeVersionMismatch, false, "任务分配代次已变化")
-	}
+	try.Map(err, availabilityReadError)
+	try.RejectIf(epoch != snapshot.epoch, platform.CodeVersionMismatch, false, "任务分配代次已变化")
 	switch tier {
 	case "fast", "accurate", "vision", "embedding", "rerank", "decision":
 	default:
 		return TaskAvailability{}, platform.NewError(platform.CodeIntegrityError, false, "任务分配档位损坏")
 	}
-	if override.Valid && !platform.ValidIdentifier(override.String) {
-		return TaskAvailability{}, platform.NewError(platform.CodeIntegrityError, false, "任务覆盖引用损坏")
-	}
+	try.RejectIf(override.Valid && !platform.ValidIdentifier(override.String), platform.CodeIntegrityError, false, "任务覆盖引用损坏")
 	var orderedJSON []byte
 	err = snapshot.tx.QueryRowContext(ctx, `SELECT ordered_model_ids_json FROM profiles WHERE data_epoch = ? AND cost_class = 'qa' AND tier = ?`,
 		snapshot.epoch, tier).Scan(&orderedJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, nil
 	}
-	if err != nil {
-		return TaskAvailability{}, availabilityReadError(err)
-	}
+	try.Map(err, availabilityReadError)
 	var ordered []string
-	if json.Unmarshal(orderedJSON, &ordered) != nil || ordered == nil || len(ordered) > 256 {
-		return TaskAvailability{}, platform.NewError(platform.CodeIntegrityError, false, "档位候选配置损坏")
-	}
+	try.RejectIf(json.Unmarshal(orderedJSON, &ordered) != nil || ordered == nil || len(ordered) > 256, platform.CodeIntegrityError, false, "档位候选配置损坏")
 	seen := make(map[string]bool, len(ordered))
 	for _, modelID := range ordered {
-		if !platform.ValidIdentifier(modelID) || seen[modelID] {
-			return TaskAvailability{}, platform.NewError(platform.CodeIntegrityError, false, "档位候选引用损坏")
-		}
+		try.RejectIf(!platform.ValidIdentifier(modelID) || seen[modelID], platform.CodeIntegrityError, false, "档位候选引用损坏")
 		seen[modelID] = true
 	}
 	if override.Valid {
@@ -399,10 +308,7 @@ func readAvailabilityTask(ctx context.Context, snapshot *availabilitySnapshot, t
 			continue
 		}
 		seen[modelID] = true
-		available, err := readAvailabilityCandidate(ctx, snapshot, modelID)
-		if err != nil {
-			return TaskAvailability{}, err
-		}
+		available := try.Value(readAvailabilityCandidate(ctx, snapshot, modelID))
 		if available {
 			result.Available = true
 			result.Reason = gen.Available
@@ -416,15 +322,12 @@ func readAvailabilityCandidate(ctx context.Context, snapshot *availabilitySnapsh
 	return eligible, err
 }
 
-func availabilityReadError(err error) error {
+func availabilityReadError(err error) (caught error) {
+	defer try.Return(&caught)
 	var public *platform.Error
 	_ = errors.As(err, &public)
-	if errors.Is(err, context.Canceled) || (public != nil && public.Code == platform.CodeCancelled) {
-		return platform.NewError(platform.CodeCancelled, false, "任务配置读取已取消")
-	}
-	if errors.Is(err, context.DeadlineExceeded) || (public != nil && public.Code == platform.CodeDeadlineExceeded) {
-		return platform.NewError(platform.CodeDeadlineExceeded, false, "任务配置读取已到截止")
-	}
+	try.RejectIf(errors.Is(err, context.Canceled) || (public != nil && public.Code == platform.CodeCancelled), platform.CodeCancelled, false, "任务配置读取已取消")
+	try.RejectIf(errors.Is(err, context.DeadlineExceeded) || (public != nil && public.Code == platform.CodeDeadlineExceeded), platform.CodeDeadlineExceeded, false, "任务配置读取已到截止")
 	return platform.NewError(platform.CodeDependencyUnavailable, true, "任务配置权威快照暂不可读")
 }
 

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 	"os"
@@ -22,12 +23,10 @@ func ServiceProviderContext(ctx context.Context, op OperationContext) context.Co
 	op.Actor = platform.AuthContext{Kind: "service", SubjectID: "model-gateway", SiteID: op.Actor.SiteID, Grants: []string{}, ExpiresAt: op.Deadline}
 	return platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
 }
-func AuthorizeImages(ctx context.Context, op OperationContext, messages []gen.GatewayMessage) (map[string]int, error) {
+func AuthorizeImages(ctx context.Context, op OperationContext, messages []gen.GatewayMessage) (_ map[string]int, caught error) {
+	defer try.Return(&caught)
 	versions := make(map[string]int)
-	options, err := gatewayruntime.ExecutionDependencies()
-	if err != nil {
-		return nil, err
-	}
+	options := try.Value(gatewayruntime.ExecutionDependencies())
 	for _, message := range messages {
 		if message.Parts == nil {
 			continue
@@ -36,21 +35,13 @@ func AuthorizeImages(ctx context.Context, op OperationContext, messages []gen.Ga
 			if part.Kind == "text" {
 				continue
 			}
-			asset, err := MediaPartAsset(part)
-			if err != nil {
-				return nil, err
-			}
+			asset := try.Value(MediaPartAsset(part))
 			key := ImageKey(asset)
 			if _, exists := versions[key]; exists {
 				continue
 			}
-			if options.Media == nil || options.Validators["MediaReadAssetResult"] == nil {
-				return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "视觉资源权威未装配")
-			}
-			raw, err := options.Media.ReadAsset(ServiceProviderContext(ctx, op), asset.AssetId)
-			if err != nil {
-				return nil, err
-			}
+			try.RejectIf(options.Media == nil || options.Validators["MediaReadAssetResult"] == nil, platform.CodeDependencyUnavailable, false, "视觉资源权威未装配")
+			raw := try.Value(options.Media.ReadAsset(ServiceProviderContext(ctx, op), asset.AssetId))
 			var response struct {
 				Asset struct {
 					Ref struct {
@@ -64,9 +55,7 @@ func AuthorizeImages(ctx context.Context, op OperationContext, messages []gen.Ga
 					State  string `json:"state"`
 				} `json:"asset"`
 			}
-			if options.Validators["MediaReadAssetResult"](raw) != nil || json.Unmarshal(raw, &response) != nil {
-				return nil, platform.NewError(platform.CodeIntegrityError, false, "视觉资源元数据不符合权威合同")
-			}
+			try.RejectIf(options.Validators["MediaReadAssetResult"](raw) != nil || json.Unmarshal(raw, &response) != nil, platform.CodeIntegrityError, false, "视觉资源元数据不符合权威合同")
 			ref := response.Asset.Ref
 			if response.Asset.SiteID != op.Actor.SiteID || response.Asset.State != "ready" || ref.AssetID != asset.AssetId || ref.Hash != asset.Sha256 || ref.MediaType != asset.MediaType || ref.ByteSize != asset.ByteSize || ref.Version < 0 {
 				if os.Getenv("NW_DEBUG") != "" {
@@ -79,12 +68,10 @@ func AuthorizeImages(ctx context.Context, op OperationContext, messages []gen.Ga
 	}
 	return versions, nil
 }
-func LoadImages(ctx context.Context, op OperationContext, messages []gen.GatewayMessage, versions map[string]int) (map[string][]byte, error) {
+func LoadImages(ctx context.Context, op OperationContext, messages []gen.GatewayMessage, versions map[string]int) (_ map[string][]byte, caught error) {
+	defer try.Return(&caught)
 	result := make(map[string][]byte)
-	options, err := gatewayruntime.ExecutionDependencies()
-	if err != nil {
-		return nil, err
-	}
+	options := try.Value(gatewayruntime.ExecutionDependencies())
 	total := 0
 	for _, message := range messages {
 		if message.Parts == nil {
@@ -94,60 +81,34 @@ func LoadImages(ctx context.Context, op OperationContext, messages []gen.Gateway
 			if part.Kind == "text" {
 				continue
 			}
-			asset, err := MediaPartAsset(part)
-			if err != nil {
-				return nil, err
-			}
+			asset := try.Value(MediaPartAsset(part))
 			key := ImageKey(asset)
 			if _, exists := result[key]; exists {
 				continue
 			}
 			version, exists := versions[key]
-			if !exists {
-				return nil, platform.NewError(platform.CodeIntegrityError, false, "视觉资源没有accepted时固定的授权版本")
-			}
-			if asset.ByteSize < 1 || asset.ByteSize > 24<<20 || total+asset.ByteSize > 24<<20 {
-				return nil, platform.NewError(platform.CodeBudgetExceeded, false, "内联视觉资源超过32MiB请求编码预算")
-			}
-			if options.MediaBytes == nil {
-				return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "视觉资源字节权威未装配")
-			}
-			response, err := options.MediaBytes.ReadAssetBytes(ServiceProviderContext(ctx, op), asset.AssetId, url.Values{"version": {strconv.Itoa(version)}})
-			if err != nil {
-				return nil, err
-			}
-			data, err := ReadImageBytes(response, asset)
-			if err != nil {
-				return nil, err
-			}
+			try.RejectIf(!exists, platform.CodeIntegrityError, false, "视觉资源没有accepted时固定的授权版本")
+			try.RejectIf(asset.ByteSize < 1 || asset.ByteSize > 24<<20 || total+asset.ByteSize > 24<<20, platform.CodeBudgetExceeded, false, "内联视觉资源超过32MiB请求编码预算")
+			try.RejectIf(options.MediaBytes == nil, platform.CodeDependencyUnavailable, false, "视觉资源字节权威未装配")
+			response := try.Value(options.MediaBytes.ReadAssetBytes(ServiceProviderContext(ctx, op), asset.AssetId, url.Values{"version": {strconv.Itoa(version)}}))
+			data := try.Value(ReadImageBytes(response, asset))
 			result[key] = data
 			total += len(data)
 		}
 	}
 	return result, nil
 }
-func ReadImageBytes(response *http.Response, asset gen.AssetRef) ([]byte, error) {
-	if response == nil || response.Body == nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "视觉资源响应缺少正文")
-	}
+func ReadImageBytes(response *http.Response, asset gen.AssetRef) (_ []byte, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(response == nil || response.Body == nil, platform.CodeIntegrityError, false, "视觉资源响应缺少正文")
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, platform.NewError(platform.CodeStaleResult, false, "视觉资源未返回完整授权字节")
-	}
+	try.RejectIf(response.StatusCode != http.StatusOK, platform.CodeStaleResult, false, "视觉资源未返回完整授权字节")
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	if err != nil || mediaType != asset.MediaType {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "视觉资源实际MIME不一致")
-	}
+	try.RejectIf(err != nil || mediaType != asset.MediaType, platform.CodeIntegrityError, false, "视觉资源实际MIME不一致")
 	data, err := io.ReadAll(io.LimitReader(response.Body, int64(asset.ByteSize)+1))
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "视觉资源字节读取未完成")
-	}
-	if len(data) != asset.ByteSize || platform.HashBytes(data) != asset.Sha256 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "视觉资源实际字节/hash不一致")
-	}
-	if asset.MediaType == "application/pdf" && !bytes.HasPrefix(data, []byte("%PDF-")) {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "原生PDF字节头不符合MIME，不能伪装其他附件")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, false, "视觉资源字节读取未完成")
+	try.RejectIf(len(data) != asset.ByteSize || platform.HashBytes(data) != asset.Sha256, platform.CodeIntegrityError, false, "视觉资源实际字节/hash不一致")
+	try.RejectIf(asset.MediaType == "application/pdf" && !bytes.HasPrefix(data, []byte("%PDF-")), platform.CodeIntegrityError, false, "原生PDF字节头不符合MIME，不能伪装其他附件")
 	return data, nil
 }
 

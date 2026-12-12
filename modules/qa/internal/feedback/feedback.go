@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 )
@@ -14,11 +15,9 @@ type OperationContext = platform.OperationContext
 type RecordFeedbackInput = gen.RecordFeedbackInput
 type RecordFeedbackResult = gen.RecordFeedbackResult
 
-func RecordFeedback(ctx context.Context, op OperationContext, input RecordFeedbackInput) (RecordFeedbackResult, error) {
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return RecordFeedbackResult{}, err
-	}
+func RecordFeedback(ctx context.Context, op OperationContext, input RecordFeedbackInput) (_ RecordFeedbackResult, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	var result RecordFeedbackResult
 	replay, err := qaruntime.ReplayReceipt(tx, op, "qa.RecordFeedback", input.IdempotencyKey, input, &result)
@@ -56,11 +55,7 @@ func RecordFeedback(ctx context.Context, op OperationContext, input RecordFeedba
 		return result, err
 	}
 	result = RecordFeedbackResult{Version: version, Value: gen.RecordFeedbackResultValue(input.Value)}
-	if err := qaruntime.SaveReceipt(tx, op, "qa.RecordFeedback", input.IdempotencyKey, input, result); err != nil {
-		return RecordFeedbackResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return RecordFeedbackResult{}, err
-	}
+	try.Check(qaruntime.SaveReceipt(tx, op, "qa.RecordFeedback", input.IdempotencyKey, input, result))
+	try.Check(tx.Commit())
 	return result, nil
 }

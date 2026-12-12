@@ -19,6 +19,7 @@ import (
 	"golang.org/x/net/idna"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // 命令行与环境变量约定。
@@ -31,48 +32,35 @@ const (
 // LoadServiceConfig 按CLI>env>文件>内置默认加载并严格校验服务配置：
 // 只接受--config/--data-dir/--listen与NW_前缀环境变量；配置文件
 // 拒绝未知字段；secret只保存引用路径，不读入日志。
-func LoadServiceConfig(args []string, env []string) (platform.ServiceConfig, error) {
+func LoadServiceConfig(args []string, env []string) (_ platform.ServiceConfig, caught error) {
+	defer try.Return(&caught)
 	flags, err := parseFlags(args)
-	if err != nil {
-		return platform.ServiceConfig{}, err
-	}
+	try.Check(err)
 	config := platform.ServiceConfig{
 		Listen:       defaultListen,
 		Dependencies: map[string]string{},
 	}
 	if flags.configPath != "" {
-		if err := loadConfigFile(flags.configPath, &config); err != nil {
-			return platform.ServiceConfig{}, err
-		}
+		try.Check(loadConfigFile(flags.configPath, &config))
 	}
 	if config.Dependencies == nil {
 		config.Dependencies = map[string]string{}
 	}
-	if err := applyEnv(env, &config); err != nil {
-		return platform.ServiceConfig{}, err
-	}
+	try.Check(applyEnv(env, &config))
 	applyFlags(flags, &config)
 	if config.ReportingTimeZone != "" {
-		if config.Module != "analytics" || config.ReportingTimeZone == "Local" {
-			return platform.ServiceConfig{}, platform.NewError(platform.CodeValidation, false, "报表时区只供统计域可信部署配置且不能使用宿主本地时区")
-		}
+		try.RejectIf(config.Module != "analytics" || config.ReportingTimeZone == "Local", platform.CodeValidation, false, "报表时区只供统计域可信部署配置且不能使用宿主本地时区")
 		if _, err := time.LoadLocation(config.ReportingTimeZone); err != nil {
 			return platform.ServiceConfig{}, platform.NewError(platform.CodeValidation, false, "报表时区必须为有效IANA名称")
 		}
 	}
 	// 旧版允许空的 Git 配置。现有服务均不接收 Git 凭据或主机列表。
-	if len(config.GitCredentialRefs) != 0 || len(config.AllowedGitHosts) != 0 {
-		return platform.ServiceConfig{}, platform.NewError(platform.CodeValidation, false, "当前服务不支持备份 Git 配置")
-	}
+	try.RejectIf(len(config.GitCredentialRefs) != 0 || len(config.AllowedGitHosts) != 0, platform.CodeValidation, false, "当前服务不支持备份 Git 配置")
 	if config.PublicBaseURL != "" {
 		config.PublicBaseURL, err = NormalizePublicURL(config.PublicBaseURL, config.AllowLocalHTTP)
-		if err != nil {
-			return platform.ServiceConfig{}, err
-		}
+		try.Check(err)
 	}
-	if err := validateConfig(config); err != nil {
-		return platform.ServiceConfig{}, err
-	}
+	try.Check(validateConfig(config))
 	return config, nil
 }
 
@@ -148,21 +136,16 @@ func CanonicalPublicOrigin(publicBaseURL string) (string, error) {
 
 // ValidatePrivatePath 在打开私有权威前拒绝目录链链接、特殊文件及硬链接文件。
 // allowMissing只允许首次创建时尚不存在的尾部，不改变现有文件的类型要求。
-func ValidatePrivatePath(path, kind string, allowMissing bool) error {
-	if !filepath.IsAbs(path) || (kind != "directory" && kind != "regular-file") {
-		return platform.NewError(platform.CodeValidation, false, "私有路径声明不合法")
-	}
+func ValidatePrivatePath(path, kind string, allowMissing bool) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!filepath.IsAbs(path) || (kind != "directory" && kind != "regular-file"), platform.CodeValidation, false, "私有路径声明不合法")
 	for _, part := range strings.Split(path, string(filepath.Separator)) {
-		if part == "." || part == ".." {
-			return platform.NewError(platform.CodeIntegrityError, false, "私有路径含相对跳转")
-		}
+		try.RejectIf(part == "." || part == "..", platform.CodeIntegrityError, false, "私有路径含相对跳转")
 	}
 	clean := filepath.Clean(path)
 	volume := filepath.VolumeName(clean)
 	current := volume + string(filepath.Separator)
-	if clean == current && kind == "regular-file" {
-		return platform.NewError(platform.CodeIntegrityError, false, "根目录不能作为私有权威文件")
-	}
+	try.RejectIf(clean == current && kind == "regular-file", platform.CodeIntegrityError, false, "根目录不能作为私有权威文件")
 	parts := strings.Split(strings.TrimPrefix(clean, current), string(filepath.Separator))
 	if clean == current {
 		parts = nil
@@ -173,24 +156,14 @@ func ValidatePrivatePath(path, kind string, allowMissing bool) error {
 		if os.IsNotExist(err) && allowMissing {
 			return nil
 		}
-		if err != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "私有权威路径不可读取")
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return platform.NewError(platform.CodeIntegrityError, false, "私有权威路径包含符号链接")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "私有权威路径不可读取")
+		try.RejectIf(info.Mode()&os.ModeSymlink != 0, platform.CodeIntegrityError, false, "私有权威路径包含符号链接")
 		leaf := index == len(parts)-1
 		if !leaf || kind == "directory" {
-			if !info.IsDir() {
-				return platform.NewError(platform.CodeIntegrityError, false, "私有目录链包含非目录")
-			}
+			try.RejectIf(!info.IsDir(), platform.CodeIntegrityError, false, "私有目录链包含非目录")
 		} else {
-			if !info.Mode().IsRegular() {
-				return platform.NewError(platform.CodeIntegrityError, false, "私有权威不是正规文件")
-			}
-			if err := checkSingleFileLink(current, info); err != nil {
-				return err
-			}
+			try.RejectIf(!info.Mode().IsRegular(), platform.CodeIntegrityError, false, "私有权威不是正规文件")
+			try.Check(checkSingleFileLink(current, info))
 		}
 	}
 	return nil
@@ -251,16 +224,13 @@ func splitFlag(arg string) (name, value string, hasValue bool) {
 }
 
 // loadConfigFile 读取JSON配置文件；未知字段一律拒绝。
-func loadConfigFile(path string, config *platform.ServiceConfig) error {
+func loadConfigFile(path string, config *platform.ServiceConfig) (caught error) {
+	defer try.Return(&caught)
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		return platform.NewError(platform.CodeValidation, false, "配置文件不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "配置文件不可读")
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(config); err != nil {
-		return platform.NewError(platform.CodeValidation, false, "配置文件包含未知字段或格式不合法")
-	}
+	try.RejectIf(decoder.Decode(config) != nil, platform.CodeValidation, false, "配置文件包含未知字段或格式不合法")
 	return nil
 }
 
@@ -323,103 +293,68 @@ func applyFlags(flags flagSet, config *platform.ServiceConfig) {
 }
 
 // ValidateTrustedProxyCIDRs 核对分服务和单文件启动使用的可信代理网段。
-func ValidateTrustedProxyCIDRs(cidrs []string) error {
-	if len(cidrs) > 32 {
-		return platform.NewError(platform.CodeValidation, false, "可信代理网段数量超限")
-	}
+func ValidateTrustedProxyCIDRs(cidrs []string) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(len(cidrs) > 32, platform.CodeValidation, false, "可信代理网段数量超限")
 	for _, cidr := range cidrs {
 		prefix, err := netip.ParsePrefix(cidr)
-		if err != nil || prefix != prefix.Masked() || prefix.Addr().Is4In6() {
-			return platform.NewError(platform.CodeValidation, false, "可信代理必须为规范IP网段")
-		}
+		try.RejectIf(err != nil || prefix != prefix.Masked() || prefix.Addr().Is4In6(), platform.CodeValidation, false, "可信代理必须为规范IP网段")
 	}
 	return nil
 }
 
 // validateConfig 校验端口、数据根、依赖地址与secret引用。
-func validateConfig(config platform.ServiceConfig) error {
-	if config.Module == "" {
-		return platform.NewError(platform.CodeValidation, false, "缺少服务slug")
-	}
+func validateConfig(config platform.ServiceConfig) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module == "", platform.CodeValidation, false, "缺少服务slug")
 	if _, err := splitListen(config.Listen); err != nil {
 		return err
 	}
-	if !filepath.IsAbs(config.DataRoot) {
-		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
-	}
-	if config.TrustAnchorRef == "" || config.SigningKeyRef == "" {
-		return platform.NewError(platform.CodeValidation, false, "缺少公钥表或私钥引用")
-	}
-	if config.DelegationKeyRef != "" && !filepath.IsAbs(config.DelegationKeyRef) {
-		return platform.NewError(platform.CodeValidation, false, "委托私钥引用必须为绝对路径")
-	}
-	if config.BudgetKeyRef != "" && !filepath.IsAbs(config.BudgetKeyRef) {
-		return platform.NewError(platform.CodeValidation, false, "预算密钥引用必须为绝对路径")
-	}
-	if config.MasterKeyRef != "" && !filepath.IsAbs(config.MasterKeyRef) {
-		return platform.NewError(platform.CodeValidation, false, "主密钥引用必须为绝对路径")
-	}
-	if len(config.Dependencies) > maxDependencies {
-		return platform.NewError(platform.CodeValidation, false, "依赖地址数量超限")
-	}
-	if err := ValidateTrustedProxyCIDRs(config.TrustedProxyCIDRs); err != nil {
-		return err
-	}
+	try.RejectIf(!filepath.IsAbs(config.DataRoot), platform.CodeValidation, false, "数据根必须为绝对路径")
+	try.RejectIf(config.TrustAnchorRef == "" || config.SigningKeyRef == "", platform.CodeValidation, false, "缺少公钥表或私钥引用")
+	try.RejectIf(config.DelegationKeyRef != "" && !filepath.IsAbs(config.DelegationKeyRef), platform.CodeValidation, false, "委托私钥引用必须为绝对路径")
+	try.RejectIf(config.BudgetKeyRef != "" && !filepath.IsAbs(config.BudgetKeyRef), platform.CodeValidation, false, "预算密钥引用必须为绝对路径")
+	try.RejectIf(config.MasterKeyRef != "" && !filepath.IsAbs(config.MasterKeyRef), platform.CodeValidation, false, "主密钥引用必须为绝对路径")
+	try.RejectIf(len(config.Dependencies) > maxDependencies, platform.CodeValidation, false, "依赖地址数量超限")
+	try.Check(ValidateTrustedProxyCIDRs(config.TrustedProxyCIDRs))
 	for slug, raw := range config.Dependencies {
-		if slug == "" {
-			return platform.NewError(platform.CodeValidation, false, "依赖slug不能为空")
-		}
+		try.RejectIf(slug == "", platform.CodeValidation, false, "依赖slug不能为空")
 		parsed, err := url.Parse(raw)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return platform.NewError(platform.CodeValidation, false, "依赖地址不合法")
-		}
-		if parsed.User != nil {
-			return platform.NewError(platform.CodeValidation, false, "依赖地址不得包含URL凭证")
-		}
+		try.RejectIf(err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "", platform.CodeValidation, false, "依赖地址不合法")
+		try.RejectIf(parsed.User != nil, platform.CodeValidation, false, "依赖地址不得包含URL凭证")
 	}
 
 	return nil
 }
 
 // splitListen 校验host:port并返回端口。
-func splitListen(listen string) (int, error) {
+func splitListen(listen string) (_ int, caught error) {
+	defer try.Return(&caught)
 	_, portText, found := strings.Cut(listen, ":")
-	if !found {
-		return 0, platform.NewError(platform.CodeValidation, false, "监听地址必须为host:port")
-	}
+	try.RejectIf(!found, platform.CodeValidation, false, "监听地址必须为host:port")
 	port, err := strconv.Atoi(portText)
-	if err != nil || port < 1 || port > 65535 {
-		return 0, platform.NewError(platform.CodeValidation, false, "监听端口不合法")
-	}
+	try.RejectIf(err != nil || port < 1 || port > 65535, platform.CodeValidation, false, "监听端口不合法")
 	return port, nil
 }
 
 // EnsureDataLayout 建立业务、控制和恢复目录，不打开服务私有存储。
-func EnsureDataLayout(dataRoot string) error {
-	if !filepath.IsAbs(dataRoot) {
-		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
-	}
+func EnsureDataLayout(dataRoot string) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!filepath.IsAbs(dataRoot), platform.CodeValidation, false, "数据根必须为绝对路径")
 	for _, name := range [...]string{"active", "control", "restore"} {
-		if err := os.MkdirAll(filepath.Join(dataRoot, name), 0o700); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
-		}
+		try.RejectIf(os.MkdirAll(filepath.Join(dataRoot, name), 0o700) != nil, platform.CodeInternal, false, "建立本域数据目录失败")
 	}
 	return nil
 }
 
 // EnsurePrivateDataLayout 在建目录前后分别核对私有路径。
-func EnsurePrivateDataLayout(dataRoot string) error {
+func EnsurePrivateDataLayout(dataRoot string) (caught error) {
+	defer try.Return(&caught)
 	for _, name := range []string{"active", "control", "restore"} {
 		path := filepath.Join(dataRoot, name)
-		if err := ValidatePrivatePath(path, "directory", true); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(path, 0o700); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "建立本域数据目录失败")
-		}
-		if err := ValidatePrivatePath(path, "directory", false); err != nil {
-			return err
-		}
+		try.Check(ValidatePrivatePath(path, "directory", true))
+		try.RejectIf(os.MkdirAll(path, 0o700) != nil, platform.CodeInternal, false, "建立本域数据目录失败")
+		try.Check(ValidatePrivatePath(path, "directory", false))
 	}
 	return nil
 }

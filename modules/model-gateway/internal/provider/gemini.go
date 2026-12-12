@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	"strings"
 )
@@ -25,7 +26,8 @@ type MapGeminiRequestResult struct {
 	Method string `json:"method"`
 }
 
-func MapGeminiRequest(ctx context.Context, op OperationContext, input MapGeminiRequestInput) (MapGeminiRequestResult, error) {
+func MapGeminiRequest(ctx context.Context, op OperationContext, input MapGeminiRequestInput) (_ MapGeminiRequestResult, caught error) {
+	defer try.Return(&caught)
 	method := "generateContent"
 	var body any
 	if input.Capability == "embedding" {
@@ -49,18 +51,13 @@ func MapGeminiRequest(ctx context.Context, op OperationContext, input MapGeminiR
 				systemParts = append(systemParts, map[string]any{"text": message.Content})
 				if message.Parts != nil {
 					for _, part := range *message.Parts {
-						if part.Kind != "text" || part.Text == nil {
-							return MapGeminiRequestResult{}, platform.NewError(platform.CodeUnsupportedSchema, false, "Gemini系统段只允许文本")
-						}
+						try.RejectIf(part.Kind != "text" || part.Text == nil, platform.CodeUnsupportedSchema, false, "Gemini系统段只允许文本")
 						systemParts = append(systemParts, map[string]any{"text": *part.Text})
 					}
 				}
 				continue
 			}
-			parts, err := ProviderContent(message, input.Images, "gemini")
-			if err != nil {
-				return MapGeminiRequestResult{}, err
-			}
+			parts := try.Value(ProviderContent(message, input.Images, "gemini"))
 			role := string(message.Role)
 			if message.Content == "" && message.Parts == nil {
 				parts = []map[string]any{}
@@ -70,10 +67,7 @@ func MapGeminiRequest(ctx context.Context, op OperationContext, input MapGeminiR
 			}
 			if message.ToolCalls != nil {
 				for _, call := range *message.ToolCalls {
-					arguments, err := decodeToolArguments(call.Arguments)
-					if err != nil {
-						return MapGeminiRequestResult{}, err
-					}
+					arguments := try.Value(decodeToolArguments(call.Arguments))
 					function := map[string]any{"name": call.Name, "args": arguments}
 					if !strings.HasPrefix(call.Id, "gemini.call.") {
 						function["id"] = call.Id
@@ -116,8 +110,6 @@ func MapGeminiRequest(ctx context.Context, op OperationContext, input MapGeminiR
 		}
 	}
 	raw, err := json.Marshal(body)
-	if err != nil {
-		return MapGeminiRequestResult{}, platform.NewError(platform.CodeIntegrityError, false, "Gemini请求无法编码")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "Gemini请求无法编码")
 	return MapGeminiRequestResult{Body: string(raw), Method: method}, nil
 }

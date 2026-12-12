@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -145,83 +146,56 @@ func CommitDraftJournal(ctx context.Context, op OperationContext, input CommitDr
 	return result, nil
 }
 
-func validateDraftCommitInput(op OperationContext, input CommitDraftJournalInput) error {
+func validateDraftCommitInput(op OperationContext, input CommitDraftJournalInput) (caught error) {
+	defer try.Return(&caught)
 	draft := input.Draft
 	journal := input.Journal
-	if !platform.ValidIdentifier(draft.DocumentId) || !platform.ValidIdentifier(draft.RevisionId) ||
+	try.RejectIf(!platform.ValidIdentifier(draft.DocumentId) || !platform.ValidIdentifier(draft.RevisionId) ||
 		!platform.ValidIdentifier(draft.AuthorAccountId) || !platform.ValidIdentifier(journal.CommitID) ||
 		!platform.ValidIdentifier(journal.OperationID) || !platform.ValidIdentifier(journal.DocumentID) ||
 		!platform.ValidIdentifier(journal.RevisionID) || !platform.ValidHash(draft.BodyHash) ||
-		!platform.ValidHash(journal.BodyHash) {
-		return platform.NewError(platform.CodeIntegrityError, false, "正文提交标识或哈希不合法")
-	}
-	if journal.OperationID != op.OperationID || journal.DocumentID != draft.DocumentId ||
+		!platform.ValidHash(journal.BodyHash), platform.CodeIntegrityError, false, "正文提交标识或哈希不合法")
+	try.RejectIf(journal.OperationID != op.OperationID || journal.DocumentID != draft.DocumentId ||
 		journal.RevisionID != draft.RevisionId || journal.BodyHash != draft.BodyHash ||
-		journal.State != "prepared" {
-		return platform.NewError(platform.CodeIntegrityError, false, "正文提交日志与草稿不一致")
-	}
-	if !sameIdentifierPointer(input.ExpectedHead, draft.PreviousRevisionId) ||
-		(input.ExpectedHead != nil && !platform.ValidIdentifier(*input.ExpectedHead)) {
-		return platform.NewError(platform.CodeVersionMismatch, false, "正文提交旧head不一致")
-	}
-	if !sameIdentifierPointer(input.ExpectedHead, journal.ExpectedHead) {
-		return platform.NewError(platform.CodeIntegrityError, false, "正文提交日志旧head不一致")
-	}
-	if input.ExpectedDraftVersion < 0 || draft.DraftVersion < 1 || draft.DraftVersion != input.ExpectedDraftVersion+1 {
-		return platform.NewError(platform.CodeVersionMismatch, false, "正文提交草稿版本不连续")
-	}
-	if draft.Object.Owner != "content" || !platform.ValidIdentifier(draft.Object.ObjectId) ||
+		journal.State != "prepared", platform.CodeIntegrityError, false, "正文提交日志与草稿不一致")
+	try.RejectIf(!sameIdentifierPointer(input.ExpectedHead, draft.PreviousRevisionId) ||
+		(input.ExpectedHead != nil && !platform.ValidIdentifier(*input.ExpectedHead)), platform.CodeVersionMismatch, false, "正文提交旧head不一致")
+	try.RejectIf(!sameIdentifierPointer(input.ExpectedHead, journal.ExpectedHead), platform.CodeIntegrityError, false, "正文提交日志旧head不一致")
+	try.RejectIf(input.ExpectedDraftVersion < 0 || draft.DraftVersion < 1 || draft.DraftVersion != input.ExpectedDraftVersion+1, platform.CodeVersionMismatch, false, "正文提交草稿版本不连续")
+	try.RejectIf(draft.Object.Owner != "content" || !platform.ValidIdentifier(draft.Object.ObjectId) ||
 		!platform.ValidHash(draft.Object.Sha256) || draft.Object.Sha256 != draft.BodyHash ||
 		draft.Object.ByteSize < 0 || draft.Object.ByteSize > maxBodyBytes ||
-		draft.Object.MediaType != "application/json" || draft.Object.Version < 1 {
-		return platform.NewError(platform.CodeIntegrityError, false, "正文对象引用不合法")
-	}
-	if !platform.ValidIdentifier(journal.CommitID) || journal.CreatedAt == "" {
-		return platform.NewError(platform.CodeIntegrityError, false, "正文提交日志字段不完整")
-	}
+		draft.Object.MediaType != "application/json" || draft.Object.Version < 1, platform.CodeIntegrityError, false, "正文对象引用不合法")
+	try.RejectIf(!platform.ValidIdentifier(journal.CommitID) || journal.CreatedAt == "", platform.CodeIntegrityError, false, "正文提交日志字段不完整")
 	if _, err := platform.ParseTimestamp(journal.CreatedAt); err != nil {
 		return platform.NewError(platform.CodeIntegrityError, false, "正文提交日志时间不合法")
 	}
 	return nil
 }
 
-func validateDraftCommitStore(store DraftCommitStore, op OperationContext) (string, Identifier, error) {
+func validateDraftCommitStore(store DraftCommitStore, op OperationContext) (_ string, _ Identifier, caught error) {
+	defer try.Return(&caught)
 	root := store.RevisionRoot()
-	if root == "" || !filepath.IsAbs(root) {
-		return "", "", platform.NewError(platform.CodeDependencyUnavailable, true, "正文提交数据根不可用")
-	}
+	try.RejectIf(root == "" || !filepath.IsAbs(root), platform.CodeDependencyUnavailable, true, "正文提交数据根不可用")
 	root, err := filepath.Abs(filepath.Clean(root))
-	if err != nil {
-		return "", "", platform.NewError(platform.CodeDependencyUnavailable, true, "正文提交数据根不可用")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "正文提交数据根不可用")
 	siteID := store.RevisionSiteID()
-	if !platform.ValidIdentifier(siteID) || siteID != op.Actor.SiteID {
-		return "", "", platform.NewError(platform.CodeDependencyUnavailable, true, "正文提交站点作用域不可用")
-	}
+	try.RejectIf(!platform.ValidIdentifier(siteID) || siteID != op.Actor.SiteID, platform.CodeDependencyUnavailable, true, "正文提交站点作用域不可用")
 	return root, siteID, nil
 }
 
-func verifyPreparedRevisionFile(ctx context.Context, path string, draft DraftRevision) error {
-	if err := checkDraftCommitIOContext(ctx); err != nil {
-		return err
-	}
+func verifyPreparedRevisionFile(ctx context.Context, path string, draft DraftRevision) (caught error) {
+	defer try.Return(&caught)
+	try.Check(checkDraftCommitIOContext(ctx))
 	info, err := os.Lstat(path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return platform.NewError(platform.CodeIntegrityError, false, "PREPARED正文不存在")
-		}
+		try.RejectIf(errors.Is(err, os.ErrNotExist), platform.CodeIntegrityError, false, "PREPARED正文不存在")
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "PREPARED正文不可检查")
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxBodyBytes {
-		return platform.NewError(platform.CodeIntegrityError, false, "PREPARED正文文件类型或大小不合法")
-	}
-	if int64(draft.Object.ByteSize) != info.Size() {
-		return platform.NewError(platform.CodeIntegrityError, false, "PREPARED正文大小不一致")
-	}
+	try.RejectIf(info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxBodyBytes, platform.CodeIntegrityError, false, "PREPARED正文文件类型或大小不合法")
+	try.RejectIf(int64(draft.Object.ByteSize) != info.Size(), platform.CodeIntegrityError, false, "PREPARED正文大小不一致")
 	file, err := os.Open(path)
-	if err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "PREPARED正文不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "PREPARED正文不可读")
 	hasher := sha256.New()
 	readSize, copyErr := io.CopyN(hasher, revisionContextReader{ctx: ctx, reader: file}, maxBodyBytes+1)
 	if copyErr != nil && !errors.Is(copyErr, io.EOF) {
@@ -232,19 +206,11 @@ func verifyPreparedRevisionFile(ctx context.Context, path string, draft DraftRev
 		_ = file.Close()
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "PREPARED正文持久性校验失败")
 	}
-	if closeErr := file.Close(); closeErr != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "PREPARED正文关闭失败")
-	}
-	if readSize != int64(draft.Object.ByteSize) {
-		return platform.NewError(platform.CodeIntegrityError, false, "PREPARED正文读取大小不一致")
-	}
+	try.RejectIf(file.Close() != nil, platform.CodeDependencyUnavailable, true, "PREPARED正文关闭失败")
+	try.RejectIf(readSize != int64(draft.Object.ByteSize), platform.CodeIntegrityError, false, "PREPARED正文读取大小不一致")
 	actualHash := hex.EncodeToString(hasher.Sum(nil))
-	if actualHash != string(draft.BodyHash) {
-		return platform.NewError(platform.CodeIntegrityError, false, "PREPARED正文哈希不一致")
-	}
-	if err := syncDirectory(filepath.Dir(path)); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "PREPARED正文目录不可持久化")
-	}
+	try.RejectIf(actualHash != string(draft.BodyHash), platform.CodeIntegrityError, false, "PREPARED正文哈希不一致")
+	try.RejectIf(syncDirectory(filepath.Dir(path)) != nil, platform.CodeDependencyUnavailable, true, "PREPARED正文目录不可持久化")
 	return nil
 }
 

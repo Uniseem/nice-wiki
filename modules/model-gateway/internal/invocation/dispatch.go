@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/catalog"
 	"nice-wiki/modules/model-gateway/internal/concurrency"
 	"nice-wiki/modules/model-gateway/internal/gen"
@@ -29,15 +30,10 @@ type DispatchInvocationResult struct {
 	FailureCode string                   `json:"failureCode,omitempty"`
 }
 
-func DispatchInvocation(ctx context.Context, op OperationContext, input DispatchInvocationInput) (DispatchInvocationResult, error) {
-	record, err := ReadExecutionRecord(ctx, op, input.InvocationID)
-	if err != nil {
-		return DispatchInvocationResult{}, err
-	}
-	attempt, err := ReadExecutionAttempt(ctx, op, record.ActiveAttemptID)
-	if err != nil {
-		return DispatchInvocationResult{}, err
-	}
+func DispatchInvocation(ctx context.Context, op OperationContext, input DispatchInvocationInput) (_ DispatchInvocationResult, caught error) {
+	defer try.Return(&caught)
+	record := try.Value(ReadExecutionRecord(ctx, op, input.InvocationID))
+	attempt := try.Value(ReadExecutionAttempt(ctx, op, record.ActiveAttemptID))
 	failure := func(cause error) (DispatchInvocationResult, error) {
 		if os.Getenv("NW_DEBUG") != "" {
 			fmt.Fprintf(os.Stderr, "派发失败 invocation=%s 原因=%v\n", input.InvocationID, cause)
@@ -164,25 +160,17 @@ func DispatchInvocation(ctx context.Context, op OperationContext, input Dispatch
 		}
 	}
 	final, err := gatewayruntime.BeginFinalization(ctx, op)
-	if err != nil {
-		return DispatchInvocationResult{}, err
-	}
+	try.Check(err)
 	defer final.Close()
 	current, err = gatewayruntime.ReadInvocationRecord(final, op, input.InvocationID)
-	if err != nil {
-		return DispatchInvocationResult{}, err
-	}
+	try.Check(err)
 	if outcome.Output != nil {
 		current.Output = outcome.Output
 	}
 	active, err = gatewayruntime.ReadAttemptRecord(final, attempt.Attempt.AttemptId)
-	if err != nil {
-		return DispatchInvocationResult{}, err
-	}
+	try.Check(err)
 	if outcome.Completed && code == "" {
-		if current.Invocation.ResultAttemptId != nil && *current.Invocation.ResultAttemptId != active.Attempt.AttemptId {
-			return DispatchInvocationResult{}, platform.NewError(platform.CodeIntegrityError, false, "已有完整结果不能改写来源attempt")
-		}
+		try.RejectIf(current.Invocation.ResultAttemptId != nil && *current.Invocation.ResultAttemptId != active.Attempt.AttemptId, platform.CodeIntegrityError, false, "已有完整结果不能改写来源attempt")
 		id := active.Attempt.AttemptId
 		current.Invocation.ResultAttemptId = &id
 	}
@@ -192,19 +180,13 @@ func DispatchInvocation(ctx context.Context, op OperationContext, input Dispatch
 			current.Invocation.ProviderRequestId = &outcome.RequestID
 		}
 	}
-	if err := gatewayruntime.SaveAttemptRecord(final, active); err != nil {
-		return DispatchInvocationResult{}, err
-	}
+	try.Check(gatewayruntime.SaveAttemptRecord(final, active))
 	raw, _ := platform.CanonicalJSON(outcome)
 	if _, err := final.Tx.ExecContext(final.Context, `INSERT INTO attempt_evidence(attempt_id,outcome_json,outcome_hash,recorded_ns) VALUES(?,?,?,?)`, active.Attempt.AttemptId, raw, platform.HashBytes(raw), time.Now().UnixNano()); err != nil {
 		return DispatchInvocationResult{}, gatewayruntime.ExecutionStorageError(err)
 	}
-	if err := gatewayruntime.SaveInvocationRecord(final, current); err != nil {
-		return DispatchInvocationResult{}, err
-	}
-	if err := final.Commit(); err != nil {
-		return DispatchInvocationResult{}, err
-	}
+	try.Check(gatewayruntime.SaveInvocationRecord(final, current))
+	try.Check(final.Commit())
 	return DispatchInvocationResult{Invocation: current.Invocation, Outcome: outcome, FailureCode: code}, nil
 }
 

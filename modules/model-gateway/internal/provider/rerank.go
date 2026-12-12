@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"sort"
 )
 
@@ -16,7 +17,8 @@ type ParseRerankResponseResult struct {
 	OrderedIDs []string `json:"orderedIds"`
 }
 
-func ParseRerankResponse(ctx context.Context, op OperationContext, input ParseRerankResponseInput) (ParseRerankResponseResult, error) {
+func ParseRerankResponse(ctx context.Context, op OperationContext, input ParseRerankResponseInput) (_ ParseRerankResponseResult, caught error) {
+	defer try.Return(&caught)
 	type ranked struct {
 		Index *int     `json:"index"`
 		Score *float64 `json:"relevance_score"`
@@ -24,14 +26,10 @@ func ParseRerankResponse(ctx context.Context, op OperationContext, input ParseRe
 	var response struct {
 		Results []ranked `json:"results"`
 	}
-	if json.Unmarshal([]byte(input.ResponseBody), &response) != nil || response.Results == nil {
-		return ParseRerankResponseResult{}, platform.NewError(platform.CodeUnsupportedSchema, false, "重排响应缺少results")
-	}
+	try.RejectIf(json.Unmarshal([]byte(input.ResponseBody), &response) != nil || response.Results == nil, platform.CodeUnsupportedSchema, false, "重排响应缺少results")
 	seen := make(map[int]bool)
 	for _, item := range response.Results {
-		if item.Index == nil || item.Score == nil || *item.Index < 0 || *item.Index >= len(input.CandidateIDs) || seen[*item.Index] || math.IsNaN(*item.Score) || math.IsInf(*item.Score, 0) {
-			return ParseRerankResponseResult{}, platform.NewError(platform.CodeIntegrityError, false, "重排响应index重复、越界或分数非有限")
-		}
+		try.RejectIf(item.Index == nil || item.Score == nil || *item.Index < 0 || *item.Index >= len(input.CandidateIDs) || seen[*item.Index] || math.IsNaN(*item.Score) || math.IsInf(*item.Score, 0), platform.CodeIntegrityError, false, "重排响应index重复、越界或分数非有限")
 		seen[*item.Index] = true
 	}
 	sort.SliceStable(response.Results, func(i, j int) bool { return *response.Results[i].Score > *response.Results[j].Score })

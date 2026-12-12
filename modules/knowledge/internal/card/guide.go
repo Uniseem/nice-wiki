@@ -3,15 +3,15 @@ package card
 import (
 	"fmt"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"strconv"
 	"strings"
 )
 
 // renderAgentGuide 由当前发布树和同内容版本的卡片维护分层AGENTS.md；不调模型、不写文章。
-func renderAgentGuide(nodes []treeNode, cards map[string]*Card, root string, offset, limit int) (string, *int, error) {
-	if offset < 0 || limit < 1 || limit > 128 {
-		return "", nil, platform.NewError(platform.CodeValidation, false, "阅读指南分页参数不合法")
-	}
+func renderAgentGuide(nodes []treeNode, cards map[string]*Card, root string, offset, limit int) (_ string, _ *int, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(offset < 0 || limit < 1 || limit > 128, platform.CodeValidation, false, "阅读指南分页参数不合法")
 	byID := map[string]treeNode{}
 	children := map[string]int{}
 	for _, node := range nodes {
@@ -51,9 +51,7 @@ func renderAgentGuide(nodes []treeNode, cards map[string]*Card, root string, off
 			direct = append(direct, node)
 		}
 	}
-	if offset > len(direct) {
-		return "", nil, platform.NewError(platform.CodeValidation, false, "阅读指南起点超过本层目录")
-	}
+	try.RejectIf(offset > len(direct), platform.CodeValidation, false, "阅读指南起点超过本层目录")
 	fmt.Fprintf(&out, "## 本层目录（共%d篇，当前%d—%d）\n\n", len(direct), min(offset+1, len(direct)), min(offset+limit, len(direct)))
 	for _, node := range direct[offset:min(offset+limit, len(direct))] {
 		fmt.Fprintf(&out, "- 文档ID：`%s`；标题：%s；路径：%s\n", node.DocumentID, guideQuote(node.Title, 240), guideQuote(node.CanonicalPath, 512))

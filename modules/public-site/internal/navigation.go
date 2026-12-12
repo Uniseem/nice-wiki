@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/public-site/internal/gen"
 )
 
@@ -31,26 +32,19 @@ type BuildNavigationResult struct {
 }
 
 // BuildNavigation 不使用异步投影授予公开权限，返回前重新核对树水位和每个精确发布引用。
-func BuildNavigation(ctx context.Context, op platform.OperationContext, in BuildNavigationInput) (BuildNavigationResult, error) {
+func BuildNavigation(ctx context.Context, op platform.OperationContext, in BuildNavigationInput) (_ BuildNavigationResult, caught error) {
+	defer try.Return(&caught)
 	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return BuildNavigationResult{}, err
-	}
+	try.Check(err)
 	site, err := readSiteSnapshot(ctx, directory.SiteConfig)
-	if err != nil {
-		return BuildNavigationResult{}, err
-	}
+	try.Check(err)
 	languages, err := readLanguageSnapshot(ctx, directory.Localization)
-	if err != nil {
-		return BuildNavigationResult{}, err
-	}
+	try.Check(err)
 	if _, ok := languages.versions[in.Locale]; !ok {
 		return BuildNavigationResult{}, platform.NewError(platform.CodeValidation, false, "LOCALE_UNSUPPORTED")
 	}
 	raw, err := directory.Content.ReadPublicTree(ctx)
-	if err != nil {
-		return BuildNavigationResult{}, err
-	}
+	try.Check(err)
 	var tree struct {
 		Nodes []struct {
 			DocumentID         string                   `json:"documentId"`
@@ -68,19 +62,12 @@ func BuildNavigation(ctx context.Context, op platform.OperationContext, in Build
 	if err = json.Unmarshal(raw, &tree); err != nil || tree.Nodes == nil {
 		return BuildNavigationResult{}, dependency("公开树权威不完整")
 	}
-	if int64(len(tree.Nodes)) > in.MaxNodes {
-		return BuildNavigationResult{}, platform.NewError(platform.CodeValidation, false, "NAVIGATION_LIMIT")
-	}
+	try.RejectIf(int64(len(tree.Nodes)) > in.MaxNodes, platform.CodeValidation, false, "NAVIGATION_LIMIT")
 	nodes := make([]NavigationNode, 0, len(tree.Nodes))
 	refs := make([]gen.PublishedRevisionRef, 0, len(tree.Nodes))
 	for _, node := range tree.Nodes {
-		if string(node.Reference.DataEpoch) != in.DataEpoch || in.DataEpoch != string(op.DataEpoch) {
-			return BuildNavigationResult{}, platform.NewError(platform.CodeVersionMismatch, false, "EPOCH_MISMATCH")
-		}
-		href, err := relativeLink(ctx, op, site.publicBaseURL, in.Locale, node.CanonicalPath, "")
-		if err != nil {
-			return BuildNavigationResult{}, err
-		}
+		try.RejectIf(string(node.Reference.DataEpoch) != in.DataEpoch || in.DataEpoch != string(op.DataEpoch), platform.CodeVersionMismatch, false, "EPOCH_MISMATCH")
+		href := try.Value(relativeLink(ctx, op, site.publicBaseURL, in.Locale, node.CanonicalPath, ""))
 		summary := ""
 		if node.SEODescription != nil {
 			summary = *node.SEODescription
@@ -102,18 +89,14 @@ func BuildNavigation(ctx context.Context, op platform.OperationContext, in Build
 		}
 	}
 	ordered, err := navigationOrder(nodes)
-	if err != nil {
-		return BuildNavigationResult{}, err
-	}
+	try.Check(err)
 	for start := 0; start < len(refs); start += 100 {
 		end := start + 100
 		if end > len(refs) {
 			end = len(refs)
 		}
 		raw, err = directory.Content.ValidatePublications(ctx, map[string]any{"refs": refs[start:end]})
-		if err != nil {
-			return BuildNavigationResult{}, err
-		}
+		try.Check(err)
 		var result struct {
 			Validations []struct {
 				Reference          gen.PublishedRevisionRef `json:"reference"`
@@ -131,13 +114,10 @@ func BuildNavigation(ctx context.Context, op platform.OperationContext, in Build
 			}
 		}
 	}
-	if err = confirmWatermarks(ctx, directory, site, languages); err != nil {
-		return BuildNavigationResult{}, err
-	}
+	err = confirmWatermarks(ctx, directory, site, languages)
+	try.Check(err)
 	again, err := readTree(ctx, directory.Content)
-	if err != nil {
-		return BuildNavigationResult{}, err
-	}
+	try.Check(err)
 	if again.revision != tree.TreeRevision {
 		return BuildNavigationResult{}, stale()
 	}
@@ -147,7 +127,8 @@ func BuildNavigation(ctx context.Context, op platform.OperationContext, in Build
 // navigationOrder 只整理已由 content 过滤的公开节点，不拼接可能缺失祖先的路径。
 // content 按文档树先序给出节点：父级是草稿时子文档提升到上层，位置仍在原父级处，
 // 它的排序键却属于原来那一层，不能再按排序键重排，同级保持给出的先后即可。
-func navigationOrder(nodes []NavigationNode) ([]NavigationNode, error) {
+func navigationOrder(nodes []NavigationNode) (_ []NavigationNode, caught error) {
+	defer try.Return(&caught)
 	byID := make(map[string]NavigationNode, len(nodes))
 	children := make(map[string][]NavigationNode)
 	for _, node := range nodes {
@@ -169,24 +150,17 @@ func navigationOrder(nodes []NavigationNode) ([]NavigationNode, error) {
 	result := make([]NavigationNode, 0, len(nodes))
 	seen := make(map[string]bool)
 	var visit func(string) error
-	visit = func(parent string) error {
+	visit = func(parent string) (caught error) {
+		defer try.Return(&caught)
 		for _, node := range children[parent] {
-			if seen[node.DocumentID] {
-				return platform.NewError(platform.CodeIntegrityError, false, "TREE_CYCLE")
-			}
+			try.RejectIf(seen[node.DocumentID], platform.CodeIntegrityError, false, "TREE_CYCLE")
 			seen[node.DocumentID] = true
 			result = append(result, node)
-			if err := visit(node.DocumentID); err != nil {
-				return err
-			}
+			try.Check(visit(node.DocumentID))
 		}
 		return nil
 	}
-	if err := visit(""); err != nil {
-		return nil, err
-	}
-	if len(result) != len(nodes) {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "TREE_CYCLE")
-	}
+	try.Check(visit(""))
+	try.RejectIf(len(result) != len(nodes), platform.CodeIntegrityError, false, "TREE_CYCLE")
 	return result, nil
 }

@@ -20,6 +20,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 )
 
 // readLike 不算后台写操作：用 POST 发出的校验/只读类接口，以及编辑锁每 30 秒的自动续期（只是心跳，不是操作意图）。
@@ -111,15 +112,12 @@ func Record(module string, op platform.OperationContext, method, operationID str
 }
 
 // store 先写临时文件再改名，读到的永远是完整的一条；文件名以时间开头，按发生顺序交付。
-func (e *emitter) store(item fact) error {
+func (e *emitter) store(item fact) (caught error) {
+	defer try.Return(&caught)
 	raw, err := json.Marshal(item)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	temp, err := os.CreateTemp(e.spool, ".pending-")
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	defer os.Remove(temp.Name())
 	if _, err = temp.Write(raw); err == nil {
 		err = temp.Sync()
@@ -127,9 +125,7 @@ func (e *emitter) store(item fact) error {
 	if closeErr := temp.Close(); err == nil {
 		err = closeErr
 	}
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	name := strconv.FormatInt(time.Now().UnixNano(), 10) + "-" + item.AuditID + ".json"
 	return os.Rename(temp.Name(), filepath.Join(e.spool, name))
 }

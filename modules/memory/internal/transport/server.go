@@ -15,6 +15,7 @@ import (
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/gen"
 )
 
@@ -44,7 +45,8 @@ type Application struct {
 
 // NewApplication 组装匿名控制路由。当前业务 handler 尚未实现，
 // BuildApplication 会在调用该构造器前按合同返回 DEPENDENCY_UNAVAILABLE。
-func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, openedEpoch platform.Identifier, authorize func(context.Context, platform.OperationContext, string, string) error) (*Application, error) {
+func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtimeAuthority platform.SiteConfigClient, openedEpoch platform.Identifier, authorize func(context.Context, platform.OperationContext, string, string) error) (_ *Application, caught error) {
+	defer try.Return(&caught)
 	application := &Application{
 		config:      config,
 		anchors:     anchors,
@@ -52,18 +54,14 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		openedEpoch: openedEpoch,
 	}
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "记忆 HTTP 规格不可读取")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "记忆 HTTP 规格不可读取")
 	callers := map[string][]string{}
 	for id := range application.operationHandlers() {
 		callers[id] = []string{"portal"}
 	}
 	callers["resolveContext"] = []string{"qa", "knowledge", "localization", "memory", "content"}
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, OpenedDataEpoch: openedEpoch, Runtime: runtimeAuthority.ReadRuntimeState, AllowedCallers: callers, Authorize: authorize}, application.operationHandlers())
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	application.httpServer = &http.Server{
 		Addr:              config.Listen,
 		Handler:           handler,
@@ -75,17 +73,14 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 
 // Serve 运行独立HTTP服务；进程模板在收到信号或恢复切换时调用
 // Shutdown 完成安全关闭。
-func Serve(ctx context.Context, app *Application) error {
-	if !app.serveStarted.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func Serve(ctx context.Context, app *Application) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	err := privatehttp.ListenAndServe(app.httpServer)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
 	return nil
 }
 
@@ -117,15 +112,10 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 
 // Ready 确认本域控制区、信任锚与运行权威可读；业务schema/journal
 // 尚未实现时不会由该函数伪造成功，BuildApplication也不会返回Application。
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	view, err := httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	health := try.Value(Health(ctx, app))
+	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch))
 	ready := health.Readiness(view, httpservice.ActiveEpoch(app.openedEpoch), false)
 	ready.PublicRequestsAllowed = false
 	ready.JournalRecovered = false

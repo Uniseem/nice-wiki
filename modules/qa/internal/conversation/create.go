@@ -4,6 +4,7 @@ import (
 	"context"
 	"golang.org/x/text/language"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/admission"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
@@ -14,45 +15,28 @@ type OperationContext = platform.OperationContext
 type CreateConversationInput = gen.CreateConversationInput
 type CreateConversationResult = gen.CreateConversationResult
 
-func CreateConversation(ctx context.Context, op OperationContext, input CreateConversationInput) (CreateConversationResult, error) {
-	if op.CallerService != "portal" || op.Actor.Kind != "visitor" {
-		return CreateConversationResult{}, platform.NewError(platform.CodeForbidden, false, "仅允许当前伪名访客创建对话")
-	}
-	if input.Admission.RequestId != op.RootOperationID || input.Admission.Action != "qa.conversation" || input.Admission.SubjectId != op.Actor.SubjectID || input.Admission.DataEpoch != op.DataEpoch || input.Admission.Token != "" {
-		return CreateConversationResult{}, platform.NewError(platform.CodeForbidden, false, "免费会话准入与原根、主体或代际不匹配")
-	}
-	runtime, err := qaruntime.FromContext(ctx)
-	if err != nil {
-		return CreateConversationResult{}, err
-	}
-	if runtime.Guard == nil {
-		return CreateConversationResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "会话准入权威尚未装配")
-	}
+func CreateConversation(ctx context.Context, op OperationContext, input CreateConversationInput) (_ CreateConversationResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "visitor", platform.CodeForbidden, false, "仅允许当前伪名访客创建对话")
+	try.RejectIf(input.Admission.RequestId != op.RootOperationID || input.Admission.Action != "qa.conversation" || input.Admission.SubjectId != op.Actor.SubjectID || input.Admission.DataEpoch != op.DataEpoch || input.Admission.Token != "", platform.CodeForbidden, false, "免费会话准入与原根、主体或代际不匹配")
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	try.RejectIf(runtime.Guard == nil, platform.CodeDependencyUnavailable, false, "会话准入权威尚未装配")
 	var result CreateConversationResult
 	// 仅在本地提交/原回执读取结束后调用；重放补释放，不再次消费或创建会话。
-	finish := func() (CreateConversationResult, error) {
-		raw, err := runtime.Guard.ReleaseAdmission(qaruntime.ServiceReadContext(ctx, op), input.Admission.AdmissionId, struct{}{}, "qa.conversation.release."+platform.HashBytes([]byte(op.RootOperationID+":"+input.Admission.AdmissionId)))
-		if err != nil {
-			return CreateConversationResult{}, err
-		}
+	finish := func() (_ CreateConversationResult, caught error) {
+		defer try.Return(&caught)
+		raw := try.Value(runtime.Guard.ReleaseAdmission(qaruntime.ServiceReadContext(ctx, op), input.Admission.AdmissionId, struct{}{}, "qa.conversation.release."+platform.HashBytes([]byte(op.RootOperationID+":"+input.Admission.AdmissionId))))
 		var released struct {
 			Released bool `json:"released"`
 		}
-		if err := qaruntime.DecodeResponse(runtime, "GuardReleasePermitResult", raw, &released); err != nil {
-			return CreateConversationResult{}, err
-		}
-		if !released.Released {
-			return CreateConversationResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "会话准入占位尚未释放")
-		}
+		try.Check(qaruntime.DecodeResponse(runtime, "GuardReleasePermitResult", raw, &released))
+		try.RejectIf(!released.Released, platform.CodeDependencyUnavailable, false, "会话准入占位尚未释放")
 		return result, nil
 	}
 	// 业务幂等只看访客提交的内容：准入是入口每次按原根交来的短期凭据，已与根操作绑定，不算业务输入。
 	request := input
 	request.Admission = gen.AdmissionPermit{}
-	tx, err := qaruntime.BeginWrite(ctx, op)
-	if err != nil {
-		return CreateConversationResult{}, err
-	}
+	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	replay, err := qaruntime.ReplayReceipt(tx, op, "qa.CreateConversation", input.IdempotencyKey, request, &result)
 	tx.Close()
 	if err != nil {
@@ -89,21 +73,13 @@ func CreateConversation(ctx context.Context, op OperationContext, input CreateCo
 		return finish()
 	}
 	policy, err := qaruntime.ReadPolicy(tx)
-	if err != nil {
-		return CreateConversationResult{}, err
-	}
+	try.Check(err)
 	retention := time.Duration(policy.RecordRetentionDays) * 24 * time.Hour
 	result.Conversation = gen.Conversation{ConversationId: platform.NewIdentifier(), VisitorSubject: op.Actor.SubjectID, Language: tag.String(), State: gen.ConversationState("active"), Version: 1, HistoryGeneration: 0, ExpiresAt: time.Now().Add(retention).UTC()}
 	_, err = tx.Tx.ExecContext(tx.Context, `INSERT INTO conversations(conversation_id,site_id,data_epoch,visitor_subject,language,state,version,history_generation,expires_at) VALUES(?,?,?,?,?,'active',1,0,?)`, result.Conversation.ConversationId, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, result.Conversation.Language, result.Conversation.ExpiresAt.UTC().Format(time.RFC3339Nano))
-	if err != nil {
-		return CreateConversationResult{}, qaruntime.StorageError(err)
-	}
-	if err := qaruntime.SaveReceipt(tx, op, "qa.CreateConversation", input.IdempotencyKey, request, result); err != nil {
-		return CreateConversationResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return CreateConversationResult{}, err
-	}
+	try.Map(err, qaruntime.StorageError)
+	try.Check(qaruntime.SaveReceipt(tx, op, "qa.CreateConversation", input.IdempotencyKey, request, result))
+	try.Check(tx.Commit())
 	tx.Close()
 	return finish()
 }

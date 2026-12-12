@@ -5,6 +5,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/try"
 )
 
 // HealthStatus 对应公共探针合同。不同服务的 status 可以是状态码或状态名。
@@ -49,13 +50,9 @@ func ActiveEpoch(epoch string) *string {
 	return &epoch
 }
 
-func ReadRuntime(ctx context.Context, runtime platform.SiteConfigClient, epoch string) (platform.RuntimeView, error) {
-	view, err := lifecycle.ReadRuntime(ctx, runtime)
-	if err != nil {
-		return platform.RuntimeView{}, err
-	}
-	if epoch != "" && view.DataEpoch != epoch {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
-	}
+func ReadRuntime(ctx context.Context, runtime platform.SiteConfigClient, epoch string) (_ platform.RuntimeView, caught error) {
+	defer try.Return(&caught)
+	view := try.Value(lifecycle.ReadRuntime(ctx, runtime))
+	try.RejectIf(epoch != "" && view.DataEpoch != epoch, platform.CodeDependencyUnavailable, true, "数据代次已变化，等待重启换入")
 	return view, nil
 }

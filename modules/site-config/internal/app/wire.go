@@ -11,6 +11,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	siteconfig "nice-wiki/modules/site-config/internal"
 	"nice-wiki/modules/site-config/internal/gen"
 	"nice-wiki/modules/site-config/internal/transport"
@@ -20,21 +21,12 @@ import (
 const ModuleSlug = "site-config"
 
 // BuildApplication 校验 site-config 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
-	anchors, key, err := lifecycle.LoadServiceReferences(config)
-	if err != nil {
-		return nil, err
-	}
-	store, err := siteconfig.OpenRuntimeStore(ctx, config.DataRoot)
-	if err != nil {
-		return nil, err
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
+	anchors, key := try.Pair(lifecycle.LoadServiceReferences(config))
+	store := try.Value(siteconfig.OpenRuntimeStore(ctx, config.DataRoot))
 	runtimeAuthority := &localRuntime{store}
 	attached := false
 	defer func() {
@@ -42,18 +34,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			_ = store.Close()
 		}
 	}()
-	view, err := lifecycle.ReadRuntime(ctx, runtimeAuthority)
-	if err != nil {
-		return nil, err
-	}
-	if err := lifecycle.CheckDataRoot(config, view); err != nil {
-		return nil, err
-	}
+	view := try.Value(lifecycle.ReadRuntime(ctx, runtimeAuthority))
+	try.Check(lifecycle.CheckDataRoot(config, view))
 	openedEpoch := view.DataEpoch
-	activeStore, err := siteconfig.OpenActiveStore(ctx, config.DataRoot, openedEpoch)
-	if err != nil {
-		return nil, err
-	}
+	activeStore := try.Value(siteconfig.OpenActiveStore(ctx, config.DataRoot, openedEpoch))
 	defer func() {
 		if !attached {
 			_ = activeStore.Close()
@@ -72,9 +56,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	}
 	activeStore.ConfigureCursorKey(key)
 	jobsBase := config.Dependencies["jobs"]
-	if jobsBase == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "事件依赖地址未配置")
-	}
+	try.RejectIf(jobsBase == "", platform.CodeDependencyUnavailable, false, "事件依赖地址未配置")
 	jobsClient := serviceclient.NewJobsClient(jobsBase, ModuleSlug, key)
 	admission := lifecycle.NewAdmission(ModuleSlug, runtimeAuthority.ReadRuntimeState, openedEpoch)
 	homeRuntime.Runtime = admission.WriteRuntime
@@ -101,27 +83,17 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if _, err := siteconfig.RecoverConfigJournal(ctx, startupOperation, siteconfig.RecoverConfigJournalInput{}); err != nil {
 		return nil, err
 	}
-	initialization, err := siteconfig.ReadInitializationStatus(ctx, startupOperation, siteconfig.ReadInitializationStatusInput{})
-	if err != nil {
-		return nil, err
-	}
+	initialization := try.Value(siteconfig.ReadInitializationStatus(ctx, startupOperation, siteconfig.ReadInitializationStatusInput{}))
 	if !view.Maintenance && initialization.Coordination != nil && initialization.Coordination.Decision == gen.Commit && initialization.Coordination.Phase != gen.InitializationStatePhaseCompleted {
 		if _, err := siteconfig.ResumeInitialization(ctx, startupOperation, gen.ResumeInitializationInput{OperationId: *initialization.Coordination.OperationId}); err != nil {
 			return nil, err
 		}
 	}
-	if err := activeStore.RecoverHomeReferenceState(ctx, startupOperation); err != nil {
-		return nil, err
-	}
+	try.Check(activeStore.RecoverHomeReferenceState(ctx, startupOperation))
 	identityBase := config.Dependencies["identity"]
-	if identityBase == "" {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "身份权威地址未配置")
-	}
+	try.RejectIf(identityBase == "", platform.CodeDependencyUnavailable, false, "身份权威地址未配置")
 	identity := serviceclient.NewIdentityClient(identityBase, ModuleSlug, key)
-	application, err := transport.NewApplication(config, anchors, runtimeAuthority, activeStore, admission, relayRuntime, openedEpoch, !view.Maintenance, apivalidate.NewIdentityAuthorizer(identity))
-	if err != nil {
-		return nil, err
-	}
+	application := try.Value(transport.NewApplication(config, anchors, runtimeAuthority, activeStore, admission, relayRuntime, openedEpoch, !view.Maintenance, apivalidate.NewIdentityAuthorizer(identity)))
 	attached = true
 	return application, nil
 }

@@ -3,22 +3,19 @@ package analytics
 import (
 	"context"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"strings"
 	"time"
 )
 
 // IngestBeacon 只接收可信入口的随机访客标识、地址与设备信息，排入有界内存队列。
-func IngestBeacon(ctx context.Context, op OperationContext, in IngestBeaconInput) (IngestBeaconResult, error) {
+func IngestBeacon(ctx context.Context, op OperationContext, in IngestBeaconInput) (_ IngestBeaconResult, caught error) {
+	defer try.Return(&caught)
 	rt, err := runtimeFrom(ctx, op)
-	if err != nil {
-		return IngestBeaconResult{}, err
-	}
-	if in.DataEpoch != op.DataEpoch {
-		return IngestBeaconResult{}, platform.NewError(platform.CodeVersionMismatch, false, "匿名访问正文代次不符")
-	}
-	if _, err = ValidateBeacon(ctx, op, ValidateBeaconInput{BeaconID: in.BeaconID, DocumentID: in.DocumentID, Locale: in.Locale, EventType: in.EventType, Status: in.Status, ElapsedMs: in.ElapsedMs, ReferrerDomain: in.ReferrerDomain}); err != nil {
-		return IngestBeaconResult{}, err
-	}
+	try.Check(err)
+	try.RejectIf(in.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "匿名访问正文代次不符")
+	_, err = ValidateBeacon(ctx, op, ValidateBeaconInput{BeaconID: in.BeaconID, DocumentID: in.DocumentID, Locale: in.Locale, EventType: in.EventType, Status: in.Status, ElapsedMs: in.ElapsedMs, ReferrerDomain: in.ReferrerDomain})
+	try.Check(err)
 	rt.mu.Lock()
 	minute := time.Now().Unix() / 60
 	if rt.rateMinute != minute {
@@ -33,31 +30,19 @@ func IngestBeacon(ctx context.Context, op OperationContext, in IngestBeaconInput
 	rt.rateCount++
 	rt.mu.Unlock()
 	crawler, err := ClassifyCrawler(ctx, op, ClassifyCrawlerInput{UserAgent: in.UserAgent})
-	if err != nil {
-		return IngestBeaconResult{}, err
-	}
+	try.Check(err)
 	if crawler.KnownCrawler {
 		return IngestBeaconResult{}, nil
 	}
-	if rt.CountingLocation == nil {
-		return IngestBeaconResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "可信报表时区未配置")
-	}
+	try.RejectIf(rt.CountingLocation == nil, platform.CodeDependencyUnavailable, false, "可信报表时区未配置")
 	now := time.Now().UTC()
-	if !platform.ValidIdentifier(in.VisitorID) {
-		return IngestBeaconResult{}, platform.NewError(platform.CodeValidation, false, "访客标识不合法")
-	}
+	try.RejectIf(!platform.ValidIdentifier(in.VisitorID), platform.CodeValidation, false, "访客标识不合法")
 	peer, err := trustedPeer(in.PeerAddress)
-	if err != nil {
-		return IngestBeaconResult{}, err
-	}
+	try.Check(err)
 	country, err := LookupCountry(ctx, op, LookupCountryInput{PeerAddress: in.PeerAddress})
-	if err != nil {
-		return IngestBeaconResult{}, err
-	}
+	try.Check(err)
 	bucket, err := BucketLatency(ctx, op, BucketLatencyInput{ElapsedMs: in.ElapsedMs})
-	if err != nil {
-		return IngestBeaconResult{}, err
-	}
+	try.Check(err)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if len(rt.queue) >= 4096 {

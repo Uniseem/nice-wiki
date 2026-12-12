@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	interfacecatalog "nice-wiki/modules/localization/internal/interface"
 	"nice-wiki/modules/localization/internal/language"
@@ -116,64 +117,43 @@ type interfacePlanData struct {
 }
 
 // EstimateLanguagePlan 只读取公开正文、翻译记忆和网关免费估价；不调用模型、不预留或扣减额度。
-func EstimateLanguagePlan(ctx context.Context, op OperationContext, input EstimateLanguagePlanInput) (EstimateLanguagePlanResult, error) {
-	if err := language.RequireAdministrator(op); err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
-	if op.CostClass != platform.CostClassBackground {
-		return EstimateLanguagePlanResult{}, platform.NewError(platform.CodeForbidden, false, "语言估价只接受后台费用类别")
-	}
+func EstimateLanguagePlan(ctx context.Context, op OperationContext, input EstimateLanguagePlanInput) (_ EstimateLanguagePlanResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(language.RequireAdministrator(op))
+	try.RejectIf(op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "语言估价只接受后台费用类别")
 	normalized, err := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.Language})
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	var config gen.Language
 	var glossaryGeneration, catalogGeneration int64
 	var interfaceData interfacePlanData
-	err = language.ReadData(ctx, op, func(tx *sql.Tx) error {
+	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		var readErr error
 		config, readErr = language.LanguageForTag(ctx, op, tx, normalized.Tag)
-		if errors.Is(readErr, sql.ErrNoRows) {
-			return platform.NewError(platform.CodeValidation, false, "目标语言尚未配置")
-		}
+		try.RejectIf(errors.Is(readErr, sql.ErrNoRows), platform.CodeValidation, false, "目标语言尚未配置")
 		if readErr != nil {
 			if problem, ok := readErr.(*platform.Error); ok && problem.Code == platform.CodeNotFound {
 				return platform.NewError(platform.CodeValidation, false, "目标语言尚未配置")
 			}
 			return readErr
 		}
-		if config.AutomaticTranslation {
-			return platform.NewError(platform.CodeValidation, false, "目标语言已启用自动翻译")
-		}
-		if config.ProfileId == nil || !platform.ValidIdentifier(string(*config.ProfileId)) {
-			return platform.NewError(platform.CodeValidation, false, "目标语言没有可用翻译档位")
-		}
-		if readErr = tx.QueryRowContext(ctx, `SELECT glossary_generation,catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&glossaryGeneration, &catalogGeneration); readErr != nil {
-			return language.StorageError(readErr)
-		}
+		try.RejectIf(config.AutomaticTranslation, platform.CodeValidation, false, "目标语言已启用自动翻译")
+		try.RejectIf(config.ProfileId == nil || !platform.ValidIdentifier(string(*config.ProfileId)), platform.CodeValidation, false, "目标语言没有可用翻译档位")
+		readErr = tx.QueryRowContext(ctx, `SELECT glossary_generation,catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&glossaryGeneration, &catalogGeneration)
+		try.Map(readErr, language.StorageError)
 		interfaceData, readErr = readInterfacePlan(ctx, op, tx, normalized.Tag)
 		return readErr
 	})
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	documentRoute, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document")
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	interfaceRoute, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.ui")
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	expectedProfile := string(*config.ProfileId)
-	if documentRoute.ProfileID != expectedProfile || interfaceRoute.ProfileID != expectedProfile ||
-		documentRoute.ModelID != interfaceRoute.ModelID || documentRoute.ModelSnapshotHash != interfaceRoute.ModelSnapshotHash {
-		return EstimateLanguagePlanResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "翻译任务路由与语言档位或单一保守报价不一致")
-	}
+	try.RejectIf(documentRoute.ProfileID != expectedProfile || interfaceRoute.ProfileID != expectedProfile ||
+		documentRoute.ModelID != interfaceRoute.ModelID || documentRoute.ModelSnapshotHash != interfaceRoute.ModelSnapshotHash, platform.CodeDependencyUnavailable, true, "翻译任务路由与语言档位或单一保守报价不一致")
 	tree, err := localizationruntime.ReadPublicTree(ctx, op)
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	sort.Slice(tree.Documents, func(i, j int) bool { return tree.Documents[i].DocumentID < tree.Documents[j].DocumentID })
 	snapshot := languagePlanSnapshot{
 		Language:            normalized.Tag,
@@ -189,50 +169,31 @@ func EstimateLanguagePlan(ctx context.Context, op OperationContext, input Estima
 		Documents:           make([]languagePlanDocument, 0, len(tree.Documents)),
 	}
 	for _, document := range tree.Documents {
-		documentPlan, countErr := estimateDocumentPlan(ctx, op, normalized.Tag, document, documentRoute.ModelID, config.TranslationMemoryMinimumCharacters)
-		if countErr != nil {
-			return EstimateLanguagePlanResult{}, countErr
-		}
+		documentPlan := try.Value(estimateDocumentPlan(ctx, op, normalized.Tag, document, documentRoute.ModelID, config.TranslationMemoryMinimumCharacters))
 		snapshot.Documents = append(snapshot.Documents, documentPlan)
 		if documentPlan.UnitCount > 0 {
 			snapshot.DocumentCount++
 		}
-		if snapshot.UnitCount > math.MaxInt64-documentPlan.UnitCount ||
-			snapshot.DocumentInputTokens > math.MaxInt64-documentPlan.InputTokens {
-			return EstimateLanguagePlanResult{}, platform.NewError(platform.CodeValidation, false, "语言计划计数超过整数预算")
-		}
+		try.RejectIf(snapshot.UnitCount > math.MaxInt64-documentPlan.UnitCount ||
+			snapshot.DocumentInputTokens > math.MaxInt64-documentPlan.InputTokens, platform.CodeValidation, false, "语言计划计数超过整数预算")
 		snapshot.UnitCount += documentPlan.UnitCount
 		snapshot.DocumentInputTokens += documentPlan.InputTokens
 	}
 	snapshot.InterfaceKeyCount = interfaceData.KeyCount
 	snapshot.InterfaceInputTokens, err = localizationruntime.EstimatePlanTextTokens(ctx, op, interfaceRoute.ModelID, interfaceData.Texts)
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	snapshot.DocumentOutputTokens, err = conservativeOutputTokens(snapshot.UnitCount, snapshot.BatchOutputTokens)
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	snapshot.InterfaceOutputTokens, err = conservativeOutputTokens(snapshot.InterfaceKeyCount, snapshot.BatchOutputTokens)
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	documentQuote, err := localizationruntime.QuotePlanCost(ctx, op, documentRoute.ModelID, snapshot.DocumentInputTokens, snapshot.DocumentOutputTokens)
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	interfaceQuote, err := localizationruntime.QuotePlanCost(ctx, op, interfaceRoute.ModelID, snapshot.InterfaceInputTokens, snapshot.InterfaceOutputTokens)
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	snapshot.Quote, err = combineLanguagePlanQuotes(documentQuote, interfaceQuote)
-	if err != nil {
-		return EstimateLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	snapshotRaw, err := platform.CanonicalJSON(snapshot)
-	if err != nil {
-		return EstimateLanguagePlanResult{}, platform.NewError(platform.CodeInternal, false, "语言计划快照编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "语言计划快照编码失败")
 	quoteHash := platform.HashBytes(snapshotRaw)
 	expiresTime := time.Now().UTC().Add(languagePlanTTL)
 	expiresAt := platform.Timestamp(expiresTime.Format(time.RFC3339Nano))
@@ -250,77 +211,53 @@ func EstimateLanguagePlan(ctx context.Context, op OperationContext, input Estima
 }
 
 // ApproveLanguagePlan 保持原估价 revision 不变，并在全部 jobs 接受后原子启用自动翻译。
-func ApproveLanguagePlan(ctx context.Context, op OperationContext, input ApproveLanguagePlanInput) (ApproveLanguagePlanResult, error) {
-	if err := language.RequireAdministrator(op); err != nil {
-		return ApproveLanguagePlanResult{}, err
-	}
-	if op.CostClass != platform.CostClassBackground {
-		return ApproveLanguagePlanResult{}, platform.NewError(platform.CodeForbidden, false, "语言计划批准只接受后台费用类别")
-	}
+func ApproveLanguagePlan(ctx context.Context, op OperationContext, input ApproveLanguagePlanInput) (_ ApproveLanguagePlanResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(language.RequireAdministrator(op))
+	try.RejectIf(op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "语言计划批准只接受后台费用类别")
 	plan, approved, err := checkLanguagePlanForApproval(ctx, op, input)
-	if err != nil {
-		return ApproveLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	if approved != nil {
 		return *approved, nil
 	}
 	approvalOp, workCtx, cancel, err := selectApprovalOperation(ctx, op, plan)
-	if err != nil {
-		return ApproveLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
-	if err = checkLanguagePlanRevisions(workCtx, approvalOp, plan); err != nil {
-		return ApproveLanguagePlanResult{}, err
-	}
-	if err = ensureLanguagePlanJobs(workCtx, approvalOp, &plan); err != nil {
-		return ApproveLanguagePlanResult{}, err
-	}
+	err = checkLanguagePlanRevisions(workCtx, approvalOp, plan)
+	try.Check(err)
+	err = ensureLanguagePlanJobs(workCtx, approvalOp, &plan)
+	try.Check(err)
 	jobs, err := loadLanguagePlanJobs(workCtx, approvalOp, plan.PlanID)
-	if err != nil {
-		return ApproveLanguagePlanResult{}, err
-	}
+	try.Check(err)
 	accepted := map[string]gen.AcceptedJob{}
 	for _, job := range jobs {
 		if job.State == "accepted" {
 			accepted[job.Kind+"\x00"+job.DocumentID] = gen.AcceptedJob{JobId: gen.Identifier(job.JobID), OperationId: gen.Identifier(job.OperationID), State: "queued"}
 			continue
 		}
-		acceptedJob, createErr := localizationruntime.CreatePlanJob(workCtx, approvalOp, struct {
+		acceptedJob := try.Value(localizationruntime.CreatePlanJob(workCtx, approvalOp, struct {
 			Owner          string             `json:"owner"`
 			Type           string             `json:"type"`
 			InputRef       platform.ObjectRef `json:"inputRef"`
 			DedupeKey      string             `json:"dedupeKey"`
 			Trigger        string             `json:"trigger"`
 			TargetLanguage string             `json:"targetLanguage"`
-		}{"localization", planJobType(job.Kind), job.InputRef, job.DedupeKey, "language-added", plan.Language}, planJobIdempotencyKey(plan.PlanID, job.Kind, job.DocumentID))
-		if createErr != nil {
-			return ApproveLanguagePlanResult{}, createErr
-		}
+		}{"localization", planJobType(job.Kind), job.InputRef, job.DedupeKey, "language-added", plan.Language}, planJobIdempotencyKey(plan.PlanID, job.Kind, job.DocumentID)))
 		accepted[job.Kind+"\x00"+job.DocumentID] = acceptedJob
 	}
 	var result ApproveLanguagePlanResult
 	idempotencyKey := "approve." + plan.PlanID
-	err = language.Mutate(workCtx, approvalOp, "localization.ApproveLanguagePlan", idempotencyKey, input, &result, func(tx *sql.Tx) error {
-		current, lookupErr := loadLanguagePlan(workCtx, approvalOp, tx, plan.PlanID)
-		if lookupErr != nil {
-			return lookupErr
-		}
-		if current.QuoteHash != platform.Hash(input.QuoteHash) || current.Snapshot.Language != plan.Snapshot.Language {
-			return platform.NewError(platform.CodeValidation, false, "语言计划hash或语言不一致")
-		}
+	err = language.Mutate(workCtx, approvalOp, "localization.ApproveLanguagePlan", idempotencyKey, input, &result, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
+		current := try.Value(loadLanguagePlan(workCtx, approvalOp, tx, plan.PlanID))
+		try.RejectIf(current.QuoteHash != platform.Hash(input.QuoteHash) || current.Snapshot.Language != plan.Snapshot.Language, platform.CodeValidation, false, "语言计划hash或语言不一致")
 		if current.State == "approved" && current.ApprovedResult != nil {
 			result = *current.ApprovedResult
 			return nil
 		}
-		if current.State != "pending" || current.ApprovalStartedAt == "" {
-			return platform.NewError(platform.CodeConflict, false, "语言计划不处于可批准状态")
-		}
-		if current.ApprovalStartedAt == "" || !sameApprovalOperation(workCtx, approvalOp, current.ApprovalOperation) {
-			return platform.NewError(platform.CodeConflict, false, "语言计划批准scope已变化")
-		}
-		if err := checkLanguagePlanLocalState(workCtx, approvalOp, tx, current); err != nil {
-			return err
-		}
+		try.RejectIf(current.State != "pending" || current.ApprovalStartedAt == "", platform.CodeConflict, false, "语言计划不处于可批准状态")
+		try.RejectIf(current.ApprovalStartedAt == "" || !sameApprovalOperation(workCtx, approvalOp, current.ApprovalOperation), platform.CodeConflict, false, "语言计划批准scope已变化")
+		try.Check(checkLanguagePlanLocalState(workCtx, approvalOp, tx, current))
 		if _, updateErr := language.EnableLanguageForPlan(workCtx, approvalOp, tx, current.Snapshot.Language, current.Snapshot.LanguageVersion); updateErr != nil {
 			return updateErr
 		}
@@ -333,9 +270,7 @@ func ApproveLanguagePlan(ctx context.Context, op OperationContext, input Approve
 				WHERE plan_id = ? AND kind = ? AND document_id = ? AND input_hash = ?`,
 				string(jobResult.JobId), string(jobResult.OperationId), string(platform.Now()), string(platform.Now()),
 				current.PlanID, job.Kind, job.DocumentID, string(job.InputHash))
-			if updateErr != nil {
-				return language.StorageError(updateErr)
-			}
+			try.Map(updateErr, language.StorageError)
 			if changed, rowsErr := updated.RowsAffected(); rowsErr != nil || changed != 1 {
 				return platform.NewError(platform.CodeIntegrityError, false, "语言计划任务接受回执未完整保存")
 			}
@@ -346,14 +281,10 @@ func ApproveLanguagePlan(ctx context.Context, op OperationContext, input Approve
 				documentJobs++
 			}
 		}
-		if interfaceJob == nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "语言计划缺少界面翻译任务")
-		}
+		try.RejectIf(interfaceJob == nil, platform.CodeIntegrityError, false, "语言计划缺少界面翻译任务")
 		result = ApproveLanguagePlanResult{DocumentJobs: documentJobs, InterfaceJob: *interfaceJob}
 		approvedRaw, encodeErr := platform.CanonicalJSON(result)
-		if encodeErr != nil {
-			return platform.NewError(platform.CodeInternal, false, "语言计划批准结果编码失败")
-		}
+		try.RejectIf(encodeErr != nil, platform.CodeInternal, false, "语言计划批准结果编码失败")
 		now := string(platform.Now())
 		updated, updateErr := tx.ExecContext(workCtx, `UPDATE language_plans SET state = 'approved',
 			approved_at = ?, approved_by = ?, approved_result_json = ?, updated_at = ?
@@ -361,9 +292,7 @@ func ApproveLanguagePlan(ctx context.Context, op OperationContext, input Approve
 				AND quote_hash = ? AND approval_started_at IS NOT NULL`,
 			now, string(approvalOp.Actor.SubjectID), string(approvedRaw), now, current.PlanID,
 			string(approvalOp.Actor.SiteID), string(approvalOp.DataEpoch), string(current.QuoteHash))
-		if updateErr != nil {
-			return language.StorageError(updateErr)
-		}
+		try.Map(updateErr, language.StorageError)
 		if changed, rowsErr := updated.RowsAffected(); rowsErr != nil || changed != 1 {
 			return platform.NewError(platform.CodeConflict, false, "语言计划已被并发批准")
 		}
@@ -372,15 +301,12 @@ func ApproveLanguagePlan(ctx context.Context, op OperationContext, input Approve
 	return result, err
 }
 
-func estimateDocumentPlan(ctx context.Context, op OperationContext, target string, document localizationruntime.PublicTreeDocument, modelID string, minimumCharacters int) (languagePlanDocument, error) {
+func estimateDocumentPlan(ctx context.Context, op OperationContext, target string, document localizationruntime.PublicTreeDocument, modelID string, minimumCharacters int) (_ languagePlanDocument, caught error) {
+	defer try.Return(&caught)
 	source, err := localizationruntime.FetchPublishedSnapshot(ctx, op, document.Reference)
-	if err != nil {
-		return languagePlanDocument{}, err
-	}
+	try.Check(err)
 	sourceLanguage, err := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: source.SourceLanguage})
-	if err != nil {
-		return languagePlanDocument{}, err
-	}
+	try.Check(err)
 	result := languagePlanDocument{DocumentID: document.DocumentID, Reference: source.Reference}
 	if sourceLanguage.Tag == target {
 		return result, nil
@@ -390,25 +316,19 @@ func estimateDocumentPlan(ctx context.Context, op OperationContext, target strin
 		Source:         string(source.Body),
 		TargetLanguage: target,
 	})
-	if err != nil {
-		return languagePlanDocument{}, err
-	}
+	try.Check(err)
 	texts := []string{}
-	err = language.ReadData(ctx, op, func(tx *sql.Tx) error {
+	err = language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		for _, unit := range split.Units {
-			if unit.SourceText == nil {
-				return platform.NewError(platform.CodeDependencyUnavailable, false, "语言计划缺少待估单元原文")
-			}
-			reused, reuseErr := ReuseInSnapshot(ctx, tx, op, ReuseTranslationMemoryInput{
+			try.RejectIf(unit.SourceText == nil, platform.CodeDependencyUnavailable, false, "语言计划缺少待估单元原文")
+			reused := try.Value(ReuseInSnapshot(ctx, tx, op, ReuseTranslationMemoryInput{
 				SourceHash:        unit.SourceHash,
 				SourceText:        *unit.SourceText,
 				TargetLanguage:    unit.TargetLanguage,
 				MinimumCharacters: minimumCharacters,
 				Candidate:         unit,
-			})
-			if reuseErr != nil {
-				return reuseErr
-			}
+			}))
 			if !reused.Reused {
 				texts = append(texts, *unit.SourceText)
 				result.UnitCount++
@@ -416,9 +336,7 @@ func estimateDocumentPlan(ctx context.Context, op OperationContext, target strin
 		}
 		return nil
 	})
-	if err != nil {
-		return languagePlanDocument{}, err
-	}
+	try.Check(err)
 	result.InputTokens, err = localizationruntime.EstimatePlanTextTokens(ctx, op, modelID, texts)
 	return result, err
 }
@@ -493,18 +411,13 @@ func conservativeOutputTokens(count, perBatch int64) (int64, error) {
 	return count * perBatch, nil
 }
 
-func combineLanguagePlanQuotes(documentQuote, interfaceQuote gen.QuoteCostResult) (gen.QuoteCostResult, error) {
+func combineLanguagePlanQuotes(documentQuote, interfaceQuote gen.QuoteCostResult) (_ gen.QuoteCostResult, caught error) {
+	defer try.Return(&caught)
 	documentSnapshot, err := platform.CanonicalJSON(documentQuote.PriceSnapshot)
-	if err != nil {
-		return gen.QuoteCostResult{}, platform.NewError(platform.CodeInternal, false, "文档任务报价快照编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "文档任务报价快照编码失败")
 	interfaceSnapshot, err := platform.CanonicalJSON(interfaceQuote.PriceSnapshot)
-	if err != nil {
-		return gen.QuoteCostResult{}, platform.NewError(platform.CodeInternal, false, "界面任务报价快照编码失败")
-	}
-	if platform.HashBytes(documentSnapshot) != platform.HashBytes(interfaceSnapshot) {
-		return gen.QuoteCostResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "文档与界面任务没有同一保守价目快照")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "界面任务报价快照编码失败")
+	try.RejectIf(platform.HashBytes(documentSnapshot) != platform.HashBytes(interfaceSnapshot), platform.CodeDependencyUnavailable, true, "文档与界面任务没有同一保守价目快照")
 	result := documentQuote
 	if !documentQuote.PricingKnown || !interfaceQuote.PricingKnown {
 		result.PricingKnown = false
@@ -515,18 +428,12 @@ func combineLanguagePlanQuotes(documentQuote, interfaceQuote gen.QuoteCostResult
 	}
 	var total int64
 	for _, quote := range []gen.QuoteCostResult{documentQuote, interfaceQuote} {
-		if quote.MaximumCost == nil || quote.MaximumCost.Micros < 0 {
-			return gen.QuoteCostResult{}, platform.NewError(platform.CodeIntegrityError, false, "已知价目报价缺少合法金额")
-		}
-		if int64(quote.MaximumCost.Micros) > math.MaxInt64-total {
-			return gen.QuoteCostResult{}, platform.NewError(platform.CodeValidation, false, "语言计划费用超过整数预算")
-		}
+		try.RejectIf(quote.MaximumCost == nil || quote.MaximumCost.Micros < 0, platform.CodeIntegrityError, false, "已知价目报价缺少合法金额")
+		try.RejectIf(int64(quote.MaximumCost.Micros) > math.MaxInt64-total, platform.CodeValidation, false, "语言计划费用超过整数预算")
 		total += int64(quote.MaximumCost.Micros)
 	}
 	maxInt := int64(^uint(0) >> 1)
-	if total > maxInt {
-		return gen.QuoteCostResult{}, platform.NewError(platform.CodeValidation, false, "语言计划费用超过平台整数范围")
-	}
+	try.RejectIf(total > maxInt, platform.CodeValidation, false, "语言计划费用超过平台整数范围")
 	result.MaximumCost = &gen.Money{Currency: "USD", Micros: int(total)}
 	result.Warning = nil
 	return result, nil
@@ -552,7 +459,8 @@ func checkedInt(value int64) int {
 }
 
 func saveLanguagePlan(ctx context.Context, op OperationContext, snapshot languagePlanSnapshot, snapshotRaw []byte, quoteHash platform.Hash, expiresAt platform.Timestamp, result *EstimateLanguagePlanResult) error {
-	return language.WriteData(ctx, op, func(tx *sql.Tx) error {
+	return language.WriteData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		row := tx.QueryRowContext(ctx, `SELECT plan_id,snapshot_hash,expires_at,approval_started_at
 			FROM language_plans WHERE site_id=? AND data_epoch=? AND language=? AND state='pending'
 			ORDER BY created_at DESC LIMIT 1`, string(op.Actor.SiteID), string(op.DataEpoch), snapshot.Language)
@@ -563,204 +471,133 @@ func saveLanguagePlan(ctx context.Context, op OperationContext, snapshot languag
 			return language.StorageError(err)
 		}
 		if err == nil {
-			if approvalStarted.Valid {
-				return platform.NewError(platform.CodeConflict, false, "目标语言已有正在批准的计划")
-			}
+			try.RejectIf(approvalStarted.Valid, platform.CodeConflict, false, "目标语言已有正在批准的计划")
 			oldExpires, parseErr := platform.ParseTimestamp(platform.Timestamp(oldExpiry))
-			if parseErr != nil {
-				return platform.NewError(platform.CodeIntegrityError, false, "既有语言计划过期时间损坏")
-			}
+			try.RejectIf(parseErr != nil, platform.CodeIntegrityError, false, "既有语言计划过期时间损坏")
 			if oldHash == string(quoteHash) && oldExpires.After(time.Now().UTC()) {
 				return readPlanResult(ctx, tx, oldID, result)
 			}
-			if _, err = tx.ExecContext(ctx, `UPDATE language_plans SET state='superseded',updated_at=?
-				WHERE plan_id=? AND state='pending' AND approval_started_at IS NULL`, string(platform.Now()), oldID); err != nil {
-				return language.StorageError(err)
-			}
+			_, err = tx.ExecContext(ctx, `UPDATE language_plans SET state='superseded',updated_at=?
+				WHERE plan_id=? AND state='pending' AND approval_started_at IS NULL`, string(platform.Now()), oldID)
+			try.Map(err, language.StorageError)
 		}
 		resultRaw, encodeErr := platform.CanonicalJSON(result)
-		if encodeErr != nil {
-			return platform.NewError(platform.CodeInternal, false, "语言计划结果编码失败")
-		}
+		try.RejectIf(encodeErr != nil, platform.CodeInternal, false, "语言计划结果编码失败")
 		now := string(platform.Now())
-		if _, err = tx.ExecContext(ctx, `INSERT INTO language_plans(
+		_, err = tx.ExecContext(ctx, `INSERT INTO language_plans(
 			plan_id,language,site_id,data_epoch,actor_id,operation_id,snapshot_json,snapshot_hash,
 			result_json,quote_hash,expires_at,state,created_at,updated_at)
 			VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)`,
 			string(result.PlanId), snapshot.Language, string(op.Actor.SiteID), string(op.DataEpoch),
 			string(op.Actor.SubjectID), string(op.OperationID), snapshotRaw, string(quoteHash),
-			resultRaw, string(quoteHash), string(expiresAt), now, now); err != nil {
-			return platform.NewError(platform.CodeConflict, false, "目标语言计划已被并发替换")
-		}
+			resultRaw, string(quoteHash), string(expiresAt), now, now)
+		try.RejectIf(err != nil, platform.CodeConflict, false, "目标语言计划已被并发替换")
 		for _, document := range snapshot.Documents {
 			referenceRaw, encodeErr := platform.CanonicalJSON(document.Reference)
-			if encodeErr != nil {
-				return platform.NewError(platform.CodeInternal, false, "语言计划文档引用编码失败")
-			}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO language_plan_documents(
+			try.RejectIf(encodeErr != nil, platform.CodeInternal, false, "语言计划文档引用编码失败")
+			_, err = tx.ExecContext(ctx, `INSERT INTO language_plan_documents(
 				plan_id,document_id,reference_json,reference_hash,unit_count,input_tokens)
 				VALUES(?,?,?,?,?,?)`, string(result.PlanId), document.DocumentID, referenceRaw,
-				string(platform.HashBytes(referenceRaw)), document.UnitCount, document.InputTokens); err != nil {
-				return language.StorageError(err)
-			}
+				string(platform.HashBytes(referenceRaw)), document.UnitCount, document.InputTokens)
+			try.Map(err, language.StorageError)
 		}
 		return nil
 	})
 }
 
-func readPlanResult(ctx context.Context, tx *sql.Tx, planID string, result *EstimateLanguagePlanResult) error {
+func readPlanResult(ctx context.Context, tx *sql.Tx, planID string, result *EstimateLanguagePlanResult) (caught error) {
+	defer try.Return(&caught)
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT result_json FROM language_plans WHERE plan_id=?`, planID).Scan(&raw); err != nil {
-		return language.StorageError(err)
-	}
-	if json.Unmarshal(raw, result) != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "既有语言计划结果损坏")
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT result_json FROM language_plans WHERE plan_id=?`, planID).Scan(&raw), language.StorageError)
+	try.RejectIf(json.Unmarshal(raw, result) != nil, platform.CodeIntegrityError, false, "既有语言计划结果损坏")
 	return nil
 }
 
 func checkLanguagePlanForApproval(ctx context.Context, op OperationContext, input ApproveLanguagePlanInput) (storedLanguagePlan, *ApproveLanguagePlanResult, error) {
 	var plan storedLanguagePlan
 	var approved *ApproveLanguagePlanResult
-	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
+	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		var err error
 		plan, err = loadLanguagePlan(ctx, op, tx, string(input.PlanId))
-		if err != nil {
-			return err
-		}
-		normalized, normalizeErr := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.Language})
-		if normalizeErr != nil {
-			return normalizeErr
-		}
-		if plan.Snapshot.Language != normalized.Tag || plan.QuoteHash != platform.Hash(input.QuoteHash) || plan.Result.QuoteHash != input.QuoteHash {
-			return platform.NewError(platform.CodeValidation, false, "语言计划hash或语言不一致")
-		}
+		try.Check(err)
+		normalized := try.Value(language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.Language}))
+		try.RejectIf(plan.Snapshot.Language != normalized.Tag || plan.QuoteHash != platform.Hash(input.QuoteHash) || plan.Result.QuoteHash != input.QuoteHash, platform.CodeValidation, false, "语言计划hash或语言不一致")
 		if plan.State == "approved" {
-			if plan.ApprovedResult == nil {
-				return platform.NewError(platform.CodeIntegrityError, false, "已批准语言计划缺少原结果")
-			}
+			try.RejectIf(plan.ApprovedResult == nil, platform.CodeIntegrityError, false, "已批准语言计划缺少原结果")
 			approved = plan.ApprovedResult
 			return nil
 		}
-		if plan.State != "pending" {
-			return platform.NewError(platform.CodeConflict, false, "语言计划已被替换")
-		}
+		try.RejectIf(plan.State != "pending", platform.CodeConflict, false, "语言计划已被替换")
 		expires, parseErr := platform.ParseTimestamp(plan.ExpiresAt)
-		if parseErr != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "语言计划过期时间损坏")
-		}
-		if plan.ApprovalStartedAt == "" && !expires.After(time.Now().UTC()) {
-			return platform.NewError(platform.CodeValidation, false, "语言计划已过期")
-		}
+		try.RejectIf(parseErr != nil, platform.CodeIntegrityError, false, "语言计划过期时间损坏")
+		try.RejectIf(plan.ApprovalStartedAt == "" && !expires.After(time.Now().UTC()), platform.CodeValidation, false, "语言计划已过期")
 		return checkLanguagePlanLocalState(ctx, op, tx, plan)
 	})
 	return plan, approved, err
 }
 
 // checkLanguagePlanLocalState在最终CAS所用事务核对本域可变版本，不允许批准网络调用期间的编辑漏过。
-func checkLanguagePlanLocalState(ctx context.Context, op OperationContext, tx *sql.Tx, plan storedLanguagePlan) error {
+func checkLanguagePlanLocalState(ctx context.Context, op OperationContext, tx *sql.Tx, plan storedLanguagePlan) (caught error) {
+	defer try.Return(&caught)
 	config, configErr := language.LanguageForTag(ctx, op, tx, plan.Snapshot.Language)
 	if configErr != nil {
 		var problem *platform.Error
-		if errors.As(configErr, &problem) && problem.Code == platform.CodeNotFound {
-			return platform.NewError(platform.CodeValidation, false, "批准前目标语言配置已变化")
-		}
+		try.RejectIf(errors.As(configErr, &problem) && problem.Code == platform.CodeNotFound, platform.CodeValidation, false, "批准前目标语言配置已变化")
 		return configErr
 	}
-	if config.Version != plan.Snapshot.LanguageVersion || config.AutomaticTranslation ||
-		config.ProfileId == nil || string(*config.ProfileId) != plan.Snapshot.ProfileID {
-		return platform.NewError(platform.CodeValidation, false, "批准前语言配置revision已变化")
-	}
+	try.RejectIf(config.Version != plan.Snapshot.LanguageVersion || config.AutomaticTranslation ||
+		config.ProfileId == nil || string(*config.ProfileId) != plan.Snapshot.ProfileID, platform.CodeValidation, false, "批准前语言配置revision已变化")
 	var glossaryGeneration, catalogGeneration int64
-	if err := tx.QueryRowContext(ctx, `SELECT glossary_generation,catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&glossaryGeneration, &catalogGeneration); err != nil {
-		return language.StorageError(err)
-	}
-	interfaceData, interfaceErr := readInterfacePlan(ctx, op, tx, plan.Snapshot.Language)
-	if interfaceErr != nil {
-		return interfaceErr
-	}
-	if glossaryGeneration != plan.Snapshot.GlossaryGeneration ||
+	try.Map(tx.QueryRowContext(ctx, `SELECT glossary_generation,catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&glossaryGeneration, &catalogGeneration), language.StorageError)
+	interfaceData := try.Value(readInterfacePlan(ctx, op, tx, plan.Snapshot.Language))
+	try.RejectIf(glossaryGeneration != plan.Snapshot.GlossaryGeneration ||
 		catalogGeneration != plan.Snapshot.CatalogGeneration ||
 		interfaceData.SourceHash != plan.Snapshot.InterfaceSourceHash ||
-		interfaceData.KeyCount != plan.Snapshot.InterfaceKeyCount {
-		return platform.NewError(platform.CodeValidation, false, "批准前术语或界面字典revision已变化")
-	}
+		interfaceData.KeyCount != plan.Snapshot.InterfaceKeyCount, platform.CodeValidation, false, "批准前术语或界面字典revision已变化")
 	return nil
 }
 
-func selectApprovalOperation(ctx context.Context, op OperationContext, plan storedLanguagePlan) (OperationContext, context.Context, context.CancelFunc, error) {
+func selectApprovalOperation(ctx context.Context, op OperationContext, plan storedLanguagePlan) (_ OperationContext, _ context.Context, _ context.CancelFunc, caught error) {
+	defer try.Return(&caught)
 	approval := op
 	if plan.ApprovalStartedAt != "" {
-		if plan.ApprovalOperation.RootOperationID == "" ||
+		try.RejectIf(plan.ApprovalOperation.RootOperationID == "" ||
 			plan.ApprovalOperation.Actor.SubjectID != op.Actor.SubjectID ||
-			plan.ApprovalOperation.Actor.SiteID != op.Actor.SiteID {
-			return OperationContext{}, nil, nil, platform.NewError(platform.CodeForbidden, false, "语言计划只能沿原批准主体继续")
-		}
+			plan.ApprovalOperation.Actor.SiteID != op.Actor.SiteID, platform.CodeForbidden, false, "语言计划只能沿原批准主体继续")
 		approval = plan.ApprovalOperation
 	}
-	if approval.RootOperationID == "" || approval.OperationID == "" || approval.CostClass != platform.CostClassBackground ||
+	try.RejectIf(approval.RootOperationID == "" || approval.OperationID == "" || approval.CostClass != platform.CostClassBackground ||
 		approval.Actor.Kind != "admin" || approval.DataEpoch != op.DataEpoch ||
-		approval.Actor.SiteID != op.Actor.SiteID {
-		return OperationContext{}, nil, nil, platform.NewError(platform.CodeConflict, false, "语言计划原批准scope不完整")
-	}
+		approval.Actor.SiteID != op.Actor.SiteID, platform.CodeConflict, false, "语言计划原批准scope不完整")
 	deadline, err := platform.ParseTimestamp(approval.Deadline)
-	if err != nil {
-		return OperationContext{}, nil, nil, platform.NewError(platform.CodeIntegrityError, false, "语言计划原批准deadline损坏")
-	}
-	if !deadline.After(time.Now().UTC()) {
-		return OperationContext{}, nil, nil, platform.NewError(platform.CodeDeadlineExceeded, false, "语言计划原批准截止已过，不延长付费许可")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "语言计划原批准deadline损坏")
+	try.RejectIf(!deadline.After(time.Now().UTC()), platform.CodeDeadlineExceeded, false, "语言计划原批准截止已过，不延长付费许可")
 	workCtx, cancel := context.WithDeadline(ctx, deadline)
 	return approval, workCtx, cancel, nil
 }
 
-func checkLanguagePlanRevisions(ctx context.Context, op OperationContext, plan storedLanguagePlan) error {
-	tree, err := localizationruntime.ReadPublicTree(ctx, op)
-	if err != nil {
-		return err
-	}
-	if !samePlanDocuments(plan.Snapshot, tree) {
-		return platform.NewError(platform.CodeValidation, false, "批准前公开树revision已变化")
-	}
-	documentRoute, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document")
-	if err != nil {
-		return err
-	}
-	interfaceRoute, err := localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.ui")
-	if err != nil {
-		return err
-	}
-	if !samePlanRoute(plan.Snapshot.DocumentRoute, planRouteFromRuntime(documentRoute)) ||
-		!samePlanRoute(plan.Snapshot.InterfaceRoute, planRouteFromRuntime(interfaceRoute)) {
-		return platform.NewError(platform.CodeValidation, false, "批准前任务路由revision已变化")
-	}
-	documentQuote, err := localizationruntime.QuotePlanCost(ctx, op, documentRoute.ModelID, plan.Snapshot.DocumentInputTokens, plan.Snapshot.DocumentOutputTokens)
-	if err != nil {
-		return err
-	}
-	interfaceQuote, err := localizationruntime.QuotePlanCost(ctx, op, interfaceRoute.ModelID, plan.Snapshot.InterfaceInputTokens, plan.Snapshot.InterfaceOutputTokens)
-	if err != nil {
-		return err
-	}
-	currentQuote, err := combineLanguagePlanQuotes(documentQuote, interfaceQuote)
-	if err != nil {
-		return err
-	}
+func checkLanguagePlanRevisions(ctx context.Context, op OperationContext, plan storedLanguagePlan) (caught error) {
+	defer try.Return(&caught)
+	tree := try.Value(localizationruntime.ReadPublicTree(ctx, op))
+	try.RejectIf(!samePlanDocuments(plan.Snapshot, tree), platform.CodeValidation, false, "批准前公开树revision已变化")
+	documentRoute := try.Value(localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document"))
+	interfaceRoute := try.Value(localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.ui"))
+	try.RejectIf(!samePlanRoute(plan.Snapshot.DocumentRoute, planRouteFromRuntime(documentRoute)) ||
+		!samePlanRoute(plan.Snapshot.InterfaceRoute, planRouteFromRuntime(interfaceRoute)), platform.CodeValidation, false, "批准前任务路由revision已变化")
+	documentQuote := try.Value(localizationruntime.QuotePlanCost(ctx, op, documentRoute.ModelID, plan.Snapshot.DocumentInputTokens, plan.Snapshot.DocumentOutputTokens))
+	interfaceQuote := try.Value(localizationruntime.QuotePlanCost(ctx, op, interfaceRoute.ModelID, plan.Snapshot.InterfaceInputTokens, plan.Snapshot.InterfaceOutputTokens))
+	currentQuote := try.Value(combineLanguagePlanQuotes(documentQuote, interfaceQuote))
 	expectedRaw, err := platform.CanonicalJSON(plan.Snapshot.Quote)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "原语言计划报价编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "原语言计划报价编码失败")
 	currentRaw, err := platform.CanonicalJSON(currentQuote)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "当前语言计划报价编码失败")
-	}
-	if string(expectedRaw) != string(currentRaw) {
-		return platform.NewError(platform.CodeValidation, false, "批准前价目快照已变化")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "当前语言计划报价编码失败")
+	try.RejectIf(string(expectedRaw) != string(currentRaw), platform.CodeValidation, false, "批准前价目快照已变化")
 	return nil
 }
 
-func loadLanguagePlan(ctx context.Context, op OperationContext, tx *sql.Tx, planID string) (storedLanguagePlan, error) {
+func loadLanguagePlan(ctx context.Context, op OperationContext, tx *sql.Tx, planID string) (_ storedLanguagePlan, caught error) {
+	defer try.Return(&caught)
 	var result storedLanguagePlan
 	var snapshotRaw, resultRaw, approvedRaw, approvalJSON []byte
 	var approvalStarted, approvalRoot, approvalActor, approvalDeadline, approvedAt, approvedBy sql.NullString
@@ -774,38 +611,28 @@ func loadLanguagePlan(ctx context.Context, op OperationContext, tx *sql.Tx, plan
 		&result.OperationID, &snapshotRaw, &result.SnapshotHash, &resultRaw, &result.QuoteHash,
 		&result.ExpiresAt, &result.State, &approvalStarted, &approvalJSON, &approvalRoot,
 		&approvalActor, &approvalDeadline, &approvedAt, &approvedBy, &approvedRaw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return storedLanguagePlan{}, platform.NewError(platform.CodeValidation, false, "语言计划不存在或不属于当前站代次")
-	}
-	if err != nil {
-		return storedLanguagePlan{}, language.StorageError(err)
-	}
-	if json.Unmarshal(snapshotRaw, &result.Snapshot) != nil ||
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeValidation, false, "语言计划不存在或不属于当前站代次")
+	try.Map(err, language.StorageError)
+	try.RejectIf(json.Unmarshal(snapshotRaw, &result.Snapshot) != nil ||
 		platform.HashBytes(snapshotRaw) != result.SnapshotHash ||
 		json.Unmarshal(resultRaw, &result.Result) != nil ||
-		result.Result.QuoteHash != gen.Hash(result.QuoteHash) {
-		return storedLanguagePlan{}, platform.NewError(platform.CodeIntegrityError, false, "语言计划快照或结果损坏")
-	}
+		result.Result.QuoteHash != gen.Hash(result.QuoteHash), platform.CodeIntegrityError, false, "语言计划快照或结果损坏")
 	if approvalStarted.Valid {
 		result.ApprovalStartedAt = approvalStarted.String
-		if json.Unmarshal(approvalJSON, &result.ApprovalOperation) != nil ||
+		try.RejectIf(json.Unmarshal(approvalJSON, &result.ApprovalOperation) != nil ||
 			!approvalRoot.Valid || !approvalActor.Valid || !approvalDeadline.Valid ||
 			result.ApprovalOperation.RootOperationID != approvalRoot.String ||
 			result.ApprovalOperation.Actor.SubjectID != approvalActor.String ||
 			string(result.ApprovalOperation.Deadline) != approvalDeadline.String ||
 			result.ApprovalOperation.Actor.SiteID != result.SiteID ||
-			result.ApprovalOperation.DataEpoch != result.DataEpoch {
-			return storedLanguagePlan{}, platform.NewError(platform.CodeIntegrityError, false, "语言计划原批准scope损坏")
-		}
+			result.ApprovalOperation.DataEpoch != result.DataEpoch, platform.CodeIntegrityError, false, "语言计划原批准scope损坏")
 		result.ApprovalJSON = approvalJSON
 	} else if len(approvalJSON) != 0 || approvalRoot.Valid || approvalActor.Valid || approvalDeadline.Valid {
 		return storedLanguagePlan{}, platform.NewError(platform.CodeIntegrityError, false, "语言计划存在无启动时间的批准scope")
 	}
 	if approvedRaw != nil {
 		var value ApproveLanguagePlanResult
-		if json.Unmarshal(approvedRaw, &value) != nil || !approvedAt.Valid || !approvedBy.Valid {
-			return storedLanguagePlan{}, platform.NewError(platform.CodeIntegrityError, false, "语言计划批准结果损坏")
-		}
+		try.RejectIf(json.Unmarshal(approvedRaw, &value) != nil || !approvedAt.Valid || !approvedBy.Valid, platform.CodeIntegrityError, false, "语言计划批准结果损坏")
 		result.ApprovedResult = &value
 		result.ApprovedResultJSON = approvedRaw
 	}
@@ -813,30 +640,22 @@ func loadLanguagePlan(ctx context.Context, op OperationContext, tx *sql.Tx, plan
 }
 
 func ensureLanguagePlanJobs(ctx context.Context, op OperationContext, plan *storedLanguagePlan) error {
-	return language.WriteData(ctx, op, func(tx *sql.Tx) error {
+	return language.WriteData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		current, err := loadLanguagePlan(ctx, op, tx, plan.PlanID)
-		if err != nil {
-			return err
-		}
-		if current.State != "pending" {
-			return platform.NewError(platform.CodeConflict, false, "语言计划已不能创建任务")
-		}
-		if err = checkLanguagePlanLocalState(ctx, op, tx, current); err != nil {
-			return err
-		}
+		try.Check(err)
+		try.RejectIf(current.State != "pending", platform.CodeConflict, false, "语言计划已不能创建任务")
+		err = checkLanguagePlanLocalState(ctx, op, tx, current)
+		try.Check(err)
 		now := string(platform.Now())
 		if current.ApprovalStartedAt == "" {
 			operationRaw, encodeErr := platform.CanonicalJSON(op)
-			if encodeErr != nil {
-				return platform.NewError(platform.CodeInternal, false, "语言计划原批准scope编码失败")
-			}
+			try.RejectIf(encodeErr != nil, platform.CodeInternal, false, "语言计划原批准scope编码失败")
 			updated, updateErr := tx.ExecContext(ctx, `UPDATE language_plans SET approval_started_at=?,
 				approval_operation_json=?,approval_root_operation_id=?,approval_actor_id=?,approval_deadline=?,updated_at=?
 				WHERE plan_id=? AND state='pending' AND approval_started_at IS NULL`,
 				now, operationRaw, string(op.RootOperationID), string(op.Actor.SubjectID), string(op.Deadline), now, current.PlanID)
-			if updateErr != nil {
-				return language.StorageError(updateErr)
-			}
+			try.Map(updateErr, language.StorageError)
 			if changed, rowsErr := updated.RowsAffected(); rowsErr != nil || changed != 1 {
 				return platform.NewError(platform.CodeConflict, false, "语言计划批准启动发生并发变化")
 			}
@@ -851,19 +670,18 @@ func ensureLanguagePlanJobs(ctx context.Context, op OperationContext, plan *stor
 				continue
 			}
 			reference := document.Reference
-			if err = ensureLanguagePlanJob(ctx, op, tx, current, "document", document.DocumentID, &reference); err != nil {
-				return err
-			}
+			err = ensureLanguagePlanJob(ctx, op, tx, current, "document", document.DocumentID, &reference)
+			try.Check(err)
 		}
-		if err = ensureLanguagePlanJob(ctx, op, tx, current, "ui", "", nil); err != nil {
-			return err
-		}
+		err = ensureLanguagePlanJob(ctx, op, tx, current, "ui", "", nil)
+		try.Check(err)
 		*plan = current
 		return nil
 	})
 }
 
-func ensureLanguagePlanJob(ctx context.Context, op OperationContext, tx *sql.Tx, plan storedLanguagePlan, kind, documentID string, document *gen.PublishedRevisionRef) error {
+func ensureLanguagePlanJob(ctx context.Context, op OperationContext, tx *sql.Tx, plan storedLanguagePlan, kind, documentID string, document *gen.PublishedRevisionRef) (caught error) {
+	defer try.Return(&caught)
 	route := plan.Snapshot.DocumentRoute
 	unitCount := int64(0)
 	interfaceKeyCount := int64(0)
@@ -893,9 +711,7 @@ func ensureLanguagePlanJob(ctx context.Context, op OperationContext, tx *sql.Tx,
 		ExpectedPriceSnapshots: []platform.ExpectedPriceSnapshot{{ModelID: platform.Identifier(route.ModelID), PriceSnapshotID: platform.Identifier(plan.Snapshot.Quote.PriceSnapshot.PriceSnapshotId)}},
 	}
 	inputRaw, err := platform.CanonicalJSON(payload)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "语言计划任务输入编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "语言计划任务输入编码失败")
 	keyPrefix := "localization.document:"
 	if kind == "ui" {
 		keyPrefix = "localization.ui:"
@@ -910,13 +726,11 @@ func ensureLanguagePlanJob(ctx context.Context, op OperationContext, tx *sql.Tx,
 		&existingDedupe, &existingState, &existingJob, &existingOperation, &existingAccepted)
 	if err == nil {
 		var existingRef platform.ObjectRef
-		if json.Unmarshal(existingRefRaw, &existingRef) != nil ||
+		try.RejectIf(json.Unmarshal(existingRefRaw, &existingRef) != nil ||
 			existingRef.Owner != "localization" || existingRef.ObjectID == "" ||
 			existingRef.SHA256 != platform.HashBytes(existingInputRaw) || existingRef.ByteSize != int64(len(existingInputRaw)) ||
 			existingHash.String != string(platform.HashBytes(inputRaw)) || existingDedupe.String != dedupeKey ||
-			string(existingInputRaw) != string(inputRaw) {
-			return platform.NewError(platform.CodeIntegrityError, false, "既有语言计划任务意图损坏")
-		}
+			string(existingInputRaw) != string(inputRaw), platform.CodeIntegrityError, false, "既有语言计划任务意图损坏")
 		return nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -932,9 +746,7 @@ func ensureLanguagePlanJob(ctx context.Context, op OperationContext, tx *sql.Tx,
 		ByteSize:  int64(len(inputRaw)),
 	}
 	refRaw, err := platform.CanonicalJSON(ref)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "语言计划任务引用编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "语言计划任务引用编码失败")
 	now := string(platform.Now())
 	_, err = tx.ExecContext(ctx, `INSERT INTO language_plan_jobs(
 		plan_id,kind,document_id,input_ref_json,input_ref_hash,input_json,input_hash,
@@ -942,35 +754,29 @@ func ensureLanguagePlanJob(ctx context.Context, op OperationContext, tx *sql.Tx,
 		VALUES(?,?,?,?,?,?,?,?,'pending',?,?)`,
 		plan.PlanID, kind, documentID, refRaw, string(platform.HashBytes(refRaw)), inputRaw,
 		string(platform.HashBytes(inputRaw)), dedupeKey, now, now)
-	if err != nil {
-		return language.StorageError(err)
-	}
+	try.Map(err, language.StorageError)
 	return nil
 }
 
 func loadLanguagePlanJobs(ctx context.Context, op OperationContext, planID string) ([]storedLanguagePlanJob, error) {
 	jobs := []storedLanguagePlanJob{}
-	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
+	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		rows, err := tx.QueryContext(ctx, `SELECT kind,document_id,input_ref_json,input_json,input_hash,
 			dedupe_key,state,COALESCE(job_id,''),COALESCE(operation_id,'')
 			FROM language_plan_jobs WHERE plan_id=?
 			ORDER BY CASE kind WHEN 'document' THEN 0 ELSE 1 END,document_id`, planID)
-		if err != nil {
-			return language.StorageError(err)
-		}
+		try.Map(err, language.StorageError)
 		defer rows.Close()
 		for rows.Next() {
 			var item storedLanguagePlanJob
 			var refRaw []byte
-			if err = rows.Scan(&item.Kind, &item.DocumentID, &refRaw, &item.InputJSON, &item.InputHash,
-				&item.DedupeKey, &item.State, &item.JobID, &item.OperationID); err != nil {
-				return language.StorageError(err)
-			}
-			if json.Unmarshal(refRaw, &item.InputRef) != nil ||
+			err = rows.Scan(&item.Kind, &item.DocumentID, &refRaw, &item.InputJSON, &item.InputHash,
+				&item.DedupeKey, &item.State, &item.JobID, &item.OperationID)
+			try.Map(err, language.StorageError)
+			try.RejectIf(json.Unmarshal(refRaw, &item.InputRef) != nil ||
 				item.InputRef.Owner != "localization" || item.InputRef.SHA256 != platform.HashBytes(item.InputJSON) ||
-				item.InputRef.ByteSize != int64(len(item.InputJSON)) {
-				return platform.NewError(platform.CodeIntegrityError, false, "语言计划任务意图损坏")
-			}
+				item.InputRef.ByteSize != int64(len(item.InputJSON)), platform.CodeIntegrityError, false, "语言计划任务意图损坏")
 			jobs = append(jobs, item)
 		}
 		return language.StorageError(rows.Err())

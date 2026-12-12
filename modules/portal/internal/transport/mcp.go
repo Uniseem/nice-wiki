@@ -19,6 +19,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/mcpauth"
+	"nice-wiki/libs/platform/try"
 	portalconfig "nice-wiki/modules/portal/config"
 	portal "nice-wiki/modules/portal/internal"
 )
@@ -39,16 +40,12 @@ type mcpToolArguments struct {
 	Body    json.RawMessage            `json:"body"`
 }
 
-func (a *Application) MountMCP(mux *http.ServeMux) error {
+func (a *Application) MountMCP(mux *http.ServeMux) (caught error) {
+	defer try.Return(&caught)
 	schemas := map[string]mcpToolSchema{}
-	if err := json.Unmarshal([]byte(portalconfig.MCPTools), &schemas); err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "MCP 工具合同不可读")
-	}
+	try.RejectIf(json.Unmarshal([]byte(portalconfig.MCPTools), &schemas) != nil, platform.CodeIntegrityError, false, "MCP 工具合同不可读")
 	origin := a.config.PublicBaseURL
-	public, err := url.Parse(origin)
-	if err != nil {
-		return err
-	}
+	public := try.Value(url.Parse(origin))
 	origin = public.Scheme + "://" + public.Host
 	servers := make(map[string]*mcp.Server, 3)
 	for _, scope := range []string{mcpauth.Read, mcpauth.Write, mcpauth.Deployment} {
@@ -59,9 +56,7 @@ func (a *Application) MountMCP(mux *http.ServeMux) error {
 				continue
 			}
 			schema, ok := schemas[action]
-			if !ok {
-				return platform.NewError(platform.CodeIntegrityError, false, "MCP 缺少工具输入合同")
-			}
+			try.RejectIf(!ok, platform.CodeIntegrityError, false, "MCP 缺少工具输入合同")
 			server.AddTool(&mcp.Tool{
 				Name:  strings.ReplaceAll(route.Owner, "-", "_") + "_" + route.UpstreamOperationID,
 				Title: schema.Description, Description: schema.Description + "。站点接口 " + route.Method + " " + route.PathTemplate,

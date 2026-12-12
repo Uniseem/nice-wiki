@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/catalog"
 	"nice-wiki/modules/model-gateway/internal/gen"
@@ -35,11 +36,9 @@ func InvocationResultState(state string) string {
 	}
 }
 
-func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteInvocationInput) (ExecuteInvocationResult, error) {
-	record, claimed, err := ClaimInvocationLease(ctx, op, input.InvocationID)
-	if err != nil {
-		return ExecuteInvocationResult{}, err
-	}
+func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteInvocationInput) (_ ExecuteInvocationResult, caught error) {
+	defer try.Return(&caught)
+	record, claimed := try.Pair(ClaimInvocationLease(ctx, op, input.InvocationID))
 	if !claimed {
 		return ExecuteInvocationResult{State: InvocationResultState(string(record.Invocation.State))}, nil
 	}
@@ -110,9 +109,7 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 		}
 		attempt, err := ReadExecutionAttempt(finalRead, op, record.ActiveAttemptID)
 		cancelRead()
-		if err != nil {
-			return ExecuteInvocationResult{}, err
-		}
+		try.Check(err)
 		usageRecorded := false
 		if outcome.InputTokens != nil && outcome.OutputTokens != nil && outcome.RequestID != "" {
 			usage := billing.RecordUsageInput{InvocationID: input.InvocationID, AttemptID: attempt.Attempt.AttemptId, ProviderRequestID: outcome.RequestID, InputTokens: *outcome.InputTokens, OutputTokens: *outcome.OutputTokens, ReportedCost: outcome.ReportedCost, PricingComplete: outcome.PricingComplete}
@@ -125,21 +122,15 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 		}
 		if !usageRecorded && outcome.AcceptanceProof != "not_accepted" {
 			_, err = billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: input.InvocationID, AttemptID: attempt.Attempt.AttemptId, Reason: "usage_missing", ProviderRequestID: Nonempty(outcome.RequestID)})
-			if err != nil {
-				return ExecuteInvocationResult{}, err
-			}
+			try.Check(err)
 		}
 		if dispatched.FailureCode == "" && outcome.Completed {
 			// 结果与费用分离：完整结果交付，缺账单的attempt仍unknown+held，不自动重算。
-			if err := FinishInvocation(ctx, op, input.InvocationID, "succeeded", ""); err != nil {
-				return ExecuteInvocationResult{}, err
-			}
+			try.Check(FinishInvocation(ctx, op, input.InvocationID, "succeeded", ""))
 			return ExecuteInvocationResult{State: "completed"}, nil
 		}
 		if outcome.AcceptanceProof == "not_accepted" {
-			if err := ReleaseUnacceptedAttempt(ctx, op, input.InvocationID, attempt.Attempt.AttemptId); err != nil {
-				return ExecuteInvocationResult{}, err
-			}
+			try.Check(ReleaseUnacceptedAttempt(ctx, op, input.InvocationID, attempt.Attempt.AttemptId))
 		}
 		providerCode := dispatched.FailureCode
 		if usageRecorded && (providerCode == platform.CodeIntegrityError || providerCode == platform.CodeUnsupportedSchema) {
@@ -147,9 +138,7 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 		}
 		classification, _ := provider.ClassifyFailure(ctx, op, provider.ClassifyFailureInput{HTTPStatus: outcome.HTTPStatus, ProviderCode: providerCode, ResponseStarted: outcome.OutputStarted, AcceptanceProof: outcome.AcceptanceProof, UsageRecorded: usageRecorded})
 		var fixed gatewayruntime.FixedRoute
-		if json.Unmarshal(record.Route, &fixed) != nil {
-			return ExecuteInvocationResult{}, platform.NewError(platform.CodeIntegrityError, false, "固定备用路线损坏")
-		}
+		try.RejectIf(json.Unmarshal(record.Route, &fixed) != nil, platform.CodeIntegrityError, false, "固定备用路线损坏")
 		index := -1
 		for i, candidate := range fixed.Candidates {
 			if candidate.Model.ModelId == attempt.Model.ModelId {
@@ -157,9 +146,7 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 				break
 			}
 		}
-		if index < 0 {
-			return ExecuteInvocationResult{}, platform.NewError(platform.CodeIntegrityError, false, "已派发尝试不属于不可变路线")
-		}
+		try.RejectIf(index < 0, platform.CodeIntegrityError, false, "已派发尝试不属于不可变路线")
 		if work.Err() != nil || record.CancelRequested {
 			state, err := FinishCancelledInvocation(ctx, op, record)
 			return ExecuteInvocationResult{State: state}, err
@@ -263,69 +250,43 @@ func ClaimInvocationLease(ctx context.Context, op OperationContext, id string) (
 	}
 	return record, true, nil
 }
-func RenewInvocationLease(ctx context.Context, op OperationContext, id, leaseID string) error {
-	tx, err := gatewayruntime.BeginExecution(ctx, op, true)
-	if err != nil {
-		return err
-	}
+func RenewInvocationLease(ctx context.Context, op OperationContext, id, leaseID string) (caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
 	defer tx.Close()
-	record, err := gatewayruntime.ReadInvocationRecord(tx, op, id)
-	if err != nil {
-		return err
-	}
+	record := try.Value(gatewayruntime.ReadInvocationRecord(tx, op, id))
 	now := time.Now()
-	if record.LeaseID != leaseID || record.LeaseUntilNS <= now.UnixNano() || record.CancelRequested {
-		return platform.NewError(platform.CodeStaleResult, false, "模型执行租约或取消状态已变化")
-	}
+	try.RejectIf(record.LeaseID != leaseID || record.LeaseUntilNS <= now.UnixNano() || record.CancelRequested, platform.CodeStaleResult, false, "模型执行租约或取消状态已变化")
 	until := min(now.Add(30*time.Second).UnixNano(), record.Invocation.Deadline.UnixNano())
 	record.LeaseUntilNS = until
 	if record.ActiveAttemptID != "" {
-		attempt, err := gatewayruntime.ReadAttemptRecord(tx, record.ActiveAttemptID)
-		if err != nil {
-			return err
-		}
+		attempt := try.Value(gatewayruntime.ReadAttemptRecord(tx, record.ActiveAttemptID))
 		attempt.LeaseID = leaseID
 		attempt.LeaseUntilNS = until
-		if err := gatewayruntime.SaveAttemptRecord(tx, attempt); err != nil {
-			return err
-		}
+		try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
 	}
 	if _, err := tx.Tx.ExecContext(tx.Context, `UPDATE provider_slots SET expires_ns=? WHERE invocation_id=? AND data_epoch=?`, until, id, op.DataEpoch); err != nil {
 		return gatewayruntime.ExecutionStorageError(err)
 	}
-	if err := gatewayruntime.SaveInvocationRecord(tx, record); err != nil {
-		return err
-	}
+	try.Check(gatewayruntime.SaveInvocationRecord(tx, record))
 	return tx.Commit()
 }
-func PrepareInvocationAttempt(ctx context.Context, op OperationContext, record gatewayruntime.InvocationRecord, index int, reason string) (gatewayruntime.AttemptRecord, error) {
-	if err := gatewayruntime.CheckLanguageSuggestionApproval(ctx, op, record.Request); err != nil {
-		return gatewayruntime.AttemptRecord{}, err
-	}
+func PrepareInvocationAttempt(ctx context.Context, op OperationContext, record gatewayruntime.InvocationRecord, index int, reason string) (_ gatewayruntime.AttemptRecord, caught error) {
+	defer try.Return(&caught)
+	try.Check(gatewayruntime.CheckLanguageSuggestionApproval(ctx, op, record.Request))
 	var route gatewayruntime.FixedRoute
-	if json.Unmarshal(record.Route, &route) != nil || index < 0 || index >= len(route.Candidates) {
-		return gatewayruntime.AttemptRecord{}, platform.NewError(platform.CodeIntegrityError, false, "固定尝试路线不可读")
-	}
+	try.RejectIf(json.Unmarshal(record.Route, &route) != nil || index < 0 || index >= len(route.Candidates), platform.CodeIntegrityError, false, "固定尝试路线不可读")
 	candidate := route.Candidates[index]
-	if err := ValidateInputModel(record.Request, candidate.Model, string(candidate.Provider.Adapter)); err != nil {
-		return gatewayruntime.AttemptRecord{}, err
-	}
+	try.Check(ValidateInputModel(record.Request, candidate.Model, string(candidate.Provider.Adapter)))
 	if record.Request.ExpectedEmbeddingSpace != nil {
-		space, err := catalog.ModelEmbeddingSpace(candidate.Model)
-		if err != nil {
-			return gatewayruntime.AttemptRecord{}, err
-		}
+		space := try.Value(catalog.ModelEmbeddingSpace(candidate.Model))
 		expected := record.Request.ExpectedEmbeddingSpace
-		if expected.SpaceId != space.SpaceID || expected.Provider != space.Provider || expected.ModelVersion != space.ModelVersion || expected.Dimensions != space.Dimensions || expected.PreprocessingVersion != space.PreprocessingVersion {
-			return gatewayruntime.AttemptRecord{}, platform.NewError(platform.CodeStaleResult, false, "备用预留前固定嵌入空间不匹配")
-		}
+		try.RejectIf(expected.SpaceId != space.SpaceID || expected.Provider != space.Provider || expected.ModelVersion != space.ModelVersion || expected.Dimensions != space.Dimensions || expected.PreprocessingVersion != space.PreprocessingVersion, platform.CodeStaleResult, false, "备用预留前固定嵌入空间不匹配")
 	}
 	inputBudget := 0
 	if record.Request.Capability == "vision" {
 		inputBudget = candidate.Model.MaxInputTokens
-		if inputBudget < 1 {
-			return gatewayruntime.AttemptRecord{}, platform.NewError(platform.CodeDependencyUnavailable, false, "视觉模型须声明完整输入窗口作保守费用上界")
-		}
+		try.RejectIf(inputBudget < 1, platform.CodeDependencyUnavailable, false, "视觉模型须声明完整输入窗口作保守费用上界")
 	} else {
 		texts := append([]string{}, record.Request.Texts...)
 		if record.Request.Query != nil {
@@ -335,15 +296,10 @@ func PrepareInvocationAttempt(ctx context.Context, op OperationContext, record g
 			raw, _ := json.Marshal(record.Request.Decision)
 			texts = append(texts, string(raw))
 		}
-		estimated, err := tokens.EstimateTokens(ctx, op, tokens.EstimateTokensInput{ModelId: candidate.Model.ModelId, Texts: texts, Messages: record.Request.Messages, Tools: record.Request.Tools})
-		if err != nil {
-			return gatewayruntime.AttemptRecord{}, err
-		}
+		estimated := try.Value(tokens.EstimateTokens(ctx, op, tokens.EstimateTokensInput{ModelId: candidate.Model.ModelId, Texts: texts, Messages: record.Request.Messages, Tools: record.Request.Tools}))
 		inputBudget = estimated.InputTokens
 		if candidate.Model.MaxInputTokens > 0 && inputBudget > candidate.Model.MaxInputTokens {
-			if record.Request.TaskId != "qa.answer" {
-				return gatewayruntime.AttemptRecord{}, platform.NewError(platform.CodeBudgetExceeded, false, "输入保守预算超过固定模型窗口")
-			}
+			try.RejectIf(record.Request.TaskId != "qa.answer", platform.CodeBudgetExceeded, false, "输入保守预算超过固定模型窗口")
 			// 原生 Agent 用实际用量管理默认窗口。UTF8 费用上界不能提前缩小它的可用上下文；
 			// 预留仍以模型物理输入上限为界，真实请求保持完整并由供应方校验。
 			inputBudget = candidate.Model.MaxInputTokens
@@ -351,10 +307,7 @@ func PrepareInvocationAttempt(ctx context.Context, op OperationContext, record g
 	}
 	ordinal := len(record.Invocation.Attempts) + 1
 	id := "attempt." + platform.HashBytes([]byte(record.Invocation.InvocationId+":"+candidate.Model.ModelId+":"+reason+":"+strconv.Itoa(ordinal)))
-	hash, err := gatewayruntime.ModelSnapshotHash(candidate.Model)
-	if err != nil {
-		return gatewayruntime.AttemptRecord{}, err
-	}
+	hash := try.Value(gatewayruntime.ModelSnapshotHash(candidate.Model))
 	attempt := gen.Attempt{ModelSnapshotHash: &hash, AttemptId: id, InvocationId: record.Invocation.InvocationId, Ordinal: ordinal, ModelId: candidate.Model.ModelId, State: gen.AttemptState("reserved"), ReservationId: "reservation." + id, RetryReason: gen.AttemptRetryReason(reason)}
 	return gatewayruntime.AttemptRecord{Attempt: attempt, Model: candidate.Model, Provider: candidate.Provider, CredentialVersion: candidate.CredentialVersion, Price: candidate.Price, LeaseID: record.LeaseID, LeaseUntilNS: record.LeaseUntilNS, InputTokenBudget: inputBudget, OutputTokenBudget: min(record.Request.MaximumOutputTokens, candidate.Model.MaxOutputTokens)}, nil
 }

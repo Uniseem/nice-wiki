@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/catalog/bundled"
 	"nice-wiki/modules/model-gateway/internal/gen"
@@ -50,39 +51,29 @@ type CatalogModel struct {
 type CatalogSnapshot map[string]CatalogModel
 
 // DownloadModelCatalog仅固定公开GET，不携站点内容/服务断言/管理员凭据，不重定向。
-func DownloadModelCatalog(ctx context.Context) ([]byte, error) {
+func DownloadModelCatalog(ctx context.Context) (_ []byte, caught error) {
+	defer try.Return(&caught)
 	work, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(work, http.MethodGet, "https://models.dev/api.json", nil)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "公开目录请求构造失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "公开目录请求构造失败")
 	request.Header.Set("Accept", "application/json")
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "固定公开模型目录暂不可达，原目录保留")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "固定公开模型目录暂不可达，原目录保留")
 	defer response.Body.Close()
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	if response.StatusCode != http.StatusOK || err != nil || mediaType != "application/json" {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "公开目录响应状态或MIME不符合固定协议")
-	}
+	try.RejectIf(response.StatusCode != http.StatusOK || err != nil || mediaType != "application/json", platform.CodeIntegrityError, false, "公开目录响应状态或MIME不符合固定协议")
 	raw, err := io.ReadAll(io.LimitReader(response.Body, (10<<20)+1))
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "公开目录下载未完成")
-	}
-	if len(raw) > 10<<20 {
-		return nil, platform.NewError(platform.CodeBudgetExceeded, false, "公开目录超过10MiB预算")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "公开目录下载未完成")
+	try.RejectIf(len(raw) > 10<<20, platform.CodeBudgetExceeded, false, "公开目录超过10MiB预算")
 	return raw, nil
 }
 
 // NormalizeModelCatalog只解释公开API明确字段；上游扩展字段不变成本站模型能力/收费事实。
-func NormalizeModelCatalog(raw []byte) (CatalogSnapshot, error) {
-	if !utf8.Valid(raw) {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "公开目录非UTF8")
-	}
+func NormalizeModelCatalog(raw []byte) (_ CatalogSnapshot, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!utf8.Valid(raw), platform.CodeIntegrityError, false, "公开目录非UTF8")
 	type remoteModel struct {
 		ID   string `json:"id"`
 		Cost *struct {
@@ -102,71 +93,47 @@ func NormalizeModelCatalog(raw []byte) (CatalogSnapshot, error) {
 	var source map[string]struct {
 		Models map[string]remoteModel `json:"models"`
 	}
-	if json.Unmarshal(raw, &source) != nil || len(source) == 0 || len(source) > 1000 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "公开目录根映射损坏或超界")
-	}
+	try.RejectIf(json.Unmarshal(raw, &source) != nil || len(source) == 0 || len(source) > 1000, platform.CodeIntegrityError, false, "公开目录根映射损坏或超界")
 	result := make(CatalogSnapshot)
 	for providerID, entry := range source {
-		if !validModelString(providerID) || strings.ContainsRune(providerID, 0) {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "公开目录渠道身份非法")
-		}
+		try.RejectIf(!validModelString(providerID) || strings.ContainsRune(providerID, 0), platform.CodeIntegrityError, false, "公开目录渠道身份非法")
 		for modelID, model := range entry.Models {
-			if len(result) >= 50000 || !validModelString(modelID) || strings.ContainsRune(modelID, 0) || (model.ID != "" && model.ID != modelID) {
-				return nil, platform.NewError(platform.CodeIntegrityError, false, "公开目录模型身份不一致或超界")
-			}
+			try.RejectIf(len(result) >= 50000 || !validModelString(modelID) || strings.ContainsRune(modelID, 0) || (model.ID != "" && model.ID != modelID), platform.CodeIntegrityError, false, "公开目录模型身份不一致或超界")
 			normalized := CatalogModel{ProviderID: providerID, ModelID: modelID, InputLimit: model.Limit.Input, OutputLimit: model.Limit.Output, InputModalities: append([]string{}, model.Modalities.Input...), OutputModalities: append([]string{}, model.Modalities.Output...)}
 			if normalized.InputLimit == nil {
 				normalized.InputLimit = model.Limit.Context
 			}
 			for _, bound := range []*int{normalized.InputLimit, normalized.OutputLimit} {
-				if bound != nil && (*bound < 0 || *bound > 9007199254740991) {
-					return nil, platform.NewError(platform.CodeIntegrityError, false, "公开目录token窗口越界")
-				}
+				try.RejectIf(bound != nil && (*bound < 0 || *bound > 9007199254740991), platform.CodeIntegrityError, false, "公开目录token窗口越界")
 			}
-			if len(normalized.InputModalities) > 256 || len(normalized.OutputModalities) > 256 {
-				return nil, platform.NewError(platform.CodeIntegrityError, false, "公开目录模态集合超界")
-			}
+			try.RejectIf(len(normalized.InputModalities) > 256 || len(normalized.OutputModalities) > 256, platform.CodeIntegrityError, false, "公开目录模态集合超界")
 			for _, mode := range append(append([]string{}, normalized.InputModalities...), normalized.OutputModalities...) {
-				if !validBoundedString(mode, 128) {
-					return nil, platform.NewError(platform.CodeIntegrityError, false, "公开目录模态字符串非法")
-				}
+				try.RejectIf(!validBoundedString(mode, 128), platform.CodeIntegrityError, false, "公开目录模态字符串非法")
 			}
 			if model.Cost != nil {
 				var err error
 				normalized.Price.InputPerMillionCost, err = provider.ProviderReportedCost(model.Cost.Input)
-				if err != nil {
-					return nil, err
-				}
+				try.Check(err)
 				normalized.Price.OutputPerMillionCost, err = provider.ProviderReportedCost(model.Cost.Output)
-				if err != nil {
-					return nil, err
-				}
+				try.Check(err)
 			}
 			// models.dev的token费率未明确本站每次固定费，保留nil，管理员可明确配置0/真实固定费。
 			result[providerID+"\x00"+modelID] = normalized
 		}
 	}
-	if len(result) == 0 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "公开目录没有有效模型事实")
-	}
+	try.RejectIf(len(result) == 0, platform.CodeIntegrityError, false, "公开目录没有有效模型事实")
 	return result, nil
 }
 
 // ReadCatalogSource保留最近真实源；网络不可用不把旧目录冒充新鲜下载。
-func ReadCatalogSource(ctx context.Context, op OperationContext) (CatalogSource, error) {
+func ReadCatalogSource(ctx context.Context, op OperationContext) (_ CatalogSource, caught error) {
+	defer try.Return(&caught)
 	raw, err := DownloadModelCatalog(ctx)
 	if err == nil {
-		snapshot, e := NormalizeModelCatalog(raw)
-		if e != nil {
-			return CatalogSource{}, e
-		}
+		snapshot := try.Value(NormalizeModelCatalog(raw))
 		normalized, e := platform.CanonicalJSON(snapshot)
-		if e != nil {
-			return CatalogSource{}, platform.NewError(platform.CodeIntegrityError, false, "公开目录规范事实不能编码")
-		}
-		if len(normalized) > 10<<20 {
-			return CatalogSource{}, platform.NewError(platform.CodeBudgetExceeded, false, "公开目录规范事实超过10MiB")
-		}
+		try.RejectIf(e != nil, platform.CodeIntegrityError, false, "公开目录规范事实不能编码")
+		try.RejectIf(len(normalized) > 10<<20, platform.CodeBudgetExceeded, false, "公开目录规范事实超过10MiB")
 		return CatalogSource{Snapshot: snapshot, Normalized: normalized, Origin: "remote", SourceHash: platform.HashBytes(raw), DownloadedNS: time.Now().UnixNano()}, nil
 	}
 	var failure *platform.Error
@@ -174,25 +141,17 @@ func ReadCatalogSource(ctx context.Context, op OperationContext) (CatalogSource,
 		return CatalogSource{}, err
 	}
 	tx, e := gatewayruntime.BeginExecution(ctx, op, false)
-	if e != nil {
-		return CatalogSource{}, e
-	}
+	try.Check(e)
 	var source CatalogSource
 	var normalizedHash string
 	var size int64
 	e = tx.Tx.QueryRowContext(tx.Context, `SELECT source,source_hash,normalized_hash,substr(normalized_json,1,10485761),length(normalized_json),downloaded_ns FROM model_catalog_downloads WHERE data_epoch=? ORDER BY version DESC LIMIT 1`, op.DataEpoch).Scan(&source.Origin, &source.SourceHash, &normalizedHash, &source.Normalized, &size, &source.DownloadedNS)
 	tx.Close()
 	if e == nil {
-		if size > 10<<20 || size < 1 {
-			return CatalogSource{}, platform.NewError(platform.CodeBudgetExceeded, false, "持久模型目录规范事实超过10MiB")
-		}
-		if !platform.ValidHash(source.SourceHash) || source.DownloadedNS <= 0 || (source.Origin != "remote" && source.Origin != "bundled") || platform.HashBytes(source.Normalized) != normalizedHash || json.Unmarshal(source.Normalized, &source.Snapshot) != nil || len(source.Snapshot) == 0 {
-			return CatalogSource{}, platform.NewError(platform.CodeIntegrityError, false, "最近持久模型目录来源或摘要损坏")
-		}
+		try.RejectIf(size > 10<<20 || size < 1, platform.CodeBudgetExceeded, false, "持久模型目录规范事实超过10MiB")
+		try.RejectIf(!platform.ValidHash(source.SourceHash) || source.DownloadedNS <= 0 || (source.Origin != "remote" && source.Origin != "bundled") || platform.HashBytes(source.Normalized) != normalizedHash || json.Unmarshal(source.Normalized, &source.Snapshot) != nil || len(source.Snapshot) == 0, platform.CodeIntegrityError, false, "最近持久模型目录来源或摘要损坏")
 		canonical, _ := platform.CanonicalJSON(source.Snapshot)
-		if platform.HashBytes(canonical) != normalizedHash {
-			return CatalogSource{}, platform.NewError(platform.CodeIntegrityError, false, "最近持久模型目录含不可丢弃字段")
-		}
+		try.RejectIf(platform.HashBytes(canonical) != normalizedHash, platform.CodeIntegrityError, false, "最近持久模型目录含不可丢弃字段")
 		source.Fallback = "cached"
 		return source, nil
 	}
@@ -200,38 +159,24 @@ func ReadCatalogSource(ctx context.Context, op OperationContext) (CatalogSource,
 		return CatalogSource{}, gatewayruntime.ExecutionStorageError(e)
 	}
 	raw, metadata, e := bundled.ReadSnapshot()
-	if e != nil {
-		return CatalogSource{}, e
-	}
+	try.Check(e)
 	snapshot, e := NormalizeModelCatalog(raw)
-	if e != nil {
-		return CatalogSource{}, e
-	}
+	try.Check(e)
 	normalized, e := platform.CanonicalJSON(snapshot)
-	if e != nil {
-		return CatalogSource{}, platform.NewError(platform.CodeIntegrityError, false, "编译目录规范事实不能编码")
-	}
-	if len(normalized) > 10<<20 {
-		return CatalogSource{}, platform.NewError(platform.CodeBudgetExceeded, false, "编译目录规范事实超过10MiB")
-	}
+	try.RejectIf(e != nil, platform.CodeIntegrityError, false, "编译目录规范事实不能编码")
+	try.RejectIf(len(normalized) > 10<<20, platform.CodeBudgetExceeded, false, "编译目录规范事实超过10MiB")
 	retrieved, _ := time.Parse(time.RFC3339Nano, metadata.RetrievedAt)
 	return CatalogSource{Snapshot: snapshot, Normalized: normalized, Origin: "bundled", SourceHash: metadata.SHA256, DownloadedNS: retrieved.UnixNano(), Fallback: "bundled"}, nil
 }
 
-func RefreshModelCatalog(ctx context.Context, op OperationContext, input RefreshModelCatalogInput) (RefreshModelCatalogResult, error) {
+func RefreshModelCatalog(ctx context.Context, op OperationContext, input RefreshModelCatalogInput) (_ RefreshModelCatalogResult, caught error) {
+	defer try.Return(&caught)
 	background := op.CallerService == "model-gateway" && op.Actor.Kind == "service" && op.Actor.SubjectID == "model-gateway"
 	if !background {
-		if err := requireSuperadmin(op); err != nil {
-			return RefreshModelCatalogResult{}, err
-		}
+		try.Check(requireSuperadmin(op))
 	}
-	if input.SourceUrl != "https://models.dev/api.json" {
-		return RefreshModelCatalogResult{}, platform.NewError(platform.CodeValidation, false, "公开目录来源必须固定models.dev/api.json")
-	}
-	tx, err := gatewayruntime.BeginExecution(ctx, op, false)
-	if err != nil {
-		return RefreshModelCatalogResult{}, err
-	}
+	try.RejectIf(input.SourceUrl != "https://models.dev/api.json", platform.CodeValidation, false, "公开目录来源必须固定models.dev/api.json")
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	var result RefreshModelCatalogResult
 	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.RefreshModelCatalog", input.IdempotencyKey, input, &result)
 	tx.Close()
@@ -297,20 +242,15 @@ func RefreshModelCatalog(ctx context.Context, op OperationContext, input Refresh
 	if err := gatewayruntime.SaveExecutionReceipt(write, op, "model-gateway.RefreshModelCatalog", input.IdempotencyKey, input, result); err != nil {
 		return result, err
 	}
-	if err := write.Commit(); err != nil {
-		return RefreshModelCatalogResult{}, err
-	}
+	try.Check(write.Commit())
 	return result, nil
 }
 
-func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationContext, snapshot CatalogSnapshot, origin string) (int, int, error) {
+func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationContext, snapshot CatalogSnapshot, origin string) (_ int, _ int, caught error) {
+	defer try.Return(&caught)
 	var oldEpoch bool
-	if err := tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM models WHERE data_epoch<>?)`, op.DataEpoch).Scan(&oldEpoch); err != nil {
-		return 0, 0, gatewayruntime.ExecutionStorageError(err)
-	}
-	if oldEpoch {
-		return 0, 0, platform.NewError(platform.CodeStaleResult, false, "模型目录含未迁移的旧代身份")
-	}
+	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM models WHERE data_epoch<>?)`, op.DataEpoch).Scan(&oldEpoch), gatewayruntime.ExecutionStorageError)
+	try.RejectIf(oldEpoch, platform.CodeStaleResult, false, "模型目录含未迁移的旧代身份")
 	type current struct {
 		ID, Origin                       string
 		Version, InputLimit, OutputLimit int
@@ -320,9 +260,7 @@ func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationC
 		Capabilities                     []byte
 	}
 	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT m.model_id,m.version,m.max_input_tokens,m.max_output_tokens,m.manual_override,m.catalog_origin,COALESCE(m.catalog_provider_id,''),COALESCE(m.catalog_model_id,''),COALESCE(b.source_hash,''),m.capabilities_json FROM models m LEFT JOIN model_catalog_bindings b ON b.model_id=m.model_id AND b.data_epoch=m.data_epoch AND b.provider_id=m.catalog_provider_id AND b.source_model_id=m.catalog_model_id ORDER BY m.model_id`)
-	if err != nil {
-		return 0, 0, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	items := make([]current, 0)
 	for rows.Next() {
 		var item current
@@ -338,9 +276,7 @@ func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationC
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return 0, 0, gatewayruntime.ExecutionStorageError(err)
-	}
+	try.Map(err, gatewayruntime.ExecutionStorageError)
 	updated, preserved := 0, 0
 	for _, item := range items {
 		if item.Override {
@@ -356,9 +292,7 @@ func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationC
 		}
 		remoteRaw, _ := platform.CanonicalJSON(remote)
 		sourceHash := platform.HashBytes(remoteRaw)
-		if item.Version >= 9007199254740991 {
-			return 0, 0, platform.NewError(platform.CodeIntegrityError, false, "模型版本达到上限")
-		}
+		try.RejectIf(item.Version >= 9007199254740991, platform.CodeIntegrityError, false, "模型版本达到上限")
 		inputLimit, outputLimit := item.InputLimit, item.OutputLimit
 		if remote.InputLimit != nil {
 			inputLimit = *remote.InputLimit
@@ -370,29 +304,17 @@ func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationC
 			continue
 		}
 		var capabilities []string
-		if json.Unmarshal(item.Capabilities, &capabilities) != nil {
-			return 0, 0, platform.NewError(platform.CodeIntegrityError, false, "原模型能力证据损坏")
-		}
+		try.RejectIf(json.Unmarshal(item.Capabilities, &capabilities) != nil, platform.CodeIntegrityError, false, "原模型能力证据损坏")
 		for _, capability := range capabilities {
-			if ((capability == "file" || capability == "vision") && inputLimit < 1) || ((capability == "chat" || capability == "translation") && outputLimit < 1) {
-				return 0, 0, platform.NewError(platform.CodeIntegrityError, false, "远端上界与模型已声明能力矛盾")
-			}
+			try.RejectIf(((capability == "file" || capability == "vision") && inputLimit < 1) || ((capability == "chat" || capability == "translation") && outputLimit < 1), platform.CodeIntegrityError, false, "远端上界与模型已声明能力矛盾")
 		}
 		// 空间/渠道/预处理与管理员声明能力不从attachment或模型名推断、改写。
 		changed, err := tx.Tx.ExecContext(tx.Context, `UPDATE models SET version=version+1,max_input_tokens=?,max_output_tokens=?,catalog_origin=?,updated_at=? WHERE model_id=? AND version=? AND data_epoch=? AND manual_override=0 AND catalog_provider_id=? AND catalog_model_id=?`, inputLimit, outputLimit, origin, platform.Now(), item.ID, item.Version, op.DataEpoch, item.Provider, item.Model)
-		if err != nil {
-			return 0, 0, gatewayruntime.ExecutionStorageError(err)
-		}
+		try.Map(err, gatewayruntime.ExecutionStorageError)
 		count, err := changed.RowsAffected()
-		if err != nil {
-			return 0, 0, gatewayruntime.ExecutionStorageError(err)
-		}
-		if count != 1 {
-			return 0, 0, platform.NewError(platform.CodeVersionMismatch, false, "目录模型CAS已变化")
-		}
-		if err := SaveCatalogPrice(tx, op, item.ID, item.Version+1, remote.Price, origin); err != nil {
-			return 0, 0, err
-		}
+		try.Map(err, gatewayruntime.ExecutionStorageError)
+		try.RejectIf(count != 1, platform.CodeVersionMismatch, false, "目录模型CAS已变化")
+		try.Check(SaveCatalogPrice(tx, op, item.ID, item.Version+1, remote.Price, origin))
 		if _, err := tx.Tx.ExecContext(tx.Context, `INSERT INTO model_catalog_bindings(model_id,data_epoch,provider_id,source_model_id,source_hash) VALUES(?,?,?,?,?) ON CONFLICT(model_id,data_epoch) DO UPDATE SET provider_id=excluded.provider_id,source_model_id=excluded.source_model_id,source_hash=excluded.source_hash`, item.ID, op.DataEpoch, item.Provider, item.Model, sourceHash); err != nil {
 			return 0, 0, gatewayruntime.ExecutionStorageError(err)
 		}
@@ -401,9 +323,7 @@ func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationC
 			Version int    `json:"version"`
 			Epoch   string `json:"dataEpoch"`
 		}{item.ID, item.Version + 1, op.DataEpoch}
-		if err := gatewayruntime.EnqueueExecutionEvent(tx, op, "model.changed", item.ID, item.Version+1, payload); err != nil {
-			return 0, 0, err
-		}
+		try.Check(gatewayruntime.EnqueueExecutionEvent(tx, op, "model.changed", item.ID, item.Version+1, payload))
 		updated++
 	}
 	return updated, preserved, nil

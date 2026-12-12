@@ -22,6 +22,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/events"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
@@ -36,25 +37,13 @@ const ModuleSlug = "qa"
 var identityOnce sync.Once
 
 // BuildApplication 校验 qa 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Application, error) {
-	if config.Module != ModuleSlug || !filepath.IsAbs(config.DataRoot) || config.Listen == "" {
-		return nil, platform.NewError(platform.CodeValidation, false, "本域配置不合法")
-	}
-	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
-	anchors, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
-	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
-	db, err := openDatabase(config.DataRoot)
-	if err != nil {
-		return nil, err
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug || !filepath.IsAbs(config.DataRoot) || config.Listen == "", platform.CodeValidation, false, "本域配置不合法")
+	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
+	anchors, key := try.Pair(lifecycle.LoadServiceIdentity(config))
+	runtimeAuthority, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
+	db := try.Value(openDatabase(config.DataRoot))
 	retain := false
 	defer func() {
 		if !retain {
@@ -63,7 +52,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 	}()
 	window := lifecycle.CachedRuntime(runtimeAuthority)
 	dep := func(name string) string { return config.Dependencies[name] }
-	runtime, err := qaruntime.NewRuntime(qaruntime.Runtime{
+	runtime := try.Value(qaruntime.NewRuntime(qaruntime.Runtime{
 		DB: db, WriteWindow: window, SigningKey: key,
 		Guard:               serviceclient.NewTrafficGuardClient(dep("traffic-guard"), ModuleSlug, key),
 		Content:             serviceclient.NewContentClient(dep("content"), ModuleSlug, key),
@@ -75,10 +64,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 		Models:              serviceclient.NewModelGatewayClient(dep("model-gateway"), ModuleSlug, key),
 		Jobs:                serviceclient.NewJobsClient(dep("jobs"), ModuleSlug, key),
 		AnswerContextTokens: 4096, PreflightContextTokens: 2048,
-	})
-	if err != nil {
-		return nil, err
-	}
+	}))
 	// 站点基准语言以 site-config 为准：站点初始化前读不到就留空，用到它的问答接口报依赖暂不可用；读到后不再变化。
 	siteConfig := serviceclient.NewSiteConfigClient(dep("site-config"), ModuleSlug, key)
 	var baseLanguage atomic.Value
@@ -106,9 +92,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 		return current
 	}
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	identity := serviceclient.NewIdentityClient(dep("identity"), ModuleSlug, key)
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self: ModuleSlug, Anchors: anchors, Runtime: window, OpenedDataEpoch: view.DataEpoch,
@@ -129,9 +113,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 		}
 		return qaruntime.WithRuntime(c, withBaseLanguage(c, op))
 	}))
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	paths := map[string][]string{}
 	for path, item := range spec.Paths.Map() {
 		for method := range item.Operations() {
@@ -263,22 +245,19 @@ func openDatabase(dataRoot string) (*sql.DB, error) {
 }
 
 // ensureIdentity 写入本域私有存储的站点/代次身份与默认策略（默认关闭公开问答）。
-func ensureIdentity(ctx context.Context, db *sql.DB, siteID, epoch platform.Identifier) error {
+func ensureIdentity(ctx context.Context, db *sql.DB, siteID, epoch platform.Identifier) (caught error) {
+	defer try.Return(&caught)
 	policy, _ := json.Marshal(map[string]any{
 		"version": 0, "enabled": false, "profileId": "unconfigured",
 		"retrievalSpace":      map[string]any{"spaceId": platform.HashBytes([]byte("unconfigured")), "provider": "unconfigured", "modelVersion": "unconfigured", "dimensions": 1, "preprocessingVersion": "1"},
 		"maximumOutputTokens": 1500, "maximumHistoryTokens": 2048, "maximumContextTokens": 16000, "maximumQuestionCharacters": 500, "maximumRetrievalRounds": 12, "maximumToolCalls": 48, "recordRetentionDays": 15,
 		"compactionEnabled": true, "retainedRecentTokens": 15000, "contextReservePercent": 10})
 	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "问答存储不可写")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "问答存储不可写")
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO qa_identity(singleton,site_id,data_epoch) VALUES(1,?,?) ON CONFLICT(singleton) DO UPDATE SET data_epoch=excluded.data_epoch WHERE site_id=excluded.site_id`, siteID, epoch); err != nil {
-		return platform.NewError(platform.CodeInternal, false, "写入问答存储身份失败")
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO qa_policy(singleton,version,policy_json) VALUES(1,0,?)`, policy); err != nil {
-		return platform.NewError(platform.CodeInternal, false, "写入问答默认策略失败")
-	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO qa_identity(singleton,site_id,data_epoch) VALUES(1,?,?) ON CONFLICT(singleton) DO UPDATE SET data_epoch=excluded.data_epoch WHERE site_id=excluded.site_id`, siteID, epoch)
+	try.RejectIf(err != nil, platform.CodeInternal, false, "写入问答存储身份失败")
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO qa_policy(singleton,version,policy_json) VALUES(1,0,?)`, policy)
+	try.RejectIf(err != nil, platform.CodeInternal, false, "写入问答默认策略失败")
 	return tx.Commit()
 }

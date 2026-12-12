@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 )
 
@@ -15,21 +16,13 @@ type AcquireResourceReferencesInput = gen.AcquireResourceReferencesInput
 type AcquireResourceReferencesResult = gen.AcquireResourceReferencesResult
 
 // AcquireResourceReferences 将完整源材料与原 pin 同事务绑定；空集合也保护来源。
-func AcquireResourceReferences(ctx context.Context, op OperationContext, input AcquireResourceReferencesInput) (AcquireResourceReferencesResult, error) {
-	if err := validateReferenceSource(op); err != nil {
-		return AcquireResourceReferencesResult{}, err
-	}
+func AcquireResourceReferences(ctx context.Context, op OperationContext, input AcquireResourceReferencesInput) (_ AcquireResourceReferencesResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(validateReferenceSource(op))
 	s, ok := currentBlobStore().(*localBlobStore)
-	if !ok {
-		return AcquireResourceReferencesResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体引用存储未装配")
-	}
-	if op.DataEpoch != s.openedEpoch {
-		return AcquireResourceReferencesResult{}, platform.NewError(platform.CodeVersionMismatch, false, "引用预留不属于已打开数据代次")
-	}
-	canonical, bindingHash, assets, err := canonicalReferenceInput(op, input)
-	if err != nil {
-		return AcquireResourceReferencesResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体引用存储未装配")
+	try.RejectIf(op.DataEpoch != s.openedEpoch, platform.CodeVersionMismatch, false, "引用预留不属于已打开数据代次")
+	canonical, bindingHash, assets := try.Triple(canonicalReferenceInput(op, input))
 	releaseSource := s.lockReferenceKey("source\x00" + op.CallerService + "\x00" + op.DataEpoch + "\x00" + input.SourceOperationId)
 	defer releaseSource()
 	result, found, err := s.readReferenceSource(ctx, s.db, op, canonical, bindingHash)
@@ -37,9 +30,7 @@ func AcquireResourceReferences(ctx context.Context, op OperationContext, input A
 		return result, err
 	}
 	locked, plans, err := s.referenceCleanupAssets(ctx, op, input.SiteId, assets, assets)
-	if err != nil {
-		return AcquireResourceReferencesResult{}, err
-	}
+	try.Check(err)
 	releaseAssets := s.lockReferenceAssets(locked)
 	defer releaseAssets()
 	return s.acquireReferencePin(ctx, op, canonical, bindingHash, assets, locked, plans)
@@ -124,113 +115,59 @@ type ReleaseResourceReferencesInput = gen.ReleaseResourceReferencesInput
 type ReleaseResourceReferencesResult = gen.ReleaseResourceReferencesResult
 
 // ConfirmResourceReferences 先无锁核源COMMITTED，再提交本域完整引用集合。
-func ConfirmResourceReferences(ctx context.Context, op OperationContext, input ConfirmResourceReferencesInput) (ConfirmResourceReferencesResult, error) {
-	if err := validateReferenceSource(op); err != nil {
-		return ConfirmResourceReferencesResult{}, err
-	}
+func ConfirmResourceReferences(ctx context.Context, op OperationContext, input ConfirmResourceReferencesInput) (_ ConfirmResourceReferencesResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(validateReferenceSource(op))
 	s, ok := currentBlobStore().(*localBlobStore)
-	if !ok {
-		return ConfirmResourceReferencesResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "引用存储未装配")
-	}
-	if op.DataEpoch != s.openedEpoch {
-		return ConfirmResourceReferencesResult{}, platform.NewError(platform.CodeVersionMismatch, false, "引用确认不属于活动代次")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "引用存储未装配")
+	try.RejectIf(op.DataEpoch != s.openedEpoch, platform.CodeVersionMismatch, false, "引用确认不属于活动代次")
 	var sourceOperationID string
 	err := s.db.QueryRowContext(ctx, `SELECT source_operation_id FROM reference_sources WHERE source_service=? AND data_epoch=? AND pin_id=?`, op.CallerService, op.DataEpoch, input.PinId).Scan(&sourceOperationID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ConfirmResourceReferencesResult{}, platform.NewError(platform.CodeNotFound, false, "来源pin不存在")
-	}
-	if err != nil {
-		return ConfirmResourceReferencesResult{}, mapMediaDBError(err, "读取pin来源失败")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "来源pin不存在")
+	try.Detail(err, mapMediaDBError, "读取pin来源失败")
 	record, found, err := s.readReferenceRecord(ctx, s.db, op, sourceOperationID)
-	if err != nil {
-		return ConfirmResourceReferencesResult{}, err
-	}
-	if !found || record.PinID != input.PinId || record.Material.SourceRevisionId != input.SourceRevisionId || record.Material.SourceVersion != input.SourceVersion {
-		return ConfirmResourceReferencesResult{}, platform.NewError(platform.CodeConflict, false, "确认pin与原来源修订或水位不符")
-	}
+	try.Check(err)
+	try.RejectIf(!found || record.PinID != input.PinId || record.Material.SourceRevisionId != input.SourceRevisionId || record.Material.SourceVersion != input.SourceVersion, platform.CodeConflict, false, "确认pin与原来源修订或水位不符")
 	if record.State == "confirmed" {
-		if err := readReferenceResolution(ctx, s.db, op, record, "confirm"); err != nil {
-			return ConfirmResourceReferencesResult{}, err
-		}
+		try.Check(readReferenceResolution(ctx, s.db, op, record, "confirm"))
 		return ConfirmResourceReferencesResult{Confirmed: true}, nil
 	}
 	decision, err := s.readReferenceDecision(ctx, op, record.Material)
-	if err != nil {
-		return ConfirmResourceReferencesResult{}, err
-	}
-	if string(decision.State) != "committed" {
-		return ConfirmResourceReferencesResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "来源尚无可确认COMMITTED决定，保留pin")
-	}
-	if record.State == "sealed" {
-		return ConfirmResourceReferencesResult{}, platform.NewError(platform.CodeIntegrityError, false, "已封存来源与COMMITTED决定矛盾")
-	}
+	try.Check(err)
+	try.RejectIf(string(decision.State) != "committed", platform.CodeDependencyUnavailable, true, "来源尚无可确认COMMITTED决定，保留pin")
+	try.RejectIf(record.State == "sealed", platform.CodeIntegrityError, false, "已封存来源与COMMITTED决定矛盾")
 	work, cancel, err := s.mediaWriteContext(ctx, op)
-	if err != nil {
-		return ConfirmResourceReferencesResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
 	return s.confirmReferencePin(work, op, record)
 }
 
 // ReleaseResourceReferences 仅凭完整、明确的源终止决定封存；无pin也要持久化。
-func ReleaseResourceReferences(ctx context.Context, op OperationContext, input ReleaseResourceReferencesInput) (ReleaseResourceReferencesResult, error) {
-	if err := validateReferenceSource(op); err != nil {
-		return ReleaseResourceReferencesResult{}, err
-	}
+func ReleaseResourceReferences(ctx context.Context, op OperationContext, input ReleaseResourceReferencesInput) (_ ReleaseResourceReferencesResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(validateReferenceSource(op))
 	s, ok := currentBlobStore().(*localBlobStore)
-	if !ok {
-		return ReleaseResourceReferencesResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "引用存储未装配")
-	}
-	if op.DataEpoch != s.openedEpoch {
-		return ReleaseResourceReferencesResult{}, platform.NewError(platform.CodeVersionMismatch, false, "引用释放不属于活动代次")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "引用存储未装配")
+	try.RejectIf(op.DataEpoch != s.openedEpoch, platform.CodeVersionMismatch, false, "引用释放不属于活动代次")
 	material := AcquireResourceReferencesInput{SiteId: input.SiteId, SourceObjectId: input.SourceObjectId, SourceRevisionId: input.SourceRevisionId, SourceVersion: input.SourceVersion, SourceOperationId: input.SourceOperationId, ReferenceDigest: input.ReferenceDigest}
-	bindingHash, err := referenceBindingHash(op, material)
-	if err != nil {
-		return ReleaseResourceReferencesResult{}, err
-	}
-	record, found, err := s.readReferenceRecord(ctx, s.db, op, input.SourceOperationId)
-	if err != nil {
-		return ReleaseResourceReferencesResult{}, err
-	}
-	if found && record.BindingHash != bindingHash {
-		return ReleaseResourceReferencesResult{}, platform.NewError(platform.CodeConflict, false, "释放来源已绑定其他完整材料")
-	}
-	if input.PinId != nil && (!found || record.PinID != *input.PinId) {
-		return ReleaseResourceReferencesResult{}, platform.NewError(platform.CodeConflict, false, "已知pin不属于完整来源")
-	}
-	if found && record.State == "confirmed" {
-		return ReleaseResourceReferencesResult{}, platform.NewError(platform.CodeConflict, false, "已确认引用不能释放")
-	}
+	bindingHash := try.Value(referenceBindingHash(op, material))
+	record, found := try.Pair(s.readReferenceRecord(ctx, s.db, op, input.SourceOperationId))
+	try.RejectIf(found && record.BindingHash != bindingHash, platform.CodeConflict, false, "释放来源已绑定其他完整材料")
+	try.RejectIf(input.PinId != nil && (!found || record.PinID != *input.PinId), platform.CodeConflict, false, "已知pin不属于完整来源")
+	try.RejectIf(found && record.State == "confirmed", platform.CodeConflict, false, "已确认引用不能释放")
 	if found && record.State == "sealed" {
-		if record.Reason != string(input.Reason) {
-			return ReleaseResourceReferencesResult{}, platform.NewError(platform.CodeConflict, false, "来源已绑定其他终止原因")
-		}
-		if err := readReferenceResolution(ctx, s.db, op, record, "release"); err != nil {
-			return ReleaseResourceReferencesResult{}, err
-		}
+		try.RejectIf(record.Reason != string(input.Reason), platform.CodeConflict, false, "来源已绑定其他终止原因")
+		try.Check(readReferenceResolution(ctx, s.db, op, record, "release"))
 		return ReleaseResourceReferencesResult{Released: true}, nil
 	}
-	decision, err := s.readReferenceDecision(ctx, op, material)
-	if err != nil {
-		return ReleaseResourceReferencesResult{}, err
-	}
-	if string(decision.State) == "committed" {
-		return ReleaseResourceReferencesResult{}, platform.NewError(platform.CodeConflict, false, "已提交来源不得释放")
-	}
+	decision := try.Value(s.readReferenceDecision(ctx, op, material))
+	try.RejectIf(string(decision.State) == "committed", platform.CodeConflict, false, "已提交来源不得释放")
 	expectedState := "aborted"
 	if input.Reason == gen.SourceRejected {
 		expectedState = "rejected"
 	}
-	if string(decision.State) != expectedState {
-		return ReleaseResourceReferencesResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "来源尚无匹配的明确终止决定，保留pin")
-	}
-	work, cancel, err := s.mediaWriteContext(ctx, op)
-	if err != nil {
-		return ReleaseResourceReferencesResult{}, err
-	}
+	try.RejectIf(string(decision.State) != expectedState, platform.CodeDependencyUnavailable, true, "来源尚无匹配的明确终止决定，保留pin")
+	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
 	return s.releaseReferencePin(work, op, input, material, bindingHash)
 }

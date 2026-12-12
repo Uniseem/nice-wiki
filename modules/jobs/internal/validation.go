@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
@@ -55,28 +56,20 @@ func buildJobTypeRegistry(entries []gen.JobTypeEntry) map[string]map[string]stru
 // ValidateJobSpec 验证任务入口，不写任务状态、不读写对象内容，也不调用
 // 外部服务。当前 epoch 由可信入口装入 op.DataEpoch；不接受客户端自声明的
 // epoch 作为运行权威。
-func ValidateJobSpec(ctx context.Context, op OperationContext, in ValidateJobSpecInput) (ValidateJobSpecResult, error) {
-	if err := contextError(ctx); err != nil {
-		return ValidateJobSpecResult{}, err
-	}
-	if err := validateJobSpecInput(op, in); err != nil {
-		return ValidateJobSpecResult{}, err
-	}
-	if err := contextError(ctx); err != nil {
-		return ValidateJobSpecResult{}, err
-	}
+func ValidateJobSpec(ctx context.Context, op OperationContext, in ValidateJobSpecInput) (_ ValidateJobSpecResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(contextError(ctx))
+	try.Check(validateJobSpecInput(op, in))
+	try.Check(contextError(ctx))
 	return ValidateJobSpecResult{Valid: true}, nil
 }
 
-func contextError(ctx context.Context) error {
-	if ctx == nil {
-		return platform.NewError(platform.CodeValidation, false, "任务校验上下文缺失")
-	}
+func contextError(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ctx == nil, platform.CodeValidation, false, "任务校验上下文缺失")
 	select {
 	case <-ctx.Done():
-		if ctx.Err() == context.DeadlineExceeded {
-			return platform.NewError(platform.CodeDeadlineExceeded, true, "任务校验已超过截止时间")
-		}
+		try.RejectIf(ctx.Err() == context.DeadlineExceeded, platform.CodeDeadlineExceeded, true, "任务校验已超过截止时间")
 		return platform.NewError(platform.CodeCancelled, true, "任务校验已取消")
 	default:
 		return nil

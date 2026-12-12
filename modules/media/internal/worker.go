@@ -14,6 +14,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/worker"
 	"nice-wiki/modules/media/internal/gen"
 )
@@ -29,39 +30,26 @@ type WorkerLoopResult struct {
 }
 
 // cleanupWorkerOperation 以真实批准恢复站点/root，领取时新建期限，不沿用批准请求deadline。
-func (s *localBlobStore) cleanupWorkerOperation(ctx context.Context, claimed platform.ClaimedJob) (OperationContext, error) {
-	approval, found, err := s.loadCleanupApproval(ctx, s.db, claimed.InputRef.ObjectID)
-	if err != nil {
-		return OperationContext{}, err
-	}
-	if !found {
-		return OperationContext{}, platform.NewError(platform.CodeNotFound, false, "任务人工批准对象不存在")
-	}
+func (s *localBlobStore) cleanupWorkerOperation(ctx context.Context, claimed platform.ClaimedJob) (_ OperationContext, caught error) {
+	defer try.Return(&caught)
+	approval, found := try.Pair(s.loadCleanupApproval(ctx, s.db, claimed.InputRef.ObjectID))
+	try.RejectIf(!found, platform.CodeNotFound, false, "任务人工批准对象不存在")
 	a := approval.Approval
 	deadline := platform.Timestamp(time.Now().UTC().Add(10 * time.Minute).Format(time.RFC3339Nano))
 	op := OperationContext{RequestID: platform.NewIdentifier(), OperationID: claimed.OperationID, RootOperationID: claimed.RootOperationID, CallerService: "media", Actor: platform.AuthContext{Kind: "service", SubjectID: "media", SiteID: a.SiteId, ExpiresAt: deadline}, Deadline: deadline, DataEpoch: claimed.DataEpoch, CostClass: platform.CostClassBackground}
 	input := platform.JobExecutionInput{JobID: claimed.JobID, JobType: claimed.JobType, InputRef: claimed.InputRef, FencingToken: claimed.FencingToken, Attempt: claimed.Attempt, DataEpoch: claimed.DataEpoch}
-	if err := checkCleanupJobBinding(op, approval, input); err != nil {
-		return OperationContext{}, err
-	}
-	if op.DataEpoch != s.openedEpoch {
-		return OperationContext{}, platform.NewError(platform.CodeVersionMismatch, false, "任务不属于本域已打开代次")
-	}
+	try.Check(checkCleanupJobBinding(op, approval, input))
+	try.RejectIf(op.DataEpoch != s.openedEpoch, platform.CodeVersionMismatch, false, "任务不属于本域已打开代次")
 	return op, nil
 }
 
 // RunWorker 只登记media.cleanup；领取、续租、取消及fence检查全部使用平台循环。
-func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) (WorkerLoopResult, error) {
-	if op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media" {
-		return WorkerLoopResult{}, platform.NewError(platform.CodeForbidden, false, "领取循环仅供本域受信启动")
-	}
+func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) (_ WorkerLoopResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media", platform.CodeForbidden, false, "领取循环仅供本域受信启动")
 	s, err := cleanupStore(op, false)
-	if err != nil {
-		return WorkerLoopResult{}, err
-	}
-	if input.Client == nil || s.window == nil {
-		return WorkerLoopResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "任务租约客户端或运行权威未装配")
-	}
+	try.Check(err)
+	try.RejectIf(input.Client == nil || s.window == nil, platform.CodeDependencyUnavailable, true, "任务租约客户端或运行权威未装配")
 	var completed, failed atomic.Int64
 	config := platform.WorkerConfig{Owner: "media", JobTypes: []string{"media.cleanup"}, MaxConcurrency: input.MaxConcurrency, Runtime: s.window, OperationContext: s.cleanupWorkerOperation}
 	executors := platform.JobExecutorRegistry{"media.cleanup": func(taskCtx context.Context, job platform.JobExecutionInput) (platform.JobExecutionResult, error) {
@@ -94,7 +82,8 @@ func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) 
 }
 
 // cleanupWorkerFailure 取消后只做独立有界只读证明，不把未知或已决定删除说成安全取消。
-func (s *localBlobStore) cleanupWorkerFailure(ctx context.Context, op OperationContext, job platform.JobExecutionInput, executeErr error) (platform.JobExecutionResult, error) {
+func (s *localBlobStore) cleanupWorkerFailure(ctx context.Context, op OperationContext, job platform.JobExecutionInput, executeErr error) (_ platform.JobExecutionResult, caught error) {
+	defer try.Return(&caught)
 	cancelled := errors.Is(ctx.Err(), context.Canceled)
 	var cause *platform.Error
 	if !cancelled && errors.As(context.Cause(ctx), &cause) && cause.Code == platform.CodeCancelled {
@@ -107,30 +96,18 @@ func (s *localBlobStore) cleanupWorkerFailure(ctx context.Context, op OperationC
 	proofCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	tx, err := s.db.BeginTx(proofCtx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return platform.JobExecutionResult{}, mapMediaDBError(err, "开始安全取消只读证明失败")
-	}
+	try.Detail(err, mapMediaDBError, "开始安全取消只读证明失败")
 	defer tx.Rollback()
 	approval, found, err := s.loadCleanupApproval(proofCtx, tx, job.InputRef.ObjectID)
-	if err != nil {
-		return platform.JobExecutionResult{}, err
-	}
-	if !found {
-		return platform.JobExecutionResult{}, platform.NewError(platform.CodeIntegrityError, false, "安全取消证明缺原批准")
-	}
-	if err := checkCleanupJobBinding(op, approval, job); err != nil {
-		return platform.JobExecutionResult{}, err
-	}
+	try.Check(err)
+	try.RejectIf(!found, platform.CodeIntegrityError, false, "安全取消证明缺原批准")
+	try.Check(checkCleanupJobBinding(op, approval, job))
 	if _, err := s.readCleanupPlan(proofCtx, tx, op, job.InputRef.ObjectID); err != nil {
 		return platform.JobExecutionResult{}, err
 	}
 	record, decided, err := s.readCleanupExecution(proofCtx, tx, approval)
-	if err != nil {
-		return platform.JobExecutionResult{}, err
-	}
-	if err := tx.Rollback(); err != nil {
-		return platform.JobExecutionResult{}, mapMediaDBError(err, "结束安全取消只读证明失败")
-	}
+	try.Check(err)
+	try.Detail(tx.Rollback(), mapMediaDBError, "结束安全取消只读证明失败")
 	if decided && record.Result != nil {
 		return platform.JobExecutionResult{State: platform.JobSucceeded}, nil
 	}
@@ -141,42 +118,26 @@ func (s *localBlobStore) cleanupWorkerFailure(ctx context.Context, op OperationC
 }
 
 // NewCleanupWorkerClient只装配生产方schema，HTTP字段转换和租约机制统一由平台负责。
-func NewCleanupWorkerClient(client *gen.JobsClient) (platform.WorkerJobsClient, error) {
-	if client == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "资源任务真实jobs客户端未装配")
-	}
+func NewCleanupWorkerClient(client *gen.JobsClient) (_ platform.WorkerJobsClient, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(client == nil, platform.CodeDependencyUnavailable, true, "资源任务真实jobs客户端未装配")
 	document := []byte(gen.PayloadValidationSpec)
 	validators := make(worker.ResponseValidators, 6)
 	for _, name := range []string{"ClaimJobResult", "StartJobResult", "HeartbeatJobResult", "CheckLeaseResult", "CompleteJobResult", "FailJobResult"} {
-		validate, err := apivalidate.NewPayloadValidator(document, "Jobs"+name)
-		if err != nil {
-			return nil, err
-		}
+		validate := try.Value(apivalidate.NewPayloadValidator(document, "Jobs"+name))
 		validators[name] = validate
 	}
 	return worker.NewJobsClient(client, validators)
 }
 
 // NewMediaBackgroundTasks仅构造闭包，完整应用门槛失败时不会启动任何业务后台。
-func NewMediaBackgroundTasks(op OperationContext, jobs *gen.JobsClient) ([]platform.BackgroundTask, error) {
-	if op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media" {
-		return nil, platform.NewError(platform.CodeForbidden, false, "资源后台装配仅接受本域可信启动")
-	}
-	s, err := cleanupStore(op, false)
-	if err != nil {
-		return nil, err
-	}
-	if jobs == nil || s.cleanupJobs == nil || s.window == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "资源后台真实客户端或窗口未装配")
-	}
-	workerJobs, err := NewCleanupWorkerClient(jobs)
-	if err != nil {
-		return nil, err
-	}
-	eventClient, err := newMediaEventConsumer(jobs)
-	if err != nil {
-		return nil, err
-	}
+func NewMediaBackgroundTasks(op OperationContext, jobs *gen.JobsClient) (_ []platform.BackgroundTask, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media", platform.CodeForbidden, false, "资源后台装配仅接受本域可信启动")
+	s := try.Value(cleanupStore(op, false))
+	try.RejectIf(jobs == nil || s.cleanupJobs == nil || s.window == nil, platform.CodeDependencyUnavailable, true, "资源后台真实客户端或窗口未装配")
+	workerJobs := try.Value(NewCleanupWorkerClient(jobs))
+	eventClient := try.Value(newMediaEventConsumer(jobs))
 	eventAdmission := newMediaEventAdmission(s.window)
 	return []platform.BackgroundTask{
 		{Name: "media.ConsumeEvents", Run: func(ctx context.Context) error {
@@ -234,17 +195,11 @@ type ConsumeEventsInput struct {
 type ConsumeEventsResult = platform.ConsumerRunResult
 
 // ConsumeEvents 使用公共订阅循环处理content资源引用v2事件。
-func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEventsInput) (ConsumeEventsResult, error) {
-	if op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media" {
-		return ConsumeEventsResult{}, platform.NewError(platform.CodeForbidden, false, "引用事件订阅仅供本域受信启动")
-	}
-	if input.ConsumerID != "media" || input.Client == nil || input.Runtime == nil || input.AdmitBatch == nil || input.AdmitDelivery == nil {
-		return ConsumeEventsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "引用事件订阅依赖未装配")
-	}
-	validatePayload, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "ContentResourcesChangedPayloadV2")
-	if err != nil {
-		return ConsumeEventsResult{}, err
-	}
+func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEventsInput) (_ ConsumeEventsResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media", platform.CodeForbidden, false, "引用事件订阅仅供本域受信启动")
+	try.RejectIf(input.ConsumerID != "media" || input.Client == nil || input.Runtime == nil || input.AdmitBatch == nil || input.AdmitDelivery == nil, platform.CodeDependencyUnavailable, true, "引用事件订阅依赖未装配")
+	validatePayload := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "ContentResourcesChangedPayloadV2"))
 	validateEvent := func(eventType string, version int, payload json.RawMessage) error {
 		if eventType != referenceChangedEvent || version != 2 {
 			return platform.NewError(platform.CodeUnsupportedSchema, false, "引用事件版本未登记")
@@ -266,42 +221,30 @@ func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEvents
 }
 
 // handleReferenceChangedEvent 将jobs信封和v2 payload映射为本域精确事件输入。
-func handleReferenceChangedEvent(ctx context.Context, delivery platform.EventDelivery) error {
+func handleReferenceChangedEvent(ctx context.Context, delivery platform.EventDelivery) (caught error) {
+	defer try.Return(&caught)
 	op, ok := platform.OperationContextFrom(ctx)
-	if !ok {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "引用事件缺少可信操作上下文")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "引用事件缺少可信操作上下文")
 	input, err := decodeReferenceChangedEvent(delivery.Envelope)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	_, err = ApplyReferenceEvent(ctx, op, input)
 	return err
 }
 
-func decodeReferenceChangedEvent(envelope platform.EventEnvelope) (ApplyReferenceEventInput, error) {
-	if envelope.EventType != referenceChangedEvent || envelope.EventVersion != 2 {
-		return ApplyReferenceEventInput{}, platform.NewError(platform.CodeUnsupportedSchema, false, "引用事件版本未登记")
-	}
-	if envelope.Producer != "content" {
-		return ApplyReferenceEventInput{}, platform.NewError(platform.CodeIntegrityError, false, "引用事件生产方与事件类型不符")
-	}
+func decodeReferenceChangedEvent(envelope platform.EventEnvelope) (_ ApplyReferenceEventInput, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(envelope.EventType != referenceChangedEvent || envelope.EventVersion != 2, platform.CodeUnsupportedSchema, false, "引用事件版本未登记")
+	try.RejectIf(envelope.Producer != "content", platform.CodeIntegrityError, false, "引用事件生产方与事件类型不符")
 	var payload resourceReferencesChangedPayloadV2
 	decoder := json.NewDecoder(bytes.NewReader(envelope.Payload))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&payload); err != nil {
-		return ApplyReferenceEventInput{}, platform.NewError(platform.CodeValidation, false, "引用事件v2载荷无法解码")
-	}
+	try.RejectIf(decoder.Decode(&payload) != nil, platform.CodeValidation, false, "引用事件v2载荷无法解码")
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return ApplyReferenceEventInput{}, platform.NewError(platform.CodeValidation, false, "引用事件v2载荷包含多余数据")
 	}
-	if payload.SourceService != "content" {
-		return ApplyReferenceEventInput{}, platform.NewError(platform.CodeIntegrityError, false, "引用事件来源服务不符")
-	}
-	if envelope.SubjectID != payload.SourceObjectId || envelope.Revision != int64(payload.SourceVersion) {
-		return ApplyReferenceEventInput{}, platform.NewError(platform.CodeIntegrityError, false, "引用事件信封水位与来源材料不符")
-	}
+	try.RejectIf(payload.SourceService != "content", platform.CodeIntegrityError, false, "引用事件来源服务不符")
+	try.RejectIf(envelope.SubjectID != payload.SourceObjectId || envelope.Revision != int64(payload.SourceVersion), platform.CodeIntegrityError, false, "引用事件信封水位与来源材料不符")
 	return ApplyReferenceEventInput{
 		References:        payload.References,
 		SourceService:     payload.SourceService,
@@ -315,14 +258,10 @@ func decodeReferenceChangedEvent(envelope platform.EventEnvelope) (ApplyReferenc
 	}, nil
 }
 
-func newMediaEventConsumer(client *gen.JobsClient) (platform.EventConsumerClient, error) {
-	if client == nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "引用事件jobs客户端未装配")
-	}
-	validateAck, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "JobsAcknowledgeEventResult")
-	if err != nil {
-		return nil, err
-	}
+func newMediaEventConsumer(client *gen.JobsClient) (_ platform.EventConsumerClient, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(client == nil, platform.CodeDependencyUnavailable, true, "引用事件jobs客户端未装配")
+	validateAck := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "JobsAcknowledgeEventResult"))
 	return inbox.NewEventConsumer(client, validateAck)
 }
 

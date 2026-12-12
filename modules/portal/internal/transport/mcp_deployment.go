@@ -16,6 +16,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/mcpauth"
+	"nice-wiki/libs/platform/try"
 	portal "nice-wiki/modules/portal/internal"
 )
 
@@ -119,18 +120,13 @@ func readDeploymentFile(root *os.Root, name string) (deploymentFile, os.FileMode
 	return deploymentFile{Name: name, Content: string(raw), SHA256: platform.HashBytes(raw)}, info.Mode().Perm(), nil
 }
 
-func (f *deploymentFiles) write(ctx context.Context, input writeDeploymentInput) (deploymentFile, error) {
+func (f *deploymentFiles) write(ctx context.Context, input writeDeploymentInput) (_ deploymentFile, caught error) {
+	defer try.Return(&caught)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	root, err := f.open(input.Name)
-	if err != nil {
-		return deploymentFile{}, err
-	}
+	root := try.Value(f.open(input.Name))
 	defer root.Close()
-	current, mode, err := readDeploymentFile(root, input.Name)
-	if err != nil {
-		return deploymentFile{}, err
-	}
+	current, mode := try.Pair(readDeploymentFile(root, input.Name))
 	if current.SHA256 != input.ExpectedSHA256 {
 		return deploymentFile{}, errors.New("文件版本已变化，请重新读取")
 	}
@@ -157,9 +153,7 @@ func (f *deploymentFiles) write(ctx context.Context, input writeDeploymentInput)
 	if err != nil {
 		return deploymentFile{}, errors.New("部署文件暂时无法写入")
 	}
-	if err := ctx.Err(); err != nil {
-		return deploymentFile{}, err
-	}
+	try.Check(ctx.Err())
 	latest, _, err := readDeploymentFile(root, input.Name)
 	if err != nil || latest.SHA256 != current.SHA256 {
 		return deploymentFile{}, errors.New("文件版本已变化，请重新读取")

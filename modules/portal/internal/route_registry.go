@@ -11,6 +11,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/geoip"
+	"nice-wiki/libs/platform/try"
 )
 
 var (
@@ -29,19 +30,16 @@ var allowedOwners = map[string]bool{
 
 // CompileRouteRegistry 校验并固定入口路由表。输出按最具体优先排序，
 // 因而并发解析不依赖生成文件的原始顺序。
-func CompileRouteRegistry(input CompileRouteRegistryInput) (CompileRouteRegistryResult, error) {
-	if len(input.Definitions) > 300 {
-		return CompileRouteRegistryResult{}, platform.NewError(platform.CodeValidation, false, "路由数量超限")
-	}
+func CompileRouteRegistry(input CompileRouteRegistryInput) (_ CompileRouteRegistryResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(len(input.Definitions) > 300, platform.CodeValidation, false, "路由数量超限")
 	definitions := make([]RouteDefinition, len(input.Definitions))
 	copy(definitions, input.Definitions)
 	seen := make(map[string]struct{}, len(definitions))
 	patterns := make(map[string]struct{}, len(definitions))
 	for i := range definitions {
 		route := &definitions[i]
-		if err := validateRouteDefinition(*route); err != nil {
-			return CompileRouteRegistryResult{}, err
-		}
+		try.Check(validateRouteDefinition(*route))
 		key := route.Method + "\x00" + route.PathTemplate
 		if _, exists := seen[key]; exists {
 			return CompileRouteRegistryResult{}, platform.NewError(platform.CodeValidation, false, "路由定义重复")
@@ -71,9 +69,7 @@ func CompileRouteRegistry(input CompileRouteRegistryInput) (CompileRouteRegistry
 		return left.RouteID < right.RouteID
 	})
 	canonical, err := json.Marshal(definitions)
-	if err != nil {
-		return CompileRouteRegistryResult{}, platform.NewError(platform.CodeInternal, false, "路由索引编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "路由索引编码失败")
 	return CompileRouteRegistryResult{Registry: RouteRegistry{
 		Definitions: definitions,
 		ConfigHash:  platform.HashBytes(canonical),
@@ -81,25 +77,16 @@ func CompileRouteRegistry(input CompileRouteRegistryInput) (CompileRouteRegistry
 }
 
 // ResolveRoute 只接受已编译的静态路由，不把输入解释为上游 URL。
-func ResolveRoute(input ResolveRouteInput) (ResolveRouteResult, error) {
+func ResolveRoute(input ResolveRouteInput) (_ ResolveRouteResult, caught error) {
+	defer try.Return(&caught)
 	method := strings.ToUpper(strings.TrimSpace(input.Method))
-	if !methodPattern.MatchString(method) || input.EscapedPath == "" || len(input.EscapedPath) > 2048 {
-		return ResolveRouteResult{}, platform.NewError(platform.CodeValidation, false, "请求方法或路径不合法")
-	}
-	if input.EscapedPath[0] != '/' || strings.ContainsAny(input.EscapedPath, "?#\\") {
-		return ResolveRouteResult{}, platform.NewError(platform.CodeValidation, false, "请求路径不合法")
-	}
+	try.RejectIf(!methodPattern.MatchString(method) || input.EscapedPath == "" || len(input.EscapedPath) > 2048, platform.CodeValidation, false, "请求方法或路径不合法")
+	try.RejectIf(input.EscapedPath[0] != '/' || strings.ContainsAny(input.EscapedPath, "?#\\"), platform.CodeValidation, false, "请求路径不合法")
 	lower := strings.ToLower(input.EscapedPath)
-	if strings.Contains(lower, "%25") || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
-		return ResolveRouteResult{}, platform.NewError(platform.CodeValidation, false, "请求路径编码不安全")
-	}
+	try.RejectIf(strings.Contains(lower, "%25") || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c"), platform.CodeValidation, false, "请求路径编码不安全")
 	decoded, err := url.PathUnescape(input.EscapedPath)
-	if err != nil || decoded == "" || strings.ContainsAny(decoded, "\\?#") || strings.Contains(decoded, "//") {
-		return ResolveRouteResult{}, platform.NewError(platform.CodeValidation, false, "请求路径编码不合法")
-	}
-	if hasTraversal(decoded) {
-		return ResolveRouteResult{}, platform.NewError(platform.CodeValidation, false, "请求路径包含穿越片段")
-	}
+	try.RejectIf(err != nil || decoded == "" || strings.ContainsAny(decoded, "\\?#") || strings.Contains(decoded, "//"), platform.CodeValidation, false, "请求路径编码不合法")
+	try.RejectIf(hasTraversal(decoded), platform.CodeValidation, false, "请求路径包含穿越片段")
 	for _, definition := range input.Registry.Definitions {
 		if definition.Method != method {
 			continue
@@ -116,32 +103,19 @@ func ResolveRoute(input ResolveRouteInput) (ResolveRouteResult, error) {
 	return ResolveRouteResult{}, platform.NewError(platform.CodeNotFound, false, "路由未登记")
 }
 
-func validateRouteDefinition(route RouteDefinition) error {
-	if !platform.ValidIdentifier(route.RouteID) || !methodPattern.MatchString(strings.ToUpper(route.Method)) {
-		return platform.NewError(platform.CodeValidation, false, "路由标识或方法不合法")
-	}
-	if route.PathTemplate == "" || len(route.PathTemplate) > 512 || route.PathTemplate[0] != '/' ||
+func validateRouteDefinition(route RouteDefinition) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!platform.ValidIdentifier(route.RouteID) || !methodPattern.MatchString(strings.ToUpper(route.Method)), platform.CodeValidation, false, "路由标识或方法不合法")
+	try.RejectIf(route.PathTemplate == "" || len(route.PathTemplate) > 512 || route.PathTemplate[0] != '/' ||
 		strings.ContainsAny(route.PathTemplate, "?#\\") || strings.Contains(route.PathTemplate, "://") ||
-		strings.Contains(route.PathTemplate, "//") || hasTraversal(route.PathTemplate) {
-		return platform.NewError(platform.CodeValidation, false, "路由路径模板不安全")
-	}
-	if !allowedOwners[route.Owner] || route.UpstreamOperationID == "" || len(route.UpstreamOperationID) > 128 {
-		return platform.NewError(platform.CodeValidation, false, "路由拥有方或操作标识不合法")
-	}
-	if route.Permission.Permission == "" || len(route.Permission.Permission) > 64 {
-		return platform.NewError(platform.CodeValidation, false, "路由权限声明不合法")
-	}
-	if route.TimeoutMS < 100 || route.TimeoutMS > 300000 || route.MaxBodyBytes < 0 || route.MaxBodyBytes > 2<<30 {
-		return platform.NewError(platform.CodeValidation, false, "路由预算不合法")
-	}
-	if len(route.AllowedHeaders) > 40 {
-		return platform.NewError(platform.CodeValidation, false, "路由头白名单超限")
-	}
+		strings.Contains(route.PathTemplate, "//") || hasTraversal(route.PathTemplate), platform.CodeValidation, false, "路由路径模板不安全")
+	try.RejectIf(!allowedOwners[route.Owner] || route.UpstreamOperationID == "" || len(route.UpstreamOperationID) > 128, platform.CodeValidation, false, "路由拥有方或操作标识不合法")
+	try.RejectIf(route.Permission.Permission == "" || len(route.Permission.Permission) > 64, platform.CodeValidation, false, "路由权限声明不合法")
+	try.RejectIf(route.TimeoutMS < 100 || route.TimeoutMS > 300000 || route.MaxBodyBytes < 0 || route.MaxBodyBytes > 2<<30, platform.CodeValidation, false, "路由预算不合法")
+	try.RejectIf(len(route.AllowedHeaders) > 40, platform.CodeValidation, false, "路由头白名单超限")
 	for _, segment := range splitPath(route.PathTemplate) {
 		if strings.Contains(segment, "{") || strings.Contains(segment, "}") {
-			if !validTemplateSegment(segment) {
-				return platform.NewError(platform.CodeValidation, false, "路由变量模板不合法")
-			}
+			try.RejectIf(!validTemplateSegment(segment), platform.CodeValidation, false, "路由变量模板不合法")
 		}
 	}
 	return nil

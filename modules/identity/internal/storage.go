@@ -16,6 +16,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/identity/migrations"
 )
 
@@ -57,22 +58,17 @@ type journalEntry struct {
 
 // OpenDatabase 打开active区业务库（WAL、foreign_keys、busy_timeout=3000ms）
 // 与control区决定日志。control区不随业务恢复替换。
-func OpenDatabase(dataRoot string) (*Store, error) {
-	if err := lifecycle.ValidatePrivatePath(dataRoot, "directory", true); err != nil {
-		return nil, err
-	}
-	if err := lifecycle.ValidatePrivatePath(filepath.Join(dataRoot, "control"), "directory", false); err != nil {
-		return nil, err
-	}
+func OpenDatabase(dataRoot string) (_ *Store, caught error) {
+	defer try.Return(&caught)
+	try.Check(lifecycle.ValidatePrivatePath(dataRoot, "directory", true))
+	try.Check(lifecycle.ValidatePrivatePath(filepath.Join(dataRoot, "control"), "directory", false))
 	path := filepath.Join(dataRoot, "active", databaseName)
 	dsn := "file:" + path +
 		"?_pragma=journal_mode(WAL)" +
 		"&_pragma=foreign_keys(ON)" +
 		"&_pragma=busy_timeout(3000)"
 	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "打开业务库失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "打开业务库失败")
 	// 单连接串行化写入，避免池化连接互相busy；读负载由本域规模决定可接受。
 	db.SetMaxOpenConns(1)
 	if err := db.Ping(); err != nil {
@@ -95,18 +91,15 @@ func OpenDatabase(dataRoot string) (*Store, error) {
 
 // RunMigrations 按编号升序在事务中应用未执行的迁移；数据库中出现
 // 迁移集之外的已应用版本视为schema未知，拒绝启动。
-func (s *Store) RunMigrations() error {
+func (s *Store) RunMigrations() (caught error) {
+	defer try.Return(&caught)
 	all, err := migrations.All()
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "迁移集不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "迁移集不合法")
 	applied := map[int64]string{}
 	rows, err := s.db.Query(`SELECT version, name FROM schema_migrations`)
 	if err != nil {
 		// 首个迁移自举schema_migrations表，缺表视为空集。
-		if !strings.Contains(err.Error(), "no such table") {
-			return platform.NewError(platform.CodeIntegrityError, false, "读取迁移记录失败")
-		}
+		try.RejectIf(!strings.Contains(err.Error(), "no such table"), platform.CodeIntegrityError, false, "读取迁移记录失败")
 	} else {
 		for rows.Next() {
 			var version int64
@@ -118,23 +111,17 @@ func (s *Store) RunMigrations() error {
 			applied[version] = name
 		}
 		rows.Close()
-		if err := rows.Err(); err != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "迁移记录读取失败")
-		}
+		try.RejectIf(rows.Err() != nil, platform.CodeIntegrityError, false, "迁移记录读取失败")
 	}
 	for version := range applied {
-		if version < 1 || version > int64(len(all)) {
-			return platform.NewError(platform.CodeIntegrityError, false, "已应用迁移版本超出迁移集")
-		}
+		try.RejectIf(version < 1 || version > int64(len(all)), platform.CodeIntegrityError, false, "已应用迁移版本超出迁移集")
 	}
 	for _, item := range all {
 		if _, done := applied[item.Version]; done {
 			continue
 		}
 		tx, err := s.db.Begin()
-		if err != nil {
-			return platform.NewError(platform.CodeInternal, false, "开始迁移事务失败")
-		}
+		try.RejectIf(err != nil, platform.CodeInternal, false, "开始迁移事务失败")
 		if _, err := tx.Exec(item.SQL); err != nil {
 			tx.Rollback()
 			return platform.NewError(platform.CodeIntegrityError, false, "迁移执行失败")
@@ -144,9 +131,7 @@ func (s *Store) RunMigrations() error {
 			tx.Rollback()
 			return platform.NewError(platform.CodeInternal, false, "登记迁移失败")
 		}
-		if err := tx.Commit(); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "提交迁移失败")
-		}
+		try.RejectIf(tx.Commit() != nil, platform.CodeInternal, false, "提交迁移失败")
 		s.AppliedMigrations = item.Version
 	}
 	if s.AppliedMigrations == 0 {
@@ -157,43 +142,32 @@ func (s *Store) RunMigrations() error {
 
 // RecoverJournal 补齐已登记的账号索引决定并核对bootstrap控制身份。
 // 其他未知open决定仍返回INTEGRITY_ERROR隔离启动。
-func (s *Store) RecoverJournal() error {
-	entries, err := readJournal(s.journal)
-	if err != nil {
-		return err
-	}
+func (s *Store) RecoverJournal() (caught error) {
+	defer try.Return(&caught)
+	entries := try.Value(readJournal(s.journal))
 	open := 0
 	for _, entry := range entries {
 		if entry.State == "open" {
 			if entry.Kind == "identity.account-index" {
-				if err := recoverAccountIndex(s, entry); err != nil {
-					return err
-				}
+				try.Check(recoverAccountIndex(s, entry))
 			} else {
 				open++
 			}
 		}
 	}
-	if open > 0 {
-		return platform.NewError(platform.CodeIntegrityError, false, "决定日志存在未完成条目")
-	}
-	if err := recoverBootstrapClaim(s); err != nil {
-		return err
-	}
+	try.RejectIf(open > 0, platform.CodeIntegrityError, false, "决定日志存在未完成条目")
+	try.Check(recoverBootstrapClaim(s))
 	s.JournalRecovered = true
 	return nil
 }
 
 // AppendDecision 登记一条open决定并fsync；业务事务提交后应尽快Complete。
-func (s *Store) AppendDecision(kind string, payload any) (string, error) {
+func (s *Store) AppendDecision(kind string, payload any) (_ string, caught error) {
+	defer try.Return(&caught)
 	raw, err := json.Marshal(payload)
-	if err != nil {
-		return "", platform.NewError(platform.CodeValidation, false, "决定载荷不可编码")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "决定载荷不可编码")
 	id := string(platform.NewIdentifier())
-	if err := appendJournalLine(s.journal, &s.jmu, journalEntry{ID: id, Kind: kind, State: "open", Payload: raw, At: platform.Now()}); err != nil {
-		return "", err
-	}
+	try.Check(appendJournalLine(s.journal, &s.jmu, journalEntry{ID: id, Kind: kind, State: "open", Payload: raw, At: platform.Now()}))
 	return id, nil
 }
 
@@ -212,7 +186,8 @@ func (s *Store) HasSuperadmin(ctx context.Context) (bool, error) {
 }
 
 // Close flush决定日志并关闭全部句柄；重复调用安全。
-func (s *Store) Close() error {
+func (s *Store) Close() (caught error) {
+	defer try.Return(&caught)
 	if s.journal != nil {
 		_ = s.journal.Sync()
 		_ = s.journal.Close()
@@ -226,13 +201,9 @@ func (s *Store) Close() error {
 	if s.db != nil {
 		err := s.db.Close()
 		s.db = nil
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 	}
-	if controlErr != nil {
-		return controlErr
-	}
+	try.Check(controlErr)
 	return nil
 }
 
@@ -260,38 +231,30 @@ func readJournal(file *os.File) (map[string]journalEntry, error) {
 }
 
 // appendJournalLine 串行追加一行并fsync。
-func appendJournalLine(file *os.File, mu *sync.Mutex, entry journalEntry) error {
+func appendJournalLine(file *os.File, mu *sync.Mutex, entry journalEntry) (caught error) {
+	defer try.Return(&caught)
 	raw, err := json.Marshal(entry)
-	if err != nil {
-		return platform.NewError(platform.CodeValidation, false, "决定行不可编码")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "决定行不可编码")
 	mu.Lock()
 	defer mu.Unlock()
 	if _, err := file.Write(append(raw, '\n')); err != nil {
 		return platform.NewError(platform.CodeInternal, false, "决定日志写入失败")
 	}
-	if err := file.Sync(); err != nil {
-		return platform.NewError(platform.CodeInternal, false, "决定日志fsync失败")
-	}
+	try.RejectIf(file.Sync() != nil, platform.CodeInternal, false, "决定日志fsync失败")
 	return nil
 }
 
 // openIdentityControl 只打开不随恢复替换的bootstrap权威，不与active库宣称跨库原子。
-func openIdentityControl(dataRoot string) (*sql.DB, error) {
+func openIdentityControl(dataRoot string) (_ *sql.DB, caught error) {
+	defer try.Return(&caught)
 	controlRoot := filepath.Join(dataRoot, "control")
-	if err := lifecycle.ValidatePrivatePath(controlRoot, "directory", false); err != nil {
-		return nil, err
-	}
+	try.Check(lifecycle.ValidatePrivatePath(controlRoot, "directory", false))
 	for _, name := range []string{"control.db", "control.db-wal", "control.db-shm"} {
-		if err := lifecycle.ValidatePrivatePath(filepath.Join(controlRoot, name), "regular-file", true); err != nil {
-			return nil, err
-		}
+		try.Check(lifecycle.ValidatePrivatePath(filepath.Join(controlRoot, name), "regular-file", true))
 	}
 	path := filepath.Join(controlRoot, "control.db")
 	db, err := platform.OpenSQLite(path, platform.SQLiteOptions{})
-	if err != nil {
-		return nil, identityDBError()
-	}
+	try.Replace(err, identityDBError)
 	db.SetMaxOpenConns(1)
 	if err := db.Ping(); err != nil {
 		db.Close()

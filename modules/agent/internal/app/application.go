@@ -18,6 +18,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/zcode"
 	"nice-wiki/modules/agent/internal/gen"
 )
@@ -34,26 +35,17 @@ type Application struct {
 }
 
 // BuildApplication 校验 agent 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Application, error) {
-	if config.Module != ModuleSlug || !filepath.IsAbs(config.DataRoot) || config.Listen == "" {
-		return nil, platform.NewError(platform.CodeValidation, false, "Agent 服务配置不完整")
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug || !filepath.IsAbs(config.DataRoot) || config.Listen == "", platform.CodeValidation, false, "Agent 服务配置不完整")
 	directory := filepath.Join(config.DataRoot, "active")
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "建立 Agent 运行目录失败")
-	}
+	try.RejectIf(os.MkdirAll(directory, 0700) != nil, platform.CodeInternal, false, "建立 Agent 运行目录失败")
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	authority, err := lifecycle.NewSiteConfigClient(config, key)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	view, err := lifecycle.ReadRuntime(ctx, authority)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	worker := config.AgentWorker
 	if worker == "" {
 		worker = os.Getenv("NW_ZCODE_WORKER")
@@ -62,23 +54,17 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 		worker = "/opt/agent/worker.mjs"
 	}
 	worker, err = filepath.Abs(worker)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "Agent 运行文件位置无效")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "Agent 运行文件位置无效")
 	a := &Application{manager: zcode.NewManager(config.AgentExecutable, worker, directory), authority: authority, epoch: view.DataEpoch}
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	handlers := map[string]http.Handler{"health": http.HandlerFunc(a.Health), "ready": http.HandlerFunc(a.Ready), "startAgentRun": http.HandlerFunc(a.StartRun), "readAgentEvents": http.HandlerFunc(a.ReadEvents), "replyAgentRequest": http.HandlerFunc(a.Reply), "cancelAgentRun": http.HandlerFunc(a.Cancel)}
 	callers := map[string][]string{}
 	for _, name := range []string{"startAgentRun", "readAgentEvents", "replyAgentRequest", "cancelAgentRun"} {
 		callers[name] = []string{"qa"}
 	}
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: ModuleSlug, Anchors: anchors, Runtime: lifecycle.CachedRuntime(authority), OpenedDataEpoch: view.DataEpoch, AllowedCallers: callers, MaxBodyBytes: 64 << 20, MaintenanceOperations: map[string]bool{"readAgentEvents": true, "replyAgentRequest": true, "cancelAgentRun": true}}, handlers)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	a.server = &http.Server{Addr: config.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
 	return a, nil
 }

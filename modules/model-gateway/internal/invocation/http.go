@@ -8,6 +8,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/stream"
 	"strconv"
@@ -129,16 +130,15 @@ type invocationEventStream struct {
 	cancel context.CancelFunc
 }
 
-func (s *invocationEventStream) Next(ctx context.Context) (platform.SSEFrame, error) {
+func (s *invocationEventStream) Next(ctx context.Context) (_ platform.SSEFrame, caught error) {
+	defer try.Return(&caught)
 	for {
 		if len(s.batch.Events) > 0 {
 			event := s.batch.Events[0]
 			s.batch.Events = s.batch.Events[1:]
 			s.input.AfterSequence = event.Sequence
 			raw, err := json.Marshal(event)
-			if err != nil {
-				return platform.SSEFrame{}, platform.NewError(platform.CodeIntegrityError, false, "模型流事件无法编码")
-			}
+			try.RejectIf(err != nil, platform.CodeIntegrityError, false, "模型流事件无法编码")
 			return platform.SSEFrame{ID: strconv.Itoa(event.Sequence), Event: event.Event, Data: raw}, nil
 		}
 		if s.batch.Terminal {
@@ -151,10 +151,7 @@ func (s *invocationEventStream) Next(ctx context.Context) (platform.SSEFrame, er
 			return platform.SSEFrame{}, ctx.Err()
 		case <-timer.C:
 		}
-		batch, err := stream.ResumeStream(ctx, s.op, s.input)
-		if err != nil {
-			return platform.SSEFrame{}, err
-		}
+		batch := try.Value(stream.ResumeStream(ctx, s.op, s.input))
 		s.batch = batch
 	}
 }

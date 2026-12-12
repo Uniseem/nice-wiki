@@ -10,6 +10,7 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/unicode/norm"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // OperationContext 是服务边界构建的可信操作上下文。
@@ -37,24 +38,19 @@ const (
 
 // NormalizeQuestion 将问题转换成稳定的缓存基准文本，并提取无需模型即可确定的
 // 数字、代码/产品标识、否定词和连续汉字锚点。该函数不读写存储，也不调用模型。
-func NormalizeQuestion(ctx context.Context, op OperationContext, input NormalizeQuestionInput) (NormalizeQuestionResult, error) {
-	if !validInputText(input.Question) || !validInputText(input.Language) {
-		return NormalizeQuestionResult{}, platform.NewError(platform.CodeValidation, false, "问答输入不合法")
-	}
+func NormalizeQuestion(ctx context.Context, op OperationContext, input NormalizeQuestionInput) (_ NormalizeQuestionResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!validInputText(input.Question) || !validInputText(input.Language), platform.CodeValidation, false, "问答输入不合法")
 
 	// 语言标签按 BCP 47 规范化后参与缓存哈希，避免 zh-cn/zh-CN 等写法
 	// 得到不同的问题哈希；无法解析的标签按输入不合法拒绝。
 	tag, err := language.Parse(strings.TrimSpace(input.Language))
-	if err != nil {
-		return NormalizeQuestionResult{}, platform.NewError(platform.CodeValidation, false, "问答语言不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "问答语言不合法")
 	languageTag := tag.String()
 
 	normalized := normalizeWhitespace(input.Question)
 	normalized = foldNaturalCase(normalized)
-	if normalized == "" || utf8.RuneCountInString(normalized) > maxQuestionRunes || len(normalized) > maxQuestionBytes {
-		return NormalizeQuestionResult{}, platform.NewError(platform.CodeValidation, false, "问题长度不合法")
-	}
+	try.RejectIf(normalized == "" || utf8.RuneCountInString(normalized) > maxQuestionRunes || len(normalized) > maxQuestionBytes, platform.CodeValidation, false, "问题长度不合法")
 
 	return NormalizeQuestionResult{
 		Normalized:   normalized,

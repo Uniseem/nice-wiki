@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type ConsumeBucketsInput struct {
@@ -20,11 +21,9 @@ type ConsumeBucketsResult struct {
 }
 
 // ConsumeBuckets 可嵌入准入事务；会话、网络与站点三层及并发预留一起提交。
-func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsInput) (ConsumeBucketsResult, error) {
-	t, err := beginGuardTransaction(ctx, op, true)
-	if err != nil {
-		return ConsumeBucketsResult{}, err
-	}
+func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsInput) (_ ConsumeBucketsResult, caught error) {
+	defer try.Return(&caught)
+	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
 	receiptInput := struct {
 		SubjectKey, Action string
@@ -40,10 +39,7 @@ func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsI
 	if bucketAction == "qa.ask" || bucketAction == "qa.followup" || bucketAction == "qa.conversation" {
 		bucketAction = "qa"
 	}
-	policy, _, err := readGuardPolicy(t)
-	if err != nil {
-		return ConsumeBucketsResult{}, err
-	}
+	policy, _ := try.Pair(readGuardPolicy(t))
 	type bucket struct {
 		key                             string
 		capacity, rate, tokens, updated int64
@@ -54,9 +50,7 @@ func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsI
 	}
 	// 当前与前一30日网络别名共同代表同一网络；先全部检查，再同时扣减，轮换不重置额度。
 	rows, err := t.tx.QueryContext(t.ctx, `SELECT network_key FROM guard_network_aliases WHERE site_id=? AND data_epoch=? AND subject_key=? ORDER BY network_key`, t.site, op.DataEpoch, in.SubjectKey)
-	if err != nil {
-		return ConsumeBucketsResult{}, loginDBError()
-	}
+	try.Replace(err, loginDBError)
 	networkCount := 0
 	for rows.Next() {
 		var key string
@@ -69,12 +63,8 @@ func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsI
 	}
 	rowErr := rows.Err()
 	rows.Close()
-	if rowErr != nil {
-		return ConsumeBucketsResult{}, loginDBError()
-	}
-	if networkCount == 0 {
-		return ConsumeBucketsResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "可信网络次数作用域缺失")
-	}
+	try.Replace(rowErr, loginDBError)
+	try.RejectIf(networkCount == 0, platform.CodeDependencyUnavailable, true, "可信网络次数作用域缺失")
 	required := in.Cost * 1000
 	result.Allowed = true
 	for i := range buckets {
@@ -88,10 +78,7 @@ func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsI
 		} else if err != nil {
 			return ConsumeBucketsResult{}, loginDBError()
 		}
-		refilled, err := RefillBucket(t.ctx, op, RefillBucketInput{tokens, current.capacity, in.NowMs - updated, current.rate})
-		if err != nil {
-			return ConsumeBucketsResult{}, err
-		}
+		refilled := try.Value(RefillBucket(t.ctx, op, RefillBucketInput{tokens, current.capacity, in.NowMs - updated, current.rate}))
 		current.tokens = refilled.TokensMilli
 		current.updated = in.NowMs
 		if updated > current.updated {
@@ -110,18 +97,14 @@ func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsI
 			_, err = t.tx.ExecContext(t.ctx, `INSERT INTO guard_buckets(site_id,data_epoch,action,scope_key,tokens_milli,updated_at_ms)
     VALUES(?,?,?,?,?,?) ON CONFLICT(site_id,data_epoch,action,scope_key)
     DO UPDATE SET tokens_milli=excluded.tokens_milli,updated_at_ms=excluded.updated_at_ms`, t.site, op.DataEpoch, bucketAction, current.key, current.tokens-required, current.updated)
-			if err != nil {
-				return ConsumeBucketsResult{}, loginDBError()
-			}
+			try.Replace(err, loginDBError)
 		}
 	}
 	if result.Allowed {
-		if err = saveGuardReceipt(t, "buckets.consume", receiptInput, result); err != nil {
-			return ConsumeBucketsResult{}, err
-		}
+		err = saveGuardReceipt(t, "buckets.consume", receiptInput, result)
+		try.Check(err)
 	}
-	if err = t.commit(); err != nil {
-		return ConsumeBucketsResult{}, err
-	}
+	err = t.commit()
+	try.Check(err)
 	return result, nil
 }

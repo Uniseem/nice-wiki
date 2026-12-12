@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // 领取循环参数边界与心跳节奏。
@@ -36,22 +37,15 @@ func RunWorkerLoop(ctx context.Context, client platform.WorkerJobsClient, config
 }
 
 // RunWorkerLoopWithResult 仅累计实际jobs回执；不把未确认的在途/取消算成终局。
-func RunWorkerLoopWithResult(ctx context.Context, client platform.WorkerJobsClient, config platform.WorkerConfig, executors platform.JobExecutorRegistry) (platform.WorkerRunResult, error) {
-	if client == nil || len(config.JobTypes) == 0 || config.Owner == "" || config.MaxConcurrency < 1 || config.MaxConcurrency > maxConcurrencyCap || len(config.JobTypes) > maxJobTypes || config.OperationContext == nil || config.Runtime == nil {
-		return platform.WorkerRunResult{}, platform.NewError(platform.CodeValidation, false, "worker配置不合法")
-	}
+func RunWorkerLoopWithResult(ctx context.Context, client platform.WorkerJobsClient, config platform.WorkerConfig, executors platform.JobExecutorRegistry) (_ platform.WorkerRunResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(client == nil || len(config.JobTypes) == 0 || config.Owner == "" || config.MaxConcurrency < 1 || config.MaxConcurrency > maxConcurrencyCap || len(config.JobTypes) > maxJobTypes || config.OperationContext == nil || config.Runtime == nil, platform.CodeValidation, false, "worker配置不合法")
 	typed, ok := client.(platform.TypedWorkerJobsClient)
-	if !ok {
-		return platform.WorkerRunResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "任务客户端不支持领取前类型筛选")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, false, "任务客户端不支持领取前类型筛选")
 	registered := map[string]bool{}
 	for _, jobType := range config.JobTypes {
-		if jobType == "" {
-			return platform.WorkerRunResult{}, platform.NewError(platform.CodeValidation, false, "jobType不能为空")
-		}
-		if executors.Executor(jobType) == nil {
-			return platform.WorkerRunResult{}, platform.NewError(platform.CodeValidation, false, "jobType缺少登记的执行函数")
-		}
+		try.RejectIf(jobType == "", platform.CodeValidation, false, "jobType不能为空")
+		try.RejectIf(executors.Executor(jobType) == nil, platform.CodeValidation, false, "jobType缺少登记的执行函数")
 		registered[jobType] = true
 	}
 	work, cancel := context.WithCancel(ctx)
@@ -299,12 +293,11 @@ func executionLeaseContext(lease *executionLease, ctx context.Context) (context.
 }
 
 // renew在租约截止内读取权威取消并续租；不可逆决定额外核当前worker/fence。
-func renewExecutionLease(ctx context.Context, lease *executionLease, verify bool) error {
+func renewExecutionLease(ctx context.Context, lease *executionLease, verify bool) (caught error) {
+	defer try.Return(&caught)
 	lease.rpcMu.Lock()
 	defer lease.rpcMu.Unlock()
-	if lease.ctx.Err() != nil {
-		return platform.NewError(platform.CodeCancelled, false, "任务执行已停止")
-	}
+	try.RejectIf(lease.ctx.Err() != nil, platform.CodeCancelled, false, "任务执行已停止")
 	work, cancel := executionLeaseContext(lease, ctx)
 	info, err := lease.client.HeartbeatJob(workerControlContext(work, lease.op), lease.job.JobID, lease.workerID, lease.job.FencingToken)
 	cancel()
@@ -343,24 +336,18 @@ func renewExecutionLease(ctx context.Context, lease *executionLease, verify bool
 		lease.cancel(errLeaseLost)
 	}
 	lease.mu.Unlock()
-	if !valid {
-		return platform.NewError(platform.CodeLocked, false, "任务续租回执已过期或不可用")
-	}
+	try.RejectIf(!valid, platform.CodeLocked, false, "任务续租回执已过期或不可用")
 	if verify {
 		work, cancel = executionLeaseContext(lease, ctx)
 		valid, err = lease.client.CheckLease(workerControlContext(work, lease.op), lease.job.JobID, lease.workerID, lease.job.FencingToken)
 		cancel()
 		if err != nil || !valid {
 			lease.cancel(errLeaseLost)
-			if err != nil {
-				return err
-			}
+			try.Check(err)
 			return platform.NewError(platform.CodeLocked, false, "任务执行租约已失效")
 		}
 	}
-	if lease.ctx.Err() != nil {
-		return platform.NewError(platform.CodeCancelled, false, "任务执行已停止")
-	}
+	try.RejectIf(lease.ctx.Err() != nil, platform.CodeCancelled, false, "任务执行已停止")
 	if lease.onRenewed != nil {
 		work, cancel = executionLeaseContext(lease, ctx)
 		callbackOp := lease.op

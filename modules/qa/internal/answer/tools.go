@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 	"sort"
@@ -46,62 +47,45 @@ type AgentToolResult struct {
 	Version   string
 }
 
-func decodeAgentArguments(raw string, target any) error {
+func decodeAgentArguments(raw string, target any) (caught error) {
+	defer try.Return(&caught)
 	var object map[string]json.RawMessage
-	if json.Unmarshal([]byte(raw), &object) != nil || object == nil {
-		return platform.NewError(platform.CodeValidation, false, "工具参数必须是JSON对象")
-	}
+	try.RejectIf(json.Unmarshal([]byte(raw), &object) != nil || object == nil, platform.CodeValidation, false, "工具参数必须是JSON对象")
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if !utf8.ValidString(raw) || len(raw) > 65536 || decoder.Decode(target) != nil || decoder.Decode(new(any)) != io.EOF {
-		return platform.NewError(platform.CodeValidation, false, "工具参数格式不合法")
-	}
+	try.RejectIf(!utf8.ValidString(raw) || len(raw) > 65536 || decoder.Decode(target) != nil || decoder.Decode(new(any)) != io.EOF, platform.CodeValidation, false, "工具参数格式不合法")
 	return nil
 }
 
 // ExecuteAgentTool 不接受工具之外的任意路径、URL或写入动作。
-func ExecuteAgentTool(ctx context.Context, op OperationContext, call platform.GatewayToolCall, input AgentToolInput) (AgentToolResult, error) {
-	if err := ctx.Err(); err != nil {
-		return AgentToolResult{}, err
-	}
+func ExecuteAgentTool(ctx context.Context, op OperationContext, call platform.GatewayToolCall, input AgentToolInput) (_ AgentToolResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(ctx.Err())
 	switch call.Name {
 	case "report_abuse":
 		var arguments struct {
 			Verdict string `json:"verdict"`
 		}
-		if err := decodeAgentArguments(call.Arguments, &arguments); err != nil {
-			return AgentToolResult{}, err
-		}
+		try.Check(decodeAgentArguments(call.Arguments, &arguments))
 		return reportAgentAbuse(ctx, op, input.TurnID, arguments.Verdict)
 	case "read_guide":
 		var arguments struct {
 			Root   string `json:"rootDocumentId"`
 			Offset int    `json:"guideOffset"`
 		}
-		if err := decodeAgentArguments(call.Arguments, &arguments); err != nil {
-			return AgentToolResult{}, err
-		}
+		try.Check(decodeAgentArguments(call.Arguments, &arguments))
 		return ReadAgentGuide(ctx, op, arguments.Root, arguments.Offset, input.MaximumBytes)
 	case "search_documents":
 		var arguments struct {
 			Query string `json:"query"`
 		}
-		if err := decodeAgentArguments(call.Arguments, &arguments); err != nil {
-			return AgentToolResult{}, err
-		}
-		if strings.TrimSpace(arguments.Query) == "" || utf8.RuneCountInString(arguments.Query) > 500 {
-			return AgentToolResult{}, platform.NewError(platform.CodeValidation, false, "搜索词为空或超过500字")
-		}
-		found, err := RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: input.TurnID, Normalized: arguments.Query, Policy: input.Policy, Language: input.Language, SkipRerank: true, LexicalOnly: true})
-		if err != nil {
-			return AgentToolResult{}, err
-		}
+		try.Check(decodeAgentArguments(call.Arguments, &arguments))
+		try.RejectIf(strings.TrimSpace(arguments.Query) == "" || utf8.RuneCountInString(arguments.Query) > 500, platform.CodeValidation, false, "搜索词为空或超过500字")
+		found := try.Value(RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: input.TurnID, Normalized: arguments.Query, Policy: input.Policy, Language: input.Language, SkipRerank: true, LexicalOnly: true}))
 		return packAgentSearch(arguments.Query, found, input.MaximumBytes)
 	case "read_document":
 		var arguments agentDocumentArguments
-		if err := decodeAgentArguments(call.Arguments, &arguments); err != nil {
-			return AgentToolResult{}, err
-		}
+		try.Check(decodeAgentArguments(call.Arguments, &arguments))
 		return readAgentDocument(ctx, op, arguments, input)
 	default:
 		return AgentToolResult{}, platform.NewError(platform.CodeForbidden, false, "本问答只允许浏览指南、搜索和阅读已发布文档")
@@ -151,34 +135,23 @@ func packAgentSearch(query string, found RetrieveEvidenceResult, maximumBytes in
 	return AgentToolResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "文档入口超过本次窗口，请减少同批工具数量")
 }
 
-func ReadAgentGuide(ctx context.Context, op OperationContext, root string, offset, maximumBytes int) (AgentToolResult, error) {
-	runtime, err := qaruntime.FromContext(ctx)
-	if err != nil {
-		return AgentToolResult{}, err
-	}
-	if runtime.Knowledge == nil {
-		return AgentToolResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "阅读指南服务未装配")
-	}
-	if offset < 0 || offset > 1000000 {
-		return AgentToolResult{}, platform.NewError(platform.CodeValidation, false, "指南续读起点不合法")
-	}
+func ReadAgentGuide(ctx context.Context, op OperationContext, root string, offset, maximumBytes int) (_ AgentToolResult, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "阅读指南服务未装配")
+	try.RejectIf(offset < 0 || offset > 1000000, platform.CodeValidation, false, "指南续读起点不合法")
 	for limit := 20; limit > 0; limit /= 2 {
 		request := map[string]any{"guideOnly": true, "guideOffset": offset, "guideLimit": limit}
 		if root != "" {
 			request["rootDocumentId"] = root
 		}
-		raw, err := runtime.Knowledge.ReadDocumentIndex(qaruntime.ServiceReadContext(ctx, op), request)
-		if err != nil {
-			return AgentToolResult{}, err
-		}
+		raw := try.Value(runtime.Knowledge.ReadDocumentIndex(qaruntime.ServiceReadContext(ctx, op), request))
 		var response struct {
 			VersionHash string `json:"versionHash"`
 			Markdown    string `json:"agentsMarkdown"`
 			Next        *int   `json:"nextGuideOffset"`
 		}
-		if err := qaruntime.DecodeResponse(runtime, "KnowledgeReadDocumentIndexResult", raw, &response); err != nil {
-			return AgentToolResult{}, err
-		}
+		try.Check(qaruntime.DecodeResponse(runtime, "KnowledgeReadDocumentIndexResult", raw, &response))
 		path := "/AGENTS.md"
 		if root != "" {
 			path = "/" + root + "/AGENTS.md"
@@ -241,33 +214,22 @@ type agentDocumentPage struct {
 	Sections          []agentSection           `json:"sections"`
 }
 
-func readAgentDocument(ctx context.Context, op OperationContext, arguments agentDocumentArguments, input AgentToolInput) (AgentToolResult, error) {
-	if arguments.DocumentID == "" || arguments.Offset < 0 || arguments.Limit < 0 || arguments.Limit > 50000 || arguments.OutlineOffset < 0 {
-		return AgentToolResult{}, platform.NewError(platform.CodeValidation, false, "正文阅读参数不合法")
-	}
+func readAgentDocument(ctx context.Context, op OperationContext, arguments agentDocumentArguments, input AgentToolInput) (_ AgentToolResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(arguments.DocumentID == "" || arguments.Offset < 0 || arguments.Limit < 0 || arguments.Limit > 50000 || arguments.OutlineOffset < 0, platform.CodeValidation, false, "正文阅读参数不合法")
 	document, err := qaruntime.ReadCurrentDocument(ctx, op, arguments.DocumentID)
-	if err != nil {
-		return AgentToolResult{}, err
-	}
-	if arguments.Revision != "" && document.Reference.PublishedRevisionId != arguments.Revision {
-		return AgentToolResult{}, platform.NewError(platform.CodeStaleResult, false, "正文版本已变化，请从当前版本重新阅读")
-	}
+	try.Check(err)
+	try.RejectIf(arguments.Revision != "" && document.Reference.PublishedRevisionId != arguments.Revision, platform.CodeStaleResult, false, "正文版本已变化，请从当前版本重新阅读")
 	document, err = qaruntime.ReadPublishedDocument(ctx, op, document.Reference)
-	if err != nil {
-		return AgentToolResult{}, err
-	}
+	try.Check(err)
 	page, citations, err := buildAgentDocumentPage(document, arguments, input)
-	if err != nil {
-		return AgentToolResult{}, err
-	}
+	try.Check(err)
 	if arguments.OutlineOnly {
 		raw, _ := json.Marshal(page)
 		return AgentToolResult{Content: string(raw), Title: document.Metadata.Title}, nil
 	}
 	checked, err := qaruntime.ValidateCitations(ctx, op, citations, input.Language)
-	if err != nil {
-		return AgentToolResult{}, err
-	}
+	try.Check(err)
 	raw, _ := json.Marshal(page)
 	title := document.Metadata.Title
 	if len(checked) > 0 {

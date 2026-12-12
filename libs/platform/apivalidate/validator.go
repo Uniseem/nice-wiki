@@ -29,6 +29,7 @@ import (
 	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/opctx"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 )
 
 // maxIssues 限制一次返回的字段问题数量。
@@ -36,33 +37,26 @@ const maxIssues = 20
 
 // NewIdentityAuthorizer 只适配版本化即时授权，不复制会话或权限权威。
 func NewIdentityAuthorizer(client platform.AuthorizationClient) func(context.Context, platform.OperationContext, string, string) error {
-	return func(ctx context.Context, op platform.OperationContext, permission, action string) error {
-		raw, err := client.CheckAuthorization(platform.WithOperationContext(ctx, op), map[string]any{
+	return func(ctx context.Context, op platform.OperationContext, permission, action string) (caught error) {
+		defer try.Return(&caught)
+		raw := try.Value(client.CheckAuthorization(platform.WithOperationContext(ctx, op), map[string]any{
 			"subjectId": op.Actor.SubjectID, "sessionId": op.Actor.SessionID, "siteId": op.Actor.SiteID,
 			"permission": permission, "action": action, "resourceId": nil, "expectedPermissionRevision": op.Actor.PermissionRevision,
-		})
-		if err != nil {
-			return err
-		}
+		}))
 		var result struct {
 			Authorized *bool `json:"authorized"`
 		}
-		if json.Unmarshal(raw, &result) != nil || result.Authorized == nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "用户授权响应不可读")
-		}
-		if !*result.Authorized {
-			return platform.NewError(platform.CodeForbidden, false, "当前账户无此操作权限")
-		}
+		try.RejectIf(json.Unmarshal(raw, &result) != nil || result.Authorized == nil, platform.CodeDependencyUnavailable, true, "用户授权响应不可读")
+		try.RejectIf(!*result.Authorized, platform.CodeForbidden, false, "当前账户无此操作权限")
 		return nil
 	}
 }
 
 // NewServiceHandler 装配完整版本化接口；不完整handler/调用方策略在启动时失败。
 // 健康与就绪保持匿名，其余接口均先验服务身份，再一次校验请求schema。
-func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, handlers map[string]http.Handler) (http.Handler, error) {
-	if spec == nil || config.Self == "" || config.Runtime == nil || config.MaxBodyBytes < 0 {
-		return nil, platform.NewError(platform.CodeValidation, false, "服务入口配置不完整")
-	}
+func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, handlers map[string]http.Handler) (_ http.Handler, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(spec == nil || config.Self == "" || config.Runtime == nil || config.MaxBodyBytes < 0, platform.CodeValidation, false, "服务入口配置不完整")
 	// oapi-codegen 内嵌规格会把 operationId 改成首字母大写，这里统一还原为合同里的 lowerCamel。
 	for _, item := range spec.Paths.Map() {
 		for _, operation := range item.Operations() {
@@ -81,19 +75,14 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 		config.AdmitBusiness = lifecycle.SimpleAdmission(config.Runtime, config.OpenedDataEpoch)
 	}
 	rewrite := rewriteColonRoutes(spec)
-	router, err := requestRouter(spec)
-	if err != nil {
-		return nil, err
-	}
+	router := try.Value(requestRouter(spec))
 
 	// 尚未实现的接口不阻止服务启动：请求在身份校验前直接得到 DEPENDENCY_UNAVAILABLE。
 	unbound := map[string]bool{}
 	for _, item := range spec.Paths.Map() {
 		for _, operation := range item.Operations() {
 			id := operation.OperationID
-			if id == "" {
-				return nil, platform.NewError(platform.CodeIntegrityError, false, "接口缺少 operationId")
-			}
+			try.RejectIf(id == "", platform.CodeIntegrityError, false, "接口缺少 operationId")
 			if handlers[id] == nil {
 				unbound[id] = true
 				if os.Getenv("NW_DEBUG") != "" {
@@ -108,9 +97,7 @@ func NewServiceHandler(spec *openapi3.T, config platform.ServiceBoundaryConfig, 
 				return nil, platform.NewError(platform.CodeIntegrityError, false, "接口缺少固定调用服务策略：%s", id)
 			}
 			permission, _ := operation.Extensions["x-permission"].(string)
-			if permission != "anonymous" && permission != "service" && config.Authorize == nil {
-				return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "用户权威授权回调未装配")
-			}
+			try.RejectIf(permission != "anonymous" && permission != "service" && config.Authorize == nil, platform.CodeDependencyUnavailable, false, "用户权威授权回调未装配")
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -258,15 +245,11 @@ func ServeEventStream(ctx context.Context, w http.ResponseWriter, stream platfor
 
 type envelopeJSONStream struct{ source platform.EventStream }
 
-func (s envelopeJSONStream) Next(ctx context.Context) (platform.SSEFrame, error) {
-	event, err := s.source.Next(ctx)
-	if err != nil {
-		return platform.SSEFrame{}, err
-	}
+func (s envelopeJSONStream) Next(ctx context.Context) (_ platform.SSEFrame, caught error) {
+	defer try.Return(&caught)
+	event := try.Value(s.source.Next(ctx))
 	raw, err := json.Marshal(event)
-	if err != nil {
-		return platform.SSEFrame{}, platform.NewError(platform.CodeIntegrityError, false, "事件无法编码")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "事件无法编码")
 	return platform.SSEFrame{ID: s.source.LastID(), Event: "message", Data: raw}, nil
 }
 
@@ -274,7 +257,8 @@ func (s envelopeJSONStream) Close() error { return s.source.Close() }
 
 // ServeJSONEventStream 统一业务JSON流的SSE帧、心跳与背压；不增加领域包装。
 // 返回前取消读取并关闭流，响应开始后由调用方结束连接，不追加Problem。
-func ServeJSONEventStream(ctx context.Context, w http.ResponseWriter, stream platform.JSONEventStream) error {
+func ServeJSONEventStream(ctx context.Context, w http.ResponseWriter, stream platform.JSONEventStream) (caught error) {
+	defer try.Return(&caught)
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() { cancel(); _ = stream.Close() }()
 	type eventResult struct {
@@ -325,12 +309,8 @@ func ServeJSONEventStream(ctx context.Context, w http.ResponseWriter, stream pla
 			<-writeCancelled
 		}
 	}()
-	if err := setWriteDeadline(); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "事件响应不支持写截止")
-	}
-	if err := controller.Flush(); err != nil {
-		return platform.NewError(platform.CodeCancelled, false, "事件连接已断开")
-	}
+	try.RejectIf(setWriteDeadline() != nil, platform.CodeDependencyUnavailable, false, "事件响应不支持写截止")
+	try.RejectIf(controller.Flush() != nil, platform.CodeCancelled, false, "事件连接已断开")
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -338,15 +318,11 @@ func ServeJSONEventStream(ctx context.Context, w http.ResponseWriter, stream pla
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
-			if err := setWriteDeadline(); err != nil {
-				return platform.NewError(platform.CodeCancelled, false, "事件连接写截止不可用")
-			}
+			try.RejectIf(setWriteDeadline() != nil, platform.CodeCancelled, false, "事件连接写截止不可用")
 			if _, err := io.WriteString(w, ": heartbeat\n\n"); err != nil {
 				return platform.NewError(platform.CodeCancelled, false, "事件连接已断开")
 			}
-			if err := controller.Flush(); err != nil {
-				return platform.NewError(platform.CodeCancelled, false, "事件连接已断开")
-			}
+			try.RejectIf(controller.Flush() != nil, platform.CodeCancelled, false, "事件连接已断开")
 		case result := <-next:
 			if errors.Is(result.err, io.EOF) {
 				return nil
@@ -355,28 +331,16 @@ func ServeJSONEventStream(ctx context.Context, w http.ResponseWriter, stream pla
 				return result.err
 			}
 			frame := result.frame
-			if len(frame.ID) > 4096 || strings.ContainsAny(frame.ID, "\x00\r\n") {
-				return platform.NewError(platform.CodeIntegrityError, false, "事件游标不合法")
-			}
-			if !platform.ValidIdentifier(frame.Event) {
-				return platform.NewError(platform.CodeIntegrityError, false, "事件名不合法")
-			}
-			if len(frame.Data) > 16<<20 {
-				return platform.NewError(platform.CodeBudgetExceeded, false, "事件帧超过载荷上限")
-			}
+			try.RejectIf(len(frame.ID) > 4096 || strings.ContainsAny(frame.ID, "\x00\r\n"), platform.CodeIntegrityError, false, "事件游标不合法")
+			try.RejectIf(!platform.ValidIdentifier(frame.Event), platform.CodeIntegrityError, false, "事件名不合法")
+			try.RejectIf(len(frame.Data) > 16<<20, platform.CodeBudgetExceeded, false, "事件帧超过载荷上限")
 			var raw bytes.Buffer
-			if err := json.Compact(&raw, frame.Data); err != nil {
-				return platform.NewError(platform.CodeIntegrityError, false, "事件无法编码")
-			}
-			if err := setWriteDeadline(); err != nil {
-				return platform.NewError(platform.CodeCancelled, false, "事件连接写截止不可用")
-			}
+			try.RejectIf(json.Compact(&raw, frame.Data) != nil, platform.CodeIntegrityError, false, "事件无法编码")
+			try.RejectIf(setWriteDeadline() != nil, platform.CodeCancelled, false, "事件连接写截止不可用")
 			if _, err := fmt.Fprintf(w, "id: %s\nevent: %s\ndata: %s\n\n", frame.ID, frame.Event, raw.Bytes()); err != nil {
 				return platform.NewError(platform.CodeCancelled, false, "事件连接已断开")
 			}
-			if err := controller.Flush(); err != nil {
-				return platform.NewError(platform.CodeCancelled, false, "事件连接已断开")
-			}
+			try.RejectIf(controller.Flush() != nil, platform.CodeCancelled, false, "事件连接已断开")
 		}
 	}
 }
@@ -399,20 +363,15 @@ func NewPayloadValidators(document []byte, names ...string) (map[string]func(jso
 }
 
 // SchemaValidators 在服务启动时复用已加载的规格，调用方在开始处理请求前完成装配。
-func SchemaValidators(spec *openapi3.T, names ...string) (map[string]func(json.RawMessage) error, error) {
-	if spec == nil || spec.Components == nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "消息载荷规格不可读")
-	}
+func SchemaValidators(spec *openapi3.T, names ...string) (_ map[string]func(json.RawMessage) error, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(spec == nil || spec.Components == nil, platform.CodeIntegrityError, false, "消息载荷规格不可读")
 	stripUnsupportedKeywords(spec)
 	validators := make(map[string]func(json.RawMessage) error, len(names))
 	for _, schemaName := range names {
 		ref := spec.Components.Schemas[schemaName]
-		if ref == nil || ref.Value == nil {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "消息载荷schema未登记")
-		}
-		if err := ref.Value.Validate(context.Background()); err != nil {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "消息载荷schema不合法")
-		}
+		try.RejectIf(ref == nil || ref.Value == nil, platform.CodeIntegrityError, false, "消息载荷schema未登记")
+		try.RejectIf(ref.Value.Validate(context.Background()) != nil, platform.CodeIntegrityError, false, "消息载荷schema不合法")
 		validators[schemaName] = func(raw json.RawMessage) error {
 			var value any
 			if json.Unmarshal(raw, &value) != nil || ref.Value.VisitJSON(value) != nil {
@@ -513,16 +472,13 @@ func NewRequestValidator(spec *openapi3.T) (func(http.Handler) http.Handler, err
 	}, nil
 }
 
-func requestRouter(spec *openapi3.T) (routers.Router, error) {
-	if spec == nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "接口规格缺失")
-	}
+func requestRouter(spec *openapi3.T) (_ routers.Router, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(spec == nil, platform.CodeValidation, false, "接口规格缺失")
 	// 内嵌规格的 servers 是部署地址，入口只按路径匹配。
 	spec.Servers = nil
 	router, err := legacyrouter.NewRouter(spec, openapi3.DisableExamplesValidation(), openapi3.DisableSchemaDefaultsValidation())
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "接口规格无法建立校验路由")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "接口规格无法建立校验路由")
 	return router, nil
 }
 

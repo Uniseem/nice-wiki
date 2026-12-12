@@ -16,6 +16,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 )
 
 // 运行状态读取参数。
@@ -123,10 +124,9 @@ func RunRecoveryLoop(ctx context.Context, config platform.RecoveryLoopConfig) er
 
 // ReadRuntime 读取site-config权威运行状态；结果最多缓存1秒，
 // 读取截止≤2秒；site-config不可达返回DEPENDENCY_UNAVAILABLE。
-func ReadRuntime(ctx context.Context, client platform.SiteConfigClient) (platform.RuntimeView, error) {
-	if client == nil {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeValidation, false, "site-config客户端缺失")
-	}
+func ReadRuntime(ctx context.Context, client platform.SiteConfigClient) (_ platform.RuntimeView, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(client == nil, platform.CodeValidation, false, "site-config客户端缺失")
 	if cached, ok := runtimeCache.Load(client); ok {
 		entry := cached.(cacheEntry)
 		if time.Since(entry.readAt) < runtimeCacheTTL {
@@ -136,12 +136,8 @@ func ReadRuntime(ctx context.Context, client platform.SiteConfigClient) (platfor
 	readCtx, cancel := context.WithTimeout(ctx, readRuntimeBudget)
 	defer cancel()
 	view, err := client.ReadRuntimeState(readCtx)
-	if err != nil {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeDependencyUnavailable, true, "site-config不可达")
-	}
-	if view.DataEpoch == "" || view.Phase == "" || view.Revision < 1 {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeIntegrityError, false, "运行状态不完整")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "site-config不可达")
+	try.RejectIf(view.DataEpoch == "" || view.Phase == "" || view.Revision < 1, platform.CodeIntegrityError, false, "运行状态不完整")
 	runtimeCache.Store(client, cacheEntry{view: view, readAt: time.Now()})
 	return view, nil
 }
@@ -173,7 +169,8 @@ type siteConfigClient struct {
 	http     *http.Client
 }
 
-func (c *siteConfigClient) ReadRuntimeState(ctx context.Context) (platform.RuntimeView, error) {
+func (c *siteConfigClient) ReadRuntimeState(ctx context.Context) (_ platform.RuntimeView, caught error) {
+	defer try.Return(&caught)
 	// 调用链上的操作上下文可能带着早已过期的期限（长期循环沿用旧上下文）；运行状态读取自己给 10 秒。
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -183,19 +180,13 @@ func (c *siteConfigClient) ReadRuntimeState(ctx context.Context) (platform.Runti
 		ctx = platform.WithOperationContext(ctx, op)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint, nil)
-	if err != nil {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeInternal, false, "运行状态请求构造失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "运行状态请求构造失败")
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
-	if err != nil {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeDependencyUnavailable, true, "site-config不可达")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "site-config不可达")
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRuntimeStateBytes))
-	if err != nil {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeDependencyUnavailable, true, "读取运行状态失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取运行状态失败")
 	if resp.StatusCode >= 300 {
 		var problem platform.Problem
 		_ = json.Unmarshal(raw, &problem)
@@ -208,24 +199,18 @@ func (c *siteConfigClient) ReadRuntimeState(ctx context.Context) (platform.Runti
 	var response struct {
 		State platform.RuntimeView `json:"state"`
 	}
-	if err := json.Unmarshal(raw, &response); err != nil {
-		return platform.RuntimeView{}, platform.NewError(platform.CodeDependencyUnavailable, true, "运行状态响应不合法")
-	}
+	try.RejectIf(json.Unmarshal(raw, &response) != nil, platform.CodeDependencyUnavailable, true, "运行状态响应不合法")
 	return response.State, nil
 }
 
 // OpenRuntime 在业务库打开前读取站点权威，并检查私有目录的维护状态。
-func OpenRuntime(ctx context.Context, config platform.ServiceConfig, key platform.SigningKey) (platform.SiteConfigClient, platform.RuntimeView, error) {
+func OpenRuntime(ctx context.Context, config platform.ServiceConfig, key platform.SigningKey) (_ platform.SiteConfigClient, _ platform.RuntimeView, caught error) {
+	defer try.Return(&caught)
 	client, err := NewSiteConfigClient(config, key)
-	if err != nil {
-		return nil, platform.RuntimeView{}, err
-	}
+	try.Check(err)
 	view, err := ReadRuntime(ctx, client)
-	if err != nil {
-		return nil, platform.RuntimeView{}, err
-	}
-	if err = CheckDataRoot(config, view); err != nil {
-		return nil, platform.RuntimeView{}, err
-	}
+	try.Check(err)
+	err = CheckDataRoot(config, view)
+	try.Check(err)
 	return client, view, nil
 }

@@ -20,6 +20,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	analytics "nice-wiki/modules/analytics/internal"
 	"nice-wiki/modules/analytics/internal/gen"
 )
@@ -53,12 +54,11 @@ type Application struct {
 }
 
 // NewApplication 在平台入口一次绑定统计服务的所有路由。
-func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtime platform.SiteConfigClient, storage *analytics.Runtime, identity *gen.IdentityClient) (*Application, error) {
+func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtime platform.SiteConfigClient, storage *analytics.Runtime, identity *gen.IdentityClient) (_ *Application, caught error) {
+	defer try.Return(&caught)
 	application := &Application{config: config, anchors: anchors, runtime: runtime, storage: storage, journalRecovered: storage != nil}
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "统计接口规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "统计接口规格不可读")
 	s := &server{app: application}
 	handlers := map[string]http.Handler{
 		"health":                   http.HandlerFunc(s.Health),
@@ -126,9 +126,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		maintenance[id] = true
 	}
 	protected, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: lifecycle.CachedRuntime(runtime), OpenedDataEpoch: storage.Epoch, AllowedCallers: callers, ServiceActorCallers: services, MaintenanceOperations: maintenance, OperationBodyLimits: map[string]int64{"ingestBeacon": 2048, "ingestTrustedBeacon": 4096}, Authorize: apivalidate.NewIdentityAuthorizer(identity)}, handlers)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	application.httpServer = &http.Server{Addr: config.Listen, Handler: protected, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
 	return application, nil
 }
@@ -144,13 +142,10 @@ func (a *Application) Shutdown(ctx context.Context) error {
 }
 
 // Serve 运行独立HTTP服务；ctx取消时触发同一条优雅关闭路径。
-func Serve(ctx context.Context, app *Application) error {
-	if app == nil || app.httpServer == nil {
-		return platform.NewError(platform.CodeInternal, false, "应用未完成装配")
-	}
-	if !app.serveStarted.CompareAndSwap(false, true) {
-		return platform.NewError(platform.CodeConflict, false, "同Application重复启动Serve")
-	}
+func Serve(ctx context.Context, app *Application) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.httpServer == nil, platform.CodeInternal, false, "应用未完成装配")
+	try.RejectIf(!app.serveStarted.CompareAndSwap(false, true), platform.CodeConflict, false, "同Application重复启动Serve")
 	background, cancelBackground := context.WithCancel(ctx)
 	app.backgroundCancel = cancelBackground
 	app.backgroundDone = make(chan struct{})
@@ -165,9 +160,7 @@ func Serve(ctx context.Context, app *Application) error {
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "HTTP服务不可恢复错误")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "HTTP服务不可恢复错误")
 	return nil
 }
 
@@ -221,21 +214,12 @@ func Health(ctx context.Context, app *Application) (httpservice.HealthStatus, er
 
 // Ready 只在运行权威可读且本域journal已恢复时就绪；当前工作包没有
 // 完整快照/journal恢复，因此按合同返回DEPENDENCY_UNAVAILABLE。
-func Ready(ctx context.Context, app *Application) (httpservice.ServiceReadiness, error) {
-	if app == nil || app.state.Load() == stateClosed {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "进程已关闭")
-	}
-	health, err := Health(ctx, app)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	view, err := lifecycle.ReadRuntime(ctx, app.runtime)
-	if err != nil {
-		return httpservice.ServiceReadiness{}, err
-	}
-	if !app.journalRecovered {
-		return httpservice.ServiceReadiness{}, platform.NewError(platform.CodeDependencyUnavailable, true, "analytics本域存储与journal尚未实现")
-	}
+func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadiness, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.state.Load() == stateClosed, platform.CodeDependencyUnavailable, true, "进程已关闭")
+	health := try.Value(Health(ctx, app))
+	view := try.Value(lifecycle.ReadRuntime(ctx, app.runtime))
+	try.RejectIf(!app.journalRecovered, platform.CodeDependencyUnavailable, true, "analytics本域存储与journal尚未实现")
 	ready := health.Readiness(view, nil, false)
 	ready.PublicRequestsAllowed = false
 	return ready, nil
@@ -374,18 +358,15 @@ func (s *server) CreateExport(r *http.Request, op platform.OperationContext) (an
 func (s *server) CreateAuditExport(r *http.Request, op platform.OperationContext) (any, error) {
 	return s.createExport(r, op, true)
 }
-func (s *server) createExport(r *http.Request, op platform.OperationContext, audits bool) (any, error) {
+func (s *server) createExport(r *http.Request, op platform.OperationContext, audits bool) (_ any, caught error) {
+	defer try.Return(&caught)
 	var body struct {
 		Kind string `json:"kind"`
 		From string `json:"from"`
 		To   string `json:"to"`
 	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "导出条件不可读")
-	}
-	if (body.Kind == "audits") != audits {
-		return nil, platform.NewError(platform.CodeForbidden, false, "导出类型与当前权限路由不同")
-	}
+	try.RejectIf(json.NewDecoder(r.Body).Decode(&body) != nil, platform.CodeValidation, false, "导出条件不可读")
+	try.RejectIf((body.Kind == "audits") != audits, platform.CodeForbidden, false, "导出类型与当前权限路由不同")
 	return analytics.CreateExport(r.Context(), op, analytics.CreateExportInput{Kind: body.Kind, From: body.From, To: body.To, Actor: op.Actor, DataEpoch: op.DataEpoch})
 }
 func (s *server) DownloadStatisticsExport(w http.ResponseWriter, r *http.Request) {

@@ -3,6 +3,7 @@ package siteconfig
 import (
 	"time"
 
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
@@ -22,19 +23,15 @@ type PrepareDefaultConfigResult struct {
 
 // PrepareDefaultConfig 生成可持久恢复的完整准备配置；返回值尚未发布，
 // initialized 与修订水位只有后续权威文件提交才能推进。
-func PrepareDefaultConfig(input PrepareDefaultConfigInput) (PrepareDefaultConfigResult, error) {
+func PrepareDefaultConfig(input PrepareDefaultConfigInput) (_ PrepareDefaultConfigResult, caught error) {
+	defer try.Return(&caught)
 	language := input.BaseLanguage
 	if language == "" {
 		language = "zh-Hans"
 	}
-	normalized, err := ValidateLanguageTag(ValidateLanguageTagInput{Language: language})
-	if err != nil {
-		return PrepareDefaultConfigResult{}, err
-	}
+	normalized := try.Value(ValidateLanguageTag(ValidateLanguageTagInput{Language: language}))
 	var background gen.HeroBackground
-	if err := background.FromHeroBackground3(gen.HeroBackground3{Kind: "theme"}); err != nil {
-		return PrepareDefaultConfigResult{}, err
-	}
+	try.Check(background.FromHeroBackground3(gen.HeroBackground3{Kind: "theme"}))
 	return PrepareDefaultConfigResult{Config: gen.SiteConfig{
 		SiteId:          input.SiteID,
 		Name:            input.Name,

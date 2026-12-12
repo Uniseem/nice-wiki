@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/gen"
 	"strings"
 )
@@ -75,11 +76,9 @@ func ApplyContextBudget(ctx context.Context, op OperationContext, input ApplyCon
 	}
 	return ApplyContextBudgetResult{Entries: kept, OmittedIds: omitted, ByteSize: len([]byte(RenderText(kept)))}, nil
 }
-func RenderContext(ctx context.Context, op OperationContext, input RenderContextInput) (RenderContextResult, error) {
-	bounded, err := ApplyContextBudget(ctx, op, ApplyContextBudgetInput{Entries: input.Entries, Budget: input.Budget})
-	if err != nil {
-		return RenderContextResult{}, err
-	}
+func RenderContext(ctx context.Context, op OperationContext, input RenderContextInput) (_ RenderContextResult, caught error) {
+	defer try.Return(&caught)
+	bounded := try.Value(ApplyContextBudget(ctx, op, ApplyContextBudgetInput{Entries: input.Entries, Budget: input.Budget}))
 	text := RenderText(bounded.Entries)
 	m := ContextManifest{TaskId: input.TaskId, Language: input.Language, EntryIds: []string{}, EntryVersions: []int{}, MappingRevision: input.MappingRevision, RendererVersion: RendererVersion, BodyHash: platform.HashBytes([]byte(text)), ByteSize: len([]byte(text)), BudgetRevision: input.Budget.Revision, MaximumBytes: input.Budget.MaximumBytes, MaximumEntries: input.Budget.MaximumEntries, EntryLanguages: []string{}, EntryBodyHashes: []string{}}
 	for _, e := range bounded.Entries {
@@ -95,9 +94,7 @@ func RenderContext(ctx context.Context, op OperationContext, input RenderContext
 	delete(obj, "snapshotId")
 	delete(obj, "versionHash")
 	canonical, err := platform.CanonicalJSON(obj)
-	if err != nil {
-		return RenderContextResult{}, platform.NewError(platform.CodeInternal, false, "记忆清单不可编码")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "记忆清单不可编码")
 	m.VersionHash = platform.HashBytes(canonical)
 	m.SnapshotId = "ctx-" + m.VersionHash
 	return RenderContextResult{Text: text, Manifest: m}, nil

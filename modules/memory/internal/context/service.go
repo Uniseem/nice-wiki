@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/gen"
 	memoryruntime "nice-wiki/modules/memory/internal/runtime"
 )
@@ -26,48 +27,32 @@ func allowedCaller(caller, task string) bool {
 	}
 	return false
 }
-func ResolveContext(ctx context.Context, op OperationContext, input ResolveContextInput) (MemoryContext, error) {
-	if op.Actor.Kind != "service" || !allowedCaller(op.CallerService, input.TaskId) {
-		return MemoryContext{}, platform.NewError(platform.CodeForbidden, false, "调用服务无权解析此任务记忆")
-	}
+func ResolveContext(ctx context.Context, op OperationContext, input ResolveContextInput) (_ MemoryContext, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "service" || !allowedCaller(op.CallerService, input.TaskId), platform.CodeForbidden, false, "调用服务无权解析此任务记忆")
 	var result MemoryContext
 	var rendered RenderContextResult
-	err := memoryruntime.ReadSnapshot(ctx, func(s *memoryruntime.Store, tx *sql.Tx) error {
+	err := memoryruntime.ReadSnapshot(ctx, func(s *memoryruntime.Store, tx *sql.Tx) (caught error) {
+		defer try.Return(&caught)
 		var revision int
 		var epoch string
-		if err := tx.QueryRowContext(ctx, `SELECT mapping_revision,data_epoch FROM runtime_state WHERE id=1`).Scan(&revision, &epoch); err != nil {
-			return memoryruntime.DBError(err)
-		}
-		if epoch != op.DataEpoch {
-			return platform.NewError(platform.CodeVersionMismatch, false, "记忆快照数据代次已变化")
-		}
+		try.Map(tx.QueryRowContext(ctx, `SELECT mapping_revision,data_epoch FROM runtime_state WHERE id=1`).Scan(&revision, &epoch), memoryruntime.DBError)
+		try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "记忆快照数据代次已变化")
 		entries, err := s.ReadAllEntries(ctx, tx, op.Actor.SiteID)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		mappings, err := ReadMappings(ctx, tx, op.Actor.SiteID)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		budget, err := ReadTaskBudget(ctx, tx, op.Actor.SiteID, input.TaskId)
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		selected := SelectContextEntries(entries, mappings, input.TaskId, input.Language)
 		rendered, err = RenderContext(ctx, op, RenderContextInput{Entries: selected.Entries, TaskId: input.TaskId, Language: input.Language, MappingRevision: revision, Budget: budget})
-		if err != nil {
-			return err
-		}
+		try.Check(err)
 		result = MemoryContext{TaskId: input.TaskId, Language: input.Language, Text: rendered.Text, VersionHash: rendered.Manifest.VersionHash, MappingRevision: revision, ByteSize: rendered.Manifest.ByteSize}
 		return nil
 	})
-	if err != nil {
-		return MemoryContext{}, err
-	}
+	try.Check(err)
 	// 派生清单与业务快照分开保存；清单只引用已经核验的不可变修订。
 	err = memoryruntime.SaveContextManifest(ctx, op, rendered.Manifest.SnapshotId, input.TaskId, input.Language, rendered.Manifest.MappingRevision, rendered.Manifest.VersionHash, rendered.Manifest.BodyHash, rendered.Manifest.ByteSize, rendered.Manifest)
-	if err != nil {
-		return MemoryContext{}, err
-	}
+	try.Check(err)
 	return result, nil
 }

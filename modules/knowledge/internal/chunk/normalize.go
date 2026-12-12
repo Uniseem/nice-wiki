@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 const (
@@ -42,37 +43,25 @@ type NormalizeSourceResult struct {
 // 处理只作用于派生的检索文本，不改变 content 的人工正文。规范化按
 // norm.Iter 的稳定边界进行，每个输出字节都保留其来源片段的最早原始
 // UTF-8 偏移；因此组合字符和兼容字符折叠时不会丢失引用位置。
-func NormalizeSource(ctx context.Context, op OperationContext, input NormalizeSourceInput) (NormalizeSourceResult, error) {
-	if ctx == nil {
-		return NormalizeSourceResult{}, platform.NewError(platform.CodeValidation, false, "规范化上下文缺失")
-	}
+func NormalizeSource(ctx context.Context, op OperationContext, input NormalizeSourceInput) (_ NormalizeSourceResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ctx == nil, platform.CodeValidation, false, "规范化上下文缺失")
 	// 截止 = min(ctx deadline, op.deadline, 本函数 5000ms)（合同步骤5）。
 	limit := time.Now().Add(normalizeBudget)
 	if op.Deadline != "" {
 		deadline, err := platform.ParseTimestamp(op.Deadline)
-		if err != nil {
-			return NormalizeSourceResult{}, platform.NewError(platform.CodeValidation, false, "规范化截止时间不合法")
-		}
+		try.RejectIf(err != nil, platform.CodeValidation, false, "规范化截止时间不合法")
 		if deadline.Before(limit) {
 			limit = deadline
 		}
 	}
 	ctx, cancel := context.WithDeadline(ctx, limit)
 	defer cancel()
-	if err := checkContext(ctx); err != nil {
-		return NormalizeSourceResult{}, err
-	}
-	if !validBoundedText(input.Source) || input.StartByte < 0 || input.StartByte > int64(len(input.Source)) {
-		return NormalizeSourceResult{}, platform.NewError(platform.CodeValidation, false, "规范化正文不合法")
-	}
-	if !validBoundedText(input.PreprocessingVersion) {
-		return NormalizeSourceResult{}, platform.NewError(platform.CodeValidation, false, "预处理版本不合法")
-	}
+	try.Check(checkContext(ctx))
+	try.RejectIf(!validBoundedText(input.Source) || input.StartByte < 0 || input.StartByte > int64(len(input.Source)), platform.CodeValidation, false, "规范化正文不合法")
+	try.RejectIf(!validBoundedText(input.PreprocessingVersion), platform.CodeValidation, false, "预处理版本不合法")
 
-	canonical, sourceMap, err := canonicalizeLineEndings(input.Source)
-	if err != nil {
-		return NormalizeSourceResult{}, err
-	}
+	canonical, sourceMap := try.Pair(canonicalizeLineEndings(input.Source))
 
 	var iterator norm.Iter
 	iterator.InitString(norm.NFKC, string(canonical))
@@ -82,16 +71,12 @@ func NormalizeSource(ctx context.Context, op OperationContext, input NormalizeSo
 	runeCount := 0
 	var nextByte *int64
 	for !iterator.Done() {
-		if err := checkContext(ctx); err != nil {
-			return NormalizeSourceResult{}, err
-		}
+		try.Check(checkContext(ctx))
 
 		start := iterator.Pos()
 		segment := iterator.Next()
 		end := iterator.Pos()
-		if start < 0 || end <= start || end > len(sourceMap) {
-			return NormalizeSourceResult{}, platform.NewError(platform.CodeUnsupportedSchema, false, "规范化边界不合法")
-		}
+		try.RejectIf(start < 0 || end <= start || end > len(sourceMap), platform.CodeUnsupportedSchema, false, "规范化边界不合法")
 
 		sourceOffset := sourceMap[start]
 		for _, candidate := range sourceMap[start:end] {
@@ -106,14 +91,10 @@ func NormalizeSource(ctx context.Context, op OperationContext, input NormalizeSo
 		if rawEnd <= input.StartByte {
 			continue
 		}
-		if sourceOffset < input.StartByte {
-			return NormalizeSourceResult{}, platform.NewError(platform.CodeValidation, false, "规范化游标不在真实稳定边界")
-		}
+		try.RejectIf(sourceOffset < input.StartByte, platform.CodeValidation, false, "规范化游标不在真实稳定边界")
 		segmentRunes := utf8.RuneCount(segment)
 		if len(normalized) > maxNormalizedSourceBytes-len(segment) || runeCount > maxNormalizedSourceRunes-segmentRunes {
-			if len(normalized) == 0 {
-				return NormalizeSourceResult{}, platform.NewError(platform.CodeValidation, false, "单规范化段超过有界分词预算")
-			}
+			try.RejectIf(len(normalized) == 0, platform.CodeValidation, false, "单规范化段超过有界分词预算")
 			next := sourceOffset
 			nextByte = &next
 			break
@@ -127,12 +108,8 @@ func NormalizeSource(ctx context.Context, op OperationContext, input NormalizeSo
 		}
 	}
 
-	if (len(normalized) == 0 && input.StartByte != int64(len(input.Source))) || len(normalized) != len(offsets) || !utf8.Valid(normalized) {
-		return NormalizeSourceResult{}, platform.NewError(platform.CodeUnsupportedSchema, false, "规范化结果不合法")
-	}
-	if err := checkContext(ctx); err != nil {
-		return NormalizeSourceResult{}, err
-	}
+	try.RejectIf((len(normalized) == 0 && input.StartByte != int64(len(input.Source))) || len(normalized) != len(offsets) || !utf8.Valid(normalized), platform.CodeUnsupportedSchema, false, "规范化结果不合法")
+	try.Check(checkContext(ctx))
 	return NormalizeSourceResult{
 		Normalized:      string(normalized),
 		SourceOffsets:   offsets,
@@ -144,17 +121,14 @@ func validBoundedText(value string) bool {
 	return len(value) >= 1 && len(value) <= 8<<20 && utf8.ValidString(value)
 }
 
-func canonicalizeLineEndings(source string) ([]byte, []int64, error) {
+func canonicalizeLineEndings(source string) (_ []byte, _ []int64, caught error) {
+	defer try.Return(&caught)
 	canonical := make([]byte, 0, len(source))
 	sourceMap := make([]int64, 0, len(source))
 	for position := 0; position < len(source); {
-		if !utf8.FullRuneInString(source[position:]) {
-			return nil, nil, platform.NewError(platform.CodeUnsupportedSchema, false, "正文 UTF-8 编码不完整")
-		}
+		try.RejectIf(!utf8.FullRuneInString(source[position:]), platform.CodeUnsupportedSchema, false, "正文 UTF-8 编码不完整")
 		runeValue, width := utf8.DecodeRuneInString(source[position:])
-		if runeValue == utf8.RuneError && width == 1 {
-			return nil, nil, platform.NewError(platform.CodeUnsupportedSchema, false, "正文 UTF-8 编码不合法")
-		}
+		try.RejectIf(runeValue == utf8.RuneError && width == 1, platform.CodeUnsupportedSchema, false, "正文 UTF-8 编码不合法")
 
 		if runeValue == '\r' {
 			sourceOffset := int64(position)
@@ -178,15 +152,12 @@ func canonicalizeLineEndings(source string) ([]byte, []int64, error) {
 	return canonical, sourceMap, nil
 }
 
-func checkContext(ctx context.Context) error {
-	if ctx == nil {
-		return platform.NewError(platform.CodeValidation, false, "规范化上下文缺失")
-	}
+func checkContext(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(ctx == nil, platform.CodeValidation, false, "规范化上下文缺失")
 	select {
 	case <-ctx.Done():
-		if ctx.Err() == context.DeadlineExceeded {
-			return platform.NewError(platform.CodeDeadlineExceeded, true, "规范化已超过截止时间")
-		}
+		try.RejectIf(ctx.Err() == context.DeadlineExceeded, platform.CodeDeadlineExceeded, true, "规范化已超过截止时间")
 		return platform.NewError(platform.CodeCancelled, true, "规范化已取消")
 	default:
 		return nil

@@ -9,16 +9,16 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/try"
 	publicsite "nice-wiki/modules/public-site/internal"
 	"nice-wiki/modules/public-site/internal/gen"
 )
 
 // BindRoutes 把已实现的公开页面、导航、robots、sitemap 与 llms 入口挂到 mux；
 // 尚未实现的操作（预览、屏障、快照、.md、分片 sitemap）从规格里剔除，请求落到 404。
-func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publicsite.LinkDirectory) error {
-	if app == nil || app.runtime == nil || directory.SiteConfig == nil || directory.Content == nil || directory.Localization == nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "公开站点权威依赖未装配")
-	}
+func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publicsite.LinkDirectory) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(app == nil || app.runtime == nil || directory.SiteConfig == nil || directory.Content == nil || directory.Localization == nil, platform.CodeDependencyUnavailable, true, "公开站点权威依赖未装配")
 	text := func(contentType string, run func(ctx context.Context, op platform.OperationContext, r *http.Request) (int, string, error)) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -204,9 +204,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 		}),
 	}
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "公开站点接口规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "公开站点接口规格不可读")
 	// 嵌套文档的公开路径含多段，{slug*} 让路由匹配剩余整段路径。
 	if item := spec.Paths.Value("/{locale}/{slug}"); item != nil {
 		spec.Paths.Delete("/{locale}/{slug}")
@@ -247,9 +245,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 		AllowedCallers:      callers,
 		ServiceActorCallers: map[string][]string{"resolvePublishedLink": {"site-config", "qa"}},
 	}, handlers)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	router := apivalidate.NewPathRouter(app.httpServer.Handler)
 	for _, r := range mounted {
 		router.Handle(r.method, r.path, handler)

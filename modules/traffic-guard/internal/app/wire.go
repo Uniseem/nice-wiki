@@ -10,6 +10,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	trafficguard "nice-wiki/modules/traffic-guard/internal"
 	"nice-wiki/modules/traffic-guard/internal/gen"
 	"nice-wiki/modules/traffic-guard/internal/transport"
@@ -19,28 +20,14 @@ import (
 const ModuleSlug = "traffic-guard"
 
 // BuildApplication 校验 traffic-guard 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if config.Module != ModuleSlug {
-		return nil, platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if err := validateConfig(config); err != nil {
-		return nil, err
-	}
-	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
-	anchors, key, err := lifecycle.LoadServiceReferences(config)
-	if err != nil {
-		return nil, err
-	}
-	runtimeAuthority, view, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
-	store, err := trafficguard.OpenPolicyStore(config.DataRoot, view.DataEpoch)
-	if err != nil {
-		return nil, err
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	try.Check(validateConfig(config))
+	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
+	anchors, key := try.Pair(lifecycle.LoadServiceReferences(config))
+	runtimeAuthority, view := try.Pair(lifecycle.OpenRuntime(ctx, config, key))
+	store := try.Value(trafficguard.OpenPolicyStore(config.DataRoot, view.DataEpoch))
 	if err := store.RunMigrations(); err != nil {
 		_ = store.Close()
 		return nil, err
@@ -58,20 +45,14 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	// 已实现登录操作交公共完整入口工厂核验；其余handler缺失时由工厂
 	// 真实拒绝启动，不能把这两项映射裸挂成半成品服务。
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	identityClient := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	validateIdentityEvent, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "IdentityChanged")
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	runtimeReader := lifecycle.CachedRuntime(runtimeAuthority)
 	admission := lifecycle.NewAdmission(ModuleSlug, runtimeReader, view.DataEpoch)
 	budgetKey, err := lifecycle.LoadBudgetKey(config)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	guardRuntime := trafficguard.GuardRuntime{
 		BudgetKey:   budgetKey,
 		Store:       store,
@@ -113,9 +94,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 
 		Authorize: apivalidate.NewIdentityAuthorizer(identityClient),
 	}, trafficguard.NewGuardHandlers(guardRuntime))
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	paths := map[string][]string{}
 	for path, item := range spec.Paths.Map() {
 		for method := range item.Operations() {
@@ -128,15 +107,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	return application, nil
 }
 
-func validateConfig(config platform.ServiceConfig) error {
-	if config.Listen == "" {
-		return platform.NewError(platform.CodeValidation, false, "监听地址不能为空")
-	}
-	if !filepath.IsAbs(config.DataRoot) {
-		return platform.NewError(platform.CodeValidation, false, "数据根必须为绝对路径")
-	}
-	if config.TrustAnchorRef == "" || config.SigningKeyRef == "" {
-		return platform.NewError(platform.CodeValidation, false, "缺少公钥表或私钥引用")
-	}
+func validateConfig(config platform.ServiceConfig) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Listen == "", platform.CodeValidation, false, "监听地址不能为空")
+	try.RejectIf(!filepath.IsAbs(config.DataRoot), platform.CodeValidation, false, "数据根必须为绝对路径")
+	try.RejectIf(config.TrustAnchorRef == "" || config.SigningKeyRef == "", platform.CodeValidation, false, "缺少公钥表或私钥引用")
 	return nil
 }

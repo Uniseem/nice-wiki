@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
@@ -35,62 +36,38 @@ type jobRecord struct {
 }
 
 // CompleteJob 只提交owner已经持久的不可变引用，不运行或重新计算领域任务。
-func CompleteJob(ctx context.Context, op OperationContext, in CompleteJobInput) (CompleteJobResult, error) {
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return CompleteJobResult{}, err
-	}
+func CompleteJob(ctx context.Context, op OperationContext, in CompleteJobInput) (_ CompleteJobResult, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	job, err := work.readJobRecord(ctx, in.JobID, in.DataEpoch)
-	if err != nil {
-		return CompleteJobResult{}, err
-	}
+	job := try.Value(work.readJobRecord(ctx, in.JobID, in.DataEpoch))
 	leaseInput := StartJobInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, DataEpoch: in.DataEpoch}
 	request, _ := json.Marshal(in)
 	var result CompleteJobResult
-	found, err := work.terminalReplay(ctx, op, job, leaseInput, "complete", request, &result)
-	if err != nil {
-		return CompleteJobResult{}, err
-	}
+	found := try.Value(work.terminalReplay(ctx, op, job, leaseInput, "complete", request, &result))
 	if found {
 		return result, nil
 	}
-	lease, err := work.readLease(ctx, op, leaseInput)
-	if err != nil {
-		return CompleteJobResult{}, err
-	}
+	lease := try.Value(work.readLease(ctx, op, leaseInput))
 	if lease.state != "running" && lease.state != "cancel-requested" {
 		return CompleteJobResult{}, leaseLost()
 	}
-	if in.ResultRef != nil && in.ResultRef.Owner != op.CallerService {
-		return CompleteJobResult{}, platform.NewError(platform.CodeValidation, false, "结果引用必须属于任务owner")
-	}
-	if err := work.mergePaidResults(ctx, in.JobID, in.PaidResultRefs, in.ResultRef); err != nil {
-		return CompleteJobResult{}, err
-	}
-	if err := work.finishJob(ctx, job, "succeeded", nil, ""); err != nil {
-		return CompleteJobResult{}, err
-	}
+	try.RejectIf(in.ResultRef != nil && in.ResultRef.Owner != op.CallerService, platform.CodeValidation, false, "结果引用必须属于任务owner")
+	try.Check(work.mergePaidResults(ctx, in.JobID, in.PaidResultRefs, in.ResultRef))
+	try.Check(work.finishJob(ctx, job, "succeeded", nil, ""))
 	result = CompleteJobResult{State: "succeeded", Revision: int(job.revision + 1)}
-	if err := work.saveTerminal(ctx, op, leaseInput, "complete", request, result); err != nil {
-		return CompleteJobResult{}, err
-	}
-	if err := work.tx.Commit(); err != nil {
-		return CompleteJobResult{}, mapQueueDBError(err)
-	}
+	try.Check(work.saveTerminal(ctx, op, leaseInput, "complete", request, result))
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return result, nil
 }
 
-func (work *leaseOperation) readJobRecord(ctx context.Context, jobID string, epoch platform.Identifier) (jobRecord, error) {
+func (work *leaseOperation) readJobRecord(ctx context.Context, jobID string, epoch platform.Identifier) (_ jobRecord, caught error) {
+	defer try.Return(&caught)
 	job := jobRecord{id: jobID}
 	err := work.tx.QueryRowContext(ctx, `SELECT owner,type,data_epoch,state,revision,attempt,fencing_counter,cancel_requested FROM jobs WHERE job_id=?`, jobID).
 		Scan(&job.owner, &job.jobType, &job.epoch, &job.state, &job.revision, &job.attempt, &job.fence, &job.cancelRequested)
-	if errors.Is(err, sql.ErrNoRows) {
-		return jobRecord{}, platform.NewError(platform.CodeNotFound, false, "任务不存在")
-	}
-	if err != nil {
-		return jobRecord{}, mapQueueDBError(err)
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "任务不存在")
+	try.Map(err, mapQueueDBError)
 	if job.epoch != epoch {
 		return jobRecord{}, epochMismatch()
 	}
@@ -98,17 +75,14 @@ func (work *leaseOperation) readJobRecord(ctx context.Context, jobID string, epo
 }
 
 // terminalReplay 在失去租约后只允许重放已经提交的同一结果，不能恢复旧执行权。
-func (work *leaseOperation) terminalReplay(ctx context.Context, op OperationContext, job jobRecord, in StartJobInput, kind string, request []byte, result any) (bool, error) {
-	if job.owner != op.CallerService {
-		return false, platform.NewError(platform.CodeForbidden, false, "只能写回本服务的任务")
-	}
+func (work *leaseOperation) terminalReplay(ctx context.Context, op OperationContext, job jobRecord, in StartJobInput, kind string, request []byte, result any) (_ bool, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(job.owner != op.CallerService, platform.CodeForbidden, false, "只能写回本服务的任务")
 	if job.fence != in.FencingToken {
 		return false, leaseLost()
 	}
 	prior, err := work.receipt(ctx, op, kind, request)
-	if err != nil {
-		return false, err
-	}
+	try.Check(err)
 	var storedKind, workerID, hash string
 	var outcome []byte
 	err = work.tx.QueryRowContext(ctx, `SELECT operation_kind,worker_id,request_hash,result_json FROM job_outcomes WHERE job_id=? AND fencing_token=?`, in.JobID, in.FencingToken).
@@ -120,28 +94,18 @@ func (work *leaseOperation) terminalReplay(ctx context.Context, op OperationCont
 		if workerID != in.WorkerID {
 			return false, leaseLost()
 		}
-		if storedKind != kind || hash != platform.HashBytes(request) {
-			return false, platform.NewError(platform.CodeConflict, false, "该租约已提交不同终局结果")
-		}
+		try.RejectIf(storedKind != kind || hash != platform.HashBytes(request), platform.CodeConflict, false, "该租约已提交不同终局结果")
 		if prior == nil {
-			if err := json.Unmarshal(outcome, result); err != nil {
-				return false, platform.NewError(platform.CodeIntegrityError, false, "任务终局回执损坏")
-			}
-			if err := work.saveReceipt(ctx, op, kind, request, json.RawMessage(outcome)); err != nil {
-				return false, err
-			}
-			if err := work.tx.Commit(); err != nil {
-				return false, mapQueueDBError(err)
-			}
+			try.RejectIf(json.Unmarshal(outcome, result) != nil, platform.CodeIntegrityError, false, "任务终局回执损坏")
+			try.Check(work.saveReceipt(ctx, op, kind, request, json.RawMessage(outcome)))
+			try.Map(work.tx.Commit(), mapQueueDBError)
 		}
 		prior = outcome
 	}
 	if prior == nil {
 		return false, nil
 	}
-	if err := json.Unmarshal(prior, result); err != nil {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "任务终局回执损坏")
-	}
+	try.RejectIf(json.Unmarshal(prior, result) != nil, platform.CodeIntegrityError, false, "任务终局回执损坏")
 	return true, nil
 }
 
@@ -157,7 +121,8 @@ func (work *leaseOperation) saveTerminal(ctx context.Context, op OperationContex
 	return work.saveReceipt(ctx, op, kind, request, result)
 }
 
-func (work *leaseOperation) mergePaidResults(ctx context.Context, jobID string, refs []string, result *ObjectRef) error {
+func (work *leaseOperation) mergePaidResults(ctx context.Context, jobID string, refs []string, result *ObjectRef) (caught error) {
+	defer try.Return(&caught)
 	var resultRef, resultHash string
 	var storedRefs []byte
 	err := work.tx.QueryRowContext(ctx, `SELECT result_ref,paid_result_refs_json,result_hash FROM job_results WHERE job_id=?`, jobID).
@@ -167,9 +132,7 @@ func (work *leaseOperation) mergePaidResults(ctx context.Context, jobID string, 
 	}
 	merged := []string{}
 	if err == nil {
-		if err := json.Unmarshal(storedRefs, &merged); err != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "任务付费结果引用损坏")
-		}
+		try.RejectIf(json.Unmarshal(storedRefs, &merged) != nil, platform.CodeIntegrityError, false, "任务付费结果引用损坏")
 	}
 	seen := make(map[string]bool, len(merged)+len(refs))
 	for _, ref := range merged {
@@ -183,15 +146,11 @@ func (work *leaseOperation) mergePaidResults(ctx context.Context, jobID string, 
 	}
 	if result != nil {
 		encoded, err := json.Marshal(result)
-		if err != nil {
-			return platform.NewError(platform.CodeInternal, false, "任务结果引用编码失败")
-		}
+		try.RejectIf(err != nil, platform.CodeInternal, false, "任务结果引用编码失败")
 		resultRef, resultHash = string(encoded), result.Sha256
 	}
 	encoded, err := json.Marshal(merged)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "任务付费结果引用编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "任务付费结果引用编码失败")
 	_, err = work.tx.ExecContext(ctx, `INSERT INTO job_results(job_id,result_ref,paid_result_refs_json,result_hash) VALUES(?,?,?,?)
 		ON CONFLICT(job_id) DO UPDATE SET result_ref=excluded.result_ref,paid_result_refs_json=excluded.paid_result_refs_json,result_hash=excluded.result_hash`, jobID, resultRef, encoded, resultHash)
 	return mapQueueDBError(err)

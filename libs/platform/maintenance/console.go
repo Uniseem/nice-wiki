@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 const (
@@ -114,61 +115,44 @@ func (c *Console) View(ctx context.Context, scope Scope, after, before int64) (C
 	return result, rows.Err()
 }
 
-func (c *Console) Send(ctx context.Context, scope Scope, id, text string) error {
-	if c == nil || !c.enabled {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "本站尚未启用 Hermes")
-	}
+func (c *Console) Send(ctx context.Context, scope Scope, id, text string) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(c == nil || !c.enabled, platform.CodeDependencyUnavailable, false, "本站尚未启用 Hermes")
 	text = strings.TrimSpace(text)
-	if !platform.ValidIdentifier(id) || text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > ConsoleMessageLimit {
-		return platform.NewError(platform.CodeValidation, false, "请输入 1 至 4000 个字符的维护消息")
-	}
+	try.RejectIf(!platform.ValidIdentifier(id) || text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > ConsoleMessageLimit, platform.CodeValidation, false, "请输入 1 至 4000 个字符的维护消息")
 	tx, err := c.store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	defer tx.Rollback()
 	var previous string
 	err = tx.QueryRowContext(ctx, `SELECT text FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND message_id=?`,
 		scope.SiteID, scope.DataEpoch, id).Scan(&previous)
 	if err == nil {
-		if previous != text {
-			return platform.NewError(platform.CodeConflict, false, "消息标识已经用于其他内容")
-		}
+		try.RejectIf(previous != text, platform.CodeConflict, false, "消息标识已经用于其他内容")
 		return nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	var pending int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state IN('queued','running')`,
-		scope.SiteID, scope.DataEpoch).Scan(&pending); err != nil {
-		return err
-	}
-	if pending >= consoleQueueSize {
-		return platform.NewError(platform.CodeBudgetExceeded, true, "维护消息队列已满")
-	}
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hermes_console_messages WHERE site_id=? AND data_epoch=? AND state IN('queued','running')`,
+		scope.SiteID, scope.DataEpoch).Scan(&pending)
+	try.Check(err)
+	try.RejectIf(pending >= consoleQueueSize, platform.CodeBudgetExceeded, true, "维护消息队列已满")
 	_, err = tx.ExecContext(ctx, `INSERT INTO hermes_console_messages(site_id,data_epoch,message_id,text,state,created_at) VALUES(?,?,?,?,'queued',?)`,
 		scope.SiteID, scope.DataEpoch, id, text, platform.Now())
-	if err != nil {
-		return err
-	}
-	if _, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "message", Source: "chat", State: "queued", Text: text}); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
+	try.Check(err)
+	_, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "message", Source: "chat", State: "queued", Text: text})
+	try.Check(err)
+	err = tx.Commit()
+	try.Check(err)
 	c.store.notify()
 	return nil
 }
 
-func (c *Console) ForceRestart(ctx context.Context, scope Scope, id string) error {
-	if c == nil || !c.enabled {
-		return platform.NewError(platform.CodeDependencyUnavailable, false, "本站尚未启用 Hermes")
-	}
-	if !platform.ValidIdentifier(id) {
-		return platform.NewError(platform.CodeValidation, false, "重启请求缺少操作标识")
-	}
+func (c *Console) ForceRestart(ctx context.Context, scope Scope, id string) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(c == nil || !c.enabled, platform.CodeDependencyUnavailable, false, "本站尚未启用 Hermes")
+	try.RejectIf(!platform.ValidIdentifier(id), platform.CodeValidation, false, "重启请求缺少操作标识")
 	inserted, err := insertConsoleEntry(ctx, c.store.db, scope, "restart/"+id, ConsoleEntry{Kind: "process", State: "restarting"})
 	if err != nil || !inserted {
 		return err
@@ -194,71 +178,58 @@ func (c *Console) Claim(ctx context.Context, scope Scope) (ConsoleMessage, error
 }
 
 // InterruptOrphanedChat 重启 Wiki 后关闭上次执行中断的轮次，保留尚未领取的消息。
-func (c *Console) InterruptOrphanedChat(ctx context.Context, scope Scope) error {
+func (c *Console) InterruptOrphanedChat(ctx context.Context, scope Scope) (caught error) {
+	defer try.Return(&caught)
 	tx, err := c.store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx, `INSERT INTO hermes_console_events(site_id,data_epoch,event_key,run_id,kind,source,text,tool,target,state,status_code,created_at)
 		SELECT site_id,data_epoch,'',message_id,'run','chat','','','','interrupted',0,? FROM hermes_console_messages
 		WHERE site_id=? AND data_epoch=? AND state='running'`, platform.Now(), scope.SiteID, scope.DataEpoch)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	_, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state='interrupted' WHERE site_id=? AND data_epoch=? AND state='running'`,
 		scope.SiteID, scope.DataEpoch)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	return tx.Commit()
 }
 
 // Finish 结算一次模型轮次，归还未跨过工具边界的管理员引导。
-func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state, answer string, steered, delivered []string) error {
+func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state, answer string, steered, delivered []string) (caught error) {
+	defer try.Return(&caught)
 	tx, err := c.store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	defer tx.Rollback()
 	if source == "chat" {
-		if _, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
-			state, scope.SiteID, scope.DataEpoch, runID); err != nil {
-			return err
-		}
+		_, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
+			state, scope.SiteID, scope.DataEpoch, runID)
+		try.Check(err)
 	}
 	for _, id := range steered {
 		messageState := state
 		if !slices.Contains(delivered, id) {
 			messageState = "queued"
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
-			messageState, scope.SiteID, scope.DataEpoch, id); err != nil {
-			return err
-		}
-		if _, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "run", Source: "chat", State: messageState}); err != nil {
-			return err
-		}
+		_, err = tx.ExecContext(ctx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
+			messageState, scope.SiteID, scope.DataEpoch, id)
+		try.Check(err)
+		_, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "run", Source: "chat", State: messageState})
+		try.Check(err)
 	}
 	if answer != "" {
 		replyID, replySource := runID, source
 		if len(delivered) > 0 {
 			replyID, replySource = delivered[len(delivered)-1], "chat"
 		}
-		if _, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: replyID, Kind: "reply", Source: replySource, Text: answer}); err != nil {
-			return err
-		}
+		_, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: replyID, Kind: "reply", Source: replySource, Text: answer})
+		try.Check(err)
 	}
-	if _, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: runID, Kind: "run", Source: source, State: state}); err != nil {
-		return err
-	}
+	_, err = insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: runID, Kind: "run", Source: source, State: state})
+	try.Check(err)
 	// 定期收缩工具流水，保留管理员对话及轮次结果。
 	_, err = tx.ExecContext(ctx, `DELETE FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'
 		AND sequence<(SELECT sequence FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'
 		ORDER BY sequence DESC LIMIT 1 OFFSET 2000)`, scope.SiteID, scope.DataEpoch, scope.SiteID, scope.DataEpoch)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	return tx.Commit()
 }
 

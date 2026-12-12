@@ -18,6 +18,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/modelclient"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/gen"
 )
 
@@ -69,8 +70,9 @@ func (r *Runtime) SetPermit(permit platform.AdmissionPermit) {
 type runtimeKey struct{}
 
 // NewRuntime 固定所有使用的生产方响应校验器；未知响应不当作成功。
-func NewRuntime(runtime Runtime) (Runtime, error) {
-	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
+func NewRuntime(runtime Runtime) (_ Runtime, caught error) {
+	defer try.Return(&caught)
+	validators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"KnowledgeReadDocumentChunksResult", "LocalizationReadTranslationResult", "QaEquivalenceDecision", "QaCacheReuseDecision",
 		"ContentPublicationChanged", "ContentPublicationWithdrawn", "KnowledgeIndexRetired", "MemoryContextChanged",
 		"JobsRequestCancelResult", "GuardQueueSessionAdmissionResult", "QaDebugTurn", "QaCompaction",
@@ -82,16 +84,10 @@ func NewRuntime(runtime Runtime) (Runtime, error) {
 		"KnowledgeReadSiteOverviewResult", "MemoryResolveContextResult", "ModelTaskAvailabilityResult", "CreateInvocationResult",
 		"CancelInvocationResult", "StreamEvent", "GetInvocationResult", "LookupInvocationResult",
 		"LocalizationCachedAnswerTranslationResult",
-	)
-	if err != nil {
-		return Runtime{}, err
-	}
+	))
 	runtime.Validators = validators
 	if runtime.Models != nil {
-		gateway, err := modelclient.NewGatewayClient(runtime.Models, validators)
-		if err != nil {
-			return Runtime{}, err
-		}
+		gateway := try.Value(modelclient.NewGatewayClient(runtime.Models, validators))
 		runtime.Gateway = gateway
 	}
 	return runtime, nil
@@ -137,22 +133,17 @@ func BeginRead(ctx context.Context, op OperationContext) (*Transaction, error) {
 func BeginWrite(ctx context.Context, op OperationContext) (*Transaction, error) {
 	return beginTransaction(ctx, op, true)
 }
-func beginTransaction(ctx context.Context, op OperationContext, write bool) (*Transaction, error) {
+func beginTransaction(ctx context.Context, op OperationContext, write bool) (_ *Transaction, caught error) {
+	defer try.Return(&caught)
 	runtime, err := FromContext(ctx)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	work := ctx
 	cancel := func() {}
 	if write {
-		if runtime.WriteWindow == nil {
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "问答写窗口未装配")
-		}
+		try.RejectIf(runtime.WriteWindow == nil, platform.CodeDependencyUnavailable, false, "问答写窗口未装配")
 		var view platform.RuntimeView
 		work, view, cancel, err = lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow)
-		if err != nil {
-			return nil, err
-		}
+		try.Check(err)
 		if view.DataEpoch != op.DataEpoch {
 			cancel()
 			return nil, platform.NewError(platform.CodeStaleResult, false, "问答数据代次已改变")
@@ -178,11 +169,10 @@ func beginTransaction(ctx context.Context, op OperationContext, write bool) (*Tr
 }
 
 // ReplayReceipt 固定同主体同输入原结果，7天内同键异输入失败关闭。
-func ReplayReceipt(t *Transaction, op OperationContext, function, key string, input, result any) (bool, error) {
+func ReplayReceipt(t *Transaction, op OperationContext, function, key string, input, result any) (_ bool, caught error) {
+	defer try.Return(&caught)
 	raw, err := platform.CanonicalJSON(input)
-	if err != nil {
-		return false, platform.NewError(platform.CodeValidation, false, "操作输入无法编码")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "操作输入无法编码")
 	var hash, resultHash string
 	var stored []byte
 	var created int64
@@ -190,30 +180,21 @@ func ReplayReceipt(t *Transaction, op OperationContext, function, key string, in
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	if err != nil {
-		return false, StorageError(err)
-	}
+	try.Map(err, StorageError)
 	if time.Since(time.Unix(0, created)) > 7*24*time.Hour {
 		_, err := t.Tx.ExecContext(t.Context, `DELETE FROM qa_receipts WHERE site_id=? AND data_epoch=? AND actor_id=? AND function_id=? AND idempotency_key=?`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key)
 		return false, StorageError(err)
 	}
-	if hash != platform.HashBytes(raw) {
-		return false, platform.NewError(platform.CodeConflict, false, "同幂等键已用于其他输入")
-	}
-	if resultHash != platform.HashBytes(stored) || json.Unmarshal(stored, result) != nil {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "操作原回执损坏")
-	}
+	try.RejectIf(hash != platform.HashBytes(raw), platform.CodeConflict, false, "同幂等键已用于其他输入")
+	try.RejectIf(resultHash != platform.HashBytes(stored) || json.Unmarshal(stored, result) != nil, platform.CodeIntegrityError, false, "操作原回执损坏")
 	return true, nil
 }
-func SaveReceipt(t *Transaction, op OperationContext, function, key string, input, result any) error {
+func SaveReceipt(t *Transaction, op OperationContext, function, key string, input, result any) (caught error) {
+	defer try.Return(&caught)
 	raw, err := platform.CanonicalJSON(input)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "操作输入无法编码")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "操作输入无法编码")
 	output, err := platform.CanonicalJSON(result)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "操作回执无法编码")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "操作回执无法编码")
 	_, err = t.Tx.ExecContext(t.Context, `INSERT INTO qa_receipts(site_id,data_epoch,actor_id,function_id,idempotency_key,input_hash,result_json,result_hash,created_ns) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, function, key, platform.HashBytes(raw), output, platform.HashBytes(output), time.Now().UnixNano())
 	return StorageError(err)
 }
@@ -230,7 +211,8 @@ func ReadPolicy(t *Transaction) (gen.TypesQaPolicy, error) {
 	}
 	return policy, nil
 }
-func ReadConversation(t *Transaction, op OperationContext, id string, owner bool) (gen.Conversation, error) {
+func ReadConversation(t *Transaction, op OperationContext, id string, owner bool) (_ gen.Conversation, caught error) {
+	defer try.Return(&caught)
 	var result gen.Conversation
 	var state, expiresRaw string
 	err := t.Tx.QueryRowContext(t.Context, `SELECT conversation_id,visitor_subject,language,state,version,history_generation,expires_at FROM conversations WHERE conversation_id=? AND site_id=? AND data_epoch=?`, id, op.Actor.SiteID, op.DataEpoch).Scan(&result.ConversationId, &result.VisitorSubject, &result.Language, &state, &result.Version, &result.HistoryGeneration, &expiresRaw)
@@ -240,18 +222,12 @@ func ReadConversation(t *Transaction, op OperationContext, id string, owner bool
 	if err != nil {
 		return result, StorageError(err)
 	}
-	if owner && result.VisitorSubject != op.Actor.SubjectID {
-		return gen.Conversation{}, platform.NewError(platform.CodeForbidden, false, "只能访问自己的对话")
-	}
+	try.RejectIf(owner && result.VisitorSubject != op.Actor.SubjectID, platform.CodeForbidden, false, "只能访问自己的对话")
 	result.State = gen.ConversationState(state)
 	expires, err := platform.ParseTimestamp(expiresRaw)
-	if err != nil {
-		return gen.Conversation{}, platform.NewError(platform.CodeIntegrityError, false, "对话过期信息损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "对话过期信息损坏")
 	result.ExpiresAt = expires
-	if state != "active" || !expires.After(time.Now()) {
-		return gen.Conversation{}, platform.NewError(platform.CodeGone, false, "对话已过期或删除")
-	}
+	try.RejectIf(state != "active" || !expires.After(time.Now()), platform.CodeGone, false, "对话已过期或删除")
 	return result, nil
 }
 
@@ -282,7 +258,8 @@ type TurnRecord struct {
 	Plan              *QuestionPlan
 }
 
-func ReadTurn(t *Transaction, op OperationContext, id string, owner bool) (TurnRecord, error) {
+func ReadTurn(t *Transaction, op OperationContext, id string, owner bool) (_ TurnRecord, caught error) {
+	defer try.Return(&caught)
 	var record TurnRecord
 	var turnRaw, citationsRaw, permitRaw, operationRaw, invocationsRaw, planRaw []byte
 	var cancelled, redacted int
@@ -293,12 +270,8 @@ func ReadTurn(t *Transaction, op OperationContext, id string, owner bool) (TurnR
 	if err != nil {
 		return record, StorageError(err)
 	}
-	if owner && record.SubjectID != op.Actor.SubjectID {
-		return TurnRecord{}, platform.NewError(platform.CodeForbidden, false, "只能访问自己的问答轮次")
-	}
-	if redacted != 0 {
-		return TurnRecord{}, platform.NewError(platform.CodeGone, false, "问答正文已按会话保留规则清除")
-	}
+	try.RejectIf(owner && record.SubjectID != op.Actor.SubjectID, platform.CodeForbidden, false, "只能访问自己的问答轮次")
+	try.RejectIf(redacted != 0, platform.CodeGone, false, "问答正文已按会话保留规则清除")
 	var citationsError error
 	if string(citationsRaw) != "[]" && string(citationsRaw) != "null" { // 合同要求引用列表非空；没有引用的轮次存空数组
 		citationsError = DecodeResponse(t.Runtime, "QaCitations", citationsRaw, &record.Citations)
@@ -322,14 +295,10 @@ func ReadTurn(t *Transaction, op OperationContext, id string, owner bool) (TurnR
 		}
 	}
 	if len(planRaw) > 0 {
-		if DecodeResponse(t.Runtime, "QaQuestionPlan", planRaw, &record.Plan) != nil {
-			return TurnRecord{}, platform.NewError(platform.CodeIntegrityError, false, "问答前置计划损坏")
-		}
+		try.RejectIf(DecodeResponse(t.Runtime, "QaQuestionPlan", planRaw, &record.Plan) != nil, platform.CodeIntegrityError, false, "问答前置计划损坏")
 	}
 	record.CancelRequested = cancelled != 0
-	if record.Turn.TurnId != id || string(record.Turn.State) != record.State || record.Operation.DataEpoch != op.DataEpoch {
-		return TurnRecord{}, platform.NewError(platform.CodeIntegrityError, false, "问答轮次身份或状态不一致")
-	}
+	try.RejectIf(record.Turn.TurnId != id || string(record.Turn.State) != record.State || record.Operation.DataEpoch != op.DataEpoch, platform.CodeIntegrityError, false, "问答轮次身份或状态不一致")
 	return record, nil
 }
 func IsTerminal(state string) bool {
@@ -371,38 +340,24 @@ type PublishedDocument struct {
 	Blocks             map[string]string `json:"-"`
 }
 
-func ReadPublishedDocument(ctx context.Context, op OperationContext, ref gen.PublishedRevisionRef) (PublishedDocument, error) {
-	runtime, err := FromContext(ctx)
-	if err != nil {
-		return PublishedDocument{}, err
-	}
-	if runtime.Content == nil {
-		return PublishedDocument{}, platform.NewError(platform.CodeDependencyUnavailable, false, "正文权威未装配")
-	}
-	raw, err := runtime.Content.ReadPublishedRevision(ServiceReadContext(ctx, op), ref.DocumentId, url.Values{"publishedRevisionId": {ref.PublishedRevisionId}})
-	if err != nil {
-		return PublishedDocument{}, err
-	}
+func ReadPublishedDocument(ctx context.Context, op OperationContext, ref gen.PublishedRevisionRef) (_ PublishedDocument, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(FromContext(ctx))
+	try.RejectIf(runtime.Content == nil, platform.CodeDependencyUnavailable, false, "正文权威未装配")
+	raw := try.Value(runtime.Content.ReadPublishedRevision(ServiceReadContext(ctx, op), ref.DocumentId, url.Values{"publishedRevisionId": {ref.PublishedRevisionId}}))
 	var document PublishedDocument
-	if err := DecodeResponse(runtime, "ContentReadPublishedRevisionResult", raw, &document); err != nil {
-		return PublishedDocument{}, err
-	}
-	if document.Reference != ref || ref.DataEpoch != op.DataEpoch {
-		return PublishedDocument{}, platform.NewError(platform.CodeStaleResult, false, "正文来源已变化")
-	}
+	try.Check(DecodeResponse(runtime, "ContentReadPublishedRevisionResult", raw, &document))
+	try.RejectIf(document.Reference != ref || ref.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "正文来源已变化")
 	var body any
 	decoder := json.NewDecoder(bytes.NewReader(document.Body))
 	decoder.UseNumber()
-	if decoder.Decode(&body) != nil {
-		return PublishedDocument{}, platform.NewError(platform.CodeIntegrityError, false, "公开正文不可读")
-	}
+	try.RejectIf(decoder.Decode(&body) != nil, platform.CodeIntegrityError, false, "公开正文不可读")
 	canonical, err := platform.CanonicalJSON(body)
-	if err != nil || platform.HashBytes(canonical) != ref.ContentHash {
-		return PublishedDocument{}, platform.NewError(platform.CodeIntegrityError, false, "公开正文摘要不一致")
-	}
+	try.RejectIf(err != nil || platform.HashBytes(canonical) != ref.ContentHash, platform.CodeIntegrityError, false, "公开正文摘要不一致")
 	document.Blocks = make(map[string]string)
 	var visit func(any) error
-	visit = func(value any) error {
+	visit = func(value any) (caught error) {
+		defer try.Return(&caught)
 		node, ok := value.(map[string]any)
 		if !ok {
 			return nil
@@ -412,58 +367,41 @@ func ReadPublishedDocument(ctx context.Context, op OperationContext, ref gen.Pub
 				if _, exists := document.Blocks[id]; exists {
 					return platform.NewError(platform.CodeIntegrityError, false, "公开正文块标识重复")
 				}
-				raw, err := platform.CanonicalJSON(node)
-				if err != nil {
-					return err
-				}
+				raw := try.Value(platform.CanonicalJSON(node))
 				document.Blocks[id] = platform.HashBytes(raw)
 			}
 		}
 		if content, ok := node["content"].([]any); ok {
 			for _, child := range content {
-				if err := visit(child); err != nil {
-					return err
-				}
+				try.Check(visit(child))
 			}
 		}
 		return nil
 	}
-	if err := visit(body); err != nil {
-		return PublishedDocument{}, err
-	}
+	try.Check(visit(body))
 	return document, nil
 }
 
 // ReadCurrentDocument 读文档当前公开的正文（不指定修订、不经知识索引），访客所在页面还没建好索引时也能交给回答模型。
-func ReadCurrentDocument(ctx context.Context, op OperationContext, documentID string) (PublishedDocument, error) {
-	runtime, err := FromContext(ctx)
-	if err != nil {
-		return PublishedDocument{}, err
-	}
-	if runtime.Content == nil {
-		return PublishedDocument{}, platform.NewError(platform.CodeDependencyUnavailable, false, "正文权威未装配")
-	}
-	raw, err := runtime.Content.ReadPublishedRevision(ServiceReadContext(ctx, op), documentID)
-	if err != nil {
-		return PublishedDocument{}, err
-	}
+func ReadCurrentDocument(ctx context.Context, op OperationContext, documentID string) (_ PublishedDocument, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(FromContext(ctx))
+	try.RejectIf(runtime.Content == nil, platform.CodeDependencyUnavailable, false, "正文权威未装配")
+	raw := try.Value(runtime.Content.ReadPublishedRevision(ServiceReadContext(ctx, op), documentID))
 	var document PublishedDocument
-	if err := DecodeResponse(runtime, "ContentReadPublishedRevisionResult", raw, &document); err != nil {
-		return PublishedDocument{}, err
-	}
+	try.Check(DecodeResponse(runtime, "ContentReadPublishedRevisionResult", raw, &document))
 	return document, nil
 }
 
 // ValidateCitations 检查精确发布引用和规范块hash，不依赖事件是否已经抵达。
-func ValidateCitations(ctx context.Context, op OperationContext, citations []gen.Citation, language string) ([]gen.Citation, error) {
+func ValidateCitations(ctx context.Context, op OperationContext, citations []gen.Citation, language string) (_ []gen.Citation, caught error) {
+	defer try.Return(&caught)
 	documents := make(map[string]PublishedDocument)
 	links := make(map[string]resolvedLink) // 每篇文档的公开地址只解析一次；块是否存在已按已发布正文核对，锚点就是块 ID
 	result := make([]gen.Citation, 0, len(citations))
 	seen := make(map[string]bool)
 	for _, citation := range citations {
-		if seen[citation.CitationId] || citation.Block.Document != citation.Document {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "引用标识或来源不一致")
-		}
+		try.RejectIf(seen[citation.CitationId] || citation.Block.Document != citation.Document, platform.CodeIntegrityError, false, "引用标识或来源不一致")
 		seen[citation.CitationId] = true
 		encoded, _ := platform.CanonicalJSON(citation.Document)
 		key := string(encoded)
@@ -471,9 +409,7 @@ func ValidateCitations(ctx context.Context, op OperationContext, citations []gen
 		if !exists {
 			var err error
 			document, err = ReadPublishedDocument(ctx, op, citation.Document)
-			if err != nil {
-				return nil, err
-			}
+			try.Check(err)
 			documents[key] = document
 		}
 		if hash, exists := document.Blocks[citation.Block.BlockId]; !exists || hash != citation.Block.BlockHash {
@@ -482,9 +418,8 @@ func ValidateCitations(ctx context.Context, op OperationContext, citations []gen
 		link, exists := links[key]
 		if !exists {
 			var err error
-			if link, err = resolveDocumentLink(ctx, op, citation.Document, language); err != nil {
-				return nil, err
-			}
+			link, err = resolveDocumentLink(ctx, op, citation.Document, language)
+			try.Check(err)
 			links[key] = link
 		}
 		citation.Href = link.href + "#" + url.PathEscape(citation.Block.BlockId)
@@ -501,22 +436,15 @@ func ValidateCitations(ctx context.Context, op OperationContext, citations []gen
 type resolvedLink struct{ href, title string }
 
 // resolveDocumentLink 向公开站解析一篇已发布文档在访客语言下的公开地址和标题，并核对发布修订和语言没变。
-func resolveDocumentLink(ctx context.Context, op OperationContext, document gen.PublishedRevisionRef, language string) (resolvedLink, error) {
-	runtime, err := FromContext(ctx)
-	if err != nil {
-		return resolvedLink{}, err
-	}
-	if runtime.PublicSite == nil {
-		return resolvedLink{}, platform.NewError(platform.CodeDependencyUnavailable, false, "公开链接权威未装配")
-	}
-	raw, err := runtime.PublicSite.ResolvePublishedLink(ServiceReadContext(ctx, op), struct {
+func resolveDocumentLink(ctx context.Context, op OperationContext, document gen.PublishedRevisionRef, language string) (_ resolvedLink, caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(FromContext(ctx))
+	try.RejectIf(runtime.PublicSite == nil, platform.CodeDependencyUnavailable, false, "公开链接权威未装配")
+	raw := try.Value(runtime.PublicSite.ResolvePublishedLink(ServiceReadContext(ctx, op), struct {
 		DocumentID string  `json:"documentId"`
 		Language   string  `json:"language"`
 		BlockID    *string `json:"blockId"`
-	}{document.DocumentId, language, nil})
-	if err != nil {
-		return resolvedLink{}, err
-	}
+	}{document.DocumentId, language, nil}))
 	var resolved struct {
 		Visible          bool                      `json:"visible"`
 		Href             *string                   `json:"href"`
@@ -524,12 +452,8 @@ func resolveDocumentLink(ctx context.Context, op OperationContext, document gen.
 		ResolvedLanguage *string                   `json:"resolvedLanguage"`
 		Title            string                    `json:"title"`
 	}
-	if err := DecodeResponse(runtime, "PublicResolvePublishedLinkResult", raw, &resolved); err != nil {
-		return resolvedLink{}, err
-	}
-	if !resolved.Visible || resolved.Href == nil || resolved.Publication == nil || resolved.ResolvedLanguage == nil || *resolved.Publication != document || *resolved.ResolvedLanguage != language {
-		return resolvedLink{}, platform.NewError(platform.CodeStaleResult, false, "引用的公开语言路径或发布修订已变化")
-	}
+	try.Check(DecodeResponse(runtime, "PublicResolvePublishedLinkResult", raw, &resolved))
+	try.RejectIf(!resolved.Visible || resolved.Href == nil || resolved.Publication == nil || resolved.ResolvedLanguage == nil || *resolved.Publication != document || *resolved.ResolvedLanguage != language, platform.CodeStaleResult, false, "引用的公开语言路径或发布修订已变化")
 	return resolvedLink{*resolved.Href, resolved.Title}, nil
 }
 

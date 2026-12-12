@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"math/big"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 	"time"
@@ -30,13 +31,12 @@ type ExtendReservationInput struct {
 type ExtendReservationResult = ReserveCostResult
 
 // ComputeUsageCost 对固定价目按两个token费率分别向上取整，再加固定费；缺价返回nil。
-func ComputeUsageCost(price gen.PriceSnapshot, inputTokens, outputTokens int) (*gen.Money, error) {
+func ComputeUsageCost(price gen.PriceSnapshot, inputTokens, outputTokens int) (_ *gen.Money, caught error) {
+	defer try.Return(&caught)
 	if !price.PricingKnown {
 		return nil, nil
 	}
-	if price.FixedCost == nil || price.InputPerMillionCost == nil || price.OutputPerMillionCost == nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "已知价目缺少完整费率")
-	}
+	try.RejectIf(price.FixedCost == nil || price.InputPerMillionCost == nil || price.OutputPerMillionCost == nil, platform.CodeIntegrityError, false, "已知价目缺少完整费率")
 	total := big.NewInt(int64(price.FixedCost.Micros))
 	for _, part := range []struct{ Tokens, Rate int }{{inputTokens, price.InputPerMillionCost.Micros}, {outputTokens, price.OutputPerMillionCost.Micros}} {
 		amount := new(big.Int).Mul(big.NewInt(int64(part.Tokens)), big.NewInt(int64(part.Rate)))
@@ -44,9 +44,7 @@ func ComputeUsageCost(price gen.PriceSnapshot, inputTokens, outputTokens int) (*
 		amount.Quo(amount, big.NewInt(1000000))
 		total.Add(total, amount)
 	}
-	if total.Sign() < 0 || total.Cmp(big.NewInt(9007199254740991)) > 0 {
-		return nil, platform.NewError(platform.CodeBudgetExceeded, false, "固定价目费用超出可表示范围")
-	}
+	try.RejectIf(total.Sign() < 0 || total.Cmp(big.NewInt(9007199254740991)) > 0, platform.CodeBudgetExceeded, false, "固定价目费用超出可表示范围")
 	return &gen.Money{Currency: "USD", Micros: int(total.Int64())}, nil
 }
 func ReadReservation(tx *gatewayruntime.ExecutionTransaction, id string) (gen.Reservation, error) {
@@ -78,19 +76,16 @@ func ReadReservation(tx *gatewayruntime.ExecutionTransaction, id string) (gen.Re
 }
 
 // CheckFeeBudgets 必须在调用方短写事务内执行，所有held含旧日未知继续占同scope。
-func CheckFeeBudgets(tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, additional *gen.Money, now time.Time) error {
+func CheckFeeBudgets(tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, additional *gen.Money, now time.Time) (caught error) {
+	defer try.Return(&caught)
 	if !platform.BillingEnabled {
 		return nil
 	}
 	profile := record.Profile
 	if profile.MaximumCost.Micros > 0 {
-		if additional == nil {
-			return platform.NewError(platform.CodeBudgetExceeded, false, "有限请求额度不能接受本次未知最大费用")
-		}
+		try.RejectIf(additional == nil, platform.CodeBudgetExceeded, false, "有限请求额度不能接受本次未知最大费用")
 		rows, err := tx.Tx.QueryContext(tx.Context, `SELECT f.amount_micro_usd FROM fee_commitments f JOIN reservations r ON r.reservation_id=f.reservation_id WHERE r.invocation_id=? AND f.state IN ('held','settled')`, record.Invocation.InvocationId)
-		if err != nil {
-			return gatewayruntime.ExecutionStorageError(err)
-		}
+		try.Map(err, gatewayruntime.ExecutionStorageError)
 		sum := big.NewInt(int64(additional.Micros))
 		for rows.Next() {
 			var amount sql.NullInt64
@@ -110,12 +105,8 @@ func CheckFeeBudgets(tx *gatewayruntime.ExecutionTransaction, record gatewayrunt
 		}
 		err = rows.Err()
 		rows.Close()
-		if err != nil {
-			return gatewayruntime.ExecutionStorageError(err)
-		}
-		if sum.Cmp(big.NewInt(int64(profile.MaximumCost.Micros))) > 0 {
-			return platform.NewError(platform.CodeBudgetExceeded, false, "原调用全部独立尝试超过档位请求费用上限")
-		}
+		try.Map(err, gatewayruntime.ExecutionStorageError)
+		try.RejectIf(sum.Cmp(big.NewInt(int64(profile.MaximumCost.Micros))) > 0, platform.CodeBudgetExceeded, false, "原调用全部独立尝试超过档位请求费用上限")
 	}
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).UnixNano()
 	hour := now.Truncate(time.Hour).UnixNano()
@@ -133,17 +124,13 @@ func CheckFeeBudgets(tx *gatewayruntime.ExecutionTransaction, record gatewayrunt
 		if err != nil && err != sql.ErrNoRows {
 			return gatewayruntime.ExecutionStorageError(err)
 		}
-		if err == nil && (site != record.Operation.Actor.SiteID || epoch != record.Operation.DataEpoch) {
-			return platform.NewError(platform.CodeStaleResult, false, "诊断费用策略站点/代际变化")
-		}
+		try.RejectIf(err == nil && (site != record.Operation.Actor.SiteID || epoch != record.Operation.DataEpoch), platform.CodeStaleResult, false, "诊断费用策略站点/代际变化")
 		budgets = append(budgets, budget{daily, "probe_lane", platform.CostClassAdminProbe, day})
 	} else {
 		budgets = append(budgets, budget{int64(profile.DailyLimitCost.Micros), "profile_id", profile.ProfileId, day})
 	}
 	if record.Operation.CostClass == platform.CostClassQA {
-		if record.Binding == nil {
-			return platform.NewError(platform.CodeForbidden, false, "QA费用缺少已验证签名范围")
-		}
+		try.RejectIf(record.Binding == nil, platform.CodeForbidden, false, "QA费用缺少已验证签名范围")
 		var enabled bool
 		var sessionLimit, multiplier, daily int64
 		var site, epoch string
@@ -155,9 +142,7 @@ func CheckFeeBudgets(tx *gatewayruntime.ExecutionTransaction, record gatewayrunt
 		budgets = append(budgets, budget{daily, "cost_class", "qa", day})
 		if enabled && sessionLimit > 0 {
 			network := new(big.Int).Mul(big.NewInt(sessionLimit), big.NewInt(multiplier))
-			if !network.IsInt64() {
-				return platform.NewError(platform.CodeIntegrityError, false, "网络费用额度超出整数范围")
-			}
+			try.RejectIf(!network.IsInt64(), platform.CodeIntegrityError, false, "网络费用额度超出整数范围")
 			budgets = append(budgets, budget{sessionLimit, "session_scope", record.Binding.SessionBudgetScope, hour}, budget{network.Int64(), "network_scope", record.Binding.NetworkBudgetScope, hour})
 		}
 	}
@@ -165,17 +150,13 @@ func CheckFeeBudgets(tx *gatewayruntime.ExecutionTransaction, record gatewayrunt
 		if bound.Limit == 0 {
 			continue
 		}
-		if additional == nil {
-			return platform.NewError(platform.CodeBudgetExceeded, false, "有限作用域额度不能接受本次未知最大费用")
-		}
+		try.RejectIf(additional == nil, platform.CodeBudgetExceeded, false, "有限作用域额度不能接受本次未知最大费用")
 		scope := bound.Scope + `=?`
 		if bound.Scope == "probe_lane" {
 			scope = `cost_class=? AND reservation_id IN (SELECT r.reservation_id FROM reservations r JOIN connection_probes p ON p.invocation_id=r.invocation_id)`
 		}
 		rows, err := tx.Tx.QueryContext(tx.Context, `SELECT amount_micro_usd FROM fee_commitments WHERE site_id=? AND data_epoch=? AND `+scope+` AND (state='held' OR (state='settled' AND created_ns>=?))`, record.Operation.Actor.SiteID, record.Operation.DataEpoch, bound.Value, bound.Start)
-		if err != nil {
-			return gatewayruntime.ExecutionStorageError(err)
-		}
+		try.Map(err, gatewayruntime.ExecutionStorageError)
 		total := big.NewInt(int64(additional.Micros))
 		for rows.Next() {
 			var amount sql.NullInt64
@@ -195,20 +176,14 @@ func CheckFeeBudgets(tx *gatewayruntime.ExecutionTransaction, record gatewayrunt
 		}
 		err = rows.Err()
 		rows.Close()
-		if err != nil {
-			return gatewayruntime.ExecutionStorageError(err)
-		}
-		if total.Cmp(big.NewInt(bound.Limit)) > 0 {
-			return platform.NewError(platform.CodeBudgetExceeded, false, "费用预留超过当前作用域额度")
-		}
+		try.Map(err, gatewayruntime.ExecutionStorageError)
+		try.RejectIf(total.Cmp(big.NewInt(bound.Limit)) > 0, platform.CodeBudgetExceeded, false, "费用预留超过当前作用域额度")
 	}
 	return nil
 }
-func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInput) (ReserveCostResult, error) {
-	tx, err := gatewayruntime.BeginExecution(ctx, op, true)
-	if err != nil {
-		return ReserveCostResult{}, err
-	}
+func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInput) (_ ReserveCostResult, caught error) {
+	defer try.Return(&caught)
+	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
 	defer tx.Close()
 	var result ReserveCostResult
 	replay, err := gatewayruntime.ReplayExecutionReceipt(tx, op, "model-gateway.ReserveCost", input.IdempotencyKey, input, &result)
@@ -309,8 +284,6 @@ func ReserveCost(ctx context.Context, op OperationContext, input ReserveCostInpu
 	if err := gatewayruntime.SaveExecutionReceipt(tx, op, "model-gateway.ReserveCost", input.IdempotencyKey, input, result); err != nil {
 		return result, err
 	}
-	if err := tx.Commit(); err != nil {
-		return ReserveCostResult{}, err
-	}
+	try.Check(tx.Commit())
 	return result, nil
 }

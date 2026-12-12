@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 type HandlePageInput struct {
@@ -64,15 +65,10 @@ func HandlePage(ctx context.Context, op platform.OperationContext, in HandlePage
 }
 
 // resolveMoved 页面不在公开树里时，向 content 查旧路径：改名/移动得到 301，删除得到 410。
-func resolveMoved(ctx context.Context, in HandlePageInput) (HandlePageResult, error) {
-	directory, err := directoryFrom(ctx)
-	if err != nil {
-		return HandlePageResult{}, err
-	}
-	raw, err := directory.Content.ResolvePublicPath(ctx, url.Values{"path": []string{"/" + in.Slug}})
-	if err != nil {
-		return HandlePageResult{}, err
-	}
+func resolveMoved(ctx context.Context, in HandlePageInput) (_ HandlePageResult, caught error) {
+	defer try.Return(&caught)
+	directory := try.Value(directoryFrom(ctx))
+	raw := try.Value(directory.Content.ResolvePublicPath(ctx, url.Values{"path": []string{"/" + in.Slug}}))
 	var result struct {
 		State         string  `json:"state"`
 		CanonicalPath *string `json:"canonicalPath"`
@@ -83,14 +79,8 @@ func resolveMoved(ctx context.Context, in HandlePageInput) (HandlePageResult, er
 	switch result.State {
 	case "redirect", "found":
 		if result.CanonicalPath != nil {
-			site, siteErr := readSiteSnapshot(ctx, directory.SiteConfig)
-			if siteErr != nil {
-				return HandlePageResult{}, siteErr
-			}
-			href, hrefErr := relativeLink(ctx, platform.OperationContext{}, site.publicBaseURL, in.Locale, *result.CanonicalPath, "")
-			if hrefErr != nil {
-				return HandlePageResult{}, hrefErr
-			}
+			site := try.Value(readSiteSnapshot(ctx, directory.SiteConfig))
+			href := try.Value(relativeLink(ctx, platform.OperationContext{}, site.publicBaseURL, in.Locale, *result.CanonicalPath, ""))
 			return HandlePageResult{Status: 301, Location: href}, nil
 		}
 	case "gone":
@@ -119,15 +109,10 @@ type homePage struct {
 }
 
 // HandleHome 按站点入口偏好与主题版式呈现首页或首篇文档。
-func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHomeInput) (HandleHomeResult, error) {
-	navigation, err := BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000})
-	if err != nil {
-		return HandleHomeResult{}, err
-	}
-	nodes, err := navigationOrder(navigation.Tree)
-	if err != nil {
-		return HandleHomeResult{}, err
-	}
+func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHomeInput) (_ HandleHomeResult, caught error) {
+	defer try.Return(&caught)
+	navigation := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))
+	nodes := try.Value(navigationOrder(navigation.Tree))
 	if _, ok := readSiteConfigCached(ctx); !ok {
 		return HandleHomeResult{}, dependency("站点首页配置不可读")
 	}
@@ -186,22 +171,15 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 		rendered, err := render("landing", buildLanding(ctx, page, meta, nodes))
 		return HandleHomeResult{Status: http.StatusOK, HTML: rendered}, err
 	}
-	rendered, err := render("home", page)
-	if err != nil {
-		return HandleHomeResult{}, err
-	}
+	rendered := try.Value(render("home", page))
 	return HandleHomeResult{Status: 200, HTML: rendered}, nil
 }
 
-func renderPage(ctx context.Context, op platform.OperationContext, locale, epoch string, markdown bool, pick func([]NavigationNode) (NavigationNode, bool)) (string, error) {
-	navigation, err := BuildNavigation(ctx, op, BuildNavigationInput{locale, epoch, 10000})
-	if err != nil {
-		return "", err
-	}
+func renderPage(ctx context.Context, op platform.OperationContext, locale, epoch string, markdown bool, pick func([]NavigationNode) (NavigationNode, bool)) (_ string, caught error) {
+	defer try.Return(&caught)
+	navigation := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{locale, epoch, 10000}))
 	node, found := pick(navigation.Tree)
-	if !found {
-		return "", platform.NewError(platform.CodeNotFound, false, "NOT_PUBLISHED")
-	}
+	try.RejectIf(!found, platform.CodeNotFound, false, "NOT_PUBLISHED")
 	return renderNode(ctx, op, locale, markdown, navigation, node)
 }
 
@@ -218,36 +196,22 @@ type renderedNode struct {
 	translated bool
 }
 
-func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale string, markdown bool, navigation BuildNavigationResult, node NavigationNode) (renderedNode, error) {
-	bundle, err := LoadPublishedBundle(ctx, op, LoadPublishedBundleInput{Publication: node.Publication, Locale: locale})
-	if err != nil {
-		return renderedNode{}, err
-	}
-	media, err := ResolvePublicMedia(ctx, op, ResolvePublicMediaInput{MediaRefs: bundle.MediaRefs, Publication: node.Publication})
-	if err != nil {
-		return renderedNode{}, err
-	}
+func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale string, markdown bool, navigation BuildNavigationResult, node NavigationNode) (_ renderedNode, caught error) {
+	defer try.Return(&caught)
+	bundle := try.Value(LoadPublishedBundle(ctx, op, LoadPublishedBundleInput{Publication: node.Publication, Locale: locale}))
+	media := try.Value(ResolvePublicMedia(ctx, op, ResolvePublicMediaInput{MediaRefs: bundle.MediaRefs, Publication: node.Publication}))
 	// 站内链接按当前语言的公开路径改写；目标未发布、已撤回或锚点不在时由渲染器显示为“暂不可用”。
 	links := map[string]string{}
 	targets := collectInternalLinks(bundle.Document)
 	if len(targets) > 0 {
-		resolved, linkErr := resolveInternalLinks(ctx, navigation, targets)
-		if linkErr != nil {
-			return renderedNode{}, linkErr
-		}
+		resolved := try.Value(resolveInternalLinks(ctx, navigation, targets))
 		links = resolved.Rewritten
 	}
 	if markdown {
-		text, mdErr := RenderTiptapMarkdown(ctx, op, RenderTiptapMarkdownInput{Document: bundle.Document, Locale: locale, Assets: markdownAssets(media.Assets), Links: links})
-		if mdErr != nil {
-			return renderedNode{}, mdErr
-		}
+		text := try.Value(RenderTiptapMarkdown(ctx, op, RenderTiptapMarkdownInput{Document: bundle.Document, Locale: locale, Assets: markdownAssets(media.Assets), Links: links}))
 		return renderedNode{"# " + bundle.Title + "\n\n" + text.Markdown, len(targets) > 0, locale != bundle.SourceLanguage}, nil
 	}
-	body, err := RenderTiptapHTML(ctx, op, RenderTiptapHTMLInput{Document: bundle.Document, Locale: locale, Assets: media.Assets, Links: links})
-	if err != nil {
-		return renderedNode{}, err
-	}
+	body := try.Value(RenderTiptapHTML(ctx, op, RenderTiptapHTMLInput{Document: bundle.Document, Locale: locale, Assets: media.Assets, Links: links}))
 	var headings []Heading
 	var walk func([]TiptapNode)
 	walk = func(nodes []TiptapNode) {
@@ -263,10 +227,7 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 		}
 	}
 	walk(bundle.Document.Content)
-	toc, err := BuildTOC(ctx, op, BuildTOCInput{Headings: headings, MaxDepth: 4})
-	if err != nil {
-		return renderedNode{}, err
-	}
+	toc := try.Value(BuildTOC(ctx, op, BuildTOCInput{Headings: headings, MaxDepth: 4}))
 	meta := loadSiteMeta(ctx)
 	fullTitle := meta.pageTitle(bundle.Title)
 	description := bundle.Description
@@ -307,7 +268,7 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 		}
 	}
 	footerHTML, sourceURL := loadFooter(ctx, op)
-	composed, err := ComposeHTML(ctx, op, ComposeHTMLInput{
+	composed := try.Value(ComposeHTML(ctx, op, ComposeHTMLInput{
 		SafeHTML:      body.SafeHTML,
 		Title:         bundle.Title,
 		TOC:           toc.Items,
@@ -333,10 +294,7 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 		ThemeColor:    meta.ThemeColor,
 		Theme:         meta.Theme,
 		SourceCodeURL: sourceURL,
-	})
-	if err != nil {
-		return renderedNode{}, err
-	}
+	}))
 	return renderedNode{text: composed.HTML}, nil
 }
 

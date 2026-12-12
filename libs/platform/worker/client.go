@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 )
 
 // RawJobsClient与生成的原始HTTP客户端同形；签名由其传输层统一建立。
@@ -27,15 +28,12 @@ type jobsClient struct {
 }
 
 // NewJobsClient只装配真实生产方schema；不执行RPC或后台任务。
-func NewJobsClient(client RawJobsClient, validators ResponseValidators) (platform.WorkerJobsClient, error) {
-	if client == nil {
-		return nil, platform.NewError(platform.CodeValidation, false, "任务HTTP客户端缺失")
-	}
+func NewJobsClient(client RawJobsClient, validators ResponseValidators) (_ platform.WorkerJobsClient, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(client == nil, platform.CodeValidation, false, "任务HTTP客户端缺失")
 	copied := ResponseValidators{}
 	for _, name := range []string{"ClaimJobResult", "StartJobResult", "HeartbeatJobResult", "CheckLeaseResult", "CompleteJobResult", "FailJobResult"} {
-		if validators[name] == nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "任务生产方响应校验器缺失")
-		}
+		try.RejectIf(validators[name] == nil, platform.CodeValidation, false, "任务生产方响应校验器缺失")
 		copied[name] = validators[name]
 	}
 	return &jobsClient{raw: client, validate: copied}, nil
@@ -60,20 +58,17 @@ func (c *jobsClient) ClaimJob(ctx context.Context, owner, workerID string, limit
 	return c.ClaimJobTypes(ctx, owner, workerID, limit, nil)
 }
 
-func (c *jobsClient) ClaimJobTypes(ctx context.Context, owner, workerID string, limit int, jobTypes []string) ([]platform.ClaimedJob, error) {
+func (c *jobsClient) ClaimJobTypes(ctx context.Context, owner, workerID string, limit int, jobTypes []string) (_ []platform.ClaimedJob, caught error) {
+	defer try.Return(&caught)
 	op, err := workerOperation(ctx)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	raw, err := c.raw.ClaimJob(ctx, struct {
 		Owner    string   `json:"owner"`
 		WorkerID string   `json:"workerId"`
 		Limit    int      `json:"limit"`
 		JobTypes []string `json:"jobTypes,omitempty"`
 	}{owner, workerID, limit, jobTypes}, op.OperationID)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	var result struct {
 		Jobs []struct {
 			Job struct {
@@ -92,18 +87,13 @@ func (c *jobsClient) ClaimJobTypes(ctx context.Context, owner, workerID string, 
 		} `json:"jobs"`
 		Fences []int64 `json:"fencingTokens"`
 	}
-	if err = c.decodeWorkerResponse("ClaimJobResult", raw, &result); err != nil {
-		return nil, err
-	}
-	if len(result.Jobs) > limit || len(result.Fences) != len(result.Jobs) {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "领取数量或并行fence不一致")
-	}
+	err = c.decodeWorkerResponse("ClaimJobResult", raw, &result)
+	try.Check(err)
+	try.RejectIf(len(result.Jobs) > limit || len(result.Fences) != len(result.Jobs), platform.CodeIntegrityError, false, "领取数量或并行fence不一致")
 	jobs := make([]platform.ClaimedJob, 0, len(result.Jobs))
 	seen := map[string]bool{}
 	for i, job := range result.Jobs {
-		if job.Owner != owner || job.Epoch != op.DataEpoch || job.Fence != result.Fences[i] || seen[job.Job.JobID] || (len(jobTypes) > 0 && !slices.Contains(jobTypes, job.Type)) {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "领取owner、代次或任务绑定矛盾")
-		}
+		try.RejectIf(job.Owner != owner || job.Epoch != op.DataEpoch || job.Fence != result.Fences[i] || seen[job.Job.JobID] || (len(jobTypes) > 0 && !slices.Contains(jobTypes, job.Type)), platform.CodeIntegrityError, false, "领取owner、代次或任务绑定矛盾")
 		seen[job.Job.JobID] = true
 		jobs = append(jobs, platform.ClaimedJob{JobID: job.Job.JobID, OperationID: job.Job.OperationID,
 			RootOperationID: job.Root, JobType: job.Type, InputRef: job.InputRef, FencingToken: job.Fence,
@@ -117,36 +107,27 @@ type leaseRequest struct {
 	Fence    int64  `json:"fencingToken"`
 }
 
-func (c *jobsClient) StartJob(ctx context.Context, jobID, workerID string, fencingToken int64) error {
+func (c *jobsClient) StartJob(ctx context.Context, jobID, workerID string, fencingToken int64) (caught error) {
+	defer try.Return(&caught)
 	op, err := workerOperation(ctx)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	raw, err := c.raw.StartJob(ctx, jobID, leaseRequest{workerID, fencingToken}, op.OperationID)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	var result struct {
 		State string `json:"state"`
 	}
-	if err = c.decodeWorkerResponse("StartJobResult", raw, &result); err != nil {
-		return err
-	}
-	if result.State != "running" {
-		return platform.NewError(platform.CodeIntegrityError, false, "任务开始回执不是running")
-	}
+	err = c.decodeWorkerResponse("StartJobResult", raw, &result)
+	try.Check(err)
+	try.RejectIf(result.State != "running", platform.CodeIntegrityError, false, "任务开始回执不是running")
 	return nil
 }
 
-func (c *jobsClient) HeartbeatJob(ctx context.Context, jobID, workerID string, fencingToken int64) (platform.HeartbeatInfo, error) {
+func (c *jobsClient) HeartbeatJob(ctx context.Context, jobID, workerID string, fencingToken int64) (_ platform.HeartbeatInfo, caught error) {
+	defer try.Return(&caught)
 	op, err := workerOperation(ctx)
-	if err != nil {
-		return platform.HeartbeatInfo{}, err
-	}
+	try.Check(err)
 	raw, err := c.raw.HeartbeatJob(ctx, jobID, leaseRequest{workerID, fencingToken}, op.OperationID)
-	if err != nil {
-		return platform.HeartbeatInfo{}, err
-	}
+	try.Check(err)
 	var info platform.HeartbeatInfo
 	err = c.decodeWorkerResponse("HeartbeatJobResult", raw, &info)
 	return info, err
@@ -169,11 +150,10 @@ func (c *jobsClient) CheckLease(ctx context.Context, jobID, workerID string, fen
 	return result.Valid, nil
 }
 
-func (c *jobsClient) CompleteJob(ctx context.Context, jobID, workerID string, fencingToken int64, result *platform.ObjectRef, paidResultRefs []platform.Identifier) error {
+func (c *jobsClient) CompleteJob(ctx context.Context, jobID, workerID string, fencingToken int64, result *platform.ObjectRef, paidResultRefs []platform.Identifier) (caught error) {
+	defer try.Return(&caught)
 	op, err := workerOperation(ctx)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	if paidResultRefs == nil {
 		paidResultRefs = []platform.Identifier{}
 	}
@@ -183,26 +163,20 @@ func (c *jobsClient) CompleteJob(ctx context.Context, jobID, workerID string, fe
 		Paid   []platform.Identifier `json:"paidResultRefs"`
 	}{leaseRequest{workerID, fencingToken}, result, paidResultRefs}
 	raw, err := c.raw.CompleteJob(ctx, jobID, body, op.OperationID)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	var receipt struct {
 		State string `json:"state"`
 	}
-	if err = c.decodeWorkerResponse("CompleteJobResult", raw, &receipt); err != nil {
-		return err
-	}
-	if receipt.State != "succeeded" {
-		return platform.NewError(platform.CodeIntegrityError, false, "任务完成回执不是succeeded")
-	}
+	err = c.decodeWorkerResponse("CompleteJobResult", raw, &receipt)
+	try.Check(err)
+	try.RejectIf(receipt.State != "succeeded", platform.CodeIntegrityError, false, "任务完成回执不是succeeded")
 	return nil
 }
 
-func (c *jobsClient) FailJob(ctx context.Context, jobID, workerID string, fencingToken int64, errorCode string, paidResultRefs []platform.Identifier) error {
+func (c *jobsClient) FailJob(ctx context.Context, jobID, workerID string, fencingToken int64, errorCode string, paidResultRefs []platform.Identifier) (caught error) {
+	defer try.Return(&caught)
 	op, err := workerOperation(ctx)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	if paidResultRefs == nil {
 		paidResultRefs = []platform.Identifier{}
 	}
@@ -212,15 +186,12 @@ func (c *jobsClient) FailJob(ctx context.Context, jobID, workerID string, fencin
 		Paid      []platform.Identifier `json:"paidResultRefs"`
 	}{leaseRequest{workerID, fencingToken}, errorCode, paidResultRefs}
 	raw, err := c.raw.FailJob(ctx, jobID, body, op.OperationID)
-	if err != nil {
-		return err
-	}
+	try.Check(err)
 	var result struct {
 		State string `json:"state"`
 	}
-	if err = c.decodeWorkerResponse("FailJobResult", raw, &result); err != nil {
-		return err
-	}
+	err = c.decodeWorkerResponse("FailJobResult", raw, &result)
+	try.Check(err)
 	switch result.State {
 	case "cancelled", "orphan", "retry-wait", "dead-letter":
 		return nil

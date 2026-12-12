@@ -11,6 +11,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/admin"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/catalog"
@@ -27,28 +28,19 @@ import (
 const ModuleSlug = "model-gateway"
 
 // BuildApplication 校验 model-gateway 启动配置，装配服务依赖与业务入口。
-func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*transport.Application, error) {
-	if err := validateConfig(config); err != nil {
-		return nil, err
-	}
+func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
+	defer try.Return(&caught)
+	try.Check(validateConfig(config))
 	catalog.AllowLoopbackHTTP = config.AllowLocalHTTP
-	if err := lifecycle.EnsureDataLayout(config.DataRoot); err != nil {
-		return nil, err
-	}
+	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
 	anchors, key, err := lifecycle.LoadServiceIdentity(config)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 
 	runtimeAuthority, runtimeView, err := lifecycle.OpenRuntime(ctx, config, key)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 
 	store, err := gatewayruntime.OpenDatabase(config.DataRoot)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	gatewayruntime.InstallStore(store, config.MasterKeyRef)
 	if err = store.SetDataEpoch(ctx, runtimeView.DataEpoch); err != nil {
 		_ = store.Close()
@@ -61,20 +53,14 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		}
 	}()
 	taskGroup, err := lifecycle.NewTaskGroup(ctx, 256, lifecycle.SimpleAdmission(runtimeAuthority.ReadRuntimeState, runtimeView.DataEpoch))
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"MediaReadAssetResult", "LanguageSuggestionApprovalResult", "SiteInitializationStatusResult", "GatewaySiteConfigResult",
 	)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	siteID, err := ReadGatewaySiteID(ctx, siteClient, runtimeView.DataEpoch, validators["GatewaySiteConfigResult"])
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	mediaClient := serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key)
 	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Jobs: serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Validators: validators, WriteWindow: func(work context.Context) (platform.RuntimeView, error) {
 		view, err := runtimeAuthority.ReadRuntimeState(work)
@@ -88,9 +74,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	}
 	gatewayruntime.InstallExecutionOptions(options)
 	spec, err := gen.GetSwagger()
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	identityClient := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	authorize := apivalidate.NewIdentityAuthorizer(identityClient)
 	assignmentCallers := []string{"portal"}
@@ -111,9 +95,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		handlers[operationID] = handler
 	}
 	ledgerHandlers, err := admin.NewLedgerHandlers(key)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	for operationID, handler := range ledgerHandlers {
 		handlers[operationID] = handler
 	}
@@ -189,9 +171,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			"putFeeBudgetPolicy":           {"portal"},
 		},
 	}, handlers)
-	if err != nil {
-		return nil, err
-	}
+	try.Check(err)
 	application := transport.NewApplication(config, anchors, runtimeAuthority, runtimeView.DataEpoch, true, true, true)
 	retain = true
 	initialized := func(work context.Context) (bool, error) {
@@ -201,65 +181,48 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	return application, nil
 }
 
-func validateConfig(config platform.ServiceConfig) error {
-	if config.Module != ModuleSlug {
-		return platform.NewError(platform.CodeValidation, false, "配置module与本域服务身份不符")
-	}
-	if config.Listen == "" || !filepath.IsAbs(config.DataRoot) {
-		return platform.NewError(platform.CodeValidation, false, "本域监听或数据目录配置不合法")
-	}
-	if config.TrustAnchorRef == "" || config.SigningKeyRef == "" {
-		return platform.NewError(platform.CodeValidation, false, "本域服务身份引用不完整")
-	}
+func validateConfig(config platform.ServiceConfig) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
+	try.RejectIf(config.Listen == "" || !filepath.IsAbs(config.DataRoot), platform.CodeValidation, false, "本域监听或数据目录配置不合法")
+	try.RejectIf(config.TrustAnchorRef == "" || config.SigningKeyRef == "", platform.CodeValidation, false, "本域服务身份引用不完整")
 	for _, dependency := range []string{"identity", "site-config", "media", "jobs"} {
-		if config.Dependencies == nil || config.Dependencies[dependency] == "" {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "缺少本域启动依赖地址")
-		}
+		try.RejectIf(config.Dependencies == nil || config.Dependencies[dependency] == "", platform.CodeDependencyUnavailable, true, "缺少本域启动依赖地址")
 	}
 	return nil
 }
 
 // ReadInitializationState只读site-config实际初始化权威，不以epoch推测。
-func ReadInitializationState(ctx context.Context, client *gen.SiteConfigClient, validate func(json.RawMessage) error) (bool, error) {
+func ReadInitializationState(ctx context.Context, client *gen.SiteConfigClient, validate func(json.RawMessage) error) (_ bool, caught error) {
+	defer try.Return(&caught)
 	work, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	deadline, _ := work.Deadline()
 	id := platform.NewIdentifier()
 	op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Deadline: deadline.UTC().Format(time.RFC3339Nano), Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system", Grants: []string{}, ExpiresAt: deadline.UTC().Format(time.RFC3339Nano)}}
-	raw, err := client.ReadInitializationStatus(platform.WithOperationContext(platform.WithPortalProof(work, ""), op))
-	if err != nil {
-		return false, err
-	}
+	raw := try.Value(client.ReadInitializationStatus(platform.WithOperationContext(platform.WithPortalProof(work, ""), op)))
 	var status struct {
 		Initialized bool `json:"initialized"`
 	}
-	if validate(raw) != nil || json.Unmarshal(raw, &status) != nil {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "站点初始化权威响应不符合合同")
-	}
+	try.RejectIf(validate(raw) != nil || json.Unmarshal(raw, &status) != nil, platform.CodeIntegrityError, false, "站点初始化权威响应不符合合同")
 	return status.Initialized, nil
 }
 
 // ReadGatewaySiteID只取生产方严格响应的真实siteId，不把system或旧费用行当当前站点。
-func ReadGatewaySiteID(ctx context.Context, client *gen.SiteConfigClient, epoch string, validate func(json.RawMessage) error) (string, error) {
+func ReadGatewaySiteID(ctx context.Context, client *gen.SiteConfigClient, epoch string, validate func(json.RawMessage) error) (_ string, caught error) {
+	defer try.Return(&caught)
 	work, cancel := context.WithTimeout(platform.WithPortalProof(ctx, ""), 2500*time.Millisecond)
 	defer cancel()
 	deadline, _ := work.Deadline()
 	id := platform.NewIdentifier()
 	op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug}, DataEpoch: epoch, Deadline: deadline.UTC().Format(time.RFC3339Nano)}
-	raw, err := client.ReadSiteConfig(platform.WithOperationContext(work, op))
-	if err != nil {
-		return "", err
-	}
-	if validate(raw) != nil {
-		return "", platform.NewError(platform.CodeIntegrityError, false, "站点配置响应不符合生产合同")
-	}
+	raw := try.Value(client.ReadSiteConfig(platform.WithOperationContext(work, op)))
+	try.RejectIf(validate(raw) != nil, platform.CodeIntegrityError, false, "站点配置响应不符合生产合同")
 	var result struct {
 		Config struct {
 			SiteID string `json:"siteId"`
 		} `json:"config"`
 	}
-	if json.Unmarshal(raw, &result) != nil || result.Config.SiteID == "" {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "网关当前站点尚未初始化")
-	}
+	try.RejectIf(json.Unmarshal(raw, &result) != nil || result.Config.SiteID == "", platform.CodeDependencyUnavailable, true, "网关当前站点尚未初始化")
 	return result.Config.SiteID, nil
 }

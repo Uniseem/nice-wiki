@@ -23,6 +23,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 	"nice-wiki/modules/site-config/internal/migrations"
 )
@@ -106,22 +107,17 @@ var activeMigrationFiles embed.FS
 
 // OpenRuntimeStore 打开 control/control.db，设置 ADR0005 要求的 SQLite
 // 参数，执行只追加迁移，并在首次建库时写入 running 初始状态。
-func OpenRuntimeStore(ctx context.Context, dataRoot string) (*RuntimeStore, error) {
-	if dataRoot == "" {
-		return nil, platform.NewError(platform.CodeValidation, false, "数据根缺失")
-	}
+func OpenRuntimeStore(ctx context.Context, dataRoot string) (_ *RuntimeStore, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(dataRoot == "", platform.CodeValidation, false, "数据根缺失")
 	path := filepath.Join(dataRoot, "control", runtimeDatabaseName)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "运行控制库目录不可用")
-	}
+	try.RejectIf(os.MkdirAll(filepath.Dir(path), 0o700) != nil, platform.CodeDependencyUnavailable, true, "运行控制库目录不可用")
 	dsn := "file:" + path +
 		"?_pragma=journal_mode(WAL)" +
 		"&_pragma=foreign_keys(ON)" +
 		"&_pragma=busy_timeout(3000)"
 	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "打开运行控制库失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "打开运行控制库失败")
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	store := &RuntimeStore{db: db}
@@ -146,17 +142,12 @@ func OpenRuntimeStore(ctx context.Context, dataRoot string) (*RuntimeStore, erro
 
 // OpenActiveStore 打开 active/site-config.db，执行只追加迁移并校验活动
 // dataEpoch。新库只建立未初始化状态；不会生成虚假的站点配置或公告。
-func OpenActiveStore(ctx context.Context, dataRoot string, dataEpoch platform.Identifier) (*ActiveStore, error) {
-	if dataRoot == "" || !platform.ValidIdentifier(dataEpoch) {
-		return nil, platform.NewError(platform.CodeValidation, false, "active存储参数不合法")
-	}
+func OpenActiveStore(ctx context.Context, dataRoot string, dataEpoch platform.Identifier) (_ *ActiveStore, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(dataRoot == "" || !platform.ValidIdentifier(dataEpoch), platform.CodeValidation, false, "active存储参数不合法")
 	activeRoot := filepath.Join(dataRoot, "active")
-	if err := os.MkdirAll(filepath.Join(activeRoot, "journal"), 0o700); err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "active存储目录不可用")
-	}
-	if err := os.MkdirAll(filepath.Join(activeRoot, "quarantine", "announcement"), 0o700); err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "active隔离目录不可用")
-	}
+	try.RejectIf(os.MkdirAll(filepath.Join(activeRoot, "journal"), 0o700) != nil, platform.CodeDependencyUnavailable, true, "active存储目录不可用")
+	try.RejectIf(os.MkdirAll(filepath.Join(activeRoot, "quarantine", "announcement"), 0o700) != nil, platform.CodeDependencyUnavailable, true, "active隔离目录不可用")
 	path := filepath.Join(activeRoot, "site-config.db")
 	dsn := "file:" + path +
 		"?_pragma=journal_mode(WAL)" +
@@ -164,9 +155,7 @@ func OpenActiveStore(ctx context.Context, dataRoot string, dataEpoch platform.Id
 		"&_pragma=busy_timeout(3000)" +
 		"&_pragma=synchronous(FULL)"
 	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "打开active业务库失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "打开active业务库失败")
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	store := &ActiveStore{db: db, activeRoot: activeRoot}
@@ -229,16 +218,13 @@ func (s *ActiveStore) OutboxStore() *outbox.Store {
 	return outbox.NewStore(s.db)
 }
 
-func (s *ActiveStore) runActiveMigrations(ctx context.Context) error {
+func (s *ActiveStore) runActiveMigrations(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
 	all, err := loadActiveMigrations()
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "active迁移集不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "active迁移集不合法")
 	applied := map[int64]string{}
 	rows, err := s.db.QueryContext(ctx, `SELECT version, name FROM schema_migrations`)
-	if err != nil && !isMissingTable(err) {
-		return platform.NewError(platform.CodeIntegrityError, false, "读取active迁移记录失败")
-	}
+	try.RejectIf(err != nil && !isMissingTable(err), platform.CodeIntegrityError, false, "读取active迁移记录失败")
 	if err == nil {
 		for rows.Next() {
 			var version int64
@@ -256,18 +242,14 @@ func (s *ActiveStore) runActiveMigrations(ctx context.Context) error {
 		rows.Close()
 	}
 	for version, name := range applied {
-		if version < 1 || version > int64(len(all)) || all[version-1].Name != name {
-			return platform.NewError(platform.CodeIntegrityError, false, "active迁移版本或名称不匹配")
-		}
+		try.RejectIf(version < 1 || version > int64(len(all)) || all[version-1].Name != name, platform.CodeIntegrityError, false, "active迁移版本或名称不匹配")
 	}
 	for _, item := range all {
 		if _, ok := applied[item.Version]; ok {
 			continue
 		}
 		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "开始active迁移事务失败")
-		}
+		try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "开始active迁移事务失败")
 		if _, err := tx.ExecContext(ctx, item.SQL); err != nil {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeIntegrityError, false, "active迁移执行失败")
@@ -278,32 +260,22 @@ func (s *ActiveStore) runActiveMigrations(ctx context.Context) error {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeIntegrityError, false, "登记active迁移失败")
 		}
-		if err := tx.Commit(); err != nil {
-			return platform.NewError(platform.CodeDependencyUnavailable, true, "提交active迁移失败")
-		}
+		try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "提交active迁移失败")
 	}
 	return nil
 }
 
-func loadActiveMigrations() ([]activeMigration, error) {
-	entries, err := activeMigrationFiles.ReadDir("migrations/active")
-	if err != nil {
-		return nil, err
-	}
+func loadActiveMigrations() (_ []activeMigration, caught error) {
+	defer try.Return(&caught)
+	entries := try.Value(activeMigrationFiles.ReadDir("migrations/active"))
 	all := make([]activeMigration, 0, len(entries))
 	for _, entry := range entries {
 		match := activeMigrationNamePattern.FindStringSubmatch(entry.Name())
 		if match == nil {
 			return nil, errors.New("invalid active migration name")
 		}
-		version, err := strconv.ParseInt(match[1], 10, 64)
-		if err != nil {
-			return nil, err
-		}
-		raw, err := activeMigrationFiles.ReadFile("migrations/active/" + entry.Name())
-		if err != nil {
-			return nil, err
-		}
+		version := try.Value(strconv.ParseInt(match[1], 10, 64))
+		raw := try.Value(activeMigrationFiles.ReadFile("migrations/active/" + entry.Name()))
 		all = append(all, activeMigration{Version: version, Name: entry.Name(), SQL: string(raw)})
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Version < all[j].Version })
@@ -315,16 +287,13 @@ func loadActiveMigrations() ([]activeMigration, error) {
 	return all, nil
 }
 
-func (s *ActiveStore) ensureActiveState(ctx context.Context, dataEpoch platform.Identifier) error {
+func (s *ActiveStore) ensureActiveState(ctx context.Context, dataEpoch platform.Identifier) (caught error) {
+	defer try.Return(&caught)
 	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "打开active状态事务失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开active状态事务失败")
 	defer tx.Rollback()
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM site_config_state`).Scan(&count); err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "读取active状态失败")
-	}
+	try.RejectIf(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM site_config_state`).Scan(&count) != nil, platform.CodeIntegrityError, false, "读取active状态失败")
 	if count == 0 {
 		if _, err := tx.ExecContext(ctx, `
             INSERT INTO site_config_state
@@ -337,50 +306,29 @@ func (s *ActiveStore) ensureActiveState(ctx context.Context, dataEpoch platform.
 	} else if count != 1 {
 		return platform.NewError(platform.CodeIntegrityError, false, "active状态单例数量不正确")
 	}
-	if err := tx.Commit(); err != nil {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "提交active状态失败")
-	}
+	try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "提交active状态失败")
 	return s.validateActiveState(ctx, dataEpoch)
 }
 
 // ValidateActiveReady 校验 active schema、活动 epoch、journal 恢复指纹和初始化
 // 状态。任何未知或矛盾状态都返回错误，调用方不得把它转换成ready成功。
-func (s *ActiveStore) ValidateActiveReady(ctx context.Context, dataEpoch platform.Identifier) (bool, error) {
-	if s == nil || s.db == nil {
-		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
-	if err := s.validateActiveSchema(ctx); err != nil {
-		return false, err
-	}
-	initialized, err := s.validateActiveStateWithResult(ctx, dataEpoch)
-	if err != nil {
-		return false, err
-	}
+func (s *ActiveStore) ValidateActiveReady(ctx context.Context, dataEpoch platform.Identifier) (_ bool, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(s == nil || s.db == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
+	try.Check(s.validateActiveSchema(ctx))
+	initialized := try.Value(s.validateActiveStateWithResult(ctx, dataEpoch))
 	s.stateMu.RLock()
 	recovered := s.journalRecovered
 	expectedHash := s.journalHash
 	configRecovered := s.configRecovered
 	homeRecovered := s.homeRecovered
 	s.stateMu.RUnlock()
-	if !homeRecovered {
-		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "首页引用本地决定尚未恢复")
-	}
-	if !configRecovered {
-		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "配置journal尚未恢复")
-	}
-	if err := s.verifyConfigHead(ctx); err != nil {
-		return false, err
-	}
-	if !recovered {
-		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "公告journal尚未恢复")
-	}
-	currentHash, err := readAnnouncementJournalHash(s.activeRoot)
-	if err != nil {
-		return false, err
-	}
-	if currentHash != expectedHash {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "公告journal在恢复后发生变化")
-	}
+	try.RejectIf(!homeRecovered, platform.CodeDependencyUnavailable, true, "首页引用本地决定尚未恢复")
+	try.RejectIf(!configRecovered, platform.CodeDependencyUnavailable, true, "配置journal尚未恢复")
+	try.Check(s.verifyConfigHead(ctx))
+	try.RejectIf(!recovered, platform.CodeDependencyUnavailable, true, "公告journal尚未恢复")
+	currentHash := try.Value(readAnnouncementJournalHash(s.activeRoot))
+	try.RejectIf(currentHash != expectedHash, platform.CodeIntegrityError, false, "公告journal在恢复后发生变化")
 	return initialized, nil
 }
 
@@ -395,15 +343,12 @@ func (s *ActiveStore) validateActiveSchema(ctx context.Context) error {
 	return s.validateActiveSchemaOn(ctx, s.db)
 }
 
-func (s *ActiveStore) validateActiveSchemaOn(ctx context.Context, q queryer) error {
+func (s *ActiveStore) validateActiveSchemaOn(ctx context.Context, q queryer) (caught error) {
+	defer try.Return(&caught)
 	all, err := loadActiveMigrations()
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "active迁移集不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "active迁移集不合法")
 	rows, err := q.QueryContext(ctx, `SELECT version, name FROM schema_migrations ORDER BY version`)
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "active schema_migrations不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "active schema_migrations不可读")
 	defer rows.Close()
 	index := 0
 	for rows.Next() {
@@ -429,10 +374,9 @@ func (s *ActiveStore) validateActiveStateWithResult(ctx context.Context, dataEpo
 	return s.validateActiveStateWithResultOn(ctx, s.db, dataEpoch)
 }
 
-func (s *ActiveStore) validateActiveStateWithResultOn(ctx context.Context, q queryer, dataEpoch platform.Identifier) (bool, error) {
-	if !platform.ValidIdentifier(dataEpoch) {
-		return false, platform.NewError(platform.CodeValidation, false, "active dataEpoch不合法")
-	}
+func (s *ActiveStore) validateActiveStateWithResultOn(ctx context.Context, q queryer, dataEpoch platform.Identifier) (_ bool, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!platform.ValidIdentifier(dataEpoch), platform.CodeValidation, false, "active dataEpoch不合法")
 	var storedEpoch, updatedAt string
 	var initialized, revision int64
 	var nullableSiteID, nullableRevisionID sql.NullString
@@ -442,48 +386,29 @@ func (s *ActiveStore) validateActiveStateWithResultOn(ctx context.Context, q que
           FROM site_config_state WHERE singleton = 1`).Scan(
 		&storedEpoch, &initialized, &nullableSiteID, &revision,
 		&nullableRevisionID, &updatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "active状态缺失")
-	}
-	if err != nil {
-		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "读取active状态失败")
-	}
-	if storedEpoch != string(dataEpoch) || (initialized != 0 && initialized != 1) || revision < 0 {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "active状态epoch或枚举不合法")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeIntegrityError, false, "active状态缺失")
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取active状态失败")
+	try.RejectIf(storedEpoch != string(dataEpoch) || (initialized != 0 && initialized != 1) || revision < 0, platform.CodeIntegrityError, false, "active状态epoch或枚举不合法")
 	if _, err := time.Parse(time.RFC3339Nano, updatedAt); err != nil {
 		return false, platform.NewError(platform.CodeIntegrityError, false, "active状态时间不合法")
 	}
 	if initialized == 0 && revision == 0 {
-		if nullableSiteID.Valid || nullableRevisionID.Valid {
-			return false, platform.NewError(platform.CodeIntegrityError, false, "未初始化active状态包含配置引用")
-		}
+		try.RejectIf(nullableSiteID.Valid || nullableRevisionID.Valid, platform.CodeIntegrityError, false, "未初始化active状态包含配置引用")
 		return false, nil
 	}
-	if !nullableSiteID.Valid || !platform.ValidIdentifier(nullableSiteID.String) ||
-		!nullableRevisionID.Valid || !platform.ValidIdentifier(nullableRevisionID.String) || revision < 1 {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "已初始化active状态缺少配置引用")
-	}
+	try.RejectIf(!nullableSiteID.Valid || !platform.ValidIdentifier(nullableSiteID.String) ||
+		!nullableRevisionID.Valid || !platform.ValidIdentifier(nullableRevisionID.String) || revision < 1, platform.CodeIntegrityError, false, "已初始化active状态缺少配置引用")
 	if initialized == 0 {
-		state, _, readErr := s.ReadInitializationRecord(ctx, q)
-		if readErr != nil {
-			return false, readErr
-		}
-		if state.Decision != gen.Commit || state.ConfigRevision != gen.Revision(revision) || (state.Phase != gen.InitializationStatePhaseConfigCommitted && state.Phase != gen.InitializationStatePhaseBlocked) {
-			return false, platform.NewError(platform.CodeIntegrityError, false, "未完成初始化的配置水位缺少commit协调状态")
-		}
+		state, _ := try.Pair(s.ReadInitializationRecord(ctx, q))
+		try.RejectIf(state.Decision != gen.Commit || state.ConfigRevision != gen.Revision(revision) || (state.Phase != gen.InitializationStatePhaseConfigCommitted && state.Phase != gen.InitializationStatePhaseBlocked), platform.CodeIntegrityError, false, "未完成初始化的配置水位缺少commit协调状态")
 	}
 	// 避免数据库仅有状态水位而没有对应权威文件索引。
 	var indexed int
-	if err := q.QueryRowContext(ctx, `
+	try.RejectIf(q.QueryRowContext(ctx, `
         SELECT COUNT(*) FROM config_revision_index
          WHERE site_id = ? AND revision_id = ? AND revision = ?`,
-		nullableSiteID.String, nullableRevisionID.String, revision).Scan(&indexed); err != nil {
-		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "读取active配置索引失败")
-	}
-	if indexed != 1 {
-		return false, platform.NewError(platform.CodeIntegrityError, false, "active配置状态没有对应索引")
-	}
+		nullableSiteID.String, nullableRevisionID.String, revision).Scan(&indexed) != nil, platform.CodeDependencyUnavailable, true, "读取active配置索引失败")
+	try.RejectIf(indexed != 1, platform.CodeIntegrityError, false, "active配置状态没有对应索引")
 	return initialized == 1, nil
 }
 
@@ -535,17 +460,14 @@ func activeRuntimeStore() *RuntimeStore {
 	return activeStore.store
 }
 
-func (s *RuntimeStore) runMigrations(ctx context.Context) error {
+func (s *RuntimeStore) runMigrations(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
 	all, err := migrations.All()
-	if err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "运行控制库迁移集不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "运行控制库迁移集不合法")
 	applied := map[int64]string{}
 	rows, err := s.db.QueryContext(ctx, `SELECT version, name FROM schema_migrations`)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		if !isMissingTable(err) {
-			return platform.NewError(platform.CodeIntegrityError, false, "读取运行控制库迁移记录失败")
-		}
+		try.RejectIf(!isMissingTable(err), platform.CodeIntegrityError, false, "读取运行控制库迁移记录失败")
 	} else if err == nil {
 		for rows.Next() {
 			var version int64
@@ -563,18 +485,14 @@ func (s *RuntimeStore) runMigrations(ctx context.Context) error {
 		rows.Close()
 	}
 	for version := range applied {
-		if version < 1 || version > int64(len(all)) {
-			return platform.NewError(platform.CodeIntegrityError, false, "运行控制库迁移版本超出迁移集")
-		}
+		try.RejectIf(version < 1 || version > int64(len(all)), platform.CodeIntegrityError, false, "运行控制库迁移版本超出迁移集")
 	}
 	for _, item := range all {
 		if _, ok := applied[item.Version]; ok {
 			continue
 		}
 		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return platform.NewError(platform.CodeInternal, false, "开始运行控制库迁移事务失败")
-		}
+		try.RejectIf(err != nil, platform.CodeInternal, false, "开始运行控制库迁移事务失败")
 		if _, err := tx.ExecContext(ctx, item.SQL); err != nil {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeIntegrityError, false, "运行控制库迁移执行失败")
@@ -585,27 +503,20 @@ func (s *RuntimeStore) runMigrations(ctx context.Context) error {
 			_ = tx.Rollback()
 			return platform.NewError(platform.CodeInternal, false, "登记运行控制库迁移失败")
 		}
-		if err := tx.Commit(); err != nil {
-			return platform.NewError(platform.CodeInternal, false, "提交运行控制库迁移失败")
-		}
+		try.RejectIf(tx.Commit() != nil, platform.CodeInternal, false, "提交运行控制库迁移失败")
 	}
 	return nil
 }
 
-func (s *RuntimeStore) ensureInitialState(ctx context.Context) error {
+func (s *RuntimeStore) ensureInitialState(ctx context.Context) (caught error) {
+	defer try.Return(&caught)
 	modules, err := json.Marshal(requiredRuntimeModules)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "编码运行域集合失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "编码运行域集合失败")
 	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "打开运行状态事务失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "打开运行状态事务失败")
 	defer tx.Rollback()
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runtime_state`).Scan(&count); err != nil {
-		return platform.NewError(platform.CodeIntegrityError, false, "读取运行状态单例失败")
-	}
+	try.RejectIf(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runtime_state`).Scan(&count) != nil, platform.CodeIntegrityError, false, "读取运行状态单例失败")
 	if count == 0 {
 		if _, err := tx.ExecContext(ctx, `
             INSERT INTO runtime_state
@@ -618,9 +529,7 @@ func (s *RuntimeStore) ensureInitialState(ctx context.Context) error {
 	} else if count != 1 {
 		return platform.NewError(platform.CodeIntegrityError, false, "运行状态单例数量不正确")
 	}
-	if err := tx.Commit(); err != nil {
-		return platform.NewError(platform.CodeInternal, false, "提交初始运行状态失败")
-	}
+	try.RejectIf(tx.Commit() != nil, platform.CodeInternal, false, "提交初始运行状态失败")
 	_, err = s.readState(ctx)
 	return err
 }
@@ -637,7 +546,8 @@ type queryer interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func (s *RuntimeStore) readStateFrom(ctx context.Context, q queryer) (gen.RuntimeState, error) {
+func (s *RuntimeStore) readStateFrom(ctx context.Context, q queryer) (_ gen.RuntimeState, caught error) {
+	defer try.Return(&caught)
 	var (
 		dataEpoch, phase, requiredJSON, updatedAt string
 		targetEpoch, restoreID, barrierID         sql.NullString
@@ -649,29 +559,15 @@ func (s *RuntimeStore) readStateFrom(ctx context.Context, q queryer) (gen.Runtim
           FROM runtime_state WHERE singleton = 1`).Scan(
 		&dataEpoch, &targetEpoch, &phase, &maintenance, &restoreID,
 		&barrierID, &revision, &requiredJSON, &updatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return gen.RuntimeState{}, platform.NewError(platform.CodeIntegrityError, false, "运行状态缺失")
-	}
-	if err != nil {
-		return gen.RuntimeState{}, platform.NewError(platform.CodeDependencyUnavailable, true, "读取运行状态失败")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeIntegrityError, false, "运行状态缺失")
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取运行状态失败")
 	modules := []string{}
-	if err := json.Unmarshal([]byte(requiredJSON), &modules); err != nil {
-		return gen.RuntimeState{}, platform.NewError(platform.CodeIntegrityError, false, "运行域集合损坏")
-	}
-	if err := validateRequiredModules(modules); err != nil {
-		return gen.RuntimeState{}, err
-	}
-	if !platform.ValidIdentifier(platform.Identifier(dataEpoch)) || revision < 1 {
-		return gen.RuntimeState{}, platform.NewError(platform.CodeIntegrityError, false, "运行状态基础字段不合法")
-	}
-	if maintenance != 0 && maintenance != 1 {
-		return gen.RuntimeState{}, platform.NewError(platform.CodeIntegrityError, false, "运行维护标志不合法")
-	}
+	try.RejectIf(json.Unmarshal([]byte(requiredJSON), &modules) != nil, platform.CodeIntegrityError, false, "运行域集合损坏")
+	try.Check(validateRequiredModules(modules))
+	try.RejectIf(!platform.ValidIdentifier(platform.Identifier(dataEpoch)) || revision < 1, platform.CodeIntegrityError, false, "运行状态基础字段不合法")
+	try.RejectIf(maintenance != 0 && maintenance != 1, platform.CodeIntegrityError, false, "运行维护标志不合法")
 	parsedAt, err := time.Parse(time.RFC3339Nano, updatedAt)
-	if err != nil {
-		return gen.RuntimeState{}, platform.NewError(platform.CodeIntegrityError, false, "运行状态时间不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "运行状态时间不合法")
 	state := gen.RuntimeState{
 		DataEpoch:       gen.Identifier(dataEpoch),
 		TargetDataEpoch: nullableIdentifier(targetEpoch),
@@ -683,18 +579,15 @@ func (s *RuntimeStore) readStateFrom(ctx context.Context, q queryer) (gen.Runtim
 		RequiredModules: append([]string(nil), modules...),
 		UpdatedAt:       parsedAt.UTC(),
 	}
-	if err := validateRuntimeStateShape(state); err != nil {
-		return gen.RuntimeState{}, err
-	}
+	try.Check(validateRuntimeStateShape(state))
 	receipts, err := s.readReceipts(ctx, q, state.RestoreId)
-	if err != nil {
-		return gen.RuntimeState{}, err
-	}
+	try.Check(err)
 	state.ActivationReceipts = receipts
 	return state, nil
 }
 
-func (s *RuntimeStore) readReceipts(ctx context.Context, q queryer, restoreID *gen.Identifier) ([]gen.ActivationReceipt, error) {
+func (s *RuntimeStore) readReceipts(ctx context.Context, q queryer, restoreID *gen.Identifier) (_ []gen.ActivationReceipt, caught error) {
+	defer try.Return(&caught)
 	if restoreID == nil {
 		return []gen.ActivationReceipt{}, nil
 	}
@@ -702,23 +595,15 @@ func (s *RuntimeStore) readReceipts(ctx context.Context, q queryer, restoreID *g
         SELECT module, stage_id, target_data_epoch, state, manifest_hash,
                recorded_at, signature
           FROM activation_receipts WHERE restore_id = ? ORDER BY module`, *restoreID)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "读取激活回执失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取激活回执失败")
 	defer rows.Close()
 	receipts := make([]gen.ActivationReceipt, 0)
 	for rows.Next() {
 		var module, stageID, targetEpoch, state, manifestHash, recordedAt, signature string
-		if err := rows.Scan(&module, &stageID, &targetEpoch, &state, &manifestHash, &recordedAt, &signature); err != nil {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "激活回执损坏")
-		}
+		try.RejectIf(rows.Scan(&module, &stageID, &targetEpoch, &state, &manifestHash, &recordedAt, &signature) != nil, platform.CodeIntegrityError, false, "激活回执损坏")
 		parsedAt, err := time.Parse(time.RFC3339Nano, recordedAt)
-		if err != nil || !platform.ValidIdentifier(platform.Identifier(stageID)) || !platform.ValidIdentifier(platform.Identifier(targetEpoch)) || !platform.ValidHash(platform.Hash(manifestHash)) || signature == "" {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "激活回执字段不合法")
-		}
-		if !isRequiredModule(module) || (state != string(gen.Switched) && state != string(gen.RolledBack)) {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "激活回执枚举不合法")
-		}
+		try.RejectIf(err != nil || !platform.ValidIdentifier(platform.Identifier(stageID)) || !platform.ValidIdentifier(platform.Identifier(targetEpoch)) || !platform.ValidHash(platform.Hash(manifestHash)) || signature == "", platform.CodeIntegrityError, false, "激活回执字段不合法")
+		try.RejectIf(!isRequiredModule(module) || (state != string(gen.Switched) && state != string(gen.RolledBack)), platform.CodeIntegrityError, false, "激活回执枚举不合法")
 		receipts = append(receipts, gen.ActivationReceipt{
 			Module:          gen.ActivationReceiptModule(module),
 			StageId:         gen.Identifier(stageID),
@@ -729,23 +614,16 @@ func (s *RuntimeStore) readReceipts(ctx context.Context, q queryer, restoreID *g
 			Signature:       signature,
 		})
 	}
-	if err := rows.Err(); err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "读取激活回执失败")
-	}
-	if len(receipts) > 30 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "激活回执数量超限")
-	}
+	try.RejectIf(rows.Err() != nil, platform.CodeDependencyUnavailable, true, "读取激活回执失败")
+	try.RejectIf(len(receipts) > 30, platform.CodeIntegrityError, false, "激活回执数量超限")
 	return receipts, nil
 }
 
-func validateRequiredModules(modules []string) error {
-	if len(modules) != len(requiredRuntimeModules) {
-		return platform.NewError(platform.CodeIntegrityError, false, "requiredModules数量不符合14个有状态域")
-	}
+func validateRequiredModules(modules []string) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(len(modules) != len(requiredRuntimeModules), platform.CodeIntegrityError, false, "requiredModules数量不符合14个有状态域")
 	for i, module := range modules {
-		if module != requiredRuntimeModules[i] {
-			return platform.NewError(platform.CodeIntegrityError, false, "requiredModules顺序或成员不合法")
-		}
+		try.RejectIf(module != requiredRuntimeModules[i], platform.CodeIntegrityError, false, "requiredModules顺序或成员不合法")
 	}
 	return nil
 }
@@ -759,39 +637,26 @@ func isRequiredModule(module string) bool {
 	return false
 }
 
-func validateRuntimeStateShape(state gen.RuntimeState) error {
-	if !platform.ValidIdentifier(platform.Identifier(state.DataEpoch)) || state.Revision < 1 || len(state.RequiredModules) != len(requiredRuntimeModules) {
-		return platform.NewError(platform.CodeIntegrityError, false, "运行状态不完整")
-	}
-	if err := validateRequiredModules(state.RequiredModules); err != nil {
-		return err
-	}
+func validateRuntimeStateShape(state gen.RuntimeState) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!platform.ValidIdentifier(platform.Identifier(state.DataEpoch)) || state.Revision < 1 || len(state.RequiredModules) != len(requiredRuntimeModules), platform.CodeIntegrityError, false, "运行状态不完整")
+	try.Check(validateRequiredModules(state.RequiredModules))
 	switch state.Phase {
 	case gen.Running, gen.BackupBarrier, gen.RestoreStaging, gen.RestoreSwitching, gen.RestoreRollingBack, gen.RestoreBlocked:
 	default:
 		return platform.NewError(platform.CodeIntegrityError, false, "运行phase不合法")
 	}
-	if state.Maintenance != (state.Phase != gen.Running) {
-		return platform.NewError(platform.CodeIntegrityError, false, "运行phase与maintenance不一致")
-	}
+	try.RejectIf(state.Maintenance != (state.Phase != gen.Running), platform.CodeIntegrityError, false, "运行phase与maintenance不一致")
 	if state.Phase == gen.Running {
-		if state.TargetDataEpoch != nil || state.RestoreId != nil || state.BarrierId != nil {
-			return platform.NewError(platform.CodeIntegrityError, false, "running状态包含恢复字段")
-		}
+		try.RejectIf(state.TargetDataEpoch != nil || state.RestoreId != nil || state.BarrierId != nil, platform.CodeIntegrityError, false, "running状态包含恢复字段")
 		return nil
 	}
-	if state.BarrierId == nil || !platform.ValidIdentifier(*state.BarrierId) {
-		return platform.NewError(platform.CodeIntegrityError, false, "维护状态缺少barrierId")
-	}
+	try.RejectIf(state.BarrierId == nil || !platform.ValidIdentifier(*state.BarrierId), platform.CodeIntegrityError, false, "维护状态缺少barrierId")
 	if state.Phase != gen.BackupBarrier {
-		if state.RestoreId == nil || state.TargetDataEpoch == nil || !platform.ValidIdentifier(*state.RestoreId) || !platform.ValidIdentifier(*state.TargetDataEpoch) {
-			return platform.NewError(platform.CodeIntegrityError, false, "恢复状态缺少restoreId或targetDataEpoch")
-		}
+		try.RejectIf(state.RestoreId == nil || state.TargetDataEpoch == nil || !platform.ValidIdentifier(*state.RestoreId) || !platform.ValidIdentifier(*state.TargetDataEpoch), platform.CodeIntegrityError, false, "恢复状态缺少restoreId或targetDataEpoch")
 	}
 	for _, receipt := range state.ActivationReceipts {
-		if state.TargetDataEpoch == nil || receipt.TargetDataEpoch != *state.TargetDataEpoch {
-			return platform.NewError(platform.CodeIntegrityError, false, "激活回执代次与运行状态不一致")
-		}
+		try.RejectIf(state.TargetDataEpoch == nil || receipt.TargetDataEpoch != *state.TargetDataEpoch, platform.CodeIntegrityError, false, "激活回执代次与运行状态不一致")
 	}
 	return nil
 }

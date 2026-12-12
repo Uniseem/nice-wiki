@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/memory/internal/gen"
 	"nice-wiki/modules/memory/internal/proposal"
 	memoryruntime "nice-wiki/modules/memory/internal/runtime"
@@ -38,15 +39,12 @@ func CheckJobBinding(ctx context.Context, op OperationContext, runID string, job
 	}
 	return record, nil
 }
-func RunAssistant(ctx context.Context, op OperationContext, input RunAssistantInput) (RunAssistantResult, error) {
+func RunAssistant(ctx context.Context, op OperationContext, input RunAssistantInput) (_ RunAssistantResult, caught error) {
+	defer try.Return(&caught)
 	record, err := CheckJobBinding(ctx, op, input.RunId, input.Job)
-	if err != nil {
-		return RunAssistantResult{}, err
-	}
+	try.Check(err)
 	state, generation, err := memoryruntime.CurrentAssistantState(ctx, op.Actor.SiteID, input.RunId)
-	if err != nil {
-		return RunAssistantResult{}, err
-	}
+	try.Check(err)
 	if state == "review" || state == "completed" || state == "superseded" {
 		return RunAssistantResult{Run: gen.AssistantRun{RunId: input.RunId, SourceGeneration: record.Snapshot.SourceGeneration, ActorId: record.Operation.Actor.SubjectID, State: gen.AssistantRunState(state), ProposalIds: []string{}}, Proposals: []gen.MemoryProposal{}}, nil
 	}
@@ -56,24 +54,17 @@ func RunAssistant(ctx context.Context, op OperationContext, input RunAssistantIn
 	}
 	// 原始不可变输入为唯一来源；任务参数中的messages不能改写批准时的正文。
 	outcome, err := memoryruntime.InvokeModel(ctx, op, platform.InvokeModelRequest{Request: record.Snapshot.Request, IDempotencyKey: record.Operation.OperationID + ":assistant", Stream: false})
-	if err != nil {
-		return RunAssistantResult{}, err
-	}
-	if outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil {
-		return RunAssistantResult{}, platform.NewError(platform.CodeDependencyUnavailable, false, "助手完整输出尚未持久化，保留原调用待查询")
-	}
+	try.Check(err)
+	try.RejectIf(outcome.State != "completed" || outcome.CurrentSnapshot == nil || outcome.CurrentSnapshot.Output == nil || outcome.CurrentSnapshot.Output.Text == nil, platform.CodeDependencyUnavailable, false, "助手完整输出尚未持久化，保留原调用待查询")
 	text := *outcome.CurrentSnapshot.Output.Text
-	if err = memoryruntime.ValidateForeign("AssistantModelOutput", []byte(text)); err != nil {
-		return RunAssistantResult{}, err
-	}
+	err = memoryruntime.ValidateForeign("AssistantModelOutput", []byte(text))
+	try.Check(err)
 	d := json.NewDecoder(bytes.NewBufferString(text))
 	d.DisallowUnknownFields()
 	var decoded struct {
 		Proposals []gen.MemoryProposal `json:"proposals"`
 	}
-	if d.Decode(&decoded) != nil || d.Decode(new(any)) != io.EOF || decoded.Proposals == nil || len(decoded.Proposals) > 256 {
-		return RunAssistantResult{}, platform.NewError(platform.CodeIntegrityError, false, "助手候选不符合封闭JSON格式")
-	}
+	try.RejectIf(d.Decode(&decoded) != nil || d.Decode(new(any)) != io.EOF || decoded.Proposals == nil || len(decoded.Proposals) > 256, platform.CodeIntegrityError, false, "助手候选不符合封闭JSON格式")
 	byID := map[string]gen.MemoryEntry{}
 	for _, e := range record.Snapshot.Entries {
 		byID[e.EntryId] = e
@@ -87,19 +78,12 @@ func RunAssistant(ctx context.Context, op OperationContext, input RunAssistantIn
 		p.ApprovalRevision = 0
 		if p.EntryId != nil {
 			e, ok := byID[*p.EntryId]
-			if !ok || e.Readonly || p.ExpectedEntryVersion == nil || *p.ExpectedEntryVersion != e.Version {
-				return RunAssistantResult{}, platform.NewError(platform.CodeIntegrityError, false, "助手修改了未选中、只读或已变化的记忆")
-			}
+			try.RejectIf(!ok || e.Readonly || p.ExpectedEntryVersion == nil || *p.ExpectedEntryVersion != e.Version, platform.CodeIntegrityError, false, "助手修改了未选中、只读或已变化的记忆")
 		}
-		checked, err := proposal.ValidateProposal(ctx, op, proposal.ValidateProposalInput{Proposal: *p, SourceGeneration: record.Snapshot.SourceGeneration})
-		if err != nil {
-			return RunAssistantResult{}, err
-		}
+		checked := try.Value(proposal.ValidateProposal(ctx, op, proposal.ValidateProposalInput{Proposal: *p, SourceGeneration: record.Snapshot.SourceGeneration}))
 		p.PayloadHash = checked.ProposalHash
 	}
 	committed, err := CommitAssistantProposals(ctx, op, CommitAssistantProposalsInput{RunId: input.RunId, Proposals: decoded.Proposals, ExpectedSourceGeneration: record.Snapshot.SourceGeneration, LeaseId: input.LeaseId, Job: input.Job, InvocationId: outcome.InvocationID})
-	if err != nil {
-		return RunAssistantResult{}, err
-	}
+	try.Check(err)
 	return RunAssistantResult{Run: committed.Run, Proposals: decoded.Proposals}, nil
 }

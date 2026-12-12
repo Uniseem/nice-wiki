@@ -23,6 +23,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/privatehttp"
+	"nice-wiki/libs/platform/try"
 )
 
 // 断言有效期与验证偏差上限。
@@ -44,18 +45,13 @@ var keyCache sync.Map // privateKeyRef -> cacheEntry
 
 // PrivateNetworkScopes 只从真实连接及部署信任链派生当前和前一UTC日网络HMAC。
 // 原始地址仅在本次调用内使用，错误不含地址；未受信连接的转发头完全忽略。
-func PrivateNetworkScopes(key platform.SigningKey, remoteAddr, forwardedFor string, trustedProxyCIDRs []string, now time.Time) ([]platform.Hash, error) {
-	peer, err := privateNetworkPeer(remoteAddr, forwardedFor, trustedProxyCIDRs)
-	if err != nil {
-		return nil, err
-	}
+func PrivateNetworkScopes(key platform.SigningKey, remoteAddr, forwardedFor string, trustedProxyCIDRs []string, now time.Time) (_ []platform.Hash, caught error) {
+	defer try.Return(&caught)
+	peer := try.Value(privateNetworkPeer(remoteAddr, forwardedFor, trustedProxyCIDRs))
 	day := now.UTC()
 	scopes := make([]platform.Hash, 0, 2)
 	for _, date := range []time.Time{day, day.AddDate(0, 0, -1)} {
-		digest, err := PrivateOperationDigest(key, "network/day/v1/"+date.Format("2006-01-02"), []byte(peer.String()))
-		if err != nil {
-			return nil, err
-		}
+		digest := try.Value(PrivateOperationDigest(key, "network/day/v1/"+date.Format("2006-01-02"), []byte(peer.String())))
 		scopes = append(scopes, digest)
 	}
 	return scopes, nil
@@ -63,14 +59,11 @@ func PrivateNetworkScopes(key platform.SigningKey, remoteAddr, forwardedFor stri
 
 // LoadSigningKey 读取并解析secret文件中的Ed25519私钥（PKCS8 PEM）；
 // 按路径与修改时间缓存，私钥字节只驻留内存、不进日志。
-func LoadSigningKey(key platform.SigningKey) (ed25519.PrivateKey, error) {
-	if key.PrivateKeyRef == "" || key.KeyID == "" {
-		return nil, platform.NewError(platform.CodeValidation, false, "私钥引用不完整")
-	}
+func LoadSigningKey(key platform.SigningKey) (_ ed25519.PrivateKey, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(key.PrivateKeyRef == "" || key.KeyID == "", platform.CodeValidation, false, "私钥引用不完整")
 	info, err := os.Stat(key.PrivateKeyRef)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "私钥文件不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "私钥文件不可读")
 	if cached, ok := keyCache.Load(key.PrivateKeyRef); ok {
 		entry := cached.(cacheEntry)
 		if entry.modTime.Equal(info.ModTime()) && entry.size == info.Size() {
@@ -78,21 +71,13 @@ func LoadSigningKey(key platform.SigningKey) (ed25519.PrivateKey, error) {
 		}
 	}
 	raw, err := os.ReadFile(key.PrivateKeyRef)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "私钥文件不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "私钥文件不可读")
 	block, _ := pem.Decode(raw)
-	if block == nil || block.Type != "PRIVATE KEY" {
-		return nil, platform.NewError(platform.CodeInternal, false, "私钥文件格式不合法")
-	}
+	try.RejectIf(block == nil || block.Type != "PRIVATE KEY", platform.CodeInternal, false, "私钥文件格式不合法")
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeInternal, false, "私钥解析失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "私钥解析失败")
 	keyBytes, ok := parsed.(ed25519.PrivateKey)
-	if !ok {
-		return nil, platform.NewError(platform.CodeInternal, false, "私钥不是Ed25519")
-	}
+	try.RejectIf(!ok, platform.CodeInternal, false, "私钥不是Ed25519")
 	entry := cacheEntry{key: keyBytes, modTime: info.ModTime(), size: info.Size()}
 	keyCache.Store(key.PrivateKeyRef, entry)
 	return keyBytes, nil
@@ -100,15 +85,12 @@ func LoadSigningKey(key platform.SigningKey) (ed25519.PrivateKey, error) {
 
 // SignAssertion 为一次服务间请求签发短期JWS compact断言。
 // 每次生成新jti；不缓存、不记录。
-func SignAssertion(key platform.SigningKey, claims platform.AssertionClaims) (string, error) {
+func SignAssertion(key platform.SigningKey, claims platform.AssertionClaims) (_ string, caught error) {
+	defer try.Return(&caught)
 	issuedAt, err := platform.ParseTimestamp(claims.IssuedAt)
-	if err != nil {
-		return "", platform.NewError(platform.CodeValidation, false, "断言签发时间不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "断言签发时间不合法")
 	expiresAt, err := platform.ParseTimestamp(claims.ExpiresAt)
-	if err != nil {
-		return "", platform.NewError(platform.CodeValidation, false, "断言过期时间不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeValidation, false, "断言过期时间不合法")
 	switch {
 	case claims.SiteID != "" && !platform.ValidIdentifier(claims.SiteID):
 		return "", platform.NewError(platform.CodeValidation, false, "断言站点作用域不合法")
@@ -124,17 +106,11 @@ func SignAssertion(key platform.SigningKey, claims platform.AssertionClaims) (st
 		return "", platform.NewError(platform.CodeValidation, false, "断言有效期必须大于0且不超过60秒")
 	}
 	privateKey, err := LoadSigningKey(key)
-	if err != nil {
-		return "", err
-	}
+	try.Check(err)
 	header, err := json.Marshal(map[string]string{"alg": algEdDSA, "kid": key.KeyID, "typ": "JWT"})
-	if err != nil {
-		return "", platform.NewError(platform.CodeInternal, false, "断言头编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "断言头编码失败")
 	payload, err := json.Marshal(claims)
-	if err != nil {
-		return "", platform.NewError(platform.CodeInternal, false, "断言载荷编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "断言载荷编码失败")
 	signingInput := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
 	signature := ed25519.Sign(privateKey, []byte(signingInput))
 	return signingInput + "." + base64.RawURLEncoding.EncodeToString(signature), nil
@@ -143,34 +119,25 @@ func SignAssertion(key platform.SigningKey, claims platform.AssertionClaims) (st
 // VerifyAssertion 验证服务间请求断言：只接受EdDSA与已登记keyId，
 // 核audience、method、path、bodyHash与有效期（±30秒偏差），
 // jti在有效期内只接受一次。返回已验证的调用服务slug所在的声明。
-func VerifyAssertion(anchors platform.TrustAnchors, token string, expect platform.AssertionExpectation) (platform.AssertionClaims, error) {
-	if token == "" || len(token) > MaxTokenLength {
-		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "断言缺失或超长")
-	}
+func VerifyAssertion(anchors platform.TrustAnchors, token string, expect platform.AssertionExpectation) (_ platform.AssertionClaims, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(token == "" || len(token) > MaxTokenLength, platform.CodeUnauthenticated, false, "断言缺失或超长")
 	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "断言格式不合法")
-	}
+	try.RejectIf(len(parts) != 3, platform.CodeUnauthenticated, false, "断言格式不合法")
 	headerRaw, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil {
-		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "断言头不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeUnauthenticated, false, "断言头不合法")
 	var header struct {
 		Alg string `json:"alg"`
 		Kid string `json:"kid"`
 		Typ string `json:"typ"`
 	}
-	if err := json.Unmarshal(headerRaw, &header); err != nil {
-		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "断言头不合法")
-	}
+	try.RejectIf(json.Unmarshal(headerRaw, &header) != nil, platform.CodeUnauthenticated, false, "断言头不合法")
 	if header.Alg != algEdDSA || header.Kid == "" {
 		// 拒绝未知key与非EdDSA算法（含alg=none）。
 		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "断言算法或密钥不受支持")
 	}
 	payloadRaw, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "断言载荷不合法")
-	}
+	try.RejectIf(err != nil, platform.CodeUnauthenticated, false, "断言载荷不合法")
 	var claims platform.AssertionClaims
 	decoder := json.NewDecoder(bytes.NewReader(payloadRaw))
 	decoder.DisallowUnknownFields()
@@ -178,54 +145,29 @@ func VerifyAssertion(anchors platform.TrustAnchors, token string, expect platfor
 		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "断言载荷不合法")
 	}
 	publicKeyRaw := anchors.ServiceKeyID(claims.Issuer, header.Kid)
-	if publicKeyRaw == "" {
-		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "断言签名密钥未登记")
-	}
+	try.RejectIf(publicKeyRaw == "", platform.CodeUnauthenticated, false, "断言签名密钥未登记")
 	publicKeyBytes, err := base64.RawURLEncoding.DecodeString(publicKeyRaw)
-	if err != nil || len(publicKeyBytes) != ed25519.PublicKeySize {
-		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "登记公钥不合法")
-	}
+	try.RejectIf(err != nil || len(publicKeyBytes) != ed25519.PublicKeySize, platform.CodeUnauthenticated, false, "登记公钥不合法")
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil {
-		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "断言签名不合法")
-	}
-	if !ed25519.Verify(ed25519.PublicKey(publicKeyBytes), []byte(parts[0]+"."+parts[1]), signature) {
-		return platform.AssertionClaims{}, platform.NewError(platform.CodeUnauthenticated, false, "断言签名验证失败")
-	}
-	if err := checkAssertionClaims(claims, expect); err != nil {
-		return platform.AssertionClaims{}, err
-	}
-	if err := claimReplay(claims); err != nil {
-		return platform.AssertionClaims{}, err
-	}
+	try.RejectIf(err != nil, platform.CodeUnauthenticated, false, "断言签名不合法")
+	try.RejectIf(!ed25519.Verify(ed25519.PublicKey(publicKeyBytes), []byte(parts[0]+"."+parts[1]), signature), platform.CodeUnauthenticated, false, "断言签名验证失败")
+	try.Check(checkAssertionClaims(claims, expect))
+	try.Check(claimReplay(claims))
 	return claims, nil
 }
 
-func checkAssertionClaims(claims platform.AssertionClaims, expect platform.AssertionExpectation) error {
-	if claims.SiteID != "" && !platform.ValidIdentifier(claims.SiteID) {
-		return platform.NewError(platform.CodeUnauthenticated, false, "断言站点作用域不合法")
-	}
-	if !validLoginScopes(claims) || !validBudgetScopes(claims) {
-		return platform.NewError(platform.CodeUnauthenticated, false, "登录网络作用域来源不合法")
-	}
+func checkAssertionClaims(claims platform.AssertionClaims, expect platform.AssertionExpectation) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(claims.SiteID != "" && !platform.ValidIdentifier(claims.SiteID), platform.CodeUnauthenticated, false, "断言站点作用域不合法")
+	try.RejectIf(!validLoginScopes(claims) || !validBudgetScopes(claims), platform.CodeUnauthenticated, false, "登录网络作用域来源不合法")
 	issuedAt, err := platform.ParseTimestamp(claims.IssuedAt)
-	if err != nil || claims.Audience == "" {
-		return platform.NewError(platform.CodeUnauthenticated, false, "断言声明不完整")
-	}
+	try.RejectIf(err != nil || claims.Audience == "", platform.CodeUnauthenticated, false, "断言声明不完整")
 	expiresAt, err := platform.ParseTimestamp(claims.ExpiresAt)
-	if err != nil {
-		return platform.NewError(platform.CodeUnauthenticated, false, "断言声明不完整")
-	}
+	try.RejectIf(err != nil, platform.CodeUnauthenticated, false, "断言声明不完整")
 	now := time.Now()
-	if now.Add(ClockSkew).Before(issuedAt) || now.Add(-ClockSkew).After(expiresAt) {
-		return platform.NewError(platform.CodeUnauthenticated, false, "断言已过期或未生效")
-	}
-	if expiresAt.Sub(issuedAt) > AssertionTTL+ClockSkew {
-		return platform.NewError(platform.CodeUnauthenticated, false, "断言有效期超长")
-	}
-	if claims.Audience != expect.Audience || claims.Method != expect.Method || claims.Path != expect.Path || claims.BodyHash != expect.BodyHash {
-		return platform.NewError(platform.CodeUnauthenticated, false, "断言与请求不符")
-	}
+	try.RejectIf(now.Add(ClockSkew).Before(issuedAt) || now.Add(-ClockSkew).After(expiresAt), platform.CodeUnauthenticated, false, "断言已过期或未生效")
+	try.RejectIf(expiresAt.Sub(issuedAt) > AssertionTTL+ClockSkew, platform.CodeUnauthenticated, false, "断言有效期超长")
+	try.RejectIf(claims.Audience != expect.Audience || claims.Method != expect.Method || claims.Path != expect.Path || claims.BodyHash != expect.BodyHash, platform.CodeUnauthenticated, false, "断言与请求不符")
 	return nil
 }
 
@@ -272,14 +214,13 @@ var replayCache = map[string]time.Time{}
 
 // SignOutboundRequest 为出站请求签发并附加服务断言与操作上下文头。
 // 请求正文读取SHA-256后原样回填，供后续传输使用。
-func SignOutboundRequest(ctx context.Context, r *http.Request, issuer, audience string, key platform.SigningKey) error {
+func SignOutboundRequest(ctx context.Context, r *http.Request, issuer, audience string, key platform.SigningKey) (caught error) {
+	defer try.Return(&caught)
 	var bodyHash platform.Hash
 	var body []byte
 	if r.Body != nil && r.ContentLength != 0 {
 		readBody, err := io.ReadAll(r.Body)
-		if err != nil {
-			return platform.NewError(platform.CodeInternal, false, "读取请求正文失败")
-		}
+		try.RejectIf(err != nil, platform.CodeInternal, false, "读取请求正文失败")
 		r.Body.Close()
 		body = readBody
 		bodyHash = platform.HashBytes(body)
@@ -307,10 +248,7 @@ func SignOutboundRequest(ctx context.Context, r *http.Request, issuer, audience 
 			claims.LoginNetworkScopes = append([]platform.Hash(nil), op.LoginNetworkScopes...)
 		}
 	}
-	token, err := SignAssertion(key, claims)
-	if err != nil {
-		return err
-	}
+	token := try.Value(SignAssertion(key, claims))
 	r.Header.Set(platform.HeaderAuthorization, platform.AssertionScheme+token)
 	applyOperationHeaders(ctx, r)
 	return nil
@@ -428,19 +366,13 @@ func privateNetworkPeer(remoteAddr, forwardedFor string, trustedProxyCIDRs []str
 }
 
 // PrivateBudgetNetworkScopes 固定30日当前/前期别名，IPv6使用/64，登录日范围不受影响。
-func PrivateBudgetNetworkScopes(key platform.SigningKey, remoteAddr, forwardedFor string, trustedProxyCIDRs []string, siteID platform.Identifier, now time.Time) ([]platform.Hash, error) {
-	peer, err := privateNetworkPeer(remoteAddr, forwardedFor, trustedProxyCIDRs)
-	if err != nil {
-		return nil, err
-	}
-	if !platform.ValidIdentifier(siteID) {
-		return nil, platform.NewError(platform.CodeValidation, false, "预算站点标识不合法")
-	}
+func PrivateBudgetNetworkScopes(key platform.SigningKey, remoteAddr, forwardedFor string, trustedProxyCIDRs []string, siteID platform.Identifier, now time.Time) (_ []platform.Hash, caught error) {
+	defer try.Return(&caught)
+	peer := try.Value(privateNetworkPeer(remoteAddr, forwardedFor, trustedProxyCIDRs))
+	try.RejectIf(!platform.ValidIdentifier(siteID), platform.CodeValidation, false, "预算站点标识不合法")
 	if peer.Is6() {
 		prefix, err := peer.Prefix(64)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "预算网络前缀不合法")
-		}
+		try.RejectIf(err != nil, platform.CodeValidation, false, "预算网络前缀不合法")
 		peer = prefix.Masked().Addr()
 	}
 	period := now.UTC().Unix() / (30 * 24 * 60 * 60)
@@ -448,10 +380,7 @@ func PrivateBudgetNetworkScopes(key platform.SigningKey, remoteAddr, forwardedFo
 	scopes := make([]platform.Hash, 0, 2)
 	for _, index := range []int64{period, period - 1} {
 		scope := "guard/network/30d/v1/" + site + "/" + strconv.FormatInt(index, 10)
-		digest, err := PrivateOperationDigest(key, scope, []byte(peer.String()))
-		if err != nil {
-			return nil, err
-		}
+		digest := try.Value(PrivateOperationDigest(key, scope, []byte(peer.String())))
 		scopes = append(scopes, digest)
 	}
 	return scopes, nil

@@ -13,6 +13,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
@@ -53,10 +54,9 @@ type CheckLeaseInput = StartJobInput
 type CheckLeaseResult = gen.CheckLeaseResult
 
 // ClaimJob 原子领取本owner的到期任务；相同操作复用原批次，不延长原租约。
-func ClaimJob(ctx context.Context, op OperationContext, in ClaimJobInput) (ClaimJobResult, error) {
-	if op.CallerService != in.Owner {
-		return ClaimJobResult{}, platform.NewError(platform.CodeForbidden, false, "只能领取本服务的任务")
-	}
+func ClaimJob(ctx context.Context, op OperationContext, in ClaimJobInput) (_ ClaimJobResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.CallerService != in.Owner, platform.CodeForbidden, false, "只能领取本服务的任务")
 	for _, jobType := range in.JobTypes {
 		if _, allowed := registeredJobTypes[in.Owner][jobType]; !allowed {
 			return ClaimJobResult{}, platform.NewError(platform.CodeForbidden, false, "不能领取本owner未登记的任务类型")
@@ -65,42 +65,26 @@ func ClaimJob(ctx context.Context, op OperationContext, in ClaimJobInput) (Claim
 	if in.Limit == 0 {
 		in.Limit = claimBatchLimit
 	}
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return ClaimJobResult{}, err
-	}
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
 	request, _ := json.Marshal(in)
-	prior, err := work.receipt(ctx, op, "claim", request)
-	if err != nil {
-		return ClaimJobResult{}, err
-	}
+	prior := try.Value(work.receipt(ctx, op, "claim", request))
 	if prior != nil {
 		var result ClaimJobResult
-		if err := json.Unmarshal(prior, &result); err != nil {
-			return ClaimJobResult{}, platform.NewError(platform.CodeIntegrityError, false, "任务领取回执损坏")
-		}
+		try.RejectIf(json.Unmarshal(prior, &result) != nil, platform.CodeIntegrityError, false, "任务领取回执损坏")
 		return result, nil
 	}
-	active, err := work.countActiveLeases(ctx, in)
-	if err != nil {
-		return ClaimJobResult{}, err
-	}
+	active := try.Value(work.countActiveLeases(ctx, in))
 	limit := min(in.Limit, claimBatchLimit, max(0, ownerClaimLimit-active))
 	result := ClaimJobResult{Jobs: []gen.ClaimedJob{}, FencingTokens: []int{}}
 	if limit > 0 {
-		jobs, err := work.claimCandidates(ctx, in)
-		if err != nil {
-			return ClaimJobResult{}, err
-		}
+		jobs := try.Value(work.claimCandidates(ctx, in))
 		for _, job := range jobs[:min(limit, len(jobs))] {
 			updated, err := work.tx.ExecContext(ctx, `UPDATE jobs SET state='leased', attempt=attempt+1,
 				fencing_counter=fencing_counter+1, revision=revision+1, updated_at=?
 				WHERE job_id=? AND owner=? AND data_epoch=? AND state='queued' AND revision=?`,
 				work.now.Format(time.RFC3339Nano), job.claimed.Job.JobId, in.Owner, in.DataEpoch, job.revision)
-			if err != nil {
-				return ClaimJobResult{}, mapQueueDBError(err)
-			}
+			try.Map(err, mapQueueDBError)
 			if count, err := updated.RowsAffected(); err != nil || count != 1 {
 				return ClaimJobResult{}, platform.NewError(platform.CodeConflict, false, "任务已被其他领取操作修改")
 			}
@@ -114,36 +98,23 @@ func ClaimJob(ctx context.Context, op OperationContext, in ClaimJobInput) (Claim
 				job.claimed.Job.JobId, in.WorkerID, job.claimed.FencingToken, job.claimed.ExpiresAt.Format(time.RFC3339Nano), work.now.Format(time.RFC3339Nano)); err != nil {
 				return ClaimJobResult{}, mapQueueDBError(err)
 			}
-			if err := work.enqueueState(job.claimed.Job.JobId, in.Owner, in.DataEpoch, "leased", job.revision+1); err != nil {
-				return ClaimJobResult{}, err
-			}
+			try.Check(work.enqueueState(job.claimed.Job.JobId, in.Owner, in.DataEpoch, "leased", job.revision+1))
 			result.Jobs = append(result.Jobs, job.claimed)
 			result.FencingTokens = append(result.FencingTokens, job.claimed.FencingToken)
 		}
 	}
-	if err := work.saveReceipt(ctx, op, "claim", request, result); err != nil {
-		return ClaimJobResult{}, err
-	}
-	if err := work.tx.Commit(); err != nil {
-		return ClaimJobResult{}, mapQueueDBError(err)
-	}
+	try.Check(work.saveReceipt(ctx, op, "claim", request, result))
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return result, nil
 }
 
 // StartJob 只接受当前owner/worker/fence的有效租约，同fence重复开始不再写事件。
-func StartJob(ctx context.Context, op OperationContext, in StartJobInput) (StartJobResult, error) {
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return StartJobResult{}, err
-	}
+func StartJob(ctx context.Context, op OperationContext, in StartJobInput) (_ StartJobResult, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	lease, err := work.readLease(ctx, op, in)
-	if err != nil {
-		return StartJobResult{}, err
-	}
-	if lease.cancelRequested {
-		return StartJobResult{}, platform.NewError(platform.CodeLocked, false, "任务已请求取消，不能开始执行")
-	}
+	lease := try.Value(work.readLease(ctx, op, in))
+	try.RejectIf(lease.cancelRequested, platform.CodeLocked, false, "任务已请求取消，不能开始执行")
 	if lease.state == "running" {
 		return StartJobResult{State: "running"}, nil
 	}
@@ -152,50 +123,32 @@ func StartJob(ctx context.Context, op OperationContext, in StartJobInput) (Start
 	}
 	updated, err := work.tx.ExecContext(ctx, `UPDATE jobs SET state='running',revision=revision+1,updated_at=?
 		WHERE job_id=? AND data_epoch=? AND state='leased' AND revision=?`, work.now.Format(time.RFC3339Nano), in.JobID, in.DataEpoch, lease.revision)
-	if err != nil {
-		return StartJobResult{}, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	if count, err := updated.RowsAffected(); err != nil || count != 1 {
 		return StartJobResult{}, leaseLost()
 	}
-	if err := work.enqueueState(in.JobID, op.CallerService, in.DataEpoch, "running", lease.revision+1); err != nil {
-		return StartJobResult{}, err
-	}
-	if err := work.tx.Commit(); err != nil {
-		return StartJobResult{}, mapQueueDBError(err)
-	}
+	try.Check(work.enqueueState(in.JobID, op.CallerService, in.DataEpoch, "running", lease.revision+1))
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return StartJobResult{State: "running"}, nil
 }
 
 // HeartbeatJob 续租不超过30秒或control屏障截止；重复操作保留原expiry。
-func HeartbeatJob(ctx context.Context, op OperationContext, in HeartbeatJobInput) (HeartbeatJobResult, error) {
-	work, err := beginLeaseOperation(ctx, op, in.DataEpoch)
-	if err != nil {
-		return HeartbeatJobResult{}, err
-	}
+func HeartbeatJob(ctx context.Context, op OperationContext, in HeartbeatJobInput) (_ HeartbeatJobResult, caught error) {
+	defer try.Return(&caught)
+	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
-	lease, err := work.readLease(ctx, op, StartJobInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, DataEpoch: in.DataEpoch})
-	if err != nil {
-		return HeartbeatJobResult{}, err
-	}
+	lease := try.Value(work.readLease(ctx, op, StartJobInput{JobID: in.JobID, WorkerID: in.WorkerID, FencingToken: in.FencingToken, DataEpoch: in.DataEpoch}))
 	request, _ := json.Marshal(in)
-	prior, err := work.receipt(ctx, op, "heartbeat", request)
-	if err != nil {
-		return HeartbeatJobResult{}, err
-	}
+	prior := try.Value(work.receipt(ctx, op, "heartbeat", request))
 	result := HeartbeatJobResult{ExpiresAt: work.now.Add(leaseDuration)}
 	if prior != nil {
-		if err := json.Unmarshal(prior, &result); err != nil {
-			return HeartbeatJobResult{}, platform.NewError(platform.CodeIntegrityError, false, "任务心跳回执损坏")
-		}
+		try.RejectIf(json.Unmarshal(prior, &result) != nil, platform.CodeIntegrityError, false, "任务心跳回执损坏")
 	}
 	if prior == nil {
 		updated, err := work.tx.ExecContext(ctx, `UPDATE leases SET expires_at=?,last_heartbeat=?
 			WHERE job_id=? AND worker_id=? AND fencing_token=? AND expires_at=?`,
 			result.ExpiresAt.Format(time.RFC3339Nano), work.now.Format(time.RFC3339Nano), in.JobID, in.WorkerID, in.FencingToken, lease.expiresAt)
-		if err != nil {
-			return HeartbeatJobResult{}, mapQueueDBError(err)
-		}
+		try.Map(err, mapQueueDBError)
 		if count, err := updated.RowsAffected(); err != nil || count != 1 {
 			return HeartbeatJobResult{}, leaseLost()
 		}
@@ -204,16 +157,12 @@ func HeartbeatJob(ctx context.Context, op OperationContext, in HeartbeatJobInput
 				return HeartbeatJobResult{}, err
 			}
 		}
-		if err := work.saveReceipt(ctx, op, "heartbeat", request, result); err != nil {
-			return HeartbeatJobResult{}, err
-		}
+		try.Check(work.saveReceipt(ctx, op, "heartbeat", request, result))
 	}
 	// 标志按当前状态返回，避免旧回执掩盖后续取消或重放旧版屏障请求。
 	result.CancelRequested = lease.cancelRequested
 	result.SafePointRequested = false
-	if err := work.tx.Commit(); err != nil {
-		return HeartbeatJobResult{}, mapQueueDBError(err)
-	}
+	try.Map(work.tx.Commit(), mapQueueDBError)
 	return result, nil
 }
 
@@ -279,7 +228,8 @@ type leaseRecord struct {
 	cancelRequested bool
 }
 
-func (work *leaseOperation) readLease(ctx context.Context, op OperationContext, in StartJobInput) (leaseRecord, error) {
+func (work *leaseOperation) readLease(ctx context.Context, op OperationContext, in StartJobInput) (_ leaseRecord, caught error) {
+	defer try.Return(&caught)
 	var lease leaseRecord
 	var owner, epoch string
 	var currentFence int64
@@ -292,12 +242,8 @@ func (work *leaseOperation) readLease(ctx context.Context, op OperationContext, 
 	if errors.Is(err, sql.ErrNoRows) {
 		return leaseRecord{}, leaseLost()
 	}
-	if err != nil {
-		return leaseRecord{}, mapQueueDBError(err)
-	}
-	if owner != op.CallerService {
-		return leaseRecord{}, platform.NewError(platform.CodeForbidden, false, "只能访问本服务的任务租约")
-	}
+	try.Map(err, mapQueueDBError)
+	try.RejectIf(owner != op.CallerService, platform.CodeForbidden, false, "只能访问本服务的任务租约")
 	if epoch != in.DataEpoch {
 		return leaseRecord{}, epochMismatch()
 	}
@@ -306,9 +252,7 @@ func (work *leaseOperation) readLease(ctx context.Context, op OperationContext, 
 		return leaseRecord{}, leaseLost()
 	}
 	expiry, err := time.Parse(time.RFC3339Nano, expires.String)
-	if err != nil {
-		return leaseRecord{}, platform.NewError(platform.CodeIntegrityError, false, "任务租约截止损坏")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "任务租约截止损坏")
 	if !expiry.After(work.now) {
 		return leaseRecord{}, leaseLost()
 	}
@@ -323,7 +267,8 @@ type claimCandidate struct {
 	createdAt time.Time
 }
 
-func (work *leaseOperation) claimCandidates(ctx context.Context, in ClaimJobInput) ([]claimCandidate, error) {
+func (work *leaseOperation) claimCandidates(ctx context.Context, in ClaimJobInput) (_ []claimCandidate, caught error) {
+	defer try.Return(&caught)
 	query := `SELECT job_id,operation_id,root_operation_id,type,immutable_input_ref,attempt,fencing_counter,
  revision,not_before,created_at FROM jobs WHERE owner=? AND data_epoch=? AND state='queued' AND root_operation_id<>'' AND cancel_requested=0
  AND julianday(not_before)<=julianday(?)`
@@ -335,30 +280,22 @@ func (work *leaseOperation) claimCandidates(ctx context.Context, in ClaimJobInpu
 		}
 	}
 	rows, err := work.tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	defer rows.Close()
 	jobs := make([]claimCandidate, 0, claimBatchLimit)
 	for rows.Next() {
 		var job claimCandidate
 		var input []byte
 		var notBefore, createdAt string
-		if err := rows.Scan(&job.claimed.Job.JobId, &job.claimed.Job.OperationId, &job.claimed.RootOperationId, &job.claimed.Type, &input, &job.claimed.Attempt,
-			&job.claimed.FencingToken, &job.revision, &notBefore, &createdAt); err != nil {
-			return nil, mapQueueDBError(err)
-		}
+		try.Map(rows.Scan(&job.claimed.Job.JobId, &job.claimed.Job.OperationId, &job.claimed.RootOperationId, &job.claimed.Type, &input, &job.claimed.Attempt,
+			&job.claimed.FencingToken, &job.revision, &notBefore, &createdAt), mapQueueDBError)
 		job.notBefore, err = time.Parse(time.RFC3339Nano, notBefore)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "任务调度时间损坏")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "任务调度时间损坏")
 		if job.notBefore.After(work.now) {
 			continue
 		}
 		job.createdAt, err = time.Parse(time.RFC3339Nano, createdAt)
-		if err != nil {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "任务创建时间损坏")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "任务创建时间损坏")
 		// SQLite按毫秒预筛为到期候选超集；Go精确比较时间，并只保留最早10项。
 		position := sort.Search(len(jobs), func(i int) bool {
 			if !jobs[i].notBefore.Equal(job.notBefore) {
@@ -372,9 +309,7 @@ func (work *leaseOperation) claimCandidates(ctx context.Context, in ClaimJobInpu
 		if position >= claimBatchLimit {
 			continue
 		}
-		if err := json.Unmarshal(input, &job.claimed.InputRef); err != nil {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "任务输入引用损坏")
-		}
+		try.RejectIf(json.Unmarshal(input, &job.claimed.InputRef) != nil, platform.CodeIntegrityError, false, "任务输入引用损坏")
 		job.claimed.Owner = in.Owner
 		job.claimed.DataEpoch = in.DataEpoch
 		if len(jobs) < claimBatchLimit {
@@ -383,13 +318,12 @@ func (work *leaseOperation) claimCandidates(ctx context.Context, in ClaimJobInpu
 		copy(jobs[position+1:], jobs[position:len(jobs)-1])
 		jobs[position] = job
 	}
-	if err := rows.Err(); err != nil {
-		return nil, mapQueueDBError(err)
-	}
+	try.Map(rows.Err(), mapQueueDBError)
 	return jobs, nil
 }
 
-func (work *leaseOperation) receipt(ctx context.Context, op OperationContext, kind string, request []byte) ([]byte, error) {
+func (work *leaseOperation) receipt(ctx context.Context, op OperationContext, kind string, request []byte) (_ []byte, caught error) {
+	defer try.Return(&caught)
 	var hash string
 	var result []byte
 	err := work.tx.QueryRowContext(ctx, `SELECT request_hash,result_json FROM lease_operations
@@ -397,12 +331,8 @@ func (work *leaseOperation) receipt(ctx context.Context, op OperationContext, ki
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, mapQueueDBError(err)
-	}
-	if hash != platform.HashBytes(request) {
-		return nil, platform.NewError(platform.CodeConflict, false, "租约操作键已绑定不同输入")
-	}
+	try.Map(err, mapQueueDBError)
+	try.RejectIf(hash != platform.HashBytes(request), platform.CodeConflict, false, "租约操作键已绑定不同输入")
 	return result, nil
 }
 
@@ -430,23 +360,18 @@ func leaseLost() error {
 }
 
 // countActiveLeases 直接比较RFC3339时间，避免SQLite毫秒截断放宽owner并发上限。
-func (work *leaseOperation) countActiveLeases(ctx context.Context, in ClaimJobInput) (int, error) {
+func (work *leaseOperation) countActiveLeases(ctx context.Context, in ClaimJobInput) (_ int, caught error) {
+	defer try.Return(&caught)
 	rows, err := work.tx.QueryContext(ctx, `SELECT l.expires_at FROM jobs j JOIN leases l ON l.job_id=j.job_id
 		WHERE j.owner=? AND j.data_epoch=? AND j.state IN ('leased','running','cancel-requested')`, in.Owner, in.DataEpoch)
-	if err != nil {
-		return 0, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	defer rows.Close()
 	active := 0
 	for rows.Next() {
 		var value string
-		if err := rows.Scan(&value); err != nil {
-			return 0, mapQueueDBError(err)
-		}
+		try.Map(rows.Scan(&value), mapQueueDBError)
 		expires, err := time.Parse(time.RFC3339Nano, value)
-		if err != nil {
-			return 0, platform.NewError(platform.CodeIntegrityError, false, "任务租约截止损坏")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "任务租约截止损坏")
 		if expires.After(work.now) {
 			active++
 		}

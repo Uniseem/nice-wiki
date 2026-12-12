@@ -19,6 +19,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 	"nice-wiki/modules/model-gateway/internal/security"
@@ -60,66 +61,43 @@ const (
 )
 
 // ValidateProvider 只验证渠道元数据和安全URL边界，不执行网络探测。
-func ValidateProvider(ctx context.Context, op OperationContext, input ValidateProviderInput) (ValidateProviderResult, error) {
+func ValidateProvider(ctx context.Context, op OperationContext, input ValidateProviderInput) (_ ValidateProviderResult, caught error) {
+	defer try.Return(&caught)
 	if _, cancel, err := operationContext(ctx, op, 5*time.Second); err != nil {
 		return ValidateProviderResult{}, err
 	} else {
 		cancel()
 	}
 	provider := input.Provider
-	if !platform.ValidIdentifier(provider.ProviderId) || provider.Version < 0 || provider.CredentialVersion < 0 ||
+	try.RejectIf(!platform.ValidIdentifier(provider.ProviderId) || provider.Version < 0 || provider.CredentialVersion < 0 ||
 		provider.ConcurrencyLimit < 0 || provider.ConnectTimeoutMs < 0 || provider.ConnectTimeoutMs > 10000 ||
-		provider.RequestTimeoutMs < 0 || provider.RequestTimeoutMs > 180000 || provider.StreamIdleTimeoutMs < 0 {
-		return ValidateProviderResult{}, platform.NewError(platform.CodeValidation, false, "供应方数值或标识不合法")
-	}
-	if !validProviderAdapter(provider.Adapter) || !validDisplayName(provider.DisplayName) {
-		return ValidateProviderResult{}, platform.NewError(platform.CodeValidation, false, "供应方协议或名称不合法")
-	}
-	if len(provider.ExtraHeaderNames) > 256 || len(provider.ExtraHeaderSecretRefs) > 256 || len(provider.ExtraHeaderNames) != len(provider.ExtraHeaderSecretRefs) {
-		return ValidateProviderResult{}, platform.NewError(platform.CodeValidation, false, "供应方附加头配置不完整")
-	}
+		provider.RequestTimeoutMs < 0 || provider.RequestTimeoutMs > 180000 || provider.StreamIdleTimeoutMs < 0, platform.CodeValidation, false, "供应方数值或标识不合法")
+	try.RejectIf(!validProviderAdapter(provider.Adapter) || !validDisplayName(provider.DisplayName), platform.CodeValidation, false, "供应方协议或名称不合法")
+	try.RejectIf(len(provider.ExtraHeaderNames) > 256 || len(provider.ExtraHeaderSecretRefs) > 256 || len(provider.ExtraHeaderNames) != len(provider.ExtraHeaderSecretRefs), platform.CodeValidation, false, "供应方附加头配置不完整")
 	for _, name := range provider.ExtraHeaderNames {
-		if !validHeaderName(name) || strings.EqualFold(name, "authorization") {
-			return ValidateProviderResult{}, platform.NewError(platform.CodeValidation, false, "供应方附加头不允许覆盖授权头")
-		}
+		try.RejectIf(!validHeaderName(name) || strings.EqualFold(name, "authorization"), platform.CodeValidation, false, "供应方附加头不允许覆盖授权头")
 	}
 	for _, ref := range provider.ExtraHeaderSecretRefs {
-		if !validBoundedString(ref, maxSecretRefRunes) {
-			return ValidateProviderResult{}, platform.NewError(platform.CodeValidation, false, "供应方附加密钥引用不合法")
-		}
+		try.RejectIf(!validBoundedString(ref, maxSecretRefRunes), platform.CodeValidation, false, "供应方附加密钥引用不合法")
 	}
-	normalized, err := normalizeProviderURL(provider.BaseUrl)
-	if err != nil {
-		return ValidateProviderResult{}, err
-	}
+	normalized := try.Value(normalizeProviderURL(provider.BaseUrl))
 	return ValidateProviderResult{Valid: true, NormalizedBaseURL: normalized}, nil
 }
 
 // PutProvider 在单个SQLite事务内保存渠道配置、幂等回执和provider.changed
 // outbox。它不会验证或保存任何密钥明文，也不会触发供应方调用。
-func PutProvider(ctx context.Context, op OperationContext, input PutProviderInput) (PutProviderResult, error) {
+func PutProvider(ctx context.Context, op OperationContext, input PutProviderInput) (_ PutProviderResult, caught error) {
+	defer try.Return(&caught)
 	operationCtx, cancel, err := operationContext(ctx, op, 5*time.Second)
-	if err != nil {
-		return PutProviderResult{}, err
-	}
+	try.Check(err)
 	defer cancel()
-	if err := requireSuperadmin(op); err != nil {
-		return PutProviderResult{}, err
-	}
+	try.Check(requireSuperadmin(op))
 	validated, err := ValidateProvider(operationCtx, op, ValidateProviderInput{Provider: input.Provider})
-	if err != nil {
-		return PutProviderResult{}, err
-	}
-	if input.ExpectedVersion < 0 || input.IdempotencyKey == "" || !validBoundedString(input.IdempotencyKey, 65536) {
-		return PutProviderResult{}, platform.NewError(platform.CodeValidation, false, "供应方保存幂等参数不合法")
-	}
-	if input.ExpectedVersion >= 9007199254740991 || input.Provider.Version != input.ExpectedVersion+1 {
-		return PutProviderResult{}, platform.NewError(platform.CodeVersionMismatch, false, "供应方版本必须为预期版本加一")
-	}
+	try.Check(err)
+	try.RejectIf(input.ExpectedVersion < 0 || input.IdempotencyKey == "" || !validBoundedString(input.IdempotencyKey, 65536), platform.CodeValidation, false, "供应方保存幂等参数不合法")
+	try.RejectIf(input.ExpectedVersion >= 9007199254740991 || input.Provider.Version != input.ExpectedVersion+1, platform.CodeVersionMismatch, false, "供应方版本必须为预期版本加一")
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return PutProviderResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "模型网关数据库尚未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型网关数据库尚未装配")
 	var prepared []security.SealedHeader
 	var secretDigest string
 	if input.SecretHeaders != nil && len(*input.SecretHeaders) > 0 {
@@ -127,14 +105,10 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 			Caller, Epoch string
 			Input         PutProviderInput
 		}{op.CallerService, op.DataEpoch, input})
-		if err != nil {
-			return PutProviderResult{}, err
-		}
+		try.Check(err)
 	}
 	snapshot, err := beginAvailabilitySnapshot(operationCtx, op, store)
-	if err != nil {
-		return PutProviderResult{}, err
-	}
+	try.Check(err)
 	tx := snapshot.tx
 	rollback := func(cause error) (PutProviderResult, error) {
 		_ = tx.Rollback()
@@ -167,9 +141,7 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 	if result, found, err := readProviderReceipt(operationCtx, op, tx, input.IdempotencyKey, inputHash, provider); err != nil {
 		return rollback(err)
 	} else if found {
-		if err := tx.Commit(); err != nil {
-			return PutProviderResult{}, platform.NewError(platform.CodeInternal, true, "提交供应方幂等读取失败")
-		}
+		try.RejectIf(tx.Commit() != nil, platform.CodeInternal, true, "提交供应方幂等读取失败")
 		return result, nil
 	}
 
@@ -291,9 +263,7 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 		input.IdempotencyKey, inputHash, resultJSON, string(platform.Now()), platform.HashBytes(resultJSON)); err != nil {
 		return rollback(platform.NewError(platform.CodeInternal, true, "保存供应方幂等回执失败"))
 	}
-	if err := tx.Commit(); err != nil {
-		return PutProviderResult{}, platform.NewError(platform.CodeInternal, true, "提交供应方配置失败")
-	}
+	try.RejectIf(tx.Commit() != nil, platform.CodeInternal, true, "提交供应方配置失败")
 	return result, nil
 }
 
@@ -322,16 +292,11 @@ func operationContext(ctx context.Context, op OperationContext, maximum time.Dur
 	return operationCtx, cancel, nil
 }
 
-func requireSuperadmin(op OperationContext) error {
-	if op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin") {
-		return platform.NewError(platform.CodeForbidden, false, "仅超管可以修改供应方配置")
-	}
-	if !platform.ValidIdentifier(op.Actor.SiteID) || !platform.ValidIdentifier(op.Actor.SubjectID) {
-		return platform.NewError(platform.CodeUnauthenticated, false, "管理主体无效")
-	}
-	if !platform.ValidIdentifier(op.DataEpoch) {
-		return platform.NewError(platform.CodeDependencyUnavailable, true, "运行数据代次不可用")
-	}
+func requireSuperadmin(op OperationContext) (caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "仅超管可以修改供应方配置")
+	try.RejectIf(!platform.ValidIdentifier(op.Actor.SiteID) || !platform.ValidIdentifier(op.Actor.SubjectID), platform.CodeUnauthenticated, false, "管理主体无效")
+	try.RejectIf(!platform.ValidIdentifier(op.DataEpoch), platform.CodeDependencyUnavailable, true, "运行数据代次不可用")
 	return nil
 }
 
@@ -381,15 +346,12 @@ func validHeaderName(value string) bool {
 // AllowLoopbackHTTP 只在本地开发（配置 allowLocalHTTP）时置位：允许供应方地址是回环地址的 http，便于接本机的假供应方联调。
 var AllowLoopbackHTTP bool
 
-func normalizeProviderURL(raw string) (string, error) {
-	if !validBoundedString(raw, 2048) {
-		return "", platform.NewError(platform.CodeValidation, false, "供应方URL不合法")
-	}
+func normalizeProviderURL(raw string) (_ string, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!validBoundedString(raw, 2048), platform.CodeValidation, false, "供应方URL不合法")
 	u, err := url.Parse(raw)
 	loopback := err == nil && AllowLoopbackHTTP && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1")
-	if err != nil || (u.Scheme != "https" && !loopback) || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.Opaque != "" {
-		return "", platform.NewError(platform.CodeValidation, false, "供应方URL必须为无凭证HTTPS根地址")
-	}
+	try.RejectIf(err != nil || (u.Scheme != "https" && !loopback) || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.Opaque != "", platform.CodeValidation, false, "供应方URL必须为无凭证HTTPS根地址")
 	u.Path = strings.TrimRight(u.Path, "/")
 	u.RawPath = ""
 	if u.Path == "" {
@@ -407,7 +369,8 @@ func hashJSON(value any) (platform.Hash, error) {
 	return platform.Hash(hex.EncodeToString(sum[:])), nil
 }
 
-func readProviderReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, key string, inputHash platform.Hash, expected Provider) (PutProviderResult, bool, error) {
+func readProviderReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, key string, inputHash platform.Hash, expected Provider) (_ PutProviderResult, _ bool, caught error) {
+	defer try.Return(&caught)
 	var storedHash, createdAt string
 	var resultHash sql.NullString
 	var resultJSON []byte
@@ -418,31 +381,21 @@ func readProviderReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, k
 	if errors.Is(err, sql.ErrNoRows) {
 		return PutProviderResult{}, false, nil
 	}
-	if err != nil {
-		return PutProviderResult{}, false, availabilityReadError(err)
-	}
+	try.Map(err, availabilityReadError)
 	created, err := platform.ParseTimestamp(createdAt)
 	now := time.Now().UTC()
-	if err != nil || created.After(now) {
-		return PutProviderResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "供应方回执时间损坏")
-	}
+	try.RejectIf(err != nil || created.After(now), platform.CodeIntegrityError, false, "供应方回执时间损坏")
 	if now.Sub(created) > 7*24*time.Hour {
 		return PutProviderResult{}, false, nil
 	}
-	if storedHash != inputHash {
-		return PutProviderResult{}, false, platform.NewError(platform.CodeConflict, false, "幂等键已绑定不同供应方配置或代次")
-	}
+	try.RejectIf(storedHash != inputHash, platform.CodeConflict, false, "幂等键已绑定不同供应方配置或代次")
 	if resultHash.Valid {
 		var result PutProviderResult
-		if resultHash.String != platform.HashBytes(resultJSON) || json.Unmarshal(resultJSON, &result) != nil || result.Provider.ProviderId != expected.ProviderId || result.Provider.Version != expected.Version {
-			return PutProviderResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "供应方原安全回执损坏")
-		}
+		try.RejectIf(resultHash.String != platform.HashBytes(resultJSON) || json.Unmarshal(resultJSON, &result) != nil || result.Provider.ProviderId != expected.ProviderId || result.Provider.Version != expected.Version, platform.CodeIntegrityError, false, "供应方原安全回执损坏")
 		return result, true, nil
 	}
 	expectedJSON, _ := json.Marshal(PutProviderResult{Provider: expected})
-	if !bytes.Equal(resultJSON, expectedJSON) {
-		return PutProviderResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "供应方原结果与摘要不一致")
-	}
+	try.RejectIf(!bytes.Equal(resultJSON, expectedJSON), platform.CodeIntegrityError, false, "供应方原结果与摘要不一致")
 	return PutProviderResult{Provider: expected}, true, nil
 }
 

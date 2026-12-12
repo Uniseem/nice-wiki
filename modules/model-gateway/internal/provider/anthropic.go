@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	"strings"
 )
@@ -28,7 +29,8 @@ func ImageKey(asset gen.AssetRef) string {
 	raw, _ := platform.CanonicalJSON(asset)
 	return platform.HashBytes(raw)
 }
-func ProviderContent(message gen.GatewayMessage, images map[string][]byte, protocol string) ([]map[string]any, error) {
+func ProviderContent(message gen.GatewayMessage, images map[string][]byte, protocol string) (_ []map[string]any, caught error) {
+	defer try.Return(&caught)
 	parts := []map[string]any{{"type": "text", "text": message.Content}}
 	if protocol == "gemini" {
 		parts = []map[string]any{{"text": message.Content}}
@@ -45,14 +47,9 @@ func ProviderContent(message gen.GatewayMessage, images map[string][]byte, proto
 			}
 			continue
 		}
-		asset, err := MediaPartAsset(part)
-		if err != nil {
-			return nil, err
-		}
+		asset := try.Value(MediaPartAsset(part))
 		data, exists := images[ImageKey(asset)]
-		if !exists || len(data) != asset.ByteSize || platform.HashBytes(data) != asset.Sha256 {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "媒体资源未受控读取或完整hash不符")
-		}
+		try.RejectIf(!exists || len(data) != asset.ByteSize || platform.HashBytes(data) != asset.Sha256, platform.CodeIntegrityError, false, "媒体资源未受控读取或完整hash不符")
 		encoded := base64.StdEncoding.EncodeToString(data)
 		if part.Kind == "file" {
 			switch protocol {
@@ -76,7 +73,8 @@ func ProviderContent(message gen.GatewayMessage, images map[string][]byte, proto
 	}
 	return parts, nil
 }
-func MapAnthropicRequest(ctx context.Context, op OperationContext, input MapAnthropicRequestInput) (MapAnthropicRequestResult, error) {
+func MapAnthropicRequest(ctx context.Context, op OperationContext, input MapAnthropicRequestInput) (_ MapAnthropicRequestResult, caught error) {
+	defer try.Return(&caught)
 	systems := make([]string, 0)
 	messages := make([]map[string]any, 0)
 	for _, message := range input.Messages {
@@ -84,29 +82,21 @@ func MapAnthropicRequest(ctx context.Context, op OperationContext, input MapAnth
 			system := message.Content
 			if message.Parts != nil {
 				for _, part := range *message.Parts {
-					if part.Kind != "text" || part.Text == nil {
-						return MapAnthropicRequestResult{}, platform.NewError(platform.CodeUnsupportedSchema, false, "Messages系统段只允许文本")
-					}
+					try.RejectIf(part.Kind != "text" || part.Text == nil, platform.CodeUnsupportedSchema, false, "Messages系统段只允许文本")
 					system += "\n" + *part.Text
 				}
 			}
 			systems = append(systems, system)
 			continue
 		}
-		content, err := ProviderContent(message, input.Images, "anthropic")
-		if err != nil {
-			return MapAnthropicRequestResult{}, err
-		}
+		content := try.Value(ProviderContent(message, input.Images, "anthropic"))
 		role := string(message.Role)
 		if message.Content == "" && message.Parts == nil {
 			content = []map[string]any{}
 		}
 		if message.ToolCalls != nil {
 			for _, call := range *message.ToolCalls {
-				arguments, err := decodeToolArguments(call.Arguments)
-				if err != nil {
-					return MapAnthropicRequestResult{}, err
-				}
+				arguments := try.Value(decodeToolArguments(call.Arguments))
 				content = append(content, map[string]any{"type": "tool_use", "id": call.Id, "name": call.Name, "input": arguments})
 			}
 		}
@@ -123,8 +113,6 @@ func MapAnthropicRequest(ctx context.Context, op OperationContext, input MapAnth
 	}
 	addProviderTools(body, input.Tools, input.ToolChoice, "anthropic")
 	raw, err := json.Marshal(body)
-	if err != nil {
-		return MapAnthropicRequestResult{}, platform.NewError(platform.CodeIntegrityError, false, "Messages请求无法编码")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "Messages请求无法编码")
 	return MapAnthropicRequestResult{Body: string(raw), System: system}, nil
 }

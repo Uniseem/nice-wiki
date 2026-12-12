@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 )
 
@@ -70,109 +71,61 @@ type siteConfigQuotaResponse struct {
 
 // BeginUpload 校验上传声明、读取站点配额并创建 receiving 会话。具体 HTTP
 // JSON/权限入口仍由本域 OpenAPI 装配工作包接入；本函数不暴露任何本地路径。
-func BeginUpload(ctx context.Context, op OperationContext, input BeginUploadInput) (BeginUploadResult, error) {
-	if err := validateUploadActor(op, "media.upload"); err != nil {
-		return BeginUploadResult{}, err
-	}
+func BeginUpload(ctx context.Context, op OperationContext, input BeginUploadInput) (_ BeginUploadResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(validateUploadActor(op, "media.upload"))
 	store, ok := currentBlobStore().(*localBlobStore)
-	if !ok {
-		return BeginUploadResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体上传存储未装配")
-	}
-	if op.DataEpoch != store.openedEpoch {
-		return BeginUploadResult{}, platform.NewError(platform.CodeVersionMismatch, false, "上传不属于已打开活动代次")
-	}
-	requestHash, err := hashBeginUploadRequest(op, input)
-	if err != nil {
-		return BeginUploadResult{}, err
-	}
-	original, found, err := store.replayBeginUpload(ctx, op, store.db, requestHash)
-	if err != nil {
-		return BeginUploadResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体上传存储未装配")
+	try.RejectIf(op.DataEpoch != store.openedEpoch, platform.CodeVersionMismatch, false, "上传不属于已打开活动代次")
+	requestHash := try.Value(hashBeginUploadRequest(op, input))
+	original, found := try.Pair(store.replayBeginUpload(ctx, op, store.db, requestHash))
 	if found {
 		return BeginUploadResult{Upload: original}, nil
 	}
-	work, cancel, err := store.mediaWriteContext(ctx, op)
-	if err != nil {
-		return BeginUploadResult{}, err
-	}
+	work, cancel := try.Pair(store.mediaWriteContext(ctx, op))
 	defer cancel()
-	name, err := NormalizeOriginalName(NormalizeOriginalNameInput{OriginalName: input.OriginalName})
-	if err != nil {
-		return BeginUploadResult{}, err
-	}
+	name := try.Value(NormalizeOriginalName(NormalizeOriginalNameInput{OriginalName: input.OriginalName}))
 	reader := currentSiteConfigReader()
-	if reader == nil {
-		return BeginUploadResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "站点资源配额未装配")
-	}
+	try.RejectIf(reader == nil, platform.CodeDependencyUnavailable, true, "站点资源配额未装配")
 	quotaOp, _ := platform.OperationContextFrom(work)
 	quotaOp.CallerService = "media"
 	quotaOp.Actor = platform.AuthContext{Kind: "service", SubjectID: "media", SiteID: op.Actor.SiteID, ExpiresAt: quotaOp.Deadline}
 	quotaCtx := platform.WithOperationContext(platform.WithPortalProof(work, ""), quotaOp)
-	quota, err := readUploadQuota(quotaCtx, reader, op.Actor.SiteID)
-	if err != nil {
-		return BeginUploadResult{}, err
-	}
+	quota := try.Value(readUploadQuota(quotaCtx, reader, op.Actor.SiteID))
 	session := gen.UploadSession{ExpectedBytes: input.ByteSize, ExpectedSha256: input.Sha256, ExpiresAt: time.Now().UTC().Add(24 * time.Hour), Kind: gen.UploadSessionKind(input.Kind), OriginalName: name.SafeName, ReceivedBytes: 0, Revision: 0, SiteId: op.Actor.SiteID, State: gen.Receiving, UploadId: platform.NewIdentifier()}
 	created, err := store.CreateUpload(ctx, op, session, quota, requestHash)
 	return BeginUploadResult{Upload: created}, err
 }
 
 // ReadUpload 只返回上传状态、offset和期限，不返回临时路径或内部句柄。
-func ReadUpload(ctx context.Context, op OperationContext, input ReadUploadInput) (ReadUploadResult, error) {
-	workCtx, cancel, err := uploadOperationContext(ctx, op)
-	if err != nil {
-		return ReadUploadResult{}, err
-	}
+func ReadUpload(ctx context.Context, op OperationContext, input ReadUploadInput) (_ ReadUploadResult, caught error) {
+	defer try.Return(&caught)
+	workCtx, cancel := try.Pair(uploadOperationContext(ctx, op))
 	defer cancel()
-	if !validIdentifier(input.UploadId) || !validIdentifier(op.Actor.SiteID) || !validIdentifier(op.Actor.SubjectID) {
-		return ReadUploadResult{}, platform.NewError(platform.CodeValidation, false, "上传查询参数不合法")
-	}
+	try.RejectIf(!validIdentifier(input.UploadId) || !validIdentifier(op.Actor.SiteID) || !validIdentifier(op.Actor.SubjectID), platform.CodeValidation, false, "上传查询参数不合法")
 	store := currentBlobStore()
 	uploadStore, ok := store.(uploadSessionStore)
-	if !ok {
-		return ReadUploadResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体上传存储尚未装配")
-	}
-	session, owner, err := uploadStore.ReadUpload(workCtx, input.UploadId)
-	if err != nil {
-		return ReadUploadResult{}, err
-	}
-	if session.SiteId != op.Actor.SiteID || (!hasGrant(op.Actor.Grants, "media.manage") &&
-		(!hasGrant(op.Actor.Grants, "media.upload") || owner != op.Actor.SubjectID)) {
-		return ReadUploadResult{}, platform.NewError(platform.CodeForbidden, false, "无权读取该上传")
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体上传存储尚未装配")
+	session, owner := try.Pair(uploadStore.ReadUpload(workCtx, input.UploadId))
+	try.RejectIf(session.SiteId != op.Actor.SiteID || (!hasGrant(op.Actor.Grants, "media.manage") &&
+		(!hasGrant(op.Actor.Grants, "media.upload") || owner != op.Actor.SubjectID)), platform.CodeForbidden, false, "无权读取该上传")
 	return ReadUploadResult{Upload: session}, nil
 }
 
 // AbortUpload 只允许上传者取消 receiving 会话；已完成资源不通过此入口
 // 删除，重复取消已结束临时会话保持成功幂等。
-func AbortUpload(ctx context.Context, op OperationContext, input AbortUploadInput) (AbortUploadResult, error) {
-	workCtx, cancel, err := uploadOperationContext(ctx, op)
-	if err != nil {
-		return AbortUploadResult{}, err
-	}
+func AbortUpload(ctx context.Context, op OperationContext, input AbortUploadInput) (_ AbortUploadResult, caught error) {
+	defer try.Return(&caught)
+	workCtx, cancel := try.Pair(uploadOperationContext(ctx, op))
 	defer cancel()
-	if err := validateUploadActor(op, "media.upload"); err != nil {
-		return AbortUploadResult{}, err
-	}
-	if !validIdentifier(input.UploadId) {
-		return AbortUploadResult{}, platform.NewError(platform.CodeValidation, false, "上传标识不合法")
-	}
+	try.Check(validateUploadActor(op, "media.upload"))
+	try.RejectIf(!validIdentifier(input.UploadId), platform.CodeValidation, false, "上传标识不合法")
 	store := currentBlobStore()
 	uploadStore, ok := store.(uploadSessionStore)
-	if !ok {
-		return AbortUploadResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体上传存储尚未装配")
-	}
-	session, owner, err := uploadStore.ReadUpload(workCtx, input.UploadId)
-	if err != nil {
-		return AbortUploadResult{}, err
-	}
-	if session.SiteId != op.Actor.SiteID || owner != op.Actor.SubjectID {
-		return AbortUploadResult{}, platform.NewError(platform.CodeForbidden, false, "无权取消该上传")
-	}
-	if err := uploadStore.AbortUpload(workCtx, op.Actor.SiteID, input.UploadId); err != nil {
-		return AbortUploadResult{}, err
-	}
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体上传存储尚未装配")
+	session, owner := try.Pair(uploadStore.ReadUpload(workCtx, input.UploadId))
+	try.RejectIf(session.SiteId != op.Actor.SiteID || owner != op.Actor.SubjectID, platform.CodeForbidden, false, "无权取消该上传")
+	try.Check(uploadStore.AbortUpload(workCtx, op.Actor.SiteID, input.UploadId))
 	return AbortUploadResult{Aborted: true}, nil
 }
 
@@ -192,21 +145,18 @@ func hasGrant(grants []string, expected string) bool {
 	return false
 }
 
-func readUploadQuota(ctx context.Context, reader siteConfigReader, siteID Identifier) (uploadQuota, error) {
+func readUploadQuota(ctx context.Context, reader siteConfigReader, siteID Identifier) (_ uploadQuota, caught error) {
+	defer try.Return(&caught)
 	raw, err := reader.ReadSiteConfig(ctx)
-	if err != nil {
-		return uploadQuota{}, mapBlobStoreError(err, "读取站点资源配额失败")
-	}
+	try.Detail(err, mapBlobStoreError, "读取站点资源配额失败")
 	var response siteConfigQuotaResponse
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	if err := decoder.Decode(&response); err != nil || response.Config.SiteID != siteID {
 		return uploadQuota{}, platform.NewError(platform.CodeIntegrityError, false, "站点资源配额响应不合法")
 	}
 	limits := response.Config.ResourceLimits
-	if limits.MaxUploadBytes < 1 || limits.MaxUploadBytes > int(maxUploadBytes) ||
-		limits.SiteStorageBytes < 1 || limits.MaxUploadConcurrency < 1 {
-		return uploadQuota{}, platform.NewError(platform.CodeIntegrityError, false, "站点资源配额范围不合法")
-	}
+	try.RejectIf(limits.MaxUploadBytes < 1 || limits.MaxUploadBytes > int(maxUploadBytes) ||
+		limits.SiteStorageBytes < 1 || limits.MaxUploadConcurrency < 1, platform.CodeIntegrityError, false, "站点资源配额范围不合法")
 	return uploadQuota{
 		MaxUploadBytes:       limits.MaxUploadBytes,
 		SiteStorageBytes:     limits.SiteStorageBytes,

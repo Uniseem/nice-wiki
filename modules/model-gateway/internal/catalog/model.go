@@ -10,6 +10,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
@@ -59,21 +60,16 @@ const (
 )
 
 // ValidateModel 是无网络、无收费的模型能力与嵌入空间身份校验。
-func ValidateModel(ctx context.Context, op OperationContext, input ValidateModelInput) (ValidateModelResult, error) {
+func ValidateModel(ctx context.Context, op OperationContext, input ValidateModelInput) (_ ValidateModelResult, caught error) {
+	defer try.Return(&caught)
 	model := input.Model
-	if !platform.ValidIdentifier(model.ModelId) || !platform.ValidIdentifier(model.ProviderId) || model.Version < 0 ||
+	try.RejectIf(!platform.ValidIdentifier(model.ModelId) || !platform.ValidIdentifier(model.ProviderId) || model.Version < 0 ||
 		!validModelString(model.ProviderModelVersion) || !validModelString(model.PreprocessorVersion) ||
-		model.MaxInputTokens < 0 || model.MaxOutputTokens < 0 || len(model.Capabilities) == 0 || len(model.Capabilities) > maxCapabilities {
-		return ValidateModelResult{}, platform.NewError(platform.CodeValidation, false, "模型声明基础字段不合法")
-	}
-	if !validCatalogOrigin(model.CatalogOrigin) {
-		return ValidateModelResult{}, platform.NewError(platform.CodeValidation, false, "模型目录来源不合法")
-	}
+		model.MaxInputTokens < 0 || model.MaxOutputTokens < 0 || len(model.Capabilities) == 0 || len(model.Capabilities) > maxCapabilities, platform.CodeValidation, false, "模型声明基础字段不合法")
+	try.RejectIf(!validCatalogOrigin(model.CatalogOrigin), platform.CodeValidation, false, "模型目录来源不合法")
 	capabilities := make(map[string]struct{}, len(model.Capabilities))
 	for _, capability := range model.Capabilities {
-		if !validCapability(capability) || !validBoundedString(capability, maxCapabilityRunes) {
-			return ValidateModelResult{}, platform.NewError(platform.CodeValidation, false, "模型能力不在允许集合")
-		}
+		try.RejectIf(!validCapability(capability) || !validBoundedString(capability, maxCapabilityRunes), platform.CodeValidation, false, "模型能力不在允许集合")
 		capabilities[capability] = struct{}{}
 	}
 	if _, isFile := capabilities["file"]; isFile {
@@ -81,14 +77,10 @@ func ValidateModel(ctx context.Context, op OperationContext, input ValidateModel
 			return ValidateModelResult{}, platform.NewError(platform.CodeValidation, false, "file声明必须同时vision并给完整输入窗口")
 		}
 	}
-	if model.CatalogRef != nil && (!validModelString(model.CatalogRef.ProviderId) || !validModelString(model.CatalogRef.ModelId)) {
-		return ValidateModelResult{}, platform.NewError(platform.CodeValidation, false, "公开目录来源身份不合法")
-	}
+	try.RejectIf(model.CatalogRef != nil && (!validModelString(model.CatalogRef.ProviderId) || !validModelString(model.CatalogRef.ModelId)), platform.CodeValidation, false, "公开目录来源身份不合法")
 	_, isEmbedding := capabilities["embedding"]
 	if isEmbedding {
-		if model.Dimension < 1 || model.Dimension > maxEmbeddingDimension {
-			return ValidateModelResult{}, platform.NewError(platform.CodeValidation, false, "嵌入维度不合法")
-		}
+		try.RejectIf(model.Dimension < 1 || model.Dimension > maxEmbeddingDimension, platform.CodeValidation, false, "嵌入维度不合法")
 	} else if model.Dimension != 0 {
 		return ValidateModelResult{}, platform.NewError(platform.CodeValidation, false, "非嵌入模型维度必须为零")
 	}
@@ -101,9 +93,7 @@ func ValidateModel(ctx context.Context, op OperationContext, input ValidateModel
 	result := ValidateModelResult{Valid: true}
 	if isEmbedding {
 		spaceID, err := embeddingSpaceID(model)
-		if err != nil {
-			return ValidateModelResult{}, platform.NewError(platform.CodeInternal, false, "嵌入空间摘要计算失败")
-		}
+		try.RejectIf(err != nil, platform.CodeInternal, false, "嵌入空间摘要计算失败")
 		result.EmbeddingSpace = &EmbeddingSpace{
 			SpaceID:              spaceID,
 			Provider:             string(model.ProviderId),
@@ -117,21 +107,13 @@ func ValidateModel(ctx context.Context, op OperationContext, input ValidateModel
 
 // PutModel 在单个SQLite事务内保存模型身份和model.changed outbox。
 // 真实模型目录刷新、连接探测、调用及费用预留不在本切片内。
-func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (PutModelResult, error) {
-	if err := requireSuperadmin(op); err != nil {
-		return PutModelResult{}, err
-	}
-	if input.ExpectedVersion >= 9007199254740991 || input.Model.Version != input.ExpectedVersion+1 {
-		return PutModelResult{}, platform.NewError(platform.CodeVersionMismatch, false, "模型版本必须为预期版本加一")
-	}
+func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (_ PutModelResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(requireSuperadmin(op))
+	try.RejectIf(input.ExpectedVersion >= 9007199254740991 || input.Model.Version != input.ExpectedVersion+1, platform.CodeVersionMismatch, false, "模型版本必须为预期版本加一")
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return PutModelResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "模型网关数据库尚未装配")
-	}
-	snapshot, err := beginAvailabilitySnapshot(ctx, op, store)
-	if err != nil {
-		return PutModelResult{}, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型网关数据库尚未装配")
+	snapshot := try.Value(beginAvailabilitySnapshot(ctx, op, store))
 	tx := snapshot.tx
 	defer tx.Rollback()
 	inputHash, err := hashJSON(struct {
@@ -141,34 +123,24 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (Pu
 		ExpectedVersion int                  `json:"expectedVersion"`
 		ManualPrice     *billing.ManualPrice `json:"manualPrice,omitempty"`
 	}{op.CallerService, op.DataEpoch, input.Model, input.ExpectedVersion, input.ManualPrice})
-	if err != nil {
-		return PutModelResult{}, platform.NewError(platform.CodeInternal, false, "模型输入摘要计算失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "模型输入摘要计算失败")
 	if result, found, err := readModelReceipt(ctx, op, tx, input.IdempotencyKey, inputHash, input.Model); err != nil {
 		return PutModelResult{}, err
 	} else if found {
 		return result, nil
 	}
 	var blocked bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked); err != nil {
-		return PutModelResult{}, availabilityReadError(err)
-	}
-	if blocked {
-		return PutModelResult{}, platform.NewError(platform.CodeLocked, false, "模型配置屏障尚未释放")
-	}
+	try.Map(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM barriers WHERE state <> 'released')`).Scan(&blocked), availabilityReadError)
+	try.RejectIf(blocked, platform.CodeLocked, false, "模型配置屏障尚未释放")
 	validation, err := ValidateModel(ctx, op, ValidateModelInput{Model: input.Model})
-	if err != nil {
-		return PutModelResult{}, err
-	}
+	try.Check(err)
 	var providerEpoch string
 	if err := tx.QueryRowContext(ctx, `SELECT data_epoch FROM providers WHERE provider_id = ?`, input.Model.ProviderId).Scan(&providerEpoch); errors.Is(err, sql.ErrNoRows) {
 		return PutModelResult{}, platform.NewError(platform.CodeNotFound, false, "模型供应方不存在")
 	} else if err != nil {
 		return PutModelResult{}, availabilityReadError(err)
 	}
-	if providerEpoch != op.DataEpoch {
-		return PutModelResult{}, platform.NewError(platform.CodeVersionMismatch, false, "模型供应方代次已变化")
-	}
+	try.RejectIf(providerEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "模型供应方代次已变化")
 	var currentVersion, dimension int
 	var currentEpoch, providerID, modelVersion, preprocessorVersion string
 	err = tx.QueryRowContext(ctx, `SELECT version, data_epoch, provider_id, provider_model_version, dimension, preprocessor_version
@@ -181,10 +153,8 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (Pu
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return PutModelResult{}, availabilityReadError(err)
 	}
-	if err == nil && (providerID != input.Model.ProviderId || modelVersion != input.Model.ProviderModelVersion ||
-		dimension != input.Model.Dimension || preprocessorVersion != input.Model.PreprocessorVersion) {
-		return PutModelResult{}, platform.NewError(platform.CodeConflict, false, "模型身份变化必须使用新的模型ID")
-	}
+	try.RejectIf(err == nil && (providerID != input.Model.ProviderId || modelVersion != input.Model.ProviderModelVersion ||
+		dimension != input.Model.Dimension || preprocessorVersion != input.Model.PreprocessorVersion), platform.CodeConflict, false, "模型身份变化必须使用新的模型ID")
 	model := input.Model
 	var catalogProvider, catalogModel any
 	if model.CatalogRef != nil {
@@ -207,9 +177,7 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (Pu
 		model.ModelId, model.Version, model.ProviderId, model.ProviderModelVersion, capabilities,
 		model.Dimension, model.PreprocessorVersion, model.MaxInputTokens, model.MaxOutputTokens,
 		model.CatalogOrigin, model.ManualOverride, model.Enabled, op.DataEpoch, platform.Now(), catalogProvider, catalogModel, input.ExpectedVersion, op.DataEpoch)
-	if err != nil {
-		return PutModelResult{}, availabilityReadError(err)
-	}
+	try.Map(err, availabilityReadError)
 	if count, err := saved.RowsAffected(); err != nil {
 		return PutModelResult{}, availabilityReadError(err)
 	} else if count != 1 {
@@ -221,27 +189,19 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (Pu
 		Space     *EmbeddingSpace `json:"space,omitempty"`
 		DataEpoch string          `json:"dataEpoch"`
 	}{model.ModelId, model.Version, validation.EmbeddingSpace, op.DataEpoch})
-	if err != nil {
-		return PutModelResult{}, platform.NewError(platform.CodeInternal, false, "模型事件编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "模型事件编码失败")
 	now := platform.Now()
-	if err := outbox.EnqueueEvent(tx, platform.EventEnvelope{
+	try.Map(outbox.EnqueueEvent(tx, platform.EventEnvelope{
 		EventID: platform.NewIdentifier(), EventType: modelEventType, EventVersion: modelEventVersion,
 		Producer: "model-gateway", SubjectID: model.ModelId, Revision: platform.Revision(model.Version),
 		OccurredAt: now, DataEpoch: op.DataEpoch, Payload: payload,
-	}); err != nil {
-		return PutModelResult{}, availabilityReadError(err)
-	}
+	}), availabilityReadError)
 	if input.ManualPrice != nil {
-		if err := billing.SaveManualPrice(ctx, op, tx, model.ModelId, model.Version, *input.ManualPrice); err != nil {
-			return PutModelResult{}, err
-		}
+		try.Check(billing.SaveManualPrice(ctx, op, tx, model.ModelId, model.Version, *input.ManualPrice))
 	}
 	result := PutModelResult{Model: model}
 	resultJSON, err := json.Marshal(result)
-	if err != nil {
-		return PutModelResult{}, platform.NewError(platform.CodeInternal, false, "模型回执编码失败")
-	}
+	try.RejectIf(err != nil, platform.CodeInternal, false, "模型回执编码失败")
 	if _, err := tx.ExecContext(ctx, `DELETE FROM operation_receipts WHERE site_id=? AND actor_id=? AND function_id=? AND idempotency_key=?`,
 		op.Actor.SiteID, op.Actor.SubjectID, modelFunctionID, input.IdempotencyKey); err != nil {
 		return PutModelResult{}, availabilityReadError(err)
@@ -251,9 +211,7 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (Pu
 		op.Actor.SiteID, op.Actor.SubjectID, modelFunctionID, input.IdempotencyKey, inputHash, resultJSON, now); err != nil {
 		return PutModelResult{}, availabilityReadError(err)
 	}
-	if err := tx.Commit(); err != nil {
-		return PutModelResult{}, availabilityReadError(err)
-	}
+	try.Map(tx.Commit(), availabilityReadError)
 	return result, nil
 }
 
@@ -289,7 +247,8 @@ func embeddingSpaceID(model Model) (platform.Hash, error) {
 	return hashJSON(canonical)
 }
 
-func readModelReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, key string, inputHash platform.Hash, expected Model) (PutModelResult, bool, error) {
+func readModelReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, key string, inputHash platform.Hash, expected Model) (_ PutModelResult, _ bool, caught error) {
+	defer try.Return(&caught)
 	var storedHash, createdAt string
 	var resultJSON []byte
 	err := tx.QueryRowContext(ctx, `SELECT input_hash, result_json, created_at FROM operation_receipts
@@ -298,65 +257,42 @@ func readModelReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, key 
 	if errors.Is(err, sql.ErrNoRows) {
 		return PutModelResult{}, false, nil
 	}
-	if err != nil {
-		return PutModelResult{}, false, availabilityReadError(err)
-	}
+	try.Map(err, availabilityReadError)
 	created, err := platform.ParseTimestamp(createdAt)
 	now := time.Now().UTC()
-	if err != nil || created.After(now) {
-		return PutModelResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "模型回执时间损坏")
-	}
+	try.RejectIf(err != nil || created.After(now), platform.CodeIntegrityError, false, "模型回执时间损坏")
 	if now.Sub(created) > 7*24*time.Hour {
 		return PutModelResult{}, false, nil
 	}
-	if storedHash != inputHash {
-		return PutModelResult{}, false, platform.NewError(platform.CodeConflict, false, "幂等键已绑定不同模型输入或代次")
-	}
+	try.RejectIf(storedHash != inputHash, platform.CodeConflict, false, "幂等键已绑定不同模型输入或代次")
 	expectedJSON, _ := json.Marshal(PutModelResult{Model: expected})
-	if !bytes.Equal(resultJSON, expectedJSON) {
-		return PutModelResult{}, false, platform.NewError(platform.CodeIntegrityError, false, "模型原结果与摘要不一致")
-	}
+	try.RejectIf(!bytes.Equal(resultJSON, expectedJSON), platform.CodeIntegrityError, false, "模型原结果与摘要不一致")
 	return PutModelResult{Model: expected}, true, nil
 }
 
 // ModelEmbeddingSpace 是本域唯一五字段空间生产者，保留已有有序JSON哈希算法。
-func ModelEmbeddingSpace(model Model) (EmbeddingSpace, error) {
-	if model.Dimension < 1 || model.Dimension > maxEmbeddingDimension || model.ProviderId == "" || model.ProviderModelVersion == "" || model.PreprocessorVersion == "" {
-		return EmbeddingSpace{}, platform.NewError(platform.CodeIntegrityError, false, "嵌入模型空间配置不完整")
-	}
-	id, err := embeddingSpaceID(model)
-	if err != nil {
-		return EmbeddingSpace{}, err
-	}
+func ModelEmbeddingSpace(model Model) (_ EmbeddingSpace, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(model.Dimension < 1 || model.Dimension > maxEmbeddingDimension || model.ProviderId == "" || model.ProviderModelVersion == "" || model.PreprocessorVersion == "", platform.CodeIntegrityError, false, "嵌入模型空间配置不完整")
+	id := try.Value(embeddingSpaceID(model))
 	return EmbeddingSpace{SpaceID: id, Provider: model.ProviderId, ModelVersion: model.ProviderModelVersion, Dimensions: model.Dimension, PreprocessingVersion: model.PreprocessorVersion}, nil
 }
 
 // ReadInputBudgetModel只读当前epoch模型声明，为非文本输入提供真实窗口上界，不声称实际token数。
-func ReadInputBudgetModel(ctx context.Context, op OperationContext, modelID string) (Model, error) {
+func ReadInputBudgetModel(ctx context.Context, op OperationContext, modelID string) (_ Model, caught error) {
+	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
-	if store == nil {
-		return Model{}, platform.NewError(platform.CodeDependencyUnavailable, false, "媒体预算模型未装配")
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "媒体预算模型未装配")
 	snapshot, err := beginAvailabilitySnapshot(ctx, op, store)
-	if err != nil {
-		return Model{}, err
-	}
+	try.Check(err)
 	defer snapshot.tx.Rollback()
 	var model Model
 	var raw []byte
 	var epoch string
 	err = snapshot.tx.QueryRowContext(ctx, `SELECT model_id,capabilities_json,max_input_tokens,data_epoch FROM models WHERE model_id=? AND enabled=1`, modelID).Scan(&model.ModelId, &raw, &model.MaxInputTokens, &epoch)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Model{}, platform.NewError(platform.CodeNotFound, false, "媒体预算模型不存在或已停用")
-	}
-	if err != nil {
-		return Model{}, availabilityReadError(err)
-	}
-	if epoch != snapshot.epoch {
-		return Model{}, platform.NewError(platform.CodeVersionMismatch, false, "媒体预算模型代际已变化")
-	}
-	if json.Unmarshal(raw, &model.Capabilities) != nil || model.MaxInputTokens < 1 || model.MaxInputTokens > 9007199254740991 {
-		return Model{}, platform.NewError(platform.CodeIntegrityError, false, "媒体输入窗口声明损坏")
-	}
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "媒体预算模型不存在或已停用")
+	try.Map(err, availabilityReadError)
+	try.RejectIf(epoch != snapshot.epoch, platform.CodeVersionMismatch, false, "媒体预算模型代际已变化")
+	try.RejectIf(json.Unmarshal(raw, &model.Capabilities) != nil || model.MaxInputTokens < 1 || model.MaxInputTokens > 9007199254740991, platform.CodeIntegrityError, false, "媒体输入窗口声明损坏")
 	return model, nil
 }

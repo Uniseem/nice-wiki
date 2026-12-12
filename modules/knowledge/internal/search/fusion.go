@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 )
 
@@ -18,7 +19,8 @@ type FuseCandidatesResult struct {
 }
 
 // FuseCandidates 用召回顺序计算 RRF，重复 ID 的来源正文必须相同。
-func FuseCandidates(ctx context.Context, op OperationContext, input FuseCandidatesInput) (FuseCandidatesResult, error) {
+func FuseCandidates(ctx context.Context, op OperationContext, input FuseCandidatesInput) (_ FuseCandidatesResult, caught error) {
+	defer try.Return(&caught)
 	merged := make(map[string]gen.Candidate)
 	for source, candidates := range [][]gen.Candidate{input.Lexical, input.Vector} {
 		for rank, candidate := range candidates {
@@ -27,9 +29,7 @@ func FuseCandidates(ctx context.Context, op OperationContext, input FuseCandidat
 			if exists {
 				a, _ := platform.CanonicalJSON(current.Chunk)
 				b, _ := platform.CanonicalJSON(candidate.Chunk)
-				if string(a) != string(b) {
-					return FuseCandidatesResult{}, platform.NewError(platform.CodeIntegrityError, false, "同分块标识对应不同来源")
-				}
+				try.RejectIf(string(a) != string(b), platform.CodeIntegrityError, false, "同分块标识对应不同来源")
 			} else {
 				current = gen.Candidate{Chunk: candidate.Chunk}
 			}
@@ -60,9 +60,7 @@ func FuseCandidates(ctx context.Context, op OperationContext, input FuseCandidat
 		return a.Chunk.ChunkId < b.Chunk.ChunkId
 	})
 	limit := min(input.Limit, 40)
-	if limit < 1 {
-		return FuseCandidatesResult{}, platform.NewError(platform.CodeValidation, false, "融合数量必须为正")
-	}
+	try.RejectIf(limit < 1, platform.CodeValidation, false, "融合数量必须为正")
 	if len(result.Candidates) > limit {
 		result.Candidates = result.Candidates[:limit]
 	}

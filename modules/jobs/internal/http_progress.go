@@ -12,6 +12,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/try"
 )
 
 type StreamProgressInput struct {
@@ -48,14 +49,10 @@ type progressStream struct {
 }
 
 // StreamProgress 打开前核当前具体业务权限和续接范围；不把有限数组伪装成SSE。
-func StreamProgress(ctx context.Context, op OperationContext, in StreamProgressInput) (StreamProgressResult, error) {
-	if op.Actor.Kind != "admin" {
-		return StreamProgressResult{}, platform.NewError(platform.CodeForbidden, false, "任务进度仅接受当前后台主体")
-	}
-	snapshot, err := readProgressFrame(ctx, op, in.JobID, in.AfterSequence, in.AfterSequence == 0)
-	if err != nil {
-		return StreamProgressResult{}, err
-	}
+func StreamProgress(ctx context.Context, op OperationContext, in StreamProgressInput) (_ StreamProgressResult, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(op.Actor.Kind != "admin", platform.CodeForbidden, false, "任务进度仅接受当前后台主体")
+	snapshot := try.Value(readProgressFrame(ctx, op, in.JobID, in.AfterSequence, in.AfterSequence == 0))
 	store := snapshot.store
 	identity, _ := json.Marshal(struct{ Site, Subject string }{op.Actor.SiteID, op.Actor.SubjectID})
 	key := platform.HashBytes(identity)
@@ -152,36 +149,20 @@ func (stream *progressStream) Close() error {
 }
 
 // readProgressFrame 每次最多暂存64行；首次跳过已过保留期的历史，正游标不越过缺失/过期段。
-func readProgressFrame(ctx context.Context, op OperationContext, jobID string, after int64, initial bool) (progressRead, error) {
-	authorized, err := authorizeJobManagement(ctx, op, jobID)
-	if err != nil {
-		return progressRead{}, err
-	}
-	work, err := beginLeaseOperation(ctx, op, op.DataEpoch)
-	if err != nil {
-		return progressRead{}, err
-	}
+func readProgressFrame(ctx context.Context, op OperationContext, jobID string, after int64, initial bool) (_ progressRead, caught error) {
+	defer try.Return(&caught)
+	authorized := try.Value(authorizeJobManagement(ctx, op, jobID))
+	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
-	job, err := work.readJobRecord(ctx, jobID, op.DataEpoch)
-	if err != nil {
-		return progressRead{}, err
-	}
-	if job.owner != authorized.owner || job.jobType != authorized.jobType || job.epoch != authorized.epoch {
-		return progressRead{}, platform.NewError(platform.CodeConflict, false, "任务进度授权作用域已变化")
-	}
+	job := try.Value(work.readJobRecord(ctx, jobID, op.DataEpoch))
+	try.RejectIf(job.owner != authorized.owner || job.jobType != authorized.jobType || job.epoch != authorized.epoch, platform.CodeConflict, false, "任务进度授权作用域已变化")
 	var latest int64
-	if err := work.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM progress WHERE job_id=?`, jobID).Scan(&latest); err != nil {
-		return progressRead{}, mapQueueDBError(err)
-	}
-	if after > latest {
-		return progressRead{}, platform.NewError(platform.CodeValidation, false, "进度游标超过已登记水位")
-	}
+	try.Map(work.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM progress WHERE job_id=?`, jobID).Scan(&latest), mapQueueDBError)
+	try.RejectIf(after > latest, platform.CodeValidation, false, "进度游标超过已登记水位")
 	result := progressRead{store: work.store, after: after, terminal: job.state == "succeeded" || job.state == "cancelled" || job.state == "dead-letter"}
 	cutoff := work.now.Add(-7 * 24 * time.Hour)
 	rows, err := work.tx.QueryContext(ctx, `SELECT seq,phase,completed_units,total_units,created_at FROM progress WHERE job_id=? AND seq>? ORDER BY seq LIMIT 64`, jobID, result.after)
-	if err != nil {
-		return progressRead{}, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	batch := make([]progressRow, 0, 64)
 	for rows.Next() {
 		var row progressRow
@@ -193,24 +174,16 @@ func readProgressFrame(ctx context.Context, op OperationContext, jobID string, a
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		return progressRead{}, mapQueueDBError(err)
-	}
+	try.Map(err, mapQueueDBError)
 	if len(batch) == 0 {
 		return result, nil
 	}
 	for _, row := range batch {
-		if !row.created.Valid {
-			return progressRead{}, platform.NewError(platform.CodeIntegrityError, false, "历史进度发生时刻未知")
-		}
+		try.RejectIf(!row.created.Valid, platform.CodeIntegrityError, false, "历史进度发生时刻未知")
 		created, err := time.Parse(time.RFC3339Nano, row.created.String)
-		if err != nil {
-			return progressRead{}, platform.NewError(platform.CodeIntegrityError, false, "进度发生时刻损坏")
-		}
+		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "进度发生时刻损坏")
 		expired := created.Before(cutoff)
-		if !initial && (row.seq != result.after+1 || expired) {
-			return progressRead{}, platform.NewError(platform.CodeValidation, false, "进度续接范围缺失或已超过7天")
-		}
+		try.RejectIf(!initial && (row.seq != result.after+1 || expired), platform.CodeValidation, false, "进度续接范围缺失或已超过7天")
 		result.after = row.seq
 		if expired {
 			continue

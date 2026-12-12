@@ -9,6 +9,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
@@ -40,73 +41,44 @@ type ResourceReferencePosition struct {
 
 // ListResourceReferences 从同一活动 epoch 的 COMMITTED 历史生成完整引用页。
 // 来源标识复用首页持久 pin 的规则，媒体只需消费当前页并在分页未完成时继续读取。
-func ListResourceReferences(ctx context.Context, op platform.OperationContext, input ListResourceReferencesInput) (ListResourceReferencesResult, error) {
-	if err := authorizeResourceReferenceRead(op); err != nil {
-		return ListResourceReferencesResult{}, err
-	}
+func ListResourceReferences(ctx context.Context, op platform.OperationContext, input ListResourceReferencesInput) (_ ListResourceReferencesResult, caught error) {
+	defer try.Return(&caught)
+	try.Check(authorizeResourceReferenceRead(op))
 	limit := input.Page.Limit
 	if limit == 0 {
 		limit = 20
 	}
 	store := currentActiveStore()
-	if store == nil {
-		return ListResourceReferencesResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	}
-	key, err := store.historyCursorKey()
-	if err != nil {
-		return ListResourceReferencesResult{}, err
-	}
+	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
+	key := try.Value(store.historyCursorKey())
 
 	store.configMu.Lock()
 	defer store.configMu.Unlock()
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return ListResourceReferencesResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "打开资源引用事务失败")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开资源引用事务失败")
 	defer tx.Rollback()
 
 	siteID, watermark, currentRevisionID, err := store.readConfigWatermark(ctx, op, tx)
-	if err != nil {
-		return ListResourceReferencesResult{}, err
-	}
-	if op.Actor.SiteID != siteID {
-		return ListResourceReferencesResult{}, platform.NewError(platform.CodeForbidden, false, "资源引用站点与受信主体不一致")
-	}
+	try.Check(err)
+	try.RejectIf(op.Actor.SiteID != siteID, platform.CodeForbidden, false, "资源引用站点与受信主体不一致")
 	if _, _, err := store.readConfigAtWatermark(ctx, op, tx, siteID, watermark, currentRevisionID); err != nil {
 		return ListResourceReferencesResult{}, err
 	}
 
 	revisions, err := store.listCommittedRevisions(siteID, op.DataEpoch)
-	if err != nil {
-		return ListResourceReferencesResult{}, err
-	}
+	try.Check(err)
 	references := make([]gen.AssetReference, 0)
 	for _, historical := range revisions {
-		if historical.ConfigRevision > watermark {
-			return ListResourceReferencesResult{}, platform.NewError(platform.CodeIntegrityError, false, "资源引用历史超过当前水位")
-		}
-		if historical.ConfigRevision == watermark && historical.RevisionId != currentRevisionID {
-			return ListResourceReferencesResult{}, platform.NewError(platform.CodeIntegrityError, false, "资源引用当前修订存在歧义")
-		}
-		config, record, _, err := store.readIndexedConfig(ctx, tx, historical.RevisionId)
-		if err != nil {
-			return ListResourceReferencesResult{}, err
-		}
-		if record.RevisionID != historical.RevisionId || record.Object.Version != historical.ConfigRevision || record.DataEpoch != op.DataEpoch {
-			return ListResourceReferencesResult{}, platform.NewError(platform.CodeIntegrityError, false, "资源引用历史与配置索引不一致")
-		}
+		try.RejectIf(historical.ConfigRevision > watermark, platform.CodeIntegrityError, false, "资源引用历史超过当前水位")
+		try.RejectIf(historical.ConfigRevision == watermark && historical.RevisionId != currentRevisionID, platform.CodeIntegrityError, false, "资源引用当前修订存在歧义")
+		config, record, _ := try.Triple(store.readIndexedConfig(ctx, tx, historical.RevisionId))
+		try.RejectIf(record.RevisionID != historical.RevisionId || record.Object.Version != historical.ConfigRevision || record.DataEpoch != op.DataEpoch, platform.CodeIntegrityError, false, "资源引用历史与配置索引不一致")
 		kind := gen.AssetReferenceKind("history")
 		if record.RevisionID == currentRevisionID {
 			kind = gen.AssetReferenceKind("current")
 		}
-		homeRefs, _, err := homeReferenceMaterial(config, record.RevisionID)
-		if err != nil {
-			return ListResourceReferencesResult{}, err
-		}
-		brandingRefs, _, err := brandingReferenceMaterial(config, record.RevisionID)
-		if err != nil {
-			return ListResourceReferencesResult{}, err
-		}
+		homeRefs, _ := try.Pair(homeReferenceMaterial(config, record.RevisionID))
+		brandingRefs, _ := try.Pair(brandingReferenceMaterial(config, record.RevisionID))
 		for _, reference := range append(homeRefs, brandingRefs...) {
 			references = append(references, gen.AssetReference{
 				SourceService:    gen.AssetReferenceSourceService(reference.SourceService),
@@ -168,34 +140,21 @@ func ListResourceReferences(ctx context.Context, op platform.OperationContext, i
 		AssetID   string `json:"assetId"`
 		Limit     int    `json:"limit"`
 	}{op.CallerService, op.Actor.SubjectID, siteID, op.DataEpoch, filter, limit})
-	if err != nil {
-		return ListResourceReferencesResult{}, err
-	}
+	try.Check(err)
 	cursorScope := "site-config.resource-references.v1:" + string(platform.HashBytes(binding))
 	offset := 0
 	if input.Page.Cursor != "" {
-		raw, err := serviceauth.VerifyCursor(key, cursorScope, input.Page.Cursor)
-		if err != nil {
-			return ListResourceReferencesResult{}, err
-		}
+		raw := try.Value(serviceauth.VerifyCursor(key, cursorScope, input.Page.Cursor))
 		var cursor ResourceReferenceCursor
-		if decodeConfigJSON(raw, &cursor) != nil {
-			return ListResourceReferencesResult{}, platform.NewError(platform.CodeValidation, false, "资源引用游标载荷不合法")
-		}
-		if cursor.Watermark < 1 {
-			return ListResourceReferencesResult{}, platform.NewError(platform.CodeValidation, false, "资源引用游标水位不合法")
-		}
-		if cursor.Watermark != watermark {
-			return ListResourceReferencesResult{}, platform.NewError(platform.CodeVersionMismatch, false, "资源引用游标水位已变化")
-		}
+		try.RejectIf(decodeConfigJSON(raw, &cursor) != nil, platform.CodeValidation, false, "资源引用游标载荷不合法")
+		try.RejectIf(cursor.Watermark < 1, platform.CodeValidation, false, "资源引用游标水位不合法")
+		try.RejectIf(cursor.Watermark != watermark, platform.CodeVersionMismatch, false, "资源引用游标水位已变化")
 		position := cursor.After
-		if position.SourceVersion < 1 ||
+		try.RejectIf(position.SourceVersion < 1 ||
 			!platform.ValidIdentifier(string(position.SourceRevisionID)) ||
 			!platform.ValidIdentifier(string(position.ReferenceID)) ||
 			!platform.ValidIdentifier(string(position.AssetID)) ||
-			position.AssetVersion < 1 || !platform.ValidHash(position.AssetSHA256) {
-			return ListResourceReferencesResult{}, platform.NewError(platform.CodeValidation, false, "资源引用游标载荷不合法")
-		}
+			position.AssetVersion < 1 || !platform.ValidHash(position.AssetSHA256), platform.CodeValidation, false, "资源引用游标载荷不合法")
 		found := -1
 		for i, reference := range references {
 			if positionOf(reference) == position {
@@ -203,9 +162,7 @@ func ListResourceReferences(ctx context.Context, op platform.OperationContext, i
 				break
 			}
 		}
-		if found < 0 {
-			return ListResourceReferencesResult{}, platform.NewError(platform.CodeVersionMismatch, false, "资源引用游标位置已失效")
-		}
+		try.RejectIf(found < 0, platform.CodeVersionMismatch, false, "资源引用游标位置已失效")
 		offset = found + 1
 	}
 	end := offset + limit
@@ -219,13 +176,9 @@ func ListResourceReferences(ctx context.Context, op platform.OperationContext, i
 	pageInfo := gen.PageInfo{HasMore: end < len(references)}
 	if pageInfo.HasMore {
 		next, err := json.Marshal(ResourceReferenceCursor{Watermark: watermark, After: positionOf(references[end-1])})
-		if err != nil {
-			return ListResourceReferencesResult{}, platform.NewError(platform.CodeInternal, false, "资源引用游标无法编码")
-		}
+		try.RejectIf(err != nil, platform.CodeInternal, false, "资源引用游标无法编码")
 		token, err := serviceauth.SignCursor(key, cursorScope, next)
-		if err != nil {
-			return ListResourceReferencesResult{}, err
-		}
+		try.Check(err)
 		pageInfo.NextCursor = &token
 	}
 	return ListResourceReferencesResult{References: page, Watermark: watermark, PageInfo: pageInfo}, nil

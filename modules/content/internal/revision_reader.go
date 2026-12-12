@@ -14,6 +14,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
 
@@ -81,43 +82,26 @@ func revisionFileStoreFromContext(ctx context.Context) (RevisionFileStore, error
 	return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "正文文件私有存储未装配")
 }
 
-func revisionFileLocation(store RevisionFileStore, op OperationContext, documentID, revisionID Identifier) (string, string, error) {
+func revisionFileLocation(store RevisionFileStore, op OperationContext, documentID, revisionID Identifier) (_ string, _ string, caught error) {
+	defer try.Return(&caught)
 	root := store.RevisionRoot()
-	if root == "" || !filepath.IsAbs(root) {
-		return "", "", platform.NewError(platform.CodeDependencyUnavailable, true, "正文私有根不可用")
-	}
-	if store.RevisionDataEpoch() != op.DataEpoch {
-		return "", "", platform.NewError(platform.CodeVersionMismatch, false, "正文文件存储代次已变化")
-	}
+	try.RejectIf(root == "" || !filepath.IsAbs(root), platform.CodeDependencyUnavailable, true, "正文私有根不可用")
+	try.RejectIf(store.RevisionDataEpoch() != op.DataEpoch, platform.CodeVersionMismatch, false, "正文文件存储代次已变化")
 	site := op.Actor.SiteID
 	// 此处只计算路径；首次站点绑定只能在PrepareRevision事务内，不能提前创建目录。
-	if !platform.ValidIdentifier(site) || site == "." || site == ".." || documentID == "." || documentID == ".." {
-		return "", "", platform.NewError(platform.CodeIntegrityError, false, "正文路径组件不合法")
-	}
-	if err := lifecycle.ValidatePrivatePath(root, "directory", false); err != nil {
-		return "", "", err
-	}
+	try.RejectIf(!platform.ValidIdentifier(site) || site == "." || site == ".." || documentID == "." || documentID == "..", platform.CodeIntegrityError, false, "正文路径组件不合法")
+	try.Check(lifecycle.ValidatePrivatePath(root, "directory", false))
 	path := revisionBodyPath(root, site, documentID, revisionID)
-	if !pathWithin(filepath.Join(root, site), path) {
-		return "", "", platform.NewError(platform.CodeIntegrityError, false, "正文路径越过站点范围")
-	}
+	try.RejectIf(!pathWithin(filepath.Join(root, site), path), platform.CodeIntegrityError, false, "正文路径越过站点范围")
 	return root, path, nil
 }
 
 // ReadRevisionBody从可信提交索引读精确COMMITTED文件，不按当前head猜历史哈希。
-func ReadRevisionBody(ctx context.Context, op OperationContext, input ReadRevisionBodyInput) (ReadRevisionBodyResult, error) {
-	store, err := revisionFileStoreFromContext(ctx)
-	if err != nil {
-		return ReadRevisionBodyResult{}, err
-	}
-	_, path, err := revisionFileLocation(store, op, input.DocumentID, input.RevisionID)
-	if err != nil {
-		return ReadRevisionBodyResult{}, err
-	}
-	record, err := store.ReadCommittedRevision(ctx, op, input.DocumentID, input.RevisionID)
-	if err != nil {
-		return ReadRevisionBodyResult{}, err
-	}
+func ReadRevisionBody(ctx context.Context, op OperationContext, input ReadRevisionBodyInput) (_ ReadRevisionBodyResult, caught error) {
+	defer try.Return(&caught)
+	store := try.Value(revisionFileStoreFromContext(ctx))
+	_, path := try.Pair(revisionFileLocation(store, op, input.DocumentID, input.RevisionID))
+	record := try.Value(store.ReadCommittedRevision(ctx, op, input.DocumentID, input.RevisionID))
 	if err := validateCommittedMaterial(input, record); err != nil {
 		return ReadRevisionBodyResult{}, isolateRevisionRead(ctx, op, store, input, err)
 	}
@@ -141,9 +125,7 @@ func ReadRevisionBody(ctx context.Context, op OperationContext, input ReadRevisi
 		return ReadRevisionBodyResult{}, isolateRevisionRead(ctx, op, store, input, platform.NewError(platform.CodeIntegrityError, false, "已提交正文不是规范编码"))
 	}
 	current, err := store.ReadCommittedRevision(ctx, op, input.DocumentID, input.RevisionID)
-	if err != nil {
-		return ReadRevisionBodyResult{}, err
-	}
+	try.Check(err)
 	if current.Draft.Object != record.Draft.Object || !sameJournalIdentity(current.Journal, record.Journal) || current.Journal.State != "committed" {
 		return ReadRevisionBodyResult{}, isolateRevisionRead(ctx, op, store, input, platform.NewError(platform.CodeIntegrityError, false, "正文读取期间提交资格发生矛盾"))
 	}
@@ -162,36 +144,21 @@ func validateCommittedMaterial(input ReadRevisionBodyInput, record CommittedRevi
 	return nil
 }
 
-func readImmutableRevision(ctx context.Context, path string, object gen.ObjectRef) ([]byte, error) {
-	if err := lifecycle.ValidatePrivatePath(path, "regular-file", false); err != nil {
-		return nil, err
-	}
+func readImmutableRevision(ctx context.Context, path string, object gen.ObjectRef) (_ []byte, caught error) {
+	defer try.Return(&caught)
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", false))
 	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "已提交正文不存在")
-	}
-	if info.Size() != int64(object.ByteSize) || info.Size() > maxBodyBytes {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "正文文件大小不一致")
-	}
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "已提交正文不存在")
+	try.RejectIf(info.Size() != int64(object.ByteSize) || info.Size() > maxBodyBytes, platform.CodeIntegrityError, false, "正文文件大小不一致")
 	file, err := os.Open(path)
-	if err != nil {
-		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "正文文件不可读")
-	}
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "正文文件不可读")
 	defer file.Close()
 	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "正文文件身份已变化")
-	}
+	try.RejectIf(err != nil || !os.SameFile(info, opened), platform.CodeIntegrityError, false, "正文文件身份已变化")
 	raw, err := io.ReadAll(io.LimitReader(revisionContextReader{ctx: ctx, reader: file}, maxBodyBytes+1))
-	if err != nil {
-		return nil, normalizeDraftCommitError(err, "正文文件读取失败")
-	}
-	if len(raw) != object.ByteSize || len(raw) > maxBodyBytes || platform.HashBytes(raw) != object.Sha256 {
-		return nil, platform.NewError(platform.CodeIntegrityError, false, "正文文件长度或哈希不一致")
-	}
-	if err := lifecycle.ValidatePrivatePath(path, "regular-file", false); err != nil {
-		return nil, err
-	}
+	try.Detail(err, normalizeDraftCommitError, "正文文件读取失败")
+	try.RejectIf(len(raw) != object.ByteSize || len(raw) > maxBodyBytes || platform.HashBytes(raw) != object.Sha256, platform.CodeIntegrityError, false, "正文文件长度或哈希不一致")
+	try.Check(lifecycle.ValidatePrivatePath(path, "regular-file", false))
 	return raw, nil
 }
 
@@ -212,14 +179,11 @@ var storedBodySchema *openapi3.Schema
 var storedBodySchemaError error
 
 // decodeStoredBody是持久文件边界：在此一次严格验证源schema，拒未知字段/版本。
-func decodeStoredBody(raw []byte) (DocumentBody, error) {
-	if !utf8.Valid(raw) {
-		return DocumentBody{}, platform.NewError(platform.CodeIntegrityError, false, "正文文件不是UTF-8")
-	}
+func decodeStoredBody(raw []byte) (_ DocumentBody, caught error) {
+	defer try.Return(&caught)
+	try.RejectIf(!utf8.Valid(raw), platform.CodeIntegrityError, false, "正文文件不是UTF-8")
 	var value map[string]any
-	if json.Unmarshal(raw, &value) != nil || value == nil {
-		return DocumentBody{}, platform.NewError(platform.CodeIntegrityError, false, "正文文件JSON不合法")
-	}
+	try.RejectIf(json.Unmarshal(raw, &value) != nil || value == nil, platform.CodeIntegrityError, false, "正文文件JSON不合法")
 	if version := value["schemaVersion"]; version != float64(1) && version != float64(currentBodySchemaVersion) {
 		return DocumentBody{}, platform.NewError(platform.CodeUnsupportedSchema, false, "正文格式版本不受支持")
 	}
@@ -236,16 +200,10 @@ func decodeStoredBody(raw []byte) (DocumentBody, error) {
 		}
 		storedBodySchema = ref.Value
 	})
-	if storedBodySchemaError != nil {
-		return DocumentBody{}, platform.NewError(platform.CodeDependencyUnavailable, true, "正文schema尚不可用")
-	}
-	if err := storedBodySchema.VisitJSON(value); err != nil {
-		return DocumentBody{}, platform.NewError(platform.CodeIntegrityError, false, "正文文件不符合严格schema")
-	}
+	try.RejectIf(storedBodySchemaError != nil, platform.CodeDependencyUnavailable, true, "正文schema尚不可用")
+	try.RejectIf(storedBodySchema.VisitJSON(value) != nil, platform.CodeIntegrityError, false, "正文文件不符合严格schema")
 	var body DocumentBody
-	if json.Unmarshal(raw, &body) != nil {
-		return DocumentBody{}, platform.NewError(platform.CodeIntegrityError, false, "正文文件不可解码")
-	}
+	try.RejectIf(json.Unmarshal(raw, &body) != nil, platform.CodeIntegrityError, false, "正文文件不可解码")
 	return body, nil
 }
 
