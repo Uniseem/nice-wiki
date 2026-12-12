@@ -12,6 +12,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	jobs "nice-wiki/modules/jobs/internal"
 	"nice-wiki/modules/jobs/internal/gen"
 	"nice-wiki/modules/jobs/internal/transport"
@@ -51,7 +52,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if identityBase == "" {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "任务管理缺少identity地址")
 	}
-	identity := gen.NewIdentityClient(identityBase, ModuleSlug, key)
+	identity := serviceclient.NewIdentityClient(identityBase, ModuleSlug, key)
 	store, err := jobs.OpenDatabase(config.DataRoot)
 	if err != nil {
 		return nil, err
@@ -66,7 +67,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	siteClient := gen.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
+	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	siteID := func(ctx context.Context, epoch platform.Identifier) (string, error) {
 		return ReadQueueSiteID(ctx, siteClient, string(epoch), siteValidator)
 	}
@@ -79,7 +80,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	// self publisher按配置可选；缺失时保留outbox，不让Relay任务错误终止整个进程。
 	var publisher platform.EventPublisher
 	if selfBase := config.Dependencies[ModuleSlug]; selfBase != "" {
-		publisher = outbox.NewEventPublisher(gen.NewJobsClient(selfBase, ModuleSlug, key))
+		publisher = outbox.NewEventPublisher(serviceclient.NewJobsClient(selfBase, ModuleSlug, key))
 	}
 	operation := func(work context.Context, epoch platform.Identifier) (context.Context, platform.OperationContext, error) {
 		if !platform.ValidIdentifier(epoch) {

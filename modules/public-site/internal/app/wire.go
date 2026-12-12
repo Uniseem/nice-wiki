@@ -9,6 +9,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/serviceclient"
 	publicsite "nice-wiki/modules/public-site/internal"
 	"nice-wiki/modules/public-site/internal/gen"
 	"nice-wiki/modules/public-site/internal/transport"
@@ -61,17 +62,17 @@ type domainClients struct {
 
 func assembleClients(config platform.ServiceConfig, key platform.SigningKey) domainClients {
 	clients := domainClients{
-		content:      gen.NewContentClient(config.Dependencies["content"], ModuleSlug, key),
-		siteConfig:   gen.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key),
-		localization: gen.NewLocalizationClient(config.Dependencies["localization"], ModuleSlug, key),
-		identity:     gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key),
-		media:        gen.NewMediaClient(config.Dependencies["media"], ModuleSlug, key),
-		jobs:         gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key),
+		content:      serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key),
+		siteConfig:   serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key),
+		localization: serviceclient.NewLocalizationClient(config.Dependencies["localization"], ModuleSlug, key),
+		identity:     serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key),
+		media:        serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key),
+		jobs:         serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key),
 		qaBase:       config.Dependencies["qa"],
 		qaKey:        key,
 	}
 	if config.Dependencies["analytics"] != "" {
-		clients.analytics = gen.NewAnalyticsClient(config.Dependencies["analytics"], ModuleSlug, key)
+		clients.analytics = serviceclient.NewAnalyticsClient(config.Dependencies["analytics"], ModuleSlug, key)
 	}
 	return clients
 }

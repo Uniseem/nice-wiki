@@ -9,6 +9,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/serviceclient"
 	trafficguard "nice-wiki/modules/traffic-guard/internal"
 	"nice-wiki/modules/traffic-guard/internal/gen"
 	"nice-wiki/modules/traffic-guard/internal/transport"
@@ -60,7 +61,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	}
-	identityClient := gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
+	identityClient := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	validateIdentityEvent, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "IdentityChanged")
 	if err != nil {
 		return nil, err
@@ -80,7 +81,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 
 		SigningKey:            key,
 		Anchors:               anchors,
-		Jobs:                  gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key),
+		Jobs:                  serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key),
 		ValidateIdentityEvent: validateIdentityEvent,
 	}
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{

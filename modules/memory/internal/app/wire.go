@@ -12,6 +12,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/modules/memory/internal/gen"
 	memoryruntime "nice-wiki/modules/memory/internal/runtime"
 	"nice-wiki/modules/memory/internal/transport"
@@ -69,7 +70,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return fail(err)
 	}
-	jobs := gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
+	jobs := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	if err = memoryruntime.ConfigurePublisher(outbox.NewEventPublisher(jobs)); err != nil {
 		return fail(err)
 	}
@@ -84,7 +85,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err = memoryruntime.ConfigureValidators(validators); err != nil {
 		return fail(err)
 	}
-	rawGateway := gen.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
+	rawGateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
 	gateway, gatewayErr := modelclient.NewGatewayClient(rawGateway, validators)
 	if gatewayErr != nil {
 		return fail(gatewayErr)
@@ -95,7 +96,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err = memoryruntime.ConfigureAssistantClients(jobs, rawGateway); err != nil {
 		return fail(err)
 	}
-	identity := gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
+	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	application, err := transport.NewApplication(config, anchors, runtimeAuthority, view.DataEpoch, apivalidate.NewIdentityAuthorizer(identity))
 	if err != nil {
 		return fail(err)

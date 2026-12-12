@@ -9,6 +9,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/serviceclient"
 	content "nice-wiki/modules/content/internal"
 	"nice-wiki/modules/content/internal/gen"
 	"nice-wiki/modules/content/internal/transport"
@@ -55,7 +56,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 
 	var identity *gen.IdentityClient
 	if endpoint := config.Dependencies["identity"]; endpoint != "" {
-		identity = gen.NewIdentityClient(endpoint, ModuleSlug, key)
+		identity = serviceclient.NewIdentityClient(endpoint, ModuleSlug, key)
 	}
 	referenceRuntime, err := content.NewReferenceRuntime(store, identity, key)
 	if err != nil {
@@ -71,10 +72,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	if endpoint := config.Dependencies["media"]; endpoint != "" {
-		treeRuntime.Media = gen.NewMediaClient(endpoint, ModuleSlug, key)
+		treeRuntime.Media = serviceclient.NewMediaClient(endpoint, ModuleSlug, key)
 	}
 	if endpoint := config.Dependencies["model-gateway"]; endpoint != "" {
-		if treeRuntime.Models, err = content.NewModelRuntime(gen.NewModelGatewayClient(endpoint, ModuleSlug, key), store); err != nil {
+		if treeRuntime.Models, err = content.NewModelRuntime(serviceclient.NewModelGatewayClient(endpoint, ModuleSlug, key), store); err != nil {
 			return nil, err
 		}
 	}
@@ -85,14 +86,14 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	if identity != nil {
-		drafts := content.DraftRuntime{Store: store, Manager: editLocks, Identity: identity, SiteConfig: gen.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key), Media: treeRuntime.Media, WriteWindow: window}
+		drafts := content.DraftRuntime{Store: store, Manager: editLocks, Identity: identity, SiteConfig: serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key), Media: treeRuntime.Media, WriteWindow: window}
 		locks := content.EditLockRuntime{Manager: editLocks, Identity: identity, WriteWindow: window}
 		if err = transport.RegisterDraftRoutes(application, drafts, locks, treeRuntime, anchors); err != nil {
 			return nil, err
 		}
 	}
 
-	jobsClient := gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
+	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	relay := content.RelayRuntime{Store: store, Jobs: jobsClient, WriteWindow: window}
 	epoch := runtimeView.DataEpoch
 	application.SetBackground([]platform.BackgroundTask{

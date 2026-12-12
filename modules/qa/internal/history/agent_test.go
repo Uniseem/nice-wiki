@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 	"os"
@@ -68,7 +69,7 @@ func TestWithdrawnAgentSourcesAreNotReplayed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	runtime := qaruntime.Runtime{DB: db, Content: gen.NewContentClient(server.URL, "qa", platform.SigningKey{KeyID: "test", PrivateKeyRef: keyPath}), Validators: map[string]func(json.RawMessage) error{"ContentValidatePublicationsResult": validator}}
+	runtime := qaruntime.Runtime{DB: db, Content: serviceclient.NewContentClient(server.URL, "qa", platform.SigningKey{KeyID: "test", PrivateKeyRef: keyPath}), Validators: map[string]func(json.RawMessage) error{"ContentValidatePublicationsResult": validator}}
 	ctx := qaruntime.WithRuntime(context.Background(), runtime)
 	ref := gen.PublishedRevisionRef{DocumentId: "doc", PublishedRevisionId: "published", Revision: 1, SchemaVersion: 1, ContentHash: platform.HashBytes([]byte("旧正文")), DataEpoch: "epoch"}
 	conversation := Conversation{

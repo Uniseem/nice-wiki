@@ -14,6 +14,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/geoip"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/serviceclient"
 	portalconfig "nice-wiki/modules/portal/config"
 	portal "nice-wiki/modules/portal/internal"
 	"nice-wiki/modules/portal/internal/gen"
@@ -57,7 +58,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	var csrfVerifier portal.IdentityVerifier
 	var authResolver portal.AuthResolver
 	if base := config.Dependencies["identity"]; base != "" {
-		client := gen.NewIdentityClient(base, ModuleSlug, key)
+		client := serviceclient.NewIdentityClient(base, ModuleSlug, key)
 		csrfVerifier = portal.CSRFVerifier{Client: client}
 		authResolver = portal.IdentityAuthResolver{Client: client}
 	}
@@ -187,7 +188,7 @@ func readSiteIdentity(ctx context.Context, config platform.ServiceConfig, key pl
 	defer cancel()
 	id := platform.NewIdentifier()
 	op := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Deadline: deadline.Format(time.RFC3339Nano), DataEpoch: epoch, Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system", ExpiresAt: deadline.Format(time.RFC3339Nano), Grants: []string{}}}
-	client := gen.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
+	client := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	raw, err := client.ReadSiteConfig(platform.WithOperationContext(work, op))
 	if err != nil {
 		return "", err

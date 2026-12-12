@@ -10,6 +10,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	siteconfig "nice-wiki/modules/site-config/internal"
 	"nice-wiki/modules/site-config/internal/gen"
 	"nice-wiki/modules/site-config/internal/transport"
@@ -61,20 +62,20 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	activeStore.ConfigureInitialization(config.PublicBaseURL, config.AllowLocalHTTP)
 	homeRuntime := siteconfig.HomeRuntime{}
 	if base := config.Dependencies["media"]; base != "" {
-		homeRuntime.Media = gen.NewMediaClient(base, ModuleSlug, key)
+		homeRuntime.Media = serviceclient.NewMediaClient(base, ModuleSlug, key)
 	}
 	if base := config.Dependencies["public-site"]; base != "" {
-		homeRuntime.PublicLinks = gen.NewPublicSiteClient(base, ModuleSlug, key)
+		homeRuntime.PublicLinks = serviceclient.NewPublicSiteClient(base, ModuleSlug, key)
 	}
 	if base := config.Dependencies["qa"]; base != "" {
-		homeRuntime.QA = gen.NewQaClient(base, ModuleSlug, key)
+		homeRuntime.QA = serviceclient.NewQaClient(base, ModuleSlug, key)
 	}
 	activeStore.ConfigureCursorKey(key)
 	jobsBase := config.Dependencies["jobs"]
 	if jobsBase == "" {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "事件依赖地址未配置")
 	}
-	jobsClient := gen.NewJobsClient(jobsBase, ModuleSlug, key)
+	jobsClient := serviceclient.NewJobsClient(jobsBase, ModuleSlug, key)
 	admission := lifecycle.NewAdmission(ModuleSlug, runtimeAuthority.ReadRuntimeState, openedEpoch)
 	homeRuntime.Runtime = admission.WriteRuntime
 	activeStore.ConfigureHome(homeRuntime)
@@ -116,7 +117,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if identityBase == "" {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "身份权威地址未配置")
 	}
-	identity := gen.NewIdentityClient(identityBase, ModuleSlug, key)
+	identity := serviceclient.NewIdentityClient(identityBase, ModuleSlug, key)
 	application, err := transport.NewApplication(config, anchors, runtimeAuthority, activeStore, admission, relayRuntime, openedEpoch, !view.Maintenance, apivalidate.NewIdentityAuthorizer(identity))
 	if err != nil {
 		return nil, err

@@ -10,6 +10,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/modules/model-gateway/internal/admin"
 	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/catalog"
@@ -69,13 +70,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	siteClient := gen.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
+	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	siteID, err := ReadGatewaySiteID(ctx, siteClient, runtimeView.DataEpoch, validators["GatewaySiteConfigResult"])
 	if err != nil {
 		return nil, err
 	}
-	mediaClient := gen.NewMediaClient(config.Dependencies["media"], ModuleSlug, key)
-	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Jobs: gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Validators: validators, WriteWindow: func(work context.Context) (platform.RuntimeView, error) {
+	mediaClient := serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key)
+	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Jobs: serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Validators: validators, WriteWindow: func(work context.Context) (platform.RuntimeView, error) {
 		view, err := runtimeAuthority.ReadRuntimeState(work)
 		if err == nil && view.DataEpoch != runtimeView.DataEpoch {
 			return platform.RuntimeView{}, platform.NewError(platform.CodeStaleResult, false, "模型写窗口代际已变化")
@@ -83,14 +84,14 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return view, err
 	}}
 	if base := config.Dependencies["localization"]; base != "" {
-		options.LanguageApprovals = gen.NewLocalizationClient(base, ModuleSlug, key)
+		options.LanguageApprovals = serviceclient.NewLocalizationClient(base, ModuleSlug, key)
 	}
 	gatewayruntime.InstallExecutionOptions(options)
 	spec, err := gen.GetSwagger()
 	if err != nil {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	}
-	identityClient := gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
+	identityClient := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	authorize := apivalidate.NewIdentityAuthorizer(identityClient)
 	assignmentCallers := []string{"portal"}
 	seen := map[string]bool{"portal": true}

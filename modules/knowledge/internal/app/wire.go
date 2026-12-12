@@ -5,9 +5,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
+
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/modules/knowledge/internal/admin"
 	"nice-wiki/modules/knowledge/internal/build"
 	"nice-wiki/modules/knowledge/internal/events"
@@ -19,7 +22,6 @@ import (
 	domainruntime "nice-wiki/modules/knowledge/internal/runtime"
 	"nice-wiki/modules/knowledge/internal/search"
 	"nice-wiki/modules/knowledge/internal/transport"
-	"time"
 )
 
 const ModuleSlug = "knowledge"
@@ -46,7 +48,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	operation := serviceOperation(ctx, "system", view.DataEpoch)
-	siteClient := gen.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
+	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	validateSite, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "SiteConfigReadSiteConfigResult")
 	if err != nil {
 		return nil, err
@@ -79,12 +81,12 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		}
 	}()
 	window := lifecycle.CachedRuntime(authority)
-	gateway := gen.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
+	gateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
 	model, err := modelruntime.NewModelRuntime(gateway, db, window)
 	if err != nil {
 		return nil, err
 	}
-	indexes, err := indexer.NewIndexRuntime(indexer.Runtime{DB: db, DataRoot: config.DataRoot, Gateway: gateway, InferenceClient: model.Gateway, Memory: gen.NewMemoryClient(config.Dependencies["memory"], ModuleSlug, key), Jobs: gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Media: gen.NewMediaClient(config.Dependencies["media"], ModuleSlug, key), Content: gen.NewContentClient(config.Dependencies["content"], ModuleSlug, key), BaseLanguage: site.Config.BaseLanguage, WriteWindow: window})
+	indexes, err := indexer.NewIndexRuntime(indexer.Runtime{DB: db, DataRoot: config.DataRoot, Gateway: gateway, InferenceClient: model.Gateway, Memory: serviceclient.NewMemoryClient(config.Dependencies["memory"], ModuleSlug, key), Jobs: serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Media: serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key), Content: serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), BaseLanguage: site.Config.BaseLanguage, WriteWindow: window})
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +122,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 	tasks := assembleBackgroundTasks(bind, site.Config.SiteID, view.DataEpoch, window)
-	application, err := transport.NewApplication(config, anchors, authority, view.DataEpoch, db, bind, apivalidate.NewIdentityAuthorizer(gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)), tasks)
+	application, err := transport.NewApplication(config, anchors, authority, view.DataEpoch, db, bind, apivalidate.NewIdentityAuthorizer(serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)), tasks)
 	if err != nil {
 		return nil, err
 	}

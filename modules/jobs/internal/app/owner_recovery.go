@@ -8,6 +8,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/serviceclient"
 	jobs "nice-wiki/modules/jobs/internal"
 	"nice-wiki/modules/jobs/internal/gen"
 )
@@ -49,13 +50,13 @@ func NewOwnerRecoveryChecker(config platform.ServiceConfig, key platform.Signing
 	// 各任务所属服务提供同一形状的恢复证明接口（结果都是公共 OwnerRecoveryResult）。
 	owners := map[string]func(context.Context, string, any) (json.RawMessage, error){}
 	if url := config.Dependencies["knowledge"]; url != "" {
-		owners["knowledge"] = gen.NewKnowledgeClient(url, ModuleSlug, key).ReadJobRecovery
+		owners["knowledge"] = serviceclient.NewKnowledgeClient(url, ModuleSlug, key).ReadJobRecovery
 	}
 	if url := config.Dependencies["analytics"]; url != "" {
-		owners["analytics"] = gen.NewAnalyticsClient(url, ModuleSlug, key).ReadJobRecovery
+		owners["analytics"] = serviceclient.NewAnalyticsClient(url, ModuleSlug, key).ReadJobRecovery
 	}
 	if url := config.Dependencies["media"]; url != "" {
-		owners["media"] = gen.NewMediaClient(url, ModuleSlug, key).ReadJobRecovery
+		owners["media"] = serviceclient.NewMediaClient(url, ModuleSlug, key).ReadJobRecovery
 	}
 	return func(ctx context.Context, original platform.OperationContext, input jobs.OwnerRecoveryRequest) (jobs.OwnerRecoveryResult, error) {
 		// 管理员人工重试时 ctx 带着其委托证明；恢复证明只以 jobs 服务身份读取。

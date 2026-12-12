@@ -16,6 +16,7 @@ import (
 	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/glossary"
 	interfacecatalog "nice-wiki/modules/localization/internal/interface"
@@ -92,12 +93,12 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	rawGateway := gen.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
+	rawGateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
 	gateway, gatewayErr := modelclient.NewGatewayClient(rawGateway, validators)
 	if gatewayErr != nil {
 		return nil, gatewayErr
 	}
-	jobsClient := gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
+	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	publisher := outbox.NewEventPublisher(jobsClient)
 	if err = localizationruntime.ConfigureExecutionAdapters(gateway, publisher); err != nil {
 		return nil, err
@@ -117,14 +118,14 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err != nil {
 		return nil, err
 	}
-	if err = localizationruntime.ConfigureSourceClient(gen.NewContentClient(config.Dependencies["content"], ModuleSlug, key), sourceValidators, key); err != nil {
+	if err = localizationruntime.ConfigureSourceClient(serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), sourceValidators, key); err != nil {
 		return nil, err
 	}
 	spec, err := gen.GetSwagger()
 	if err != nil {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	}
-	identity := gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
+	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	handlers := language.NewLanguageHandlers()
 	for _, additional := range []map[string]http.Handler{language.NewSuggestionPolicyHandlers(), glossary.NewGlossaryHandlers(), translation.NewTranslationHandlers(), interfacecatalog.NewInterfaceHandlers(), suggestion.NewPreferenceHandlers(), suggestion.NewSuggestionHandlers()} {
 		for id, handler := range additional {

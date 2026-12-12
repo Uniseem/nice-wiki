@@ -5,16 +5,17 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/inbox"
-	"nice-wiki/libs/platform/outbox"
-	"nice-wiki/libs/platform/worker"
-	analytics "nice-wiki/modules/analytics/internal"
-	"nice-wiki/modules/analytics/internal/gen"
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
+	"nice-wiki/libs/platform/worker"
+	analytics "nice-wiki/modules/analytics/internal"
+	"nice-wiki/modules/analytics/internal/gen"
 	"nice-wiki/modules/analytics/internal/transport"
 )
 
@@ -41,8 +42,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if config.Dependencies["identity"] == "" {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "identity授权地址未配置")
 	}
-	identity := gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
-	site := gen.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
+	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
+	site := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	validator, err := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsSiteConfigResult")
 	if err != nil {
 		return nil, err
@@ -68,7 +69,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			return nil, e
 		}
 		store.UsageGateway = &analytics.UsageGateway{
-			Reader:       gen.NewModelGatewayClient(endpoint, ModuleSlug, key),
+			Reader:       serviceclient.NewModelGatewayClient(endpoint, ModuleSlug, key),
 			ValidatePage: validateUsagePage,
 			SiteID:       siteID,
 			DataEpoch:    view.DataEpoch,
@@ -85,7 +86,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		_ = store.Close()
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "jobs地址未配置")
 	}
-	jobs := gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
+	jobs := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	validators := worker.ResponseValidators{}
 	for _, name := range []string{"ClaimJobResult", "StartJobResult", "HeartbeatJobResult", "CheckLeaseResult", "CompleteJobResult", "FailJobResult"} {
 		validator, e := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsJobs"+name)

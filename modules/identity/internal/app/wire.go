@@ -8,8 +8,8 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	identity "nice-wiki/modules/identity/internal"
-	"nice-wiki/modules/identity/internal/gen"
 	"nice-wiki/modules/identity/internal/transport"
 )
 
@@ -63,7 +63,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		store.Close()
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "缺少jobs依赖地址")
 	}
-	publisher := outbox.NewEventPublisher(gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key))
+	publisher := outbox.NewEventPublisher(serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key))
 	if err := application.InstallBackgroundTasks(runtimeAuthority, publisher); err != nil {
 		store.Close()
 		return nil, err

@@ -21,6 +21,7 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/modules/qa/internal/events"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
@@ -64,22 +65,22 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 	dep := func(name string) string { return config.Dependencies[name] }
 	runtime, err := qaruntime.NewRuntime(qaruntime.Runtime{
 		DB: db, WriteWindow: window, SigningKey: key,
-		Guard:               gen.NewTrafficGuardClient(dep("traffic-guard"), ModuleSlug, key),
-		Content:             gen.NewContentClient(dep("content"), ModuleSlug, key),
-		PublicSite:          gen.NewPublicSiteClient(dep("public-site"), ModuleSlug, key),
-		Knowledge:           gen.NewKnowledgeClient(dep("knowledge"), ModuleSlug, key),
-		Memory:              gen.NewMemoryClient(dep("memory"), ModuleSlug, key),
-		Localization:        gen.NewLocalizationClient(dep("localization"), ModuleSlug, key),
-		Agents:              gen.NewAgentClient(dep("agent"), ModuleSlug, key),
-		Models:              gen.NewModelGatewayClient(dep("model-gateway"), ModuleSlug, key),
-		Jobs:                gen.NewJobsClient(dep("jobs"), ModuleSlug, key),
+		Guard:               serviceclient.NewTrafficGuardClient(dep("traffic-guard"), ModuleSlug, key),
+		Content:             serviceclient.NewContentClient(dep("content"), ModuleSlug, key),
+		PublicSite:          serviceclient.NewPublicSiteClient(dep("public-site"), ModuleSlug, key),
+		Knowledge:           serviceclient.NewKnowledgeClient(dep("knowledge"), ModuleSlug, key),
+		Memory:              serviceclient.NewMemoryClient(dep("memory"), ModuleSlug, key),
+		Localization:        serviceclient.NewLocalizationClient(dep("localization"), ModuleSlug, key),
+		Agents:              serviceclient.NewAgentClient(dep("agent"), ModuleSlug, key),
+		Models:              serviceclient.NewModelGatewayClient(dep("model-gateway"), ModuleSlug, key),
+		Jobs:                serviceclient.NewJobsClient(dep("jobs"), ModuleSlug, key),
 		AnswerContextTokens: 4096, PreflightContextTokens: 2048,
 	})
 	if err != nil {
 		return nil, err
 	}
 	// 站点基准语言以 site-config 为准：站点初始化前读不到就留空，用到它的问答接口报依赖暂不可用；读到后不再变化。
-	siteConfig := gen.NewSiteConfigClient(dep("site-config"), ModuleSlug, key)
+	siteConfig := serviceclient.NewSiteConfigClient(dep("site-config"), ModuleSlug, key)
 	var baseLanguage atomic.Value
 	withBaseLanguage := func(c context.Context, op platform.OperationContext) qaruntime.Runtime {
 		current := runtime
@@ -108,7 +109,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*Appl
 	if err != nil {
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	}
-	identity := gen.NewIdentityClient(dep("identity"), ModuleSlug, key)
+	identity := serviceclient.NewIdentityClient(dep("identity"), ModuleSlug, key)
 	handler, err := apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{
 		Self: ModuleSlug, Anchors: anchors, Runtime: window, OpenedDataEpoch: view.DataEpoch,
 		Authorize:      apivalidate.NewIdentityAuthorizer(identity),

@@ -17,6 +17,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/serviceclient"
 	identity "nice-wiki/modules/identity/internal"
 	"nice-wiki/modules/identity/internal/gen"
 )
@@ -64,8 +65,8 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	admission := lifecycle.NewAdmission(moduleName, runtimeAuthority.ReadRuntimeState, openedEpoch)
 	application := &Application{config: config, anchors: anchors, runtime: runtimeAuthority, store: store,
 		openedEpoch: openedEpoch, sessionRuntime: sessionRuntime,
-		loginRuntime:        identity.LoginRuntime{Client: gen.NewTrafficGuardClient(config.Dependencies["traffic-guard"], moduleName, sessionRuntime.Key)},
-		registrationRuntime: identity.RegistrationClient{Client: gen.NewSiteConfigClient(config.Dependencies["site-config"], moduleName, sessionRuntime.Key)},
+		loginRuntime:        identity.LoginRuntime{Client: serviceclient.NewTrafficGuardClient(config.Dependencies["traffic-guard"], moduleName, sessionRuntime.Key)},
+		registrationRuntime: identity.RegistrationClient{Client: serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], moduleName, sessionRuntime.Key)},
 		admission:           admission}
 	spec, err := gen.GetSwagger()
 	if err != nil {

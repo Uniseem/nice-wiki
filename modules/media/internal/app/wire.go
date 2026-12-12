@@ -5,12 +5,11 @@ import (
 	"context"
 	"strings"
 
-	"nice-wiki/libs/platform/apivalidate"
-
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/serviceclient"
 	mediaDomain "nice-wiki/modules/media/internal"
-	"nice-wiki/modules/media/internal/gen"
 	"nice-wiki/modules/media/internal/transport"
 )
 
@@ -42,7 +41,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 		return nil, err
 	}
 
-	siteConfig := gen.NewSiteConfigClient(strings.TrimSpace(config.Dependencies["site-config"]), ModuleSlug, key)
+	siteConfig := serviceclient.NewSiteConfigClient(strings.TrimSpace(config.Dependencies["site-config"]), ModuleSlug, key)
 	if err := mediaDomain.InstallSiteConfigReader(siteConfig); err != nil {
 		return nil, err
 	}
@@ -56,10 +55,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 			_ = mediaDomain.CloseLocalBlobStore()
 		}
 	}()
-	if err := mediaDomain.InstallReferenceDecisionClients(gen.NewContentClient(config.Dependencies["content"], ModuleSlug, key), siteConfig); err != nil {
+	if err := mediaDomain.InstallReferenceDecisionClients(serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), siteConfig); err != nil {
 		return nil, err
 	}
-	jobs := gen.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
+	jobs := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
 	if err := mediaDomain.InstallCleanupJobsClient(jobs); err != nil {
 		return nil, err
 	}
@@ -78,7 +77,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 	if err := mediaDomain.RecoverUploadChunks(ctx, startup); err != nil {
 		return nil, err
 	}
-	identity := gen.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
+	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	application, err := transport.NewApplication(config, anchors, runtimeClient, view.DataEpoch, apivalidate.NewIdentityAuthorizer(identity))
 	if err != nil {
 		return nil, err
