@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -582,21 +583,7 @@ func runtimeIdentifier(value *gen.Identifier) platform.Identifier {
 
 func isMissingTable(err error) bool {
 	return err != nil && (errors.Is(err, sql.ErrNoRows) ||
-		containsSQLiteMessage(err, "no such table"))
-}
-
-func containsSQLiteMessage(err error, fragment string) bool {
-	return err != nil && len(err.Error()) >= len(fragment) &&
-		stringContains(err.Error(), fragment)
-}
-
-func stringContains(value, fragment string) bool {
-	for i := 0; i+len(fragment) <= len(value); i++ {
-		if value[i:i+len(fragment)] == fragment {
-			return true
-		}
-	}
-	return false
+		strings.Contains(err.Error(), "no such table"))
 }
 
 func boolInt(value bool) int64 {

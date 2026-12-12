@@ -30,12 +30,6 @@ const (
 // ErrEventSkipped由本域handler在已确认重复或无须应用时返回，仍由平台确认。
 var ErrEventSkipped = errors.New("事件已处理或无须应用")
 
-// RunConsumer保留只返回error的调用方式；无需实现无关worker端口。
-func RunConsumer(ctx context.Context, client platform.EventConsumerClient, config platform.ConsumerConfig, handlers platform.EventHandlerRegistry) error {
-	_, err := RunConsumerWithResult(ctx, client, config, handlers)
-	return err
-}
-
 // RunConsumerWithResult退出时等待分片结束，再返回实际累计计数。
 func RunConsumerWithResult(ctx context.Context, client platform.EventConsumerClient, config platform.ConsumerConfig, handlers platform.EventHandlerRegistry) (result platform.ConsumerRunResult, err error) {
 	// 未提供额外准入时仍在订阅、处理和确认前检查运行状态。

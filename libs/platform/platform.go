@@ -514,20 +514,6 @@ func IsEnglishTag(tag string) bool {
 	return lower == "en" || strings.HasPrefix(lower, "en-")
 }
 
-// EstimateMessageTokens 按 EstimateInputTokens 估算一组纯文本消息。
-func EstimateMessageTokens(messages []GatewayMessage) int {
-	size := 0
-	for _, message := range messages {
-		size += len(message.Content)
-		if len(message.ToolCalls) > 0 {
-			raw, _ := json.Marshal(message.ToolCalls)
-			size += len(raw)
-		}
-		size += len(message.ToolCallID)
-	}
-	return EstimateInputTokens(size, len(messages))
-}
-
 type ExpectedPriceSnapshot struct {
 	ModelID         Identifier `json:"modelId"`
 	PriceSnapshotID Identifier `json:"priceSnapshotId"`
