@@ -27,7 +27,7 @@ import (
 
 // ExecuteTurn 在本进程里跑完一轮回答：预读当前页、自主查阅、风险上报、流式回答及引用终态；
 // 任何失败都落 failed 终态并释放准入。currentDocument 是访客提问时所在页面（可为空）。
-func ExecuteTurn(ctx context.Context, op OperationContext, turnID, currentDocument string) {
+func ExecuteTurn(ctx context.Context, op platform.OperationContext, turnID, currentDocument string) {
 	work, cancel := context.WithDeadline(ctx, mustDeadline(op))
 	defer cancel()
 	work = maintenance.WithPromptRun(work)
@@ -44,7 +44,7 @@ func ExecuteTurn(ctx context.Context, op OperationContext, turnID, currentDocume
 	}
 }
 
-func mustDeadline(op OperationContext) time.Time {
+func mustDeadline(op platform.OperationContext) time.Time {
 	deadline, err := platform.ParseTimestamp(op.Deadline)
 	if err != nil {
 		return time.Now().Add(time.Minute)
@@ -64,7 +64,7 @@ func stopRunningTurn(turnID string, cause error) {
 	}
 }
 
-func runTurn(parent context.Context, op OperationContext, turnID, currentDocument string) (err error) {
+func runTurn(parent context.Context, op platform.OperationContext, turnID, currentDocument string) (err error) {
 	runtime, err := qaruntime.FromContext(parent)
 	if err != nil {
 		return err
@@ -248,7 +248,7 @@ func runTurn(parent context.Context, op OperationContext, turnID, currentDocumen
 	return nil
 }
 
-func saveAgentCounters(ctx context.Context, op OperationContext, turnID, lease string, rounds, calls int) (caught error) {
+func saveAgentCounters(ctx context.Context, op platform.OperationContext, turnID, lease string, rounds, calls int) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
@@ -257,7 +257,7 @@ func saveAgentCounters(ctx context.Context, op OperationContext, turnID, lease s
 }
 
 // takeLease 取得执行租约并进入新状态；轮次已终止则放弃执行。
-func takeLease(ctx context.Context, op OperationContext, turnID, lease, state string) (_ qaruntime.TurnRecord, caught error) {
+func takeLease(ctx context.Context, op platform.OperationContext, turnID, lease, state string) (_ qaruntime.TurnRecord, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
@@ -280,7 +280,7 @@ func takeLease(ctx context.Context, op OperationContext, turnID, lease, state st
 	return record, tx.Commit()
 }
 
-func renewLease(ctx context.Context, op OperationContext, turnID, lease string) (caught error) {
+func renewLease(ctx context.Context, op platform.OperationContext, turnID, lease string) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
@@ -313,7 +313,7 @@ func renewPermit(ctx context.Context, runtime qaruntime.Runtime, record qaruntim
 }
 
 // recordInvocation 把网关已接受的模型调用记进轮次，取消时逐个取消；轮次已取消就拒绝，平台随即取消这次调用。
-func recordInvocation(ctx context.Context, op OperationContext, turnID string, id platform.Identifier) (caught error) {
+func recordInvocation(ctx context.Context, op platform.OperationContext, turnID string, id platform.Identifier) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
@@ -329,7 +329,7 @@ func recordInvocation(ctx context.Context, op OperationContext, turnID string, i
 	return tx.Commit()
 }
 
-func takeState(ctx context.Context, op OperationContext, turnID, lease, state string) (_ qaruntime.TurnRecord, caught error) {
+func takeState(ctx context.Context, op platform.OperationContext, turnID, lease, state string) (_ qaruntime.TurnRecord, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
@@ -348,12 +348,12 @@ func takeState(ctx context.Context, op OperationContext, turnID, lease, state st
 }
 
 // answerPrompt 保留原始历史；接近模型默认窗口时由 ZCode 原生运行时压缩。
-func answerPrompt(ctx context.Context, op OperationContext, question string, resolved ResolveTurnContextResult, materials answer.Materials, conversation history.Conversation) (answer.BuildAnswerPromptResult, error) {
+func answerPrompt(ctx context.Context, op platform.OperationContext, question string, resolved ResolveTurnContextResult, materials answer.Materials, conversation history.Conversation) (answer.BuildAnswerPromptResult, error) {
 	return answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: resolved.Memory, Materials: materials, GatewayHistory: conversation.ForAgentGateway()})
 }
 
 // saveModelText 保留本轮问题快照；原生历史重放使用独立的agent_messages_json。
-func saveModelText(ctx context.Context, op OperationContext, turnID, text string) (caught error) {
+func saveModelText(ctx context.Context, op platform.OperationContext, turnID, text string) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
@@ -370,20 +370,13 @@ func citedTitles(citations []gen.Citation) []string {
 			continue
 		}
 		seen[citation.Title] = true
-		titles = append(titles, clip(citation.Title, 300))
+		titles = append(titles, platform.Clip(citation.Title, 300))
 	}
 	return titles
 }
 
-func clip(text string, limit int) string {
-	if utf8.RuneCountInString(text) <= limit {
-		return text
-	}
-	return string([]rune(text)[:limit])
-}
-
 // materialBudget 仅分配当前页预读份额，不缩小 Agent 的完整上下文窗口。
-func materialBudget(ctx context.Context, op OperationContext, policy gen.TypesQaPolicy, task string) int {
+func materialBudget(ctx context.Context, op platform.OperationContext, policy gen.TypesQaPolicy, task string) int {
 	window, err := qaruntime.ResolveTaskWindow(ctx, op, task)
 	if err != nil {
 		return 4096
@@ -393,7 +386,7 @@ func materialBudget(ctx context.Context, op OperationContext, policy gen.TypesQa
 
 // FailInterruptedTurns 收尾上次进程留下的未终止轮次：执行它们的协程已随进程退出，落 failed 并释放准入，同会话才能继续提问。
 // 只收尾、不重新执行，不会用新的幂等键再花一次钱。
-func FailInterruptedTurns(ctx context.Context, op OperationContext, startedNS int64) (caught error) {
+func FailInterruptedTurns(ctx context.Context, op platform.OperationContext, startedNS int64) (caught error) {
 	defer try.Return(&caught)
 	read := try.Value(qaruntime.BeginRead(ctx, op))
 	rows, err := read.Tx.QueryContext(read.Context, `SELECT turn_id FROM turns WHERE site_id=? AND data_epoch=? AND state NOT IN ('completed','cancelled','failed','invalidated') AND created_ns<?`, op.Actor.SiteID, op.DataEpoch, startedNS)
@@ -422,7 +415,7 @@ func FailInterruptedTurns(ctx context.Context, op OperationContext, startedNS in
 }
 
 // failTurn 把未终止的轮次落成 failed，并尽量释放准入占位。
-func failTurn(ctx context.Context, op OperationContext, turnID string, cause error) {
+func failTurn(ctx context.Context, op platform.OperationContext, turnID string, cause error) {
 	code := platform.CodeInternal
 	var rateLimitMessage *string
 	var failure *platform.Error
@@ -469,7 +462,7 @@ type CompleteTurnResult struct {
 	Message gen.Message `json:"message"`
 }
 
-func CompleteTurn(ctx context.Context, op OperationContext, input CompleteTurnInput) (_ CompleteTurnResult, caught error) {
+func CompleteTurn(ctx context.Context, op platform.OperationContext, input CompleteTurnInput) (_ CompleteTurnResult, caught error) {
 	defer try.Return(&caught)
 	read := try.Value(qaruntime.BeginRead(ctx, op))
 	record, err := qaruntime.ReadTurn(read, op, input.TurnID, false)
@@ -531,7 +524,7 @@ func CompleteTurn(ctx context.Context, op OperationContext, input CompleteTurnIn
 }
 
 // replayCompletedTurn 终态回放仍补做guard释放，不追加消息/事件或延长任何费用许可。
-func replayCompletedTurn(ctx context.Context, op OperationContext, record qaruntime.TurnRecord, input CompleteTurnInput) (_ CompleteTurnResult, caught error) {
+func replayCompletedTurn(ctx context.Context, op platform.OperationContext, record qaruntime.TurnRecord, input CompleteTurnInput) (_ CompleteTurnResult, caught error) {
 	defer try.Return(&caught)
 	hashInput := input
 	hashInput.LeaseID = ""

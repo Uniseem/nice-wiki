@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,7 +39,7 @@ type siteConfigReader interface {
 }
 
 type uploadSessionStore interface {
-	CreateUpload(ctx context.Context, op OperationContext, session gen.UploadSession, quota uploadQuota, requestHash Hash) (gen.UploadSession, error)
+	CreateUpload(ctx context.Context, op platform.OperationContext, session gen.UploadSession, quota uploadQuota, requestHash Hash) (gen.UploadSession, error)
 	ReadUpload(ctx context.Context, uploadID Identifier) (gen.UploadSession, Identifier, error)
 	AbortUpload(ctx context.Context, siteID, uploadID Identifier) error
 }
@@ -79,7 +80,7 @@ type siteConfigQuotaResponse struct {
 
 // BeginUpload 校验上传声明、读取站点配额并创建 receiving 会话。具体 HTTP
 // JSON/权限入口仍由本域 OpenAPI 装配工作包接入；本函数不暴露任何本地路径。
-func BeginUpload(ctx context.Context, op OperationContext, input BeginUploadInput) (_ BeginUploadResult, caught error) {
+func BeginUpload(ctx context.Context, op platform.OperationContext, input BeginUploadInput) (_ BeginUploadResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(validateUploadActor(op, "media.upload"))
 	store, ok := currentBlobStore().(*localBlobStore)
@@ -99,13 +100,13 @@ func BeginUpload(ctx context.Context, op OperationContext, input BeginUploadInpu
 	quotaOp.Actor = platform.AuthContext{Kind: "service", SubjectID: "media", SiteID: op.Actor.SiteID, ExpiresAt: quotaOp.Deadline}
 	quotaCtx := platform.WithOperationContext(platform.WithPortalProof(work, ""), quotaOp)
 	quota := try.Value(readUploadQuota(quotaCtx, reader, op.Actor.SiteID))
-	session := gen.UploadSession{ExpectedBytes: input.ByteSize, ExpectedSha256: input.Sha256, ExpiresAt: time.Now().UTC().Add(24 * time.Hour), Kind: gen.UploadSessionKind(input.Kind), OriginalName: name.SafeName, ReceivedBytes: 0, Revision: 0, SiteId: op.Actor.SiteID, State: gen.Receiving, UploadId: platform.NewIdentifier()}
+	session := gen.UploadSession{ExpectedBytes: input.ByteSize, ExpectedSha256: input.Sha256, ExpiresAt: time.Now().UTC().Add(24 * time.Hour), Kind: gen.UploadSessionKind(input.Kind), OriginalName: name.SafeName, ReceivedBytes: 0, Revision: 0, SiteId: op.Actor.SiteID, State: gen.UploadSessionState("receiving"), UploadId: platform.NewIdentifier()}
 	created, err := store.CreateUpload(ctx, op, session, quota, requestHash)
 	return BeginUploadResult{Upload: created}, err
 }
 
 // ReadUpload 只返回上传状态、offset和期限，不返回临时路径或内部句柄。
-func ReadUpload(ctx context.Context, op OperationContext, input ReadUploadInput) (_ ReadUploadResult, caught error) {
+func ReadUpload(ctx context.Context, op platform.OperationContext, input ReadUploadInput) (_ ReadUploadResult, caught error) {
 	defer try.Return(&caught)
 	workCtx, cancel := try.Pair(uploadOperationContext(ctx, op))
 	defer cancel()
@@ -114,14 +115,14 @@ func ReadUpload(ctx context.Context, op OperationContext, input ReadUploadInput)
 	uploadStore, ok := store.(uploadSessionStore)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体上传存储尚未装配")
 	session, owner := try.Pair(uploadStore.ReadUpload(workCtx, input.UploadId))
-	try.RejectIf(session.SiteId != op.Actor.SiteID || (!hasGrant(op.Actor.Grants, "media.manage") &&
-		(!hasGrant(op.Actor.Grants, "media.upload") || owner != op.Actor.SubjectID)), platform.CodeForbidden, false, "无权读取该上传")
+	try.RejectIf(session.SiteId != op.Actor.SiteID || (!slices.Contains(op.Actor.Grants, "media.manage") &&
+		(!slices.Contains(op.Actor.Grants, "media.upload") || owner != op.Actor.SubjectID)), platform.CodeForbidden, false, "无权读取该上传")
 	return ReadUploadResult{Upload: session}, nil
 }
 
 // AbortUpload 只允许上传者取消 receiving 会话；已完成资源不通过此入口
 // 删除，重复取消已结束临时会话保持成功幂等。
-func AbortUpload(ctx context.Context, op OperationContext, input AbortUploadInput) (_ AbortUploadResult, caught error) {
+func AbortUpload(ctx context.Context, op platform.OperationContext, input AbortUploadInput) (_ AbortUploadResult, caught error) {
 	defer try.Return(&caught)
 	workCtx, cancel := try.Pair(uploadOperationContext(ctx, op))
 	defer cancel()
@@ -136,20 +137,11 @@ func AbortUpload(ctx context.Context, op OperationContext, input AbortUploadInpu
 	return AbortUploadResult{Aborted: true}, nil
 }
 
-func validateUploadActor(op OperationContext, grant string) error {
-	if op.Actor.Kind != "admin" || op.Actor.SessionID == "" || (!hasGrant(op.Actor.Grants, grant) && !hasGrant(op.Actor.Grants, "superadmin")) {
+func validateUploadActor(op platform.OperationContext, grant string) error {
+	if op.Actor.Kind != "admin" || op.Actor.SessionID == "" || (!slices.Contains(op.Actor.Grants, grant) && !slices.Contains(op.Actor.Grants, "superadmin")) {
 		return platform.NewError(platform.CodeForbidden, false, "当前管理会话缺少上传权限")
 	}
 	return nil
-}
-
-func hasGrant(grants []string, expected string) bool {
-	for _, grant := range grants {
-		if grant == expected {
-			return true
-		}
-	}
-	return false
 }
 
 func readUploadQuota(ctx context.Context, reader siteConfigReader, siteID Identifier) (_ uploadQuota, caught error) {
@@ -171,7 +163,7 @@ func readUploadQuota(ctx context.Context, reader siteConfigReader, siteID Identi
 	}, nil
 }
 
-func hashBeginUploadRequest(op OperationContext, input BeginUploadInput) (Hash, error) {
+func hashBeginUploadRequest(op platform.OperationContext, input BeginUploadInput) (Hash, error) {
 	raw, err := platform.CanonicalJSON(struct {
 		Kind      string           `json:"kind"`
 		Caller    string           `json:"caller"`
@@ -204,7 +196,7 @@ type completionReceipt struct {
 	Problem *completionProblem `json:"problem"`
 }
 
-func hashCompleteRequest(op OperationContext, input CompleteUploadInput) (Hash, error) {
+func hashCompleteRequest(op platform.OperationContext, input CompleteUploadInput) (Hash, error) {
 	raw, err := platform.CanonicalJSON(struct {
 		Kind      string              `json:"kind"`
 		Caller    string              `json:"caller"`
@@ -220,7 +212,7 @@ func hashCompleteRequest(op OperationContext, input CompleteUploadInput) (Hash, 
 }
 
 // replayCompletion 只读取首次快照；不从当前资源或已变化的会话重建结果。
-func (s *localBlobStore) replayCompletion(ctx context.Context, op OperationContext, input CompleteUploadInput, hash Hash) (CompleteUploadResult, bool, error) {
+func (s *localBlobStore) replayCompletion(ctx context.Context, op platform.OperationContext, input CompleteUploadInput, hash Hash) (CompleteUploadResult, bool, error) {
 	var storedHash, id string
 	var raw, rawHash sql.NullString
 	err := s.db.QueryRowContext(ctx, `SELECT request_hash,upload_id,CASE WHEN length(CAST(result_json AS BLOB))<=16777216 THEN result_json ELSE NULL END,result_hash FROM upload_receipts WHERE operation_id=?`, op.OperationID).Scan(&storedHash, &id, &raw, &rawHash)
@@ -233,7 +225,7 @@ func (s *localBlobStore) replayCompletion(ctx context.Context, op OperationConte
 	if storedHash != hash || id != input.UploadId {
 		return CompleteUploadResult{}, true, platform.NewError(platform.CodeConflict, false, "operationId已绑定不同上传材料")
 	}
-	record, found, err := readUploadRow(ctx, s.db, id, s.validateUpload)
+	record, found, err := readUploadRow(ctx, s.db, id)
 	if err != nil {
 		return CompleteUploadResult{}, true, err
 	}
@@ -263,8 +255,7 @@ func (s *localBlobStore) replayCompletion(ctx context.Context, op OperationConte
 		return CompleteUploadResult{}, true, platform.NewError(p.Code, p.Retryable, "%s", p.Message)
 	}
 	asset := *receipt.Asset
-	assetRaw, err := json.Marshal(asset)
-	if err != nil || s.validateAsset(assetRaw) != nil || asset.SiteId != op.Actor.SiteID || asset.Ref.Sha256 != record.session.ExpectedSha256 || asset.Ref.ByteSize != record.session.ExpectedBytes || asset.Kind != gen.AssetKind(record.session.Kind) || asset.State != gen.AssetStateReady {
+	if asset.SiteId != op.Actor.SiteID || asset.Ref.Sha256 != record.session.ExpectedSha256 || asset.Ref.ByteSize != record.session.ExpectedBytes || asset.Kind != gen.AssetKind(record.session.Kind) || asset.State != gen.AssetStateReady {
 		return CompleteUploadResult{}, true, platform.NewError(platform.CodeIntegrityError, false, "完成上传原资源与来源不符")
 	}
 	return CompleteUploadResult{Asset: asset}, true, nil
@@ -279,7 +270,7 @@ func completionRejectionCode(code string) bool {
 }
 
 // CompleteUpload 在同一上传互斥边界内完成校验、不可变文件及首次结果提交。
-func CompleteUpload(ctx context.Context, op OperationContext, input CompleteUploadInput) (_ CompleteUploadResult, caught error) {
+func CompleteUpload(ctx context.Context, op platform.OperationContext, input CompleteUploadInput) (_ CompleteUploadResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(validateUploadActor(op, "media.upload"))
 	s, ok := currentBlobStore().(*localBlobStore)
@@ -300,12 +291,12 @@ func CompleteUpload(ctx context.Context, op OperationContext, input CompleteUplo
 	}
 	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
-	record, found, err := readUploadRow(work, s.db, input.UploadId, s.validateUpload)
+	record, found, err := readUploadRow(work, s.db, input.UploadId)
 	try.Check(err)
 	try.RejectIf(!found, platform.CodeNotFound, false, "上传不存在")
 	try.RejectIf(record.createdBy != op.Actor.SubjectID || record.session.SiteId != op.Actor.SiteID, platform.CodeForbidden, false, "只能完成本人同站点上传")
 	try.RejectIf(record.dataEpoch == "" || record.dataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "上传创建代次未知或已变化")
-	try.RejectIf(record.session.State != gen.Receiving || !record.session.ExpiresAt.After(time.Now()), platform.CodeConflict, false, "上传已结束或到期")
+	try.RejectIf(record.session.State != gen.UploadSessionState("receiving") || !record.session.ExpiresAt.After(time.Now()), platform.CodeConflict, false, "上传已结束或到期")
 	try.RejectIf(record.session.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "上传revision已变化")
 	try.RejectIf(record.session.ReceivedBytes != record.session.ExpectedBytes, platform.CodeConflict, false, "上传字节尚未收齐")
 	root := try.Value(s.openMediaRoot())
@@ -331,7 +322,7 @@ func CompleteUpload(ctx context.Context, op OperationContext, input CompleteUplo
 	return CompleteUploadResult{Asset: result.Asset}, err
 }
 
-func (s *localBlobStore) rejectCompletion(ctx context.Context, op OperationContext, input CompleteUploadInput, record storedUpload, hash Hash, problem *platform.Error) (caught error) {
+func (s *localBlobStore) rejectCompletion(ctx context.Context, op platform.OperationContext, input CompleteUploadInput, record storedUpload, hash Hash, problem *platform.Error) (caught error) {
 	defer try.Return(&caught)
 	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
@@ -347,7 +338,7 @@ func (s *localBlobStore) rejectCompletion(ctx context.Context, op OperationConte
 	return problem
 }
 
-func (s *localBlobStore) casCompleteSession(ctx context.Context, tx *sql.Tx, op OperationContext, input CompleteUploadInput, record storedUpload) (caught error) {
+func (s *localBlobStore) casCompleteSession(ctx context.Context, tx *sql.Tx, op platform.OperationContext, input CompleteUploadInput, record storedUpload) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!record.session.ExpiresAt.After(time.Now()), platform.CodeConflict, false, "上传在完成提交前已到期")
 	raw, err := platform.CanonicalJSON(record.session)
@@ -359,7 +350,7 @@ func (s *localBlobStore) casCompleteSession(ctx context.Context, tx *sql.Tx, op 
 	return nil
 }
 
-func writeCompletionReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, uploadID Identifier, hash Hash, receipt completionReceipt) (caught error) {
+func writeCompletionReceipt(ctx context.Context, tx *sql.Tx, op platform.OperationContext, uploadID Identifier, hash Hash, receipt completionReceipt) (caught error) {
 	defer try.Return(&caught)
 	raw, err := platform.CanonicalJSON(receipt)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "完成上传原结果无法编码")
@@ -367,8 +358,7 @@ func writeCompletionReceipt(ctx context.Context, tx *sql.Tx, op OperationContext
 	return nil
 }
 
-// OperationContext 是服务间可信操作上下文的本域别名。
-type OperationContext = platform.OperationContext
+// platform.OperationContext 是服务间可信操作上下文的本域别名。
 
 // Hash 与公共 schema 的 SHA-256 标量对应。
 type Hash = platform.Hash
@@ -435,7 +425,7 @@ func NormalizeOriginalName(input NormalizeOriginalNameInput) (_ NormalizeOrigina
 // HashUpload 在服务生成的临时对象上以固定 64KiB 缓冲流式计算 SHA-256。
 // 临时对象的打开和生命周期由本域私有存储边界提供；未装配时明确返回依赖
 // 不可用，不能把未知对象状态当成空文件或成功。
-func HashUpload(ctx context.Context, op OperationContext, input HashUploadInput) (_ HashUploadResult, caught error) {
+func HashUpload(ctx context.Context, op platform.OperationContext, input HashUploadInput) (_ HashUploadResult, caught error) {
 	defer try.Return(&caught)
 	workCtx, cancel := try.Pair(uploadOperationContext(ctx, op))
 	defer cancel()
@@ -484,7 +474,7 @@ func HashUpload(ctx context.Context, op OperationContext, input HashUploadInput)
 	}, nil
 }
 
-func uploadOperationContext(ctx context.Context, op OperationContext) (_ context.Context, _ context.CancelFunc, caught error) {
+func uploadOperationContext(ctx context.Context, op platform.OperationContext) (_ context.Context, _ context.CancelFunc, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(ctx == nil, platform.CodeValidation, false, "操作上下文缺失")
 	try.Check(contextError(ctx.Err()))

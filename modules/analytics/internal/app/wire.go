@@ -9,9 +9,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
-	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/worker"
@@ -76,34 +74,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		_ = store.Close()
 		return nil, err
 	}
-	ack, e := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "AnalyticsJobsAcknowledgeEventResult")
-	if e != nil {
-		_ = store.Close()
-		return nil, e
-	}
-	store.Consumer, err = inbox.NewEventConsumer(jobs, ack)
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
-	store.Publisher = outbox.NewEventPublisher(jobs)
-	eventSchemas := map[string]string{"qa.turn.completed": "AnalyticsQaCompletedPayload", "qa.turn.failed": "AnalyticsQaFailedPayload"}
-	eventValidators := map[string]func(json.RawMessage) error{}
-	for event, schema := range eventSchemas {
-		validate, e := apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), schema)
-		if e != nil {
-			_ = store.Close()
-			return nil, e
-		}
-		eventValidators[event] = validate
-	}
-	store.ValidateEvent = func(name string, version int, payload json.RawMessage) error {
-		validate := eventValidators[name]
-		if version != 1 || validate == nil {
-			return platform.NewError(platform.CodeUnsupportedSchema, false, "统计事件schema未登记")
-		}
-		return validate(payload)
-	}
 	application, err := transport.NewApplication(config, anchors, runtimeAuthority, store, identity)
 	if err != nil {
 		_ = store.Close()
@@ -113,7 +83,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 }
 
 // readSiteIdentity只消费生产方严格完整响应中的真实siteId，不自行生成站点身份。
-func readSiteIdentity(ctx context.Context, client *gen.SiteConfigClient, epoch string, validate func(json.RawMessage) error) (_ string, caught error) {
+func readSiteIdentity(ctx context.Context, client *serviceclient.SiteConfigClient, epoch string, validate func(json.RawMessage) error) (_ string, caught error) {
 	defer try.Return(&caught)
 	work, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

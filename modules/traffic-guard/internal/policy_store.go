@@ -105,8 +105,7 @@ func (s *PolicyStore) RunMigrations() (caught error) {
 	try.RejectIf(s == nil || s.db == nil, platform.CodeValidation, false, "本域业务库句柄缺失")
 	all, err := guardmigrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域迁移集不合法")
-	pending := try.Value(migration.Pending(context.Background(), s.db, "本域", all))
-	try.Check(migration.Apply(context.Background(), s.db, pending, "本域"))
+	try.Check(migration.Migrate(context.Background(), s.db, "本域", all))
 	s.AppliedMigrations = int64(len(all))
 	return nil
 }
@@ -197,7 +196,7 @@ type UpdatePolicyResult struct {
 	Revision int64 `json:"revision"`
 }
 
-func GetPolicy(ctx context.Context, op OperationContext, in GetPolicyInput) (_ GetPolicyResult, caught error) {
+func GetPolicy(ctx context.Context, op platform.OperationContext, in GetPolicyInput) (_ GetPolicyResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(in.SiteID != op.Actor.SiteID || in.DataEpoch != op.DataEpoch, platform.CodeForbidden, false, "策略作用域必须匹配可信站点")
 	if !(op.Actor.Kind == "service" && op.CallerService == "traffic-guard") {
@@ -210,7 +209,7 @@ func GetPolicy(ctx context.Context, op OperationContext, in GetPolicyInput) (_ G
 }
 
 // UpdatePolicy 在同一短事务中保存策略、原修订回执及outbox；首次仅允许0→1。
-func UpdatePolicy(ctx context.Context, op OperationContext, in UpdatePolicyInput) (_ UpdatePolicyResult, caught error) {
+func UpdatePolicy(ctx context.Context, op platform.OperationContext, in UpdatePolicyInput) (_ UpdatePolicyResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(in.SiteID != op.Actor.SiteID || in.DataEpoch != op.DataEpoch, platform.CodeForbidden, false, "策略作用域必须匹配可信站点")
 	try.Check(authorizeGuardManagement(ctx, op, "updatePolicy"))
@@ -273,7 +272,7 @@ type ListRiskEventsResult struct {
 	PageInfo GuardPageInfo `json:"pageInfo"`
 }
 
-func ListRiskEvents(ctx context.Context, op OperationContext, input ListRiskEventsInput) (_ ListRiskEventsResult, caught error) {
+func ListRiskEvents(ctx context.Context, op platform.OperationContext, input ListRiskEventsInput) (_ ListRiskEventsResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(authorizeGuardManagement(ctx, op, "listRiskEvents"))
 	t := try.Value(beginGuardTransaction(ctx, op, false))

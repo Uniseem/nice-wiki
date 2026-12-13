@@ -31,7 +31,7 @@ type DeleteGlossaryTermInput struct {
 }
 type DeleteGlossaryTermResult = gen.DeleteGlossaryTermResult
 
-func NormalizeTerm(ctx context.Context, op OperationContext, t gen.GlossaryTerm) (gen.GlossaryTerm, error) {
+func NormalizeTerm(ctx context.Context, op platform.OperationContext, t gen.GlossaryTerm) (gen.GlossaryTerm, error) {
 	a, err := language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: t.SourceLanguage})
 	if err != nil {
 		return t, err
@@ -52,7 +52,7 @@ func NormalizeTerm(ctx context.Context, op OperationContext, t gen.GlossaryTerm)
 	}
 	return t, nil
 }
-func PutGlossaryTerm(ctx context.Context, op OperationContext, input PutGlossaryTermInput) (_ PutGlossaryTermResult, caught error) {
+func PutGlossaryTerm(ctx context.Context, op platform.OperationContext, input PutGlossaryTermInput) (_ PutGlossaryTermResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(language.RequireAdministrator(op))
 	normalized := try.Value(NormalizeTerm(ctx, op, input.Term))
@@ -66,7 +66,7 @@ func PutGlossaryTerm(ctx context.Context, op OperationContext, input PutGlossary
 	})
 	return result, err
 }
-func StoreTerm(ctx context.Context, tx *sql.Tx, op OperationContext, t gen.GlossaryTerm, expected int) (gen.GlossaryTerm, int, error) {
+func StoreTerm(ctx context.Context, tx *sql.Tx, op platform.OperationContext, t gen.GlossaryTerm, expected int) (gen.GlossaryTerm, int, error) {
 	var oldVersion int
 	var oldSource, oldTarget, oldEpoch string
 	err := tx.QueryRowContext(ctx, `SELECT version,source_language,target_language,data_epoch FROM glossary WHERE term_id=?`, t.TermId).Scan(&oldVersion, &oldSource, &oldTarget, &oldEpoch)
@@ -118,7 +118,7 @@ func AdvanceGeneration(ctx context.Context, tx *sql.Tx) (int, error) {
 	}
 	return Generation(ctx, tx)
 }
-func DeleteGlossaryTerm(ctx context.Context, op OperationContext, input DeleteGlossaryTermInput) (DeleteGlossaryTermResult, error) {
+func DeleteGlossaryTerm(ctx context.Context, op platform.OperationContext, input DeleteGlossaryTermInput) (DeleteGlossaryTermResult, error) {
 	if err := language.RequireAdministrator(op); err != nil {
 		return DeleteGlossaryTermResult{}, err
 	}
@@ -134,14 +134,13 @@ func DeleteGlossaryTerm(ctx context.Context, op OperationContext, input DeleteGl
 	})
 	return result, err
 }
-func PublishChange(ctx context.Context, tx *sql.Tx, op OperationContext, source, target string, generation int, ids []string, origin string) error {
+func PublishChange(ctx context.Context, tx *sql.Tx, op platform.OperationContext, source, target string, generation int, ids []string, origin string) error {
 	if _, err := HandleGlossaryChange(ctx, tx, op, source, target, generation); err != nil {
 		return err
 	}
-	return language.EmitReference(tx, op, "glossary.changed", "glossary", generation, map[string]any{"generation": generation, "sourceLanguage": source, "targetLanguage": target, "termIds": ids, "source": origin, "dataEpoch": op.DataEpoch})
+	return nil
 }
 
-type OperationContext = platform.OperationContext
 type ListGlossaryInput struct {
 	SourceLanguage string  `json:"sourceLanguage"`
 	TargetLanguage string  `json:"targetLanguage"`
@@ -183,7 +182,7 @@ type glossaryCursor struct {
 	Epoch      string `json:"epoch"`
 }
 
-func ListGlossary(ctx context.Context, op OperationContext, input ListGlossaryInput) (_ ListGlossaryResult, caught error) {
+func ListGlossary(ctx context.Context, op platform.OperationContext, input ListGlossaryInput) (_ ListGlossaryResult, caught error) {
 	defer try.Return(&caught)
 	a := try.Value(language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.SourceLanguage}))
 	b := try.Value(language.NormalizeLanguageTag(ctx, op, language.NormalizeLanguageTagInput{Tag: input.TargetLanguage}))
@@ -229,7 +228,7 @@ type RollbackAutomaticGlossaryBatchResult struct {
 	Generation int `json:"generation"`
 }
 
-func RollbackAutomaticGlossaryBatch(ctx context.Context, op OperationContext, input RollbackAutomaticGlossaryBatchInput) (RollbackAutomaticGlossaryBatchResult, error) {
+func RollbackAutomaticGlossaryBatch(ctx context.Context, op platform.OperationContext, input RollbackAutomaticGlossaryBatchInput) (RollbackAutomaticGlossaryBatchResult, error) {
 	if err := language.RequireAdministrator(op); err != nil {
 		return RollbackAutomaticGlossaryBatchResult{}, err
 	}
@@ -277,7 +276,7 @@ func RollbackAutomaticGlossaryBatch(ctx context.Context, op OperationContext, in
 }
 
 // HandleGlossaryChange 与术语提交同事务失效机翻；保护文本仅置review，不重新计费。
-func HandleGlossaryChange(ctx context.Context, tx *sql.Tx, op OperationContext, source, target string, generation int) (_ int, caught error) {
+func HandleGlossaryChange(ctx context.Context, tx *sql.Tx, op platform.OperationContext, source, target string, generation int) (_ int, caught error) {
 	defer try.Return(&caught)
 	result, err := tx.ExecContext(ctx, `UPDATE translation_manifests SET state='stale',updated_at=? WHERE target_language=? AND data_epoch=? AND glossary_generation<? AND state IN('ready','review') AND EXISTS(SELECT 1 FROM translation_units u WHERE u.translation_id=translation_manifests.translation_id AND u.origin='machine' AND u.protected=0)`, platform.Now(), target, op.DataEpoch, generation)
 	try.Map(err, language.StorageError)
@@ -320,7 +319,7 @@ func NewGlossaryHandlers() map[string]http.Handler {
 		}),
 	}
 }
-func glossaryJSON[I, R any](fn func(context.Context, OperationContext, I) (R, error), status int, bind ...func(*I, *http.Request) error) http.Handler {
+func glossaryJSON[I, R any](fn func(context.Context, platform.OperationContext, I) (R, error), status int, bind ...func(*I, *http.Request) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		op, _ := platform.OperationContextFrom(r.Context())
 		var input I

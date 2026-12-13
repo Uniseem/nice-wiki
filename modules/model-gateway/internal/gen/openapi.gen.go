@@ -5,7 +5,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"github.com/getkin/kin-openapi/openapi3"
+	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/schema"
 	"time"
 )
 
@@ -423,13 +424,6 @@ type TaskAvailability struct {
 type TaskAvailabilityReason string
 type TaskAvailabilityTaskId string
 type Timestamp = time.Time
-type CommonSchemaEmbeddingSpace struct {
-	Dimensions           int    `json:"dimensions"`
-	ModelVersion         string `json:"modelVersion"`
-	PreprocessingVersion string `json:"preprocessingVersion"`
-	Provider             string `json:"provider"`
-	SpaceId              Hash   `json:"spaceId"`
-}
 type CommonSchemaGatewayToolCall struct {
 	Arguments string  `json:"arguments"`
 	Id        string  `json:"id"`
@@ -512,10 +506,12 @@ func (t *GatewayPart) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+type CommonSchemaEmbeddingSpace schema.EmbeddingSpace
+
 //go:embed openapi.gen.json
 var specification []byte
 
 // GetSwagger 返回独立的可修改实例，避免不同路由组相互影响。
-func GetSwagger() (*openapi3.T, error) {
-	return openapi3.NewLoader().LoadFromData(specification)
+func GetSwagger() (*apivalidate.T, error) {
+	return apivalidate.LoadSpec(specification)
 }

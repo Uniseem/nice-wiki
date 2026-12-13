@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 
 	"nice-wiki/libs/platform"
@@ -55,9 +56,9 @@ type ResolveRouteResult struct {
 const profileFunctionID = "model-gateway.PutProfile"
 
 // PutProfile 保存有序档位与费用配置，不调用供应方或重算既有付费结果。
-func PutProfile(ctx context.Context, op OperationContext, input PutProfileInput) (_ PutProfileResult, caught error) {
+func PutProfile(ctx context.Context, op platform.OperationContext, input PutProfileInput) (_ PutProfileResult, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "仅超管可修改模型档位")
+	try.RejectIf(op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "仅超管可修改模型档位")
 	try.RejectIf(input.Profile.Version != input.ExpectedVersion+1, platform.CodeVersionMismatch, false, "档位版本必须为预期版本加一")
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
@@ -169,7 +170,7 @@ func validateProfileModels(ctx context.Context, snapshot *availabilitySnapshot, 
 }
 
 // ResolveProfile 在调用者的同代快照内解析真实配置，不保证供应方或费用可用。
-func ResolveProfile(ctx context.Context, op OperationContext, snapshot *availabilitySnapshot, input ResolveProfileInput) (_ ResolveProfileResult, caught error) {
+func ResolveProfile(ctx context.Context, op platform.OperationContext, snapshot *availabilitySnapshot, input ResolveProfileInput) (_ ResolveProfileResult, caught error) {
 	defer try.Return(&caught)
 	task, ok := gen.AITaskCatalog[input.TaskId]
 	try.RejectIf(!ok, platform.CodeValidation, false, "任务未在目录登记")
@@ -257,7 +258,7 @@ func applyTaskOverride(ordered []string, override *string) []string {
 }
 
 // SelectCandidates 只解析安全元数据；持久派发引用与费用准入留在执行链。
-func SelectCandidates(ctx context.Context, op OperationContext, input ResolveRouteInput) (_ ResolveRouteResult, caught error) {
+func SelectCandidates(ctx context.Context, op platform.OperationContext, input ResolveRouteInput) (_ ResolveRouteResult, caught error) {
 	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
@@ -267,7 +268,7 @@ func SelectCandidates(ctx context.Context, op OperationContext, input ResolveRou
 }
 
 // SelectCandidatesInTransaction供实际接受写事务重算完整候选资格，避免预读过滤结果发生变化。
-func SelectCandidatesInTransaction(ctx context.Context, op OperationContext, tx *sql.Tx, input ResolveRouteInput) (_ ResolveRouteResult, caught error) {
+func SelectCandidatesInTransaction(ctx context.Context, op platform.OperationContext, tx *sql.Tx, input ResolveRouteInput) (_ ResolveRouteResult, caught error) {
 	defer try.Return(&caught)
 	snapshot := &availabilitySnapshot{tx: tx, epoch: op.DataEpoch}
 	resolved, err := ResolveProfile(ctx, op, snapshot, input)
@@ -280,7 +281,7 @@ func SelectCandidatesInTransaction(ctx context.Context, op OperationContext, tx 
 		if !eligible {
 			continue
 		}
-		if hasGrant(resolved.RequiredCapabilities, "embedding") {
+		if slices.Contains(resolved.RequiredCapabilities, "embedding") {
 			candidateSpace, err := embeddingSpaceID(candidate.Model)
 			try.RejectIf(err != nil, platform.CodeInternal, false, "嵌入空间摘要编码失败")
 			try.RejectIf(spaceID != "" && spaceID != candidateSpace, platform.CodeIntegrityError, false, "嵌入备用模型空间不一致")
@@ -347,9 +348,9 @@ func readRouteCandidate(ctx context.Context, snapshot *availabilitySnapshot, mod
 	for _, capability := range model.Capabilities {
 		try.RejectIf(!validCapability(capability), platform.CodeIntegrityError, false, "模型能力损坏")
 	}
-	try.RejectIf((hasGrant(model.Capabilities, "embedding") && (model.Dimension < 1 || model.Dimension > maxEmbeddingDimension)) ||
-		(!hasGrant(model.Capabilities, "embedding") && model.Dimension != 0) ||
-		((hasGrant(model.Capabilities, "chat") || hasGrant(model.Capabilities, "translation")) && model.MaxOutputTokens < 1), platform.CodeIntegrityError, false, "模型能力边界损坏")
+	try.RejectIf((slices.Contains(model.Capabilities, "embedding") && (model.Dimension < 1 || model.Dimension > maxEmbeddingDimension)) ||
+		(!slices.Contains(model.Capabilities, "embedding") && model.Dimension != 0) ||
+		((slices.Contains(model.Capabilities, "chat") || slices.Contains(model.Capabilities, "translation")) && model.MaxOutputTokens < 1), platform.CodeIntegrityError, false, "模型能力边界损坏")
 	for i, name := range names {
 		try.RejectIf(name == "" || refs[i] == "", platform.CodeIntegrityError, false, "供应方附加头引用不完整")
 	}
@@ -357,7 +358,7 @@ func readRouteCandidate(ctx context.Context, snapshot *availabilitySnapshot, mod
 		return RouteCandidate{}, false, nil
 	}
 	for _, required := range requiredCapabilities {
-		if !hasGrant(model.Capabilities, required) {
+		if !slices.Contains(model.Capabilities, required) {
 			return RouteCandidate{}, false, nil
 		}
 	}
@@ -371,7 +372,7 @@ func readRouteCandidate(ctx context.Context, snapshot *availabilitySnapshot, mod
 	candidate.CredentialVersion = int(credentialVersion.Int64)
 	candidate.ModelSnapshotHash, err = gatewayruntime.ModelSnapshotHash(candidate.Model)
 	try.Check(err)
-	if hasGrant(model.Capabilities, "embedding") {
+	if slices.Contains(model.Capabilities, "embedding") {
 		space := try.Value(ModelEmbeddingSpace(candidate.Model))
 		candidate.EmbeddingSpace = &space
 	}

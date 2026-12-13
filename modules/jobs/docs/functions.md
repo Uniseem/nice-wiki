@@ -3497,7 +3497,7 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：装配单flight；ready前不接受业务；不共享DB或执行外域算法
 - 幂等：启动重入按journal和epoch恢复，不新建paid operation
-- 依赖：`jobs.All`、`jobs.InstallStore`、`jobs.ensureDataLayout`、`jobs.loadTrustAnchors`、`jobs.loadSigningKey`、`jobs.NewEventHandlers`、`jobs.NewLeaseHandlers`、`jobs.NewManagementHandlers`、`jobs.NewOwnerRecoveryChecker`、`jobs.NewProgressHandlers`、`jobs.NewQueueHandlers`、`jobs.NewScheduleHandlers`、`jobs.OpenDatabase`、`jobs.PurgeExpiredHistory`、`jobs.ReadQueueSiteID`、`jobs.ReapExpiredLeases`、`jobs.RelayOutbox`、`jobs.ArchivePreviousRetries`、`jobs.RequeueExpiredDeliveries`、`jobs.CloseStore`、`jobs.ReadReadinessEvidence`、`jobs.TickSchedules`、`analytics:readJobRecovery`、`knowledge:readJobRecovery`、`media:readJobRecovery`、`platform.NewIdentityAuthorizer`、`platform.NewRequestValidator`、`platform.NewServiceHandler`、`platform.NewSiteConfigClient`、`platform.ReadRuntime`、`site-config:readInitializationStatus`、`site-config:readSiteConfig`
+- 依赖：`jobs.All`、`jobs.InstallStore`、`jobs.ensureDataLayout`、`jobs.loadTrustAnchors`、`jobs.loadSigningKey`、`jobs.NewEventHandlers`、`jobs.NewLeaseHandlers`、`jobs.NewManagementHandlers`、`jobs.NewOwnerRecoveryChecker`、`jobs.NewProgressHandlers`、`jobs.NewQueueHandlers`、`jobs.NewScheduleHandlers`、`jobs.OpenDatabase`、`jobs.PurgeExpiredHistory`、`jobs.ReadQueueSiteID`、`jobs.ReapExpiredLeases`、`jobs.RelayOutbox`、`jobs.ArchivePreviousRetries`、`jobs.RequeueExpiredDeliveries`、`jobs.CloseStore`、`jobs.ReadReadinessEvidence`、`jobs.TickSchedules`、`analytics:readJobRecovery`、`knowledge:readJobRecovery`、`platform.NewIdentityAuthorizer`、`platform.NewRequestValidator`、`platform.NewServiceHandler`、`platform.NewSiteConfigClient`、`platform.ReadRuntime`、`site-config:readInitializationStatus`、`site-config:readSiteConfig`
 - 其他依赖说明：本域implementation全部x-handler；本域journal恢复函数；site-config.readRuntimeState（本域site-config读取自身权威）
 
 ## jobs.ensureDataLayout
@@ -4622,7 +4622,7 @@ func NewOwnerRecoveryChecker(config platform.ServiceConfig,key platform.SigningK
 - 授权：信任严格入口已验证上下文；不新增通用身份/schema/截止校验
 - 并发：沿已有单连接短事务与当前运行窗口；HTTP每请求独立绑定
 - 幂等：显式延迟属于去重材料，原成功不重新分配时刻
-- 依赖：`analytics:readJobRecovery`、`knowledge:readJobRecovery`、`media:readJobRecovery`、`site-config:readSiteConfig`、`platform.NewPayloadValidator`
+- 依赖：`analytics:readJobRecovery`、`knowledge:readJobRecovery`、`site-config:readSiteConfig`、`platform.NewPayloadValidator`
 
 ## jobs.JobsPage
 

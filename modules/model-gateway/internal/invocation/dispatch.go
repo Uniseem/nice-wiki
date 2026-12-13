@@ -33,7 +33,7 @@ type DispatchInvocationResult struct {
 	FailureCode string                   `json:"failureCode,omitempty"`
 }
 
-func DispatchInvocation(ctx context.Context, op OperationContext, input DispatchInvocationInput) (_ DispatchInvocationResult, caught error) {
+func DispatchInvocation(ctx context.Context, op platform.OperationContext, input DispatchInvocationInput) (_ DispatchInvocationResult, caught error) {
 	defer try.Return(&caught)
 	record := try.Value(ReadExecutionRecord(ctx, op, input.InvocationID))
 	attempt := try.Value(ReadExecutionAttempt(ctx, op, record.ActiveAttemptID))
@@ -189,7 +189,7 @@ func DispatchInvocation(ctx context.Context, op OperationContext, input Dispatch
 	return DispatchInvocationResult{Invocation: current.Invocation, Outcome: outcome, FailureCode: code}, nil
 }
 
-func waitProviderSlot(ctx context.Context, op OperationContext, input concurrency.AcquireProviderSlotInput, canWait bool) (concurrency.AcquireProviderSlotResult, error) {
+func waitProviderSlot(ctx context.Context, op platform.OperationContext, input concurrency.AcquireProviderSlotInput, canWait bool) (concurrency.AcquireProviderSlotResult, error) {
 	for {
 		slot, err := concurrency.AcquireProviderSlot(ctx, op, input)
 		var problem *platform.Error
@@ -243,7 +243,7 @@ func InvocationResultState(state string) string {
 	}
 }
 
-func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteInvocationInput) (_ ExecuteInvocationResult, caught error) {
+func ExecuteInvocation(ctx context.Context, op platform.OperationContext, input ExecuteInvocationInput) (_ ExecuteInvocationResult, caught error) {
 	defer try.Return(&caught)
 	record, claimed := try.Pair(ClaimInvocationLease(ctx, op, input.InvocationID))
 	if !claimed {
@@ -289,13 +289,7 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 				_ = FinishInvocation(ctx, op, input.InvocationID, "failed", ErrorCode(err))
 				return ExecuteInvocationResult{}, err
 			}
-			maximum, err := billing.ComputeUsageCost(prepared.Price, prepared.InputTokenBudget, prepared.OutputTokenBudget)
-			if err != nil {
-				debugErr(err)
-				_ = FinishInvocation(ctx, op, input.InvocationID, "failed", ErrorCode(err))
-				return ExecuteInvocationResult{}, err
-			}
-			_, err = billing.ReserveCost(work, op, billing.ReserveCostInput{InvocationID: input.InvocationID, AttemptID: prepared.Attempt.AttemptId, MaximumCost: maximum, PricingKnown: maximum != nil, IdempotencyKey: "reserve." + prepared.Attempt.AttemptId, PreparedAttempt: &prepared})
+			err = billing.ReserveAttempt(work, op, billing.ReserveAttemptInput{InvocationID: input.InvocationID, AttemptID: prepared.Attempt.AttemptId, IdempotencyKey: "reserve." + prepared.Attempt.AttemptId, PreparedAttempt: &prepared})
 			if err != nil {
 				debugErr(err)
 				_ = finishInvocationAfterError(ctx, op, input.InvocationID, "failed", err)
@@ -319,16 +313,10 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 		try.Check(err)
 		usageRecorded := false
 		if outcome.InputTokens != nil && outcome.OutputTokens != nil && outcome.RequestID != "" {
-			usage := billing.RecordUsageInput{InvocationID: input.InvocationID, AttemptID: attempt.Attempt.AttemptId, ProviderRequestID: outcome.RequestID, InputTokens: *outcome.InputTokens, OutputTokens: *outcome.OutputTokens, ReportedCost: outcome.ReportedCost, PricingComplete: outcome.PricingComplete}
+			usage := billing.RecordUsageInput{InvocationID: input.InvocationID, AttemptID: attempt.Attempt.AttemptId, ProviderRequestID: outcome.RequestID, InputTokens: *outcome.InputTokens, OutputTokens: *outcome.OutputTokens}
 			usage.UsageHash = billing.UsageDigest(usage)
-			if _, err := billing.RecordUsage(ctx, op, usage); err == nil {
-				if _, err = billing.SettleInvocation(ctx, op, billing.SettleInvocationInput{InvocationID: input.InvocationID, AttemptID: attempt.Attempt.AttemptId, UsageHash: usage.UsageHash, IdempotencyKey: "settle." + attempt.Attempt.AttemptId}); err == nil {
-					usageRecorded = true
-				}
-			}
-		}
-		if !usageRecorded && outcome.AcceptanceProof != "not_accepted" {
-			try.Value(billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: input.InvocationID, AttemptID: attempt.Attempt.AttemptId, Reason: "usage_missing", ProviderRequestID: Nonempty(outcome.RequestID)}))
+			_, err = billing.RecordUsage(ctx, op, usage)
+			usageRecorded = err == nil
 		}
 		if dispatched.FailureCode == "" && outcome.Completed {
 			// 结果与费用分离：完整结果交付，缺账单的attempt仍unknown+held，不自动重算。
@@ -358,12 +346,8 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 			return ExecuteInvocationResult{State: state}, err
 		}
 		if record.Probe != nil || outcome.OutputStarted || work.Err() != nil || record.CancelRequested || outcome.Completed || classification.Classification == "terminal" {
-			state := "failed"
-			if !usageRecorded && outcome.AcceptanceProof != "not_accepted" {
-				state = "charge_unknown"
-			}
-			err := FinishInvocation(ctx, op, input.InvocationID, state, dispatched.FailureCode)
-			return ExecuteInvocationResult{State: InvocationResultState(state)}, err
+			err := FinishInvocation(ctx, op, input.InvocationID, "failed", dispatched.FailureCode)
+			return ExecuteInvocationResult{State: "failed"}, err
 		}
 		reason := "fallback"
 		next := index + 1
@@ -380,37 +364,29 @@ func ExecuteInvocation(ctx context.Context, op OperationContext, input ExecuteIn
 			}
 		}
 		if next < 0 || next >= len(fixed.Candidates) {
-			state := "failed"
-			if !usageRecorded && outcome.AcceptanceProof != "not_accepted" {
-				state = "charge_unknown"
-			}
-			err := FinishInvocation(ctx, op, input.InvocationID, state, dispatched.FailureCode)
-			return ExecuteInvocationResult{State: InvocationResultState(state)}, err
+			err := FinishInvocation(ctx, op, input.InvocationID, "failed", dispatched.FailureCode)
+			return ExecuteInvocationResult{State: "failed"}, err
 		}
 		_, err = CreateFallbackAttempt(work, op, CreateFallbackAttemptInput{InvocationID: input.InvocationID, PreviousAttemptID: attempt.Attempt.AttemptId, NextModelID: fixed.Candidates[next].Model.ModelId, Reason: reason, IdempotencyKey: "fallback." + attempt.Attempt.AttemptId + ":" + reason})
 		if err != nil {
-			state := "failed"
-			if !usageRecorded && outcome.AcceptanceProof != "not_accepted" {
-				state = "charge_unknown"
-			}
-			_ = finishInvocationAfterError(ctx, op, input.InvocationID, state, err)
+			_ = finishInvocationAfterError(ctx, op, input.InvocationID, "failed", err)
 			return ExecuteInvocationResult{}, err
 		}
 	}
 }
-func ReadExecutionRecord(ctx context.Context, op OperationContext, id string) (_ gatewayruntime.InvocationRecord, caught error) {
+func ReadExecutionRecord(ctx context.Context, op platform.OperationContext, id string) (_ gatewayruntime.InvocationRecord, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	defer tx.Close()
 	return gatewayruntime.ReadInvocationRecord(tx, op, id)
 }
-func ReadExecutionAttempt(ctx context.Context, op OperationContext, id string) (_ gatewayruntime.AttemptRecord, caught error) {
+func ReadExecutionAttempt(ctx context.Context, op platform.OperationContext, id string) (_ gatewayruntime.AttemptRecord, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	defer tx.Close()
 	return gatewayruntime.ReadAttemptRecord(tx, id)
 }
-func ClaimInvocationLease(ctx context.Context, op OperationContext, id string) (_ gatewayruntime.InvocationRecord, _ bool, caught error) {
+func ClaimInvocationLease(ctx context.Context, op platform.OperationContext, id string) (_ gatewayruntime.InvocationRecord, _ bool, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
 	defer tx.Close()
@@ -450,7 +426,7 @@ func ClaimInvocationLease(ctx context.Context, op OperationContext, id string) (
 	}
 	return record, true, nil
 }
-func RenewInvocationLease(ctx context.Context, op OperationContext, id, leaseID string) (caught error) {
+func RenewInvocationLease(ctx context.Context, op platform.OperationContext, id, leaseID string) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
 	defer tx.Close()
@@ -469,7 +445,7 @@ func RenewInvocationLease(ctx context.Context, op OperationContext, id, leaseID 
 	try.Check(gatewayruntime.SaveInvocationRecord(tx, record))
 	return tx.Commit()
 }
-func PrepareInvocationAttempt(ctx context.Context, op OperationContext, record gatewayruntime.InvocationRecord, index int, reason string) (_ gatewayruntime.AttemptRecord, caught error) {
+func PrepareInvocationAttempt(ctx context.Context, op platform.OperationContext, record gatewayruntime.InvocationRecord, index int, reason string) (_ gatewayruntime.AttemptRecord, caught error) {
 	defer try.Return(&caught)
 	try.Check(gatewayruntime.CheckLanguageSuggestionApproval(ctx, op, record.Request))
 	var route gatewayruntime.FixedRoute
@@ -534,7 +510,7 @@ type CreateFallbackAttemptResult struct {
 	Attempt gen.Attempt `json:"attempt"`
 }
 
-func CreateFallbackAttempt(ctx context.Context, op OperationContext, input CreateFallbackAttemptInput) (_ CreateFallbackAttemptResult, caught error) {
+func CreateFallbackAttempt(ctx context.Context, op platform.OperationContext, input CreateFallbackAttemptInput) (_ CreateFallbackAttemptResult, caught error) {
 	defer try.Return(&caught)
 	record := try.Value(ReadExecutionRecord(ctx, op, input.InvocationID))
 	try.RejectIf(record.Probe != nil, platform.CodeForbidden, false, "后台探测不能自动新增收费尝试")
@@ -573,7 +549,6 @@ func CreateFallbackAttempt(ctx context.Context, op OperationContext, input Creat
 	}
 	try.RejectIf(nextIndex < 0 || len(record.Invocation.Attempts) >= len(route.Candidates)+1, platform.CodeBudgetExceeded, false, "固定路线已耗尽")
 	prepared := try.Value(PrepareInvocationAttempt(ctx, op, record, nextIndex, input.Reason))
-	maximum := try.Value(billing.ComputeUsageCost(prepared.Price, prepared.InputTokenBudget, prepared.OutputTokenBudget))
-	try.Value(billing.ReserveCost(ctx, op, billing.ReserveCostInput{InvocationID: input.InvocationID, AttemptID: prepared.Attempt.AttemptId, MaximumCost: maximum, PricingKnown: maximum != nil, IdempotencyKey: "reserve." + prepared.Attempt.AttemptId, PreparedAttempt: &prepared}))
+	try.Check(billing.ReserveAttempt(ctx, op, billing.ReserveAttemptInput{InvocationID: input.InvocationID, AttemptID: prepared.Attempt.AttemptId, IdempotencyKey: "reserve." + prepared.Attempt.AttemptId, PreparedAttempt: &prepared}))
 	return CreateFallbackAttemptResult{Attempt: prepared.Attempt}, nil
 }

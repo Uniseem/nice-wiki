@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/public-site/internal/gen"
 )
@@ -34,13 +35,14 @@ var (
 
 // LinkDirectory 是公开链接解析使用的版本化只读客户端。
 type LinkDirectory struct {
-	SiteConfig   *gen.SiteConfigClient
-	Content      *gen.ContentClient
-	Localization *gen.LocalizationClient
-	Media        *gen.MediaClient
-	Identity     *gen.IdentityClient
-	Analytics    *gen.AnalyticsClient
-	QA           *QAProbe
+	SiteConfig    *serviceclient.SiteConfigClient
+	Content       *serviceclient.ContentClient
+	Localization  *serviceclient.LocalizationClient
+	Media         *serviceclient.MediaClient
+	Identity      *serviceclient.IdentityClient
+	Analytics     *serviceclient.AnalyticsClient
+	CrawlerFamily string
+	QA            *QAProbe
 }
 
 type linkDirectoryKey struct{}
@@ -164,7 +166,7 @@ type publicNode struct {
 	reference                 gen.PublishedRevisionRef
 }
 
-func readSiteSnapshot(ctx context.Context, client *gen.SiteConfigClient) (siteSnapshot, error) {
+func readSiteSnapshot(ctx context.Context, client *serviceclient.SiteConfigClient) (siteSnapshot, error) {
 	raw, err := client.ReadSiteConfig(ctx)
 	if err != nil {
 		return siteSnapshot{}, err
@@ -189,7 +191,7 @@ func readSiteSnapshot(ctx context.Context, client *gen.SiteConfigClient) (siteSn
 	}, nil
 }
 
-func readLanguageSnapshot(ctx context.Context, client *gen.LocalizationClient) (languageSnapshot, error) {
+func readLanguageSnapshot(ctx context.Context, client *serviceclient.LocalizationClient) (languageSnapshot, error) {
 	query := url.Values{}
 	query.Set("includeDisabled", "false")
 	raw, err := client.ListLanguages(ctx, query)
@@ -219,7 +221,7 @@ func readLanguageSnapshot(ctx context.Context, client *gen.LocalizationClient) (
 	return languageSnapshot{versions: versions}, nil
 }
 
-func readTree(ctx context.Context, client *gen.ContentClient) (treeSnapshot, error) {
+func readTree(ctx context.Context, client *serviceclient.ContentClient) (treeSnapshot, error) {
 	raw, err := client.ReadPublicTree(ctx)
 	if err != nil {
 		return treeSnapshot{}, err
@@ -267,7 +269,7 @@ func findDocument(tree treeSnapshot, documentID string) (publicNode, bool, error
 	return found, seen, nil
 }
 
-func anchorMissing(ctx context.Context, client *gen.ContentClient, ref gen.PublishedRevisionRef, blockID string) (_ bool, caught error) {
+func anchorMissing(ctx context.Context, client *serviceclient.ContentClient, ref gen.PublishedRevisionRef, blockID string) (_ bool, caught error) {
 	defer try.Return(&caught)
 	if !platform.ValidIdentifier(blockID) {
 		return false, dependency("公开正文块标识无法核验")

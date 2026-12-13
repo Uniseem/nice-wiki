@@ -12,21 +12,18 @@ import (
 )
 
 type Server struct {
-	host    *Host
+	Container
 	router  *apivalidate.PathRouter
 	runtime platform.SiteConfigClient
 	epoch   platform.Identifier
 	mounted bool
-	closers []func()
-	tasks   []platform.BackgroundTask
 }
 
 func New(listen string, runtime platform.SiteConfigClient, epoch platform.Identifier, probes http.Handler) *Server {
 	router := apivalidate.NewPathRouter(probes)
-	return &Server{
-		host:   NewHost(listen, router),
-		router: router, runtime: runtime, epoch: epoch,
-	}
+	server := &Server{router: router, runtime: runtime, epoch: epoch}
+	server.Container.init(listen, router)
+	return server
 }
 
 // Mount 在存储恢复完成后挂载业务路径，保留独立的健康和就绪探针。
@@ -40,52 +37,17 @@ func (s *Server) Mount(handler http.Handler, paths map[string][]string, closer f
 		}
 	}
 	s.mounted = true
-	s.closers = append(s.closers, closer)
+	s.OnShutdown(func(context.Context) error { closer(); return nil })
 }
 
-func (s *Server) Active() bool { return s != nil && s.host.Active() }
+func (s *Server) Active() bool { return s != nil && s.Host.Active() }
 
 // ReadyView 先核对本服务恢复状态，再读取站点权威并核对数据代次。
 func (s *Server) ReadyView(ctx context.Context) (_ platform.RuntimeView, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!s.Active(), platform.CodeDependencyUnavailable, true, "服务循环不可用")
-	try.RejectIf(!s.mounted, platform.CodeDependencyUnavailable, true, "本域恢复控制或journal尚未就绪")
+	try.RejectIf(!s.mounted, platform.CodeDependencyUnavailable, true, "本域恢复尚未就绪")
 	return ReadRuntime(ctx, s.runtime, s.epoch)
-}
-
-func (s *Server) Serve(ctx context.Context) error {
-	if s == nil || s.host == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	return s.host.Run(ctx, s.Shutdown)
-}
-
-func (s *Server) Shutdown(ctx context.Context) error {
-	if s == nil || s.host == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	return s.host.Stop(ctx, func() error {
-		for _, closer := range s.closers {
-			closer()
-		}
-		return nil
-	})
-}
-
-// Drain 只排空HTTP，后台任务仍由统一进程模板等待退出。
-func (s *Server) Drain(ctx context.Context) error {
-	if s == nil || s.host == nil {
-		return platform.NewError(platform.CodeValidation, false, "Application未装配")
-	}
-	return s.host.DrainOnce(ctx, "关闭期限内未能安全停止在途操作", "停止HTTP入口失败")
-}
-
-func (s *Server) SetBackgroundTasks(tasks []platform.BackgroundTask) {
-	s.tasks = append([]platform.BackgroundTask(nil), tasks...)
-}
-
-func (s *Server) BackgroundTasks() []platform.BackgroundTask {
-	return append([]platform.BackgroundTask(nil), s.tasks...)
 }
 
 // HealthStatus 对应公共探针合同。不同服务的 status 可以是状态码或状态名。

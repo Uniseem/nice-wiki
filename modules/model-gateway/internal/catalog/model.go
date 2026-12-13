@@ -16,10 +16,8 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
-	"nice-wiki/modules/model-gateway/internal/billing"
 	"nice-wiki/modules/model-gateway/internal/catalog/bundled"
 	"nice-wiki/modules/model-gateway/internal/gen"
-	"nice-wiki/modules/model-gateway/internal/provider"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
 
@@ -46,10 +44,9 @@ type ValidateModelResult struct {
 }
 
 type PutModelInput struct {
-	Model           Model                `json:"model"`
-	ExpectedVersion int                  `json:"expectedVersion"`
-	IdempotencyKey  string               `json:"idempotencyKey"`
-	ManualPrice     *billing.ManualPrice `json:"manualPrice,omitempty"`
+	Model           Model  `json:"model"`
+	ExpectedVersion int    `json:"expectedVersion"`
+	IdempotencyKey  string `json:"idempotencyKey"`
 }
 
 type PutModelResult struct {
@@ -67,7 +64,7 @@ const (
 )
 
 // ValidateModel 是无网络、无收费的模型能力与嵌入空间身份校验。
-func ValidateModel(ctx context.Context, op OperationContext, input ValidateModelInput) (_ ValidateModelResult, caught error) {
+func ValidateModel(ctx context.Context, op platform.OperationContext, input ValidateModelInput) (_ ValidateModelResult, caught error) {
 	defer try.Return(&caught)
 	model := input.Model
 	try.RejectIf(!platform.ValidIdentifier(model.ModelId) || !platform.ValidIdentifier(model.ProviderId) || model.Version < 0 ||
@@ -114,7 +111,7 @@ func ValidateModel(ctx context.Context, op OperationContext, input ValidateModel
 
 // PutModel 在单个SQLite事务内保存模型身份和model.changed outbox。
 // 真实模型目录刷新、连接探测、调用及费用预留不在本切片内。
-func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (_ PutModelResult, caught error) {
+func PutModel(ctx context.Context, op platform.OperationContext, input PutModelInput) (_ PutModelResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(requireSuperadmin(op))
 	try.RejectIf(input.ExpectedVersion >= 9007199254740991 || input.Model.Version != input.ExpectedVersion+1, platform.CodeVersionMismatch, false, "模型版本必须为预期版本加一")
@@ -124,12 +121,11 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (_ 
 	tx := snapshot.tx
 	defer tx.Rollback()
 	inputHash, err := hashJSON(struct {
-		CallerService   string               `json:"callerService"`
-		DataEpoch       platform.Identifier  `json:"dataEpoch"`
-		Model           Model                `json:"model"`
-		ExpectedVersion int                  `json:"expectedVersion"`
-		ManualPrice     *billing.ManualPrice `json:"manualPrice,omitempty"`
-	}{op.CallerService, op.DataEpoch, input.Model, input.ExpectedVersion, input.ManualPrice})
+		CallerService   string              `json:"callerService"`
+		DataEpoch       platform.Identifier `json:"dataEpoch"`
+		Model           Model               `json:"model"`
+		ExpectedVersion int                 `json:"expectedVersion"`
+	}{op.CallerService, op.DataEpoch, input.Model, input.ExpectedVersion})
 	try.RejectIf(err != nil, platform.CodeInternal, false, "模型输入摘要计算失败")
 	receiptJSON, _ := json.Marshal(PutModelResult{Model: input.Model})
 	_, found, err := gatewayruntime.ReadOperationReceipt(ctx, tx, op, modelFunctionID, input.IdempotencyKey, gatewayruntime.OperationReceipt{
@@ -204,9 +200,6 @@ func PutModel(ctx context.Context, op OperationContext, input PutModelInput) (_ 
 		Producer: "model-gateway", SubjectID: model.ModelId, Revision: platform.Revision(model.Version),
 		OccurredAt: now, DataEpoch: op.DataEpoch, Payload: payload,
 	}), availabilityReadError)
-	if input.ManualPrice != nil {
-		try.Check(billing.SaveManualPrice(ctx, op, tx, model.ModelId, model.Version, *input.ManualPrice))
-	}
 	result := PutModelResult{Model: model}
 	try.Check(gatewayruntime.SaveOperationReceipt(ctx, tx, op, modelFunctionID, input.IdempotencyKey, string(inputHash), result, availabilityReadError))
 	try.Map(tx.Commit(), availabilityReadError)
@@ -254,7 +247,7 @@ func ModelEmbeddingSpace(model Model) (_ EmbeddingSpace, caught error) {
 }
 
 // ReadInputBudgetModel只读当前epoch模型声明，为非文本输入提供真实窗口上界，不声称实际token数。
-func ReadInputBudgetModel(ctx context.Context, op OperationContext, modelID string) (_ Model, caught error) {
+func ReadInputBudgetModel(ctx context.Context, op platform.OperationContext, modelID string) (_ Model, caught error) {
 	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "媒体预算模型未装配")
@@ -272,7 +265,7 @@ func ReadInputBudgetModel(ctx context.Context, op OperationContext, modelID stri
 }
 
 // ReadTokenizerModel 只读取已启用的同代嵌入模型与其不可变预处理声明。
-func ReadTokenizerModel(ctx context.Context, op OperationContext, modelID string) (_ Model, caught error) {
+func ReadTokenizerModel(ctx context.Context, op platform.OperationContext, modelID string) (_ Model, caught error) {
 	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型目录尚未装配")
@@ -306,13 +299,12 @@ type CatalogSource struct {
 
 // CatalogModel是公开目录中已核的必要事实；未提供费率/上界仍缺失，不替换成零。
 type CatalogModel struct {
-	ProviderID       string              `json:"providerId"`
-	ModelID          string              `json:"modelId"`
-	InputLimit       *int                `json:"inputLimit,omitempty"`
-	OutputLimit      *int                `json:"outputLimit,omitempty"`
-	Price            billing.ManualPrice `json:"price"`
-	InputModalities  []string            `json:"inputModalities"`
-	OutputModalities []string            `json:"outputModalities"`
+	ProviderID       string   `json:"providerId"`
+	ModelID          string   `json:"modelId"`
+	InputLimit       *int     `json:"inputLimit,omitempty"`
+	OutputLimit      *int     `json:"outputLimit,omitempty"`
+	InputModalities  []string `json:"inputModalities"`
+	OutputModalities []string `json:"outputModalities"`
 }
 type CatalogSnapshot map[string]CatalogModel
 
@@ -341,11 +333,7 @@ func NormalizeModelCatalog(raw []byte) (_ CatalogSnapshot, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!utf8.Valid(raw), platform.CodeIntegrityError, false, "公开目录非UTF8")
 	type remoteModel struct {
-		ID   string `json:"id"`
-		Cost *struct {
-			Input  json.Number `json:"input"`
-			Output json.Number `json:"output"`
-		} `json:"cost"`
+		ID    string `json:"id"`
 		Limit struct {
 			Context *int `json:"context"`
 			Input   *int `json:"input"`
@@ -376,14 +364,6 @@ func NormalizeModelCatalog(raw []byte) (_ CatalogSnapshot, caught error) {
 			for _, mode := range append(append([]string{}, normalized.InputModalities...), normalized.OutputModalities...) {
 				try.RejectIf(!validBoundedString(mode, 128), platform.CodeIntegrityError, false, "公开目录模态字符串非法")
 			}
-			if model.Cost != nil {
-				var err error
-				normalized.Price.InputPerMillionCost, err = provider.ProviderReportedCost(model.Cost.Input)
-				try.Check(err)
-				normalized.Price.OutputPerMillionCost, err = provider.ProviderReportedCost(model.Cost.Output)
-				try.Check(err)
-			}
-			// models.dev的token费率未明确本站每次固定费，保留nil，管理员可明确配置0/真实固定费。
 			result[providerID+"\x00"+modelID] = normalized
 		}
 	}
@@ -392,7 +372,7 @@ func NormalizeModelCatalog(raw []byte) (_ CatalogSnapshot, caught error) {
 }
 
 // ReadCatalogSource保留最近真实源；网络不可用不把旧目录冒充新鲜下载。
-func ReadCatalogSource(ctx context.Context, op OperationContext) (_ CatalogSource, caught error) {
+func ReadCatalogSource(ctx context.Context, op platform.OperationContext) (_ CatalogSource, caught error) {
 	defer try.Return(&caught)
 	raw, err := DownloadModelCatalog(ctx)
 	if err == nil {
@@ -433,7 +413,7 @@ func ReadCatalogSource(ctx context.Context, op OperationContext) (_ CatalogSourc
 	return CatalogSource{Snapshot: snapshot, Normalized: normalized, Origin: "bundled", SourceHash: metadata.SHA256, DownloadedNS: retrieved.UnixNano(), Fallback: "bundled"}, nil
 }
 
-func RefreshModelCatalog(ctx context.Context, op OperationContext, input RefreshModelCatalogInput) (result RefreshModelCatalogResult, caught error) {
+func RefreshModelCatalog(ctx context.Context, op platform.OperationContext, input RefreshModelCatalogInput) (result RefreshModelCatalogResult, caught error) {
 	defer try.Return(&caught)
 	background := op.CallerService == "model-gateway" && op.Actor.Kind == "service" && op.Actor.SubjectID == "model-gateway"
 	if !background {
@@ -491,7 +471,7 @@ func RefreshModelCatalog(ctx context.Context, op OperationContext, input Refresh
 	return result, nil
 }
 
-func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationContext, snapshot CatalogSnapshot, origin string) (_ int, _ int, caught error) {
+func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op platform.OperationContext, snapshot CatalogSnapshot, origin string) (_ int, _ int, caught error) {
 	defer try.Return(&caught)
 	var oldEpoch bool
 	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM models WHERE data_epoch<>?)`, op.DataEpoch).Scan(&oldEpoch), gatewayruntime.ExecutionStorageError)
@@ -551,7 +531,6 @@ func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationC
 		count, err := changed.RowsAffected()
 		try.Map(err, gatewayruntime.ExecutionStorageError)
 		try.RejectIf(count != 1, platform.CodeVersionMismatch, false, "目录模型CAS已变化")
-		try.Check(SaveCatalogPrice(tx, op, item.ID, item.Version+1, remote.Price, origin))
 		try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO model_catalog_bindings(model_id,data_epoch,provider_id,source_model_id,source_hash) VALUES(?,?,?,?,?) ON CONFLICT(model_id,data_epoch) DO UPDATE SET provider_id=excluded.provider_id,source_model_id=excluded.source_model_id,source_hash=excluded.source_hash`, item.ID, op.DataEpoch, item.Provider, item.Model, sourceHash), gatewayruntime.ExecutionStorageError)
 		payload := struct {
 			ModelID string `json:"modelId"`
@@ -562,16 +541,6 @@ func ApplyCatalogSnapshot(tx *gatewayruntime.ExecutionTransaction, op OperationC
 		updated++
 	}
 	return updated, preserved, nil
-}
-func SaveCatalogPrice(tx *gatewayruntime.ExecutionTransaction, op OperationContext, modelID string, version int, price billing.ManualPrice, origin string) error {
-	now := time.Now().UTC()
-	snapshot, err := billing.MakePriceSnapshot(tx.Context, op, modelID, version, origin, now, price)
-	if err != nil {
-		return err
-	}
-	raw, _ := platform.CanonicalJSON(snapshot)
-	err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO price_book_entries(price_snapshot_id,model_id,model_version,data_epoch,source,effective_seconds,effective_nanos,snapshot_json,snapshot_hash) VALUES(?,?,?,?,?,?,?,?,?)`, snapshot.PriceSnapshotId, modelID, version, op.DataEpoch, origin, now.Unix(), now.Nanosecond(), string(raw), platform.HashBytes(raw))
-	return gatewayruntime.ExecutionStorageError(err)
 }
 func NewCatalogRefreshHandlers() map[string]http.Handler {
 	return map[string]http.Handler{"refreshModelCatalog": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Post(RefreshModelCatalog))}

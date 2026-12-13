@@ -34,7 +34,7 @@ type EnrichChunkContextResult struct {
 const ContextInstruction = "为检索片段各写一至两句背景，说明所属产品、功能或小节。全文目录、所在章节原文与记忆仅作参考，保持原文语言。只返回JSON对象，格式为{\"items\":[{\"chunkId\":\"原ID\",\"prefix\":\"背景\"}]}。每个原ID必须恰好出现一次，不修改原文，不输出代码围栏。"
 
 // EnrichChunkContext 为一批片段写背景短句；整篇原文只用来核对来源，发给模型的是这批片段所在章节的原文和全文目录。
-func EnrichChunkContext(ctx context.Context, op OperationContext, input EnrichChunkContextInput) (_ EnrichChunkContextResult, caught error) {
+func EnrichChunkContext(ctx context.Context, op platform.OperationContext, input EnrichChunkContextInput) (_ EnrichChunkContextResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "发布背景仅允许原批准后台费用类别")
 	try.RejectIf(len(input.Chunks) == 0 || len(input.Chunks) > contextBatchChunks, platform.CodeValidation, false, "上下文批次超预算")
@@ -189,7 +189,7 @@ func ContextSourceKey(value gen.Chunk) string {
 }
 
 // ClaimContextIntents 外部付费前同事务占原来源意图，其他构建只等待原已付费结果，不重复花费。
-func ClaimContextIntents(ctx context.Context, tx *sql.Tx, op OperationContext, buildID, contextHash string, chunks []gen.Chunk) (caught error) {
+func ClaimContextIntents(ctx context.Context, tx *sql.Tx, op platform.OperationContext, buildID, contextHash string, chunks []gen.Chunk) (caught error) {
 	defer try.Return(&caught)
 	for _, value := range chunks {
 		sourceHash := ContextSourceKey(value)
@@ -210,7 +210,7 @@ func ClaimContextIntents(ctx context.Context, tx *sql.Tx, op OperationContext, b
 }
 
 // ApplyChunkContext 将机器前缀单独保存，完整检索文本重新真实BPE；原text/hash/证据偏移保持。
-func ApplyChunkContext(ctx context.Context, op OperationContext, chunks []gen.Chunk, context EnrichChunkContextResult, modelID string, space gen.EmbeddingSpace) (_ []gen.Chunk, caught error) {
+func ApplyChunkContext(ctx context.Context, op platform.OperationContext, chunks []gen.Chunk, context EnrichChunkContextResult, modelID string, space gen.EmbeddingSpace) (_ []gen.Chunk, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(len(chunks) != len(context.Prefixes) || len(chunks) != len(context.PrefixContextHashes) || len(chunks) != len(context.ModelSnapshotHashes), platform.CodeIntegrityError, false, "机器背景数量与原片段不一致")
 	result := append([]gen.Chunk{}, chunks...)
@@ -247,7 +247,7 @@ type ContextPlan struct {
 }
 
 // FreezeContextPlan 首次完整任务记忆/档位持久固定；重试漂移在认领新付费意图前拒绝。
-func FreezeContextPlan(ctx context.Context, op OperationContext, buildID, leaseID string, plan ContextPlan) (caught error) {
+func FreezeContextPlan(ctx context.Context, op platform.OperationContext, buildID, leaseID string, plan ContextPlan) (caught error) {
 	defer try.Return(&caught)
 	raw := try.Value(platform.CanonicalJSON(plan))
 	work, tx, _, cancel, err := indexer.BeginBuildWrite(ctx, op, buildID, leaseID)

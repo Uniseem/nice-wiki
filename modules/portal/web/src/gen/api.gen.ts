@@ -4,26 +4,6 @@
  */
 
 export interface paths {
-    "/v1/bootstrap": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 加载后台外壳
-         * @description 调用函数 portal.LoadBootstrap；参数/结果以 types.json 为准。X-Operation-Id、X-Data-Epoch、服务 proof/CSRF 的验证在入口与本服务均执行。
-         */
-        get: operations["loadBootstrap"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/preferences": {
         parameters: {
             query?: never;
@@ -41,46 +21,6 @@ export interface paths {
          * @description 调用函数 portal.UpdatePreferences；参数/结果以 types.json 为准。X-Operation-Id、X-Data-Epoch、服务 proof/CSRF 的验证在入口与本服务均执行。
          */
         put: operations["updatePreferences"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 权限过滤 SSE
-         * @description 调用函数 portal.OpenEventStream；参数/结果以 types.json 为准。X-Operation-Id、X-Data-Epoch、服务 proof/CSRF 的验证在入口与本服务均执行。
-         */
-        get: operations["openEventStream"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/readiness": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 读取入口 readiness
-         * @description 调用函数 portal.CollectReadiness；参数/结果以 types.json 为准。X-Operation-Id、X-Data-Epoch、服务 proof/CSRF 的验证在入口与本服务均执行。
-         */
-        get: operations["collectReadiness"];
-        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -288,88 +228,44 @@ export interface components {
     schemas: {
         PortalSiteConfigResponse: components["schemas"]["types_PortalSiteConfigResponse"];
         BeaconPublicRequest: components["schemas"]["types_BeaconPublicRequest"];
-        /** @description 系统生成的不透明 ID，不含个人信息 */
-        Identifier: string;
+        /**
+         * @description 当前已随界面打包的规范后台语言；站点内容翻译语言不等于已有界面catalog
+         * @default zh-Hans
+         * @enum {string}
+         */
+        UILocale: "zh-Hans" | "en";
+        /**
+         * @description 后台相对页面键；路径/权限由permission-groups.adminRoutes唯一映射，不接受URL、query或未登记键
+         * @default dashboard
+         * @enum {string}
+         */
+        AdminRouteKey: "dashboard" | "me" | "content" | "media" | "localization" | "models" | "hermes" | "mcp" | "memory" | "qa" | "knowledge" | "guard" | "jobs" | "analytics" | "settings" | "appearance" | "accounts";
         /** @description 对象单调修订号 */
         Revision: number;
-        /**
-         * Format: date-time
-         * @description RFC3339 UTC 时间
-         */
-        Timestamp: string;
-        /** @description 经identity验证的单站授权上下文；浏览器不能直接构造可信grants */
-        AuthContext: {
-            /** @description 经验证的主体ID */
-            subjectId: components["schemas"]["Identifier"];
+        /** @description identity拥有的自身UI偏好；保存不改变账户权限/认证水位，目标页须当前授权 */
+        "common.schema_PortalPreferences": {
             /**
-             * @description 主体类别或状态类别，按枚举处理
-             * @enum {unknown}
+             * @default system
+             * @enum {string}
              */
-            kind: "admin" | "visitor" | "service";
-            /** @description 单站身份，与授权上下文一致 */
-            siteId: components["schemas"]["Identifier"];
-            /** @description 经验证会话ID，已撤销会话拒绝 */
-            sessionId?: components["schemas"]["Identifier"];
-            /** @description 权威权限版本；撤销变化必须同步验证 */
-            permissionRevision: components["schemas"]["Revision"];
-            /** @description 明确技术权限集合，映射旧10项功能 */
-            grants: string[];
-            /** @description 凭证/租约到期UTC时刻；到期拒绝，不自动续命 */
-            expiresAt: components["schemas"]["Timestamp"];
-            /** @description identity当前会话单调版本；admin会话委托必须携带且大于0，撤销/轮换后旧版本拒绝 */
-            sessionRevision?: components["schemas"]["Revision"];
+            theme: "system" | "light" | "dark";
+            locale: components["schemas"]["UILocale"];
+            defaultRoute: components["schemas"]["AdminRouteKey"];
+            revision: components["schemas"]["Revision"];
         };
-        /** @description 后台能力 */
-        Capability: {
-            /** @description 功能 key */
-            key: components["schemas"]["Identifier"];
-            /** @description 是否可操作 */
-            enabled: boolean;
-            /** @description 启用时 null */
-            reason: string | null;
-        };
-        /** @description 后台导航 */
-        NavigationItem: {
-            /** @description 导航 key */
-            key: components["schemas"]["Identifier"];
-            /** @description 已登记站内 route */
-            route: string;
-            /** @description 已本地化标题 */
-            label: string;
-            /** @description 功能 key */
-            requiredCapability: components["schemas"]["Identifier"];
-        };
-        /** @description 后台壳 bootstrap */
-        PortalBootstrap: {
-            /** @description 站点 */
-            siteId: components["schemas"]["Identifier"];
-            /** @description 名称 */
-            siteName: string;
-            /** @description 已注册唯一superadmin完成站点/基准语言两步 */
-            initialized: boolean;
-            /** @description AuthContext */
-            actor: components["schemas"]["AuthContext"];
-            /** @description 仅当前浏览器会话使用，禁止日志 */
-            csrfToken: string;
-            /** @description 能力 */
-            capabilities: components["schemas"]["Capability"][];
-            /** @description 导航 */
-            navigation: components["schemas"]["NavigationItem"][];
-            /** @description site-config 当前 epoch */
-            runtimeState: components["schemas"]["Identifier"];
-            /** @description 降级组件 */
-            degradedServices: string[];
-        };
-        /** @description 聚合当前站点与用户后台壳信息的结果 */
-        LoadBootstrapResult: {
-            /** @description PortalBootstrap */
-            bootstrap: components["schemas"]["PortalBootstrap"];
+        PortalPreferences: components["schemas"]["common.schema_PortalPreferences"];
+        /** @description 读取用户的显示偏好的结果 */
+        ReadPreferencesResult: {
+            /** @description PortalPreferences */
+            preferences: components["schemas"]["PortalPreferences"];
         };
         /**
          * @description ErrorCode的公共协议类型；字段及范围按本schema
          * @enum {string}
          */
         ErrorCode: "VALIDATION" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "GONE" | "CONFLICT" | "VERSION_MISMATCH" | "LOCKED" | "UNSUPPORTED_SCHEMA" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "BUDGET_EXCEEDED" | "CANCELLED" | "DEADLINE_EXCEEDED" | "DEPENDENCY_UNAVAILABLE" | "STALE_RESULT" | "INTEGRITY_ERROR" | "INTERNAL" | "CHALLENGE_REQUIRED" | "INVOCATION_NOT_ACCEPTED";
+        /** @description 系统生成的不透明 ID，不含个人信息 */
+        Identifier: string;
         /** @description FieldIssue的公共协议类型；字段及范围按本schema */
         FieldIssue: {
             /** @description 字段路径，不包含字段值 */
@@ -396,35 +292,6 @@ export interface components {
             /** @description 逐字段输入错误，不能回显秘密原值 */
             issues?: components["schemas"]["FieldIssue"][];
         };
-        /**
-         * @description 当前已随界面打包的规范后台语言；站点内容翻译语言不等于已有界面catalog
-         * @default zh-Hans
-         * @enum {string}
-         */
-        UILocale: "zh-Hans" | "en";
-        /**
-         * @description 后台相对页面键；路径/权限由permission-groups.adminRoutes唯一映射，不接受URL、query或未登记键
-         * @default dashboard
-         * @enum {string}
-         */
-        AdminRouteKey: "dashboard" | "me" | "content" | "media" | "localization" | "models" | "hermes" | "mcp" | "memory" | "qa" | "knowledge" | "guard" | "jobs" | "analytics" | "settings" | "appearance" | "accounts";
-        /** @description identity拥有的自身UI偏好；保存不改变账户权限/认证水位，目标页须当前授权 */
-        "common.schema_PortalPreferences": {
-            /**
-             * @default system
-             * @enum {string}
-             */
-            theme: "system" | "light" | "dark";
-            locale: components["schemas"]["UILocale"];
-            defaultRoute: components["schemas"]["AdminRouteKey"];
-            revision: components["schemas"]["Revision"];
-        };
-        PortalPreferences: components["schemas"]["common.schema_PortalPreferences"];
-        /** @description 读取用户的显示偏好的结果 */
-        ReadPreferencesResult: {
-            /** @description PortalPreferences */
-            preferences: components["schemas"]["PortalPreferences"];
-        };
         /** @description 更新主题、语言及默认后台页的结果 */
         UpdatePreferencesResult: {
             /** @description PortalPreferences */
@@ -436,54 +303,6 @@ export interface components {
             preferences: components["schemas"]["PortalPreferences"];
             /** @description Revision */
             expectedRevision: components["schemas"]["Revision"];
-        };
-        /** @description 最小化 SSE 事件；不含正文、密钥或用户 query */
-        PortalEvent: {
-            /** @description 去重事件 */
-            eventId: components["schemas"]["Identifier"];
-            /** @description 登记事件类型 */
-            type: string;
-            /** @description 站点 */
-            siteId: components["schemas"]["Identifier"];
-            /** @description 受众主体 */
-            subjectId: components["schemas"]["Identifier"];
-            /** @description Revision */
-            sequence: components["schemas"]["Revision"];
-            /** @description Revision */
-            permissionRevision: components["schemas"]["Revision"];
-            /** @description Timestamp */
-            occurredAt: components["schemas"]["Timestamp"];
-            /** @description 全局事件 null */
-            resourceId: components["schemas"]["Identifier"] | null;
-            /** @description 原始操作 */
-            sourceOperationId: components["schemas"]["Identifier"];
-            /**
-             * @description 界面可用状态
-             * @enum {string}
-             */
-            status: "updated" | "queued" | "running" | "succeeded" | "failed" | "revoked";
-        };
-        /** @description 入口 readiness */
-        ReadinessReport: {
-            /** @description 必要依赖与配置 ready */
-            ready: boolean;
-            /** @description 依赖 */
-            dependencies: {
-                /** @description 服务 */
-                service: string;
-                /** @description 必要依赖 */
-                required: boolean;
-                /**
-                 * @description 状态
-                 * @enum {string}
-                 */
-                state: "ready" | "degraded" | "unavailable";
-            }[];
-        };
-        /** @description 输出入口自身及必要依赖可用性的结果 */
-        CollectReadinessResult: {
-            /** @description ReadinessReport */
-            report: components["schemas"]["ReadinessReport"];
         };
         /** @description 服务版本、存活/就绪与能力状态，输出脱敏说明 */
         HealthStatus: {
@@ -544,14 +363,41 @@ export interface components {
         };
         /** @description Identifier */
         types_Identifier: components["schemas"]["Identifier"];
+        /**
+         * Format: date-time
+         * @description RFC3339 UTC 时间
+         */
+        Timestamp: string;
+        /** @description 经identity验证的单站授权上下文；浏览器不能直接构造可信grants */
+        "common.schema_AuthContext": {
+            /** @description 经验证的主体ID */
+            subjectId: components["schemas"]["Identifier"];
+            /**
+             * @description 主体类别或状态类别，按枚举处理
+             * @enum {unknown}
+             */
+            kind: "admin" | "visitor" | "service";
+            /** @description 单站身份，与授权上下文一致 */
+            siteId: components["schemas"]["Identifier"];
+            /** @description 经验证会话ID，已撤销会话拒绝 */
+            sessionId?: components["schemas"]["Identifier"];
+            /** @description 权威权限版本；撤销变化必须同步验证 */
+            permissionRevision: components["schemas"]["Revision"];
+            /** @description 明确技术权限集合，映射旧10项功能 */
+            grants: string[];
+            /** @description 凭证/租约到期UTC时刻；到期拒绝，不自动续命 */
+            expiresAt: components["schemas"]["Timestamp"];
+            /** @description identity当前会话单调版本；admin会话委托必须携带且大于0，撤销/轮换后旧版本拒绝 */
+            sessionRevision?: components["schemas"]["Revision"];
+        };
         /** @description AuthContext */
-        types_AuthContext: components["schemas"]["AuthContext"];
+        AuthContext: components["schemas"]["common.schema_AuthContext"];
         /** @description Timestamp */
         types_Timestamp: components["schemas"]["Timestamp"];
         /** @description 浏览器可见的安全会话摘要；没有access/refresh秘密，CSRF仅内存使用 */
         BrowserSession: {
             sessionId: components["schemas"]["types_Identifier"];
-            auth: components["schemas"]["types_AuthContext"];
+            auth: components["schemas"]["AuthContext"];
             /** @description 初始口令只显示改密页 */
             mustChangePassword: boolean;
             expiresAt: components["schemas"]["types_Timestamp"];
@@ -957,53 +803,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    loadBootstrap: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 加载后台外壳的成功回执 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LoadBootstrapResult"];
-                };
-            };
-            /** @description VALIDATION：字段、枚举、范围、格式或状态前置条件不合法；不记录敏感原值 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description UNAUTHENTICATED：会话、委托或服务证明缺失、失效或被撤销 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description DEPENDENCY_UNAVAILABLE：权威依赖、存储或密钥不可用；不可把未知状态当允许 */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     readPreferences: {
         parameters: {
             query?: never;
@@ -1075,84 +874,6 @@ export interface operations {
             };
             /** @description CONFLICT：状态冲突、唯一约束冲突或 operationId 被不同请求摘要复用 */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    openEventStream: {
-        parameters: {
-            query?: {
-                cursor?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 权限过滤 SSE的成功回执 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
-                };
-            };
-            /** @description VALIDATION：字段、枚举、范围、格式或状态前置条件不合法；不记录敏感原值 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description FORBIDDEN：主体没有所需操作权限，或站点/资源作用域不匹配 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description STALE_RESULT：事件/计算针对已过期源版本，拒绝覆盖新状态 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    collectReadiness: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 读取入口 readiness的成功回执 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CollectReadinessResult"];
-                };
-            };
-            /** @description VALIDATION：字段、枚举、范围、格式或状态前置条件不合法；不记录敏感原值 */
-            400: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -49,7 +49,7 @@ type ReadTurnRecordResult struct {
 	CitationStatuses []CitationStatus `json:"citationStatuses"`
 }
 
-func ListTurnRecords(ctx context.Context, op OperationContext, input ListTurnRecordsInput) (_ ListTurnRecordsResult, caught error) {
+func ListTurnRecords(ctx context.Context, op platform.OperationContext, input ListTurnRecordsInput) (_ ListTurnRecordsResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(qaruntime.RequireAdmin(op, "qa.manage"))
 	if input.Page.Limit == 0 {
@@ -90,7 +90,7 @@ func ListTurnRecords(ctx context.Context, op OperationContext, input ListTurnRec
 }
 
 // ReadTurnRecord 保留原引用，同时标注已知失效；权威未知不能标成有效或静默遗漏。
-func ReadTurnRecord(ctx context.Context, op OperationContext, input ReadTurnRecordInput) (_ ReadTurnRecordResult, caught error) {
+func ReadTurnRecord(ctx context.Context, op platform.OperationContext, input ReadTurnRecordInput) (_ ReadTurnRecordResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(qaruntime.RequireAdmin(op, "qa.manage"))
 	read := try.Value(qaruntime.BeginRead(ctx, op))
@@ -106,13 +106,12 @@ func ReadTurnRecord(ctx context.Context, op OperationContext, input ReadTurnReco
 	return result, nil
 }
 
-type OperationContext = platform.OperationContext
 type ReadQaPolicyInput struct{}
 type ReadQaPolicyResult = gen.ReadQaPolicyResult
 type ReadPublicCapabilityInput struct{}
 type ReadPublicCapabilityResult = gen.ReadPublicCapabilityResult
 
-func ReadQaPolicy(ctx context.Context, op OperationContext, input ReadQaPolicyInput) (_ ReadQaPolicyResult, caught error) {
+func ReadQaPolicy(ctx context.Context, op platform.OperationContext, input ReadQaPolicyInput) (_ ReadQaPolicyResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(qaruntime.RequireAdmin(op, "qa.manage"))
 	tx := try.Value(qaruntime.BeginRead(ctx, op))
@@ -122,7 +121,7 @@ func ReadQaPolicy(ctx context.Context, op OperationContext, input ReadQaPolicyIn
 }
 
 // ReadPublicCapability 读取公开策略，以及提问翻译和回答的模型就绪状态。
-func ReadPublicCapability(ctx context.Context, op OperationContext, input ReadPublicCapabilityInput) (_ ReadPublicCapabilityResult, caught error) {
+func ReadPublicCapability(ctx context.Context, op platform.OperationContext, input ReadPublicCapabilityInput) (_ ReadPublicCapabilityResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || (op.CallerService != "site-config" && op.CallerService != "public-site") || platform.PortalProofFrom(ctx) != "", platform.CodeForbidden, false, "不允许读取公开问答能力")
 	tx := try.Value(qaruntime.BeginRead(ctx, op))
@@ -166,7 +165,7 @@ type PutQaPolicyInput = gen.PutQaPolicyInput
 type PutQaPolicyResult = gen.PutQaPolicyResult
 
 // PutQaPolicy 乐观并发地替换公开问答策略；同幂等键重放原结果，不重复写。
-func PutQaPolicy(ctx context.Context, op OperationContext, input PutQaPolicyInput) (_ PutQaPolicyResult, caught error) {
+func PutQaPolicy(ctx context.Context, op platform.OperationContext, input PutQaPolicyInput) (_ PutQaPolicyResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(qaruntime.RequireAdmin(op, "qa.manage"))
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))

@@ -2198,27 +2198,6 @@
         "problem"
       ]
     },
-    "LoadBootstrapInput": {
-      "type": "object",
-      "description": "聚合当前站点与用户后台壳信息的输入",
-      "additionalProperties": false,
-      "properties": {},
-      "required": []
-    },
-    "LoadBootstrapResult": {
-      "type": "object",
-      "description": "聚合当前站点与用户后台壳信息的结果",
-      "additionalProperties": false,
-      "properties": {
-        "bootstrap": {
-          "$ref": "#/$defs/PortalBootstrap",
-          "description": "PortalBootstrap"
-        }
-      },
-      "required": [
-        "bootstrap"
-      ]
-    },
     "BuildCapabilitiesInput": {
       "type": "object",
       "description": "将权限及站点功能转为 UI capabilities的输入",
@@ -2402,42 +2381,6 @@
         "accepted"
       ]
     },
-    "OpenEventStreamInput": {
-      "type": "object",
-      "description": "提供后台权限过滤 SSE的输入",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/EventCursor",
-              "description": "EventCursor"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "首次连接 null"
-        }
-      },
-      "required": [
-        "cursor"
-      ]
-    },
-    "OpenEventStreamResult": {
-      "type": "object",
-      "description": "提供后台权限过滤 SSE的结果",
-      "additionalProperties": false,
-      "properties": {
-        "stream": {
-          "$ref": "#/$defs/PortalEventStream",
-          "description": "PortalEventStream"
-        }
-      },
-      "required": [
-        "stream"
-      ]
-    },
     "FilterPortalEventInput": {
       "type": "object",
       "description": "移除当前用户不可读取事件的输入",
@@ -2545,27 +2488,6 @@
       },
       "required": [
         "cursor"
-      ]
-    },
-    "CollectReadinessInput": {
-      "type": "object",
-      "description": "输出入口自身及必要依赖可用性的输入",
-      "additionalProperties": false,
-      "properties": {},
-      "required": []
-    },
-    "CollectReadinessResult": {
-      "type": "object",
-      "description": "输出入口自身及必要依赖可用性的结果",
-      "additionalProperties": false,
-      "properties": {
-        "report": {
-          "$ref": "#/$defs/ReadinessReport",
-          "description": "ReadinessReport"
-        }
-      },
-      "required": [
-        "report"
       ]
     },
     "RedactRequestInput": {

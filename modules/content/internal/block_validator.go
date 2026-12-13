@@ -31,7 +31,7 @@ type blockTreeValidation struct {
 }
 
 // ValidateBlockTree 核本树语义与所有节点ID；历史退役ID由提交事务的ledger核验。
-func ValidateBlockTree(ctx context.Context, op OperationContext, input ValidateBlockTreeInput) (_ ValidateBlockTreeResult, caught error) {
+func ValidateBlockTree(ctx context.Context, op platform.OperationContext, input ValidateBlockTreeInput) (_ ValidateBlockTreeResult, caught error) {
 	defer try.Return(&caught)
 	value := try.Value(bodyJSONValue(input.Body))
 	state := blockTreeValidation{seen: map[string]bool{}, ids: make([]Identifier, 0), version: input.Body.SchemaVersion}

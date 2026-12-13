@@ -120,7 +120,7 @@ func directoryProtocol(entry *directoryProvider) (string, string) {
 }
 
 // ReadProviderCatalog 列出可直接接入的供应方：热门在前，其余按名称。
-func ReadProviderCatalog(ctx context.Context, op OperationContext, input ReadProviderCatalogInput) (_ ReadProviderCatalogResult, caught error) {
+func ReadProviderCatalog(ctx context.Context, op platform.OperationContext, input ReadProviderCatalogInput) (_ ReadProviderCatalogResult, caught error) {
 	defer try.Return(&caught)
 	providers := try.Value(loadDirectory())
 	rank := make(map[string]int, len(popularProviders))
@@ -161,7 +161,7 @@ type listedModel struct {
 }
 
 // DiscoverProviderModels 先问供应方自己的模型列表，再用目录补全；列表拿不到时退回目录里的模型。
-func DiscoverProviderModels(ctx context.Context, op OperationContext, input DiscoverProviderModelsInput) (_ DiscoverProviderModelsResult, caught error) {
+func DiscoverProviderModels(ctx context.Context, op platform.OperationContext, input DiscoverProviderModelsInput) (_ DiscoverProviderModelsResult, caught error) {
 	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
@@ -282,7 +282,7 @@ func inferCapabilities(id string, known *directoryModel, methods []string) ([]ge
 }
 
 // listProviderModels 用当前密钥请求供应方的模型列表；失败只返回原因（不含响应正文和密钥）。
-func listProviderModels(ctx context.Context, op OperationContext, providerID, adapter, base string) ([]listedModel, string) {
+func listProviderModels(ctx context.Context, op platform.OperationContext, providerID, adapter, base string) ([]listedModel, string) {
 	key, err := security.OpenProviderCredential(ctx, op, providerID)
 	if err != nil {
 		var failure *platform.Error

@@ -23,7 +23,7 @@ type OperationReceipt struct {
 }
 
 // ReadOperationReceipt 核对原输入、有效期和原结果。
-func ReadOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function, key string, expected OperationReceipt) (_ []byte, _ bool, caught error) {
+func ReadOperationReceipt(ctx context.Context, tx *sql.Tx, op platform.OperationContext, function, key string, expected OperationReceipt) (_ []byte, _ bool, caught error) {
 	defer try.Return(&caught)
 	storageFail := expected.StorageFail
 	if storageFail == nil {
@@ -62,7 +62,7 @@ func ReadOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, 
 }
 
 // SaveOperationReceipt 只替换已读取到的过期回执，调用方须先完成读取。
-func SaveOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function, key, inputHash string, result any, storageFail func(error) error) error {
+func SaveOperationReceipt(ctx context.Context, tx *sql.Tx, op platform.OperationContext, function, key, inputHash string, result any, storageFail func(error) error) error {
 	raw, err := json.Marshal(result)
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "原操作回执编码失败")

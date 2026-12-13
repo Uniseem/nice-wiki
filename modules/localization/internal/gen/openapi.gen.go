@@ -3,7 +3,8 @@ package gen
 
 import (
 	_ "embed"
-	"github.com/getkin/kin-openapi/openapi3"
+	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/schema"
 	"time"
 )
 
@@ -16,11 +17,6 @@ const (
 	Rtl LanguageDirection = "rtl"
 )
 
-type AcceptedJob struct {
-	JobId       Identifier  `json:"jobId"`
-	OperationId Identifier  `json:"operationId"`
-	State       interface{} `json:"state"`
-}
 type CancelTranslationInput struct {
 	IdempotencyKey string     `json:"idempotencyKey"`
 	Reason         string     `json:"reason"`
@@ -106,26 +102,6 @@ type ListTranslationTitlesResult struct {
 		PublishedRevisionId Identifier `json:"publishedRevisionId"`
 		Title               string     `json:"title"`
 	} `json:"titles"`
-}
-type ObjectRef struct {
-	ByteSize  int        `json:"byteSize"`
-	MediaType string     `json:"mediaType"`
-	ObjectId  Identifier `json:"objectId"`
-	Owner     string     `json:"owner"`
-	Sha256    Hash       `json:"sha256"`
-	Version   Revision   `json:"version"`
-}
-type PageInfo struct {
-	HasMore    bool    `json:"hasMore"`
-	NextCursor *string `json:"nextCursor,omitempty"`
-}
-type PublishedRevisionRef struct {
-	ContentHash         Hash       `json:"contentHash"`
-	DataEpoch           Identifier `json:"dataEpoch"`
-	DocumentId          Identifier `json:"documentId"`
-	PublishedRevisionId Identifier `json:"publishedRevisionId"`
-	Revision            Revision   `json:"revision"`
-	SchemaVersion       int        `json:"schemaVersion"`
 }
 type PutGlossaryTermInput struct {
 	ExpectedVersion int          `json:"expectedVersion"`
@@ -244,11 +220,15 @@ type TranslationUnit struct {
 }
 type TranslationUnitOrigin string
 type TranslationUnitStatus string
+type AcceptedJob schema.AcceptedJob
+type ObjectRef schema.ObjectRef
+type PageInfo schema.PageInfo
+type PublishedRevisionRef schema.PublishedRevisionRef
 
 //go:embed openapi.gen.json
 var specification []byte
 
 // GetSwagger 返回独立的可修改实例，避免不同路由组相互影响。
-func GetSwagger() (*openapi3.T, error) {
-	return openapi3.NewLoader().LoadFromData(specification)
+func GetSwagger() (*apivalidate.T, error) {
+	return apivalidate.LoadSpec(specification)
 }

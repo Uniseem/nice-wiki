@@ -18,7 +18,7 @@ type CreateConnectionProbeInput = gen.CreateConnectionProbeInput
 type CreateConnectionProbeResult = gen.CreateConnectionProbeResult
 
 // CreateConnectionProbe只由已即时授权的超管按钮调用，读真实模型后走显式诊断执行策略。
-func CreateConnectionProbe(ctx context.Context, op OperationContext, input CreateConnectionProbeInput) (_ CreateConnectionProbeResult, caught error) {
+func CreateConnectionProbe(ctx context.Context, op platform.OperationContext, input CreateConnectionProbeInput) (_ CreateConnectionProbeResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "连接探测须超管明确批准")
 	tx := try.Value(beginAdminSnapshot(ctx, op))
@@ -34,7 +34,7 @@ func CreateConnectionProbe(ctx context.Context, op OperationContext, input Creat
 }
 
 // ReadLatestProbes只读原诊断和实际响应证据；历史版本不冒当前渠道或当前密钥的成功证明。
-func ReadLatestProbes(ctx context.Context, op OperationContext, tx *sql.Tx, providers []gen.ProviderSummary) (caught error) {
+func ReadLatestProbes(ctx context.Context, op platform.OperationContext, tx *sql.Tx, providers []gen.ProviderSummary) (caught error) {
 	defer try.Return(&caught)
 	execution := &gatewayruntime.ExecutionTransaction{Tx: tx, Context: ctx}
 	for i := range providers {
@@ -53,7 +53,7 @@ func ReadLatestProbes(ctx context.Context, op OperationContext, tx *sql.Tx, prov
 }
 
 // ReadConnectionProbe 读取指定测试的执行结果。
-func ReadConnectionProbe(ctx context.Context, op OperationContext, providerID string, invocationID string) (_ gen.ConnectionProbeSummary, caught error) {
+func ReadConnectionProbe(ctx context.Context, op platform.OperationContext, providerID string, invocationID string) (_ gen.ConnectionProbeSummary, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "连接测试仅供后台超管读取")
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
@@ -66,7 +66,7 @@ func ReadConnectionProbe(ctx context.Context, op OperationContext, providerID st
 	return readProbeSummary(tx, op, providerID, invocationID, modelID, created)
 }
 
-func readProbeSummary(execution *gatewayruntime.ExecutionTransaction, op OperationContext, providerID, id, modelID string, created int64) (_ gen.ConnectionProbeSummary, caught error) {
+func readProbeSummary(execution *gatewayruntime.ExecutionTransaction, op platform.OperationContext, providerID, id, modelID string, created int64) (_ gen.ConnectionProbeSummary, caught error) {
 	defer try.Return(&caught)
 	record := try.Value(gatewayruntime.ReadInvocationRecord(execution, op, id))
 	var fixed gatewayruntime.FixedRoute

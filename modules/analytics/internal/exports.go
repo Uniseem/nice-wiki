@@ -29,7 +29,7 @@ type exportWriter struct {
 }
 
 // CreateExport生成当前权限已核验的固定快照CSV；明确持久状态不假装文件与SQLite同一事务。
-func CreateExport(ctx context.Context, op OperationContext, in CreateExportInput) (_ CreateExportResult, caught error) {
+func CreateExport(ctx context.Context, op platform.OperationContext, in CreateExportInput) (_ CreateExportResult, caught error) {
 	defer try.Return(&caught)
 	rt, err := runtimeFrom(ctx, op)
 	try.Check(err)
@@ -127,7 +127,7 @@ func CreateExport(ctx context.Context, op OperationContext, in CreateExportInput
 	return result, nil
 }
 
-func writeCSVRecord(ctx context.Context, op OperationContext, writer *exportWriter, cells []string) (caught error) {
+func writeCSVRecord(ctx context.Context, op platform.OperationContext, writer *exportWriter, cells []string) (caught error) {
 	defer try.Return(&caught)
 	try.Map(ctx.Err(), storageError)
 	line := ""
@@ -150,7 +150,7 @@ func writeCSVRecord(ctx context.Context, op OperationContext, writer *exportWrit
 	return nil
 }
 
-func streamExportRows(ctx context.Context, tx *sql.Tx, op OperationContext, kind string, begin, end time.Time, writer *exportWriter) (_ int64, caught error) {
+func streamExportRows(ctx context.Context, tx *sql.Tx, op platform.OperationContext, kind string, begin, end time.Time, writer *exportWriter) (_ int64, caught error) {
 	defer try.Return(&caught)
 	query, source := "", ""
 	columns := []string{}
@@ -192,7 +192,7 @@ func streamExportRows(ctx context.Context, tx *sql.Tx, op OperationContext, kind
 	return revision, storageError(rows.Err())
 }
 
-func installPreparedExport(ctx context.Context, op OperationContext, rt *Runtime, id string) (caught error) {
+func installPreparedExport(ctx context.Context, op platform.OperationContext, rt *Runtime, id string) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!exportObjectNameValid(id), platform.CodeIntegrityError, false, "导出journal对象ID不合法")
 	var raw, state string
@@ -254,7 +254,7 @@ func verifyExportFile(path string, ref platform.ObjectRef) (_ *os.File, caught e
 }
 
 // OpenExport只读受控同actor/站点/代次/类型且未过期的不可变CSV，返回前核完整长度hash。
-func OpenExport(ctx context.Context, op OperationContext, id, kind string) (_ *os.File, _ platform.ObjectRef, caught error) {
+func OpenExport(ctx context.Context, op platform.OperationContext, id, kind string) (_ *os.File, _ platform.ObjectRef, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	try.RejectIf(!exportObjectNameValid(id), platform.CodeNotFound, false, "导出不存在")
@@ -276,7 +276,7 @@ func OpenExport(ctx context.Context, op OperationContext, id, kind string) (_ *o
 }
 
 // ValidateCSVCell 对危险首字符添加单引号，再按 CSV 规则转义。
-func ValidateCSVCell(ctx context.Context, op OperationContext, in ValidateCSVCellInput) (ValidateCSVCellResult, error) {
+func ValidateCSVCell(ctx context.Context, op platform.OperationContext, in ValidateCSVCellInput) (ValidateCSVCellResult, error) {
 	value := in.Value
 	if len(value) > 0 && strings.ContainsRune("=+@-\t\r\n", rune(value[0])) {
 		value = "'" + value
@@ -288,7 +288,7 @@ func ValidateCSVCell(ctx context.Context, op OperationContext, in ValidateCSVCel
 }
 
 // RecoverExports只续接真实prepared对象；未完成字节不作为ready，未知旧记录拒绝。
-func RecoverExports(ctx context.Context, op OperationContext) (caught error) {
+func RecoverExports(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	rt.exportMu.Lock()
@@ -356,7 +356,7 @@ func RecoverExports(ctx context.Context, op OperationContext) (caught error) {
 }
 
 // PurgeExports保留过期幂等墓碑，旧操作不会因清文件又获得新的24小时授权。
-func PurgeExports(ctx context.Context, op OperationContext, in PurgeExportsInput) (result PurgeExportsResult, caught error) {
+func PurgeExports(ctx context.Context, op platform.OperationContext, in PurgeExportsInput) (result PurgeExportsResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	now, err := time.Parse(time.RFC3339Nano, in.Now)

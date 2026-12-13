@@ -25,29 +25,19 @@
 
 ### 异步任务
 
-#### `media.cleanup`
-
-- 执行函数：`media.ExecuteManualCleanup`
-- 触发：ConfirmManualCleanup一次人工批准后用固定CleanupApproval ObjectRef/dedupeKey和notBefore≥批准后24小时真实提交jobs；取消不删批准证据，worker必须另核当前计划
-
-1. 仅本域纯media worker及平台CheckLease guard；完整JobExecutionInput保留原ObjectRef/jobId/workerId/fence，ReadCleanupApprovalObject精确读取原规范字节，核原operationId/root/dataEpoch/站点、原AcceptedJob与固定waiting结果；领取时新建十分钟执行期限
-2. 终局原结果只回放，原DELETING只收敛；新执行只接受当前完整计划规范字节等于原waiting、notBefore=confirmedAt+24h且已到期、完整精确marks，取消/blocked/未知均拒绝
-3. 所有RPC无asset/store/SQL锁；逐资产ValidateCleanupSources取得两源固定水位完整分页及本地pending；新current/pending或原批准历史风险变化则整份CAS blocked并保留marks；未知失败关闭
-4. 最终平台CheckLease与公共running写窗口后，完整assetId稳定序锁→store→SQL；核原waiting/完整marks/fence/generation、最终快照generation、无current/pending/DELETING和activeReader及资源/计划修订空间，变化失败关闭
-5. 同一事务固定schemaVersion=1执行材料、原批准摘要/job/op/root/site/epoch/waiting修订/decidedAt及全部逐资产决定与DELETING journal；同站点同SHA计划外任一未删除asset存在保留共享bytes，否则仅一项拥有bytes删除；未知Commit不unlink
-6. 原决定恢复前完整核批准/marks/资产/水位及保护，store互斥覆盖generated blob普通文件/身份/SHA/长度核对、unlink/目录fsync及终局SQL；Complete同store互斥且未完成同SHA决定阻止新bytes提交/复用
-7. 仅原持久决定允许缺失blob恢复；deleted/revision+1、精确mark解除、真实generation的deleted outbox、计划终局及完整原结果/hash同事务。Cancel遇任一DELETING始终CONFLICT，提交未知保留材料
-8. 启动exclusive先恢复同opened epoch明确批准决定再核COMMITTED；deleted必须具完整原终局证明，未知/孤立DELETING失败关闭，不扫描ready自动产生授权
+本域没有登记的异步任务类型。
 
 ### 后台任务
 
 | 函数 | 运行时机 | 作用 |
 |---|---|---|
+| `media.RecoverCleanup` | 启动时（入口开放前） | 启动前恢复已持久清理决定 |
 | `media.RecoverBlobJournal` | 启动时（入口开放前） | 恢复blob完成/删除持久日志 |
-| `media.ExpireUploadSessions` | 每10分钟 | 仅回收过期未完成临时字节 |
+| `media.RecoverUploadChunks` | 启动时（入口开放前） | 受信启动只按SQL确认水位核前缀/截尾，不自动计数PREPARED；旧NULL epoch保留不可续传 |
+| `media.RunCleanup` | 启动后每60秒 | 到期后在本域执行已人工批准的清理计划 |
+| `media.ExpireUploadSessions` | 启动后每10分钟 | 回收超过24小时的未完成上传 |
 | `media.RelayOutbox` | 启动后持续，空闲每1秒 | 本域已提交outbox的真实单批转发，机制统一由平台执行 |
 | `media.ConsumeEvents` | 启动后持续 | 从jobs拉取本域订阅事件，交给events.json登记的处理函数，本地提交后再确认 |
-| `media.RunWorker` | 启动后持续 | 主动领取并执行本域登记的持久任务 |
 <!-- flows:end -->
 
 

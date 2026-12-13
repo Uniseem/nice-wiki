@@ -41,7 +41,7 @@ type permitRecord struct {
 }
 
 // AcquireConcurrency 复用外层准入事务，绝不单独提交一半扣桶结果。
-func AcquireConcurrency(ctx context.Context, op OperationContext, in AcquireConcurrencyInput) (_ AcquireConcurrencyResult, caught error) {
+func AcquireConcurrency(ctx context.Context, op platform.OperationContext, in AcquireConcurrencyInput) (_ AcquireConcurrencyResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(in.RequestID != op.RootOperationID, platform.CodeValidation, false, "许可必须绑定原请求根")
 	t := try.Value(beginGuardTransaction(ctx, op, true))
@@ -94,7 +94,7 @@ func AcquireConcurrency(ctx context.Context, op OperationContext, in AcquireConc
 	return AcquireConcurrencyResult{admissionID, expires.Format(time.RFC3339Nano)}, nil
 }
 
-func RenewPermit(ctx context.Context, op OperationContext, in RenewPermitInput) (_ RenewPermitResult, caught error) {
+func RenewPermit(ctx context.Context, op platform.OperationContext, in RenewPermitInput) (_ RenewPermitResult, caught error) {
 	defer try.Return(&caught)
 	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
@@ -138,7 +138,7 @@ func RenewPermit(ctx context.Context, op OperationContext, in RenewPermitInput) 
 	return RenewPermitResult{Permit: permit}, nil
 }
 
-func ReleasePermit(ctx context.Context, op OperationContext, in ReleasePermitInput) (_ ReleasePermitResult, caught error) {
+func ReleasePermit(ctx context.Context, op platform.OperationContext, in ReleasePermitInput) (_ ReleasePermitResult, caught error) {
 	defer try.Return(&caught)
 	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
@@ -223,7 +223,7 @@ type ValidatePermitResult struct {
 }
 
 // SignPermit 只有同根消费后的QA持久行能生成模型凭证；分配阶段不签名。
-func SignPermit(ctx context.Context, op OperationContext, in SignPermitInput) (_ SignPermitResult, caught error) {
+func SignPermit(ctx context.Context, op platform.OperationContext, in SignPermitInput) (_ SignPermitResult, caught error) {
 	defer try.Return(&caught)
 	t := try.Value(beginGuardTransaction(ctx, op, false))
 	defer t.close()
@@ -241,7 +241,7 @@ func SignPermit(ctx context.Context, op OperationContext, in SignPermitInput) (_
 }
 
 // ValidatePermit 验原签名后逐持久字段核对，不把二跳qa服务主体替代匿名原主体。
-func ValidatePermit(ctx context.Context, op OperationContext, in ValidatePermitInput) (_ ValidatePermitResult, caught error) {
+func ValidatePermit(ctx context.Context, op platform.OperationContext, in ValidatePermitInput) (_ ValidatePermitResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "qa" || in.CallerService != op.CallerService || in.RequestID != op.RootOperationID, platform.CodeForbidden, false, "许可验证必须由原QA根调用")
 	runtime, ok := ctx.Value(guardRuntimeKey{}).(GuardRuntime)

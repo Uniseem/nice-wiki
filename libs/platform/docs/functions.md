@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 139 个函数：约束 19 个，参考 120 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 138 个函数：约束 18 个，参考 120 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -1236,44 +1236,6 @@ func RunRelayBatch(ctx context.Context, store OutboxStore, client EventPublisher
 - 并发：行级租约防多实例重复
 - 幂等：eventId固定
 - 依赖：`jobs:publishEvent`、`platform.relayWriteContext`、`platform.NewWriteContext`
-
-## platform.ClaimInbox
-
-- 级别：约束
-- 文件：`libs/platform/inbox/inbox.go`
-- 作用：兼容旧inbox事务入口，隔离需调用方提交；新处理使用ClaimInboxBeforeWrite
-
-```go
-func ClaimInbox(tx Tx, envelope EventEnvelope) (bool, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `tx` | `Tx` | 处理函数的业务事务 | 与业务写入同一提交 |
-| `envelope` | `EventEnvelope` | 收到的事件 | 已校验 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `fresh` | `bool` | true表示首次处理 | false时调用方只确认不写业务 |
-| `error` | `error` | 失败原因；调用方映射为公共Problem | 不含密钥、正文或IP |
-
-**步骤**
-
-1. 委托实际claimInbox，保留旧签名；同eventId身份/载荷冲突或已隔离均完整性失败，隔离需调用方提交。
-
-**错误**
-
-- `INTEGRITY_ERROR`：同eventId异payloadHash（不可重试）
-
-- 副作用：写本域inbox表
-- 授权：permission：service；rule：库函数，在调用服务的进程内执行，权限由调用方决定
-- 并发：与业务事务同锁
-- 幂等：eventId唯一
-- 依赖：`platform.claimInbox`
 
 ## platform.ClaimInboxBeforeWrite
 

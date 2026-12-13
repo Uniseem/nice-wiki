@@ -6008,7 +6008,6 @@
             "jobs.TickSchedules",
             "analytics:readJobRecovery",
             "knowledge:readJobRecovery",
-            "media:readJobRecovery",
             "platform.NewIdentityAuthorizer",
             "platform.NewRequestValidator",
             "platform.NewServiceHandler",
@@ -8104,7 +8103,6 @@
           "dependencies": [
             "analytics:readJobRecovery",
             "knowledge:readJobRecovery",
-            "media:readJobRecovery",
             "site-config:readSiteConfig",
             "platform.NewPayloadValidator"
           ],

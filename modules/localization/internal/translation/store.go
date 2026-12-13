@@ -21,7 +21,6 @@ import (
 	localizationruntime "nice-wiki/modules/localization/internal/runtime"
 )
 
-type OperationContext = platform.OperationContext
 type TranslationObject struct {
 	SchemaVersion    int                   `json:"schemaVersion"`
 	Translation      gen.Translation       `json:"translation"`
@@ -37,11 +36,11 @@ type TranslationObject struct {
 func objectPath(root string, t gen.Translation) (_ string, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!platform.ValidIdentifier(t.Document.DocumentId) || t.Document.DocumentId == "." || t.Document.DocumentId == "..", platform.CodeIntegrityError, false, "译文来源标识不是安全路径段")
-	tag := try.Value(language.NormalizeLanguageTag(context.Background(), OperationContext{}, language.NormalizeLanguageTagInput{Tag: t.TargetLanguage}))
+	tag := try.Value(language.NormalizeLanguageTag(context.Background(), platform.OperationContext{}, language.NormalizeLanguageTagInput{Tag: t.TargetLanguage}))
 	try.RejectIf(tag.Tag != t.TargetLanguage, platform.CodeIntegrityError, false, "译文对象目标语言未规范")
 	return filepath.Join(root, "active", "objects", tag.Tag, t.Document.DocumentId, strconv.Itoa(t.Generation)+".json"), nil
 }
-func ReadObject(ctx context.Context, tx *sql.Tx, op OperationContext, id string) (_ TranslationObject, caught error) {
+func ReadObject(ctx context.Context, tx *sql.Tx, op platform.OperationContext, id string) (_ TranslationObject, caught error) {
 	defer try.Return(&caught)
 	var refJSON sql.NullString
 	var epoch string
@@ -83,7 +82,7 @@ func ReadObject(ctx context.Context, tx *sql.Tx, op OperationContext, id string)
 	try.Map(tx.QueryRowContext(ctx, `SELECT state FROM translation_manifests WHERE translation_id=?`, id).Scan(&object.Translation.State), language.StorageError)
 	return object, nil
 }
-func WriteObject(ctx context.Context, tx *sql.Tx, op OperationContext, object TranslationObject, previousGeneration int) (_ TranslationObject, caught error) {
+func WriteObject(ctx context.Context, tx *sql.Tx, op platform.OperationContext, object TranslationObject, previousGeneration int) (_ TranslationObject, caught error) {
 	defer try.Return(&caught)
 	store, _ := localizationruntime.LanguageGateway()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "译文存储未装配")
@@ -154,44 +153,6 @@ func WriteObject(ctx context.Context, tx *sql.Tx, op OperationContext, object Tr
 		try.Map(platform.Exec(ctx, tx, `UPDATE translation_units SET target_file_ref=?,target_text=?,target_hash=?,origin=?,protected=?,version=?,human_generation=?,status=?,previous_target_text=?,updated_at=? WHERE translation_id=? AND unit_id=? AND data_epoch=?`, string(refRaw), u.TargetText, u.TargetHash, u.Origin, u.Protected, u.Version, u.HumanGeneration, u.Status, u.PreviousTargetText, now, object.Translation.TranslationId, u.UnitId, op.DataEpoch), language.StorageError)
 	}
 	return object, nil
-}
-
-type ReuseTranslationMemoryInput struct {
-	SourceHash        string              `json:"sourceHash"`
-	SourceText        string              `json:"sourceText"`
-	TargetLanguage    string              `json:"targetLanguage"`
-	MinimumCharacters int                 `json:"minimumCharacters"`
-	Candidate         gen.TranslationUnit `json:"candidate"`
-}
-type ReuseTranslationMemoryResult struct {
-	Unit   *gen.TranslationUnit `json:"unit,omitempty"`
-	Reused bool                 `json:"reused"`
-}
-
-func ReuseInSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, input ReuseTranslationMemoryInput) (_ ReuseTranslationMemoryResult, caught error) {
-	defer try.Return(&caught)
-	if VisibleCharacterCount(input.SourceText) < input.MinimumCharacters {
-		return ReuseTranslationMemoryResult{}, nil
-	}
-	var translationID, unitID string
-	err := tx.QueryRowContext(ctx, `SELECT u.translation_id,u.unit_id FROM translation_units u JOIN translation_manifests m ON m.translation_id=u.translation_id CROSS JOIN domain_versions v WHERE v.singleton=1 AND u.source_hash=? AND u.source_text=? AND u.target_language=? AND u.status='normal' AND m.state='ready' AND m.glossary_generation=v.glossary_generation AND u.data_epoch=? AND m.data_epoch=? ORDER BY m.generation DESC,u.translation_id,u.unit_id LIMIT 1`, input.SourceHash, input.SourceText, input.TargetLanguage, op.DataEpoch, op.DataEpoch).Scan(&translationID, &unitID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ReuseTranslationMemoryResult{}, nil
-	}
-	try.Map(err, language.StorageError)
-	object := try.Value(ReadObject(ctx, tx, op, translationID))
-	for _, stored := range object.Units {
-		if stored.UnitId == unitID {
-			try.RejectIf(stored.SourceHash != input.SourceHash || stored.SourceText == nil || *stored.SourceText != input.SourceText || stored.Status != "normal", platform.CodeIntegrityError, false, "翻译记忆索引与权威正文不一致")
-			unit := input.Candidate
-			unit.TargetText = stored.TargetText
-			unit.TargetHash = stored.TargetHash
-			unit.Origin = "machine"
-			unit.Status = "normal"
-			return ReuseTranslationMemoryResult{Unit: &unit, Reused: true}, nil
-		}
-	}
-	return ReuseTranslationMemoryResult{}, platform.NewError(platform.CodeIntegrityError, false, "翻译记忆权威对象缺少索引单元")
 }
 
 type protectedField struct {
@@ -334,7 +295,7 @@ func CollectSlotFields(tree any, slots []InlineSlot) (_ []slotField, caught erro
 }
 
 // BuildProtectedProjection 当前对象优先于上一完整代；只读取真实人工/保护单元。
-func BuildProtectedProjection(ctx context.Context, op OperationContext, current json.RawMessage, objects []TranslationObject) (_ ProtectedProjection, caught error) {
+func BuildProtectedProjection(ctx context.Context, op platform.OperationContext, current json.RawMessage, objects []TranslationObject) (_ ProtectedProjection, caught error) {
 	defer try.Return(&caught)
 	result := ProtectedProjection{Fields: map[string]protectedField{}, Shapes: map[string]string{}, Units: map[string]bool{}, Whole: map[string]bool{}, Rows: map[string]bool{}}
 	decoder := json.NewDecoder(strings.NewReader(string(current)))

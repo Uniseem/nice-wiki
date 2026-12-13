@@ -10,6 +10,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/inbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 )
@@ -18,7 +19,7 @@ type ExecutionRecord struct {
 	JobID, JobType, ObjectID, WorkerID string
 	InputRef                           platform.ObjectRef
 	Input                              []byte
-	Operation                          OperationContext
+	Operation                          platform.OperationContext
 	Fence                              int64
 	Attempt                            int
 	LeaseUntil                         time.Time
@@ -30,8 +31,8 @@ type ExecutionRecord struct {
 }
 
 // RunExecution 复用持久结果。执行函数释放事务和租约检查资源后，再用原操作记录失败。
-func RunExecution(ctx context.Context, op OperationContext, input platform.JobExecutionInput,
-	run func(context.Context, OperationContext, platform.JobExecutionInput, ExecutionRecord) (platform.JobExecutionResult, error),
+func RunExecution(ctx context.Context, op platform.OperationContext, input platform.JobExecutionInput,
+	run func(context.Context, platform.OperationContext, platform.JobExecutionInput, ExecutionRecord) (platform.JobExecutionResult, error),
 ) (platform.JobExecutionResult, error) {
 	record, err := ReadExecutionRecord(ctx, op, input)
 	if err == nil && record.State == "completed" {
@@ -83,7 +84,7 @@ func ApprovedJobInput(ctx context.Context, tx *sql.Tx, jobType, objectID string)
 }
 
 // AdoptClaimedJob 认领后同事务接收真实job引用与fence镜像，Start/Heartbeat仍由平台执行。
-func ResolveClaimedJobOperation(ctx context.Context, job platform.ClaimedJob) (_ OperationContext, caught error) {
+func ResolveClaimedJobOperation(ctx context.Context, job platform.ClaimedJob) (_ platform.OperationContext, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(RuntimeFromContext(ctx))
 	read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -102,7 +103,7 @@ func ResolveClaimedJobOperation(ctx context.Context, job platform.ClaimedJob) (_
 	return op, nil
 }
 
-func AdoptClaimedJob(ctx context.Context, job platform.ClaimedJob) (_ OperationContext, caught error) {
+func AdoptClaimedJob(ctx context.Context, job platform.ClaimedJob) (_ platform.OperationContext, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(RuntimeFromContext(ctx))
 	read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -137,7 +138,7 @@ func AdoptClaimedJob(ctx context.Context, job platform.ClaimedJob) (_ OperationC
 	var oldAttempt int
 	err = tx.QueryRowContext(work, `SELECT fence,worker_id,attempt FROM execution_records WHERE job_id=?`, job.JobID).Scan(&oldFence, &oldWorker, &oldAttempt)
 	if err != nil && err != sql.ErrNoRows {
-		return OperationContext{}, storageError(err)
+		return platform.OperationContext{}, storageError(err)
 	}
 	// fence 每次领取严格递增，足以排除过期领取；人工重试死信时 jobs 会把 attempt 归零，不能要求它单调。
 	try.RejectIf(err == nil && (job.FencingToken < oldFence || (job.FencingToken == oldFence && (job.WorkerID != oldWorker || job.Attempt != oldAttempt))), platform.CodeStaleResult, false, "原任务fence或worker已失效")
@@ -232,7 +233,7 @@ func LoadExecutionRecord(ctx context.Context, tx *sql.Tx, jobID string) (Executi
 }
 
 // ReadExecutionRecord 执行器只接受当前原job/worker/fence/attempt和完整inputRef，不重新解析HTTP授权。
-func ReadExecutionRecord(ctx context.Context, op OperationContext, input platform.JobExecutionInput) (_ ExecutionRecord, caught error) {
+func ReadExecutionRecord(ctx context.Context, op platform.OperationContext, input platform.JobExecutionInput) (_ ExecutionRecord, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(RuntimeFromContext(ctx))
 	tx, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -252,7 +253,7 @@ func ReadExecutionRecord(ctx context.Context, op OperationContext, input platfor
 }
 
 // MirrorExecutionLease 仅消费平台已核权威回执，不CheckLease递归，不造本域心跳。
-func MirrorExecutionLease(ctx context.Context, op OperationContext, job platform.ClaimedJob, info platform.HeartbeatInfo) error {
+func MirrorExecutionLease(ctx context.Context, op platform.OperationContext, job platform.ClaimedJob, info platform.HeartbeatInfo) error {
 	// factory只读核原输入；首次真实续租后，已绑定私有执行scope内才可接管与持久镜像。
 	job.ExpiresAt = info.ExpiresAt
 	_, err := AdoptClaimedJob(ctx, job)
@@ -260,7 +261,7 @@ func MirrorExecutionLease(ctx context.Context, op OperationContext, job platform
 }
 
 // ReadPaidResultRefs 返回原任务及已关联提取所有已知真实invocation引用，未知无ID仍由阶段状态阻止重派。
-func ReadPaidResultRefs(ctx context.Context, tx *sql.Tx, op OperationContext, objectID string) (_ []string, caught error) {
+func ReadPaidResultRefs(ctx context.Context, tx *sql.Tx, op platform.OperationContext, objectID string) (_ []string, caught error) {
 	defer try.Return(&caught)
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT invocation_id FROM model_steps WHERE site_id=? AND data_epoch=? AND invocation_id IS NOT NULL AND invocation_id<>'' AND (owner_id=? OR owner_id IN (SELECT extraction_id FROM extraction_origins WHERE build_id=?)) ORDER BY invocation_id`, op.Actor.SiteID, op.DataEpoch, objectID, objectID)
 	try.Map(err, storageError)
@@ -277,7 +278,7 @@ func ReadPaidResultRefs(ctx context.Context, tx *sql.Tx, op OperationContext, ob
 }
 
 // CommitExecutionResult 和本域最终业务状态共用事务，防止业务已完成而jobs回执未知后重算。
-func CommitExecutionResult(ctx context.Context, tx *sql.Tx, op OperationContext, jobType, objectID, leaseID string, body any) (_ platform.JobExecutionResult, caught error) {
+func CommitExecutionResult(ctx context.Context, tx *sql.Tx, op platform.OperationContext, jobType, objectID, leaseID string, body any) (_ platform.JobExecutionResult, caught error) {
 	defer try.Return(&caught)
 	var jobID string
 	try.IO(tx.QueryRowContext(ctx, `SELECT job_id FROM execution_records WHERE site_id=? AND data_epoch=? AND job_type=? AND object_id=?`, op.Actor.SiteID, op.DataEpoch, jobType, objectID).Scan(&jobID), platform.CodeDependencyUnavailable, false, "最终业务状态缺原任务拥有者记录")
@@ -308,7 +309,7 @@ func CommitExecutionResult(ctx context.Context, tx *sql.Tx, op OperationContext,
 }
 
 // RecordExecutionCancellation 持久jobs真实取消观察；只关原fence写资格，不宣称在途费用已结算。
-func RecordExecutionCancellation(ctx context.Context, op OperationContext, job platform.ClaimedJob) (caught error) {
+func RecordExecutionCancellation(ctx context.Context, op platform.OperationContext, job platform.ClaimedJob) (caught error) {
 	defer try.Return(&caught)
 	work, tx, cancel := try.Triple(BeginIndexWrite(ctx, op))
 	defer cancel()
@@ -334,7 +335,7 @@ func RecordExecutionCancellation(ctx context.Context, op OperationContext, job p
 
 // FinishExecutionFailure 只写原worker/fence的真实失败诊断；控制窗口不延长原付费批准。
 // 返回原错误及完整已知付费引用；若业务已原子完成则仅返回真实原成功结果。
-func FinishExecutionFailure(ctx context.Context, op OperationContext, input platform.JobExecutionInput, cause error) (platform.JobExecutionResult, error) {
+func FinishExecutionFailure(ctx context.Context, op platform.OperationContext, input platform.JobExecutionInput, cause error) (platform.JobExecutionResult, error) {
 	control, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	deadline, _ := control.Deadline()
@@ -398,7 +399,7 @@ func FinishExecutionFailure(ctx context.Context, op OperationContext, input plat
 	return platform.JobExecutionResult{PaidResultRefs: paid}, cause
 }
 
-func ValidatePublication(ctx context.Context, op OperationContext, client *gen.ContentClient, validate func(json.RawMessage) error, ref gen.PublishedRevisionRef) (_ time.Time, _ int, caught error) {
+func ValidatePublication(ctx context.Context, op platform.OperationContext, client *serviceclient.ContentClient, validate func(json.RawMessage) error, ref gen.PublishedRevisionRef) (_ time.Time, _ int, caught error) {
 	defer try.Return(&caught)
 	// 发布可见性只允许纯服务读取：以 knowledge 自身身份发出，不带后台用户的委托。
 	service := op
@@ -433,7 +434,7 @@ type TaskRoute struct {
 }
 
 // ReadTaskRoute 只消费MG同一SQL快照真实eligible候选和opaque版本，不复制候选筛选/覆盖/hash算法。
-func ReadTaskRoute(ctx context.Context, op OperationContext, runtime Runtime, taskID string) (result TaskRoute, caught error) {
+func ReadTaskRoute(ctx context.Context, op platform.OperationContext, runtime Runtime, taskID string) (result TaskRoute, caught error) {
 	defer try.Return(&caught)
 	result = TaskRoute{TaskID: taskID, Models: []ModelDeclaration{}}
 	try.RejectIf(runtime.Gateway == nil || runtime.Validators["GatewayResolveTaskRouteResult"] == nil, platform.CodeDependencyUnavailable, false, "免费任务路由权威未装配")
@@ -479,7 +480,7 @@ type ConsumeInboxResult struct {
 
 // ConsumeInbox 接收公共订阅边界已按生产schema核验的原信封；不重构替代事件。
 // tx必须是handler最先建立的业务事务，inbox和业务提交保持原子。
-func ConsumeInbox(ctx context.Context, op OperationContext, input ConsumeInboxInput, tx *sql.Tx) (_ ConsumeInboxResult, caught error) {
+func ConsumeInbox(ctx context.Context, op platform.OperationContext, input ConsumeInboxInput, tx *sql.Tx) (_ ConsumeInboxResult, caught error) {
 	defer try.Return(&caught)
 	event := input.Event
 	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service" || event.Producer != "content" || event.EventVersion != 1 || (event.EventType != "content.publication.changed" && event.EventType != "content.publication.withdrawn"), platform.CodeForbidden, false, "索引只接受登记的content发布事件")

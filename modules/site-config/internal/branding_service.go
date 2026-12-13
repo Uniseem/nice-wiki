@@ -171,16 +171,6 @@ func UpdateBranding(ctx context.Context, op platform.OperationContext, input gen
 	}
 	if receipt.State == "in_progress" {
 		intent := try.Value(store.readHomeReferenceIntent(ctx, store.db, op.OperationID))
-		store.configMu.Lock()
-		decided, decisionErr := store.committedHomeReference(ctx, intent)
-		store.configMu.Unlock()
-		try.Check(decisionErr)
-		if decided {
-			try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
-			record := try.Value(readConfigRecord(configRecordPath(store.activeRoot, intent.SourceRevisionID, "COMMITTED")))
-			completed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: record.Object, ExpectedRevision: record.ExpectedRevision, RequestHash: requestHash, ChangedSections: record.ChangedSections})
-			return gen.UpdateBrandingResult{Config: completed.Config}, err
-		}
 		if intent.Decision == "aborted" || intent.Decision == "rejected" {
 			return gen.UpdateBrandingResult{}, homeTerminatedError(intent)
 		}
@@ -208,8 +198,7 @@ func UpdateBranding(ctx context.Context, op platform.OperationContext, input gen
 		try.Check(err)
 	}
 	intent := try.Value(store.readHomeReferenceIntent(ctx, store.db, op.OperationID))
-	intent, err = store.acquireHomePin(ctx, op, intent)
-	if err != nil {
+	if err := store.acquireHomePin(ctx, op, intent); err != nil {
 		return gen.UpdateBrandingResult{}, store.finishHomeFailure(ctx, op, err)
 	}
 	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
@@ -418,7 +407,7 @@ type ReadConfigObjectResult struct {
 	Reader io.ReadCloser `json:"-"`
 }
 
-// ReadConfigObject 只读取已有COMMITTED和正式索引的settings不可变对象。
+// ReadConfigObject 只读取已有提交回执和正式索引的settings不可变对象。
 // 有界字节快照不依赖HTTP生命周期内文件继续存在，不引入全局句柄表。
 func ReadConfigObject(ctx context.Context, op platform.OperationContext, input ReadConfigObjectInput) (_ ReadConfigObjectResult, caught error) {
 	defer try.Return(&caught)
@@ -443,43 +432,32 @@ func ReadConfigObject(ctx context.Context, op platform.OperationContext, input R
 	return ReadConfigObjectResult{Object: record.Object, Reader: io.NopCloser(bytes.NewReader(raw))}, nil
 }
 
-// readIndexedConfig 将SQL索引、文件决定、原始回执和正文视作同一读取边界。
+// readIndexedConfig 将SQL索引、提交回执和正文视作同一读取边界。
 // 调用方持有configMu；所有文件操作复用config_files.go的目录能力与大小上限。
-func (s *ActiveStore) readIndexedConfig(ctx context.Context, tx *sql.Tx, objectID string) (_ gen.SiteConfig, _ configJournalRecord, _ []byte, caught error) {
+func (s *ActiveStore) readIndexedConfig(ctx context.Context, tx *sql.Tx, objectID string) (_ gen.SiteConfig, _ configCommitRecord, _ []byte, caught error) {
 	defer try.Return(&caught)
-	var siteID, revisionID, hash string
-	var size, revision int
-	err := tx.QueryRowContext(ctx, `SELECT site_id,revision_id,sha256,byte_size,revision FROM config_revision_index WHERE object_id=?`, objectID).Scan(&siteID, &revisionID, &hash, &size, &revision)
+	var revisionID string
+	err := tx.QueryRowContext(ctx, `SELECT revision_id FROM config_revision_index WHERE object_id=?`, objectID).Scan(&revisionID)
 	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "配置对象尚无完成提交索引")
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "配置对象索引不可读")
-	try.RejectIf(!configPathID(siteID) || !configPathID(revisionID), platform.CodeIntegrityError, false, "配置对象索引标识不合法")
-	record, err := readConfigRecord(configRecordPath(s.activeRoot, revisionID, "COMMITTED"))
+	try.RejectIf(!configPathID(revisionID), platform.CodeIntegrityError, false, "配置对象索引标识不合法")
+	record, err := readConfigCommit(ctx, tx, revisionID)
 	if err != nil {
 		return gen.SiteConfig{}, record, nil, err
 	}
-	expected := gen.ObjectRef{Owner: "site-config", ObjectId: objectID, Version: revision, Sha256: hash, ByteSize: size, MediaType: "application/json"}
-	if record.State != "COMMITTED" || record.SiteID != siteID || record.RevisionID != revisionID || record.Object != expected {
-		return gen.SiteConfig{}, record, nil, platform.NewError(platform.CodeIntegrityError, false, "配置对象索引与COMMITTED不一致")
-	}
-	if err := verifyConfigReceipt(ctx, tx, record); err != nil {
-		return gen.SiteConfig{}, record, nil, err
-	}
-	raw, err := readConfigFile(configObjectPath(s.activeRoot, siteID, revisionID))
+	try.RejectIf(record.RevisionID != objectID || record.Object.ObjectId != objectID || record.ExpectedRevision+1 != record.Object.Version, platform.CodeIntegrityError, false, "配置对象索引与提交回执不一致")
+	raw, err := readConfigFile(configObjectPath(s.activeRoot, record.SiteID, record.RevisionID))
 	if err != nil {
 		return gen.SiteConfig{}, record, nil, err
 	}
-	config, err := decodeCommittedConfig(raw, expected)
+	config, err := decodeCommittedConfig(raw, record.Object)
 	if err != nil {
 		return config, record, nil, err
 	}
-	if config.SiteId != siteID {
+	if config.SiteId != record.SiteID {
 		return config, record, nil, platform.NewError(platform.CodeIntegrityError, false, "配置正文站点与索引不一致")
 	}
 	return config, record, raw, nil
-}
-
-func configHeadPath(root, siteID string) string {
-	return filepath.Join(root, "settings", siteID, "head.json")
 }
 
 // readAnnouncementObject 公告正文不在settings索引里：按修订号在公告目录下找已提交的正文，hash必须吻合。

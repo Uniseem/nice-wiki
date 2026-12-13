@@ -17,6 +17,7 @@ var namePattern = regexp.MustCompile(`^([0-9]{3,4})_[a-z0-9_]+\.sql$`)
 type Migration struct {
 	Version   int64
 	Name, SQL string
+	SHA256    string
 }
 
 // Load 按编号升序返回目录内全部迁移，并校验编号从1起连续且不重复；
@@ -53,6 +54,9 @@ func load(files fs.FS, dir string, fourDigits bool) ([]Migration, error) {
 			return nil, fmt.Errorf("读取迁移文件失败: %s", entry.Name())
 		}
 		all = append(all, Migration{Version: version, Name: entry.Name(), SQL: string(raw)})
+	}
+	if len(all) == 0 {
+		return nil, fmt.Errorf("迁移目录为空: %s", dir)
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Version < all[j].Version })
 	for i, item := range all {

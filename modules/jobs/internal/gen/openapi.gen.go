@@ -3,15 +3,11 @@ package gen
 
 import (
 	_ "embed"
-	"github.com/getkin/kin-openapi/openapi3"
+	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/schema"
 	"time"
 )
 
-type AcceptedJob struct {
-	JobId       Identifier  `json:"jobId"`
-	OperationId Identifier  `json:"operationId"`
-	State       interface{} `json:"state"`
-}
 type AcknowledgeEventResult struct {
 	Acknowledged bool `json:"acknowledged"`
 }
@@ -74,14 +70,6 @@ type Identifier = string
 type ListSchedulesResult struct {
 	Schedules []Schedule `json:"schedules"`
 }
-type ObjectRef struct {
-	ByteSize  int        `json:"byteSize"`
-	MediaType string     `json:"mediaType"`
-	ObjectId  Identifier `json:"objectId"`
-	Owner     string     `json:"owner"`
-	Sha256    Hash       `json:"sha256"`
-	Version   Revision   `json:"version"`
-}
 type PublishEventResult struct {
 	Accepted bool   `json:"accepted"`
 	EventId  string `json:"eventId"`
@@ -124,11 +112,13 @@ type UpdateScheduleResult struct {
 	NextAt   Timestamp `json:"nextAt"`
 	Revision Revision  `json:"revision"`
 }
+type AcceptedJob schema.AcceptedJob
+type ObjectRef schema.ObjectRef
 
 //go:embed openapi.gen.json
 var specification []byte
 
 // GetSwagger 返回独立的可修改实例，避免不同路由组相互影响。
-func GetSwagger() (*openapi3.T, error) {
-	return openapi3.NewLoader().LoadFromData(specification)
+func GetSwagger() (*apivalidate.T, error) {
+	return apivalidate.LoadSpec(specification)
 }

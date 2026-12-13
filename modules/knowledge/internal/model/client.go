@@ -9,11 +9,11 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/modelclient"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 )
 
-type OperationContext = platform.OperationContext
 type InvokeModelInput struct {
 	SemanticKey string                         `json:"-"`
 	Request     platform.CreateInvocationInput `json:"request"`
@@ -22,9 +22,8 @@ type InvokeModelInput struct {
 type InvokeModelResult = platform.InvokeModelOutcome
 
 type ModelRuntime struct {
-	Raw                  *gen.ModelGatewayClient
+	Raw                  *serviceclient.ModelGatewayClient
 	ValidateTokenization func(json.RawMessage) error
-	ValidateUsage        func(json.RawMessage) error
 	DB                   *sql.DB
 	WriteWindow          platform.WriteWindowConfig
 	OwnerID              string
@@ -36,21 +35,21 @@ type ModelRuntime struct {
 type modelRuntimeKey struct{}
 
 // NewModelRuntime 仅从生产方 schema 构造严格公共网关适配。
-func NewModelRuntime(raw *gen.ModelGatewayClient, db *sql.DB, window platform.WriteWindowConfig) (_ ModelRuntime, caught error) {
+func NewModelRuntime(raw *serviceclient.ModelGatewayClient, db *sql.DB, window platform.WriteWindowConfig) (_ ModelRuntime, caught error) {
 	defer try.Return(&caught)
 	validators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
 		"CreateInvocationResult", "CancelInvocationResult", "StreamEvent", "GetInvocationResult",
-		"LookupInvocationResult", "GatewayTokenizeTextResult", "GatewayQueryUsageResult",
+		"LookupInvocationResult", "GatewayTokenizeTextResult",
 	))
 	gateway := try.Value(modelclient.NewGatewayClient(raw, validators))
-	return ModelRuntime{Raw: raw, ValidateUsage: validators["GatewayQueryUsageResult"], ValidateTokenization: validators["GatewayTokenizeTextResult"], Gateway: gateway, DB: db, WriteWindow: window}, nil
+	return ModelRuntime{Raw: raw, ValidateTokenization: validators["GatewayTokenizeTextResult"], Gateway: gateway, DB: db, WriteWindow: window}, nil
 }
 func WithModelRuntime(ctx context.Context, runtime ModelRuntime) context.Context {
 	return context.WithValue(ctx, modelRuntimeKey{}, runtime)
 }
 
 // InvokeModel 将幂等、续读、取消交给平台；本域只绑定步骤及已消费的许可。
-func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInput) (_ InvokeModelResult, caught error) {
+func InvokeModel(ctx context.Context, op platform.OperationContext, input InvokeModelInput) (_ InvokeModelResult, caught error) {
 	defer try.Return(&caught)
 	runtime, ok := ctx.Value(modelRuntimeKey{}).(ModelRuntime)
 	try.RejectIf(!ok || runtime.Gateway == nil, platform.CodeDependencyUnavailable, false, "模型网关执行链未装配")
@@ -123,7 +122,7 @@ func CompletedOutput(outcome InvokeModelResult, capability string) (_ *platform.
 }
 
 // BindAdmissionPermit 复制请求独立的运行上下文；网关仍负责权威验签。
-func BindAdmissionPermit(ctx context.Context, op OperationContext, permit *gen.AdmissionPermit) (_ context.Context, caught error) {
+func BindAdmissionPermit(ctx context.Context, op platform.OperationContext, permit *gen.AdmissionPermit) (_ context.Context, caught error) {
 	defer try.Return(&caught)
 	if op.CostClass != platform.CostClassQA {
 		return ctx, nil
@@ -159,7 +158,7 @@ type TokenizeSourceResult struct {
 }
 
 // TokenizeSource 只调用免费真实BPE端口，核完整空间与原文字节，不猜测分词。
-func TokenizeSource(ctx context.Context, op OperationContext, input TokenizeSourceInput) (_ TokenizeSourceResult, caught error) {
+func TokenizeSource(ctx context.Context, op platform.OperationContext, input TokenizeSourceInput) (_ TokenizeSourceResult, caught error) {
 	defer try.Return(&caught)
 	runtime, ok := ctx.Value(modelRuntimeKey{}).(ModelRuntime)
 	try.RejectIf(!ok || runtime.Raw == nil || runtime.ValidateTokenization == nil, platform.CodeDependencyUnavailable, false, "真实分词端口未装配")

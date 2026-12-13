@@ -24,7 +24,7 @@ type LoadSignalsResult struct {
 }
 
 // LoadSignals 在同一快照中读取匿名信号；已过期ban不依赖异步sweeper才失效。
-func LoadSignals(ctx context.Context, op OperationContext, in LoadSignalsInput) (_ LoadSignalsResult, caught error) {
+func LoadSignals(ctx context.Context, op platform.OperationContext, in LoadSignalsInput) (_ LoadSignalsResult, caught error) {
 	defer try.Return(&caught)
 	t := try.Value(beginGuardTransaction(ctx, op, false))
 	defer t.close()
@@ -91,7 +91,7 @@ type ReportQuestionSignalsResult struct {
 }
 
 // ReportQuestionSignals 只接收QA主Agent的滥用信号，不重新调用模型，不持久问题正文。
-func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQuestionSignalsInput) (_ ReportQuestionSignalsResult, caught error) {
+func ReportQuestionSignals(ctx context.Context, op platform.OperationContext, in ReportQuestionSignalsInput) (_ ReportQuestionSignalsResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "qa", platform.CodeForbidden, false, "仅QA可提交既有风险信号")
 	t := try.Value(beginGuardTransaction(ctx, op, true))

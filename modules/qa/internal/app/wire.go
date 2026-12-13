@@ -220,10 +220,7 @@ func openDatabase(dataRoot string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "问答迁移集不合法")
 	}
-	pending, err := migration.Pending(context.Background(), db, "问答", all)
-	if err == nil {
-		err = migration.Apply(context.Background(), db, pending, "问答")
-	}
+	err = migration.Migrate(context.Background(), db, "问答", all)
 	if err != nil {
 		_ = db.Close()
 		return nil, err

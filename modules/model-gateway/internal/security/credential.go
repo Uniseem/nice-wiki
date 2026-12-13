@@ -30,7 +30,6 @@ import (
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
 
-type OperationContext = platform.OperationContext
 type PutCredentialInput = gen.PutCredentialInput
 type PutCredentialResult = gen.PutCredentialResult
 type RotateCredentialInput = gen.RotateCredentialInput
@@ -50,20 +49,20 @@ type credentialWriteResult struct {
 }
 
 // PutCredential 加密保存新密钥，可加入轮询池或替换最新条目。
-func PutCredential(ctx context.Context, op OperationContext, input PutCredentialInput) (_ PutCredentialResult, caught error) {
+func PutCredential(ctx context.Context, op platform.OperationContext, input PutCredentialInput) (_ PutCredentialResult, caught error) {
 	defer try.Return(&caught)
 	result := try.Value(writeCredential(ctx, op, credentialCommand{ProviderID: input.ProviderId, Secret: input.Secret, ExpectedVersion: input.ExpectedVersion, IdempotencyKey: input.IdempotencyKey, Append: input.Append != nil && *input.Append, Label: credentialLabel(input.Label)}))
 	return PutCredentialResult{CredentialVersion: result.Version, Fingerprint: result.Fingerprint}, nil
 }
 
 // RotateCredential切换新版本；只有全部真实原引用释放后才销毁旧密文并保留审计。
-func RotateCredential(ctx context.Context, op OperationContext, input RotateCredentialInput) (_ RotateCredentialResult, caught error) {
+func RotateCredential(ctx context.Context, op platform.OperationContext, input RotateCredentialInput) (_ RotateCredentialResult, caught error) {
 	defer try.Return(&caught)
 	result := try.Value(writeCredential(ctx, op, credentialCommand{ProviderID: input.ProviderId, Secret: input.NewSecret, ExpectedVersion: input.ExpectedVersion, IdempotencyKey: input.IdempotencyKey, Rotate: true}))
 	return RotateCredentialResult{CredentialVersion: result.Version, RetiredVersion: result.RetiredVersion}, nil
 }
 
-func writeCredential(ctx context.Context, op OperationContext, input credentialCommand) (_ credentialWriteResult, caught error) {
+func writeCredential(ctx context.Context, op platform.OperationContext, input credentialCommand) (_ credentialWriteResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(requireCredentialAdmin(op))
 	store := gatewayruntime.CurrentStore()
@@ -128,8 +127,7 @@ func writeCredential(ctx context.Context, op OperationContext, input credentialC
 		try.Map(err, credentialStorageError)
 		try.RejectIf(oldEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "当前凭据代次已变化")
 		if nonceSize != 12 || ciphertextSize <= 16 {
-			redacted := try.Value(gatewayruntime.IsRedactedMaterial(ctx, tx, "credential", input.ProviderID+"|"+strconv.Itoa(currentVersion)))
-			try.RejectIf(!redacted || nonceSize != 0 || ciphertextSize != 0, platform.CodeIntegrityError, false, "当前凭据材料不完整")
+			try.RejectIf(nonceSize != 0 || ciphertextSize != 0, platform.CodeIntegrityError, false, "当前凭据材料不完整")
 		}
 	}
 	var reused bool
@@ -264,7 +262,7 @@ func NewCredentialHandlers() map[string]http.Handler {
 	}
 }
 
-func requireCredentialAdmin(op OperationContext) error {
+func requireCredentialAdmin(op platform.OperationContext) error {
 	if op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin") || mcpauth.IsSession(op.Actor.SessionID) {
 		return platform.NewError(platform.CodeForbidden, false, "密钥管理仅供后台超管使用")
 	}
@@ -279,7 +277,7 @@ func credentialLabel(label *string) string {
 }
 
 // ListProviderCredentials 返回当前密钥池的管理状态。
-func ListProviderCredentials(ctx context.Context, op OperationContext, providerID string) (_ gen.ListProviderCredentialsResult, caught error) {
+func ListProviderCredentials(ctx context.Context, op platform.OperationContext, providerID string) (_ gen.ListProviderCredentialsResult, caught error) {
 	defer try.Return(&caught)
 	var result gen.ListProviderCredentialsResult
 	try.Check(requireCredentialAdmin(op))
@@ -310,7 +308,7 @@ func ListProviderCredentials(ctx context.Context, op OperationContext, providerI
 }
 
 // SetProviderCredentialEnabled 更新密钥参与轮询的状态和供应方版本。
-func SetProviderCredentialEnabled(ctx context.Context, op OperationContext, providerID string, credentialVersion int, input gen.SetProviderCredentialEnabledInput) (_ gen.ProviderCredentialStatus, caught error) {
+func SetProviderCredentialEnabled(ctx context.Context, op platform.OperationContext, providerID string, credentialVersion int, input gen.SetProviderCredentialEnabledInput) (_ gen.ProviderCredentialStatus, caught error) {
 	defer try.Return(&caught)
 	var result gen.ProviderCredentialStatus
 	try.Check(requireCredentialAdmin(op))
@@ -371,7 +369,7 @@ func credentialPoolError(err error) error {
 }
 
 func credentialPoolHandler(toggle bool) http.Handler {
-	return gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+	return gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
 		providerID := r.PathValue("providerId")
 		if !toggle {
 			return ListProviderCredentials(r.Context(), op, providerID)

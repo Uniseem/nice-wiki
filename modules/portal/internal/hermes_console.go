@@ -23,12 +23,12 @@ type HermesConsoleAccepted struct {
 	Accepted bool `json:"accepted"`
 }
 
-func consoleScope(op OperationContext) maintenance.Scope {
+func consoleScope(op platform.OperationContext) maintenance.Scope {
 	return maintenance.Scope{SiteID: op.Actor.SiteID, DataEpoch: op.DataEpoch}
 }
 
 // ReadHermesConsole 返回当前站点的 Hermes 状态和维护流水。
-func ReadHermesConsole(ctx context.Context, op OperationContext, after int64, before int64) (HermesConsoleResult, error) {
+func ReadHermesConsole(ctx context.Context, op platform.OperationContext, after int64, before int64) (HermesConsoleResult, error) {
 	console := maintenance.CurrentConsole()
 	if console == nil {
 		return HermesConsoleResult{Status: "disabled", Entries: []maintenance.ConsoleEntry{}}, nil
@@ -37,18 +37,18 @@ func ReadHermesConsole(ctx context.Context, op OperationContext, after int64, be
 	return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "维护流水读取失败")
 }
 
-func SendHermesMessage(ctx context.Context, op OperationContext, id Identifier, input SendHermesMessageInput) (HermesConsoleAccepted, error) {
+func SendHermesMessage(ctx context.Context, op platform.OperationContext, id Identifier, input SendHermesMessageInput) (HermesConsoleAccepted, error) {
 	err := maintenance.CurrentConsole().Send(ctx, consoleScope(op), id, input.Text)
 	return HermesConsoleAccepted{Accepted: err == nil}, platform.NormalizeIOError(err, platform.CodeInternal, false, "维护消息写入失败")
 }
 
-func RestartHermes(ctx context.Context, op OperationContext, id Identifier) (HermesConsoleAccepted, error) {
+func RestartHermes(ctx context.Context, op platform.OperationContext, id Identifier) (HermesConsoleAccepted, error) {
 	err := maintenance.CurrentConsole().ForceRestart(ctx, consoleScope(op), id)
 	return HermesConsoleAccepted{Accepted: err == nil}, platform.NormalizeIOError(err, platform.CodeInternal, false, "重启请求写入失败")
 }
 
 // serveHermesConsole 由入口在同源、会话、权限和 CSRF 检查完成后调用。
-func serveHermesConsole(ctx context.Context, op OperationContext, runtime *ProxyRuntime, action string) (_ ProxyRequestResult, caught error) {
+func serveHermesConsole(ctx context.Context, op platform.OperationContext, runtime *ProxyRuntime, action string) (_ ProxyRequestResult, caught error) {
 	defer try.Return(&caught)
 	status := http.StatusAccepted
 	var value any

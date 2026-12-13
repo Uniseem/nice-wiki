@@ -8,7 +8,6 @@ import (
 	"errors"
 	"slices"
 	"sort"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -34,10 +33,10 @@ type ReadSelfResult struct {
 	CredentialRevision platform.Revision `json:"credentialRevision"`
 }
 
-// CreateAccount 在权威事务内创建必须改密的子账号；索引由决定日志补齐。
-func CreateAccount(ctx context.Context, op OperationContext, input CreateAccountInput) (_ CreateAccountResult, caught error) {
+// CreateAccount 在权威事务内创建必须改密的子账号。
+func CreateAccount(ctx context.Context, op platform.OperationContext, input CreateAccountInput) (_ CreateAccountResult, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "仅超管可以创建账户")
+	try.RejectIf(op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "仅超管可以创建账户")
 	normalized := try.Value(NormalizeAccountName(NormalizeAccountNameInput{AccountName: input.AccountName}))
 	try.Value(MapFunctionGrants(MapFunctionGrantsInput{Permissions: input.Permissions}))
 	store, ok := identityStoreFromContext(ctx)
@@ -53,7 +52,6 @@ func CreateAccount(ctx context.Context, op OperationContext, input CreateAccount
 	var result CreateAccountResult
 	if found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &result)); found {
 		try.Replace(tx.Rollback(), identityDBError)
-		try.Check(syncAccountIndex(ctx, op, store))
 		return result, nil
 	}
 	try.Pair(readActorAccount(ctx, op, tx, "superadmin", "identity:createAccount"))
@@ -75,7 +73,7 @@ func CreateAccount(ctx context.Context, op OperationContext, input CreateAccount
 }
 
 // ReadSelf 允许受限口令读取必要账户资料；当前会话权威失效即拒绝。
-func ReadSelf(ctx context.Context, op OperationContext, input ReadSelfInput) (_ ReadSelfResult, caught error) {
+func ReadSelf(ctx context.Context, op platform.OperationContext, input ReadSelfInput) (_ ReadSelfResult, caught error) {
 	defer try.Return(&caught)
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "账户存储尚未装配")
@@ -105,7 +103,7 @@ func readAccount(ctx context.Context, query sessionQueryer, accountID, siteID st
 	return account, nil
 }
 
-func readActorAccount(ctx context.Context, op OperationContext, query sessionQueryer, permission, action string) (_ sessionSnapshot, _ Account, caught error) {
+func readActorAccount(ctx context.Context, op platform.OperationContext, query sessionQueryer, permission, action string) (_ sessionSnapshot, _ Account, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "admin", platform.CodeUnauthenticated, false, "需要账户会话")
 	snapshot := try.Value(readSessionSnapshot(ctx, query, op.Actor.SessionID))
@@ -116,7 +114,7 @@ func readActorAccount(ctx context.Context, op OperationContext, query sessionQue
 	try.RejectIf(snapshot.MustChangePassword && (permission != "account.self" ||
 		(action != "identity:changePassword" && action != "identity:readSelf" && action != "identity:revokeSession")), platform.CodeForbidden, false, "必须先修改初始口令")
 	auth := try.Value(sessionAuthContext(ctx, query, snapshot))
-	try.RejectIf(!hasGrant(auth.Grants, permission), platform.CodeForbidden, false, "账户没有该操作权限")
+	try.RejectIf(!slices.Contains(auth.Grants, permission), platform.CodeForbidden, false, "账户没有该操作权限")
 	account, err := readAccount(ctx, query, op.Actor.SubjectID, op.Actor.SiteID)
 	return snapshot, account, err
 }
@@ -148,7 +146,7 @@ func selectedPermissionNames(input PermissionSelection) []string {
 	return result
 }
 
-func privateIdentityDigest(ctx context.Context, op OperationContext, action string, input any) (_ platform.Hash, _ string, caught error) {
+func privateIdentityDigest(ctx context.Context, op platform.OperationContext, action string, input any) (_ platform.Hash, _ string, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(sessionRuntimeFromContext(ctx))
 	raw, err := json.Marshal(struct {
@@ -162,7 +160,7 @@ func privateIdentityDigest(ctx context.Context, op OperationContext, action stri
 	return digest, runtime.Key.KeyID, err
 }
 
-func readIdentityReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, digest, keyID string, result any) (_ bool, caught error) {
+func readIdentityReceipt(ctx context.Context, op platform.OperationContext, tx *sql.Tx, digest, keyID string, result any) (_ bool, caught error) {
 	defer try.Return(&caught)
 	var previousDigest, previousKey, resultHash, state string
 	var raw sql.NullString
@@ -179,7 +177,7 @@ func readIdentityReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, d
 	return true, nil
 }
 
-func saveIdentityReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, digest, keyID string, safeResult any) (caught error) {
+func saveIdentityReceipt(ctx context.Context, op platform.OperationContext, tx *sql.Tx, digest, keyID string, safeResult any) (caught error) {
 	defer try.Return(&caught)
 	raw, err := json.Marshal(safeResult)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "私有操作安全回执不可编码")
@@ -188,57 +186,14 @@ func saveIdentityReceipt(ctx context.Context, op OperationContext, tx *sql.Tx, d
 	return nil
 }
 
-type accountIndexDecision struct {
-	DataEpoch string `json:"dataEpoch"`
-}
-
-func commitAccountWrite(ctx context.Context, op OperationContext, store *Store, tx *sql.Tx) (caught error) {
+func commitAccountWrite(ctx context.Context, op platform.OperationContext, store *Store, tx *sql.Tx) (caught error) {
 	defer try.Return(&caught)
-	authority := try.Value(readAccountAuthorityQuery(ctx, tx))
-	try.Pair(encodeAccountIndex(WriteAccountIndexInput{Accounts: authority.accounts, Revision: authority.revision}))
-	id := try.Value(store.AppendDecision("identity.account-index", accountIndexDecision{DataEpoch: op.DataEpoch}))
 	try.Replace(tx.Commit(), identityDBError)
-	try.Check(syncAccountIndex(ctx, op, store))
-	return store.CompleteDecision(id)
-}
-
-func syncAccountIndex(ctx context.Context, op OperationContext, store *Store) (caught error) {
-	defer try.Return(&caught)
-	authority := try.Value(readAccountAuthority(ctx, store.dataRoot))
-	indexCtx := WithServerAccountIndexContext(ctx, store.dataRoot, op.DataEpoch, platform.PhaseRunning, false)
-	result := try.Value(WriteAccountIndex(indexCtx, op, WriteAccountIndexInput{Accounts: authority.accounts, Revision: authority.revision}))
-	try.RejectIf(result.Index.Revision != authority.revision, platform.CodeIntegrityError, false, "账号索引领先活动权威，须恢复流程处理")
 	return nil
-}
-
-func recoverAccountIndex(store *Store, entry journalEntry) (caught error) {
-	defer try.Return(&caught)
-	var decision accountIndexDecision
-	try.RejectIf(json.Unmarshal(entry.Payload, &decision) != nil || !platform.ValidIdentifier(decision.DataEpoch), platform.CodeIntegrityError, false, "账号索引决定损坏")
-	var count int
-	try.Replace(store.db.QueryRow(`SELECT COUNT(*) FROM accounts`).Scan(&count), identityDBError)
-	if count != 0 {
-		ctx := context.Background()
-		op := OperationContext{CallerService: "identity", OperationID: platform.NewIdentifier(), DataEpoch: decision.DataEpoch,
-			Deadline: time.Now().UTC().Add(time.Minute).Format(time.RFC3339Nano)}
-		try.Check(syncAccountIndex(ctx, op, store))
-	} else if !accountIndexFileMissing(store.dataRoot) {
-		return platform.NewError(platform.CodeIntegrityError, false, "空账户权威存在控制索引，禁止重新开户")
-	}
-	return store.CompleteDecision(entry.ID)
 }
 
 func identityDBError() error {
 	return platform.NewError(platform.CodeDependencyUnavailable, true, "身份私有数据库操作失败")
-}
-
-func hasGrant(grants []string, wanted string) bool {
-	for _, grant := range grants {
-		if grant == wanted {
-			return true
-		}
-	}
-	return false
 }
 
 type ListAccountsInput struct {
@@ -279,7 +234,7 @@ type ResetAccountPasswordResult struct {
 }
 
 // ListAccounts 在同一授权快照中分页列出子账号；墓碑保留，凭据不进入结果。
-func ListAccounts(ctx context.Context, op OperationContext, input ListAccountsInput) (_ ListAccountsResult, caught error) {
+func ListAccounts(ctx context.Context, op platform.OperationContext, input ListAccountsInput) (_ ListAccountsResult, caught error) {
 	defer try.Return(&caught)
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "账户存储尚未装配")
@@ -334,7 +289,7 @@ type accountManagementOperation struct {
 }
 
 // beginAccountManagement 为管理写入建立同一权威事务；超管标志取账户row。
-func beginAccountManagement(ctx context.Context, op OperationContext, store *Store, digest, keyID, action string) (*accountManagementOperation, error) {
+func beginAccountManagement(ctx context.Context, op platform.OperationContext, store *Store, digest, keyID, action string) (*accountManagementOperation, error) {
 	if err := outbox.EnsureSchema(ctx, store.db); err != nil {
 		return nil, err
 	}
@@ -357,7 +312,7 @@ func (work *accountManagementOperation) closeAccountManagement() {
 	work.store.accountMu.Unlock()
 }
 
-func requireAccountManagement(ctx context.Context, op OperationContext, query sessionQueryer, action string) (caught error) {
+func requireAccountManagement(ctx context.Context, op platform.OperationContext, query sessionQueryer, action string) (caught error) {
 	defer try.Return(&caught)
 	_, actor := try.Pair(readActorAccount(ctx, op, query, "account.manage", action))
 	try.RejectIf(!actor.IsSuperadmin, platform.CodeForbidden, false, "账户管理仅允许唯一超管")
@@ -365,27 +320,22 @@ func requireAccountManagement(ctx context.Context, op OperationContext, query se
 }
 
 // replayAccountManagement 只回放安全原结果，派生索引从当前权威重建，不重做旧业务。
-func (work *accountManagementOperation) replayAccountManagement(ctx context.Context, op OperationContext, result any) (_ bool, caught error) {
+func (work *accountManagementOperation) replayAccountManagement(ctx context.Context, op platform.OperationContext, result any) (_ bool, caught error) {
 	defer try.Return(&caught)
 	if found, err := readIdentityReceipt(ctx, op, work.tx, work.digest, work.keyID, result); err != nil || !found {
 		return found, err
 	}
 	try.Replace(work.tx.Rollback(), identityDBError)
-	try.Check(syncAccountIndex(ctx, op, work.store))
 	return true, nil
 }
 
-func (work *accountManagementOperation) commitAccountManagement(ctx context.Context, op OperationContext, result any, accountChanged bool) (caught error) {
+func (work *accountManagementOperation) commitAccountManagement(ctx context.Context, op platform.OperationContext, result any) (caught error) {
 	defer try.Return(&caught)
 	try.Check(saveIdentityReceipt(ctx, op, work.tx, work.digest, work.keyID, result))
-	if accountChanged {
-		return commitAccountWrite(ctx, op, work.store, work.tx)
-	}
-	try.Replace(work.tx.Commit(), identityDBError)
-	return nil
+	return commitAccountWrite(ctx, op, work.store, work.tx)
 }
 
-func readManagedAccount(ctx context.Context, op OperationContext, query sessionQueryer, accountID string) (_ Account, caught error) {
+func readManagedAccount(ctx context.Context, op platform.OperationContext, query sessionQueryer, accountID string) (_ Account, caught error) {
 	defer try.Return(&caught)
 	account := try.Value(readAccount(ctx, query, accountID, op.Actor.SiteID))
 	try.RejectIf(account.Status == AccountStatusDeleted, platform.CodeForbidden, false, "已删除账户仅保留署名，不能再次管理")
@@ -393,7 +343,7 @@ func readManagedAccount(ctx context.Context, op OperationContext, query sessionQ
 }
 
 // SetAccountStatus 原子改变子账号状态并撤销所有设备；恢复启用不复活旧会话。
-func SetAccountStatus(ctx context.Context, op OperationContext, input SetAccountStatusInput) (_ SetAccountStatusResult, caught error) {
+func SetAccountStatus(ctx context.Context, op platform.OperationContext, input SetAccountStatusInput) (_ SetAccountStatusResult, caught error) {
 	defer try.Return(&caught)
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "账户存储尚未装配")
@@ -409,7 +359,7 @@ func SetAccountStatus(ctx context.Context, op OperationContext, input SetAccount
 	try.RejectIf(account.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "账户版本已变化")
 	if account.Status == input.Status {
 		result.Account = account
-		try.Check(work.commitAccountManagement(ctx, op, result, false))
+		try.Check(work.commitAccountManagement(ctx, op, result))
 		return result, nil
 	}
 	now := platform.Now()
@@ -425,12 +375,12 @@ func SetAccountStatus(ctx context.Context, op OperationContext, input SetAccount
 	account.UpdatedAt = now
 	try.Value(RevokeAllSessions(WithIdentityTransaction(ctx, work.tx), op, RevokeAllSessionsInput{AccountID: account.AccountID, Reason: "status"}))
 	result.Account = account
-	try.Check(work.commitAccountManagement(ctx, op, result, true))
+	try.Check(work.commitAccountManagement(ctx, op, result))
 	return result, nil
 }
 
 // SetAccountPermissions 只改变既有功能选择；旧access/委托立即失效，refresh可升级。
-func SetAccountPermissions(ctx context.Context, op OperationContext, input SetAccountPermissionsInput) (_ SetAccountPermissionsResult, caught error) {
+func SetAccountPermissions(ctx context.Context, op platform.OperationContext, input SetAccountPermissionsInput) (_ SetAccountPermissionsResult, caught error) {
 	defer try.Return(&caught)
 	try.Value(MapFunctionGrants(MapFunctionGrantsInput{Permissions: input.Permissions}))
 	names := selectedPermissionNames(input.Permissions)
@@ -450,7 +400,7 @@ func SetAccountPermissions(ctx context.Context, op OperationContext, input SetAc
 	try.RejectIf(account.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "账户版本已变化")
 	if slices.Equal(account.Permissions, names) {
 		result.Account = account
-		try.Check(work.commitAccountManagement(ctx, op, result, false))
+		try.Check(work.commitAccountManagement(ctx, op, result))
 		return result, nil
 	}
 	now := platform.Now()
@@ -473,12 +423,12 @@ func SetAccountPermissions(ctx context.Context, op OperationContext, input SetAc
 	try.Value(PublishIdentityEvent(WithIdentityTransaction(ctx, work.tx), op, PublishIdentityEventInput{EventID: platform.NewIdentifier(), Event: IdentityChanged{
 		AccountID: account.AccountID, SiteID: account.SiteID, PermissionRevision: account.PermissionRevision, CredentialRevision: credentialRevision, Reason: "permissions", OccurredAt: now}}))
 	result.Account = account
-	try.Check(work.commitAccountManagement(ctx, op, result, true))
+	try.Check(work.commitAccountManagement(ctx, op, result))
 	return result, nil
 }
 
 // ResetAccountPassword 将新初始口令只写Argon2哈希，原始新口令仅参与私有HMAC绑定。
-func ResetAccountPassword(ctx context.Context, op OperationContext, input ResetAccountPasswordInput) (_ ResetAccountPasswordResult, caught error) {
+func ResetAccountPassword(ctx context.Context, op platform.OperationContext, input ResetAccountPasswordInput) (_ ResetAccountPasswordResult, caught error) {
 	defer try.Return(&caught)
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "账户存储尚未装配")
@@ -497,10 +447,6 @@ func ResetAccountPassword(ctx context.Context, op OperationContext, input ResetA
 	}
 	if found {
 		readTx.Rollback()
-		store.accountMu.Lock()
-		err := syncAccountIndex(ctx, op, store)
-		store.accountMu.Unlock()
-		try.Check(err)
 		return result, nil
 	}
 	account, err := readManagedAccount(ctx, op, readTx, input.AccountID)
@@ -538,7 +484,7 @@ func ResetAccountPassword(ctx context.Context, op OperationContext, input ResetA
 	account.UpdatedAt = now
 	try.Value(RevokeAllSessions(WithIdentityTransaction(ctx, work.tx), op, RevokeAllSessionsInput{AccountID: account.AccountID, Reason: "admin_reset"}))
 	result.Account = account
-	try.Check(work.commitAccountManagement(ctx, op, result, true))
+	try.Check(work.commitAccountManagement(ctx, op, result))
 	return result, nil
 }
 

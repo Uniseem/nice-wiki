@@ -213,29 +213,9 @@ export interface paths {
         };
         /**
          * 页面 HTTP 入口
-         * @description 完整Go三栏HTML、no-cache+etag、旧slug301、删除410
+         * @description 完整Go三栏HTML或Markdown、no-cache+etag、旧slug301、删除410
          */
         get: operations["handlePage"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{locale}/{slug}.md": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 导出公开 Markdown
-         * @description Tiptap→Markdown，alternate链接，权威撤回检查
-         */
-        get: operations["handleMarkdown"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1520,6 +1500,7 @@ export interface operations {
                 };
                 content: {
                     "text/html": string;
+                    "text/markdown": string;
                 };
             };
             /** @description 文档改名/移动后的旧路径跳转 */
@@ -1560,52 +1541,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description 公共错误；DEPENDENCY_UNAVAILABLE */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    handleMarkdown: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
-                "X-Request-Id"?: components["schemas"]["Identifier"];
-            };
-            path: {
-                /** @description 路径值由HTTP绑定器填入函数Input，正文不得声明冲突值 */
-                locale: string;
-                /** @description 路径值由HTTP绑定器填入函数Input，正文不得声明冲突值 */
-                slug: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Tiptap→Markdown，alternate链接，权威撤回检查 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/markdown": string;
-                };
-            };
-            /** @description 公共错误；NOT_FOUND */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
             };
             /** @description 公共错误；DEPENDENCY_UNAVAILABLE */
             503: {

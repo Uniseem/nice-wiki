@@ -1,7 +1,6 @@
 package siteconfig
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
@@ -19,103 +18,20 @@ import (
 	"nice-wiki/modules/site-config/internal/gen"
 )
 
-const (
-	announcementJournalName    = "announcement.jsonl"
-	announcementJournalSchema  = 1
-	announcementStatePrepared  = "PREPARED"
-	announcementStateCommitted = "COMMITTED"
-)
+const announcementSchemaVersion = 1
 
-// announcementJournalEntry 是 active journal 的内部记录格式。它只保存
-// 不可变对象引用和公告元数据，不保存公告正文，正文仍由 object 引用定位。
-type announcementJournalEntry struct {
-	SchemaVersion      int            `json:"schemaVersion"`
-	State              string         `json:"state"`
-	AnnouncementID     gen.Identifier `json:"announcementId"`
-	SiteID             gen.Identifier `json:"siteId"`
-	RevisionID         gen.Identifier `json:"revisionId"`
-	BodyHash           gen.Hash       `json:"bodyHash"`
-	Object             gen.ObjectRef  `json:"object"`
-	Revision           gen.Revision   `json:"revision"`
-	VisibilityRevision gen.Revision   `json:"visibilityRevision"`
-	Enabled            bool           `json:"enabled"`
-	StartsAt           *gen.Timestamp `json:"startsAt"`
-	EndsAt             *gen.Timestamp `json:"endsAt"`
-	UpdatedAt          gen.Timestamp  `json:"updatedAt"`
-}
-
-// RecoverAnnouncementJournalInput 是恢复公告正文文件与提交日志的输入；恢复参数由
-// 受信启动装配注入，不接受请求字段。
-type RecoverAnnouncementJournalInput struct{}
-
-// RecoverAnnouncementJournalResult 是一次公告journal恢复的统计结果。
-type RecoverAnnouncementJournalResult struct {
-	CommittedCount   int `json:"committedCount"`
-	QuarantinedCount int `json:"quarantinedCount"`
-}
-
-// RecoverAnnouncementJournal 从 SQLite 索引恢复公告，并校验当前正文。
-func RecoverAnnouncementJournal(ctx context.Context, op platform.OperationContext, input RecoverAnnouncementJournalInput) (_ RecoverAnnouncementJournalResult, caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(op.CallerService != "site-config" || op.Actor.Kind != "service", platform.CodeForbidden, false, "配置恢复仅允许本域受控启动")
-	store := currentActiveStore()
-	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
-	result := RecoverAnnouncementJournalResult{}
-	for rows, queryErr := range platform.Rows(store.db.QueryContext(ctx, `SELECT announcement_id,site_id,revision_id,body_hash,revision FROM announcement_heads`)) {
-		try.RejectIf(queryErr != nil, platform.CodeDependencyUnavailable, true, "读取公告索引失败")
-		var entry announcementJournalEntry
-		try.RejectIf(rows.Scan(&entry.AnnouncementID, &entry.SiteID, &entry.RevisionID, &entry.BodyHash, &entry.Revision) != nil, platform.CodeDependencyUnavailable, true, "读取公告索引失败")
-		try.Check(entry.checkBody(store.activeRoot))
-		result.CommittedCount++
-	}
-	store.markJournalRecovered(platform.HashBytes(nil))
-	return result, nil
-}
-
-func readAnnouncementJournal(activeRoot string) (_ []announcementJournalEntry, _ platform.Hash, caught error) {
-	defer try.Return(&caught)
-	path := filepath.Join(activeRoot, "journal", announcementJournalName)
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return []announcementJournalEntry{}, platform.HashBytes(nil), nil
-	}
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "公告journal不可读")
-	entries := make([]announcementJournalEntry, 0)
-	scanner := bufio.NewScanner(bytes.NewReader(raw))
-	scanner.Buffer(make([]byte, 4096), 1<<20)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		try.RejectIf(len(line) == 0, platform.CodeIntegrityError, false, "公告journal含空记录")
-		var entry announcementJournalEntry
-		try.RejectIf(platform.DecodeJSON(line, &entry) != nil, platform.CodeIntegrityError, false, "公告journal记录格式不合法")
-		entries = append(entries, entry)
-	}
-	try.RejectIf(scanner.Err() != nil, platform.CodeIntegrityError, false, "公告journal记录过大或读取失败")
-	return entries, platform.HashBytes(raw), nil
-}
-
-func readAnnouncementJournalEntry(path string) (_ announcementJournalEntry, caught error) {
-	defer try.Return(&caught)
-	raw, err := readConfigFile(path)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "公告head不可读")
-	var entry announcementJournalEntry
-	try.RejectIf(platform.DecodeJSON(raw, &entry) != nil, platform.CodeIntegrityError, false, "公告head格式不合法")
-	return entry, nil
-}
-
-func validateAnnouncementJournalEntry(entry announcementJournalEntry) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(entry.SchemaVersion != announcementJournalSchema || (entry.State != announcementStatePrepared && entry.State != announcementStateCommitted) || !platform.ValidIdentifier(string(entry.AnnouncementID)) || !platform.ValidIdentifier(string(entry.SiteID)) || !platform.ValidIdentifier(string(entry.RevisionID)) || !platform.ValidHash(entry.BodyHash) || entry.Object.ObjectId != entry.RevisionID || entry.Object.Sha256 != entry.BodyHash || entry.Revision < 1 || entry.VisibilityRevision < 1, platform.CodeIntegrityError, false, "公告journal字段不合法")
-	try.RejectIf(entry.UpdatedAt.IsZero() || (entry.StartsAt != nil && entry.StartsAt.IsZero()) || (entry.EndsAt != nil && entry.EndsAt.IsZero()) || (entry.StartsAt != nil && entry.EndsAt != nil && entry.EndsAt.Before(*entry.StartsAt)), platform.CodeIntegrityError, false, "公告时间窗不合法")
-	return nil
-}
-
-func (entry announcementJournalEntry) checkBody(activeRoot string) (caught error) {
-	defer try.Return(&caught)
-	body, err := readConfigFile(announcementBodyPath(activeRoot, string(entry.AnnouncementID), string(entry.RevisionID)))
-	try.RejectIf(err != nil || platform.HashBytes(body) != entry.BodyHash, platform.CodeIntegrityError, false, "公告正文缺失或哈希不符")
-	try.Check(validateAnnouncementBody(body))
-	return nil
+// announcementHead 是 SQLite 中的公告当前水位。
+type announcementHead struct {
+	AnnouncementID     gen.Identifier
+	RevisionID         gen.Identifier
+	ObjectID           gen.Identifier
+	BodyHash           gen.Hash
+	Revision           gen.Revision
+	VisibilityRevision gen.Revision
+	Enabled            bool
+	StartsAt           *gen.Timestamp
+	EndsAt             *gen.Timestamp
+	UpdatedAt          gen.Timestamp
 }
 
 func validateAnnouncementBody(raw []byte) (caught error) {
@@ -127,7 +43,7 @@ func validateAnnouncementBody(raw []byte) (caught error) {
 	}
 	var schemaVersion int
 	var text string
-	if err := json.Unmarshal(fields["schemaVersion"], &schemaVersion); err != nil || schemaVersion != announcementJournalSchema {
+	if err := json.Unmarshal(fields["schemaVersion"], &schemaVersion); err != nil || schemaVersion != announcementSchemaVersion {
 		return platform.NewError(platform.CodeIntegrityError, false, "公告正文schema版本不支持")
 	}
 	if err := json.Unmarshal(fields["text"], &text); err != nil || len([]rune(text)) < 1 || len([]rune(text)) > 2000 {
@@ -178,30 +94,6 @@ func validateAnnouncementBody(raw []byte) (caught error) {
 	return nil
 }
 
-func sameAnnouncementEntry(left, right announcementJournalEntry) bool {
-	left.State = right.State
-	return left.AnnouncementID == right.AnnouncementID && left.SiteID == right.SiteID && left.RevisionID == right.RevisionID && left.BodyHash == right.BodyHash && left.Object == right.Object && left.Revision == right.Revision && left.VisibilityRevision == right.VisibilityRevision && left.Enabled == right.Enabled && sameTime(left.StartsAt, right.StartsAt) && sameTime(left.EndsAt, right.EndsAt) && left.UpdatedAt.Equal(right.UpdatedAt)
-}
-
-func sameTime(left, right *gen.Timestamp) bool {
-	if left == nil || right == nil {
-		return left == nil && right == nil
-	}
-	return left.Equal(*right)
-}
-
-func readAnnouncementJournalHash(activeRoot string) (platform.Hash, error) {
-	path := filepath.Join(activeRoot, "journal", announcementJournalName)
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return platform.HashBytes(nil), nil
-	}
-	if err != nil {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "公告journal不可读")
-	}
-	return platform.HashBytes(raw), nil
-}
-
 func nullableTimeString(value *gen.Timestamp) any {
 	if value == nil || value.IsZero() {
 		return nil
@@ -209,22 +101,18 @@ func nullableTimeString(value *gen.Timestamp) any {
 	return value.UTC().Format(time.RFC3339Nano)
 }
 
-func (s *ActiveStore) upsertAnnouncementHead(ctx context.Context, entry announcementJournalEntry) error {
-	return upsertAnnouncementHeadOn(ctx, s.db, entry)
-}
-
-func upsertAnnouncementHeadOn(ctx context.Context, q platform.Tx, entry announcementJournalEntry) (caught error) {
+func upsertAnnouncementHeadOn(ctx context.Context, q platform.Tx, entry gen.Announcement, object gen.ObjectRef) (caught error) {
 	defer try.Return(&caught)
 	var currentRevision int64
 	var currentRevisionID, currentBodyHash string
 	err := q.QueryRowContext(ctx, `
         SELECT revision, revision_id, body_hash
           FROM announcement_heads WHERE announcement_id = ?`,
-		string(entry.AnnouncementID)).Scan(&currentRevision, &currentRevisionID, &currentBodyHash)
+		string(entry.AnnouncementId)).Scan(&currentRevision, &currentRevisionID, &currentBodyHash)
 	if err == nil {
 		try.RejectIf(currentRevision > int64(entry.Revision) ||
 			(currentRevision == int64(entry.Revision) &&
-				(currentRevisionID != string(entry.RevisionID) || currentBodyHash != string(entry.BodyHash))), platform.CodeIntegrityError, false, "公告head水位与journal冲突")
+				(currentRevisionID != string(entry.RevisionId) || currentBodyHash != string(entry.BodyHash))), platform.CodeIntegrityError, false, "公告head水位不一致")
 		if currentRevision == int64(entry.Revision) {
 			return nil
 		}
@@ -237,18 +125,14 @@ func upsertAnnouncementHeadOn(ctx context.Context, q platform.Tx, entry announce
              revision, visibility_revision, enabled, starts_at, ends_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (announcement_id) DO UPDATE SET
-            site_id = excluded.site_id,
-            revision_id = excluded.revision_id,
-            object_id = excluded.object_id,
-            body_hash = excluded.body_hash,
-            revision = excluded.revision,
-            visibility_revision = excluded.visibility_revision,
-            enabled = excluded.enabled,
-            starts_at = excluded.starts_at,
-            ends_at = excluded.ends_at,
-            updated_at = excluded.updated_at`,
-		string(entry.AnnouncementID), string(entry.SiteID), string(entry.RevisionID),
-		string(entry.Object.ObjectId), string(entry.BodyHash), int64(entry.Revision),
+            site_id = excluded.site_id, revision_id = excluded.revision_id,
+            object_id = excluded.object_id, body_hash = excluded.body_hash,
+            revision = excluded.revision, visibility_revision = excluded.visibility_revision,
+            enabled = excluded.enabled, starts_at = excluded.starts_at,
+            ends_at = excluded.ends_at, updated_at = excluded.updated_at
+        WHERE announcement_heads.revision < excluded.revision`,
+		string(entry.AnnouncementId), string(entry.SiteId), string(entry.RevisionId),
+		string(object.ObjectId), string(entry.BodyHash), int64(entry.Revision),
 		int64(entry.VisibilityRevision), int64(platform.BoolInt(entry.Enabled)), nullableTimeString(entry.StartsAt),
 		nullableTimeString(entry.EndsAt), entry.UpdatedAt.UTC().Format(time.RFC3339Nano)) != nil, platform.CodeDependencyUnavailable, true, "保存公告head失败")
 	return nil
@@ -276,17 +160,9 @@ type CommitAnnouncementHeadResult struct {
 	Revision  gen.Revision `json:"revision"`
 }
 
-type announcementPreparedFile struct {
-	SchemaVersion  int    `json:"schemaVersion"`
-	AnnouncementID string `json:"announcementId"`
-	RevisionID     string `json:"revisionId"`
-	BodyHash       string `json:"bodyHash"`
-	ByteSize       int    `json:"byteSize"`
-}
-
 type announcementCommitScope struct {
 	tx     *sql.Tx
-	record configJournalRecord
+	record configCommitRecord
 	config gen.SiteConfig
 }
 
@@ -294,14 +170,6 @@ type announcementCommitKey struct{}
 
 func announcementBodyPath(root, announcementID, revisionID string) string {
 	return filepath.Join(root, "announcements", announcementID, revisionID+".json")
-}
-
-func announcementHeadPath(root, announcementID string) string {
-	return filepath.Join(root, "announcements", announcementID, "head.json")
-}
-
-func announcementPreparedPath(root, revisionID string) string {
-	return filepath.Join(root, "journal", "announcement", revisionID+".prepared.json")
 }
 
 func readRegularConfigFile(path string) (_ []byte, _ bool, caught error) {
@@ -316,7 +184,7 @@ func readRegularConfigFile(path string) (_ []byte, _ bool, caught error) {
 	return raw, true, nil
 }
 
-// WriteAnnouncementRevision 只写不可变正文和PREPARED旁路，不公开head。
+// WriteAnnouncementRevision 只写不可变正文，不公开head。
 func WriteAnnouncementRevision(ctx context.Context, op platform.OperationContext, input WriteAnnouncementRevisionInput) (_ WriteAnnouncementRevisionResult, caught error) {
 	defer try.Return(&caught)
 	_ = ctx
@@ -335,9 +203,6 @@ func WriteAnnouncementRevision(ctx context.Context, op platform.OperationContext
 	if !exists {
 		try.Check(writeConfigFile(path, raw, true))
 	}
-	preparedRaw, err := json.Marshal(announcementPreparedFile{SchemaVersion: announcementJournalSchema, AnnouncementID: string(input.AnnouncementId), RevisionID: string(input.RevisionId), BodyHash: string(input.BodyHash), ByteSize: len(raw)})
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "公告PREPARED记录无法编码")
-	try.Check(writeConfigFile(announcementPreparedPath(store.activeRoot, string(input.RevisionId)), preparedRaw, true))
 	return WriteAnnouncementRevisionResult{Object: object}, nil
 }
 
@@ -350,44 +215,31 @@ func CommitAnnouncementHead(ctx context.Context, op platform.OperationContext, i
 	try.RejectIf(!configPathID(string(input.AnnouncementId)) || input.Object.Owner != "site-config" || input.Object.ObjectId == "" || !platform.ValidHash(input.Object.Sha256) || input.Object.ByteSize < 1 || input.Object.MediaType != "application/json", platform.CodeIntegrityError, false, "公告提交对象不合法")
 	body, exists := try.Pair(readRegularConfigFile(announcementBodyPath(store.activeRoot, string(input.AnnouncementId), string(input.Object.ObjectId))))
 	try.RejectIf(!exists || len(body) != input.Object.ByteSize || platform.HashBytes(body) != input.Object.Sha256 || validateAnnouncementBody(body) != nil, platform.CodeIntegrityError, false, "公告正文与对象引用不一致")
-	head, headExists := try.Pair(readAnnouncementHead(store.activeRoot, string(input.AnnouncementId)))
 	scope, scoped := ctx.Value(announcementCommitKey{}).(announcementCommitScope)
 	if !scoped {
-		if headExists && head.RevisionID == input.Object.ObjectId && head.BodyHash == input.Object.Sha256 && head.Object.ByteSize == input.Object.ByteSize {
-			return CommitAnnouncementHeadResult{Committed: true, Revision: head.Revision}, nil
+		var current announcementHead
+		var found bool
+		err := store.db.QueryRowContext(ctx, `SELECT announcement_id,revision_id,body_hash,revision FROM announcement_heads WHERE announcement_id=?`, input.AnnouncementId).Scan(&current.AnnouncementID, &current.RevisionID, &current.BodyHash, &current.Revision)
+		found = err == nil
+		try.RejectIf(err != nil && !errors.Is(err, sql.ErrNoRows), platform.CodeDependencyUnavailable, true, "读取公告head失败")
+		if found && current.RevisionID == input.Object.ObjectId && current.BodyHash == input.Object.Sha256 {
+			return CommitAnnouncementHeadResult{Committed: true, Revision: current.Revision}, nil
 		}
-		try.Check(checkExpectedAnnouncementHead(head, headExists, input.ExpectedDraftRevisionId))
+		try.Check(checkExpectedAnnouncementHead(current, found, input.ExpectedDraftRevisionId))
 		revision := input.Object.Version
 		if revision < 1 {
 			revision = 1
 		}
 		return CommitAnnouncementHeadResult{Committed: false, Revision: revision}, nil
 	}
-	try.RejectIf(scope.tx == nil || scope.config.Banner == nil || scope.config.Banner.AnnouncementId != input.AnnouncementId || scope.config.Banner.RevisionId != input.Object.ObjectId || scope.config.Banner.BodyHash != input.Object.Sha256, platform.CodeIntegrityError, false, "公告提交与配置横幅不一致")
-	try.RejectIf(scope.config.Banner.Revision != scope.config.Revision || scope.record.Object.Version != scope.config.Revision, platform.CodeIntegrityError, false, "公告修订与配置水位不一致")
-	entry := announcementJournalEntry{
-		SchemaVersion: announcementJournalSchema, State: announcementStateCommitted, AnnouncementID: scope.config.Banner.AnnouncementId,
-		SiteID: scope.config.Banner.SiteId, RevisionID: scope.config.Banner.RevisionId, BodyHash: scope.config.Banner.BodyHash, Object: input.Object,
-		Revision: scope.config.Revision, VisibilityRevision: scope.config.Banner.VisibilityRevision, Enabled: scope.config.Banner.Enabled,
-		StartsAt: scope.config.Banner.StartsAt, EndsAt: scope.config.Banner.EndsAt, UpdatedAt: scope.config.UpdatedAt.UTC(),
-	}
-	try.Check(validateAnnouncementJournalEntry(entry))
-	if headExists && sameAnnouncementEntry(head, entry) {
-		try.Check(upsertAnnouncementHeadOn(ctx, scope.tx, entry))
-		return CommitAnnouncementHeadResult{Committed: true, Revision: entry.Revision}, nil
-	}
-	try.Check(checkExpectedAnnouncementHead(head, headExists, input.ExpectedDraftRevisionId))
-	try.RejectIf(headExists && head.Revision >= entry.Revision, platform.CodeVersionMismatch, false, "公告head水位不低于本次配置修订")
-	try.Check(announcementBodyPrepared(store.activeRoot, entry))
-	try.Check(appendAnnouncementCommitted(store.activeRoot, entry))
-	raw, err := json.Marshal(entry)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "公告head无法编码")
-	try.Check(writeConfigFile(announcementHeadPath(store.activeRoot, string(entry.AnnouncementID)), raw, false))
-	try.Check(upsertAnnouncementHeadOn(ctx, scope.tx, entry))
-	return CommitAnnouncementHeadResult{Committed: true, Revision: entry.Revision}, nil
+	banner := scope.config.Banner
+	try.RejectIf(scope.tx == nil || banner == nil || banner.AnnouncementId != input.AnnouncementId || banner.RevisionId != input.Object.ObjectId || banner.BodyHash != input.Object.Sha256, platform.CodeIntegrityError, false, "公告提交与配置横幅不一致")
+	try.RejectIf(banner.Revision != scope.config.Revision || scope.record.Object.Version != scope.config.Revision, platform.CodeIntegrityError, false, "公告修订与配置水位不一致")
+	try.Check(upsertAnnouncementHeadOn(ctx, scope.tx, *banner, input.Object))
+	return CommitAnnouncementHeadResult{Committed: true, Revision: banner.Revision}, nil
 }
 
-func checkExpectedAnnouncementHead(head announcementJournalEntry, exists bool, expected *gen.Identifier) (caught error) {
+func checkExpectedAnnouncementHead(head announcementHead, exists bool, expected *gen.Identifier) (caught error) {
 	defer try.Return(&caught)
 	if expected == nil {
 		try.RejectIf(exists, platform.CodeVersionMismatch, false, "公告head已存在，不能当作新建")
@@ -398,62 +250,7 @@ func checkExpectedAnnouncementHead(head announcementJournalEntry, exists bool, e
 	return nil
 }
 
-func readAnnouncementHead(root, announcementID string) (_ announcementJournalEntry, _ bool, caught error) {
-	defer try.Return(&caught)
-	path := announcementHeadPath(root, announcementID)
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return announcementJournalEntry{}, false, nil
-	}
-	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "公告head状态不可读")
-	try.RejectIf(info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular(), platform.CodeIntegrityError, false, "公告head不是正规文件")
-	entry := try.Value(readAnnouncementJournalEntry(path))
-	try.Check(validateAnnouncementJournalEntry(entry))
-	return entry, true, nil
-}
-
-func announcementBodyPrepared(root string, entry announcementJournalEntry) (caught error) {
-	defer try.Return(&caught)
-	entries, _ := try.Pair(readAnnouncementJournal(root))
-	for _, existing := range entries {
-		if existing.State == announcementStateCommitted && existing.AnnouncementID == entry.AnnouncementID && existing.RevisionID == entry.RevisionID && existing.BodyHash == entry.BodyHash {
-			return nil
-		}
-		if sameAnnouncementEntry(existing, entry) {
-			return nil
-		}
-	}
-	raw, exists := try.Pair(readRegularConfigFile(announcementPreparedPath(root, string(entry.RevisionID))))
-	try.RejectIf(!exists, platform.CodeIntegrityError, false, "公告正文尚未准备，不能提交")
-	var prepared announcementPreparedFile
-	try.RejectIf(decodeConfigJSON(raw, &prepared) != nil || prepared.SchemaVersion != announcementJournalSchema || prepared.AnnouncementID != string(entry.AnnouncementID) || prepared.RevisionID != string(entry.RevisionID) || prepared.BodyHash != string(entry.BodyHash) || prepared.ByteSize != entry.Object.ByteSize, platform.CodeIntegrityError, false, "公告PREPARED与正文不一致")
-	return nil
-}
-
-func appendAnnouncementCommitted(root string, entry announcementJournalEntry) (caught error) {
-	defer try.Return(&caught)
-	path := filepath.Join(root, "journal", announcementJournalName)
-	existing, exists := try.Pair(readRegularConfigFile(path))
-	if exists {
-		entries, _ := try.Pair(readAnnouncementJournal(root))
-		for _, current := range entries {
-			if current.State == announcementStateCommitted && sameAnnouncementEntry(current, entry) {
-				return nil
-			}
-		}
-	}
-	line, err := json.Marshal(entry)
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "公告COMMITTED记录无法编码")
-	next := append([]byte{}, existing...)
-	if len(next) > 0 && next[len(next)-1] != '\n' {
-		next = append(next, '\n')
-	}
-	next = append(next, line...)
-	next = append(next, '\n')
-	return writeConfigFile(path, next, false)
-}
-
-func (s *ActiveStore) previousBanner(ctx context.Context, tx *sql.Tx, record configJournalRecord) (_ *gen.Announcement, caught error) {
+func (s *ActiveStore) previousBanner(ctx context.Context, tx *sql.Tx, record configCommitRecord) (_ *gen.Announcement, caught error) {
 	defer try.Return(&caught)
 	if record.ExpectedRevision < 1 {
 		return nil, nil
@@ -464,7 +261,7 @@ func (s *ActiveStore) previousBanner(ctx context.Context, tx *sql.Tx, record con
 	return config.Banner, err
 }
 
-func (s *ActiveStore) finishAnnouncementCommit(ctx context.Context, tx *sql.Tx, record configJournalRecord, config gen.SiteConfig) (caught error) {
+func (s *ActiveStore) finishAnnouncementCommit(ctx context.Context, tx *sql.Tx, record configCommitRecord, config gen.SiteConfig) (caught error) {
 	defer try.Return(&caught)
 	if config.Banner == nil {
 		return nil
@@ -475,13 +272,7 @@ func (s *ActiveStore) finishAnnouncementCommit(ctx context.Context, tx *sql.Tx, 
 	}
 	body, exists := try.Pair(readRegularConfigFile(announcementBodyPath(s.activeRoot, string(config.Banner.AnnouncementId), string(config.Banner.RevisionId))))
 	try.RejectIf(!exists || platform.HashBytes(body) != config.Banner.BodyHash, platform.CodeIntegrityError, false, "公告正文与配置引用不一致")
-	var expected *gen.Identifier
-	if previous != nil && previous.AnnouncementId == config.Banner.AnnouncementId {
-		id := previous.RevisionId
-		expected = &id
-	}
 	object := gen.ObjectRef{Owner: "site-config", ObjectId: config.Banner.RevisionId, Version: 1, Sha256: config.Banner.BodyHash, ByteSize: len(body), MediaType: "application/json"}
-	scoped := context.WithValue(ctx, announcementCommitKey{}, announcementCommitScope{tx: tx, record: record, config: config})
-	_, err := CommitAnnouncementHead(scoped, platform.OperationContext{OperationID: record.OperationID, DataEpoch: record.DataEpoch}, CommitAnnouncementHeadInput{AnnouncementId: config.Banner.AnnouncementId, Object: object, ExpectedDraftRevisionId: expected})
-	return err
+	try.Check(upsertAnnouncementHeadOn(ctx, tx, *config.Banner, object))
+	return nil
 }

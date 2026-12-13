@@ -9,11 +9,8 @@
 
 | 方法与路径 | operationId | 处理函数 | 权限 | 请求 → 成功响应 | 说明 | 错误 |
 |---|---|---|---|---|---|---|
-| GET `/v1/bootstrap` | `loadBootstrap` | `portal.LoadBootstrap` | `portal.use` | `—` → 200 `LoadBootstrapResult` | 加载后台外壳 | `VALIDATION`、`UNAUTHENTICATED`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/v1/preferences` | `readPreferences` | `portal.ReadPreferences` | `portal.use` | `—` → 200 `ReadPreferencesResult` | 读自身偏好 | `FORBIDDEN`、`DEPENDENCY_UNAVAILABLE` |
 | PUT `/v1/preferences` | `updatePreferences` | `portal.UpdatePreferences` | `portal.use` | `UpdatePreferencesInput` → 200 `UpdatePreferencesResult` | 修改自身偏好 | `VALIDATION`、`CONFLICT` |
-| GET `/v1/events` | `openEventStream` | `portal.OpenEventStream` | `portal.use` | `—` → 200 `string` | 权限过滤 SSE | `VALIDATION`、`FORBIDDEN`、`STALE_RESULT` |
-| GET `/v1/readiness` | `collectReadiness` | `portal.CollectReadiness` | `system.manage` | `—` → 200 `CollectReadinessResult` | 读取入口 readiness | `VALIDATION` |
 | GET `/healthz` | `health` | `portal.Health` | `anonymous` | `—` → 200 `HealthStatus` | 本域进程存活 | `HTTP 503` |
 | GET `/readyz` | `ready` | `portal.Ready` | `anonymous` | `—` → 200 `ServiceReadiness` | 本域启动/恢复就绪 | `HTTP 503` |
 | GET `/v1/hermes/console` | `readHermesConsole` | `portal.ReadHermesConsole` | `superadmin` | `—` → 200 `HermesConsoleResult` | 读取 Hermes 对话和操作流水 | `HTTP 400`、`HTTP 401`、`HTTP 403`、`HTTP 409`、`HTTP 429`、`HTTP 503` |

@@ -25,7 +25,7 @@ type BuildJobInput struct {
 }
 
 // CreateBuild 确认当前公开修订后持久接受构建；待派发意图与原回执同事务。
-func CreateBuild(ctx context.Context, op OperationContext, input CreateBuildInput) (_ CreateBuildResult, caught error) {
+func CreateBuild(ctx context.Context, op platform.OperationContext, input CreateBuildInput) (_ CreateBuildResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(admin.AuthorizeAdmin(op))
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
@@ -68,7 +68,7 @@ func CreateBuild(ctx context.Context, op OperationContext, input CreateBuildInpu
 }
 
 // QueueBuild 只在已授权创建或已验原事件的外层事务使用，不直接调用jobs。
-func QueueBuild(ctx context.Context, tx *sql.Tx, op OperationContext, config gen.IndexConfig, document gen.PublishedRevisionRef, force bool) (_ gen.IndexBuild, caught error) {
+func QueueBuild(ctx context.Context, tx *sql.Tx, op platform.OperationContext, config gen.IndexConfig, document gen.PublishedRevisionRef, force bool) (_ gen.IndexBuild, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "入库仅允许可信后台费用类别")
 	documentRaw, _ := platform.CanonicalJSON(document)
@@ -113,7 +113,7 @@ func QueueBuild(ctx context.Context, tx *sql.Tx, op OperationContext, config gen
 }
 
 // DispatchBuild 使用持久原inputRef/去重键；网络调用前后均不持有SQL事务。
-func DispatchBuild(ctx context.Context, op OperationContext, buildID string) (caught error) {
+func DispatchBuild(ctx context.Context, op platform.OperationContext, buildID string) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	try.RejectIf(runtime.Jobs == nil || runtime.Validators["JobsCreateJobResult"] == nil, platform.CodeDependencyUnavailable, false, "任务生产方未装配")
@@ -134,7 +134,7 @@ func DispatchBuild(ctx context.Context, op OperationContext, buildID string) (ca
 		return nil
 	}
 	var ref platform.ObjectRef
-	var original OperationContext
+	var original platform.OperationContext
 	try.RejectIf(json.Unmarshal(refRaw, &ref) != nil || json.Unmarshal(operationRaw, &original) != nil, platform.CodeIntegrityError, false, "派发原身份或引用损坏")
 	var payload BuildJobInput
 	try.RejectIf(json.Unmarshal(payloadRaw, &payload) != nil || ref.Owner != "knowledge" || ref.ObjectID != buildID || ref.Version != int64(record.Build.Generation) || ref.MediaType != "application/json" || ref.ByteSize != int64(len(payloadRaw)) || ref.SHA256 != platform.HashBytes(payloadRaw) || payload.BuildID != buildID || payload.Document != record.Build.Document || payload.Config.Space != record.Build.Space || original.RootOperationID == "" || original.DataEpoch != op.DataEpoch || original.Actor.SiteID != op.Actor.SiteID || original.CostClass != platform.CostClassBackground, platform.CodeIntegrityError, false, "派发原输入与完整身份不一致")
@@ -189,7 +189,7 @@ func DispatchBuild(ctx context.Context, op OperationContext, buildID string) (ca
 }
 
 // ReadBuildPlan 只读原构建首次冻结的真实阶段输入，重启不重新规划模型或分组。
-func ReadBuildPlan(ctx context.Context, op OperationContext, id, phase string, target any) (_ bool, caught error) {
+func ReadBuildPlan(ctx context.Context, op platform.OperationContext, id, phase string, target any) (_ bool, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	var raw []byte
@@ -204,7 +204,7 @@ func ReadBuildPlan(ctx context.Context, op OperationContext, id, phase string, t
 }
 
 // FreezeBuildPlan 在当前原租约内只写一次完整阶段计划；配置漂移不换分组绕过未知费用。
-func FreezeBuildPlan(ctx context.Context, op OperationContext, id, leaseID, phase string, plan any) (caught error) {
+func FreezeBuildPlan(ctx context.Context, op platform.OperationContext, id, leaseID, phase string, plan any) (caught error) {
 	defer try.Return(&caught)
 	raw := try.Value(platform.CanonicalJSON(plan))
 	try.RejectIf(len(raw) > 16<<20, platform.CodeBudgetExceeded, false, "完整构建阶段计划超过16MiB运行预算")
@@ -222,7 +222,7 @@ func FreezeBuildPlan(ctx context.Context, op OperationContext, id, leaseID, phas
 }
 
 // SetBuildStage 只在原真实租约下记录已经进入的执行阶段，不制造新的租约或进度。
-func SetBuildStage(ctx context.Context, op OperationContext, id, leaseID, stage string) (caught error) {
+func SetBuildStage(ctx context.Context, op platform.OperationContext, id, leaseID, stage string) (caught error) {
 	defer try.Return(&caught)
 	work, tx, _, cancel, err := indexer.BeginBuildWrite(ctx, op, id, leaseID)
 	try.Check(err)
@@ -243,7 +243,7 @@ type ActivateBuildResult struct {
 }
 
 // ActivateBuild 在新鲜权威证明和本域安全窗口内 CAS 指针，旧代数保留。
-func ActivateBuild(ctx context.Context, op OperationContext, input ActivateBuildInput) (_ ActivateBuildResult, caught error) {
+func ActivateBuild(ctx context.Context, op platform.OperationContext, input ActivateBuildInput) (_ ActivateBuildResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -302,7 +302,7 @@ type CancelBuildInput = gen.CancelBuildInput
 type CancelBuildResult = gen.CancelBuildResult
 
 // CancelBuild 先持久关闭staging资格，再锁外请求jobs及MG取消；重放继续未完副作用。
-func CancelBuild(ctx context.Context, op OperationContext, input CancelBuildInput) (_ CancelBuildResult, caught error) {
+func CancelBuild(ctx context.Context, op platform.OperationContext, input CancelBuildInput) (_ CancelBuildResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(admin.AuthorizeAdmin(op))
 	work, tx, cancel, err := indexer.BeginIndexWrite(ctx, op)
@@ -342,7 +342,7 @@ func CancelBuild(ctx context.Context, op OperationContext, input CancelBuildInpu
 // RetryFailedBuilds 自动补建索引：文档最近一次构建失败（不是取消）、同一发布版本失败不到 3 次、失败构建已创建 2 分钟以上，
 // 就为它重新排队。首次构建偶发的并发冲突、限流造成的失败不用等管理员手动点“建立索引”。
 // 版本已过期的会在构建开始读正文时自行退役，不另做判断。
-func RetryFailedBuilds(ctx context.Context, op OperationContext) (caught error) {
+func RetryFailedBuilds(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
@@ -381,7 +381,6 @@ func RetryFailedBuilds(ctx context.Context, op OperationContext) (caught error) 
 	return nil
 }
 
-type OperationContext = platform.OperationContext
 type ValidateBuildInput struct {
 	BuildID string `json:"buildId"`
 	LeaseID string `json:"leaseId"`
@@ -392,7 +391,7 @@ type ValidateBuildResult struct {
 }
 
 // ValidateBuild 先检查完整SQL代数，再取权威可见性并绑定不可变清单写回。
-func ValidateBuild(ctx context.Context, op OperationContext, input ValidateBuildInput) (_ ValidateBuildResult, caught error) {
+func ValidateBuild(ctx context.Context, op platform.OperationContext, input ValidateBuildInput) (_ ValidateBuildResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	try.RejectIf(runtime.Content == nil || runtime.ValidatePublicationResult == nil, platform.CodeDependencyUnavailable, false, "发布权威未装配")

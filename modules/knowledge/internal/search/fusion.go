@@ -25,7 +25,7 @@ type FuseCandidatesResult struct {
 }
 
 // FuseCandidates 用召回顺序计算 RRF，重复 ID 的来源正文必须相同。
-func FuseCandidates(ctx context.Context, op OperationContext, input FuseCandidatesInput) (_ FuseCandidatesResult, caught error) {
+func FuseCandidates(ctx context.Context, op platform.OperationContext, input FuseCandidatesInput) (_ FuseCandidatesResult, caught error) {
 	defer try.Return(&caught)
 	merged := make(map[string]gen.Candidate)
 	for source, candidates := range [][]gen.Candidate{input.Lexical, input.Vector} {
@@ -85,7 +85,7 @@ type SearchLexicalResult struct {
 }
 
 // SearchLexical 在固定 active 快照内使用 BM25，原始分数仅决定名次。
-func SearchLexical(ctx context.Context, op OperationContext, input SearchLexicalInput) (_ SearchLexicalResult, caught error) {
+func SearchLexical(ctx context.Context, op platform.OperationContext, input SearchLexicalInput) (_ SearchLexicalResult, caught error) {
 	defer try.Return(&caught)
 	snapshot := try.Value(activeSnapshot(ctx, op))
 	try.RejectIf(snapshot.Language != input.Language, platform.CodeIntegrityError, false, "检索语言与索引基准语言不一致")
@@ -189,7 +189,7 @@ func unitVector(vector []float64) ([]float64, bool) {
 }
 
 // SearchVector 仅在完整同空间 active 快照中比较 cosine，零向量不召回。
-func SearchVector(ctx context.Context, op OperationContext, input SearchVectorInput) (_ SearchVectorResult, caught error) {
+func SearchVector(ctx context.Context, op platform.OperationContext, input SearchVectorInput) (_ SearchVectorResult, caught error) {
 	defer try.Return(&caught)
 	snapshot := try.Value(activeSnapshot(ctx, op))
 	try.RejectIf(snapshot.Space != input.Space || !validVector(input.Vector, input.Space.Dimensions), platform.CodeIntegrityError, false, "查询向量空间或维度不匹配")
@@ -241,7 +241,7 @@ type RerankCandidatesResult struct {
 }
 
 // RerankCandidates 最多对前二十项重排，尾项保持次序。每个 attempt 独立交网关。
-func RerankCandidates(ctx context.Context, op OperationContext, input RerankCandidatesInput) (_ RerankCandidatesResult, caught error) {
+func RerankCandidates(ctx context.Context, op platform.OperationContext, input RerankCandidatesInput) (_ RerankCandidatesResult, caught error) {
 	defer try.Return(&caught)
 	try.Value(searchRuntime(ctx))
 	result := RerankCandidatesResult{Candidates: append([]gen.Candidate{}, input.Candidates...), Degraded: true}
@@ -276,7 +276,7 @@ func RerankCandidates(ctx context.Context, op OperationContext, input RerankCand
 	return result, nil
 }
 
-func requestRerank(ctx context.Context, op OperationContext, input RerankCandidatesInput, attempt int) (_ []string, caught error) {
+func requestRerank(ctx context.Context, op platform.OperationContext, input RerankCandidatesInput, attempt int) (_ []string, caught error) {
 	defer try.Return(&caught)
 	texts := make([]string, 0, len(input.Candidates))
 	ids := make([]string, 0, len(input.Candidates))

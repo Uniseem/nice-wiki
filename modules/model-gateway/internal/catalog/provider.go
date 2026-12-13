@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,8 +22,7 @@ import (
 	"nice-wiki/modules/model-gateway/internal/security"
 )
 
-// OperationContext 是服务间可信操作上下文的本域别名。
-type OperationContext = platform.OperationContext
+// platform.OperationContext 是服务间可信操作上下文的本域别名。
 
 // Provider 复用OpenAPI生成的供应方类型，避免重新声明公共字段。
 type Provider = gen.Provider
@@ -57,7 +57,7 @@ const (
 )
 
 // ValidateProvider 只验证渠道元数据和安全URL边界，不执行网络探测。
-func ValidateProvider(ctx context.Context, op OperationContext, input ValidateProviderInput) (_ ValidateProviderResult, caught error) {
+func ValidateProvider(ctx context.Context, op platform.OperationContext, input ValidateProviderInput) (_ ValidateProviderResult, caught error) {
 	defer try.Return(&caught)
 	if _, cancel, err := operationContext(ctx, op, 5*time.Second); err != nil {
 		return ValidateProviderResult{}, err
@@ -82,7 +82,7 @@ func ValidateProvider(ctx context.Context, op OperationContext, input ValidatePr
 
 // PutProvider 在单个SQLite事务内保存渠道配置、幂等回执和provider.changed
 // outbox。它不会验证或保存任何密钥明文，也不会触发供应方调用。
-func PutProvider(ctx context.Context, op OperationContext, input PutProviderInput) (_ PutProviderResult, caught error) {
+func PutProvider(ctx context.Context, op platform.OperationContext, input PutProviderInput) (_ PutProviderResult, caught error) {
 	defer try.Return(&caught)
 	operationCtx, cancel, err := operationContext(ctx, op, 5*time.Second)
 	try.Check(err)
@@ -212,7 +212,7 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 			updated_at = excluded.updated_at
 		WHERE providers.version = ? AND providers.data_epoch = ? AND providers.credential_version = ?`,
 		string(provider.ProviderId), provider.Version, string(provider.Adapter), provider.BaseUrl,
-		boolInt(provider.Enabled), provider.CredentialVersion, provider.ConnectTimeoutMs,
+		platform.BoolInt(provider.Enabled), provider.CredentialVersion, provider.ConnectTimeoutMs,
 		provider.RequestTimeoutMs, provider.DisplayName, names, refs, provider.ConcurrencyLimit,
 		provider.StreamIdleTimeoutMs, string(op.DataEpoch), string(platform.Now()), input.ExpectedVersion, op.DataEpoch, currentCredentialVersion)
 	if err != nil {
@@ -253,7 +253,7 @@ func PutProvider(ctx context.Context, op OperationContext, input PutProviderInpu
 	return result, nil
 }
 
-func operationContext(ctx context.Context, op OperationContext, maximum time.Duration) (context.Context, context.CancelFunc, error) {
+func operationContext(ctx context.Context, op platform.OperationContext, maximum time.Duration) (context.Context, context.CancelFunc, error) {
 	if ctx == nil {
 		return nil, func() {}, platform.NewError(platform.CodeValidation, false, "模型网关上下文为空")
 	}
@@ -278,21 +278,12 @@ func operationContext(ctx context.Context, op OperationContext, maximum time.Dur
 	return operationCtx, cancel, nil
 }
 
-func requireSuperadmin(op OperationContext) (caught error) {
+func requireSuperadmin(op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "仅超管可以修改供应方配置")
+	try.RejectIf(op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "仅超管可以修改供应方配置")
 	try.RejectIf(!platform.ValidIdentifier(op.Actor.SiteID) || !platform.ValidIdentifier(op.Actor.SubjectID), platform.CodeUnauthenticated, false, "管理主体无效")
 	try.RejectIf(!platform.ValidIdentifier(op.DataEpoch), platform.CodeDependencyUnavailable, true, "运行数据代次不可用")
 	return nil
-}
-
-func hasGrant(grants []string, wanted string) bool {
-	for _, grant := range grants {
-		if grant == wanted {
-			return true
-		}
-	}
-	return false
 }
 
 func contextError(ctx context.Context) error {
@@ -350,13 +341,6 @@ func hashJSON(value any) (_ platform.Hash, caught error) {
 	defer try.Return(&caught)
 	raw := try.Value(json.Marshal(value))
 	return platform.HashBytes(raw), nil
-}
-
-func boolInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
 }
 
 // NewCatalogHandlers 绑定既有供应方和模型保存入口，启停沿配置enabled字段写入。

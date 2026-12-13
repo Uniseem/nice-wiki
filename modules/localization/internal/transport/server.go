@@ -3,7 +3,6 @@ package transport
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"nice-wiki/libs/platform"
@@ -65,7 +64,7 @@ func (a *Application) registerHealthRoutes(mux *http.ServeMux) {
 			writeProblem(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, status)
+		apivalidate.WriteJSON(w, http.StatusOK, status)
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		readiness, err := Ready(r.Context(), a)
@@ -73,7 +72,7 @@ func (a *Application) registerHealthRoutes(mux *http.ServeMux) {
 			writeProblem(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, readiness)
+		apivalidate.WriteJSON(w, http.StatusOK, readiness)
 	})
 }
 
@@ -94,13 +93,6 @@ func Ready(ctx context.Context, app *Application) (_ httpservice.ServiceReadines
 	view := try.Value(httpservice.ReadRuntime(ctx, app.runtime, app.openedEpoch))
 	try.RejectIf(!app.journalRecovered, platform.CodeDependencyUnavailable, true, "本域业务journal尚未完成")
 	return health.Readiness(view, &view.DataEpoch, false), nil
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }
 
 func writeProblem(w http.ResponseWriter, err error) {

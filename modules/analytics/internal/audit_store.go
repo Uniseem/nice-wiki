@@ -19,7 +19,7 @@ type trustedAuditFact struct {
 }
 
 // AppendAudit只在固定producer边界接收已提交事实，不拿服务主体冒充原用户。
-func AppendAudit(ctx context.Context, op OperationContext, in AppendAuditInput) (_ AppendAuditResult, caught error) {
+func AppendAudit(ctx context.Context, op platform.OperationContext, in AppendAuditInput) (_ AppendAuditResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	producer, ok := audit.Producer(in.Action)
@@ -54,7 +54,7 @@ func AppendAudit(ctx context.Context, op OperationContext, in AppendAuditInput) 
 }
 
 // appendTrustedAudit的origin只来自已经核验的HTTP producer或事件envelope，不重写op.CallerService。
-func appendTrustedAudit(ctx context.Context, op OperationContext, fact trustedAuditFact, envelope *platform.EventEnvelope) (_ AppendAuditResult, _ bool, caught error) {
+func appendTrustedAudit(ctx context.Context, op platform.OperationContext, fact trustedAuditFact, envelope *platform.EventEnvelope) (_ AppendAuditResult, _ bool, caught error) {
 	defer try.Return(&caught)
 	record := fact.Record
 	work, _, tx, cancel, err := beginWrite(ctx, op)
@@ -101,7 +101,7 @@ func appendTrustedAudit(ctx context.Context, op OperationContext, fact trustedAu
 }
 
 // insertAuditRecord只写已认证事实，与调用方保留期锚/业务动作同事务。
-func insertAuditRecord(work context.Context, op OperationContext, tx *sql.Tx, record AuditRecord, historical bool, envelope *platform.EventEnvelope, digest string) (_ AppendAuditResult, caught error) {
+func insertAuditRecord(work context.Context, op platform.OperationContext, tx *sql.Tx, record AuditRecord, historical bool, envelope *platform.EventEnvelope, digest string) (_ AppendAuditResult, caught error) {
 	defer try.Return(&caught)
 	var err error
 	var seq int64
@@ -129,7 +129,7 @@ func insertAuditRecord(work context.Context, op OperationContext, tx *sql.Tx, re
 }
 
 // ComputeAuditHash 的输入不包含链自身hash，避免自引用。
-func ComputeAuditHash(ctx context.Context, op OperationContext, in ComputeAuditHashInput) (_ ComputeAuditHashResult, caught error) {
+func ComputeAuditHash(ctx context.Context, op platform.OperationContext, in ComputeAuditHashInput) (_ ComputeAuditHashResult, caught error) {
 	defer try.Return(&caught)
 	record := in.AuditJSON
 	try.RejectIf(record.SchemaVersion < 0 || record.SchemaVersion > 2, platform.CodeUnsupportedSchema, false, "审计链版本不支持")
@@ -147,7 +147,7 @@ func ComputeAuditHash(ctx context.Context, op OperationContext, in ComputeAuditH
 }
 
 // ValidateAudit 核对固定生产者、可信主体与五分钟内的发生时间。
-func ValidateAudit(ctx context.Context, op OperationContext, in ValidateAuditInput) (_ ValidateAuditResult, caught error) {
+func ValidateAudit(ctx context.Context, op platform.OperationContext, in ValidateAuditInput) (_ ValidateAuditResult, caught error) {
 	defer try.Return(&caught)
 	origin := op.CallerService
 	if in.VerifiedOrigin != "" {
@@ -184,7 +184,7 @@ type AuditRecordedPayload struct {
 	DataEpoch         string `json:"dataEpoch"`
 }
 
-func normalizeAuditFact(ctx context.Context, op OperationContext, origin string, payload AuditRecordedPayload, historical bool) (_ AuditRecord, caught error) {
+func normalizeAuditFact(ctx context.Context, op platform.OperationContext, origin string, payload AuditRecordedPayload, historical bool) (_ AuditRecord, caught error) {
 	defer try.Return(&caught)
 	try.Value(ValidateAudit(ctx, op, ValidateAuditInput{VerifiedOrigin: origin, Historical: historical, AuditID: payload.AuditID, ActorID: payload.ActorID, Action: payload.Action, ResourceID: payload.ResourceID, ResultCode: payload.ResultCode, OccurredAt: payload.OccurredAt}))
 	try.RejectIf(payload.ActorKind != "admin" && payload.ActorKind != "visitor" && payload.ActorKind != "service" || !platform.ValidIdentifier(payload.SourceOperationID), platform.CodeValidation, false, "原审计主体类别或操作引用不合法")

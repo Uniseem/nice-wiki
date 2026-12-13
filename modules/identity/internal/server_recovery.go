@@ -14,7 +14,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -26,9 +25,7 @@ import (
 )
 
 const (
-	accountIndexFileName    = "account-index.json"
 	superadminResetFileName = "reset-superadmin.txt"
-	maxAccountIndexBytes    = 16 << 20
 	maxIndexedAccounts      = 10000
 	maxSuperadminResetBytes = passwordMaxRunes * utf8.UTFMax
 	superadminResetInterval = 5000 * time.Millisecond
@@ -37,9 +34,13 @@ const (
 )
 
 var (
-	accountIndexWriteMu sync.Mutex
-	superadminResetMu   sync.Mutex
+	superadminResetMu sync.Mutex
 )
+
+func isCode(err error, code string) bool {
+	var problem *platform.Error
+	return errors.As(err, &problem) && problem.Code == code
+}
 
 type serverAccountIndexContextKey struct{}
 
@@ -71,18 +72,7 @@ type ReadServerAccountIndexResult struct {
 	Index AccountIndex `json:"index"`
 }
 
-// WriteAccountIndexInput 是维持服务器查账号能力的输入。
-type WriteAccountIndexInput struct {
-	Accounts []Account         `json:"accounts"`
-	Revision platform.Revision `json:"revision"`
-}
-
-// WriteAccountIndexResult 是维持服务器查账号能力的结果。
-type WriteAccountIndexResult struct {
-	Index AccountIndex `json:"index"`
-}
-
-// AccountIndex 是control/account-index.json的脱敏内容。
+// AccountIndex 是服务器账号命令的脱敏输出。
 type AccountIndex struct {
 	Revision platform.Revision   `json:"revision"`
 	Accounts []AccountIndexEntry `json:"accounts"`
@@ -96,68 +86,16 @@ type AccountIndexEntry struct {
 	Status       AccountStatus       `json:"status"`
 }
 
-// ReadServerAccountIndex 读取并核对固定私有control索引。索引过期时从
-// active/identity.db的权威accounts表重建；无论读取还是重建都不输出口令哈希。
-func ReadServerAccountIndex(ctx context.Context, op OperationContext, input ReadServerAccountIndexInput) (_ ReadServerAccountIndexResult, caught error) {
+// ReadServerAccountIndex 从账号权威库生成最小索引，不再维护独立索引水位。
+func ReadServerAccountIndex(ctx context.Context, op platform.OperationContext, input ReadServerAccountIndexInput) (_ ReadServerAccountIndexResult, caught error) {
 	defer try.Return(&caught)
 	state := try.Value(accountIndexContext(ctx, op, false))
-
-	index, err := readAccountIndexFile(state.dataRoot)
-	missing := false
-	if err != nil {
-		// 固定索引文件尚不存在等同于最滞后的索引，由权威表首次建立；
-		// 其他读取失败（损坏、权限不安全等）仍按原错误拒绝。
-		if !isCode(err, platform.CodeDependencyUnavailable) || !accountIndexFileMissing(state.dataRoot) {
-			return ReadServerAccountIndexResult{}, err
-		}
-		missing = true
-	}
 	authority := try.Value(readAccountAuthority(ctx, state.dataRoot))
-	if !missing && accountIndexMatchesAuthority(index, authority) {
-		return ReadServerAccountIndexResult{Index: index}, nil
+	index := AccountIndex{Revision: authority.revision, Accounts: make([]AccountIndexEntry, 0, len(authority.accounts))}
+	for _, account := range authority.accounts {
+		index.Accounts = append(index.Accounts, AccountIndexEntry{AccountID: account.AccountID, AccountName: account.AccountName, IsSuperadmin: account.IsSuperadmin, Status: account.Status})
 	}
-
-	// 只在索引缺失或结构完整但水位落后于权威表时重建；损坏索引在
-	// 上面的读取阶段已经返回INTEGRITY_ERROR，不把未知状态当作允许。
-	try.RejectIf(!missing && index.Revision > authority.revision, platform.CodeIntegrityError, false, "账号索引revision领先权威记录")
-	rebuilt := try.Value(WriteAccountIndex(ctx, op, WriteAccountIndexInput{
-		Accounts: authority.accounts,
-		Revision: authority.revision,
-	}))
-	return ReadServerAccountIndexResult{Index: rebuilt.Index}, nil
-}
-
-// WriteAccountIndex 从完整账号元数据中抽取最小索引，并以同目录临时文件、
-// fsync、rename、目录fsync的顺序提交。低revision永不覆盖较新的索引。
-func WriteAccountIndex(ctx context.Context, op OperationContext, input WriteAccountIndexInput) (_ WriteAccountIndexResult, caught error) {
-	defer try.Return(&caught)
-	accountIndexWriteMu.Lock()
-	defer accountIndexWriteMu.Unlock()
-	state := try.Value(accountIndexContext(ctx, op, true))
-	index, encoded := try.Pair(encodeAccountIndex(input))
-
-	try.Check(contextOperationError(ctx, op))
-	controlDir := try.Value(ensurePrivateControlDir(state.dataRoot))
-	root := try.Value(lifecycle.OpenPrivateDirectory(controlDir, false))
-	defer root.Close()
-	current, readErr := readAccountIndexFile(state.dataRoot)
-	if readErr == nil {
-		if current.Revision > index.Revision {
-			return WriteAccountIndexResult{Index: current}, nil
-		}
-		if current.Revision == index.Revision {
-			currentRaw, _ := json.MarshalIndent(current, "", "  ")
-			currentRaw = append(currentRaw, '\n')
-			if string(currentRaw) == string(encoded) {
-				return WriteAccountIndexResult{Index: current}, nil
-			}
-			return WriteAccountIndexResult{}, platform.NewError(platform.CodeIntegrityError, false, "同revision账号索引内容不一致")
-		}
-	} else if !accountIndexFileMissing(state.dataRoot) {
-		return WriteAccountIndexResult{}, readErr
-	}
-	try.Check(lifecycle.WritePrivateFile(root, accountIndexFileName, encoded, false, maxAccountIndexBytes))
-	return WriteAccountIndexResult{Index: index}, nil
+	return ReadServerAccountIndexResult{Index: index}, nil
 }
 
 type accountAuthority struct {
@@ -176,15 +114,13 @@ func readAccountAuthority(ctx context.Context, dataRoot string) (_ accountAuthor
 	return readAccountAuthorityQuery(ctx, db)
 }
 
-// readAccountAuthorityQuery 可读取同一未提交账号事务，供提交前索引编码上限核对。
+// readAccountAuthorityQuery 读取账号权威元数据。
 func readAccountAuthorityQuery(ctx context.Context, query sessionQueryer) (_ accountAuthority, caught error) {
 	defer try.Return(&caught)
 	rows, err := query.QueryContext(ctx, `SELECT account_id, account_name, is_superadmin, status, revision FROM accounts ORDER BY account_id`)
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "账号权威记录不可读")
 	defer rows.Close()
 	result := accountAuthority{accounts: make([]Account, 0)}
-	seenIDs := map[string]struct{}{}
-	seenNames := map[string]struct{}{}
 	superadminCount := 0
 	for rows.Next() {
 		try.RejectIf(len(result.accounts) >= maxIndexedAccounts, platform.CodeIntegrityError, false, "账号权威记录数量超限")
@@ -196,7 +132,7 @@ func readAccountAuthorityQuery(ctx context.Context, query sessionQueryer) (_ acc
 		if account.IsSuperadmin {
 			superadminCount++
 		}
-		try.RejectIf(validateIndexAccount(account, seenIDs, seenNames) != nil, platform.CodeIntegrityError, false, "账号权威记录不合法")
+		try.RejectIf(!platform.ValidIdentifier(account.AccountID) || account.AccountName == "" || !validAccountStatus(account.Status), platform.CodeIntegrityError, false, "账号权威记录不合法")
 		result.accounts = append(result.accounts, account)
 		// 账号集合水位取 Σ(revision+1)：账户只做墓碑不物理删除、revision 只增，
 		// 因此新建账户或任一账户状态变化都会严格推高水位；取最大值会让新建的
@@ -208,17 +144,16 @@ func readAccountAuthorityQuery(ctx context.Context, query sessionQueryer) (_ acc
 	return result, nil
 }
 
-func accountIndexContext(ctx context.Context, op OperationContext, writing bool) (_ serverAccountIndexContext, caught error) {
+func accountIndexContext(ctx context.Context, op platform.OperationContext, _ bool) (_ serverAccountIndexContext, caught error) {
 	defer try.Return(&caught)
 	try.Check(contextOperationError(ctx, op))
 	state, ok := ctx.Value(serverAccountIndexContextKey{}).(serverAccountIndexContext)
 	try.RejectIf(!ok || !filepath.IsAbs(state.dataRoot) || !platform.ValidIdentifier(state.dataEpoch) || state.phase == "", platform.CodeDependencyUnavailable, true, "账号索引运行权威未装配")
 	try.RejectIf(state.dataEpoch != op.DataEpoch, platform.CodeVersionMismatch, true, "账号索引数据代次不一致")
-	try.RejectIf(writing && (state.maintenance || state.phase != platform.PhaseRunning), platform.CodeLocked, true, "恢复或维护期间禁止写账号索引")
 	return state, nil
 }
 
-func contextOperationError(ctx context.Context, op OperationContext) (caught error) {
+func contextOperationError(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(ctx == nil, platform.CodeValidation, false, "账号索引上下文缺失")
 	select {
@@ -231,130 +166,6 @@ func contextOperationError(ctx context.Context, op OperationContext) (caught err
 	deadline, err := platform.ParseTimestamp(op.Deadline)
 	try.RejectIf(err != nil || !deadline.After(time.Now().UTC()), platform.CodeDeadlineExceeded, true, "账号索引操作已超过期限")
 	return nil
-}
-
-func buildAccountIndex(input WriteAccountIndexInput) (_ AccountIndex, caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(input.Revision < 0 || len(input.Accounts) < 1 || len(input.Accounts) > maxIndexedAccounts, platform.CodeValidation, false, "账号索引输入范围不合法")
-	ids := map[string]struct{}{}
-	names := map[string]struct{}{}
-	entries := make([]AccountIndexEntry, 0, len(input.Accounts))
-	for _, account := range input.Accounts {
-		try.Check(validateIndexAccount(account, ids, names))
-		entries = append(entries, AccountIndexEntry{
-			AccountID:    account.AccountID,
-			AccountName:  account.AccountName,
-			IsSuperadmin: account.IsSuperadmin,
-			Status:       account.Status,
-		})
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].AccountID < entries[j].AccountID })
-	return AccountIndex{Revision: input.Revision, Accounts: entries}, nil
-}
-
-func validateIndexAccount(account Account, ids, names map[string]struct{}) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(!platform.ValidIdentifier(account.AccountID) || account.AccountName == "" || !validAccountStatus(account.Status) || account.Revision < 0, platform.CodeValidation, false, "账号索引账号元数据不合法")
-	try.RejectIf(ids == nil || names == nil, platform.CodeDependencyUnavailable, true, "账号索引检查未装配")
-	_, duplicateID := ids[account.AccountID]
-	_, duplicateName := names[account.AccountName]
-	try.RejectIf(duplicateID || duplicateName, platform.CodeIntegrityError, false, "账号索引包含重复账户")
-	ids[account.AccountID] = struct{}{}
-	names[account.AccountName] = struct{}{}
-	return nil
-}
-
-func accountIndexMatchesAuthority(index AccountIndex, authority accountAuthority) bool {
-	if index.Revision != authority.revision || len(index.Accounts) != len(authority.accounts) {
-		return false
-	}
-	expected, err := buildAccountIndex(WriteAccountIndexInput{Accounts: authority.accounts, Revision: authority.revision})
-	if err != nil {
-		return false
-	}
-	left, _ := json.Marshal(index)
-	right, _ := json.Marshal(expected)
-	return string(left) == string(right)
-}
-
-func readAccountIndexFile(dataRoot string) (_ AccountIndex, caught error) {
-	defer try.Return(&caught)
-	controlDir := try.Value(checkPrivateControlDir(dataRoot))
-	root := try.Value(lifecycle.OpenPrivateDirectory(controlDir, false))
-	defer root.Close()
-	raw := try.Value(lifecycle.ReadPrivateFile(root, accountIndexFileName, maxAccountIndexBytes))
-	var index AccountIndex
-	try.RejectIf(platform.DecodeJSON(raw, &index) != nil || validateAccountIndex(index) != nil, platform.CodeIntegrityError, false, "账号索引内容不合法")
-	return index, nil
-}
-
-func validateAccountIndex(index AccountIndex) error {
-	if index.Revision < 0 || len(index.Accounts) < 1 || len(index.Accounts) > maxIndexedAccounts {
-		return errors.New("账号索引范围不合法")
-	}
-	superadmins := 0
-	ids := map[string]struct{}{}
-	names := map[string]struct{}{}
-	for _, entry := range index.Accounts {
-		if err := validateIndexAccount(Account{
-			AccountID: entry.AccountID, AccountName: entry.AccountName,
-			IsSuperadmin: entry.IsSuperadmin, Status: entry.Status,
-		}, ids, names); err != nil {
-			return err
-		}
-		if entry.IsSuperadmin {
-			superadmins++
-		}
-	}
-	if superadmins != 1 {
-		return errors.New("账号索引超管数量不合法")
-	}
-	return nil
-}
-
-func ensurePrivateControlDir(dataRoot string) (_ string, caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(!filepath.IsAbs(dataRoot), platform.CodeValidation, false, "账号索引数据根不合法")
-	controlDir := filepath.Join(filepath.Clean(dataRoot), "control")
-	try.RejectIf(os.MkdirAll(controlDir, 0o700) != nil, platform.CodeDependencyUnavailable, true, "账号索引控制目录不可建立")
-	info, err := os.Lstat(controlDir)
-	try.RejectIf(err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() || info.Mode().Perm()&0o077 != 0, platform.CodeIntegrityError, false, "账号索引控制目录不安全")
-	return controlDir, nil
-}
-
-func checkPrivateControlDir(dataRoot string) (_ string, caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(!filepath.IsAbs(dataRoot), platform.CodeValidation, false, "账号索引数据根不合法")
-	controlDir := filepath.Join(filepath.Clean(dataRoot), "control")
-	info, err := os.Lstat(controlDir)
-	if err != nil {
-		try.RejectIf(os.IsNotExist(err), platform.CodeDependencyUnavailable, true, "账号索引控制目录不存在")
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "账号索引控制目录不可检查")
-	}
-	try.RejectIf(info.Mode()&os.ModeSymlink != 0 || !info.IsDir() || info.Mode().Perm()&0o077 != 0, platform.CodeIntegrityError, false, "账号索引控制目录不安全")
-	return controlDir, nil
-}
-
-// accountIndexFileMissing 判断固定索引文件（或其control目录）尚未建立。
-func accountIndexFileMissing(dataRoot string) bool {
-	_, err := os.Lstat(filepath.Join(filepath.Clean(dataRoot), "control", accountIndexFileName))
-	return os.IsNotExist(err)
-}
-
-func isCode(err error, code string) bool {
-	var platformErr *platform.Error
-	return errors.As(err, &platformErr) && platformErr.Code == code
-}
-
-// encodeAccountIndex 由提交前检查与实际安装共用唯一编码和大小约束。
-func encodeAccountIndex(input WriteAccountIndexInput) (_ AccountIndex, _ []byte, caught error) {
-	defer try.Return(&caught)
-	index := try.Value(buildAccountIndex(input))
-	raw, err := json.MarshalIndent(index, "", "  ")
-	try.RejectIf(err != nil, platform.CodeInternal, false, "账号索引不可编码")
-	raw = append(raw, '\n')
-	try.RejectIf(len(raw) > maxAccountIndexBytes, platform.CodeRateLimited, false, "账号索引达到容量上限")
-	return index, raw, nil
 }
 
 // ObserveSuperadminResetFileInput 是检测服务器超管重置文件的输入。
@@ -394,7 +205,7 @@ type superadminResetDigestInput struct {
 }
 
 // ObserveSuperadminResetFile 持锁检查重置文件并应用通过校验的候选凭据。
-func ObserveSuperadminResetFile(ctx context.Context, op OperationContext, input ObserveSuperadminResetFileInput) (_ ObserveSuperadminResetFileResult, caught error) {
+func ObserveSuperadminResetFile(ctx context.Context, op platform.OperationContext, input ObserveSuperadminResetFileInput) (_ ObserveSuperadminResetFileResult, caught error) {
 	defer try.Return(&caught)
 	superadminResetMu.Lock()
 	defer superadminResetMu.Unlock()
@@ -409,7 +220,7 @@ func ObserveSuperadminResetFile(ctx context.Context, op OperationContext, input 
 	return ObserveSuperadminResetFileResult{Candidate: candidate}, nil
 }
 
-func applySuperadminResetLocked(ctx context.Context, op OperationContext, input ApplySuperadminResetInput) (_ ApplySuperadminResetResult, caught error) {
+func applySuperadminResetLocked(ctx context.Context, op platform.OperationContext, input ApplySuperadminResetInput) (_ ApplySuperadminResetResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(checkSuperadminResetContext(ctx, op))
 	try.RejectIf(!validSuperadminResetCandidate(input.Candidate) || op.OperationID != input.Candidate.CandidateID, platform.CodeIntegrityError, false, "重置候选与文件哈希不一致")
@@ -453,7 +264,7 @@ func finishSuperadminResetFile(dataRoot string, fileHash platform.Hash, missing 
 	return ApplySuperadminResetResult{Completed: true}, nil
 }
 
-func checkSuperadminResetContext(ctx context.Context, op OperationContext) (caught error) {
+func checkSuperadminResetContext(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	try.Check(checkIdentityRepositoryContext(ctx, op))
 	try.RejectIf(op.CallerService != "identity" || op.Actor.Kind != "service" || !platform.ValidIdentifier(op.Actor.SiteID), platform.CodeForbidden, false, "超管重置只允许本机身份进程")
@@ -493,7 +304,7 @@ func resetFileMatches(file *ServerResetCandidate, given ServerResetCandidate) bo
 	return matched
 }
 
-func superadminResetOperation(op OperationContext, account superadminResetAccount, fileHash platform.Hash) OperationContext {
+func superadminResetOperation(op platform.OperationContext, account superadminResetAccount, fileHash platform.Hash) platform.OperationContext {
 	op.CallerService = "identity"
 	op.OperationID = fileHash
 	op.Actor.Kind = "service"
@@ -504,7 +315,7 @@ func superadminResetOperation(op OperationContext, account superadminResetAccoun
 	return op
 }
 
-func lookupSuperadminReset(ctx context.Context, store *Store, op OperationContext, fileHash platform.Hash) (_ superadminResetAccount, _ bool, caught error) {
+func lookupSuperadminReset(ctx context.Context, store *Store, op platform.OperationContext, fileHash platform.Hash) (_ superadminResetAccount, _ bool, caught error) {
 	defer try.Return(&caught)
 	readTx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, identityDBError)
@@ -558,14 +369,11 @@ func superadminResetPath(dataRoot string) (_ string, caught error) {
 }
 
 func resetControlDir(dataRoot string) (string, error) {
-	dir, err := checkPrivateControlDir(dataRoot)
-	if err == nil {
-		return dir, nil
+	dir := filepath.Join(filepath.Clean(dataRoot), "control")
+	if err := lifecycle.ValidatePrivatePath(dir, "directory", false); err != nil {
+		return "", platform.NewError(platform.CodeValidation, false, "重置文件控制目录不安全")
 	}
-	if isCode(err, platform.CodeDependencyUnavailable) {
-		return "", platform.NewError(platform.CodeDependencyUnavailable, true, "重置文件控制目录不可用")
-	}
-	return "", platform.NewError(platform.CodeValidation, false, "重置文件控制目录不安全")
+	return dir, nil
 }
 
 // readUniqueSuperadmin 以账户权威表为准，不读取账号索引。
@@ -586,7 +394,7 @@ func readUniqueSuperadmin(ctx context.Context, query sessionQueryer) (_ superadm
 	return found, nil
 }
 
-func readSuperadminResetReceipt(ctx context.Context, query sessionQueryer, op OperationContext) (_ bool, caught error) {
+func readSuperadminResetReceipt(ctx context.Context, query sessionQueryer, op platform.OperationContext) (_ bool, caught error) {
 	defer try.Return(&caught)
 	var resultHash, state string
 	var raw sql.NullString
@@ -605,7 +413,7 @@ func readSuperadminResetReceipt(ctx context.Context, query sessionQueryer, op Op
 	return true, nil
 }
 
-func commitSuperadminReset(ctx context.Context, store *Store, op OperationContext, account superadminResetAccount, encodedHash, digest, keyID string) (_ bool, caught error) {
+func commitSuperadminReset(ctx context.Context, store *Store, op platform.OperationContext, account superadminResetAccount, encodedHash, digest, keyID string) (_ bool, caught error) {
 	defer try.Return(&caught)
 	store.accountMu.Lock()
 	defer store.accountMu.Unlock()
@@ -629,7 +437,7 @@ func commitSuperadminReset(ctx context.Context, store *Store, op OperationContex
 	if n, err := changed.RowsAffected(); err != nil || n != 1 {
 		return false, platform.NewError(platform.CodeDependencyUnavailable, true, "超管凭据版本已变化")
 	}
-	// 索引不含强改标记。不提升账户 revision，避免一次口令恢复改写账号索引。
+	// 账号索引直接读取账号表，不包含强改标记。
 	changed, err = tx.ExecContext(ctx, `
 		UPDATE accounts
 		SET must_change_password = 1, updated_at = ?
@@ -706,7 +514,7 @@ func runSuperadminResetObserver(ctx context.Context, store *Store, admission *li
 	if ctx.Err() != nil {
 		return nil
 	}
-	op := identityBackgroundOperation(siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
+	op := platform.BackgroundOperation("identity", siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
 	return lifecycle.RunRecoveryLoop(platform.WithOperationContext(ctx, op), platform.RecoveryLoopConfig{
 		AdmitBatch: admission.AdmitBusiness,
 		PollMillis: int(superadminResetInterval / time.Millisecond),
@@ -731,7 +539,7 @@ func runOutboxRelay(ctx context.Context, store *Store, siteConfig platform.SiteC
 	if ctx.Err() != nil {
 		return nil
 	}
-	op := identityBackgroundOperation(siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
+	op := platform.BackgroundOperation("identity", siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
 	return lifecycle.RunRecoveryLoop(platform.WithOperationContext(ctx, op), platform.RecoveryLoopConfig{
 		AdmitBatch: admission.AdmitBusiness,
 		PollMillis: int(outboxRelayInterval / time.Millisecond),
@@ -770,26 +578,6 @@ func waitForIdentitySite(ctx context.Context, store *Store, interval time.Durati
 			return "", nil
 		case <-timer.C:
 		}
-	}
-}
-
-func identityBackgroundOperation(siteID, dataEpoch platform.Identifier, deadline time.Time) platform.OperationContext {
-	operationID := platform.NewIdentifier()
-	deadlineString := deadline.UTC().Format(time.RFC3339Nano)
-	return platform.OperationContext{
-		RequestID:       operationID,
-		OperationID:     operationID,
-		RootOperationID: operationID,
-		CallerService:   "identity",
-		Actor: platform.AuthContext{
-			SubjectID: "identity",
-			Kind:      "service",
-			SiteID:    siteID,
-			Grants:    []string{},
-			ExpiresAt: deadlineString,
-		},
-		Deadline:  deadlineString,
-		DataEpoch: dataEpoch,
 	}
 }
 

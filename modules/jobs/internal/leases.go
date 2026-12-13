@@ -53,7 +53,7 @@ type CheckLeaseInput = StartJobInput
 type CheckLeaseResult = gen.CheckLeaseResult
 
 // ClaimJob 原子领取本owner的到期任务；相同操作复用原批次，不延长原租约。
-func ClaimJob(ctx context.Context, op OperationContext, in ClaimJobInput) (_ ClaimJobResult, caught error) {
+func ClaimJob(ctx context.Context, op platform.OperationContext, in ClaimJobInput) (_ ClaimJobResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != in.Owner, platform.CodeForbidden, false, "只能领取本服务的任务")
 	for _, jobType := range in.JobTypes {
@@ -105,7 +105,7 @@ func ClaimJob(ctx context.Context, op OperationContext, in ClaimJobInput) (_ Cla
 }
 
 // StartJob 只接受当前owner/worker/fence的有效租约，同fence重复开始不再写事件。
-func StartJob(ctx context.Context, op OperationContext, in StartJobInput) (_ StartJobResult, caught error) {
+func StartJob(ctx context.Context, op platform.OperationContext, in StartJobInput) (_ StartJobResult, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
@@ -129,7 +129,7 @@ func StartJob(ctx context.Context, op OperationContext, in StartJobInput) (_ Sta
 }
 
 // HeartbeatJob 续租不超过30秒或control屏障截止；重复操作保留原expiry。
-func HeartbeatJob(ctx context.Context, op OperationContext, in HeartbeatJobInput) (_ HeartbeatJobResult, caught error) {
+func HeartbeatJob(ctx context.Context, op platform.OperationContext, in HeartbeatJobInput) (_ HeartbeatJobResult, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
@@ -161,7 +161,7 @@ func HeartbeatJob(ctx context.Context, op OperationContext, in HeartbeatJobInput
 }
 
 // CheckLease 仅返回执行权是否仍有效；owner写回仍须在自己的CAS中核对fence。
-func CheckLease(ctx context.Context, op OperationContext, in CheckLeaseInput) (_ CheckLeaseResult, caught error) {
+func CheckLease(ctx context.Context, op platform.OperationContext, in CheckLeaseInput) (_ CheckLeaseResult, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
@@ -176,7 +176,7 @@ type leaseOperation struct {
 	now     time.Time
 }
 
-func beginLeaseOperation(ctx context.Context, op OperationContext, epoch platform.Identifier) (*leaseOperation, error) {
+func beginLeaseOperation(ctx context.Context, op platform.OperationContext, epoch platform.Identifier) (*leaseOperation, error) {
 	if epoch != op.DataEpoch {
 		return nil, epochMismatch()
 	}
@@ -218,7 +218,7 @@ type leaseRecord struct {
 	cancelRequested bool
 }
 
-func (work *leaseOperation) readLease(ctx context.Context, op OperationContext, in StartJobInput) (_ leaseRecord, caught error) {
+func (work *leaseOperation) readLease(ctx context.Context, op platform.OperationContext, in StartJobInput) (_ leaseRecord, caught error) {
 	defer try.Return(&caught)
 	var lease leaseRecord
 	var owner, epoch string
@@ -309,7 +309,7 @@ func (work *leaseOperation) claimCandidates(ctx context.Context, in ClaimJobInpu
 	return jobs, nil
 }
 
-func (work *leaseOperation) receipt(ctx context.Context, op OperationContext, kind string, request []byte) (_ []byte, caught error) {
+func (work *leaseOperation) receipt(ctx context.Context, op platform.OperationContext, kind string, request []byte) (_ []byte, caught error) {
 	defer try.Return(&caught)
 	var hash string
 	var result []byte
@@ -323,7 +323,7 @@ func (work *leaseOperation) receipt(ctx context.Context, op OperationContext, ki
 	return result, nil
 }
 
-func (work *leaseOperation) saveReceipt(ctx context.Context, op OperationContext, kind string, request []byte, result any) error {
+func (work *leaseOperation) saveReceipt(ctx context.Context, op platform.OperationContext, kind string, request []byte, result any) error {
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "租约回执编码失败")
@@ -369,30 +369,30 @@ func (work *leaseOperation) countActiveLeases(ctx context.Context, in ClaimJobIn
 // NewLeaseHandlers 只做统一鉴权与严格结构校验之后的字段装配。
 func NewLeaseHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"claimJob": jobBody(http.StatusOK, "领取请求绑定失败", func(r *http.Request, op OperationContext, input ClaimJobInput) (any, error) {
+		"claimJob": jobBody(http.StatusOK, "领取请求绑定失败", func(r *http.Request, op platform.OperationContext, input ClaimJobInput) (any, error) {
 			input.DataEpoch = op.DataEpoch
 			return ClaimJob(r.Context(), op, input)
 		}),
-		"startJob": jobBody(http.StatusOK, "启动请求绑定失败", func(r *http.Request, op OperationContext, input StartJobInput) (any, error) {
+		"startJob": jobBody(http.StatusOK, "启动请求绑定失败", func(r *http.Request, op platform.OperationContext, input StartJobInput) (any, error) {
 			input.JobID = r.PathValue("jobId")
 			input.DataEpoch = op.DataEpoch
 			return StartJob(r.Context(), op, input)
 		}),
-		"heartbeatJob": jobBody(http.StatusOK, "续租请求绑定失败", func(r *http.Request, op OperationContext, input HeartbeatJobInput) (any, error) {
+		"heartbeatJob": jobBody(http.StatusOK, "续租请求绑定失败", func(r *http.Request, op platform.OperationContext, input HeartbeatJobInput) (any, error) {
 			input.JobID = r.PathValue("jobId")
 			input.DataEpoch = op.DataEpoch
 			return HeartbeatJob(r.Context(), op, input)
 		}),
-		"checkLease": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+		"checkLease": jobResponse(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
 			fence, _ := strconv.ParseInt(r.URL.Query().Get("fencingToken"), 10, 64)
 			return CheckLease(r.Context(), op, CheckLeaseInput{JobID: r.PathValue("jobId"), WorkerID: r.URL.Query().Get("workerId"), FencingToken: fence, DataEpoch: op.DataEpoch})
 		}),
-		"completeJob": jobBody(http.StatusOK, "完成请求绑定失败", func(r *http.Request, op OperationContext, input CompleteJobInput) (any, error) {
+		"completeJob": jobBody(http.StatusOK, "完成请求绑定失败", func(r *http.Request, op platform.OperationContext, input CompleteJobInput) (any, error) {
 			input.JobID = r.PathValue("jobId")
 			input.DataEpoch = op.DataEpoch
 			return CompleteJob(r.Context(), op, input)
 		}),
-		"failJob": jobBody(http.StatusOK, "失败请求绑定失败", func(r *http.Request, op OperationContext, input FailJobInput) (any, error) {
+		"failJob": jobBody(http.StatusOK, "失败请求绑定失败", func(r *http.Request, op platform.OperationContext, input FailJobInput) (any, error) {
 			input.JobID = r.PathValue("jobId")
 			input.DataEpoch = op.DataEpoch
 			return FailJob(r.Context(), op, input)
@@ -419,7 +419,7 @@ type ConfirmCancelledInput struct {
 type ConfirmCancelledResult struct{ State string }
 
 // RequestCancel 只记录取消意图；owner负责停止模型、结算及确认持久安全点。
-func RequestCancel(ctx context.Context, op OperationContext, in RequestCancelInput) (_ RequestCancelResult, caught error) {
+func RequestCancel(ctx context.Context, op platform.OperationContext, in RequestCancelInput) (_ RequestCancelResult, caught error) {
 	defer try.Return(&caught)
 	authorized := try.Value(authorizeJobManagement(ctx, op, in.JobID))
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
@@ -462,7 +462,7 @@ func RequestCancel(ctx context.Context, op OperationContext, in RequestCancelInp
 }
 
 // ConfirmCancelled 只复用FailJob已经验证的事务、租约和owner安全取消确认。
-func ConfirmCancelled(ctx context.Context, op OperationContext, work *leaseOperation, in ConfirmCancelledInput) (_ ConfirmCancelledResult, caught error) {
+func ConfirmCancelled(ctx context.Context, op platform.OperationContext, work *leaseOperation, in ConfirmCancelledInput) (_ ConfirmCancelledResult, caught error) {
 	defer try.Return(&caught)
 	job := try.Value(work.readJobRecord(ctx, in.JobID, in.DataEpoch))
 	try.Check(work.mergePaidResults(ctx, in.JobID, in.ResultRefs, nil))
@@ -482,7 +482,7 @@ type ClassifyFailureResult struct {
 }
 
 // ClassifyFailure 归档业务失败，安全取消和待确认的孤儿任务单独记录。
-func ClassifyFailure(ctx context.Context, op OperationContext, in ClassifyFailureInput) (ClassifyFailureResult, error) {
+func ClassifyFailure(ctx context.Context, op platform.OperationContext, in ClassifyFailureInput) (ClassifyFailureResult, error) {
 	if _, known := platform.ProblemHTTPStatus[in.ErrorCode]; !known {
 		return ClassifyFailureResult{}, platform.NewError(platform.CodeValidation, false, "任务失败必须使用公共错误码")
 	}

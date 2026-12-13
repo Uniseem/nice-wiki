@@ -20,7 +20,6 @@
 | GET `/` | `handleRootRedirect` | `public-site.HandleRootRedirect` | `anonymous` | `—` → — | 根语言选择HTTP | `HTTP 302` |
 | GET `/{locale}/` | `handleHome` | `public-site.HandleHome` | `anonymous` | `—` → 200 `string` | 站点首页 | `HTTP 302`、`VALIDATION`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/{locale}/{slug}` | `handlePage` | `public-site.HandlePage` | `anonymous` | `—` → 200 `string` | 页面 HTTP 入口 | `VALIDATION`、`NOT_FOUND`、`DEPENDENCY_UNAVAILABLE`、`HTTP 304`、`HTTP 301`、`HTTP 410` |
-| GET `/{locale}/{slug}.md` | `handleMarkdown` | `public-site.HandleMarkdown` | `anonymous` | `—` → 200 `string` | 导出公开 Markdown | `NOT_FOUND`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/{locale}/navigation` | `handleNavigation` | `public-site.HandleNavigation` | `anonymous` | `—` → 200 `HandleNavigationResult` | 公开导航 HTTP | `DEPENDENCY_UNAVAILABLE`、`VALIDATION` |
 | GET `/{locale}/llms.txt` | `handleLLMsIndex` | `public-site.HandleLLMsIndex` | `anonymous` | `—` → 200 `string` | llms.txt HTTP | `VALIDATION`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/{locale}/llms-full.txt` | `handleLLMsFull` | `public-site.HandleLLMsFull` | `anonymous` | `—` → 200 `string` | 输出合并正文或分片索引 | `DEPENDENCY_UNAVAILABLE`、`VERSION_MISMATCH` |

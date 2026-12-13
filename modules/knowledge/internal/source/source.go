@@ -19,7 +19,6 @@ import (
 	modelruntime "nice-wiki/modules/knowledge/internal/model"
 )
 
-type OperationContext = platform.OperationContext
 type FetchPublishedSourceInput struct {
 	BuildID string `json:"buildId"`
 	LeaseID string `json:"leaseId"`
@@ -31,7 +30,7 @@ type FetchPublishedSourceResult struct {
 }
 
 // FetchPublishedSource 返回16MiB内canonical DocumentBody JSON；不把扁平文本伪装成源正文。
-func FetchPublishedSource(ctx context.Context, op OperationContext, input FetchPublishedSourceInput) (_ FetchPublishedSourceResult, caught error) {
+func FetchPublishedSource(ctx context.Context, op platform.OperationContext, input FetchPublishedSourceInput) (_ FetchPublishedSourceResult, caught error) {
 	defer try.Return(&caught)
 	_, read, record, closeRead, err := indexer.BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
 	try.Check(err)
@@ -59,7 +58,7 @@ func FetchPublishedSource(ctx context.Context, op OperationContext, input FetchP
 }
 
 // ReadPublishedBody 读取并校验固定发布修订，供构建和层级摘要使用。
-func ReadPublishedBody(ctx context.Context, op OperationContext, document gen.PublishedRevisionRef) (_ []byte, caught error) {
+func ReadPublishedBody(ctx context.Context, op platform.OperationContext, document gen.PublishedRevisionRef) (_ []byte, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	validate := runtime.Validators["ContentReadPublishedRevisionResult"]
@@ -99,7 +98,7 @@ type SourceLeaf struct {
 
 // BuildSourceBlocks 每次只生成一个真实叶片段，避免NFKC膨胀映射积压整个正文。
 // 调用方必须续读Next；相同原块多个叶/范围不生成替代块ID。
-func BuildSourceBlocks(ctx context.Context, op OperationContext, input BuildSourceBlocksInput) (_ BuildSourceBlocksResult, caught error) {
+func BuildSourceBlocks(ctx context.Context, op platform.OperationContext, input BuildSourceBlocksInput) (_ BuildSourceBlocksResult, caught error) {
 	defer try.Return(&caught)
 	canonical := try.Value(platform.CanonicalJSON(json.RawMessage(input.Source)))
 	try.RejectIf(len(canonical) > 16*1024*1024 || input.Document.DataEpoch != op.DataEpoch || platform.HashBytes(canonical) != input.Document.ContentHash, platform.CodeIntegrityError, false, "分词源不属于固定发布修订")
@@ -268,7 +267,7 @@ type ListExtractableAssetsResult struct {
 }
 
 // ListExtractableAssets 保留精确资源version和原块来源；读取授权不等于引用预留。
-func ListExtractableAssets(ctx context.Context, op OperationContext, input ListExtractableAssetsInput) (_ ListExtractableAssetsResult, caught error) {
+func ListExtractableAssets(ctx context.Context, op platform.OperationContext, input ListExtractableAssetsInput) (_ ListExtractableAssetsResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	try.RejectIf(runtime.Media == nil || runtime.Validators["MediaReadAssetResult"] == nil, platform.CodeDependencyUnavailable, false, "媒体权威未装配")
@@ -368,7 +367,7 @@ func extractableMediaType(mediaType string) bool {
 }
 
 // BuildMaterialBlocks 对已持久的完整机器原文视图按真实NFKC稳定边界续读，原页/描述路径不变。
-func BuildMaterialBlocks(ctx context.Context, op OperationContext, leaf SourceLeaf, asset *gen.AssetRef, modelID string, space gen.EmbeddingSpace) (_ []chunk.SourceBlock, caught error) {
+func BuildMaterialBlocks(ctx context.Context, op platform.OperationContext, leaf SourceLeaf, asset *gen.AssetRef, modelID string, space gen.EmbeddingSpace) (_ []chunk.SourceBlock, caught error) {
 	defer try.Return(&caught)
 	result := []chunk.SourceBlock{}
 	start := int64(0)
@@ -392,7 +391,7 @@ func BuildMaterialBlocks(ctx context.Context, op OperationContext, leaf SourceLe
 }
 
 // ReadExtractionSourceView 只读同发布/原块/资源hash的不可变机器提取原文；不冒充人工正文。
-func ReadExtractionSourceView(ctx context.Context, op OperationContext, value gen.Chunk) (_ SourceLeaf, caught error) {
+func ReadExtractionSourceView(ctx context.Context, op platform.OperationContext, value gen.Chunk) (_ SourceLeaf, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	document, _ := platform.CanonicalJSON(value.Document)

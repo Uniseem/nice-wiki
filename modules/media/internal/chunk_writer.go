@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +48,7 @@ type chunkOperation struct {
 	Result             *gen.UploadSession
 }
 
-func (s *localBlobStore) mediaWriteContext(ctx context.Context, op OperationContext) (_ context.Context, _ context.CancelFunc, caught error) {
+func (s *localBlobStore) mediaWriteContext(ctx context.Context, op platform.OperationContext) (_ context.Context, _ context.CancelFunc, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(s.window == nil, platform.CodeDependencyUnavailable, true, "媒体写窗口未装配")
 	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), s.window))
@@ -62,7 +63,7 @@ func (s *localBlobStore) mediaWriteContext(ctx context.Context, op OperationCont
 	return work, cancel, nil
 }
 
-func hashChunkRequest(op OperationContext, input PutUploadChunkInput) (Hash, error) {
+func hashChunkRequest(op platform.OperationContext, input PutUploadChunkInput) (Hash, error) {
 	raw, err := platform.CanonicalJSON(struct {
 		Kind             string     `json:"kind"`
 		ActorID          Identifier `json:"actorId"`
@@ -94,11 +95,11 @@ func (s *localBlobStore) readChunkOperation(ctx context.Context, q sqlExecer, id
 		return value, true, platform.NewError(platform.CodeIntegrityError, false, "分块持久材料损坏")
 	}
 	if value.State == "COMMITTED" {
-		if !raw.Valid || !resultHash.Valid || platform.HashBytes([]byte(raw.String)) != resultHash.String || s.validateUpload(json.RawMessage(raw.String)) != nil {
+		if !raw.Valid || !resultHash.Valid || platform.HashBytes([]byte(raw.String)) != resultHash.String {
 			return value, true, platform.NewError(platform.CodeIntegrityError, false, "分块原始结果回执损坏")
 		}
 		var result gen.UploadSession
-		if json.Unmarshal([]byte(raw.String), &result) != nil || result.UploadId != value.UploadID || result.SiteId != value.SiteID || result.ReceivedBytes != value.Offset+value.Length || result.Revision != value.ExpectedRevision+1 || result.State != gen.Receiving {
+		if json.Unmarshal([]byte(raw.String), &result) != nil || result.UploadId != value.UploadID || result.SiteId != value.SiteID || result.ReceivedBytes != value.Offset+value.Length || result.Revision != value.ExpectedRevision+1 || result.State != "receiving" {
 			return value, true, platform.NewError(platform.CodeIntegrityError, false, "分块原始结果与来源不符")
 		}
 		value.Result = &result
@@ -151,7 +152,7 @@ func writeChunkStage(ctx context.Context, root *os.Root, input BinaryChunk) (_ I
 	return id, nil
 }
 
-func (s *localBlobStore) reconcileUploadFile(ctx context.Context, op OperationContext, root *os.Root, record storedUpload, verify bool) (_ *os.File, caught error) {
+func (s *localBlobStore) reconcileUploadFile(ctx context.Context, op platform.OperationContext, root *os.Root, record storedUpload, verify bool) (_ *os.File, caught error) {
 	defer try.Return(&caught)
 	file := try.Value(openMediaRegular(root, s.root, "uploads/"+record.session.UploadId+".part", os.O_RDWR))
 	info, err := file.Stat()
@@ -214,9 +215,9 @@ func (s *localBlobStore) verifyUploadChunks(ctx context.Context, file *os.File, 
 // PutUploadChunk 同操作先回放原 UploadSession，不消费分块流。
 // 新写先取真实运行窗口；私有暂存长度与 SHA 一致并 fsync 后先落 PREPARED，
 // 再按已提交 SQL 水位截尾、追加并 CAS。不发布资源或事件。
-func PutUploadChunk(ctx context.Context, op OperationContext, input PutUploadChunkInput) (_ PutUploadChunkResult, caught error) {
+func PutUploadChunk(ctx context.Context, op platform.OperationContext, input PutUploadChunkInput) (_ PutUploadChunkResult, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(op.Actor.Kind != "admin" || op.Actor.SessionID == "" || (!hasGrant(op.Actor.Grants, "media.upload") && !hasGrant(op.Actor.Grants, "superadmin")), platform.CodeForbidden, false, "当前会话没有上传权限")
+	try.RejectIf(op.Actor.Kind != "admin" || op.Actor.SessionID == "" || (!slices.Contains(op.Actor.Grants, "media.upload") && !slices.Contains(op.Actor.Grants, "superadmin")), platform.CodeForbidden, false, "当前会话没有上传权限")
 	s, ok := currentBlobStore().(*localBlobStore)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")
 	try.RejectIf(op.DataEpoch != s.openedEpoch, platform.CodeVersionMismatch, false, "上传不属于已打开数据代次")
@@ -239,11 +240,11 @@ func PutUploadChunk(ctx context.Context, op OperationContext, input PutUploadChu
 	}
 	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
-	record, exists := try.Pair(readUploadRow(work, s.db, input.UploadId, s.validateUpload))
+	record, exists := try.Pair(readUploadRow(work, s.db, input.UploadId))
 	try.RejectIf(!exists, platform.CodeNotFound, false, "上传不存在")
 	try.RejectIf(record.session.SiteId != op.Actor.SiteID || record.createdBy != op.Actor.SubjectID, platform.CodeForbidden, false, "只能写入本人同站点上传")
 	try.RejectIf(record.dataEpoch == "" || record.dataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "上传创建代次未知或已变化")
-	try.RejectIf(record.session.State != gen.Receiving || !record.session.ExpiresAt.After(time.Now()), platform.CodeConflict, false, "上传已结束或到期")
+	try.RejectIf(record.session.State != "receiving" || !record.session.ExpiresAt.After(time.Now()), platform.CodeConflict, false, "上传已结束或到期")
 	try.RejectIf(record.session.Revision != input.ExpectedRevision || record.session.ReceivedBytes != input.Chunk.Offset, platform.CodeVersionMismatch, false, "上传offset或revision已变化")
 	try.RejectIf(input.Chunk.Length < 1 || input.Chunk.Length > maxChunkBytes || input.Chunk.Offset > record.session.ExpectedBytes-input.Chunk.Length || input.Chunk.Reader == nil, platform.CodeValidation, false, "分块长度超过上传声明或流缺失")
 	root := try.Value(s.openMediaRoot())
@@ -279,7 +280,7 @@ func PutUploadChunk(ctx context.Context, op OperationContext, input PutUploadChu
 	return PutUploadChunkResult{Upload: committed}, nil
 }
 
-func (s *localBlobStore) commitChunk(ctx context.Context, op OperationContext, input PutUploadChunkInput, record storedUpload, hash Hash) (_ gen.UploadSession, caught error) {
+func (s *localBlobStore) commitChunk(ctx context.Context, op platform.OperationContext, input PutUploadChunkInput, record storedUpload, hash Hash) (_ gen.UploadSession, caught error) {
 	defer try.Return(&caught)
 	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
@@ -304,7 +305,7 @@ func (s *localBlobStore) commitChunk(ctx context.Context, op OperationContext, i
 }
 
 // RecoverUploadChunks 只按已提交SQL水位核前缀或截尾；未提交材料不自动计数。
-func RecoverUploadChunks(ctx context.Context, op OperationContext) (caught error) {
+func RecoverUploadChunks(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "media" || op.Actor.Kind != "service", platform.CodeForbidden, false, "分块恢复仅允许本域受信启动")
 	s, ok := currentBlobStore().(*localBlobStore)
@@ -322,7 +323,7 @@ func RecoverUploadChunks(ctx context.Context, op OperationContext) (caught error
 	root := try.Value(s.openMediaRoot())
 	defer root.Close()
 	for _, id := range ids {
-		record, found := try.Pair(readUploadRow(ctx, s.db, id, s.validateUpload))
+		record, found := try.Pair(readUploadRow(ctx, s.db, id))
 		try.RejectIf(!found || record.dataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "上传恢复创建代次不符")
 		file := try.Value(s.reconcileUploadFile(ctx, op, root, record, true))
 		file.Close()

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	"nice-wiki/modules/localization/internal/language"
@@ -27,7 +28,7 @@ type RequestInterfaceTranslationResult = gen.RequestInterfaceTranslationResult
 
 // RequestInterfaceTranslation 给启用语言补译还没有译文（且没有人工保护）的界面字符串：
 // 立即返回，翻译在本进程里异步完成，结果写入界面字典并推进字典代数。
-func RequestInterfaceTranslation(ctx context.Context, op OperationContext, input RequestInterfaceTranslationInput) (_ RequestInterfaceTranslationResult, caught error) {
+func RequestInterfaceTranslation(ctx context.Context, op platform.OperationContext, input RequestInterfaceTranslationInput) (_ RequestInterfaceTranslationResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(language.RequireAdministrator(op))
 	var target string
@@ -59,7 +60,7 @@ func RequestInterfaceTranslation(ctx context.Context, op OperationContext, input
 	return RequestInterfaceTranslationResult{Job: gen.AcceptedJob{JobId: platform.NewIdentifier(), OperationId: op.OperationID, State: state}}, nil
 }
 
-func runInterfaceTranslation(ctx context.Context, op OperationContext, target string, missing []gen.InterfaceString) {
+func runInterfaceTranslation(ctx context.Context, op platform.OperationContext, target string, missing []gen.InterfaceString) {
 	work, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	if err := translateInterface(work, op, target, missing); err != nil && os.Getenv("NW_DEBUG") != "" {
@@ -67,7 +68,7 @@ func runInterfaceTranslation(ctx context.Context, op OperationContext, target st
 	}
 }
 
-func translateInterface(ctx context.Context, op OperationContext, target string, missing []gen.InterfaceString) (caught error) {
+func translateInterface(ctx context.Context, op platform.OperationContext, target string, missing []gen.InterfaceString) (caught error) {
 	defer try.Return(&caught)
 	route := try.Value(localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.ui"))
 	var batches [][]gen.InterfaceString
@@ -79,7 +80,7 @@ func translateInterface(ctx context.Context, op OperationContext, target string,
 	})
 }
 
-func translateInterfaceBatch(ctx context.Context, op OperationContext, target string, missing []gen.InterfaceString, route localizationruntime.PlanTaskRoute) (caught error) {
+func translateInterfaceBatch(ctx context.Context, op platform.OperationContext, target string, missing []gen.InterfaceString, route localizationruntime.PlanTaskRoute) (caught error) {
 	defer try.Return(&caught)
 	type item struct {
 		Key   string `json:"key"`
@@ -136,9 +137,7 @@ func translateInterfaceBatch(ctx context.Context, op OperationContext, target st
 		try.Map(platform.Exec(ctx, tx, `UPDATE domain_versions SET catalog_generation=catalog_generation+1 WHERE singleton=1`), language.StorageError)
 		try.Map(tx.QueryRowContext(ctx, `SELECT catalog_generation FROM domain_versions WHERE singleton=1`).Scan(&generation), language.StorageError)
 		try.Map(platform.Exec(ctx, tx, `UPDATE interface_catalog SET generation=? WHERE language=? AND data_epoch=? AND generation=0`, generation, target, op.DataEpoch), language.StorageError)
-		merged := try.Value(ReadMerged(ctx, tx, op, target))
-		raw, _ := platform.CanonicalJSON(merged)
-		return language.EmitReference(tx, op, "interface-catalog.changed", "interface-catalog", generation, map[string]any{"language": target, "generation": generation, "catalogHash": platform.HashBytes(raw), "dataEpoch": op.DataEpoch})
+		return nil
 	})
 }
 
@@ -170,8 +169,6 @@ func installSource(ctx context.Context, tx *sql.Tx) error {
 	}
 	return nil
 }
-
-type OperationContext = platform.OperationContext
 
 var placeholderPattern = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9_.]*)\}`)
 var htmlPattern = regexp.MustCompile(`(?i)<[/!A-Za-z][^>]*>`)
@@ -244,7 +241,7 @@ type ReadInterfaceCatalogResult = gen.ReadInterfaceCatalogResult
 
 func EnabledLanguage(ctx context.Context, tx *sql.Tx, tag string) (_ string, caught error) {
 	defer try.Return(&caught)
-	wanted := try.Value(language.NormalizeLanguageTag(ctx, OperationContext{}, language.NormalizeLanguageTagInput{Tag: tag}))
+	wanted := try.Value(language.NormalizeLanguageTag(ctx, platform.OperationContext{}, language.NormalizeLanguageTagInput{Tag: tag}))
 	rows, err := tx.QueryContext(ctx, `SELECT language_tag,enabled FROM languages ORDER BY language_tag`)
 	try.Map(err, language.StorageError)
 	defer rows.Close()
@@ -252,7 +249,7 @@ func EnabledLanguage(ctx context.Context, tx *sql.Tx, tag string) (_ string, cau
 		var stored string
 		var enabled bool
 		try.Map(rows.Scan(&stored, &enabled), language.StorageError)
-		normalized, err := language.NormalizeLanguageTag(ctx, OperationContext{}, language.NormalizeLanguageTagInput{Tag: stored})
+		normalized, err := language.NormalizeLanguageTag(ctx, platform.OperationContext{}, language.NormalizeLanguageTagInput{Tag: stored})
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "语言配置不是有效BCP47")
 		if normalized.Tag == wanted.Tag {
 			try.RejectIf(!enabled, platform.CodeNotFound, false, "目标语言未启用")
@@ -262,7 +259,7 @@ func EnabledLanguage(ctx context.Context, tx *sql.Tx, tag string) (_ string, cau
 	try.Map(rows.Err(), language.StorageError)
 	return "", platform.NewError(platform.CodeNotFound, false, "目标语言未配置")
 }
-func ReadMerged(ctx context.Context, tx *sql.Tx, op OperationContext, target string) (_ []gen.InterfaceString, caught error) {
+func ReadMerged(ctx context.Context, tx *sql.Tx, op platform.OperationContext, target string) (_ []gen.InterfaceString, caught error) {
 	defer try.Return(&caught)
 	source := try.Value(SourceCatalog(ctx, tx))
 	rows, err := tx.QueryContext(ctx, `SELECT key,source_hash,value_text,placeholders,origin,protected,version FROM interface_catalog WHERE language=? AND data_epoch=? ORDER BY key`, target, op.DataEpoch)
@@ -289,7 +286,7 @@ func ReadMerged(ctx context.Context, tx *sql.Tx, op OperationContext, target str
 	sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key })
 	return list, nil
 }
-func ReadInterfaceCatalog(ctx context.Context, op OperationContext, input ReadInterfaceCatalogInput) (ReadInterfaceCatalogResult, error) {
+func ReadInterfaceCatalog(ctx context.Context, op platform.OperationContext, input ReadInterfaceCatalogInput) (ReadInterfaceCatalogResult, error) {
 	result := ReadInterfaceCatalogResult{Strings: []gen.InterfaceString{}}
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) (caught error) {
 		defer try.Return(&caught)
@@ -311,7 +308,7 @@ func ReadInterfaceCatalog(ctx context.Context, op OperationContext, input ReadIn
 type PutInterfaceStringInput = gen.PutInterfaceStringInput
 type PutInterfaceStringResult = gen.PutInterfaceStringResult
 
-func PutInterfaceString(ctx context.Context, op OperationContext, input PutInterfaceStringInput) (PutInterfaceStringResult, error) {
+func PutInterfaceString(ctx context.Context, op platform.OperationContext, input PutInterfaceStringInput) (PutInterfaceStringResult, error) {
 	if err := language.RequireAdministrator(op); err != nil {
 		return PutInterfaceStringResult{}, err
 	}
@@ -338,29 +335,27 @@ func PutInterfaceString(ctx context.Context, op OperationContext, input PutInter
 		try.Map(err, language.StorageError)
 		changed, _ := saved.RowsAffected()
 		try.RejectIf(changed != 1, platform.CodeVersionMismatch, false, "界面字符串属于不同数据代次")
-		merged := try.Value(ReadMerged(ctx, tx, op, target))
-		raw, _ := platform.CanonicalJSON(merged)
 		result.String = value
-		return language.EmitReference(tx, op, "interface-catalog.changed", "interface-catalog", generation, map[string]any{"language": target, "generation": generation, "catalogHash": platform.HashBytes(raw), "dataEpoch": op.DataEpoch})
+		return nil
 	})
 	return result, err
 }
 
 func NewInterfaceHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"putInterfaceString": language.JSONHandler(PutInterfaceString, func(i *PutInterfaceStringInput, r *http.Request) error {
+		"putInterfaceString": apivalidate.JSONHandler(PutInterfaceString, "界面字符串请求不可读", func(r *http.Request, i *PutInterfaceStringInput) error {
 			if i.Language != r.PathValue("language") || i.String.Key != r.PathValue("key") {
 				return platform.NewError(platform.CodeValidation, false, "界面字符串路径与正文不一致")
 			}
 			return nil
 		}),
-		"requestInterfaceTranslation": language.JSONHandler(RequestInterfaceTranslation, func(i *RequestInterfaceTranslationInput, r *http.Request) error {
+		"requestInterfaceTranslation": apivalidate.JSONHandler(RequestInterfaceTranslation, "界面翻译请求不可读", func(r *http.Request, i *RequestInterfaceTranslationInput) error {
 			if i.Language != r.PathValue("language") {
 				return platform.NewError(platform.CodeValidation, false, "界面翻译路径与正文不一致")
 			}
 			return nil
 		}),
-		"readInterfaceCatalog": language.JSONHandler(ReadInterfaceCatalog, func(i *ReadInterfaceCatalogInput, r *http.Request) error {
+		"readInterfaceCatalog": apivalidate.JSONHandler(ReadInterfaceCatalog, "界面目录请求不可读", func(r *http.Request, i *ReadInterfaceCatalogInput) error {
 			i.Language = r.PathValue("language")
 			if r.URL.Query().Has("knownGeneration") {
 				v, _ := strconv.Atoi(r.URL.Query().Get("knownGeneration"))

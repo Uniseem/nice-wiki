@@ -194,6 +194,14 @@ type OperationContext struct {
 	NetworkBudgetScopes []Hash      `json:"-"`
 }
 
+// BackgroundOperation 为后台循环构造可信服务身份，不携带用户证明。
+func BackgroundOperation(service, site, epoch Identifier, deadline time.Time) OperationContext {
+	id := NewIdentifier()
+	stamp := Timestamp(deadline.UTC().Format(time.RFC3339Nano))
+	return OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: string(service), Deadline: stamp, DataEpoch: epoch,
+		Actor: AuthContext{Kind: "service", SubjectID: string(service), SiteID: string(site), Grants: []string{}, ExpiresAt: stamp}}
+}
+
 // EventEnvelope 持久至少一次事件信封；载荷须符合生产方events.json。
 type EventEnvelope struct {
 	EventID      Identifier      `json:"eventId"`
@@ -518,30 +526,24 @@ func IsEnglishTag(tag string) bool {
 	return lower == "en" || strings.HasPrefix(lower, "en-")
 }
 
-type ExpectedPriceSnapshot struct {
-	ModelID         Identifier `json:"modelId"`
-	PriceSnapshotID Identifier `json:"priceSnapshotId"`
-}
-
 // CreateInvocationInput model-gateway调用请求；字段与生产方types.json一致。
 type CreateInvocationInput struct {
-	ExpectedRouteVersion         Hash                    `json:"expectedRouteVersion,omitempty"`
-	ExpectedPriceSnapshots       []ExpectedPriceSnapshot `json:"expectedPriceSnapshots,omitempty"`
-	LanguageSuggestionApprovalID string                  `json:"languageSuggestionApprovalId,omitempty"`
-	Query                        string                  `json:"query,omitempty"`
-	TaskID                       string                  `json:"taskId"`
-	ProfileID                    Identifier              `json:"profileId"`
-	Capability                   string                  `json:"capability"`
-	Messages                     []GatewayMessage        `json:"messages"`
-	Texts                        []string                `json:"texts"`
-	CandidateIDs                 []Identifier            `json:"candidateIds"`
-	MaximumOutputTokens          int64                   `json:"maximumOutputTokens"`
-	IDempotencyKey               string                  `json:"idempotencyKey"`
-	AdmissionPermit              *AdmissionPermit        `json:"admissionPermit,omitempty"`
-	ExpectedEmbeddingSpace       *EmbeddingSpace         `json:"expectedEmbeddingSpace,omitempty"`
-	Decision                     *DecisionRequest        `json:"decision,omitempty"`
-	Tools                        []GatewayTool           `json:"tools,omitempty"`
-	ToolChoice                   string                  `json:"toolChoice,omitempty"`
+	ExpectedRouteVersion         Hash             `json:"expectedRouteVersion,omitempty"`
+	LanguageSuggestionApprovalID string           `json:"languageSuggestionApprovalId,omitempty"`
+	Query                        string           `json:"query,omitempty"`
+	TaskID                       string           `json:"taskId"`
+	ProfileID                    Identifier       `json:"profileId"`
+	Capability                   string           `json:"capability"`
+	Messages                     []GatewayMessage `json:"messages"`
+	Texts                        []string         `json:"texts"`
+	CandidateIDs                 []Identifier     `json:"candidateIds"`
+	MaximumOutputTokens          int64            `json:"maximumOutputTokens"`
+	IDempotencyKey               string           `json:"idempotencyKey"`
+	AdmissionPermit              *AdmissionPermit `json:"admissionPermit,omitempty"`
+	ExpectedEmbeddingSpace       *EmbeddingSpace  `json:"expectedEmbeddingSpace,omitempty"`
+	Decision                     *DecisionRequest `json:"decision,omitempty"`
+	Tools                        []GatewayTool    `json:"tools,omitempty"`
+	ToolChoice                   string           `json:"toolChoice,omitempty"`
 }
 
 // DecisionRequest 是 decision 能力（如 TypeSafe 的 Jev 决策模型）的输入：一段状态加若干类型化题目，一次调用一起回答。

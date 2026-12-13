@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,8 +25,7 @@ import (
 // Password 与 types.json 的敏感口令标量对应；本域不记录其原值。
 type Password = string
 
-// OperationContext 是服务间可信操作上下文的本域别名。
-type OperationContext = platform.OperationContext
+// platform.OperationContext 是服务间可信操作上下文的本域别名。
 
 // HashPasswordInput 是生成口令哈希的输入。
 type HashPasswordInput struct {
@@ -83,7 +83,7 @@ const (
 var passwordSlots = make(chan struct{}, passwordConcurrency)
 
 // HashPassword 使用合同固定参数生成 PHC Argon2id v19 编码哈希。
-func HashPassword(ctx context.Context, op OperationContext, input HashPasswordInput) (_ HashPasswordResult, caught error) {
+func HashPassword(ctx context.Context, op platform.OperationContext, input HashPasswordInput) (_ HashPasswordResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!validPassword(input.Password), platform.CodeValidation, false, "口令不合法")
 
@@ -226,7 +226,7 @@ func decodeArgonBase64(value string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(value)
 }
 
-func credentialContext(ctx context.Context, op OperationContext) (_ context.Context, _ context.CancelFunc, caught error) {
+func credentialContext(ctx context.Context, op platform.OperationContext) (_ context.Context, _ context.CancelFunc, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(ctx == nil, platform.CodeValidation, false, "口令计算上下文缺失")
 	try.Check(credentialContextError(ctx.Err()))
@@ -279,7 +279,7 @@ type sensitiveOperationReceipt struct {
 }
 
 // ChangePassword 原子更新凭据与当前设备，并撤销其他设备；回执只保存安全引用。
-func ChangePassword(ctx context.Context, op OperationContext, input ChangePasswordInput) (_ ChangePasswordResult, caught error) {
+func ChangePassword(ctx context.Context, op platform.OperationContext, input ChangePasswordInput) (_ ChangePasswordResult, caught error) {
 	defer try.Return(&caught)
 	valid := try.Value(ValidatePasswordChange(ValidatePasswordChangeInput{OldPassword: input.OldPassword, NewPassword: input.NewPassword, Confirmation: input.Confirmation}))
 	try.RejectIf(!valid.Valid, platform.CodeValidation, false, "新口令须一致且与旧口令不同")
@@ -370,10 +370,10 @@ type RevokeAllSessionsResult struct {
 
 // RevokeAllSessions 在账户状态迁移的私有事务内或经超管授权后撤销全部登录。
 // 同一operation重放读取原结果，不能把首次提交后建立的新会话一起撤销。
-func RevokeAllSessions(ctx context.Context, op OperationContext, input RevokeAllSessionsInput) (_ RevokeAllSessionsResult, caught error) {
+func RevokeAllSessions(ctx context.Context, op platform.OperationContext, input RevokeAllSessionsInput) (_ RevokeAllSessionsResult, caught error) {
 	defer try.Return(&caught)
 	externalTx, external := identityTransactionFromContext(ctx)
-	try.RejectIf(!external && (op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin")), platform.CodeForbidden, false, "撤销全部会话需要超管或身份私有事务")
+	try.RejectIf(!external && (op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin")), platform.CodeForbidden, false, "撤销全部会话需要超管或身份私有事务")
 	tx := externalTx
 	if !external {
 		store, ok := identityStoreFromContext(ctx)
@@ -450,7 +450,7 @@ func RevokeAllSessions(ctx context.Context, op OperationContext, input RevokeAll
 }
 
 // RevokeSessionFamily 只在本域事务中撤销一个设备族；事务由外层用例提交。
-func RevokeSessionFamily(ctx context.Context, op OperationContext, input RevokeSessionFamilyInput) (_ RevokeSessionFamilyResult, caught error) {
+func RevokeSessionFamily(ctx context.Context, op platform.OperationContext, input RevokeSessionFamilyInput) (_ RevokeSessionFamilyResult, caught error) {
 	defer try.Return(&caught)
 	tx, ok := identityTransactionFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeForbidden, false, "会话族撤销仅允许身份私有事务")
@@ -501,9 +501,9 @@ type RevokeSessionResult struct {
 }
 
 // RevokeSession 撤销当前账户的指定设备，并保存不含敏感值的完整幂等回执。
-func RevokeSession(ctx context.Context, op OperationContext, input RevokeSessionInput) (_ RevokeSessionResult, caught error) {
+func RevokeSession(ctx context.Context, op platform.OperationContext, input RevokeSessionInput) (_ RevokeSessionResult, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "account.self"), platform.CodeUnauthenticated, false, "需要账户自身会话")
+	try.RejectIf(op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "account.self"), platform.CodeUnauthenticated, false, "需要账户自身会话")
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "会话私有存储尚未装配")
 	try.Check(outbox.EnsureSchema(ctx, store.db))
@@ -579,7 +579,7 @@ type RevokeOtherSessionsResult struct {
 }
 
 // RevokeOtherSessions 在外层改密事务内保留当前设备，更新其凭据水位。
-func RevokeOtherSessions(ctx context.Context, op OperationContext, input RevokeOtherSessionsInput) (_ RevokeOtherSessionsResult, caught error) {
+func RevokeOtherSessions(ctx context.Context, op platform.OperationContext, input RevokeOtherSessionsInput) (_ RevokeOtherSessionsResult, caught error) {
 	defer try.Return(&caught)
 	tx, ok := identityTransactionFromContext(ctx)
 	try.RejectIf(!ok || input.AccountID != op.Actor.SubjectID || input.KeepSessionID != op.Actor.SessionID, platform.CodeForbidden, false, "保留设备仅允许自身改密私有事务")

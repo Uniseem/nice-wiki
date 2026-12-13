@@ -35,11 +35,11 @@ type SniffAssetTypeResult struct {
 const maxMetadataBytes = 16 << 20
 
 // SniffAssetType 读取签名、容器元数据和图片尺寸，不解码像素或视频帧。
-func SniffAssetType(ctx context.Context, op OperationContext, input SniffAssetTypeInput) (result SniffAssetTypeResult, caught error) {
+func SniffAssetType(ctx context.Context, op platform.OperationContext, input SniffAssetTypeInput) (result SniffAssetTypeResult, caught error) {
 	defer try.Return(&caught)
 	s, ok := currentBlobStore().(*localBlobStore)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")
-	record, found := try.Pair(readUploadRow(ctx, s.db, input.UploadID, s.validateUpload))
+	record, found := try.Pair(readUploadRow(ctx, s.db, input.UploadID))
 	try.RejectIf(!found, platform.CodeNotFound, false, "上传不存在")
 	reader := try.Value(s.OpenUpload(ctx, input.UploadID))
 	defer reader.Close()

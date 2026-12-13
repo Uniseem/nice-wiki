@@ -20,7 +20,7 @@ type FailedExtractionResolution struct {
 }
 
 // InspectFailedExtraction 在新明确批准构建关联原意图之前锁外免费观察；同构建永远保持原owner。
-func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, intentKey string, origin source.AssetSource, plan ExtractionPlan) (result FailedExtractionResolution, caught error) {
+func InspectFailedExtraction(ctx context.Context, op platform.OperationContext, buildID, intentKey string, origin source.AssetSource, plan ExtractionPlan) (result FailedExtractionResolution, caught error) {
 	defer try.Return(&caught)
 	result = FailedExtractionResolution{}
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
@@ -116,7 +116,7 @@ func InspectFailedExtraction(ctx context.Context, op OperationContext, buildID, 
 }
 
 // SaveRecoveredExtraction 只保存真实原paid输出的免费派生结果，保留失败任务/原费用/原执行证明，不伪造jobs完成回执。
-func SaveRecoveredExtraction(ctx context.Context, tx *sql.Tx, op OperationContext, resolution FailedExtractionResolution) (caught error) {
+func SaveRecoveredExtraction(ctx context.Context, tx *sql.Tx, op platform.OperationContext, resolution FailedExtractionResolution) (caught error) {
 	defer try.Return(&caught)
 	if resolution.Artifact == nil {
 		return nil
@@ -135,7 +135,7 @@ func SaveRecoveredExtraction(ctx context.Context, tx *sql.Tx, op OperationContex
 }
 
 // ValidateRecoveredExtractions 在拥有者安全证明前逐项核免费恢复原artifact及真正paid输出，存在行不代替完整证据。
-func ValidateRecoveredExtractions(ctx context.Context, op OperationContext, objectID string) (caught error) {
+func ValidateRecoveredExtractions(ctx context.Context, op platform.OperationContext, objectID string) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	rows, err := runtime.DB.QueryContext(ctx, `SELECT r.extraction_id,r.artifact_json,r.artifact_hash,r.model_result_hash,m.result_json,m.result_hash,e.source_json FROM extraction_recovered_results r JOIN extractions e ON e.extraction_id=r.extraction_id LEFT JOIN model_steps m ON m.site_id=e.site_id AND m.data_epoch=e.data_epoch AND m.owner_id=e.extraction_id AND m.step_key=r.model_step_key WHERE e.site_id=? AND e.data_epoch=? AND (e.extraction_id=? OR e.extraction_id IN (SELECT extraction_id FROM extraction_origins WHERE build_id=?)) LIMIT 102`, op.Actor.SiteID, op.DataEpoch, objectID, objectID)

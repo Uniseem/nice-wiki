@@ -54,7 +54,7 @@ type challengeRecord struct {
 }
 
 // IssueChallenge 只保存nonce哈希；相同请求重构原nonce，不新增活跃挑战。
-func IssueChallenge(ctx context.Context, op OperationContext, in IssueChallengeInput) (_ IssueChallengeResult, caught error) {
+func IssueChallenge(ctx context.Context, op platform.OperationContext, in IssueChallengeInput) (_ IssueChallengeResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "挑战仅接受可信入口")
 	t := try.Value(beginGuardTransaction(ctx, op, true))
@@ -114,7 +114,7 @@ func IssueChallenge(ctx context.Context, op OperationContext, in IssueChallengeI
 }
 
 // VerifyChallenge 在短事务外调用供应方；提交issued→consumed后才返回通过证明。
-func VerifyChallenge(ctx context.Context, op OperationContext, in VerifyChallengeInput) (_ VerifyChallengeResult, caught error) {
+func VerifyChallenge(ctx context.Context, op platform.OperationContext, in VerifyChallengeInput) (_ VerifyChallengeResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "挑战仅接受可信入口")
 	row, runtime, site, err := readChallengeSnapshot(ctx, op, in.ChallengeID)
@@ -178,7 +178,7 @@ func readChallengeRecord(t *guardTransaction, id string) (_ challengeRecord, cau
 	try.Replace(err, loginDBError)
 	return row, nil
 }
-func readChallengeSnapshot(ctx context.Context, op OperationContext, id string) (_ challengeRecord, _ GuardRuntime, _ string, caught error) {
+func readChallengeSnapshot(ctx context.Context, op platform.OperationContext, id string) (_ challengeRecord, _ GuardRuntime, _ string, caught error) {
 	defer try.Return(&caught)
 	t := try.Value(beginGuardTransaction(ctx, op, false))
 	defer t.close()
@@ -227,7 +227,7 @@ type VerifyExternalChallengeResult struct{ Valid bool }
 
 // VerifyExternalChallenge 根据供应方公开协议编写，不包含第三方实现代码。
 // 协议来源：https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
-func VerifyExternalChallenge(ctx context.Context, op OperationContext, in VerifyExternalChallengeInput) (_ VerifyExternalChallengeResult, caught error) {
+func VerifyExternalChallenge(ctx context.Context, op platform.OperationContext, in VerifyExternalChallengeInput) (_ VerifyExternalChallengeResult, caught error) {
 	defer try.Return(&caught)
 	runtime, ok := ctx.Value(guardRuntimeKey{}).(GuardRuntime)
 	try.RejectIf(!ok || runtime.Turnstile.SiteKey == "" || runtime.Turnstile.SecretRef == "" || runtime.Turnstile.ExpectedHostname == "", platform.CodeDependencyUnavailable, true, "外部挑战配置未装配")
@@ -279,7 +279,7 @@ type VerifyPoWInput struct {
 type VerifyPoWResult struct{ Valid bool }
 
 // VerifyPoW 只计算一次SHA256；求解循环由浏览器现有worker拥有。
-func VerifyPoW(ctx context.Context, op OperationContext, in VerifyPoWInput) (VerifyPoWResult, error) {
+func VerifyPoW(ctx context.Context, op platform.OperationContext, in VerifyPoWInput) (VerifyPoWResult, error) {
 	if len(in.Solution) == 0 || len(in.Solution) > 64 {
 		return VerifyPoWResult{Valid: false}, nil
 	}

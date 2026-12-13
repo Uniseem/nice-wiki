@@ -33,7 +33,7 @@ type WithdrawDocumentInput struct {
 type WithdrawDocumentResult = gen.WithdrawDocumentResult
 
 // PublishDocument只公开当前共享草稿。原回执、元数据、快照、引用和outbox同一事务。
-func PublishDocument(ctx context.Context, op OperationContext, input PublishDocumentInput) (_ PublishDocumentResult, caught error) {
+func PublishDocument(ctx context.Context, op platform.OperationContext, input PublishDocumentInput) (_ PublishDocumentResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	account := try.Value(authorizePublication(ctx, op, runtime, "publishDocument", input.DocumentId))
@@ -89,7 +89,7 @@ func PublishDocument(ctx context.Context, op OperationContext, input PublishDocu
 }
 
 // WithdrawDocument立即取消公开引用并提高失效水位，保留共享草稿和历史。
-func WithdrawDocument(ctx context.Context, op OperationContext, input WithdrawDocumentInput) (_ WithdrawDocumentResult, caught error) {
+func WithdrawDocument(ctx context.Context, op platform.OperationContext, input WithdrawDocumentInput) (_ WithdrawDocumentResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	try.Value(authorizePublication(ctx, op, runtime, "withdrawDocument", input.DocumentId))
@@ -146,7 +146,7 @@ func WithdrawDocument(ctx context.Context, op OperationContext, input WithdrawDo
 	return result, nil
 }
 
-func authorizePublication(ctx context.Context, op OperationContext, runtime TreeRuntime, action string, documentID Identifier) (_ string, caught error) {
+func authorizePublication(ctx context.Context, op platform.OperationContext, runtime TreeRuntime, action string, documentID Identifier) (_ string, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin", platform.CodeForbidden, false, "发布仅允许当前管理账户")
 	try.RejectIf(runtime.Reference.Identity == nil, platform.CodeDependencyUnavailable, true, "发布授权依赖未装配")
@@ -170,7 +170,7 @@ func authorizePublication(ctx context.Context, op OperationContext, runtime Tree
 	return decision.AccountName, nil
 }
 
-func readPublicationReceipt(ctx context.Context, q creationQuery, op OperationContext, action string, digest Hash, runtime TreeRuntime) (_ json.RawMessage, _ bool, caught error) {
+func readPublicationReceipt(ctx context.Context, q creationQuery, op platform.OperationContext, action string, digest Hash, runtime TreeRuntime) (_ json.RawMessage, _ bool, caught error) {
 	defer try.Return(&caught)
 	var caller, actor, storedAction string
 	var stored, resultHash Hash
@@ -190,7 +190,7 @@ func readPublicationReceipt(ctx context.Context, q creationQuery, op OperationCo
 	return raw, true, nil
 }
 
-func insertPublicationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, action string, digest Hash, result any) (caught error) {
+func insertPublicationReceipt(ctx context.Context, tx *sql.Tx, op platform.OperationContext, action string, digest Hash, result any) (caught error) {
 	defer try.Return(&caught)
 	raw, err := json.Marshal(result)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "发布原回执无法编码")

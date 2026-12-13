@@ -23,7 +23,7 @@ type ConsumeEventsInput struct {
 type ConsumeEventsResult = platform.ConsumerRunResult
 
 // ConsumeEvents 只装配本域登记的原信封处理函数；订阅、代次、确认和统计由平台拥有。
-func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEventsInput) (_ ConsumeEventsResult, caught error) {
+func ConsumeEvents(ctx context.Context, op platform.OperationContext, input ConsumeEventsInput) (_ ConsumeEventsResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service" || input.ConsumerID != "knowledge", platform.CodeForbidden, false, "仅本域后台可订阅索引事件")
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
@@ -82,7 +82,7 @@ type PublishOutboxResult struct {
 }
 
 // PublishOutbox 复用平台单批relay，pending只代表本批未确认数，不假报全域积压。
-func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutboxInput) (_ PublishOutboxResult, caught error) {
+func PublishOutbox(ctx context.Context, op platform.OperationContext, input PublishOutboxInput) (_ PublishOutboxResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service", platform.CodeForbidden, false, "仅本域后台可转发索引事件")
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
@@ -97,7 +97,6 @@ func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutbox
 	return PublishOutboxResult{Published: result.Relayed, Pending: result.Pending}, nil
 }
 
-type OperationContext = platform.OperationContext
 type HandlePublicationInput struct {
 	EventID  string                   `json:"eventId"`
 	Document gen.PublishedRevisionRef `json:"document"`
@@ -109,7 +108,7 @@ type HandlePublicationResult struct {
 }
 
 // HandlePublication 不反向同步回源；当前性在读取源和模型派发前再次由content证明。
-func HandlePublication(ctx context.Context, op OperationContext, input HandlePublicationInput) (_ HandlePublicationResult, caught error) {
+func HandlePublication(ctx context.Context, op platform.OperationContext, input HandlePublicationInput) (_ HandlePublicationResult, caught error) {
 	defer try.Return(&caught)
 	var payload struct {
 		SiteID             string                   `json:"siteId"`

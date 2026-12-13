@@ -260,7 +260,7 @@ func (s *ActiveStore) buildRestoredConfig(ctx context.Context, op platform.Opera
 	defer try.Return(&caught)
 	current := try.Value(s.loadCurrentConfig(ctx, op))
 	try.RejectIf(current.Revision != input.ExpectedRevision, platform.CodeVersionMismatch, false, "配置expectedRevision已变化")
-	historical, record := try.Pair(s.readHistoricalConfig(string(input.RevisionID)))
+	historical, record := try.Pair(s.readHistoricalConfig(ctx, string(input.RevisionID)))
 	try.RejectIf(record.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "历史修订不属于活动dataEpoch")
 	try.RejectIf(historical.SiteId != current.SiteId || record.SiteID != current.SiteId, platform.CodeValidation, false, "历史修订不属于当前站点")
 	try.RejectIf(historical.Banner != nil && historical.Banner.SiteId != current.SiteId, platform.CodeValidation, false, "历史公告不属于当前站点")
@@ -291,22 +291,12 @@ func (s *ActiveStore) buildRestoredConfig(ctx context.Context, op platform.Opera
 	return next, sections, nil
 }
 
-func (s *ActiveStore) readHistoricalConfig(revisionID string) (_ gen.SiteConfig, _ configJournalRecord, caught error) {
+func (s *ActiveStore) readHistoricalConfig(ctx context.Context, revisionID string) (_ gen.SiteConfig, _ configCommitRecord, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!configPathID(revisionID), platform.CodeValidation, false, "历史修订标识不合法")
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	paths := try.Value(configJournalPaths(s.activeRoot, "COMMITTED"))
-	path := configRecordPath(s.activeRoot, revisionID, "COMMITTED")
-	found := false
-	for _, candidate := range paths {
-		if candidate == path {
-			found = true
-			break
-		}
-	}
-	try.RejectIf(!found, platform.CodeValidation, false, "历史修订不存在")
-	record := try.Value(readConfigRecord(path))
+	record := try.Value(readConfigCommit(ctx, s.db, revisionID))
 	config, err := readConfigDocument(s.activeRoot, record)
 	if err != nil {
 		return gen.SiteConfig{}, record, err
@@ -321,13 +311,7 @@ func historicalAnnouncementAvailable(root string, banner *gen.Announcement) (cau
 	}
 	raw, exists := try.Pair(readRegularConfigFile(announcementBodyPath(root, string(banner.AnnouncementId), string(banner.RevisionId))))
 	try.RejectIf(!exists || platform.HashBytes(raw) != banner.BodyHash || validateAnnouncementBody(raw) != nil, platform.CodeValidation, false, "历史公告正文缺失或不一致，拒绝回滚")
-	entries, _ := try.Pair(readAnnouncementJournal(root))
-	for _, entry := range entries {
-		if entry.State == announcementStateCommitted && entry.AnnouncementID == banner.AnnouncementId && entry.RevisionID == banner.RevisionId && entry.BodyHash == banner.BodyHash {
-			return nil
-		}
-	}
-	return platform.NewError(platform.CodeValidation, false, "历史公告正文缺失或不一致，拒绝回滚")
+	return nil
 }
 
 func restoredMediaUses(config gen.SiteConfig) (_ []brandingAssetUse, caught error) {

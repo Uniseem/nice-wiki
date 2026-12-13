@@ -18,7 +18,7 @@ import (
 )
 
 // FlushBeacons只报告真实新增行；漏数无后续访问时也独立持久化。
-func FlushBeacons(ctx context.Context, op OperationContext, in FlushBeaconsInput) (_ FlushBeaconsResult, caught error) {
+func FlushBeacons(ctx context.Context, op platform.OperationContext, in FlushBeaconsInput) (_ FlushBeaconsResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	rt.flushMu.Lock()
@@ -156,7 +156,7 @@ func BindReportingTimeZone(ctx context.Context, rt *Runtime, name string, view p
 
 // ValidateBeacon 只接受已登记访问类型和不含路径、端口或查询的来源域。
 // 原始 HTTP 正文的 2048 字节上限由入口控制，不以重编码代替原始大小。
-func ValidateBeacon(ctx context.Context, op OperationContext, in ValidateBeaconInput) (_ ValidateBeaconResult, caught error) {
+func ValidateBeacon(ctx context.Context, op platform.OperationContext, in ValidateBeaconInput) (_ ValidateBeaconResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(in.EventType != "page-view" && in.EventType != "navigation-click" && in.EventType != "qa-ask" && in.EventType != "search", platform.CodeValidation, false, "访问类型未登记")
 	if domain := in.ReferrerDomain; domain != "" {
@@ -172,7 +172,7 @@ func ValidateBeacon(ctx context.Context, op OperationContext, in ValidateBeaconI
 }
 
 // IngestBeacon 只接收可信入口的随机访客标识、地址与设备信息，排入有界内存队列。
-func IngestBeacon(ctx context.Context, op OperationContext, in IngestBeaconInput) (_ IngestBeaconResult, caught error) {
+func IngestBeacon(ctx context.Context, op platform.OperationContext, in IngestBeaconInput) (_ IngestBeaconResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	try.RejectIf(in.DataEpoch != op.DataEpoch, platform.CodeVersionMismatch, false, "匿名访问正文代次不符")
@@ -210,7 +210,7 @@ func IngestBeacon(ctx context.Context, op OperationContext, in IngestBeaconInput
 }
 
 // RecordCrawlerAccess不接收访客元数据，成功Markdown读取按固定family独立计数。
-func RecordCrawlerAccess(ctx context.Context, op OperationContext, in RecordCrawlerAccessInput) (_ RecordCrawlerAccessResult, caught error) {
+func RecordCrawlerAccess(ctx context.Context, op platform.OperationContext, in RecordCrawlerAccessInput) (_ RecordCrawlerAccessResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "public-site" || op.Actor.Kind != "service" || op.Actor.SubjectID != "public-site", platform.CodeForbidden, false, "爬虫访问只接受公开交付服务")
 	known := false
@@ -246,7 +246,7 @@ func RecordCrawlerAccess(ctx context.Context, op OperationContext, in RecordCraw
 }
 
 // readReceipt按主体/函数/操作绑定，不能把不同命令的相同操作ID误当重放。
-func readReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function, digest string, out any) (_ bool, caught error) {
+func readReceipt(ctx context.Context, tx *sql.Tx, op platform.OperationContext, function, digest string, out any) (_ bool, caught error) {
 	defer try.Return(&caught)
 	var old, epoch, raw string
 	err := tx.QueryRowContext(ctx, `SELECT request_hash,data_epoch,result_json FROM operation_receipts WHERE subject_id=? AND function_id=? AND operation_id=?`, op.Actor.SubjectID, function, op.OperationID).Scan(&old, &epoch, &raw)
@@ -258,7 +258,7 @@ func readReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function,
 	try.RejectIf(json.Unmarshal([]byte(raw), out) != nil, platform.CodeIntegrityError, false, "统计命令回执损坏")
 	return true, nil
 }
-func saveReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function, digest string, result any) error {
+func saveReceipt(ctx context.Context, tx *sql.Tx, op platform.OperationContext, function, digest string, result any) error {
 	raw, err := json.Marshal(result)
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "统计回执编码失败")
@@ -268,7 +268,7 @@ func saveReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function,
 }
 
 // ClassifyCrawler 在内存识别固定名单，不持久化或记录 User-Agent。
-func ClassifyCrawler(ctx context.Context, op OperationContext, in ClassifyCrawlerInput) (ClassifyCrawlerResult, error) {
+func ClassifyCrawler(ctx context.Context, op platform.OperationContext, in ClassifyCrawlerInput) (ClassifyCrawlerResult, error) {
 	if len(in.UserAgent) > 1024 {
 		return ClassifyCrawlerResult{}, platform.NewError(platform.CodeValidation, false, "客户端标识超过长度限制")
 	}
@@ -282,7 +282,7 @@ func ClassifyCrawler(ctx context.Context, op OperationContext, in ClassifyCrawle
 }
 
 // LookupCountry 仅查询启动装配的离线数据库；无库或无命中返回ZZ。
-func LookupCountry(ctx context.Context, op OperationContext, in LookupCountryInput) (_ LookupCountryResult, caught error) {
+func LookupCountry(ctx context.Context, op platform.OperationContext, in LookupCountryInput) (_ LookupCountryResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	if rt.GeoIP == nil {
@@ -322,7 +322,7 @@ type RedactAuditMetadataResult struct {
 
 // RedactAuditMetadata只输出固定动作的安全结构化元数据。
 // metadata采用严格白名单JSON对象；未知字段拒绝，原文不进入输出。
-func RedactAuditMetadata(ctx context.Context, op OperationContext, in RedactAuditMetadataInput) (_ RedactAuditMetadataResult, caught error) {
+func RedactAuditMetadata(ctx context.Context, op platform.OperationContext, in RedactAuditMetadataInput) (_ RedactAuditMetadataResult, caught error) {
 	defer try.Return(&caught)
 	if _, ok := audit.Producer(in.Action); !ok {
 		return RedactAuditMetadataResult{}, platform.NewError(platform.CodeForbidden, false, "审计动作未登记")

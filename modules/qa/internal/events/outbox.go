@@ -8,7 +8,6 @@ import (
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 )
 
-type OperationContext = platform.OperationContext
 type PublishOutboxInput struct {
 	Limit    int    `json:"limit"`
 	WorkerID string `json:"workerId"`
@@ -19,7 +18,7 @@ type PublishOutboxResult struct {
 }
 
 // PublishOutbox 只装配本域已提交事件，转发、租约和有限重试完全交平台。
-func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutboxInput) (_ PublishOutboxResult, caught error) {
+func PublishOutbox(ctx context.Context, op platform.OperationContext, input PublishOutboxInput) (_ PublishOutboxResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	try.RejectIf(runtime.Jobs == nil, platform.CodeDependencyUnavailable, false, "任务事件接收端未装配")

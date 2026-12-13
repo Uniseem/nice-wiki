@@ -2284,85 +2284,6 @@
         "accepted"
       ]
     },
-    "QueryContentGapsInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "热门文档与答不出问题联动输入；未标可选字段均必填，空集合用[]，不传null",
-      "properties": {
-        "from": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-          "description": "RFC3339 UTC 时间；不含 null"
-        },
-        "to": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-          "description": "RFC3339 UTC 时间；不含 null"
-        },
-        "actor": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AuthContext",
-          "description": "公共 AuthContext 合同，遵守其字段和空值规则"
-        },
-        "dataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "不可复用的站点代次/密钥代次标识；不使用整数比较新旧"
-        }
-      },
-      "required": [
-        "from",
-        "to",
-        "actor",
-        "dataEpoch"
-      ]
-    },
-    "QueryContentGapsResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "热门文档与答不出问题联动成功结果；失败不返回半成功结果",
-      "properties": {
-        "hotDocuments": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/StatisticRow",
-            "description": "StatisticRow领域数据合同"
-          },
-          "maxItems": 10000,
-          "description": "有序列表；空列表表示没有可用项"
-        },
-        "unansweredRecordIds": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "description": "item；UTF-8；不得为 null",
-            "maxLength": 8192
-          },
-          "maxItems": 10000,
-          "description": "有序列表；空列表表示没有可用项"
-        },
-        "qaTotals": {
-          "$ref": "#/$defs/QaTotals"
-        },
-        "pageWatermark": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
-        },
-        "qaWatermark": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 35,
-          "description": "最近真实问答投影提交时间；空表示尚无已投影事件。"
-        },
-        "fromUTC": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
-        },
-        "toUTC": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
-        }
-      },
-      "required": [
-        "hotDocuments",
-        "unansweredRecordIds"
-      ]
-    },
     "EventAnalyticsAggregateUpdatedPayload": {
       "type": "object",
       "additionalProperties": false,
@@ -3445,45 +3366,6 @@
         "sourceWatermark",
         "siteId",
         "dataEpoch"
-      ]
-    },
-    "QaTotals": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "真实已投影完成/失败与缓存/无答案分类计数；比率以completed为分母，0表示无样本不伪报百分比。",
-      "properties": {
-        "completed": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9223372036854775807
-        },
-        "failed": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9223372036854775807
-        },
-        "exactCacheHits": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9223372036854775807
-        },
-        "semanticCacheHits": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9223372036854775807
-        },
-        "unanswered": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9223372036854775807
-        }
-      },
-      "required": [
-        "completed",
-        "failed",
-        "exactCacheHits",
-        "semanticCacheHits",
-        "unanswered"
       ]
     },
     "CreateAuditExportRequestBody": {

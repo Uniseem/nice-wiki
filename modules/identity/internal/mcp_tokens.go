@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,8 +25,8 @@ type RevokeMCPTokenInput struct {
 }
 type RevokeMCPTokenResult = gen.RevokeMCPTokenResult
 
-func mcpTokenStore(ctx context.Context, op OperationContext) (*Store, error) {
-	if op.CallerService != "portal" || op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "superadmin") || mcpauth.IsSession(op.Actor.SessionID) {
+func mcpTokenStore(ctx context.Context, op platform.OperationContext) (*Store, error) {
+	if op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin") || mcpauth.IsSession(op.Actor.SessionID) {
 		return nil, platform.NewError(platform.CodeForbidden, false, "MCP 令牌由后台超管管理")
 	}
 	store, ok := identityStoreFromContext(ctx)
@@ -35,7 +36,7 @@ func mcpTokenStore(ctx context.Context, op OperationContext) (*Store, error) {
 	return store, nil
 }
 
-func ListMCPTokens(ctx context.Context, op OperationContext, input ListMCPTokensInput) (_ ListMCPTokensResult, caught error) {
+func ListMCPTokens(ctx context.Context, op platform.OperationContext, input ListMCPTokensInput) (_ ListMCPTokensResult, caught error) {
 	defer try.Return(&caught)
 	store := try.Value(mcpTokenStore(ctx, op))
 	result := ListMCPTokensResult{Tokens: make([]gen.MCPTokenSummary, 0)}
@@ -57,7 +58,7 @@ func ListMCPTokens(ctx context.Context, op OperationContext, input ListMCPTokens
 	return result, nil
 }
 
-func CreateMCPToken(ctx context.Context, op OperationContext, input CreateMCPTokenInput) (_ CreateMCPTokenResult, caught error) {
+func CreateMCPToken(ctx context.Context, op platform.OperationContext, input CreateMCPTokenInput) (_ CreateMCPTokenResult, caught error) {
 	defer try.Return(&caught)
 	store := try.Value(mcpTokenStore(ctx, op))
 	label := strings.TrimSpace(input.Label)
@@ -90,14 +91,14 @@ func CreateMCPToken(ctx context.Context, op OperationContext, input CreateMCPTok
 	return CreateMCPTokenResult{Credential: item, Token: token}, nil
 }
 
-func RevokeMCPToken(ctx context.Context, op OperationContext, input RevokeMCPTokenInput) (_ RevokeMCPTokenResult, caught error) {
+func RevokeMCPToken(ctx context.Context, op platform.OperationContext, input RevokeMCPTokenInput) (_ RevokeMCPTokenResult, caught error) {
 	defer try.Return(&caught)
 	store := try.Value(mcpTokenStore(ctx, op))
 	try.Replace(platform.Exec(ctx, store.db, `DELETE FROM mcp_tokens WHERE token_id=? AND site_id=? AND data_epoch=?`, input.TokenId, op.Actor.SiteID, op.DataEpoch), mcpStoreError)
 	return RevokeMCPTokenResult{Revoked: true}, nil
 }
 
-func authorizeMCP(ctx context.Context, tx *sql.Tx, op OperationContext, input AuthorizationRequest) (_ AuthorizationDecision, caught error) {
+func authorizeMCP(ctx context.Context, tx *sql.Tx, op platform.OperationContext, input AuthorizationRequest) (_ AuthorizationDecision, caught error) {
 	defer try.Return(&caught)
 	var id, digest string
 	if input.MCPToken != "" {
@@ -127,7 +128,7 @@ func authorizeMCP(ctx context.Context, tx *sql.Tx, op OperationContext, input Au
 	snap.IsSuperadmin, snap.Status = true, "active"
 	auth := try.Value(sessionAuthContext(ctx, tx, snap))
 	decision := AuthorizationDecision{AccountName: snap.AccountName, Auth: auth, EvaluatedRevision: snap.CurrentPermissionRevision, MCPScope: scope, Reason: "missing_function"}
-	if hasGrant(auth.Grants, input.Permission) && mcpauth.Allows(scope, input.Action) {
+	if slices.Contains(auth.Grants, input.Permission) && mcpauth.Allows(scope, input.Action) {
 		decision.Authorized, decision.Reason = true, "allowed"
 	}
 	return decision, nil

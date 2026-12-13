@@ -33,7 +33,7 @@ CREATE TABLE manual_cleanup_marks (
 CREATE TABLE manual_cleanup_receipts (
     operation_id TEXT PRIMARY KEY,
     request_hash TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK(kind IN ('propose','cancel')),
+    kind TEXT NOT NULL CHECK(kind IN ('propose','confirm','cancel')),
     plan_id TEXT NOT NULL REFERENCES manual_cleanup_plans(plan_id),
     result_json TEXT NOT NULL CHECK(json_valid(result_json)),
     result_hash TEXT NOT NULL,

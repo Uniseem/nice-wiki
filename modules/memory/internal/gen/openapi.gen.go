@@ -3,7 +3,8 @@ package gen
 
 import (
 	_ "embed"
-	"github.com/getkin/kin-openapi/openapi3"
+	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/schema"
 	"time"
 )
 
@@ -53,14 +54,6 @@ type MemoryEntry struct {
 }
 type MemoryEntrySource string
 type MemoryEntryState string
-type ObjectRef struct {
-	ByteSize  int        `json:"byteSize"`
-	MediaType string     `json:"mediaType"`
-	ObjectId  Identifier `json:"objectId"`
-	Owner     string     `json:"owner"`
-	Sha256    Hash       `json:"sha256"`
-	Version   Revision   `json:"version"`
-}
 type ReadEntryResult struct {
 	Entry MemoryEntry `json:"entry"`
 }
@@ -86,19 +79,13 @@ type UpdateEntryInput struct {
 type UpdateEntryResult struct {
 	Entry MemoryEntry `json:"entry"`
 }
-type CommonSchemaMemoryContext struct {
-	ByteSize        int      `json:"byteSize"`
-	Language        string   `json:"language"`
-	MappingRevision Revision `json:"mappingRevision"`
-	TaskId          string   `json:"taskId"`
-	Text            string   `json:"text"`
-	VersionHash     Hash     `json:"versionHash"`
-}
+type CommonSchemaMemoryContext schema.MemoryContext
+type ObjectRef schema.ObjectRef
 
 //go:embed openapi.gen.json
 var specification []byte
 
 // GetSwagger 返回独立的可修改实例，避免不同路由组相互影响。
-func GetSwagger() (*openapi3.T, error) {
-	return openapi3.NewLoader().LoadFromData(specification)
+func GetSwagger() (*apivalidate.T, error) {
+	return apivalidate.LoadSpec(specification)
 }

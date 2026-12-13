@@ -14,7 +14,7 @@ import (
 )
 
 // PurgeBeacons只删真实30天前有界明细，未完成派生的page-view另记真实漏数。
-func PurgeBeacons(ctx context.Context, op OperationContext, in PurgeBeaconsInput) (_ PurgeBeaconsResult, caught error) {
+func PurgeBeacons(ctx context.Context, op platform.OperationContext, in PurgeBeaconsInput) (_ PurgeBeaconsResult, caught error) {
 	defer try.Return(&caught)
 	now, err := time.Parse(time.RFC3339Nano, in.Now)
 	try.RejectIf(err != nil, platform.CodeValidation, false, "保留期时间不合法")
@@ -74,7 +74,7 @@ func PurgeBeacons(ctx context.Context, op OperationContext, in PurgeBeaconsInput
 }
 
 // PurgeAuditHistory只删可证明链的最老连续前缀，原锚与本次保留期审计同事务。
-func PurgeAuditHistory(ctx context.Context, op OperationContext, in PurgeAuditHistoryInput) (_ PurgeAuditHistoryResult, caught error) {
+func PurgeAuditHistory(ctx context.Context, op platform.OperationContext, in PurgeAuditHistoryInput) (_ PurgeAuditHistoryResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	if !(op.CallerService == "analytics" && op.Actor.Kind == "service" && op.Actor.SubjectID == "analytics") {

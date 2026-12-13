@@ -15,12 +15,10 @@ import (
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
-	"nice-wiki/modules/memory/internal/gen"
 	memorymigrations "nice-wiki/modules/memory/migrations"
 )
-
-type OperationContext = platform.OperationContext
 
 // Store 持有本域业务库、控制库和权威 Markdown 对象。
 type Store struct {
@@ -28,7 +26,7 @@ type Store struct {
 	objectsRoot   string
 	dataEpoch     platform.Identifier
 	window        platform.WriteWindowConfig
-	jobs          *gen.JobsClient
+	jobs          *serviceclient.JobsClient
 	writeMu       sync.Mutex
 	closeOnce     sync.Once
 	closeErr      error
@@ -97,8 +95,7 @@ func OpenStore(ctx context.Context, dataDirectory string, dataEpoch platform.Ide
 		db         *sql.DB
 		migrations []memorymigrations.Migration
 	}{{store.db, active}, {store.controlDB, control}} {
-		pending := try.Value(migration.Pending(ctx, item.db, "记忆", item.migrations))
-		try.Check(migration.Apply(ctx, item.db, pending, "记忆"))
+		try.Check(migration.Migrate(ctx, item.db, "记忆", item.migrations))
 	}
 	try.Check(outbox.EnsureSchema(ctx, store.db))
 	try.Check(inbox.EnsureSchema(ctx, store.db))
@@ -167,7 +164,7 @@ func (s *Store) Close() error {
 }
 
 // Configure 装配公共运行窗口和事件转发客户端。
-func Configure(window platform.WriteWindowConfig, jobs *gen.JobsClient) error {
+func Configure(window platform.WriteWindowConfig, jobs *serviceclient.JobsClient) error {
 	s := CurrentStore()
 	if s == nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "记忆存储未打开")

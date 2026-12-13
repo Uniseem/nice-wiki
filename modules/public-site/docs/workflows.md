@@ -29,31 +29,15 @@
 
 ### 事件处理
 
-| 事件 | 版本 | 处理函数 | 作用 |
-|---|---|---|---|
-| `content.publication.changed` | 1 | `public-site.InvalidatePublication` | public-site.ConsumeEvents消费已提交状态，失效或预热同源公开投影；公开交付仍权威校验 |
-| `content.publication.withdrawn` | 1 | `public-site.InvalidatePublication` | public-site.ConsumeEvents消费已提交状态，失效或预热同源公开投影；公开交付仍权威校验 |
-| `translation.ready` | 1 | `public-site.InvalidatePublication` | public-site.ConsumeEvents消费已提交状态，失效或预热同源公开投影；公开交付仍权威校验 |
+本域不消费事件。
 
 ### 异步任务
 
-#### `public-site.render-publication`
-
-- 执行函数：`public-site.PrewarmPublication`
-- 触发：InvalidatePublication在发布与译文就绪后创建
-
-1. 事件去重/epoch校验
-2. 各启用语言RenderPublicPage并存修订缓存
-3. 失败标派生任务错误不回滚正文
-4. 撤回再验阻止旧缓存输出
-5. 预热失败只标派生任务错误，公开请求可按同一不可变ref实时渲染，最终可见性门禁仍生效
+本域没有登记的异步任务类型。
 
 ### 后台任务
 
-| 函数 | 运行时机 | 作用 |
-|---|---|---|
-| `public-site.ConsumeEvents` | 启动后持续 | 从jobs拉取本域订阅事件，交给events.json登记的处理函数，本地提交后再确认 |
-| `public-site.RunWorker` | 启动后持续 | 主动领取并执行本域登记的持久任务 |
+本域没有后台任务。
 <!-- flows:end -->
 
 首页链接只读服务契约：site-config纯服务以当前epoch调用POST /v1/public-links:resolve；public-site读取readSiteConfig安全配置（禁止readPublicHome递归）、listLanguages启用语言与content公开树的权威canonicalPath/current ref。可选锚点仅在当前精确published正文中核；返回前重核resolvePublicPath、validatePublications及配置/语言水位。未知或并发变化直接503，不自动重算或使用旧缓存冒充不可见；no-store结果也不替代真实页面每次的content门禁。

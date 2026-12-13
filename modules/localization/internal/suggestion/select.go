@@ -15,6 +15,7 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	localization "nice-wiki/modules/localization/internal/language"
@@ -42,7 +43,7 @@ type signals struct {
 
 // SuggestLanguage 给访客一个语言建议：先按规则（浏览器语言 → 非简中浏览器时参考 IP 国家）；
 // 管理员开启后，再把信号交给决策模型（如 Jev）做一道单选题，结果按信号组合缓存，模型失败或超时就用规则结果。
-func SuggestLanguage(ctx context.Context, op OperationContext, input SuggestLanguageInput) (_ SuggestLanguageResult, caught error) {
+func SuggestLanguage(ctx context.Context, op platform.OperationContext, input SuggestLanguageInput) (_ SuggestLanguageResult, caught error) {
 	defer try.Return(&caught)
 	if input.PreviouslyRejected || (input.ExplicitPreference != nil && *input.ExplicitPreference != "") {
 		return SuggestLanguageResult{Reason: "none"}, nil
@@ -174,7 +175,7 @@ func modelResult(tag string, confidence float64, current string) SuggestLanguage
 }
 
 // decide 用快速文本模型根据有界访问信号选择语言，只接受已启用语言和有效置信度。
-func decide(ctx context.Context, op OperationContext, s signals, enabled []string, approvalID string) (_ string, _ float64, caught error) {
+func decide(ctx context.Context, op platform.OperationContext, s signals, enabled []string, approvalID string) (_ string, _ float64, caught error) {
 	defer try.Return(&caught)
 	work := op
 	work.CostClass = platform.CostClassBackground
@@ -214,7 +215,7 @@ func decide(ctx context.Context, op OperationContext, s signals, enabled []strin
 }
 
 func NewSuggestionHandlers() map[string]http.Handler {
-	return map[string]http.Handler{"suggestLanguage": localization.JSONHandler(SuggestLanguage, func(i *SuggestLanguageInput, r *http.Request) error {
+	return map[string]http.Handler{"suggestLanguage": apivalidate.JSONHandler(SuggestLanguage, "语言建议请求不可读", func(r *http.Request, i *SuggestLanguageInput) error {
 		// 国家只认入口用离线库查出的值，浏览器正文里的忽略。
 		i.Country = nil
 		if country := r.Header.Get(platform.HeaderVisitorCountry); country != "" {

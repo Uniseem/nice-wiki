@@ -27,8 +27,8 @@ func jobResponse(status int, run apivalidate.Operation) http.Handler {
 	})
 }
 
-func jobBody[I any](status int, invalid string, run func(*http.Request, OperationContext, I) (any, error)) http.Handler {
-	return jobResponse(status, func(r *http.Request, op OperationContext) (any, error) {
+func jobBody[I any](status int, invalid string, run func(*http.Request, platform.OperationContext, I) (any, error)) http.Handler {
+	return jobResponse(status, func(r *http.Request, op platform.OperationContext) (any, error) {
 		var input I
 		if json.NewDecoder(r.Body).Decode(&input) != nil {
 			return nil, platform.NewError(platform.CodeValidation, false, "%s", invalid)
@@ -40,12 +40,12 @@ func jobBody[I any](status int, invalid string, run func(*http.Request, Operatio
 func NewEventHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
 		"publishEvent": jobResponse(http.StatusAccepted, apivalidate.Body(PublishEvent, "事件请求绑定失败", nil)),
-		"acknowledgeEvent": jobBody(http.StatusOK, "事件确认请求绑定失败", func(r *http.Request, op OperationContext, body struct {
+		"acknowledgeEvent": jobBody(http.StatusOK, "事件确认请求绑定失败", func(r *http.Request, op platform.OperationContext, body struct {
 			ConsumerID string `json:"consumerId"`
 		}) (any, error) {
 			return AcknowledgeEvent(r.Context(), op, AcknowledgeEventInput{EventID: r.PathValue("eventId"), ConsumerID: body.ConsumerID, DataEpoch: op.DataEpoch})
 		}),
-		"replayDelivery": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+		"replayDelivery": jobResponse(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
 			return ReplayDelivery(r.Context(), op, ReplayDeliveryInput{DeliveryID: r.PathValue("deliveryId")})
 		}),
 		"subscribeEvents": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,17 +74,17 @@ func writeEventResponse(w http.ResponseWriter, requestID platform.Identifier, re
 // NewManagementHandlers 只交统一完整ServiceHandler；不自行验签或重做schema。
 func NewManagementHandlers(key platform.SigningKey) map[string]http.Handler {
 	return map[string]http.Handler{
-		"cancelJob": jobBody(http.StatusOK, "取消请求正文不可读", func(r *http.Request, op OperationContext, body struct{}) (any, error) {
+		"cancelJob": jobBody(http.StatusOK, "取消请求正文不可读", func(r *http.Request, op platform.OperationContext, body struct{}) (any, error) {
 			return RequestCancel(r.Context(), op, RequestCancelInput{
 				JobID: r.PathValue("jobId"), Actor: op.Actor, DataEpoch: op.DataEpoch,
 			})
 		}),
-		"listJobs": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+		"listJobs": jobResponse(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
 			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 			input := ListJobsInput{Page: ManagementPageRequest{Limit: limit, Cursor: r.URL.Query().Get("cursor")}, State: r.URL.Query().Get("state"), Owner: r.URL.Query().Get("owner")}
 			return ListJobs(WithManagementKey(r.Context(), key), op, input)
 		}),
-		"listDeliveries": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+		"listDeliveries": jobResponse(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
 			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 			input := ListDeliveriesInput{Page: ManagementPageRequest{Limit: limit, Cursor: r.URL.Query().Get("cursor")}, Producer: r.URL.Query().Get("producer")}
 			return ListDeliveries(WithManagementKey(r.Context(), key), op, input)
@@ -103,7 +103,7 @@ type SubscribeEventsResult struct{ Stream platform.EventStream }
 
 type eventSubscription struct {
 	store    *Store
-	op       OperationContext
+	op       platform.OperationContext
 	consumer string
 	mu       sync.Mutex
 	lastID   string
@@ -112,7 +112,7 @@ type eventSubscription struct {
 }
 
 // SubscribeEvents 只建立登记服务的durable增量流；portal原payload广播保持关闭。
-func SubscribeEvents(ctx context.Context, op OperationContext, in SubscribeEventsInput) (_ SubscribeEventsResult, caught error) {
+func SubscribeEvents(ctx context.Context, op platform.OperationContext, in SubscribeEventsInput) (_ SubscribeEventsResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(in.Mode == "ephemeral", platform.CodeUnsupportedCapability, false, "浏览器事件安全投影尚未开放")
 	try.RejectIf(in.Mode != "durable" || in.ConsumerID != op.CallerService || in.ConsumerID == "portal", platform.CodeForbidden, false, "只能订阅本服务登记的durable事件")

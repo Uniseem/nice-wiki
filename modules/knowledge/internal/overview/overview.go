@@ -24,7 +24,6 @@ import (
 	"nice-wiki/modules/knowledge/internal/source"
 )
 
-type OperationContext = platform.OperationContext
 type ReadSiteOverviewInput = gen.ReadSiteOverviewInput
 type ReadSiteOverviewResult = gen.ReadSiteOverviewResult
 type RefreshSiteOverviewInput = gen.RefreshSiteOverviewInput
@@ -38,7 +37,7 @@ const (
 )
 
 // ReadSiteOverview 返回与当前公开目录一致的全站概括。
-func ReadSiteOverview(ctx context.Context, op OperationContext, input ReadSiteOverviewInput) (_ ReadSiteOverviewResult, caught error) {
+func ReadSiteOverview(ctx context.Context, op platform.OperationContext, input ReadSiteOverviewInput) (_ ReadSiteOverviewResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "service" || op.CallerService != "qa", platform.CodeForbidden, false, "全站概括只给问答服务读取")
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
@@ -50,7 +49,7 @@ func ReadSiteOverview(ctx context.Context, op OperationContext, input ReadSiteOv
 	return result, nil
 }
 
-func readCurrent(ctx context.Context, op OperationContext, runtime indexer.Runtime) (_ string, _ string, _ time.Time, caught error) {
+func readCurrent(ctx context.Context, op platform.OperationContext, runtime indexer.Runtime) (_ string, _ string, _ time.Time, caught error) {
 	defer try.Return(&caught)
 	var text, english, updated, sourceHash string
 	err := runtime.DB.QueryRowContext(ctx, `SELECT overview,overview_en,updated_at,source_tree_hash FROM site_overview WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch).Scan(&text, &english, &updated, &sourceHash)
@@ -75,7 +74,7 @@ func publicTreeHash(nodes []card.TreeNode) string {
 }
 
 // RefreshSiteOverview 接受管理员重算请求，把最新代数交给后台循环。
-func RefreshSiteOverview(ctx context.Context, op OperationContext, input RefreshSiteOverviewInput) (_ RefreshSiteOverviewResult, caught error) {
+func RefreshSiteOverview(ctx context.Context, op platform.OperationContext, input RefreshSiteOverviewInput) (_ RefreshSiteOverviewResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(admin.AuthorizeAdmin(op))
 	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
@@ -87,7 +86,7 @@ func RefreshSiteOverview(ctx context.Context, op OperationContext, input Refresh
 }
 
 // backgroundOperation 给重算一个足够长的截止时间（逐篇调模型）。
-func backgroundOperation(op OperationContext) OperationContext {
+func backgroundOperation(op platform.OperationContext) platform.OperationContext {
 	id := platform.NewIdentifier()
 	deadline := time.Now().UTC().Add(30 * time.Minute).Format(time.RFC3339Nano)
 	return platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: "knowledge", Deadline: deadline, DataEpoch: op.DataEpoch, CostClass: platform.CostClassBackground,
@@ -105,7 +104,7 @@ type refreshedOverview struct {
 }
 
 // refresh 自底向上核对输入。叶子只按正文哈希和标题判断；父节点同时纳入直接子摘要。
-func refresh(ctx context.Context, op OperationContext) (_ string, _ *refreshedOverview, caught error) {
+func refresh(ctx context.Context, op platform.OperationContext) (_ string, _ *refreshedOverview, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	nodes := try.Value(card.PublishedTree(ctx, op, runtime))
@@ -181,7 +180,7 @@ func refresh(ctx context.Context, op OperationContext) (_ string, _ *refreshedOv
 		}
 		system := fmt.Sprintf("从文档资料提炼层级摘要。语言代码为 %s，长度上限为 %d 个字符。%s。保留产品名、型号和命令，返回摘要正文。", runtime.BaseLanguage, limit, scope)
 		summary, err := complete(work, op, route, "tree-summary."+hash, system, string(payload), 1200)
-		return storedSummary{hash: hash, summary: clip(summary, limit*2)}, err
+		return storedSummary{hash: hash, summary: platform.Clip(summary, limit*2)}, err
 	}
 	levels := [][]string{}
 	for level := roots; len(level) > 0; {
@@ -225,7 +224,7 @@ func refresh(ctx context.Context, op OperationContext) (_ string, _ *refreshedOv
 			if err != nil {
 				return sourceHash, nil, err
 			}
-			result.overview = clip(overview, overviewRunes)
+			result.overview = platform.Clip(overview, overviewRunes)
 			if platform.IsEnglishTag(runtime.BaseLanguage) {
 				result.english = result.overview
 			}
@@ -242,7 +241,7 @@ func refresh(ctx context.Context, op OperationContext) (_ string, _ *refreshedOv
 }
 
 // finishRefresh 在同一事务中推进代数和索引，已被覆盖的计算没有写入资格。
-func finishRefresh(ctx context.Context, op OperationContext, generation int64, treeHash string, result *refreshedOverview) (_ bool, caught error) {
+func finishRefresh(ctx context.Context, op platform.OperationContext, generation int64, treeHash string, result *refreshedOverview) (_ bool, caught error) {
 	defer try.Return(&caught)
 	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
 	defer cancel()
@@ -279,7 +278,7 @@ func finishRefresh(ctx context.Context, op OperationContext, generation int64, t
 
 type storedSummary struct{ hash, summary string }
 
-func readSummaries(ctx context.Context, op OperationContext, db *sql.DB) (_ map[string]storedSummary, caught error) {
+func readSummaries(ctx context.Context, op platform.OperationContext, db *sql.DB) (_ map[string]storedSummary, caught error) {
 	defer try.Return(&caught)
 	rows, err := db.QueryContext(ctx, `SELECT document_id,input_hash,summary FROM tree_summaries WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch)
 	try.IO(err, platform.CodeInternal, false, "层级摘要不可读")
@@ -295,14 +294,14 @@ func readSummaries(ctx context.Context, op OperationContext, db *sql.DB) (_ map[
 }
 
 // documentText 按发布正文的顺序读取文字，与可选的嵌入索引独立。
-func documentText(ctx context.Context, op OperationContext, ref gen.PublishedRevisionRef) (_ string, caught error) {
+func documentText(ctx context.Context, op platform.OperationContext, ref gen.PublishedRevisionRef) (_ string, caught error) {
 	defer try.Return(&caught)
 	body := try.Value(source.ReadPublishedBody(ctx, op, ref))
 	leaves := try.Value(source.CollectSourceLeaves(body, ref))
 	var text strings.Builder
 	remaining := textRunes
 	for _, leaf := range leaves {
-		value := clip(leaf.Text, remaining)
+		value := platform.Clip(leaf.Text, remaining)
 		text.WriteString(value)
 		remaining -= utf8.RuneCountInString(value)
 		if remaining <= 0 {
@@ -314,7 +313,7 @@ func documentText(ctx context.Context, op OperationContext, ref gen.PublishedRev
 	return text.String(), nil
 }
 
-func complete(ctx context.Context, op OperationContext, route indexer.TaskRoute, key, system, data string, maximumTokens int64) (_ string, caught error) {
+func complete(ctx context.Context, op platform.OperationContext, route indexer.TaskRoute, key, system, data string, maximumTokens int64) (_ string, caught error) {
 	defer try.Return(&caught)
 	outcome := try.Value(modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: key, Request: platform.CreateInvocationInput{
 		TaskID: "knowledge.summary", ProfileID: platform.Identifier(route.Profile.ProfileID), ExpectedRouteVersion: platform.Hash(route.RouteVersion), Capability: platform.CapabilityChat,
@@ -325,17 +324,10 @@ func complete(ctx context.Context, op OperationContext, route indexer.TaskRoute,
 	return strings.TrimSpace(text), nil
 }
 
-func clip(text string, limit int) string {
-	if utf8.RuneCountInString(text) <= limit {
-		return text
-	}
-	return string([]rune(text)[:limit])
-}
-
 const checkEvery = 30 * time.Minute
 
 // RequestRefresh 在发布事件或管理员请求的事务里推进最新代数。
-func RequestRefresh(ctx context.Context, tx *sql.Tx, op OperationContext) error {
+func RequestRefresh(ctx context.Context, tx *sql.Tx, op platform.OperationContext) error {
 	err := platform.Exec(ctx, tx, `INSERT INTO site_overview(site_id,data_epoch,input_hash,overview,overview_en,updated_at,checked_at,source_tree_hash,requested_generation)
 		VALUES(?,?,'','','','','','',1) ON CONFLICT(site_id,data_epoch) DO UPDATE SET requested_generation=site_overview.requested_generation+1`,
 		op.Actor.SiteID, op.DataEpoch)
@@ -347,7 +339,7 @@ type refreshState struct {
 	checkedAt            time.Time
 }
 
-func readRefreshState(ctx context.Context, db *sql.DB, op OperationContext) (refreshState, error) {
+func readRefreshState(ctx context.Context, db *sql.DB, op platform.OperationContext) (refreshState, error) {
 	var state refreshState
 	var checked string
 	err := db.QueryRowContext(ctx, `SELECT requested_generation,completed_generation,checked_at FROM site_overview WHERE site_id=? AND data_epoch=?`,
@@ -363,7 +355,7 @@ func readRefreshState(ctx context.Context, db *sql.DB, op OperationContext) (ref
 }
 
 // checkTree 只给公开树实际变动补一个请求。已有发布任务时由它读取最新目录。
-func checkTree(ctx context.Context, op OperationContext, runtime indexer.Runtime) (caught error) {
+func checkTree(ctx context.Context, op platform.OperationContext, runtime indexer.Runtime) (caught error) {
 	defer try.Return(&caught)
 	nodes := try.Value(card.PublishedTree(ctx, op, runtime))
 	hash := publicTreeHash(nodes)
@@ -388,7 +380,7 @@ type refreshRun struct {
 // Runner 由单个站点后台循环驱动。更新的持久请求到达时终止旧计算，等待其退出再启动最新一代。
 type Runner struct{ active *refreshRun }
 
-func (r *Runner) Tick(ctx context.Context, op OperationContext) (caught error) {
+func (r *Runner) Tick(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	state := try.Value(readRefreshState(ctx, runtime.DB, op))
@@ -428,7 +420,7 @@ func (r *Runner) Close() {
 	}
 }
 
-func runRefresh(ctx context.Context, op OperationContext, generation int64) {
+func runRefresh(ctx context.Context, op platform.OperationContext, generation int64) {
 	work, cancel := context.WithTimeout(platform.WithOperationContext(ctx, op), 30*time.Minute)
 	treeHash, result, failure := refresh(work, op)
 	cancel()

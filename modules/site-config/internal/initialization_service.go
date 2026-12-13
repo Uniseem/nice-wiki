@@ -141,7 +141,7 @@ func (s *ActiveStore) resumeInitializationLocked(ctx context.Context, op platfor
 		return state, platform.NewError(platform.CodeVersionMismatch, false, "初始化属于其他dataEpoch")
 	}
 	if state.Phase == gen.InitializationStatePhaseCompleted {
-		if err := s.verifyConfigHead(ctx); err != nil {
+		if err := s.verifyCurrentConfig(ctx, op); err != nil {
 			return state, err
 		}
 		return state, nil

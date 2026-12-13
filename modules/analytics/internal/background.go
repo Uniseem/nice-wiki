@@ -3,7 +3,6 @@ package analytics
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,9 +10,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/worker"
 )
@@ -23,7 +20,7 @@ func RunPageBackground(ctx context.Context, rt *Runtime) error {
 	work, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var group sync.WaitGroup
-	errors := make(chan error, 5)
+	errors := make(chan error, 4)
 	launchPageLoop := func(run func(context.Context) error) {
 		group.Add(1)
 		go func() {
@@ -52,26 +49,8 @@ func RunPageBackground(ctx context.Context, rt *Runtime) error {
 	launchPageLoop(func(ctx context.Context) error {
 		return runAnalyticsPeriodic(ctx, rt, 60000, "聚合调度", SchedulePageAggregates)
 	})
-	launchPageLoop(func(ctx context.Context) (caught error) {
-		defer try.Return(&caught)
-		for ctx.Err() == nil {
-			call, done, op := backgroundOperation(ctx, rt, "", "", 24*time.Hour)
-			_, err := ConsumeEvents(call, op, ConsumeEventsInput{ConsumerID: "analytics", MaxInFlight: 4})
-			expired := call.Err() == context.DeadlineExceeded
-			done()
-			try.Check(err)
-			try.RejectIf(!expired && ctx.Err() == nil, platform.CodeDependencyUnavailable, false, "公共订阅循环提前退出")
-		}
-		return nil
-	})
-	launchPageLoop(func(ctx context.Context) error {
-		return runAnalyticsPeriodic(ctx, rt, 1000, "聚合事件发布", func(ctx context.Context, op OperationContext) error {
-			_, err := PublishAggregateEvents(ctx, op, PublishAggregateEventsInput{BatchSize: 100, DataEpoch: rt.Epoch})
-			return err
-		})
-	})
 	launchPageLoop(func(ctx context.Context) error { return RunRetentionBackground(ctx, rt) })
-	err := runAnalyticsPeriodic(work, rt, 5000, "访问信标落库", func(ctx context.Context, op OperationContext) error {
+	err := runAnalyticsPeriodic(work, rt, 5000, "访问信标落库", func(ctx context.Context, op platform.OperationContext) error {
 		_, err := FlushBeacons(ctx, op, FlushBeaconsInput{BatchSize: 500, DataEpoch: rt.Epoch})
 		return err
 	})
@@ -89,7 +68,7 @@ func RunPageBackground(ctx context.Context, rt *Runtime) error {
 }
 
 // runAnalyticsPeriodic只装配本域可信操作，轮询/运行权威/安全窗口由平台统一执行。
-func runAnalyticsPeriodic(ctx context.Context, rt *Runtime, millis int, label string, run func(context.Context, OperationContext) error) error {
+func runAnalyticsPeriodic(ctx context.Context, rt *Runtime, millis int, label string, run func(context.Context, platform.OperationContext) error) error {
 	return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: millis, Runtime: rt.Window, Recover: func(ctx context.Context) error {
 		call, cancel, op := backgroundOperation(ctx, rt, "", "", 30*time.Second)
 		defer cancel()
@@ -122,7 +101,7 @@ func DrainBeacons(ctx context.Context, rt *Runtime) error {
 // RunRetentionBackground有界续清，仅把本域保留策略回调交给平台周期机制。
 func RunRetentionBackground(ctx context.Context, rt *Runtime) error {
 	lastHour, lastAudit := "", ""
-	return runAnalyticsPeriodic(ctx, rt, 60000, "保留清理", func(call context.Context, op OperationContext) (caught error) {
+	return runAnalyticsPeriodic(ctx, rt, 60000, "保留清理", func(call context.Context, op platform.OperationContext) (caught error) {
 		defer try.Return(&caught)
 		now := time.Now().UTC()
 		try.Check(PruneDaySalts(call, rt, now))
@@ -155,14 +134,14 @@ type WorkerLoopResult struct {
 }
 
 // RunWorker仅装配本域执行器与真实租约镜像，领取/续租/完成仍由公共平台处理。
-func RunWorker(ctx context.Context, op OperationContext, input WorkerLoopInput) (_ WorkerLoopResult, caught error) {
+func RunWorker(ctx context.Context, op platform.OperationContext, input WorkerLoopInput) (_ WorkerLoopResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	try.RejectIf(rt.Jobs == nil, platform.CodeDependencyUnavailable, true, "任务控制客户端未装配")
 	execute := func(ctx context.Context, in platform.JobExecutionInput) (platform.JobExecutionResult, error) {
 		return executePageAggregate(ctx, rt, in)
 	}
-	counts, err := worker.RunWorkerLoopWithResult(ctx, rt.Jobs, platform.WorkerConfig{Owner: "analytics", JobTypes: []string{"analytics.aggregate-hourly", "analytics.aggregate-daily"}, MaxConcurrency: input.MaxConcurrency, Runtime: rt.Window, OperationContext: func(ctx context.Context, job platform.ClaimedJob) (OperationContext, error) {
+	counts, err := worker.RunWorkerLoopWithResult(ctx, rt.Jobs, platform.WorkerConfig{Owner: "analytics", JobTypes: []string{"analytics.aggregate-hourly", "analytics.aggregate-daily"}, MaxConcurrency: input.MaxConcurrency, Runtime: rt.Window, OperationContext: func(ctx context.Context, job platform.ClaimedJob) (platform.OperationContext, error) {
 		return aggregateJobOperation(ctx, rt, job)
 	}, OnLeaseRenewed: recordAggregateLease, OnCancellationObserved: cancelAggregateLease}, platform.JobExecutorRegistry{"analytics.aggregate-hourly": execute, "analytics.aggregate-daily": execute})
 	return WorkerLoopResult{Completed: counts.Completed, Failed: counts.Failed + counts.Cancelled}, err
@@ -172,7 +151,7 @@ type ReadJobRecoveryInput = platform.OwnerRecoveryRequest
 type ReadJobRecoveryResult = platform.OwnerRecoveryResult
 
 // ReadJobRecovery 只给 jobs 证明原聚合任务能否重排：聚合按水位重算整段、不调模型，本地租约镜像过期即可安全重排。
-func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobRecoveryInput) (result ReadJobRecoveryResult, caught error) {
+func ReadJobRecovery(ctx context.Context, op platform.OperationContext, input ReadJobRecoveryInput) (result ReadJobRecoveryResult, caught error) {
 	defer try.Return(&caught)
 	result = ReadJobRecoveryResult{Status: "unknown", PaidResultRefs: []string{}}
 	try.RejectIf(op.CallerService != "jobs" || op.Actor.Kind != "service" || input.Owner != "analytics", platform.CodeForbidden, false, "恢复证明只允许jobs读取本域原任务")
@@ -190,131 +169,4 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 	}
 	result.Status = "safeToRetry"
 	return result, nil
-}
-
-type ConsumeEventsInput struct {
-	ConsumerID  string `json:"consumerId"`
-	MaxInFlight int    `json:"maxInFlight"`
-}
-type ConsumeEventsResult struct {
-	Acknowledged int64 `json:"acknowledged"`
-	Skipped      int64 `json:"skipped"`
-	Failed       int64 `json:"failed"`
-}
-
-// ConsumeEvents将问答事件交给投影入口，提交成功后由平台确认。
-func ConsumeEvents(ctx context.Context, op OperationContext, input ConsumeEventsInput) (_ ConsumeEventsResult, caught error) {
-	defer try.Return(&caught)
-	rt := try.Value(runtimeFrom(ctx, op))
-	try.RejectIf(input.ConsumerID != "analytics" || rt.Consumer == nil || rt.ValidateEvent == nil, platform.CodeDependencyUnavailable, false, "事件consumer身份或真实依赖未装配")
-	qa := func(ctx context.Context, event EventDelivery) error {
-		call, ok := platform.OperationContextFrom(ctx)
-		if !ok {
-			return platform.NewError(platform.CodeUnauthenticated, false, "订阅上下文缺失")
-		}
-		result, err := ProjectQaTurn(WithRuntime(ctx, rt), call, event)
-		if err == nil && !result.Applied {
-			return inbox.ErrEventSkipped
-		}
-		return err
-	}
-	counts, err := inbox.RunConsumerWithResult(ctx, rt.Consumer, platform.ConsumerConfig{SiteID: rt.SiteID, ConsumerID: "analytics", Events: []string{"qa.turn.completed@1", "qa.turn.failed@1"}, MaxInFlight: input.MaxInFlight, Runtime: rt.Window, ValidatePayload: rt.ValidateEvent}, platform.EventHandlerRegistry{"qa.turn.completed": qa, "qa.turn.failed": qa})
-	return ConsumeEventsResult{Acknowledged: counts.Acknowledged, Skipped: counts.Skipped, Failed: counts.Failed}, err
-}
-
-type qaTurnProjection struct {
-	Revision                                                     int64
-	EventType, Hash, Day, Locale, AnswerKind, CacheHit, Code, At string
-}
-
-// ProjectQaTurn在同一事务去重/单调修订，替换事实时撤旧分类，绝不累计重复事件。
-func ProjectQaTurn(ctx context.Context, op OperationContext, input EventDelivery) (_ EventHandled, caught error) {
-	defer try.Return(&caught)
-	event := input.Envelope
-	try.RejectIf(event.Producer != "qa" || event.EventVersion != 1 || (event.EventType != "qa.turn.completed" && event.EventType != "qa.turn.failed"), platform.CodeForbidden, false, "问答统计事件生产者或版本不匹配")
-	rt := try.Value(runtimeFrom(ctx, op))
-	try.RejectIf(event.DataEpoch != rt.Epoch, platform.CodeVersionMismatch, false, "问答统计事件代次不匹配")
-	try.RejectIf(rt.CountingLocation == nil, platform.CodeDependencyUnavailable, false, "可信报表时区未配置")
-	var payload struct {
-		TurnID         string `json:"turnId"`
-		Language       string `json:"language"`
-		CacheHit       string `json:"cacheHit"`
-		AnswerKind     string `json:"answerKind"`
-		Code           string `json:"code"`
-		AnswerRevision int64  `json:"answerRevision"`
-		Epoch          string `json:"dataEpoch"`
-	}
-	try.RejectIf(json.Unmarshal(event.Payload, &payload) != nil || payload.Epoch != event.DataEpoch || payload.TurnID != event.SubjectID, platform.CodeIntegrityError, false, "问答统计载荷与信封不一致")
-	try.RejectIf(event.EventType == "qa.turn.completed" && payload.AnswerRevision != event.Revision, platform.CodeIntegrityError, false, "问答完成修订与信封不同")
-	digest, _ := platform.CanonicalJSON([]any{event.Producer, event.EventType, event.SubjectID, event.Revision, event.OccurredAt, event.Payload})
-	at, _ := time.Parse(time.RFC3339Nano, event.OccurredAt)
-	fact := qaTurnProjection{Revision: event.Revision, EventType: event.EventType, Hash: platform.HashBytes(digest), Day: at.In(rt.CountingLocation).Format("2006-01-02"), Locale: payload.Language, AnswerKind: payload.AnswerKind, CacheHit: payload.CacheHit, Code: payload.Code, At: at.UTC().Format(analyticsTimeLayout)}
-	work, _, tx, cancel, err := beginWrite(ctx, op)
-	try.Check(err)
-	defer cancel()
-	defer tx.Rollback()
-	if claimed := try.Value(inbox.ClaimInbox(tx, event)); !claimed {
-		return EventHandled{}, storageError(tx.Commit())
-	}
-	var old qaTurnProjection
-	err = tx.QueryRowContext(work, `SELECT source_revision,event_type,payload_hash,day,locale,answer_kind,cache_hit,error_code,occurred_at FROM qa_turn_projection WHERE turn_id=? AND data_epoch=?`, payload.TurnID, rt.Epoch).Scan(&old.Revision, &old.EventType, &old.Hash, &old.Day, &old.Locale, &old.AnswerKind, &old.CacheHit, &old.Code, &old.At)
-	exists := err == nil
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return EventHandled{}, storageError(err)
-	}
-	if exists && fact.Revision <= old.Revision {
-		try.RejectIf(fact.Revision == old.Revision && (fact.Hash != old.Hash || fact.EventType != old.EventType), platform.CodeConflict, false, "同问答修订对应不同原事实")
-		try.Value(advanceWatermark(work, tx, "qa-inbox"))
-		return EventHandled{}, storageError(tx.Commit())
-	}
-	if exists {
-		try.Check(applyQaCounts(work, tx, rt.Epoch, old, -1))
-	}
-	try.Check(applyQaCounts(work, tx, rt.Epoch, fact, 1))
-	try.Map(platform.Exec(work, tx, `DELETE FROM unanswered_records WHERE record_id=?`, payload.TurnID), storageError)
-	if fact.AnswerKind == "no_evidence" || fact.AnswerKind == "out_of_scope" {
-		try.Map(platform.Exec(work, tx, `INSERT INTO unanswered_records VALUES(?,?,?,?)`, payload.TurnID, fact.Locale, fact.At, rt.Epoch), storageError)
-	}
-	err = platform.Exec(work, tx, `INSERT INTO qa_turn_projection VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(turn_id) DO UPDATE SET source_revision=excluded.source_revision,event_type=excluded.event_type,payload_hash=excluded.payload_hash,day=excluded.day,locale=excluded.locale,answer_kind=excluded.answer_kind,cache_hit=excluded.cache_hit,error_code=excluded.error_code,occurred_at=excluded.occurred_at,data_epoch=excluded.data_epoch`, payload.TurnID, fact.Revision, fact.EventType, fact.Hash, fact.Day, fact.Locale, fact.AnswerKind, fact.CacheHit, fact.Code, fact.At, rt.Epoch)
-	if err == nil {
-		_, err = advanceWatermark(work, tx, "qa")
-	}
-	if err == nil {
-		err = tx.Commit()
-	}
-	try.Map(err, storageError)
-	return EventHandled{Applied: true}, nil
-}
-
-func applyQaCounts(ctx context.Context, tx *sql.Tx, epoch string, fact qaTurnProjection, delta int64) (caught error) {
-	defer try.Return(&caught)
-	kinds := []string{"failed." + fact.Code}
-	if fact.EventType == "qa.turn.completed" {
-		kinds = []string{"completed", "answer." + fact.AnswerKind, "cache." + fact.CacheHit}
-	}
-	for _, kind := range kinds {
-		if delta > 0 {
-			try.Map(platform.Exec(ctx, tx, `INSERT INTO qa_turn_counts VALUES(?,?,?,1,?) ON CONFLICT(day,locale,kind) DO UPDATE SET count=count+1`, fact.Day, fact.Locale, kind, epoch), storageError)
-		} else {
-			result, err := tx.ExecContext(ctx, `UPDATE qa_turn_counts SET count=count-1 WHERE day=? AND locale=? AND kind=? AND data_epoch=? AND count>0`, fact.Day, fact.Locale, kind, epoch)
-			try.Map(err, storageError)
-			count, err := result.RowsAffected()
-			try.Map(err, storageError)
-			try.RejectIf(count != 1, platform.CodeIntegrityError, false, "原问答分类计数与修订事实不同")
-		}
-	}
-	return nil
-}
-
-// PublishAggregateEvents只装配本域批次，通用领取/重试/隔离由平台处理。
-func PublishAggregateEvents(ctx context.Context, op OperationContext, in PublishAggregateEventsInput) (_ PublishAggregateEventsResult, caught error) {
-	defer try.Return(&caught)
-	rt := try.Value(runtimeFrom(ctx, op))
-	try.RejectIf(rt.Publisher == nil, platform.CodeDependencyUnavailable, true, "事件转发端口未装配")
-	limit := int(in.BatchSize)
-	if limit < 1 || limit > 100 {
-		limit = 100
-	}
-	result, err := outbox.RunRelayBatch(platform.WithOperationContext(ctx, op), outbox.NewStore(rt.DB), rt.Publisher, platform.RelayConfig{BatchLimit: limit, PollMillis: 1000, Runtime: rt.Window})
-	return PublishAggregateEventsResult{Sent: result.Relayed}, err
 }

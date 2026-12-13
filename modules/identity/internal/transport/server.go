@@ -3,7 +3,6 @@ package transport
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"nice-wiki/libs/platform"
@@ -16,9 +15,7 @@ import (
 	"nice-wiki/modules/identity/internal/gen"
 )
 
-type OperationContext = platform.OperationContext
-
-type operationExecutor[I any, O any] func(context.Context, identity.OperationContext, I) (O, error)
+type operationExecutor[I any, O any] func(context.Context, platform.OperationContext, I) (O, error)
 
 const moduleName = "identity"
 
@@ -84,7 +81,7 @@ func (a *Application) identityContext(ctx context.Context) context.Context {
 	return identity.WithRegistrationRuntime(ctx, a.registrationRuntime)
 }
 
-func (a *Application) authorizeOperation(ctx context.Context, op OperationContext, permission, action string) (caught error) {
+func (a *Application) authorizeOperation(ctx context.Context, op platform.OperationContext, permission, action string) (caught error) {
 	defer try.Return(&caught)
 	sessionID := op.Actor.SessionID
 	decision := try.Value(identity.CheckAuthorization(a.identityContext(ctx), op, identity.AuthorizationRequest{
@@ -101,14 +98,14 @@ func (a *Application) operationHandlers() map[string]http.Handler {
 		"createSession":           jsonOperation(a, identity.CreateSession),
 		"refreshSession":          jsonOperation(a, identity.RefreshSession),
 		"createAccount":           jsonOperation(a, identity.CreateAccount),
-		"setAccountStatus": jsonOperation(a, identity.SetAccountStatus, func(input *identity.SetAccountStatusInput, r *http.Request) {
-			input.AccountID = r.PathValue("accountId")
+		"setAccountStatus": jsonOperation(a, identity.SetAccountStatus, func(r *http.Request, input *identity.SetAccountStatusInput) error {
+			return apivalidate.Paths[identity.SetAccountStatusInput]("身份路径无法绑定", "accountId")(r, input)
 		}),
-		"setAccountPermissions": jsonOperation(a, identity.SetAccountPermissions, func(input *identity.SetAccountPermissionsInput, r *http.Request) {
-			input.AccountID = r.PathValue("accountId")
+		"setAccountPermissions": jsonOperation(a, identity.SetAccountPermissions, func(r *http.Request, input *identity.SetAccountPermissionsInput) error {
+			return apivalidate.Paths[identity.SetAccountPermissionsInput]("身份路径无法绑定", "accountId")(r, input)
 		}),
-		"resetAccountPassword": jsonOperation(a, identity.ResetAccountPassword, func(input *identity.ResetAccountPasswordInput, r *http.Request) {
-			input.AccountID = r.PathValue("accountId")
+		"resetAccountPassword": jsonOperation(a, identity.ResetAccountPassword, func(r *http.Request, input *identity.ResetAccountPasswordInput) error {
+			return apivalidate.Paths[identity.ResetAccountPasswordInput]("身份路径无法绑定", "accountId")(r, input)
 		}),
 		"readSelf":           jsonOperation(a, identity.ReadSelf),
 		"readPreferences":    jsonOperation(a, identity.ReadPreferences),
@@ -118,53 +115,34 @@ func (a *Application) operationHandlers() map[string]http.Handler {
 		"checkAuthorization": jsonOperation(a, identity.CheckAuthorization),
 		"listMCPTokens":      jsonOperation(a, identity.ListMCPTokens),
 		"createMCPToken":     jsonOperation(a, identity.CreateMCPToken),
-		"revokeMCPToken": jsonOperation(a, identity.RevokeMCPToken, func(input *identity.RevokeMCPTokenInput, r *http.Request) {
-			input.TokenId = r.PathValue("tokenId")
+		"revokeMCPToken": jsonOperation(a, identity.RevokeMCPToken, func(r *http.Request, input *identity.RevokeMCPTokenInput) error {
+			return apivalidate.Paths[identity.RevokeMCPTokenInput]("身份路径无法绑定", "tokenId")(r, input)
 		}),
 		"health": apivalidate.Probe(a, Health),
 		"ready":  apivalidate.Probe(a, Ready),
 	}
-	handlers["listAccounts"] = apiOperation(a, identity.ListAccounts)
-	handlers["readSessions"] = apiOperation(a, identity.ReadSessions)
-	handlers["revokeSession"] = apiOperation(a, identity.RevokeSession)
+	handlers["listAccounts"] = queryOperation(a, identity.ListAccounts)
+	handlers["readSessions"] = queryOperation(a, identity.ReadSessions)
+	handlers["revokeSession"] = queryOperation(a, identity.RevokeSession)
 	return handlers
+}
+
+func jsonOperation[I, O any](a *Application, run operationExecutor[I, O], binds ...func(*http.Request, *I) error) http.Handler {
+	return apivalidate.BoundAPI{Bind: a.BindIdentity, Missing: "可信服务入口缺失"}.Handle(http.StatusOK, true,
+		apivalidate.JSONOperation(func(ctx context.Context, op platform.OperationContext, input I) (O, error) {
+			return run(a.BindIdentity(ctx), op, input)
+		}, "身份输入不可解码", binds...))
+}
+
+func queryOperation[I, O any](a *Application, run operationExecutor[I, O]) http.Handler {
+	return apivalidate.BoundAPI{Bind: a.BindIdentity, Missing: "可信服务入口缺失"}.Handle(http.StatusOK, false,
+		apivalidate.Query(func(ctx context.Context, op platform.OperationContext, input I) (O, error) {
+			return run(a.BindIdentity(ctx), op, input)
+		}))
 }
 
 func (a *Application) BindIdentity(ctx context.Context) context.Context {
 	return a.identityContext(ctx)
-}
-
-// apiOperation 复用平台的请求与响应处理，并注入身份存储上下文。
-func apiOperation[I, O any](a *Application, run operationExecutor[I, O], bind ...func(*I, *http.Request) error) http.Handler {
-	bound := apivalidate.BoundAPI{Bind: a.BindIdentity, Missing: "可信服务入口缺失"}
-	var operation apivalidate.Operation
-	execute := apivalidate.Business[I, O](run)
-	if len(bind) > 0 {
-		operation = apivalidate.Body(execute, "身份输入不可解码", func(r *http.Request, input *I) error { bind[0](input, r); return nil })
-	} else {
-		operation = apivalidate.Query(execute)
-	}
-	return bound.Handle(http.StatusOK, operation)
-}
-
-// jsonOperation 只解码平台已验证的输入；内部敏感结果仅返回已限定的portal服务。
-func jsonOperation[I any, O any](a *Application, execute operationExecutor[I, O], bindInput ...func(*I, *http.Request)) http.Handler {
-	return jsonOperationWithContext(a.BindIdentity, execute, bindInput...)
-}
-
-func jsonOperationWithContext[I any, O any](bind func(context.Context) context.Context, execute operationExecutor[I, O], bindInput ...func(*I, *http.Request)) http.Handler {
-	return apivalidate.Handler(http.StatusOK, true, func(r *http.Request, op platform.OperationContext) (any, error) {
-		var input I
-		if r.Body != nil && r.ContentLength != 0 {
-			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-				return nil, platform.NewError(platform.CodeValidation, false, "身份输入不可解码")
-			}
-		}
-		if len(bindInput) > 0 {
-			bindInput[0](&input, r)
-		}
-		return execute(bind(r.Context()), op, input)
-	})
 }
 
 func (a *Application) InstallBackgroundTasks(siteConfig platform.SiteConfigClient, publisher platform.EventPublisher) (caught error) {

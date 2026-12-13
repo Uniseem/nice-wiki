@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,11 +20,7 @@ import (
 )
 
 // 配置文件格式版本。v2 起首页背景可以是“跟随主题”；v1 文件仍可读，读取已提交修订时由 migrateConfigV1 升级。
-// journal/head 记录的格式没变，版本仍为 1。
-const (
-	configSchemaVersion       = 2
-	configRecordSchemaVersion = 1
-)
+const configSchemaVersion = 2
 
 // 配置入口总界同样适用于本域持久JSON，损坏文件不能无限读入内存。
 const maxConfigFileBytes = 16 << 20
@@ -35,9 +30,7 @@ type configDocument struct {
 	Config        gen.SiteConfig `json:"config"`
 }
 
-type configJournalRecord struct {
-	SchemaVersion    int            `json:"schemaVersion"`
-	State            string         `json:"state"`
+type configCommitRecord struct {
 	SiteID           gen.Identifier `json:"siteId"`
 	RevisionID       gen.Identifier `json:"revisionId"`
 	Object           gen.ObjectRef  `json:"object"`
@@ -83,7 +76,7 @@ var configSchema struct {
 	err    error
 }
 
-// WriteConfigRevision 持久不可变文件及PREPARED；此时尚不公开配置。
+// WriteConfigRevision 持久不可变正文，SQL 提交成功后才对外公开。
 func WriteConfigRevision(ctx context.Context, op platform.OperationContext, input WriteConfigRevisionInput) (_ WriteConfigRevisionResult, caught error) {
 	defer try.Return(&caught)
 	store := currentActiveStore()
@@ -96,34 +89,29 @@ func WriteConfigRevision(ctx context.Context, op platform.OperationContext, inpu
 	store.configMu.Lock()
 	defer store.configMu.Unlock()
 	try.Check(writeConfigFile(configObjectPath(store.activeRoot, input.Config.SiteId, input.RevisionId), raw, true))
-	prepared := configJournalRecord{SchemaVersion: configRecordSchemaVersion, State: "PREPARED", SiteID: input.Config.SiteId,
-		RevisionID: input.RevisionId, Object: object}
-	try.Check(writeConfigRecord(store.activeRoot, prepared))
 	return WriteConfigRevisionResult{Object: object}, nil
 }
 
-// CommitConfigHead 先持久不可反悔文件决定，再更新head和SQL事务。
-// SQL失败只可补完；COMMITTED先于SQL不等于已对外发布。
+// CommitConfigHead 在 SQL 事务内同时保存配置索引、当前水位、回执和事件。
 func CommitConfigHead(ctx context.Context, op platform.OperationContext, input CommitConfigHeadInput) (_ CommitConfigHeadResult, caught error) {
 	defer try.Return(&caught)
 	store := currentActiveStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "active业务库不可用")
 	store.configMu.Lock()
 	defer store.configMu.Unlock()
-	prepared := try.Value(readConfigRecord(configRecordPath(store.activeRoot, input.Object.ObjectId, "PREPARED")))
-	try.RejectIf(prepared.State != "PREPARED" || prepared.Object != input.Object, platform.CodeIntegrityError, false, "配置PREPARED与对象不一致")
-	config := try.Value(readConfigDocument(store.activeRoot, prepared))
-	record := prepared
-	record.State, record.ExpectedRevision = "COMMITTED", input.ExpectedRevision
-	record.OperationID, record.ActorID, record.RequestHash = op.OperationID, op.Actor.SubjectID, input.RequestHash
-	record.DataEpoch, record.Initialization, record.ChangedSections = op.DataEpoch, input.Initialization, input.ChangedSections
+	try.RejectIf(input.Object.Owner != "site-config" || input.Object.ObjectId == "" || input.Object.MediaType != "application/json", platform.CodeIntegrityError, false, "配置提交对象不合法")
+	raw, err := readConfigFile(configObjectPath(store.activeRoot, op.Actor.SiteID, input.Object.ObjectId))
+	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "配置正文缺失")
+	config := try.Value(decodeCommittedConfig(raw, input.Object))
+	record := configCommitRecord{SiteID: config.SiteId, RevisionID: input.Object.ObjectId, Object: input.Object, ExpectedRevision: input.ExpectedRevision,
+		OperationID: op.OperationID, ActorID: op.Actor.SubjectID, RequestHash: input.RequestHash, DataEpoch: op.DataEpoch,
+		Initialization: input.Initialization, ChangedSections: input.ChangedSections}
 	tx, err := store.db.BeginTx(ctx, nil)
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "打开配置提交事务失败")
 	defer tx.Rollback()
-	// 在不可反悔文件决定前先取得SQLite写锁；跨进程CAS不能只靠Go互斥锁。
+	// 先取得SQLite写锁，跨进程CAS不能只靠Go互斥锁。
 	try.RejectIf(platform.Exec(ctx, tx, `UPDATE site_config_state SET singleton=singleton WHERE singleton=1`) != nil, platform.CodeDependencyUnavailable, true, "取得配置提交写锁失败")
-	// 相同operation的并发调用可能晚于另一个新修订到达；先返回已经
-	// 完成的原结果，不用旧revision重写当前head。
+	// 相同operation的并发调用可能晚于另一个新修订到达，返回原结果。
 	var receiptState, receiptActor, receiptSite, receiptEpoch, receiptHash string
 	var receiptRevision sql.NullInt64
 	try.RejectIf(tx.QueryRowContext(ctx, `SELECT state,actor_id,site_id,data_epoch,request_hash,result_revision FROM config_operations WHERE operation_id=?`, op.OperationID).Scan(&receiptState, &receiptActor, &receiptSite, &receiptEpoch, &receiptHash, &receiptRevision) != nil, platform.CodeIntegrityError, false, "配置提交缺少原始操作回执")
@@ -133,30 +121,19 @@ func CommitConfigHead(ctx context.Context, op platform.OperationContext, input C
 		if err := tx.QueryRowContext(ctx, `SELECT data_epoch FROM site_config_state WHERE singleton=1`).Scan(&activeEpoch); err != nil || activeEpoch != op.DataEpoch {
 			return CommitConfigHeadResult{}, platform.NewError(platform.CodeVersionMismatch, false, "配置操作不属于活动dataEpoch")
 		}
-		decided := try.Value(readConfigRecord(configRecordPath(store.activeRoot, record.RevisionID, "COMMITTED")))
-		left, _ := canonicalConfigJSON(decided)
-		right, _ := canonicalConfigJSON(record)
-		try.RejectIf(!receiptRevision.Valid || receiptRevision.Int64 != int64(config.Revision) || !bytes.Equal(left, right), platform.CodeIntegrityError, false, "配置原始成功回执与COMMITTED决定不一致")
-		try.Check(verifyConfigReceipt(ctx, tx, record))
+		decided := try.Value(readConfigCommit(ctx, tx, record.RevisionID))
+		try.RejectIf(!receiptRevision.Valid || receiptRevision.Int64 != int64(config.Revision) || !try.Value(sameCanonical(decided, record)), platform.CodeIntegrityError, false, "配置原始成功回执与提交索引不一致")
 		return CommitConfigHeadResult{Config: config}, nil
-	}
-	paths, err := configJournalPaths(store.activeRoot, "COMMITTED")
-	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "配置决定目录不可读")
-	for _, path := range paths {
-		decided := try.Value(readConfigRecord(path))
-		try.RejectIf(decided.Object.Version == record.Object.Version && decided.RevisionID != record.RevisionID, platform.CodeConflict, false, "该配置水位已有不可反悔提交决定")
 	}
 	try.Check(store.checkConfigCommit(ctx, tx, record, config))
 	try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
 	try.Check(store.checkHomeConfigCommit(ctx, tx, record, config))
-	try.Check(writeConfigRecord(store.activeRoot, record))
-	try.Check(writeConfigHead(store.activeRoot, record))
 	try.Check(store.applyConfigCommit(ctx, tx, record, config))
 	try.RejectIf(tx.Commit() != nil, platform.CodeDependencyUnavailable, true, "提交配置水位失败，须按原操作恢复")
 	return CommitConfigHeadResult{Config: config}, nil
 }
 
-// RecoverConfigJournal 校验 SQLite 当前配置及文件索引，不推进历史水位。
+// RecoverConfigJournal 校验当前 SQL 索引指向的不可变正文。
 func RecoverConfigJournal(ctx context.Context, op platform.OperationContext, input RecoverConfigJournalInput) (result RecoverConfigJournalResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "site-config" || op.Actor.Kind != "service", platform.CodeForbidden, false, "配置恢复仅允许本域受控启动")
@@ -183,7 +160,7 @@ func RecoverConfigJournal(ctx context.Context, op platform.OperationContext, inp
 	return result, nil
 }
 
-func (s *ActiveStore) checkConfigCommit(ctx context.Context, tx *sql.Tx, record configJournalRecord, config gen.SiteConfig) (caught error) {
+func (s *ActiveStore) checkConfigCommit(ctx context.Context, tx *sql.Tx, record configCommitRecord, config gen.SiteConfig) (caught error) {
 	defer try.Return(&caught)
 	var epoch string
 	var site sql.NullString
@@ -203,9 +180,8 @@ func (s *ActiveStore) checkConfigCommit(ctx context.Context, tx *sql.Tx, record 
 	return nil
 }
 
-func (s *ActiveStore) applyConfigCommit(ctx context.Context, tx *sql.Tx, record configJournalRecord, config gen.SiteConfig) (caught error) {
+func (s *ActiveStore) applyConfigCommit(ctx context.Context, tx *sql.Tx, record configCommitRecord, config gen.SiteConfig) (caught error) {
 	defer try.Return(&caught)
-	try.Check(s.checkConfigCommit(ctx, tx, record, config))
 	try.RejectIf(platform.Exec(ctx, tx, `INSERT INTO config_revision_index(site_id,revision_id,object_id,sha256,byte_size,revision,committed_at) VALUES(?,?,?,?,?,?,?)`,
 		record.SiteID, record.RevisionID, record.Object.ObjectId, record.Object.Sha256, record.Object.ByteSize, config.Revision, config.UpdatedAt.UTC().Format(time.RFC3339Nano)) != nil, platform.CodeDependencyUnavailable, true, "写入配置修订索引失败")
 	changed, err := tx.ExecContext(ctx, `UPDATE site_config_state SET site_id=?,config_revision=?,config_revision_id=?,updated_at=? WHERE singleton=1 AND data_epoch=? AND config_revision=?`,
@@ -228,12 +204,14 @@ func (s *ActiveStore) applyConfigCommit(ctx context.Context, tx *sql.Tx, record 
 	}
 	try.Check(markHomeConfigCommitted(ctx, tx, record.OperationID))
 	try.Check(s.finishAnnouncementCommit(ctx, tx, record, config))
-	try.RejectIf(platform.Exec(ctx, tx, `UPDATE config_operations SET state='committed',result_revision=? WHERE operation_id=? AND request_hash=?`, config.Revision, record.OperationID, record.RequestHash) != nil, platform.CodeDependencyUnavailable, true, "保存配置回执失败")
+	sections := try.Value(json.Marshal(record.ChangedSections))
+	try.RejectIf(platform.Exec(ctx, tx, `UPDATE config_operations SET state='committed',result_revision=?,expected_revision=?,initialization=?,changed_sections=? WHERE operation_id=? AND request_hash=?`,
+		config.Revision, record.ExpectedRevision, platform.BoolInt(record.Initialization), string(sections), record.OperationID, record.RequestHash) != nil, platform.CodeDependencyUnavailable, true, "保存配置回执失败")
 	return nil
 }
 
 // 此时SQL配置水位刚推进，协调JSON仍是preparing，故不走跨表水位校验。
-func (s *ActiveStore) readInitializationRecordBeforeConfig(ctx context.Context, tx *sql.Tx, record configJournalRecord) (gen.InitializationState, bool, error) {
+func (s *ActiveStore) readInitializationRecordBeforeConfig(ctx context.Context, tx *sql.Tx, record configCommitRecord) (gen.InitializationState, bool, error) {
 	var raw, decision, siteID string
 	var configJSON, configHash sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT s.state_json,d.decision,d.site_id,d.prepared_config_json,d.prepared_config_hash FROM initialization_state s JOIN initialization_decisions d ON d.operation_id=s.operation_id WHERE s.operation_id=?`, record.OperationID).Scan(&raw, &decision, &siteID, &configJSON, &configHash); err != nil {
@@ -252,35 +230,34 @@ func (s *ActiveStore) readInitializationRecordBeforeConfig(ctx context.Context, 
 	return state, false, nil
 }
 
-func verifyConfigReceipt(ctx context.Context, tx *sql.Tx, record configJournalRecord) error {
-	var actor, site, hash, state string
-	var revision sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT actor_id,site_id,request_hash,state,result_revision FROM config_operations WHERE operation_id=?`, record.OperationID).Scan(&actor, &site, &hash, &state, &revision)
-	if err != nil || actor != record.ActorID || site != record.SiteID || hash != record.RequestHash || state != "committed" || !revision.Valid || revision.Int64 != int64(record.Object.Version) {
-		return platform.NewError(platform.CodeIntegrityError, false, "配置提交回执与文件决定不一致")
-	}
-	return nil
+func readConfigCommit(ctx context.Context, q ReadTransaction, revisionID string) (_ configCommitRecord, caught error) {
+	defer try.Return(&caught)
+	var record configCommitRecord
+	var operationID string
+	var expected, initialization int
+	var sections string
+	err := q.QueryRowContext(ctx, `SELECT o.operation_id,o.site_id,o.revision_id,i.object_id,i.sha256,i.byte_size,i.revision,o.actor_id,o.data_epoch,o.request_hash,o.expected_revision,o.initialization,o.changed_sections
+        FROM config_operations o JOIN config_revision_index i ON i.revision_id=o.revision_id AND i.site_id=o.site_id
+        WHERE o.revision_id=? AND o.state='committed'`, revisionID).
+		Scan(&operationID, &record.SiteID, &record.RevisionID, &record.Object.ObjectId, &record.Object.Sha256, &record.Object.ByteSize, &record.Object.Version,
+			&record.ActorID, &record.DataEpoch, &record.RequestHash, &expected, &initialization, &sections)
+	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "配置修订尚无提交回执")
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取配置提交回执失败")
+	record.Object.Owner, record.Object.MediaType = "site-config", "application/json"
+	record.OperationID = gen.Identifier(operationID)
+	record.ExpectedRevision, record.Initialization = gen.Revision(expected), initialization == 1
+	try.Check(decodeConfigJSON([]byte(sections), &record.ChangedSections))
+	try.RejectIf(record.OperationID == "" || len(record.ChangedSections) == 0, platform.CodeIntegrityError, false, "配置提交回执不完整")
+	return record, nil
 }
 
-func (s *ActiveStore) verifyConfigHead(ctx context.Context) (caught error) {
+func (s *ActiveStore) verifyCurrentConfig(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
-	var siteID, revisionID sql.NullString
-	var revision int64
-	try.RejectIf(s.db.QueryRowContext(ctx, `SELECT site_id,config_revision_id,config_revision FROM site_config_state WHERE singleton=1`).Scan(&siteID, &revisionID, &revision) != nil, platform.CodeIntegrityError, false, "配置head水位不可读")
-	if revision == 0 {
-		return nil
-	}
-	try.RejectIf(!siteID.Valid || !configPathID(siteID.String) || !revisionID.Valid, platform.CodeIntegrityError, false, "配置head标识缺失")
-	head := try.Value(readConfigRecord(filepath.Join(s.activeRoot, "settings", siteID.String, "head.json")))
-	committed := try.Value(readConfigRecord(configRecordPath(s.activeRoot, revisionID.String, "COMMITTED")))
-	left, _ := json.Marshal(head)
-	right, _ := json.Marshal(committed)
-	try.RejectIf(!bytes.Equal(left, right) || head.State != "COMMITTED" || head.Object.Version != gen.Revision(revision), platform.CodeIntegrityError, false, "配置head与COMMITTED水位不一致")
-	_, err := readConfigDocument(s.activeRoot, head)
+	_, err := s.loadCurrentConfig(ctx, op)
 	return err
 }
 
-func readConfigDocument(root string, record configJournalRecord) (_ gen.SiteConfig, caught error) {
+func readConfigDocument(root string, record configCommitRecord) (_ gen.SiteConfig, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!configPathID(record.SiteID) || !configPathID(record.RevisionID), platform.CodeIntegrityError, false, "配置对象路径标识不合法")
 	raw, err := readConfigFile(configObjectPath(root, record.SiteID, record.RevisionID))
@@ -340,45 +317,6 @@ func decodeConfigDocument(raw []byte, object gen.ObjectRef) (_ gen.SiteConfig, c
 	return document.Config, nil
 }
 
-func readConfigRecord(path string) (configJournalRecord, error) {
-	var record configJournalRecord
-	raw, err := readConfigFile(path)
-	if err != nil {
-		return record, platform.NewError(platform.CodeIntegrityError, false, "配置journal记录缺失")
-	}
-	if err := decodeConfigJSON(raw, &record); err != nil {
-		return record, err
-	}
-	canonical, err := canonicalConfigJSON(record)
-	if err != nil {
-		return record, err
-	}
-	if !bytes.Equal(raw, canonical) {
-		return record, platform.NewError(platform.CodeIntegrityError, false, "配置journal不是完整规范记录")
-	}
-	if record.SchemaVersion != configRecordSchemaVersion || (record.State != "PREPARED" && record.State != "COMMITTED") || !configPathID(record.SiteID) || !configPathID(record.RevisionID) || record.Object.ObjectId != record.RevisionID || record.Object.Owner != "site-config" || !platform.ValidHash(record.Object.Sha256) || record.Object.ByteSize < 1 || record.Object.Version < 1 {
-		return record, platform.NewError(platform.CodeIntegrityError, false, "配置journal字段不合法")
-	}
-	if record.State == "COMMITTED" && (!platform.ValidIdentifier(record.OperationID) || !platform.ValidIdentifier(record.ActorID) || !platform.ValidHash(record.RequestHash) || !platform.ValidIdentifier(record.DataEpoch) || record.ExpectedRevision+1 != record.Object.Version || len(record.ChangedSections) == 0 || len(record.ChangedSections) > 9) {
-		return record, platform.NewError(platform.CodeIntegrityError, false, "配置COMMITTED决定不完整")
-	}
-	if record.State == "COMMITTED" {
-		sections := map[string]bool{}
-		for _, section := range record.ChangedSections {
-			switch section {
-			case "identity", "branding", "home", "seo", "security", "limits", "language", "footer", "banner":
-			default:
-				return record, platform.NewError(platform.CodeIntegrityError, false, "配置变更组不合法")
-			}
-			if sections[section] {
-				return record, platform.NewError(platform.CodeIntegrityError, false, "配置变更组重复")
-			}
-			sections[section] = true
-		}
-	}
-	return record, nil
-}
-
 func decodeConfigJSON(raw []byte, target any) error {
 	if err := platform.DecodeJSON(raw, target); err != nil {
 		return platform.NewError(platform.CodeIntegrityError, false, "配置持久JSON格式不合法")
@@ -396,20 +334,6 @@ func canonicalConfigJSON(value any) (_ []byte, caught error) {
 func configPathID(id string) bool { return platform.ValidIdentifier(id) && id != "." && id != ".." }
 func configObjectPath(root, siteID, revisionID string) string {
 	return filepath.Join(root, "settings", siteID, revisionID+".json")
-}
-func configRecordPath(root, revisionID, state string) string {
-	return filepath.Join(root, "journal", "config", revisionID+"."+strings.ToLower(state)+".json")
-}
-
-func writeConfigRecord(root string, record configJournalRecord) (caught error) {
-	defer try.Return(&caught)
-	raw := try.Value(canonicalConfigJSON(record))
-	return writeConfigFile(configRecordPath(root, record.RevisionID, record.State), raw, true)
-}
-func writeConfigHead(root string, record configJournalRecord) (caught error) {
-	defer try.Return(&caught)
-	raw := try.Value(canonicalConfigJSON(record))
-	return writeConfigFile(filepath.Join(root, "settings", record.SiteID, "head.json"), raw, false)
 }
 
 // writeConfigFile 通过逐段核对的目录句柄发布配置对象或替换head。
@@ -453,41 +377,6 @@ func readConfigRootFile(root *os.Root, name string) (_ []byte, caught error) {
 		return nil, configIOError(err, "读取配置权威文件失败")
 	}
 	return raw, nil
-}
-
-func configJournalPaths(activeRoot, state string) (_ []string, caught error) {
-	defer try.Return(&caught)
-	// journal由OpenActiveStore建立；仅config子目录允许首次尚不存在。
-	parent, err := openConfigDirectory(filepath.Join(activeRoot, "journal"), false)
-	try.Detail(err, configIOError, "配置journal父目录不可读")
-	defer parent.Close()
-	info, err := parent.Lstat("config")
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	try.Detail(err, configIOError, "配置journal目录不可读")
-	try.RejectIf(!info.IsDir() || info.Mode()&os.ModeSymlink != 0, platform.CodeIntegrityError, false, "配置journal目录类型不合法")
-	root, err := parent.OpenRoot("config")
-	try.Detail(err, configIOError, "配置journal目录不可打开")
-	defer root.Close()
-	opened, err := root.Stat(".")
-	try.RejectIf(err != nil || !os.SameFile(info, opened), platform.CodeIntegrityError, false, "配置journal目录在打开时改变")
-	dir, err := root.Open(".")
-	try.Detail(err, configIOError, "配置journal目录不可读取")
-	defer dir.Close()
-	entries, err := dir.ReadDir(-1)
-	try.Detail(err, configIOError, "配置journal目录枚举失败")
-	paths := []string{}
-	suffix := "." + strings.ToLower(state) + ".json"
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), suffix) {
-			continue
-		}
-		try.RejectIf(!entry.Type().IsRegular(), platform.CodeIntegrityError, false, "配置journal包含链接或特殊文件")
-		paths = append(paths, filepath.Join(activeRoot, "journal", "config", entry.Name()))
-	}
-	sort.Strings(paths)
-	return paths, nil
 }
 
 func configIOError(err error, detail string) error {

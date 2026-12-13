@@ -12,7 +12,7 @@ import (
 )
 
 // CancelBuildSideEffects 只处理已持久cancel_requested的本域构建；不退款、不删未知付费引用。
-func CancelBuildSideEffects(ctx context.Context, op OperationContext, buildID string) (caught error) {
+func CancelBuildSideEffects(ctx context.Context, op platform.OperationContext, buildID string) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(RuntimeFromContext(ctx))
 	tx, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -76,7 +76,7 @@ func CancelBuildSideEffects(ctx context.Context, op OperationContext, buildID st
 	for _, id := range childIDs {
 		try.Check(CancelExtractionSideEffects(ctx, op, id))
 	}
-	var original OperationContext
+	var original platform.OperationContext
 	try.RejectIf(json.Unmarshal(operationRaw, &original) != nil || original.DataEpoch != op.DataEpoch || original.Actor.SiteID != op.Actor.SiteID, platform.CodeIntegrityError, false, "取消的原任务归属损坏")
 	service := op
 	service.RootOperationID = original.RootOperationID
@@ -112,7 +112,7 @@ func CancelBuildSideEffects(ctx context.Context, op OperationContext, buildID st
 	return nil
 }
 
-func CancelDocumentSideEffects(ctx context.Context, op OperationContext, documentID string) (caught error) {
+func CancelDocumentSideEffects(ctx context.Context, op platform.OperationContext, documentID string) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(RuntimeFromContext(ctx))
 	ids := []string{}
@@ -129,7 +129,7 @@ func CancelDocumentSideEffects(ctx context.Context, op OperationContext, documen
 }
 
 // CancelUnusedExtractions 与原构建取消同事务；仍有另一原批准构建使用的提取继续独立执行。
-func CancelUnusedExtractions(ctx context.Context, tx *sql.Tx, op OperationContext, buildID string) (caught error) {
+func CancelUnusedExtractions(ctx context.Context, tx *sql.Tx, op platform.OperationContext, buildID string) (caught error) {
 	defer try.Return(&caught)
 	try.Map(platform.Exec(ctx, tx, `UPDATE execution_records SET cancel_requested=1 WHERE object_id=? AND job_type='knowledge.build' AND site_id=? AND data_epoch=?`, buildID, op.Actor.SiteID, op.DataEpoch), storageError)
 	try.Map(platform.Exec(ctx, tx, `UPDATE extractions SET cancelled=1,state='failed',failure_code=?,lease_id='',lease_until='' WHERE site_id=? AND data_epoch=? AND state NOT IN ('ready','unsupported') AND extraction_id IN (SELECT extraction_id FROM extraction_origins WHERE build_id=?) AND NOT EXISTS(SELECT 1 FROM extraction_origins o JOIN builds b ON b.build_id=o.build_id WHERE o.extraction_id=extractions.extraction_id AND b.cancelled=0 AND b.state NOT IN ('failed','superseded','cancelled'))`, platform.CodeCancelled, op.Actor.SiteID, op.DataEpoch, buildID), storageError)
@@ -139,7 +139,7 @@ func CancelUnusedExtractions(ctx context.Context, tx *sql.Tx, op OperationContex
 }
 
 // CancelExtractionSideEffects 只取消原已持久意图及真实调用，不删除unknown或共享的有效任务。
-func CancelExtractionSideEffects(ctx context.Context, op OperationContext, id string) (caught error) {
+func CancelExtractionSideEffects(ctx context.Context, op platform.OperationContext, id string) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(RuntimeFromContext(ctx))
 	read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -219,7 +219,7 @@ type RetireDocumentIndexResult struct {
 }
 
 // RetireDocumentIndex 先关闭本域活动指针与旧租约，取消意图随同事件原子保存。
-func RetireDocumentIndex(ctx context.Context, op OperationContext, input RetireDocumentIndexInput) (_ RetireDocumentIndexResult, caught error) {
+func RetireDocumentIndex(ctx context.Context, op platform.OperationContext, input RetireDocumentIndexInput) (_ RetireDocumentIndexResult, caught error) {
 	defer try.Return(&caught)
 	var payload struct {
 		SiteID             string `json:"siteId"`

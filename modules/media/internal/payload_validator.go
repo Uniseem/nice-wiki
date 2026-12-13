@@ -35,7 +35,7 @@ type ValidateAssetPayloadResult struct {
 }
 
 // ValidateAssetPayload 不修改字节；交付策略必须与已确证的类型一起使用。
-func ValidateAssetPayload(ctx context.Context, op OperationContext, input ValidateAssetPayloadInput) (_ ValidateAssetPayloadResult, caught error) {
+func ValidateAssetPayload(ctx context.Context, op platform.OperationContext, input ValidateAssetPayloadInput) (_ ValidateAssetPayloadResult, caught error) {
 	defer try.Return(&caught)
 	if input.Kind == "attachment" {
 		if input.MediaType != "application/octet-stream" {
@@ -261,7 +261,7 @@ var sceneSchema struct {
 }
 
 // ValidateDrawingScene 先使用唯一schema，再检查图元/文件引用及嵌入资源语义。
-func ValidateDrawingScene(ctx context.Context, op OperationContext, input ValidateDrawingSceneInput) (_ ValidateDrawingSceneResult, caught error) {
+func ValidateDrawingScene(ctx context.Context, op platform.OperationContext, input ValidateDrawingSceneInput) (_ ValidateDrawingSceneResult, caught error) {
 	defer try.Return(&caught)
 	sceneSchema.Do(func() {
 		sceneSchema.validate, sceneSchema.err = apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "DrawingScene")

@@ -40,19 +40,19 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		}
 	}()
 	try.Check(mediaDomain.InstallReferenceDecisionClients(serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), siteConfig))
-	jobs := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
-	try.Check(mediaDomain.InstallCleanupJobsClient(jobs))
-	try.Check(mediaDomain.InstallAssetListingKey(key))
 	try.Check(mediaDomain.ConfigureWriteWindow(lifecycle.NewAdmission(ModuleSlug, runtimeClient.ReadRuntimeState, view.DataEpoch).Runtime))
 	id := platform.NewIdentifier()
 	startup := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, DataEpoch: view.DataEpoch,
 		Actor: platform.AuthContext{Kind: "service", SubjectID: ModuleSlug, SiteID: "system"}}
+	try.Check(mediaDomain.RecoverCleanup(ctx, startup))
 	try.Value(mediaDomain.RecoverBlobJournal(ctx, startup, mediaDomain.RecoverBlobJournalInput{}))
 	try.Check(mediaDomain.RecoverUploadChunks(ctx, startup))
 	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)
 	application := try.Value(transport.NewApplication(config, anchors, runtimeClient, view.DataEpoch, apivalidate.NewIdentityAuthorizer(identity)))
-	background := try.Value(mediaDomain.NewMediaBackgroundTasks(startup, jobs))
-	application.SetBackgroundTasks(background)
+	jobs := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
+	try.Check(mediaDomain.InstallJobsClient(jobs))
+	try.Check(mediaDomain.InstallAssetListingKey(key))
+	application.SetBackgroundTasks(try.Value(mediaDomain.NewMediaBackgroundTasks(startup, jobs)))
 	application.OnShutdown(func(context.Context) error { return mediaDomain.CloseLocalBlobStore() })
 	complete = true
 	return application, nil

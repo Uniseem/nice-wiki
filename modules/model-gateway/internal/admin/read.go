@@ -19,7 +19,6 @@ import (
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
 
-type OperationContext = platform.OperationContext
 type ReadModelsInput struct {
 	Capability *string `json:"capability,omitempty"`
 }
@@ -37,7 +36,7 @@ type ReadProfilesInput struct {
 type ReadProfilesResult = gen.ReadProfilesResult
 
 // ReadModels 返回真实模型声明，停用模型仍保留enabled=false；读取不探测供应方。
-func ReadModels(ctx context.Context, op OperationContext, input ReadModelsInput) (_ ReadModelsResult, caught error) {
+func ReadModels(ctx context.Context, op platform.OperationContext, input ReadModelsInput) (_ ReadModelsResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(requireCatalogReader(ctx, op))
 	tx := try.Value(beginAdminSnapshot(ctx, op))
@@ -57,7 +56,7 @@ func ReadModels(ctx context.Context, op OperationContext, input ReadModelsInput)
 }
 
 // ReadProfiles 对纯服务只返回可信费用类别；后台管理读取通过即时model.manage授权。
-func ReadProfiles(ctx context.Context, op OperationContext, input ReadProfilesInput) (_ ReadProfilesResult, caught error) {
+func ReadProfiles(ctx context.Context, op platform.OperationContext, input ReadProfilesInput) (_ ReadProfilesResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(requireCatalogReader(ctx, op))
 	tx := try.Value(beginAdminSnapshot(ctx, op))
@@ -71,7 +70,7 @@ func ReadProfiles(ctx context.Context, op OperationContext, input ReadProfilesIn
 	return ReadProfilesResult{Profiles: profiles}, nil
 }
 
-func requireCatalogReader(ctx context.Context, op OperationContext) error {
+func requireCatalogReader(ctx context.Context, op platform.OperationContext) error {
 	if op.CallerService == "portal" && op.Actor.Kind == "admin" && (slices.Contains(op.Actor.Grants, "model.manage") || slices.Contains(op.Actor.Grants, "superadmin")) {
 		return nil
 	}
@@ -85,7 +84,7 @@ func requireCatalogReader(ctx context.Context, op OperationContext) error {
 	return platform.NewError(platform.CodeForbidden, false, "调用主体不能读取模型配置目录")
 }
 
-func beginAdminSnapshot(ctx context.Context, op OperationContext) (_ *sql.Tx, caught error) {
+func beginAdminSnapshot(ctx context.Context, op platform.OperationContext) (_ *sql.Tx, caught error) {
 	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
@@ -107,7 +106,7 @@ func beginAdminSnapshot(ctx context.Context, op OperationContext) (_ *sql.Tx, ca
 	return tx, nil
 }
 
-func readCatalogModels(ctx context.Context, op OperationContext, tx *sql.Tx, capability *string, limit int) (_ []gen.Model, caught error) {
+func readCatalogModels(ctx context.Context, op platform.OperationContext, tx *sql.Tx, capability *string, limit int) (_ []gen.Model, caught error) {
 	defer try.Return(&caught)
 	result := make([]gen.Model, 0)
 	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT model_id, version, provider_id, provider_model_version, capabilities_json,
@@ -135,7 +134,7 @@ func readCatalogModels(ctx context.Context, op OperationContext, tx *sql.Tx, cap
 	return result, nil
 }
 
-func readCatalogProfiles(ctx context.Context, op OperationContext, tx *sql.Tx, profileID, costClass *string, limit int) (_ []gen.Profile, caught error) {
+func readCatalogProfiles(ctx context.Context, op platform.OperationContext, tx *sql.Tx, profileID, costClass *string, limit int) (_ []gen.Profile, caught error) {
 	defer try.Return(&caught)
 	query := `SELECT profile_id, version, cost_class, tier, ordered_model_ids_json, maximum_cost_micro_usd, concurrency,
 		daily_limit_cost_micro_usd, data_epoch FROM profiles WHERE 1 = 1`
@@ -181,7 +180,7 @@ type PutFeeBudgetPolicyResult = gen.PutFeeBudgetPolicyResult
 type AdminAuthorizer func(context.Context, platform.OperationContext, string, string) error
 
 // ReadAdminCatalog 以同一快照读取真实配置与最近诊断的原冻结记录。
-func ReadAdminCatalog(ctx context.Context, op OperationContext, input ReadAdminCatalogInput) (_ ReadAdminCatalogResult, caught error) {
+func ReadAdminCatalog(ctx context.Context, op platform.OperationContext, input ReadAdminCatalogInput) (_ ReadAdminCatalogResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin", platform.CodeForbidden, false, "管理目录要求后台账户委托")
 	tx := try.Value(beginAdminSnapshot(ctx, op))
@@ -194,37 +193,34 @@ func ReadAdminCatalog(ctx context.Context, op OperationContext, input ReadAdminC
 	return ReadAdminCatalogResult{Providers: providers, Models: models, Profiles: profiles, TaskAssignments: assignments}, nil
 }
 
-func readCatalogProviders(ctx context.Context, op OperationContext, tx *sql.Tx) (_ []gen.ProviderSummary, caught error) {
+func readCatalogProviders(ctx context.Context, op platform.OperationContext, tx *sql.Tx) (_ []gen.ProviderSummary, caught error) {
 	defer try.Return(&caught)
 	// 私有附加头secret引用、nonce和ciphertext正文均不选入查询。
 	result := make([]gen.ProviderSummary, 0)
 	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT p.provider_id, p.version, p.adapter, p.base_url, p.enabled,
 		p.credential_version, p.connect_timeout_ms, p.request_timeout_ms, p.display_name, p.extra_header_names_json,
-		p.concurrency_limit, p.stream_idle_timeout_ms, p.data_epoch, c.data_epoch, length(c.nonce), length(c.ciphertext),r.source_database_hash,r.source_material_hash,
+		p.concurrency_limit, p.stream_idle_timeout_ms, p.data_epoch, c.data_epoch, length(c.nonce), length(c.ciphertext),
 		EXISTS(SELECT 1 FROM credentials k WHERE k.provider_id=p.provider_id AND k.data_epoch=p.data_epoch AND k.pool_member=1 AND k.enabled=1 AND length(k.nonce)=12 AND length(k.ciphertext)>16)
 		FROM providers p LEFT JOIN credentials c ON c.provider_id = p.provider_id AND c.credential_version = p.credential_version
-		LEFT JOIN snapshot_material_redactions r ON r.kind='credential' AND r.record_key=p.provider_id||'|'||p.credential_version
 		ORDER BY p.provider_id LIMIT 65`)) {
 		try.Map(queryErr, adminStorageError)
 		var provider gen.ProviderSummary
 		var names []byte
 		var epoch string
-		var credentialEpoch, redactionDatabase, redactionMaterial sql.NullString
+		var credentialEpoch sql.NullString
 		var nonceLength, ciphertextLength sql.NullInt64
 		try.Map(rows.Scan(&provider.ProviderId, &provider.Version, &provider.Adapter, &provider.BaseUrl, &provider.Enabled,
 			&provider.CredentialVersion, &provider.ConnectTimeoutMs, &provider.RequestTimeoutMs, &provider.DisplayName,
-			&names, &provider.ConcurrencyLimit, &provider.StreamIdleTimeoutMs, &epoch, &credentialEpoch, &nonceLength, &ciphertextLength, &redactionDatabase, &redactionMaterial, &provider.CredentialConfigured), adminStorageError)
+			&names, &provider.ConcurrencyLimit, &provider.StreamIdleTimeoutMs, &epoch, &credentialEpoch, &nonceLength, &ciphertextLength, &provider.CredentialConfigured), adminStorageError)
 		try.RejectIf(epoch != op.DataEpoch || (credentialEpoch.Valid && credentialEpoch.String != op.DataEpoch), platform.CodeVersionMismatch, false, "供应方或凭据代次已变化")
-		redacted := redactionDatabase.Valid && redactionMaterial.Valid && platform.ValidHash(redactionDatabase.String) && platform.ValidHash(redactionMaterial.String) && nonceLength.Int64 == 0 && ciphertextLength.Int64 == 0
-		try.RejectIf((redactionDatabase.Valid || redactionMaterial.Valid) && !redacted, platform.CodeIntegrityError, false, "明确脱密材料的来源摘要损坏")
-		try.RejectIf(provider.Version < 1 || provider.Version > 9007199254740991 || json.Unmarshal(names, &provider.ExtraHeaderNames) != nil || provider.ExtraHeaderNames == nil || len(provider.ExtraHeaderNames) > 256 || (credentialEpoch.Valid && !redacted && (nonceLength.Int64 != 12 || ciphertextLength.Int64 <= 16)), platform.CodeIntegrityError, false, "供应方目录或凭据元数据损坏")
+		try.RejectIf(provider.Version < 1 || provider.Version > 9007199254740991 || json.Unmarshal(names, &provider.ExtraHeaderNames) != nil || provider.ExtraHeaderNames == nil || len(provider.ExtraHeaderNames) > 256 || (credentialEpoch.Valid && (nonceLength.Int64 != 12 || ciphertextLength.Int64 <= 16)), platform.CodeIntegrityError, false, "供应方目录或凭据元数据损坏")
 		try.RejectIf(len(result) == 64, platform.CodeBudgetExceeded, false, "供应方目录超过响应条目上限")
 		result = append(result, provider)
 	}
 	return result, nil
 }
 
-func readCatalogAssignments(ctx context.Context, op OperationContext, tx *sql.Tx) (_ []gen.TaskAssignment, caught error) {
+func readCatalogAssignments(ctx context.Context, op platform.OperationContext, tx *sql.Tx) (_ []gen.TaskAssignment, caught error) {
 	defer try.Return(&caught)
 	result := make([]gen.TaskAssignment, 0)
 	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT task_id, tier, override_model_id, version, data_epoch FROM task_assignments ORDER BY task_id LIMIT 257`)) {
@@ -246,7 +242,7 @@ func readCatalogAssignments(ctx context.Context, op OperationContext, tx *sql.Tx
 }
 
 // ReadFeeBudgetPolicy 返回已保存的 Token 限流；未配置时返回零版本默认值。
-func ReadFeeBudgetPolicy(ctx context.Context, op OperationContext, input ReadFeeBudgetPolicyInput) (_ ReadFeeBudgetPolicyResult, caught error) {
+func ReadFeeBudgetPolicy(ctx context.Context, op platform.OperationContext, input ReadFeeBudgetPolicyInput) (_ ReadFeeBudgetPolicyResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(requireFeePolicyActor(ctx, op))
 	tx := try.Value(beginAdminSnapshot(ctx, op))
@@ -255,7 +251,7 @@ func ReadFeeBudgetPolicy(ctx context.Context, op OperationContext, input ReadFee
 }
 
 // PutFeeBudgetPolicy 只保存 Token 限流和版本；旧美元字段保留在响应中兼容调用方。
-func PutFeeBudgetPolicy(ctx context.Context, op OperationContext, input PutFeeBudgetPolicyInput) (_ PutFeeBudgetPolicyResult, caught error) {
+func PutFeeBudgetPolicy(ctx context.Context, op platform.OperationContext, input PutFeeBudgetPolicyInput) (_ PutFeeBudgetPolicyResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(requireFeePolicyActor(ctx, op))
 	try.RejectIf(input.ExpectedVersion >= 9007199254740991 || input.Policy.Version != input.ExpectedVersion+1, platform.CodeVersionMismatch, false, "Token策略版本必须为预期版本加一")
@@ -295,14 +291,14 @@ func sameTokenLimit(left, right *gen.QaTokenLimit) (bool, error) {
 	return err == nil && string(l) == string(r), err
 }
 
-func requireFeePolicyActor(ctx context.Context, op OperationContext) error {
+func requireFeePolicyActor(ctx context.Context, op platform.OperationContext) error {
 	if op.CallerService != "portal" || op.Actor.Kind != "admin" || (!slices.Contains(op.Actor.Grants, "guard.manage") && !slices.Contains(op.Actor.Grants, "superadmin")) {
 		return platform.NewError(platform.CodeForbidden, false, "Token策略要求后台访客管理权限")
 	}
 	return nil
 }
 
-func readFeePolicy(ctx context.Context, op OperationContext, tx *sql.Tx) (_ FeeBudgetPolicy, caught error) {
+func readFeePolicy(ctx context.Context, op platform.OperationContext, tx *sql.Tx) (_ FeeBudgetPolicy, caught error) {
 	defer try.Return(&caught)
 	policy := FeeBudgetPolicy{NetworkMultiplier: 5, SessionHourlyLimit: gen.Money{Currency: gen.USD}, DailyQaLimit: gen.Money{Currency: gen.USD}}
 	var siteID, epoch string
@@ -324,7 +320,7 @@ func readFeePolicy(ctx context.Context, op OperationContext, tx *sql.Tx) (_ FeeB
 // NewAdminHandlers 绑定真实HTTP输入与平台已验证上下文；费用权限只在入口核一次。
 func NewAdminHandlers(authorize AdminAuthorizer) map[string]http.Handler {
 	read := func(operationID string, run apivalidate.Operation) http.Handler {
-		return gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+		return gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
 			if (operationID == "readModels" || operationID == "readProfiles") && op.Actor.Kind == "admin" {
 				if authorize == nil {
 					return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "模型配置当前授权尚未装配")
@@ -353,7 +349,7 @@ func NewAdminHandlers(authorize AdminAuthorizer) map[string]http.Handler {
 			}
 			return gatewayruntime.MatchIdempotencyKey(r, input.IdempotencyKey)
 		})),
-		"readConnectionProbe": gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+		"readConnectionProbe": gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
 			return ReadConnectionProbe(r.Context(), op, r.PathValue("providerId"), r.PathValue("invocationId"))
 		}),
 	}

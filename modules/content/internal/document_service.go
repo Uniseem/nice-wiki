@@ -21,7 +21,7 @@ import (
 type CreateDocumentInput = gen.CreateDocumentInput
 type CreateDocumentResult = gen.CreateDocumentResult
 
-func CreateDocument(ctx context.Context, op OperationContext, input CreateDocumentInput) (_ CreateDocumentResult, caught error) {
+func CreateDocument(ctx context.Context, op platform.OperationContext, input CreateDocumentInput) (_ CreateDocumentResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(draftRuntimeFromContext(ctx))
 	try.RejectIf(runtime.Identity == nil || runtime.SiteConfig == nil, platform.CodeDependencyUnavailable, true, "创建文档授权或站点配置未装配")
@@ -59,7 +59,7 @@ func CreateDocument(ctx context.Context, op OperationContext, input CreateDocume
 	return CreateDocumentResult{Metadata: *record.Plan.Metadata, Draft: draft}, nil
 }
 
-func draftWriteContext(ctx context.Context, op OperationContext, runtime DraftRuntime) (_ context.Context, _ context.CancelFunc, caught error) {
+func draftWriteContext(ctx context.Context, op platform.OperationContext, runtime DraftRuntime) (_ context.Context, _ context.CancelFunc, caught error) {
 	defer try.Return(&caught)
 	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow))
 	if view.DataEpoch != op.DataEpoch || runtime.Store.epoch != op.DataEpoch {
@@ -68,12 +68,12 @@ func draftWriteContext(ctx context.Context, op OperationContext, runtime DraftRu
 	}
 	return work, cancel, nil
 }
-func contentServiceContext(ctx context.Context, op OperationContext) context.Context {
+func contentServiceContext(ctx context.Context, op platform.OperationContext) context.Context {
 	op.CallerService = "content"
 	op.Actor = platform.AuthContext{Kind: "service", SubjectID: "content", SiteID: op.Actor.SiteID, Grants: []string{}, ExpiresAt: op.Deadline}
 	return platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
 }
-func readDraftSiteConfig(ctx context.Context, op OperationContext, runtime DraftRuntime) (_ string, _ int64, caught error) {
+func readDraftSiteConfig(ctx context.Context, op platform.OperationContext, runtime DraftRuntime) (_ string, _ int64, caught error) {
 	defer try.Return(&caught)
 	raw := try.Value(runtime.SiteConfig.ReadSiteConfig(contentServiceContext(ctx, op)))
 	var response struct {
@@ -90,7 +90,7 @@ func readDraftSiteConfig(ctx context.Context, op OperationContext, runtime Draft
 	return response.Config.BaseLanguage, response.Config.ResourceLimits.MaxDocumentBytes, nil
 }
 
-func (s *Store) planDocumentCreation(ctx context.Context, op OperationContext, input CreateDocumentInput, language string, body DocumentBody) (_ draftOperationPlan, caught error) {
+func (s *Store) planDocumentCreation(ctx context.Context, op platform.OperationContext, input CreateDocumentInput, language string, body DocumentBody) (_ draftOperationPlan, caught error) {
 	defer try.Return(&caught)
 	try.Check(s.checkRevisionScope(ctx, op))
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -234,7 +234,7 @@ type DocumentEditState struct {
 }
 
 // ReadDocumentEditState不持SQL事务跨后续IO；调用方持同doc mutex至短事务结束。
-func (s *Store) ReadDocumentEditState(ctx context.Context, op OperationContext, documentID Identifier) (_ DocumentEditState, caught error) {
+func (s *Store) ReadDocumentEditState(ctx context.Context, op platform.OperationContext, documentID Identifier) (_ DocumentEditState, caught error) {
 	defer try.Return(&caught)
 	try.Check(s.checkRevisionScope(ctx, op))
 	state := DocumentEditState{SiteID: op.Actor.SiteID, DocumentID: documentID}
@@ -255,7 +255,7 @@ type UpdateDocumentMetadataInput struct {
 type UpdateDocumentMetadataResult = gen.UpdateDocumentMetadataResult
 
 // UpdateDocumentMetadata只提交已明确的编辑分支；manifest/资源引用变更未知时失败关闭。
-func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input UpdateDocumentMetadataInput) (_ UpdateDocumentMetadataResult, caught error) {
+func UpdateDocumentMetadata(ctx context.Context, op platform.OperationContext, input UpdateDocumentMetadataInput) (_ UpdateDocumentMetadataResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	try.Check(authorizeTree(ctx, op, runtime, "content.edit", "updateDocumentMetadata"))
@@ -344,7 +344,7 @@ func UpdateDocumentMetadata(ctx context.Context, op OperationContext, input Upda
 	return result, nil
 }
 
-func readMetadataReceipt(ctx context.Context, q creationQuery, op OperationContext, digest Hash, runtime TreeRuntime) (_ UpdateDocumentMetadataResult, _ bool, caught error) {
+func readMetadataReceipt(ctx context.Context, q creationQuery, op platform.OperationContext, digest Hash, runtime TreeRuntime) (_ UpdateDocumentMetadataResult, _ bool, caught error) {
 	defer try.Return(&caught)
 	var caller, actor string
 	var stored, resultHash Hash
@@ -361,7 +361,7 @@ func readMetadataReceipt(ctx context.Context, q creationQuery, op OperationConte
 	}
 	return result, true, nil
 }
-func validateShareImage(ctx context.Context, op OperationContext, runtime TreeRuntime, image *gen.AssetVersionRef) (caught error) {
+func validateShareImage(ctx context.Context, op platform.OperationContext, runtime TreeRuntime, image *gen.AssetVersionRef) (caught error) {
 	defer try.Return(&caught)
 	if image == nil {
 		return nil

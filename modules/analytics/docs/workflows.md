@@ -27,10 +27,7 @@ beacon validated→queued→persisted/dropped；dropping只影响匿名计数
 
 ### 事件处理
 
-| 事件 | 版本 | 处理函数 | 作用 |
-|---|---|---|---|
-| `qa.turn.completed` | 1 | `analytics.ProjectQaTurn` | 统计问答量、缓存命中与无答案比率 |
-| `qa.turn.failed` | 1 | `analytics.ProjectQaTurn` | 统计问答量、缓存命中与无答案比率 |
+本域不消费事件。
 
 ### 异步任务
 
@@ -60,14 +57,12 @@ beacon validated→queued→persisted/dropped；dropping只影响匿名计数
 
 | 函数 | 运行时机 | 作用 |
 |---|---|---|
+| `analytics.RunPageBackground` | 启动后持续 | 统计任务参考支持：RunPageBackground |
+| `analytics.SchedulePageAggregates` | 每分钟 | 统计任务参考支持：SchedulePageAggregates |
 | `analytics.FlushBeacons` | 每5秒 | 批量持久匿名条目 |
-| `analytics.PurgeBeacons` | 每分钟有界续批；仅30天前明细 | 清理短期匿名行 |
+| `analytics.PurgeBeacons` | 每分钟有界续批，仅清理30天前明细 | 清理短期匿名行 |
 | `analytics.PurgeAuditHistory` | 每日 | 审计保留期清理 |
 | `analytics.PurgeExports` | 每小时 | 清理导出临时对象 |
-| `analytics.PublishAggregateEvents` | 启动后持续，空闲每1秒 | 派生事件outbox派发 |
-| `analytics.ConsumeEvents` | 启动后持续 | 从jobs拉取本域订阅事件，交给events.json登记的处理函数，本地提交后再确认 |
-| `analytics.RunWorker` | 启动后持续 | 主动领取并执行本域登记的持久任务 |
-| `analytics.SchedulePageAggregates` | 每分钟，完整封闭小时5分钟/本地日10分钟后，迟到真实period水位修订补新输入 | 统计任务参考支持：SchedulePageAggregates |
 <!-- flows:end -->
 
 R1收尾首切片：私有SQLite V1只在空未版本化库事务建表，未知旧库维护拒绝；siteId严格来自site-config:readSiteConfig，epoch来自runtime，不造身份。控制屏障由公共机制持有，不放active表；盐不进入快照。日报总PV/UV独立于source/country维度表，UV不可SUM维度distinct。

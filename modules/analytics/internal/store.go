@@ -14,16 +14,13 @@ import (
 	_ "modernc.org/sqlite"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/analytics/migrations"
 )
 
 // Runtime只由可信启动装配；公开请求不能构造句柄、站点或密钥。
 type Runtime struct {
-	Consumer              platform.EventConsumerClient
 	Jobs                  platform.WorkerJobsClient
 	Submitter             JobSubmitter
 	ValidateCreateJob     func(json.RawMessage) error
@@ -32,9 +29,7 @@ type Runtime struct {
 	Root, Epoch, SiteID   string
 	Key                   platform.SigningKey
 	Window                platform.WriteWindowConfig
-	Authorize             func(context.Context, OperationContext, string, string) error
-	ValidateEvent         func(string, int, json.RawMessage) error
-	Publisher             platform.EventPublisher
+	Authorize             func(context.Context, platform.OperationContext, string, string) error
 	mu, flushMu, exportMu sync.Mutex
 	queue                 []beaconRow
 	dropped, rateMinute   int64
@@ -160,8 +155,6 @@ func OpenStore(ctx context.Context, root, siteID, epoch string, key platform.Sig
 	try.Map(db.QueryRowContext(ctx, `SELECT schema_version,site_id,data_epoch FROM analytics_meta WHERE singleton=1`).Scan(&version, &storedSite, &storedEpoch), storageError)
 	try.RejectIf(version != 7, platform.CodeUnsupportedSchema, false, "统计schema标记未知")
 	try.RejectIf(storedSite != siteID || storedEpoch != epoch, platform.CodeVersionMismatch, false, "统计站点或代次与运行权威不符")
-	try.Check(inbox.EnsureSchema(ctx, db))
-	try.Check(outbox.EnsureSchema(ctx, db))
 	geoPath := filepath.Join(root, "control", "geoip.mmdb")
 	var geo *maxminddb.Reader
 	if _, e := os.Lstat(geoPath); e == nil {
@@ -191,7 +184,7 @@ func (rt *Runtime) Close() error {
 	})
 	return storageError(rt.closeErr)
 }
-func runtimeFrom(ctx context.Context, op OperationContext) (_ *Runtime, caught error) {
+func runtimeFrom(ctx context.Context, op platform.OperationContext) (_ *Runtime, caught error) {
 	defer try.Return(&caught)
 	rt, ok := ctx.Value(analyticsRuntimeKey{}).(*Runtime)
 	try.RejectIf(!ok || rt == nil, platform.CodeDependencyUnavailable, true, "统计私有存储未装配")
@@ -222,7 +215,7 @@ func syncDirectory(path, root string) (caught error) {
 }
 
 // beginWrite复用平台当前窗口，缺安全机制不假装可写；维护draining窗口由公共Manager替换装配。
-func beginWrite(ctx context.Context, op OperationContext) (_ context.Context, _ *Runtime, _ *sql.Tx, _ context.CancelFunc, caught error) {
+func beginWrite(ctx context.Context, op platform.OperationContext) (_ context.Context, _ *Runtime, _ *sql.Tx, _ context.CancelFunc, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	try.RejectIf(rt.Window == nil, platform.CodeDependencyUnavailable, true, "统计安全写窗口未装配")
@@ -489,15 +482,6 @@ type PurgeExportsResult struct {
 	Deleted int64 `json:"deleted"`
 }
 
-type PublishAggregateEventsInput struct {
-	BatchSize int64               `json:"batchSize"`
-	DataEpoch platform.Identifier `json:"dataEpoch"`
-}
-
-type PublishAggregateEventsResult struct {
-	Sent int64 `json:"sent"`
-}
-
 type ClassifyCrawlerInput struct {
 	UserAgent string `json:"userAgent"`
 }
@@ -525,24 +509,6 @@ type RecordCrawlerAccessInput struct {
 
 type RecordCrawlerAccessResult struct {
 	Accepted bool `json:"accepted"`
-}
-
-type QueryContentGapsInput struct {
-	From      platform.Timestamp   `json:"from"`
-	To        platform.Timestamp   `json:"to"`
-	Actor     platform.AuthContext `json:"actor"`
-	DataEpoch platform.Identifier  `json:"dataEpoch"`
-}
-
-type QueryContentGapsResult struct {
-	QaTotals            QaTotals       `json:"qaTotals"`
-	PageWatermark       int64          `json:"pageWatermark"`
-	QaWatermark         int64          `json:"qaWatermark"`
-	UpdatedAt           string         `json:"updatedAt"`
-	FromUTC             string         `json:"fromUTC"`
-	ToUTC               string         `json:"toUTC"`
-	HotDocuments        []StatisticRow `json:"hotDocuments"`
-	UnansweredRecordIDs []string       `json:"unansweredRecordIds"`
 }
 
 type Money struct {

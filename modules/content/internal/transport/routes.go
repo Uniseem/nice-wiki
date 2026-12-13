@@ -2,9 +2,7 @@ package transport
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"strconv"
 
 	"github.com/getkin/kin-openapi/openapi3"
 
@@ -23,26 +21,21 @@ type request struct {
 
 type action func(request) (any, error)
 
-// bodyAction 只解码已按合同校验的正文，并覆盖正文中的资源标识。
-func bodyAction[I, O any](run func(context.Context, platform.OperationContext, I) (O, error), invalid string, ids ...func(*I) *string) action {
-	return func(r request) (any, error) {
-		var input I
-		if json.NewDecoder(r.Body).Decode(&input) != nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "%s", invalid)
-		}
-		for _, id := range ids {
-			*id(&input) = r.PathValue("documentId")
-		}
-		return run(r.ctx, r.op, input)
-	}
-}
-
 func queryAction[I, O any](run func(context.Context, platform.OperationContext, I) (O, error), defaults ...I) action {
 	return func(r request) (any, error) {
 		bound := apivalidate.Query(func(ctx context.Context, op platform.OperationContext, input I) (O, error) {
 			return run(r.ctx, op, input)
 		}, defaults...)
 		return bound(r.Request, r.op)
+	}
+}
+
+// bodyAction 只解码已按合同校验的正文；路径资源由平台统一覆盖。
+func bodyAction[I, O any](run func(context.Context, platform.OperationContext, I) (O, error), invalid string) action {
+	return func(r request) (any, error) {
+		return apivalidate.Body(func(ctx context.Context, op platform.OperationContext, input I) (any, error) {
+			return run(r.ctx, op, input)
+		}, invalid, apivalidate.Paths[I]("请求路径无法绑定", "documentId"))(r.Request, r.op)
 	}
 }
 
@@ -86,19 +79,13 @@ func RegisterRoutes(app *Application, spec *openapi3.T, tree content.TreeRuntime
 	})
 	register("moveDocument", portal, false, bodyAction(content.MoveDocument, "移动文档参数无法转换"))
 	register("reorderChildren", portal, false, bodyAction(content.ReorderChildren, "重排文档参数无法转换"))
-	register("updateDocumentMetadata", portal, true, bodyAction(content.UpdateDocumentMetadata, "元数据编辑参数无法转换",
-		func(i *content.UpdateDocumentMetadataInput) *string { return &i.DocumentId }))
+	register("updateDocumentMetadata", portal, true, bodyAction(content.UpdateDocumentMetadata, "元数据编辑参数无法转换"))
 
-	register("publishDocument", portal, true, bodyAction(content.PublishDocument, "发布参数无法转换",
-		func(i *content.PublishDocumentInput) *string { return &i.DocumentId }))
-	register("suggestPublicationMetadata", portal, true, bodyAction(content.SuggestPublicationMetadata, "发布建议参数无法转换",
-		func(i *content.SuggestPublicationMetadataInput) *string { return &i.DocumentId }))
-	register("withdrawDocument", portal, true, bodyAction(content.WithdrawDocument, "撤回参数无法转换",
-		func(i *content.WithdrawDocumentInput) *string { return &i.DocumentId }))
-	register("trashDocument", portal, true, bodyAction(content.TrashDocument, "删除参数无法转换",
-		func(i *content.TrashDocumentInput) *string { return &i.DocumentId }))
-	register("restoreDocument", portal, true, bodyAction(content.RestoreDocument, "恢复参数无法转换",
-		func(i *content.RestoreDocumentInput) *string { return &i.DocumentId }))
+	register("publishDocument", portal, true, bodyAction(content.PublishDocument, "发布参数无法转换"))
+	register("suggestPublicationMetadata", portal, true, bodyAction(content.SuggestPublicationMetadata, "发布建议参数无法转换"))
+	register("withdrawDocument", portal, true, bodyAction(content.WithdrawDocument, "撤回参数无法转换"))
+	register("trashDocument", portal, true, bodyAction(content.TrashDocument, "删除参数无法转换"))
+	register("restoreDocument", portal, true, bodyAction(content.RestoreDocument, "恢复参数无法转换"))
 	register("purgeDocuments", portal, true, bodyAction(content.PurgeDocuments, "彻底删除参数无法转换"))
 	register("readRevisionHistory", portal, false, func(r request) (any, error) {
 		return queryAction(content.ReadRevisionHistory)(r)
@@ -106,8 +93,7 @@ func RegisterRoutes(app *Application, spec *openapi3.T, tree content.TreeRuntime
 	register("readHistoricalRevision", portal, false, func(r request) (any, error) {
 		return content.ReadHistoricalRevision(r.ctx, r.op, content.ReadHistoricalRevisionInput{DocumentId: r.PathValue("documentId"), HistoryId: r.PathValue("historyId")})
 	})
-	register("diffRevisions", portal, false, bodyAction(content.DiffRevisions, "历史对比请求不可读",
-		func(i *content.DiffRevisionsInput) *string { return &i.DocumentId }))
+	register("diffRevisions", portal, false, bodyAction(content.DiffRevisions, "历史对比请求不可读"))
 	register("readPublicTree", public, false, func(r request) (any, error) {
 		return content.ReadPublicTree(r.ctx, r.op, content.ReadPublicTreeInput{})
 	})
@@ -159,26 +145,30 @@ func draftActions() map[string]action {
 		"createDocument":            bodyAction(content.CreateDocument, invalid),
 		"createPreviewGrant":        bodyAction(content.CreatePreviewGrant, invalid),
 		"validatePreviewGrant":      bodyAction(content.ValidatePreviewGrant, invalid),
-		"acquireEditLock":           bodyAction(content.AcquireEditLock, invalid, func(i *content.AcquireEditLockInput) *string { return &i.DocumentId }),
-		"renewEditLock":             bodyAction(content.RenewEditLock, invalid, func(i *content.RenewEditLockInput) *string { return &i.DocumentId }),
-		"releaseEditLock":           bodyAction(content.ReleaseEditLock, invalid, func(i *content.ReleaseEditLockInput) *string { return &i.DocumentId }),
-		"forceReleaseEditLock":      bodyAction(content.ForceReleaseEditLock, invalid, func(i *content.ForceReleaseEditLockInput) *string { return &i.DocumentId }),
-		"rollbackPublishedRevision": bodyAction(content.RollbackPublishedRevision, invalid, func(i *content.RollbackPublishedRevisionInput) *string { return &i.DocumentId }),
-		"saveDraft":                 bodyAction(content.SaveDraft, invalid, func(i *content.SaveDraftInput) *string { return &i.DocumentId }),
+		"acquireEditLock":           bodyAction(content.AcquireEditLock, invalid),
+		"renewEditLock":             bodyAction(content.RenewEditLock, invalid),
+		"releaseEditLock":           bodyAction(content.ReleaseEditLock, invalid),
+		"forceReleaseEditLock":      bodyAction(content.ForceReleaseEditLock, invalid),
+		"rollbackPublishedRevision": bodyAction(content.RollbackPublishedRevision, invalid),
+		"saveDraft":                 bodyAction(content.SaveDraft, invalid),
 		"readDraft": func(r request) (any, error) {
 			return content.ReadDraft(r.ctx, r.op, content.ReadDraftInput{DocumentId: r.PathValue("documentId")})
 		},
 		"createDraftCheckpoint": func(r request) (any, error) {
-			var input content.CreateDraftCheckpointRequest
-			if json.NewDecoder(r.Body).Decode(&input) != nil {
-				return nil, platform.NewError(platform.CodeValidation, false, invalid)
-			}
-			return content.CreateDraftCheckpoint(r.ctx, r.op, r.PathValue("documentId"), input)
+			return apivalidate.Body(func(ctx context.Context, op platform.OperationContext, input content.CreateDraftCheckpointRequest) (any, error) {
+				return content.CreateDraftCheckpoint(r.ctx, op, r.PathValue("documentId"), input)
+			}, invalid)(r.Request, r.op)
 		},
 		"listDraftCheckpoints": func(r request) (any, error) {
-			before, _ := strconv.Atoi(r.URL.Query().Get("beforeVersion"))
-			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-			return content.ListDraftCheckpoints(r.ctx, r.op, r.PathValue("documentId"), r.URL.Query().Get("blockId"), before, limit)
+			type checkpointQuery struct {
+				BeforeVersion int `query:"beforeVersion"`
+				Limit         int `query:"limit"`
+			}
+			var query checkpointQuery
+			if err := apivalidate.BindQuery(&query, r.Request); err != nil {
+				return nil, err
+			}
+			return content.ListDraftCheckpoints(r.ctx, r.op, r.PathValue("documentId"), r.URL.Query().Get("blockId"), query.BeforeVersion, query.Limit)
 		},
 		"readDraftCheckpoint": func(r request) (any, error) {
 			return content.ReadDraftCheckpoint(r.ctx, r.op, r.PathValue("documentId"), r.PathValue("revisionId"))

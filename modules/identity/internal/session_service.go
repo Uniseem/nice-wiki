@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/identity/internal/gen"
 )
@@ -65,9 +67,9 @@ func WithSessionCursorKey(ctx context.Context, key platform.SigningKey) context.
 }
 
 // ReadSessions 仅查询当前主体的会话，按签发时间、会话ID升序进行键集分页。
-func ReadSessions(ctx context.Context, op OperationContext, input ReadSessionsInput) (_ ReadSessionsResult, caught error) {
+func ReadSessions(ctx context.Context, op platform.OperationContext, input ReadSessionsInput) (_ ReadSessionsResult, caught error) {
 	defer try.Return(&caught)
-	try.RejectIf(op.Actor.Kind != "admin" || !hasGrant(op.Actor.Grants, "account.self"), platform.CodeUnauthenticated, false, "需要账户自身会话")
+	try.RejectIf(op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "account.self"), platform.CodeUnauthenticated, false, "需要账户自身会话")
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "会话私有存储尚未装配")
 	readTx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -165,7 +167,7 @@ type IssueSessionTokensResult struct {
 }
 
 // IssueSessionTokens 在外层私有事务内轮换独立秘密，只将摘要写入数据库。
-func IssueSessionTokens(ctx context.Context, op OperationContext, input IssueSessionTokensInput) (_ IssueSessionTokensResult, caught error) {
+func IssueSessionTokens(ctx context.Context, op platform.OperationContext, input IssueSessionTokensInput) (_ IssueSessionTokensResult, caught error) {
 	defer try.Return(&caught)
 	tx, ok := identityTransactionFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeForbidden, false, "会话签发仅允许身份私有事务")
@@ -242,7 +244,7 @@ type RefreshSessionResult struct {
 }
 
 // RefreshSession 单次消费refresh；重用旧值须先提交族撤销，再返回未认证。
-func RefreshSession(ctx context.Context, op OperationContext, input RefreshSessionInput) (_ RefreshSessionResult, caught error) {
+func RefreshSession(ctx context.Context, op platform.OperationContext, input RefreshSessionInput) (_ RefreshSessionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "会话刷新仅允许portal")
 	store, ok := identityStoreFromContext(ctx)
@@ -299,7 +301,9 @@ type CreateSessionResult struct {
 }
 
 // LoginRuntime 只持有按版本化合同签名调用的风控客户端，不接收浏览器伪造的作用域。
-type LoginRuntime struct{ Client *gen.TrafficGuardClient }
+type LoginRuntime struct {
+	Client *serviceclient.TrafficGuardClient
+}
 type loginRuntimeContextKey struct{}
 type loginAttempt struct {
 	AttemptID string             `json:"attemptId"`
@@ -312,7 +316,7 @@ func WithLoginRuntime(ctx context.Context, runtime LoginRuntime) context.Context
 }
 
 // challengeID/challengeProof 是账号近期多次失败后风控要求的 login-pow 证明，平时为空。
-func beginIdentityLogin(ctx context.Context, op OperationContext, accountName, action, challengeID, challengeProof string) (_ loginAttempt, caught error) {
+func beginIdentityLogin(ctx context.Context, op platform.OperationContext, accountName, action, challengeID, challengeProof string) (_ loginAttempt, caught error) {
 	defer try.Return(&caught)
 	runtime, ok := ctx.Value(loginRuntimeContextKey{}).(LoginRuntime)
 	try.RejectIf(!ok || runtime.Client == nil, platform.CodeDependencyUnavailable, true, "登录风控尚未装配")
@@ -336,7 +340,7 @@ func beginIdentityLogin(ctx context.Context, op OperationContext, accountName, a
 	return attempt, nil
 }
 
-func finishIdentityLogin(ctx context.Context, op OperationContext, attempt loginAttempt, outcome string) (caught error) {
+func finishIdentityLogin(ctx context.Context, op platform.OperationContext, attempt loginAttempt, outcome string) (caught error) {
 	defer try.Return(&caught)
 	runtime, ok := ctx.Value(loginRuntimeContextKey{}).(LoginRuntime)
 	try.RejectIf(!ok || runtime.Client == nil, platform.CodeDependencyUnavailable, true, "登录风控尚未装配")
@@ -374,7 +378,7 @@ func insertSession(ctx context.Context, tx *sql.Tx, account Account, credentialR
 }
 
 // CreateSession 先完成账号与网络的风控终局，再原子签发本次唯一敏感结果。
-func CreateSession(ctx context.Context, op OperationContext, input CreateSessionInput) (_ CreateSessionResult, caught error) {
+func CreateSession(ctx context.Context, op platform.OperationContext, input CreateSessionInput) (_ CreateSessionResult, caught error) {
 	defer try.Return(&caught)
 	ctx, op, err := anonymousIdentityOperation(ctx, op)
 	try.Check(err)
@@ -461,9 +465,9 @@ func CreateSession(ctx context.Context, op OperationContext, input CreateSession
 }
 
 // anonymousIdentityOperation 固定匿名凭证动作的幂等主体，不因可选cookie或委托变化。
-func anonymousIdentityOperation(ctx context.Context, op OperationContext) (context.Context, OperationContext, error) {
+func anonymousIdentityOperation(ctx context.Context, op platform.OperationContext) (context.Context, platform.OperationContext, error) {
 	if op.CallerService != "portal" {
-		return nil, OperationContext{}, platform.NewError(platform.CodeForbidden, false, "匿名凭证入口仅允许portal")
+		return nil, platform.OperationContext{}, platform.NewError(platform.CodeForbidden, false, "匿名凭证入口仅允许portal")
 	}
 	op.Actor = platform.AuthContext{Kind: "service", SubjectID: "portal", SiteID: "system", Grants: []string{}, ExpiresAt: op.Deadline}
 	ctx = platform.WithPortalProof(ctx, "")
@@ -491,7 +495,7 @@ type UpdatePreferencesResult struct {
 }
 
 // ReadPreferences 在同一授权快照读取本人偏好；未保存过时不创建默认行。
-func ReadPreferences(ctx context.Context, op OperationContext, input ReadPreferencesInput) (_ ReadPreferencesResult, caught error) {
+func ReadPreferences(ctx context.Context, op platform.OperationContext, input ReadPreferencesInput) (_ ReadPreferencesResult, caught error) {
 	defer try.Return(&caught)
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "偏好私有存储尚未装配")
@@ -504,7 +508,7 @@ func ReadPreferences(ctx context.Context, op OperationContext, input ReadPrefere
 }
 
 // UpdatePreferences 只在本人事务写偏好与原安全结果，不改变账号或认证水位。
-func UpdatePreferences(ctx context.Context, op OperationContext, input UpdatePreferencesInput) (_ UpdatePreferencesResult, caught error) {
+func UpdatePreferences(ctx context.Context, op platform.OperationContext, input UpdatePreferencesInput) (_ UpdatePreferencesResult, caught error) {
 	defer try.Return(&caught)
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "偏好私有存储尚未装配")
@@ -561,7 +565,7 @@ func validatePreferenceSelection(preferences PortalPreferences, account Account)
 			continue
 		}
 		for _, permission := range route.Permissions {
-			if hasGrant(mapped.Grants, permission) {
+			if slices.Contains(mapped.Grants, permission) {
 				return nil
 			}
 		}

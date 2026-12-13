@@ -10,6 +10,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
@@ -18,9 +19,9 @@ import (
 type DraftRuntime struct {
 	Store       *Store
 	Manager     *EditLockManager
-	Identity    *gen.IdentityClient
-	SiteConfig  *gen.SiteConfigClient
-	Media       *gen.MediaClient
+	Identity    *serviceclient.IdentityClient
+	SiteConfig  *serviceclient.SiteConfigClient
+	Media       *serviceclient.MediaClient
 	WriteWindow platform.WriteWindowConfig
 }
 type draftRuntimeKey struct{}
@@ -62,7 +63,7 @@ type draftOperation struct {
 	Result      json.RawMessage
 }
 
-func (s *Store) readDraftOperation(ctx context.Context, op OperationContext, action string, digest Hash) (draftOperation, bool, error) {
+func (s *Store) readDraftOperation(ctx context.Context, op platform.OperationContext, action string, digest Hash) (draftOperation, bool, error) {
 	if err := s.checkRevisionScope(ctx, op); err != nil {
 		return draftOperation{}, false, err
 	}
@@ -73,7 +74,7 @@ type draftOperationQuery interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func readDraftOperationFrom(ctx context.Context, query draftOperationQuery, op OperationContext, action string, digest Hash) (draftOperation, bool, error) {
+func readDraftOperationFrom(ctx context.Context, query draftOperationQuery, op platform.OperationContext, action string, digest Hash) (draftOperation, bool, error) {
 	var record draftOperation
 	var raw []byte
 	var caller, actor string
@@ -114,7 +115,7 @@ func readDraftOperationFrom(ctx context.Context, query draftOperationQuery, op O
 	return record, true, nil
 }
 
-func (s *Store) prepareDraftOperation(ctx context.Context, op OperationContext, record draftOperation) (draftOperation, error) {
+func (s *Store) prepareDraftOperation(ctx context.Context, op platform.OperationContext, record draftOperation) (draftOperation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if previous, found, err := s.readDraftOperation(ctx, op, record.Action, record.RequestHash); err != nil {
@@ -163,7 +164,7 @@ func draftRequestDigest(action string, input any) (_ Hash, caught error) {
 type draftCommitStore struct {
 	RevisionFileStore
 	runtime   DraftRuntime
-	operation OperationContext
+	operation platform.OperationContext
 	record    draftOperation
 }
 
@@ -389,7 +390,7 @@ func (t *draftCommitTransaction) Commit(ctx context.Context, request DraftCommit
 	}
 	return result, nil
 }
-func (t *draftCommitTransaction) commitStableIDs(ctx context.Context, op OperationContext, plan draftOperationPlan) (caught error) {
+func (t *draftCommitTransaction) commitStableIDs(ctx context.Context, op platform.OperationContext, plan draftOperationPlan) (caught error) {
 	defer try.Return(&caught)
 	previous := map[Identifier]string{}
 	for rows, queryErr := range platform.Rows(t.tx.QueryContext(ctx, `SELECT stable_id,state FROM document_id_ledger WHERE site_id=? AND document_id=?`, op.Actor.SiteID, plan.DocumentID)) {

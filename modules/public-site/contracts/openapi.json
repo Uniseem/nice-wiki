@@ -647,7 +647,7 @@
       "get": {
         "operationId": "handlePage",
         "summary": "页面 HTTP 入口",
-        "description": "完整Go三栏HTML、no-cache+etag、旧slug301、删除410",
+        "description": "完整Go三栏HTML或Markdown、no-cache+etag、旧slug301、删除410",
         "x-handler": "public-site.HandlePage",
         "x-permission": "anonymous",
         "x-data-epoch-required": true,
@@ -657,7 +657,14 @@
             "content": {
               "text/html": {
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "完整Go三栏HTML、no-cache+etag、旧slug301、删除410"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "description": ".md后缀时输出公开Markdown"
                 }
               }
             }
@@ -700,86 +707,6 @@
           },
           "410": {
             "description": "已删除文档URL；撤回到草稿隐藏存在性返回404"
-          }
-        },
-        "parameters": [
-          {
-            "in": "path",
-            "name": "locale",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "locale；UTF-8；不得为 null",
-              "maxLength": 35,
-              "minLength": 1,
-              "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
-            },
-            "description": "路径值由HTTP绑定器填入函数Input，正文不得声明冲突值"
-          },
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "slug；UTF-8；不得为 null",
-              "maxLength": 2048,
-              "minLength": 1
-            },
-            "description": "路径值由HTTP绑定器填入函数Input，正文不得声明冲突值"
-          },
-          {
-            "in": "header",
-            "name": "X-Request-Id",
-            "required": false,
-            "schema": {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-              "description": "公共 Identifier 合同，遵守其字段和空值规则"
-            },
-            "description": "缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash"
-          }
-        ],
-        "security": []
-      }
-    },
-    "/{locale}/{slug}.md": {
-      "get": {
-        "operationId": "handleMarkdown",
-        "summary": "导出公开 Markdown",
-        "description": "Tiptap→Markdown，alternate链接，权威撤回检查",
-        "x-handler": "public-site.HandleMarkdown",
-        "x-permission": "anonymous",
-        "x-data-epoch-required": true,
-        "responses": {
-          "200": {
-            "description": "Tiptap→Markdown，alternate链接，权威撤回检查",
-            "content": {
-              "text/markdown": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "公共错误；NOT_FOUND",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "公共错误；DEPENDENCY_UNAVAILABLE",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
-                }
-              }
-            }
           }
         },
         "parameters": [

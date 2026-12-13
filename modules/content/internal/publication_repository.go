@@ -11,6 +11,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
@@ -21,7 +22,7 @@ type ReadReferenceDecisionInput struct {
 type ReadReferenceDecisionResult = gen.ReadReferenceDecisionResult
 
 // ReadReferenceDecision只返回源最小持久决定；未知、隔离与缺失都不能作为释放证据。
-func ReadReferenceDecision(ctx context.Context, op OperationContext, input ReadReferenceDecisionInput) (_ ReadReferenceDecisionResult, caught error) {
+func ReadReferenceDecision(ctx context.Context, op platform.OperationContext, input ReadReferenceDecisionInput) (_ ReadReferenceDecisionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media", platform.CodeForbidden, false, "资源来源决定仅允许media纯服务读取")
 	runtime := try.Value(referenceRuntimeFromContext(ctx))
@@ -82,7 +83,7 @@ func publicationFactsFrom(ctx context.Context) (publicationFacts, bool) {
 
 // CommitPublication把当前共享草稿提交为不可变发布快照。
 // 已绑定业务事务时只写入该事务；独立调用自己完成回执、CAS和提交。
-func CommitPublication(ctx context.Context, op OperationContext, input CommitPublicationInput) (_ CommitPublicationResult, caught error) {
+func CommitPublication(ctx context.Context, op platform.OperationContext, input CommitPublicationInput) (_ CommitPublicationResult, caught error) {
 	defer try.Return(&caught)
 	if tx, ok := publicationTx(ctx); ok {
 		published := try.Value(applyPublication(ctx, tx, op, input))
@@ -91,7 +92,7 @@ func CommitPublication(ctx context.Context, op OperationContext, input CommitPub
 	return commitPublicationAlone(ctx, op, input)
 }
 
-func commitPublicationAlone(ctx context.Context, op OperationContext, input CommitPublicationInput) (_ CommitPublicationResult, caught error) {
+func commitPublicationAlone(ctx context.Context, op platform.OperationContext, input CommitPublicationInput) (_ CommitPublicationResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	account := try.Value(authorizePublication(ctx, op, runtime, "publishDocument", input.Draft.DocumentId))
@@ -126,7 +127,7 @@ func commitPublicationAlone(ctx context.Context, op OperationContext, input Comm
 	return result, nil
 }
 
-func readPublishedBodySchema(ctx context.Context, op OperationContext, draft DraftRevision) (_ int, caught error) {
+func readPublishedBodySchema(ctx context.Context, op platform.OperationContext, draft DraftRevision) (_ int, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	files := runtime.Reference.Store.ConfigureRevisionStorage(RevisionStorageConfig{})
@@ -146,7 +147,7 @@ func decodeCommitReceipt(raw json.RawMessage, found bool, err error) (CommitPubl
 	return result, nil
 }
 
-func applyPublication(ctx context.Context, tx *sql.Tx, op OperationContext, input CommitPublicationInput) (_ PublishDocumentResult, caught error) {
+func applyPublication(ctx context.Context, tx *sql.Tx, op platform.OperationContext, input CommitPublicationInput) (_ PublishDocumentResult, caught error) {
 	defer try.Return(&caught)
 	facts, ok := publicationFactsFrom(ctx)
 	try.RejectIf(!ok, platform.CodeIntegrityError, false, "发布提交缺少已核对的账户或正文版本")
@@ -217,7 +218,7 @@ func publicationEverPublic(document gen.DocumentMetadata) bool {
 	return document.PublishedReference != nil || document.LastPublishedAt != nil || document.State == gen.DocumentMetadataStatePublished || document.VisibilityRevision > 0
 }
 
-func loadSharedDraft(ctx context.Context, tx *sql.Tx, op OperationContext, documentID Identifier) (_ DraftRevision, _ int64, caught error) {
+func loadSharedDraft(ctx context.Context, tx *sql.Tx, op platform.OperationContext, documentID Identifier) (_ DraftRevision, _ int64, caught error) {
 	defer try.Return(&caught)
 	var raw []byte
 	var referenceVersion int64
@@ -229,7 +230,7 @@ func loadSharedDraft(ctx context.Context, tx *sql.Tx, op OperationContext, docum
 	return stored.Draft, referenceVersion, nil
 }
 
-func casPublicationIdentity(ctx context.Context, tx *sql.Tx, op OperationContext, treeRevision int64, metadata gen.DocumentMetadata, expectedRevision int, previousState string) (caught error) {
+func casPublicationIdentity(ctx context.Context, tx *sql.Tx, op platform.OperationContext, treeRevision int64, metadata gen.DocumentMetadata, expectedRevision int, previousState string) (caught error) {
 	defer try.Return(&caught)
 	binding, err := tx.ExecContext(ctx, `UPDATE store_identity SET site_id=? WHERE singleton=1 AND data_epoch=? AND (site_id IS NULL OR site_id=?)`, op.Actor.SiteID, op.DataEpoch, op.Actor.SiteID)
 	try.Replace(err, contentStorageError)
@@ -253,7 +254,7 @@ func onePublicationRow(result sql.Result, mismatch string) error {
 	return nil
 }
 
-func insertPublicationSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, reference gen.PublishedRevisionRef, draftRevisionID Identifier, visibility int, metadata gen.DocumentMetadata) error {
+func insertPublicationSnapshot(ctx context.Context, tx *sql.Tx, op platform.OperationContext, reference gen.PublishedRevisionRef, draftRevisionID Identifier, visibility int, metadata gen.DocumentMetadata) error {
 	raw, err := json.Marshal(metadata)
 	if err != nil {
 		return platform.NewError(platform.CodeIntegrityError, false, "发布元数据无法编码")
@@ -265,7 +266,7 @@ func insertPublicationSnapshot(ctx context.Context, tx *sql.Tx, op OperationCont
 	return nil
 }
 
-func insertPublicationHistory(ctx context.Context, tx *sql.Tx, op OperationContext, documentID Identifier, history gen.HistoryEntry) (caught error) {
+func insertPublicationHistory(ctx context.Context, tx *sql.Tx, op platform.OperationContext, documentID Identifier, history gen.HistoryEntry) (caught error) {
 	defer try.Return(&caught)
 	raw, err := json.Marshal(history.Reference)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "发布历史引用无法编码")
@@ -274,7 +275,7 @@ func insertPublicationHistory(ctx context.Context, tx *sql.Tx, op OperationConte
 }
 
 // preparePublicationPin在本地SQL锁之外确认非空引用。空集合不调用媒体，也不造空pin。
-func preparePublicationPin(ctx context.Context, op OperationContext, runtime TreeRuntime, documentID, revisionID Identifier, expectedRevision int, manualPath, manualSEO *string) (_ Hash, _ bool, caught error) {
+func preparePublicationPin(ctx context.Context, op platform.OperationContext, runtime TreeRuntime, documentID, revisionID Identifier, expectedRevision int, manualPath, manualSEO *string) (_ Hash, _ bool, caught error) {
 	defer try.Return(&caught)
 	metadata, refs, sourceVersion := try.Triple(readPublicationPinMaterial(ctx, runtime.Reference.Store.db, op, documentID, revisionID))
 	try.Value(publicationDocument([]gen.DocumentMetadata{metadata}, documentID))
@@ -285,7 +286,7 @@ func preparePublicationPin(ctx context.Context, op OperationContext, runtime Tre
 	return pinPublicationReferences(ctx, op, runtime, documentID, revisionID, sourceVersion, refs)
 }
 
-func readPublicationPinMaterial(ctx context.Context, db *sql.DB, op OperationContext, documentID, revisionID Identifier) (_ gen.DocumentMetadata, _ []gen.ResourceReference, _ int, caught error) {
+func readPublicationPinMaterial(ctx context.Context, db *sql.DB, op platform.OperationContext, documentID, revisionID Identifier) (_ gen.DocumentMetadata, _ []gen.ResourceReference, _ int, caught error) {
 	defer try.Return(&caught)
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, contentStorageError)
@@ -300,7 +301,7 @@ func readPublicationPinMaterial(ctx context.Context, db *sql.DB, op OperationCon
 	return metadata, refs, sourceVersion, nil
 }
 
-func loadCurrentDraftReferences(ctx context.Context, tx *sql.Tx, op OperationContext, documentID, revisionID Identifier) (_ []gen.ResourceReference, _ int, caught error) {
+func loadCurrentDraftReferences(ctx context.Context, tx *sql.Tx, op platform.OperationContext, documentID, revisionID Identifier) (_ []gen.ResourceReference, _ int, caught error) {
 	defer try.Return(&caught)
 	var raw []byte
 	var sourceVersion int
@@ -316,7 +317,7 @@ func loadCurrentDraftReferences(ctx context.Context, tx *sql.Tx, op OperationCon
 }
 
 // loadCommittedDraftSaveOperation只读取已经committed的草稿保存来源，不另造决定。
-func loadCommittedDraftSaveOperation(ctx context.Context, db *sql.DB, op OperationContext, documentID, revisionID Identifier, sourceVersion int, digest Hash) (_ Identifier, caught error) {
+func loadCommittedDraftSaveOperation(ctx context.Context, db *sql.DB, op platform.OperationContext, documentID, revisionID Identifier, sourceVersion int, digest Hash) (_ Identifier, caught error) {
 	defer try.Return(&caught)
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.Replace(err, contentStorageError)
@@ -340,7 +341,7 @@ func loadCommittedDraftSaveOperation(ctx context.Context, db *sql.DB, op Operati
 }
 
 // pinPublicationReferences只对非空就绪引用调用现有媒体客户端。失败则发布尚未开始。
-func pinPublicationReferences(ctx context.Context, op OperationContext, runtime TreeRuntime, documentID, revisionID Identifier, sourceVersion int, refs []gen.ResourceReference) (_ Hash, _ bool, caught error) {
+func pinPublicationReferences(ctx context.Context, op platform.OperationContext, runtime TreeRuntime, documentID, revisionID Identifier, sourceVersion int, refs []gen.ResourceReference) (_ Hash, _ bool, caught error) {
 	defer try.Return(&caught)
 	if len(refs) == 0 {
 		return "", false, nil
@@ -386,7 +387,7 @@ func pinPublicationReferences(ctx context.Context, op OperationContext, runtime 
 	return digest, true, nil
 }
 
-func copyPublishedReferences(ctx context.Context, tx *sql.Tx, op OperationContext, documentID, draftRevisionID, publishedRevisionID Identifier, referenceVersion int64) (_ []gen.ResourceReference, _ int, caught error) {
+func copyPublishedReferences(ctx context.Context, tx *sql.Tx, op platform.OperationContext, documentID, draftRevisionID, publishedRevisionID Identifier, referenceVersion int64) (_ []gen.ResourceReference, _ int, caught error) {
 	defer try.Return(&caught)
 	refs, sourceVersion := try.Pair(loadCurrentDraftReferences(ctx, tx, op, documentID, draftRevisionID))
 	try.RejectIf(int64(sourceVersion) != referenceVersion, platform.CodeIntegrityError, false, "草稿资源引用水位与文档不一致")
@@ -410,7 +411,7 @@ func copyPublishedReferences(ctx context.Context, tx *sql.Tx, op OperationContex
 	return refs, sourceVersion, nil
 }
 
-func enqueuePublication(ctx context.Context, op OperationContext, visibility int, changed *publicationChangedPayload, withdrawn *publicationWithdrawnPayload, documentID Identifier, sourceVersion int, refs []gen.ResourceReference) (caught error) {
+func enqueuePublication(ctx context.Context, op platform.OperationContext, visibility int, changed *publicationChangedPayload, withdrawn *publicationWithdrawnPayload, documentID Identifier, sourceVersion int, refs []gen.ResourceReference) (caught error) {
 	defer try.Return(&caught)
 	if refs == nil {
 		refs = []gen.ResourceReference{}
@@ -425,7 +426,7 @@ func enqueuePublication(ctx context.Context, op OperationContext, visibility int
 	return nil
 }
 
-func enqueueTreeChanged(ctx context.Context, tx *sql.Tx, op OperationContext, treeRevision int64, changed []Identifier) error {
+func enqueueTreeChanged(ctx context.Context, tx *sql.Tx, op platform.OperationContext, treeRevision int64, changed []Identifier) error {
 	payload, err := json.Marshal(struct {
 		SiteID             Identifier   `json:"siteId"`
 		TreeRevision       int64        `json:"treeRevision"`
@@ -438,7 +439,7 @@ func enqueueTreeChanged(ctx context.Context, tx *sql.Tx, op OperationContext, tr
 	return outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "content.tree.changed", EventVersion: 1, Producer: "content", SubjectID: op.Actor.SiteID, Revision: treeRevision, OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: payload})
 }
 
-func listPublicationReferences(ctx context.Context, tx *sql.Tx, op OperationContext, documentID Identifier) (_ []gen.ResourceReference, _ int, caught error) {
+func listPublicationReferences(ctx context.Context, tx *sql.Tx, op platform.OperationContext, documentID Identifier) (_ []gen.ResourceReference, _ int, caught error) {
 	defer try.Return(&caught)
 	rows, err := tx.QueryContext(ctx, `SELECT revision_id,source_version,kind,CASE WHEN length(CAST(references_json AS BLOB))<=16777216 THEN references_json ELSE NULL END FROM publication_resource_references WHERE site_id=? AND document_id=? ORDER BY published_revision_id`, op.Actor.SiteID, documentID)
 	try.Replace(err, contentStorageError)
@@ -468,7 +469,7 @@ func listPublicationReferences(ctx context.Context, tx *sql.Tx, op OperationCont
 	return result, source, nil
 }
 
-func archivePublishedReferences(ctx context.Context, tx *sql.Tx, op OperationContext, documentID Identifier) (caught error) {
+func archivePublishedReferences(ctx context.Context, tx *sql.Tx, op platform.OperationContext, documentID Identifier) (caught error) {
 	defer try.Return(&caught)
 	updated, err := tx.ExecContext(ctx, `UPDATE publication_resource_references SET kind='history' WHERE site_id=? AND document_id=? AND kind='current_published'`, op.Actor.SiteID, documentID)
 	try.Replace(err, contentStorageError)
@@ -486,7 +487,7 @@ type RelayOutboxResult = platform.RelayBatchResult
 // RelayRuntime仅由本域后台入口装配；不接受HTTP请求触发。
 type RelayRuntime struct {
 	Store       *Store
-	Jobs        *gen.JobsClient
+	Jobs        *serviceclient.JobsClient
 	WriteWindow platform.WriteWindowConfig
 }
 type relayRuntimeKey struct{}
@@ -496,7 +497,7 @@ func WithRelayRuntime(ctx context.Context, runtime RelayRuntime) context.Context
 }
 
 // RelayOutbox只装配真实本域数据库和版本化jobs客户端，机制统一由平台执行。
-func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInput) (_ RelayOutboxResult, caught error) {
+func RelayOutbox(ctx context.Context, op platform.OperationContext, input RelayOutboxInput) (_ RelayOutboxResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "content" || op.Actor.Kind != "service" || op.Actor.SubjectID != "content", platform.CodeForbidden, false, "事件转发仅允许本域后台服务")
 	runtime, ok := ctx.Value(relayRuntimeKey{}).(RelayRuntime)
@@ -558,7 +559,7 @@ func publicationTx(ctx context.Context) (*sql.Tx, bool) {
 }
 
 // PublishContentEvent只把一种发布载荷写入当前业务事务的outbox，不调用jobs。
-func PublishContentEvent(ctx context.Context, op OperationContext, input PublishContentEventInput) (_ PublishContentEventResult, caught error) {
+func PublishContentEvent(ctx context.Context, op platform.OperationContext, input PublishContentEventInput) (_ PublishContentEventResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.References != nil, platform.CodeValidation, false, "发布事件不能生产旧版资源引用载荷")
 	tx, ok := publicationTx(ctx)

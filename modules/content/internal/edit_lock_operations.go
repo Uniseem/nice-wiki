@@ -13,6 +13,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
@@ -36,7 +37,7 @@ type ExpireIdleLocksResult struct {
 // EditLockRuntime只由已认证服务装配；通用身份/请求/epoch边界仍由平台入口建立。
 type EditLockRuntime struct {
 	Manager     *EditLockManager
-	Identity    *gen.IdentityClient
+	Identity    *serviceclient.IdentityClient
 	WriteWindow platform.WriteWindowConfig
 }
 type editLockRuntimeKey struct{}
@@ -52,35 +53,35 @@ func editLockRuntimeFromContext(ctx context.Context) (EditLockRuntime, error) {
 	return runtime, nil
 }
 
-func AcquireEditLock(ctx context.Context, op OperationContext, input AcquireEditLockInput) (_ AcquireEditLockResult, caught error) {
+func AcquireEditLock(ctx context.Context, op platform.OperationContext, input AcquireEditLockInput) (_ AcquireEditLockResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(editLockRuntimeFromContext(ctx))
 	name := try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "acquireEditLock", input.DocumentId))
 	snapshot := try.Value(runtime.Manager.AcquireLease(ctx, op, AcquireLeaseInput{DocumentID: input.DocumentId, TabID: input.TabId, AccountName: name}))
 	return AcquireEditLockResult{Lease: *snapshot.Lease, Writable: snapshot.Writable}, nil
 }
-func RenewEditLock(ctx context.Context, op OperationContext, input RenewEditLockInput) (_ RenewEditLockResult, caught error) {
+func RenewEditLock(ctx context.Context, op platform.OperationContext, input RenewEditLockInput) (_ RenewEditLockResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(editLockRuntimeFromContext(ctx))
 	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "renewEditLock", input.DocumentId))
 	snapshot := try.Value(runtime.Manager.RenewLease(ctx, op, input))
 	return RenewEditLockResult{Lease: *snapshot.Lease, IdleWarning: snapshot.Lease.IdleWarningAt != nil}, nil
 }
-func ReleaseEditLock(ctx context.Context, op OperationContext, input ReleaseEditLockInput) (_ ReleaseEditLockResult, caught error) {
+func ReleaseEditLock(ctx context.Context, op platform.OperationContext, input ReleaseEditLockInput) (_ ReleaseEditLockResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(editLockRuntimeFromContext(ctx))
 	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "releaseEditLock", input.DocumentId))
 	_, err := runtime.Manager.ReleaseLease(ctx, op, input)
 	return ReleaseEditLockResult{Released: err == nil}, err
 }
-func ForceReleaseEditLock(ctx context.Context, op OperationContext, input ForceReleaseEditLockInput) (_ ForceReleaseEditLockResult, caught error) {
+func ForceReleaseEditLock(ctx context.Context, op platform.OperationContext, input ForceReleaseEditLockInput) (_ ForceReleaseEditLockResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(editLockRuntimeFromContext(ctx))
 	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "superadmin", "forceReleaseEditLock", input.DocumentId))
 	_, err := runtime.Manager.ForceReleaseLease(ctx, op, input)
 	return ForceReleaseEditLockResult{Released: err == nil}, err
 }
-func ExpireIdleLocks(ctx context.Context, op OperationContext, input ExpireIdleLocksInput) (_ ExpireIdleLocksResult, caught error) {
+func ExpireIdleLocks(ctx context.Context, op platform.OperationContext, input ExpireIdleLocksInput) (_ ExpireIdleLocksResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(editLockRuntimeFromContext(ctx))
 	try.RejectIf(op.CallerService != "content" || op.Actor.Kind != "service" || op.Actor.SubjectID != "content", platform.CodeForbidden, false, "编辑锁过期仅允许本域后台")
@@ -97,7 +98,7 @@ func ExpireIdleLocks(ctx context.Context, op OperationContext, input ExpireIdleL
 
 // authorizeEditLock逐次核最新会话与权限。账户名仅取identity同一权威响应，
 // 作为纯文本显示；拒绝控制字符，禁止浏览器自报或把名称当作HTML。
-func authorizeEditLock(ctx context.Context, op OperationContext, client *gen.IdentityClient, permission, action string, documentID Identifier) (_ string, caught error) {
+func authorizeEditLock(ctx context.Context, op platform.OperationContext, client *serviceclient.IdentityClient, permission, action string, documentID Identifier) (_ string, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "admin", platform.CodeForbidden, false, "编辑锁仅允许管理账户")
 	body := struct {
@@ -133,7 +134,7 @@ type editLockCommand struct {
 	input       any
 }
 type editLockReceiptKey struct {
-	operation  OperationContext
+	operation  platform.OperationContext
 	scope      string
 	digest     Hash
 	documentID Identifier
@@ -144,7 +145,7 @@ type pendingEditLock struct {
 	resultHash Hash
 }
 
-func (manager *EditLockManager) executeEditLock(ctx context.Context, op OperationContext, command editLockCommand) (_ EditLockSnapshot, caught error) {
+func (manager *EditLockManager) executeEditLock(ctx context.Context, op platform.OperationContext, command editLockCommand) (_ EditLockSnapshot, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(editLockRuntimeFromContext(ctx))
 	try.RejectIf(runtime.Manager != manager, platform.CodeIntegrityError, false, "编辑锁装配不一致")
@@ -198,7 +199,7 @@ func (manager *EditLockManager) executeEditLock(ctx context.Context, op Operatio
 	return snapshot, nil
 }
 
-func (manager *EditLockManager) planEditLock(op OperationContext, command editLockCommand, state DocumentEditState, candidate *editLeaseCell, now time.Time) (_ EditLockSnapshot, caught error) {
+func (manager *EditLockManager) planEditLock(op platform.OperationContext, command editLockCommand, state DocumentEditState, candidate *editLeaseCell, now time.Time) (_ EditLockSnapshot, caught error) {
 	defer try.Return(&caught)
 	switch command.action {
 	case "acquire":
@@ -334,7 +335,7 @@ type EditLockChangedPayload struct {
 	IdleWarningAt     *time.Time  `json:"idleWarningAt"`
 }
 
-func (s *Store) enqueueEditLockChange(ctx context.Context, tx *sql.Tx, op OperationContext, snapshot EditLockSnapshot, previous *gen.EditLease) (caught error) {
+func (s *Store) enqueueEditLockChange(ctx context.Context, tx *sql.Tx, op platform.OperationContext, snapshot EditLockSnapshot, previous *gen.EditLease) (caught error) {
 	defer try.Return(&caught)
 	var revision int64
 	try.Replace(tx.QueryRowContext(ctx, `INSERT INTO edit_lock_event_revisions(site_id,document_id,revision) VALUES(?,?,1) ON CONFLICT(site_id,document_id) DO UPDATE SET revision=revision+1 WHERE revision<9007199254740991 RETURNING revision`, snapshot.SiteID, snapshot.DocumentID).Scan(&revision), contentStorageError)
@@ -354,7 +355,7 @@ func (s *Store) enqueueEditLockChange(ctx context.Context, tx *sql.Tx, op Operat
 	return outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: eventID, EventType: "content.edit-lock.changed", EventVersion: 1, Producer: "content", SubjectID: snapshot.DocumentID, Revision: revision, OccurredAt: now, DataEpoch: op.DataEpoch, Payload: raw})
 }
 
-func (manager *EditLockManager) expireEditLocks(ctx context.Context, op OperationContext, now time.Time) (_ []EditLockSnapshot, caught error) {
+func (manager *EditLockManager) expireEditLocks(ctx context.Context, op platform.OperationContext, now time.Time) (_ []EditLockSnapshot, caught error) {
 	defer try.Return(&caught)
 	try.Check(manager.store.checkRevisionScope(ctx, op))
 	// 将同一后台操作已完成的文档纳入遍历，局部失败后重试仍回原结果。

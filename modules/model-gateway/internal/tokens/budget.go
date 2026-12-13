@@ -20,7 +20,6 @@ import (
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
 
-type OperationContext = platform.OperationContext
 type EstimateTokensInput struct {
 	ModelId  string               `json:"modelId"`
 	Texts    []string             `json:"texts"`
@@ -33,7 +32,7 @@ type EstimateTokensResult struct {
 }
 
 // EstimateTokens 使用已确认的UTF8回退规则；文本无内置tokenizer；非文本用模型明确完整输入窗口保守预留。
-func EstimateTokens(ctx context.Context, op OperationContext, input EstimateTokensInput) (_ EstimateTokensResult, caught error) {
+func EstimateTokens(ctx context.Context, op platform.OperationContext, input EstimateTokensInput) (_ EstimateTokensResult, caught error) {
 	defer try.Return(&caught)
 	size := 0
 	hasMedia, hasFile := false, false
@@ -85,7 +84,7 @@ type ValidateEmbeddingSpaceResult struct {
 	EmbeddingSpaceID string `json:"embeddingSpaceId"`
 }
 
-func ValidateEmbeddingSpace(ctx context.Context, op OperationContext, input ValidateEmbeddingSpaceInput) (_ ValidateEmbeddingSpaceResult, caught error) {
+func ValidateEmbeddingSpace(ctx context.Context, op platform.OperationContext, input ValidateEmbeddingSpaceInput) (_ ValidateEmbeddingSpaceResult, caught error) {
 	defer try.Return(&caught)
 	model := catalog.Model{ProviderId: input.Space.Provider, ProviderModelVersion: input.Space.ModelVersion, Dimension: input.Space.Dimensions, PreprocessorVersion: input.Space.PreprocessingVersion}
 	space := try.Value(catalog.ModelEmbeddingSpace(model))
@@ -113,7 +112,7 @@ type TokenizeTextResult struct {
 }
 
 // TokenizeText 使用模型不可变声明中的离线BPE；不创建调用或费用记录。
-func TokenizeText(ctx context.Context, op OperationContext, input TokenizeTextInput) (_ TokenizeTextResult, caught error) {
+func TokenizeText(ctx context.Context, op platform.OperationContext, input TokenizeTextInput) (_ TokenizeTextResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service" || op.Actor.SubjectID != "knowledge", platform.CodeForbidden, false, "分词只允许知识纯服务")
 	try.RejectIf(len(input.Text) > 4<<20, platform.CodeValidation, false, "分词正文超过4MiB字节预算")

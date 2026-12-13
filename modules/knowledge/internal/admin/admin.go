@@ -14,7 +14,6 @@ import (
 	indexer "nice-wiki/modules/knowledge/internal/index"
 )
 
-type OperationContext = platform.OperationContext
 type GetBuildInput struct {
 	BuildID string `json:"buildId" path:"buildId"`
 }
@@ -31,13 +30,13 @@ type adminRuntimeKey struct{}
 func WithAdminSigningKey(ctx context.Context, key platform.SigningKey) context.Context {
 	return context.WithValue(ctx, adminRuntimeKey{}, key)
 }
-func AuthorizeAdmin(op OperationContext) error {
+func AuthorizeAdmin(op platform.OperationContext) error {
 	if op.Actor.Kind != "admin" || op.CallerService != "portal" || !slices.Contains(op.Actor.Grants, "knowledge.manage") {
 		return platform.NewError(platform.CodeForbidden, false, "当前账户没有索引管理权限")
 	}
 	return nil
 }
-func beginAdminRead(ctx context.Context, op OperationContext) (_ *sql.Tx, caught error) {
+func beginAdminRead(ctx context.Context, op platform.OperationContext) (_ *sql.Tx, caught error) {
 	defer try.Return(&caught)
 	try.Check(AuthorizeAdmin(op))
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
@@ -55,7 +54,7 @@ func beginAdminRead(ctx context.Context, op OperationContext) (_ *sql.Tx, caught
 	return tx, nil
 }
 
-func GetBuild(ctx context.Context, op OperationContext, input GetBuildInput) (_ GetBuildResult, caught error) {
+func GetBuild(ctx context.Context, op platform.OperationContext, input GetBuildInput) (_ GetBuildResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(beginAdminRead(ctx, op))
 	defer tx.Rollback()
@@ -64,7 +63,7 @@ func GetBuild(ctx context.Context, op OperationContext, input GetBuildInput) (_ 
 }
 
 // ListBuilds 只按 buildId keyset 扫描；游标签名绑定管理主体、代次及过滤条件。
-func ListBuilds(ctx context.Context, op OperationContext, input ListBuildsInput) (_ ListBuildsResult, caught error) {
+func ListBuilds(ctx context.Context, op platform.OperationContext, input ListBuildsInput) (_ ListBuildsResult, caught error) {
 	defer try.Return(&caught)
 	if input.Limit == 0 {
 		input.Limit = 20
@@ -116,7 +115,7 @@ type RedactDiagnosticsInput struct {
 type RedactDiagnosticsResult = gen.RedactDiagnosticsResult
 
 // RedactDiagnostics 仅投影固定安全状态、空间身份与计数，不读取源文本或触发模型。
-func RedactDiagnostics(ctx context.Context, op OperationContext, input RedactDiagnosticsInput) (_ RedactDiagnosticsResult, caught error) {
+func RedactDiagnostics(ctx context.Context, op platform.OperationContext, input RedactDiagnosticsInput) (_ RedactDiagnosticsResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(beginAdminRead(ctx, op))
 	defer tx.Rollback()
@@ -161,7 +160,7 @@ type ReadIndexOptionsResult struct {
 }
 
 // ReadIndexOptions 为现有管理选择框提供真实安全声明，不把跨域故障伪装成空目录。
-func ReadIndexOptions(ctx context.Context, op OperationContext, input ReadIndexOptionsInput) (_ ReadIndexOptionsResult, caught error) {
+func ReadIndexOptions(ctx context.Context, op platform.OperationContext, input ReadIndexOptionsInput) (_ ReadIndexOptionsResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(AuthorizeAdmin(op))
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))

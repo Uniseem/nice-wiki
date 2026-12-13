@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-type OperationContext = platform.OperationContext
 type ValidateAdmissionInput struct {
 	Admission      platform.AdmissionPermit `json:"admission"`
 	ConversationID string                   `json:"conversationId"`
@@ -22,7 +21,7 @@ type ValidateAdmissionResult struct {
 }
 
 // ValidateAdmission 在线核对并消费guard原许可，绝不把客户端许可当可信费用上下文。
-func ValidateAdmission(ctx context.Context, op OperationContext, input ValidateAdmissionInput) (_ ValidateAdmissionResult, caught error) {
+func ValidateAdmission(ctx context.Context, op platform.OperationContext, input ValidateAdmissionInput) (_ ValidateAdmissionResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	try.RejectIf(runtime.Guard == nil, platform.CodeDependencyUnavailable, false, "访客准入权威未装配")

@@ -13,14 +13,13 @@ import (
 	"slices"
 )
 
-type OperationContext = platform.OperationContext
 type PutIndexConfigInput = gen.PutIndexConfigInput
 type PutIndexConfigResult = gen.PutIndexConfigResult
 type ReadIndexConfigInput struct{}
 type ReadIndexConfigResult = gen.ReadIndexConfigResult
 
 // PutIndexConfig 即时入口已核knowledge.manage；只保存已核MG声明及新版本，不改active。
-func PutIndexConfig(ctx context.Context, op OperationContext, input PutIndexConfigInput) (_ PutIndexConfigResult, caught error) {
+func PutIndexConfig(ctx context.Context, op platform.OperationContext, input PutIndexConfigInput) (_ PutIndexConfigResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(admin.AuthorizeAdmin(op))
 	try.RejectIf(input.Config.OverlapTokens >= input.Config.ChunkTokens || input.Config.Version != input.ExpectedVersion, platform.CodeValidation, false, "分块重叠或提交版本不合法")
@@ -65,7 +64,7 @@ func PutIndexConfig(ctx context.Context, op OperationContext, input PutIndexConf
 	return result, nil
 }
 
-func ReadIndexConfig(ctx context.Context, op OperationContext, input ReadIndexConfigInput) (_ ReadIndexConfigResult, caught error) {
+func ReadIndexConfig(ctx context.Context, op platform.OperationContext, input ReadIndexConfigInput) (_ ReadIndexConfigResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(admin.AuthorizeAdmin(op))
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
@@ -77,7 +76,7 @@ func ReadIndexConfig(ctx context.Context, op OperationContext, input ReadIndexCo
 }
 
 // validateConfiguredSpace 核固定档位的主模型与完整空间，不能只比较模型名或维度。
-func validateConfiguredSpace(ctx context.Context, op OperationContext, runtime indexer.Runtime, config gen.IndexConfig) (caught error) {
+func validateConfiguredSpace(ctx context.Context, op platform.OperationContext, runtime indexer.Runtime, config gen.IndexConfig) (caught error) {
 	defer try.Return(&caught)
 	catalog := try.Value(indexer.ReadModelCatalog(ctx, op, runtime))
 	_, model, err := indexer.EmbeddingProfile(catalog, config.EmbeddingProfileId, platform.CostClassBackground, config.Space)

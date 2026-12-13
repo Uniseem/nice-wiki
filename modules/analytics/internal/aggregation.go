@@ -10,12 +10,11 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 )
 
 // AggregateHourly 在同一事务固定明细快照，替换已封闭的小时桶和水位。
-func AggregateHourly(ctx context.Context, op OperationContext, in AggregateHourlyInput) (_ AggregateHourlyResult, caught error) {
+func AggregateHourly(ctx context.Context, op platform.OperationContext, in AggregateHourlyInput) (_ AggregateHourlyResult, caught error) {
 	defer try.Return(&caught)
 	hour, err := time.Parse(time.RFC3339Nano, in.Hour)
 	try.RejectIf(err != nil || !hour.Equal(hour.UTC().Truncate(time.Hour)) || hour.Add(time.Hour).After(time.Now().UTC()), platform.CodeValidation, false, "聚合小时必须为已封闭UTC整点")
@@ -71,9 +70,6 @@ func AggregateHourly(ctx context.Context, op OperationContext, in AggregateHourl
 	}
 	result.Revision, err = advanceWatermark(work, tx, "pages")
 	if err == nil {
-		err = enqueueAggregate(tx, op, result.Revision, hour.Format("2006-01-02"), "hourly")
-	}
-	if err == nil {
 		err = saveAggregate(work, tx, "hourly", hour.UTC().Format(analyticsTimeLayout), source, result)
 	}
 	if err == nil {
@@ -87,7 +83,7 @@ func AggregateHourly(ctx context.Context, op OperationContext, in AggregateHourl
 }
 
 // AggregateDaily 采用IANA日界线，夏令时日不假定为24小时。
-func AggregateDaily(ctx context.Context, op OperationContext, in AggregateDailyInput) (_ AggregateDailyResult, caught error) {
+func AggregateDaily(ctx context.Context, op platform.OperationContext, in AggregateDailyInput) (_ AggregateDailyResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	loc := rt.CountingLocation
@@ -117,9 +113,6 @@ func AggregateDaily(ctx context.Context, op OperationContext, in AggregateDailyI
 	try.RejectIf(count > 100000, platform.CodeBudgetExceeded, false, "日报维度超过预算")
 	revision, err := advanceWatermark(work, tx, "pages")
 	if err == nil {
-		err = enqueueAggregate(tx, op, revision, in.Day, "daily")
-	}
-	if err == nil {
 		err = saveAggregate(work, tx, "daily", key, source, AggregateDailyResult{Revision: revision})
 	}
 	if err == nil {
@@ -130,18 +123,6 @@ func AggregateDaily(ctx context.Context, op OperationContext, in AggregateDailyI
 	}
 	try.IO(err, platform.CodeInternal, true, "提交日聚合失败")
 	return AggregateDailyResult{Revision: revision}, nil
-}
-
-func enqueueAggregate(tx *sql.Tx, op OperationContext, revision int64, day, kind string) error {
-	raw, err := json.Marshal(struct {
-		Revision int64  `json:"aggregateRevision"`
-		Day      string `json:"day"`
-		Kind     string `json:"kind"`
-	}{revision, day, kind})
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "聚合事件编码失败")
-	}
-	return outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: "analytics.aggregate-updated.v1", EventVersion: 1, Producer: "analytics", SubjectID: "analytics." + kind, Revision: revision, OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: raw})
 }
 
 func readAggregate(ctx context.Context, tx *sql.Tx, kind, key string, expected int64, out any) (_ bool, _ int64, caught error) {
@@ -198,7 +179,7 @@ type JobSubmitter interface {
 }
 
 // SchedulePageAggregates选择真实变动的已封闭周期；每分钟有界推进，不补造来源水位。
-func SchedulePageAggregates(ctx context.Context, op OperationContext) (caught error) {
+func SchedulePageAggregates(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	try.Check(admitAggregateScheduling(ctx, rt))
@@ -251,7 +232,7 @@ func SchedulePageAggregates(ctx context.Context, op OperationContext) (caught er
 	return submitAggregateIntents(ctx, op)
 }
 
-func ensureAggregateIntent(ctx context.Context, op OperationContext, kind, key, period, zone string) (caught error) {
+func ensureAggregateIntent(ctx context.Context, op platform.OperationContext, kind, key, period, zone string) (caught error) {
 	defer try.Return(&caught)
 	work, rt, tx, cancel, err := beginWrite(ctx, op)
 	try.Check(err)
@@ -288,7 +269,7 @@ func ensureAggregateIntent(ctx context.Context, op OperationContext, kind, key, 
 	return storageError(tx.Commit())
 }
 
-func submitAggregateIntents(ctx context.Context, op OperationContext) (caught error) {
+func submitAggregateIntents(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	try.RejectIf(rt.Submitter == nil || rt.ValidateCreateJob == nil, platform.CodeDependencyUnavailable, true, "任务提交端口未装配")
@@ -356,7 +337,7 @@ func submitAggregateIntents(ctx context.Context, op OperationContext) (caught er
 }
 
 // backgroundOperation清用户证明并为每次IO分配截止，保留精确原任务操作与根。
-func backgroundOperation(ctx context.Context, rt *Runtime, operation, root string, duration time.Duration) (context.Context, context.CancelFunc, OperationContext) {
+func backgroundOperation(ctx context.Context, rt *Runtime, operation, root string, duration time.Duration) (context.Context, context.CancelFunc, platform.OperationContext) {
 	work, cancel := context.WithTimeout(platform.WithPortalProof(ctx, ""), duration)
 	deadline, _ := work.Deadline()
 	if operation == "" {
@@ -365,11 +346,12 @@ func backgroundOperation(ctx context.Context, rt *Runtime, operation, root strin
 	if root == "" {
 		root = operation
 	}
-	op := OperationContext{RequestID: platform.NewIdentifier(), OperationID: operation, RootOperationID: root, CallerService: "analytics", Actor: platform.AuthContext{Kind: "service", SubjectID: "analytics", SiteID: rt.SiteID, ExpiresAt: deadline.UTC().Format(time.RFC3339Nano), Grants: []string{}}, DataEpoch: rt.Epoch, Deadline: deadline.UTC().Format(time.RFC3339Nano)}
+	op := platform.BackgroundOperation("analytics", rt.SiteID, rt.Epoch, deadline)
+	op.OperationID, op.RootOperationID = operation, root
 	return WithRuntime(platform.WithOperationContext(work, op), rt), cancel, op
 }
 
-func aggregateJobOperation(ctx context.Context, rt *Runtime, job platform.ClaimedJob) (_ OperationContext, caught error) {
+func aggregateJobOperation(ctx context.Context, rt *Runtime, job platform.ClaimedJob) (_ platform.OperationContext, caught error) {
 	defer try.Return(&caught)
 	var operation, root, ref, kind, epoch, id string
 	try.Map(rt.DB.QueryRowContext(ctx, `SELECT operation_id,root_operation_id,input_ref,job_type,data_epoch,job_id FROM aggregate_jobs WHERE input_id=?`, job.InputRef.ObjectID).Scan(&operation, &root, &ref, &kind, &epoch, &id), storageError)
@@ -381,7 +363,7 @@ func aggregateJobOperation(ctx context.Context, rt *Runtime, job platform.Claime
 }
 
 // recordAggregateLease只持久平台真实续租回执；较旧fence不能覆盖新执行权。
-func recordAggregateLease(ctx context.Context, op OperationContext, job platform.ClaimedJob, info platform.HeartbeatInfo) (caught error) {
+func recordAggregateLease(ctx context.Context, op platform.OperationContext, job platform.ClaimedJob, info platform.HeartbeatInfo) (caught error) {
 	defer try.Return(&caught)
 	expires, err := time.Parse(time.RFC3339Nano, info.ExpiresAt)
 	try.RejectIf(err != nil || !expires.After(time.Now()), platform.CodeLocked, false, "真实任务租约已过期")
@@ -398,7 +380,7 @@ func recordAggregateLease(ctx context.Context, op OperationContext, job platform
 	return storageError(tx.Commit())
 }
 
-func cancelAggregateLease(ctx context.Context, op OperationContext, job platform.ClaimedJob) (caught error) {
+func cancelAggregateLease(ctx context.Context, op platform.OperationContext, job platform.ClaimedJob) (caught error) {
 	defer try.Return(&caught)
 	work, _, tx, cancel, err := beginWrite(ctx, op)
 	try.Check(err)
@@ -414,7 +396,7 @@ func checkAggregateLease(ctx context.Context, execution *platform.JobExecutionIn
 	}
 	return execution.CheckLease(ctx)
 }
-func verifyAggregateLease(ctx context.Context, tx *sql.Tx, op OperationContext, execution *platform.JobExecutionInput) (caught error) {
+func verifyAggregateLease(ctx context.Context, tx *sql.Tx, op platform.OperationContext, execution *platform.JobExecutionInput) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(execution == nil, platform.CodeLocked, false, "聚合执行租约缺失")
 	var expires string
@@ -461,12 +443,11 @@ func admitAggregateScheduling(ctx context.Context, rt *Runtime) (caught error) {
 }
 
 // BackgroundOperation供受信启动装配进行本域journal恢复，不携带历史用户证明。
-func BackgroundOperation(ctx context.Context, rt *Runtime, duration time.Duration) (context.Context, context.CancelFunc, OperationContext) {
+func BackgroundOperation(ctx context.Context, rt *Runtime, duration time.Duration) (context.Context, context.CancelFunc, platform.OperationContext) {
 	return backgroundOperation(ctx, rt, "", "", duration)
 }
 
-// OperationContext 是平台可信操作上下文的本域别名。纯函数不读取它。
-type OperationContext = platform.OperationContext
+// platform.OperationContext 是平台可信操作上下文的本域别名。纯函数不读取它。
 
 // BucketLatencyInput 是固定时延桶输入。ElapsedMs 为毫秒，类型用 int64。
 type BucketLatencyInput struct {
@@ -491,7 +472,7 @@ const maxBucketElapsedMs int64 = 60000
 // 0 到 99、100 到 499、500 到 999、1000 到 2999 分别对应四个有限桶。
 // 3000 到 60000（含两端）为 "3000+"。小于 0 或大于 60000 返回 VALIDATION。
 // 不根据 ctx 或 op 分支。
-func BucketLatency(ctx context.Context, op OperationContext, in BucketLatencyInput) (BucketLatencyResult, error) {
+func BucketLatency(ctx context.Context, op platform.OperationContext, in BucketLatencyInput) (BucketLatencyResult, error) {
 	_ = ctx
 	_ = op
 	if in.ElapsedMs < 0 || in.ElapsedMs > maxBucketElapsedMs {

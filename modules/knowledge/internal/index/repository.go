@@ -16,6 +16,7 @@ import (
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 	"nice-wiki/modules/knowledge/migrations"
@@ -92,7 +93,7 @@ func OpenRepository(ctx context.Context, dataRoot, site, epoch string) (_ *sql.D
 }
 
 // BeginIndexWrite 在SQL事务前取得平台当前安全窗口；私有身份不可从请求覆盖。
-func BeginIndexWrite(ctx context.Context, op OperationContext) (_ context.Context, _ *sql.Tx, _ context.CancelFunc, caught error) {
+func BeginIndexWrite(ctx context.Context, op platform.OperationContext) (_ context.Context, _ *sql.Tx, _ context.CancelFunc, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(RuntimeFromContext(ctx))
 	work, view, cancel := try.Triple(lifecycle.NewWriteContext(platform.WithOperationContext(ctx, op), runtime.WriteWindow))
@@ -120,7 +121,7 @@ func BeginIndexWrite(ctx context.Context, op OperationContext) (_ context.Contex
 }
 
 // ReadConfig 只读私有配置，不捏造未配置模型或空间。
-func ReadConfig(ctx context.Context, tx *sql.Tx, op OperationContext) (_ gen.IndexConfig, caught error) {
+func ReadConfig(ctx context.Context, tx *sql.Tx, op platform.OperationContext) (_ gen.IndexConfig, caught error) {
 	defer try.Return(&caught)
 	var raw []byte
 	var epoch string
@@ -133,7 +134,7 @@ func ReadConfig(ctx context.Context, tx *sql.Tx, op OperationContext) (_ gen.Ind
 	return config, nil
 }
 
-func ReadOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function, key string, input any, result any) (_ bool, caught error) {
+func ReadOperationReceipt(ctx context.Context, tx *sql.Tx, op platform.OperationContext, function, key string, input any, result any) (_ bool, caught error) {
 	defer try.Return(&caught)
 	raw := try.Value(platform.CanonicalJSON(input))
 	var hash string
@@ -147,7 +148,7 @@ func ReadOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, 
 	try.RejectIf(json.Unmarshal(stored, result) != nil, platform.CodeIntegrityError, false, "索引原操作回执损坏")
 	return true, nil
 }
-func SaveOperationReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, function, key string, input, result any) (caught error) {
+func SaveOperationReceipt(ctx context.Context, tx *sql.Tx, op platform.OperationContext, function, key string, input, result any) (caught error) {
 	defer try.Return(&caught)
 	raw := try.Value(platform.CanonicalJSON(input))
 	stored := try.Value(json.Marshal(result))
@@ -168,19 +169,17 @@ func EnsureBuildDiskBudget(dataRoot string) (caught error) {
 	return nil
 }
 
-type OperationContext = platform.OperationContext
-
 type Runtime struct {
 	DB                          *sql.DB
 	DataRoot                    string
-	Gateway                     *gen.ModelGatewayClient
+	Gateway                     *serviceclient.ModelGatewayClient
 	InferenceClient             platform.GatewayClient
-	Memory                      *gen.MemoryClient
-	Jobs                        *gen.JobsClient
-	Media                       *gen.MediaClient
+	Memory                      *serviceclient.MemoryClient
+	Jobs                        *serviceclient.JobsClient
+	Media                       *serviceclient.MediaClient
 	BaseLanguage                string
 	Validators                  map[string]func(json.RawMessage) error
-	Content                     *gen.ContentClient
+	Content                     *serviceclient.ContentClient
 	ValidatePublicationResult   func(json.RawMessage) error
 	WriteWindow                 platform.WriteWindowConfig
 	MaximumEmbeddingInputTokens int
@@ -231,7 +230,7 @@ type BuildRecord struct {
 }
 
 // ReadBuildRecord 只在调用方同一事务内读取本域构建范围与不可变来源。
-func ReadBuildRecord(ctx context.Context, tx *sql.Tx, op OperationContext, id string) (_ BuildRecord, caught error) {
+func ReadBuildRecord(ctx context.Context, tx *sql.Tx, op platform.OperationContext, id string) (_ BuildRecord, caught error) {
 	defer try.Return(&caught)
 	var record BuildRecord
 	var document, space []byte
@@ -260,7 +259,7 @@ func ReadBuildRecord(ctx context.Context, tx *sql.Tx, op OperationContext, id st
 }
 
 // BeginBuildWrite 使用平台写窗口，且截止不晚于本次持久构建租约。
-func BeginBuildWrite(ctx context.Context, op OperationContext, buildID, leaseID string) (_ context.Context, _ *sql.Tx, _ BuildRecord, _ context.CancelFunc, caught error) {
+func BeginBuildWrite(ctx context.Context, op platform.OperationContext, buildID, leaseID string) (_ context.Context, _ *sql.Tx, _ BuildRecord, _ context.CancelFunc, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(RuntimeFromContext(ctx))
 	try.RejectIf(runtime.WriteWindow == nil, platform.CodeDependencyUnavailable, false, "索引写窗口未装配")
@@ -306,7 +305,7 @@ func BeginBuildWrite(ctx context.Context, op OperationContext, buildID, leaseID 
 }
 
 // WriteStagingChunks 在一个事务保存至多 256 块；重放必须与原完整块一致。
-func WriteStagingChunks(ctx context.Context, op OperationContext, input WriteStagingChunksInput) (_ WriteStagingChunksResult, caught error) {
+func WriteStagingChunks(ctx context.Context, op platform.OperationContext, input WriteStagingChunksInput) (_ WriteStagingChunksResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(len(input.Chunks) > 256, platform.CodeValidation, false, "分块批次超过上限")
 	work, tx, record, cancel, err := BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
@@ -429,7 +428,7 @@ type ModelCatalog struct {
 }
 
 // ReadModelCatalog 只读网关权威无密钥目录，配置、选项和构建共同使用，不计算spaceId。
-func ReadModelCatalog(ctx context.Context, op OperationContext, runtime Runtime) (_ ModelCatalog, caught error) {
+func ReadModelCatalog(ctx context.Context, op platform.OperationContext, runtime Runtime) (_ ModelCatalog, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(runtime.Gateway == nil || runtime.Validators["GatewayReadModelsResult"] == nil || runtime.Validators["GatewayReadProfilesResult"] == nil, platform.CodeDependencyUnavailable, false, "模型目录权威未装配")
 	service := op

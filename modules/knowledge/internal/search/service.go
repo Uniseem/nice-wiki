@@ -13,6 +13,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
@@ -38,14 +39,14 @@ type Snapshot struct {
 	Rows              []SnapshotRow
 }
 type SnapshotReader interface {
-	ReadActiveSnapshot(context.Context, OperationContext, gen.EmbeddingSpace) (Snapshot, error)
+	ReadActiveSnapshot(context.Context, platform.OperationContext, gen.EmbeddingSpace) (Snapshot, error)
 }
 
 // Runtime 只由服务装配传入，不能从 HTTP 输入建立。
 // Rerank 必须装配网关持久调用链，不能直接访问模型供应方。
 type Runtime struct {
 	Store                        SnapshotReader
-	Content                      *gen.ContentClient
+	Content                      *serviceclient.ContentClient
 	ValidatePublicationResult    func(json.RawMessage) error
 	Space                        gen.EmbeddingSpace
 	Language, EmbeddingProfileID string
@@ -71,7 +72,7 @@ func searchRuntime(ctx context.Context) (Runtime, error) {
 	}
 	return runtime, nil
 }
-func activeSnapshot(ctx context.Context, op OperationContext) (_ Snapshot, caught error) {
+func activeSnapshot(ctx context.Context, op platform.OperationContext) (_ Snapshot, caught error) {
 	defer try.Return(&caught)
 	if snapshot, ok := ctx.Value(snapshotKey{}).(Snapshot); ok {
 		return snapshot, nil
@@ -86,7 +87,7 @@ func activeSnapshot(ctx context.Context, op OperationContext) (_ Snapshot, caugh
 }
 
 // Retrieve 固定一次 active 快照，先权威过滤再重排，选材后再次核对可见性。
-func Retrieve(ctx context.Context, op OperationContext, input RetrieveInput) (_ RetrieveResult, caught error) {
+func Retrieve(ctx context.Context, op platform.OperationContext, input RetrieveInput) (_ RetrieveResult, caught error) {
 	defer try.Return(&caught)
 	var bindErr error
 	ctx, bindErr = qaruntime.BindAdmissionPermit(ctx, op, input.AdmissionPermit)
@@ -149,7 +150,7 @@ func sortedSnapshotRows(rows []SnapshotRow) {
 // SQLSnapshotReader 只读取本域私有 SQL 索引；事务固定快照后把材料载入内存。
 type SQLSnapshotReader struct{ DB *sql.DB }
 
-func (reader SQLSnapshotReader) ReadActiveSnapshot(ctx context.Context, op OperationContext, requested gen.EmbeddingSpace) (_ Snapshot, caught error) {
+func (reader SQLSnapshotReader) ReadActiveSnapshot(ctx context.Context, op platform.OperationContext, requested gen.EmbeddingSpace) (_ Snapshot, caught error) {
 	defer try.Return(&caught)
 	tx, err := reader.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.IO(err, platform.CodeInternal, false, "活动索引读取失败")
@@ -200,8 +201,6 @@ func (reader SQLSnapshotReader) ReadActiveSnapshot(ctx context.Context, op Opera
 	return snapshot, nil
 }
 
-type OperationContext = platform.OperationContext
-
 type NormalizeQueryInput struct {
 	Query    string `json:"query"`
 	Language string `json:"language"`
@@ -212,7 +211,7 @@ type NormalizeQueryResult struct {
 }
 
 // NormalizeQuery 保留大小写、统一换行和 NFC；摘要只绑定规范后的查询。
-func NormalizeQuery(ctx context.Context, op OperationContext, input NormalizeQueryInput) (_ NormalizeQueryResult, caught error) {
+func NormalizeQuery(ctx context.Context, op platform.OperationContext, input NormalizeQueryInput) (_ NormalizeQueryResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!utf8.ValidString(input.Query) || len(input.Query) > 8192 || utf8.RuneCountInString(input.Query) > 2048, platform.CodeValidation, false, "查询超过字符或字节预算")
 	query := strings.TrimSpace(norm.NFC.String(strings.ReplaceAll(strings.ReplaceAll(input.Query, "\r\n", "\n"), "\r", "\n")))
@@ -232,7 +231,7 @@ type EmbedQueryResult struct {
 }
 
 // EmbedQuery 只接受网关返回的完整同空间向量，付费执行交由装配的网关调用链。
-func EmbedQuery(ctx context.Context, op OperationContext, input EmbedQueryInput) (_ EmbedQueryResult, caught error) {
+func EmbedQuery(ctx context.Context, op platform.OperationContext, input EmbedQueryInput) (_ EmbedQueryResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(searchRuntime(ctx))
 	try.RejectIf(runtime.EmbeddingProfileID != input.ProfileID, platform.CodeIntegrityError, false, "查询嵌入档位不匹配")
@@ -254,7 +253,7 @@ type SelectContextResult struct {
 }
 
 // SelectContext 保留整块和原始顺序，每文档最多三块；跳过的块明确记截断。
-func SelectContext(ctx context.Context, op OperationContext, input SelectContextInput) (SelectContextResult, error) {
+func SelectContext(ctx context.Context, op platform.OperationContext, input SelectContextInput) (SelectContextResult, error) {
 	if input.MaximumTokens < 0 || input.MaximumChunks < 0 || input.MaximumChunks > 20 {
 		return SelectContextResult{}, platform.NewError(platform.CodeValidation, false, "上下文预算不合法")
 	}
@@ -295,7 +294,7 @@ type publicationValidation struct {
 }
 
 // ValidateCandidates 不把依赖失败视为空结果，引用逐项与权威响应身份对应。
-func ValidateCandidates(ctx context.Context, op OperationContext, input ValidateCandidatesInput) (_ ValidateCandidatesResult, caught error) {
+func ValidateCandidates(ctx context.Context, op platform.OperationContext, input ValidateCandidatesInput) (_ ValidateCandidatesResult, caught error) {
 	defer try.Return(&caught)
 	result := ValidateCandidatesResult{Candidates: make([]gen.Candidate, 0)}
 	if len(input.Candidates) == 0 {
@@ -339,7 +338,7 @@ func ValidateCandidates(ctx context.Context, op OperationContext, input Validate
 }
 
 // ValidateSectionSources 回读本域保存的精确发布原文视图，不取latest，也不把机器背景当引文。
-func ValidateSectionSources(ctx context.Context, op OperationContext, chunks []gen.Chunk) (caught error) {
+func ValidateSectionSources(ctx context.Context, op platform.OperationContext, chunks []gen.Chunk) (caught error) {
 	defer try.Return(&caught)
 	views := map[string]map[string]source.SourceLeaf{}
 	for _, value := range chunks {
@@ -391,7 +390,7 @@ type ReadDocumentChunksInput = gen.ReadDocumentChunksInput
 type ReadDocumentChunksResult = gen.ReadDocumentChunksResult
 
 // ReadSections 仅从 active 快照选精确引用，任一旧来源使整次读取失败。
-func ReadSections(ctx context.Context, op OperationContext, input ReadSectionsInput) (_ ReadSectionsResult, caught error) {
+func ReadSections(ctx context.Context, op platform.OperationContext, input ReadSectionsInput) (_ ReadSectionsResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(len(input.ChunkIds) > 20, platform.CodeValidation, false, "一次最多读取二十个证据块")
 	snapshot := try.Value(activeSnapshot(ctx, op))
@@ -422,7 +421,7 @@ func ReadSections(ctx context.Context, op OperationContext, input ReadSectionsIn
 
 // ReadDocumentChunks 按文档读出活动索引里的全部分块（文内顺序），供问答把路由选中的文档整篇交给回答模型。
 // 按请求顺序装入 tokenCount 预算：装不下的文档截断并标记，之后的文档不再给；已撤回或被替换的文档跳过。
-func ReadDocumentChunks(ctx context.Context, op OperationContext, input ReadDocumentChunksInput) (_ ReadDocumentChunksResult, caught error) {
+func ReadDocumentChunks(ctx context.Context, op platform.OperationContext, input ReadDocumentChunksInput) (_ ReadDocumentChunksResult, caught error) {
 	defer try.Return(&caught)
 	snapshot := try.Value(activeSnapshot(ctx, op))
 	byDocument := map[string][]gen.Chunk{}

@@ -13,8 +13,7 @@ import (
 	"nice-wiki/libs/platform/try"
 )
 
-// OperationContext 是服务边界构建的可信操作上下文。
-type OperationContext = platform.OperationContext
+// platform.OperationContext 是服务边界构建的可信操作上下文。
 
 // NormalizeQuestionInput 是问题规范化输入。
 type NormalizeQuestionInput struct {
@@ -38,7 +37,7 @@ const (
 
 // NormalizeQuestion 将问题转换成稳定的缓存基准文本，并提取无需模型即可确定的
 // 数字、代码/产品标识、否定词和连续汉字锚点。该函数不读写存储，也不调用模型。
-func NormalizeQuestion(ctx context.Context, op OperationContext, input NormalizeQuestionInput) (_ NormalizeQuestionResult, caught error) {
+func NormalizeQuestion(ctx context.Context, op platform.OperationContext, input NormalizeQuestionInput) (_ NormalizeQuestionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!validInputText(input.Question) || !validInputText(input.Language), platform.CodeValidation, false, "问答输入不合法")
 

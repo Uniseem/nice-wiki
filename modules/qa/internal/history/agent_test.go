@@ -89,7 +89,7 @@ func TestWithdrawnAgentSourcesAreNotReplayed(t *testing.T) {
 			Citations: []gen.Citation{{CitationId: "citation.old", Document: ref}},
 		}},
 	}
-	op := OperationContext{RequestID: "request", OperationID: "operation", RootOperationID: "root", DataEpoch: "epoch", Deadline: time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano), Actor: platform.AuthContext{SiteID: "site"}}
+	op := platform.OperationContext{RequestID: "request", OperationID: "operation", RootOperationID: "root", DataEpoch: "epoch", Deadline: time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano), Actor: platform.AuthContext{SiteID: "site"}}
 	if err := conversation.validateAgentSources(ctx, op); err != nil {
 		t.Fatal(err)
 	}

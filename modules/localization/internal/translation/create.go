@@ -22,14 +22,14 @@ type CreateTranslationInput = gen.CreateTranslationInput
 type CreateTranslationResult = gen.CreateTranslationResult
 
 // CreateTranslation 为一个发布修订申请某语言的译文：登记 queued 译文与全部翻译单元，随后在本进程里异步翻译。
-func CreateTranslation(ctx context.Context, op OperationContext, input CreateTranslationInput) (CreateTranslationResult, error) {
+func CreateTranslation(ctx context.Context, op platform.OperationContext, input CreateTranslationInput) (CreateTranslationResult, error) {
 	if err := language.RequireAdministrator(op); err != nil {
 		return CreateTranslationResult{}, err
 	}
 	return createTranslation(ctx, op, input)
 }
 
-func createTranslation(ctx context.Context, op OperationContext, input CreateTranslationInput) (_ CreateTranslationResult, caught error) {
+func createTranslation(ctx context.Context, op platform.OperationContext, input CreateTranslationInput) (_ CreateTranslationResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.Document.DataEpoch != op.DataEpoch, platform.CodeStaleResult, false, "发布引用不属于当前数据代次")
 	source := try.Value(localizationruntime.FetchPublishedSnapshot(ctx, op, input.Document))
@@ -57,7 +57,7 @@ func createTranslation(ctx context.Context, op OperationContext, input CreateTra
 
 // executionOperation 是后台翻译用的操作上下文：按后台费用类别，给足 15 分钟。
 // 根操作固定为译文 ID：模型网关按“根操作 + 幂等键”认同一次调用，进程重启后接着翻才能复用已完成的批次。
-func executionOperation(op OperationContext, translationID string) OperationContext {
+func executionOperation(op platform.OperationContext, translationID string) platform.OperationContext {
 	execution := op
 	execution.RootOperationID = translationID
 	execution.CostClass = platform.CostClassBackground
@@ -70,7 +70,7 @@ type CancelTranslationInput = gen.CancelTranslationInput
 type CancelTranslationResult = gen.CancelTranslationResult
 
 // CancelTranslation 提交取消状态，再通知本进程正在执行的翻译批次。
-func CancelTranslation(ctx context.Context, op OperationContext, input CancelTranslationInput) (CancelTranslationResult, error) {
+func CancelTranslation(ctx context.Context, op platform.OperationContext, input CancelTranslationInput) (CancelTranslationResult, error) {
 	if err := language.RequireAdministrator(op); err != nil {
 		return CancelTranslationResult{}, err
 	}
@@ -99,7 +99,7 @@ func CancelTranslation(ctx context.Context, op OperationContext, input CancelTra
 }
 
 // translationCancelled 执行协程在每批调用模型之前检查，被取消就停止。
-func translationCancelled(ctx context.Context, op OperationContext, translationID string) bool {
+func translationCancelled(ctx context.Context, op platform.OperationContext, translationID string) bool {
 	cancelled := false
 	_ = language.ReadData(ctx, op, func(tx *sql.Tx) error {
 		var state string
@@ -112,7 +112,7 @@ func translationCancelled(ctx context.Context, op OperationContext, translationI
 }
 
 // AutoTranslate 先恢复排队译文，再按翻译档位为新发布修订安排首次翻译。
-func AutoTranslate(ctx context.Context, op OperationContext) (caught error) {
+func AutoTranslate(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	var languages, unfinished []string
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
@@ -182,7 +182,7 @@ func AutoTranslate(ctx context.Context, op OperationContext) (caught error) {
 }
 
 // firstAttempt 只为新发布修订建立一次自动翻译；失败任务由维护信箱处理。
-func firstAttempt(ctx context.Context, op OperationContext, documentID, revisionID, tag string) (bool, error) {
+func firstAttempt(ctx context.Context, op platform.OperationContext, documentID, revisionID, tag string) (bool, error) {
 	var exists bool
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
 		return language.StorageError(tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM translation_manifests
@@ -235,7 +235,7 @@ type ListTranslationProgressResult struct {
 	ModelReady bool                  `json:"modelReady"`
 }
 
-func ListTranslationProgress(ctx context.Context, op OperationContext, input ListTranslationProgressInput) (_ ListTranslationProgressResult, caught error) {
+func ListTranslationProgress(ctx context.Context, op platform.OperationContext, input ListTranslationProgressInput) (_ ListTranslationProgressResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(language.RequireAdministrator(op))
 	filter := ""
@@ -303,7 +303,7 @@ func ListTranslationProgress(ctx context.Context, op OperationContext, input Lis
 }
 
 // documentStates 按当前发布修订给出每篇公开文档在每门自动翻译语言下的译文状态，和 AutoTranslate 的判断一致。
-func documentStates(ctx context.Context, op OperationContext, filter string) (_ []DocumentTranslation, caught error) {
+func documentStates(ctx context.Context, op platform.OperationContext, filter string) (_ []DocumentTranslation, caught error) {
 	defer try.Return(&caught)
 	tree := try.Value(localizationruntime.ReadPublicTree(ctx, op))
 	var languages []string

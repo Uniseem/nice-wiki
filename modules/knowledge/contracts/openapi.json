@@ -2199,6 +2199,7 @@
     "ContentValidatePublicationsResult",
     "GatewayReadModelsResult",
     "GatewayReadProfilesResult",
+    "JobsCreateJobResult",
     "JobsCancelJobResult",
     "ContentReadPublishedRevisionResult",
     "PublicationChangedPayload",

@@ -15,6 +15,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
@@ -37,12 +38,12 @@ type TreeRuntime struct {
 	Reference      ReferenceRuntime
 	WriteWindow    platform.WriteWindowConfig
 	validateResult map[string]func(json.RawMessage) error
-	Media          *gen.MediaClient
+	Media          *serviceclient.MediaClient
 	Models         *ModelRuntime
 }
 type treeRuntimeKey struct{}
 
-func NewTreeRuntime(spec *openapi3.T, store *Store, identity *gen.IdentityClient, key platform.SigningKey, window platform.WriteWindowConfig) (_ TreeRuntime, caught error) {
+func NewTreeRuntime(spec *openapi3.T, store *Store, identity *serviceclient.IdentityClient, key platform.SigningKey, window platform.WriteWindowConfig) (_ TreeRuntime, caught error) {
 	defer try.Return(&caught)
 	check := try.Value(apivalidate.SchemaValidators(spec, "ResourceReference", "DocumentMetadata",
 		"MoveDocumentResult", "ReorderChildrenResult", "UpdateDocumentMetadataResult", "PublishDocumentResult", "WithdrawDocumentResult"))
@@ -68,14 +69,14 @@ func treeRuntimeFromContext(ctx context.Context) (TreeRuntime, error) {
 	return runtime, nil
 }
 
-func authorizeTree(ctx context.Context, op OperationContext, runtime TreeRuntime, permission, action string) error {
+func authorizeTree(ctx context.Context, op platform.OperationContext, runtime TreeRuntime, permission, action string) error {
 	if op.CallerService != "portal" || op.Actor.Kind != "admin" {
 		return platform.NewError(platform.CodeForbidden, false, "文档树仅允许当前管理账户")
 	}
 	return apivalidate.NewIdentityAuthorizer(runtime.Reference.Identity)(platform.WithOperationContext(ctx, op), op, permission, "content:"+action)
 }
 
-func ReadDocumentTree(ctx context.Context, op OperationContext, input ReadDocumentTreeInput) (_ ReadDocumentTreeResult, caught error) {
+func ReadDocumentTree(ctx context.Context, op platform.OperationContext, input ReadDocumentTreeInput) (_ ReadDocumentTreeResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	try.Check(authorizeTree(ctx, op, runtime, "content.read", "readDocumentTree"))
@@ -103,7 +104,7 @@ type treeListCursor struct {
 	Offset         int   `json:"offset"`
 }
 
-func ListDocuments(ctx context.Context, op OperationContext, input ListDocumentsInput) (_ ListDocumentsResult, caught error) {
+func ListDocuments(ctx context.Context, op platform.OperationContext, input ListDocumentsInput) (_ ListDocumentsResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	permission := "content.read"
@@ -150,7 +151,7 @@ func ListDocuments(ctx context.Context, op OperationContext, input ListDocuments
 	return result, nil
 }
 
-func beginTreeRead(ctx context.Context, op OperationContext, runtime TreeRuntime) (_ *sql.Tx, caught error) {
+func beginTreeRead(ctx context.Context, op platform.OperationContext, runtime TreeRuntime) (_ *sql.Tx, caught error) {
 	defer try.Return(&caught)
 	try.Check(runtime.Reference.Store.checkRevisionScope(ctx, op))
 	tx, err := runtime.Reference.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -159,7 +160,7 @@ func beginTreeRead(ctx context.Context, op OperationContext, runtime TreeRuntime
 }
 
 // readTreeSnapshot读取同一SQL快照；当前正文与元数据一致，损坏不输出部分树。
-func readTreeSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, runtime TreeRuntime) (_ int64, _ []gen.DocumentMetadata, caught error) {
+func readTreeSnapshot(ctx context.Context, tx *sql.Tx, op platform.OperationContext, runtime TreeRuntime) (_ int64, _ []gen.DocumentMetadata, caught error) {
 	defer try.Return(&caught)
 	var epoch string
 	var site sql.NullString
@@ -179,7 +180,7 @@ func readTreeSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, runt
 
 // readDocuments 只读指定的几篇文档，逐篇校验与整树快照相同（代次、站点、元数据 schema、隔离状态）。
 // 读已发布正文、核对发布引用只关心这几篇，不必每次读出并校验整棵树；不存在的文档不在结果里。
-func readDocuments(ctx context.Context, tx *sql.Tx, op OperationContext, runtime TreeRuntime, ids []Identifier) (_ map[Identifier]gen.DocumentMetadata, caught error) {
+func readDocuments(ctx context.Context, tx *sql.Tx, op platform.OperationContext, runtime TreeRuntime, ids []Identifier) (_ map[Identifier]gen.DocumentMetadata, caught error) {
 	defer try.Return(&caught)
 	var epoch string
 	var site sql.NullString
@@ -267,7 +268,7 @@ func treePreorder(documents []gen.DocumentMetadata, includeInactive bool) []gen.
 	return result
 }
 
-func MoveDocument(ctx context.Context, op OperationContext, input MoveDocumentInput) (_ MoveDocumentResult, caught error) {
+func MoveDocument(ctx context.Context, op platform.OperationContext, input MoveDocumentInput) (_ MoveDocumentResult, caught error) {
 	defer try.Return(&caught)
 	raw := try.Value(executeTreeMutation(ctx, op, "move", input, input.ExpectedTreeRevision))
 	var result MoveDocumentResult
@@ -276,7 +277,7 @@ func MoveDocument(ctx context.Context, op OperationContext, input MoveDocumentIn
 	}
 	return result, nil
 }
-func ReorderChildren(ctx context.Context, op OperationContext, input ReorderChildrenInput) (_ ReorderChildrenResult, caught error) {
+func ReorderChildren(ctx context.Context, op platform.OperationContext, input ReorderChildrenInput) (_ ReorderChildrenResult, caught error) {
 	defer try.Return(&caught)
 	raw := try.Value(executeTreeMutation(ctx, op, "reorder", input, input.ExpectedTreeRevision))
 	var result ReorderChildrenResult
@@ -286,7 +287,7 @@ func ReorderChildren(ctx context.Context, op OperationContext, input ReorderChil
 	return result, nil
 }
 
-func readTreeReceipt(ctx context.Context, q creationQuery, op OperationContext, action string, digest Hash, runtime TreeRuntime) (_ json.RawMessage, _ bool, caught error) {
+func readTreeReceipt(ctx context.Context, q creationQuery, op platform.OperationContext, action string, digest Hash, runtime TreeRuntime) (_ json.RawMessage, _ bool, caught error) {
 	defer try.Return(&caught)
 	var caller, actor, storedAction string
 	var storedHash Hash
@@ -301,7 +302,7 @@ func readTreeReceipt(ctx context.Context, q creationQuery, op OperationContext, 
 	return raw, true, nil
 }
 
-func executeTreeMutation(ctx context.Context, op OperationContext, action string, input any, expected int) (_ json.RawMessage, caught error) {
+func executeTreeMutation(ctx context.Context, op platform.OperationContext, action string, input any, expected int) (_ json.RawMessage, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	operation := "moveDocument"

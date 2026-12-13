@@ -40,7 +40,7 @@ func SecretHeaderName(name string) bool {
 	}
 	return true
 }
-func PrepareHeaderSecrets(ctx context.Context, op OperationContext, providerID string, providerVersion int, headers []SecretHeader, command any) (_ []SealedHeader, _ string, caught error) {
+func PrepareHeaderSecrets(ctx context.Context, op platform.OperationContext, providerID string, providerVersion int, headers []SecretHeader, command any) (_ []SealedHeader, _ string, caught error) {
 	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "额外头私有存储未装配")
@@ -74,7 +74,7 @@ func PrepareHeaderSecrets(ctx context.Context, op OperationContext, providerID s
 	}
 	return result, digest, nil
 }
-func SaveHeaderSecrets(ctx context.Context, op OperationContext, tx *sql.Tx, providerID string, version int, headers []SealedHeader) error {
+func SaveHeaderSecrets(ctx context.Context, op platform.OperationContext, tx *sql.Tx, providerID string, version int, headers []SealedHeader) error {
 	for _, header := range headers {
 		if err := platform.Exec(ctx, tx, `INSERT INTO header_secrets(ref_id,provider_id,provider_version,header_name,data_epoch,nonce,ciphertext) VALUES(?,?,?,?,?,?,?)`, header.RefID, providerID, version, header.Name, op.DataEpoch, header.Nonce, header.Ciphertext); err != nil {
 			return credentialStorageError(err)
@@ -84,7 +84,7 @@ func SaveHeaderSecrets(ctx context.Context, op OperationContext, tx *sql.Tx, pro
 }
 
 // OpenAttemptCredential只能解密已固定路线真实引用的原版本，不追随active指针。
-func OpenAttemptCredential(ctx context.Context, op OperationContext, attemptID string) (_ []byte, caught error) {
+func OpenAttemptCredential(ctx context.Context, op platform.OperationContext, attemptID string) (_ []byte, caught error) {
 	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "原凭据私有存储未装配")
@@ -108,7 +108,7 @@ func OpenAttemptCredential(ctx context.Context, op OperationContext, attemptID s
 }
 
 // OpenProviderCredential 取供应方当前有效密钥，供管理员拉取模型列表这类只读外呼；没有密钥返回 NOT_FOUND。
-func OpenProviderCredential(ctx context.Context, op OperationContext, providerID string) (_ []byte, caught error) {
+func OpenProviderCredential(ctx context.Context, op platform.OperationContext, providerID string) (_ []byte, caught error) {
 	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "凭据私有存储未装配")
@@ -140,7 +140,7 @@ func openCredential(store *gatewayruntime.Store, providerID string, version int,
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "原凭据认证失败")
 	return plaintext, nil
 }
-func OpenAttemptHeaders(ctx context.Context, op OperationContext, attemptID string) (_ http.Header, caught error) {
+func OpenAttemptHeaders(ctx context.Context, op platform.OperationContext, attemptID string) (_ http.Header, caught error) {
 	defer try.Return(&caught)
 	store := gatewayruntime.CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "原额外头私有存储未装配")
@@ -168,12 +168,7 @@ func OpenAttemptHeaders(ctx context.Context, op OperationContext, attemptID stri
 			tx.Close()
 			return nil, credentialStorageError(err)
 		}
-		projected, e := gatewayruntime.IsRestoredEpoch(ctx, tx.Tx, stored.Epoch, op.DataEpoch)
-		if e != nil {
-			tx.Close()
-			return nil, e
-		}
-		if !projected || index >= len(attempt.Provider.ExtraHeaderNames) || stored.Name != attempt.Provider.ExtraHeaderNames[index] || !SecretHeaderName(stored.Name) {
+		if stored.Epoch != op.DataEpoch || index >= len(attempt.Provider.ExtraHeaderNames) || stored.Name != attempt.Provider.ExtraHeaderNames[index] || !SecretHeaderName(stored.Name) {
 			tx.Close()
 			return nil, platform.NewError(platform.CodeIntegrityError, false, "额外头引用不属于原渠道或版本")
 		}

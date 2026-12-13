@@ -138,11 +138,6 @@ func (c *IdentityClient) ReadPreferences(ctx context.Context) (json.RawMessage, 
 	return c.client.JSON(ctx, http.MethodGet, "/v1/preferences", nil, "")
 }
 
-// ReadSelf GET /v1/self（identity:readSelf）。
-func (c *IdentityClient) ReadSelf(ctx context.Context) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodGet, "/v1/self", nil, "")
-}
-
 // UpdatePreferences PUT /v1/preferences（identity:updatePreferences）。
 func (c *IdentityClient) UpdatePreferences(ctx context.Context, body any) (json.RawMessage, error) {
 	return c.client.JSON(ctx, http.MethodPut, "/v1/preferences", body, "")
@@ -344,11 +339,6 @@ func (c *MediaClient) ReadAsset(ctx context.Context, assetId string, queries ...
 func (c *MediaClient) ReadAssetBytes(ctx context.Context, assetId string, queries ...url.Values) (*http.Response, error) {
 	query := Query(queries)
 	return c.client.Binary(ctx, http.MethodGet, WithQuery("/v1/assets/"+url.PathEscape(assetId)+"/bytes", query), nil, "")
-}
-
-// ReadJobRecovery POST /v1/jobs/{jobId}/recovery（media:readJobRecovery）。
-func (c *MediaClient) ReadJobRecovery(ctx context.Context, jobId string, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+"/recovery", body, "")
 }
 
 // ReleaseResourceReferences POST /v1/references:release（media:releaseResourceReferences）。

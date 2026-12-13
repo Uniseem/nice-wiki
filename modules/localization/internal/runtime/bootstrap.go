@@ -19,8 +19,8 @@ import (
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
-	"nice-wiki/modules/localization/internal/gen"
 	localizationmigrations "nice-wiki/modules/localization/migrations"
 )
 
@@ -30,8 +30,7 @@ const (
 	journalName  = "localization-journal.jsonl"
 )
 
-// OperationContext 是平台可信执行上下文的本域别名。
-type OperationContext = platform.OperationContext
+// platform.OperationContext 是平台可信执行上下文的本域别名。
 
 // LoadRuntimeInput 是启动加载的封闭输入；store 仅供BuildApplication复用，
 // 不属于HTTP或JSON业务字段。
@@ -55,9 +54,9 @@ type LoadRuntimeResult struct {
 // control区不随业务恢复换目录替换。
 type Store struct {
 	gateway              platform.GatewayClient
-	content              *gen.ContentClient
+	content              *serviceclient.ContentClient
 	sourceValidators     map[string]func(json.RawMessage) error
-	planGateway          *gen.ModelGatewayClient
+	planGateway          *serviceclient.ModelGatewayClient
 	planValidators       map[string]func(json.RawMessage) error
 	cursorKey            platform.SigningKey
 	root                 string
@@ -67,7 +66,6 @@ type Store struct {
 	closeOnce            sync.Once
 	closeErr             error
 	journalRecovered     bool
-	appliedMigrations    int64
 	glossaryGeneration   int64
 	leaseRecoveryPending int64
 	objectGenerations    map[string]int
@@ -183,7 +181,7 @@ func (s *Store) SetDataEpoch(ctx context.Context, dataEpoch platform.Identifier)
 // LoadRuntime 执行启动时schema、默认语言、术语代数和journal完整性检查。
 // 未传入store时函数自持有并关闭临时句柄；BuildApplication传入store时，
 // 成功后由应用生命周期负责关闭。
-func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInput) (_ LoadRuntimeResult, caught error) {
+func LoadRuntime(ctx context.Context, op platform.OperationContext, input LoadRuntimeInput) (_ LoadRuntimeResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(ctx == nil, platform.CodeValidation, false, "启动上下文不可为空")
 	try.RejectIf(input.ServiceID != moduleSlug, platform.CodeValidation, false, "启动服务身份不属于本域")
@@ -247,8 +245,7 @@ func (s *Store) runMigrations(ctx context.Context) (caught error) {
 	try.Check(checkContext(ctx))
 	all, err := localizationmigrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域迁移集不合法")
-	pending := try.Value(migration.Pending(ctx, s.db, "本域", all))
-	return migration.Apply(ctx, s.db, pending, "本域")
+	return migration.Migrate(ctx, s.db, "本域", all)
 }
 
 func validateSchema(ctx context.Context, db *sql.DB) (caught error) {
@@ -363,7 +360,7 @@ func readJournal(name string) (_ []journalEntry, caught error) {
 	return entries, nil
 }
 
-func runtimeContext(ctx context.Context, op OperationContext) (context.Context, context.CancelFunc, error) {
+func runtimeContext(ctx context.Context, op platform.OperationContext) (context.Context, context.CancelFunc, error) {
 	deadline := time.Now().UTC().Add(30 * time.Second)
 	if op.Deadline != "" {
 		operationDeadline, err := platform.ParseTimestamp(op.Deadline)

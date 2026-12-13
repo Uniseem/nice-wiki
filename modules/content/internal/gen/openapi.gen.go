@@ -4,7 +4,8 @@ package gen
 import (
 	_ "embed"
 	"encoding/json"
-	"github.com/getkin/kin-openapi/openapi3"
+	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/schema"
 	"time"
 )
 
@@ -185,14 +186,6 @@ type PublishDocumentResult struct {
 	Reference PublishedRevisionRef `json:"reference"`
 	Warnings  []string             `json:"warnings"`
 }
-type PublishedRevisionRef struct {
-	ContentHash         Hash       `json:"contentHash"`
-	DataEpoch           Identifier `json:"dataEpoch"`
-	DocumentId          Identifier `json:"documentId"`
-	PublishedRevisionId Identifier `json:"publishedRevisionId"`
-	Revision            Revision   `json:"revision"`
-	SchemaVersion       int        `json:"schemaVersion"`
-}
 type PurgeDocumentsResult struct {
 	PurgedIds []Identifier `json:"purgedIds"`
 }
@@ -325,25 +318,6 @@ type WithdrawDocumentResult struct {
 	Metadata           DocumentMetadata `json:"metadata"`
 	VisibilityRevision Revision         `json:"visibilityRevision"`
 }
-type CommonSchemaAssetVersionRef struct {
-	AssetId   Identifier `json:"assetId"`
-	ByteSize  int        `json:"byteSize"`
-	MediaType string     `json:"mediaType"`
-	Sha256    Hash       `json:"sha256"`
-	Version   Revision   `json:"version"`
-}
-type CommonSchemaObjectRef struct {
-	ByteSize  int        `json:"byteSize"`
-	MediaType string     `json:"mediaType"`
-	ObjectId  Identifier `json:"objectId"`
-	Owner     string     `json:"owner"`
-	Sha256    Hash       `json:"sha256"`
-	Version   Revision   `json:"version"`
-}
-type CommonSchemaPageInfo struct {
-	HasMore    bool    `json:"hasMore"`
-	NextCursor *string `json:"nextCursor,omitempty"`
-}
 type TypesCreateDraftCheckpointRequest struct {
 	BaseRevisionId  Identifier `json:"baseRevisionId"`
 	DraftRevisionId Identifier `json:"draftRevisionId"`
@@ -385,10 +359,15 @@ func (t *Block) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+type CommonSchemaAssetVersionRef schema.AssetVersionRef
+type CommonSchemaObjectRef schema.ObjectRef
+type CommonSchemaPageInfo schema.PageInfo
+type PublishedRevisionRef schema.PublishedRevisionRef
+
 //go:embed openapi.gen.json
 var specification []byte
 
 // GetSwagger 返回独立的可修改实例，避免不同路由组相互影响。
-func GetSwagger() (*openapi3.T, error) {
-	return openapi3.NewLoader().LoadFromData(specification)
+func GetSwagger() (*apivalidate.T, error) {
+	return apivalidate.LoadSpec(specification)
 }

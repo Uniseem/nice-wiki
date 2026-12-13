@@ -12,7 +12,6 @@ import (
 	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	publicsite "nice-wiki/modules/public-site/internal"
-	"nice-wiki/modules/public-site/internal/gen"
 	"nice-wiki/modules/public-site/internal/transport"
 )
 
@@ -35,13 +34,12 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 }
 
 type domainClients struct {
-	content      *gen.ContentClient
-	siteConfig   *gen.SiteConfigClient
-	localization *gen.LocalizationClient
-	identity     *gen.IdentityClient
-	media        *gen.MediaClient
-	jobs         *gen.JobsClient
-	analytics    *gen.AnalyticsClient
+	content      *serviceclient.ContentClient
+	siteConfig   *serviceclient.SiteConfigClient
+	localization *serviceclient.LocalizationClient
+	identity     *serviceclient.IdentityClient
+	media        *serviceclient.MediaClient
+	analytics    *serviceclient.AnalyticsClient
 	qaBase       string
 	qaKey        platform.SigningKey
 }
@@ -53,7 +51,6 @@ func assembleClients(config platform.ServiceConfig, key platform.SigningKey) dom
 		localization: serviceclient.NewLocalizationClient(config.Dependencies["localization"], ModuleSlug, key),
 		identity:     serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key),
 		media:        serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key),
-		jobs:         serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key),
 		qaBase:       config.Dependencies["qa"],
 		qaKey:        key,
 	}
@@ -64,7 +61,7 @@ func assembleClients(config platform.ServiceConfig, key platform.SigningKey) dom
 }
 
 func (c domainClients) ready() error {
-	if c.content == nil || c.siteConfig == nil || c.localization == nil || c.identity == nil || c.media == nil || c.jobs == nil {
+	if c.content == nil || c.siteConfig == nil || c.localization == nil || c.identity == nil || c.media == nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "权威依赖客户端未装配")
 	}
 	// analytics 是可选依赖，允许保持 nil；读取只为保留装配结果。
@@ -79,6 +76,7 @@ func (c domainClients) directory() publicsite.LinkDirectory {
 		Localization: c.localization,
 		Media:        c.media,
 		Identity:     c.identity,
+		Analytics:    c.analytics,
 		QA:           publicsite.NewQAProbe(c.qaBase, ModuleSlug, c.qaKey),
 	}
 }
@@ -93,7 +91,7 @@ func validateConfig(config platform.ServiceConfig) (caught error) {
 }
 
 func requireEndpoints(config platform.ServiceConfig) error {
-	required := []string{"content", "site-config", "localization", "identity", "media", "jobs"}
+	required := []string{"content", "site-config", "localization", "identity", "media"}
 	for _, name := range required {
 		if err := requireEndpoint(config.Dependencies[name]); err != nil {
 			return platform.NewError(platform.CodeDependencyUnavailable, true, "缺少%s依赖地址", name)

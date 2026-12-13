@@ -25,7 +25,7 @@ type RecoverBuildLeasesResult struct {
 }
 
 // RecoverBuildLeases 只续派原意图或隔离失效来源；原jobs孤立任务由owner恢复证明决策，不造新dedupe绕过。
-func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverBuildLeasesInput) (result RecoverBuildLeasesResult, caught error) {
+func RecoverBuildLeases(ctx context.Context, op platform.OperationContext, input RecoverBuildLeasesInput) (result RecoverBuildLeasesResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service", platform.CodeForbidden, false, "只允许本域后台恢复构建")
 	now := try.Value(platform.ParseTimestamp(input.Now))
@@ -115,7 +115,7 @@ func RecoverBuildLeases(ctx context.Context, op OperationContext, input RecoverB
 }
 
 // RecoverExtractionTasks 有界续派原意图及取消清理，已派发租约由jobs原owner证明恢复。
-func RecoverExtractionTasks(ctx context.Context, op OperationContext, limit int) (caught error) {
+func RecoverExtractionTasks(ctx context.Context, op platform.OperationContext, limit int) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	type candidate struct {
@@ -143,7 +143,7 @@ type ReadJobRecoveryInput = platform.OwnerRecoveryRequest
 type ReadJobRecoveryResult = platform.OwnerRecoveryResult
 
 // ReadJobRecovery 只证明原任务事实；未能证明安全的中间状态保持pending，不发新付费许可。
-func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobRecoveryInput) (result ReadJobRecoveryResult, caught error) {
+func ReadJobRecovery(ctx context.Context, op platform.OperationContext, input ReadJobRecoveryInput) (result ReadJobRecoveryResult, caught error) {
 	defer try.Return(&caught)
 	result = ReadJobRecoveryResult{Status: "unknown", PaidResultRefs: []string{}}
 	try.RejectIf(op.CallerService != "jobs" || op.Actor.Kind != "service" || input.Owner != "knowledge", platform.CodeForbidden, false, "恢复证明只允许jobs读取本域原任务")
@@ -232,7 +232,7 @@ func ReadJobRecovery(ctx context.Context, op OperationContext, input ReadJobReco
 					return result, platform.NormalizeIOError(err, platform.CodeInternal, false, "原模型结果证明不可读")
 				}
 				if state == "not_accepted" {
-					var originalModel OperationContext
+					var originalModel platform.OperationContext
 					if json.Unmarshal(metadata, &originalModel) != nil || originalModel.OperationID != operation || originalModel.Actor.SiteID != site || originalModel.DataEpoch != input.DataEpoch || originalModel.CostClass != platform.CostClassBackground {
 						return result, platform.NewError(platform.CodeIntegrityError, false, "原键未接受观察缺真实原root来源")
 					}

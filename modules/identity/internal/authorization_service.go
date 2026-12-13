@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
+	"slices"
 	"sort"
 	"time"
 
@@ -151,7 +152,7 @@ func verifySessionAccess(ctx context.Context, query sessionQueryer, runtime Sess
 }
 
 // CheckAuthorization 从固定access或可信委托解析主体，以当前功能权威作单次判断。
-func CheckAuthorization(ctx context.Context, op OperationContext, input AuthorizationRequest) (_ AuthorizationDecision, caught error) {
+func CheckAuthorization(ctx context.Context, op platform.OperationContext, input AuthorizationRequest) (_ AuthorizationDecision, caught error) {
 	defer try.Return(&caught)
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "授权私有存储尚未装配")
@@ -189,9 +190,9 @@ func CheckAuthorization(ctx context.Context, op OperationContext, input Authoriz
 	case snapshot.MustChangePassword && (input.Permission != "account.self" ||
 		(input.Action != "identity:changePassword" && input.Action != "identity:revokeSession" && input.Action != "identity:readSelf")):
 		decision.Reason = "must_change_password"
-	case !snapshot.IsSuperadmin && hasGrant(superadminOnlyGrants, input.Permission):
+	case !snapshot.IsSuperadmin && slices.Contains(superadminOnlyGrants, input.Permission):
 		decision.Reason = "superadmin_only"
-	case !hasGrant(auth.Grants, input.Permission):
+	case !slices.Contains(auth.Grants, input.Permission):
 		decision.Reason = "missing_function"
 	default:
 		decision.Authorized = true
@@ -333,7 +334,7 @@ type VerifySessionCSRFResult struct {
 }
 
 // VerifySessionCSRF 绑定固定Origin、已验签access与当前会话的独立CSRF摘要。
-func VerifySessionCSRF(ctx context.Context, op OperationContext, input VerifySessionCSRFInput) (_ VerifySessionCSRFResult, caught error) {
+func VerifySessionCSRF(ctx context.Context, op platform.OperationContext, input VerifySessionCSRFInput) (_ VerifySessionCSRFResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "CSRF校验仅允许portal")
 	runtime := try.Value(sessionRuntimeFromContext(ctx))

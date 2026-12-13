@@ -121,7 +121,7 @@ func jsonOperation[I, R any](fn func(context.Context, platform.OperationContext,
 }
 
 func inputOperation[I, R any](fn func(context.Context, platform.OperationContext, I) (R, error)) http.Handler {
-	return apivalidate.Handler(http.StatusOK, false, apivalidate.Input(fn))
+	return apivalidate.Handler(http.StatusOK, false, apivalidate.Query(fn))
 }
 func queryOperation[I, R any](fn func(context.Context, platform.OperationContext, I) (R, error), defaults I) http.Handler {
 	return apivalidate.Handler(http.StatusOK, false, apivalidate.Query(fn, defaults))

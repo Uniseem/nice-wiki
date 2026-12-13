@@ -16,11 +16,10 @@ import (
 	"nice-wiki/modules/qa/internal/turn"
 )
 
-type OperationContext = platform.OperationContext
 type CreateConversationInput = gen.CreateConversationInput
 type CreateConversationResult = gen.CreateConversationResult
 
-func CreateConversation(ctx context.Context, op OperationContext, input CreateConversationInput) (_ CreateConversationResult, caught error) {
+func CreateConversation(ctx context.Context, op platform.OperationContext, input CreateConversationInput) (_ CreateConversationResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "visitor", platform.CodeForbidden, false, "仅允许当前伪名访客创建对话")
 	try.RejectIf(input.Admission.RequestId != op.RootOperationID || input.Admission.Action != "qa.conversation" || input.Admission.SubjectId != op.Actor.SubjectID || input.Admission.DataEpoch != op.DataEpoch || input.Admission.Token != "", platform.CodeForbidden, false, "免费会话准入与原根、主体或代际不匹配")
@@ -94,7 +93,7 @@ type GetConversationInput struct {
 }
 type GetConversationResult = gen.GetConversationResult
 
-func GetConversation(ctx context.Context, op OperationContext, input GetConversationInput) (_ GetConversationResult, caught error) {
+func GetConversation(ctx context.Context, op platform.OperationContext, input GetConversationInput) (_ GetConversationResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.Limit < 1 || input.Limit > 100, platform.CodeValidation, false, "历史分页数量不合法")
 	tx := try.Value(qaruntime.BeginRead(ctx, op))
@@ -134,7 +133,7 @@ type DeleteConversationInput struct {
 }
 type DeleteConversationResult = gen.DeleteConversationResult
 
-func DeleteConversation(ctx context.Context, op OperationContext, input DeleteConversationInput) (result DeleteConversationResult, caught error) {
+func DeleteConversation(ctx context.Context, op platform.OperationContext, input DeleteConversationInput) (result DeleteConversationResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 

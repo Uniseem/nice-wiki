@@ -49,6 +49,13 @@ func WithQuery(path string, query url.Values) string {
 	return path
 }
 
+func (c *Client) idempotentJSON(ctx context.Context, method, path string, body any, key string) (json.RawMessage, error) {
+	if key == "" {
+		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
+	}
+	return c.JSON(ctx, method, path, body, key)
+}
+
 func (c *Client) request(ctx context.Context, method, path, accept string, body any, key, lastID string) (_ *http.Response, caught error) {
 	defer try.Return(&caught)
 	var payload io.Reader
@@ -100,14 +107,6 @@ func (c *Client) request(ctx context.Context, method, path, accept string, body 
 		code = platform.CodeInternal
 	}
 	return nil, platform.NewError(code, problem.Retryable || code == platform.CodeDependencyUnavailable, "%s", problem.Detail)
-}
-
-// 合同要求幂等键的操作在构造请求前拒绝空键。
-func (c *Client) idempotentJSON(ctx context.Context, method, path string, body any, key string) (json.RawMessage, error) {
-	if key == "" {
-		return nil, platform.NewError(platform.CodeValidation, false, "缺少幂等键")
-	}
-	return c.JSON(ctx, method, path, body, key)
 }
 
 func (c *Client) JSON(ctx context.Context, method, path string, body any, key string) (_ json.RawMessage, caught error) {

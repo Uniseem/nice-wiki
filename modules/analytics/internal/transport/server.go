@@ -15,6 +15,7 @@ import (
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/problem"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	analytics "nice-wiki/modules/analytics/internal"
 	"nice-wiki/modules/analytics/internal/gen"
@@ -34,7 +35,7 @@ type Application struct {
 }
 
 // NewApplication 在平台入口一次绑定统计服务的所有路由。
-func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtime platform.SiteConfigClient, storage *analytics.Runtime, identity *gen.IdentityClient) (_ *Application, caught error) {
+func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors, runtime platform.SiteConfigClient, storage *analytics.Runtime, identity *serviceclient.IdentityClient) (_ *Application, caught error) {
 	defer try.Return(&caught)
 	application := &Application{config: config, anchors: anchors, runtime: runtime, storage: storage, journalRecovered: storage != nil}
 	spec, err := gen.GetSwagger()
@@ -49,7 +50,6 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		"recordCrawlerAccess":      s.json(s.RecordCrawlerAccess),
 		"ingestTrustedBeacon":      http.HandlerFunc(s.IngestTrustedBeacon),
 		"readJobRecovery":          s.json(s.ReadJobRecovery),
-		"queryContentGaps":         s.json(s.QueryContentGaps),
 		"queryPageStatistics":      s.json(s.QueryPageStatistics),
 		"createExport":             s.json(s.CreateExport),
 		"createAuditExport":        s.json(s.CreateAuditExport),
@@ -99,7 +99,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	services["recordCrawlerAccess"] = callers["recordCrawlerAccess"]
 	callers["appendAudit"] = []string{"identity", "site-config", "jobs", "content", "media", "public-site", "model-gateway", "knowledge", "qa", "localization", "memory", "traffic-guard", "analytics", "portal"}
 	services["appendAudit"] = callers["appendAudit"]
-	for _, id := range []string{"queryPageStatistics", "queryAudits", "readAudit", "queryContentGaps", "downloadStatisticsExport", "downloadAuditExport"} {
+	for _, id := range []string{"queryPageStatistics", "queryAudits", "readAudit", "downloadStatisticsExport", "downloadAuditExport"} {
 		maintenance[id] = true
 	}
 	protected := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: lifecycle.CachedRuntime(runtime), OpenedDataEpoch: storage.Epoch, AllowedCallers: callers, ServiceActorCallers: services, MaintenanceOperations: maintenance, OperationBodyLimits: map[string]int64{"ingestTrustedBeacon": 4096}, Authorize: apivalidate.NewIdentityAuthorizer(identity)}, handlers))
@@ -247,11 +247,6 @@ func (s *server) ReadJobRecovery(r *http.Request, op platform.OperationContext) 
 		return nil, platform.NewError(platform.CodeValidation, false, "恢复路径与原任务不一致")
 	}
 	return analytics.ReadJobRecovery(r.Context(), op, input)
-}
-
-func (s *server) QueryContentGaps(r *http.Request, op platform.OperationContext) (any, error) {
-	q := r.URL.Query()
-	return analytics.QueryContentGaps(r.Context(), op, analytics.QueryContentGapsInput{From: q.Get("from"), To: q.Get("to"), Actor: op.Actor, DataEpoch: op.DataEpoch})
 }
 
 func (s *server) QueryPageStatistics(r *http.Request, op platform.OperationContext) (any, error) {

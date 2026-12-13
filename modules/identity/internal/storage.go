@@ -5,10 +5,7 @@ package identity
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	_ "modernc.org/sqlite" // 纯Go驱动，注册"sqlite"
@@ -23,16 +20,13 @@ import (
 
 const (
 	databaseName = "identity.db"
-	journalName  = "identity-journal.jsonl"
 )
 
-// Store 是本域active区业务库与control区决定日志的句柄。
+// Store 是本域active区业务库与control区启动决定的句柄。
 type Store struct {
 	db, control *sql.DB
 	dataRoot    string
 	accountMu   sync.Mutex
-	journal     *os.File
-	jmu         sync.Mutex
 	// JournalRecovered 本次启动恢复后是否已无未完成决定。
 	JournalRecovered bool
 	// AppliedMigrations 本次启动后已应用的迁移数。
@@ -47,17 +41,7 @@ func (s *Store) EnsureOutbox(ctx context.Context) error {
 	return outbox.EnsureSchema(ctx, s.db)
 }
 
-// journalEntry 决定日志一行；同一id可追加多行，最后一行状态生效。
-type journalEntry struct {
-	ID      string             `json:"id"`
-	Kind    string             `json:"kind"`
-	State   string             `json:"state"`
-	Payload json.RawMessage    `json:"payload,omitempty"`
-	At      platform.Timestamp `json:"at"`
-}
-
-// OpenDatabase 打开active区业务库（WAL、foreign_keys、busy_timeout=3000ms）
-// 与control区决定日志。control区不随业务恢复替换。
+// OpenDatabase 打开active区业务库与不随业务恢复替换的control区启动决定。
 func OpenDatabase(dataRoot string) (_ *Store, caught error) {
 	defer try.Return(&caught)
 	try.Check(lifecycle.ValidatePrivatePath(dataRoot, "directory", true))
@@ -75,18 +59,12 @@ func OpenDatabase(dataRoot string) (_ *Store, caught error) {
 		db.Close()
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "业务库不可用")
 	}
-	journal, err := os.OpenFile(filepath.Join(dataRoot, "control", journalName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		db.Close()
-		return nil, platform.NewError(platform.CodeInternal, false, "打开决定日志失败")
-	}
 	control, err := openIdentityControl(dataRoot)
 	if err != nil {
-		journal.Close()
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, control: control, journal: journal, dataRoot: dataRoot}, nil
+	return &Store{db: db, control: control, dataRoot: dataRoot}, nil
 }
 
 // RunMigrations 按编号升序在事务中应用未执行的迁移；数据库中出现
@@ -95,46 +73,17 @@ func (s *Store) RunMigrations() (caught error) {
 	defer try.Return(&caught)
 	all, err := migrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "迁移集不合法")
-	pending := try.Value(migration.Pending(context.Background(), s.db, "身份", all))
-	try.Check(migration.Apply(context.Background(), s.db, pending, "身份"))
+	try.Check(migration.Migrate(context.Background(), s.db, "身份", all))
 	s.AppliedMigrations = int64(len(all))
 	return nil
 }
 
-// RecoverJournal 补齐已登记的账号索引决定并核对bootstrap控制身份。
-// 其他未知open决定仍返回INTEGRITY_ERROR隔离启动。
+// RecoverJournal 核对控制区 bootstrap 身份，账号索引直接由 active 库派生。
 func (s *Store) RecoverJournal() (caught error) {
 	defer try.Return(&caught)
-	entries := try.Value(readJournal(s.journal))
-	open := 0
-	for _, entry := range entries {
-		if entry.State == "open" {
-			if entry.Kind == "identity.account-index" {
-				try.Check(recoverAccountIndex(s, entry))
-			} else {
-				open++
-			}
-		}
-	}
-	try.RejectIf(open > 0, platform.CodeIntegrityError, false, "决定日志存在未完成条目")
 	try.Check(recoverBootstrapClaim(s))
 	s.JournalRecovered = true
 	return nil
-}
-
-// AppendDecision 登记一条open决定并fsync；业务事务提交后应尽快Complete。
-func (s *Store) AppendDecision(kind string, payload any) (_ string, caught error) {
-	defer try.Return(&caught)
-	raw, err := json.Marshal(payload)
-	try.RejectIf(err != nil, platform.CodeValidation, false, "决定载荷不可编码")
-	id := string(platform.NewIdentifier())
-	try.Check(appendJournalLine(s.journal, &s.jmu, journalEntry{ID: id, Kind: kind, State: "open", Payload: raw, At: platform.Now()}))
-	return id, nil
-}
-
-// CompleteDecision 追加done行完结决定；未知id静默成功由恢复语义兜底。
-func (s *Store) CompleteDecision(id string) error {
-	return appendJournalLine(s.journal, &s.jmu, journalEntry{ID: id, State: "done", At: platform.Now()})
 }
 
 // HasSuperadmin 报告唯一超管是否已注册（就绪检查用，只读）。
@@ -146,14 +95,9 @@ func (s *Store) HasSuperadmin(ctx context.Context) (bool, error) {
 	return count > 0, nil
 }
 
-// Close flush决定日志并关闭全部句柄；重复调用安全。
+// Close 关闭全部句柄，重复调用安全。
 func (s *Store) Close() (caught error) {
 	defer try.Return(&caught)
-	if s.journal != nil {
-		_ = s.journal.Sync()
-		_ = s.journal.Close()
-		s.journal = nil
-	}
 	var controlErr error
 	if s.control != nil {
 		controlErr = s.control.Close()
@@ -165,43 +109,6 @@ func (s *Store) Close() (caught error) {
 		try.Check(err)
 	}
 	try.Check(controlErr)
-	return nil
-}
-
-// readJournal 按行读取决定日志，同一id最后一行状态生效。
-func readJournal(file *os.File) (map[string]journalEntry, error) {
-	raw, err := os.ReadFile(file.Name())
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, platform.NewError(platform.CodeInternal, false, "决定日志不可读")
-	}
-	states := map[string]journalEntry{}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if line == "" {
-			continue
-		}
-		var entry journalEntry
-		if err := json.Unmarshal([]byte(line), &entry); err != nil || entry.ID == "" || entry.State == "" {
-			return nil, platform.NewError(platform.CodeIntegrityError, false, "决定日志损坏")
-		}
-		states[entry.ID] = entry
-	}
-	return states, nil
-}
-
-// appendJournalLine 串行追加一行并fsync。
-func appendJournalLine(file *os.File, mu *sync.Mutex, entry journalEntry) (caught error) {
-	defer try.Return(&caught)
-	raw, err := json.Marshal(entry)
-	try.RejectIf(err != nil, platform.CodeValidation, false, "决定行不可编码")
-	mu.Lock()
-	defer mu.Unlock()
-	if _, err := file.Write(append(raw, '\n')); err != nil {
-		return platform.NewError(platform.CodeInternal, false, "决定日志写入失败")
-	}
-	try.RejectIf(file.Sync() != nil, platform.CodeInternal, false, "决定日志fsync失败")
 	return nil
 }
 

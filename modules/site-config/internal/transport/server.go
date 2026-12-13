@@ -83,27 +83,21 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	}}}
 	tasks = append(tasks, platform.BackgroundTask{Name: "site-config.outbox-relay", Run: func(ctx context.Context) error { return runRelayLoop(ctx, application) }})
 	application.SetBackgroundTasks(tasks)
-	application.SetBackgroundTasks(append(application.BackgroundTasks(), platform.BackgroundTask{Name: "site-config.outbox-relay", Run: func(ctx context.Context) error {
-		return runRelayLoop(ctx, application)
-	}}))
 	return application, nil
 }
 
 func (a *Application) serviceHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"health":            apivalidate.Probe(a, Health),
-		"ready":             apivalidate.Probe(a, Ready),
-		"readSiteConfig":    serveJSON(siteconfig.ReadSiteConfig),
-		"updateSiteConfig":  serveJSON(siteconfig.UpdateSiteConfig),
-		"updateHome":        serveJSON(siteconfig.UpdateHome),
-		"updateBranding":    serveJSON(siteconfig.UpdateBranding),
-		"updateFooter":      serveJSON(siteconfig.UpdateFooter),
-		"updateBanner":      serveJSON(siteconfig.UpdateBanner),
-		"readConfigHistory": queryOperation(siteconfig.ReadConfigHistory, siteconfig.ReadConfigHistoryInput{}),
-		"restoreConfigRevision": apivalidate.Handler(http.StatusOK, false, apivalidate.Body(siteconfig.RestoreConfigRevision, "请求正文无法转换", func(r *http.Request, i *siteconfig.RestoreConfigRevisionInput) error {
-			i.RevisionID = r.PathValue("revisionId")
-			return nil
-		})),
+		"health":                   apivalidate.Probe(a, Health),
+		"ready":                    apivalidate.Probe(a, Ready),
+		"readSiteConfig":           serveJSON(siteconfig.ReadSiteConfig),
+		"updateSiteConfig":         serveJSON(siteconfig.UpdateSiteConfig),
+		"updateHome":               serveJSON(siteconfig.UpdateHome),
+		"updateBranding":           serveJSON(siteconfig.UpdateBranding),
+		"updateFooter":             serveJSON(siteconfig.UpdateFooter),
+		"updateBanner":             serveJSON(siteconfig.UpdateBanner),
+		"readConfigHistory":        queryOperation(siteconfig.ReadConfigHistory, siteconfig.ReadConfigHistoryInput{}),
+		"restoreConfigRevision":    apivalidate.Handler(http.StatusOK, false, apivalidate.Body(siteconfig.RestoreConfigRevision, "请求正文无法转换", apivalidate.Paths[siteconfig.RestoreConfigRevisionInput]("恢复版本路径无法绑定", "revisionId"))),
 		"listResourceReferences":   queryOperation(siteconfig.ListResourceReferences, siteconfig.ListResourceReferencesInput{Page: siteconfig.ResourceReferencePageRequest{Limit: 20}}),
 		"readRuntimeState":         serveJSON(siteconfig.ReadRuntimeState),
 		"readInitializationStatus": serveJSON(siteconfig.ReadInitializationStatus),
@@ -315,8 +309,5 @@ func (a *Application) homeRecoveryOperation(ctx context.Context) (platform.Opera
 	if existing, ok := ctx.Deadline(); ok && existing.Before(deadline) {
 		deadline = existing
 	}
-	id := platform.NewIdentifier()
-	stamp := platform.Timestamp(deadline.UTC().Format(time.RFC3339Nano))
-	return platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: moduleName, DataEpoch: a.openedEpoch, Deadline: stamp,
-		Actor: platform.AuthContext{Kind: "service", SubjectID: moduleName, SiteID: "system", Grants: []string{}, ExpiresAt: stamp}}, deadline
+	return platform.BackgroundOperation(moduleName, "system", a.openedEpoch, deadline), deadline
 }

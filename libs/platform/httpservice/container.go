@@ -15,15 +15,23 @@ type Container struct {
 	closers []func(context.Context) error
 }
 
+func (c *Container) init(addr string, handler http.Handler) *Container {
+	if c == nil {
+		c = &Container{}
+	}
+	c.Host = NewHost(addr, handler)
+	return c
+}
+
 func NewContainer(listen string, handler http.Handler) *Container {
-	return &Container{Host: NewHost(listen, handler)}
+	return (&Container{}).init(listen, handler)
 }
 
 func (c *Container) Serve(ctx context.Context) error {
 	if c == nil || c.Host == nil {
 		return platform.NewError(platform.CodeValidation, false, "Application未装配")
 	}
-	return c.Host.Listen()
+	return c.Host.Run(ctx, c.Shutdown)
 }
 
 func (c *Container) Shutdown(ctx context.Context) error {

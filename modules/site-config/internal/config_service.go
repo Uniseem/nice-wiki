@@ -19,7 +19,7 @@ import (
 
 type ReadSiteConfigInput struct{}
 
-// ReadSiteConfig 只返回已完成初始化且head/COMMITTED/SQL一致的权威文件。
+// ReadSiteConfig 只返回已完成初始化且SQL索引和正文一致的权威配置。
 func ReadSiteConfig(ctx context.Context, op platform.OperationContext, input ReadSiteConfigInput) (_ gen.ReadSiteConfigResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(authorizeConfigRead(op, false))
@@ -119,14 +119,14 @@ func (s *ActiveStore) loadCurrentConfig(ctx context.Context, op platform.Operati
 }
 
 // readCurrentConfig 共享读取聚合权威边界；调用方持有configMu及只读事务。
-func (s *ActiveStore) readCurrentConfig(ctx context.Context, op platform.OperationContext, tx *sql.Tx) (_ gen.SiteConfig, _ configJournalRecord, caught error) {
+func (s *ActiveStore) readCurrentConfig(ctx context.Context, op platform.OperationContext, tx *sql.Tx) (_ gen.SiteConfig, _ configCommitRecord, caught error) {
 	defer try.Return(&caught)
 	siteID, revision, revisionID := try.Triple(s.readConfigWatermark(ctx, op, tx))
 	return s.readConfigAtWatermark(ctx, op, tx, siteID, revision, revisionID)
 }
 
 // readConfigAtWatermark 复用同一文件权威边界；调用方已按私有或公开入口核准水位。
-func (s *ActiveStore) readConfigAtWatermark(ctx context.Context, op platform.OperationContext, tx *sql.Tx, siteID string, revision gen.Revision, revisionID string) (gen.SiteConfig, configJournalRecord, error) {
+func (s *ActiveStore) readConfigAtWatermark(ctx context.Context, op platform.OperationContext, tx *sql.Tx, siteID string, revision gen.Revision, revisionID string) (gen.SiteConfig, configCommitRecord, error) {
 	config, record, _, err := s.readIndexedConfig(ctx, tx, revisionID)
 	if err != nil {
 		var failure *platform.Error
@@ -137,14 +137,6 @@ func (s *ActiveStore) readConfigAtWatermark(ctx context.Context, op platform.Ope
 	}
 	if record.SiteID != siteID || record.Object.Version != revision || record.DataEpoch != op.DataEpoch {
 		return config, record, platform.NewError(platform.CodeIntegrityError, false, "配置当前索引与水位不一致")
-	}
-	head, err := readConfigRecord(configHeadPath(s.activeRoot, siteID))
-	if err != nil {
-		return config, record, err
-	}
-	left, _ := canonicalConfigJSON(head)
-	if right, _ := canonicalConfigJSON(record); string(left) != string(right) {
-		return config, record, platform.NewError(platform.CodeIntegrityError, false, "配置head与已完成权威水位不一致")
 	}
 	return config, record, nil
 }

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"sort"
 	"strings"
 	"time"
 
@@ -25,7 +24,7 @@ type auditCursor struct {
 }
 
 // QueryPageStatistics 只读固定数据库快照，不把派生值当实时额度。
-func QueryPageStatistics(ctx context.Context, op OperationContext, in QueryPageStatisticsInput) (_ QueryPageStatisticsResult, caught error) {
+func QueryPageStatistics(ctx context.Context, op platform.OperationContext, in QueryPageStatisticsInput) (_ QueryPageStatisticsResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	begin, end, granularity := try.Triple(pageInterval(ctx, op, rt, in))
@@ -38,7 +37,7 @@ func QueryPageStatistics(ctx context.Context, op OperationContext, in QueryPageS
 }
 
 // QueryAudits 的签名游标绑定身份/权限修订/站点/代次/筛选/页大小与固定上界。
-func QueryAudits(ctx context.Context, op OperationContext, in QueryAuditsInput) (_ QueryAuditsResult, caught error) {
+func QueryAudits(ctx context.Context, op platform.OperationContext, in QueryAuditsInput) (_ QueryAuditsResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	if in.Limit == 0 {
@@ -101,7 +100,7 @@ func QueryAudits(ctx context.Context, op OperationContext, in QueryAuditsInput) 
 }
 
 // ReadAudit 同一快照核对本条内容hash与前驱链接，损坏只报告false。
-func ReadAudit(ctx context.Context, op OperationContext, in ReadAuditInput) (_ ReadAuditResult, caught error) {
+func ReadAudit(ctx context.Context, op platform.OperationContext, in ReadAuditInput) (_ ReadAuditResult, caught error) {
 	defer try.Return(&caught)
 	rt := try.Value(runtimeFrom(ctx, op))
 	tx, err := rt.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -134,7 +133,7 @@ func ReadAudit(ctx context.Context, op OperationContext, in ReadAuditInput) (_ R
 	return ReadAuditResult{AuditJSON: record, ChainValid: valid}, nil
 }
 
-func readPageSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, in QueryPageStatisticsInput, begin, end time.Time, location *time.Location) (_ QueryPageStatisticsResult, caught error) {
+func readPageSnapshot(ctx context.Context, tx *sql.Tx, op platform.OperationContext, in QueryPageStatisticsInput, begin, end time.Time, location *time.Location) (_ QueryPageStatisticsResult, caught error) {
 	defer try.Return(&caught)
 	result := QueryPageStatisticsResult{Rows: []StatisticRow{}, Granularity: in.Granularity, FromUTC: begin.UTC().Format(time.RFC3339Nano), ToUTC: end.UTC().Format(time.RFC3339Nano)}
 	try.IO(tx.QueryRowContext(ctx, "SELECT coalesce((SELECT revision FROM aggregation_watermarks WHERE source='pages'),0),dropped FROM analytics_meta WHERE singleton=1").Scan(&result.Watermark, &result.DropCount), platform.CodeInternal, true, "读取统计水位失败")
@@ -164,7 +163,7 @@ func readPageSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, in Q
 }
 
 // ValidateDateRange 返回左闭右开 UTC 区间；空区间使用最近七天。
-func ValidateDateRange(ctx context.Context, op OperationContext, in ValidateDateRangeInput) (_ ValidateDateRangeResult, caught error) {
+func ValidateDateRange(ctx context.Context, op platform.OperationContext, in ValidateDateRangeInput) (_ ValidateDateRangeResult, caught error) {
 	defer try.Return(&caught)
 	end := time.Now().UTC()
 	var err error
@@ -187,7 +186,7 @@ func ValidateDateRange(ctx context.Context, op OperationContext, in ValidateDate
 }
 
 // pageInterval只选择完整小时或唯一部署报表时区的日历桶，避免把部分桶计数冒充任意精确区间。
-func pageInterval(ctx context.Context, op OperationContext, rt *Runtime, in QueryPageStatisticsInput) (_ time.Time, _ time.Time, _ string, caught error) {
+func pageInterval(ctx context.Context, op platform.OperationContext, rt *Runtime, in QueryPageStatisticsInput) (_ time.Time, _ time.Time, _ string, caught error) {
 	defer try.Return(&caught)
 	kind := in.Granularity
 	if kind == "" {
@@ -226,100 +225,6 @@ func pageInterval(ctx context.Context, op OperationContext, rt *Runtime, in Quer
 		try.RejectIf(begin.Hour() != 0 || begin.Minute() != 0 || begin.Second() != 0 || begin.Nanosecond() != 0 || end.Hour() != 0 || end.Minute() != 0 || end.Second() != 0 || end.Nanosecond() != 0 || !begin.Before(end) || end.After(begin.AddDate(0, 0, 366)), platform.CodeValidation, false, "日报范围必须对齐报表时区日界且不超过366个日历日")
 	}
 	return begin.UTC(), end.UTC(), kind, nil
-}
-
-type QaTotals struct {
-	Completed         int64 `json:"completed"`
-	Failed            int64 `json:"failed"`
-	ExactCacheHits    int64 `json:"exactCacheHits"`
-	SemanticCacheHits int64 `json:"semanticCacheHits"`
-	Unanswered        int64 `json:"unanswered"`
-}
-
-// QueryContentGaps使用完整可信日历日，正文仍由qa自己的当前权限页面读取。
-func QueryContentGaps(ctx context.Context, op OperationContext, in QueryContentGapsInput) (_ QueryContentGapsResult, caught error) {
-	defer try.Return(&caught)
-	rt := try.Value(runtimeFrom(ctx, op))
-	try.RejectIf(rt.Authorize == nil, platform.CodeDependencyUnavailable, true, "问答资源权限客户端未装配")
-	try.Check(rt.Authorize(ctx, op, "qa.manage", ""))
-	pageInput := QueryPageStatisticsInput{From: in.From, To: in.To, Granularity: "day", Actor: op.Actor, DataEpoch: op.DataEpoch}
-	begin, end, _ := try.Triple(pageInterval(ctx, op, rt, pageInput))
-	tx, err := rt.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	try.Map(err, storageError)
-	defer tx.Rollback()
-	pages := try.Value(readPageSnapshot(ctx, tx, op, pageInput, begin, end, rt.CountingLocation))
-	totals := map[string]StatisticRow{}
-	for _, row := range pages.Rows {
-		key := row.DocumentID + "\x00" + row.Locale
-		sum := totals[key]
-		sum.DocumentID = row.DocumentID
-		sum.Locale = row.Locale
-		sum.PeriodStart = begin.Format(time.RFC3339Nano)
-		try.RejectIf(sum.Views > 9223372036854775807-row.Views || sum.Visits > 9223372036854775807-row.Visits, platform.CodeBudgetExceeded, false, "内容缺口计数超过精确整数预算")
-		sum.Views += row.Views
-		sum.Visits += row.Visits
-		totals[key] = sum
-	}
-	result := QueryContentGapsResult{HotDocuments: []StatisticRow{}, UnansweredRecordIDs: []string{}, PageWatermark: pages.Watermark, FromUTC: begin.Format(time.RFC3339Nano), ToUTC: end.Format(time.RFC3339Nano)}
-	for _, row := range totals {
-		result.HotDocuments = append(result.HotDocuments, row)
-	}
-	sort.Slice(result.HotDocuments, func(i, j int) bool {
-		a, b := result.HotDocuments[i], result.HotDocuments[j]
-		if a.Views != b.Views {
-			return a.Views > b.Views
-		}
-		if a.DocumentID != b.DocumentID {
-			return a.DocumentID < b.DocumentID
-		}
-		return a.Locale < b.Locale
-	})
-	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT record_id FROM unanswered_records WHERE occurred_at>=? AND occurred_at<? AND data_epoch=? ORDER BY occurred_at,record_id LIMIT 10001`, begin.Format(analyticsTimeLayout), end.Format(analyticsTimeLayout), rt.Epoch)) {
-		try.Map(queryErr, storageError)
-		var id string
-		try.Map(rows.Scan(&id), storageError)
-		result.UnansweredRecordIDs = append(result.UnansweredRecordIDs, id)
-	}
-	try.RejectIf(len(result.UnansweredRecordIDs) > 10000, platform.CodeBudgetExceeded, false, "无答案引用超过响应预算")
-	dayBegin, dayEnd := begin.In(rt.CountingLocation).Format("2006-01-02"), end.In(rt.CountingLocation).Format("2006-01-02")
-	rows, err := tx.QueryContext(ctx, `SELECT kind,count FROM qa_turn_counts WHERE day>=? AND day<? AND data_epoch=?`, dayBegin, dayEnd, rt.Epoch)
-	try.Map(err, storageError)
-	for rows.Next() {
-		var kind string
-		var count int64
-		if err = rows.Scan(&kind, &count); err != nil {
-			break
-		}
-		target := (*int64)(nil)
-		switch kind {
-		case "completed":
-			target = &result.QaTotals.Completed
-		case "cache.exact":
-			target = &result.QaTotals.ExactCacheHits
-		case "cache.semantic":
-			target = &result.QaTotals.SemanticCacheHits
-		case "answer.no_evidence", "answer.out_of_scope":
-			target = &result.QaTotals.Unanswered
-		default:
-			if len(kind) >= 7 && kind[:7] == "failed." {
-				target = &result.QaTotals.Failed
-			}
-		}
-		if target != nil {
-			if count < 0 || *target > 9223372036854775807-count {
-				err = platform.NewError(platform.CodeIntegrityError, false, "问答计数超过精确整数预算")
-				break
-			}
-			*target += count
-		}
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	_ = rows.Close()
-	try.Map(err, storageError)
-	try.Map(tx.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM aggregation_watermarks WHERE source='qa'),0),coalesce((SELECT updated_at FROM aggregation_watermarks WHERE source='qa'),'')`).Scan(&result.QaWatermark, &result.UpdatedAt), storageError)
-	return result, nil
 }
 
 type ListVisitorsInput struct {
@@ -362,7 +267,7 @@ type ListVisitorsResult struct {
 }
 
 // ListVisitors 在同一快照按随机访客ID去重，跨页面和跨天均不叠加独立访客数。
-func ListVisitors(ctx context.Context, op OperationContext, in ListVisitorsInput) (result ListVisitorsResult, caught error) {
+func ListVisitors(ctx context.Context, op platform.OperationContext, in ListVisitorsInput) (result ListVisitorsResult, caught error) {
 	defer try.Return(&caught)
 	result = ListVisitorsResult{Visitors: []VisitorSummary{}, Activities: []VisitorActivity{}}
 	rt := try.Value(runtimeFrom(ctx, op))

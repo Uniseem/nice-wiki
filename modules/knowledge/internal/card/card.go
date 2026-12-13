@@ -19,8 +19,6 @@ import (
 	modelruntime "nice-wiki/modules/knowledge/internal/model"
 )
 
-type OperationContext = platform.OperationContext
-
 // Card 是一篇文档的站点基准语言导航概括。
 type Card struct {
 	Language   string   `json:"language"`
@@ -39,7 +37,7 @@ const cardInstruction = "从下一条消息的文档资料提炼导航卡片。�
 
 // RefreshCard 在正文或卡片语言变化时用快速文本模型更新文档卡片。
 // 卡片只是路由辅助，调用方忽略它的失败，索引照常上线。
-func RefreshCard(ctx context.Context, op OperationContext, buildID string, document gen.PublishedRevisionRef, chunks []gen.Chunk) (caught error) {
+func RefreshCard(ctx context.Context, op platform.OperationContext, buildID string, document gen.PublishedRevisionRef, chunks []gen.Chunk) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	var sourceHash, raw string
@@ -73,18 +71,11 @@ func documentText(chunks []gen.Chunk) string {
 		text.WriteString(chunk.Text)
 		text.WriteString("\n")
 	}
-	return clip(text.String(), cardTextRunes)
-}
-
-func clip(text string, limit int) string {
-	if utf8.RuneCountInString(text) <= limit {
-		return text
-	}
-	return string([]rune(text)[:limit])
+	return platform.Clip(text.String(), cardTextRunes)
 }
 
 // writeCard 用文本模型读正文写卡片。
-func writeCard(ctx context.Context, op OperationContext, runtime indexer.Runtime, document gen.PublishedRevisionRef, title, text string) (_ Card, caught error) {
+func writeCard(ctx context.Context, op platform.OperationContext, runtime indexer.Runtime, document gen.PublishedRevisionRef, title, text string) (_ Card, caught error) {
 	defer try.Return(&caught)
 	route := try.Value(indexer.ReadTaskRoute(ctx, op, runtime, "knowledge.summary"))
 	payload, _ := json.Marshal(struct {
@@ -102,11 +93,11 @@ func writeCard(ctx context.Context, op OperationContext, runtime indexer.Runtime
 	var card Card
 	try.RejectIf(json.Unmarshal([]byte(reply), &card) != nil || strings.TrimSpace(card.Summary) == "", platform.CodeUnsupportedSchema, false, "文档卡片不是约定的JSON")
 	card.Language = runtime.BaseLanguage
-	card.Title = clip(strings.TrimSpace(card.Title), 200)
+	card.Title = platform.Clip(strings.TrimSpace(card.Title), 200)
 	if card.Title == "" {
 		card.Title = title
 	}
-	card.Summary = clip(strings.TrimSpace(card.Summary), 600)
+	card.Summary = platform.Clip(strings.TrimSpace(card.Summary), 600)
 	card.Topics = trimList(card.Topics, 8, 60)
 	card.Questions = trimList(card.Questions, 3, 200)
 	return card, nil
@@ -116,13 +107,13 @@ func trimList(values []string, count, runes int) []string {
 	result := make([]string, 0, min(len(values), count))
 	for _, value := range values {
 		if value = strings.TrimSpace(value); value != "" && len(result) < count {
-			result = append(result, clip(value, runes))
+			result = append(result, platform.Clip(value, runes))
 		}
 	}
 	return result
 }
 
-func saveCard(ctx context.Context, op OperationContext, runtime indexer.Runtime, buildID string, document gen.PublishedRevisionRef, card Card, origin string) error {
+func saveCard(ctx context.Context, op platform.OperationContext, runtime indexer.Runtime, buildID string, document gen.PublishedRevisionRef, card Card, origin string) error {
 	raw, err := platform.CanonicalJSON(card)
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "文档卡片无法编码")
@@ -148,7 +139,7 @@ type treeNode struct {
 	Reference     gen.PublishedRevisionRef `json:"reference"`
 }
 
-func publishedTree(ctx context.Context, op OperationContext, runtime indexer.Runtime) (_ []treeNode, caught error) {
+func publishedTree(ctx context.Context, op platform.OperationContext, runtime indexer.Runtime) (_ []treeNode, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(runtime.Content == nil || runtime.Validators["ContentReadPublicTreeResult"] == nil, platform.CodeDependencyUnavailable, false, "发布树权威未装配")
 	service := op
@@ -167,11 +158,11 @@ func publishedTree(ctx context.Context, op OperationContext, runtime indexer.Run
 type TreeNode = treeNode
 
 // PublishedTree 读 content 的发布树（前序）。
-func PublishedTree(ctx context.Context, op OperationContext, runtime indexer.Runtime) ([]TreeNode, error) {
+func PublishedTree(ctx context.Context, op platform.OperationContext, runtime indexer.Runtime) ([]TreeNode, error) {
 	return publishedTree(ctx, op, runtime)
 }
 
-func documentTitle(ctx context.Context, op OperationContext, runtime indexer.Runtime, documentID string) (_ string, caught error) {
+func documentTitle(ctx context.Context, op platform.OperationContext, runtime indexer.Runtime, documentID string) (_ string, caught error) {
 	defer try.Return(&caught)
 	nodes := try.Value(publishedTree(ctx, op, runtime))
 	for _, node := range nodes {
@@ -218,7 +209,7 @@ func cost(text string) int { return platform.EstimateInputTokens(len(text), 1) }
 // ReadDocumentIndex 按预算把卡片和发布树压缩成文档索引视图，不调模型：
 // 先全部用详细卡片；超预算时按重要度从低到高降到摘要、再降到只剩主题；还超预算或选项太多，就从最深、文档最多的子树开始折叠成分区选项。
 // rootDocumentId 指定时只看这篇文档及其子文档（展开分区）。另给一份 L1 的全量 Markdown（index.md）。
-func ReadDocumentIndex(ctx context.Context, op OperationContext, input ReadDocumentIndexInput) (_ ReadDocumentIndexResult, caught error) {
+func ReadDocumentIndex(ctx context.Context, op platform.OperationContext, input ReadDocumentIndexInput) (_ ReadDocumentIndexResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "service" || op.CallerService != "qa", platform.CodeForbidden, false, "文档索引只给问答服务读取")
 	runtime, err := indexer.RuntimeFromContext(ctx)
@@ -398,12 +389,12 @@ func foldDeepest(entries []*entry, parent map[string]string) []*entry {
 	if root.card != nil {
 		name = root.card.Title
 	}
-	text := "Section: " + name + "\nContains: " + clip(strings.Join(titles, "; "), 400)
+	text := "Section: " + name + "\nContains: " + platform.Clip(strings.Join(titles, "; "), 400)
 	if root.card != nil {
 		text += "\nSummary: " + root.card.Summary
 	}
 	if len(topics) > 0 {
-		text += "\nTopics: " + clip(strings.Join(topics, ", "), 300)
+		text += "\nTopics: " + platform.Clip(strings.Join(topics, ", "), 300)
 	}
 	root.section = text
 	root.level = -1
@@ -417,7 +408,7 @@ func foldDeepest(entries []*entry, parent map[string]string) []*entry {
 	return result
 }
 
-func readCards(ctx context.Context, op OperationContext, runtime indexer.Runtime) (_ map[string]*Card, caught error) {
+func readCards(ctx context.Context, op platform.OperationContext, runtime indexer.Runtime) (_ map[string]*Card, caught error) {
 	defer try.Return(&caught)
 	rows, err := runtime.DB.QueryContext(ctx, `SELECT document_id,source_hash,card_json FROM document_cards WHERE site_id=? AND data_epoch=?`, op.Actor.SiteID, op.DataEpoch)
 	try.IO(err, platform.CodeInternal, false, "文档卡片不可读")
@@ -503,5 +494,5 @@ func renderAgentGuide(nodes []treeNode, cards map[string]*Card, root string, off
 }
 
 func guideQuote(text string, limit int) string {
-	return strconv.Quote(clip(strings.Join(strings.Fields(text), " "), limit))
+	return strconv.Quote(platform.Clip(strings.Join(strings.Fields(text), " "), limit))
 }

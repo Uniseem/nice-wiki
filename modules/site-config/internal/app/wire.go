@@ -77,7 +77,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		DataEpoch:       openedEpoch,
 		Actor:           platform.AuthContext{Kind: "service", SubjectID: ModuleSlug},
 	}
-	try.Value(siteconfig.RecoverAnnouncementJournal(ctx, startupOperation, siteconfig.RecoverAnnouncementJournalInput{}))
 	try.Value(siteconfig.RecoverConfigJournal(ctx, startupOperation, siteconfig.RecoverConfigJournalInput{}))
 	initialization := try.Value(siteconfig.ReadInitializationStatus(ctx, startupOperation, siteconfig.ReadInitializationStatusInput{}))
 	if !view.Maintenance && initialization.Coordination != nil && initialization.Coordination.Decision == gen.Commit && initialization.Coordination.Phase != gen.InitializationStatePhaseCompleted {

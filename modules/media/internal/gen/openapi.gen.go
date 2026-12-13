@@ -3,7 +3,8 @@ package gen
 
 import (
 	_ "embed"
-	"github.com/getkin/kin-openapi/openapi3"
+	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/schema"
 	"time"
 )
 
@@ -164,28 +165,12 @@ type ListUnusedAssetsResult struct {
 	HistoryAffectedDocumentIds []Identifier `json:"historyAffectedDocumentIds"`
 	PageInfo                   PageInfo     `json:"pageInfo"`
 }
-type ObjectRef struct {
-	ByteSize  int        `json:"byteSize"`
-	MediaType string     `json:"mediaType"`
-	ObjectId  Identifier `json:"objectId"`
-	Owner     string     `json:"owner"`
-	Sha256    Hash       `json:"sha256"`
-	Version   Revision   `json:"version"`
-}
 type PageInfo = CommonSchemaPageInfo
 type ProposeManualCleanupInput struct {
 	Assets []AssetVersionRef `json:"assets"`
 }
 type ProposeManualCleanupResult struct {
 	Plan CleanupPlan `json:"plan"`
-}
-type PublishedRevisionRef struct {
-	ContentHash         Hash       `json:"contentHash"`
-	DataEpoch           Identifier `json:"dataEpoch"`
-	DocumentId          Identifier `json:"documentId"`
-	PublishedRevisionId Identifier `json:"publishedRevisionId"`
-	Revision            Revision   `json:"revision"`
-	SchemaVersion       int        `json:"schemaVersion"`
 }
 type PutUploadChunkResult struct {
 	Upload UploadSession `json:"upload"`
@@ -246,22 +231,14 @@ type UploadSession struct {
 }
 type UploadSessionKind string
 type UploadSessionState string
-type CommonSchemaAssetVersionRef struct {
-	AssetId   Identifier `json:"assetId"`
-	ByteSize  int        `json:"byteSize"`
-	MediaType string     `json:"mediaType"`
-	Sha256    Hash       `json:"sha256"`
-	Version   Revision   `json:"version"`
-}
-type CommonSchemaPageInfo struct {
-	HasMore    bool    `json:"hasMore"`
-	NextCursor *string `json:"nextCursor,omitempty"`
-}
+type CommonSchemaAssetVersionRef schema.AssetVersionRef
+type CommonSchemaPageInfo schema.PageInfo
+type PublishedRevisionRef schema.PublishedRevisionRef
 
 //go:embed openapi.gen.json
 var specification []byte
 
 // GetSwagger 返回独立的可修改实例，避免不同路由组相互影响。
-func GetSwagger() (*openapi3.T, error) {
-	return openapi3.NewLoader().LoadFromData(specification)
+func GetSwagger() (*apivalidate.T, error) {
+	return apivalidate.LoadSpec(specification)
 }

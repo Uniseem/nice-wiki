@@ -534,7 +534,7 @@ type browserAuthenticationResult struct {
 	NextRoute *string                 `json:"nextRoute,omitempty"`
 }
 
-func CheckEntranceGate(ctx context.Context, op OperationContext, input CheckEntranceGateInput) (_ CheckEntranceGateResult, caught error) {
+func CheckEntranceGate(ctx context.Context, op platform.OperationContext, input CheckEntranceGateInput) (_ CheckEntranceGateResult, caught error) {
 	defer try.Return(&caught)
 	current := try.Value(ReadRuntimeState(ctx, op, ReadRuntimeStateInput{}))
 	try.RejectIf(input.RuntimeRevision != 0 && input.RuntimeRevision != current.Revision, platform.CodeVersionMismatch, false, "运行状态版本已变化")
@@ -555,7 +555,7 @@ func maintenanceControlRoute(route ResolvedRoute) bool {
 	return false
 }
 
-func ReadRuntimeState(ctx context.Context, op OperationContext, input ReadRuntimeStateInput) (_ ReadRuntimeStateResult, caught error) {
+func ReadRuntimeState(ctx context.Context, op platform.OperationContext, input ReadRuntimeStateInput) (_ ReadRuntimeStateResult, caught error) {
 	defer try.Return(&caught)
 	runtime, ok := proxyRuntimeFromContext(ctx)
 	try.RejectIf(!ok || runtime.Runtime == nil, platform.CodeDependencyUnavailable, true, "运行状态依赖未装配")

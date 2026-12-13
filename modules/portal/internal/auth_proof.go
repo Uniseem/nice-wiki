@@ -46,7 +46,7 @@ func (r IdentityAuthResolver) Resolve(ctx context.Context, cookies SessionCookie
 
 // ResolveAuthContext 只接受显式装配的 identity 授权解析器；缺少权威
 // 解析器时返回不可用，绝不把浏览器 header 当成权限上下文。
-func ResolveAuthContext(ctx context.Context, op OperationContext, input ResolveAuthContextInput) (_ ResolveAuthContextResult, caught error) {
+func ResolveAuthContext(ctx context.Context, op platform.OperationContext, input ResolveAuthContextInput) (_ ResolveAuthContextResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.Cookies.SessionToken == "" || input.Required.Permission == "", platform.CodeUnauthenticated, false, "会话或权限要求缺失")
 	resolver, ok := authResolverFromContext(ctx)
@@ -60,7 +60,7 @@ func ResolveAuthContext(ctx context.Context, op OperationContext, input ResolveA
 // 拥有方、方法与具体路径由同一请求的服务断言（aud/method/path/bodyHash/jti）
 // 绑定并防重放；委托证明按合同沿调用链原样传递，因此不绑定单一拥有方。
 // Nonce 只作入口审计关联，不在委托载荷中签名。
-func BuildInternalProof(ctx context.Context, op OperationContext, input BuildInternalProofInput) (_ BuildInternalProofResult, caught error) {
+func BuildInternalProof(ctx context.Context, op platform.OperationContext, input BuildInternalProofInput) (_ BuildInternalProofResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.Auth.SubjectID == "" || input.Auth.SiteID == "" || input.Route.Definition.Owner == "" || !platform.ValidHash(input.RequestDigest), platform.CodeValidation, false, "委托证明输入不完整")
 	key, ok := portalSignerFromContext(ctx)
@@ -201,7 +201,7 @@ func AssertSameOrigin(input AssertSameOriginInput) (_ AssertSameOriginResult, ca
 
 // VerifyCSRF 校验写请求的 X-CSRF-Token。权威判断是 identity 核对 token 与
 // 会话绑定；只有部署另行提供独立的 CSRF cookie 时才先做常量时间双提交比对。
-func VerifyCSRF(ctx context.Context, op OperationContext, input VerifyCSRFInput) (_ VerifyCSRFResult, caught error) {
+func VerifyCSRF(ctx context.Context, op platform.OperationContext, input VerifyCSRFInput) (_ VerifyCSRFResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(ctx.Err() != nil, platform.CodeCancelled, true, "请求已取消")
 	try.RejectIf(input.Supplied == "" || input.Cookies.SessionToken == "", platform.CodeUnauthenticated, false, "会话或CSRF凭据缺失")
@@ -248,7 +248,7 @@ func sameHost(origin, host string) bool {
 // 身份（Authorization/Cookie/X-CSRF-Token）、转发地址（Forwarded/X-Forwarded-*/
 // X-Real-Ip）、hop-by-hop 头与平台可信头（X-Request-Id、X-Operation-Id、
 // X-Cost-Class、X-Deadline、X-Cancellation-Id、X-Data-Epoch、X-Portal-Proof 等）
-// 一律不转发；可信头只由入口按 OperationContext 重新注入。Accept 由
+// 一律不转发；可信头只由入口按 platform.OperationContext 重新注入。Accept 由
 // ForwardRequest 单独设置，Content-Length 由正文长度决定。
 var forwardableHeaders = map[string]bool{
 	"content-type": true, "accept-language": true,
@@ -259,7 +259,7 @@ var forwardableHeaders = map[string]bool{
 }
 
 // ValidateEnvelope 对入口请求执行有界检查；正文句柄只允许由入口生成。
-func ValidateEnvelope(ctx context.Context, op OperationContext, input ValidateEnvelopeInput) (_ ValidateEnvelopeResult, caught error) {
+func ValidateEnvelope(ctx context.Context, op platform.OperationContext, input ValidateEnvelopeInput) (_ ValidateEnvelopeResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(ctx.Err() != nil, platform.CodeCancelled, true, "请求已取消")
 	try.RejectIf(input.Request.Method == "" || input.Request.EscapedPath == "" || input.Request.BodyHandle == "", platform.CodeValidation, false, "请求包络不完整")

@@ -4,7 +4,8 @@ package gen
 import (
 	_ "embed"
 	"encoding/json"
-	"github.com/getkin/kin-openapi/openapi3"
+	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/schema"
 )
 
 const (
@@ -23,14 +24,6 @@ type Hash = string
 type Identifier = string
 type LanguageTag = TypesLanguageTag
 type PublicRelativeLink = string
-type PublishedRevisionRef struct {
-	ContentHash         Hash       `json:"contentHash"`
-	DataEpoch           Identifier `json:"dataEpoch"`
-	DocumentId          Identifier `json:"documentId"`
-	PublishedRevisionId Identifier `json:"publishedRevisionId"`
-	Revision            Revision   `json:"revision"`
-	SchemaVersion       int        `json:"schemaVersion"`
-}
 type ResolvePublishedLinkInput struct {
 	BlockId    *Identifier `json:"blockId"`
 	DocumentId Identifier  `json:"documentId"`
@@ -78,10 +71,12 @@ func (t *ResolvePublishedLinkResult) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+type PublishedRevisionRef schema.PublishedRevisionRef
+
 //go:embed openapi.gen.json
 var specification []byte
 
 // GetSwagger 返回独立的可修改实例，避免不同路由组相互影响。
-func GetSwagger() (*openapi3.T, error) {
-	return openapi3.NewLoader().LoadFromData(specification)
+func GetSwagger() (*apivalidate.T, error) {
+	return apivalidate.LoadSpec(specification)
 }

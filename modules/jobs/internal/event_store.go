@@ -27,7 +27,7 @@ type eventRecord struct {
 }
 
 // PublishEvent 只在完整信封、全部consumer投递与回执durable后确认生产方outbox。
-func PublishEvent(ctx context.Context, op OperationContext, in PublishEventInput) (_ PublishEventResult, caught error) {
+func PublishEvent(ctx context.Context, op platform.OperationContext, in PublishEventInput) (_ PublishEventResult, caught error) {
 	defer try.Return(&caught)
 	try.Value(ValidateEnvelope(ctx, op, ValidateEnvelopeInput{Event: in.Event}))
 	work := try.Value(beginLeaseOperation(ctx, op, in.Event.DataEpoch))
@@ -104,7 +104,7 @@ func (work *leaseOperation) readEventRecord(ctx context.Context, eventID string)
 	return record, nil
 }
 
-func (work *leaseOperation) eventReceipt(ctx context.Context, op OperationContext, kind string, request []byte, result any) (_ bool, caught error) {
+func (work *leaseOperation) eventReceipt(ctx context.Context, op platform.OperationContext, kind string, request []byte, result any) (_ bool, caught error) {
 	defer try.Return(&caught)
 	var hash string
 	var encoded []byte
@@ -118,7 +118,7 @@ func (work *leaseOperation) eventReceipt(ctx context.Context, op OperationContex
 	return true, nil
 }
 
-func (work *leaseOperation) saveEventReceipt(ctx context.Context, op OperationContext, kind string, request []byte, result any) error {
+func (work *leaseOperation) saveEventReceipt(ctx context.Context, op platform.OperationContext, kind string, request []byte, result any) error {
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "事件操作回执编码失败")
@@ -132,7 +132,7 @@ func (work *leaseOperation) saveEventReceipt(ctx context.Context, op OperationCo
 type EventPublisher = platform.EventPublisher
 
 // RelayOutbox 只装配本域库与运行权威，领取、重试和隔离由platform统一执行。
-func RelayOutbox(ctx context.Context, op OperationContext, client EventPublisher) (caught error) {
+func RelayOutbox(ctx context.Context, op platform.OperationContext, client EventPublisher) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "jobs", platform.CodeForbidden, false, "仅jobs生命周期可以启动本域事件转发")
 	try.RejectIf(client == nil, platform.CodeDependencyUnavailable, true, "jobs自指事件发布客户端尚未装配")
@@ -165,7 +165,7 @@ type payloadSchema struct {
 var eventPayloadSchemas sync.Map
 
 // ValidateEnvelope 只接受目录固定的生产者与版本，载荷校验机制统一在platform。
-func ValidateEnvelope(ctx context.Context, op OperationContext, in ValidateEnvelopeInput) (_ ValidateEnvelopeResult, caught error) {
+func ValidateEnvelope(ctx context.Context, op platform.OperationContext, in ValidateEnvelopeInput) (_ ValidateEnvelopeResult, caught error) {
 	defer try.Return(&caught)
 	definition := try.Value(findEventDefinition(in.Event.EventType, in.Event.EventVersion))
 	try.RejectIf(definition.Producer != in.Event.Producer || op.CallerService != definition.Producer, platform.CodeForbidden, false, "事件生产方与服务身份不符")
@@ -260,7 +260,7 @@ func (work *leaseOperation) readDeliveryRecord(ctx context.Context, deliveryID s
 }
 
 // AcknowledgeEvent 的确认只覆盖本consumer；不把传输游标当已提交业务水位。
-func AcknowledgeEvent(ctx context.Context, op OperationContext, in AcknowledgeEventInput) (_ AcknowledgeEventResult, caught error) {
+func AcknowledgeEvent(ctx context.Context, op platform.OperationContext, in AcknowledgeEventInput) (_ AcknowledgeEventResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != in.ConsumerID, platform.CodeForbidden, false, "只能确认本服务的事件投递")
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
@@ -301,7 +301,7 @@ func (work *leaseOperation) advanceConsumerOffset(ctx context.Context, consumer 
 }
 
 // RequeueExpiredDeliveries 不阻塞其他consumer；同一投递到期只计数一次。
-func RequeueExpiredDeliveries(ctx context.Context, op OperationContext, in RequeueExpiredDeliveriesInput) (_ RequeueExpiredDeliveriesResult, caught error) {
+func RequeueExpiredDeliveries(ctx context.Context, op platform.OperationContext, in RequeueExpiredDeliveriesInput) (_ RequeueExpiredDeliveriesResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "jobs", platform.CodeForbidden, false, "仅jobs后台可以回收事件确认租约")
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
@@ -347,7 +347,7 @@ func RequeueExpiredDeliveries(ctx context.Context, op OperationContext, in Reque
 	return result, nil
 }
 
-func authorizeDeliveryManagement(ctx context.Context, op OperationContext, deliveryID string) (_ deliveryRecord, caught error) {
+func authorizeDeliveryManagement(ctx context.Context, op platform.OperationContext, deliveryID string) (_ deliveryRecord, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	delivery, err := work.readDeliveryRecord(ctx, deliveryID, "", "")
@@ -363,7 +363,7 @@ func authorizeDeliveryManagement(ctx context.Context, op OperationContext, deliv
 }
 
 // ReplayDelivery 只重排原死信，不能覆盖已确认或正在处理的投递。
-func ReplayDelivery(ctx context.Context, op OperationContext, in ReplayDeliveryInput) (_ ReplayDeliveryResult, caught error) {
+func ReplayDelivery(ctx context.Context, op platform.OperationContext, in ReplayDeliveryInput) (_ ReplayDeliveryResult, caught error) {
 	defer try.Return(&caught)
 	authorized := try.Value(authorizeDeliveryManagement(ctx, op, in.DeliveryID))
 	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))

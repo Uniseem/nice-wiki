@@ -30,34 +30,6 @@
       "managementPermission": "knowledge.manage"
     },
     {
-      "type": "localization.document",
-      "owner": "localization",
-      "executor": "localization.ExecuteTranslation",
-      "schedule": null,
-      "managementPermission": "localization.manage"
-    },
-    {
-      "type": "localization.ui",
-      "owner": "localization",
-      "executor": "localization.TranslateInterfaceCatalog",
-      "schedule": null,
-      "managementPermission": "localization.manage"
-    },
-    {
-      "type": "media.cleanup",
-      "owner": "media",
-      "executor": "media.ExecuteManualCleanup",
-      "schedule": null,
-      "managementPermission": "media.manage"
-    },
-    {
-      "type": "public-site.render-publication",
-      "owner": "public-site",
-      "executor": "public-site.PrewarmPublication",
-      "schedule": null,
-      "managementPermission": "content.publish"
-    },
-    {
       "type": "qa.compact",
       "owner": "qa",
       "executor": "qa.RunCompaction",

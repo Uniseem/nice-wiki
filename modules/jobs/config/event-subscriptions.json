@@ -8,34 +8,10 @@
       "handler": "knowledge.HandlePublication"
     },
     {
-      "event": "content.publication.changed",
-      "version": 1,
-      "consumer": "localization",
-      "handler": "localization.HandlePublication"
-    },
-    {
-      "event": "content.publication.changed",
-      "version": 1,
-      "consumer": "public-site",
-      "handler": "public-site.InvalidatePublication"
-    },
-    {
       "event": "content.publication.withdrawn",
       "version": 1,
       "consumer": "knowledge",
       "handler": "knowledge.RetireDocumentIndex"
-    },
-    {
-      "event": "content.publication.withdrawn",
-      "version": 1,
-      "consumer": "localization",
-      "handler": "localization.InvalidateDocumentTranslations"
-    },
-    {
-      "event": "content.publication.withdrawn",
-      "version": 1,
-      "consumer": "public-site",
-      "handler": "public-site.InvalidatePublication"
     },
     {
       "event": "content.resources.changed",
@@ -48,24 +24,6 @@
       "version": 1,
       "consumer": "traffic-guard",
       "handler": "traffic-guard.ConsumeIdentityEvent"
-    },
-    {
-      "event": "qa.turn.completed",
-      "version": 1,
-      "consumer": "analytics",
-      "handler": "analytics.ProjectQaTurn"
-    },
-    {
-      "event": "qa.turn.failed",
-      "version": 1,
-      "consumer": "analytics",
-      "handler": "analytics.ProjectQaTurn"
-    },
-    {
-      "event": "translation.ready",
-      "version": 1,
-      "consumer": "public-site",
-      "handler": "public-site.InvalidatePublication"
     }
   ]
 }

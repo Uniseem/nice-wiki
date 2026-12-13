@@ -58,7 +58,7 @@ func (s *localBlobStore) lockReferenceAssets(assets []gen.AssetVersionRef) func(
 	}
 }
 
-func (s *localBlobStore) readReferenceSource(ctx context.Context, q sqlExecer, op OperationContext, input AcquireResourceReferencesInput, bindingHash Hash) (AcquireResourceReferencesResult, bool, error) {
+func (s *localBlobStore) readReferenceSource(ctx context.Context, q sqlExecer, op platform.OperationContext, input AcquireResourceReferencesInput, bindingHash Hash) (AcquireResourceReferencesResult, bool, error) {
 	var site, object, revision, digest, storedBinding, state string
 	var version int
 	var rawResult, pinID, expires, rawHash sql.NullString
@@ -99,7 +99,7 @@ func (s *localBlobStore) readReferenceAsset(ctx context.Context, q sqlExecer, si
 	return int(fence.Int64), nil
 }
 
-func (s *localBlobStore) acquireReferencePin(ctx context.Context, op OperationContext, input AcquireResourceReferencesInput, bindingHash Hash, assets, locked []gen.AssetVersionRef, plans []Identifier) (_ AcquireResourceReferencesResult, caught error) {
+func (s *localBlobStore) acquireReferencePin(ctx context.Context, op platform.OperationContext, input AcquireResourceReferencesInput, bindingHash Hash, assets, locked []gen.AssetVersionRef, plans []Identifier) (_ AcquireResourceReferencesResult, caught error) {
 	defer try.Return(&caught)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -151,7 +151,7 @@ type referenceRecord struct {
 	Assets      []gen.AssetVersionRef
 }
 
-func (s *localBlobStore) readReferenceRecord(ctx context.Context, q sqlExecer, op OperationContext, sourceOperationID Identifier) (referenceRecord, bool, error) {
+func (s *localBlobStore) readReferenceRecord(ctx context.Context, q sqlExecer, op platform.OperationContext, sourceOperationID Identifier) (referenceRecord, bool, error) {
 	record := referenceRecord{Material: AcquireResourceReferencesInput{SourceOperationId: sourceOperationID}, Assets: []gen.AssetVersionRef{}}
 	var raw, pin, reason sql.NullString
 	err := q.QueryRowContext(ctx, `SELECT site_id,source_object_id,source_revision_id,source_version,reference_digest,binding_hash,state,pin_id,sealed_reason,input_json FROM reference_sources WHERE source_service=? AND data_epoch=? AND source_operation_id=?`, op.CallerService, op.DataEpoch, sourceOperationID).Scan(&record.Material.SiteId, &record.Material.SourceObjectId, &record.Material.SourceRevisionId, &record.Material.SourceVersion, &record.Material.ReferenceDigest, &record.BindingHash, &record.State, &pin, &reason, &raw)
@@ -180,7 +180,7 @@ func (s *localBlobStore) readReferenceRecord(ctx context.Context, q sqlExecer, o
 	return record, true, nil
 }
 
-func readReferenceResolution(ctx context.Context, q sqlExecer, op OperationContext, record referenceRecord, kind string) (caught error) {
+func readReferenceResolution(ctx context.Context, q sqlExecer, op platform.OperationContext, record referenceRecord, kind string) (caught error) {
 	defer try.Return(&caught)
 	var raw, digest sql.NullString
 	try.Detail(q.QueryRowContext(ctx, `SELECT resolution_json,resolution_hash FROM reference_sources WHERE source_service=? AND data_epoch=? AND source_operation_id=?`, op.CallerService, op.DataEpoch, record.Material.SourceOperationId).Scan(&raw, &digest), mapMediaDBError, "读取引用终局原回执失败")
@@ -192,7 +192,7 @@ func readReferenceResolution(ctx context.Context, q sqlExecer, op OperationConte
 	return nil
 }
 
-func writeReferenceResolution(ctx context.Context, tx *sql.Tx, op OperationContext, record referenceRecord, kind string) (caught error) {
+func writeReferenceResolution(ctx context.Context, tx *sql.Tx, op platform.OperationContext, record referenceRecord, kind string) (caught error) {
 	defer try.Return(&caught)
 	var value any = ConfirmResourceReferencesResult{Confirmed: true}
 	state := "confirmed"
@@ -208,7 +208,7 @@ func writeReferenceResolution(ctx context.Context, tx *sql.Tx, op OperationConte
 	return nil
 }
 
-func (s *localBlobStore) referenceObjectAssets(ctx context.Context, op OperationContext, input AcquireResourceReferencesInput, assets []gen.AssetVersionRef) (_ []gen.AssetVersionRef, caught error) {
+func (s *localBlobStore) referenceObjectAssets(ctx context.Context, op platform.OperationContext, input AcquireResourceReferencesInput, assets []gen.AssetVersionRef) (_ []gen.AssetVersionRef, caught error) {
 	defer try.Return(&caught)
 	byID := make(map[string]gen.AssetVersionRef)
 	for _, asset := range assets {
@@ -258,7 +258,7 @@ func advanceReferenceGeneration(ctx context.Context, tx *sql.Tx, assetID Identif
 	return nil
 }
 
-func (s *localBlobStore) confirmReferencePin(ctx context.Context, op OperationContext, record referenceRecord) (_ ConfirmResourceReferencesResult, caught error) {
+func (s *localBlobStore) confirmReferencePin(ctx context.Context, op platform.OperationContext, record referenceRecord) (_ ConfirmResourceReferencesResult, caught error) {
 	defer try.Return(&caught)
 	material := record.Material
 	releaseSource := s.lockReferenceKey("source\x00" + op.CallerService + "\x00" + op.DataEpoch + "\x00" + material.SourceOperationId)
@@ -336,7 +336,7 @@ func (s *localBlobStore) confirmReferencePin(ctx context.Context, op OperationCo
 	return ConfirmResourceReferencesResult{Confirmed: true}, nil
 }
 
-func (s *localBlobStore) releaseReferencePin(ctx context.Context, op OperationContext, input ReleaseResourceReferencesInput, material AcquireResourceReferencesInput, bindingHash Hash) (_ ReleaseResourceReferencesResult, caught error) {
+func (s *localBlobStore) releaseReferencePin(ctx context.Context, op platform.OperationContext, input ReleaseResourceReferencesInput, material AcquireResourceReferencesInput, bindingHash Hash) (_ ReleaseResourceReferencesResult, caught error) {
 	defer try.Return(&caught)
 	releaseSource := s.lockReferenceKey("source\x00" + op.CallerService + "\x00" + op.DataEpoch + "\x00" + material.SourceOperationId)
 	defer releaseSource()
@@ -407,7 +407,7 @@ type referenceHeadView struct {
 
 // ApplyReferenceEvent 把v2完整来源快照写入既有 reference_heads/reference_entries。
 // eventId由订阅映射从jobs信封注入，references保留content提交时的pending_pin材料。
-func ApplyReferenceEvent(ctx context.Context, op OperationContext, input ApplyReferenceEventInput) (_ ApplyReferenceEventResult, caught error) {
+func ApplyReferenceEvent(ctx context.Context, op platform.OperationContext, input ApplyReferenceEventInput) (_ ApplyReferenceEventResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(authorizeReferenceEvent(op, input))
 	s, ok := currentBlobStore().(*localBlobStore)
@@ -415,7 +415,7 @@ func ApplyReferenceEvent(ctx context.Context, op OperationContext, input ApplyRe
 	try.RejectIf(op.DataEpoch != s.openedEpoch, platform.CodeStaleResult, false, "引用事件不属于已打开数据代次")
 	sourceOp := op
 	sourceOp.CallerService = input.SourceService
-	material, binding, assets := try.Triple(prepareReferenceEvent(s, sourceOp, input))
+	material, binding, assets := try.Triple(prepareReferenceEvent(sourceOp, input))
 	work, cancel := try.Pair(s.mediaWriteContext(ctx, op))
 	defer cancel()
 	releaseSource := s.lockReferenceKey("source\x00" + sourceOp.CallerService + "\x00" + sourceOp.DataEpoch + "\x00" + material.SourceOperationId)
@@ -431,7 +431,7 @@ func ApplyReferenceEvent(ctx context.Context, op OperationContext, input ApplyRe
 	return s.commitReferenceEvent(work, sourceOp, input, material, binding, assets, affected, locked, plans)
 }
 
-func authorizeReferenceEvent(op OperationContext, input ApplyReferenceEventInput) (caught error) {
+func authorizeReferenceEvent(op platform.OperationContext, input ApplyReferenceEventInput) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "media" || op.Actor.Kind != "service" || op.Actor.SubjectID != "media", platform.CodeForbidden, false, "引用事件只接受本域受信的jobs投递")
 	try.RejectIf(input.SourceService != "content", platform.CodeForbidden, false, "引用事件生产方不是已登记的content")
@@ -439,22 +439,12 @@ func authorizeReferenceEvent(op OperationContext, input ApplyReferenceEventInput
 	return nil
 }
 
-func prepareReferenceEvent(s *localBlobStore, op OperationContext, input ApplyReferenceEventInput) (AcquireResourceReferencesInput, Hash, []gen.AssetVersionRef, error) {
+func prepareReferenceEvent(op platform.OperationContext, input ApplyReferenceEventInput) (AcquireResourceReferencesInput, Hash, []gen.AssetVersionRef, error) {
 	material := AcquireResourceReferencesInput{References: append([]gen.AssetReference{}, input.References...), SourceOperationId: input.SourceOperationId, SiteId: input.SiteId, SourceObjectId: input.SourceObjectId, SourceRevisionId: input.SourceRevisionId, SourceVersion: input.SourceVersion, ReferenceDigest: input.ReferenceDigest}
-	raw, err := platform.CanonicalJSON(material)
-	if err != nil {
-		return material, "", nil, err
-	}
-	if s.validateReferenceInput == nil {
-		return material, "", nil, platform.NewError(platform.CodeDependencyUnavailable, true, "引用事件schema校验器未装配")
-	}
-	if err := s.validateReferenceInput(json.RawMessage(raw)); err != nil {
-		return material, "", nil, err
-	}
 	return canonicalReferenceInput(op, material)
 }
 
-func (s *localBlobStore) commitReferenceEvent(ctx context.Context, op OperationContext, input ApplyReferenceEventInput, material AcquireResourceReferencesInput, binding Hash, assets, affected, locked []gen.AssetVersionRef, plans []Identifier) (_ ApplyReferenceEventResult, caught error) {
+func (s *localBlobStore) commitReferenceEvent(ctx context.Context, op platform.OperationContext, input ApplyReferenceEventInput, material AcquireResourceReferencesInput, binding Hash, assets, affected, locked []gen.AssetVersionRef, plans []Identifier) (_ ApplyReferenceEventResult, caught error) {
 	defer try.Return(&caught)
 	payload := try.Value(platform.CanonicalJSON(resourceReferencesChangedPayloadV2{
 		References:        material.References,
@@ -521,7 +511,7 @@ func referenceEventDecision(record referenceRecord, found bool, head referenceHe
 	return true, false, nil
 }
 
-func (s *localBlobStore) repairConfirmedReferenceEvent(ctx context.Context, tx *sql.Tx, op OperationContext, material AcquireResourceReferencesInput, record referenceRecord, assets, locked []gen.AssetVersionRef, plans []Identifier, hasHead bool, head referenceHeadView) (caught error) {
+func (s *localBlobStore) repairConfirmedReferenceEvent(ctx context.Context, tx *sql.Tx, op platform.OperationContext, material AcquireResourceReferencesInput, record referenceRecord, assets, locked []gen.AssetVersionRef, plans []Identifier, hasHead bool, head referenceHeadView) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(record.State != "confirmed" || record.Input == nil || record.PinID == "", platform.CodeIntegrityError, false, "已确认来源缺完整引用材料")
 	try.Check(readReferenceResolution(ctx, tx, op, record, "confirm"))
@@ -541,20 +531,6 @@ func (s *localBlobStore) repairConfirmedReferenceEvent(ctx context.Context, tx *
 	return nil
 }
 
-func validateReferenceCurrentOwner(ctx context.Context, q sqlExecer, op OperationContext, siteID, objectID, pinID Identifier) (caught error) {
-	defer try.Return(&caught)
-	rows, err := q.QueryContext(ctx, `SELECT e.pin_id FROM reference_entries e JOIN reference_sources s ON s.pin_id=e.pin_id WHERE s.source_service=? AND s.data_epoch=? AND s.site_id=? AND s.source_object_id=? AND e.kind='current'`, op.CallerService, op.DataEpoch, siteID, objectID)
-	try.Detail(err, mapMediaDBError, "读取当前引用来源失败")
-	defer rows.Close()
-	for rows.Next() {
-		var currentPin Identifier
-		try.Detail(rows.Scan(&currentPin), mapMediaDBError, "读取当前引用来源身份失败")
-		try.RejectIf(currentPin != pinID, platform.CodeIntegrityError, false, "当前引用集合属于其他确认来源")
-	}
-	try.Detail(rows.Err(), mapMediaDBError, "遍历当前引用来源失败")
-	return nil
-}
-
 func ensureReferenceEntries(ctx context.Context, tx *sql.Tx, material AcquireResourceReferencesInput, pinID Identifier, kind string) (caught error) {
 	defer try.Return(&caught)
 	for _, ref := range material.References {
@@ -569,7 +545,7 @@ func ensureReferenceEntries(ctx context.Context, tx *sql.Tx, material AcquireRes
 	return nil
 }
 
-func readReferenceHead(ctx context.Context, q sqlExecer, op OperationContext, siteID, objectID Identifier) (referenceHeadView, bool, error) {
+func readReferenceHead(ctx context.Context, q sqlExecer, op platform.OperationContext, siteID, objectID Identifier) (referenceHeadView, bool, error) {
 	var head referenceHeadView
 	var sourceState, sourceSite, sourceObject, sourceRevision, sourceDigest string
 	var sourceVersion int
@@ -586,7 +562,7 @@ func readReferenceHead(ctx context.Context, q sqlExecer, op OperationContext, si
 	return head, true, nil
 }
 
-func referenceRevisionSealed(ctx context.Context, q sqlExecer, op OperationContext, siteID, objectID, revisionID Identifier) (bool, error) {
+func referenceRevisionSealed(ctx context.Context, q sqlExecer, op platform.OperationContext, siteID, objectID, revisionID Identifier) (bool, error) {
 	var count int
 	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM reference_sources WHERE source_service=? AND data_epoch=? AND site_id=? AND source_object_id=? AND source_revision_id=? AND state='sealed'`, op.CallerService, op.DataEpoch, siteID, objectID, revisionID).Scan(&count); err != nil {
 		return false, mapMediaDBError(err, "读取已封存来源修订失败")
@@ -594,7 +570,7 @@ func referenceRevisionSealed(ctx context.Context, q sqlExecer, op OperationConte
 	return count > 0, nil
 }
 
-func objectReferenceGeneration(ctx context.Context, q sqlExecer, op OperationContext, siteID, objectID Identifier) (_ int, caught error) {
+func objectReferenceGeneration(ctx context.Context, q sqlExecer, op platform.OperationContext, siteID, objectID Identifier) (_ int, caught error) {
 	defer try.Return(&caught)
 	var generation sql.NullInt64
 	try.Detail(q.QueryRowContext(ctx, `SELECT MAX(o.reference_generation) FROM reference_entries e JOIN reference_sources s ON s.pin_id=e.pin_id JOIN reference_objects o ON o.asset_id=e.asset_id WHERE s.source_service=? AND s.data_epoch=? AND s.site_id=? AND s.source_object_id=?`, op.CallerService, op.DataEpoch, siteID, objectID).Scan(&generation), mapMediaDBError, "读取对象引用水位失败")
@@ -605,7 +581,7 @@ func objectReferenceGeneration(ctx context.Context, q sqlExecer, op OperationCon
 	return int(generation.Int64), nil
 }
 
-func (s *localBlobStore) writeReferenceEventSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, material AcquireResourceReferencesInput, binding Hash, assets, affected, locked []gen.AssetVersionRef, plans []Identifier, record referenceRecord, found, hasHead bool, head referenceHeadView) error {
+func (s *localBlobStore) writeReferenceEventSnapshot(ctx context.Context, tx *sql.Tx, op platform.OperationContext, material AcquireResourceReferencesInput, binding Hash, assets, affected, locked []gen.AssetVersionRef, plans []Identifier, record referenceRecord, found, hasHead bool, head referenceHeadView) error {
 	if err := s.cancelReferenceCleanupPlans(ctx, tx, op, material.SiteId, assets, locked, plans); err != nil {
 		return err
 	}
@@ -615,7 +591,7 @@ func (s *localBlobStore) writeReferenceEventSnapshot(ctx context.Context, tx *sq
 	return s.insertReferenceEventSource(ctx, tx, op, material, binding, assets, affected, hasHead, head)
 }
 
-func (s *localBlobStore) confirmPendingReferenceEvent(ctx context.Context, tx *sql.Tx, op OperationContext, material AcquireResourceReferencesInput, record referenceRecord, assets, affected []gen.AssetVersionRef, hasHead bool, head referenceHeadView) (caught error) {
+func (s *localBlobStore) confirmPendingReferenceEvent(ctx context.Context, tx *sql.Tx, op platform.OperationContext, material AcquireResourceReferencesInput, record referenceRecord, assets, affected []gen.AssetVersionRef, hasHead bool, head referenceHeadView) (caught error) {
 	defer try.Return(&caught)
 	for _, asset := range assets {
 		try.Value(s.readReferenceAsset(ctx, tx, material.SiteId, asset))
@@ -638,7 +614,7 @@ func (s *localBlobStore) confirmPendingReferenceEvent(ctx context.Context, tx *s
 	return writeReferenceResolution(ctx, tx, op, record, "confirm")
 }
 
-func (s *localBlobStore) insertReferenceEventSource(ctx context.Context, tx *sql.Tx, op OperationContext, material AcquireResourceReferencesInput, binding Hash, assets, affected []gen.AssetVersionRef, hasHead bool, head referenceHeadView) (caught error) {
+func (s *localBlobStore) insertReferenceEventSource(ctx context.Context, tx *sql.Tx, op platform.OperationContext, material AcquireResourceReferencesInput, binding Hash, assets, affected []gen.AssetVersionRef, hasHead bool, head referenceHeadView) (caught error) {
 	defer try.Return(&caught)
 	fences := make([]int, len(assets))
 	for i, asset := range assets {
@@ -658,8 +634,6 @@ func (s *localBlobStore) insertReferenceEventSource(ctx context.Context, tx *sql
 	result := AcquireResourceReferencesResult{Pin: gen.ReferencePin{PinId: platform.NewIdentifier(), Assets: assets, ExpiresAt: now.Add(24 * time.Hour), DeletionFence: maximumFence}}
 	inputRaw := try.Value(platform.CanonicalJSON(material))
 	resultRaw := try.Value(platform.CanonicalJSON(result))
-	try.RejectIf(s.validatePin == nil, platform.CodeDependencyUnavailable, true, "引用事件原pin校验器未装配")
-	try.Check(s.validatePin(json.RawMessage(resultRaw)))
 	try.Detail(platform.Exec(ctx, tx, `INSERT INTO reference_sources(source_service,data_epoch,source_operation_id,site_id,source_object_id,source_revision_id,source_version,reference_digest,binding_hash,input_json,state,pin_id,expires_at,result_json,result_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'confirmed',?,?,?,?,?)`, op.CallerService, op.DataEpoch, material.SourceOperationId, material.SiteId, material.SourceObjectId, material.SourceRevisionId, material.SourceVersion, material.ReferenceDigest, binding, string(inputRaw), result.Pin.PinId, result.Pin.ExpiresAt.Format(time.RFC3339Nano), string(resultRaw), platform.HashBytes(resultRaw), now.Format(time.RFC3339Nano)), mapMediaDBError, "保存引用事件来源失败")
 	for i, asset := range assets {
 		try.Detail(platform.Exec(ctx, tx, `INSERT INTO reference_pin_assets(pin_id,asset_id,deletion_fence) VALUES(?,?,?)`, result.Pin.PinId, asset.AssetId, fences[i]), mapMediaDBError, "保存引用事件逐资产保护失败")
@@ -671,7 +645,7 @@ func (s *localBlobStore) insertReferenceEventSource(ctx context.Context, tx *sql
 	return writeReferenceResolution(ctx, tx, op, referenceRecord{Material: material}, "confirm")
 }
 
-func upsertReferenceHead(ctx context.Context, tx *sql.Tx, op OperationContext, material AcquireResourceReferencesInput, hasHead bool, head referenceHeadView) (caught error) {
+func upsertReferenceHead(ctx context.Context, tx *sql.Tx, op platform.OperationContext, material AcquireResourceReferencesInput, hasHead bool, head referenceHeadView) (caught error) {
 	defer try.Return(&caught)
 	if !hasHead {
 		try.Detail(platform.Exec(ctx, tx, `INSERT INTO reference_heads(source_service,data_epoch,site_id,source_object_id,source_operation_id,source_revision_id,source_version,reference_digest) VALUES(?,?,?,?,?,?,?,?)`, op.CallerService, op.DataEpoch, material.SiteId, material.SourceObjectId, material.SourceOperationId, material.SourceRevisionId, material.SourceVersion, material.ReferenceDigest), mapMediaDBError, "推进对象完整引用水位失败")

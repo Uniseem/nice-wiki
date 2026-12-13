@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	interfacecatalog "nice-wiki/modules/localization/internal/interface"
@@ -35,7 +36,7 @@ type manifestWatermark struct {
 	State      string
 }
 
-func LatestManifest(ctx context.Context, tx *sql.Tx, op OperationContext, document, target string, completedOnly bool) (manifestWatermark, bool, error) {
+func LatestManifest(ctx context.Context, tx *sql.Tx, op platform.OperationContext, document, target string, completedOnly bool) (manifestWatermark, bool, error) {
 	query := `SELECT translation_id,generation,state FROM translation_manifests WHERE json_extract(publication_ref,'$.documentId')=? AND target_language=? AND data_epoch=? AND file_ref IS NOT NULL AND file_ref<>'' AND state IN('ready','review','stale','queued','running')`
 	if completedOnly {
 		query += ` AND state IN('ready','review','stale')`
@@ -49,7 +50,7 @@ func LatestManifest(ctx context.Context, tx *sql.Tx, op OperationContext, docume
 	}
 	return m, err == nil, language.StorageError(err)
 }
-func ReadTranslation(ctx context.Context, op OperationContext, input ReadTranslationInput) (_ ReadTranslationResult, caught error) {
+func ReadTranslation(ctx context.Context, op platform.OperationContext, input ReadTranslationInput) (_ ReadTranslationResult, caught error) {
 	defer try.Return(&caught)
 	// 公开站点读访客要看的译文；问答只读英文译文，给决策模型筛选材料用。
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || (op.CallerService != "public-site" && op.CallerService != "qa"), platform.CodeForbidden, false, "公开译文只接受公开站点和问答服务读取")
@@ -202,7 +203,7 @@ type EditTranslationUnitResult = gen.EditTranslationUnitResult
 type SetUnitProtectionInput = gen.SetUnitProtectionInput
 type SetUnitProtectionResult = gen.SetUnitProtectionResult
 
-func EditTranslationUnit(ctx context.Context, op OperationContext, input EditTranslationUnitInput) (EditTranslationUnitResult, error) {
+func EditTranslationUnit(ctx context.Context, op platform.OperationContext, input EditTranslationUnitInput) (EditTranslationUnitResult, error) {
 	if err := language.RequireAdministrator(op); err != nil {
 		return EditTranslationUnitResult{}, err
 	}
@@ -237,7 +238,7 @@ func EditTranslationUnit(ctx context.Context, op OperationContext, input EditTra
 	})
 	return result, err
 }
-func SetUnitProtection(ctx context.Context, op OperationContext, input SetUnitProtectionInput) (SetUnitProtectionResult, error) {
+func SetUnitProtection(ctx context.Context, op platform.OperationContext, input SetUnitProtectionInput) (SetUnitProtectionResult, error) {
 	if err := language.RequireAdministrator(op); err != nil {
 		return SetUnitProtectionResult{}, err
 	}
@@ -268,26 +269,26 @@ func SetUnitProtection(ctx context.Context, op OperationContext, input SetUnitPr
 
 func NewTranslationHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"readTranslation": language.JSONHandler(ReadTranslation),
-		"listTranslationTitles": language.JSONHandler(ListTranslationTitles, func(i *ListTranslationTitlesInput, r *http.Request) error {
+		"readTranslation": apivalidate.JSONHandler(ReadTranslation, "翻译请求不可读"),
+		"listTranslationTitles": apivalidate.JSONHandler(ListTranslationTitles, "翻译标题请求不可读", func(r *http.Request, i *ListTranslationTitlesInput) error {
 			i.TargetLanguage = r.URL.Query().Get("targetLanguage")
 			return nil
 		}),
-		"createTranslation": language.JSONHandler(CreateTranslation),
-		"cancelTranslation": language.JSONHandler(CancelTranslation, func(i *CancelTranslationInput, r *http.Request) error {
+		"createTranslation": apivalidate.JSONHandler(CreateTranslation, "翻译请求不可读"),
+		"cancelTranslation": apivalidate.JSONHandler(CancelTranslation, "取消翻译请求不可读", func(r *http.Request, i *CancelTranslationInput) error {
 			if i.TranslationId != r.PathValue("translationId") {
 				return platform.NewError(platform.CodeValidation, false, "取消路径与正文译文不一致")
 			}
 			return nil
 		}),
-		"listTranslationProgress": language.JSONHandler(ListTranslationProgress, func(i *ListTranslationProgressInput, r *http.Request) error {
+		"listTranslationProgress": apivalidate.JSONHandler(ListTranslationProgress, "翻译进度请求不可读", func(r *http.Request, i *ListTranslationProgressInput) error {
 			if r.URL.Query().Has("language") {
 				tag := r.URL.Query().Get("language")
 				i.Language = &tag
 			}
 			return nil
 		}),
-		"readTranslationUnits": language.JSONHandler(ReadTranslationUnits, func(i *ReadTranslationUnitsInput, r *http.Request) error {
+		"readTranslationUnits": apivalidate.JSONHandler(ReadTranslationUnits, "译文单元请求不可读", func(r *http.Request, i *ReadTranslationUnitsInput) error {
 			i.TranslationId = r.PathValue("translationId")
 			i.Page.Limit = 20
 			if r.URL.Query().Has("limit") {
@@ -299,13 +300,13 @@ func NewTranslationHandlers() map[string]http.Handler {
 			}
 			return nil
 		}),
-		"editTranslationUnit": language.JSONHandler(EditTranslationUnit, func(i *EditTranslationUnitInput, r *http.Request) error {
+		"editTranslationUnit": apivalidate.JSONHandler(EditTranslationUnit, "编辑译文请求不可读", func(r *http.Request, i *EditTranslationUnitInput) error {
 			if i.TranslationId != r.PathValue("translationId") || i.UnitId != r.PathValue("unitId") {
 				return platform.NewError(platform.CodeValidation, false, "译文路径与正文对象不一致")
 			}
 			return nil
 		}),
-		"setUnitProtection": language.JSONHandler(SetUnitProtection, func(i *SetUnitProtectionInput, r *http.Request) error {
+		"setUnitProtection": apivalidate.JSONHandler(SetUnitProtection, "保护译文请求不可读", func(r *http.Request, i *SetUnitProtectionInput) error {
 			if i.TranslationId != r.PathValue("translationId") || i.UnitId != r.PathValue("unitId") {
 				return platform.NewError(platform.CodeValidation, false, "保护操作路径与正文对象不一致")
 			}

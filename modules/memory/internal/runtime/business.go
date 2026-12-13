@@ -247,7 +247,9 @@ func (s *Store) RelayBatch(ctx context.Context) (caught error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	op, ok := platform.OperationContextFrom(ctx)
-	try.RejectIf(!ok, platform.CodeDependencyUnavailable, false, "记忆事件上下文缺失")
+	if !ok {
+		op = platform.BackgroundOperation("memory", "", s.dataEpoch, time.Now().UTC().Add(10*time.Second))
+	}
 	_, err := outbox.RunRelayBatch(platform.WithOperationContext(ctx, op), outbox.NewStore(s.db), outbox.NewEventPublisher(s.jobs), platform.RelayConfig{BatchLimit: 100, PollMillis: 1000, Runtime: s.window})
 	return err
 }

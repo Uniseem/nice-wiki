@@ -11,6 +11,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/internal/gen"
 )
@@ -31,7 +32,7 @@ type ListResourceReferencesResult = gen.ListResourceReferencesResult
 // ReferenceRuntime只装配只读来源依赖，不要求内存编辑锁或开放业务写入。
 type ReferenceRuntime struct {
 	Store             *Store
-	Identity          *gen.IdentityClient
+	Identity          *serviceclient.IdentityClient
 	SigningKey        platform.SigningKey
 	validateReference func(json.RawMessage) error
 	validateMetadata  func(json.RawMessage) error
@@ -55,7 +56,7 @@ type referenceCursor struct {
 }
 
 // ListResourceReferences每页均读取完整一致快照；水位变化必须从头，不能拼接不同快照。
-func ListResourceReferences(ctx context.Context, op OperationContext, input ListResourceReferencesInput) (_ ListResourceReferencesResult, caught error) {
+func ListResourceReferences(ctx context.Context, op platform.OperationContext, input ListResourceReferencesInput) (_ ListResourceReferencesResult, caught error) {
 	defer try.Return(&caught)
 	runtime, err := referenceRuntimeFromContext(ctx)
 	if input.Page.Limit == 0 {
@@ -104,7 +105,7 @@ func ListResourceReferences(ctx context.Context, op OperationContext, input List
 	return result, nil
 }
 
-func readReferenceCursor(runtime ReferenceRuntime, op OperationContext, input ListResourceReferencesInput) (referenceCursor, string, error) {
+func readReferenceCursor(runtime ReferenceRuntime, op platform.OperationContext, input ListResourceReferencesInput) (referenceCursor, string, error) {
 	binding, _ := platform.CanonicalJSON(struct {
 		Caller, Kind, Actor, Site, Epoch, Session string
 		SessionRevision, PermissionRevision       int64
@@ -131,7 +132,7 @@ type referenceSourceRecord struct {
 	planRaw       []byte
 }
 
-func readReferenceSources(ctx context.Context, tx *sql.Tx, op OperationContext, runtime ReferenceRuntime) (_ []gen.ResourceReference, caught error) {
+func readReferenceSources(ctx context.Context, tx *sql.Tx, op platform.OperationContext, runtime ReferenceRuntime) (_ []gen.ResourceReference, caught error) {
 	defer try.Return(&caught)
 	sources := make([]referenceSourceRecord, 0)
 	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT operation_id,action,state FROM draft_operation_intents WHERE site_id=? AND data_epoch=? AND (state IN ('pending','committed') OR EXISTS (SELECT 1 FROM revision_preparations p JOIN committed_revisions c ON c.commit_id=p.commit_id WHERE p.site_id=draft_operation_intents.site_id AND p.data_epoch=draft_operation_intents.data_epoch AND p.operation_id=draft_operation_intents.operation_id)) ORDER BY operation_id LIMIT ?`, op.Actor.SiteID, op.DataEpoch, referenceScanBudget+1)) {
@@ -206,7 +207,7 @@ func shareImageReference(metadata gen.DocumentMetadata, revisionID Identifier, v
 	}, true
 }
 
-func readCurrentShareImageReferences(ctx context.Context, tx *sql.Tx, op OperationContext, runtime ReferenceRuntime) (_ []gen.ResourceReference, caught error) {
+func readCurrentShareImageReferences(ctx context.Context, tx *sql.Tx, op platform.OperationContext, runtime ReferenceRuntime) (_ []gen.ResourceReference, caught error) {
 	defer try.Return(&caught)
 	rows, err := tx.QueryContext(ctx, `SELECT CASE WHEN length(CAST(m.metadata_json AS BLOB))<=16777216 THEN m.metadata_json ELSE NULL END,h.revision_id,d.reference_version FROM document_metadata m JOIN documents d ON d.site_id=m.site_id AND d.document_id=m.document_id JOIN draft_heads h ON h.site_id=d.site_id AND h.document_id=d.document_id WHERE m.site_id=? AND d.state<>'purged' ORDER BY m.document_id LIMIT ?`, op.Actor.SiteID, referenceScanBudget+1)
 	try.Replace(err, contentStorageError)
@@ -229,7 +230,7 @@ func readCurrentShareImageReferences(ctx context.Context, tx *sql.Tx, op Operati
 	return result, nil
 }
 
-func readPublicationReferences(ctx context.Context, tx *sql.Tx, op OperationContext, runtime ReferenceRuntime) (_ []gen.ResourceReference, caught error) {
+func readPublicationReferences(ctx context.Context, tx *sql.Tx, op platform.OperationContext, runtime ReferenceRuntime) (_ []gen.ResourceReference, caught error) {
 	defer try.Return(&caught)
 	rows, err := tx.QueryContext(ctx, `SELECT p.document_id,p.revision_id,p.source_version,p.kind,CASE WHEN length(CAST(p.references_json AS BLOB))<=16777216 THEN p.references_json ELSE NULL END,CASE WHEN length(CAST(s.metadata_json AS BLOB))<=16777216 THEN s.metadata_json ELSE NULL END,p.published_revision_id FROM publication_resource_references p JOIN publication_snapshots s ON s.site_id=p.site_id AND s.published_revision_id=p.published_revision_id AND s.document_id=p.document_id AND s.revision_id=p.revision_id WHERE p.site_id=? ORDER BY p.document_id,p.published_revision_id LIMIT ?`, op.Actor.SiteID, referenceScanBudget+1)
 	try.Replace(err, contentStorageError)
@@ -266,7 +267,7 @@ func readPublicationReferences(ctx context.Context, tx *sql.Tx, op OperationCont
 	return result, nil
 }
 
-func readCommittedReferenceSource(ctx context.Context, tx *sql.Tx, op OperationContext, source referenceSourceRecord, plan draftOperationPlan) (_ []gen.ResourceReference, _ string, caught error) {
+func readCommittedReferenceSource(ctx context.Context, tx *sql.Tx, op platform.OperationContext, source referenceSourceRecord, plan draftOperationPlan) (_ []gen.ResourceReference, _ string, caught error) {
 	defer try.Return(&caught)
 	var preparedRaw, receiptRaw, refsRaw []byte
 	var sourceVersion int

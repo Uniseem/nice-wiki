@@ -225,6 +225,8 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 		}),
 		"handlePage": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
+			requestDirectory := directory
+			requestDirectory.CrawlerFamily = publicsite.CrawlerFamily(r.UserAgent())
 			// 分片 sitemap 的路径 /sitemap/<语言>/<序号>.xml 带段内后缀，OpenAPI 路径模板挂不上，在这里按页面通配路由认出来。
 			if r.PathValue("locale") == "sitemap" {
 				if language, file, ok := strings.Cut(r.PathValue("slug"), "/"); ok && strings.HasSuffix(file, ".xml") {
@@ -241,7 +243,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 					}
 				}
 			}
-			result, err := publicsite.HandlePage(publicsite.WithLinkDirectory(r.Context(), directory), op, publicsite.HandlePageInput{Locale: r.PathValue("locale"), Slug: r.PathValue("slug"), DataEpoch: string(op.DataEpoch)})
+			result, err := publicsite.HandlePage(publicsite.WithLinkDirectory(r.Context(), requestDirectory), op, publicsite.HandlePageInput{Locale: r.PathValue("locale"), Slug: r.PathValue("slug"), DataEpoch: string(op.DataEpoch)})
 			if err != nil {
 				writePageProblem(w, r, err)
 				return

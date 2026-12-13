@@ -38,7 +38,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	}()
 	try.Check(store.RecoverDatabaseJournal(ctx))
 
-	var identity *gen.IdentityClient
+	var identity *serviceclient.IdentityClient
 	if endpoint := config.Dependencies["identity"]; endpoint != "" {
 		identity = serviceclient.NewIdentityClient(endpoint, ModuleSlug, key)
 	}
@@ -70,7 +70,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 				if !bound {
 					return nil
 				}
-				_, err := content.RelayOutbox(content.WithRelayRuntime(batch, relay), content.ServiceOperation(site, epoch), content.RelayOutboxInput{BatchLimit: 100})
+				_, err := content.RelayOutbox(content.WithRelayRuntime(batch, relay), platform.BackgroundOperation(ModuleSlug, site, epoch, time.Now().Add(30*time.Second)), content.RelayOutboxInput{BatchLimit: 100})
 				return err
 			}})
 		}},
@@ -80,7 +80,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 				if !bound {
 					return nil
 				}
-				_, err := content.ExpireIdleLocks(content.WithEditLockRuntime(batch, content.EditLockRuntime{Manager: editLocks, Identity: identity, WriteWindow: window}), content.ServiceOperation(site, epoch), content.ExpireIdleLocksInput{Now: time.Now().UTC()})
+				_, err := content.ExpireIdleLocks(content.WithEditLockRuntime(batch, content.EditLockRuntime{Manager: editLocks, Identity: identity, WriteWindow: window}), platform.BackgroundOperation(ModuleSlug, site, epoch, time.Now().Add(30*time.Second)), content.ExpireIdleLocksInput{Now: time.Now().UTC()})
 				return err
 			}})
 		}},

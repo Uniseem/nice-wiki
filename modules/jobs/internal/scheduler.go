@@ -13,7 +13,7 @@ import (
 
 // OwnerRecoveryChecker 必须由实际owner版本化HTTP操作装配；不能以进程存活代替持久确认。
 // 该边界不执行任务或模型。未装配、不可达、pending和unknown都保留orphan。
-type OwnerRecoveryChecker func(context.Context, OperationContext, OwnerRecoveryRequest) (OwnerRecoveryResult, error)
+type OwnerRecoveryChecker func(context.Context, platform.OperationContext, OwnerRecoveryRequest) (OwnerRecoveryResult, error)
 
 // 本域保留生成ObjectRef的精确Go类型；JSON协议与公共OwnerRecovery契约相同。
 type OwnerRecoveryRequest struct {
@@ -56,7 +56,7 @@ type ArchivePreviousRetriesInput struct {
 type ArchivePreviousRetriesResult struct{ Count int64 }
 
 // ReapExpiredLeases 先隔离失效执行权，再在事务外向owner确认持久阶段。
-func ReapExpiredLeases(ctx context.Context, op OperationContext, in ReapExpiredLeasesInput) (result ReapExpiredLeasesResult, caught error) {
+func ReapExpiredLeases(ctx context.Context, op platform.OperationContext, in ReapExpiredLeasesInput) (result ReapExpiredLeasesResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "jobs", platform.CodeForbidden, false, "仅jobs后台可以回收租约")
 	candidates, count := try.Pair(collectOrphans(ctx, op, in))
@@ -82,7 +82,7 @@ func ReapExpiredLeases(ctx context.Context, op OperationContext, in ReapExpiredL
 	return result, nil
 }
 
-func collectOrphans(ctx context.Context, op OperationContext, in ReapExpiredLeasesInput) (_ []orphanCandidate, _ int, caught error) {
+func collectOrphans(ctx context.Context, op platform.OperationContext, in ReapExpiredLeasesInput) (_ []orphanCandidate, _ int, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
@@ -158,7 +158,7 @@ func collectOrphans(ctx context.Context, op OperationContext, in ReapExpiredLeas
 	return candidates, len(expired), nil
 }
 
-func reconcileOrphan(ctx context.Context, op OperationContext, candidate orphanCandidate, recovery OwnerRecoveryResult) (_ bool, caught error) {
+func reconcileOrphan(ctx context.Context, op platform.OperationContext, candidate orphanCandidate, recovery OwnerRecoveryResult) (_ bool, caught error) {
 	defer try.Return(&caught)
 	if recovery.Status != "completed" && recovery.Status != "safeToRetry" {
 		return false, nil
@@ -201,7 +201,7 @@ func reconcileOrphan(ctx context.Context, op OperationContext, candidate orphanC
 }
 
 // ArchivePreviousRetries 将升级前留下的等待重试任务交给维护信箱。
-func ArchivePreviousRetries(ctx context.Context, op OperationContext, in ArchivePreviousRetriesInput) (_ ArchivePreviousRetriesResult, caught error) {
+func ArchivePreviousRetries(ctx context.Context, op platform.OperationContext, in ArchivePreviousRetriesInput) (_ ArchivePreviousRetriesResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "jobs", platform.CodeForbidden, false, "仅任务后台可以归档任务")
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
@@ -259,7 +259,7 @@ type dueSchedule struct {
 // TickSchedules 在维护或安全点期间不生成新tick。到期项只合并最后一次，
 // 去重键为scheduleId/tick/epoch，并在独立事务里推进nextAt。
 // 已有租约回收和重排逻辑不在这里改动。
-func TickSchedules(ctx context.Context, op OperationContext, in TickSchedulesInput) (_ TickSchedulesResult, caught error) {
+func TickSchedules(ctx context.Context, op platform.OperationContext, in TickSchedulesInput) (_ TickSchedulesResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(contextError(ctx))
 	try.RejectIf(op.CallerService != "jobs", platform.CodeForbidden, false, "仅jobs后台可以触发定时")
@@ -318,7 +318,7 @@ func readDueSchedules(ctx context.Context, work *leaseOperation, in TickSchedule
 	return due, nil
 }
 
-func fireSchedule(ctx context.Context, op OperationContext, epoch platform.Identifier, now time.Time, row dueSchedule) (_ int64, caught error) {
+func fireSchedule(ctx context.Context, op platform.OperationContext, epoch platform.Identifier, now time.Time, row dueSchedule) (_ int64, caught error) {
 	defer try.Return(&caught)
 	tick, ok := try.Pair(lastDueTick(row.cron, row.timezone, row.nextAt, now))
 	if !ok {
@@ -347,7 +347,7 @@ func fireSchedule(ctx context.Context, op OperationContext, epoch platform.Ident
 	return created, nil
 }
 
-func advanceSchedule(ctx context.Context, op OperationContext, epoch platform.Identifier, row dueSchedule, nextAt, tick time.Time) (caught error) {
+func advanceSchedule(ctx context.Context, op platform.OperationContext, epoch platform.Identifier, row dueSchedule, nextAt, tick time.Time) (caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, epoch))
 	defer work.close()

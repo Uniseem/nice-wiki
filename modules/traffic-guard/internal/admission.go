@@ -56,7 +56,7 @@ const loginLockDuration = 15 * time.Minute
 const loginReservationDuration = 30 * time.Second
 
 // BeginLoginAttempt 原子取得账号和所有网络作用域的30秒核验预留。
-func BeginLoginAttempt(ctx context.Context, op OperationContext, in BeginLoginAttemptInput) (_ BeginLoginAttemptResult, caught error) {
+func BeginLoginAttempt(ctx context.Context, op platform.OperationContext, in BeginLoginAttemptInput) (_ BeginLoginAttemptResult, caught error) {
 	defer try.Return(&caught)
 	t := try.Value(beginLoginTransaction(ctx, op))
 	defer t.close()
@@ -101,7 +101,7 @@ func BeginLoginAttempt(ctx context.Context, op OperationContext, in BeginLoginAt
 }
 
 // FinishLoginAttempt 保存核验事实；原终局不能被新operation或重放改写。
-func FinishLoginAttempt(ctx context.Context, op OperationContext, attemptId Identifier, in FinishLoginAttemptInput) (_ FinishLoginAttemptResult, caught error) {
+func FinishLoginAttempt(ctx context.Context, op platform.OperationContext, attemptId Identifier, in FinishLoginAttemptInput) (_ FinishLoginAttemptResult, caught error) {
 	defer try.Return(&caught)
 	t := try.Value(beginLoginTransaction(ctx, op))
 	defer t.close()
@@ -140,7 +140,7 @@ func FinishLoginAttempt(ctx context.Context, op OperationContext, attemptId Iden
 	return FinishLoginAttemptResult{Accepted: true, AttemptID: attemptId}, nil
 }
 
-func beginLoginTransaction(ctx context.Context, op OperationContext) (*loginTransaction, error) {
+func beginLoginTransaction(ctx context.Context, op platform.OperationContext) (*loginTransaction, error) {
 	if op.CallerService != "identity" || op.Actor.Kind != "service" {
 		return nil, platform.NewError(platform.CodeForbidden, false, "登录保护仅接受identity纯服务调用")
 	}
@@ -208,7 +208,7 @@ func loginScopeLimited(ctx context.Context, t *loginTransaction, kind string, ke
 }
 
 // consumeLoginChallenge 核验并在本登录事务里消费一份 login-pow 挑战；登录尝试没开成，消费也随事务回滚。
-func consumeLoginChallenge(ctx context.Context, t *loginTransaction, op OperationContext, challengeID, proof string) (caught error) {
+func consumeLoginChallenge(ctx context.Context, t *loginTransaction, op platform.OperationContext, challengeID, proof string) (caught error) {
 	defer try.Return(&caught)
 	runtime, ok := ctx.Value(guardRuntimeKey{}).(GuardRuntime)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "风控运行依赖未装配")
@@ -301,7 +301,7 @@ type EvaluateAdmissionResult struct {
 }
 
 // EvaluateAdmission 只分配持久元数据；只有同根消费后的QA行才可签模型token。
-func EvaluateAdmission(ctx context.Context, op OperationContext, in EvaluateAdmissionInput) (_ EvaluateAdmissionResult, caught error) {
+func EvaluateAdmission(ctx context.Context, op platform.OperationContext, in EvaluateAdmissionInput) (_ EvaluateAdmissionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(in.RequestID != op.RootOperationID, platform.CodeValidation, false, "准入必须绑定原逻辑请求根")
 	classification := try.Value(ClassifyAction(ctx, op, ClassifyActionInput{Action: in.Action}))
@@ -401,7 +401,7 @@ type ConsumeAdmissionResult struct {
 }
 
 // ConsumeAdmission 不接收token；只在持久原根消费状态可提交后生成签名凭证。
-func ConsumeAdmission(ctx context.Context, op OperationContext, in ConsumeAdmissionInput) (_ ConsumeAdmissionResult, caught error) {
+func ConsumeAdmission(ctx context.Context, op platform.OperationContext, in ConsumeAdmissionInput) (_ ConsumeAdmissionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "qa" || in.CallerService != op.CallerService || in.RequestID != op.RootOperationID, platform.CodeForbidden, false, "只有原QA问题根可消费许可")
 	t := try.Value(beginGuardTransaction(ctx, op, true))
@@ -439,7 +439,7 @@ type ComputeRiskResult struct {
 }
 
 // ComputeRisk 不另加模型或未确认数值阈值，程序信号供QA原有前置共同判定。
-func ComputeRisk(ctx context.Context, op OperationContext, in ComputeRiskInput) (ComputeRiskResult, error) {
+func ComputeRisk(ctx context.Context, op platform.OperationContext, in ComputeRiskInput) (ComputeRiskResult, error) {
 	if in.ActiveBan || in.ModelVerdict == "abuse" {
 		return ComputeRiskResult{"deny", 22}, nil
 	}
@@ -466,7 +466,7 @@ type ClassifyActionResult struct {
 }
 
 // ClassifyAction 的动作由portal已登记路由产生；在本域映射拥有者与问答专属保护。
-func ClassifyAction(ctx context.Context, op OperationContext, in ClassifyActionInput) (ClassifyActionResult, error) {
+func ClassifyAction(ctx context.Context, op platform.OperationContext, in ClassifyActionInput) (ClassifyActionResult, error) {
 	switch in.Action {
 	case "qa.conversation", "qa.followup", "qa.ask":
 		return ClassifyActionResult{Action: in.Action, OwnerCaller: "qa", RequiresAIProof: true}, nil

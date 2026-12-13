@@ -22,6 +22,7 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/media/internal/gen"
 	mediamigrations "nice-wiki/modules/media/migrations"
@@ -75,20 +76,13 @@ type localBlobStore struct {
 	mu                            sync.Mutex
 	openedEpoch                   Identifier
 	window                        platform.WriteWindowConfig
-	validateAsset, validateUpload func(json.RawMessage) error
-	validatePin                   func(json.RawMessage) error
-	validateReferenceInput        func(json.RawMessage) error
 	validateDecision              func(json.RawMessage) error
+	jobs                          *serviceclient.JobsClient
+	listingKey                    *platform.SigningKey
 	validateContentPage           func(json.RawMessage) error
 	validateConfigPage            func(json.RawMessage) error
-	validateSnapshot              func(json.RawMessage) error
-	validateCleanupPlan           func(json.RawMessage) error
-	validateCleanupApproval       func(json.RawMessage) error
-	validateCleanupJobReceipt     func(json.RawMessage) error
-	cleanupJobs                   *gen.JobsClient
-	listingKey                    *platform.SigningKey
-	contentDecisions              *gen.ContentClient
-	configDecisions               *gen.SiteConfigClient
+	contentDecisions              *serviceclient.ContentClient
+	configDecisions               *serviceclient.SiteConfigClient
 	referenceLocksMu              sync.Mutex
 	referenceLocks                map[string]*referenceLock
 	chunkRecovered, blobRecovered bool
@@ -159,25 +153,15 @@ func openLocalBlobStore(activeRoot string, openedEpoch Identifier) (_ *localBlob
 		return nil, platform.NewError(platform.CodeIntegrityError, false, "媒体数据库打开后身份已变化")
 	}
 	validators, err := apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
-		"Asset", "UploadSession", "AcquireResourceReferencesResult", "AcquireResourceReferencesInput",
-		"ReferenceSourceDecision", "ContentReferencePage", "SiteConfigReferencePage", "ReferenceSnapshot",
-		"CleanupPlan", "CleanupApproval", "CleanupJobReceipt",
+		"ReferenceSourceDecision", "ContentReferencePage", "SiteConfigReferencePage",
 	)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	store.validateAsset = validators["Asset"]
-	store.validateUpload = validators["UploadSession"]
-	store.validatePin = validators["AcquireResourceReferencesResult"]
-	store.validateReferenceInput = validators["AcquireResourceReferencesInput"]
 	store.validateDecision = validators["ReferenceSourceDecision"]
 	store.validateContentPage = validators["ContentReferencePage"]
 	store.validateConfigPage = validators["SiteConfigReferencePage"]
-	store.validateSnapshot = validators["ReferenceSnapshot"]
-	store.validateCleanupPlan = validators["CleanupPlan"]
-	store.validateCleanupApproval = validators["CleanupApproval"]
-	store.validateCleanupJobReceipt = validators["CleanupJobReceipt"]
 	if err := store.runMigrations(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -215,8 +199,7 @@ func (s *localBlobStore) runMigrations() (caught error) {
 	ctx := context.Background()
 	all, err := mediamigrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "媒体迁移集不合法")
-	pending := try.Value(migration.Pending(ctx, s.db, "媒体", all))
-	return migration.Apply(ctx, s.db, pending, "媒体")
+	return migration.Migrate(ctx, s.db, "媒体", all)
 }
 
 // sqlExecer 是事务与数据库共用的写入面。
@@ -307,7 +290,7 @@ type storedUpload struct {
 	createdBy, dataEpoch Identifier
 }
 
-func readUploadRow(ctx context.Context, exec sqlExecer, uploadID Identifier, validate func(json.RawMessage) error) (_ storedUpload, _ bool, caught error) {
+func readUploadRow(ctx context.Context, exec sqlExecer, uploadID Identifier) (_ storedUpload, _ bool, caught error) {
 	defer try.Return(&caught)
 	var raw sql.NullString
 	var createdBy, site, state string
@@ -319,7 +302,7 @@ func readUploadRow(ctx context.Context, exec sqlExecer, uploadID Identifier, val
 	}
 	try.Detail(err, mapMediaDBError, "读取上传会话失败")
 	var session gen.UploadSession
-	try.RejectIf(!raw.Valid || validate == nil || validate(json.RawMessage(raw.String)) != nil || json.Unmarshal([]byte(raw.String), &session) != nil || session.UploadId != uploadID || session.SiteId != site || string(session.State) != state || session.ExpectedBytes != expected || session.ReceivedBytes > session.ExpectedBytes || !platform.ValidIdentifier(createdBy), platform.CodeIntegrityError, false, "上传会话元数据损坏")
+	try.RejectIf(!raw.Valid || json.Unmarshal([]byte(raw.String), &session) != nil || session.UploadId != uploadID || session.SiteId != site || string(session.State) != state || session.ExpectedBytes != expected || session.ReceivedBytes > session.ExpectedBytes || !platform.ValidIdentifier(createdBy), platform.CodeIntegrityError, false, "上传会话元数据损坏")
 	return storedUpload{session: session, createdBy: Identifier(createdBy), dataEpoch: epoch.String}, true, nil
 }
 
@@ -352,7 +335,7 @@ func (s *localBlobStore) OpenUpload(ctx context.Context, uploadID Identifier) (_
 
 // CreateUpload 为后续上传 handler 提供私有 receiving 会话落点；会话、回执与
 // 临时文件必须同时成功，元数据事务失败时删除临时文件，不留下可被恢复误认的半成品。
-func (s *localBlobStore) replayBeginUpload(ctx context.Context, op OperationContext, q sqlExecer, requestHash Hash) (gen.UploadSession, bool, error) {
+func (s *localBlobStore) replayBeginUpload(ctx context.Context, op platform.OperationContext, q sqlExecer, requestHash Hash) (gen.UploadSession, bool, error) {
 	var storedHash, id string
 	var raw, rawHash sql.NullString
 	err := q.QueryRowContext(ctx, `SELECT request_hash,upload_id,CASE WHEN result_json IS NULL OR length(CAST(result_json AS BLOB))<=16777216 THEN result_json ELSE NULL END,result_hash FROM upload_receipts WHERE operation_id=?`, op.OperationID).Scan(&storedHash, &id, &raw, &rawHash)
@@ -365,7 +348,7 @@ func (s *localBlobStore) replayBeginUpload(ctx context.Context, op OperationCont
 	if storedHash != requestHash || !raw.Valid || !rawHash.Valid {
 		return gen.UploadSession{}, true, platform.NewError(platform.CodeConflict, false, "创建上传操作已绑定其他材料或旧回执缺原结果")
 	}
-	record, found, err := readUploadRow(ctx, q, id, s.validateUpload)
+	record, found, err := readUploadRow(ctx, q, id)
 	if err != nil {
 		return gen.UploadSession{}, true, err
 	}
@@ -382,13 +365,13 @@ func (s *localBlobStore) replayBeginUpload(ctx context.Context, op OperationCont
 		return gen.UploadSession{}, true, platform.NewError(platform.CodeIntegrityError, false, "创建上传原结果损坏")
 	}
 	var result gen.UploadSession
-	if json.Unmarshal([]byte(raw.String), &result) != nil || result.UploadId != id || result.SiteId != op.Actor.SiteID || result.State != gen.Receiving || result.Revision != 0 || result.ReceivedBytes != 0 {
+	if json.Unmarshal([]byte(raw.String), &result) != nil || result.UploadId != id || result.SiteId != op.Actor.SiteID || result.State != "receiving" || result.Revision != 0 || result.ReceivedBytes != 0 {
 		return result, true, platform.NewError(platform.CodeIntegrityError, false, "创建上传原结果与来源不符")
 	}
 	return result, true, nil
 }
 
-func (s *localBlobStore) CreateUpload(ctx context.Context, op OperationContext, session gen.UploadSession, quota uploadQuota, requestHash Hash) (_ gen.UploadSession, caught error) {
+func (s *localBlobStore) CreateUpload(ctx context.Context, op platform.OperationContext, session gen.UploadSession, quota uploadQuota, requestHash Hash) (_ gen.UploadSession, caught error) {
 	defer try.Return(&caught)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -444,7 +427,7 @@ func (s *localBlobStore) ReadUpload(ctx context.Context, uploadID Identifier) (_
 	defer try.Return(&caught)
 	try.Map(ctx.Err(), contextError)
 	try.RejectIf(!validIdentifier(uploadID), platform.CodeValidation, false, "上传标识不合法")
-	record, exists := try.Pair(readUploadRow(ctx, s.db, uploadID, s.validateUpload))
+	record, exists := try.Pair(readUploadRow(ctx, s.db, uploadID))
 	try.RejectIf(!exists, platform.CodeNotFound, false, "上传不存在")
 	return record.session, record.createdBy, nil
 }
@@ -458,14 +441,14 @@ func (s *localBlobStore) AbortUpload(ctx context.Context, siteID, uploadID Ident
 	tx, err := s.db.BeginTx(ctx, nil)
 	try.Detail(err, mapMediaDBError, "开始取消上传事务失败")
 	defer func() { _ = tx.Rollback() }()
-	record, exists := try.Pair(readUploadRow(ctx, tx, uploadID, s.validateUpload))
+	record, exists := try.Pair(readUploadRow(ctx, tx, uploadID))
 	try.RejectIf(!exists, platform.CodeNotFound, false, "上传不存在")
 	try.RejectIf(record.session.SiteId != siteID, platform.CodeForbidden, false, "上传不属于当前站点")
-	if record.session.State == gen.Aborted || record.session.State == gen.Expired {
+	if record.session.State == "aborted" || record.session.State == "expired" {
 		return nil
 	}
-	try.RejectIf(record.session.State != gen.Receiving, platform.CodeConflict, false, "上传状态不允许取消")
-	record.session.State = gen.Aborted
+	try.RejectIf(record.session.State != "receiving", platform.CodeConflict, false, "上传状态不允许取消")
+	record.session.State = "aborted"
 	record.session.Revision++
 	try.Check(writeUploadRow(ctx, tx, record, false))
 	try.Detail(tx.Commit(), mapMediaDBError, "提交取消上传失败")
@@ -474,13 +457,9 @@ func (s *localBlobStore) AbortUpload(ctx context.Context, siteID, uploadID Ident
 }
 
 // CommitVerifiedBlob 在调用方持有上传互斥锁时提交文件与完成事务。
-func (s *localBlobStore) CommitVerifiedBlob(ctx context.Context, op OperationContext, input CommitAssetBlobInput) (_ gen.Asset, caught error) {
+func (s *localBlobStore) CommitVerifiedBlob(ctx context.Context, op platform.OperationContext, input CommitAssetBlobInput) (_ gen.Asset, caught error) {
 	defer try.Return(&caught)
-	// Complete持store互斥；未完成DELETING决定存在时不得复用或重建相同bytes。
-	var deleting int
-	try.Detail(s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM manual_cleanup_deletions d JOIN manual_cleanup_executions e ON e.plan_id=d.plan_id JOIN assets a ON a.asset_id=d.asset_id WHERE a.site_id=? AND a.sha256=? AND e.result_json IS NULL`, op.Actor.SiteID, input.SHA256).Scan(&deleting), mapMediaDBError, "核对共享blob删除决定失败")
-	try.RejectIf(deleting != 0, platform.CodeLocked, false, "共享blob的人工删除决定尚未完成")
-	record, found := try.Pair(readUploadRow(ctx, s.db, input.UploadID, s.validateUpload))
+	record, found := try.Pair(readUploadRow(ctx, s.db, input.UploadID))
 	try.RejectIf(!found, platform.CodeNotFound, false, "上传不存在")
 	root := try.Value(s.openMediaRoot())
 	defer root.Close()
@@ -541,7 +520,7 @@ func (s *localBlobStore) CommitVerifiedBlob(ctx context.Context, op OperationCon
 		try.Detail(platform.Exec(work, tx, `INSERT INTO assets(asset_id,site_id,sha256,byte_size,media_type,state,asset_json,updated_at) VALUES(?,?,?,?,?,'ready',?,?)`, asset.Ref.AssetId, asset.SiteId, asset.Ref.Sha256, asset.Ref.ByteSize, asset.Ref.MediaType, string(raw), platform.Now()), mapMediaDBError, "写入资源元数据失败")
 		try.Detail(platform.Exec(work, tx, `INSERT INTO reference_objects(asset_id,deletion_fence,reference_generation) VALUES(?,0,0)`, asset.Ref.AssetId), mapMediaDBError, "建立新资源引用fence失败")
 	}
-	record.session.State = gen.Complete
+	record.session.State = "complete"
 	record.session.Revision++
 	completeInput := CompleteUploadInput{UploadId: input.UploadID, ExpectedRevision: input.ExpectedRevision}
 	try.Check(s.casCompleteSession(work, tx, op, completeInput, record))
@@ -584,7 +563,7 @@ func mapMediaDBError(err error, message string) error {
 }
 
 // CommitAssetBlob 仅供CompleteUpload持锁、校验完毕的链调用。
-func CommitAssetBlob(ctx context.Context, op OperationContext, input CommitAssetBlobInput) (CommitAssetBlobResult, error) {
+func CommitAssetBlob(ctx context.Context, op platform.OperationContext, input CommitAssetBlobInput) (CommitAssetBlobResult, error) {
 	s, ok := currentBlobStore().(*localBlobStore)
 	if !ok {
 		return CommitAssetBlobResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")

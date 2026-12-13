@@ -34,9 +34,9 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	spec, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "媒体HTTP规格不可读")
 	handler := try.Value(api.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, Runtime: runtimeAuthority.ReadRuntimeState, OpenedDataEpoch: activeDataEpoch,
-		AllowedCallers:        map[string][]string{"listAssetGroups": {"portal"}, "createAssetGroup": {"portal"}, "deleteAssetGroup": {"portal"}, "setAssetGroup": {"portal"}, "beginUpload": {"portal"}, "readUpload": {"portal"}, "abortUpload": {"portal"}, "putUploadChunk": {"portal"}, "completeUpload": {"portal"}, "attachImageVariants": {"portal"}, "readAsset": {"portal", "content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, "readAssetBytes": {"portal", "knowledge", "model-gateway"}, "headAssetBytes": {"portal", "knowledge", "model-gateway"}, "buildDeliveryManifest": {"public-site", "content", "portal"}, "acquireResourceReferences": {"content", "site-config"}, "confirmResourceReferences": {"content", "site-config"}, "releaseResourceReferences": {"content", "site-config"}, "readAssetReferences": {"portal"}, "listAssets": {"portal"}, "listUnusedAssets": {"portal"}, "listCleanupPlans": {"portal"}, "proposeManualCleanup": {"portal"}, "confirmManualCleanup": {"portal"}, "cancelManualCleanup": {"portal"}, "readJobRecovery": {"jobs"}},
-		ServiceActorCallers:   map[string][]string{"readJobRecovery": {"jobs"}, "buildDeliveryManifest": {"public-site", "content"}, "readAsset": {"content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, "acquireResourceReferences": {"content", "site-config"}, "confirmResourceReferences": {"content", "site-config"}, "releaseResourceReferences": {"content", "site-config"}},
-		MaintenanceOperations: map[string]bool{"putUploadChunk": true, "beginUpload": true, "completeUpload": true, "attachImageVariants": true, "acquireResourceReferences": true, "confirmResourceReferences": true, "releaseResourceReferences": true, "proposeManualCleanup": true, "confirmManualCleanup": true, "cancelManualCleanup": true, "readJobRecovery": true}, OperationBodyLimits: map[string]int64{"putUploadChunk": 8 << 20}, Authorize: authorize}, application.serviceHandlers()))
+		AllowedCallers:        map[string][]string{"listAssets": {"portal"}, "listUnusedAssets": {"portal"}, "readAssetReferences": {"portal"}, "listCleanupPlans": {"portal"}, "proposeManualCleanup": {"portal"}, "confirmManualCleanup": {"portal"}, "cancelManualCleanup": {"portal"}, "listAssetGroups": {"portal"}, "createAssetGroup": {"portal"}, "deleteAssetGroup": {"portal"}, "setAssetGroup": {"portal"}, "beginUpload": {"portal"}, "readUpload": {"portal"}, "abortUpload": {"portal"}, "putUploadChunk": {"portal"}, "completeUpload": {"portal"}, "attachImageVariants": {"portal"}, "readAsset": {"portal", "content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, "readAssetBytes": {"portal", "knowledge", "model-gateway"}, "headAssetBytes": {"portal", "knowledge", "model-gateway"}, "buildDeliveryManifest": {"public-site", "content", "portal"}, "acquireResourceReferences": {"content", "site-config"}, "confirmResourceReferences": {"content", "site-config"}, "releaseResourceReferences": {"content", "site-config"}},
+		ServiceActorCallers:   map[string][]string{"buildDeliveryManifest": {"public-site", "content"}, "readAsset": {"content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, "acquireResourceReferences": {"content", "site-config"}, "confirmResourceReferences": {"content", "site-config"}, "releaseResourceReferences": {"content", "site-config"}},
+		MaintenanceOperations: map[string]bool{"proposeManualCleanup": true, "confirmManualCleanup": true, "cancelManualCleanup": true, "createAssetGroup": true, "deleteAssetGroup": true, "setAssetGroup": true, "putUploadChunk": true, "beginUpload": true, "completeUpload": true, "attachImageVariants": true, "acquireResourceReferences": true, "confirmResourceReferences": true, "releaseResourceReferences": true}, OperationBodyLimits: map[string]int64{"putUploadChunk": 8 << 20}, Authorize: authorize}, application.serviceHandlers()))
 	application.Container = httpservice.NewContainer(config.Listen, handler)
 	return application, nil
 }
@@ -44,45 +44,33 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 func (a *Application) serviceHandlers() map[string]http.Handler {
 	ok := func(run api.Operation) http.Handler { return respond(run, false) }
 	private := func(run api.Operation) http.Handler { return respond(run, true) }
-	const groupError = "资源分组路径与正文不一致"
-	const recoveryError = "恢复路径与原任务不一致"
 	return map[string]http.Handler{
-		"health":           ok(func(r *http.Request, _ platform.OperationContext) (any, error) { return Health(r.Context(), a) }),
-		"ready":            ok(func(r *http.Request, _ platform.OperationContext) (any, error) { return Ready(r.Context(), a) }),
-		"listAssetGroups":  private(api.Read(media.ListAssetGroups, nil)),
-		"createAssetGroup": private(api.Body(media.CreateAssetGroup, "分组名称不可读", nil)),
-		"deleteAssetGroup": private(api.Query(media.DeleteAssetGroup)),
-		"setAssetGroup":    private(api.Body(media.SetAssetGroup, groupError, api.MatchPath("assetId", groupError, func(i *media.SetAssetGroupInput) string { return i.AssetID }))),
-		"beginUpload":      ok(api.Body(media.BeginUpload, "上传声明无法转换", nil)),
-		"readUpload":       ok(api.Query(media.ReadUpload)),
-		"abortUpload":      ok(api.Query(media.AbortUpload)),
-		"putUploadChunk":   http.HandlerFunc(serveUploadChunk),
-		"completeUpload": ok(api.Body(media.CompleteUpload, "完成上传参数无法转换", func(r *http.Request, i *media.CompleteUploadInput) error {
-			i.UploadId = r.PathValue("uploadId")
-			return nil
-		})),
-		"attachImageVariants": ok(api.Body(media.AttachImageVariants, "变体参数无法转换", func(r *http.Request, i *media.AttachImageVariantsInput) error {
-			i.AssetId = r.PathValue("assetId")
-			return nil
-		})),
+		"health":                    ok(func(r *http.Request, _ platform.OperationContext) (any, error) { return Health(r.Context(), a) }),
+		"ready":                     ok(func(r *http.Request, _ platform.OperationContext) (any, error) { return Ready(r.Context(), a) }),
+		"beginUpload":               ok(api.Body(media.BeginUpload, "上传声明无法转换", nil)),
+		"readUpload":                ok(api.Query(media.ReadUpload)),
+		"abortUpload":               ok(api.Query(media.AbortUpload)),
+		"putUploadChunk":            http.HandlerFunc(serveUploadChunk),
+		"completeUpload":            ok(api.Body(media.CompleteUpload, "完成上传参数无法转换", api.Paths[media.CompleteUploadInput]("完成上传路径无法绑定", "uploadId"))),
+		"attachImageVariants":       ok(api.Body(media.AttachImageVariants, "变体参数无法转换", api.Paths[media.AttachImageVariantsInput]("变体路径无法绑定", "assetId"))),
+		"listAssets":                api.QueryHandler(media.ListAssets, media.ListAssetsInput{Page: media.AssetPageRequest{Limit: 20}}),
+		"listUnusedAssets":          api.QueryHandler(media.ListUnusedAssets, media.ListUnusedAssetsInput{Page: media.AssetPageRequest{Limit: 20}}),
+		"readAssetReferences":       private(api.Query(media.ReadAssetReferences)),
+		"listCleanupPlans":          private(api.Read(media.ListCleanupPlans, nil)),
+		"proposeManualCleanup":      private(api.Body(media.ProposeManualCleanup, "人工清理选择无法转换", nil)),
+		"confirmManualCleanup":      private(api.Body(media.ConfirmManualCleanup, "人工确认材料无法转换", api.Paths[media.ConfirmManualCleanupInput]("人工确认路径无法绑定", "planId"))),
+		"cancelManualCleanup":       private(api.Query(media.CancelManualCleanup)),
+		"listAssetGroups":           private(api.Read(media.ListAssetGroups, nil)),
+		"createAssetGroup":          private(api.Body(media.CreateAssetGroup, "分组名称不可读", nil)),
+		"deleteAssetGroup":          private(api.Query(media.DeleteAssetGroup)),
+		"setAssetGroup":             private(api.Body(media.SetAssetGroup, "资源分组路径与正文不一致", api.Paths[media.SetAssetGroupInput]("资源分组路径无法绑定", "assetId"))),
 		"readAssetBytes":            assetBytes(false),
 		"headAssetBytes":            assetBytes(true),
 		"buildDeliveryManifest":     ok(api.Body(media.BuildDeliveryManifest, "交付清单请求无法转换")),
 		"acquireResourceReferences": private(api.Body(media.AcquireResourceReferences, "引用预留参数无法转换", nil)),
 		"confirmResourceReferences": private(api.Body(media.ConfirmResourceReferences, "确认引用参数无法转换", nil)),
 		"releaseResourceReferences": private(api.Body(media.ReleaseResourceReferences, "释放引用参数无法转换", nil)),
-		"listAssets":                private(api.Query(media.ListAssets, media.ListAssetsInput{Page: media.AssetPageRequest{Limit: 20}})),
-		"listUnusedAssets":          private(api.Query(media.ListUnusedAssets, media.ListUnusedAssetsInput{Page: media.AssetPageRequest{Limit: 20}})),
-		"readAssetReferences":       private(api.Query(media.ReadAssetReferences)),
-		"readJobRecovery":           private(api.Body(media.ReadJobRecovery, recoveryError, api.MatchPath("jobId", recoveryError, func(i *media.ReadJobRecoveryInput) string { return i.JobID }))),
-		"listCleanupPlans":          private(api.Read(media.ListCleanupPlans, nil)),
-		"proposeManualCleanup":      private(api.Body(media.ProposeManualCleanup, "人工清理选择无法转换", nil)),
-		"confirmManualCleanup": private(api.Body(media.ConfirmManualCleanup, "人工确认材料无法转换", func(r *http.Request, i *media.ConfirmManualCleanupInput) error {
-			i.PlanId = r.PathValue("planId")
-			return nil
-		})),
-		"cancelManualCleanup": private(api.Query(media.CancelManualCleanup)),
-		"readAsset":           private(api.Input(media.ReadAsset)),
+		"readAsset":                 api.QueryHandler(media.ReadAsset),
 	}
 }
 
@@ -93,7 +81,13 @@ func respond(run api.Operation, noStore bool) http.Handler {
 func assetBytes(head bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		op, _ := platform.OperationContextFrom(r.Context())
-		if err := media.ServeAssetBytes(w, r, op, r.PathValue("assetId"), head); err != nil {
+		var err error
+		if head {
+			_, err = media.HeadAssetBytes(r.Context(), op, media.HeadAssetBytesInput{Writer: w, Request: r, AssetId: r.PathValue("assetId")})
+		} else {
+			_, err = media.ReadAssetBytes(r.Context(), op, media.ReadAssetBytesInput{Writer: w, Request: r, AssetId: r.PathValue("assetId")})
+		}
+		if err != nil {
 			api.WriteRequestProblem(w, r, err)
 		}
 	}

@@ -80,7 +80,7 @@ func (a *Application) registerLocalRoutes(mux *http.ServeMux) error {
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, status)
+			apivalidate.WriteJSON(w, http.StatusOK, status)
 		}),
 		"GET /readyz": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			status, err := Ready(r.Context(), a)
@@ -88,7 +88,7 @@ func (a *Application) registerLocalRoutes(mux *http.ServeMux) error {
 				writeProblem(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, status)
+			apivalidate.WriteJSON(w, http.StatusOK, status)
 		}),
 	}
 	// 屏障、bootstrap、events、preferences、readiness 等本地路由留待后续装配，不阻止启动。
@@ -254,13 +254,6 @@ func headerMap(headers http.Header) portal.HeaderMap {
 		result.Entries = append(result.Entries, portal.HeaderEntry{Name: name, Values: append([]string(nil), values...)})
 	}
 	return result
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }
 
 func writeProblem(w http.ResponseWriter, err error) {

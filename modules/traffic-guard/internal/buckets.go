@@ -20,7 +20,7 @@ type ConsumeBucketsResult struct {
 }
 
 // ConsumeBuckets 可嵌入准入事务；会话、网络与站点三层及并发预留一起提交。
-func ConsumeBuckets(ctx context.Context, op OperationContext, in ConsumeBucketsInput) (_ ConsumeBucketsResult, caught error) {
+func ConsumeBuckets(ctx context.Context, op platform.OperationContext, in ConsumeBucketsInput) (_ ConsumeBucketsResult, caught error) {
 	defer try.Return(&caught)
 	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
@@ -111,7 +111,7 @@ type RefillBucketInput struct {
 type RefillBucketResult struct{ TokensMilli int64 }
 
 // RefillBucket 只做整数补桶；策略边界保证乘法在int64范围内。
-func RefillBucket(ctx context.Context, op OperationContext, in RefillBucketInput) (RefillBucketResult, error) {
+func RefillBucket(ctx context.Context, op platform.OperationContext, in RefillBucketInput) (RefillBucketResult, error) {
 	elapsed := in.ElapsedMs
 	if elapsed < 0 {
 		elapsed = 0
@@ -144,7 +144,7 @@ type QueueSessionAdmissionResult struct {
 }
 
 // QueueSessionAdmission 只保留FIFO引用；正文仍在QA，排队时不消耗频率或费用。
-func QueueSessionAdmission(ctx context.Context, op OperationContext, in QueueSessionAdmissionInput) (_ QueueSessionAdmissionResult, caught error) {
+func QueueSessionAdmission(ctx context.Context, op platform.OperationContext, in QueueSessionAdmissionInput) (_ QueueSessionAdmissionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "qa", platform.CodeForbidden, false, "仅QA可维护问题队列引用")
 	t := try.Value(beginGuardTransaction(ctx, op, true))

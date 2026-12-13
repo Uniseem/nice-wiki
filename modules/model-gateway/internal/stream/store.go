@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 )
 
-type OperationContext = platform.OperationContext
 type AppendStreamEventInput struct {
 	InvocationID string                     `json:"invocationId"`
 	Event        gatewayruntime.StreamEvent `json:"event"`
@@ -31,7 +30,7 @@ type ResumeStreamResult struct {
 	Terminal     bool                         `json:"terminal"`
 }
 
-func AppendStreamEvent(ctx context.Context, op OperationContext, input AppendStreamEventInput) (_ AppendStreamEventResult, caught error) {
+func AppendStreamEvent(ctx context.Context, op platform.OperationContext, input AppendStreamEventInput) (_ AppendStreamEventResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.Event.Event != "delta" && input.Event.Event != "usage", platform.CodeValidation, false, "接受及终态事件必须与对应状态同事务保存")
 	try.RejectIf(input.Event.Output != nil, platform.CodeValidation, false, "结构输出只允许completed事件")
@@ -55,7 +54,7 @@ func AppendStreamEvent(ctx context.Context, op OperationContext, input AppendStr
 	try.Check(tx.Commit())
 	return AppendStreamEventResult{Sequence: record.Invocation.LastSequence}, nil
 }
-func ResumeStream(ctx context.Context, op OperationContext, input ResumeStreamInput) (_ ResumeStreamResult, caught error) {
+func ResumeStream(ctx context.Context, op platform.OperationContext, input ResumeStreamInput) (_ ResumeStreamResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	defer tx.Close()

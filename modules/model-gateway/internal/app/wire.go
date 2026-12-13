@@ -166,7 +166,7 @@ func validateConfig(config platform.ServiceConfig) (caught error) {
 }
 
 // ReadInitializationState只读site-config实际初始化权威，不以epoch推测。
-func ReadInitializationState(ctx context.Context, client *gen.SiteConfigClient, validate func(json.RawMessage) error) (_ bool, caught error) {
+func ReadInitializationState(ctx context.Context, client *serviceclient.SiteConfigClient, validate func(json.RawMessage) error) (_ bool, caught error) {
 	defer try.Return(&caught)
 	work, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -182,7 +182,7 @@ func ReadInitializationState(ctx context.Context, client *gen.SiteConfigClient, 
 }
 
 // ReadGatewaySiteID只取生产方严格响应的真实siteId，不把system或旧费用行当当前站点。
-func ReadGatewaySiteID(ctx context.Context, client *gen.SiteConfigClient, epoch string, validate func(json.RawMessage) error) (_ string, caught error) {
+func ReadGatewaySiteID(ctx context.Context, client *serviceclient.SiteConfigClient, epoch string, validate func(json.RawMessage) error) (_ string, caught error) {
 	defer try.Return(&caught)
 	work, cancel := context.WithTimeout(platform.WithPortalProof(ctx, ""), 2500*time.Millisecond)
 	defer cancel()

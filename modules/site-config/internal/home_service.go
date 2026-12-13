@@ -252,33 +252,24 @@ func validateHomePin(intent homeReferenceIntent, pin homeReferencePin) (caught e
 	return nil
 }
 
-// committedHomeReference 复用集中IO边界，只将明确存在且核完整的COMMITTED当不可反悔决定。
-func (s *ActiveStore) committedHomeReference(ctx context.Context, intent homeReferenceIntent) (_ bool, caught error) {
+// committedHomeReference 只将SQL已提交的来源当作不可反悔决定。
+func (s *ActiveStore) committedHomeReference(ctx context.Context, q ReadTransaction, intent homeReferenceIntent) (_ bool, caught error) {
 	defer try.Return(&caught)
-	paths := try.Value(configJournalPaths(s.activeRoot, "COMMITTED"))
-	path := configRecordPath(s.activeRoot, intent.SourceRevisionID, "COMMITTED")
-	found := false
-	for _, candidate := range paths {
-		if candidate == path {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return false, nil
-	}
-	return s.verifyHomeCommittedReference(ctx, intent)
+	var committed int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM config_operations WHERE revision_id=? AND state='committed'`, intent.SourceRevisionID).Scan(&committed)
+	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "读取首页提交回执失败")
+	return committed == 1, nil
 }
 
-func (s *ActiveStore) verifyHomeCommittedReference(ctx context.Context, intent homeReferenceIntent) (_ bool, caught error) {
+func (s *ActiveStore) verifyHomeCommittedReference(ctx context.Context, intent homeReferenceIntent) (caught error) {
 	defer try.Return(&caught)
-	record := try.Value(readConfigRecord(configRecordPath(s.activeRoot, intent.SourceRevisionID, "COMMITTED")))
-	try.RejectIf(record.State != "COMMITTED" || record.OperationID != intent.OperationID || record.SiteID != intent.SiteID || record.DataEpoch != intent.DataEpoch ||
+	record := try.Value(readConfigCommit(ctx, s.db, intent.SourceRevisionID))
+	try.RejectIf(record.OperationID != intent.OperationID || record.SiteID != intent.SiteID || record.DataEpoch != intent.DataEpoch ||
 		record.ActorID != intent.ActorID || record.RequestHash != intent.RequestHash || record.RevisionID != intent.SourceRevisionID || record.Object.Version != intent.SourceVersion, platform.CodeIntegrityError, false, "首页COMMITTED与资源来源决定不一致")
 	config := try.Value(readConfigDocument(s.activeRoot, record))
 	_, digest, err := referenceMaterial(intent.Kind, config, record.RevisionID)
 	try.RejectIf(err != nil || digest != intent.ReferenceDigest, platform.CodeIntegrityError, false, "首页COMMITTED引用摘要不一致")
-	return true, nil
+	return nil
 }
 
 func ReadHomeReferenceDecision(ctx context.Context, op platform.OperationContext, input ReadHomeReferenceDecisionInput) (_ ReadHomeReferenceDecisionResult, caught error) {
@@ -293,7 +284,7 @@ func ReadHomeReferenceDecision(ctx context.Context, op platform.OperationContext
 	try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "首页来源不属于活动dataEpoch")
 	intent := try.Value(s.readHomeReferenceIntent(ctx, s.db, input.SourceOperationID))
 	try.RejectIf(intent.DataEpoch != epoch, platform.CodeVersionMismatch, false, "首页来源不属于活动dataEpoch")
-	committed := try.Value(s.committedHomeReference(ctx, intent))
+	committed := try.Value(s.committedHomeReference(ctx, s.db, intent))
 	state := intent.Decision
 	if committed {
 		state = "committed"
@@ -304,7 +295,7 @@ func ReadHomeReferenceDecision(ctx context.Context, op platform.OperationContext
 		SourceObjectID: intent.SourceObjectID, SourceRevisionID: intent.SourceRevisionID, SourceVersion: intent.SourceVersion, ReferenceDigest: intent.ReferenceDigest, DataEpoch: intent.DataEpoch}, nil
 }
 
-func (s *ActiveStore) checkHomeConfigCommit(ctx context.Context, tx *sql.Tx, record configJournalRecord, config gen.SiteConfig) (caught error) {
+func (s *ActiveStore) checkHomeConfigCommit(ctx context.Context, tx *sql.Tx, record configCommitRecord, config gen.SiteConfig) (caught error) {
 	defer try.Return(&caught)
 	intent, err := s.readHomeReferenceIntent(ctx, tx, record.OperationID)
 	var failure *platform.Error
@@ -312,7 +303,7 @@ func (s *ActiveStore) checkHomeConfigCommit(ctx context.Context, tx *sql.Tx, rec
 		return nil
 	}
 	try.Check(err)
-	committed := try.Value(s.committedHomeReference(ctx, intent))
+	committed := try.Value(s.committedHomeReference(ctx, tx, intent))
 	subject := "首页"
 	if intent.Kind == "branding" {
 		subject = "品牌"
@@ -362,16 +353,16 @@ func (s *ActiveStore) persistHomePin(ctx context.Context, op platform.OperationC
 	return nil
 }
 
-func (s *ActiveStore) acquireHomePin(ctx context.Context, op platform.OperationContext, intent homeReferenceIntent) (homeReferenceIntent, error) {
+func (s *ActiveStore) acquireHomePin(ctx context.Context, op platform.OperationContext, intent homeReferenceIntent) error {
 	if intent.Pin != nil {
-		return intent, nil
+		return nil
 	}
 	client := s.homeDependencies().Media
 	if client == nil {
-		return intent, platform.NewError(platform.CodeDependencyUnavailable, true, "媒体引用客户端未装配")
+		return platform.NewError(platform.CodeDependencyUnavailable, true, "媒体引用客户端未装配")
 	}
 	if _, err := CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}); err != nil {
-		return intent, err
+		return err
 	}
 	request := struct {
 		SiteID            string                  `json:"siteId"`
@@ -384,25 +375,24 @@ func (s *ActiveStore) acquireHomePin(ctx context.Context, op platform.OperationC
 	}{intent.SiteID, intent.SourceObjectID, intent.SourceRevisionID, intent.SourceVersion, intent.ReferenceDigest, intent.OperationID, intent.References}
 	work, current, cancel, err := s.homeWriteContext(ctx, op)
 	if err != nil {
-		return intent, err
+		return err
 	}
 	defer cancel()
 	remoteCtx, _ := homeReferenceContext(work, current, intent, "acquire")
 	raw, err := client.AcquireResourceReferences(remoteCtx, request)
 	if err != nil {
-		return intent, err
+		return err
 	}
 	var response struct {
 		Pin homeReferencePin `json:"pin"`
 	}
 	if decodeConfigJSON(raw, &response) != nil || validateHomePin(intent, response.Pin) != nil {
-		return intent, platform.NewError(platform.CodeIntegrityError, false, "媒体获取pin响应不符合来源材料")
+		return platform.NewError(platform.CodeIntegrityError, false, "媒体获取pin响应不符合来源材料")
 	}
 	if err := s.persistHomePin(ctx, op, intent, response.Pin); err != nil {
-		return intent, err
+		return err
 	}
-	intent.Pin = &response.Pin
-	return intent, nil
+	return nil
 }
 
 // decideHomeTermination 与CommitConfigHead共享锁顺序；无明确COMMITTED才允许持久终止。
@@ -421,7 +411,7 @@ func (s *ActiveStore) decideHomeTermination(ctx context.Context, op platform.Ope
 	if err != nil {
 		return intent, err
 	}
-	committed, err := s.committedHomeReference(ctx, intent)
+	committed, err := s.committedHomeReference(ctx, tx, intent)
 	if err != nil {
 		return intent, err
 	}
@@ -433,8 +423,6 @@ func (s *ActiveStore) decideHomeTermination(ctx context.Context, op platform.Ope
 			return intent, err
 		}
 		intent.Decision, intent.Phase = "committed", "confirm_pending"
-	} else if intent.Decision == "committed" {
-		return intent, platform.NewError(platform.CodeIntegrityError, false, "首页已提交来源缺少文件决定")
 	} else if intent.Decision == "pending" {
 		err := platform.Exec(ctx, tx, `UPDATE home_reference_decisions SET decision='aborted',phase='release_pending',failure_code=? WHERE operation_id=? AND decision='pending'`, code, operationID)
 		if err != nil {
@@ -590,17 +578,6 @@ func UpdateHome(ctx context.Context, op platform.OperationContext, input gen.Upd
 	}
 	if receipt.State == "in_progress" {
 		intent := try.Value(s.readHomeReferenceIntent(ctx, s.db, op.OperationID))
-		s.configMu.Lock()
-		decided, decisionErr := s.committedHomeReference(ctx, intent)
-		s.configMu.Unlock()
-		try.Check(decisionErr)
-		if decided {
-			// 已有不可反悔文件决定只补齐SQL/head，不重做当前可见性/ready或pin过期策略。
-			try.Value(CheckWriteEpoch(ctx, op, CheckWriteEpochInput{DataEpoch: op.DataEpoch}))
-			record := try.Value(readConfigRecord(configRecordPath(s.activeRoot, intent.SourceRevisionID, "COMMITTED")))
-			completed, err := CommitConfigHead(ctx, op, CommitConfigHeadInput{Object: record.Object, ExpectedRevision: record.ExpectedRevision, RequestHash: requestHash, ChangedSections: record.ChangedSections})
-			return gen.UpdateHomeResult{Config: completed.Config}, err
-		}
 		if intent.Decision == "aborted" || intent.Decision == "rejected" {
 			return gen.UpdateHomeResult{}, homeTerminatedError(intent)
 		}
@@ -634,8 +611,7 @@ func UpdateHome(ctx context.Context, op platform.OperationContext, input gen.Upd
 		try.Check(err)
 	}
 	intent := try.Value(s.readHomeReferenceIntent(ctx, s.db, op.OperationID))
-	intent, err = s.acquireHomePin(ctx, op, intent)
-	if err != nil {
+	if err := s.acquireHomePin(ctx, op, intent); err != nil {
 		return gen.UpdateHomeResult{}, s.finishHomeFailure(ctx, op, err)
 	}
 	written, err := WriteConfigRevision(ctx, op, WriteConfigRevisionInput{Config: candidate.Config, RevisionId: candidate.RevisionID})
@@ -873,11 +849,6 @@ func (s *ActiveStore) RecoverHomeReferenceState(ctx context.Context, op platform
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM config_operation_materials m JOIN config_operations o ON o.operation_id=m.operation_id LEFT JOIN home_reference_decisions h ON h.operation_id=m.operation_id WHERE m.kind IN ('home','branding') AND o.data_epoch=? AND h.operation_id IS NULL`, epoch).Scan(&missing); err != nil || missing != 0 {
 		return platform.NewError(platform.CodeIntegrityError, false, "首页或品牌操作缺少持久引用intent")
 	}
-	paths := try.Value(configJournalPaths(s.activeRoot, "COMMITTED"))
-	committed := map[string]bool{}
-	for _, path := range paths {
-		committed[path] = true
-	}
 	operations := []string{}
 	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT operation_id FROM home_reference_decisions ORDER BY source_version,operation_id`)) {
 		try.RejectIf(queryErr != nil, platform.CodeDependencyUnavailable, true, "枚举首页引用决定失败")
@@ -888,10 +859,8 @@ func (s *ActiveStore) RecoverHomeReferenceState(ctx context.Context, op platform
 	for _, id := range operations {
 		intent := try.Value(s.readHomeReferenceIntent(ctx, s.db, id))
 		try.RejectIf(intent.DataEpoch != epoch, platform.CodeVersionMismatch, false, "首页引用决定不属于活动代次")
-		if committed[configRecordPath(s.activeRoot, intent.SourceRevisionID, "COMMITTED")] {
-			try.Value(s.verifyHomeCommittedReference(ctx, intent))
-		} else if intent.Decision == "committed" {
-			return platform.NewError(platform.CodeIntegrityError, false, "首页提交决定缺少权威文件")
+		if try.Value(s.committedHomeReference(ctx, s.db, intent)) {
+			try.Check(s.verifyHomeCommittedReference(ctx, intent))
 		}
 	}
 	s.stateMu.Lock()

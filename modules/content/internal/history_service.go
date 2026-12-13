@@ -38,7 +38,7 @@ type historyCursor struct {
 	Offset    int   `json:"offset"`
 }
 
-func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRevisionHistoryInput) (_ ReadRevisionHistoryResult, caught error) {
+func ReadRevisionHistory(ctx context.Context, op platform.OperationContext, input ReadRevisionHistoryInput) (_ ReadRevisionHistoryResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	try.Check(authorizeTree(ctx, op, runtime, "content.publish", "readRevisionHistory"))
@@ -101,7 +101,7 @@ func ReadRevisionHistory(ctx context.Context, op OperationContext, input ReadRev
 }
 
 // ReadHistoricalRevision 读取某条发布历史当时的正文，供后台查看历史版本、与当前版本对比；只读。
-func ReadHistoricalRevision(ctx context.Context, op OperationContext, input ReadHistoricalRevisionInput) (_ ReadHistoricalRevisionResult, caught error) {
+func ReadHistoricalRevision(ctx context.Context, op platform.OperationContext, input ReadHistoricalRevisionInput) (_ ReadHistoricalRevisionResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	try.Check(authorizeTree(ctx, op, runtime, "content.publish", "readHistoricalRevision"))
@@ -125,7 +125,7 @@ func ReadHistoricalRevision(ctx context.Context, op OperationContext, input Read
 	return ReadHistoricalRevisionResult{Entry: entry, Body: body}, nil
 }
 
-func readHistoricalBody(ctx context.Context, op OperationContext, runtime TreeRuntime, documentID, publishedID string) (_ DocumentBody, caught error) {
+func readHistoricalBody(ctx context.Context, op platform.OperationContext, runtime TreeRuntime, documentID, publishedID string) (_ DocumentBody, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(beginTreeRead(ctx, op, runtime))
 	var draft, hash, epoch string
@@ -195,7 +195,7 @@ func historyBlockMap(body DocumentBody) (map[string]historyBlock, error) {
 	}
 	return result, nil
 }
-func DiffRevisions(ctx context.Context, op OperationContext, input DiffRevisionsInput) (_ DiffRevisionsResult, caught error) {
+func DiffRevisions(ctx context.Context, op platform.OperationContext, input DiffRevisionsInput) (_ DiffRevisionsResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	try.Check(authorizeTree(ctx, op, runtime, "content.publish", "diffRevisions"))
@@ -239,7 +239,7 @@ type RollbackPublishedRevisionResult = gen.RollbackPublishedRevisionResult
 
 // RollbackPublishedRevision 把历史上某次发布的正文写成新的共享草稿，再按新发布走完整发布流程；
 // 历史本身不被改写。需要先能取得该文档的编辑锁（别人正在编辑时返回 LOCKED）。
-func RollbackPublishedRevision(ctx context.Context, op OperationContext, input RollbackPublishedRevisionInput) (_ RollbackPublishedRevisionResult, caught error) {
+func RollbackPublishedRevision(ctx context.Context, op platform.OperationContext, input RollbackPublishedRevisionInput) (_ RollbackPublishedRevisionResult, caught error) {
 	defer try.Return(&caught)
 	tree := try.Value(treeRuntimeFromContext(ctx))
 	drafts := try.Value(draftRuntimeFromContext(ctx))
@@ -279,7 +279,7 @@ type ListDraftCheckpointsResult = gen.ListDraftCheckpointsResult
 type ReadDraftCheckpointResult = gen.ReadDraftCheckpointResult
 
 // CreateDraftCheckpoint 记录两个已保存草稿之间的区块变更，正文由原草稿快照保留。
-func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID Identifier, input CreateDraftCheckpointRequest) (_ CreateDraftCheckpointResult, caught error) {
+func CreateDraftCheckpoint(ctx context.Context, op platform.OperationContext, documentID Identifier, input CreateDraftCheckpointRequest) (_ CreateDraftCheckpointResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(draftRuntimeFromContext(ctx))
 	account := try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.edit", "createDraftCheckpoint", documentID))
@@ -313,7 +313,7 @@ func CreateDraftCheckpoint(ctx context.Context, op OperationContext, documentID 
 const checkpointColumns = `draft_revision_id,base_revision_id,draft_version,block_ids_json,author_account_name,created_at`
 
 // ListDraftCheckpoints 按草稿版本倒序返回区块历史摘要。
-func ListDraftCheckpoints(ctx context.Context, op OperationContext, documentID, blockID Identifier, beforeVersion, limit int) (_ ListDraftCheckpointsResult, caught error) {
+func ListDraftCheckpoints(ctx context.Context, op platform.OperationContext, documentID, blockID Identifier, beforeVersion, limit int) (_ ListDraftCheckpointsResult, caught error) {
 	defer try.Return(&caught)
 	result := ListDraftCheckpointsResult{Checkpoints: []gen.TypesDraftCheckpoint{}}
 	runtime, err := readCheckpointRuntime(ctx, op, documentID, "listDraftCheckpoints")
@@ -349,7 +349,7 @@ func ListDraftCheckpoints(ctx context.Context, op OperationContext, documentID, 
 }
 
 // ReadDraftCheckpoint 读取指定记录的前后区块。顺序用于恢复删除或移动的区块。
-func ReadDraftCheckpoint(ctx context.Context, op OperationContext, documentID, revisionID Identifier) (_ ReadDraftCheckpointResult, caught error) {
+func ReadDraftCheckpoint(ctx context.Context, op platform.OperationContext, documentID, revisionID Identifier) (_ ReadDraftCheckpointResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(readCheckpointRuntime(ctx, op, documentID, "readDraftCheckpoint"))
 	entry := try.Value(scanCheckpoint(runtime.Store.db.QueryRowContext(ctx, `SELECT `+checkpointColumns+` FROM draft_checkpoints
@@ -363,7 +363,7 @@ func ReadDraftCheckpoint(ctx context.Context, op OperationContext, documentID, r
 	return ReadDraftCheckpointResult{Checkpoint: entry, Before: checkpointSnapshot(bodies[0], ids), After: checkpointSnapshot(bodies[1], ids)}, nil
 }
 
-func readCheckpointRuntime(ctx context.Context, op OperationContext, documentID Identifier, action string) (DraftRuntime, error) {
+func readCheckpointRuntime(ctx context.Context, op platform.OperationContext, documentID Identifier, action string) (DraftRuntime, error) {
 	runtime, err := draftRuntimeFromContext(ctx)
 	if err != nil {
 		return runtime, err
@@ -402,7 +402,7 @@ type checkpointRevision struct {
 	blocks  []checkpointBlock
 }
 
-func checkpointBodies(ctx context.Context, op OperationContext, runtime DraftRuntime, documentID, left, right Identifier) ([2]checkpointRevision, error) {
+func checkpointBodies(ctx context.Context, op platform.OperationContext, runtime DraftRuntime, documentID, left, right Identifier) ([2]checkpointRevision, error) {
 	files := runtime.Store.ConfigureRevisionStorage(RevisionStorageConfig{})
 	read := WithRevisionFileStore(ctx, files)
 	var revisions [2]checkpointRevision

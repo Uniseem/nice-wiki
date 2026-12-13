@@ -40,7 +40,7 @@ type CommitDraftJournalResult struct {
 // DraftCommitRequest 是事务实现收到的已核验提交声明。
 // BodyPath和CanonicalDigest只用于事务内定位与幂等，不得写入对外日志。
 type DraftCommitRequest struct {
-	Operation       OperationContext
+	Operation       platform.OperationContext
 	Input           CommitDraftJournalInput
 	CanonicalDigest Hash
 	BodyPath        string
@@ -81,7 +81,7 @@ func draftCommitStoreFromContext(ctx context.Context) (DraftCommitStore, bool) {
 
 // CommitDraftJournal核验不可变正文文件后，以单个私有事务提交共享draft head。
 // 具体数据库和outbox写入由DraftCommitTransaction实现，避免本域函数绕过事务边界。
-func CommitDraftJournal(ctx context.Context, op OperationContext, input CommitDraftJournalInput) (result CommitDraftJournalResult, retErr error) {
+func CommitDraftJournal(ctx context.Context, op platform.OperationContext, input CommitDraftJournalInput) (result CommitDraftJournalResult, retErr error) {
 	if err := validateDraftCommitInput(op, input); err != nil {
 		return result, err
 	}
@@ -152,7 +152,7 @@ func CommitDraftJournal(ctx context.Context, op OperationContext, input CommitDr
 	return result, nil
 }
 
-func validateDraftCommitInput(op OperationContext, input CommitDraftJournalInput) (caught error) {
+func validateDraftCommitInput(op platform.OperationContext, input CommitDraftJournalInput) (caught error) {
 	defer try.Return(&caught)
 	draft := input.Draft
 	journal := input.Journal
@@ -179,7 +179,7 @@ func validateDraftCommitInput(op OperationContext, input CommitDraftJournalInput
 	return nil
 }
 
-func validateDraftCommitStore(store DraftCommitStore, op OperationContext) (_ string, _ Identifier, caught error) {
+func validateDraftCommitStore(store DraftCommitStore, op platform.OperationContext) (_ string, _ Identifier, caught error) {
 	defer try.Return(&caught)
 	root := store.RevisionRoot()
 	try.RejectIf(root == "" || !filepath.IsAbs(root), platform.CodeDependencyUnavailable, true, "正文提交数据根不可用")
@@ -278,17 +278,17 @@ type RevisionFileStore interface {
 	RevisionWriteWindow() platform.WriteWindowConfig
 	// Find合并私有决定/JSONL最新状态与COMMITTED receipt；已隔离/终止不复活。
 	// 同键异摘要CONFLICT，COMMITTED优先，返回首次不可变原结果。
-	FindRevisionPreparation(context.Context, OperationContext, Hash) (PreparedRevisionFile, bool, error)
+	FindRevisionPreparation(context.Context, platform.OperationContext, Hash) (PreparedRevisionFile, bool, error)
 	// Prepare原子持久preparing及原材料；并发同键返原结果，同revision归属冲突拒绝。
-	PrepareRevision(context.Context, OperationContext, Hash, WriteRevisionFileResult) (PreparedRevisionFile, error)
+	PrepareRevision(context.Context, platform.OperationContext, Hash, WriteRevisionFileResult) (PreparedRevisionFile, error)
 	// Mark只在同scope/commitId内把preparing变prepared，终局不能降级。
-	MarkRevisionPrepared(context.Context, OperationContext, Identifier) error
+	MarkRevisionPrepared(context.Context, platform.OperationContext, Identifier) error
 	// 只返回同site/doc/revision/epoch、未隔离且有COMMITTED资格的完整权威材料；
 	// 方法内结束私有快照，不持事务跨后续文件IO。
-	ReadCommittedRevision(context.Context, OperationContext, Identifier, Identifier) (CommittedRevisionFile, error)
+	ReadCommittedRevision(context.Context, platform.OperationContext, Identifier, Identifier) (CommittedRevisionFile, error)
 	// 按持久决定COMMITTED优先隔离：已提交则关闭文档公开资格；
 	// 未提交仅隔离该准备，不关闭另一个合法head。不改正文，不得假成功。
-	QuarantineRevision(context.Context, OperationContext, Identifier, Identifier, string) error
+	QuarantineRevision(context.Context, platform.OperationContext, Identifier, Identifier, string) error
 }
 
 type revisionFileStoreContextKey struct{}
@@ -310,7 +310,7 @@ func revisionFileStoreFromContext(ctx context.Context) (RevisionFileStore, error
 	return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "正文文件私有存储未装配")
 }
 
-func revisionFileLocation(store RevisionFileStore, op OperationContext, documentID, revisionID Identifier) (_ string, _ string, caught error) {
+func revisionFileLocation(store RevisionFileStore, op platform.OperationContext, documentID, revisionID Identifier) (_ string, _ string, caught error) {
 	defer try.Return(&caught)
 	root := store.RevisionRoot()
 	try.RejectIf(root == "" || !filepath.IsAbs(root), platform.CodeDependencyUnavailable, true, "正文私有根不可用")
@@ -325,7 +325,7 @@ func revisionFileLocation(store RevisionFileStore, op OperationContext, document
 }
 
 // ReadRevisionBody从可信提交索引读精确COMMITTED文件，不按当前head猜历史哈希。
-func ReadRevisionBody(ctx context.Context, op OperationContext, input ReadRevisionBodyInput) (_ ReadRevisionBodyResult, caught error) {
+func ReadRevisionBody(ctx context.Context, op platform.OperationContext, input ReadRevisionBodyInput) (_ ReadRevisionBodyResult, caught error) {
 	defer try.Return(&caught)
 	store := try.Value(revisionFileStoreFromContext(ctx))
 	_, path := try.Pair(revisionFileLocation(store, op, input.DocumentID, input.RevisionID))
@@ -425,7 +425,7 @@ func decodeStoredBody(raw []byte) (_ DocumentBody, caught error) {
 	return body, nil
 }
 
-func isolateRevisionRead(ctx context.Context, op OperationContext, store RevisionFileStore, input ReadRevisionBodyInput, cause error) error {
+func isolateRevisionRead(ctx context.Context, op platform.OperationContext, store RevisionFileStore, input ReadRevisionBodyInput, cause error) error {
 	var failure *platform.Error
 	if !errors.As(cause, &failure) || (failure.Code != platform.CodeIntegrityError && failure.Code != platform.CodeUnsupportedSchema) {
 		return cause

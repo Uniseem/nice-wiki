@@ -29,8 +29,8 @@ func ValidateAnnouncementBody(input ValidateAnnouncementBodyInput) (_ ValidateAn
 
 func canonicalAnnouncementBody(body gen.AnnouncementBody) (_ []byte, caught error) {
 	defer try.Return(&caught)
-	version, ok := announcementSchemaVersion(body.SchemaVersion)
-	try.RejectIf(!ok || version != announcementJournalSchema, platform.CodeUnsupportedSchema, false, "公告正文schema版本不支持")
+	version, ok := announcementBodyVersion(body.SchemaVersion)
+	try.RejectIf(!ok || version != announcementSchemaVersion, platform.CodeUnsupportedSchema, false, "公告正文schema版本不支持")
 	try.RejectIf(len([]rune(body.Text)) < 1 || len([]rune(body.Text)) > 2000 || strings.ContainsAny(body.Text, "<>") || strings.IndexFunc(body.Text, unicode.IsControl) >= 0, platform.CodeValidation, false, "公告正文须为不含标记的纯文本")
 	target := json.RawMessage("null")
 	if body.Target != nil {
@@ -51,17 +51,17 @@ func canonicalAnnouncementBody(body gen.AnnouncementBody) (_ []byte, caught erro
 	return canonical, nil
 }
 
-func announcementSchemaVersion(value any) (int, bool) {
+func announcementBodyVersion(value any) (int, bool) {
 	switch version := value.(type) {
 	case float64:
-		return int(version), version == float64(announcementJournalSchema)
+		return int(version), version == float64(announcementSchemaVersion)
 	case int:
-		return version, version == announcementJournalSchema
+		return version, version == announcementSchemaVersion
 	case int64:
-		return int(version), version == int64(announcementJournalSchema)
+		return int(version), version == int64(announcementSchemaVersion)
 	case json.Number:
 		parsed, err := version.Int64()
-		return int(parsed), err == nil && parsed == int64(announcementJournalSchema)
+		return int(parsed), err == nil && parsed == int64(announcementSchemaVersion)
 	default:
 		return 0, false
 	}

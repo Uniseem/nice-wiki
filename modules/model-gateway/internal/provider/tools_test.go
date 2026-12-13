@@ -88,7 +88,7 @@ func TestNativeRequestsReturnToolResultsInPairs(t *testing.T) {
 	calls := []gen.GatewayToolCall{{Id: "c1", Name: "read_document", Arguments: `{"documentId":"one"}`, Signature: &signature}, {Id: "c2", Name: "read_document", Arguments: `{"documentId":"two"}`}}
 	one, two := "c1", "c2"
 	messages := []gen.GatewayMessage{{Role: "user", Content: "比较文章"}, {Role: "assistant", ToolCalls: &calls}, {Role: "tool", ToolCallId: &one, Content: `{"text":"第一篇"}`}, {Role: "tool", ToolCallId: &two, Content: `{"text":"第二篇"}`}}
-	value, err := MapAnthropicRequest(context.Background(), OperationContext{}, MapAnthropicRequestInput{Messages: messages, ModelID: "fake", MaximumOutputTokens: 100, Tools: &tools})
+	value, err := MapAnthropicRequest(context.Background(), platform.OperationContext{}, MapAnthropicRequestInput{Messages: messages, ModelID: "fake", MaximumOutputTokens: 100, Tools: &tools})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestNativeRequestsReturnToolResultsInPairs(t *testing.T) {
 	if json.Unmarshal([]byte(value.Body), &anthropic) != nil || len(anthropic.Messages) != 3 || len(anthropic.Messages[2].Content) != 2 || anthropic.Messages[2].Content[0].ID != "c1" || anthropic.Messages[2].Content[1].ID != "c2" || len(anthropic.Tools) != 1 {
 		t.Fatal("Messages并行工具结果没有成组回传")
 	}
-	gemini, err := MapGeminiRequest(context.Background(), OperationContext{}, MapGeminiRequestInput{Messages: messages, ModelID: "fake", Capability: "chat", MaximumOutputTokens: 100, Tools: &tools})
+	gemini, err := MapGeminiRequest(context.Background(), platform.OperationContext{}, MapGeminiRequestInput{Messages: messages, ModelID: "fake", Capability: "chat", MaximumOutputTokens: 100, Tools: &tools})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -55,7 +55,7 @@ type evidenceChunk struct {
 	ByteEnd       int                      `json:"byteEnd"`
 }
 
-func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEvidenceInput) (_ RetrieveEvidenceResult, caught error) {
+func RetrieveEvidence(ctx context.Context, op platform.OperationContext, input RetrieveEvidenceInput) (_ RetrieveEvidenceResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "知识证据权威未装配")
@@ -186,7 +186,7 @@ type searchHit = struct {
 // 在知识索引上做关键词 + 向量混合检索，不调用重排模型；返回命中段落的标题、带段落锚点的访客语言链接和节选。
 // 节选是基准语言原文，访客语言不是基准语言时不返回节选，免得页面里混进另一种语言。结束时释放准入的并发占位。
 // 搜索是只读的，不做幂等回执：客户端重试时换新的幂等键，入口会领新的准入。
-func SearchDocuments(ctx context.Context, op OperationContext, input SearchDocumentsInput) (result SearchDocumentsResult, caught error) {
+func SearchDocuments(ctx context.Context, op platform.OperationContext, input SearchDocumentsInput) (result SearchDocumentsResult, caught error) {
 	defer try.Return(&caught)
 	result = SearchDocumentsResult{Results: []searchHit{}}
 	runtime := try.Value(qaruntime.FromContext(ctx))
@@ -254,7 +254,7 @@ type AcquireQueryEmbeddingResult struct {
 	Embedding qaruntime.QueryEmbedding `json:"embedding"`
 }
 
-func AcquireQueryEmbedding(ctx context.Context, op OperationContext, input AcquireQueryEmbeddingInput) (_ AcquireQueryEmbeddingResult, caught error) {
+func AcquireQueryEmbedding(ctx context.Context, op platform.OperationContext, input AcquireQueryEmbeddingInput) (_ AcquireQueryEmbeddingResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "知识查询嵌入权威未装配")
@@ -280,7 +280,7 @@ func AcquireQueryEmbedding(ctx context.Context, op OperationContext, input Acqui
 }
 
 // TranslateQuestion 用问答模型将本轮提问译成站点基准语言。对话仍保存访客原话。
-func TranslateQuestion(ctx context.Context, op OperationContext, question string) (_ string, caught error) {
+func TranslateQuestion(ctx context.Context, op platform.OperationContext, question string) (_ string, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	try.RejectIf(runtime.BaseLanguage == "", platform.CodeDependencyUnavailable, false, "站点基准语言不可用")
@@ -312,7 +312,7 @@ func TranslateQuestion(ctx context.Context, op OperationContext, question string
 }
 
 // reportAgentAbuse 仅上报结构化判断；会话和网络来自已消费许可，不接受模型指定封禁对象或时长。
-func reportAgentAbuse(ctx context.Context, op OperationContext, turnID, verdict string) (_ AgentToolResult, caught error) {
+func reportAgentAbuse(ctx context.Context, op platform.OperationContext, turnID, verdict string) (_ AgentToolResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(verdict != "suspicious" && verdict != "abuse", platform.CodeValidation, false, "滥用信号只能为suspicious或abuse")
 	runtime := try.Value(qaruntime.FromContext(ctx))

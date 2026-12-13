@@ -71,14 +71,6 @@ func ListenAndServe(server *http.Server) error {
 	return server.ListenAndServe()
 }
 
-// Listen 供需要设置 HTTP BaseContext 的模块使用。
-func Listen(ctx context.Context, addr string) (net.Listener, error) {
-	if endpoint := privateListener(addr); endpoint != nil {
-		return endpoint, nil
-	}
-	return (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
-}
-
 func privateListener(addr string) *listener {
 	if n := active.Load(); n != nil {
 		return n.listeners[addr]

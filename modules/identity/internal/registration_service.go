@@ -12,8 +12,8 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
-	"nice-wiki/modules/identity/internal/gen"
 )
 
 // ReadRegistrationStateInput 是决定后台显示首次注册或登录的输入。
@@ -61,7 +61,7 @@ type InitializationStatus struct {
 // RegistrationRuntime 由装配层注入 site-config 的初始化状态读取；不把
 // 未知状态转换为允许注册。
 type RegistrationRuntime interface {
-	ReadInitializationStatus(context.Context, OperationContext) (InitializationStatus, error)
+	ReadInitializationStatus(context.Context, platform.OperationContext) (InitializationStatus, error)
 }
 
 type registrationRuntimeContextKey struct{}
@@ -78,7 +78,7 @@ func registrationRuntimeFromContext(ctx context.Context) RegistrationRuntime {
 
 // ReadRegistrationState 读取唯一超管索引与 site-config 初始化状态。
 // 注册开关只由账户权威决定；初始化状态不会在已有账户后重开注册。
-func ReadRegistrationState(ctx context.Context, op OperationContext, input ReadRegistrationStateInput) (_ ReadRegistrationStateResult, caught error) {
+func ReadRegistrationState(ctx context.Context, op platform.OperationContext, input ReadRegistrationStateInput) (_ ReadRegistrationStateResult, caught error) {
 	defer try.Return(&caught)
 	_ = input
 	try.Check(validateIdentityOperation(ctx, op))
@@ -108,8 +108,8 @@ func ReadRegistrationState(ctx context.Context, op OperationContext, input ReadR
 }
 
 // RegisterFirstSuperadmin 先持久control不可逆决定，再提交active唯一超管与会话。
-// 跨库和索引以安全回执及控制决定恢复，不把cookie明文放入普通回执。
-func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input RegisterFirstSuperadminInput) (_ RegisterFirstSuperadminResult, caught error) {
+// 跨库以安全回执及控制决定恢复，不把cookie明文放入普通回执。
+func RegisterFirstSuperadmin(ctx context.Context, op platform.OperationContext, input RegisterFirstSuperadminInput) (_ RegisterFirstSuperadminResult, caught error) {
 	defer try.Return(&caught)
 	ctx, op, err := anonymousIdentityOperation(ctx, op)
 	try.Check(err)
@@ -140,7 +140,6 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 	if found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &receipt)); found {
 		tx.Rollback()
 		try.Check(markBootstrapCommitted(ctx, store, claim))
-		try.Check(syncAccountIndex(ctx, op, store))
 		outcomeSent = true
 		return RegisterFirstSuperadminResult{}, sensitiveReplayError()
 	}
@@ -168,7 +167,7 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 	return RegisterFirstSuperadminResult{Account: account, Tokens: issued.Tokens, NextRoute: "/admin/setup"}, nil
 }
 
-func validateIdentityOperation(ctx context.Context, op OperationContext) (caught error) {
+func validateIdentityOperation(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(ctx == nil, platform.CodeValidation, false, "操作上下文缺失")
 	if err := ctx.Err(); err != nil {
@@ -219,7 +218,7 @@ func readBootstrapClaim(ctx context.Context, control *sql.DB) (bootstrapClaim, b
 	return claim, true, nil
 }
 
-func reserveBootstrap(ctx context.Context, op OperationContext, store *Store, digest, keyID string) (_ bootstrapClaim, caught error) {
+func reserveBootstrap(ctx context.Context, op platform.OperationContext, store *Store, digest, keyID string) (_ bootstrapClaim, caught error) {
 	defer try.Return(&caught)
 	claim, found := try.Pair(readBootstrapClaim(ctx, store.control))
 	if found {
@@ -277,9 +276,11 @@ func recoverBootstrapClaim(store *Store) (caught error) {
 }
 
 // RegistrationClient 读取site-config的安全初始化阶段；未知状态不转成未初始化。
-type RegistrationClient struct{ Client *gen.SiteConfigClient }
+type RegistrationClient struct {
+	Client *serviceclient.SiteConfigClient
+}
 
-func (runtime RegistrationClient) ReadInitializationStatus(ctx context.Context, op OperationContext) (_ InitializationStatus, caught error) {
+func (runtime RegistrationClient) ReadInitializationStatus(ctx context.Context, op platform.OperationContext) (_ InitializationStatus, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(runtime.Client == nil, platform.CodeDependencyUnavailable, true, "初始化客户端尚未装配")
 	raw := try.Value(runtime.Client.ReadInitializationStatus(platform.WithOperationContext(ctx, op)))
@@ -319,7 +320,7 @@ func identityStoreFromContext(ctx context.Context) (*Store, bool) {
 }
 
 // checkIdentityRepositoryContext 校验所有私有事务函数的取消、期限和数据代次。
-func checkIdentityRepositoryContext(ctx context.Context, op OperationContext) (caught error) {
+func checkIdentityRepositoryContext(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(ctx == nil, platform.CodeValidation, false, "身份操作上下文为空")
 	select {
@@ -412,7 +413,7 @@ func identityTransactionFromContext(ctx context.Context) (*sql.Tx, bool) {
 
 // PublishIdentityEvent 在身份业务事务内登记唯一事件和幂等回执。
 // 提交后的投递由 RelayOutbox 经 jobs 完成，本函数不直接调用 jobs。
-func PublishIdentityEvent(ctx context.Context, op OperationContext, input PublishIdentityEventInput) (_ PublishIdentityEventResult, caught error) {
+func PublishIdentityEvent(ctx context.Context, op platform.OperationContext, input PublishIdentityEventInput) (_ PublishIdentityEventResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(checkIdentityRepositoryContext(ctx, op))
 	try.Check(validateIdentityChanged(input, op))
@@ -496,7 +497,7 @@ func PublishIdentityEvent(ctx context.Context, op OperationContext, input Publis
 
 // RelayOutbox 只装配本域持久outbox、jobs发布端口与Admission真实scope，
 // 单批领取、重试、隔离和旧代次处理由平台统一实现。
-func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInput) (_ RelayOutboxResult, caught error) {
+func RelayOutbox(ctx context.Context, op platform.OperationContext, input RelayOutboxInput) (_ RelayOutboxResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.BatchLimit < 1 || input.BatchLimit > 100, platform.CodeValidation, false, "outbox批量上限不合法")
 	try.Check(checkIdentityRepositoryContext(ctx, op))
@@ -521,7 +522,7 @@ func RelayOutbox(ctx context.Context, op OperationContext, input RelayOutboxInpu
 	}, nil
 }
 
-func validateIdentityChanged(input PublishIdentityEventInput, op OperationContext) error {
+func validateIdentityChanged(input PublishIdentityEventInput, op platform.OperationContext) error {
 	event := input.Event
 	if !platform.ValidIdentifier(input.EventID) || !platform.ValidIdentifier(event.AccountID) ||
 		!platform.ValidIdentifier(event.SiteID) || event.SiteID != op.Actor.SiteID ||

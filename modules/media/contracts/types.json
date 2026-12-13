@@ -473,149 +473,6 @@
         "deletionFence"
       ]
     },
-    "ReferenceSnapshot": {
-      "type": "object",
-      "description": "未知或不完整不能认定未引用",
-      "additionalProperties": false,
-      "properties": {
-        "assetId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "资源"
-        },
-        "currentReferences": {
-          "type": "array",
-          "description": "当前引用",
-          "items": {
-            "$ref": "#/$defs/AssetReference",
-            "description": "AssetReference"
-          },
-          "minItems": 0,
-          "maxItems": 10000
-        },
-        "historyReferences": {
-          "type": "array",
-          "description": "历史风险提示",
-          "items": {
-            "$ref": "#/$defs/AssetReference",
-            "description": "AssetReference"
-          },
-          "minItems": 0,
-          "maxItems": 10000
-        },
-        "sourceWatermarks": {
-          "type": "array",
-          "description": "全部已登记source",
-          "items": {
-            "type": "object",
-            "description": "源水位",
-            "additionalProperties": false,
-            "properties": {
-              "sourceService": {
-                "type": "string",
-                "description": "域",
-                "minLength": 1,
-                "maxLength": 64
-              },
-              "watermark": {
-                "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-                "description": "源水位"
-              },
-              "complete": {
-                "type": "boolean",
-                "description": "全量完成"
-              }
-            },
-            "required": [
-              "sourceService",
-              "watermark",
-              "complete"
-            ]
-          },
-          "minItems": 1,
-          "maxItems": 2
-        },
-        "referenceGeneration": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-          "description": "媒体接收引用generation"
-        }
-      },
-      "required": [
-        "assetId",
-        "currentReferences",
-        "historyReferences",
-        "sourceWatermarks",
-        "referenceGeneration"
-      ]
-    },
-    "CleanupPlan": {
-      "type": "object",
-      "description": "只能管理员明确手动创建和确认，禁止周期自动清ready文件",
-      "additionalProperties": false,
-      "properties": {
-        "planId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "人工清理计划"
-        },
-        "assets": {
-          "type": "array",
-          "description": "仅无当前引用资源",
-          "items": {
-            "$ref": "#/$defs/AssetVersionRef",
-            "description": "AssetVersionRef"
-          },
-          "minItems": 1,
-          "maxItems": 10000
-        },
-        "historyAffectedDocumentIds": {
-          "type": "array",
-          "description": "警告",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-            "description": "历史可能缺文件文档"
-          },
-          "minItems": 0,
-          "maxItems": 10000
-        },
-        "referenceGeneration": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-          "description": "扫描水位"
-        },
-        "confirmationHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "精确影响集合摘要"
-        },
-        "notBefore": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-          "description": "proposed仅展示；人工批准时固定为confirmedAt+24h并传jobs.notBefore，重试和任务未知不重置"
-        },
-        "state": {
-          "type": "string",
-          "description": "阶段",
-          "enum": [
-            "proposed",
-            "confirmed",
-            "waiting",
-            "cancelled",
-            "deleted",
-            "blocked"
-          ]
-        },
-        "revision": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-          "description": "计划单调修订，首次0；确认/取消按本修订CAS"
-        }
-      },
-      "required": [
-        "planId",
-        "assets",
-        "historyAffectedDocumentIds",
-        "referenceGeneration",
-        "confirmationHash",
-        "notBefore",
-        "state",
-        "revision"
-      ]
-    },
     "PlatformProvider": {
       "type": "string",
       "description": "四个已确认平台",
@@ -3627,70 +3484,6 @@
         "asset"
       ]
     },
-    "ListAssetsInput": {
-      "type": "object",
-      "description": "资源库按类别列安全元数据的输入；引用详情独立读取",
-      "additionalProperties": false,
-      "properties": {
-        "page": {
-          "$ref": "#/$defs/PageRequest",
-          "description": "PageRequest"
-        },
-        "kind": {
-          "anyOf": [
-            {
-              "type": "string",
-              "description": "资源库类别",
-              "enum": [
-                "image",
-                "attachment",
-                "video",
-                "drawing_scene",
-                "drawing_svg",
-                "platform_cover"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "全部null"
-        },
-        "groupId": {
-          "type": "string",
-          "maxLength": 128
-        }
-      },
-      "required": [
-        "page",
-        "kind"
-      ]
-    },
-    "ListAssetsResult": {
-      "type": "object",
-      "description": "当前本站资源安全元数据页，无路径或引用授权",
-      "additionalProperties": false,
-      "properties": {
-        "assets": {
-          "type": "array",
-          "description": "资源库页",
-          "items": {
-            "$ref": "#/$defs/Asset",
-            "description": "Asset"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        },
-        "pageInfo": {
-          "$ref": "#/$defs/PageInfo",
-          "description": "PageInfo"
-        }
-      },
-      "required": [
-        "assets",
-        "pageInfo"
-      ]
-    },
     "AttachImageVariantsInput": {
       "type": "object",
       "description": "关联浏览器多宽WebP原图的输入",
@@ -4014,310 +3807,6 @@
         "generation"
       ]
     },
-    "ReadAssetReferencesInput": {
-      "type": "object",
-      "description": "列哪些文档当前/历史引用资源的输入",
-      "additionalProperties": false,
-      "properties": {
-        "assetId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "资源"
-        }
-      },
-      "required": [
-        "assetId"
-      ]
-    },
-    "ReadAssetReferencesResult": {
-      "type": "object",
-      "description": "列哪些文档当前/历史引用资源的结果",
-      "additionalProperties": false,
-      "properties": {
-        "snapshot": {
-          "$ref": "#/$defs/ReferenceSnapshot",
-          "description": "ReferenceSnapshot"
-        }
-      },
-      "required": [
-        "snapshot"
-      ]
-    },
-    "ListUnusedAssetsInput": {
-      "type": "object",
-      "description": "后台单列当前未引用文件的输入",
-      "additionalProperties": false,
-      "properties": {
-        "page": {
-          "$ref": "#/$defs/PageRequest",
-          "description": "PageRequest"
-        },
-        "kind": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "image",
-                "attachment",
-                "video",
-                "drawing_scene",
-                "drawing_svg",
-                "platform_cover"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "兼容既有HTTP kind筛选，省略/null为全部类别"
-        }
-      },
-      "required": [
-        "page"
-      ]
-    },
-    "ListUnusedAssetsResult": {
-      "type": "object",
-      "description": "当前无current/pending的ready候选匹配页，可能空页仍hasMore；历史风险仅提示，不是批准或删除许可",
-      "additionalProperties": false,
-      "properties": {
-        "assets": {
-          "type": "array",
-          "description": "当前无引用",
-          "items": {
-            "$ref": "#/$defs/Asset",
-            "description": "Asset"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        },
-        "historyAffectedDocumentIds": {
-          "type": "array",
-          "description": "仅本页匹配资产的真实历史文档风险，唯一排序；不因为历史引用存在而自动排除",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-            "description": "历史风险"
-          },
-          "minItems": 0,
-          "maxItems": 10000
-        },
-        "pageInfo": {
-          "$ref": "#/$defs/PageInfo",
-          "description": "PageInfo"
-        }
-      },
-      "required": [
-        "assets",
-        "historyAffectedDocumentIds",
-        "pageInfo"
-      ]
-    },
-    "ProposeManualCleanupInput": {
-      "type": "object",
-      "description": "人工清理前生成精确风险计划的输入",
-      "additionalProperties": false,
-      "properties": {
-        "assets": {
-          "type": "array",
-          "description": "人工选中",
-          "items": {
-            "$ref": "#/$defs/AssetVersionRef",
-            "description": "AssetVersionRef"
-          },
-          "minItems": 1,
-          "maxItems": 10000
-        }
-      },
-      "required": [
-        "assets"
-      ]
-    },
-    "ProposeManualCleanupResult": {
-      "type": "object",
-      "description": "人工清理前生成精确风险计划的结果",
-      "additionalProperties": false,
-      "properties": {
-        "plan": {
-          "$ref": "#/$defs/CleanupPlan",
-          "description": "CleanupPlan"
-        }
-      },
-      "required": [
-        "plan"
-      ]
-    },
-    "ConfirmManualCleanupInput": {
-      "type": "object",
-      "description": "管理员确认后进入迟到引用保护窗口的输入",
-      "additionalProperties": false,
-      "properties": {
-        "planId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "计划"
-        },
-        "confirmationHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "Hash"
-        },
-        "acknowledgeHistoryLoss": {
-          "type": "boolean",
-          "description": "明确接受历史缺文件风险"
-        },
-        "expectedRevision": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-          "description": "planCAS"
-        }
-      },
-      "required": [
-        "planId",
-        "confirmationHash",
-        "acknowledgeHistoryLoss",
-        "expectedRevision"
-      ]
-    },
-    "ConfirmManualCleanupResult": {
-      "type": "object",
-      "description": "只有jobs真实入队且本地waiting/原任务回执同事务持久后返回首次waiting计划；重试返回原成功快照",
-      "additionalProperties": false,
-      "properties": {
-        "plan": {
-          "$ref": "#/$defs/CleanupPlan",
-          "description": "CleanupPlan"
-        }
-      },
-      "required": [
-        "plan"
-      ]
-    },
-    "CancelManualCleanupInput": {
-      "type": "object",
-      "description": "删除前取消人工清理的输入",
-      "additionalProperties": false,
-      "properties": {
-        "planId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "计划"
-        }
-      },
-      "required": [
-        "planId"
-      ]
-    },
-    "CancelManualCleanupResult": {
-      "type": "object",
-      "description": "删除前取消人工清理的结果",
-      "additionalProperties": false,
-      "properties": {
-        "cancelled": {
-          "type": "boolean",
-          "description": "取消"
-        }
-      },
-      "required": [
-        "cancelled"
-      ]
-    },
-    "ValidateCleanupSourcesInput": {
-      "type": "object",
-      "description": "确认所有权威引用源后才认定可清理的输入",
-      "additionalProperties": false,
-      "properties": {
-        "assetId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "资源"
-        },
-        "expectedGeneration": {
-          "anyOf": [
-            {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-              "description": "CAS水位"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "只读null"
-        }
-      },
-      "required": [
-        "assetId",
-        "expectedGeneration"
-      ]
-    },
-    "ValidateCleanupSourcesResult": {
-      "type": "object",
-      "description": "确认所有权威引用源后才认定可清理的结果",
-      "additionalProperties": false,
-      "properties": {
-        "snapshot": {
-          "$ref": "#/$defs/ReferenceSnapshot",
-          "description": "ReferenceSnapshot"
-        },
-        "safeToDelete": {
-          "type": "boolean",
-          "description": "完整且当前0/pins0"
-        }
-      },
-      "required": [
-        "snapshot",
-        "safeToDelete"
-      ]
-    },
-    "ExecuteManualCleanupInput": {
-      "type": "object",
-      "description": "只执行已人工确认的安全清理计划的输入",
-      "additionalProperties": false,
-      "properties": {
-        "planId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "已确认计划"
-        },
-        "expectedGeneration": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-          "description": "计划ref水位"
-        },
-        "job": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/JobExecutionInput",
-          "description": "可信完整ObjectRef/job/fence及Go CheckLease guard，仅内部不得HTTP构造"
-        }
-      },
-      "required": [
-        "planId",
-        "expectedGeneration",
-        "job"
-      ],
-      "x-internal": true
-    },
-    "ExecuteManualCleanupResult": {
-      "type": "object",
-      "description": "只执行已人工确认的安全清理计划的结果",
-      "additionalProperties": false,
-      "properties": {
-        "deletedAssetIds": {
-          "type": "array",
-          "description": "IDs",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-            "description": "完成"
-          },
-          "minItems": 0,
-          "maxItems": 10000
-        },
-        "blockedAssetIds": {
-          "type": "array",
-          "description": "IDs",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-            "description": "新ref/未知"
-          },
-          "minItems": 0,
-          "maxItems": 10000
-        }
-      },
-      "required": [
-        "deletedAssetIds",
-        "blockedAssetIds"
-      ]
-    },
     "ParseByteRangeInput": {
       "type": "object",
       "description": "规范Range支持iOS视频的输入",
@@ -4387,22 +3876,39 @@
     },
     "ReadAssetBytesInput": {
       "type": "object",
-      "description": "鉴权读取immutable bytes和Range的输入",
+      "description": "读取不可变资源字节的HTTP参数；Writer和Request由传输层绑定，不能由客户端提交。",
       "additionalProperties": false,
       "properties": {
         "assetId": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "对象"
+          "description": "资源"
         },
         "version": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-          "description": "immutable版本"
+          "anyOf": [
+            {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "精确版本；省略时按sha读取管理员可访问的当前ready版本"
+        },
+        "sha": {
+          "anyOf": [
+            {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "公开访问必须携带资源清单生成的sha"
         },
         "rangeHeader": {
           "anyOf": [
             {
               "type": "string",
-              "description": "Range",
               "minLength": 1,
               "maxLength": 200
             },
@@ -4410,13 +3916,12 @@
               "type": "null"
             }
           ],
-          "description": "全量null"
+          "description": "单段Range；省略表示全量"
         },
         "ifRange": {
           "anyOf": [
             {
               "type": "string",
-              "description": "If-Range",
               "minLength": 1,
               "maxLength": 200
             },
@@ -4424,182 +3929,62 @@
               "type": "null"
             }
           ],
-          "description": "null"
-        },
-        "previewToken": {
-          "anyOf": [
-            {
-              "type": "string",
-              "description": "管理员预览敏感proof",
-              "minLength": 32,
-              "maxLength": 4096
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "公开hashnull"
-        },
-        "publicationDocumentId": {
-          "anyOf": [
-            {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-              "description": "Identifier"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "public-site manifest绑定文档；preview null"
-        },
-        "publishedRevisionId": {
-          "anyOf": [
-            {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-              "description": "Identifier"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "精确公开版本；preview null"
+          "description": "范围请求的ETag条件"
         }
       },
       "required": [
-        "assetId",
-        "version",
-        "rangeHeader",
-        "ifRange",
-        "previewToken",
-        "publicationDocumentId",
-        "publishedRevisionId"
+        "assetId"
       ]
     },
     "ReadAssetBytesResult": {
       "type": "object",
-      "description": "鉴权读取immutable bytes和Range的结果",
+      "description": "字节、状态码和缓存头由HTTP transport直接写入，处理函数不返回JSON结果。",
       "additionalProperties": false,
-      "properties": {
-        "asset": {
-          "$ref": "#/$defs/Asset",
-          "description": "Asset"
-        },
-        "range": {
-          "$ref": "#/$defs/ByteRange",
-          "description": "ByteRange"
-        },
-        "status": {
-          "type": "integer",
-          "enum": [
-            200,
-            206
-          ]
-        },
-        "streamHandle": {
-          "type": "string",
-          "description": "内部只读stream",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "headers": {
-          "type": "array",
-          "description": "头",
-          "items": {
-            "type": "object",
-            "description": "安全响应头",
-            "additionalProperties": false,
-            "properties": {
-              "name": {
-                "type": "string",
-                "description": "允许头",
-                "minLength": 1,
-                "maxLength": 128
-              },
-              "value": {
-                "type": "string",
-                "description": "值",
-                "minLength": 0,
-                "maxLength": 4096
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ]
-          },
-          "minItems": 1,
-          "maxItems": 30
-        }
-      },
-      "required": [
-        "asset",
-        "range",
-        "status",
-        "streamHandle",
-        "headers"
-      ]
+      "properties": {},
+      "required": []
     },
     "HeadAssetBytesInput": {
       "type": "object",
-      "description": "HEAD同GET授权只返header的输入",
+      "description": "HEAD与GET使用相同授权和寻址参数，只返回响应头。",
       "additionalProperties": false,
       "properties": {
         "assetId": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "对象"
+          "description": "资源"
         },
         "version": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-          "description": "version"
-        },
-        "previewToken": {
           "anyOf": [
             {
-              "type": "string",
-              "description": "proof",
-              "minLength": 32,
-              "maxLength": 4096
+              "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
             },
             {
               "type": "null"
             }
           ],
-          "description": "公开null"
+          "description": "精确版本；省略时按sha读取管理员可访问的当前ready版本"
+        },
+        "sha": {
+          "anyOf": [
+            {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "公开访问必须携带资源清单生成的sha"
         }
       },
       "required": [
-        "assetId",
-        "version",
-        "previewToken"
+        "assetId"
       ]
     },
     "HeadAssetBytesResult": {
       "type": "object",
-      "description": "HEAD同GET授权只返header的结果",
+      "description": "字节、状态码和缓存头由HTTP transport直接写入，处理函数不返回JSON结果。",
       "additionalProperties": false,
-      "properties": {
-        "asset": {
-          "$ref": "#/$defs/Asset",
-          "description": "Asset"
-        },
-        "etag": {
-          "type": "string",
-          "description": "SHA ETag",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "byteSize": {
-          "type": "integer",
-          "description": "size",
-          "minimum": 1,
-          "maximum": 2147483648
-        }
-      },
-      "required": [
-        "asset",
-        "etag",
-        "byteSize"
-      ]
+      "properties": {},
+      "required": []
     },
     "AcquireReaderLeaseInput": {
       "type": "object",
@@ -4714,50 +4099,6 @@
       },
       "required": [
         "manifest"
-      ]
-    },
-    "ReadVideoMetadataInput": {
-      "type": "object",
-      "description": "插入时一次获取平台公开信息并本地封面的输入",
-      "additionalProperties": false,
-      "properties": {
-        "url": {
-          "type": "string",
-          "description": "四平台公开视频URL",
-          "minLength": 1,
-          "maxLength": 2048
-        },
-        "manualTitle": {
-          "type": "string",
-          "description": "失败手填标题",
-          "minLength": 0,
-          "maxLength": 500
-        },
-        "manualDescription": {
-          "type": "string",
-          "description": "失败手填简介",
-          "minLength": 0,
-          "maxLength": 10000
-        }
-      },
-      "required": [
-        "url",
-        "manualTitle",
-        "manualDescription"
-      ]
-    },
-    "ReadVideoMetadataResult": {
-      "type": "object",
-      "description": "插入时一次获取平台公开信息并本地封面的结果",
-      "additionalProperties": false,
-      "properties": {
-        "snapshot": {
-          "$ref": "#/$defs/PlatformVideoSnapshot",
-          "description": "PlatformVideoSnapshot"
-        }
-      },
-      "required": [
-        "snapshot"
       ]
     },
     "RecognizePlatformURLInput": {
@@ -5442,157 +4783,6 @@
       "additionalProperties": false,
       "properties": {}
     },
-    "CleanupApprovalMark": {
-      "type": "object",
-      "description": "人工批准当次逐对象精确水位，原扫描不覆盖；int64水位不施加公共Revision上限",
-      "additionalProperties": false,
-      "properties": {
-        "assetId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "Identifier"
-        },
-        "deletionFence": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "逐对象删除fence"
-        },
-        "referenceGeneration": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "逐对象引用generation"
-        }
-      },
-      "required": [
-        "assetId",
-        "deletionFence",
-        "referenceGeneration"
-      ]
-    },
-    "CleanupApproval": {
-      "type": "object",
-      "description": "一次人工批准的不可变规范对象；取消后保留证据，读取不等于允许执行删除",
-      "additionalProperties": false,
-      "properties": {
-        "schemaVersion": {
-          "type": "integer",
-          "const": 1,
-          "description": "首版批准对象"
-        },
-        "operationId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "Identifier"
-        },
-        "rootOperationId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "Identifier"
-        },
-        "callerService": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "description": "原可信服务调用方"
-        },
-        "siteId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "Identifier"
-        },
-        "dataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "Identifier"
-        },
-        "approvedBy": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "明确批准的管理员ID，不含会话/grants/token"
-        },
-        "confirmedAt": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-          "description": "原批准UTC时刻"
-        },
-        "requestHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "原caller/actor/site/epoch/完整确认输入摘要"
-        },
-        "input": {
-          "$ref": "#/$defs/ConfirmManualCleanupInput",
-          "description": "ConfirmManualCleanupInput"
-        },
-        "plan": {
-          "$ref": "#/$defs/CleanupPlan",
-          "description": "首次confirmed完整计划，notBefore固定为confirmedAt+24h"
-        },
-        "marks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/CleanupApprovalMark",
-            "description": "CleanupApprovalMark"
-          },
-          "minItems": 1,
-          "maxItems": 10000,
-          "description": "按assetId与plan.assets同一稳定唯一顺序"
-        }
-      },
-      "required": [
-        "schemaVersion",
-        "operationId",
-        "rootOperationId",
-        "callerService",
-        "siteId",
-        "dataEpoch",
-        "approvedBy",
-        "confirmedAt",
-        "requestHash",
-        "input",
-        "plan",
-        "marks"
-      ]
-    },
-    "ReadCleanupApprovalObjectInput": {
-      "type": "object",
-      "description": "仅Go同域worker内部精确对象读取参数/结果，不是HTTP请求或响应；原UTF8和ObjectRef保留，不授权删除",
-      "additionalProperties": false,
-      "properties": {
-        "planId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "Identifier"
-        },
-        "version": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
-          "description": "ObjectRef版本，等于首次confirmed修订"
-        },
-        "expectedHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "ObjectRef.sha256"
-        }
-      },
-      "required": [
-        "planId",
-        "version",
-        "expectedHash"
-      ],
-      "x-internal": true
-    },
-    "ReadCleanupApprovalObjectResult": {
-      "type": "object",
-      "description": "仅Go同域worker内部精确对象读取参数/结果，不是HTTP请求或响应；原UTF8和ObjectRef保留，不授权删除",
-      "additionalProperties": false,
-      "properties": {
-        "object": {
-          "$ref": "#/$defs/ObjectRef",
-          "description": "ObjectRef"
-        },
-        "utf8": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 16777216,
-          "description": "0006中原批准对象的完整规范JSON UTF8"
-        }
-      },
-      "required": [
-        "object",
-        "utf8"
-      ],
-      "x-internal": true
-    },
     "cleanupApprovalRecord": {
       "type": "object",
       "x-internal": true,
@@ -5730,10 +4920,6 @@
       "additionalProperties": false,
       "properties": {}
     },
-    "AssetPageRequest": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/PageRequest",
-      "description": "严格HTTP查询转换后的本域分页；缺省limit归一为20"
-    },
     "assetListingSources": {
       "type": "object",
       "x-internal": true,
@@ -5823,39 +5009,6 @@
       "properties": {},
       "description": "一致本地水位、最多limit条候选及真实lookahead状态；RPC/签名在快照结束后"
     },
-    "ListCleanupPlansInput": {
-      "type": "object",
-      "description": "列出还没结束的人工清理计划",
-      "additionalProperties": false,
-      "properties": {},
-      "required": []
-    },
-    "ListCleanupPlansResult": {
-      "type": "object",
-      "description": "待确认、已确认和等待保护窗口结束的计划，按创建时间从新到旧",
-      "additionalProperties": false,
-      "properties": {
-        "plans": {
-          "type": "array",
-          "description": "计划",
-          "items": {
-            "$ref": "#/$defs/CleanupPlan",
-            "description": "CleanupPlan"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        }
-      },
-      "required": [
-        "plans"
-      ]
-    },
-    "ReadJobRecoveryInput": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/OwnerRecoveryRequest"
-    },
-    "ReadJobRecoveryResult": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/OwnerRecoveryResult"
-    },
     "AssetGroup": {
       "type": "object",
       "additionalProperties": false,
@@ -5880,26 +5033,148 @@
         "assetCount"
       ]
     },
-    "ListAssetGroupsInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "required": []
+    "AssetPageRequest": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/PageRequest",
+      "description": "严格HTTP查询转换后的本域分页；缺省limit归一为20"
     },
-    "ListAssetGroupsResult": {
+    "CancelManualCleanupInput": {
       "type": "object",
+      "description": "删除前取消人工清理的输入",
       "additionalProperties": false,
       "properties": {
-        "groups": {
-          "type": "array",
-          "maxItems": 200,
-          "items": {
-            "$ref": "#/$defs/AssetGroup"
-          }
+        "planId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "计划"
         }
       },
       "required": [
-        "groups"
+        "planId"
+      ]
+    },
+    "CancelManualCleanupResult": {
+      "type": "object",
+      "description": "删除前取消人工清理的结果",
+      "additionalProperties": false,
+      "properties": {
+        "cancelled": {
+          "type": "boolean",
+          "description": "取消"
+        }
+      },
+      "required": [
+        "cancelled"
+      ]
+    },
+    "CleanupPlan": {
+      "type": "object",
+      "description": "只能管理员明确手动创建和确认，禁止周期自动清ready文件",
+      "additionalProperties": false,
+      "properties": {
+        "planId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "人工清理计划"
+        },
+        "assets": {
+          "type": "array",
+          "description": "仅无当前引用资源",
+          "items": {
+            "$ref": "#/$defs/AssetVersionRef",
+            "description": "AssetVersionRef"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "historyAffectedDocumentIds": {
+          "type": "array",
+          "description": "警告",
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+            "description": "历史可能缺文件文档"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "referenceGeneration": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
+          "description": "扫描水位"
+        },
+        "confirmationHash": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
+          "description": "精确影响集合摘要"
+        },
+        "notBefore": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
+          "description": "proposed仅展示；人工批准时固定为confirmedAt+24h并传jobs.notBefore，重试和任务未知不重置"
+        },
+        "state": {
+          "type": "string",
+          "description": "阶段",
+          "enum": [
+            "proposed",
+            "confirmed",
+            "waiting",
+            "cancelled",
+            "deleted",
+            "blocked"
+          ]
+        },
+        "revision": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
+          "description": "计划单调修订，首次0；确认/取消按本修订CAS"
+        }
+      },
+      "required": [
+        "planId",
+        "assets",
+        "historyAffectedDocumentIds",
+        "referenceGeneration",
+        "confirmationHash",
+        "notBefore",
+        "state",
+        "revision"
+      ]
+    },
+    "ConfirmManualCleanupInput": {
+      "type": "object",
+      "description": "管理员确认后进入迟到引用保护窗口的输入",
+      "additionalProperties": false,
+      "properties": {
+        "planId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "计划"
+        },
+        "confirmationHash": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
+          "description": "Hash"
+        },
+        "acknowledgeHistoryLoss": {
+          "type": "boolean",
+          "description": "明确接受历史缺文件风险"
+        },
+        "expectedRevision": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
+          "description": "planCAS"
+        }
+      },
+      "required": [
+        "planId",
+        "confirmationHash",
+        "acknowledgeHistoryLoss",
+        "expectedRevision"
+      ]
+    },
+    "ConfirmManualCleanupResult": {
+      "type": "object",
+      "description": "只有jobs真实入队且本地waiting/原任务回执同事务持久后返回首次waiting计划；重试返回原成功快照",
+      "additionalProperties": false,
+      "properties": {
+        "plan": {
+          "$ref": "#/$defs/CleanupPlan",
+          "description": "CleanupPlan"
+        }
+      },
+      "required": [
+        "plan"
       ]
     },
     "CreateAssetGroupInput": {
@@ -5953,6 +5228,324 @@
         "deleted"
       ]
     },
+    "ListAssetGroupsInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "ListAssetGroupsResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/AssetGroup"
+          }
+        }
+      },
+      "required": [
+        "groups"
+      ]
+    },
+    "ListAssetsInput": {
+      "type": "object",
+      "description": "资源库按类别列安全元数据的输入；引用详情独立读取",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "$ref": "#/$defs/PageRequest",
+          "description": "PageRequest"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "资源库类别",
+              "enum": [
+                "image",
+                "attachment",
+                "video",
+                "drawing_scene",
+                "drawing_svg",
+                "platform_cover"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "全部null"
+        },
+        "groupId": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "page",
+        "kind"
+      ]
+    },
+    "ListAssetsResult": {
+      "type": "object",
+      "description": "当前本站资源安全元数据页，无路径或引用授权",
+      "additionalProperties": false,
+      "properties": {
+        "assets": {
+          "type": "array",
+          "description": "资源库页",
+          "items": {
+            "$ref": "#/$defs/Asset",
+            "description": "Asset"
+          },
+          "minItems": 0,
+          "maxItems": 100
+        },
+        "pageInfo": {
+          "$ref": "#/$defs/PageInfo",
+          "description": "PageInfo"
+        }
+      },
+      "required": [
+        "assets",
+        "pageInfo"
+      ]
+    },
+    "ListCleanupPlansInput": {
+      "type": "object",
+      "description": "列出还没结束的人工清理计划",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "ListCleanupPlansResult": {
+      "type": "object",
+      "description": "待确认、已确认和等待保护窗口结束的计划，按创建时间从新到旧",
+      "additionalProperties": false,
+      "properties": {
+        "plans": {
+          "type": "array",
+          "description": "计划",
+          "items": {
+            "$ref": "#/$defs/CleanupPlan",
+            "description": "CleanupPlan"
+          },
+          "minItems": 0,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "plans"
+      ]
+    },
+    "ListUnusedAssetsInput": {
+      "type": "object",
+      "description": "后台单列当前未引用文件的输入",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "$ref": "#/$defs/PageRequest",
+          "description": "PageRequest"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "image",
+                "attachment",
+                "video",
+                "drawing_scene",
+                "drawing_svg",
+                "platform_cover"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "兼容既有HTTP kind筛选，省略/null为全部类别"
+        }
+      },
+      "required": [
+        "page"
+      ]
+    },
+    "ListUnusedAssetsResult": {
+      "type": "object",
+      "description": "当前无current/pending的ready候选匹配页，可能空页仍hasMore；历史风险仅提示，不是批准或删除许可",
+      "additionalProperties": false,
+      "properties": {
+        "assets": {
+          "type": "array",
+          "description": "当前无引用",
+          "items": {
+            "$ref": "#/$defs/Asset",
+            "description": "Asset"
+          },
+          "minItems": 0,
+          "maxItems": 100
+        },
+        "historyAffectedDocumentIds": {
+          "type": "array",
+          "description": "仅本页匹配资产的真实历史文档风险，唯一排序；不因为历史引用存在而自动排除",
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+            "description": "历史风险"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "pageInfo": {
+          "$ref": "#/$defs/PageInfo",
+          "description": "PageInfo"
+        }
+      },
+      "required": [
+        "assets",
+        "historyAffectedDocumentIds",
+        "pageInfo"
+      ]
+    },
+    "ProposeManualCleanupInput": {
+      "type": "object",
+      "description": "人工清理前生成精确风险计划的输入",
+      "additionalProperties": false,
+      "properties": {
+        "assets": {
+          "type": "array",
+          "description": "人工选中",
+          "items": {
+            "$ref": "#/$defs/AssetVersionRef",
+            "description": "AssetVersionRef"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        }
+      },
+      "required": [
+        "assets"
+      ]
+    },
+    "ProposeManualCleanupResult": {
+      "type": "object",
+      "description": "人工清理前生成精确风险计划的结果",
+      "additionalProperties": false,
+      "properties": {
+        "plan": {
+          "$ref": "#/$defs/CleanupPlan",
+          "description": "CleanupPlan"
+        }
+      },
+      "required": [
+        "plan"
+      ]
+    },
+    "ReadAssetReferencesInput": {
+      "type": "object",
+      "description": "列哪些文档当前/历史引用资源的输入",
+      "additionalProperties": false,
+      "properties": {
+        "assetId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "资源"
+        }
+      },
+      "required": [
+        "assetId"
+      ]
+    },
+    "ReadAssetReferencesResult": {
+      "type": "object",
+      "description": "列哪些文档当前/历史引用资源的结果",
+      "additionalProperties": false,
+      "properties": {
+        "snapshot": {
+          "$ref": "#/$defs/ReferenceSnapshot",
+          "description": "ReferenceSnapshot"
+        }
+      },
+      "required": [
+        "snapshot"
+      ]
+    },
+    "ReferenceSnapshot": {
+      "type": "object",
+      "description": "未知或不完整不能认定未引用",
+      "additionalProperties": false,
+      "properties": {
+        "assetId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "资源"
+        },
+        "currentReferences": {
+          "type": "array",
+          "description": "当前引用",
+          "items": {
+            "$ref": "#/$defs/AssetReference",
+            "description": "AssetReference"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "historyReferences": {
+          "type": "array",
+          "description": "历史风险提示",
+          "items": {
+            "$ref": "#/$defs/AssetReference",
+            "description": "AssetReference"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "sourceWatermarks": {
+          "type": "array",
+          "description": "全部已登记source",
+          "items": {
+            "type": "object",
+            "description": "源水位",
+            "additionalProperties": false,
+            "properties": {
+              "sourceService": {
+                "type": "string",
+                "description": "域",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "watermark": {
+                "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
+                "description": "源水位"
+              },
+              "complete": {
+                "type": "boolean",
+                "description": "全量完成"
+              }
+            },
+            "required": [
+              "sourceService",
+              "watermark",
+              "complete"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 2
+        },
+        "referenceGeneration": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Revision",
+          "description": "媒体接收引用generation"
+        }
+      },
+      "required": [
+        "assetId",
+        "currentReferences",
+        "historyReferences",
+        "sourceWatermarks",
+        "referenceGeneration"
+      ]
+    },
     "SetAssetGroupInput": {
       "type": "object",
       "additionalProperties": false,
@@ -5981,6 +5574,73 @@
       },
       "required": [
         "updated"
+      ]
+    },
+    "CleanupApprovalMark": {
+      "type": "object",
+      "description": "人工批准当次逐对象精确水位，原扫描不覆盖；int64水位不施加公共Revision上限",
+      "additionalProperties": false,
+      "properties": {
+        "assetId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "Identifier"
+        },
+        "deletionFence": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "逐对象删除fence"
+        },
+        "referenceGeneration": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "逐对象引用generation"
+        }
+      },
+      "required": [
+        "assetId",
+        "deletionFence",
+        "referenceGeneration"
+      ]
+    },
+    "ValidateCleanupSourcesInput": {
+      "type": "object",
+      "x-internal": true,
+      "additionalProperties": false,
+      "properties": {
+        "assetId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "expectedGeneration": {
+          "anyOf": [
+            {
+              "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "assetId",
+        "expectedGeneration"
+      ]
+    },
+    "ValidateCleanupSourcesResult": {
+      "type": "object",
+      "x-internal": true,
+      "additionalProperties": false,
+      "properties": {
+        "snapshot": {
+          "$ref": "#/$defs/ReferenceSnapshot"
+        },
+        "safeToDelete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "snapshot",
+        "safeToDelete"
       ]
     }
   }

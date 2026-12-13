@@ -62,7 +62,7 @@ func NewExecutionHandlers() map[string]http.Handler {
 		}),
 	}
 }
-func writeExecutionResult(w http.ResponseWriter, op OperationContext, result any, err error) {
+func writeExecutionResult(w http.ResponseWriter, op platform.OperationContext, result any, err error) {
 	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
 		_ = problem.WriteProblem(w, problem.FromError(err, op.RequestID))
@@ -73,7 +73,7 @@ func writeExecutionResult(w http.ResponseWriter, op OperationContext, result any
 }
 
 type invocationEventStream struct {
-	op     OperationContext
+	op     platform.OperationContext
 	input  stream.ResumeStreamInput
 	batch  stream.ResumeStreamResult
 	cancel context.CancelFunc
@@ -110,7 +110,7 @@ func (s *invocationEventStream) Close() error { s.cancel(); return nil }
 var _ platform.JSONEventStream = (*invocationEventStream)(nil)
 
 // CreateProbeInvocation只接受本域已验证的超管诊断，不进入公开AI任务/档位入口。
-func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.CreateConnectionProbeInput, model gen.Model) (result gen.CreateConnectionProbeResult, caught error) {
+func CreateProbeInvocation(ctx context.Context, op platform.OperationContext, input gen.CreateConnectionProbeInput, model gen.Model) (result gen.CreateConnectionProbeResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "连接探测须当前超管明确批准")
 	op.CostClass = platform.CostClassAdminProbe
@@ -142,7 +142,7 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 	}
 	tx.Close()
 	try.RejectIf(!model.Enabled || model.ModelId != input.ModelId || model.ProviderId != input.ProviderId, platform.CodeUnsupportedCapability, false, "诊断模型须当前启用且属于选定渠道")
-	price := try.Value(billing.ReadPriceSnapshot(ctx, op, model.ModelId, time.Now().UTC(), true))
+	price := billing.ModelPrice(model, op.DataEpoch, time.Now().UTC())
 	options := try.Value(gatewayruntime.ExecutionDependencies())
 	try.RejectIf(options.Tasks == nil, platform.CodeDependencyUnavailable, false, "诊断任务生命周期尚未装配")
 	tx, err = gatewayruntime.BeginExecution(ctx, op, true)
@@ -230,7 +230,7 @@ func CreateProbeInvocation(ctx context.Context, op OperationContext, input gen.C
 }
 
 // ReleaseUnacceptedAttempt只凭未派发或持久明确未接收证明释放，不凭超时推零。
-func ReleaseUnacceptedAttempt(ctx context.Context, op OperationContext, invocationID, attemptID string) (caught error) {
+func ReleaseUnacceptedAttempt(ctx context.Context, op platform.OperationContext, invocationID, attemptID string) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	defer tx.Close()
@@ -241,16 +241,8 @@ func ReleaseUnacceptedAttempt(ctx context.Context, op OperationContext, invocati
 		evidence := try.Value(ReadAttemptEvidence(tx, attemptID))
 		try.RejectIf(evidence.AcceptanceProof != "not_accepted", platform.CodeConflict, false, "供应方接收未知不能释放held")
 	}
-	reservation := try.Value(billing.ReadReservation(tx, attempt.Attempt.ReservationId))
-	if reservation.State != "held" {
-		return nil
-	}
-	var zero any
-	if reservation.PricingKnown {
-		zero = 0
-	}
-	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE reservations SET state='released',held_micro_usd=?,version=version+1 WHERE reservation_id=?`, zero, reservation.ReservationId), gatewayruntime.ExecutionStorageError)
-	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE fee_commitments SET state='released',amount_micro_usd=0,pricing_known=1 WHERE reservation_id=?`, reservation.ReservationId), gatewayruntime.ExecutionStorageError)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE fee_commitments SET state='released' WHERE attempt_id=?`, attemptID), gatewayruntime.ExecutionStorageError)
+	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE reservations SET state='released' WHERE attempt_id=?`, attemptID), gatewayruntime.ExecutionStorageError)
 	attempt.Attempt.State = gen.AttemptState("failed")
 	try.Check(gatewayruntime.SaveAttemptRecord(tx, attempt))
 	for i := range record.Invocation.Attempts {
@@ -261,31 +253,23 @@ func ReleaseUnacceptedAttempt(ctx context.Context, op OperationContext, invocati
 	try.Check(gatewayruntime.SaveInvocationRecord(tx, record))
 	return tx.Commit()
 }
-func FinishCancelledInvocation(ctx context.Context, op OperationContext, record gatewayruntime.InvocationRecord) (_ string, caught error) {
+func FinishCancelledInvocation(ctx context.Context, op platform.OperationContext, record gatewayruntime.InvocationRecord) (_ string, caught error) {
 	defer try.Return(&caught)
 	if record.ActiveAttemptID != "" {
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if attempt := try.Value(ReadExecutionAttempt(work, op, record.ActiveAttemptID)); attempt.DispatchedNS == 0 {
 			try.Check(ReleaseUnacceptedAttempt(ctx, op, record.Invocation.InvocationId, attempt.Attempt.AttemptId))
-		} else {
-			tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
-			reservation, err := billing.ReadReservation(tx, attempt.Attempt.ReservationId)
-			tx.Close()
-			try.Check(err)
-			if reservation.State == "held" {
-				try.Value(billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: record.Invocation.InvocationId, AttemptID: attempt.Attempt.AttemptId, Reason: "cancel_after_dispatch", ProviderRequestID: attempt.Attempt.ProviderRequestId}))
-			}
 		}
 	}
 	try.Check(FinishInvocation(ctx, op, record.Invocation.InvocationId, "cancelled", platform.CodeCancelled))
 	return "cancelled", nil
 }
-func FinishInvocation(ctx context.Context, op OperationContext, id, state, code string) error {
+func FinishInvocation(ctx context.Context, op platform.OperationContext, id, state, code string) error {
 	return finishInvocation(ctx, op, id, state, code, nil)
 }
 
-func finishInvocationAfterError(ctx context.Context, op OperationContext, id, state string, cause error) error {
+func finishInvocationAfterError(ctx context.Context, op platform.OperationContext, id, state string, cause error) error {
 	var message *string
 	var failure *platform.Error
 	if errors.As(cause, &failure) && failure.Code == platform.CodeRateLimited {
@@ -294,7 +278,7 @@ func finishInvocationAfterError(ctx context.Context, op OperationContext, id, st
 	return finishInvocation(ctx, op, id, state, ErrorCode(cause), message)
 }
 
-func finishInvocation(ctx context.Context, op OperationContext, id, state, code string, rateLimitMessage *string) (caught error) {
+func finishInvocation(ctx context.Context, op platform.OperationContext, id, state, code string, rateLimitMessage *string) (caught error) {
 	defer try.Return(&caught)
 	if os.Getenv("NW_DEBUG") != "" && state != "succeeded" {
 		fmt.Fprintf(os.Stderr, "调用结束 invocation=%s 状态=%s 错误码=%s\n%s\n", id, state, code, debugStack())
@@ -349,7 +333,7 @@ func finishInvocation(ctx context.Context, op OperationContext, id, state, code 
 }
 
 // FinishInterruptedInvocation在本地IO失败后仅收敛已持久派发事实，不重发供应方请求。
-func FinishInterruptedInvocation(ctx context.Context, op OperationContext, id, state, code string) (caught error) {
+func FinishInterruptedInvocation(ctx context.Context, op platform.OperationContext, id, state, code string) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	record, err := gatewayruntime.ReadInvocationRecord(tx, op, id)
@@ -357,25 +341,15 @@ func FinishInterruptedInvocation(ctx context.Context, op OperationContext, id, s
 		tx.Close()
 		return err
 	}
-	var attempt gatewayruntime.AttemptRecord
-	var held bool
 	if record.ActiveAttemptID != "" {
-		attempt, err = gatewayruntime.ReadAttemptRecord(tx, record.ActiveAttemptID)
-		if err == nil {
-			reservation, readErr := billing.ReadReservation(tx, attempt.Attempt.ReservationId)
-			err = readErr
-			held = reservation.State == "held"
-		}
-	}
-	tx.Close()
-	try.Check(err)
-	if record.ActiveAttemptID != "" && held {
+		attempt, err := gatewayruntime.ReadAttemptRecord(tx, record.ActiveAttemptID)
+		tx.Close()
+		try.Check(err)
 		if attempt.DispatchedNS == 0 {
-			try.Check(ReleaseUnacceptedAttempt(ctx, op, id, attempt.Attempt.AttemptId))
-		} else {
-			try.Value(billing.MarkUnknownCharge(ctx, op, billing.MarkUnknownChargeInput{InvocationID: id, AttemptID: attempt.Attempt.AttemptId, Reason: "local_evidence_unavailable", ProviderRequestID: attempt.Attempt.ProviderRequestId}))
-			state = "charge_unknown"
+			try.Check(ReleaseUnacceptedAttempt(ctx, op, id, record.ActiveAttemptID))
 		}
+	} else {
+		tx.Close()
 	}
 	return FinishInvocation(ctx, op, id, state, code)
 }

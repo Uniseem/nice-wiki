@@ -24,8 +24,6 @@ import (
 	"nice-wiki/modules/model-gateway/internal/security"
 )
 
-type OperationContext = platform.OperationContext
-
 type ClassifyFailureInput struct {
 	HTTPStatus      int    `json:"httpStatus"`
 	ProviderCode    string `json:"providerCode"`
@@ -40,7 +38,7 @@ type ClassifyFailureResult struct {
 	RetainPreviousReservation bool   `json:"retainPreviousReservation"`
 }
 
-func ClassifyFailure(ctx context.Context, op OperationContext, input ClassifyFailureInput) (ClassifyFailureResult, error) {
+func ClassifyFailure(ctx context.Context, op platform.OperationContext, input ClassifyFailureInput) (ClassifyFailureResult, error) {
 	if input.AcceptanceProof == "unknown" || (input.AcceptanceProof == "accepted" && !input.UsageRecorded) {
 		return ClassifyFailureResult{Classification: "charge_unknown", RetainPreviousReservation: true}, nil
 	}
@@ -61,12 +59,11 @@ type BuildProviderRequestInput struct {
 	Attempt      int    `json:"attempt"`
 }
 type BuildProviderRequestResult struct {
-	Method           string      `json:"method"`
-	URL              string      `json:"url"`
-	Headers          http.Header `json:"headers"`
-	Body             string      `json:"body"`
-	ModelVersion     string      `json:"modelVersion"`
-	ReportedCurrency string      `json:"reportedCurrency,omitempty"`
+	Method       string      `json:"method"`
+	URL          string      `json:"url"`
+	Headers      http.Header `json:"headers"`
+	Body         string      `json:"body"`
+	ModelVersion string      `json:"modelVersion"`
 }
 
 // BuildProviderRequest只使用accepted固定的模型/渠道/密文引用，不追随新active配置。
@@ -83,7 +80,7 @@ func EffectiveAdapter(adapter, capability string) string {
 	return adapter
 }
 
-func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildProviderRequestInput) (_ BuildProviderRequestResult, caught error) {
+func BuildProviderRequest(ctx context.Context, op platform.OperationContext, input BuildProviderRequestInput) (_ BuildProviderRequestResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	record, err := gatewayruntime.ReadInvocationRecord(tx, op, input.InvocationID)
@@ -178,11 +175,7 @@ func BuildProviderRequest(ctx context.Context, op OperationContext, input BuildP
 		return BuildProviderRequestResult{}, platform.NewError(platform.CodeUnsupportedCapability, false, "供应方协议不支持固定请求")
 	}
 	try.RejectIf(len(body) > 32<<20, platform.CodeBudgetExceeded, false, "供应方编码请求超过32MiB预算")
-	reportedCurrency := ""
-	if host == "openrouter.ai" {
-		reportedCurrency = "USD"
-	}
-	return BuildProviderRequestResult{Method: "POST", URL: base + path, Headers: headers, Body: body, ModelVersion: attempt.Model.ProviderModelVersion, ReportedCurrency: reportedCurrency}, nil
+	return BuildProviderRequestResult{Method: "POST", URL: base + path, Headers: headers, Body: body, ModelVersion: attempt.Model.ProviderModelVersion}, nil
 }
 
 type MapAnthropicRequestInput struct {
@@ -248,7 +241,7 @@ func ProviderContent(message gen.GatewayMessage, images map[string][]byte, proto
 	}
 	return parts, nil
 }
-func MapAnthropicRequest(ctx context.Context, op OperationContext, input MapAnthropicRequestInput) (_ MapAnthropicRequestResult, caught error) {
+func MapAnthropicRequest(ctx context.Context, op platform.OperationContext, input MapAnthropicRequestInput) (_ MapAnthropicRequestResult, caught error) {
 	defer try.Return(&caught)
 	systems := make([]string, 0)
 	messages := make([]map[string]any, 0)
@@ -309,7 +302,7 @@ type MapGeminiRequestResult struct {
 	Method string `json:"method"`
 }
 
-func MapGeminiRequest(ctx context.Context, op OperationContext, input MapGeminiRequestInput) (_ MapGeminiRequestResult, caught error) {
+func MapGeminiRequest(ctx context.Context, op platform.OperationContext, input MapGeminiRequestInput) (_ MapGeminiRequestResult, caught error) {
 	defer try.Return(&caught)
 	method := "generateContent"
 	var body any
@@ -398,12 +391,12 @@ func MapGeminiRequest(ctx context.Context, op OperationContext, input MapGeminiR
 }
 
 // ServiceProviderContext只为media服务读取使用MG身份，不改本域原付费归属。
-func ServiceProviderContext(ctx context.Context, op OperationContext) context.Context {
+func ServiceProviderContext(ctx context.Context, op platform.OperationContext) context.Context {
 	op.CallerService = "model-gateway"
 	op.Actor = platform.AuthContext{Kind: "service", SubjectID: "model-gateway", SiteID: op.Actor.SiteID, Grants: []string{}, ExpiresAt: op.Deadline}
 	return platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
 }
-func AuthorizeImages(ctx context.Context, op OperationContext, messages []gen.GatewayMessage) (_ map[string]int, caught error) {
+func AuthorizeImages(ctx context.Context, op platform.OperationContext, messages []gen.GatewayMessage) (_ map[string]int, caught error) {
 	defer try.Return(&caught)
 	versions := make(map[string]int)
 	options := try.Value(gatewayruntime.ExecutionDependencies())
@@ -448,7 +441,7 @@ func AuthorizeImages(ctx context.Context, op OperationContext, messages []gen.Ga
 	}
 	return versions, nil
 }
-func LoadImages(ctx context.Context, op OperationContext, messages []gen.GatewayMessage, versions map[string]int) (_ map[string][]byte, caught error) {
+func LoadImages(ctx context.Context, op platform.OperationContext, messages []gen.GatewayMessage, versions map[string]int) (_ map[string][]byte, caught error) {
 	defer try.Return(&caught)
 	result := make(map[string][]byte)
 	options := try.Value(gatewayruntime.ExecutionDependencies())
@@ -514,7 +507,7 @@ type ParseRerankResponseResult struct {
 	OrderedIDs []string `json:"orderedIds"`
 }
 
-func ParseRerankResponse(ctx context.Context, op OperationContext, input ParseRerankResponseInput) (_ ParseRerankResponseResult, caught error) {
+func ParseRerankResponse(ctx context.Context, op platform.OperationContext, input ParseRerankResponseInput) (_ ParseRerankResponseResult, caught error) {
 	defer try.Return(&caught)
 	type ranked struct {
 		Index *int     `json:"index"`

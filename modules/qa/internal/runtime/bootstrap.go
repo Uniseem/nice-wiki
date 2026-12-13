@@ -18,26 +18,25 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/modelclient"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/zcode"
 	"nice-wiki/modules/qa/internal/gen"
 )
 
-type OperationContext = platform.OperationContext
-
 type Runtime struct {
 	DB                     *sql.DB
 	WriteWindow            platform.WriteWindowConfig
 	SigningKey             platform.SigningKey
-	Guard                  *gen.TrafficGuardClient
-	Content                *gen.ContentClient
-	PublicSite             *gen.PublicSiteClient
-	Knowledge              *gen.KnowledgeClient
-	Memory                 *gen.MemoryClient
-	Localization           *gen.LocalizationClient
-	Agents                 *gen.AgentClient
-	Models                 *gen.ModelGatewayClient
-	Jobs                   *gen.JobsClient
+	Guard                  *serviceclient.TrafficGuardClient
+	Content                *serviceclient.ContentClient
+	PublicSite             *serviceclient.PublicSiteClient
+	Knowledge              *serviceclient.KnowledgeClient
+	Memory                 *serviceclient.MemoryClient
+	Localization           *serviceclient.LocalizationClient
+	Agents                 *serviceclient.AgentClient
+	Models                 *serviceclient.ModelGatewayClient
+	Jobs                   *serviceclient.JobsClient
 	Gateway                platform.GatewayClient
 	Validators             map[string]func(json.RawMessage) error
 	FastProfileID          string
@@ -112,7 +111,7 @@ func DecodeResponse(runtime Runtime, name string, raw json.RawMessage, target an
 func StorageError(err error) error {
 	return platform.NormalizeIOError(err, platform.CodeInternal, false, "问答持久化失败")
 }
-func RequireAdmin(op OperationContext, permission string) error {
+func RequireAdmin(op platform.OperationContext, permission string) error {
 	if op.Actor.Kind != "admin" || op.CallerService != "portal" || !slices.Contains(op.Actor.Grants, permission) {
 		return platform.NewError(platform.CodeForbidden, false, "当前账户没有此问答管理权限")
 	}
@@ -128,13 +127,13 @@ type Transaction struct {
 
 func (t *Transaction) Close()        { _ = t.Tx.Rollback(); t.cancel() }
 func (t *Transaction) Commit() error { return StorageError(t.Tx.Commit()) }
-func BeginRead(ctx context.Context, op OperationContext) (*Transaction, error) {
+func BeginRead(ctx context.Context, op platform.OperationContext) (*Transaction, error) {
 	return beginTransaction(ctx, op, false)
 }
-func BeginWrite(ctx context.Context, op OperationContext) (*Transaction, error) {
+func BeginWrite(ctx context.Context, op platform.OperationContext) (*Transaction, error) {
 	return beginTransaction(ctx, op, true)
 }
-func beginTransaction(ctx context.Context, op OperationContext, write bool) (_ *Transaction, caught error) {
+func beginTransaction(ctx context.Context, op platform.OperationContext, write bool) (_ *Transaction, caught error) {
 	defer try.Return(&caught)
 	runtime, err := FromContext(ctx)
 	try.Check(err)
@@ -170,7 +169,7 @@ func beginTransaction(ctx context.Context, op OperationContext, write bool) (_ *
 }
 
 // ReplayReceipt 固定同主体同输入原结果，7天内同键异输入失败关闭。
-func ReplayReceipt(t *Transaction, op OperationContext, function, key string, input, result any) (_ bool, caught error) {
+func ReplayReceipt(t *Transaction, op platform.OperationContext, function, key string, input, result any) (_ bool, caught error) {
 	defer try.Return(&caught)
 	raw, err := platform.CanonicalJSON(input)
 	try.RejectIf(err != nil, platform.CodeValidation, false, "操作输入无法编码")
@@ -190,7 +189,7 @@ func ReplayReceipt(t *Transaction, op OperationContext, function, key string, in
 	try.RejectIf(resultHash != platform.HashBytes(stored) || json.Unmarshal(stored, result) != nil, platform.CodeIntegrityError, false, "操作原回执损坏")
 	return true, nil
 }
-func SaveReceipt(t *Transaction, op OperationContext, function, key string, input, result any) (caught error) {
+func SaveReceipt(t *Transaction, op platform.OperationContext, function, key string, input, result any) (caught error) {
 	defer try.Return(&caught)
 	raw, err := platform.CanonicalJSON(input)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "操作输入无法编码")
@@ -212,7 +211,7 @@ func ReadPolicy(t *Transaction) (gen.TypesQaPolicy, error) {
 	}
 	return policy, nil
 }
-func ReadConversation(t *Transaction, op OperationContext, id string, owner bool) (_ gen.Conversation, caught error) {
+func ReadConversation(t *Transaction, op platform.OperationContext, id string, owner bool) (_ gen.Conversation, caught error) {
 	defer try.Return(&caught)
 	var result gen.Conversation
 	var state, expiresRaw string
@@ -254,7 +253,7 @@ type TurnRecord struct {
 	Plan                  *QuestionPlan
 }
 
-func ReadTurn(t *Transaction, op OperationContext, id string, owner bool) (_ TurnRecord, caught error) {
+func ReadTurn(t *Transaction, op platform.OperationContext, id string, owner bool) (_ TurnRecord, caught error) {
 	defer try.Return(&caught)
 	var record TurnRecord
 	var turnRaw, citationsRaw, permitRaw, operationRaw, invocationsRaw, planRaw []byte
@@ -319,7 +318,7 @@ func SaveTurn(t *Transaction, record TurnRecord) error {
 }
 
 // ServiceReadContext 只为本域公开权威读取装配纯服务身份；付费调用保留原可信主体。
-func ServiceReadContext(ctx context.Context, op OperationContext) context.Context {
+func ServiceReadContext(ctx context.Context, op platform.OperationContext) context.Context {
 	op.CallerService = "qa"
 	op.Actor = platform.AuthContext{Kind: "service", SubjectID: "qa", SiteID: op.Actor.SiteID, Grants: []string{}, ExpiresAt: op.Deadline}
 	return platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op)
@@ -336,7 +335,7 @@ type PublishedDocument struct {
 	Blocks             map[string]string `json:"-"`
 }
 
-func ReadPublishedDocument(ctx context.Context, op OperationContext, ref gen.PublishedRevisionRef) (_ PublishedDocument, caught error) {
+func ReadPublishedDocument(ctx context.Context, op platform.OperationContext, ref gen.PublishedRevisionRef) (_ PublishedDocument, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(FromContext(ctx))
 	try.RejectIf(runtime.Content == nil, platform.CodeDependencyUnavailable, false, "正文权威未装配")
@@ -379,7 +378,7 @@ func ReadPublishedDocument(ctx context.Context, op OperationContext, ref gen.Pub
 }
 
 // ReadCurrentDocument 读文档当前公开的正文（不指定修订、不经知识索引），访客所在页面还没建好索引时也能交给回答模型。
-func ReadCurrentDocument(ctx context.Context, op OperationContext, documentID string) (_ PublishedDocument, caught error) {
+func ReadCurrentDocument(ctx context.Context, op platform.OperationContext, documentID string) (_ PublishedDocument, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(FromContext(ctx))
 	try.RejectIf(runtime.Content == nil, platform.CodeDependencyUnavailable, false, "正文权威未装配")
@@ -390,7 +389,7 @@ func ReadCurrentDocument(ctx context.Context, op OperationContext, documentID st
 }
 
 // ValidateCitations 检查精确发布引用和规范块hash，不依赖事件是否已经抵达。
-func ValidateCitations(ctx context.Context, op OperationContext, citations []gen.Citation, language string) (_ []gen.Citation, caught error) {
+func ValidateCitations(ctx context.Context, op platform.OperationContext, citations []gen.Citation, language string) (_ []gen.Citation, caught error) {
 	defer try.Return(&caught)
 	documents := make(map[string]PublishedDocument)
 	links := make(map[string]resolvedLink) // 每篇文档的公开地址只解析一次；块是否存在已按已发布正文核对，锚点就是块 ID
@@ -432,7 +431,7 @@ func ValidateCitations(ctx context.Context, op OperationContext, citations []gen
 type resolvedLink struct{ href, title string }
 
 // resolveDocumentLink 向公开站解析一篇已发布文档在访客语言下的公开地址和标题，并核对发布修订和语言没变。
-func resolveDocumentLink(ctx context.Context, op OperationContext, document gen.PublishedRevisionRef, language string) (_ resolvedLink, caught error) {
+func resolveDocumentLink(ctx context.Context, op platform.OperationContext, document gen.PublishedRevisionRef, language string) (_ resolvedLink, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(FromContext(ctx))
 	try.RejectIf(runtime.PublicSite == nil, platform.CodeDependencyUnavailable, false, "公开链接权威未装配")
@@ -488,7 +487,7 @@ type QuestionPlan struct {
 }
 
 // CursorActor 固定可撤销的授权身份，排除每次委托变化的expiresAt。
-func CursorActor(op OperationContext) any {
+func CursorActor(op platform.OperationContext) any {
 	return struct {
 		Subject, Site, Kind, Session        string
 		SessionRevision, PermissionRevision int64
@@ -512,7 +511,7 @@ type taskRoute struct {
 	} `json:"candidates"`
 }
 
-func resolveTaskRoute(ctx context.Context, op OperationContext, taskID string) (_ taskRoute, caught error) {
+func resolveTaskRoute(ctx context.Context, op platform.OperationContext, taskID string) (_ taskRoute, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(FromContext(ctx))
 	try.RejectIf(runtime.Models == nil, platform.CodeDependencyUnavailable, true, "模型任务路由未装配")
@@ -526,14 +525,14 @@ func resolveTaskRoute(ctx context.Context, op OperationContext, taskID string) (
 }
 
 // ResolveTaskProfile 向模型网关解析某任务在当前费用类别下的档位，不创建调用或费用。
-func ResolveTaskProfile(ctx context.Context, op OperationContext, taskID string) (_ string, caught error) {
+func ResolveTaskProfile(ctx context.Context, op platform.OperationContext, taskID string) (_ string, caught error) {
 	defer try.Return(&caught)
 	route := try.Value(resolveTaskRoute(ctx, op, taskID))
 	return route.Resolved.Profile.ProfileID, nil
 }
 
 // ResolveTaskModel 采用路由首选模型的默认窗口，备用模型不缩小主模型上下文。
-func ResolveTaskModel(ctx context.Context, op OperationContext, taskID string, selected ...string) (_ zcode.Model, caught error) {
+func ResolveTaskModel(ctx context.Context, op platform.OperationContext, taskID string, selected ...string) (_ zcode.Model, caught error) {
 	defer try.Return(&caught)
 	route := try.Value(resolveTaskRoute(ctx, op, taskID))
 	try.RejectIf(len(route.Candidates) == 0, platform.CodeDependencyUnavailable, false, "回答模型未配置")
@@ -553,7 +552,7 @@ func ResolveTaskModel(ctx context.Context, op OperationContext, taskID string, s
 	return zcode.Model{ProviderID: model.ProviderID, ModelID: model.ModelID, ContextWindow: model.MaxInputTokens, MaxOutputTokens: model.MaxOutputTokens}, nil
 }
 
-func ResolveTaskWindow(ctx context.Context, op OperationContext, taskID string) (int, error) {
+func ResolveTaskWindow(ctx context.Context, op platform.OperationContext, taskID string) (int, error) {
 	model, err := ResolveTaskModel(ctx, op, taskID)
 	return model.ContextWindow, err
 }
@@ -565,7 +564,7 @@ type InvokeModelInput struct {
 type InvokeModelResult = platform.InvokeModelOutcome
 
 // InvokeModel 只装配本域步骤与原准入许可，付费/续读/取消交平台。
-func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInput) (_ InvokeModelResult, caught error) {
+func InvokeModel(ctx context.Context, op platform.OperationContext, input InvokeModelInput) (_ InvokeModelResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(FromContext(ctx))
 	try.RejectIf(runtime.Gateway == nil, platform.CodeDependencyUnavailable, false, "问答模型网关尚未装配")

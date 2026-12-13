@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 	localizationruntime "nice-wiki/modules/localization/internal/runtime"
@@ -18,7 +17,6 @@ import (
 const (
 	putLanguageFunctionID        = "localization.PutLanguage"
 	setLanguageEnabledFunctionID = "localization.SetLanguageEnabled"
-	languageChangedEvent         = "localization.language.changed"
 	// unsignedServiceSite 是公共入口在没有已核站点时写入的占位值。
 	// 本域不把它当作真实站点，也不自行补签。
 	unsignedServiceSite = "system"
@@ -26,7 +24,7 @@ const (
 	maxLanguages        = 256
 )
 
-func requireActor(op OperationContext) (caught error) {
+func requireActor(op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!platform.ValidIdentifier(op.Actor.SubjectID), platform.CodeUnauthenticated, false, "操作主体缺失")
 	try.RejectIf(op.Actor.SiteID == "" || op.Actor.SiteID == unsignedServiceSite || !platform.ValidIdentifier(op.Actor.SiteID), platform.CodeDependencyUnavailable, true, "缺少已核本站")
@@ -45,12 +43,12 @@ func requireIdempotencyKey(key string) error {
 // 不折叠大小写，不删除脚本，不解释私用段，也不调用 NormalizeLanguageTag 冒充规范标签。
 func acceptStoredTag(tag string, direction gen.LanguageDirection) (caught error) {
 	defer try.Return(&caught)
-	normalized := try.Value(NormalizeLanguageTag(context.Background(), OperationContext{}, NormalizeLanguageTagInput{Tag: tag}))
+	normalized := try.Value(NormalizeLanguageTag(context.Background(), platform.OperationContext{}, NormalizeLanguageTagInput{Tag: tag}))
 	try.RejectIf(string(direction) != normalized.Direction, platform.CodeValidation, false, "语言方向与规范语言主子标签不一致")
 	return nil
 }
 
-func openLanguage(ctx context.Context, op OperationContext) (_ *sql.Tx, caught error) {
+func openLanguage(ctx context.Context, op platform.OperationContext) (_ *sql.Tx, caught error) {
 	defer try.Return(&caught)
 	try.Check(requireActor(op))
 	try.RejectIf(!platform.ValidIdentifier(op.DataEpoch), platform.CodeVersionMismatch, false, "操作数据代次缺失")
@@ -89,7 +87,7 @@ func digestInput(value any) (_ platform.Hash, caught error) {
 	return platform.HashBytes(raw), nil
 }
 
-func readReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, functionID, key string, inputHash platform.Hash) (_ json.RawMessage, _ bool, caught error) {
+func readReceipt(ctx context.Context, tx *sql.Tx, op platform.OperationContext, functionID, key string, inputHash platform.Hash) (_ json.RawMessage, _ bool, caught error) {
 	defer try.Return(&caught)
 	var storedHash, createdAt string
 	var result []byte
@@ -111,7 +109,7 @@ func readReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, functionI
 	return result, true, nil
 }
 
-func writeReceipt(ctx context.Context, tx *sql.Tx, op OperationContext, functionID, key string, inputHash platform.Hash, result any) (caught error) {
+func writeReceipt(ctx context.Context, tx *sql.Tx, op platform.OperationContext, functionID, key string, inputHash platform.Hash, result any) (caught error) {
 	defer try.Return(&caught)
 	raw, err := json.Marshal(result)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "语言配置原回执编码失败")
@@ -173,36 +171,6 @@ func profileValue(id *gen.Identifier) any {
 	return string(*id)
 }
 
-func boolInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
-}
-
-func enqueueLanguageChanged(tx *sql.Tx, tag string, version int, enabled bool, epoch platform.Identifier) (caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(!platform.ValidIdentifier(tag), platform.CodeValidation, false, "语言标签不能作为事件主体")
-	payload, err := json.Marshal(struct {
-		Tag       string `json:"tag"`
-		Version   int    `json:"version"`
-		Enabled   bool   `json:"enabled"`
-		DataEpoch string `json:"dataEpoch"`
-	}{tag, version, enabled, string(epoch)})
-	try.RejectIf(err != nil, platform.CodeInternal, false, "语言变更事件编码失败")
-	return outbox.EnqueueEvent(tx, platform.EventEnvelope{
-		EventID:      platform.NewIdentifier(),
-		EventType:    languageChangedEvent,
-		EventVersion: 1,
-		Producer:     "localization",
-		SubjectID:    tag,
-		Revision:     platform.Revision(version),
-		OccurredAt:   platform.Now(),
-		DataEpoch:    epoch,
-		Payload:      payload,
-	})
-}
-
 func mapWriteErr(err error) (caught error) {
 	defer try.Return(&caught)
 	if err == nil {
@@ -226,7 +194,7 @@ func finishTx(tx *sql.Tx) error {
 }
 
 // ReadData 固定本域已核代次与屏障下的一致快照，不向调用方泄露其他域资源。
-func ReadData(ctx context.Context, op OperationContext, read func(*sql.Tx) error) (caught error) {
+func ReadData(ctx context.Context, op platform.OperationContext, read func(*sql.Tx) error) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(openLanguage(ctx, op))
 	defer tx.Rollback()
@@ -235,7 +203,7 @@ func ReadData(ctx context.Context, op OperationContext, read func(*sql.Tx) error
 }
 
 // WriteData 在本域代次和已释放屏障下执行无独立回执的内部事务。
-func WriteData(ctx context.Context, op OperationContext, write func(*sql.Tx) error) (caught error) {
+func WriteData(ctx context.Context, op platform.OperationContext, write func(*sql.Tx) error) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(openLanguage(ctx, op))
 	defer tx.Rollback()
@@ -245,7 +213,7 @@ func WriteData(ctx context.Context, op OperationContext, write func(*sql.Tx) err
 }
 
 // Mutate 复用既有语言写入的七天回执和事务；业务CAS、审计事件由用例写在同一事务。
-func Mutate[I, R any](ctx context.Context, op OperationContext, functionID, key string, input I, result *R, write func(*sql.Tx) error) (caught error) {
+func Mutate[I, R any](ctx context.Context, op platform.OperationContext, functionID, key string, input I, result *R, write func(*sql.Tx) error) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(openLanguage(ctx, op))
 	defer tx.Rollback()
@@ -264,21 +232,13 @@ func Mutate[I, R any](ctx context.Context, op OperationContext, functionID, key 
 }
 
 // RequireAdministrator 的功能权限由平台HTTP入口核验一次，内部只落实人工主体约束。
-func RequireAdministrator(op OperationContext) error {
+func RequireAdministrator(op platform.OperationContext) error {
 	if op.Actor.Kind != "admin" {
 		return platform.NewError(platform.CodeForbidden, false, "此本地化操作仅接受管理员")
 	}
 	return nil
 }
 
-// EmitReference 登记不含正文的本域引用事件。
-func EmitReference(tx *sql.Tx, op OperationContext, event, subject string, revision int, payload any) error {
-	raw, err := platform.CanonicalJSON(payload)
-	if err != nil {
-		return platform.NewError(platform.CodeInternal, false, "本地化事件编码失败")
-	}
-	return outbox.EnqueueEvent(tx, platform.EventEnvelope{EventID: platform.NewIdentifier(), EventType: event, EventVersion: 1, Producer: "localization", SubjectID: subject, Revision: int64(revision), OccurredAt: platform.Now(), DataEpoch: op.DataEpoch, Payload: raw})
-}
 func StorageError(err error) error {
 	if err == nil {
 		return nil

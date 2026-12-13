@@ -64,7 +64,7 @@ var errUnitFragmentTooLarge = errors.New("单元编号文本超过允许大小")
 var protectedURLPattern = regexp.MustCompile(`(?i)(https?://|mailto:)[^\s<>]+`)
 
 // SplitTranslationUnits 保留完整树和真实块/行身份；外部值只在本地模板中保存。
-func SplitTranslationUnits(ctx context.Context, op OperationContext, input SplitTranslationUnitsInput) (_ SplitTranslationUnitsResult, caught error) {
+func SplitTranslationUnits(ctx context.Context, op platform.OperationContext, input SplitTranslationUnitsInput) (_ SplitTranslationUnitsResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!utf8.ValidString(input.Source), platform.CodeIntegrityError, false, "翻译源不是UTF8")
 	try.RejectIf(len([]byte(input.Source)) > 16<<20, platform.CodeBudgetExceeded, false, "翻译源超过content的16MiB正文上限")
@@ -415,7 +415,7 @@ type unitsCursor struct {
 	ExpiresAt int64  `json:"expiresAt"`
 }
 
-func ReadTranslationUnits(ctx context.Context, op OperationContext, input ReadTranslationUnitsInput) (_ ReadTranslationUnitsResult, caught error) {
+func ReadTranslationUnits(ctx context.Context, op platform.OperationContext, input ReadTranslationUnitsInput) (_ ReadTranslationUnitsResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(language.RequireAdministrator(op))
 	limit := input.Page.Limit
@@ -544,7 +544,7 @@ type ListTranslationTitlesResult = gen.ListTranslationTitlesResult
 
 // ListTranslationTitles 列出某语言各文档最新已完成译文的标题和搜索摘要（连同它对应的发布修订），
 // 供公开站点在导航、面包屑和首页卡片里显示译文。只返回有标题译文的文档；调用方要核对发布修订，修订不一致就沿用原文。
-func ListTranslationTitles(ctx context.Context, op OperationContext, input ListTranslationTitlesInput) (ListTranslationTitlesResult, error) {
+func ListTranslationTitles(ctx context.Context, op platform.OperationContext, input ListTranslationTitlesInput) (ListTranslationTitlesResult, error) {
 	if op.CallerService != "public-site" || op.Actor.Kind != "service" || op.Actor.SubjectID != "public-site" {
 		return ListTranslationTitlesResult{}, platform.NewError(platform.CodeForbidden, false, "译文标题只接受公开站点服务读取")
 	}

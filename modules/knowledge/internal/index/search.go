@@ -29,7 +29,7 @@ type StoreEmbeddingsResult struct {
 }
 
 // StoreEmbeddings 校验完整空间、固定 chunkHash 与有限分量后原子写入。
-func StoreEmbeddings(ctx context.Context, op OperationContext, input StoreEmbeddingsInput) (_ StoreEmbeddingsResult, caught error) {
+func StoreEmbeddings(ctx context.Context, op platform.OperationContext, input StoreEmbeddingsInput) (_ StoreEmbeddingsResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(len(input.ChunkIDs) != len(input.Vectors) || len(input.Vectors) > 64, platform.CodeIntegrityError, false, "嵌入数量不匹配或超过批次上限")
 	work, tx, record, cancel, err := BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
@@ -92,7 +92,7 @@ type RequestEmbeddingsResult struct {
 }
 
 // RequestEmbeddings 对固定来源最多64项发起一次幂等网关调用，之后写入另核当前租约。
-func RequestEmbeddings(ctx context.Context, op OperationContext, input RequestEmbeddingsInput) (_ RequestEmbeddingsResult, caught error) {
+func RequestEmbeddings(ctx context.Context, op platform.OperationContext, input RequestEmbeddingsInput) (_ RequestEmbeddingsResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(len(input.ChunkIDs) == 0 || len(input.ChunkIDs) > 64, platform.CodeValidation, false, "嵌入批次必须一至六十四项")
 	runtime := try.Value(RuntimeFromContext(ctx))
@@ -204,7 +204,7 @@ type BuildLexicalIndexResult struct {
 }
 
 // BuildLexicalIndex 在同一租约事务内保存词频与长度；空词项也有一行完整记录。
-func BuildLexicalIndex(ctx context.Context, op OperationContext, input BuildLexicalIndexInput) (_ BuildLexicalIndexResult, caught error) {
+func BuildLexicalIndex(ctx context.Context, op platform.OperationContext, input BuildLexicalIndexInput) (_ BuildLexicalIndexResult, caught error) {
 	defer try.Return(&caught)
 	work, tx, record, cancel, err := BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
 	try.Check(err)
@@ -235,7 +235,7 @@ func RetrievalText(value gen.Chunk) string {
 }
 
 // ResolveTaskMemory 只读原任务完整记忆，空文字保留真实版本而不生成替代内容。
-func ResolveTaskMemory(ctx context.Context, op OperationContext, taskID, language string) (_ platform.MemoryContext, caught error) {
+func ResolveTaskMemory(ctx context.Context, op platform.OperationContext, taskID, language string) (_ platform.MemoryContext, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(RuntimeFromContext(ctx))
 	validate := runtime.Validators["MemoryResolveContextResult"]

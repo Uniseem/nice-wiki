@@ -12,6 +12,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/serviceauth"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
 )
@@ -99,7 +100,7 @@ func WithManagementKey(ctx context.Context, key platform.SigningKey) context.Con
 }
 
 // ListJobs 先逐资源核当前业务权限，再从有权条目计算分页。
-func ListJobs(ctx context.Context, op OperationContext, input ListJobsInput) (_ ListJobsResult, caught error) {
+func ListJobs(ctx context.Context, op platform.OperationContext, input ListJobsInput) (_ ListJobsResult, caught error) {
 	defer try.Return(&caught)
 	if input.Page.Limit == 0 {
 		input.Page.Limit = 20
@@ -137,7 +138,7 @@ func ListJobs(ctx context.Context, op OperationContext, input ListJobsInput) (_ 
 }
 
 // ListDeliveries 只暴露经过生产方具体管理权限过滤的死信元数据。
-func ListDeliveries(ctx context.Context, op OperationContext, input ListDeliveriesInput) (_ ListDeliveriesResult, caught error) {
+func ListDeliveries(ctx context.Context, op platform.OperationContext, input ListDeliveriesInput) (_ ListDeliveriesResult, caught error) {
 	defer try.Return(&caught)
 	if input.Page.Limit == 0 {
 		input.Page.Limit = 20
@@ -171,7 +172,7 @@ func ListDeliveries(ctx context.Context, op OperationContext, input ListDeliveri
 	return result, nil
 }
 
-func managementPage(ctx context.Context, op OperationContext, kind string, filters string, page ManagementPageRequest) (_ managementCursor, _ string, caught error) {
+func managementPage(ctx context.Context, op platform.OperationContext, kind string, filters string, page ManagementPageRequest) (_ managementCursor, _ string, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "admin", platform.CodeForbidden, false, "管理列表仅接受当前后台主体")
 	key, ok := ctx.Value(managementKeyContext{}).(platform.SigningKey)
@@ -202,7 +203,7 @@ func finishManagementPage(ctx context.Context, scope string, items []managementI
 	return page, nil
 }
 
-func listJobBatch(ctx context.Context, op OperationContext, input ListJobsInput, after string) (_ []managementItem, caught error) {
+func listJobBatch(ctx context.Context, op platform.OperationContext, input ListJobsInput, after string) (_ []managementItem, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
@@ -224,7 +225,7 @@ func listJobBatch(ctx context.Context, op OperationContext, input ListJobsInput,
 	return items, nil
 }
 
-func listDeliveryBatch(ctx context.Context, op OperationContext, input ListDeliveriesInput, after string) (_ []managementItem, caught error) {
+func listDeliveryBatch(ctx context.Context, op platform.OperationContext, input ListDeliveriesInput, after string) (_ []managementItem, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
@@ -242,7 +243,7 @@ func listDeliveryBatch(ctx context.Context, op OperationContext, input ListDeliv
 	return items, nil
 }
 
-func filterManagementBatch(ctx context.Context, op OperationContext, batch []managementItem, needed int) (_ []managementItem, caught error) {
+func filterManagementBatch(ctx context.Context, op platform.OperationContext, batch []managementItem, needed int) (_ []managementItem, caught error) {
 	defer try.Return(&caught)
 	store := currentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "管理存储尚未装配")
@@ -290,7 +291,7 @@ func readJobSummary(ctx context.Context, work *leaseOperation, jobID string) (Jo
 }
 
 // RetryJob 先回原回执；只有owner证明无未决费用时才沿原付费根重排。
-func RetryJob(ctx context.Context, op OperationContext, input RetryJobInput) (_ RetryJobResult, caught error) {
+func RetryJob(ctx context.Context, op platform.OperationContext, input RetryJobInput) (_ RetryJobResult, caught error) {
 	defer try.Return(&caught)
 	authorized := try.Value(authorizeJobManagement(ctx, op, input.JobID))
 	candidate, prior := try.Pair(inspectManualRetry(ctx, op, input, authorized))
@@ -303,7 +304,7 @@ func RetryJob(ctx context.Context, op OperationContext, input RetryJobInput) (_ 
 	return applyManualRetry(ctx, op, input, candidate, recovery)
 }
 
-func inspectManualRetry(ctx context.Context, op OperationContext, input RetryJobInput, authorized jobRecord) (_ retryCandidate, _ *RetryJobResult, caught error) {
+func inspectManualRetry(ctx context.Context, op platform.OperationContext, input RetryJobInput, authorized jobRecord) (_ retryCandidate, _ *RetryJobResult, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
@@ -324,7 +325,7 @@ func inspectManualRetry(ctx context.Context, op OperationContext, input RetryJob
 	return retryCandidate{job: job, request: request, checker: work.store.recovery}, nil, nil
 }
 
-func applyManualRetry(ctx context.Context, op OperationContext, input RetryJobInput, candidate retryCandidate, recovery OwnerRecoveryResult) (_ RetryJobResult, caught error) {
+func applyManualRetry(ctx context.Context, op platform.OperationContext, input RetryJobInput, candidate retryCandidate, recovery OwnerRecoveryResult) (_ RetryJobResult, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
 	defer work.close()
@@ -357,7 +358,7 @@ func applyManualRetry(ctx context.Context, op OperationContext, input RetryJobIn
 	return result, nil
 }
 
-func readRetryReceipt(ctx context.Context, op OperationContext, work *leaseOperation, input RetryJobInput) (_ *RetryJobResult, caught error) {
+func readRetryReceipt(ctx context.Context, op platform.OperationContext, work *leaseOperation, input RetryJobInput) (_ *RetryJobResult, caught error) {
 	defer try.Return(&caught)
 	var hash string
 	var encoded []byte
@@ -402,7 +403,7 @@ type ReadJobInput struct {
 type ReadJobResult = gen.ReadJobResult
 
 // ReadJob 在最新功能授权下读取同一代次的安全状态及已有结果引用。
-func ReadJob(ctx context.Context, op OperationContext, in ReadJobInput) (_ ReadJobResult, caught error) {
+func ReadJob(ctx context.Context, op platform.OperationContext, in ReadJobInput) (_ ReadJobResult, caught error) {
 	defer try.Return(&caught)
 	authorized := try.Value(authorizeJobRead(ctx, op, in.JobID))
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
@@ -426,7 +427,7 @@ func ReadJob(ctx context.Context, op OperationContext, in ReadJobInput) (_ ReadJ
 	return result, nil
 }
 
-func authorizeJobManagement(ctx context.Context, op OperationContext, jobID string) (_ jobRecord, caught error) {
+func authorizeJobManagement(ctx context.Context, op platform.OperationContext, jobID string) (_ jobRecord, caught error) {
 	defer try.Return(&caught)
 	store := currentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "任务存储尚未装配")
@@ -454,7 +455,7 @@ func authorizeJobManagement(ctx context.Context, op OperationContext, jobID stri
 	return job, nil
 }
 
-func authorizePermission(ctx context.Context, op OperationContext, client *gen.IdentityClient, permission string, resourceID string) (caught error) {
+func authorizePermission(ctx context.Context, op platform.OperationContext, client *serviceclient.IdentityClient, permission string, resourceID string) (caught error) {
 	defer try.Return(&caught)
 	var sessionID *string
 	if op.Actor.SessionID != "" {
@@ -490,7 +491,7 @@ func jobManagementPermission(owner string, jobType string) (string, error) {
 }
 
 // authorizeJobRead 的纯服务路径只开放持久owner本人，不扩展管理功能。
-func authorizeJobRead(ctx context.Context, op OperationContext, jobID string) (_ jobRecord, caught error) {
+func authorizeJobRead(ctx context.Context, op platform.OperationContext, jobID string) (_ jobRecord, caught error) {
 	defer try.Return(&caught)
 	if op.Actor.Kind != "service" {
 		return authorizeJobManagement(ctx, op, jobID)
@@ -522,9 +523,8 @@ const (
 	maxJobStringRunes = 2048
 )
 
-// OperationContext 是服务边界构建的可信操作上下文。
+// platform.OperationContext 是服务边界构建的可信操作上下文。
 // jobs 不从请求正文或客户端字段构造该类型。
-type OperationContext = platform.OperationContext
 
 // ObjectRef 是所属服务提供的不可变对象引用。
 type ObjectRef = gen.ObjectRef
@@ -562,7 +562,7 @@ func buildJobTypeRegistry(entries []gen.JobTypeEntry) map[string]map[string]stru
 // ValidateJobSpec 验证任务入口，不写任务状态、不读写对象内容，也不调用
 // 外部服务。当前 epoch 由可信入口装入 op.DataEpoch；不接受客户端自声明的
 // epoch 作为运行权威。
-func ValidateJobSpec(ctx context.Context, op OperationContext, in ValidateJobSpecInput) (_ ValidateJobSpecResult, caught error) {
+func ValidateJobSpec(ctx context.Context, op platform.OperationContext, in ValidateJobSpecInput) (_ ValidateJobSpecResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(contextError(ctx))
 	try.Check(validateJobSpecInput(op, in))
@@ -582,7 +582,7 @@ func contextError(ctx context.Context) (caught error) {
 	}
 }
 
-func validateJobSpecInput(op OperationContext, in ValidateJobSpecInput) error {
+func validateJobSpecInput(op platform.OperationContext, in ValidateJobSpecInput) error {
 	if !validJobString(in.Owner) || !validJobString(in.Type) {
 		return invalidJob()
 	}

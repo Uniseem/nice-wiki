@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -15,7 +14,6 @@ import (
 	"nice-wiki/modules/model-gateway/internal/gen"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,8 +25,6 @@ type ProviderOutcome struct {
 	RequestID       string                `json:"requestId"`
 	InputTokens     *int                  `json:"inputTokens,omitempty"`
 	OutputTokens    *int                  `json:"outputTokens,omitempty"`
-	ReportedCost    *gen.Money            `json:"reportedCost,omitempty"`
-	PricingComplete bool                  `json:"pricingComplete"`
 	Output          *platform.ModelOutput `json:"output,omitempty"`
 	Completed       bool                  `json:"completed"`
 	HTTPStatus      int                   `json:"httpStatus"`
@@ -123,15 +119,13 @@ type providerFrame struct {
 	} `json:"error"`
 }
 type providerUsage struct {
-	Prompt        *int        `json:"prompt_tokens"`
-	Completion    *int        `json:"completion_tokens"`
-	Input         *int        `json:"input_tokens"`
-	Output        *int        `json:"output_tokens"`
-	Total         *int        `json:"total_tokens"`
-	Cost          json.Number `json:"cost"`
-	Currency      string      `json:"currency"`
-	CacheCreation int         `json:"cache_creation_input_tokens"`
-	CacheRead     int         `json:"cache_read_input_tokens"`
+	Prompt        *int `json:"prompt_tokens"`
+	Completion    *int `json:"completion_tokens"`
+	Input         *int `json:"input_tokens"`
+	Output        *int `json:"output_tokens"`
+	Total         *int `json:"total_tokens"`
+	CacheCreation int  `json:"cache_creation_input_tokens"`
+	CacheRead     int  `json:"cache_read_input_tokens"`
 	PromptDetails *struct {
 		Cached int `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`
@@ -141,28 +135,7 @@ type providerUsage struct {
 	} `json:"billed_units"`
 }
 
-// ProviderReportedCost将供应方明确USD金额按整数微额向上表示，不经float64。
-func ProviderReportedCost(raw json.Number) (_ *gen.Money, caught error) {
-	defer try.Return(&caught)
-	if raw == "" {
-		return nil, nil
-	}
-	try.RejectIf(len(raw) > 128, platform.CodeIntegrityError, false, "供应方金额表示超过精度预算")
-	if index := strings.IndexAny(string(raw), "eE"); index >= 0 {
-		exponent, err := strconv.ParseInt(string(raw)[index+1:], 10, 32)
-		try.RejectIf(err != nil || exponent < -128 || exponent > 128, platform.CodeIntegrityError, false, "供应方金额指数超过有界精度预算")
-	}
-	amount, ok := new(big.Rat).SetString(string(raw))
-	try.RejectIf(!ok || amount.Sign() < 0, platform.CodeIntegrityError, false, "供应方金额不合法")
-	amount.Mul(amount, big.NewRat(1000000, 1))
-	integer, remainder := new(big.Int).QuoRem(amount.Num(), amount.Denom(), new(big.Int))
-	if remainder.Sign() > 0 {
-		integer.Add(integer, big.NewInt(1))
-	}
-	try.RejectIf(integer.Cmp(big.NewInt(9007199254740991)) > 0, platform.CodeIntegrityError, false, "供应方金额超出整数微额范围")
-	return &gen.Money{Currency: "USD", Micros: int(integer.Int64())}, nil
-}
-func MergeProviderUsage(outcome *ProviderOutcome, usage *providerUsage, nonText bool, currency string) (caught error) {
+func MergeProviderUsage(outcome *ProviderOutcome, usage *providerUsage, nonText bool) (caught error) {
 	defer try.Return(&caught)
 	if usage == nil {
 		return nil
@@ -206,29 +179,16 @@ func MergeProviderUsage(outcome *ProviderOutcome, usage *providerUsage, nonText 
 			total := *outcome.InputTokens + usage.CacheCreation + usage.CacheRead
 			outcome.InputTokens = &total
 		}
-		outcome.PricingComplete = false
 	}
 	if usage.PromptDetails != nil {
 		try.RejectIf(usage.PromptDetails.Cached < 0 || usage.PromptDetails.Cached > 9007199254740991, platform.CodeIntegrityError, false, "供应方缓存token详情越界")
-		if usage.PromptDetails.Cached > 0 {
-			outcome.PricingComplete = false
-		}
-	}
-	var amount *gen.Money
-	var err error
-	if usage.Currency == "USD" || (usage.Currency == "" && currency == "USD") {
-		amount, err = ProviderReportedCost(usage.Cost)
-	}
-	try.Check(err)
-	if amount != nil {
-		outcome.ReportedCost = amount
 	}
 	for _, count := range []*int{outcome.InputTokens, outcome.OutputTokens} {
 		try.RejectIf(count != nil && (*count < 0 || *count > 9007199254740991), platform.CodeIntegrityError, false, "供应方合计token数越界")
 	}
 	return nil
 }
-func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, currency string, outcome *ProviderOutcome, emit func(string) error, safeMessage func(string) string) (caught error) {
+func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel string, outcome *ProviderOutcome, emit func(string) error, safeMessage func(string) string) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!utf8.Valid(raw), platform.CodeIntegrityError, false, "供应方响应不是有效UTF8")
 	var frame providerFrame
@@ -244,9 +204,9 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 		if frame.Message.ID != "" {
 			outcome.RequestID = frame.Message.ID
 		}
-		try.Check(MergeProviderUsage(outcome, frame.Message.Usage, false, currency))
+		try.Check(MergeProviderUsage(outcome, frame.Message.Usage, false))
 	}
-	try.Check(MergeProviderUsage(outcome, frame.Usage, capability == "embedding" || capability == "rerank" || capability == "decision", currency))
+	try.Check(MergeProviderUsage(outcome, frame.Usage, capability == "embedding" || capability == "rerank" || capability == "decision"))
 	if frame.UsageMetadata != nil {
 		usage := frame.UsageMetadata
 		if usage.Input != nil {
@@ -258,9 +218,6 @@ func ConsumeProviderFrame(raw []byte, adapter, capability, expectedModel, curren
 				total += *usage.Thoughts
 			}
 			outcome.OutputTokens = &total
-		}
-		if usage.Cached != nil && *usage.Cached > 0 {
-			outcome.PricingComplete = false
 		}
 		for _, count := range []*int{outcome.InputTokens, outcome.OutputTokens, usage.Thoughts, usage.Cached} {
 			try.RejectIf(count != nil && (*count < 0 || *count > 9007199254740991), platform.CodeIntegrityError, false, "供应方实际token元数据越界")
@@ -390,9 +347,9 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 	}
 	replace := strings.NewReplacer(replacements...)
 	safeMessage := func(text string) string { return providerMessage(replace.Replace(text)) }
-	outcome := ProviderOutcome{PricingComplete: true, AcceptanceProof: "unknown"}
+	outcome := ProviderOutcome{AcceptanceProof: "unknown"}
 	work := ctx
-	cancel := func() {}
+	var cancel context.CancelFunc
 	if provider.RequestTimeoutMs > 0 {
 		work, cancel = context.WithTimeout(ctx, time.Duration(min(provider.RequestTimeoutMs, 180000))*time.Millisecond)
 	} else {
@@ -467,7 +424,7 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 				done = true
 				return nil
 			}
-			if err := ConsumeProviderFrame([]byte(raw), EffectiveAdapter(string(provider.Adapter), capability), capability, request.ModelVersion, request.ReportedCurrency, &outcome, writeText, safeMessage); err != nil {
+			if err := ConsumeProviderFrame([]byte(raw), EffectiveAdapter(string(provider.Adapter), capability), capability, request.ModelVersion, &outcome, writeText, safeMessage); err != nil {
 				return err
 			}
 			var terminal struct {
@@ -517,7 +474,7 @@ func SendProviderRequest(ctx context.Context, request BuildProviderRequestResult
 		if len(raw) > 32<<20 {
 			return outcome, platform.NewError(platform.CodeBudgetExceeded, false, "供应方响应超过32MiB预算")
 		}
-		if err := ConsumeProviderFrame(raw, EffectiveAdapter(string(provider.Adapter), capability), capability, request.ModelVersion, request.ReportedCurrency, &outcome, writeText, safeMessage); err != nil {
+		if err := ConsumeProviderFrame(raw, EffectiveAdapter(string(provider.Adapter), capability), capability, request.ModelVersion, &outcome, writeText, safeMessage); err != nil {
 			return outcome, err
 		}
 		if capability == "rerank" && response.StatusCode < 400 {

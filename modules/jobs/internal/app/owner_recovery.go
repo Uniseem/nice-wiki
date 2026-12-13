@@ -14,7 +14,7 @@ import (
 	"nice-wiki/modules/jobs/internal/gen"
 )
 
-func ReadQueueSiteID(ctx context.Context, client *gen.SiteConfigClient, epoch string, validate func(json.RawMessage) error) (_ string, caught error) {
+func ReadQueueSiteID(ctx context.Context, client *serviceclient.SiteConfigClient, epoch string, validate func(json.RawMessage) error) (_ string, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(client == nil || validate == nil || !platform.ValidIdentifier(epoch), platform.CodeDependencyUnavailable, true, "站点身份读取器未完整装配")
 	work, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -43,9 +43,6 @@ func NewOwnerRecoveryChecker(config platform.ServiceConfig, key platform.Signing
 	}
 	if url := config.Dependencies["analytics"]; url != "" {
 		owners["analytics"] = serviceclient.NewAnalyticsClient(url, ModuleSlug, key).ReadJobRecovery
-	}
-	if url := config.Dependencies["media"]; url != "" {
-		owners["media"] = serviceclient.NewMediaClient(url, ModuleSlug, key).ReadJobRecovery
 	}
 	return func(ctx context.Context, original platform.OperationContext, input jobs.OwnerRecoveryRequest) (_ jobs.OwnerRecoveryResult, caught error) {
 		defer try.Return(&caught)

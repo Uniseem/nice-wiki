@@ -94,7 +94,7 @@ type ValidatePathSegmentResult struct {
 var pathSegmentPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 // ValidatePathSegment只消费调用方同SQL可信树，不另查身份/存储或改历史重定向。
-func ValidatePathSegment(ctx context.Context, op OperationContext, input ValidatePathSegmentInput) (ValidatePathSegmentResult, error) {
+func ValidatePathSegment(ctx context.Context, op platform.OperationContext, input ValidatePathSegmentInput) (ValidatePathSegmentResult, error) {
 	return validatePathSnapshot(input)
 }
 
@@ -156,7 +156,7 @@ func ensurePublishedAncestorPaths(documents []gen.DocumentMetadata, rootID Ident
 }
 
 // commitRedirectManifest把本轮旧路径并入新的完整清单版本。调用方必须已持有同一业务事务。
-func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op OperationContext, redirects []gen.RouteTombstone, documents []gen.DocumentMetadata) (_ []gen.RouteTombstone, caught error) {
+func commitRedirectManifest(ctx context.Context, tx *sql.Tx, op platform.OperationContext, redirects []gen.RouteTombstone, documents []gen.DocumentMetadata) (_ []gen.RouteTombstone, caught error) {
 	defer try.Return(&caught)
 	if len(redirects) == 0 {
 		return []gen.RouteTombstone{}, nil

@@ -56,7 +56,7 @@ type ListBansResult struct {
 }
 
 // CreateBan 按单个IP和时长限制AI问答，不影响公开阅读和管理员登录。
-func CreateBan(ctx context.Context, op OperationContext, in CreateBanInput) (_ CreateBanResult, caught error) {
+func CreateBan(ctx context.Context, op platform.OperationContext, in CreateBanInput) (_ CreateBanResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(authorizeGuardManagement(ctx, op, "createBan"))
 	peer, err := netip.ParseAddr(in.IP)
@@ -82,7 +82,7 @@ func CreateBan(ctx context.Context, op OperationContext, in CreateBanInput) (_ C
 	return result, nil
 }
 
-func RevokeBan(ctx context.Context, op OperationContext, in RevokeBanInput) (_ RevokeBanResult, caught error) {
+func RevokeBan(ctx context.Context, op platform.OperationContext, in RevokeBanInput) (_ RevokeBanResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(authorizeGuardManagement(ctx, op, "revokeBan"))
 	t := try.Value(beginGuardTransaction(ctx, op, true))
@@ -107,7 +107,7 @@ func RevokeBan(ctx context.Context, op OperationContext, in RevokeBanInput) (_ R
 	return result, nil
 }
 
-func ListBans(ctx context.Context, op OperationContext, in ListBansInput) (_ ListBansResult, caught error) {
+func ListBans(ctx context.Context, op platform.OperationContext, in ListBansInput) (_ ListBansResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(authorizeGuardManagement(ctx, op, "listBans"))
 	t := try.Value(beginGuardTransaction(ctx, op, false))
@@ -149,7 +149,7 @@ func ListBans(ctx context.Context, op OperationContext, in ListBansInput) (_ Lis
 }
 
 // bindAdmissionIP 只接受portal签名的连接地址；不把IPv6前缀作为封禁对象。
-func bindAdmissionIP(ctx context.Context, op OperationContext, subject, raw string) (_ string, caught error) {
+func bindAdmissionIP(ctx context.Context, op platform.OperationContext, subject, raw string) (_ string, caught error) {
 	defer try.Return(&caught)
 	peer, err := netip.ParseAddr(raw)
 	try.RejectIf(err != nil || peer.Zone() != "", platform.CodeValidation, false, "准入连接地址不合法")
@@ -165,7 +165,7 @@ func bindAdmissionIP(ctx context.Context, op OperationContext, subject, raw stri
 }
 
 // storeAdmissionIP 固定本次许可的连接IP，之后上报与撤销均按这份记录，不跟随会话的后续连接变化。
-func storeAdmissionIP(ctx context.Context, op OperationContext, admissionID, ip string) (caught error) {
+func storeAdmissionIP(ctx context.Context, op platform.OperationContext, admissionID, ip string) (caught error) {
 	defer try.Return(&caught)
 	t := try.Value(beginGuardTransaction(ctx, op, true))
 	defer t.close()
@@ -211,7 +211,7 @@ type DeriveSubjectResult struct {
 }
 
 // DeriveSubject 不重新解析代理链；只用公共入口已签名的30日网络预算作用域。
-func DeriveSubject(ctx context.Context, op OperationContext, in DeriveSubjectInput) (_ DeriveSubjectResult, caught error) {
+func DeriveSubject(ctx context.Context, op platform.OperationContext, in DeriveSubjectInput) (_ DeriveSubjectResult, caught error) {
 	defer try.Return(&caught)
 	runtime, ok := ctx.Value(guardRuntimeKey{}).(GuardRuntime)
 	try.RejectIf(!ok || runtime.BudgetKey.KeyID == "" || len(op.NetworkBudgetScopes) == 0, platform.CodeDependencyUnavailable, true, "可信网络或独立预算key未装配")

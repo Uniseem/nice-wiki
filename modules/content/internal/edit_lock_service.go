@@ -145,7 +145,7 @@ func validateEditLeader(file *os.File) (caught error) {
 	return nil
 }
 
-func (manager *EditLockManager) lockEditCell(ctx context.Context, op OperationContext, documentID Identifier) (*editLeaseCell, error) {
+func (manager *EditLockManager) lockEditCell(ctx context.Context, op platform.OperationContext, documentID Identifier) (*editLeaseCell, error) {
 	// 存在性前置只约束map分配；调用方拿doc mutex后仍重读真实生命周期权威。
 	if _, err := manager.store.ReadDocumentEditState(ctx, op, documentID); err != nil {
 		return nil, err
@@ -162,29 +162,29 @@ func (manager *EditLockManager) lockEditCell(ctx context.Context, op OperationCo
 }
 
 // AcquireLease只接受完整用例取得的identity权威姓名。
-func (manager *EditLockManager) AcquireLease(ctx context.Context, op OperationContext, input AcquireLeaseInput) (EditLockSnapshot, error) {
+func (manager *EditLockManager) AcquireLease(ctx context.Context, op platform.OperationContext, input AcquireLeaseInput) (EditLockSnapshot, error) {
 	return manager.executeEditLock(ctx, op, editLockCommand{action: "acquire", documentID: input.DocumentID, accountName: input.AccountName, input: AcquireEditLockInput{DocumentId: input.DocumentID, TabId: input.TabID}})
 }
 
-func (manager *EditLockManager) RenewLease(ctx context.Context, op OperationContext, input RenewEditLockInput) (EditLockSnapshot, error) {
+func (manager *EditLockManager) RenewLease(ctx context.Context, op platform.OperationContext, input RenewEditLockInput) (EditLockSnapshot, error) {
 	return manager.executeEditLock(ctx, op, editLockCommand{action: "renew", documentID: input.DocumentId, input: input})
 }
 
-func (manager *EditLockManager) ReleaseLease(ctx context.Context, op OperationContext, input ReleaseEditLockInput) (EditLockSnapshot, error) {
+func (manager *EditLockManager) ReleaseLease(ctx context.Context, op platform.OperationContext, input ReleaseEditLockInput) (EditLockSnapshot, error) {
 	return manager.executeEditLock(ctx, op, editLockCommand{action: "release", documentID: input.DocumentId, input: input})
 }
 
-func (manager *EditLockManager) ForceReleaseLease(ctx context.Context, op OperationContext, input ForceReleaseEditLockInput) (EditLockSnapshot, error) {
+func (manager *EditLockManager) ForceReleaseLease(ctx context.Context, op platform.OperationContext, input ForceReleaseEditLockInput) (EditLockSnapshot, error) {
 	return manager.executeEditLock(ctx, op, editLockCommand{action: "force", documentID: input.DocumentId, input: input})
 }
 
 // ExpireLeases由完整后台用例限定本站，逐文档提交；同次后台重试复用每篇原回执。
-func (manager *EditLockManager) ExpireLeases(ctx context.Context, op OperationContext, now time.Time) ([]EditLockSnapshot, error) {
+func (manager *EditLockManager) ExpireLeases(ctx context.Context, op platform.OperationContext, now time.Time) ([]EditLockSnapshot, error) {
 	return manager.expireEditLocks(ctx, op, now)
 }
 
 // AcquireSaveFence在提交前持同doc mutex重查真实文档/delete/隔离与当前租约。
-func (manager *EditLockManager) AcquireSaveFence(ctx context.Context, op OperationContext, input DraftFenceInput) (_ *SaveFenceGuard, caught error) {
+func (manager *EditLockManager) AcquireSaveFence(ctx context.Context, op platform.OperationContext, input DraftFenceInput) (_ *SaveFenceGuard, caught error) {
 	defer try.Return(&caught)
 	guard := try.Value(manager.AcquireDocumentFence(ctx, op, input.DocumentID))
 	if err := requireEditableDocument(guard.state); err != nil {
@@ -204,7 +204,7 @@ func (manager *EditLockManager) AcquireSaveFence(ctx context.Context, op Operati
 
 // AcquireDocumentFence供已授权生命周期用例在同doc mutex内检查和改变持久状态。
 // 不创建文档、不替代状态CAS，也不代替用例的通知/权限/事务提交。
-func (manager *EditLockManager) AcquireDocumentFence(ctx context.Context, op OperationContext, documentID Identifier) (*SaveFenceGuard, error) {
+func (manager *EditLockManager) AcquireDocumentFence(ctx context.Context, op platform.OperationContext, documentID Identifier) (*SaveFenceGuard, error) {
 	manager.life.RLock()
 	if manager.closed {
 		manager.life.RUnlock()
@@ -230,12 +230,11 @@ func (manager *EditLockManager) AcquireDocumentFence(ctx context.Context, op Ope
 	return &SaveFenceGuard{manager: manager, cell: cell, state: state}, nil
 }
 
-func (guard *SaveFenceGuard) DocumentState() DocumentEditState { return guard.state }
 func (guard *SaveFenceGuard) ReleaseFence() {
 	guard.once.Do(func() { guard.cell.mu.Unlock(); guard.manager.life.RUnlock() })
 }
 
-func (manager *EditLockManager) matchEditLease(cell *editLeaseCell, op OperationContext, input DraftFenceInput, now time.Time) error {
+func (manager *EditLockManager) matchEditLease(cell *editLeaseCell, op platform.OperationContext, input DraftFenceInput, now time.Time) error {
 	lease := cell.lease
 	if cell.exhausted || lease == nil || lease.HolderAccountId != op.Actor.SubjectID || lease.LeaseId != input.LeaseID || lease.ServerBootId != input.ServerBootID || lease.ServerBootId != manager.bootID || int64(lease.FencingToken) != input.FencingToken || editLeaseExpired(lease, now) {
 		return platform.NewError(platform.CodeLocked, false, "编辑租约失效或fence已变化")
@@ -295,7 +294,7 @@ func copyEditLease(lease *gen.EditLease) *gen.EditLease {
 	return &copy
 }
 
-func (manager *EditLockManager) editLockSnapshot(op OperationContext, documentID Identifier, cell *editLeaseCell, changed bool, cause string) EditLockSnapshot {
+func (manager *EditLockManager) editLockSnapshot(op platform.OperationContext, documentID Identifier, cell *editLeaseCell, changed bool, cause string) EditLockSnapshot {
 	return EditLockSnapshot{SiteID: op.Actor.SiteID, DocumentID: documentID, ServerBootID: manager.bootID, FencingToken: cell.fence, Lease: copyEditLease(cell.lease), Writable: cell.lease != nil && cell.lease.HolderAccountId == op.Actor.SubjectID, Changed: changed, Cause: cause}
 }
 

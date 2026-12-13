@@ -11,11 +11,9 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
-	"strconv"
 	"sync"
 	"time"
 
@@ -65,14 +63,10 @@ type ActiveStore struct {
 	cursorKey            platform.SigningKey
 	cursorReady          bool
 
-	stateMu          sync.RWMutex
-	journalRecovered bool
-	journalHash      platform.Hash
-	closeOnce        sync.Once
-	closeErr         error
+	stateMu   sync.RWMutex
+	closeOnce sync.Once
+	closeErr  error
 }
-
-var activeMigrationNamePattern = regexp.MustCompile(`^([0-9]{4})_[a-z0-9_]+\.sql$`)
 
 // activeMigrationFiles 只嵌入 active 迁移；control.db 的 migrations 包不读取
 // 此目录，避免把业务表错误地建进不可替换的控制库。
@@ -197,29 +191,12 @@ func (s *ActiveStore) runActiveMigrations(ctx context.Context) (caught error) {
 	defer try.Return(&caught)
 	all, err := loadActiveMigrations()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "active迁移集不合法")
-	pending := try.Value(migration.Pending(ctx, s.db, "active", all))
-	return migration.Apply(ctx, s.db, pending, "active")
+	return migration.Migrate(ctx, s.db, "active", all)
 }
 func loadActiveMigrations() (_ []migration.Migration, caught error) {
 	defer try.Return(&caught)
-	entries := try.Value(activeMigrationFiles.ReadDir("migrations/active"))
-	all := make([]migration.Migration, 0, len(entries))
-	for _, entry := range entries {
-		match := activeMigrationNamePattern.FindStringSubmatch(entry.Name())
-		if match == nil {
-			return nil, errors.New("invalid active migration name")
-		}
-		version := try.Value(strconv.ParseInt(match[1], 10, 64))
-		raw := try.Value(activeMigrationFiles.ReadFile("migrations/active/" + entry.Name()))
-		all = append(all, migration.Migration{Version: version, Name: entry.Name(), SQL: string(raw)})
-	}
-	sort.Slice(all, func(i, j int) bool { return all[i].Version < all[j].Version })
-	for i, item := range all {
-		if item.Version != int64(i+1) {
-			return nil, errors.New("active migration versions are not contiguous")
-		}
-	}
-	return all, nil
+	sub := try.Value(fs.Sub(activeMigrationFiles, "migrations/active"))
+	return migration.LoadFour(sub)
 }
 
 func (s *ActiveStore) ensureActiveState(ctx context.Context, dataEpoch platform.Identifier) (caught error) {
@@ -243,7 +220,7 @@ func (s *ActiveStore) ensureActiveState(ctx context.Context, dataEpoch platform.
 	return s.validateActiveState(ctx, dataEpoch)
 }
 
-// ValidateActiveReady 校验 active schema、活动 epoch、journal 恢复指纹和初始化
+// ValidateActiveReady 校验 active schema、活动 epoch 和初始化
 // 状态。任何未知或矛盾状态都返回错误，调用方不得把它转换成ready成功。
 func (s *ActiveStore) ValidateActiveReady(ctx context.Context, dataEpoch platform.Identifier) (_ bool, caught error) {
 	defer try.Return(&caught)
@@ -251,25 +228,12 @@ func (s *ActiveStore) ValidateActiveReady(ctx context.Context, dataEpoch platfor
 	try.Check(s.validateActiveSchema(ctx))
 	initialized := try.Value(s.validateActiveStateWithResult(ctx, dataEpoch))
 	s.stateMu.RLock()
-	recovered := s.journalRecovered
-	expectedHash := s.journalHash
 	configRecovered := s.configRecovered
 	homeRecovered := s.homeRecovered
 	s.stateMu.RUnlock()
 	try.RejectIf(!homeRecovered, platform.CodeDependencyUnavailable, true, "首页引用本地决定尚未恢复")
 	try.RejectIf(!configRecovered, platform.CodeDependencyUnavailable, true, "配置journal尚未恢复")
-	try.Check(s.verifyConfigHead(ctx))
-	try.RejectIf(!recovered, platform.CodeDependencyUnavailable, true, "公告journal尚未恢复")
-	currentHash := try.Value(readAnnouncementJournalHash(s.activeRoot))
-	try.RejectIf(currentHash != expectedHash, platform.CodeIntegrityError, false, "公告journal在恢复后发生变化")
 	return initialized, nil
-}
-
-func (s *ActiveStore) markJournalRecovered(hash platform.Hash) {
-	s.stateMu.Lock()
-	s.journalRecovered = true
-	s.journalHash = hash
-	s.stateMu.Unlock()
 }
 
 func (s *ActiveStore) validateActiveSchema(ctx context.Context) error {
@@ -391,8 +355,7 @@ func (s *RuntimeStore) runMigrations(ctx context.Context) (caught error) {
 	defer try.Return(&caught)
 	all, err := migrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "运行控制库迁移集不合法")
-	pending := try.Value(migration.Pending(ctx, s.db, "运行控制库", all))
-	return migration.Apply(ctx, s.db, pending, "运行控制库")
+	return migration.Migrate(ctx, s.db, "运行控制库", all)
 }
 func (s *RuntimeStore) ensureInitialState(ctx context.Context) (caught error) {
 	defer try.Return(&caught)

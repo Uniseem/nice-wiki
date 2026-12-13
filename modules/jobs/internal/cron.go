@@ -58,7 +58,7 @@ type localMinute struct {
 
 // ValidateCron 只接受合同写明的五字段子集：分、时、日、月、周。
 // 周只接受星号；步长、列表、范围、名称、秒字段和宏一律拒绝，不选用某种cron方言补全。
-func ValidateCron(ctx context.Context, op OperationContext, in ValidateCronInput) (_ ValidateCronResult, caught error) {
+func ValidateCron(ctx context.Context, op platform.OperationContext, in ValidateCronInput) (_ ValidateCronResult, caught error) {
 	defer try.Return(&caught)
 	_, normalized := try.Pair(compileCron(in.Expression, in.Timezone))
 	return ValidateCronResult{Normalized: normalized}, nil
@@ -66,7 +66,7 @@ func ValidateCron(ctx context.Context, op OperationContext, in ValidateCronInput
 
 // NextFireAt 从after之后的下一UTC分钟起，最多检查366天。
 // 按请求时区的本地时间匹配；同一本地分钟的夏令时重复只承认第一次，缺失的本地时间不会被走到。
-func NextFireAt(ctx context.Context, op OperationContext, in NextFireAtInput) (_ NextFireAtResult, caught error) {
+func NextFireAt(ctx context.Context, op platform.OperationContext, in NextFireAtInput) (_ NextFireAtResult, caught error) {
 	defer try.Return(&caught)
 	schedule, _ := try.Pair(compileCron(in.Expression, in.Timezone))
 	start := in.After.UTC().Truncate(time.Minute).Add(time.Minute)

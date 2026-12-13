@@ -203,6 +203,7 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 	}
 	if markdown {
 		text := try.Value(RenderTiptapMarkdown(ctx, op, RenderTiptapMarkdownInput{Document: bundle.Document, Locale: locale, Assets: markdownAssets(media.Assets), Links: links}))
+		recordCrawlerAccess(ctx, op, try.Value(directoryFrom(ctx)), node.DocumentID, locale)
 		return renderedNode{"# " + bundle.Title + "\n\n" + text.Markdown, len(targets) > 0, locale != bundle.SourceLanguage}, nil
 	}
 	body := try.Value(RenderTiptapHTML(ctx, op, RenderTiptapHTMLInput{Document: bundle.Document, Locale: locale, Assets: media.Assets, Links: links}))

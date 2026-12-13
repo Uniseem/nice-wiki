@@ -36,7 +36,7 @@ type progressRead struct {
 }
 type progressStream struct {
 	store           *Store
-	op              OperationContext
+	op              platform.OperationContext
 	jobID, actorKey string
 	ctx             context.Context
 	cancel          context.CancelFunc
@@ -46,7 +46,7 @@ type progressStream struct {
 }
 
 // StreamProgress 打开前核当前具体业务权限和续接范围；不把有限数组伪装成SSE。
-func StreamProgress(ctx context.Context, op OperationContext, in StreamProgressInput) (_ StreamProgressResult, caught error) {
+func StreamProgress(ctx context.Context, op platform.OperationContext, in StreamProgressInput) (_ StreamProgressResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "admin", platform.CodeForbidden, false, "任务进度仅接受当前后台主体")
 	snapshot := try.Value(readProgressFrame(ctx, op, in.JobID, in.AfterSequence, in.AfterSequence == 0))
@@ -146,7 +146,7 @@ func (stream *progressStream) Close() error {
 }
 
 // readProgressFrame 每次最多暂存64行；首次跳过已过保留期的历史，正游标不越过缺失/过期段。
-func readProgressFrame(ctx context.Context, op OperationContext, jobID string, after int64, initial bool) (_ progressRead, caught error) {
+func readProgressFrame(ctx context.Context, op platform.OperationContext, jobID string, after int64, initial bool) (_ progressRead, caught error) {
 	defer try.Return(&caught)
 	authorized := try.Value(authorizeJobManagement(ctx, op, jobID))
 	work := try.Value(beginLeaseOperation(ctx, op, op.DataEpoch))
@@ -250,7 +250,7 @@ type AppendProgressInput struct {
 type AppendProgressResult struct{ Seq platform.Revision }
 
 // AppendProgress 在调用方已验租约的同一事务内分配seq并保存安全进度与outbox。
-func AppendProgress(ctx context.Context, op OperationContext, tx *ProgressTransaction, in AppendProgressInput) (_ AppendProgressResult, caught error) {
+func AppendProgress(ctx context.Context, op platform.OperationContext, tx *ProgressTransaction, in AppendProgressInput) (_ AppendProgressResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(in.CompletedUnits > in.TotalUnits, platform.CodeValidation, false, "进度完成数量不能超过总数量")
 	request, _ := json.Marshal(in.ProgressCheckpoint)

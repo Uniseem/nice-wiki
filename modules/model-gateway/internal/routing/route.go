@@ -13,17 +13,16 @@ import (
 	"nice-wiki/modules/model-gateway/internal/catalog"
 )
 
-type OperationContext = platform.OperationContext
 type ResolveRouteInput = catalog.ResolveRouteInput
 type ResolveRouteResult = catalog.ResolveRouteResult
 
 // ResolveRoute 在一个SQL快照中解析配置和候选，不创建费用或派发操作。
-func ResolveRoute(ctx context.Context, op OperationContext, input ResolveRouteInput) (ResolveRouteResult, error) {
+func ResolveRoute(ctx context.Context, op platform.OperationContext, input ResolveRouteInput) (ResolveRouteResult, error) {
 	return catalog.SelectCandidates(ctx, op, input)
 }
 
 // ResolveTaskRoute是免费纯owner读取，创建入口仍负责原批准与实际事务条件。
-func ResolveTaskRoute(ctx context.Context, op OperationContext, input ResolveRouteInput) (_ ResolveRouteResult, caught error) {
+func ResolveTaskRoute(ctx context.Context, op platform.OperationContext, input ResolveRouteInput) (_ ResolveRouteResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService, platform.CodeForbidden, false, "任务路线只允许目录owner纯服务读取")
 	options := try.Value(gatewayruntime.ExecutionDependencies())

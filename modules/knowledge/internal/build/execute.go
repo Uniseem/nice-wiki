@@ -31,11 +31,11 @@ type EmbeddingPlan struct {
 }
 
 // ExecuteBuild 仅执行持久原批准，免费分词/独立提取/背景/嵌入各阶段保留真实计划与付费结果。
-func ExecuteBuild(ctx context.Context, op OperationContext, input JobExecutionInput) (result JobExecutionResult, failure error) {
+func ExecuteBuild(ctx context.Context, op platform.OperationContext, input JobExecutionInput) (result JobExecutionResult, failure error) {
 	return indexer.RunExecution(ctx, op, input, runBuild)
 }
 
-func runBuild(ctx context.Context, op OperationContext, input JobExecutionInput, execution indexer.ExecutionRecord) (_ JobExecutionResult, caught error) {
+func runBuild(ctx context.Context, op platform.OperationContext, input JobExecutionInput, execution indexer.ExecutionRecord) (_ JobExecutionResult, caught error) {
 	defer try.Return(&caught)
 	var payload BuildJobInput
 	try.RejectIf(json.Unmarshal(execution.Input, &payload) != nil || payload.BuildID != execution.ObjectID || payload.Document.DataEpoch != op.DataEpoch, platform.CodeIntegrityError, false, "原构建完整任务输入损坏")
@@ -150,7 +150,7 @@ func runBuild(ctx context.Context, op OperationContext, input JobExecutionInput,
 }
 
 // PrepareBuildChunks 固定正文与真实资源文字分块；不合并跨块权限，不遗漏续读游标。
-func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJobInput, content source.FetchPublishedSourceResult, leaseID, modelID string) (_ []gen.Chunk, caught error) {
+func PrepareBuildChunks(ctx context.Context, op platform.OperationContext, payload BuildJobInput, content source.FetchPublishedSourceResult, leaseID, modelID string) (_ []gen.Chunk, caught error) {
 	defer try.Return(&caught)
 	blocks := []chunk.SourceBlock{}
 	var cursor *source.SourceCursor
@@ -236,7 +236,7 @@ func PrepareBuildChunks(ctx context.Context, op OperationContext, payload BuildJ
 
 // retireUnpublishedBuild 处理构建排队或读取期间文档被撤回、删除或换了新版本：这一版已无内容可索引，
 // 构建记为已被取代并正常结束任务，不算失败、不进死信；新版本发布时会另起构建。
-func retireUnpublishedBuild(ctx context.Context, op OperationContext, buildID, leaseID string) (_ JobExecutionResult, caught error) {
+func retireUnpublishedBuild(ctx context.Context, op platform.OperationContext, buildID, leaseID string) (_ JobExecutionResult, caught error) {
 	defer try.Return(&caught)
 	work, tx, record, cancel, err := indexer.BeginBuildWrite(ctx, op, buildID, leaseID)
 	try.Check(err)
@@ -258,7 +258,7 @@ func errorCode(err error) string {
 }
 
 // PrepareEmbeddingPlan 固定原模型声明和单块批次，缓存变化不能改组绕过已派发原语义。
-func PrepareEmbeddingPlan(ctx context.Context, op OperationContext, config gen.IndexConfig, chunks []gen.Chunk, runtime indexer.Runtime) (_ EmbeddingPlan, caught error) {
+func PrepareEmbeddingPlan(ctx context.Context, op platform.OperationContext, config gen.IndexConfig, chunks []gen.Chunk, runtime indexer.Runtime) (_ EmbeddingPlan, caught error) {
 	defer try.Return(&caught)
 	catalog := try.Value(indexer.ReadModelCatalog(ctx, op, runtime))
 	profile, model := try.Pair(indexer.EmbeddingProfile(catalog, config.EmbeddingProfileId, op.CostClass, config.Space))
@@ -272,7 +272,7 @@ func PrepareEmbeddingPlan(ctx context.Context, op OperationContext, config gen.I
 }
 
 // ReuseEmbeddingBatch 必须完整命中同检索文字/完整空间才写；部分缓存不改原分组或覆盖已付费向量。
-func ReuseEmbeddingBatch(ctx context.Context, op OperationContext, buildID, leaseID string, ids []string, space gen.EmbeddingSpace) (_ bool, caught error) {
+func ReuseEmbeddingBatch(ctx context.Context, op platform.OperationContext, buildID, leaseID string, ids []string, space gen.EmbeddingSpace) (_ bool, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	read, err := runtime.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -339,7 +339,7 @@ func ReuseEmbeddingBatch(ctx context.Context, op OperationContext, buildID, leas
 }
 
 // CheckEmbeddingPlan 只在没有原模型阶段时核冻结声明，已经派发的原语义仍只找回原key。
-func CheckEmbeddingPlan(ctx context.Context, op OperationContext, buildID string, ids []string, space gen.EmbeddingSpace, plan EmbeddingPlan) (caught error) {
+func CheckEmbeddingPlan(ctx context.Context, op platform.OperationContext, buildID string, ids []string, space gen.EmbeddingSpace, plan EmbeddingPlan) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	binding := strings.Join(ids, "\x00")

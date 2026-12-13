@@ -26,20 +26,19 @@ import (
 // bind 由服务装配注入存储、网关、基准配置及签名器；缺失的操作不伪造占位。
 func NewOperationHandlers(bind func(context.Context) context.Context) map[string]http.Handler {
 	api := apivalidate.BoundAPI{Bind: bind, Missing: "请求缺少可信服务入口"}
-	const invalid = "请求正文不可读"
-	ok := func(run apivalidate.Operation) http.Handler { return api.Handle(http.StatusOK, run) }
+	ok := func(run apivalidate.Operation) http.Handler { return api.Handle(http.StatusOK, false, run) }
 	return map[string]http.Handler{
 		"readJobRecovery":      ok(apivalidate.Body(domainruntime.ReadJobRecovery, "恢复路径与原任务不一致", apivalidate.MatchPath("jobId", "恢复路径与原任务不一致", func(i *domainruntime.ReadJobRecoveryInput) string { return i.JobID }))),
 		"readIndexOptions":     ok(apivalidate.Read(admin.ReadIndexOptions, nil)),
 		"putIndexConfig":       ok(apivalidate.Post(indexconfig.PutIndexConfig)),
-		"createBuild":          api.Handle(http.StatusAccepted, apivalidate.Post(build.CreateBuild)),
+		"createBuild":          api.Handle(http.StatusAccepted, false, apivalidate.Post(build.CreateBuild)),
 		"cancelBuild":          ok(apivalidate.Body(build.CancelBuild, "构建取消路径与正文不一致", apivalidate.MatchPath("buildId", "构建取消路径与正文不一致", func(i *build.CancelBuildInput) string { return i.BuildId }))),
 		"readIndexConfig":      ok(apivalidate.Read(indexconfig.ReadIndexConfig, nil)),
 		"searchKnowledge":      ok(apivalidate.Post(search.Retrieve)),
 		"readSections":         ok(apivalidate.Post(search.ReadSections)),
 		"readDocumentIndex":    ok(apivalidate.Post(card.ReadDocumentIndex)),
 		"readSiteOverview":     ok(apivalidate.Post(overview.ReadSiteOverview)),
-		"refreshSiteOverview":  api.Handle(http.StatusAccepted, apivalidate.Post(overview.RefreshSiteOverview)),
+		"refreshSiteOverview":  api.Handle(http.StatusAccepted, false, apivalidate.Post(overview.RefreshSiteOverview)),
 		"readDocumentChunks":   ok(apivalidate.Post(search.ReadDocumentChunks)),
 		"createQueryEmbedding": ok(apivalidate.Post(search.CreateQueryEmbedding)),
 		"getBuild":             ok(apivalidate.Input(admin.GetBuild)),

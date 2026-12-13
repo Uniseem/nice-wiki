@@ -92,7 +92,7 @@ type scheduleUpdateHash struct {
 
 // CreateSchedule 由后台管理员登记任意白名单任务，或由owner服务登记本域系统默认定时。
 // 系统定时使用固定标识；同一代次重复登记直接返回原记录。
-func CreateSchedule(ctx context.Context, op OperationContext, in CreateScheduleInput) (CreateScheduleResult, error) {
+func CreateSchedule(ctx context.Context, op platform.OperationContext, in CreateScheduleInput) (CreateScheduleResult, error) {
 	if err := contextError(ctx); err != nil {
 		return CreateScheduleResult{}, err
 	}
@@ -103,7 +103,7 @@ func CreateSchedule(ctx context.Context, op OperationContext, in CreateScheduleI
 }
 
 // UpdateSchedule 按revision替换以后的触发时间。已排队任务保留，停用只是不再产生新tick。
-func UpdateSchedule(ctx context.Context, op OperationContext, in UpdateScheduleInput) (_ UpdateScheduleResult, caught error) {
+func UpdateSchedule(ctx context.Context, op platform.OperationContext, in UpdateScheduleInput) (_ UpdateScheduleResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(contextError(ctx))
 	try.Check(authorizeScheduleAdmin(ctx, op, in.ScheduleID))
@@ -128,7 +128,7 @@ func UpdateSchedule(ctx context.Context, op OperationContext, in UpdateScheduleI
 	nextAt := next.NextAt.UTC()
 	updated, err := work.tx.ExecContext(ctx, `UPDATE schedules SET cron=?, timezone=?, enabled=?, next_fire_at=?, revision=revision+1
 		WHERE schedule_id=? AND data_epoch=? AND revision=?`,
-		validated.Normalized, in.Timezone, boolInt(in.Enabled), nextAt.Format(time.RFC3339Nano), in.ScheduleID, in.DataEpoch, in.ExpectedRevision)
+		validated.Normalized, in.Timezone, platform.BoolInt(in.Enabled), nextAt.Format(time.RFC3339Nano), in.ScheduleID, in.DataEpoch, in.ExpectedRevision)
 	try.Map(err, mapQueueDBError)
 	if count, err := updated.RowsAffected(); err != nil || count != 1 {
 		return UpdateScheduleResult{}, scheduleConflict()
@@ -147,7 +147,7 @@ func UpdateSchedule(ctx context.Context, op OperationContext, in UpdateScheduleI
 }
 
 // ListSchedules 返回当前代次的系统定时和管理员定时。超过结果上限时失败关闭，不截断。
-func ListSchedules(ctx context.Context, op OperationContext, input ListSchedulesInput) (_ ListSchedulesResult, caught error) {
+func ListSchedules(ctx context.Context, op platform.OperationContext, input ListSchedulesInput) (_ ListSchedulesResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(contextError(ctx))
 	try.Check(authorizeScheduleAdmin(ctx, op, "schedules"))
@@ -171,24 +171,24 @@ func ListSchedules(ctx context.Context, op OperationContext, input ListSchedules
 // NewScheduleHandlers 绑定已有的定时管理路由。其余接口仍由统一入口失败关闭。
 func NewScheduleHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"createSchedule": jobBody(http.StatusOK, "定时创建请求绑定失败", func(r *http.Request, op OperationContext, body gen.CreateScheduleRequestBody) (any, error) {
+		"createSchedule": jobBody(http.StatusOK, "定时创建请求绑定失败", func(r *http.Request, op platform.OperationContext, body gen.CreateScheduleRequestBody) (any, error) {
 			return CreateSchedule(r.Context(), op, CreateScheduleInput{
 				Owner: body.Owner, Type: body.Type, InputRef: body.InputRef, Cron: body.Cron, Timezone: body.Timezone, DataEpoch: op.DataEpoch,
 			})
 		}),
-		"updateSchedule": jobBody(http.StatusOK, "定时修改请求绑定失败", func(r *http.Request, op OperationContext, body gen.UpdateScheduleRequestBody) (any, error) {
+		"updateSchedule": jobBody(http.StatusOK, "定时修改请求绑定失败", func(r *http.Request, op platform.OperationContext, body gen.UpdateScheduleRequestBody) (any, error) {
 			return UpdateSchedule(r.Context(), op, UpdateScheduleInput{
 				ScheduleID: r.PathValue("scheduleId"), ExpectedRevision: int64(body.ExpectedRevision),
 				Cron: body.Cron, Timezone: body.Timezone, Enabled: body.Enabled, DataEpoch: op.DataEpoch,
 			})
 		}),
-		"listSchedules": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+		"listSchedules": jobResponse(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
 			return ListSchedules(r.Context(), op, ListSchedulesInput{})
 		}),
 	}
 }
 
-func createSystemSchedule(ctx context.Context, op OperationContext, in CreateScheduleInput) (_ CreateScheduleResult, caught error) {
+func createSystemSchedule(ctx context.Context, op platform.OperationContext, in CreateScheduleInput) (_ CreateScheduleResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService == "" || op.CallerService != in.Owner, platform.CodeForbidden, false, "只能登记本服务的系统定时")
 	catalog, ok := catalogSchedule(in.Owner, in.Type)
@@ -216,7 +216,7 @@ func createSystemSchedule(ctx context.Context, op OperationContext, in CreateSch
 	})
 }
 
-func createAdminSchedule(ctx context.Context, op OperationContext, in CreateScheduleInput) (_ CreateScheduleResult, caught error) {
+func createAdminSchedule(ctx context.Context, op platform.OperationContext, in CreateScheduleInput) (_ CreateScheduleResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(authorizeScheduleAdmin(ctx, op, "schedules"))
 	try.RejectIf(op.CallerService == "" || !platform.ValidIdentifier(op.OperationID), platform.CodeValidation, false, "定时操作缺少幂等键")
@@ -247,7 +247,7 @@ func createAdminSchedule(ctx context.Context, op OperationContext, in CreateSche
 	return result, nil
 }
 
-func moveSystemSchedule(ctx context.Context, op OperationContext, in CreateScheduleInput, existing scheduleRow, now time.Time) (_ CreateScheduleResult, caught error) {
+func moveSystemSchedule(ctx context.Context, op platform.OperationContext, in CreateScheduleInput, existing scheduleRow, now time.Time) (_ CreateScheduleResult, caught error) {
 	defer try.Return(&caught)
 	next := try.Value(NextFireAt(ctx, op, NextFireAtInput{Expression: existing.cron, Timezone: existing.timezone, After: now}))
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
@@ -277,7 +277,7 @@ func moveSystemSchedule(ctx context.Context, op OperationContext, in CreateSched
 	return scheduleCreateResult(row)
 }
 
-func insertSchedule(ctx context.Context, op OperationContext, epoch platform.Identifier, row scheduleRow) (_ CreateScheduleResult, caught error) {
+func insertSchedule(ctx context.Context, op platform.OperationContext, epoch platform.Identifier, row scheduleRow) (_ CreateScheduleResult, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, epoch))
 	defer work.close()
@@ -307,12 +307,12 @@ func persistSchedule(ctx context.Context, work *leaseOperation, row scheduleRow)
 	try.Value(work.tx.ExecContext(ctx, `INSERT INTO schedules (
 		schedule_id, owner, cron, timezone, revision, enabled, next_fire_at, last_tick, job_type, input_ref, data_epoch
 	) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
-		row.id, row.owner, row.cron, row.timezone, row.revision, boolInt(row.enabled), row.nextAt.UTC().Format(time.RFC3339Nano),
+		row.id, row.owner, row.cron, row.timezone, row.revision, platform.BoolInt(row.enabled),
 		row.jobType, string(refJSON), row.dataEpoch))
 	return enqueueScheduleChanged(work, row)
 }
 
-func lookupSchedule(ctx context.Context, op OperationContext, epoch platform.Identifier, id string) (_ scheduleRow, _ bool, caught error) {
+func lookupSchedule(ctx context.Context, op platform.OperationContext, epoch platform.Identifier, id string) (_ scheduleRow, _ bool, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, epoch))
 	defer work.close()
@@ -359,7 +359,7 @@ func countSchedules(ctx context.Context, tx *sql.Tx, epoch string) (int, error) 
 	return count, nil
 }
 
-func authorizeScheduleAdmin(ctx context.Context, op OperationContext, resourceID string) (caught error) {
+func authorizeScheduleAdmin(ctx context.Context, op platform.OperationContext, resourceID string) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "admin" || op.Actor.SessionID == "" || op.Actor.SiteID == "", platform.CodeForbidden, false, "定时管理需要后台管理员")
 	store := currentStore()
@@ -375,7 +375,7 @@ func authorizeScheduleAdmin(ctx context.Context, op OperationContext, resourceID
 	return authorizePermission(ctx, op, client, schedulePermission, resourceID)
 }
 
-func readScheduleReceipt(ctx context.Context, work *leaseOperation, op OperationContext, requestHash platform.Hash) (_ []byte, caught error) {
+func readScheduleReceipt(ctx context.Context, work *leaseOperation, op platform.OperationContext, requestHash platform.Hash) (_ []byte, caught error) {
 	defer try.Return(&caught)
 	var hash string
 	var result []byte
@@ -389,7 +389,7 @@ func readScheduleReceipt(ctx context.Context, work *leaseOperation, op Operation
 	return result, nil
 }
 
-func saveScheduleReceipt(ctx context.Context, work *leaseOperation, op OperationContext, requestHash platform.Hash, result any) error {
+func saveScheduleReceipt(ctx context.Context, work *leaseOperation, op platform.OperationContext, requestHash platform.Hash, result any) error {
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return platform.NewError(platform.CodeInternal, false, "定时回执编码失败")
@@ -471,11 +471,4 @@ func mapScheduleWrite(err error) error {
 		return err
 	}
 	return mapQueueDBError(err)
-}
-
-func boolInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
 }

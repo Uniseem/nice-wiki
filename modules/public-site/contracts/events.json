@@ -1,45 +1,5 @@
 {
   "module": "public-site",
   "version": 1,
-  "events": [
-    {
-      "name": "content.publication.changed",
-      "version": 1,
-      "direction": "consume",
-      "payloadSchema": {
-        "$ref": "../../content/contracts/types.json#/$defs/PublicationChangedPayload"
-      },
-      "purpose": "public-site.ConsumeEvents消费已提交状态，失效或预热同源公开投影；公开交付仍权威校验",
-      "delivery": "at-least-once",
-      "ordering": "同source单调修订；旧epoch/低revision不复活公开缓存",
-      "idempotency": "本域inbox eventId+payloadHash唯一；同ID异hash隔离，事务后推进游标",
-      "handler": "public-site.InvalidatePublication"
-    },
-    {
-      "name": "content.publication.withdrawn",
-      "version": 1,
-      "direction": "consume",
-      "payloadSchema": {
-        "$ref": "../../content/contracts/types.json#/$defs/PublicationWithdrawnPayload"
-      },
-      "purpose": "public-site.ConsumeEvents消费已提交状态，失效或预热同源公开投影；公开交付仍权威校验",
-      "delivery": "at-least-once",
-      "ordering": "同source单调修订；旧epoch/低revision不复活公开缓存",
-      "idempotency": "本域inbox eventId+payloadHash唯一；同ID异hash隔离，事务后推进游标",
-      "handler": "public-site.InvalidatePublication"
-    },
-    {
-      "name": "translation.ready",
-      "version": 1,
-      "direction": "consume",
-      "payloadSchema": {
-        "$ref": "../../localization/contracts/types.json#/$defs/EventTranslationReadyPayload"
-      },
-      "purpose": "public-site.ConsumeEvents消费已提交状态，失效或预热同源公开投影；公开交付仍权威校验",
-      "delivery": "at-least-once",
-      "ordering": "同source单调修订；旧epoch/低revision不复活公开缓存",
-      "idempotency": "本域inbox eventId+payloadHash唯一；同ID异hash隔离，事务后推进游标",
-      "handler": "public-site.InvalidatePublication"
-    }
-  ]
+  "events": []
 }

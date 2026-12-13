@@ -170,11 +170,6 @@ func (w mcpResponseWriter) Write(data []byte) (int, error) {
 	return w.ResponseWriter.Write(data)
 }
 
-func (w mcpResponseWriter) FlushError() error {
-	w.Header().Set("Cache-Control", "no-store, no-transform")
-	return http.NewResponseController(w.ResponseWriter).Flush()
-}
-
 func mcpBearer(value string) (string, bool) {
 	scheme, token, ok := strings.Cut(value, " ")
 	encoded, prefixed := strings.CutPrefix(token, "nw_mcp_")

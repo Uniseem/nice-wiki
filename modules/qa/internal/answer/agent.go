@@ -40,7 +40,7 @@ type AgentAnswerResult struct {
 }
 
 // GenerateAgentAnswer 装配本域工具与问答费用身份；通用循环、参数完整性和窗口管理交平台。
-func GenerateAgentAnswer(ctx context.Context, op OperationContext, input AgentAnswerInput) (_ AgentAnswerResult, caught error) {
+func GenerateAgentAnswer(ctx context.Context, op platform.OperationContext, input AgentAnswerInput) (_ AgentAnswerResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	try.RejectIf(runtime.Agents == nil, platform.CodeDependencyUnavailable, false, "原生 Agent 服务未装配")
@@ -125,7 +125,6 @@ func GenerateAgentAnswer(ctx context.Context, op OperationContext, input AgentAn
 	return AgentAnswerResult{Text: normalizeCitationSpelling(result.Text), State: result.State, Citations: allowed, Messages: result.Messages, Rounds: result.Rounds, ToolCalls: result.ToolCalls}, nil
 }
 
-type OperationContext = platform.OperationContext
 type BuildAnswerPromptInput struct {
 	Question       string                    `json:"question"`
 	Memory         qaruntime.MemoryContext   `json:"memory"`
@@ -155,7 +154,7 @@ var retrievalPromptName = maintenance.RegisterPrompt("qa.retrieval", "Browse the
 
 // BuildAnswerPrompt 把稳定规则、背景资料、历史和本轮输入分开；外来字符串只进入JSON资料，不拼进系统指令。
 // 主模型依提示自行处理范围和注入要求，不依赖专用安全模型或访客提供的角色标签。
-func BuildAnswerPrompt(ctx context.Context, op OperationContext, input BuildAnswerPromptInput) (_ BuildAnswerPromptResult, caught error) {
+func BuildAnswerPrompt(ctx context.Context, op platform.OperationContext, input BuildAnswerPromptInput) (_ BuildAnswerPromptResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.Memory.TaskID != "qa.answer", platform.CodeIntegrityError, false, "回答不能复用其他任务记忆")
 	answerPrompt := try.Value(maintenance.UsePrompt(ctx, answerPromptName))
@@ -267,7 +266,7 @@ type ReadDocumentsInput struct {
 }
 
 // ReadCurrentPage 从当前发布正文预读访客所在页面，不依赖索引；分页后仍可按nextOffset继续读。
-func ReadCurrentPage(ctx context.Context, op OperationContext, input ReadDocumentsInput) (_ RetrieveEvidenceResult, _ string, caught error) {
+func ReadCurrentPage(ctx context.Context, op platform.OperationContext, input ReadDocumentsInput) (_ RetrieveEvidenceResult, _ string, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(len(input.DocumentIDs) == 0, platform.CodeValidation, false, "当前页缺少文档ID")
 	read := try.Value(readAgentDocument(ctx, op, agentDocumentArguments{DocumentID: input.DocumentIDs[0]}, AgentToolInput{TurnID: input.TurnID, Language: input.Language, MaximumBytes: min(56000, max(4096, input.MaximumTokens*5/3))}))

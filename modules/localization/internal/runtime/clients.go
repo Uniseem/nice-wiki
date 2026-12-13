@@ -7,6 +7,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/modelclient"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 )
@@ -35,7 +36,7 @@ func ConfigureExecutionAdapters(gateway platform.GatewayClient) error {
 }
 
 // ConfigureTaskRouteAdapter 装配翻译和界面任务使用的模型路由客户端。
-func ConfigureTaskRouteAdapter(gateway *gen.ModelGatewayClient, validators map[string]func(json.RawMessage) error) error {
+func ConfigureTaskRouteAdapter(gateway *serviceclient.ModelGatewayClient, validators map[string]func(json.RawMessage) error) error {
 	store, _ := LanguageGateway()
 	if store == nil || gateway == nil || validators["GatewayResolveTaskRouteResult"] == nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "本地化任务路由生产方未装配")
@@ -54,7 +55,7 @@ func validatePlanPayload(name string, raw json.RawMessage) error {
 }
 
 // ResolvePlanTaskRoute 只读取当前 eligible 主候选，不创建调用或费用。
-func ResolvePlanTaskRoute(ctx context.Context, op OperationContext, taskID string) (_ PlanTaskRoute, caught error) {
+func ResolvePlanTaskRoute(ctx context.Context, op platform.OperationContext, taskID string) (_ PlanTaskRoute, caught error) {
 	defer try.Return(&caught)
 	store, _ := LanguageGateway()
 	try.RejectIf(store == nil || store.planGateway == nil, platform.CodeDependencyUnavailable, true, "模型任务路由未装配")
@@ -98,7 +99,7 @@ func ResolvePlanTaskRoute(ctx context.Context, op OperationContext, taskID strin
 	}, nil
 }
 
-func InvokeModel(ctx context.Context, op OperationContext, input InvokeModelInput) (InvokeModelResult, error) {
+func InvokeModel(ctx context.Context, op platform.OperationContext, input InvokeModelInput) (InvokeModelResult, error) {
 	store, _ := LanguageGateway()
 	if store == nil || store.gateway == nil {
 		return InvokeModelResult{}, platform.NewError(platform.CodeDependencyUnavailable, true, "本地化模型适配器未装配")
@@ -127,7 +128,7 @@ type PublicTreeSnapshot struct {
 }
 
 // ConfigureSourceClient 仅装配生成端口与严格生产方载荷schema，不访问源正文。
-func ConfigureSourceClient(client *gen.ContentClient, validators map[string]func(json.RawMessage) error, key platform.SigningKey) error {
+func ConfigureSourceClient(client *serviceclient.ContentClient, validators map[string]func(json.RawMessage) error, key platform.SigningKey) error {
 	store, _ := LanguageGateway()
 	if store == nil {
 		return platform.NewError(platform.CodeDependencyUnavailable, true, "本地化存储未装配")
@@ -144,21 +145,21 @@ func ValidateSourcePayload(name string, raw json.RawMessage) (caught error) {
 	try.RejectIf(store.sourceValidators[name](raw) != nil, platform.CodeIntegrityError, false, "发布来源或目标树不符合生产方合同")
 	return nil
 }
-func SourceOperation(ctx context.Context, op OperationContext) context.Context {
+func SourceOperation(ctx context.Context, op platform.OperationContext) context.Context {
 	service := op
 	service.CallerService = "localization"
 	service.Actor = platform.AuthContext{Kind: "service", SubjectID: "localization", SiteID: op.Actor.SiteID, ExpiresAt: op.Deadline, Grants: []string{}}
 	return platform.WithOperationContext(platform.WithPortalProof(ctx, ""), service)
 }
-func FetchPublishedSnapshot(ctx context.Context, op OperationContext, document gen.PublishedRevisionRef) (PublishedSnapshot, error) {
+func FetchPublishedSnapshot(ctx context.Context, op platform.OperationContext, document gen.PublishedRevisionRef) (PublishedSnapshot, error) {
 	return readPublishedSnapshot(ctx, op, document.DocumentId, &document)
 }
-func FetchCurrentPublishedSnapshot(ctx context.Context, op OperationContext, documentID string) (PublishedSnapshot, error) {
+func FetchCurrentPublishedSnapshot(ctx context.Context, op platform.OperationContext, documentID string) (PublishedSnapshot, error) {
 	return readPublishedSnapshot(ctx, op, documentID, nil)
 }
 
 // ReadPublicTree 读取 content 已登记的公开树并校验完整生产方响应。
-func ReadPublicTree(ctx context.Context, op OperationContext) (_ PublicTreeSnapshot, caught error) {
+func ReadPublicTree(ctx context.Context, op platform.OperationContext) (_ PublicTreeSnapshot, caught error) {
 	defer try.Return(&caught)
 	store, _ := LanguageGateway()
 	try.RejectIf(store == nil || store.content == nil || store.sourceValidators["ContentReadPublicTreeResult"] == nil, platform.CodeDependencyUnavailable, true, "本地化公开树客户端未装配")
@@ -182,7 +183,7 @@ func ReadPublicTree(ctx context.Context, op OperationContext) (_ PublicTreeSnaps
 	}
 	return result, nil
 }
-func readPublishedSnapshot(ctx context.Context, op OperationContext, documentID string, expected *gen.PublishedRevisionRef) (_ PublishedSnapshot, caught error) {
+func readPublishedSnapshot(ctx context.Context, op platform.OperationContext, documentID string, expected *gen.PublishedRevisionRef) (_ PublishedSnapshot, caught error) {
 	defer try.Return(&caught)
 	store, _ := LanguageGateway()
 	try.RejectIf(store == nil || store.content == nil, platform.CodeDependencyUnavailable, true, "本地化权威正文客户端未装配")
@@ -213,7 +214,7 @@ func readPublishedSnapshot(ctx context.Context, op OperationContext, documentID 
 	}
 	return snapshot, nil
 }
-func CheckPublication(ctx context.Context, op OperationContext, document gen.PublishedRevisionRef, expectedVisibility *int) (_ int, caught error) {
+func CheckPublication(ctx context.Context, op platform.OperationContext, document gen.PublishedRevisionRef, expectedVisibility *int) (_ int, caught error) {
 	defer try.Return(&caught)
 	store, _ := LanguageGateway()
 	try.RejectIf(store == nil || store.content == nil, platform.CodeDependencyUnavailable, true, "本地化发布校验客户端未装配")

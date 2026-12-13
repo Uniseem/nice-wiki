@@ -8,8 +8,7 @@ import (
 	"nice-wiki/modules/traffic-guard/internal/gen"
 )
 
-// OperationContext 是服务间可信操作上下文的本域别名。
-type OperationContext = platform.OperationContext
+// platform.OperationContext 是服务间可信操作上下文的本域别名。
 
 // GuardPolicy 与 types.json 中的无费用准入策略对应。
 type GuardPolicy = gen.GuardPolicy
@@ -36,7 +35,7 @@ const (
 // ValidatePolicy 校验首版准入策略的整数速率、突发量和并发范围。
 // GuardPolicy 本身不包含费用、余额、挑战密钥或 ban 凭证字段；未知字段由
 // 严格 schema 解码边界拒绝。本函数只返回输入的规范化值，不产生副作用。
-func ValidatePolicy(ctx context.Context, op OperationContext, in ValidatePolicyInput) (ValidatePolicyResult, error) {
+func ValidatePolicy(ctx context.Context, op platform.OperationContext, in ValidatePolicyInput) (ValidatePolicyResult, error) {
 	if !validPolicyRate(in.PolicyJSON.QaPerSubjectPerMinute, minPolicyRate, maxSubjectRate) ||
 		!validPolicyRate(in.PolicyJSON.QaBurst, minPolicyRate, maxBurst) ||
 		in.PolicyJSON.QaBurst > in.PolicyJSON.QaPerSubjectPerMinute ||

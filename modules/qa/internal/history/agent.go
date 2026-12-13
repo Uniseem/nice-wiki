@@ -109,7 +109,7 @@ func (c Conversation) ForAgentGateway() []platform.GatewayMessage {
 }
 
 // validateAgentSources 批量核对原生历史材料，版本变化或撤回后不把旧正文交给下一轮模型。
-func (c *Conversation) validateAgentSources(ctx context.Context, op OperationContext) (caught error) {
+func (c *Conversation) validateAgentSources(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	refs := []gen.PublishedRevisionRef{}
 	seen := map[gen.PublishedRevisionRef]bool{}
@@ -159,7 +159,7 @@ func (c *Conversation) validateAgentSources(ctx context.Context, op OperationCon
 	return nil
 }
 
-func SaveAgentTurn(ctx context.Context, op OperationContext, turnID string, turn AgentTurn) (caught error) {
+func SaveAgentTurn(ctx context.Context, op platform.OperationContext, turnID string, turn AgentTurn) (caught error) {
 	defer try.Return(&caught)
 	raw, err := json.Marshal(turn)
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本轮工具消息无法保存")
@@ -170,8 +170,6 @@ func SaveAgentTurn(ctx context.Context, op OperationContext, turnID string, turn
 	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE messages SET agent_messages_json=json_remove(agent_messages_json,'$.state') WHERE conversation_id=(SELECT conversation_id FROM messages WHERE message_id=?) AND message_id<>? AND json_valid(agent_messages_json) AND json_type(agent_messages_json,'$.state') IS NOT NULL`, "question."+turnID, "question."+turnID), qaruntime.StorageError)
 	return tx.Commit()
 }
-
-type OperationContext = platform.OperationContext
 
 // Conversation 是一轮回答前的对话上下文：增量摘要，以及摘要之后按顺序的全部原样消息（不含本轮）。
 type Conversation struct {
@@ -191,7 +189,7 @@ type Conversation struct {
 var citationMarker = regexp.MustCompile(`</?sup>|\[\[?[^\]\n]*\]?\]\(citation\.[0-9a-f]+\)|\[\[?citation\.[0-9a-f]+\]?\]|[(（]citation\.[0-9a-f]+[)）]|citation\.[0-9a-f]{8,64}`)
 
 // LoadConversation 读取会话摘要和摘要之后的全部消息；不按条数截断，是否放得下由回答前的窗口检查决定。
-func LoadConversation(ctx context.Context, op OperationContext, conversationID, turnID, guideVersion string) (_ Conversation, caught error) {
+func LoadConversation(ctx context.Context, op platform.OperationContext, conversationID, turnID, guideVersion string) (_ Conversation, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginRead(ctx, op))
 	defer tx.Close()

@@ -59,7 +59,7 @@ func (e *admissionRateError) Error() string { return e.cause.Error() }
 func (e *admissionRateError) Unwrap() error { return e.cause }
 
 // HandleAdmission 需挑战时只返回公共码，不创建挑战或把ID塞入Problem文本。
-func HandleAdmission(ctx context.Context, op OperationContext, in HandleAdmissionInput) (_ HandleAdmissionResult, caught error) {
+func HandleAdmission(ctx context.Context, op platform.OperationContext, in HandleAdmissionInput) (_ HandleAdmissionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "仅可信入口可创建匿名准入")
 	try.RejectIf(in.RequestID != op.RootOperationID, platform.CodeValidation, false, "准入必须使用原逻辑请求根")
@@ -228,7 +228,7 @@ type VerifyAdmissionHTTPResult struct {
 	ExpiresAt   string `json:"expiresAt"`
 }
 
-func VerifyAdmissionHTTP(ctx context.Context, op OperationContext, in VerifyAdmissionHTTPInput) (_ VerifyAdmissionHTTPResult, caught error) {
+func VerifyAdmissionHTTP(ctx context.Context, op platform.OperationContext, in VerifyAdmissionHTTPInput) (_ VerifyAdmissionHTTPResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "qa" || in.RequestID != op.RootOperationID, platform.CodeForbidden, false, "只允许原QA问题根验证")
 	if in.Token != nil {

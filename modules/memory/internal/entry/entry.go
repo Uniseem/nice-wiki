@@ -31,7 +31,7 @@ type ArchiveEntryResult = gen.ArchiveEntryResult
 type RestoreEntryInput = gen.RestoreEntryInput
 type RestoreEntryResult = gen.RestoreEntryResult
 
-func CreateEntry(ctx context.Context, op OperationContext, input CreateEntryInput) (CreateEntryResult, error) {
+func CreateEntry(ctx context.Context, op platform.OperationContext, input CreateEntryInput) (CreateEntryResult, error) {
 	if err := memoryruntime.RequireManager(op); err != nil {
 		return CreateEntryResult{}, err
 	}
@@ -54,7 +54,7 @@ func CreateEntry(ctx context.Context, op OperationContext, input CreateEntryInpu
 	})
 	return result, err
 }
-func UpdateEntry(ctx context.Context, op OperationContext, input UpdateEntryInput) (UpdateEntryResult, error) {
+func UpdateEntry(ctx context.Context, op platform.OperationContext, input UpdateEntryInput) (UpdateEntryResult, error) {
 	if err := memoryruntime.RequireManager(op); err != nil {
 		return UpdateEntryResult{}, err
 	}
@@ -75,7 +75,7 @@ func UpdateEntry(ctx context.Context, op OperationContext, input UpdateEntryInpu
 	})
 	return result, err
 }
-func PersistVersion(ctx context.Context, s *memoryruntime.Store, tx *sql.Tx, op OperationContext, e gen.MemoryEntry, previous *int) (_ gen.MemoryEntry, caught error) {
+func PersistVersion(ctx context.Context, s *memoryruntime.Store, tx *sql.Tx, op platform.OperationContext, e gen.MemoryEntry, previous *int) (_ gen.MemoryEntry, caught error) {
 	defer try.Return(&caught)
 	normalized := try.Value(ValidateEntry(e))
 	normalized.UpdatedAt = time.Now().UTC()
@@ -87,7 +87,7 @@ func PersistVersion(ctx context.Context, s *memoryruntime.Store, tx *sql.Tx, op 
 	try.Check(memorycontext.EmitContextChanged(ctx, tx, op))
 	return saved, nil
 }
-func ArchiveEntry(ctx context.Context, op OperationContext, input ArchiveEntryInput) (ArchiveEntryResult, error) {
+func ArchiveEntry(ctx context.Context, op platform.OperationContext, input ArchiveEntryInput) (ArchiveEntryResult, error) {
 	if err := memoryruntime.RequireManager(op); err != nil {
 		return ArchiveEntryResult{}, err
 	}
@@ -107,7 +107,7 @@ func ArchiveEntry(ctx context.Context, op OperationContext, input ArchiveEntryIn
 	})
 	return result, err
 }
-func RestoreEntry(ctx context.Context, op OperationContext, input RestoreEntryInput) (RestoreEntryResult, error) {
+func RestoreEntry(ctx context.Context, op platform.OperationContext, input RestoreEntryInput) (RestoreEntryResult, error) {
 	if err := memoryruntime.RequireManager(op); err != nil {
 		return RestoreEntryResult{}, err
 	}
@@ -141,7 +141,7 @@ type ListEntriesInput struct {
 }
 type ListEntriesResult = gen.ListEntriesResult
 
-func ReadEntry(ctx context.Context, op OperationContext, input ReadEntryInput) (ReadEntryResult, error) {
+func ReadEntry(ctx context.Context, op platform.OperationContext, input ReadEntryInput) (ReadEntryResult, error) {
 	if err := memoryruntime.RequireManager(op); err != nil {
 		return ReadEntryResult{}, err
 	}
@@ -161,7 +161,7 @@ type entryCursor struct {
 	Last     string  `json:"last"`
 }
 
-func ListEntries(ctx context.Context, op OperationContext, input ListEntriesInput) (ListEntriesResult, error) {
+func ListEntries(ctx context.Context, op platform.OperationContext, input ListEntriesInput) (ListEntriesResult, error) {
 	if err := memoryruntime.RequireManager(op); err != nil {
 		return ListEntriesResult{}, err
 	}
@@ -221,7 +221,7 @@ type ListEntryRevisionsInput struct {
 }
 type ListEntryRevisionsResult = gen.ListEntryRevisionsResult
 
-func ListEntryRevisions(ctx context.Context, op OperationContext, input ListEntryRevisionsInput) (ListEntryRevisionsResult, error) {
+func ListEntryRevisions(ctx context.Context, op platform.OperationContext, input ListEntryRevisionsInput) (ListEntryRevisionsResult, error) {
 	if err := memoryruntime.RequireManager(op); err != nil {
 		return ListEntryRevisionsResult{}, err
 	}
@@ -260,7 +260,6 @@ func ListEntryRevisions(ctx context.Context, op OperationContext, input ListEntr
 	return result, err
 }
 
-type OperationContext = platform.OperationContext
 type ValidateEntryInput struct {
 	Entry gen.MemoryEntry `json:"entry"`
 }

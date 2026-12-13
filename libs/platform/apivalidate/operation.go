@@ -18,6 +18,11 @@ type Operation func(*http.Request, platform.OperationContext) (any, error)
 
 type Business[I, O any] func(context.Context, platform.OperationContext, I) (O, error)
 
+// JSONHandler 统一平台边界后的正文解码与 JSON 响应。
+func JSONHandler[I, O any](run Business[I, O], invalid string, binds ...func(*http.Request, *I) error) http.Handler {
+	return Handler(http.StatusOK, true, JSONOperation(run, invalid, binds...))
+}
+
 func Read[I, O any](run Business[I, O], inputs ...func(*http.Request) I) Operation {
 	return func(r *http.Request, op platform.OperationContext) (any, error) {
 		var value I
@@ -30,17 +35,57 @@ func Read[I, O any](run Business[I, O], inputs ...func(*http.Request) I) Operati
 
 // Body 只做类型转换和资源路径绑定。不同接口对路径和正文冲突的处理由 bind 指定。
 func Body[I, O any](run Business[I, O], invalid string, binds ...func(*http.Request, *I) error) Operation {
+	return jsonOperation(run, invalid, true, binds...)
+}
+
+// JSONOperation 允许无正文的 JSON 操作。
+func JSONOperation[I, O any](run Business[I, O], invalid string, binds ...func(*http.Request, *I) error) Operation {
+	return jsonOperation(run, invalid, false, binds...)
+}
+
+func jsonOperation[I, O any](run Business[I, O], invalid string, required bool, binds ...func(*http.Request, *I) error) Operation {
 	return func(r *http.Request, op platform.OperationContext) (any, error) {
 		var value I
-		if json.NewDecoder(r.Body).Decode(&value) != nil {
-			return nil, platform.NewError(platform.CodeValidation, false, "%s", invalid)
+		if required || r.Body != nil && r.ContentLength != 0 {
+			if json.NewDecoder(r.Body).Decode(&value) != nil {
+				return nil, platform.NewError(platform.CodeValidation, false, "%s", invalid)
+			}
 		}
-		if len(binds) > 0 && binds[0] != nil {
-			if err := binds[0](r, &value); err != nil {
-				return nil, err
+		for _, bind := range binds {
+			if bind != nil {
+				if err := bind(r, &value); err != nil {
+					return nil, err
+				}
 			}
 		}
 		return run(r.Context(), op, value)
+	}
+}
+
+// Paths 将OpenAPI路径参数写入同名JSON字段，供只含正文的绑定入口复用。
+func Paths[I any](message string, fields ...string) func(*http.Request, *I) error {
+	return func(r *http.Request, input *I) error {
+		value := reflect.ValueOf(input).Elem()
+		typ := value.Type()
+		for _, name := range fields {
+			path := r.PathValue(name)
+			if path == "" {
+				continue
+			}
+			index := -1
+			for i := 0; i < typ.NumField(); i++ {
+				jsonName := strings.Split(typ.Field(i).Tag.Get("json"), ",")[0]
+				if jsonName == name || strings.EqualFold(typ.Field(i).Name, name) {
+					index = i
+					break
+				}
+			}
+			if index < 0 || !value.Field(index).CanSet() || value.Field(index).Kind() != reflect.String {
+				return platform.NewError(platform.CodeValidation, false, "%s", message)
+			}
+			value.Field(index).SetString(path)
+		}
+		return nil
 	}
 }
 
@@ -73,6 +118,16 @@ func Query[I, O any](run Business[I, O], defaults ...I) Operation {
 		}
 		return run(r.Context(), op, value)
 	}
+}
+
+// QueryHandler 统一平台边界后的查询绑定与 JSON 响应。
+func QueryHandler[I, O any](run Business[I, O], defaults ...I) http.Handler {
+	return Handler(http.StatusOK, true, Query(run, defaults...))
+}
+
+// BindQuery 按结构体标签绑定已校验的查询和路径参数。
+func BindQuery[I any](target *I, r *http.Request) error {
+	return bindTags(reflect.ValueOf(target).Elem(), r, r.URL.Query())
 }
 
 func bindTags(value reflect.Value, r *http.Request, query url.Values) error {
@@ -206,8 +261,11 @@ func (api BoundAPI) Context(r *http.Request) (context.Context, platform.Operatio
 	return api.Bind(r.Context()), op, nil
 }
 
-func (api BoundAPI) Handle(status int, run Operation) http.Handler {
+func (api BoundAPI) Handle(status int, noStore bool, run Operation) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if noStore {
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		ctx, op, err := api.Context(r)
 		var result any
 		if err == nil {

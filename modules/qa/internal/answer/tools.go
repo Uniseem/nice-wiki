@@ -56,7 +56,7 @@ func decodeAgentArguments(raw string, target any) (caught error) {
 }
 
 // ExecuteAgentTool 不接受工具之外的任意路径、URL或写入动作。
-func ExecuteAgentTool(ctx context.Context, op OperationContext, call platform.GatewayToolCall, input AgentToolInput) (_ AgentToolResult, caught error) {
+func ExecuteAgentTool(ctx context.Context, op platform.OperationContext, call platform.GatewayToolCall, input AgentToolInput) (_ AgentToolResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(ctx.Err())
 	switch call.Name {
@@ -133,7 +133,7 @@ func packAgentSearch(query string, found RetrieveEvidenceResult, maximumBytes in
 	return AgentToolResult{}, platform.NewError(platform.CodeBudgetExceeded, false, "文档入口超过本次窗口，请减少同批工具数量")
 }
 
-func ReadAgentGuide(ctx context.Context, op OperationContext, root string, offset, maximumBytes int) (_ AgentToolResult, caught error) {
+func ReadAgentGuide(ctx context.Context, op platform.OperationContext, root string, offset, maximumBytes int) (_ AgentToolResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "阅读指南服务未装配")
@@ -212,7 +212,7 @@ type agentDocumentPage struct {
 	Sections          []agentSection           `json:"sections"`
 }
 
-func readAgentDocument(ctx context.Context, op OperationContext, arguments agentDocumentArguments, input AgentToolInput) (_ AgentToolResult, caught error) {
+func readAgentDocument(ctx context.Context, op platform.OperationContext, arguments agentDocumentArguments, input AgentToolInput) (_ AgentToolResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(arguments.DocumentID == "" || arguments.Offset < 0 || arguments.Limit < 0 || arguments.Limit > 50000 || arguments.OutlineOffset < 0, platform.CodeValidation, false, "正文阅读参数不合法")
 	document, err := qaruntime.ReadCurrentDocument(ctx, op, arguments.DocumentID)

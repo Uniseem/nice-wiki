@@ -25,7 +25,7 @@ type ResumeAnswerStreamResult struct {
 }
 
 // ResumeAnswerStream 只续读持久事件，不触发业务或模型；HTTP层另发不占序号的心跳。
-func ResumeAnswerStream(ctx context.Context, op OperationContext, input ResumeAnswerStreamInput) (_ ResumeAnswerStreamResult, caught error) {
+func ResumeAnswerStream(ctx context.Context, op platform.OperationContext, input ResumeAnswerStreamInput) (_ ResumeAnswerStreamResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginRead(ctx, op))
 	defer tx.Close()
@@ -46,7 +46,6 @@ func ResumeAnswerStream(ctx context.Context, op OperationContext, input ResumeAn
 	return result, nil
 }
 
-type OperationContext = platform.OperationContext
 type AppendAnswerEventInput struct {
 	TurnID         string          `json:"turnId"`
 	Event          gen.AnswerEvent `json:"event"`
@@ -58,7 +57,7 @@ type AppendAnswerEventResult struct {
 	Sequence int `json:"sequence"`
 }
 
-func AppendAnswerEvent(ctx context.Context, op OperationContext, input AppendAnswerEventInput) (_ AppendAnswerEventResult, caught error) {
+func AppendAnswerEvent(ctx context.Context, op platform.OperationContext, input AppendAnswerEventInput) (_ AppendAnswerEventResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf((input.SourceStep == "") != (input.SourceSequence == nil), platform.CodeValidation, false, "流事件来源身份和序号须同时提供")
 	switch string(input.Event.Event) {

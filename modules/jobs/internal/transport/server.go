@@ -84,11 +84,11 @@ func (a *Application) Install(handler http.Handler, resources io.Closer, backgro
 	}
 	try.RejectIf(len(taskNames) != requiredBackgroundTaskCount, platform.CodeValidation, false, "Application后台任务未完整装配")
 	try.RejectIf(a.Container != nil, platform.CodeConflict, false, "Application重复安装运行资源")
+	a.Container = httpservice.NewContainer(a.config.Listen, handler)
 	a.OnClose(resources.Close)
 	a.SetBackgroundTasks(backgroundTasks)
 	a.readiness = readiness
 	a.handlerBindingsComplete = true
-	a.Container = httpservice.NewContainer(a.config.Listen, handler)
 	return nil
 }
 

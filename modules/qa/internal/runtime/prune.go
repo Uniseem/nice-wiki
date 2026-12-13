@@ -35,7 +35,7 @@ func RedactConversation(tx *Transaction, id, state string) error {
 	return StorageError(err)
 }
 
-func PruneExpiredRecords(ctx context.Context, op OperationContext, input PruneExpiredRecordsInput) (result PruneExpiredRecordsResult, caught error) {
+func PruneExpiredRecords(ctx context.Context, op platform.OperationContext, input PruneExpiredRecordsInput) (result PruneExpiredRecordsResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(BeginWrite(ctx, op))
 	defer tx.Close()

@@ -401,12 +401,7 @@ def render_clients(slug, impl, producer_specs):
     """生成本域clients.gen.go内容。"""
     needed = needed_operations(impl)
     lines = [GENERATED + "package gen\n"]
-    if needed:
-        lines.append('import "nice-wiki/libs/platform/serviceclient"\n')
-    for producer in needed:
-        name = client_name(producer)
-        lines.append(f"type {name}Client = serviceclient.{name}Client")
-    lines.append("")
+    # 调用方直接引用平台客户端，合同依赖只用于生成平台公共操作集。
     payload_schemas = producer_specs[slug].get("x-runtime-payload-schemas", [])
     if payload_schemas:
         spec = downgrade_to_30(producer_specs[slug])
@@ -485,6 +480,13 @@ def main():
                 subprocess.run(
                     [str(codegen), "--config", "internal/gen/oapi-codegen.yaml", str(spec_file)],
                     cwd=ROOT / module["root"], check=True)
+                # 各域只拥有规格字节，加载逻辑由平台统一提供。
+                model_file = gen_dir / "openapi.gen.go"
+                source = model_file.read_text(encoding="utf-8")
+                source = source.replace('"github.com/getkin/kin-openapi/openapi3"', '"nice-wiki/libs/platform/apivalidate"')
+                source = source.replace("openapi3.NewLoader().LoadFromData(specification)", "apivalidate.LoadSpec(specification)")
+                model_file.write_text(source, encoding="utf-8")
+                subprocess.run(["gofmt", "-w", str(model_file)], check=True)
                 generated.extend(str(gen_dir / f"openapi.gen.{ext}") for ext in ("go", "json"))
             # 客户端：确定性模板
             if "clients.gen.go" in registered:

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -23,7 +22,7 @@ import (
 type CreateInvocationInput = gen.CreateInvocationInput
 type CreateInvocationResult = gen.CreateInvocationResult
 
-func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvocationInput) (result CreateInvocationResult, caught error) {
+func CreateInvocation(ctx context.Context, op platform.OperationContext, input CreateInvocationInput) (result CreateInvocationResult, caught error) {
 	defer try.Return(&caught)
 	task, exists := gen.AITaskCatalog[input.TaskId]
 	try.RejectIf(!exists || task.Owner != op.CallerService || op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService, platform.CodeForbidden, false, "模型任务只允许目录owner纯服务执行")
@@ -88,7 +87,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 			expected := input.ExpectedEmbeddingSpace
 			try.RejectIf(expected.SpaceId != space.SpaceID || expected.Provider != space.Provider || expected.ModelVersion != space.ModelVersion || expected.Dimensions != space.Dimensions || expected.PreprocessingVersion != space.PreprocessingVersion, platform.CodeStaleResult, false, "接受前嵌入主模型空间与请求固定空间不一致")
 		}
-		price := try.Value(billing.ReadPriceSnapshot(ctx, op, candidate.Model.ModelId, time.Now().UTC(), true))
+		price := billing.ModelPrice(candidate.Model, op.DataEpoch, time.Now().UTC())
 		fixed.Candidates = append(fixed.Candidates, gatewayruntime.FixedCandidate{Model: candidate.Model, CredentialVersion: candidate.CredentialVersion, Price: price})
 	}
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
@@ -110,24 +109,11 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 	try.Check(RequireInvocationLookupTracking(tx, op))
 	currentRoute := try.Value(catalog.SelectCandidatesInTransaction(tx.Context, op, tx.Tx, routing.ResolveRouteInput{TaskId: input.TaskId, CostClass: op.CostClass}))
 	try.RejectIf(currentRoute.RouteVersion != route.RouteVersion || (input.ExpectedRouteVersion != nil && *input.ExpectedRouteVersion != currentRoute.RouteVersion), platform.CodeStaleResult, false, "实际接受事务完整路线不同于原固定/批准路线")
-	if input.ExpectedPriceSnapshots != nil {
-		expected := *input.ExpectedPriceSnapshots
-		try.RejectIf(len(expected) != len(route.Candidates), platform.CodeStaleResult, false, "批准报价未完整覆盖实际有序候选")
-		seen := map[string]bool{}
-		for i, item := range expected {
-			try.RejectIf(seen[item.ModelId], platform.CodeValidation, false, "批准报价模型身份不能重复")
-			seen[item.ModelId] = true
-			try.RejectIf(item.ModelId != route.Candidates[i].Model.ModelId || item.PriceSnapshotId != fixed.Candidates[i].Price.PriceSnapshotId, platform.CodeStaleResult, false, "批准模型/价目与实际候选顺序不同")
-		}
-	}
+	try.RejectIf(input.ExpectedPriceSnapshots != nil, platform.CodeUnsupportedCapability, false, "当前版本已暂停计费，不再接受费用快照")
 	var profileVersion, assignmentVersion int
 	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM profiles WHERE profile_id=? AND data_epoch=?`, route.Resolved.Profile.ProfileId, op.DataEpoch).Scan(&profileVersion), gatewayruntime.ExecutionStorageError)
 	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT version FROM task_assignments WHERE task_id=? AND data_epoch=?`, input.TaskId, op.DataEpoch).Scan(&assignmentVersion), gatewayruntime.ExecutionStorageError)
 	try.RejectIf(profileVersion != route.Resolved.Profile.Version || assignmentVersion != route.Resolved.Assignment.Version, platform.CodeStaleResult, false, "模型路线读取期间配置已变化")
-	for index, candidate := range route.Candidates {
-		price := try.Value(billing.ReadPriceSnapshotInTransaction(tx.Context, op, tx.Tx, candidate.Model.ModelId, time.Now().UTC(), true))
-		try.RejectIf(price.PriceSnapshotId != fixed.Candidates[index].Price.PriceSnapshotId, platform.CodeStaleResult, false, "接受事务实际价目已变化，不能挪用旧报价")
-	}
 	selectedKeys := make(map[string]int)
 	for index, candidate := range route.Candidates {
 		var modelVersion int
@@ -164,7 +150,7 @@ func CreateInvocation(ctx context.Context, op OperationContext, input CreateInvo
 }
 
 // AcceptPreparedInvocation共享已批准调用的原子接受与本进程任务启动；入口权限仍由各自调用方完成。
-func AcceptPreparedInvocation(ctx context.Context, op OperationContext, tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, fixed gatewayruntime.FixedRoute, requestRaw []byte, profileRaw []byte, function string, key string, canonical any, options gatewayruntime.ExecutionOptions) (_ CreateInvocationResult, caught error) {
+func AcceptPreparedInvocation(ctx context.Context, op platform.OperationContext, tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, fixed gatewayruntime.FixedRoute, requestRaw []byte, profileRaw []byte, function string, key string, canonical any, options gatewayruntime.ExecutionOptions) (_ CreateInvocationResult, caught error) {
 	defer try.Return(&caught)
 	for _, candidate := range fixed.Candidates {
 		try.Check(gatewayruntime.CheckProviderMaterial(ctx, tx.Tx, op, candidate.Provider))
@@ -245,7 +231,7 @@ func StartAcceptedInvocation(ctx context.Context, options gatewayruntime.Executi
 		return err
 	})
 }
-func CanonicalInvocationInput(op OperationContext, input CreateInvocationInput) any {
+func CanonicalInvocationInput(op platform.OperationContext, input CreateInvocationInput) any {
 	input.IdempotencyKey = ""
 	if input.AdmissionPermit != nil {
 		copy := *input.AdmissionPermit
@@ -294,7 +280,7 @@ func ValidateInvocationPayload(input CreateInvocationInput) (caught error) {
 	}
 	return nil
 }
-func ReadDispatchProvider(tx *gatewayruntime.ExecutionTransaction, op OperationContext, id string) (gen.Provider, error) {
+func ReadDispatchProvider(tx *gatewayruntime.ExecutionTransaction, op platform.OperationContext, id string) (gen.Provider, error) {
 	var provider gen.Provider
 	var names, refs []byte
 	var epoch string
@@ -336,21 +322,21 @@ type LookupInvocationInput = gen.CreateInvocationInput
 type LookupInvocationResult = GetInvocationResult
 
 // RequireInvocationLookupTracking只读既有可信初始化来源；绝不从空库创建“未接受”的证明。
-func RequireInvocationLookupTracking(tx *gatewayruntime.ExecutionTransaction, op OperationContext) (caught error) {
+func RequireInvocationLookupTracking(tx *gatewayruntime.ExecutionTransaction, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	var version int
 	var epoch, kind, proof string
 	err := tx.Tx.QueryRowContext(tx.Context, `SELECT format_version,data_epoch,proof_kind,proof_hash FROM invocation_lookup_tracking WHERE singleton=1`).Scan(&version, &epoch, &kind, &proof)
 	try.RejectIf(err == sql.ErrNoRows, platform.CodeDependencyUnavailable, false, "原调用完整tracking来源尚未建立，不能证明从未接受")
 	try.Map(err, gatewayruntime.ExecutionStorageError)
-	try.RejectIf(version != 1 || epoch != op.DataEpoch || (kind != "fresh_activation" && kind != "verified_restore") || !platform.ValidHash(proof), platform.CodeIntegrityError, false, "原调用tracking来源或代际证据不合法")
+	try.RejectIf(version != 1 || epoch != op.DataEpoch || kind != "fresh_activation" || !platform.ValidHash(proof), platform.CodeIntegrityError, false, "原调用tracking来源或代际证据不合法")
 	var unknown bool
-	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM invocations WHERE owner_service IS NULL OR owner_service='' OR site_id IS NULL OR site_id='' OR data_epoch='' OR (owner_service=? AND site_id=? AND ((data_epoch<>? AND NOT EXISTS(SELECT 1 FROM restored_epoch_sources s WHERE s.source_epoch=invocations.data_epoch AND s.target_epoch=?)) OR create_command_key IS NULL OR create_command_key='' OR execution_hash IS NULL OR execution_hash='')))`, op.CallerService, op.Actor.SiteID, op.DataEpoch, op.DataEpoch).Scan(&unknown), gatewayruntime.ExecutionStorageError)
+	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM invocations WHERE owner_service IS NULL OR owner_service='' OR site_id IS NULL OR site_id='' OR data_epoch='' OR create_command_key IS NULL OR create_command_key='' OR execution_hash IS NULL OR execution_hash='')`).Scan(&unknown), gatewayruntime.ExecutionStorageError)
 	try.RejectIf(unknown, platform.CodeDependencyUnavailable, false, "旧调用缺完整创建键/归属或恢复投影证据，不能返回未找到")
 	return nil
 }
 
-func LookupInvocation(ctx context.Context, op OperationContext, input LookupInvocationInput) (_ LookupInvocationResult, caught error) {
+func LookupInvocation(ctx context.Context, op platform.OperationContext, input LookupInvocationInput) (_ LookupInvocationResult, caught error) {
 	defer try.Return(&caught)
 	task, exists := gen.AITaskCatalog[input.TaskId]
 	try.RejectIf(!exists || task.Owner != op.CallerService || op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService, platform.CodeForbidden, false, "原调用查找仅AI任务owner纯服务")
@@ -364,9 +350,6 @@ func LookupInvocation(ctx context.Context, op OperationContext, input LookupInvo
 		var orphan bool
 		try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM invocations WHERE owner_service=? AND site_id=? AND data_epoch=? AND create_command_key=?)`, op.CallerService, op.Actor.SiteID, op.DataEpoch, input.IdempotencyKey).Scan(&orphan), gatewayruntime.ExecutionStorageError)
 		try.RejectIf(orphan, platform.CodeIntegrityError, false, "创建键已有原调用但完整回执缺失，禁止重新收费")
-		var previous bool
-		try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM invocations i JOIN restored_epoch_sources s ON s.source_epoch=i.data_epoch WHERE i.owner_service=? AND i.site_id=? AND i.create_command_key=? AND s.target_epoch=?)`, op.CallerService, op.Actor.SiteID, input.IdempotencyKey, op.DataEpoch).Scan(&previous), gatewayruntime.ExecutionStorageError)
-		try.RejectIf(previous, platform.CodeStaleResult, false, "原创建键存在已接受旧代调用，须读取原付费引用，不得改代重付")
 		try.Check(RequireInvocationLookupTracking(tx, op))
 		return LookupInvocationResult{}, platform.NewError(platform.CodeInvocationNotAccepted, false, "完整tracking确认原键尚无已接受调用")
 	}
@@ -381,7 +364,6 @@ func LookupInvocation(ctx context.Context, op OperationContext, input LookupInvo
 	return ReadInvocationSnapshot(tx, record)
 }
 
-type OperationContext = platform.OperationContext
 type GetInvocationInput struct {
 	InvocationID string `json:"invocationId" path:"invocationId"`
 }
@@ -390,7 +372,7 @@ type GetInvocationResult struct {
 	Output     *platform.ModelOutput `json:"output,omitempty"`
 }
 
-func GetInvocation(ctx context.Context, op OperationContext, input GetInvocationInput) (_ GetInvocationResult, caught error) {
+func GetInvocation(ctx context.Context, op platform.OperationContext, input GetInvocationInput) (_ GetInvocationResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, false))
 	defer tx.Close()
@@ -429,11 +411,6 @@ func ReadInvocationSnapshot(tx *gatewayruntime.ExecutionTransaction, record gate
 		return GetInvocationResult{}, err
 	}
 	try.RejectIf(!evidence.Completed || evidence.Code != "" || evidence.HTTPStatus < 200 || evidence.HTTPStatus >= 300 || evidence.AcceptanceProof != "accepted", platform.CodeIntegrityError, false, "winning结果没有完整成功证据")
-	if record.Output == nil && evidence.Output == nil && textual {
-		output := try.Value(ReadLegacyTextResult(tx, record, evidence))
-		result.Output = output
-		return result, nil
-	}
 	try.RejectIf(record.Output == nil || evidence.Output == nil || record.Output.Capability != string(record.Request.Capability), platform.CodeIntegrityError, false, "winning结果与原持久结果不完整")
 	stored, _ := platform.CanonicalJSON(record.Output)
 	original, _ := platform.CanonicalJSON(evidence.Output)
@@ -443,65 +420,10 @@ func ReadInvocationSnapshot(tx *gatewayruntime.ExecutionTransaction, record gate
 	return result, nil
 }
 
-// ReadLegacyTextResult只读原连续SSE；单一已证明winning外不猜增量归属，不改原费用/证据/hash。
-func ReadLegacyTextResult(tx *gatewayruntime.ExecutionTransaction, record gatewayruntime.InvocationRecord, evidence provider.ProviderOutcome) (_ *platform.ModelOutput, caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(len(record.Invocation.Attempts) != 1 || record.Invocation.Attempts[0].Ordinal != 1 || record.Invocation.Attempts[0].RetryReason != "initial" || record.Invocation.ResultAttemptId == nil || record.Invocation.Attempts[0].AttemptId != *record.Invocation.ResultAttemptId || record.TerminalNS <= 0 || record.Invocation.State != "succeeded", platform.CodeDependencyUnavailable, false, "旧文本无单一终态来源，不能免费猜合并或重新收费")
-	var attempts int
-	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT count(*) FROM invocation_attempts WHERE invocation_id=?`, record.Invocation.InvocationId).Scan(&attempts), gatewayruntime.ExecutionStorageError)
-	try.RejectIf(attempts != 1, platform.CodeDependencyUnavailable, false, "旧文本存在多尝试且增量无独立来源")
-	rows, err := tx.Tx.QueryContext(tx.Context, `SELECT sequence,event,payload_json FROM stream_events WHERE invocation_id=? ORDER BY sequence LIMIT 65541`, record.Invocation.InvocationId)
-	try.Map(err, gatewayruntime.ExecutionStorageError)
-	defer rows.Close()
-	var text strings.Builder
-	sequence := 0
-	completed := false
-	rawBytes := 0
-	for rows.Next() {
-		var current int
-		var kind string
-		var raw []byte
-		try.Map(rows.Scan(&current, &kind, &raw), gatewayruntime.ExecutionStorageError)
-		try.RejectIf(current != sequence+1 || current > 65540 || completed, platform.CodeDependencyUnavailable, false, "旧文本原流缺失或不连续，不能重建完整结果")
-		rawBytes += len(raw)
-		try.RejectIf(rawBytes > 64<<20, platform.CodeBudgetExceeded, false, "旧文本原流超过64MiB读取预算")
-		try.RejectIf(len(raw) > 1<<20, platform.CodeBudgetExceeded, false, "旧文本单事件超读取预算")
-		var event gatewayruntime.StreamEvent
-		try.RejectIf(json.Unmarshal(raw, &event) != nil || event.Sequence != current || event.Event != kind, platform.CodeIntegrityError, false, "旧文本持久事件身份不一致")
-		original, e := platform.CanonicalJSON(json.RawMessage(raw))
-		decoded, e2 := platform.CanonicalJSON(event)
-		try.RejectIf(e != nil || e2 != nil || platform.HashBytes(original) != platform.HashBytes(decoded), platform.CodeIntegrityError, false, "旧文本事件含未知字段，不能损失信息合并")
-		if event.Invocation != nil {
-			snapshot := event.Invocation
-			try.RejectIf(snapshot.InvocationId != record.Invocation.InvocationId || snapshot.RootOperationId != record.Invocation.RootOperationId || snapshot.CostClass != record.Invocation.CostClass || !snapshot.Deadline.Equal(record.Invocation.Deadline) || snapshot.PriceSnapshotId != record.Invocation.PriceSnapshotId || snapshot.LastSequence != current, platform.CodeIntegrityError, false, "旧文本事件原调用绑定不一致")
-		}
-		try.RejectIf(event.Code != nil || event.Output != nil, platform.CodeIntegrityError, false, "旧文本事件已有错误或冲突完整输出")
-		switch kind {
-		case "accepted":
-			try.RejectIf(current != 1 || event.Invocation == nil || event.Invocation.State != "accepted" || event.Delta != nil, platform.CodeIntegrityError, false, "旧文本起始事件不完整")
-		case "delta":
-			try.RejectIf(current == 1 || event.Delta == nil || *event.Delta == "" || event.Invocation != nil || !utf8.ValidString(*event.Delta) || len(*event.Delta) > 16384 || text.Len()+len(*event.Delta) > 65536, platform.CodeIntegrityError, false, "旧文本增量不符合原UTF8/大小边界")
-			_, _ = text.WriteString(*event.Delta)
-		case "usage":
-			try.RejectIf(current == 1 || event.Delta != nil, platform.CodeIntegrityError, false, "旧文本用量事件混入文本")
-		case "completed":
-			try.RejectIf(current == 1 || event.Delta != nil || event.Invocation == nil || event.Invocation.State != "succeeded" || event.Invocation.ResultAttemptId == nil || *event.Invocation.ResultAttemptId != *record.Invocation.ResultAttemptId || len(event.Invocation.Attempts) != 1 || event.Invocation.Attempts[0].AttemptId != *record.Invocation.ResultAttemptId, platform.CodeIntegrityError, false, "旧文本完成事件缺单一winning证明")
-			completed = true
-		default:
-			return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "旧文本原流不是完整成功分支")
-		}
-		sequence = current
-	}
-	try.Map(rows.Err(), gatewayruntime.ExecutionStorageError)
-	try.RejectIf(!completed || sequence != record.Invocation.LastSequence || evidence.OutputStarted != (text.Len() > 0), platform.CodeDependencyUnavailable, false, "旧文本缺完整原终态或增量证明")
-	complete := text.String()
-	return &platform.ModelOutput{Capability: string(record.Request.Capability), Text: &complete}, nil
-}
-
 type CancelInvocationInput = gen.CancelInvocationInput
 type CancelInvocationResult = gen.CancelInvocationResult
 
-func CancelInvocation(ctx context.Context, op OperationContext, input CancelInvocationInput) (result CancelInvocationResult, caught error) {
+func CancelInvocation(ctx context.Context, op platform.OperationContext, input CancelInvocationInput) (result CancelInvocationResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 

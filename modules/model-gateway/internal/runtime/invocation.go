@@ -14,6 +14,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/gen"
 )
@@ -36,7 +37,7 @@ type ExecutionOptions struct {
 	WriteWindow       platform.WriteWindowConfig
 	Anchors           platform.TrustAnchors
 	Tasks             InvocationTaskGroup
-	Media             *gen.MediaClient
+	Media             *serviceclient.MediaClient
 	MediaBytes        MediaBytesClient
 	Validators        map[string]func(json.RawMessage) error
 }
@@ -79,7 +80,7 @@ type InvocationRecord struct {
 	Probe           *ProbePolicy
 	Invocation      gen.Invocation
 	Request         gen.CreateInvocationInput
-	Operation       OperationContext
+	Operation       platform.OperationContext
 	Profile         gen.Profile
 	Route           json.RawMessage
 	Binding         *FeeScopeBinding
@@ -130,12 +131,12 @@ func ExecutionDependencies() (ExecutionOptions, error) {
 	defer store.mu.RUnlock()
 	return store.execution, nil
 }
-func BeginExecution(ctx context.Context, op OperationContext, write bool) (*ExecutionTransaction, error) {
+func BeginExecution(ctx context.Context, op platform.OperationContext, write bool) (*ExecutionTransaction, error) {
 	return beginExecution(ctx, op, write, false)
 }
 
 // BeginFinalization仅供既有派发的用量/终态/释放记账，不可产生新预留或供应方IO。
-func BeginFinalization(ctx context.Context, op OperationContext) (*ExecutionTransaction, error) {
+func BeginFinalization(ctx context.Context, op platform.OperationContext) (*ExecutionTransaction, error) {
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	tx, err := beginExecution(work, op, true, true)
 	if err != nil {
@@ -146,7 +147,7 @@ func BeginFinalization(ctx context.Context, op OperationContext) (*ExecutionTran
 	tx.cancel = func() { release(); cancel() }
 	return tx, nil
 }
-func beginExecution(ctx context.Context, op OperationContext, write, finalizing bool) (_ *ExecutionTransaction, caught error) {
+func beginExecution(ctx context.Context, op platform.OperationContext, write, finalizing bool) (_ *ExecutionTransaction, caught error) {
 	defer try.Return(&caught)
 	store := CurrentStore()
 	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, false, "模型执行存储未装配")
@@ -177,10 +178,10 @@ func ExecutionStorageError(err error) error {
 	return platform.NormalizeIOError(err, platform.CodeDependencyUnavailable, true, "模型执行持久记录操作失败")
 }
 
-func ReadInvocationRecord(tx *ExecutionTransaction, op OperationContext, id string) (InvocationRecord, error) {
+func ReadInvocationRecord(tx *ExecutionTransaction, op platform.OperationContext, id string) (InvocationRecord, error) {
 	return readInvocationRecord(tx, op, id)
 }
-func readInvocationRecord(tx *ExecutionTransaction, op OperationContext, id string) (_ InvocationRecord, caught error) {
+func readInvocationRecord(tx *ExecutionTransaction, op platform.OperationContext, id string) (_ InvocationRecord, caught error) {
 	defer try.Return(&caught)
 	var record InvocationRecord
 	var invocationRaw, requestRaw, operationRaw, profileRaw, bindingRaw, outputRaw []byte
@@ -195,9 +196,8 @@ func readInvocationRecord(tx *ExecutionTransaction, op OperationContext, id stri
 		return record, ExecutionStorageError(err)
 	}
 	admin := op.CallerService == "portal" && op.Actor.Kind == "admin" && (slices.Contains(op.Actor.Grants, "model.manage") || slices.Contains(op.Actor.Grants, "superadmin"))
-	projected := try.Value(IsRestoredEpoch(tx.Context, tx.Tx, epoch, op.DataEpoch))
-	try.RejectIf(epoch != op.DataEpoch && tx.write, platform.CodeForbidden, false, "原代付费记录仅认证读取，不能复活旧执行")
-	try.RejectIf(site != op.Actor.SiteID || !projected || (!admin && owner != op.CallerService), platform.CodeForbidden, false, "不能读取其他站点或owner的模型调用")
+	try.RejectIf(epoch != op.DataEpoch, platform.CodeForbidden, false, "不能读取其他数据代次的模型调用")
+	try.RejectIf(site != op.Actor.SiteID || (!admin && owner != op.CallerService), platform.CodeForbidden, false, "不能读取其他站点或owner的模型调用")
 	try.RejectIf(len(invocationRaw) == 0 || platform.HashBytes(invocationRaw) != hash || json.Unmarshal(invocationRaw, &record.Invocation) != nil || json.Unmarshal(requestRaw, &record.Request) != nil || json.Unmarshal(operationRaw, &record.Operation) != nil, platform.CodeIntegrityError, false, "模型调用持久快照不完整")
 	if costClass == platform.CostClassAdminProbe && owner == "portal" {
 		var policy ProbePolicy
@@ -259,7 +259,7 @@ func SaveAttemptRecord(tx *ExecutionTransaction, record AttemptRecord) error {
 	err := platform.Exec(tx.Context, tx.Tx, `UPDATE invocation_attempts SET attempt_json=?,lease_id=?,lease_until_ns=?,dispatched_ns=?,usage_hash=? WHERE attempt_id=?`, raw, record.LeaseID, record.LeaseUntilNS, record.DispatchedNS, record.UsageHash, record.Attempt.AttemptId)
 	return ExecutionStorageError(err)
 }
-func ReplayExecutionReceipt(tx *ExecutionTransaction, op OperationContext, function, key string, input, result any) (_ bool, caught error) {
+func ReplayExecutionReceipt(tx *ExecutionTransaction, op platform.OperationContext, function, key string, input, result any) (_ bool, caught error) {
 	defer try.Return(&caught)
 	raw, err := platform.CanonicalJSON(input)
 	try.RejectIf(err != nil, platform.CodeValidation, false, "执行输入不能编码")
@@ -274,7 +274,7 @@ func ReplayExecutionReceipt(tx *ExecutionTransaction, op OperationContext, funct
 	try.RejectIf(platform.HashBytes(stored) != resultHash || json.Unmarshal(stored, result) != nil, platform.CodeIntegrityError, false, "执行原回执损坏")
 	return true, nil
 }
-func SaveExecutionReceipt(tx *ExecutionTransaction, op OperationContext, function, key string, input, result any) error {
+func SaveExecutionReceipt(tx *ExecutionTransaction, op platform.OperationContext, function, key string, input, result any) error {
 	raw, _ := platform.CanonicalJSON(input)
 	output, _ := platform.CanonicalJSON(result)
 	err := platform.Exec(tx.Context, tx.Tx, `INSERT INTO execution_receipts(site_id,data_epoch,owner_service,function_id,idempotency_key,input_hash,result_json,result_hash,created_ns) VALUES(?,?,?,?,?,?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, op.CallerService, function, key, platform.HashBytes(raw), output, platform.HashBytes(output), time.Now().UnixNano())
@@ -294,7 +294,7 @@ func SaveInvocationEvent(tx *ExecutionTransaction, record *InvocationRecord, eve
 	record.Invocation.LastSequence = event.Sequence
 	return SaveInvocationRecord(tx, *record)
 }
-func EnqueueExecutionEvent(tx *ExecutionTransaction, op OperationContext, eventType, subject string, revision int, payload any) error {
+func EnqueueExecutionEvent(tx *ExecutionTransaction, op platform.OperationContext, eventType, subject string, revision int, payload any) error {
 	raw, err := platform.CanonicalJSON(payload)
 	if err != nil {
 		return platform.NewError(platform.CodeIntegrityError, false, "费用事件不能编码")
@@ -305,11 +305,6 @@ func EnqueueExecutionEvent(tx *ExecutionTransaction, op OperationContext, eventT
 func ReleaseResolvedReferences(tx *ExecutionTransaction, record InvocationRecord) (caught error) {
 	defer try.Return(&caught)
 	if !slices.Contains([]string{"succeeded", "failed", "cancelled", "reconciled"}, string(record.Invocation.State)) {
-		return nil
-	}
-	var pending bool
-	try.Map(tx.Tx.QueryRowContext(tx.Context, `SELECT EXISTS(SELECT 1 FROM reservations WHERE invocation_id=? AND state='held') OR EXISTS(SELECT 1 FROM invocation_attempts WHERE invocation_id=? AND json_extract(attempt_json,'$.state')='charge_unknown') OR EXISTS(SELECT 1 FROM ledger_entries l WHERE l.invocation_id=? AND l.pricing_known=0 AND NOT EXISTS(SELECT 1 FROM ledger_entries n WHERE n.supersedes_entry_id=l.entry_id) AND NOT EXISTS(SELECT 1 FROM ledger_voids v WHERE v.entry_id=l.entry_id)) OR EXISTS(SELECT 1 FROM invocation_usage u JOIN invocation_attempts a ON a.attempt_id=u.attempt_id WHERE u.invocation_id=? AND u.conflict_hash IS NOT NULL AND json_extract(a.attempt_json,'$.state')<>'reconciled')`, record.Invocation.InvocationId, record.Invocation.InvocationId, record.Invocation.InvocationId, record.Invocation.InvocationId).Scan(&pending), ExecutionStorageError)
-	if pending {
 		return nil
 	}
 	for _, statement := range []string{`UPDATE route_credential_refs SET released=1 WHERE invocation_id=?`, `UPDATE route_header_refs SET released=1 WHERE invocation_id=?`, `UPDATE credential_references SET released=1 WHERE attempt_id IN(SELECT attempt_id FROM invocation_attempts WHERE invocation_id=?)`} {
@@ -338,7 +333,7 @@ func ModelSnapshotHash(model gen.Model) (string, error) {
 }
 
 // SelectProviderCredential 按版本轮询启用的密钥。人工诊断可以指定停用的密钥，且不移动轮询位置。
-func SelectProviderCredential(tx *ExecutionTransaction, op OperationContext, providerID string, requested *int, advance bool) (_ int, caught error) {
+func SelectProviderCredential(tx *ExecutionTransaction, op platform.OperationContext, providerID string, requested *int, advance bool) (_ int, caught error) {
 	defer try.Return(&caught)
 	var version int
 	var err error

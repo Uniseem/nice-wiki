@@ -11,11 +11,10 @@ import (
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 )
 
-type OperationContext = platform.OperationContext
 type RecordFeedbackInput = gen.RecordFeedbackInput
 type RecordFeedbackResult = gen.RecordFeedbackResult
 
-func RecordFeedback(ctx context.Context, op OperationContext, input RecordFeedbackInput) (result RecordFeedbackResult, caught error) {
+func RecordFeedback(ctx context.Context, op platform.OperationContext, input RecordFeedbackInput) (result RecordFeedbackResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()

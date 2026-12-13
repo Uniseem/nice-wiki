@@ -187,13 +187,6 @@ type headerLink struct {
 	NewTab *bool  `json:"newTab"`
 }
 
-func (l headerLink) OpensNewTab() bool {
-	if l.NewTab != nil {
-		return *l.NewTab
-	}
-	return !strings.HasPrefix(l.URL, "/")
-}
-
 func loadSiteMeta(ctx context.Context) siteMeta {
 	raw, ok := readSiteConfigCached(ctx)
 	if !ok {

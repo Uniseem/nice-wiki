@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"sort"
 	"time"
 
@@ -29,7 +28,7 @@ type SaveDraftInput struct {
 }
 type SaveDraftResult = gen.SaveDraftResult
 
-func ReadDraft(ctx context.Context, op OperationContext, input ReadDraftInput) (_ ReadDraftResult, caught error) {
+func ReadDraft(ctx context.Context, op platform.OperationContext, input ReadDraftInput) (_ ReadDraftResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(draftRuntimeFromContext(ctx))
 	try.RejectIf(runtime.Identity == nil, platform.CodeDependencyUnavailable, true, "草稿读取授权未装配")
@@ -49,7 +48,7 @@ func ReadDraft(ctx context.Context, op OperationContext, input ReadDraftInput) (
 	return ReadDraftResult{Metadata: metadata, Draft: draft, Body: body.Body, Lease: lease}, nil
 }
 
-func (s *Store) readDraftSnapshot(ctx context.Context, op OperationContext, documentID Identifier) (_ gen.DocumentMetadata, _ DraftRevision, caught error) {
+func (s *Store) readDraftSnapshot(ctx context.Context, op platform.OperationContext, documentID Identifier) (_ gen.DocumentMetadata, _ DraftRevision, caught error) {
 	defer try.Return(&caught)
 	try.Check(s.checkRevisionScope(ctx, op))
 	var metadataRaw, preparedRaw, receiptRaw []byte
@@ -70,7 +69,7 @@ func (s *Store) readDraftSnapshot(ctx context.Context, op OperationContext, docu
 	return metadata, prepared.Draft, nil
 }
 
-func SaveDraft(ctx context.Context, op OperationContext, input SaveDraftInput) (_ SaveDraftResult, caught error) {
+func SaveDraft(ctx context.Context, op platform.OperationContext, input SaveDraftInput) (_ SaveDraftResult, caught error) {
 	defer try.Return(&caught)
 	runtime, err := draftRuntimeFromContext(ctx)
 	try.Check(err)
@@ -136,7 +135,7 @@ func SaveDraft(ctx context.Context, op OperationContext, input SaveDraftInput) (
 }
 
 // pending重试只在短guard内核当前lease和原CAS；释放后才能开始RPC或正文IO。
-func checkPendingDraftSave(ctx context.Context, op OperationContext, runtime DraftRuntime, record draftOperation) (caught error) {
+func checkPendingDraftSave(ctx context.Context, op platform.OperationContext, runtime DraftRuntime, record draftOperation) (caught error) {
 	defer try.Return(&caught)
 	guard := try.Value(runtime.Manager.AcquireSaveFence(ctx, op, record.Plan.Fence))
 	defer guard.ReleaseFence()
@@ -145,7 +144,7 @@ func checkPendingDraftSave(ctx context.Context, op OperationContext, runtime Dra
 	return nil
 }
 
-func finishDraftSaveFailure(ctx context.Context, op OperationContext, runtime DraftRuntime, record draftOperation, cause error) (_ SaveDraftResult, caught error) {
+func finishDraftSaveFailure(ctx context.Context, op platform.OperationContext, runtime DraftRuntime, record draftOperation, cause error) (_ SaveDraftResult, caught error) {
 	defer try.Return(&caught)
 	// Commit/IO未知或完整性损坏保留保护；明确配额/语义拒绝或CAS/锁拒绝才可封存。
 	var failure *platform.Error
@@ -164,7 +163,7 @@ func finishDraftSaveFailure(ctx context.Context, op OperationContext, runtime Dr
 	return SaveDraftResult{}, cause
 }
 
-func planDraftSave(ctx context.Context, op OperationContext, runtime DraftRuntime, input SaveDraftInput, bodyHash Hash) (_ draftOperationPlan, caught error) {
+func planDraftSave(ctx context.Context, op platform.OperationContext, runtime DraftRuntime, input SaveDraftInput, bodyHash Hash) (_ draftOperationPlan, caught error) {
 	defer try.Return(&caught)
 	state := try.Value(runtime.Store.ReadDocumentEditState(ctx, op, input.DocumentId))
 	fence := DraftFenceInput{DocumentID: input.DocumentId, LeaseID: input.LeaseId, FencingToken: int64(input.FencingToken), ServerBootID: input.ServerBootId, ExpectedDeleteFence: state.DeleteFence}
@@ -183,7 +182,7 @@ func planDraftSave(ctx context.Context, op OperationContext, runtime DraftRuntim
 	head := input.ExpectedDraftRevisionId
 	return draftOperationPlan{DocumentID: input.DocumentId, RevisionID: revision, BodyHash: bodyHash, ExpectedHead: &head, ExpectedDraftVersion: input.ExpectedDraftVersion, ExpectedReferenceVersion: referenceVersion, SourceVersion: int(referenceVersion + 1), Fence: fence, BlockIDs: ids.BlockIDs, References: refs.References, MediaReferences: mediaRefs, ReferenceDigest: digest}, nil
 }
-func executeDraftCommit(ctx context.Context, op OperationContext, runtime DraftRuntime, record draftOperation, body DocumentBody, limit int64) (_ DraftRevision, caught error) {
+func executeDraftCommit(ctx context.Context, op platform.OperationContext, runtime DraftRuntime, record draftOperation, body DocumentBody, limit int64) (_ DraftRevision, caught error) {
 	defer try.Return(&caught)
 	plan := record.Plan
 	files := runtime.Store.ConfigureRevisionStorage(RevisionStorageConfig{MaxDocumentBytes: limit, WriteWindow: runtime.WriteWindow})
@@ -244,11 +243,11 @@ type draftPinMaterial struct {
 	ReferenceDigest   Hash       `json:"referenceDigest"`
 }
 
-func draftPinSource(op OperationContext, record draftOperation) draftPinMaterial {
+func draftPinSource(op platform.OperationContext, record draftOperation) draftPinMaterial {
 	p := record.Plan
 	return draftPinMaterial{op.OperationID, op.Actor.SiteID, p.DocumentID, p.RevisionID, p.SourceVersion, p.ReferenceDigest}
 }
-func acquireDraftPin(ctx context.Context, op OperationContext, runtime DraftRuntime, record draftOperation) (draftOperation, error) {
+func acquireDraftPin(ctx context.Context, op platform.OperationContext, runtime DraftRuntime, record draftOperation) (draftOperation, error) {
 	if record.PinID != nil {
 		return record, nil
 	}
@@ -312,7 +311,7 @@ func acquireDraftPin(ctx context.Context, op OperationContext, runtime DraftRunt
 	record.PinID = &pin
 	return record, nil
 }
-func confirmDraftPin(ctx context.Context, op OperationContext, runtime DraftRuntime, record draftOperation) (caught error) {
+func confirmDraftPin(ctx context.Context, op platform.OperationContext, runtime DraftRuntime, record draftOperation) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(record.PinID == nil, platform.CodeIntegrityError, false, "已提交草稿缺少原资源pin")
 	raw := try.Value(runtime.Media.ConfirmResourceReferences(contentServiceContext(ctx, op), struct {
@@ -326,7 +325,7 @@ func confirmDraftPin(ctx context.Context, op OperationContext, runtime DraftRunt
 	try.RejectIf(json.Unmarshal(raw, &result) != nil || !result.Confirmed, platform.CodeDependencyUnavailable, true, "资源引用确认尚未完成")
 	return nil
 }
-func replaySavedDraft(ctx context.Context, op OperationContext, runtime DraftRuntime, record draftOperation) (SaveDraftResult, error) {
+func replaySavedDraft(ctx context.Context, op platform.OperationContext, runtime DraftRuntime, record draftOperation) (SaveDraftResult, error) {
 	var result SaveDraftResult
 	if decodeStorageJSON(record.Result, &result) != nil || result.Draft.DocumentId != record.Plan.DocumentID || result.Draft.RevisionId != record.Plan.RevisionID || result.Draft.BodyHash != record.Plan.BodyHash {
 		return result, platform.NewError(platform.CodeIntegrityError, false, "草稿保存原回执损坏")
@@ -336,7 +335,7 @@ func replaySavedDraft(ctx context.Context, op OperationContext, runtime DraftRun
 	}
 	return result, nil
 }
-func (s *Store) abortDraftOperation(ctx context.Context, op OperationContext, record draftOperation) (draftOperation, error) {
+func (s *Store) abortDraftOperation(ctx context.Context, op platform.OperationContext, record draftOperation) (draftOperation, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return record, contentStorageError()
@@ -379,7 +378,7 @@ func (s *Store) abortDraftOperation(ctx context.Context, op OperationContext, re
 	record.State = state
 	return record, nil
 }
-func releaseDraftPin(ctx context.Context, op OperationContext, runtime DraftRuntime, record draftOperation) (caught error) {
+func releaseDraftPin(ctx context.Context, op platform.OperationContext, runtime DraftRuntime, record draftOperation) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(record.State != "aborted" && record.State != "rejected", platform.CodeConflict, false, "未知或COMMITTED源不能释放资源")
 	reason := "source_aborted"
@@ -399,7 +398,7 @@ func releaseDraftPin(ctx context.Context, op OperationContext, runtime DraftRunt
 }
 
 // 源已同事务终止且禁止迟到COMMITTED后，才把该次未提交正文移入隔离区。
-func isolateAbortedDraft(ctx context.Context, op OperationContext, runtime DraftRuntime, record draftOperation) (caught error) {
+func isolateAbortedDraft(ctx context.Context, op platform.OperationContext, runtime DraftRuntime, record draftOperation) (caught error) {
 	defer try.Return(&caught)
 	var raw []byte
 	var state string
@@ -413,6 +412,5 @@ func isolateAbortedDraft(ctx context.Context, op OperationContext, runtime Draft
 	try.RejectIf(decodeStorageJSON(raw, &prepared) != nil, platform.CodeIntegrityError, false, "终止正文原始准备损坏")
 	root := runtime.Store.root
 	try.Check(moveBodyToQuarantine(ctx, root, op.Actor.SiteID, prepared.Journal, revisionBodyPath(root, op.Actor.SiteID, record.Plan.DocumentID, record.Plan.RevisionID)))
-	// 原8字段日志不改格式；重复quarantined是允许的同材料终态。
-	return appendJournalState(ctx, filepath.Join(root, journalRelativePath), prepared.Journal, "quarantined")
+	return nil
 }

@@ -72,7 +72,6 @@
   "jobManagementGrants": [
     "system.manage",
     "knowledge.manage",
-    "localization.manage",
     "media.manage",
     "memory.manage",
     "content.publish",
@@ -90,7 +89,6 @@
     "model-gateway": "model.manage",
     "knowledge": "knowledge.manage",
     "qa": "qa.manage",
-    "localization": "localization.manage",
     "memory": "memory.manage",
     "traffic-guard": "guard.manage",
     "jobs": "system.manage",

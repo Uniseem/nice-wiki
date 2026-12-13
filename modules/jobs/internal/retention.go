@@ -29,7 +29,7 @@ type PurgeExpiredHistoryResult struct {
 // PurgeExpiredHistory 在一个短事务内清理过期进度、已全确认事件和无结果引用的
 // 终局任务。批量上限按每类记录计算；任何付费结果引用、活动租约、orphan 或
 // 未知活动依赖都保留任务，宁可多留历史也不丢弃无法证明安全的引用。
-func PurgeExpiredHistory(ctx context.Context, op OperationContext, in PurgeExpiredHistoryInput) (_ PurgeExpiredHistoryResult, caught error) {
+func PurgeExpiredHistory(ctx context.Context, op platform.OperationContext, in PurgeExpiredHistoryInput) (_ PurgeExpiredHistoryResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "jobs", platform.CodeForbidden, false, "仅jobs后台可以清理历史")
 	try.RejectIf(in.Now.IsZero() || in.BatchSize < 1 || in.BatchSize > maxRetentionBatch, platform.CodeValidation, false, "历史清理时间或批量不合法")

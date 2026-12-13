@@ -15,6 +15,7 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/content/migrations"
@@ -118,53 +119,26 @@ func openDatabase(ctx context.Context, path string, epoch Identifier, newDatabas
 	return s, nil
 }
 
-// RunContentMigrations拒绝集外版本、缺号和修改已应用SQL；每个新增版本独立事务。
+// RunContentMigrations 校验历史迁移并执行待应用版本，首个迁移同时绑定代次。
 func (s *Store) RunContentMigrations(ctx context.Context) (caught error) {
 	defer try.Return(&caught)
 	all, err := migrations.All()
 	try.RejectIf(err != nil || len(all) == 0, platform.CodeIntegrityError, false, "正文迁移集不合法")
-	var exists int
-	try.Replace(s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'`).Scan(&exists), contentStorageError)
-	applied := 0
-	if exists != 0 {
-		rows, err := s.db.QueryContext(ctx, `SELECT version,name,sha256 FROM schema_migrations ORDER BY version`)
-		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "正文迁移记录不可读")
-		for rows.Next() {
-			var version int64
-			var name, hash string
-			if err := rows.Scan(&version, &name, &hash); err != nil {
-				_ = rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "正文迁移记录损坏")
-			}
-			if applied >= len(all) || version != int64(applied+1) || name != all[applied].Name || hash != all[applied].SHA256 {
-				_ = rows.Close()
-				return platform.NewError(platform.CodeIntegrityError, false, "正文迁移版本或内容不匹配")
-			}
-			applied++
-		}
-		err = rows.Err()
-		_ = rows.Close()
-		try.Replace(err, contentStorageError)
-		try.RejectIf(applied == 0, platform.CodeIntegrityError, false, "正文迁移记录为空")
-	}
-	for _, item := range all[applied:] {
+	pending := try.Value(migration.Pending(ctx, s.db, "正文", all))
+	for _, item := range pending {
 		tx, err := s.db.BeginTx(ctx, nil)
 		try.Replace(err, contentStorageError)
-		if err := platform.Exec(ctx, tx, item.SQL); err != nil {
+		if err := migration.Install(ctx, tx, item, "正文"); err != nil {
 			_ = tx.Rollback()
-			return platform.NewError(platform.CodeIntegrityError, false, "正文迁移执行失败")
-		}
-		if err := platform.Exec(ctx, tx, `INSERT INTO schema_migrations(version,name,sha256,applied_at) VALUES(?,?,?,?)`, item.Version, item.Name, item.SHA256, platform.Now()); err != nil {
-			_ = tx.Rollback()
-			return contentStorageError()
+			return err
 		}
 		if s.initializeEpoch && item.Version == 1 {
-			if err := platform.Exec(ctx, tx, `INSERT INTO store_identity(singleton,data_epoch,site_id) VALUES(1,?,NULL)`, s.epoch); err != nil {
-				_ = tx.Rollback()
-				return contentStorageError()
-			}
+			err = platform.Exec(ctx, tx, `INSERT INTO store_identity(singleton,data_epoch,site_id) VALUES(1,?,NULL)`, s.epoch)
 		}
-		try.Replace(tx.Commit(), contentStorageError)
+		if err == nil {
+			err = tx.Commit()
+		}
+		try.Replace(err, contentStorageError)
 	}
 	return nil
 }
@@ -188,7 +162,7 @@ type preparationRow struct {
 	result                           WriteRevisionFileResult
 }
 
-func (s *revisionStorage) FindRevisionPreparation(ctx context.Context, op OperationContext, digest Hash) (_ PreparedRevisionFile, _ bool, caught error) {
+func (s *revisionStorage) FindRevisionPreparation(ctx context.Context, op platform.OperationContext, digest Hash) (_ PreparedRevisionFile, _ bool, caught error) {
 	defer try.Return(&caught)
 	try.Check(s.store.checkRevisionScope(ctx, op))
 	var row preparationRow
@@ -213,17 +187,15 @@ func (s *revisionStorage) FindRevisionPreparation(ctx context.Context, op Operat
 	return PreparedRevisionFile{Result: row.result, State: row.state}, true, nil
 }
 
-func (s *revisionStorage) findRevisionPreparation(ctx context.Context, op OperationContext, digest Hash) (PreparedRevisionFile, bool, error) {
+func (s *revisionStorage) findRevisionPreparation(ctx context.Context, op platform.OperationContext, digest Hash) (PreparedRevisionFile, bool, error) {
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
 	return s.FindRevisionPreparation(ctx, op, digest)
 }
 
 // PrepareRevision 原子保存首次原材料，不推进共享草稿。
-func (s *revisionStorage) PrepareRevision(ctx context.Context, op OperationContext, digest Hash, result WriteRevisionFileResult) (_ PreparedRevisionFile, caught error) {
+func (s *revisionStorage) PrepareRevision(ctx context.Context, op platform.OperationContext, digest Hash, result WriteRevisionFileResult) (_ PreparedRevisionFile, caught error) {
 	defer try.Return(&caught)
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
 	if existing, found, err := s.findRevisionPreparation(ctx, op, digest); err != nil {
 		return PreparedRevisionFile{}, err
 	} else if found {
@@ -247,7 +219,7 @@ func (s *revisionStorage) PrepareRevision(ctx context.Context, op OperationConte
 	return PreparedRevisionFile{Result: result, State: "preparing"}, nil
 }
 
-func (s *revisionStorage) MarkRevisionPrepared(ctx context.Context, op OperationContext, commitID Identifier) (caught error) {
+func (s *revisionStorage) MarkRevisionPrepared(ctx context.Context, op platform.OperationContext, commitID Identifier) (caught error) {
 	defer try.Return(&caught)
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
@@ -262,7 +234,7 @@ func (s *revisionStorage) MarkRevisionPrepared(ctx context.Context, op Operation
 }
 
 // ReadCommittedRevision 只读取 SQLite 已提交资格对应的正文。
-func (s *revisionStorage) ReadCommittedRevision(ctx context.Context, op OperationContext, documentID, revisionID Identifier) (_ CommittedRevisionFile, caught error) {
+func (s *revisionStorage) ReadCommittedRevision(ctx context.Context, op platform.OperationContext, documentID, revisionID Identifier) (_ CommittedRevisionFile, caught error) {
 	defer try.Return(&caught)
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
@@ -279,7 +251,7 @@ func (s *revisionStorage) ReadCommittedRevision(ctx context.Context, op Operatio
 	return CommittedRevisionFile{Draft: result.Draft, Journal: result.Journal}, nil
 }
 
-func (s *revisionStorage) QuarantineRevision(ctx context.Context, op OperationContext, documentID, revisionID Identifier, reason string) (caught error) {
+func (s *revisionStorage) QuarantineRevision(ctx context.Context, op platform.OperationContext, documentID, revisionID Identifier, reason string) (caught error) {
 	defer try.Return(&caught)
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
@@ -302,7 +274,7 @@ func (s *revisionStorage) QuarantineRevision(ctx context.Context, op OperationCo
 	return nil
 }
 
-func (s *Store) checkRevisionScope(ctx context.Context, op OperationContext) (caught error) {
+func (s *Store) checkRevisionScope(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.DataEpoch != s.epoch, platform.CodeVersionMismatch, false, "正文操作与打开代次不一致")
 	var epoch string
@@ -313,28 +285,7 @@ func (s *Store) checkRevisionScope(ctx context.Context, op OperationContext) (ca
 	return nil
 }
 
-func (s *Store) CurrentHead(ctx context.Context, documentID Identifier) (Identifier, error) {
-	var head Identifier
-	err := s.db.QueryRowContext(ctx, `SELECT revision_id FROM draft_heads WHERE site_id=(SELECT site_id FROM store_identity WHERE singleton=1) AND document_id=?`, documentID).Scan(&head)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", contentStorageError()
-	}
-	return head, nil
-}
-
-func (s *Store) QuarantineDocument(ctx context.Context, documentID Identifier, reason string) (caught error) {
-	defer try.Return(&caught)
-	var site sql.NullString
-	try.Replace(s.db.QueryRowContext(ctx, `SELECT site_id FROM store_identity WHERE singleton=1 AND data_epoch=?`, s.epoch).Scan(&site), contentStorageError)
-	try.RejectIf(!site.Valid, platform.CodeIntegrityError, false, "正文隔离缺少持久站点绑定")
-	try.Replace(platform.Exec(ctx, s.db, `INSERT INTO document_quarantines(site_id,document_id,reason,quarantined_at) VALUES(?,?,'recovery_integrity',?) ON CONFLICT(site_id,document_id) DO NOTHING`, site.String, documentID, platform.Now()), contentStorageError)
-	return nil
-}
-
-// RecoverDatabaseJournal 在独占启动段核验当前正文。
+// RecoverDatabaseJournal 在独占启动段按 SQLite 提交资格核验当前正文。
 func (s *Store) RecoverDatabaseJournal(ctx context.Context) (caught error) {
 	defer try.Return(&caught)
 	var site sql.NullString
@@ -348,13 +299,58 @@ func (s *Store) RecoverDatabaseJournal(ctx context.Context) (caught error) {
 	try.RejectIf(!platform.ValidIdentifier(site.String), platform.CodeIntegrityError, false, "正文持久站点绑定不合法")
 	work, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	op := OperationContext{RequestID: platform.NewIdentifier(), OperationID: platform.NewIdentifier(), CallerService: "content", Actor: platform.AuthContext{Kind: "service", SubjectID: "content", SiteID: site.String}, DataEpoch: s.epoch, Deadline: time.Now().Add(30 * time.Second).UTC().Format(time.RFC3339Nano)}
-	recovery := RevisionRecoveryStore{ActiveRoot: s.root, SiteID: site.String, DataEpoch: s.epoch, State: s, ExclusiveStartup: true}
-	try.Value(RecoverPreparedCommits(WithRevisionRecoveryStore(work, recovery), op, RecoverPreparedCommitsInput{}))
+	op := platform.OperationContext{RequestID: platform.NewIdentifier(), OperationID: platform.NewIdentifier(), CallerService: "content", Actor: platform.AuthContext{Kind: "service", SubjectID: "content", SiteID: site.String}, DataEpoch: s.epoch, Deadline: time.Now().Add(30 * time.Second).UTC().Format(time.RFC3339Nano)}
+	type committedRevision struct {
+		documentID, revisionID Identifier
+		raw                    []byte
+		prepared               WriteRevisionFileResult
+	}
+	committed := []committedRevision{}
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(work, `SELECT p.document_id,p.revision_id,p.result_json FROM revision_preparations p JOIN committed_revisions c ON c.commit_id=p.commit_id AND c.site_id=p.site_id AND c.document_id=p.document_id AND c.revision_id=p.revision_id AND c.data_epoch=p.data_epoch WHERE p.site_id=? AND p.data_epoch=? AND c.state='committed' ORDER BY p.document_id,p.revision_id`, site.String, s.epoch)) {
+		try.IO(queryErr, platform.CodeInternal, false, "正文提交资格读取失败")
+		var revision committedRevision
+		try.IO(rows.Scan(&revision.documentID, &revision.revisionID, &revision.raw), platform.CodeInternal, false, "正文提交资格读取失败")
+		try.RejectIf(decodeStorageJSON(revision.raw, &revision.prepared) != nil || revision.prepared.Draft.DocumentId != revision.documentID || revision.prepared.Draft.RevisionId != revision.revisionID, platform.CodeIntegrityError, false, "正文提交原材料损坏")
+		committed = append(committed, revision)
+	}
+	latest := make(map[Identifier]Identifier, len(committed))
+	latestVersion := make(map[Identifier]int, len(committed))
+	for _, revision := range committed {
+		if revision.prepared.Draft.DraftVersion >= latestVersion[revision.documentID] {
+			latestVersion[revision.documentID] = revision.prepared.Draft.DraftVersion
+			latest[revision.documentID] = revision.revisionID
+		}
+	}
+	bad := false
+	for _, revision := range committed {
+		try.Check(checkContextOnly(work))
+		_, err := readImmutableRevision(work, revisionBodyPath(s.root, site.String, revision.documentID, revision.revisionID), revision.prepared.Draft.Object)
+		if err == nil && latest[revision.documentID] == revision.revisionID {
+			var head Identifier
+			err = s.db.QueryRowContext(work, `SELECT revision_id FROM draft_heads WHERE site_id=? AND document_id=?`, site.String, revision.documentID).Scan(&head)
+			if err == nil && head != revision.revisionID {
+				err = platform.NewError(platform.CodeIntegrityError, false, "正文与共享草稿不一致")
+			}
+		}
+		if err == nil {
+			continue
+		}
+		var failure *platform.Error
+		if !errors.As(err, &failure) || failure.Code != platform.CodeIntegrityError {
+			return err
+		}
+		bad = true
+		if err := s.ConfigureRevisionStorage(RevisionStorageConfig{}).QuarantineRevision(work, op, revision.documentID, revision.revisionID, "body_integrity"); err != nil {
+			return err
+		}
+	}
+	if bad {
+		return platform.NewError(platform.CodeIntegrityError, false, "正文文件或共享草稿不一致")
+	}
 	return nil
 }
 
-func decodePreparation(raw []byte, row *preparationRow, op OperationContext) (caught error) {
+func decodePreparation(raw []byte, row *preparationRow, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(decodeStorageJSON(raw, &row.result) != nil, platform.CodeIntegrityError, false, "正文准备原材料不可解码")
 	result := row.result
@@ -384,12 +380,4 @@ func (s *Store) SiteID(ctx context.Context) (Identifier, bool) {
 		return "", false
 	}
 	return site.String, true
-}
-
-// ServiceOperation 构造后台循环使用的本域服务操作上下文。
-func ServiceOperation(site, epoch Identifier) OperationContext {
-	id := platform.NewIdentifier()
-	deadline := platform.Timestamp(time.Now().UTC().Add(30 * time.Second).Format(time.RFC3339Nano))
-	return OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: "content", Deadline: deadline, DataEpoch: epoch,
-		Actor: platform.AuthContext{Kind: "service", SubjectID: "content", SiteID: site, Grants: []string{}, ExpiresAt: deadline}}
 }

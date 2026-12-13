@@ -2247,72 +2247,6 @@
       "purpose": "事件inbox去重",
       "functions": [
         {
-          "id": "platform.ClaimInbox",
-          "name": "ClaimInbox",
-          "signature": "func ClaimInbox(tx Tx, envelope EventEnvelope) (bool, error)",
-          "inputs": [
-            {
-              "name": "tx",
-              "type": "Tx",
-              "description": "处理函数的业务事务",
-              "constraints": [
-                "与业务写入同一提交"
-              ]
-            },
-            {
-              "name": "envelope",
-              "type": "EventEnvelope",
-              "description": "收到的事件",
-              "constraints": [
-                "已校验"
-              ]
-            }
-          ],
-          "outputs": [
-            {
-              "name": "fresh",
-              "type": "bool",
-              "description": "true表示首次处理",
-              "constraints": [
-                "false时调用方只确认不写业务"
-              ]
-            },
-            {
-              "name": "error",
-              "type": "error",
-              "description": "失败原因；调用方映射为公共Problem",
-              "constraints": [
-                "不含密钥、正文或IP"
-              ]
-            }
-          ],
-          "purpose": "兼容旧inbox事务入口，隔离需调用方提交；新处理使用ClaimInboxBeforeWrite",
-          "steps": [
-            "委托实际claimInbox，保留旧签名；同eventId身份/载荷冲突或已隔离均完整性失败，隔离需调用方提交。"
-          ],
-          "errors": [
-            {
-              "code": "INTEGRITY_ERROR",
-              "when": "同eventId异payloadHash",
-              "retryable": false
-            }
-          ],
-          "sideEffects": [
-            "写本域inbox表"
-          ],
-          "authorization": {
-            "permission": "service",
-            "rule": "库函数，在调用服务的进程内执行，权限由调用方决定"
-          },
-          "concurrency": "与业务事务同锁",
-          "idempotency": "eventId唯一",
-          "dependencies": [
-            "platform.claimInbox"
-          ],
-          "resources": [],
-          "contract": "binding"
-        },
-        {
           "id": "platform.ClaimInboxBeforeWrite",
           "name": "ClaimInboxBeforeWrite",
           "signature": "func ClaimInboxBeforeWrite(ctx context.Context, tx Tx, envelope EventEnvelope, commitClaim func() error) (bool, error)",
@@ -8914,17 +8848,20 @@
     {
       "path": "libs/platform/theme/theme.go",
       "kind": "handwritten",
-      "purpose": "外观包标准（docs/theme-standard.md）：解析、校验、摘要与确定性打包"
+      "purpose": "外观包标准（docs/theme-standard.md）：解析、校验、摘要与确定性打包",
+      "functions": []
     },
     {
       "path": "libs/platform/theme/css.go",
       "kind": "handwritten",
-      "purpose": "外观包 theme.css 安全检查与页面内联样式、版式开关"
+      "purpose": "外观包 theme.css 安全检查与页面内联样式、版式开关",
+      "functions": []
     },
     {
       "path": "libs/platform/theme/builtin.go",
       "kind": "handwritten",
-      "purpose": "随程序发布的内置外观"
+      "purpose": "随程序发布的内置外观",
+      "functions": []
     }
   ],
   "jobTypes": [],

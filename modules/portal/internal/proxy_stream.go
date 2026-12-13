@@ -22,7 +22,7 @@ import (
 )
 
 // ProxyRequest 按固定顺序执行入口准入、权限预检和一次有界转发。
-func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestInput) (_ ProxyRequestResult, caught error) {
+func ProxyRequest(ctx context.Context, op platform.OperationContext, input ProxyRequestInput) (_ ProxyRequestResult, caught error) {
 	defer try.Return(&caught)
 	ctx = platform.WithOperationContext(ctx, op)
 	runtime, ok := proxyRuntimeFromContext(ctx)
@@ -194,7 +194,7 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 
 // ForwardRequest 只把路由解析结果拼接到受配置约束的依赖基址，禁止
 // 请求把任意 URL 带入上游。
-func ForwardRequest(ctx context.Context, op OperationContext, input ForwardRequestInput) (_ ForwardRequestResult, caught error) {
+func ForwardRequest(ctx context.Context, op platform.OperationContext, input ForwardRequestInput) (_ ForwardRequestResult, caught error) {
 	defer try.Return(&caught)
 	runtime, ok := proxyRuntimeFromContext(ctx)
 	try.RejectIf(!ok || runtime.Request == nil, platform.CodeDependencyUnavailable, true, "上游代理运行时未装配")
@@ -266,7 +266,7 @@ var adminCostClasses = map[string]string{
 	"model-gateway:createConnectionProbe": platform.CostClassAdminProbe, "qa:createDebugTurn": platform.CostClassBackground,
 }
 
-func StreamResponse(ctx context.Context, op OperationContext, input StreamResponseInput) (_ StreamResponseResult, caught error) {
+func StreamResponse(ctx context.Context, op platform.OperationContext, input StreamResponseInput) (_ StreamResponseResult, caught error) {
 	defer try.Return(&caught)
 	runtime, ok := proxyRuntimeFromContext(ctx)
 	try.RejectIf(!ok || runtime.Writer == nil || input.Upstream.Response == nil || input.WriterHandle == "", platform.CodeDependencyUnavailable, true, "响应流运行时未装配")
@@ -403,7 +403,7 @@ const maxProofLifetime = 10 * time.Second
 
 // proofExpiry 取 now+10秒、操作期限与会话期限三者最早者，保证委托证明
 // 不超过合同上限；入口请求的操作期限通常长于 10 秒，不能直接沿用。
-func proofExpiry(op OperationContext, auth AuthContext) Timestamp {
+func proofExpiry(op platform.OperationContext, auth AuthContext) Timestamp {
 	expiry := time.Now().Add(maxProofLifetime)
 	if deadline, err := platform.ParseTimestamp(op.Deadline); err == nil && deadline.Before(expiry) {
 		expiry = deadline
@@ -572,7 +572,7 @@ func adaptSessionRevocation(response *http.Response) (_ []byte, _ []*http.Cookie
 }
 
 // prepareTrustedBeacon 从可信代理链取得地址，从本站签名cookie取得访客标识；不记录正文或地址日志。
-func prepareTrustedBeacon(ctx context.Context, op OperationContext, runtime *ProxyRuntime) (_ []byte, caught error) {
+func prepareTrustedBeacon(ctx context.Context, op platform.OperationContext, runtime *ProxyRuntime) (_ []byte, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(runtime.ValidateBeaconBody == nil || runtime.SiteID == "", platform.CodeDependencyUnavailable, true, "统计入口权威尚未装配")
 	try.RejectIf(len(runtime.Body) > 2048, platform.CodeBudgetExceeded, false, "统计正文超出上限")

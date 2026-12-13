@@ -267,7 +267,7 @@ type SplitChunksResult struct {
 }
 
 // SplitChunks 不跨源块或权限合并；长块按模型 token 边界切分并完整保留来源映射。
-func SplitChunks(ctx context.Context, op OperationContext, input SplitChunksInput) (_ SplitChunksResult, caught error) {
+func SplitChunks(ctx context.Context, op platform.OperationContext, input SplitChunksInput) (_ SplitChunksResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.ChunkTokens < 128 || input.ChunkTokens > 1024 || input.OverlapTokens < 0 || input.OverlapTokens > 128 || input.OverlapTokens >= input.ChunkTokens, platform.CodeValidation, false, "分块或重叠预算不合法")
 	result := SplitChunksResult{Chunks: make([]gen.Chunk, 0)}
@@ -378,8 +378,7 @@ const (
 	normalizeBudget          = 5 * time.Second
 )
 
-// OperationContext 是服务间调用的可信操作上下文。
-type OperationContext = platform.OperationContext
+// platform.OperationContext 是服务间调用的可信操作上下文。
 
 // NormalizeSourceInput 是规范化纯文本的封闭输入。
 type NormalizeSourceInput struct {
@@ -404,7 +403,7 @@ type NormalizeSourceResult struct {
 // 处理只作用于派生的检索文本，不改变 content 的人工正文。规范化按
 // norm.Iter 的稳定边界进行，每个输出字节都保留其来源片段的最早原始
 // UTF-8 偏移；因此组合字符和兼容字符折叠时不会丢失引用位置。
-func NormalizeSource(ctx context.Context, op OperationContext, input NormalizeSourceInput) (_ NormalizeSourceResult, caught error) {
+func NormalizeSource(ctx context.Context, op platform.OperationContext, input NormalizeSourceInput) (_ NormalizeSourceResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(ctx == nil, platform.CodeValidation, false, "规范化上下文缺失")
 	// 截止 = min(ctx deadline, op.deadline, 本函数 5000ms)（合同步骤5）。

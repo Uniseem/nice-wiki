@@ -23,7 +23,7 @@ type CreateDebugTurnResult = gen.CreateDebugTurnResult
 
 // CreateDebugTurn 管理员诊断：不经访客准入、不碰访客会话和缓存，运行同一只读agent，
 // 结果（回答、引用、失败原因）写进隔离的诊断记录，保留 7 天。费用按“后台任务”类别计（管理员触发、无访客准入；网关把 admin-probe 限定在连接探测和记忆助手两条专用通道，调试没有借用它）。
-func CreateDebugTurn(ctx context.Context, op OperationContext, input CreateDebugTurnInput) (_ CreateDebugTurnResult, caught error) {
+func CreateDebugTurn(ctx context.Context, op platform.OperationContext, input CreateDebugTurnInput) (_ CreateDebugTurnResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(qaruntime.RequireAdmin(op, "qa.debug"))
 	runtime := try.Value(qaruntime.FromContext(ctx))
@@ -51,7 +51,7 @@ func CreateDebugTurn(ctx context.Context, op OperationContext, input CreateDebug
 	return result, nil
 }
 
-func runDebugTurn(ctx context.Context, op OperationContext, record gen.DebugTurn, input CreateDebugTurnInput, policy gen.TypesQaPolicy) {
+func runDebugTurn(ctx context.Context, op platform.OperationContext, record gen.DebugTurn, input CreateDebugTurnInput, policy gen.TypesQaPolicy) {
 	work, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	sequence := 0
@@ -98,7 +98,7 @@ func runDebugTurn(ctx context.Context, op OperationContext, record gen.DebugTurn
 	finish("completed", "")
 }
 
-func executeDebug(ctx context.Context, op OperationContext, record gen.DebugTurn, input CreateDebugTurnInput, policy gen.TypesQaPolicy, emit func(gen.AnswerEvent)) (caught error) {
+func executeDebug(ctx context.Context, op platform.OperationContext, record gen.DebugTurn, input CreateDebugTurnInput, policy gen.TypesQaPolicy, emit func(gen.AnswerEvent)) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	guide := try.Value(answer.ReadAgentGuide(ctx, op, "", 0, 16000))
@@ -143,14 +143,13 @@ func executeDebug(ctx context.Context, op OperationContext, record gen.DebugTurn
 	return nil
 }
 
-type OperationContext = platform.OperationContext
 type ReadDebugTurnInput struct {
 	DebugID       string `json:"debugId" path:"debugId"`
 	AfterSequence int    `json:"afterSequence" query:"afterSequence"`
 }
 type ReadDebugTurnResult = gen.ReadDebugTurnResult
 
-func ReadDebugTurn(ctx context.Context, op OperationContext, input ReadDebugTurnInput) (_ ReadDebugTurnResult, caught error) {
+func ReadDebugTurn(ctx context.Context, op platform.OperationContext, input ReadDebugTurnInput) (_ ReadDebugTurnResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(qaruntime.RequireAdmin(op, "qa.debug"))
 	tx := try.Value(qaruntime.BeginRead(ctx, op))

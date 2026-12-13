@@ -41,7 +41,7 @@ type PurgeDocumentsInput struct {
 type PurgeDocumentsResult = gen.PurgeDocumentsResult
 
 // writeTreeTx 取写窗口、站点锁并开事务，读取同快照的文档树；调用方负责 Commit。
-func writeTreeTx(ctx context.Context, op OperationContext, runtime TreeRuntime) (work context.Context, tx *sql.Tx, version int64, documents []gen.DocumentMetadata, done func(), err error) {
+func writeTreeTx(ctx context.Context, op platform.OperationContext, runtime TreeRuntime) (work context.Context, tx *sql.Tx, version int64, documents []gen.DocumentMetadata, done func(), err error) {
 	if runtime.WriteWindow == nil {
 		return nil, nil, 0, nil, nil, platform.NewError(platform.CodeDependencyUnavailable, true, "当前写窗口尚未装配")
 	}
@@ -75,7 +75,7 @@ func isActive(d gen.DocumentMetadata) bool {
 }
 
 // TrashDocument 把文档（可含子树）移入回收站；已发布的先撤回公开，并按选择留下 410 或跳转。
-func TrashDocument(ctx context.Context, op OperationContext, input TrashDocumentInput) (_ TrashDocumentResult, caught error) {
+func TrashDocument(ctx context.Context, op platform.OperationContext, input TrashDocumentInput) (_ TrashDocumentResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	try.Value(authorizePublication(ctx, op, runtime, "trashDocument", input.DocumentId))
@@ -164,7 +164,7 @@ func TrashDocument(ctx context.Context, op OperationContext, input TrashDocument
 }
 
 // RestoreDocument 把回收站里的文档恢复为草稿，放到指定父节点下并重新指定路径。
-func RestoreDocument(ctx context.Context, op OperationContext, input RestoreDocumentInput) (_ RestoreDocumentResult, caught error) {
+func RestoreDocument(ctx context.Context, op platform.OperationContext, input RestoreDocumentInput) (_ RestoreDocumentResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	try.Value(authorizePublication(ctx, op, runtime, "restoreDocument", input.DocumentId))
@@ -227,7 +227,7 @@ func RestoreDocument(ctx context.Context, op OperationContext, input RestoreDocu
 }
 
 // PurgeDocuments 只有超管能彻底删除回收站文档：元数据留下 purged 墓碑，正文文件由后续清理回收。
-func PurgeDocuments(ctx context.Context, op OperationContext, input PurgeDocumentsInput) (_ PurgeDocumentsResult, caught error) {
+func PurgeDocuments(ctx context.Context, op platform.OperationContext, input PurgeDocumentsInput) (_ PurgeDocumentsResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(treeRuntimeFromContext(ctx))
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "admin" || !slices.Contains(op.Actor.Grants, "superadmin"), platform.CodeForbidden, false, "只有超级管理员能彻底删除")
@@ -263,7 +263,7 @@ func PurgeDocuments(ctx context.Context, op OperationContext, input PurgeDocumen
 // releasePurgedReferences 与彻底删除同事务：彻底删除的文档不再有任何版本可恢复，按保存草稿同样的引用事件
 // 以空集合推进资源服务里该文档的引用版本，资源服务据此把旧引用转为历史，资源可以进入清理计划。
 // 来源操作只由文档派生，补发同一文档时资源服务按同一来源去重。
-func releasePurgedReferences(ctx context.Context, tx *sql.Tx, op OperationContext, ids []Identifier) (caught error) {
+func releasePurgedReferences(ctx context.Context, tx *sql.Tx, op platform.OperationContext, ids []Identifier) (caught error) {
 	defer try.Return(&caught)
 	empty, digest := try.Pair(draftMediaReferences(nil))
 	for _, id := range ids {
@@ -290,7 +290,7 @@ func releasePurgedReferences(ctx context.Context, tx *sql.Tx, op OperationContex
 }
 
 // releasePurgedBacklog 为本修复之前彻底删除、还没发过释放事件的文档补发；没有遗留时只是一次空查询。
-func releasePurgedBacklog(ctx context.Context, op OperationContext, runtime RelayRuntime) (caught error) {
+func releasePurgedBacklog(ctx context.Context, op platform.OperationContext, runtime RelayRuntime) (caught error) {
 	defer try.Return(&caught)
 	const backlog = `SELECT d.document_id FROM documents d WHERE d.site_id=? AND d.state='purged' AND NOT EXISTS (SELECT 1 FROM purged_reference_releases r WHERE r.site_id=d.site_id AND r.document_id=d.document_id) ORDER BY d.document_id LIMIT 100`
 	ids, err := queryIdentifiers(ctx, runtime.Store.db, backlog, op.Actor.SiteID)

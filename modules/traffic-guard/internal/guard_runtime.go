@@ -42,7 +42,7 @@ type guardTransaction struct {
 	store   *PolicyStore
 	tx      *sql.Tx
 	ctx     context.Context
-	op      OperationContext
+	op      platform.OperationContext
 	site    string
 	now     time.Time
 	owned   bool
@@ -50,7 +50,7 @@ type guardTransaction struct {
 }
 
 // beginGuardTransaction 在任何本地锁之前建立当前写窗口；组合准入复用同一事务。
-func beginGuardTransaction(ctx context.Context, op OperationContext, write bool) (_ *guardTransaction, caught error) {
+func beginGuardTransaction(ctx context.Context, op platform.OperationContext, write bool) (_ *guardTransaction, caught error) {
 	defer try.Return(&caught)
 	if existing, ok := ctx.Value(guardTransactionKey{}).(*guardTransaction); ok {
 		nested := *existing
@@ -112,7 +112,7 @@ func (t *guardTransaction) commit() error {
 	return nil
 }
 
-func authorizeGuardManagement(ctx context.Context, op OperationContext, action string) (caught error) {
+func authorizeGuardManagement(ctx context.Context, op platform.OperationContext, action string) (caught error) {
 	defer try.Return(&caught)
 	if checked, ok := ctx.Value(guardAuthorizationKey{}).(guardAuthorizationMark); ok && checked.operationID == op.OperationID && checked.action == action {
 		return nil

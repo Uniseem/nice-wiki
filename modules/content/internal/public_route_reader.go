@@ -24,7 +24,7 @@ type ResolvePublicPathInput struct {
 }
 type ResolvePublicPathResult = gen.ResolvePublicPathResult
 
-func ReadPublicTree(ctx context.Context, op OperationContext, input ReadPublicTreeInput) (_ ReadPublicTreeResult, caught error) {
+func ReadPublicTree(ctx context.Context, op platform.OperationContext, input ReadPublicTreeInput) (_ ReadPublicTreeResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService), platform.CodeForbidden, false, "公开树仅供已登记服务只读")
 	runtime := try.Value(treeRuntimeFromContext(ctx))
@@ -32,7 +32,7 @@ func ReadPublicTree(ctx context.Context, op OperationContext, input ReadPublicTr
 	defer tx.Rollback()
 	return readPublicRouteSnapshot(ctx, tx, op, runtime)
 }
-func readPublicRouteSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, runtime TreeRuntime) (_ ReadPublicTreeResult, caught error) {
+func readPublicRouteSnapshot(ctx context.Context, tx *sql.Tx, op platform.OperationContext, runtime TreeRuntime) (_ ReadPublicTreeResult, caught error) {
 	defer try.Return(&caught)
 	revision, documents := try.Pair(readTreeSnapshot(ctx, tx, op, runtime))
 	paths := try.Value(canonicalDocumentPaths(documents))
@@ -70,7 +70,7 @@ func readPublicRouteSnapshot(ctx context.Context, tx *sql.Tx, op OperationContex
 	}
 	return ReadPublicTreeResult{Nodes: nodes, TreeRevision: int(revision)}, nil
 }
-func ResolvePublicPath(ctx context.Context, op OperationContext, input ResolvePublicPathInput) (result ResolvePublicPathResult, caught error) {
+func ResolvePublicPath(ctx context.Context, op platform.OperationContext, input ResolvePublicPathInput) (result ResolvePublicPathResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService), platform.CodeForbidden, false, "公开路径仅供已登记服务只读")
 	try.RejectIf(!strings.HasPrefix(input.Path, "/") || input.Path == "/" || len(input.Path) > 2048, platform.CodeValidation, false, "公开路径不符合规范")
@@ -147,7 +147,7 @@ type storedPublication struct {
 }
 
 // ValidatePublications在一个只读快照里判断精确引用是否仍是当前公开版本。
-func ValidatePublications(ctx context.Context, op OperationContext, input ValidatePublicationsInput) (_ ValidatePublicationsResult, caught error) {
+func ValidatePublications(ctx context.Context, op platform.OperationContext, input ValidatePublicationsInput) (_ ValidatePublicationsResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publicationValidationCaller(op.CallerService), platform.CodeForbidden, false, "发布可见性仅允许已登记的纯服务读取")
 	runtime, err := treeRuntimeFromContext(ctx)
@@ -191,7 +191,7 @@ func publicationDependency(err error) error {
 	return platform.NewError(platform.CodeDependencyUnavailable, true, "发布可见性权威不可用")
 }
 
-func validatePublicationRef(ctx context.Context, tx *sql.Tx, op OperationContext, found bool, document gen.DocumentMetadata, ref gen.PublishedRevisionRef) (result gen.PublicationValidation, caught error) {
+func validatePublicationRef(ctx context.Context, tx *sql.Tx, op platform.OperationContext, found bool, document gen.DocumentMetadata, ref gen.PublishedRevisionRef) (result gen.PublicationValidation, caught error) {
 	defer try.Return(&caught)
 	result = gen.PublicationValidation{Reference: ref, Visible: false, MatchesCurrent: false}
 	if !found {
@@ -212,7 +212,7 @@ func validatePublicationRef(ctx context.Context, tx *sql.Tx, op OperationContext
 	return result, nil
 }
 
-func readPublicationSnapshot(ctx context.Context, tx *sql.Tx, op OperationContext, publishedRevisionID Identifier) (storedPublication, bool, error) {
+func readPublicationSnapshot(ctx context.Context, tx *sql.Tx, op platform.OperationContext, publishedRevisionID Identifier) (storedPublication, bool, error) {
 	var stored storedPublication
 	var metadataRaw []byte
 	err := tx.QueryRowContext(ctx, `SELECT document_id,draft_revision_id,content_hash,schema_version,revision,visibility_revision,data_epoch,metadata_json FROM publication_snapshots WHERE site_id=? AND published_revision_id=?`, op.Actor.SiteID, publishedRevisionID).Scan(&stored.documentID, &stored.draftRevisionID, &stored.contentHash, &stored.schemaVersion, &stored.revision, &stored.visibility, &stored.dataEpoch, &metadataRaw)
@@ -244,7 +244,7 @@ type ReadPublishedRevisionInput struct {
 type ReadPublishedRevisionResult = gen.ReadPublishedRevisionResult
 
 // ReadPublishedRevision只返回当前仍公开的精确正文，不提供已撤回历史。
-func ReadPublishedRevision(ctx context.Context, op OperationContext, input ReadPublishedRevisionInput) (_ ReadPublishedRevisionResult, caught error) {
+func ReadPublishedRevision(ctx context.Context, op platform.OperationContext, input ReadPublishedRevisionInput) (_ ReadPublishedRevisionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "service" || op.Actor.SubjectID != op.CallerService || !publishedRevisionCaller(op.CallerService), platform.CodeNotFound, false, "公开正文不存在")
 	runtime, err := treeRuntimeFromContext(ctx)
@@ -296,7 +296,7 @@ func publicationReadError(err error) error {
 	return platform.NewError(platform.CodeDependencyUnavailable, true, "公开正文权威不可用")
 }
 
-func loadVisiblePublication(ctx context.Context, tx *sql.Tx, op OperationContext, runtime TreeRuntime, documentID Identifier) (_ gen.DocumentMetadata, _ storedPublication, caught error) {
+func loadVisiblePublication(ctx context.Context, tx *sql.Tx, op platform.OperationContext, runtime TreeRuntime, documentID Identifier) (_ gen.DocumentMetadata, _ storedPublication, caught error) {
 	defer try.Return(&caught)
 	documents, err := readDocuments(ctx, tx, op, runtime, []Identifier{documentID})
 	try.Map(err, publicationReadError)
@@ -333,7 +333,7 @@ var previews = struct {
 const previewLifetime = 30 * time.Minute
 
 // CreatePreviewGrant 给当前管理员签发草稿预览授权；草稿必须是文档当前共享草稿。
-func CreatePreviewGrant(ctx context.Context, op OperationContext, input CreatePreviewGrantInput) (_ CreatePreviewGrantResult, caught error) {
+func CreatePreviewGrant(ctx context.Context, op platform.OperationContext, input CreatePreviewGrantInput) (_ CreatePreviewGrantResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(draftRuntimeFromContext(ctx))
 	try.Value(authorizeEditLock(ctx, op, runtime.Identity, "content.preview", "createPreviewGrant", input.DocumentId))
@@ -358,7 +358,7 @@ func CreatePreviewGrant(ctx context.Context, op OperationContext, input CreatePr
 }
 
 // ValidatePreviewGrant 每次渲染预览都重验：同一管理员、未过期、令牌一致、草稿仍是当前草稿。
-func ValidatePreviewGrant(ctx context.Context, op OperationContext, input ValidatePreviewGrantInput) (_ ValidatePreviewGrantResult, caught error) {
+func ValidatePreviewGrant(ctx context.Context, op platform.OperationContext, input ValidatePreviewGrantInput) (_ ValidatePreviewGrantResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(draftRuntimeFromContext(ctx))
 	try.RejectIf(op.Actor.Kind != "admin" || input.AccountId != op.Actor.SubjectID, platform.CodeForbidden, false, "预览只对签发它的管理员有效")

@@ -4,7 +4,8 @@ package gen
 import (
 	_ "embed"
 	"encoding/json"
-	"github.com/getkin/kin-openapi/openapi3"
+	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/schema"
 	"time"
 )
 
@@ -107,13 +108,6 @@ type DocumentIndexEntry struct {
 	Title       string                 `json:"title"`
 }
 type DocumentIndexEntryKind string
-type EmbeddingSpace struct {
-	Dimensions           int    `json:"dimensions"`
-	ModelVersion         string `json:"modelVersion"`
-	PreprocessingVersion string `json:"preprocessingVersion"`
-	Provider             string `json:"provider"`
-	SpaceId              Hash   `json:"spaceId"`
-}
 type GetBuildResult struct {
 	Build IndexBuild `json:"build"`
 }
@@ -144,14 +138,6 @@ type IndexConfig struct {
 type ListBuildsResult struct {
 	Builds     []IndexBuild `json:"builds"`
 	NextCursor *string      `json:"nextCursor,omitempty"`
-}
-type PublishedRevisionRef struct {
-	ContentHash         Hash       `json:"contentHash"`
-	DataEpoch           Identifier `json:"dataEpoch"`
-	DocumentId          Identifier `json:"documentId"`
-	PublishedRevisionId Identifier `json:"publishedRevisionId"`
-	Revision            Revision   `json:"revision"`
-	SchemaVersion       int        `json:"schemaVersion"`
 }
 type PutIndexConfigInput struct {
 	Config          IndexConfig `json:"config"`
@@ -255,10 +241,13 @@ func (t *Block) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+type EmbeddingSpace schema.EmbeddingSpace
+type PublishedRevisionRef schema.PublishedRevisionRef
+
 //go:embed openapi.gen.json
 var specification []byte
 
 // GetSwagger 返回独立的可修改实例，避免不同路由组相互影响。
-func GetSwagger() (*openapi3.T, error) {
-	return openapi3.NewLoader().LoadFromData(specification)
+func GetSwagger() (*apivalidate.T, error) {
+	return apivalidate.LoadSpec(specification)
 }

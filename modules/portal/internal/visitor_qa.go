@@ -24,7 +24,7 @@ func visitorSubject(key platform.SigningKey, site platform.Identifier, network p
 
 // prepareVisitorQA 为公开问答路由建立伪名访客身份：需要准入的写操作先向 traffic-guard 申请许可并写进请求体，
 // 其余读写按同一主体推导。返回新的请求体（可能改写）、委托证明与已带网络预算作用域的操作上下文。
-func prepareVisitorQA(ctx context.Context, op OperationContext, runtime *ProxyRuntime, route ResolvedRoute) ([]byte, InternalProof, OperationContext, error) {
+func prepareVisitorQA(ctx context.Context, op platform.OperationContext, runtime *ProxyRuntime, route ResolvedRoute) ([]byte, InternalProof, platform.OperationContext, error) {
 	if runtime.SiteID == "" || len(runtime.NetworkScopeKeys) == 0 {
 		return nil, InternalProof{}, op, platform.NewError(platform.CodeDependencyUnavailable, true, "问答访客身份的预算密钥尚未装配")
 	}
@@ -95,7 +95,7 @@ func prepareVisitorQA(ctx context.Context, op OperationContext, runtime *ProxyRu
 }
 
 // createAdmission 以入口身份向 traffic-guard 申请本次提问/建会话的准入许可。
-func createAdmission(ctx context.Context, op OperationContext, runtime *ProxyRuntime, action, visitorToken string) (_ platform.AdmissionPermit, caught error) {
+func createAdmission(ctx context.Context, op platform.OperationContext, runtime *ProxyRuntime, action, visitorToken string) (_ platform.AdmissionPermit, caught error) {
 	defer try.Return(&caught)
 	base := strings.TrimRight(runtime.Dependencies["traffic-guard"], "/")
 	try.RejectIf(base == "", platform.CodeDependencyUnavailable, true, "风控服务地址未配置")

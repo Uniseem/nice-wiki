@@ -26,17 +26,17 @@ import (
 func NewOperationHandlers(bind func(context.Context) context.Context) map[string]http.Handler {
 	api := apivalidate.BoundAPI{Bind: bind, Missing: "缺少可信服务入口"}
 	const invalid = "请求正文不可读"
-	ok := func(run apivalidate.Operation) http.Handler { return api.Handle(http.StatusOK, run) }
+	ok := func(run apivalidate.Operation) http.Handler { return api.Handle(http.StatusOK, false, run) }
 	noStore := func(run apivalidate.Operation) http.Handler {
-		return apivalidate.Handler(http.StatusOK, true, run)
+		return api.Handle(http.StatusOK, true, run)
 	}
 	return map[string]http.Handler{
 		"cancelTurn":           ok(apivalidate.Body(turn.CancelTurn, invalid, apivalidate.MatchPath("turnId", "路径与取消轮次不一致", func(i *gen.CancelTurnInput) string { return i.TurnId }))),
 		"deleteConversation":   ok(apivalidate.Idempotent(conversation.DeleteConversation)),
-		"createConversation":   api.Handle(http.StatusCreated, apivalidate.Body(conversation.CreateConversation, invalid, nil)),
-		"startTurn":            api.Handle(http.StatusAccepted, apivalidate.Body(turn.StartTurn, invalid, nil)),
+		"createConversation":   api.Handle(http.StatusCreated, false, apivalidate.Body(conversation.CreateConversation, invalid, nil)),
+		"startTurn":            api.Handle(http.StatusAccepted, false, apivalidate.Body(turn.StartTurn, invalid, nil)),
 		"searchDocuments":      ok(apivalidate.Body(answer.SearchDocuments, invalid, nil)),
-		"createDebugTurn":      api.Handle(http.StatusAccepted, apivalidate.Body(qadebug.CreateDebugTurn, invalid, nil)),
+		"createDebugTurn":      api.Handle(http.StatusAccepted, false, apivalidate.Body(qadebug.CreateDebugTurn, invalid, nil)),
 		"recordFeedback":       ok(apivalidate.Body(feedback.RecordFeedback, invalid, apivalidate.MatchPath("turnId", "路径与反馈轮次不一致", func(i *gen.RecordFeedbackInput) string { return i.TurnId }))),
 		"getConversation":      ok(apivalidate.Input(conversation.GetConversation)),
 		"putQaPolicy":          ok(apivalidate.Body(admin.PutQaPolicy, invalid, nil)),

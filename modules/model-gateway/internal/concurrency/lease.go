@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-type OperationContext = platform.OperationContext
 type AcquireProviderSlotInput struct {
 	ProviderID   string `json:"providerId"`
 	InvocationID string `json:"invocationId"`
@@ -27,7 +26,7 @@ type ReleaseProviderSlotResult struct {
 	Released bool `json:"released"`
 }
 
-func AcquireProviderSlot(ctx context.Context, op OperationContext, input AcquireProviderSlotInput) (_ AcquireProviderSlotResult, caught error) {
+func AcquireProviderSlot(ctx context.Context, op platform.OperationContext, input AcquireProviderSlotInput) (_ AcquireProviderSlotResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.LeaseSeconds != 30, platform.CodeValidation, false, "供应方租约固定30秒")
 	tx := try.Value(gatewayruntime.BeginExecution(ctx, op, true))
@@ -62,7 +61,7 @@ func AcquireProviderSlot(ctx context.Context, op OperationContext, input Acquire
 	try.Check(tx.Commit())
 	return AcquireProviderSlotResult{LeaseID: id, ExpiresAt: until}, nil
 }
-func ReleaseProviderSlot(ctx context.Context, op OperationContext, input ReleaseProviderSlotInput) (_ ReleaseProviderSlotResult, caught error) {
+func ReleaseProviderSlot(ctx context.Context, op platform.OperationContext, input ReleaseProviderSlotInput) (_ ReleaseProviderSlotResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(gatewayruntime.BeginFinalization(ctx, op))
 	defer tx.Close()

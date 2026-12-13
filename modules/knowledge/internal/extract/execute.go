@@ -26,11 +26,11 @@ type JobExecutionResult = platform.JobExecutionResult
 type extractionPlanKey struct{}
 
 // ExecuteExtraction 独立jobs租约只执行持久原输入，最终结果与拥有者回执同事务。
-func ExecuteExtraction(ctx context.Context, op OperationContext, input JobExecutionInput) (result JobExecutionResult, failure error) {
+func ExecuteExtraction(ctx context.Context, op platform.OperationContext, input JobExecutionInput) (result JobExecutionResult, failure error) {
 	return indexer.RunExecution(ctx, op, input, runExtraction)
 }
 
-func runExtraction(ctx context.Context, op OperationContext, input JobExecutionInput, record indexer.ExecutionRecord) (_ JobExecutionResult, caught error) {
+func runExtraction(ctx context.Context, op platform.OperationContext, input JobExecutionInput, record indexer.ExecutionRecord) (_ JobExecutionResult, caught error) {
 	defer try.Return(&caught)
 	var payload ExtractionJobInput
 	try.RejectIf(json.Unmarshal(record.Input, &payload) != nil || payload.ExtractionID != record.ObjectID || payload.Source.Block.Document.DataEpoch != op.DataEpoch, platform.CodeIntegrityError, false, "原提取完整输入损坏")
@@ -92,7 +92,7 @@ func runExtraction(ctx context.Context, op OperationContext, input JobExecutionI
 }
 
 // CheckExtractionPlan 首次付费前核仍为原声明；已有步骤只观察原key，不重选新模型/任务记忆。
-func CheckExtractionPlan(ctx context.Context, op OperationContext, payload ExtractionJobInput) (caught error) {
+func CheckExtractionPlan(ctx context.Context, op platform.OperationContext, payload ExtractionJobInput) (caught error) {
 	defer try.Return(&caught)
 	if payload.Plan.TaskID == "" {
 		return nil
@@ -104,8 +104,6 @@ func CheckExtractionPlan(ctx context.Context, op OperationContext, payload Extra
 		return nil
 	}
 	current := try.Value(PrepareExtractionPlan(ctx, op, payload.Source, payload.Plan.ExtractorVersion, payload.Plan.Memory.Language))
-	current.ExpectedPriceSnapshots = payload.Plan.ExpectedPriceSnapshots
-	current.PriceQuotes = payload.Plan.PriceQuotes
 	oldRaw, _ := platform.CanonicalJSON(payload.Plan)
 	newRaw, _ := platform.CanonicalJSON(current)
 	try.RejectIf(string(oldRaw) != string(newRaw), platform.CodeConflict, false, "原提取批准计划已变化，不能以新模型绕过原owner")
@@ -113,7 +111,7 @@ func CheckExtractionPlan(ctx context.Context, op OperationContext, payload Extra
 }
 
 // DispatchExtraction 只派发已持久批准的独立任务，网络未知后复用原完整输入和去重键。
-func DispatchExtraction(ctx context.Context, op OperationContext, id string) (caught error) {
+func DispatchExtraction(ctx context.Context, op platform.OperationContext, id string) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	try.RejectIf(runtime.Jobs == nil || runtime.Validators["JobsCreateJobResult"] == nil, platform.CodeDependencyUnavailable, false, "提取任务生产方未装配")
@@ -177,7 +175,7 @@ func DispatchExtraction(ctx context.Context, op OperationContext, id string) (ca
 }
 
 // ReadExtractionJobState 只按本域原任务引用读取jobs权威状态；本地attempt失败不等于整个任务终局。
-func ReadExtractionJobState(ctx context.Context, op OperationContext, id string) (_ string, caught error) {
+func ReadExtractionJobState(ctx context.Context, op platform.OperationContext, id string) (_ string, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	try.RejectIf(runtime.Jobs == nil || runtime.Validators["JobsReadJobResult"] == nil, platform.CodeDependencyUnavailable, false, "任务owner只读状态未装配")
@@ -277,19 +275,17 @@ func SameAsset(asset platform.AssetRef, origin source.AssetSource) bool {
 }
 
 // DescribeResource 只绑定领域任务与真实资源；费用/备用/模型适配由MG和公共模型机制拥有。
-func DescribeResource(ctx context.Context, op OperationContext, id string, origin source.AssetSource, memory platform.MemoryContext, task, tier, capability, text string, parts []platform.GatewayPart, limit int64) (_ Extraction, caught error) {
+func DescribeResource(ctx context.Context, op platform.OperationContext, id string, origin source.AssetSource, memory platform.MemoryContext, task, tier, capability, text string, parts []platform.GatewayPart, limit int64) (_ Extraction, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CostClass != platform.CostClassBackground, platform.CodeForbidden, false, "资源描述只接受原批准后台费用类别")
 	runtime, err := indexer.RuntimeFromContext(ctx)
 	try.Check(err)
 	try.RejectIf(memory.TaskID != task || memory.Language != runtime.BaseLanguage || memory.ByteSize != int64(len(memory.Text)), platform.CodeIntegrityError, false, "资源任务记忆来源不一致")
 	var profileID, routeVersion string
-	var prices []platform.ExpectedPriceSnapshot
 	if plan, ok := ctx.Value(extractionPlanKey{}).(ExtractionPlan); ok {
 		try.RejectIf(plan.Profile == nil || plan.TaskID != task || plan.Memory != memory, platform.CodeIntegrityError, false, "资源描述不是原冻结任务计划")
 		profileID = plan.Profile.ProfileID
 		routeVersion = plan.Route.RouteVersion
-		prices = plan.ExpectedPriceSnapshots
 	} else {
 		catalog := try.Value(indexer.ReadModelCatalog(ctx, op, runtime))
 		profile, _, err := indexer.TextProfile(catalog, tier, op.CostClass, capability)
@@ -310,7 +306,7 @@ func DescribeResource(ctx context.Context, op OperationContext, id string, origi
 	binding, _ := platform.CanonicalJSON([]any{"resource-description-v1", origin.Asset, task, profileID, memory.VersionHash, memory.MappingRevision, text})
 	ctx, err = modelruntime.WithModelOwner(ctx, id)
 	try.Check(err)
-	outcome := try.Value(modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: "resource-description." + origin.Asset.SHA256, Request: platform.CreateInvocationInput{ExpectedRouteVersion: routeVersion, ExpectedPriceSnapshots: prices, TaskID: task, ProfileID: profileID, Capability: capability, Messages: messages, MaximumOutputTokens: limit, IDempotencyKey: "extract." + platform.HashBytes(binding)}}))
+	outcome := try.Value(modelruntime.InvokeModel(ctx, op, modelruntime.InvokeModelInput{SemanticKey: "resource-description." + origin.Asset.SHA256, Request: platform.CreateInvocationInput{ExpectedRouteVersion: routeVersion, TaskID: task, ProfileID: profileID, Capability: capability, Messages: messages, MaximumOutputTokens: limit, IDempotencyKey: "extract." + platform.HashBytes(binding)}}))
 	snapshot := try.Value(modelruntime.WinningModelSnapshot(outcome))
 	value := try.Value(DescriptionText(outcome))
 	hash := platform.HashBytes([]byte(value))
@@ -328,7 +324,7 @@ func DescriptionText(outcome modelruntime.InvokeModelResult) (_ string, caught e
 }
 
 // BindExtractionViews 将真实已付费/免费提取文字绑定当前原发布授权，原结果不覆盖人工正文。
-func BindExtractionViews(ctx context.Context, op OperationContext, buildID, leaseID string, origin source.AssetSource, artifact ExtractionArtifact) (_ []source.SourceLeaf, caught error) {
+func BindExtractionViews(ctx context.Context, op platform.OperationContext, buildID, leaseID string, origin source.AssetSource, artifact ExtractionArtifact) (_ []source.SourceLeaf, caught error) {
 	defer try.Return(&caught)
 	leaves := []source.SourceLeaf{}
 	if artifact.Extraction.State != "ready" {

@@ -15,10 +15,9 @@ import (
 
 type ResolveContextInput = gen.ResolveContextInput
 type MemoryContext = gen.MemoryContext
-type OperationContext = platform.OperationContext
 
 // ResolveContext 返回全部启用条目。任务和语言只用于调用方固定版本，不参与筛选。
-func ResolveContext(ctx context.Context, op OperationContext, input ResolveContextInput) (_ MemoryContext, caught error) {
+func ResolveContext(ctx context.Context, op platform.OperationContext, input ResolveContextInput) (_ MemoryContext, caught error) {
 	defer try.Return(&caught)
 	switch op.CallerService {
 	case "qa", "knowledge", "localization", "content":
@@ -36,9 +35,9 @@ func ResolveContext(ctx context.Context, op OperationContext, input ResolveConte
 		entries := try.Value(s.ReadAllEntries(ctx, tx, op.Actor.SiteID))
 		text := RenderText(ApplyContextBudget(SelectContextEntries(entries)))
 		result = MemoryContext{
-			TaskId: input.TaskId, Language: input.Language, Text: text,
+			TaskID: input.TaskId, Language: input.Language, Text: text,
 			VersionHash:     platform.HashBytes([]byte(input.TaskId + "\x00" + input.Language + "\x00" + text)),
-			MappingRevision: 0, ByteSize: len(text),
+			MappingRevision: 0, ByteSize: int64(len(text)),
 		}
 		return nil
 	})
@@ -88,7 +87,7 @@ func RenderText(entries []gen.MemoryEntry) string {
 }
 
 // EmitContextChanged 在条目事务内发布上下文变化通知。
-func EmitContextChanged(ctx context.Context, tx *sql.Tx, op OperationContext) (caught error) {
+func EmitContextChanged(ctx context.Context, tx *sql.Tx, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	var generation int
 	try.Map(tx.QueryRowContext(ctx, `SELECT memory_generation FROM runtime_state WHERE id=1`).Scan(&generation), memoryruntime.DBError)

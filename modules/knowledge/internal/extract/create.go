@@ -34,15 +34,13 @@ type CreateExtractionResult struct {
 	Extraction Extraction `json:"extraction"`
 }
 type ExtractionPlan struct {
-	Route                  indexer.TaskRoute                `json:"route"`
-	ExpectedPriceSnapshots []platform.ExpectedPriceSnapshot `json:"expectedPriceSnapshots,omitempty"`
-	PriceQuotes            map[string]json.RawMessage       `json:"priceQuotes,omitempty"`
-	TaskID                 string                           `json:"taskId"`
-	Memory                 platform.MemoryContext           `json:"memory"`
-	Profile                *indexer.ProfileDeclaration      `json:"profile,omitempty"`
-	Assignment             *indexer.TaskAssignment          `json:"assignment,omitempty"`
-	ModelSnapshots         []string                         `json:"modelSnapshots"`
-	ExtractorVersion       string                           `json:"extractorVersion"`
+	Route            indexer.TaskRoute           `json:"route"`
+	TaskID           string                      `json:"taskId"`
+	Memory           platform.MemoryContext      `json:"memory"`
+	Profile          *indexer.ProfileDeclaration `json:"profile,omitempty"`
+	Assignment       *indexer.TaskAssignment     `json:"assignment,omitempty"`
+	ModelSnapshots   []string                    `json:"modelSnapshots"`
+	ExtractorVersion string                      `json:"extractorVersion"`
 }
 type ExtractionJobInput struct {
 	ExtractionID string             `json:"extractionId"`
@@ -55,7 +53,7 @@ type ExtractionArtifact struct {
 }
 
 // CreateExtraction 原构建批准下冻结提取任务，重放先读原关联，绝不因记忆变化另开付费owner。
-func CreateExtraction(ctx context.Context, op OperationContext, input CreateExtractionInput) (_ CreateExtractionResult, caught error) {
+func CreateExtraction(ctx context.Context, op platform.OperationContext, input CreateExtractionInput) (_ CreateExtractionResult, caught error) {
 	defer try.Return(&caught)
 	_, initial, build, closeInitial, err := indexer.BeginBuildWrite(ctx, op, input.BuildID, input.LeaseID)
 	try.Check(err)
@@ -83,8 +81,6 @@ func CreateExtraction(ctx context.Context, op OperationContext, input CreateExtr
 	plan := try.Value(PrepareExtractionPlan(ctx, op, input.Source, input.ExtractorVersion, build.Language))
 	if input.ApprovedPlan != nil {
 		approved := *input.ApprovedPlan
-		plan.ExpectedPriceSnapshots = approved.ExpectedPriceSnapshots
-		plan.PriceQuotes = approved.PriceQuotes
 		expected, _ := platform.CanonicalJSON(approved)
 		actual, _ := platform.CanonicalJSON(plan)
 		try.RejectIf(string(expected) != string(actual), platform.CodeConflict, false, "资源提取当前任务计划与全量重建明批不一致")
@@ -165,7 +161,7 @@ func CreateExtraction(ctx context.Context, op OperationContext, input CreateExtr
 			var buildOperation []byte
 			try.IO(tx.QueryRowContext(work, `SELECT operation_json FROM build_dispatches WHERE build_id=?`, input.BuildID).Scan(&buildOperation), platform.CodeInternal, false, "原构建批准身份不可读")
 			// 提取任务以自己的幂等键作为 jobs 操作号，沿用构建批准身份时要换成这个号。
-			var extractionOperation OperationContext
+			var extractionOperation platform.OperationContext
 			try.RejectIf(json.Unmarshal(buildOperation, &extractionOperation) != nil, platform.CodeIntegrityError, false, "原构建批准身份损坏")
 			extractionOperation.OperationID = "knowledge.extract." + id
 			buildOperation, _ = json.Marshal(extractionOperation)
@@ -190,7 +186,7 @@ func CreateExtraction(ctx context.Context, op OperationContext, input CreateExtr
 	return CreateExtractionResult{Extraction: value.Extraction}, nil
 }
 
-func PrepareExtractionPlan(ctx context.Context, op OperationContext, origin source.AssetSource, version, language string) (ExtractionPlan, error) {
+func PrepareExtractionPlan(ctx context.Context, op platform.OperationContext, origin source.AssetSource, version, language string) (ExtractionPlan, error) {
 	plan := ExtractionPlan{ExtractorVersion: version, ModelSnapshots: []string{}}
 	if op.CostClass != platform.CostClassBackground {
 		return plan, platform.NewError(platform.CodeForbidden, false, "资源提取只接受原构建批准费用类别")
@@ -242,7 +238,7 @@ func PrepareExtractionPlan(ctx context.Context, op OperationContext, origin sour
 }
 
 // ReadExtraction 原已付费文本只变更当前授权来源视图，不改原结果及原模型证明。
-func ReadExtraction(ctx context.Context, op OperationContext, id string, origin source.AssetSource) (_ ExtractionArtifact, caught error) {
+func ReadExtraction(ctx context.Context, op platform.OperationContext, id string, origin source.AssetSource) (_ ExtractionArtifact, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	var raw []byte
@@ -267,7 +263,6 @@ func ReadExtraction(ctx context.Context, op OperationContext, id string, origin 
 	return result, nil
 }
 
-type OperationContext = platform.OperationContext
 type Extraction struct {
 	ModelSnapshotHash *string            `json:"modelSnapshotHash,omitempty"`
 	ExtractionID      string             `json:"extractionId"`
@@ -281,7 +276,7 @@ type Extraction struct {
 }
 
 // DownloadExtractionAsset 只读原发布引用明确授权的精确version；有界读/核hash并关闭流。
-func DownloadExtractionAsset(ctx context.Context, op OperationContext, origin source.AssetSource) (_ []byte, caught error) {
+func DownloadExtractionAsset(ctx context.Context, op platform.OperationContext, origin source.AssetSource) (_ []byte, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
 	try.RejectIf(runtime.Media == nil, platform.CodeDependencyUnavailable, false, "资源权威未装配")
@@ -312,7 +307,7 @@ type DescribeAttachmentResult struct {
 }
 
 // DescribeAttachment PDF原生文件分支只用于已批准的附件任务，不作为无文字PDF的自动OCR回退。
-func DescribeAttachment(ctx context.Context, op OperationContext, input DescribeAttachmentInput) (_ DescribeAttachmentResult, caught error) {
+func DescribeAttachment(ctx context.Context, op platform.OperationContext, input DescribeAttachmentInput) (_ DescribeAttachmentResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!SameAsset(input.Asset, input.Source), platform.CodeIntegrityError, false, "附件原资源与授权版本不一致")
 	raw := try.Value(DownloadExtractionAsset(ctx, op, input.Source))
@@ -356,7 +351,7 @@ type ExtractImageDescriptionResult struct {
 }
 
 // ExtractImageDescription 只接已发布任务批准的真实视觉资源，机器描述不覆盖caption。
-func ExtractImageDescription(ctx context.Context, op OperationContext, input ExtractImageDescriptionInput) (_ ExtractImageDescriptionResult, caught error) {
+func ExtractImageDescription(ctx context.Context, op platform.OperationContext, input ExtractImageDescriptionInput) (_ ExtractImageDescriptionResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(!SameAsset(input.Asset, input.Source), platform.CodeIntegrityError, false, "视觉资源与授权版本不一致")
 	switch input.Asset.MediaType {
@@ -381,7 +376,7 @@ type ExtractPdfTextResult struct {
 }
 
 // ExtractPdfText 的独立提取租约由执行器拥有；此函数无业务写入或模型调用。
-func ExtractPdfText(ctx context.Context, op OperationContext, input ExtractPdfTextInput) (_ ExtractPdfTextResult, caught error) {
+func ExtractPdfText(ctx context.Context, op platform.OperationContext, input ExtractPdfTextInput) (_ ExtractPdfTextResult, caught error) {
 	defer try.Return(&caught)
 	origin := input.Source.Asset
 	try.RejectIf(origin.AssetID != input.Asset.AssetID || origin.SHA256 != input.Asset.SHA256 || origin.ByteSize != input.Asset.ByteSize || origin.MediaType != input.Asset.MediaType || origin.MediaType != "application/pdf", platform.CodeIntegrityError, false, "PDF提取来源与原资源不一致")
@@ -440,7 +435,7 @@ type ExtractVideoMetadataResult struct {
 }
 
 // ExtractVideoMetadata 只读已核固定发布正文，metadata就绪不表示存在字幕，不重抓平台URL。
-func ExtractVideoMetadata(ctx context.Context, op OperationContext, input ExtractVideoMetadataInput) (_ ExtractVideoMetadataResult, caught error) {
+func ExtractVideoMetadata(ctx context.Context, op platform.OperationContext, input ExtractVideoMetadataInput) (_ ExtractVideoMetadataResult, caught error) {
 	defer try.Return(&caught)
 	canonical := try.Value(platform.CanonicalJSON(json.RawMessage(input.Source)))
 	try.RejectIf(len(canonical) > 16<<20 || input.Document.DataEpoch != op.DataEpoch || platform.HashBytes(canonical) != input.Document.ContentHash, platform.CodeIntegrityError, false, "视频元数据不属于固定发布正文")

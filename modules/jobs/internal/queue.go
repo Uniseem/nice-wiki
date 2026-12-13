@@ -22,6 +22,7 @@ import (
 	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/migration"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/jobs/internal/gen"
 	jobsmigrations "nice-wiki/modules/jobs/migrations"
@@ -61,7 +62,7 @@ type Store struct {
 	siteID           SiteIDProvider
 	closed           bool
 	admission        *lifecycle.Admission
-	identity         *gen.IdentityClient
+	identity         *serviceclient.IdentityClient
 	recovery         OwnerRecoveryChecker
 	progressMu       sync.Mutex
 	progressStreams  map[string]int
@@ -77,7 +78,7 @@ var activeQueue struct {
 
 // InstallStore 将启动阶段打开的本域存储安装为当前任务入口使用的存储。
 // 装配完整 handler 前不会调用 CreateJob，因此不会用空存储伪造服务就绪。
-func InstallStore(store *Store, admission *lifecycle.Admission, identity *gen.IdentityClient, recovery OwnerRecoveryChecker, siteID SiteIDProvider) {
+func InstallStore(store *Store, admission *lifecycle.Admission, identity *serviceclient.IdentityClient, recovery OwnerRecoveryChecker, siteID SiteIDProvider) {
 	store.siteID = siteID
 	store.recovery = recovery
 	store.identity = identity
@@ -147,7 +148,7 @@ func (s *Store) Close() error {
 
 // CreateJob 按 owner、代次和去重键原子提交任务及初始状态事件。
 // 同输入哈希的重复提交复用原任务；同去重键但输入不同返回 CONFLICT。
-func CreateJob(ctx context.Context, op OperationContext, in CreateJobInput) (_ CreateJobResult, caught error) {
+func CreateJob(ctx context.Context, op platform.OperationContext, in CreateJobInput) (_ CreateJobResult, caught error) {
 	defer try.Return(&caught)
 	try.Check(contextError(ctx))
 	try.Check(validateCreateJobInput(ctx, op, in))
@@ -158,7 +159,7 @@ func CreateJob(ctx context.Context, op OperationContext, in CreateJobInput) (_ C
 	return result, nil
 }
 
-func validateCreateJobInput(ctx context.Context, op OperationContext, in CreateJobInput) error {
+func validateCreateJobInput(ctx context.Context, op platform.OperationContext, in CreateJobInput) error {
 	if !platform.ValidIdentifier(op.OperationID) {
 		return invalidJob()
 	}
@@ -174,7 +175,7 @@ func validateCreateJobInput(ctx context.Context, op OperationContext, in CreateJ
 	return err
 }
 
-func (s *Store) createJob(ctx context.Context, op OperationContext, in CreateJobInput) (_ CreateJobResult, caught error) {
+func (s *Store) createJob(ctx context.Context, op platform.OperationContext, in CreateJobInput) (_ CreateJobResult, caught error) {
 	defer try.Return(&caught)
 	inputHash, inputRefJSON := try.Pair(hashCreateJobInput(in))
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
@@ -308,10 +309,10 @@ func hashCreateJobInput(in CreateJobInput) (_ platform.Hash, _ []byte, caught er
 // NewQueueHandlers只做已通过统一边界的请求绑定，不以本组映射冒充完整服务。
 func NewQueueHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"readJob": jobResponse(http.StatusOK, func(r *http.Request, op OperationContext) (any, error) {
+		"readJob": jobResponse(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
 			return ReadJob(r.Context(), op, ReadJobInput{JobID: r.PathValue("jobId"), Actor: op.Actor, DataEpoch: op.DataEpoch})
 		}),
-		"createJob": jobBody(http.StatusAccepted, "任务提交请求绑定失败", func(r *http.Request, op OperationContext, input gen.CreateJobRequestBody) (any, error) {
+		"createJob": jobBody(http.StatusAccepted, "任务提交请求绑定失败", func(r *http.Request, op platform.OperationContext, input gen.CreateJobRequestBody) (any, error) {
 			return CreateJob(r.Context(), op, CreateJobInput{
 				Owner: input.Owner, Type: input.Type, InputRef: input.InputRef,
 				DedupeKey: input.DedupeKey, DataEpoch: op.DataEpoch, NotBefore: input.NotBefore, Trigger: jobMetadataText(input.Trigger), TargetLanguage: jobMetadataText(input.TargetLanguage),
@@ -342,9 +343,8 @@ func (s *Store) runMigrations() (caught error) {
 	ctx := context.Background()
 	all, err := jobsmigrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "任务迁移集不合法")
-	pending := try.Value(migration.Pending(ctx, s.db, "任务", all))
 	try.Check(outbox.EnsureSchema(ctx, s.db))
-	return migration.Apply(ctx, s.db, pending, "任务")
+	return migration.Migrate(ctx, s.db, "任务", all)
 }
 
 func mapQueueDBError(err error) (caught error) {
@@ -382,7 +382,7 @@ type FailJobResult struct {
 	RetryAt *time.Time `json:"retryAt,omitempty"`
 }
 
-func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (_ FailJobResult, caught error) {
+func FailJob(ctx context.Context, op platform.OperationContext, in FailJobInput) (_ FailJobResult, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
@@ -417,7 +417,7 @@ func FailJob(ctx context.Context, op OperationContext, in FailJobInput) (_ FailJ
 	return result, nil
 }
 
-func reportJobFailure(op OperationContext, job jobRecord, code string) {
+func reportJobFailure(op platform.OperationContext, job jobRecord, code string) {
 	details, _ := json.Marshal(map[string]any{"jobId": job.id, "owner": job.owner, "jobType": job.jobType, "attempt": job.attempt})
 	maintenance.Report(op, maintenance.Fault{Module: job.owner, Operation: job.jobType, Subject: job.id,
 		Code: code, Summary: "后台任务执行失败", Details: details})
@@ -461,7 +461,7 @@ type jobRecord struct {
 }
 
 // CompleteJob 只提交owner已经持久的不可变引用，不运行或重新计算领域任务。
-func CompleteJob(ctx context.Context, op OperationContext, in CompleteJobInput) (_ CompleteJobResult, caught error) {
+func CompleteJob(ctx context.Context, op platform.OperationContext, in CompleteJobInput) (_ CompleteJobResult, caught error) {
 	defer try.Return(&caught)
 	work := try.Value(beginLeaseOperation(ctx, op, in.DataEpoch))
 	defer work.close()
@@ -499,7 +499,7 @@ func (work *leaseOperation) readJobRecord(ctx context.Context, jobID string, epo
 }
 
 // terminalReplay 在失去租约后只允许重放已经提交的同一结果，不能恢复旧执行权。
-func (work *leaseOperation) terminalReplay(ctx context.Context, op OperationContext, job jobRecord, in StartJobInput, kind string, request []byte, result any) (_ bool, caught error) {
+func (work *leaseOperation) terminalReplay(ctx context.Context, op platform.OperationContext, job jobRecord, in StartJobInput, kind string, request []byte, result any) (_ bool, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(job.owner != op.CallerService, platform.CodeForbidden, false, "只能写回本服务的任务")
 	if job.fence != in.FencingToken {
@@ -532,7 +532,7 @@ func (work *leaseOperation) terminalReplay(ctx context.Context, op OperationCont
 	return true, nil
 }
 
-func (work *leaseOperation) saveTerminal(ctx context.Context, op OperationContext, in StartJobInput, kind string, request []byte, result any) (caught error) {
+func (work *leaseOperation) saveTerminal(ctx context.Context, op platform.OperationContext, in StartJobInput, kind string, request []byte, result any) (caught error) {
 	defer try.Return(&caught)
 	encoded, err := json.Marshal(result)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "任务终局回执编码失败")

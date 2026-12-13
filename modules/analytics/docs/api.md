@@ -15,7 +15,6 @@
 | GET `/v1/audits/{auditId}` | `readAudit` | `analytics.ReadAudit` | `audit.read` | `—` → 200 `ReadAuditResult` | 读取单条审计 | `FORBIDDEN`、`NOT_FOUND` |
 | POST `/v1/statistics:export` | `createExport` | `analytics.CreateExport` | `stats.read` | `CreateExportRequestBody` → 200 `CreateExportResult` | 受权限保护统计导出 | `FORBIDDEN`、`VALIDATION` |
 | POST `/v1/crawler-access` | `recordCrawlerAccess` | `analytics.RecordCrawlerAccess` | `service` | `RecordCrawlerAccessRequestBody` → 200 `RecordCrawlerAccessResult` | AI Markdown访问独立计数 | `FORBIDDEN`、`VALIDATION` |
-| GET `/v1/statistics/content-gaps` | `queryContentGaps` | `analytics.QueryContentGaps` | `stats.read` | `—` → 200 `QueryContentGapsResult` | 热门文档与答不出问题联动 | `FORBIDDEN`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/healthz` | `health` | `analytics.Health` | `anonymous` | `—` → 200 `HealthStatus` | 本域进程存活 | `HTTP 503` |
 | GET `/readyz` | `ready` | `analytics.Ready` | `anonymous` | `—` → 200 `ServiceReadiness` | 本域启动/恢复就绪 | `HTTP 503` |
 | POST `/v1/internal/beacons` | `ingestTrustedBeacon` | `analytics.IngestBeacon` | `service` | `IngestBeaconInput` → 204 `—` | 可信portal匿名访问转交 | `VALIDATION`、`VERSION_MISMATCH` |

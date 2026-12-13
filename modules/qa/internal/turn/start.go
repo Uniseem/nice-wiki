@@ -20,7 +20,7 @@ type StartTurnInput = gen.StartTurnInput
 type StartTurnResult = gen.StartTurnResult
 
 // StartTurn 接受访客提问：校验会话与准入、写入问题与 queued 轮次，随后在本进程里异步执行回答。
-func StartTurn(ctx context.Context, op OperationContext, input StartTurnInput) (_ StartTurnResult, caught error) {
+func StartTurn(ctx context.Context, op platform.OperationContext, input StartTurnInput) (_ StartTurnResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal" || op.Actor.Kind != "visitor", platform.CodeForbidden, false, "仅允许当前伪名访客提问")
 	runtime := try.Value(qaruntime.FromContext(ctx))
@@ -116,7 +116,6 @@ func StartTurn(ctx context.Context, op OperationContext, input StartTurnInput) (
 	return result, nil
 }
 
-type OperationContext = platform.OperationContext
 type ResolveTurnContextInput struct {
 	TurnID   string `json:"turnId"`
 	Language string `json:"language"`
@@ -128,7 +127,7 @@ type ResolveTurnContextResult struct {
 	ContextHash string                  `json:"contextHash"`
 }
 
-func ResolveTurnContext(ctx context.Context, op OperationContext, input ResolveTurnContextInput) (_ ResolveTurnContextResult, caught error) {
+func ResolveTurnContext(ctx context.Context, op platform.OperationContext, input ResolveTurnContextInput) (_ ResolveTurnContextResult, caught error) {
 	defer try.Return(&caught)
 	read := try.Value(qaruntime.BeginRead(ctx, op))
 	record, err := qaruntime.ReadTurn(read, op, input.TurnID, false)
@@ -175,7 +174,7 @@ type CancelTurnInput = gen.CancelTurnInput
 type CancelTurnResult = gen.CancelTurnResult
 
 // CancelTurn 先原子提交取消标记和唯一终态，随后幂等取消下游；重放继续清理未完成副作用。
-func CancelTurn(ctx context.Context, op OperationContext, input CancelTurnInput) (_ CancelTurnResult, caught error) {
+func CancelTurn(ctx context.Context, op platform.OperationContext, input CancelTurnInput) (_ CancelTurnResult, caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
@@ -248,7 +247,7 @@ func cancelTurnDependencies(ctx context.Context, record qaruntime.TurnRecord) (c
 
 // turnProgress 投影每次真实活动的生命周期；只展示公开说明与只读工具的必要参数，不转发内部上下文。
 type turnProgress struct {
-	op            OperationContext
+	op            platform.OperationContext
 	turnID, lease string
 	started       map[string]time.Time
 	round         int
@@ -267,13 +266,13 @@ func (p *turnProgress) emit(ctx context.Context, id string, value gen.AnswerStep
 		value.DurationMs = &ms
 	}
 	if value.Detail != nil {
-		detail := clip(*value.Detail, 2000)
+		detail := platform.Clip(*value.Detail, 2000)
 		value.Detail = &detail
 	}
 	if value.Items != nil {
 		items := append([]string{}, (*value.Items)[:min(20, len(*value.Items))]...)
 		for index := range items {
-			items[index] = clip(items[index], 300)
+			items[index] = platform.Clip(items[index], 300)
 		}
 		value.Items = &items
 	}
@@ -327,7 +326,7 @@ func (p *turnProgress) tool(ctx context.Context, call platform.GatewayToolCall, 
 	case "search_documents":
 		value.Title = "搜索文档"
 		if arguments.Query != "" {
-			query := clip(arguments.Query, 500)
+			query := platform.Clip(arguments.Query, 500)
 			value.Query = &query
 		}
 	case "read_document":

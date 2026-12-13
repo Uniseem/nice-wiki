@@ -13,6 +13,7 @@ import (
 	textlanguage "golang.org/x/text/language"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/localization/internal/gen"
 )
@@ -30,7 +31,7 @@ type SetLanguageEnabledInput = gen.SetLanguageEnabledInput
 type SetLanguageEnabledResult = gen.SetLanguageEnabledResult
 
 // PutLanguage 保存语言配置。新语言立即启用，非基准语言进入自动翻译。
-func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInput) (_ PutLanguageResult, caught error) {
+func PutLanguage(ctx context.Context, op platform.OperationContext, input PutLanguageInput) (_ PutLanguageResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "admin", platform.CodeForbidden, false, "缺少语言配置权限")
 	try.Check(requireIdempotencyKey(input.IdempotencyKey))
@@ -70,9 +71,9 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 			direction, reflection_enabled, batch_output_tokens, translation_memory_minimum_characters,
 			data_epoch, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			input.Language.Tag, input.Language.Version, boolInt(input.Language.Enabled), boolInt(input.Language.IsDefault),
-			profileValue(input.Language.ProfileId), boolInt(input.Language.AutomaticTranslation), string(input.Language.Direction),
-			boolInt(input.Language.ReflectionEnabled), input.Language.BatchOutputTokens, input.Language.TranslationMemoryMinimumCharacters,
+			input.Language.Tag, input.Language.Version, platform.BoolInt(input.Language.Enabled), platform.BoolInt(input.Language.IsDefault),
+			profileValue(input.Language.ProfileId), platform.BoolInt(input.Language.AutomaticTranslation), string(input.Language.Direction),
+			platform.BoolInt(input.Language.ReflectionEnabled), input.Language.BatchOutputTokens, input.Language.TranslationMemoryMinimumCharacters,
 			string(op.DataEpoch), now, now), mapWriteErr)
 	} else if input.Language.IsDefault && !input.Language.Enabled {
 		return PutLanguageResult{}, platform.NewError(platform.CodeValidation, false, "默认语言不能停用")
@@ -81,7 +82,6 @@ func PutLanguage(ctx context.Context, op OperationContext, input PutLanguageInpu
 	} else if _, err = updateLanguage(ctx, tx, input, now, op.DataEpoch); err != nil {
 		return PutLanguageResult{}, err
 	}
-	try.Check(enqueueLanguageChanged(tx, input.Language.Tag, input.Language.Version, input.Language.Enabled, op.DataEpoch))
 	saved := PutLanguageResult{Language: input.Language}
 	try.Check(writeReceipt(ctx, tx, op, putLanguageFunctionID, input.IdempotencyKey, inputHash, saved))
 	try.Check(finishTx(tx))
@@ -94,9 +94,9 @@ func updateLanguage(ctx context.Context, tx *sql.Tx, input PutLanguageInput, now
 		translation_profile = ?, automatic_translation = ?, direction = ?, reflection_enabled = ?,
 		batch_output_tokens = ?, translation_memory_minimum_characters = ?, updated_at = ?
 		WHERE language_tag = ? AND version = ? AND data_epoch = ?`,
-		input.Language.Version, boolInt(input.Language.Enabled), boolInt(input.Language.IsDefault),
-		profileValue(input.Language.ProfileId), boolInt(input.Language.AutomaticTranslation), string(input.Language.Direction),
-		boolInt(input.Language.ReflectionEnabled), input.Language.BatchOutputTokens, input.Language.TranslationMemoryMinimumCharacters,
+		input.Language.Version, platform.BoolInt(input.Language.Enabled), platform.BoolInt(input.Language.IsDefault),
+		profileValue(input.Language.ProfileId), platform.BoolInt(input.Language.AutomaticTranslation), string(input.Language.Direction),
+		platform.BoolInt(input.Language.ReflectionEnabled), input.Language.BatchOutputTokens, input.Language.TranslationMemoryMinimumCharacters,
 		now, input.Language.Tag, input.ExpectedVersion, string(epoch))
 	try.Map(err, mapWriteErr)
 	changed, err := result.RowsAffected()
@@ -106,7 +106,7 @@ func updateLanguage(ctx context.Context, tx *sql.Tx, input PutLanguageInput, now
 }
 
 // SetLanguageEnabled 启停已有语言。直接启用不会打开自动翻译，也不删除人工译文。
-func SetLanguageEnabled(ctx context.Context, op OperationContext, input SetLanguageEnabledInput) (_ SetLanguageEnabledResult, caught error) {
+func SetLanguageEnabled(ctx context.Context, op platform.OperationContext, input SetLanguageEnabledInput) (_ SetLanguageEnabledResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "admin", platform.CodeForbidden, false, "缺少语言配置权限")
 	try.Check(requireIdempotencyKey(input.IdempotencyKey))
@@ -141,14 +141,13 @@ func SetLanguageEnabled(ctx context.Context, op OperationContext, input SetLangu
 	now := string(platform.Now())
 	result, err := tx.ExecContext(ctx, `UPDATE languages SET enabled = ?, version = ?, updated_at = ?
 		WHERE language_tag = ? AND version = ? AND data_epoch = ?`,
-		boolInt(input.Enabled), input.ExpectedVersion+1, now, input.Tag, input.ExpectedVersion, string(op.DataEpoch))
+		platform.BoolInt(input.Enabled), input.ExpectedVersion+1, now, input.Tag, input.ExpectedVersion, string(op.DataEpoch))
 	try.Map(err, mapWriteErr)
 	changed, err := result.RowsAffected()
 	try.Map(err, mapWriteErr)
 	try.RejectIf(changed != 1, platform.CodeVersionMismatch, false, "语言版本已变化")
 	existing.Enabled = input.Enabled
 	existing.Version = input.ExpectedVersion + 1
-	try.Check(enqueueLanguageChanged(tx, existing.Tag, existing.Version, existing.Enabled, op.DataEpoch))
 	saved := SetLanguageEnabledResult{Language: existing}
 	try.Check(writeReceipt(ctx, tx, op, setLanguageEnabledFunctionID, input.IdempotencyKey, inputHash, saved))
 	try.Check(finishTx(tx))
@@ -173,14 +172,14 @@ func rejectOtherDefault(ctx context.Context, tx *sql.Tx, tag string, isDefault b
 // rejectLanguageAlias 保留原文标签显示，但不允许两个配置代表同一规范语言。
 func rejectLanguageAlias(ctx context.Context, tx *sql.Tx, tag string) (caught error) {
 	defer try.Return(&caught)
-	wanted := try.Value(NormalizeLanguageTag(ctx, OperationContext{}, NormalizeLanguageTagInput{Tag: tag}))
+	wanted := try.Value(NormalizeLanguageTag(ctx, platform.OperationContext{}, NormalizeLanguageTagInput{Tag: tag}))
 	rows, err := tx.QueryContext(ctx, `SELECT language_tag FROM languages WHERE language_tag<>?`, tag)
 	try.Map(err, mapWriteErr)
 	defer rows.Close()
 	for rows.Next() {
 		var other string
 		try.Map(rows.Scan(&other), mapWriteErr)
-		normalized, err := NormalizeLanguageTag(ctx, OperationContext{}, NormalizeLanguageTagInput{Tag: other})
+		normalized, err := NormalizeLanguageTag(ctx, platform.OperationContext{}, NormalizeLanguageTagInput{Tag: other})
 		try.RejectIf(err != nil, platform.CodeIntegrityError, false, "现有语言标签不能规范解析")
 		try.RejectIf(normalized.Tag == wanted.Tag, platform.CodeConflict, false, "规范语言已存在其他原文标签配置")
 	}
@@ -188,7 +187,7 @@ func rejectLanguageAlias(ctx context.Context, tx *sql.Tx, tag string) (caught er
 }
 
 // EnabledEnglish 返回站点启用的英文标签（en、en-US 等）；没有启用英文时返回 NOT_FOUND。
-func EnabledEnglish(ctx context.Context, tx *sql.Tx, op OperationContext) (_ string, caught error) {
+func EnabledEnglish(ctx context.Context, tx *sql.Tx, op platform.OperationContext) (_ string, caught error) {
 	defer try.Return(&caught)
 	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT language_tag FROM languages WHERE enabled=1 AND data_epoch=? ORDER BY language_tag`, string(op.DataEpoch))) {
 		try.Map(queryErr, StorageError)
@@ -210,32 +209,9 @@ type ListLanguagesInput struct {
 // ListLanguagesResult 与生成类型一致。
 type ListLanguagesResult = gen.ListLanguagesResult
 
-// LanguageForTag 在同一只读快照内按规范 BCP47 查找配置并返回展示原文。
-func LanguageForTag(ctx context.Context, op OperationContext, tx *sql.Tx, tag string) (_ gen.Language, caught error) {
-	defer try.Return(&caught)
-	wanted := try.Value(NormalizeLanguageTag(ctx, OperationContext{}, NormalizeLanguageTagInput{Tag: tag}))
-	var found gen.Language
-	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT language_tag, version, enabled, default_language, translation_profile,
-		automatic_translation, direction, reflection_enabled, batch_output_tokens,
-		translation_memory_minimum_characters, data_epoch
-		FROM languages WHERE data_epoch = ? ORDER BY language_tag`, string(op.DataEpoch))) {
-		try.IO(queryErr, platform.CodeInternal, false, "语言配置不可读")
-		item, _, scanErr := scanLanguage(rows)
-		try.IO(scanErr, platform.CodeInternal, false, "语言配置记录损坏")
-		normalized, normalizeErr := NormalizeLanguageTag(ctx, OperationContext{}, NormalizeLanguageTagInput{Tag: item.Tag})
-		try.RejectIf(normalizeErr != nil, platform.CodeIntegrityError, false, "既有语言配置不是有效BCP47")
-		if normalized.Tag == wanted.Tag {
-			try.RejectIf(found.Tag != "", platform.CodeIntegrityError, false, "规范语言存在多个原文配置")
-			found = item
-		}
-	}
-	try.RejectIf(found.Tag == "", platform.CodeNotFound, false, "语言配置不存在")
-	return found, nil
-}
-
 // ListLanguages 从本域语言表读取当前代次的配置。
 // 缺译不改变启用状态；响应只含语言配置，不含模型密钥。
-func ListLanguages(ctx context.Context, op OperationContext, input ListLanguagesInput) (_ ListLanguagesResult, caught error) {
+func ListLanguages(ctx context.Context, op platform.OperationContext, input ListLanguagesInput) (_ ListLanguagesResult, caught error) {
 	defer try.Return(&caught)
 	if input.IncludeDisabled {
 		if op.CallerService == "public-site" && op.Actor.Kind == "service" {
@@ -267,8 +243,7 @@ func ListLanguages(ctx context.Context, op OperationContext, input ListLanguages
 	return ListLanguagesResult{Languages: languages}, nil
 }
 
-// OperationContext 是平台可信执行上下文的本域别名。
-type OperationContext = platform.OperationContext
+// platform.OperationContext 是平台可信执行上下文的本域别名。
 
 // NormalizeLanguageTagInput 对应 types.json。该函数没有 HTTP 操作，生成客户端不包含这个类型。
 type NormalizeLanguageTagInput struct {
@@ -282,7 +257,7 @@ type NormalizeLanguageTagResult struct {
 }
 
 // NormalizeLanguageTag 用已批准的 x/text/language 规范BCP47；配置展示标签仍按用户原文保存。
-func NormalizeLanguageTag(ctx context.Context, op OperationContext, input NormalizeLanguageTagInput) (_ NormalizeLanguageTagResult, caught error) {
+func NormalizeLanguageTag(ctx context.Context, op platform.OperationContext, input NormalizeLanguageTagInput) (_ NormalizeLanguageTagResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.Tag == "" || len(input.Tag) > 35 || strings.Contains(input.Tag, "_"), platform.CodeValidation, false, "语言标签为空、超过35或使用非BCP47分隔符")
 	tag, err := textlanguage.Parse(input.Tag)
@@ -317,7 +292,7 @@ type ReadLanguageSuggestionApprovalInput struct {
 }
 type ReadLanguageSuggestionApprovalResult = LanguageSuggestionPolicy
 
-func readSuggestionPolicy(ctx context.Context, tx *sql.Tx, op OperationContext) (result LanguageSuggestionPolicy, caught error) {
+func readSuggestionPolicy(ctx context.Context, tx *sql.Tx, op platform.OperationContext) (result LanguageSuggestionPolicy, caught error) {
 	defer try.Return(&caught)
 	result = LanguageSuggestionPolicy{SiteID: op.Actor.SiteID, DataEpoch: op.DataEpoch}
 	var enabled int
@@ -336,11 +311,11 @@ func readSuggestionPolicy(ctx context.Context, tx *sql.Tx, op OperationContext) 
 }
 
 // CurrentSuggestionPolicy 在调用方事务里读当前语言建议开关（无配置即关闭）。
-func CurrentSuggestionPolicy(ctx context.Context, tx *sql.Tx, op OperationContext) (LanguageSuggestionPolicy, error) {
+func CurrentSuggestionPolicy(ctx context.Context, tx *sql.Tx, op platform.OperationContext) (LanguageSuggestionPolicy, error) {
 	return readSuggestionPolicy(ctx, tx, op)
 }
 
-func ReadLanguageSuggestionPolicy(ctx context.Context, op OperationContext, input ReadLanguageSuggestionPolicyInput) (LanguageSuggestionPolicy, error) {
+func ReadLanguageSuggestionPolicy(ctx context.Context, op platform.OperationContext, input ReadLanguageSuggestionPolicyInput) (LanguageSuggestionPolicy, error) {
 	if err := RequireAdministrator(op); err != nil {
 		return LanguageSuggestionPolicy{}, err
 	}
@@ -350,7 +325,7 @@ func ReadLanguageSuggestionPolicy(ctx context.Context, op OperationContext, inpu
 }
 
 // PutLanguageSuggestionPolicy 只接受管理员明确开启，不把站点内容偏好转成付费批准。
-func PutLanguageSuggestionPolicy(ctx context.Context, op OperationContext, input PutLanguageSuggestionPolicyInput) (LanguageSuggestionPolicy, error) {
+func PutLanguageSuggestionPolicy(ctx context.Context, op platform.OperationContext, input PutLanguageSuggestionPolicyInput) (LanguageSuggestionPolicy, error) {
 	if err := RequireAdministrator(op); err != nil {
 		return LanguageSuggestionPolicy{}, err
 	}
@@ -360,7 +335,7 @@ func PutLanguageSuggestionPolicy(ctx context.Context, op OperationContext, input
 		current := try.Value(readSuggestionPolicy(ctx, tx, op))
 		try.RejectIf(current.Version != input.ExpectedVersion, platform.CodeVersionMismatch, false, "语言建议开关版本已变化")
 		result = LanguageSuggestionPolicy{Enabled: input.Enabled, Version: current.Version + 1, ApprovalID: platform.NewIdentifier(), SiteID: op.Actor.SiteID, DataEpoch: op.DataEpoch, ApprovedAt: platform.Now()}
-		try.Map(platform.Exec(ctx, tx, `INSERT INTO suggestion_approvals(approval_id,site_id,data_epoch,version,enabled,approved_at,approved_by,permission_revision,root_operation_id) VALUES(?,?,?,?,?,?,?,?,?)`, result.ApprovalID, result.SiteID, result.DataEpoch, result.Version, boolInt(result.Enabled), result.ApprovedAt, op.Actor.SubjectID, op.Actor.PermissionRevision, op.RootOperationID), StorageError)
+		try.Map(platform.Exec(ctx, tx, `INSERT INTO suggestion_approvals(approval_id,site_id,data_epoch,version,enabled,approved_at,approved_by,permission_revision,root_operation_id) VALUES(?,?,?,?,?,?,?,?,?)`, result.ApprovalID, result.SiteID, result.DataEpoch, result.Version, platform.BoolInt(result.Enabled), result.ApprovedAt, op.Actor.SubjectID, op.Actor.PermissionRevision, op.RootOperationID), StorageError)
 		saved, err := tx.ExecContext(ctx, `INSERT INTO suggestion_policy(site_id,data_epoch,version,approval_id) VALUES(?,?,?,?) ON CONFLICT(site_id,data_epoch) DO UPDATE SET version=excluded.version,approval_id=excluded.approval_id WHERE suggestion_policy.version=?`, result.SiteID, result.DataEpoch, result.Version, result.ApprovalID, input.ExpectedVersion)
 		try.Map(err, StorageError)
 		count, err := saved.RowsAffected()
@@ -372,7 +347,7 @@ func PutLanguageSuggestionPolicy(ctx context.Context, op OperationContext, input
 }
 
 // ReadLanguageSuggestionApproval 让网关从持久权威核每个新attempt的许可。
-func ReadLanguageSuggestionApproval(ctx context.Context, op OperationContext, input ReadLanguageSuggestionApprovalInput) (ReadLanguageSuggestionApprovalResult, error) {
+func ReadLanguageSuggestionApproval(ctx context.Context, op platform.OperationContext, input ReadLanguageSuggestionApprovalInput) (ReadLanguageSuggestionApprovalResult, error) {
 	if op.CallerService != "model-gateway" || op.Actor.Kind != "service" || op.Actor.SubjectID != "model-gateway" {
 		return LanguageSuggestionPolicy{}, platform.NewError(platform.CodeForbidden, false, "批准核验只允许模型网关纯服务")
 	}
@@ -390,14 +365,14 @@ func ReadLanguageSuggestionApproval(ctx context.Context, op OperationContext, in
 
 func NewSuggestionPolicyHandlers() map[string]http.Handler {
 	return map[string]http.Handler{
-		"readLanguageSuggestionPolicy": JSONHandler(ReadLanguageSuggestionPolicy),
-		"putLanguageSuggestionPolicy": JSONHandler(PutLanguageSuggestionPolicy, func(input *PutLanguageSuggestionPolicyInput, r *http.Request) error {
+		"readLanguageSuggestionPolicy": apivalidate.JSONHandler(ReadLanguageSuggestionPolicy, "语言建议配置请求不可读"),
+		"putLanguageSuggestionPolicy": apivalidate.JSONHandler(PutLanguageSuggestionPolicy, "语言建议配置请求不可读", func(r *http.Request, input *PutLanguageSuggestionPolicyInput) error {
 			if key := r.Header.Get("Idempotency-Key"); key != "" && key != input.IdempotencyKey {
 				return platform.NewError(platform.CodeValidation, false, "幂等头与正文不同")
 			}
 			return nil
 		}),
-		"readLanguageSuggestionApproval": JSONHandler(ReadLanguageSuggestionApproval, func(input *ReadLanguageSuggestionApprovalInput, r *http.Request) error {
+		"readLanguageSuggestionApproval": apivalidate.JSONHandler(ReadLanguageSuggestionApproval, "语言建议批准请求不可读", func(r *http.Request, input *ReadLanguageSuggestionApprovalInput) error {
 			input.ApprovalID = r.PathValue("approvalId")
 			return nil
 		}),

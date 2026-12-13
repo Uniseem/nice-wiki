@@ -108,26 +108,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/statistics/content-gaps": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 热门文档与答不出问题联动
-         * @description 热门文档+答不上来问题引用、QA量/缓存命中率/无答案比
-         */
-        get: operations["queryContentGaps"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -504,28 +484,6 @@ export interface components {
             crawlerFamily: string;
             /** @description status 非负 int64；不用浮点数 */
             status: number;
-        };
-        /** @description 真实已投影完成/失败与缓存/无答案分类计数；比率以completed为分母，0表示无样本不伪报百分比。 */
-        QaTotals: {
-            completed: number;
-            failed: number;
-            exactCacheHits: number;
-            semanticCacheHits: number;
-            unanswered: number;
-        };
-        /** @description 热门文档与答不出问题联动成功结果；失败不返回半成功结果 */
-        QueryContentGapsResult: {
-            /** @description 有序列表；空列表表示没有可用项 */
-            hotDocuments: components["schemas"]["StatisticRow"][];
-            /** @description 有序列表；空列表表示没有可用项 */
-            unansweredRecordIds: string[];
-            qaTotals?: components["schemas"]["QaTotals"];
-            pageWatermark?: components["schemas"]["Revision"];
-            qaWatermark?: components["schemas"]["Revision"];
-            /** @description 最近真实问答投影提交时间；空表示尚无已投影事件。 */
-            updatedAt?: string;
-            fromUTC?: components["schemas"]["Timestamp"];
-            toUTC?: components["schemas"]["Timestamp"];
         };
         /** @description 服务版本、存活/就绪与能力状态，输出脱敏说明 */
         HealthStatus: {
@@ -1346,50 +1304,6 @@ export interface operations {
             };
             /** @description 公共错误；FORBIDDEN */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    queryContentGaps: {
-        parameters: {
-            query: {
-                from: components["schemas"]["Timestamp"];
-                to: components["schemas"]["Timestamp"];
-            };
-            header?: {
-                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
-                "X-Request-Id"?: components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 热门文档+答不上来问题引用、QA量/缓存命中率/无答案比 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QueryContentGapsResult"];
-                };
-            };
-            /** @description 公共错误；FORBIDDEN */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共错误；DEPENDENCY_UNAVAILABLE */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };

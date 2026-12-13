@@ -912,16 +912,6 @@
       "streaming": false
     },
     {
-      "method": "GET",
-      "path": "/v1/bootstrap",
-      "owner": "portal",
-      "operationId": "loadBootstrap",
-      "permission": "portal.use",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
       "method": "PUT",
       "path": "/v1/branding",
       "owner": "site-config",
@@ -1452,16 +1442,6 @@
       "streaming": false
     },
     {
-      "method": "GET",
-      "path": "/v1/events",
-      "owner": "portal",
-      "operationId": "openEventStream",
-      "permission": "portal.use",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": true
-    },
-    {
       "method": "PUT",
       "path": "/v1/footer",
       "owner": "site-config",
@@ -1923,16 +1903,6 @@
     },
     {
       "method": "GET",
-      "path": "/v1/readiness",
-      "owner": "portal",
-      "operationId": "collectReadiness",
-      "permission": "system.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
       "path": "/v1/registration",
       "owner": "identity",
       "operationId": "readRegistrationState",
@@ -2079,16 +2049,6 @@
       "permission": "knowledge.manage",
       "admission": null,
       "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/statistics/content-gaps",
-      "owner": "analytics",
-      "operationId": "queryContentGaps",
-      "permission": "stats.read",
-      "admission": null,
-      "timeoutMs": null,
       "streaming": false
     },
     {
@@ -2332,16 +2292,6 @@
       "streaming": false
     },
     {
-      "method": "POST",
-      "path": "/v1/videos/metadata",
-      "owner": "media",
-      "operationId": "readVideoMetadata",
-      "permission": "media.upload",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
       "method": "GET",
       "path": "/{locale}/",
       "owner": "public-site",
@@ -2406,16 +2356,6 @@
       "path": "/{locale}/{slug}",
       "owner": "public-site",
       "operationId": "handlePage",
-      "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/{locale}/{slug}.md",
-      "owner": "public-site",
-      "operationId": "handleMarkdown",
       "permission": "anonymous",
       "admission": null,
       "timeoutMs": null,

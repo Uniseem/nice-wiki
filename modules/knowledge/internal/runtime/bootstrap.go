@@ -9,13 +9,12 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
+	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/libs/platform/worker"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 )
-
-type OperationContext = platform.OperationContext
 
 type LoadRuntimeInput struct {
 	DataDirectory string `json:"dataDirectory"`
@@ -27,7 +26,7 @@ type LoadRuntimeResult struct {
 }
 
 // LoadRuntime 检查本域SQL清单与全部活动代数；损坏即关闭就绪，不重建或调用模型。
-func LoadRuntime(ctx context.Context, op OperationContext, input LoadRuntimeInput) (_ LoadRuntimeResult, caught error) {
+func LoadRuntime(ctx context.Context, op platform.OperationContext, input LoadRuntimeInput) (_ LoadRuntimeResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(input.ServiceID != "knowledge" || op.CallerService != "knowledge" || op.Actor.Kind != "service" || !filepath.IsAbs(input.DataDirectory), platform.CodeValidation, false, "索引启动身份或私有目录不合法")
 	runtime := try.Value(indexer.RuntimeFromContext(ctx))
@@ -77,7 +76,7 @@ type WorkerRuntime struct {
 type workerRuntimeKey struct{}
 
 // NewWorkerRuntime 只装配真实生成客户端和严格生产schema，不模拟jobs接口。
-func NewWorkerRuntime(raw *gen.JobsClient, executors platform.JobExecutorRegistry, runtime func(context.Context) (platform.RuntimeView, error)) (_ WorkerRuntime, caught error) {
+func NewWorkerRuntime(raw *serviceclient.JobsClient, executors platform.JobExecutorRegistry, runtime func(context.Context) (platform.RuntimeView, error)) (_ WorkerRuntime, caught error) {
 	defer try.Return(&caught)
 	validators := worker.ResponseValidators{}
 	for _, name := range []string{"ClaimJobResult", "StartJobResult", "HeartbeatJobResult", "CheckLeaseResult", "CompleteJobResult", "FailJobResult"} {
@@ -92,7 +91,7 @@ func WithWorkerRuntime(ctx context.Context, runtime WorkerRuntime) context.Conte
 }
 
 // RunWorker 原workerId仅兼容调用标签，真正租约worker由平台生成并以jobs回执验证。
-func RunWorker(ctx context.Context, op OperationContext, input RunWorkerInput) (_ RunWorkerResult, caught error) {
+func RunWorker(ctx context.Context, op platform.OperationContext, input RunWorkerInput) (_ RunWorkerResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service", platform.CodeForbidden, false, "仅本域后台能运行知识任务")
 	try.RejectIf(input.MaximumConcurrentJobs != 4, platform.CodeValidation, false, "知识worker固定一个构建槽和三个独立提取槽")
@@ -147,7 +146,7 @@ type CollectRetiredIndexesResult struct {
 }
 
 // CollectRetiredIndexes 只回收24小时以前的已知退役代数；SQL快照拥有读者生命周期。
-func CollectRetiredIndexes(ctx context.Context, op OperationContext, input CollectRetiredIndexesInput) (_ CollectRetiredIndexesResult, caught error) {
+func CollectRetiredIndexes(ctx context.Context, op platform.OperationContext, input CollectRetiredIndexesInput) (_ CollectRetiredIndexesResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "knowledge" || op.Actor.Kind != "service", platform.CodeForbidden, false, "只允许本域后台回收索引")
 	cutoff := try.Value(platform.ParseTimestamp(input.OlderThan))
