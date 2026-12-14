@@ -210,7 +210,7 @@ export function Selector({ label, isLabelHidden, description, status, isRequired
       className={cn('flex min-w-0 flex-col gap-1.5', containerClassName)}>
       {label !== undefined && <Label className={cn(labelClass, isLabelHidden && 'sr-only')}>{label}</Label>}
       <AriaButton className={cn('nw-input flex items-center gap-2 text-start outline-none data-[focus-visible]:border-focus data-[pressed]:border-focus', size === 'sm' ? 'h-7 px-2 text-[13px]' : 'h-8 px-2.5')}>
-        <SelectValue className="min-w-0 flex-1 truncate data-[placeholder]:text-muted" />
+        <SelectValue className="min-w-0 flex-1 truncate data-[placeholder]:text-muted">{({ isPlaceholder, selectedText }) => isPlaceholder ? placeholder : selectedText}</SelectValue>
         <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted" />
       </AriaButton>
       {description && <AriaText slot="description" className={descriptionClass}>{description}</AriaText>}

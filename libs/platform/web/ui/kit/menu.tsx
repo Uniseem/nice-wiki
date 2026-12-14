@@ -67,7 +67,7 @@ function Trigger({ button, hasChevron }: { button: MenuButton; hasChevron: boole
     <AriaButton aria-label={button.label} isDisabled={button.isDisabled} {...buttonProps(button.variant ?? 'secondary', button.size ?? 'md', button.isIconOnly)} className={cn('nw-button', button.className)}
       style={button.width ? { width: button.width, justifyContent: 'flex-start' } : undefined}>
       <IconSlot icon={button.icon} />
-      {!button.isIconOnly && <span className="min-w-0 flex-1 truncate text-start">{button.label}</span>}
+      {!button.isIconOnly && <span data-slot="label" className="min-w-0 flex-1 truncate text-start">{button.label}</span>}
       {hasChevron && !button.isIconOnly && <ChevronRight aria-hidden className="size-3.5 rotate-90 text-muted" />}
     </AriaButton>
   );

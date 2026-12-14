@@ -44,7 +44,7 @@ export function Button({ label, icon, endContent, children, variant = 'secondary
   const disabled = isDisabled || isLoading;
   const content = <>
     {isLoading ? <Spinner size="sm" /> : <IconSlot icon={icon} />}
-    {isIconOnly ? null : label}
+    {isIconOnly ? null : <span data-slot="label">{label}</span>}
     {children}
     {endContent}
   </>;

@@ -77,7 +77,7 @@ export function ChatToolCalls({ calls, label }: { calls: ChatToolCallItem[]; lab
         <ChevronRight aria-hidden className="size-3.5 transition-transform group-open/calls:rotate-90 rtl:-scale-x-100 rtl:group-open/calls:rotate-90" />
         <span>{label}</span>
         <span className="tabular-nums">· {calls.length}</span>
-        {failed > 0 && <span className="text-danger">· {failed}</span>}
+        {failed > 0 && <span className="inline-flex items-center gap-0.5 text-danger">· <Xmark aria-hidden className="size-3" />{failed}</span>}
       </summary>
       <ol className="mt-1.5 flex flex-col gap-1 border-s border-separator ps-3">
         {calls.map((call) => (

@@ -132,7 +132,7 @@ export function ConnectProviderDialog({ existing, onClose, onConnected }: { exis
         <TextInput label={t('显示名')} value={form.displayName} onChange={(displayName) => setForm({ ...form, displayName })} />
       </FormGrid>
       <SelectInput label={t('协议')} options={['openai_chat', 'anthropic_messages', 'gemini'].map((value) => ({ value, label: protocolLabels[value] }))} value={form.adapter} onChange={(adapter) => setForm({ ...form, adapter })} />
-      <TextInput isRequired description={t('接口根地址；从目录选的一般不用改。')} label={t('地址')} type="url" value={form.baseUrl} onChange={(baseUrl) => setForm({ ...form, baseUrl })} />
+      <TextInput isRequired description={t('接口根地址；从目录选的一般不用改。')} label={t('地址')} type="url" value={form.baseUrl} onChange={(baseUrl) => setForm({ ...form, baseUrl: baseUrl.replace(/^https?:\/\/(?=https?:\/\/)/i, '') })} />
       <TextInput isRequired autoComplete="off" description={keyHint || undefined} label={t('API 密钥')} type="password" value={form.secret} onChange={(secret) => setForm({ ...form, secret })} />
     </Shell>
   );

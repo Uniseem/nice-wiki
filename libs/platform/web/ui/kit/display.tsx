@@ -28,7 +28,7 @@ export function Token({ label, color = 'default', icon, endContent, size = 'sm',
   label: ReactNode; color?: TokenColor; icon?: IconSource; endContent?: ReactNode; size?: 'sm' | 'md'; className?: string;
 }) {
   return (
-    <span data-color={color} className={cn('nw-token inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] font-medium',
+    <span data-color={color} className={cn('nw-token inline-flex w-fit max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] font-medium',
       size === 'sm' ? 'h-5 px-1.5 text-xs' : 'h-6 px-2 text-[13px]', className)}>
       <IconSlot icon={icon} className="size-3" />
       {label !== '' && <span className="truncate">{label}</span>}

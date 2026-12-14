@@ -38,7 +38,7 @@ export function useAction() {
     setPending(count => count + 1);
     try {
       const result = await action();
-      if (success) showToast({ body: success });
+      if (success) showToast({ body: success, type: 'success' });
       return result;
     } catch (problem) {
       showToast({ type: 'error', body: errorText(problem), isAutoHide: true, autoHideDuration: 8000 });
