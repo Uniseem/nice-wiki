@@ -307,9 +307,10 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
         },
       });
       await refreshMeta();
-      // 没接入模型时摘要本来就不会生成，不说成“这次失败、下次再试”。
+      // 没接入模型时摘要本来就不会生成，不说成“这次失败、下次再试”；这件事首次发布时说过一次，之后每次更新不再重复。
       const seoMissing = models === 'missing' ? t('未接入模型，没有生成搜索摘要，可以在“页面设置”里填写') : t('这次没能生成搜索摘要，下次发布会再试，也可以在“页面设置”里填写');
-      const warnings = (result.warnings ?? []).map((warning) => warning === 'publication.seo_missing' ? seoMissing : warning);
+      const firstPublish = read.metadata.state !== 'published';
+      const warnings = (result.warnings ?? []).flatMap((warning) => warning !== 'publication.seo_missing' ? [warning] : models === 'missing' && !firstPublish ? [] : [seoMissing]);
       if (warnings.length) notify.warning(t('已发布'), warnings.join(t('；')));
       else notify.success(t('已发布'), t('访客现在可以看到最新内容。'));
       ok = true;

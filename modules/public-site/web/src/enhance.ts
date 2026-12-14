@@ -221,6 +221,26 @@ function copyMarkdown(t: Translate) {
   });
 }
 
+const pencilIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10.5 2.5 13.5 5.5 5.5 13.5H2.5V10.5Z"/><path d="m9 4 3 3"/></svg>';
+
+// 本浏览器登录过后台、并且能编辑文档时，页尾多一个“编辑此页”：读着读着发现错字可以直接去改。
+// 只看后台存在本地的授权项，不为普通访客多发请求；会话过期时后台会先要求登录。
+function editLink(t: Translate) {
+  const tools = document.querySelector<HTMLElement>('[data-page-tools]');
+  const documentId = tools?.dataset.pageTools;
+  if (!tools || !documentId || tools.querySelector('[data-edit-page]')) return;
+  let grants: string[] = [];
+  try { grants = JSON.parse(localStorage.getItem('nw_grants') || '[]') as string[]; } catch { /* 隐私模式 */ }
+  if (!grants.includes('content.edit')) return;
+  const link = document.createElement('a');
+  link.className = 'button button--ghost button--sm';
+  link.href = `/admin/content?doc=${encodeURIComponent(documentId)}`;
+  link.setAttribute('data-edit-page', '');
+  link.innerHTML = pencilIcon;
+  link.append(t('编辑此页'));
+  tools.querySelector('[data-copy-markdown]')?.after(link);
+}
+
 // 公告横幅的关闭按钮：关闭状态只记在本机。
 function announcement() {
   document.querySelectorAll<HTMLElement>('[data-dismiss-announcement]').forEach((button) => {
@@ -359,6 +379,7 @@ export function enhancePage(t: Translate, from?: { referrer: string; elapsedMs: 
   headingAnchors();
   stopTocSpy = tocSpy();
   copyMarkdown(t);
+  editLink(t);
   embeds(t);
   math();
   revealCurrent(from ? 'smooth' : 'instant');
