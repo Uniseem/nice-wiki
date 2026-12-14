@@ -1,17 +1,5 @@
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Center } from '@astryxdesign/core/Center';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Divider } from '@astryxdesign/core/Divider';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { VStack, HStack } from '@astryxdesign/core/Layout';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { Tab, TabList } from '@astryxdesign/core/TabList';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
-import { useId, type ReactNode } from 'react';
+import { Banner, Button, Card, Center, Dialog, DialogHeader, Divider, EmptyState, Heading, HStack, Skeleton, Spinner, Text, Token, VStack } from './kit';
+import { useId, useRef, type ReactNode } from 'react';
 import { errorText } from './api';
 import { cn } from './hooks';
 import { t } from './i18n';
@@ -31,19 +19,34 @@ export function PageHeader({ title, description, actions, children }: { title: R
   );
 }
 
+// 页内分组页签：方向键在页签间移动焦点，回车或空格切换（切换会经过未保存提醒）。
 export function PageTabs({ label, value, onChange, tabs }: {
   label: string; value: string; onChange: (value: string) => void;
   tabs: { id: string; label: string; content: ReactNode; endContent?: ReactNode; keepMounted?: boolean }[];
 }) {
   const prefix = useId();
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const focus = (index: number) => buttons.current[(index + tabs.length) % tabs.length]?.focus();
   return (
     <VStack gap={5} className="min-w-0">
-      <TabList role="tablist" aria-label={label} value={value} onChange={onChange} hasDivider>
-        {tabs.map((tab) => (
-          <Tab key={tab.id} id={`${prefix}-${tab.id}`} panelId={`${prefix}-panel-${tab.id}`}
-            value={tab.id} label={tab.label} endContent={tab.endContent} />
-        ))}
-      </TabList>
+      <div role="tablist" aria-label={label} className="-mx-1 flex min-w-0 gap-1 overflow-x-auto border-b border-separator px-1 [scrollbar-width:none]">
+        {tabs.map((tab, index) => {
+          const selected = tab.id === value;
+          return (
+            <button key={tab.id} ref={(node) => { buttons.current[index] = node; }} type="button" role="tab" id={`${prefix}-${tab.id}`} aria-controls={`${prefix}-panel-${tab.id}`}
+              aria-selected={selected} tabIndex={selected ? 0 : -1} onClick={() => onChange(tab.id)}
+              onKeyDown={(event) => {
+                const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+                if (step) { event.preventDefault(); focus(index + (document.dir === 'rtl' ? -step : step)); }
+                if (event.key === 'Home') { event.preventDefault(); focus(0); }
+                if (event.key === 'End') { event.preventDefault(); focus(tabs.length - 1); }
+              }}
+              className="relative flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md px-2.5 text-sm text-muted outline-offset-[-2px] transition-colors hover:text-foreground aria-selected:font-medium aria-selected:text-foreground after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-transparent aria-selected:after:bg-foreground">
+              {tab.label}{tab.endContent}
+            </button>
+          );
+        })}
+      </div>
       {tabs.map((tab) => (
         <section key={tab.id} id={`${prefix}-panel-${tab.id}`} aria-labelledby={`${prefix}-${tab.id}`} role="tabpanel" hidden={tab.id !== value}>
           {(tab.id === value || tab.keepMounted) && tab.content}
@@ -134,7 +137,7 @@ export function StatusChip({ tone = 'default', children }: { tone?: Tone; childr
 
 export function Stat({ label, value, hint, icon }: { label: ReactNode; value: ReactNode; hint?: ReactNode; icon?: ReactNode }) {
   return (
-    <Card className="gap-2 p-4 sm:p-5">
+    <Card padding={4} className="gap-2">
       <div className="flex items-center justify-between gap-2 text-sm text-muted">
         <span className="min-w-0 truncate">{label}</span>
         {icon && <span className="text-muted [&>svg]:size-4">{icon}</span>}
@@ -149,7 +152,7 @@ export function Stat({ label, value, hint, icon }: { label: ReactNode; value: Re
 export function MiniStat({ label, value, tone = 'default' }: { label: ReactNode; value: ReactNode; tone?: Tone }) {
   const color = { default: 'text-foreground', accent: 'text-accent', success: 'text-success', warning: 'text-warning', danger: 'text-danger' }[tone];
   return (
-    <div className="rounded-xl border border-border bg-surface-secondary/60 px-4 py-3">
+    <div className="nw-control border border-border bg-surface px-4 py-3">
       <div className="text-xs text-muted">{label}</div>
       <div className={cn('mt-1 text-2xl font-semibold tabular-nums', color)}>{value}</div>
     </div>

@@ -1,9 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Dialog } from '@astryxdesign/core/Dialog';
-import { DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@astryxdesign/core/DropdownMenu';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Button, Dialog, DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem, Heading, HStack, Icon, Text, VStack } from '@ui/kit';
 import { Display, Globe, Magnifier, Moon, Sun } from '@gravity-ui/icons';
 import { useTheme } from '@ui/theme-store';
 import { Matrix } from '@modules/qa/web/src/island/loader';
@@ -28,7 +23,7 @@ export function HeaderActions({ config, t, onAsk, onAskIntent, onSearch, onSearc
         <div className="nw-header-context">
           <Button
             className="md:min-w-44 md:justify-start"
-            endContent={<kbd className="ms-auto hidden rounded border border-border px-1 font-sans text-[11px] leading-4 text-muted md:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>}
+            endContent={<kbd className="ms-auto hidden rounded border border-border bg-surface px-1 font-sans text-[11px] leading-4 text-muted md:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>}
             icon={<Icon icon={Magnifier} />}
             label={t('搜索')}
             size="sm"

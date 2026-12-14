@@ -1,42 +1,12 @@
-import { BottomSheet } from '@astryxdesign/core/BottomSheet';
-import { Button } from '@astryxdesign/core/Button';
-import { DialogHeader } from '@astryxdesign/core/Dialog';
-import { InternationalizationProvider } from '@astryxdesign/core/i18n';
-import { Icon } from '@astryxdesign/core/Icon';
-import { VStack } from '@astryxdesign/core/Layout';
-import { Theme } from '@astryxdesign/core/theme';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { neutralTheme } from '@astryxdesign/theme-neutral/built';
-import { loadAstryxMessages } from '@ui/astryx-i18n';
+import { BottomSheet, Button, DialogHeader, Icon, VStack } from '@ui/kit';
 import { cn, useMediaQuery } from '@ui/dom';
 import { ChevronsCollapseUpRight, ChevronsExpandUpRight, Xmark } from '@gravity-ui/icons';
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Matrix } from './loader';
 import { type QaWelcome, QaChat, type Translate } from './QaChat';
 
-function observeMode(notify: () => void) {
-  const observer = new MutationObserver(notify);
-  observer.observe(document.documentElement, { attributeFilter: ['class'] });
-  return () => observer.disconnect();
-}
-
-const readMode = () => document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-
-function ChatTheme({ locale, children }: { locale: string; children: ReactNode }) {
-  const mode = useSyncExternalStore(observeMode, readMode);
-  const [messages, setMessages] = useState<Record<string, Record<string, string>>>();
-  useEffect(() => {
-    let active = true;
-    void loadAstryxMessages(locale).then((value) => { if (active) setMessages(value); });
-    return () => { active = false; };
-  }, [locale]);
-  return (
-    <InternationalizationProvider locale={locale} messages={messages}>
-      <Theme theme={neutralTheme} mode={mode}>
-        <VStack className="min-h-0 min-w-0 flex-1">{children}</VStack>
-      </Theme>
-    </InternationalizationProvider>
-  );
+function ChatTheme({ children }: { locale: string; children: ReactNode }) {
+  return <VStack className="min-h-0 min-w-0 flex-1">{children}</VStack>;
 }
 
 type PanelProps = { open: boolean; onOpenChange: (open: boolean) => void; locale: string; t: Translate; documentId?: string; pageTitle?: string };
@@ -75,30 +45,28 @@ function FloatingWindow({ open, onOpenChange, locale, t, documentId, pageTitle }
       role="dialog"
     >
       <header className="flex items-center gap-2.5 border-b border-separator py-3 pe-4 ps-2.5">
-        <Tooltip content={label} delay={400}>
-          <Button
-            icon={large ? <ChevronsCollapseUpRight className="-scale-x-100 rtl:scale-x-100" /> : <ChevronsExpandUpRight className="-scale-x-100 rtl:scale-x-100" />}
-            isIconOnly
-            label={label}
-            size="sm"
-            variant="ghost"
-            onClick={toggle}
-          />
-        </Tooltip>
+        <Button
+          icon={large ? <ChevronsCollapseUpRight className="-scale-x-100 rtl:scale-x-100" /> : <ChevronsExpandUpRight className="-scale-x-100 rtl:scale-x-100" />}
+          isIconOnly
+          label={label}
+          size="sm"
+          variant="ghost"
+          onClick={toggle}
+        />
         <h2 className="flex flex-1 items-center gap-2 text-sm font-semibold text-foreground"><Matrix className="nw-ai-mark" />{t('AI 问答')}</h2>
-        <Button icon={<Icon icon={Xmark} />} isIconOnly label={t('关闭')} size="sm" variant="ghost" onClick={() => onOpenChange(false)} />
+        <Button icon={<Icon icon={Xmark} />} isIconOnly label={t('关闭')} size="sm" variant="ghost" tooltip={false} onClick={() => onOpenChange(false)} />
       </header>
       <QaChat key={`${locale}:${documentId ?? ''}`} autoFocus={open} documentId={documentId} locale={locale} pageTitle={pageTitle} t={t} />
     </section>
   );
 }
 
-// 窄屏的底部面板，使用 Astryx BottomSheet。
+// 窄屏的底部面板。
 function MobileSheet({ open, onOpenChange, locale, t, documentId, pageTitle }: PanelProps) {
   return (
     <BottomSheet height="tall" isOpen={open} label={t('AI 问答')} padding={0} onOpenChange={onOpenChange}>
       <VStack className="h-[80dvh] overflow-hidden">
-        <DialogHeader title={t('AI 问答')} onOpenChange={onOpenChange} />
+        <DialogHeader title={t('AI 问答')} closeLabel={t('关闭')} onOpenChange={onOpenChange} className="px-4 pt-2" />
         <QaChat key={`${locale}:${documentId ?? ''}`} documentId={documentId} locale={locale} pageTitle={pageTitle} t={t} />
       </VStack>
     </BottomSheet>

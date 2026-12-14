@@ -129,3 +129,16 @@
     to { clip-path: inset(-12% -12% -12% -12%); }
   }
 }
+
+/* 对话里的正文（Hermes 回复）：无衬线小字号、段距收紧，标题降两级。 */
+@layer components {
+  .nw-prose.nw-prose-compact {
+    font-family: var(--font-sans);
+    font-size: .875rem;
+    line-height: 1.65;
+    color: var(--foreground);
+  }
+  .nw-prose.nw-prose-compact > * { margin-block: .5rem; }
+  .nw-prose.nw-prose-compact :is(h3, h4, h5) { margin: 1rem 0 .375rem; font-size: .9375rem; line-height: 1.4; }
+  .nw-prose.nw-prose-compact pre { margin-block: .75rem; }
+}

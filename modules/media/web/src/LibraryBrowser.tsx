@@ -1,18 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Center } from '@astryxdesign/core/Center';
-import { ClickableCard } from '@astryxdesign/core/ClickableCard';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Grid } from '@astryxdesign/core/Grid';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Link } from '@astryxdesign/core/Link';
-import { MoreMenu } from '@astryxdesign/core/MoreMenu';
-import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Table, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
-import { Thumbnail } from '@astryxdesign/core/Thumbnail';
+import { Button, Center, ClickableCard, Dialog, DialogHeader, Grid, HStack, Icon, Link, MetadataList, MetadataListItem, MoreMenu, SegmentedControl, SegmentedControlItem, Table, type TableColumn, Text, Thumbnail, useToast, VStack } from '@ui/kit';
 import { File as FileIcon, ListUl, Picture, Square, TrashBin } from '@gravity-ui/icons';
 import { api, askText, assetURL, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, fmtDateTime, LoadingBlock, SelectInput, uploadAsset, useAction, useCursorPagination, useHasGrant, useLoad, type AssetRef, t } from '@ui';
 import { useState } from 'react';
@@ -164,7 +150,7 @@ export function LibraryBrowser({ onSelect, imagesOnly = false }: { onSelect?: (r
           <Grid columns={{ minWidth: 172, max: 5 }} gap={3}>
             {assets.data.assets.map((asset) => (
               <ClickableCard key={assetId(asset)} label={assetLabel(asset)} padding={0} onClick={() => pick(asset)}>
-                <Center className="aspect-[4/3] overflow-hidden rounded-t-[inherit] bg-[var(--color-background-muted)]">
+                <Center className="aspect-[4/3] overflow-hidden rounded-t-[inherit] bg-default">
                   {isImage(asset) ? <img alt="" className="size-full object-contain" loading="lazy" src={assetURL(asset.ref)} />
                     : <Icon icon={FileIcon} size="lg" />}
                 </Center>
@@ -190,9 +176,9 @@ export function LibraryBrowser({ onSelect, imagesOnly = false }: { onSelect?: (r
           <VStack gap={4}>
             <DialogHeader title={preview.originalName} className="p-0 break-all" hasDivider={false}
               onOpenChange={(open) => { if (!open) setPreview(null); }} />
-            {isImage(preview) ? <img alt={preview.originalName} src={assetURL(preview.ref)} className="max-h-[45vh] w-full rounded-lg bg-[var(--color-background-muted)] object-contain" />
+            {isImage(preview) ? <img alt={preview.originalName} src={assetURL(preview.ref)} className="max-h-[45vh] w-full rounded-lg bg-default object-contain" />
               : preview.kind === 'video' ? <video controls preload="metadata" src={assetURL(preview.ref)} className="max-h-[45vh] w-full rounded-lg" />
-              : <Center className="h-24 rounded-lg bg-[var(--color-background-muted)]"><Icon icon={FileIcon} size="lg" /></Center>}
+              : <Center className="h-24 rounded-lg bg-default"><Icon icon={FileIcon} size="lg" /></Center>}
             <MetadataList>
               <MetadataListItem label={t('存储名称')}><Text type="code" className="break-all">{preview.fileName ?? preview.ref.sha256}</Text></MetadataListItem>
               <MetadataListItem label={t('大小')}>{fmtBytes(preview.ref.byteSize)}</MetadataListItem>

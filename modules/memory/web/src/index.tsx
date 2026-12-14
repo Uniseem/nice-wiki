@@ -1,10 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { DialogHeader } from '@astryxdesign/core/Dialog';
-import { Drawer } from '@astryxdesign/core/Drawer';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Heading } from '@astryxdesign/core/Text';
+import { Button, Card, DialogHeader, Drawer, Heading, HStack, Icon, VStack } from '@ui/kit';
 import { BookOpen, Pencil, Plus } from '@gravity-ui/icons';
 import { api, EmptyBlock, ErrorBlock, fmtRelative, LoadingBlock, newKey, PageHeader, PageTabs, StatusChip, TextAreaInput, TextInput, useAction, useLoad, t } from '@ui';
 import { useState } from 'react';
@@ -136,7 +130,7 @@ function EntryDrawer({ entry, onClose, onSaved }: { entry: Entry | null; onClose
             onChange={(body) => setForm({ ...form, body })}
           />
           <HStack gap={2} hAlign="end">
-            <Button label={t('取消')} variant="ghost" onClick={onClose} />
+            <Button label={t('取消')} onClick={onClose} />
             <Button isDisabled={size > maxBytes || !form.body.trim()} isLoading={busy} label={t('保存')} type="submit" variant="primary" />
           </HStack>
         </VStack>

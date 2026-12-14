@@ -1,4 +1,4 @@
-import { Dialog } from '@astryxdesign/core/Dialog';
+import { Dialog } from '@ui/kit';
 import { recordVisitorActivity } from '@ui/visitor';
 import { FileText, Magnifier } from '@gravity-ui/icons';
 import { searchDocuments, transient, type SearchHit } from '@modules/qa/web/src/island/client';
@@ -82,7 +82,7 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
   const empty = nodes && !rows.length;
 
   return (
-    <Dialog isOpen={open} padding={0} width="min(36rem, 94vw)" onOpenChange={onOpenChange}>
+    <Dialog isOpen={open} padding={0} placement="top" width="min(36rem, 94vw)" aria-label={t('搜索文档')} onOpenChange={onOpenChange}>
       <div className="flex flex-col overflow-hidden">
           <div className="flex items-center gap-3 border-b border-separator px-4">
             <Magnifier className="size-4 shrink-0 text-muted" />

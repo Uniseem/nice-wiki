@@ -1,10 +1,6 @@
-import { Button as ActionButton } from '@astryxdesign/core/Button';
-import { Drawer } from '@astryxdesign/core/Drawer';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Button as ActionButton, Drawer, Icon, VStack } from '@ui/kit';
 import { FolderTree } from '@gravity-ui/icons';
-import { api, confirmLeave, ErrorBlock, errorText, navigate, notify, PageDialog, replacePath, ResizeHandle, useHasGrant, useResizablePane, useSearch, useStoredState, t } from '@ui';
+import { api, confirmLeave, ErrorBlock, errorText, navigate, notify, replacePath, ResizeHandle, useHasGrant, useResizablePane, useSearch, useStoredState, t } from '@ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DocumentEditor } from './DocumentEditor';
 import { confirmTrashDocument, trashDocument } from './dialogs';
@@ -107,6 +103,11 @@ export default function ContentPage() {
     return `/${doc.sourceLanguage ?? 'zh-Hans'}/${segments.join('/')}`;
   }, [tree]);
 
+  // 从仪表盘等处带着 ?new=1 进来：直接新建一篇无标题文档并打开，和这里的“新建”按钮一致。
+  useEffect(() => {
+    if (newDocumentOpen && tree) void create(null);
+  }, [newDocumentOpen, !!tree]);
+
   if (error) return <div className="p-6"><ErrorBlock error={error} onRetry={() => { setError(null); loadTree().catch(setError); }} /></div>;
 
   const panel = tree && (
@@ -154,33 +155,10 @@ export default function ContentPage() {
           <Overview docs={tree?.documents ?? null} leading={toggle} onCreate={() => create(null)} onSelect={select} />
         )}
       </section>
-      {newDocumentOpen && <NewDocumentDialog onClose={() => show(selected)} onCreate={(title) => create(null, title)} />}
     </div>
   );
 }
 
 function documentLocation(id: string | null) {
   return id ? `/admin/content?doc=${encodeURIComponent(id)}` : '/admin/content';
-}
-
-function NewDocumentDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (title: string) => Promise<void> }) {
-  const [title, setTitle] = useState('');
-  const [busy, setBusy] = useState(false);
-  return <PageDialog title={t('新建文档')} isForm onClose={() => { if (!busy) onClose(); }}>
-    <form onSubmit={async (event) => {
-      event.preventDefault();
-      if (busy) return;
-      setBusy(true);
-      try { await onCreate(title); }
-      finally { setBusy(false); }
-    }}>
-      <VStack gap={4}>
-        <TextInput label={t('标题')} placeholder={t('无标题文档')} value={title} onChange={setTitle} hasAutoFocus isDisabled={busy} />
-        <HStack hAlign="end" gap={2}>
-          <ActionButton label={t('取消')} isDisabled={busy} onClick={onClose} />
-          <ActionButton label={t('创建')} variant="primary" type="submit" isLoading={busy} />
-        </HStack>
-      </VStack>
-    </form>
-  </PageDialog>;
 }

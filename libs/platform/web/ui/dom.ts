@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
 // 轻量类名拼接，零外部依赖（后台与公开站共用）。
-export function cn(...inputs: (string | false | null | undefined)[]): string {
-  return inputs.filter(Boolean).join(' ');
+export function cn(...inputs: unknown[]): string {
+  return inputs.filter((input): input is string => typeof input === 'string' && input !== '').join(' ');
 }
 
 export function useMediaQuery(query: string): boolean {

@@ -1,5 +1,4 @@
-import { DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@astryxdesign/core/DropdownMenu';
-import { Icon } from '@astryxdesign/core/Icon';
+import { DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem, Icon } from './kit';
 import { Display, Globe, Moon, Sun } from '@gravity-ui/icons';
 import { adminLanguage, setAdminLanguage, t } from './i18n';
 import { siteLanguages } from './languages';

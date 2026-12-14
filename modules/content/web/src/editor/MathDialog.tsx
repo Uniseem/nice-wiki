@@ -1,6 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextArea } from '@astryxdesign/core/TextArea';
+import { Button, HStack, TextArea, VStack } from '@ui/kit';
 import { PageDialog, t } from '@ui';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
@@ -36,7 +34,7 @@ export function MathDialog({ initial, onSave, onClose }: { initial: string | nul
             : <div dangerouslySetInnerHTML={{ __html: preview.html }} />}
         </div>
         <HStack gap={2} hAlign="end">
-          <Button label={t('取消')} variant="ghost" onClick={onClose} />
+          <Button label={t('取消')} onClick={onClose} />
           <Button isDisabled={!latex.trim() || !!preview.error} label={initial === null ? t('插入') : t('保存')} variant="primary" onClick={() => onSave(latex.trim())} />
         </HStack>
       </VStack>

@@ -1,9 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
-import { Token } from '@astryxdesign/core/Token';
+import { Button, DropdownMenu, DropdownMenuItem, HStack, Icon, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Token, VStack } from '@ui/kit';
 import { Ellipsis, Persons, Plus } from '@gravity-ui/icons';
 import { api, askText, CheckGroupInput, confirmAction, EmptyBlock, ErrorBlock, fmtDateTime, LoadingBlock, PageDialog, PageHeader, StatusChip, TextInput, useAction, useLoad, t } from '@ui';
 import { useState } from 'react';
@@ -44,9 +39,9 @@ export default function AccountsPage() {
   };
 
   const resetPassword = async (account: Account) => {
-    const value = await askText({ title: t('重置“{0}”的口令', account.accountName), label: t('新的初始口令'), type: 'password', description: t('对方下次登录必须先修改口令。'), confirmLabel: t('重置'), validate: passwordRule });
+    const value = await askText({ title: t('重置“{0}”的密码', account.accountName), label: t('新的初始密码'), type: 'password', description: t('对方下次登录必须先修改密码。'), confirmLabel: t('重置'), validate: passwordRule });
     if (!value) return;
-    await run(() => api(`/v1/accounts/${account.accountId}/password:reset`, { method: 'POST', body: { initialPassword: value, expectedRevision: account.revision } }), t('口令已重置，对方下次登录需要修改'));
+    await run(() => api(`/v1/accounts/${account.accountId}/password:reset`, { method: 'POST', body: { initialPassword: value, expectedRevision: account.revision } }), t('密码已重置，对方下次登录需要修改'));
     accounts.reload();
   };
 
@@ -56,7 +51,7 @@ export default function AccountsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title={t('账号与权限')}
-        description={t('超级管理员可以建子账号并勾选它能用的功能。子账号首次登录必须先改口令。')}
+        description={t('超级管理员可以建子账号并勾选它能用的功能。子账号首次登录必须先改密码。')}
         actions={<Button icon={<Icon icon={Plus} />} label={t('新建子账号')} variant="primary" onClick={() => setEditing('new')} />}
       />
       {accounts.error ? <ErrorBlock error={accounts.error} onRetry={accounts.reload} /> : !accounts.data ? <LoadingBlock lines={5} /> : !visible.length ? (
@@ -80,7 +75,7 @@ export default function AccountsPage() {
                       <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-default text-sm font-semibold">{account.accountName.slice(0, 1).toUpperCase()}</span>
                       <span>
                         <span className="block font-medium text-foreground">{account.accountName}</span>
-                        <span className="block text-xs text-muted">{account.isSuperadmin ? t('超级管理员') : account.mustChangePassword ? t('待首次修改口令') : account.createdAt ? t('创建于 {0}', fmtDateTime(account.createdAt)) : t('子账号')}</span>
+                        <span className="block text-xs text-muted">{account.isSuperadmin ? t('超级管理员') : account.mustChangePassword ? t('待首次修改密码') : account.createdAt ? t('创建于 {0}', fmtDateTime(account.createdAt)) : t('子账号')}</span>
                       </span>
                     </span>
                   </TableCell>
@@ -97,7 +92,7 @@ export default function AccountsPage() {
                         button={{ icon: <Icon icon={Ellipsis} />, isDisabled: busy, isIconOnly: true, label: t('账号操作'), size: 'sm', variant: 'ghost' }}
                       >
                         <DropdownMenuItem label={t('编辑权限')} onClick={() => setEditing(account)} />
-                        <DropdownMenuItem label={t('重置口令')} onClick={() => void resetPassword(account)} />
+                        <DropdownMenuItem label={t('重置密码')} onClick={() => void resetPassword(account)} />
                         {account.status === 'active'
                           ? <DropdownMenuItem label={t('停用')} onClick={() => void setStatus(account, 'disabled')} />
                           : <DropdownMenuItem label={t('恢复')} onClick={() => void setStatus(account, 'active')} />}
@@ -126,7 +121,7 @@ function AccountDialog({ account, onClose, onSaved }: { account: Account | null;
       if (account) await api(`/v1/accounts/${account.accountId}/permissions`, { method: 'PUT', body: { permissions: chosen, expectedRevision: account.revision } });
       else await api('/v1/accounts', { method: 'POST', body: { accountName: name, initialPassword: password, permissions: chosen } });
       return true;
-    }, account ? t('权限已更新') : t('子账号已创建，对方首次登录需要修改口令'));
+    }, account ? t('权限已更新') : t('子账号已创建，对方首次登录需要修改密码'));
     if (done) onSaved();
   };
   return (
@@ -136,12 +131,12 @@ function AccountDialog({ account, onClose, onSaved }: { account: Account | null;
           {!account && (
             <>
               <TextInput isRequired autoComplete="off" description={t('创建后不可修改。')} label={t('账号名')} maxLength={64} value={name} onChange={setName} />
-              <TextInput isRequired autoComplete="new-password" description={t('至少 8 位，对方首次登录后必须修改。')} label={t('初始口令')} minLength={8} type="password" validate={passwordRule} value={password} onChange={setPassword} />
+              <TextInput isRequired autoComplete="new-password" description={t('至少 8 位，对方首次登录后必须修改。')} label={t('初始密码')} minLength={8} type="password" validate={passwordRule} value={password} onChange={setPassword} />
             </>
           )}
           <CheckGroupInput label={t('功能权限')} options={groups.map((group) => ({ value: group.value, label: group.label, description: group.description }))} value={chosen} onChange={setChosen} />
           <HStack gap={2} hAlign="end">
-            <Button label={t('取消')} variant="ghost" onClick={onClose} />
+            <Button label={t('取消')} onClick={onClose} />
             <Button isLoading={busy} label={account ? t('保存') : t('创建')} type="submit" variant="primary" />
           </HStack>
         </VStack>

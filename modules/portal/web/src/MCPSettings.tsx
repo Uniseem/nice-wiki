@@ -1,7 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Text } from '@astryxdesign/core/Text';
+import { Button, HStack, List, ListItem, Text, VStack } from '@ui/kit';
 import { Copy, Key, Plus } from '@gravity-ui/icons';
 import { useState } from 'react';
 import { api, confirmAction, ErrorBlock, fmtDateTime, LoadingBlock, Mono, NumberInput, PageDialog, PageHeader, Panel, SelectInput, TextInput, useAction, useLoad, t } from '@ui';

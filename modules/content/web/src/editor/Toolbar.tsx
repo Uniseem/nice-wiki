@@ -1,8 +1,5 @@
-import { ContextMenu, ContextMenuItem } from '@astryxdesign/core/ContextMenu';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { DropdownMenu, DropdownMenuDivider, DropdownMenuSubMenu, type DropdownMenuItemData, type DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { ArrowUturnCcwLeft, ArrowUturnCwRight, Bold, Code, Copy, FileText, Eraser, Italic, LayoutHeaderCells, Link, Paintbrush, Pencil, Plus, Scissors, Sliders, Strikethrough, Text, TextAlignCenter, TextAlignLeft, TextAlignRight, Underline } from '@gravity-ui/icons';
+import { ContextMenu, ContextMenuItem, DropdownMenuSection, Dialog, DialogHeader, DropdownMenu, DropdownMenuDivider, type DropdownMenuItemData, type DropdownMenuOption, DropdownMenuSubMenu, HStack, VStack } from '@ui/kit';
+import { ArrowUturnCcwLeft, ArrowUturnCwRight, Bold, Code, Copy, FileText, Eraser, Font, Italic, LayoutHeaderCells, Link, Paintbrush, Pencil, Plus, Scissors, Strikethrough, Text, TextAlignCenter, TextAlignLeft, TextAlignRight, Underline } from '@gravity-ui/icons';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { askText, assetURL, errorText, notify, type AssetRef, t } from '@ui';
@@ -215,8 +212,8 @@ async function pasteSelection(editor: Editor, plain: boolean) {
 
 function contextRows(items: DropdownMenuOption[]): ReactNode {
   return items.map((entry, index) => {
-    if ('type' in entry && entry.type === 'divider') return <DropdownMenuDivider key={index} />;
-    if ('type' in entry) return contextRows(entry.items);
+    if (entry.type === 'divider') return <DropdownMenuDivider key={index} />;
+    if (entry.type === 'section') return contextRows(entry.items);
     if (entry.items) return <DropdownMenuSubMenu key={index} label={entry.label} icon={entry.icon}>{contextRows(entry.items)}</DropdownMenuSubMenu>;
     return <ContextMenuItem key={index} label={entry.label} icon={entry.icon} onClick={entry.onClick} isDisabled={entry.isDisabled} variant={entry.variant} />;
   });
@@ -238,7 +235,7 @@ export function EditorControls({ editor, editable, actions, toolsHost, onContext
     { label: t('粘贴为纯文本'), onClick: () => void pasteSelection(editor, true) },
   ];
   const corner = editable && <DropdownMenu alignment="end" menuWidth="13rem" hasChevron={false}
-    button={{ label: t('更多格式'), icon: <Sliders />, isIconOnly: true, variant: 'ghost', size: 'sm' }}
+    button={{ label: t('文字格式与插入'), icon: <Font />, isIconOnly: true, variant: 'ghost', size: 'sm' }}
     items={[
       ...format, divider,
       { label: t('撤销'), icon: <ArrowUturnCcwLeft />, isDisabled: !editor.can().undo(), onClick: () => editor.chain().focus().undo().run() },
@@ -258,10 +255,10 @@ export function EditorControls({ editor, editable, actions, toolsHost, onContext
     }}>
       <ContextMenu label={t('文档右键菜单')} menuWidth="15rem" isDisabled={!editable} onOpenChange={onContextChange} menuContent={<>
         {inline && <>
-          <HStack gap={0.5} className="nw-editor-context-icons px-1" role="group" aria-label={t('文本格式')}>
+          <DropdownMenuSection layout="row" aria-label={t('文本格式')}>
             {[...textTools(editor, actions, true), { label: t('清除样式'), icon: <Eraser />, active: false, run: () => clearFormatting(editor) }].map((item) =>
-              <ContextMenuItem key={item.label} label={<span className="sr-only">{item.label}</span>} icon={item.icon} onClick={item.run} />)}
-          </HStack>
+              <ContextMenuItem key={item.label} aria-label={item.label} label={<span className="sr-only">{item.label}</span>} icon={item.icon} onClick={item.run} />)}
+          </DropdownMenuSection>
           <DropdownMenuDivider />
         </>}
         {contextRows([...clipboard, divider, ...format])}

@@ -1,10 +1,5 @@
+import { Button, HStack, Icon, Table, type TableColumn, Text, Token, VStack } from '@ui/kit';
 import { Display, Key as KeyIcon } from '@gravity-ui/icons';
-import { Button } from '@astryxdesign/core/Button';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Table, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
 import { api, ApiError, confirmAction, currentSessionId, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, Notice, PageHeader, PageTabs, Panel, storeSession, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t } from '@ui';
 import { useEffect, useState } from 'react';
 import { useAccount } from './AdminLayout';
@@ -19,7 +14,7 @@ export default function Profile() {
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
   const { busy, run } = useAction();
-  // 还没改初始口令的会话不能读登录设备列表（服务端拒绝），改完口令后再加载。
+  // 还没改初始密码的会话不能读登录设备列表（服务端拒绝），改完密码后再加载。
   const restricted = account.mustChangePassword;
   const [tab, setTab] = usePageTab(restricted ? 'password' : 'devices', restricted ? ['password'] : ['devices', 'password']);
   useUnsavedChanges(tab === 'password' && !done && Boolean(oldPassword || newPassword || confirmation), busy);
@@ -34,20 +29,20 @@ export default function Profile() {
 
   async function changePassword() {
     setError('');
-    if (newPassword !== confirmation) { setError(t('两次输入的新口令不一致。')); return; }
-    if (newPassword === oldPassword) { setError(t('新口令不能与旧口令相同。')); return; }
+    if (newPassword !== confirmation) { setError(t('两次输入的新密码不一致。')); return; }
+    if (newPassword === oldPassword) { setError(t('新密码不能与旧密码相同。')); return; }
     try {
       const self = await api<{ credentialRevision: number }>('/v1/self');
       const changed = await api<{ session?: { csrfToken: string; sessionId: string; auth?: { grants?: string[] } } }>('/v1/self/password:change', {
         method: 'POST', body: { oldPassword, newPassword, confirmation, expectedCredentialRevision: self.credentialRevision },
       });
-      // 改口令换了新会话（带完整授权），先存下来，否则重载后还是改口令前的受限授权。
+      // 改密码换了新会话（带完整授权），先存下来，否则重载后还是改密码前的受限授权。
       if (changed.session) storeSession(changed.session);
       setDone(true);
       // 其他设备的会话随之失效；整页重载以取回新的授权和导航。
       setTimeout(() => location.assign('/admin/dashboard'), 1200);
     } catch (problem) {
-      setError(problem instanceof ApiError && problem.status === 400 ? t('口令不符合要求：旧口令不对，或新口令太简单、太短。') : (problem as Error).message);
+      setError(problem instanceof ApiError && problem.status === 400 ? t('密码不符合要求：旧密码不对，或新密码太简单、太短。') : (problem as Error).message);
     }
   }
 
@@ -92,17 +87,17 @@ export default function Profile() {
   const canSave = oldPassword && newPassword.length >= 8 && confirmation === newPassword && oldPassword !== newPassword;
   const passwordForm = (
     <Panel className="max-w-lg" description={t('至少 8 位。修改后其他设备上的登录会失效。')}>
-      {done ? <Notice status="success" title={t('口令已修改')}>{t('正在重新进入后台…')}</Notice> : (
+      {done ? <Notice status="success" title={t('密码已修改')}>{t('正在重新进入后台…')}</Notice> : (
         <form onSubmit={(event) => { event.preventDefault(); if (canSave && !busy) void run(changePassword); }}>
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
-            <TextInput isRequired autoComplete="current-password" label={t('旧口令')} type="password" value={oldPassword} onChange={setOldPassword} />
-            <TextInput isRequired autoComplete="new-password" label={t('新口令')} minLength={8} type="password" value={newPassword} onChange={setNewPassword}
-              error={oldPassword && oldPassword === newPassword ? t('新口令不能与旧口令相同。') : null} />
-            <TextInput isRequired autoComplete="new-password" error={confirmation && confirmation !== newPassword ? t('两次输入的新口令不一致') : null}
-              label={t('确认新口令')} minLength={8} type="password" value={confirmation} onChange={setConfirmation} />
+            <TextInput isRequired autoComplete="current-password" label={t('旧密码')} type="password" value={oldPassword} onChange={setOldPassword} />
+            <TextInput isRequired autoComplete="new-password" label={t('新密码')} minLength={8} type="password" value={newPassword} onChange={setNewPassword}
+              error={oldPassword && oldPassword === newPassword ? t('新密码不能与旧密码相同。') : null} />
+            <TextInput isRequired autoComplete="new-password" error={confirmation && confirmation !== newPassword ? t('两次输入的新密码不一致') : null}
+              label={t('确认新密码')} minLength={8} type="password" value={confirmation} onChange={setConfirmation} />
             {error && <Notice status="danger">{error}</Notice>}
             <HStack hAlign="end">
-              <Button label={t('修改口令')} variant="primary" icon={<Icon icon={KeyIcon} />} isDisabled={!canSave} isLoading={busy} type="submit" />
+              <Button label={t('修改密码')} variant="primary" icon={<Icon icon={KeyIcon} />} isDisabled={!canSave} isLoading={busy} type="submit" />
             </HStack>
           </fieldset>
         </form>
@@ -115,7 +110,7 @@ export default function Profile() {
       <PageHeader title={t('个人设置')} description={account.accountName} />
       {restricted ? (
         <>
-          <Notice status="warning" title={t('请先修改初始口令')} />
+          <Notice status="warning" title={t('请先修改初始密码')} />
           {passwordForm}
         </>
       ) : (
@@ -131,7 +126,7 @@ export default function Profile() {
               )}
             </VStack>
           ) },
-          { id: 'password', label: t('修改口令'), content: passwordForm },
+          { id: 'password', label: t('修改密码'), content: passwordForm },
         ]} />
       )}
     </VStack>

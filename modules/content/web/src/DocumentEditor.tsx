@@ -1,14 +1,7 @@
+import { BreadcrumbItem, Breadcrumbs, Button as ActionButton, HStack, Icon, MoreMenu, Spinner, Text, Token } from '@ui/kit';
 import { ArrowRotateLeft, ArrowsExpandHorizontal, Keyboard, ArrowUpRightFromSquare, CircleCheck, CircleExclamation, ClockArrowRotateLeft, Eye, FolderArrowRight, Gear, Lock, PaperPlane, TrashBin, ArrowUturnCcwLeft as Withdraw } from '@gravity-ui/icons';
-import { BreadcrumbItem, Breadcrumbs } from '@astryxdesign/core/Breadcrumbs';
-import { Button as ActionButton } from '@astryxdesign/core/Button';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack } from '@astryxdesign/core/Layout';
-import { MoreMenu } from '@astryxdesign/core/MoreMenu';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
 import type { Editor as TiptapEditor } from '@tiptap/react';
-import { api, ApiError, confirmAction, errorText, fmtDateTime, fmtRelative, fmtTime, newKey, Notice, notify, setNavigationGuard, useHasGrant, useStoredState, t } from '@ui';
+import { api, ApiError, confirmAction, errorText, useModelReadiness, fmtDateTime, fmtRelative, fmtTime, newKey, Notice, notify, setNavigationGuard, useHasGrant, useStoredState, InHeader, t } from '@ui';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { fromBody, toBody, type JSONNode } from './convert';
 import { HistoryDrawer, MoveDialog, SettingsDialog, confirmTrashDocument, trashDocument } from './dialogs';
@@ -21,7 +14,6 @@ import { ancestors, suggestPath, type Draft, type DraftRead, type HistoryEntry, 
 
 type SaveState = { kind: 'idle' } | { kind: 'dirty' } | { kind: 'saving' } | { kind: 'saved'; at: Date } | { kind: 'error'; message: string };
 const tabId = newKey();
-const warningText: Record<string, string> = { 'publication.seo_missing': t('AI 这次没能生成搜索摘要，下次发布会再试；也可以在“页面设置”里填写') };
 
 // 一篇文档的编辑会话：读草稿 → 取编辑锁（别人持有时只读）→ 自动保存草稿 → 发布等操作；卸载时保存并释放锁。
 // 版式参照常见 wiki：顶栏是位置（面包屑）、保存状态和发布操作，标题作为正文的第一行，宽屏右侧显示大纲。
@@ -40,6 +32,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   ref?: Ref<{ remove: () => Promise<void> }>;
 }) {
   const canPublish = useHasGrant('content.publish');
+  const models = useModelReadiness();
   const isSuperadmin = useHasGrant('superadmin');
   const [meta, setMeta] = useState<Meta | null>(null);
   const [initial, setInitial] = useState<JSONNode | null>(null);
@@ -314,8 +307,11 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
         },
       });
       await refreshMeta();
-      const warnings = (result.warnings ?? []).map((warning) => warningText[warning] ?? warning);
-      notify.success(t('已发布'), warnings.length ? t('提示：{0}', warnings.join(t('；'))) : t('访客现在可以看到最新内容。'));
+      // 没接入模型时摘要本来就不会生成，不说成“这次失败、下次再试”。
+      const seoMissing = models === 'missing' ? t('未接入模型，没有生成搜索摘要，可以在“页面设置”里填写') : t('这次没能生成搜索摘要，下次发布会再试，也可以在“页面设置”里填写');
+      const warnings = (result.warnings ?? []).map((warning) => warning === 'publication.seo_missing' ? seoMissing : warning);
+      if (warnings.length) notify.warning(t('已发布'), warnings.join(t('；')));
+      else notify.success(t('已发布'), t('访客现在可以看到最新内容。'));
       ok = true;
     });
     return ok;
@@ -470,7 +466,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
           <a className="inline-flex min-w-0 items-center gap-1 hover:text-accent" href={link} rel="noopener" target="_blank" title={t('查看公开页')}>
             <span className="truncate font-mono">{link}</span><ArrowUpRightFromSquare className="size-3 shrink-0" />
           </a>
-        ) : <span>{meta.pathSegment ? t('页面路径 /{0}，发布后生效', meta.pathSegment) : t('首次发布时由 AI 生成页面路径')}</span>}
+        ) : <span>{meta.pathSegment ? t('页面路径 /{0}，发布后生效', meta.pathSegment) : models === 'missing' ? t('未接入模型：首次发布时页面路径用随机短名，可在“页面设置”里修改') : t('首次发布时自动生成页面路径，可在“页面设置”里修改')}</span>}
         {meta.lastPublishedAt && <span title={fmtDateTime(meta.lastPublishedAt)}>{t('最后发布于 {0}', fmtRelative(meta.lastPublishedAt))}</span>}
         <WordCount editor={editor} />
         {/* 标题属于元数据，不走草稿：已发布文档改标题后公开页立即更新。 */}
@@ -480,9 +476,8 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <HStack as="header" align="center" hAlign="between" wrap="wrap" gap={2}
-        className="shrink-0 border-b border-separator bg-surface px-3 py-2">
-        <HStack align="center" gap={2} className="min-w-0 flex-1">
+      <InHeader className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-separator bg-background px-2 sm:px-3">
+        <HStack align="center" gap={1.5} className="min-w-0 flex-1">
           {leading}
           <Breadcrumbs label={t('文档位置')} className="min-w-0">
             <BreadcrumbItem href="/admin/content" onClick={(event) => {
@@ -500,7 +495,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
             <BreadcrumbItem isCurrent><Text weight="semibold" maxLines={1}>{title.trim() || t('无标题')}</Text></BreadcrumbItem>
           </Breadcrumbs>
         </HStack>
-        <HStack align="center" wrap="wrap" gap={1.5} className="shrink-0">
+        <HStack align="center" gap={1} className="shrink-0">
           <SaveIndicator state={save} />
           {meta.state !== 'published' ? <Token label={t('草稿')} />
             : upToDate ? <Token label={t('已发布')} color="green" />
@@ -536,7 +531,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
             ] : []),
           ]} />
         </HStack>
-      </HStack>
+      </InHeader>
       <Editor doc={initial} docs={docs} documentId={documentId} editable={writable} editorRef={editorRef} header={header} toolsHost={toolsHost} wide={wide} onChange={onChange} onLeaveBlock={leaveBlock} />
       {previewURL && <PreviewDialog title={title.trim() || meta.title} url={previewURL} onClose={() => setPreviewURL(null)} />}
       {dialog === 'settings' && <SettingsDialog meta={meta} onClose={() => setDialog(null)} onSaved={async () => { await refreshMeta(); setDialog(null); }} />}

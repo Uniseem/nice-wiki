@@ -22,7 +22,7 @@ make single
 | 改动 | 提交前的验证 |
 | --- | --- |
 | Go | `make build`。在受影响模块运行已有的 `go test ./...`，并从实际入口验证改动 |
-| 前端 | `pnpm install --frozen-lockfile`、`pnpm typecheck`、`pnpm build`。界面沿用 Astryx，检查常用窗口尺寸与相关状态 |
+| 前端 | `pnpm install --frozen-lockfile`、`pnpm typecheck`、`pnpm build`。界面使用 `libs/platform/web/ui/kit` 的自建组件，检查明暗两套、常用窗口尺寸与相关状态 |
 | HTTP、事件或公共合同 | 先改对应 `contracts/`，再运行 `make gen`、`make docs`、`make check`，一并提交生成结果 |
 | 文档 | `make check` |
 | 所有提交 | 暂存改动后运行 `make privacy` 和 `git diff --cached --check` |

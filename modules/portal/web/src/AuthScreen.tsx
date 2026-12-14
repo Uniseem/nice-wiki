@@ -1,11 +1,4 @@
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Center } from '@astryxdesign/core/Center';
-import { Grid } from '@astryxdesign/core/Grid';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Banner, Button, Card, Center, Grid, Heading, HStack, Text, TextInput, VStack } from '@ui/kit';
 import { adminLanguage, api, ApiError, CenteredSpinner, chosenAdminLanguage, errorText, findSiteLanguage, LanguageMenu, newKey, setAdminLanguage, siteLanguages, storeSession, ThemeMenu, t } from '@ui';
 import { solveChallenge } from '@ui/pow';
 import { useEffect, useState } from 'react';
@@ -70,7 +63,7 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
 
   const submit = () => run(async () => {
     if (step === 'register') {
-      if (password !== confirmation) throw new Error(t('两次输入的口令不一致'));
+      if (password !== confirmation) throw new Error(t('两次输入的密码不一致'));
       await afterLogin(await api<SessionReply>('/v1/registration', { method: 'POST', body: { accountName: accountName.trim(), password, passwordConfirmation: confirmation } }));
     } else if (step === 'login') {
       const body = { accountName: accountName.trim(), password, deviceLabel: deviceLabel() };
@@ -107,28 +100,35 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
           <SiteMark brand={brand} className="size-9 shrink-0 rounded-lg text-sm" />
           <Text weight="semibold">{brand.name || 'nice-wiki'}</Text>
         </HStack>
-        <Card padding={6} width="100%">
+        <Card padding={6} width="100%" className="shadow-overlay">
           {step === 'loading' ? <CenteredSpinner /> : step === 'language' ? <LanguagePicker /> : (
             <VStack gap={4}>
-              <Heading level={2} accessibilityLevel={1}>{heading[step]}</Heading>
+              <VStack gap={1}>
+                {(step === 'register' || step === 'site') && <Text type="supporting" color="secondary">{t('第 {0} 步，共 {1} 步', step === 'register' ? 2 : 3, 3)}</Text>}
+                <Heading level={2} accessibilityLevel={1}>{heading[step]}</Heading>
+                {step === 'register' && <Text color="secondary">{t('这是站点唯一的超级管理员，之后可以再建子账号。')}</Text>}
+              </VStack>
               <form onSubmit={(event) => { event.preventDefault(); if (canSubmit && !busy) void submit(); }}>
                 <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
                   {step === 'site' ? (
                     <>
                       <TextInput hasAutoFocus isRequired label={t('站点名称')} placeholder={t('例如：产品文档')} value={siteName} onChange={(value) => setSiteName(value.slice(0, 120))} />
-                      <HStack gap={2} align="center">
-                        <Text color="secondary">{t('基准语言')}</Text>
-                        <Text>{findSiteLanguage(adminLanguage())?.native}</Text>
-                        <Button size="sm" variant="ghost" label={t('更换')} onClick={() => setAdminLanguage('')} />
-                      </HStack>
+                      <VStack gap={1}>
+                        <HStack gap={2} align="center">
+                          <Text type="label">{t('写作语言')}</Text>
+                          <Text>{findSiteLanguage(adminLanguage())?.native}</Text>
+                          <Button size="sm" variant="ghost" label={t('更换')} onClick={() => setAdminLanguage('')} />
+                        </HStack>
+                        <Text type="supporting" color="secondary">{t('文档原文使用的语言，也是站点的基准语言；其他语言版本从它翻译。')}</Text>
+                      </VStack>
                     </>
                   ) : (
                     <>
                       <TextInput hasAutoFocus isRequired autoComplete="username" label={t('账号名')} value={accountName} onChange={setAccountName} />
-                      <TextInput isRequired autoComplete={step === 'register' ? 'new-password' : 'current-password'} label={t('口令')} type="password" value={password} onChange={setPassword}
+                      <TextInput isRequired autoComplete={step === 'register' ? 'new-password' : 'current-password'} label={t('密码')} type="password" value={password} onChange={setPassword}
                         description={step === 'register' ? t('至少 8 位。') : undefined} />
-                      {step === 'register' && <TextInput isRequired autoComplete="new-password" label={t('确认口令')} type="password" value={confirmation}
-                        onChange={setConfirmation} status={confirmation && confirmation !== password ? { type: 'error', message: t('两次输入的口令不一致') } : undefined} />}
+                      {step === 'register' && <TextInput isRequired autoComplete="new-password" label={t('确认密码')} type="password" value={confirmation}
+                        onChange={setConfirmation} status={confirmation && confirmation !== password ? { type: 'error', message: t('两次输入的密码不一致') } : undefined} />}
                     </>
                   )}
                   {error && <Banner status="error" title={error} />}
@@ -147,8 +147,12 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
 function LanguagePicker() {
   return (
     <VStack gap={4}>
-      {/* i18n-ignore：设置后台语言之前的固定双语标题 */}
-      <Heading level={2} accessibilityLevel={1}>选择语言 · Choose a language</Heading>
+      <VStack gap={1}>
+        {/* i18n-ignore：设置后台语言之前的固定双语标题 */}
+        <Heading level={2} accessibilityLevel={1}>选择语言 · Choose a language</Heading>
+        {/* i18n-ignore：同上 */}
+        <Text color="secondary">用于后台界面和文档写作 · For the admin and the language you write in</Text>
+      </VStack>
       <Grid columns={{ minWidth: 120, max: 3 }} gap={2}>
         {siteLanguages.map((language) => (
           <Button key={language.tag} width="100%" label={language.native} onClick={() => setAdminLanguage(language.tag)} />

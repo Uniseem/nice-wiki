@@ -1,6 +1,4 @@
-import { DialogHeader } from '@astryxdesign/core/Dialog';
-import { Drawer } from '@astryxdesign/core/Drawer';
-import { VStack } from '@astryxdesign/core/Layout';
+import { DialogHeader, Drawer, VStack } from '@ui/kit';
 import type { Translate } from './islands';
 
 // 窄屏的文档树（按需加载）：复用服务端已经输出的导航（同一份 HTML），放进左侧抽屉。

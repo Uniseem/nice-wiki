@@ -1,13 +1,8 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Token } from '@astryxdesign/core/Token';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { Table, type TableColumn } from '@astryxdesign/core/Table';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Button, Heading, HStack, Spinner, Table, type TableColumn, Text, Token, VStack } from '@ui/kit';
 import { Comments, PaperPlane } from '@gravity-ui/icons';
 import {
   adminLanguage, api, ApiError, EmptyBlock, ErrorBlock, errorText, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, newKey, Notice, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, SwitchInput, TextAreaInput, TextInput,
-  navigate, useAction, useCursorPagination, useHasGrant, useLoad, usePageTab, useUnsavedChanges, t,
+  navigate, useAction, useCursorPagination, useHasGrant, useLoad, useModelReadiness, usePageTab, useUnsavedChanges, t,
 } from '@ui';
 import { useEffect, useState } from 'react';
 import { Markdown } from './island/markdown';
@@ -39,7 +34,7 @@ export default function QaPage() {
   const [tab, setTab] = usePageTab(available[0], available);
   return (
     <VStack gap={6}>
-      <PageHeader title={t('问答管理')} />
+      <PageHeader title={t('AI 问答')} />
       <PageTabs label={t('问答管理')} value={tab} onChange={setTab} tabs={[
         ...(canManage ? [{ id: 'turns', label: t('问答记录'), content: <TurnsTab /> }] : []),
         ...(canDebug ? [{ id: 'debug', label: t('试问'), content: <DebugTab />, keepMounted: true }] : []),
@@ -158,6 +153,8 @@ function TurnsTab() {
 
 // 调试台：管理员直接试问，结果只存在隔离的诊断记录里（7 天），不影响访客对话；使用“后台任务”用途的档位。
 function DebugTab() {
+  const models = useModelReadiness();
+  const canModels = useHasGrant('model.manage');
   const [question, setQuestion] = useState('');
   // 接口要求带档位，服务端以任务路线为准，这里只是占位。
   const profileId = 'background-accurate';
@@ -192,9 +189,12 @@ function DebugTab() {
     <div className="grid gap-6 xl:grid-cols-5">
       <Panel className="xl:col-span-2" title={t('试问')} description={t('用已发布的文档试问，查看模型回答和引用。')}>
         <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
+          {models === 'missing' && <Notice status="warning" title={t('还没有接入模型，试问无法回答')}>
+            {canModels && <Button label={t('去接入模型')} size="sm" onClick={() => navigate('/admin/models')} />}
+          </Notice>}
           <TextAreaInput isRequired label={t('问题')} maxLength={500} placeholder={t('例如：如何安装？')} rows={4} value={question} onChange={setQuestion} />
-          <p className="text-xs text-muted">{t('使用“模型接入”里为问答回答分配的后台档位。')}</p>
-          <div className="flex justify-end"><Button label={state.running ? t('诊断中…') : t('试问')} type="submit" variant="primary" isDisabled={!question.trim()} isLoading={state.running} icon={<PaperPlane />} /></div>
+          <p className="text-xs text-muted">{t('使用“模型接入”里分配给问答回答的模型。')}</p>
+          <div className="flex justify-end"><Button label={state.running ? t('诊断中…') : t('试问')} type="submit" variant="primary" isDisabled={!question.trim() || models === 'missing'} isLoading={state.running} icon={<PaperPlane />} /></div>
         </form>
       </Panel>
       <Panel className="xl:col-span-3" title={t('结果')}>

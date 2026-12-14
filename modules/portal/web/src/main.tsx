@@ -1,40 +1,20 @@
 import './styles.css';
-import { LayerProvider } from '@astryxdesign/core/Layer';
-import { Theme } from '@astryxdesign/core/theme';
-import { InternationalizationProvider } from '@astryxdesign/core/i18n';
-import { themes, defaultThemeSlug } from '../../../../astryx-themes';
-import { loadAstryxMessages } from '@ui/astryx-i18n';
 import { adminLanguage, loadAdminLanguage } from '@ui/i18n';
 import { installExternalLinks } from '@ui/links';
-import { StrictMode, useSyncExternalStore, type ReactNode } from 'react';
+import { StrictMode } from 'react';
+import { I18nProvider } from 'react-aria-components';
 import { createRoot } from 'react-dom/client';
 
 installExternalLinks();
 
-function observeTheme(onChange: () => void) {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributeFilter: ['class'] });
-  return () => observer.disconnect();
-}
-
-function readTheme() {
-  return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-}
-
-function AdminTheme({ children }: { children: ReactNode }) {
-  const mode = useSyncExternalStore(observeTheme, readTheme);
-  return <Theme theme={themes[defaultThemeSlug]} mode={mode}><LayerProvider>{children}</LayerProvider></Theme>;
-}
-
 // 先载入界面语言的译文，再加载后台：各模块里预先算好的文字和格式器都要用到它。
 void loadAdminLanguage().then(async () => {
-  const locale = adminLanguage();
-  const [{ App }, astryx] = await Promise.all([import('./App'), loadAstryxMessages(locale)]);
+  const { App } = await import('./App');
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <InternationalizationProvider locale={locale} messages={astryx}>
-        <AdminTheme><App /></AdminTheme>
-      </InternationalizationProvider>
+      <I18nProvider locale={adminLanguage()}>
+        <App />
+      </I18nProvider>
     </StrictMode>,
   );
 });

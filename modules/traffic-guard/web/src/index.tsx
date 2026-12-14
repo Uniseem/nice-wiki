@@ -1,7 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
+import { Button, HStack, Icon, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, VStack } from '@ui/kit';
 import { Ban as BanIcon, Shield } from '@gravity-ui/icons';
 import {
   api, ApiError, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, Mono, newKey, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, shortId, StatusChip, SwitchInput, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t,
@@ -254,7 +251,7 @@ function BanDialog({ subjectRef, onClose, onSaved }: { subjectRef: string; onClo
           </FormGrid>
           <p className="text-sm text-muted">{t('禁令只限制 AI 问答，不影响阅读文档。')}</p>
           <HStack gap={2} hAlign="end">
-            <Button label={t('取消')} variant="ghost" onClick={onClose} />
+            <Button label={t('取消')} onClick={onClose} />
             <Button isDisabled={!valid} isLoading={busy} label={t('封禁')} type="submit" variant="destructive" />
           </HStack>
         </VStack>

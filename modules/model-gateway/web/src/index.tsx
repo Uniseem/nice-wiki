@@ -1,11 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Token } from '@astryxdesign/core/Token';
-import { Badge } from '@astryxdesign/core/Badge';
-import { HStack, Layout, LayoutContent, LayoutPanel, VStack } from '@astryxdesign/core/Layout';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Table, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
+import { Badge, Button, HStack, List, ListItem, Table, type TableColumn, Text, Token, useMediaQuery, VStack } from '@ui/kit';
 import { ArrowDown, ArrowUp, CirclePlay, Gear, Minus, PlugConnection, Plus, Xmark } from '@gravity-ui/icons';
 import {
   api, CheckGroupInput, EmptyBlock, ErrorBlock, FormGrid, LoadingBlock, Mono, navigate, newKey, notify, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, TextInput, useAction, useHasGrant, useLoad, usePageTab, useSearch, t,
@@ -202,8 +195,12 @@ export default function ModelsPage() {
       onSync={() => setDialog('models')} onManual={() => setDialog('manual-model')} onKey={isSuperadmin ? () => setKeysProviderId(selected.providerId) : undefined} onToggle={() => void toggleProvider(selected)}
       onEdit={() => setProviderSettings(selected)} onAddress={(base) => changeAddress(selected, base)}
       onTest={isSuperadmin ? () => setProbe({ providerId: selected.providerId }) : undefined} renderModels={modelList} />
-      : <VStack padding={6}><EmptyBlock icon={<PlugConnection />} title={t('还没有供应方。先添加一个，再设置密钥。')}
-          action={<Button label={t('接入供应方')} variant="primary" icon={<Plus />} onClick={() => setDialog('provider')} />} /></VStack>
+      : <VStack padding={6}><EmptyBlock icon={<PlugConnection />} title={t('还没有接入模型')}
+          description={t('翻译、问答和发布时的路径与摘要都需要模型。最快的方式是 OpenRouter 一键配置：填一个密钥，供应方、模型和任务分配一次配好；也可以手动接入其他供应方。')}
+          action={<>
+            <Button label={t('OpenRouter 一键配置')} variant="primary" onClick={() => setDialog('quick')} />
+            <Button label={t('手动接入供应方')} icon={<Plus />} onClick={() => setDialog('provider')} />
+          </>} /></VStack>
   ) : tab === 'text' ? (
     <VStack isScrollable gap={5} padding={6} className="h-full w-full max-w-5xl">
       <PageHeader title={t('默认模型')} />
@@ -248,9 +245,10 @@ export default function ModelsPage() {
   return (
     <>
       {wide ? (
-        <Layout padding={0}
-          start={<LayoutPanel role="complementary" width="15rem" padding={0} hasDivider isScrollable={false}>{sidebar}</LayoutPanel>}
-          content={<LayoutContent padding={0} isScrollable={false}>{detail}</LayoutContent>} />
+        <div className="flex min-h-0 flex-1">
+          <aside className="flex min-h-0 w-60 shrink-0 flex-col border-e border-separator bg-surface">{sidebar}</aside>
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col">{detail}</section>
+        </div>
       ) : (
         <VStack isScrollable className="min-h-0 flex-1">
           <VStack className="shrink-0 border-b border-border">{sidebar}</VStack>

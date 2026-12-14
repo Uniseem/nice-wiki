@@ -1,31 +1,15 @@
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Button } from '@astryxdesign/core/Button';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast, type ShowToastFn } from '@astryxdesign/core/Toast';
+import { AlertDialog, Button, Dialog, DialogHeader, HStack, showToast, TextArea, TextInput, VStack } from './kit';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { t } from './i18n';
 
-// 统一的操作反馈：轻提示、确认和输入均使用 Astryx 组件，替代浏览器自带的 alert/confirm/prompt。
-
-let activeShowToast: ShowToastFn | null = null;
-
-function pushToast(title: string, description?: string, options?: { type?: 'info' | 'error'; autoHideDuration?: number }) {
-  const body = description ? `${title} - ${description}` : title;
-  if (activeShowToast) {
-    activeShowToast({ body, type: options?.type ?? 'info', autoHideDuration: options?.autoHideDuration ?? 5000 });
-  } else {
-    console.info('[toast]', body);
-  }
-}
+// 统一的操作反馈：轻提示、确认和输入，替代浏览器自带的 alert/confirm/prompt。
+// 轻提示的标题说结果，说明另起一行说原因或下一步。
 
 export const notify = {
-  success: (title: string, description?: string) => { pushToast(title, description, { type: 'info', autoHideDuration: 4000 }); },
-  error: (title: string, description?: string) => { pushToast(title, description, { type: 'error', autoHideDuration: 8000 }); },
-  info: (title: string, description?: string) => { pushToast(title, description, { type: 'info', autoHideDuration: 4500 }); },
-  warning: (title: string, description?: string) => { pushToast(title, description, { type: 'info', autoHideDuration: 6000 }); },
+  success: (title: string, description?: string) => { showToast({ title, body: description, type: 'success', autoHideDuration: 4000 }); },
+  error: (title: string, description?: string) => { showToast({ title, body: description, type: 'error', autoHideDuration: 8000 }); },
+  info: (title: string, description?: string) => { showToast({ title, body: description, type: 'info', autoHideDuration: 4500 }); },
+  warning: (title: string, description?: string) => { showToast({ title, body: description, type: 'warning', autoHideDuration: 8000 }); },
 };
 
 type Tone = 'danger' | 'warning' | 'accent';
@@ -76,13 +60,8 @@ export function askText(options: PromptOptions): Promise<string | null> {
   return new Promise((resolve) => { queue = [...queue, { kind: 'prompt', ...options, resolve }]; emit(); });
 }
 
-// 挂在应用根部一次；注册 Toast 通道并按顺序逐个弹出排队的确认和输入框。
+// 挂在应用根部一次，按顺序逐个弹出排队的确认和输入框。
 export function DialogHost() {
-  const showToast = useToast();
-  useEffect(() => {
-    activeShowToast = showToast;
-    return () => { if (activeShowToast === showToast) activeShowToast = null; };
-  }, [showToast]);
   const head = useSyncExternalStore(subscribe, () => queue[0] ?? null);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');

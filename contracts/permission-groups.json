@@ -198,7 +198,7 @@
         "qa.manage",
         "qa.debug"
       ],
-      "labelZH": "问答记录",
+      "labelZH": "AI 问答",
       "labelEN": "Q&A records",
       "navigation": true
     },

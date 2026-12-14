@@ -1,9 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Popover } from '@astryxdesign/core/Popover';
-import { Text } from '@astryxdesign/core/Text';
+import { Button, HStack, Icon, IconButton, Popover, Text, VStack } from '@ui/kit';
 import { Minus, Pencil } from '@gravity-ui/icons';
 import type { Editor } from '@tiptap/react';
 import { mountAnnotations } from '@ui/annotation-layer';
@@ -37,7 +32,8 @@ export function AnnotationPicker({ editor }: { editor: Editor }) {
   return <HStack align="center" gap={0} className="rounded-md bg-default/50">
     <IconButton label={t('手绘标注：{0}', annotationNames[last.variant])} tooltip={t('手绘标注：{0}', annotationNames[last.variant])}
       size="sm" variant="ghost" icon={<Pencil />} onClick={() => apply(last.variant, last.color)} />
-    <Popover alignment="end" label={t('手绘标注')} width="min(19rem, calc(100vw - 1rem))" padding={3} isModal={false} hasAutoFocus={false}
+    <Popover alignment="end" label={t('手绘标注')} width="min(19rem, calc(100vw - 1rem))" padding={3}
+      trigger={{ label: t('选择手绘标注'), icon: <Icon icon="chevronDown" />, isIconOnly: true, size: 'sm', variant: 'ghost' }}
       content={<BrushPanel variant={variant} color={color}
         onPick={(choice) => choice === variant ? clear() : apply(choice, color)}
         onColor={(ink) => {
@@ -45,9 +41,7 @@ export function AnnotationPicker({ editor }: { editor: Editor }) {
           else setLast({ ...last, color: ink });
         }}
         onClear={clear}
-      />}>
-      <IconButton label={t('选择手绘标注')} tooltip={t('选择手绘标注')} size="sm" variant="ghost" icon={<Icon icon="chevronDown" />} />
-    </Popover>
+      />} />
   </HStack>;
 }
 

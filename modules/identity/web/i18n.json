@@ -143,7 +143,7 @@
     "id": "Tidak dapat diubah setelah dibuat.",
     "ar": "لا يمكن تغييره بعد الإنشاء."
   },
-  "初始口令": {
+  "初始密码": {
     "zh-Hant": "初始密碼",
     "en": "Initial password",
     "ja": "初期パスワード",
@@ -287,7 +287,7 @@
     "id": "Batal",
     "ar": "إلغاء"
   },
-  "口令已重置，对方下次登录需要修改": {
+  "密码已重置，对方下次登录需要修改": {
     "zh-Hant": "密碼已重設，對方下次登入需要修改",
     "en": "Password reset. They'll need to change it at next sign-in.",
     "ja": "パスワードをリセットしました。次回ログイン時に変更が必要です",
@@ -319,7 +319,7 @@
     "id": "Subakun",
     "ar": "الحسابات الفرعية"
   },
-  "子账号已创建，对方首次登录需要修改口令": {
+  "子账号已创建，对方首次登录需要修改密码": {
     "zh-Hant": "子帳號已建立，對方首次登入需要修改密碼",
     "en": "Sub-account created. They'll need to change the password at first sign-in.",
     "ja": "サブアカウントを作成しました。初回ログイン時にパスワードの変更が必要です",
@@ -335,7 +335,7 @@
     "id": "Subakun dibuat. Kata sandi harus diubah saat pertama masuk.",
     "ar": "تم إنشاء الحساب الفرعي، ويجب تغيير كلمة المرور عند أول تسجيل دخول."
   },
-  "对方下次登录必须先修改口令。": {
+  "对方下次登录必须先修改密码。": {
     "zh-Hant": "對方下次登入必須先修改密碼。",
     "en": "They must change the password at next sign-in.",
     "ja": "次回ログイン時にまずパスワードを変更する必要があります。",
@@ -399,7 +399,7 @@
     "id": "Dipulihkan",
     "ar": "تمت الاستعادة"
   },
-  "待首次修改口令": {
+  "待首次修改密码": {
     "zh-Hant": "待首次修改密碼",
     "en": "Must change password",
     "ja": "初回パスワード変更待ち",
@@ -479,7 +479,7 @@
     "id": "Subakun baru",
     "ar": "حساب فرعي جديد"
   },
-  "新的初始口令": {
+  "新的初始密码": {
     "zh-Hant": "新的初始密碼",
     "en": "New initial password",
     "ja": "新しい初期パスワード",
@@ -895,7 +895,7 @@
     "id": "Admin utama",
     "ar": "المسؤول الأعلى"
   },
-  "超级管理员可以建子账号并勾选它能用的功能。子账号首次登录必须先改口令。": {
+  "超级管理员可以建子账号并勾选它能用的功能。子账号首次登录必须先改密码。": {
     "zh-Hant": "超級管理員可以建立子帳號並勾選其可使用的功能。子帳號首次登入必須先修改密碼。",
     "en": "The super admin can create sub-accounts and choose which features each can use. Sub-accounts must change their password at first sign-in.",
     "ja": "スーパー管理者はサブアカウントを作成し、使える機能を選べます。サブアカウントは初回ログイン時にパスワードを変更する必要があります。",
@@ -943,7 +943,7 @@
     "id": "Reset",
     "ar": "إعادة تعيين"
   },
-  "重置“{0}”的口令": {
+  "重置“{0}”的密码": {
     "zh-Hant": "重設「{0}」的密碼",
     "en": "Reset password for \"{0}\"",
     "ja": "「{0}」のパスワードをリセット",
@@ -959,7 +959,7 @@
     "id": "Reset kata sandi \"{0}\"",
     "ar": "إعادة تعيين كلمة مرور «{0}»"
   },
-  "重置口令": {
+  "重置密码": {
     "zh-Hant": "重設密碼",
     "en": "Reset password",
     "ja": "パスワードをリセット",

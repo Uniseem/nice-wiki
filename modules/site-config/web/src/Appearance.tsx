@@ -1,12 +1,5 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Token } from '@astryxdesign/core/Token';
+import { Button, Card, Grid, Heading, HStack, Icon, MoreMenu, Text, Token, VStack } from '@ui/kit';
 import { ArrowDownToLine, ArrowUpFromLine, ShoppingBag, TrashBin } from '@gravity-ui/icons';
-import { Card } from '@astryxdesign/core/Card';
-import { Grid } from '@astryxdesign/core/Grid';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { MoreMenu } from '@astryxdesign/core/MoreMenu';
-import { Heading, Text } from '@astryxdesign/core/Text';
 import {
   api, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, LoadingBlock, Notice, notify, PageHeader, PageTabs, Panel, SelectInput, t, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges,
 } from '@ui';
@@ -41,11 +34,21 @@ function useApply(data: Loaded, reload: () => void) {
   const { busy, run } = useAction();
   const apply = (digest: string, colorScheme = data.appearance.colorScheme) =>
     run(() => api('/v1/appearance', { method: 'PUT', body: { themeDigest: digest, colorScheme } }), t('外观已更新，公开站几秒内生效')).then(reload);
-  return { busy, apply };
+  // 换外观会立刻改变访客看到的样子：先说清楚，并告诉站长可以随时换回。
+  const switchTo = async (digest: string, name: string) => {
+    const current = data.themes.find((entry) => entry.digest === data.appearance.themeDigest);
+    const ok = await confirmAction({
+      title: t('换用外观“{0}”？', name),
+      body: current ? t('公开站几秒内会换成新外观，之后可以随时换回“{0}”。', localized(current.manifest.name)) : t('公开站几秒内会换成新外观。'),
+      confirmLabel: t('换用'),
+    });
+    if (ok) await apply(digest);
+  };
+  return { busy, apply, switchTo };
 }
 
 function InstalledTab({ data, reload }: { data: Loaded; reload: () => void }) {
-  const { busy, apply } = useApply(data, reload);
+  const { busy, apply, switchTo } = useApply(data, reload);
   const upload = useAction();
   const current = data.themes.find((entry) => entry.digest === data.appearance.themeDigest);
   const single = current && current.manifest.colorSchemes.length === 1;
@@ -70,7 +73,7 @@ function InstalledTab({ data, reload }: { data: Loaded; reload: () => void }) {
               {entry.builtin && <Token label={t('内置')} />}
               {entry.manifest.home && <Token label={t('自带首页')} />}
             </>} footer={<>
-              {!active && <Button label={t('使用')} size="sm" variant="primary" onClick={() => void apply(entry.digest)} isDisabled={busy} />}
+              {!active && <Button label={t('使用')} size="sm" onClick={() => void switchTo(entry.digest, localized(entry.manifest.name))} isDisabled={busy} />}
               <MoreMenu label={t('更多操作')} alignment="end" size="sm" items={[
                 { label: t('导出'), icon: <Icon icon={ArrowDownToLine} />, onClick: () => void downloadFile(`/v1/appearance/packages/${entry.digest}`, `${entry.manifest.id}-${entry.manifest.version}.zip`) },
                 ...(!entry.builtin && !active ? [{ label: t('删除'), variant: 'destructive' as const, icon: <Icon icon={TrashBin} />, onClick: () => void remove(entry) }] : []),
@@ -129,7 +132,7 @@ function MarketPreview({ item }: { item: MarketTheme }) {
 
 function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
   const market = useLoad((signal) => api<Market>('/v1/appearance/market', { signal }), []);
-  const { busy, apply } = useApply(data, reload);
+  const { busy, apply, switchTo } = useApply(data, reload);
   const saving = useAction();
   const [address, setAddress] = useState<string>();
   const [query, setQuery] = useState('');
@@ -184,7 +187,7 @@ function MarketTab({ data, reload }: { data: Loaded; reload: () => void }) {
                     meta={`${item.publisher} · ${item.manifest.license} · ${fmtBytes(item.byteSize)}`}
                     chips={<>{active ? <Token label={t('使用中')} color="green" /> : installed && <Token label={t('已安装')} />}{item.manifest.home && <Token label={t('自带首页')} />}</>}
                     footer={installed
-                      ? !active && <Button label={t('使用')} size="sm" variant="primary" onClick={() => void apply(installed.digest)} isLoading={busy} />
+                      ? !active && <Button label={t('使用')} size="sm" onClick={() => void switchTo(installed.digest, localized(item.manifest.name))} isLoading={busy} />
                       : <Button label={older ? t('更新到 {0}', item.version) : t('安装')} size="sm" variant={older ? 'primary' : 'secondary'} onClick={() => void install(item)} isLoading={installing === item.digest} />}
                   />
                 );

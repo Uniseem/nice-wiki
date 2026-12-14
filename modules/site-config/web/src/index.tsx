@@ -1,7 +1,4 @@
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
+import { Button, HStack, Text, Token, VStack } from '@ui/kit';
 import { ArrowDown, ArrowUp, LogoGithub, Picture, Plus, TrashBin } from '@gravity-ui/icons';
 import {
   api, assetURL, ColorInput, Details, ErrorBlock, FileButton, findSiteLanguage, FormGrid, FormSaveBar, LoadingBlock, NumberInput, PageHeader, PageTabs, Panel, RadioInput, SelectInput, SwitchInput,

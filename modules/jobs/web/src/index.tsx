@@ -1,9 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { DialogHeader } from '@astryxdesign/core/Dialog';
-import { Drawer } from '@astryxdesign/core/Drawer';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { ProgressBar } from '@astryxdesign/core/ProgressBar';
-import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
+import { Button, DialogHeader, Drawer, HStack, ProgressBar, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, VStack } from '@ui/kit';
 import { ArrowsRotateRight, ClockArrowRotateLeft, ListCheck } from '@gravity-ui/icons';
 import { api, apiClient, confirmAction, Details, EmptyBlock, ErrorBlock, findSiteLanguage, fmtDateTime, fmtRelative, LoadingBlock, Mono, newKey, notify, Notice, PageDialog, PageHeader, PageTabs, SelectInput, StatusChip, SwitchInput, TextInput, useAction, useCursorPagination, useLoad, usePageTab, t } from '@ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -282,7 +277,7 @@ function ScheduleDialog({ schedule, onClose, onSaved }: { schedule: Schedule; on
           <SwitchInput isSelected={form.enabled} label={t('启用')} onChange={(enabled) => setForm({ ...form, enabled })} />
           <Notice status="default">{t('错过的运行时刻会合并为最近一次。')}</Notice>
           <HStack gap={2} hAlign="end">
-            <Button label={t('取消')} variant="ghost" onClick={onClose} />
+            <Button label={t('取消')} onClick={onClose} />
             <Button isLoading={busy} label={t('保存')} type="submit" variant="primary" />
           </HStack>
         </VStack>

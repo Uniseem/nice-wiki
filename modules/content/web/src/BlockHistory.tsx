@@ -1,6 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Button, HStack, Text, VStack } from '@ui/kit';
 import { api, ErrorBlock, fmtDateTime, LoadingBlock, PageDialog, t, useLoad } from '@ui';
 import { useState } from 'react';
 import { fromBody, newId, type JSONNode } from './convert';

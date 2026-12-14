@@ -1,14 +1,5 @@
+import { Button, Dialog, DialogHeader, HStack, Icon, List, ListItem, Selector, Switch, Table, type TableColumn, Text, Token, VStack } from '@ui/kit';
 import { Globe, Plus } from '@gravity-ui/icons';
-import { Button } from '@astryxdesign/core/Button';
-import { Icon } from '@astryxdesign/core/Icon';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Selector } from '@astryxdesign/core/Selector';
-import { Switch } from '@astryxdesign/core/Switch';
-import { Text } from '@astryxdesign/core/Text';
-import { Table, type TableColumn } from '@astryxdesign/core/Table';
-import { Token } from '@astryxdesign/core/Token';
 import {
   adminLanguage, api, EmptyBlock, ErrorBlock, LoadingBlock, newKey, navigate, Notice, PageHeader, PageTabs, Panel, MiniStat, SelectInput, siteLanguages,
   useAction, useHasGrant, useLoad, usePageTab, t,

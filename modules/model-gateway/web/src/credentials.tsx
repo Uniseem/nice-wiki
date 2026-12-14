@@ -1,9 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Divider } from '@astryxdesign/core/Divider';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Switch } from '@astryxdesign/core/Switch';
-import { Text } from '@astryxdesign/core/Text';
+import { Button, Divider, HStack, List, ListItem, Switch, Text, VStack } from '@ui/kit';
 import { Key, Plus } from '@gravity-ui/icons';
 import { useState } from 'react';
 import { api, ErrorBlock, LoadingBlock, newKey, PageDialog, TextInput, useAction, useLoad, t } from '@ui';

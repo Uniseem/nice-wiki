@@ -1,6 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Button, HStack, TextInput, VStack } from '@ui/kit';
 import { ArrowUpRightFromSquare, FileText } from '@gravity-ui/icons';
 import { cn, PageDialog, t } from '@ui';
 import { useMemo, useState } from 'react';
@@ -87,7 +85,7 @@ export function LinkDialog({ docs, currentId, initial, editing, onSubmit, onRemo
         <p className="text-xs text-muted">{t('站内链接在公开页按当前语言和文档位置生成地址，文档移动或改名后仍然有效；链接到草稿时，发布前访客看到的是不可点击的文字。')}</p>
         <HStack gap={2} hAlign="end">
           {editing && <Button className="me-auto" label={t('移除链接')} variant="destructive" onClick={onRemove} />}
-          <Button label={t('取消')} variant="ghost" onClick={onClose} />
+          <Button label={t('取消')} onClick={onClose} />
           <Button isDisabled={!isURL && !(typed ? matches[index] : target)} label={t('确定')} variant="primary" onClick={() => submit()} />
         </HStack>
       </VStack>

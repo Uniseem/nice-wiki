@@ -1,10 +1,5 @@
-import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Button, CheckboxInput, Heading, HStack, List, ListItem, Text, Token, VStack } from '@ui/kit';
 import { PageDialog } from '@ui';
-import { Button } from '@astryxdesign/core/Button';
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { Token } from '@astryxdesign/core/Token';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { List, ListItem } from '@astryxdesign/core/List';
 // 供应方接入与模型获取，参照 opencode（MIT，https://github.com/anomalyco/opencode）的做法：
 // 先从 models.dev 目录里选供应方、只填密钥；再从供应方拉取账号可用的模型勾选添加。未复制其源码。
 import { ArrowLeft } from '@gravity-ui/icons';
@@ -111,7 +106,7 @@ export function ConnectProviderDialog({ existing, onClose, onConnected }: { exis
 
   if (!picked) {
     return (
-      <Shell footer={<Button label={t('取消')} variant="ghost" onClick={onClose} />} title={t('接入供应方')} onClose={onClose}>
+      <Shell footer={<Button label={t('取消')} onClick={onClose} />} title={t('接入供应方')} onClose={onClose}>
         <SearchField placeholder={t('搜索供应方，如 百炼、DeepSeek、OpenRouter')} value={query} onChange={setQuery} />
         {directory.error ? <ErrorBlock error={directory.error} onRetry={directory.reload} /> : !directory.data ? <LoadingBlock lines={4} /> : (
           <div className="-mx-1 max-h-[55dvh] overflow-y-auto px-1">

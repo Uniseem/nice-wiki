@@ -1,10 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Switch } from '@astryxdesign/core/Switch';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { Divider } from '@astryxdesign/core/Divider';
-import { Token } from '@astryxdesign/core/Token';
+import { Button, Divider, Heading, HStack, List, ListItem, Switch, Text, Token, VStack } from '@ui/kit';
 import { ArrowRotateRight, Key as KeyIcon, PlugConnection, Plus } from '@gravity-ui/icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, fmtDateTime, newKey, Notice, PageDialog, SelectInput, TextInput, useAction, t } from '@ui';
@@ -41,10 +35,10 @@ export function ProviderSidebar({
   return <VStack as="nav" aria-label={t('模型接入')} className="h-full min-h-0">
     <VStack gap={3} padding={4} className="shrink-0">
       <HStack align="center" hAlign="between" gap={2}>
-        <Heading level={5}>{t('供应方')}</Heading>
+        <Heading level={5} accessibilityLevel={2}>{t('供应方')}</Heading>
         <Button label={t('接入供应方')} isIconOnly size="sm" variant="secondary" icon={<Plus />} onClick={onAdd} />
       </HStack>
-      <TextInput aria-label={t('搜索已接入的供应方')} placeholder={t('搜索已接入的供应方')} type="search" value={query} onChange={setQuery} />
+      {providers.length > 5 && <TextInput aria-label={t('搜索已接入的供应方')} placeholder={t('搜索已接入的供应方')} type="search" value={query} onChange={setQuery} />}
     </VStack>
     <VStack isScrollable paddingInline={3} className="min-h-0 flex-1 max-sm:max-h-40">
       {filtered.length ? (

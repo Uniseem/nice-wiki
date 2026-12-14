@@ -1,6 +1,4 @@
-import { DropdownMenu, type DropdownMenuItemData } from '@astryxdesign/core/DropdownMenu';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack } from '@astryxdesign/core/Layout';
+import { DropdownMenu, type DropdownMenuItemData, HStack, IconButton } from '@ui/kit';
 import { Eraser } from '@gravity-ui/icons';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';

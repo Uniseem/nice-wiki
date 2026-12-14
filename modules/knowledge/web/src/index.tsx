@@ -1,6 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { ProgressBar } from '@astryxdesign/core/ProgressBar';
-import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
+import { Button, ProgressBar, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@ui/kit';
 import { Database } from '@gravity-ui/icons';
 import { api, codeMeaning, confirmAction, EmptyBlock, ErrorBlock, fmtRelative, FormGrid, LoadingBlock, newKey, Notice, NumberInput, PageHeader, Panel, SelectInput, StatusChip, SwitchInput, useAction, useLoad, t } from '@ui';
 import { useEffect, useMemo, useState } from 'react';

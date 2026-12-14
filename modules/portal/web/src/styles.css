@@ -1,13 +1,8 @@
-/* Tailwind 的基础重置须先于 Astryx 组件生效，后台各域共用同一套分层。 */
-@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
-
-@import "@astryxdesign/core/reset.css";
-@import "@astryxdesign/core/astryx.css";
-
+/* 后台样式入口：Tailwind v4 + 平台自建组件（libs/platform/web/ui/kit）。颜色只取 palette.css 的变量，明暗两套由 .dark 切换。 */
 @import "tailwindcss" source(none);
-@import "tw-animate-css";
 @import "../../../../libs/platform/web/ui/palette.css";
 @import "../../../../libs/platform/web/ui/content.css";
+@import "../../../../libs/platform/web/ui/kit/kit.css";
 
 /* 逐个列出各域页面源码目录（目录通配不会被扫描）。 */
 @source "./";
@@ -22,6 +17,9 @@
 @source "../../../jobs/web/src";
 @source "../../../analytics/web/src";
 @source "../../../../libs/platform/web/ui";
+@source "../../../../libs/platform/web/ui/kit";
+@source "../../../memory/web/src";
+@source "../../../knowledge/web/src";
 
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -55,19 +53,6 @@
 }
 
 @layer components {
-  /* 与公开站共用克制的圆角和灰色纸面。 */
-  .button {
-    @apply rounded-xl font-medium;
-    font-family: var(--font-sans);
-  }
-  .card {
-    @apply rounded-2xl;
-  }
-  .nw-page-title {
-    font-family: var(--font-sans);
-    letter-spacing: -0.025em;
-  }
-
   /* —— 编辑器（Tiptap / ProseMirror）—— */
   .ProseMirror {
     @apply min-h-[60vh] outline-none;
@@ -75,7 +60,7 @@
   .ProseMirror p.is-editor-empty:first-child::before,
   .ProseMirror p.is-empty::before {
     content: attr(data-placeholder);
-    @apply pointer-events-none float-start h-0 text-muted;
+    @apply pointer-events-none float-start h-0 text-muted/45;
   }
   .ProseMirror .columns {
     @apply flex gap-4;
@@ -125,15 +110,4 @@
   .drawing-host .excalidraw {
     --ui-font: var(--font-sans);
   }
-}
-
-/* 侧栏边缘的箭头越过分隔线，聚焦时整条导航保持在原位。 */
-.nw-admin-shell .astryx-layout-panel:has(> .nw-admin-navigation-pane) { overflow: visible; }
-
-/* 右键菜单首行沿用 ArcMD 的快捷格式图标行。 */
-.nw-editor-context-icons [role="menuitem"] {
-  width: 2rem;
-  min-width: 0;
-  padding-inline: .35rem;
-  justify-content: center;
 }

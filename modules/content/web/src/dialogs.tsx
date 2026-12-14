@@ -1,6 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Token } from '@astryxdesign/core/Token';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Button, HStack, Token, VStack } from '@ui/kit';
 import { ClockArrowRotateLeft } from '@gravity-ui/icons';
 import { api, confirmAction, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, PageDialog, notify, errorText, SelectInput, TextAreaInput, TextInput, useLoad, t } from '@ui';
 import { useMemo, useRef, useState } from 'react';
@@ -41,7 +39,7 @@ export function SettingsDialog({ meta, onSaved, onClose }: { meta: Meta; onSaved
           />
           <TextAreaInput description={t('显示在搜索结果和分享卡片里。留空时发布由 AI 按正文生成。')} label={t('搜索摘要')} maxLength={300} rows={3} value={seo} onChange={setSeo} />
           <HStack hAlign="end" gap={2}>
-            <Button label={t('取消')} variant="ghost" isDisabled={busy} onClick={onClose} />
+            <Button label={t('取消')} isDisabled={busy} onClick={onClose} />
             <Button label={t('保存')} isDisabled={invalid} type="submit" variant="primary" isLoading={busy} />
           </HStack>
         </VStack>
@@ -79,7 +77,7 @@ export function MoveDialog({ meta, docs, onMove, onClose }: { meta: Meta; docs: 
     <PageDialog title={t('移动“{0}”', meta.title)} onClose={() => { if (!busy) onClose(); }} isForm>
       <SelectInput description={t('子文档会跟着一起移动；已发布的页面地址会变化，旧地址自动跳转。')} label={t('放到')} options={options} value={target} onChange={setTarget} />
       <HStack hAlign="end" gap={2}>
-        <Button label={t('取消')} variant="ghost" isDisabled={busy} onClick={onClose} />
+        <Button label={t('取消')} isDisabled={busy} onClick={onClose} />
         <Button label={t('移动')} isDisabled={target === (meta.parentId ?? '__root')} variant="primary" onClick={async () => { setBusy(true); try { await onMove(target === '__root' ? null : target); } finally { setBusy(false); } }} isLoading={busy} />
       </HStack>
     </PageDialog>

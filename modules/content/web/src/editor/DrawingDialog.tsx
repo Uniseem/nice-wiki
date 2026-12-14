@@ -1,6 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Dialog } from '@astryxdesign/core/Dialog';
-import { Spinner } from '@astryxdesign/core/Spinner';
+import { Button, Dialog, Spinner } from '@ui/kit';
 import { Brush } from '@gravity-ui/icons';
 import { assetURL, confirmAction, errorText, uploadAsset, type AssetRef, t } from '@ui';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -56,7 +54,7 @@ export function DrawingDialog({ initial, onSave, onClose }: { initial: DrawingAt
           <strong className="text-sm font-semibold">{t('画板')}</strong>
           {error && <span className="text-sm text-danger">{error}</span>}
           <span className="flex-1" />
-          <Button isDisabled={busy} label={t('取消')} size="sm" variant="ghost" onClick={() => void close()} />
+          <Button isDisabled={busy} label={t('取消')} size="sm" onClick={() => void close()} />
           <Button isLoading={busy} label={t('完成并插入')} size="sm" variant="primary" onClick={() => void save()} />
         </div>
         <div className="drawing-host min-h-0 flex-1">

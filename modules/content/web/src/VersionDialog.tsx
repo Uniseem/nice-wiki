@@ -1,7 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Token } from '@astryxdesign/core/Token';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Button, HStack, Text, Token, VStack } from '@ui/kit';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { api, ErrorBlock, fmtDateTime, LoadingBlock, PageDialog, useLoad, t } from '@ui';
 import { fromBody, type JSONNode } from './convert';

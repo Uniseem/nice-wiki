@@ -1,12 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Link } from '@astryxdesign/core/Link';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Table, useTableSelection, useTableSelectionState, type TableColumn } from '@astryxdesign/core/Table';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Button, Dialog, DialogHeader, Heading, HStack, Icon, Link, SegmentedControl, SegmentedControlItem, StatusDot, Table, type TableColumn, type TableSelection, Text, VStack } from '@ui/kit';
 import { Picture } from '@gravity-ui/icons';
 import { api, confirmAction, EmptyBlock, ErrorBlock, fmtBytes, fmtDateTime, LoadingBlock, Mono, navigate, Notice, PageHeader, PageTabs, Panel, SelectInput, useAction, useHasGrant, useLoad, usePageTab, type AssetRef, t } from '@ui';
 import { useEffect, useState, type MouseEvent } from 'react';
@@ -145,8 +137,7 @@ function CleanupAssets({ unused, kind, busy, onPropose }: { unused: boolean; kin
   }, [currentPage, pageCursor]);
 
   const chosen = assets.filter((asset) => selected.has(assetId(asset)));
-  const { selectionConfig } = useTableSelectionState({ data: assets, idKey: assetId, selectedKeys: selected, setSelectedKeys: setSelected });
-  const selection = useTableSelection({ ...selectionConfig, getRowLabel: (asset: Asset) => asset.originalName });
+  const selection: TableSelection<Asset> = { selected, onChange: setSelected, getRowLabel: (asset) => asset.originalName };
 
   const showReferences = (asset: Asset) => details.run(async () => {
     const [result, titles] = await Promise.all([
@@ -193,7 +184,7 @@ function CleanupAssets({ unused, kind, busy, onPropose }: { unused: boolean; kin
             <Button label={t('为选中的资源生成清理计划')} isDisabled={busy || !chosen.length} size="sm" variant="secondary"
               onClick={async () => { if (await onPropose(chosen)) setSelected(new Set()); }} />
           </HStack>}
-          <Table aria-label={t('资源列表')} idKey={assetId} data={assets} columns={columns} plugins={unused ? { selection } : undefined} hasHover />
+          <Table aria-label={t('资源列表')} idKey={assetId} data={assets} columns={columns} selection={unused ? selection : undefined} hasHover />
         </>
       )}
       {currentPage?.pageInfo?.nextCursor && <HStack hAlign="center">
@@ -232,7 +223,7 @@ function ReferenceList({ label, list, titles }: { label: string; list: Reference
       {!list.length ? <Text color="secondary">{t('无')}</Text> : (
         <VStack as="ul" gap={1}>
           {[...groups].map(([key, { ref, count }]) => (
-            <HStack as="li" key={key} align="center" hAlign="between" gap={2} padding={2} className="rounded-md bg-[var(--color-background-muted)]">
+            <HStack as="li" key={key} align="center" hAlign="between" gap={2} padding={2} className="rounded-md bg-default">
               <SourceLink reference={ref} titles={titles} />
               {count > 1 && <Text type="supporting" color="secondary" className="shrink-0">{t('{0} 处', count)}</Text>}
             </HStack>

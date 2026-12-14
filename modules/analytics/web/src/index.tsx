@@ -1,11 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { DialogHeader } from '@astryxdesign/core/Dialog';
-import { Drawer } from '@astryxdesign/core/Drawer';
-import { Icon } from '@astryxdesign/core/Icon';
-import { VStack } from '@astryxdesign/core/Layout';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
-import { Token } from '@astryxdesign/core/Token';
+import { Button, DialogHeader, Drawer, Icon, SegmentedControl, SegmentedControlItem, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Token, VStack } from '@ui/kit';
 import { ArrowDownToLine, ChartColumn, CircleCheck, CircleExclamation, ShieldCheck } from '@gravity-ui/icons';
 import { api, apiClient, Details, EmptyBlock, ErrorBlock, fmtDateTime, fmtNumber, LoadingBlock, MiniStat, Mono, notify, PageHeader, PageTabs, Panel, SelectInput, TextInput, useHasGrant, usePageTab, t } from '@ui';
 import { useEffect, useMemo, useState } from 'react';
@@ -46,11 +39,11 @@ const actionLabels: Record<string, string> = {
   'media.cancelManualCleanup': t('撤销资源清理'),
   'identity.createSession': t('登录'),
   'identity.revokeSession': t('撤销登录会话'),
-  'identity.changePassword': t('修改口令'),
+  'identity.changePassword': t('修改密码'),
   'identity.createAccount': t('新建子账号'),
   'identity.setAccountPermissions': t('修改账号权限'),
   'identity.setAccountStatus': t('修改账号状态'),
-  'identity.resetAccountPassword': t('重置账号口令'),
+  'identity.resetAccountPassword': t('重置账号密码'),
   'site-config.updateSiteConfig': t('修改站点基本信息'),
   'site-config.updateBranding': t('修改品牌'),
   'site-config.updateHome': t('修改首页'),

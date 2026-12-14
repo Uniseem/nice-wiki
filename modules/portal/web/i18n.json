@@ -15,22 +15,6 @@
     "id": "Hermes",
     "ar": "Hermes"
   },
-  "{0} 篇已发布 · {1} 篇草稿": {
-    "zh-Hant": "{0} 篇已發布 · {1} 篇草稿",
-    "en": "{0} published · {1} drafts",
-    "ja": "公開済み {0} 件 · 下書き {1} 件",
-    "ko": "게시됨 {0}개 · 초안 {1}개",
-    "fr": "{0} publiés · {1} brouillons",
-    "de": "{0} veröffentlicht · {1} Entwürfe",
-    "es": "{0} publicados · {1} borradores",
-    "pt": "{0} publicados · {1} rascunhos",
-    "ru": "Опубликовано: {0} · черновиков: {1}",
-    "it": "{0} pubblicati · {1} bozze",
-    "vi": "{0} đã xuất bản · {1} bản nháp",
-    "th": "เผยแพร่แล้ว {0} · ฉบับร่าง {1}",
-    "id": "{0} terbit · {1} draf",
-    "ar": "{0} منشور · {1} مسودة"
-  },
   "{0}。登录仍然有效，请稍后再试。": {
     "zh-Hant": "{0}。登入仍然有效，請稍後再試。",
     "en": "{0}. You are still signed in; please try again later.",
@@ -79,7 +63,7 @@
     "id": "Obrolan dengan Hermes",
     "ar": "محادثة Hermes"
   },
-  "两次输入的口令不一致": {
+  "两次输入的密码不一致": {
     "zh-Hant": "兩次輸入的密碼不一致",
     "en": "The passwords don't match",
     "ja": "パスワードが一致しません",
@@ -95,7 +79,7 @@
     "id": "Kata sandi tidak cocok",
     "ar": "كلمتا المرور غير متطابقتين"
   },
-  "两次输入的新口令不一致": {
+  "两次输入的新密码不一致": {
     "zh-Hant": "兩次輸入的新密碼不一致",
     "en": "The new passwords don't match",
     "ja": "新しいパスワードが一致しません",
@@ -111,7 +95,7 @@
     "id": "Kata sandi baru tidak cocok",
     "ar": "كلمتا المرور الجديدتان غير متطابقتين"
   },
-  "两次输入的新口令不一致。": {
+  "两次输入的新密码不一致。": {
     "zh-Hant": "兩次輸入的新密碼不一致。",
     "en": "The new passwords don't match.",
     "ja": "新しいパスワードが一致しません。",
@@ -191,22 +175,6 @@
     "id": "Menghentikan giliran aktif. Antrean dan percakapan yang tersimpan tetap tersedia.",
     "ar": "تتوقف الجولة النشطة. تبقى المهام في الانتظار والمحادثات المحفوظة."
   },
-  "使用 --hermes-config 启用 Hermes。": {
-    "zh-Hant": "使用 --hermes-config 啟用 Hermes。",
-    "en": "Enable Hermes with --hermes-config.",
-    "ja": "--hermes-config を指定して Hermes を有効にします。",
-    "ko": "--hermes-config로 Hermes를 활성화하세요.",
-    "fr": "Activez Hermes avec --hermes-config.",
-    "de": "Aktivieren Sie Hermes mit --hermes-config.",
-    "es": "Activa Hermes con --hermes-config.",
-    "pt": "Ative o Hermes com --hermes-config.",
-    "ru": "Включите Hermes параметром --hermes-config.",
-    "it": "Attiva Hermes con --hermes-config.",
-    "vi": "Bật Hermes bằng --hermes-config.",
-    "th": "เปิดใช้ Hermes ด้วย --hermes-config",
-    "id": "Aktifkan Hermes dengan --hermes-config.",
-    "ar": "فعّل Hermes باستخدام --hermes-config."
-  },
   "例如：产品文档": {
     "zh-Hant": "例如：產品文件",
     "en": "e.g. Product Docs",
@@ -239,7 +207,7 @@
     "id": "Pemeliharaan kotak masuk",
     "ar": "صيانة صندوق التنبيهات"
   },
-  "修改口令": {
+  "修改密码": {
     "zh-Hant": "修改密碼",
     "en": "Change password",
     "ja": "パスワードを変更",
@@ -431,7 +399,7 @@
     "id": "Batal",
     "ar": "إلغاء"
   },
-  "口令": {
+  "密码": {
     "zh-Hant": "密碼",
     "en": "Password",
     "ja": "パスワード",
@@ -447,7 +415,7 @@
     "id": "Kata sandi",
     "ar": "كلمة المرور"
   },
-  "口令不符合要求：旧口令不对，或新口令太简单、太短。": {
+  "密码不符合要求：旧密码不对，或新密码太简单、太短。": {
     "zh-Hant": "密碼不符合要求：舊密碼錯誤，或新密碼太簡單、太短。",
     "en": "Password not accepted: the current password is wrong, or the new one is too simple or too short.",
     "ja": "パスワードが要件を満たしていません。現在のパスワードが違うか、新しいパスワードが単純すぎる・短すぎます。",
@@ -463,7 +431,7 @@
     "id": "Kata sandi ditolak: kata sandi saat ini salah, atau yang baru terlalu sederhana atau pendek.",
     "ar": "لم تُقبل كلمة المرور: كلمة المرور الحالية خاطئة أو الجديدة بسيطة أو قصيرة جدًا."
   },
-  "口令已修改": {
+  "密码已修改": {
     "zh-Hant": "密碼已修改",
     "en": "Password changed",
     "ja": "パスワードを変更しました",
@@ -494,38 +462,6 @@
     "th": "การนำทางผู้ดูแล",
     "id": "Navigasi admin",
     "ar": "تنقّل لوحة الإدارة"
-  },
-  "后台页面": {
-    "zh-Hant": "後台頁面",
-    "en": "Admin pages",
-    "ja": "管理画面のページ",
-    "ko": "관리 페이지",
-    "fr": "Pages d'administration",
-    "de": "Admin-Seiten",
-    "es": "Páginas de administración",
-    "pt": "Páginas do painel",
-    "ru": "Страницы панели",
-    "it": "Pagine di amministrazione",
-    "vi": "Trang quản trị",
-    "th": "หน้าผู้ดูแล",
-    "id": "Halaman admin",
-    "ar": "صفحات الإدارة"
-  },
-  "基准语言": {
-    "zh-Hant": "基準語言",
-    "en": "Base language",
-    "ja": "基準言語",
-    "ko": "기준 언어",
-    "fr": "Langue de base",
-    "de": "Basissprache",
-    "es": "Idioma base",
-    "pt": "Idioma base",
-    "ru": "Базовый язык",
-    "it": "Lingua base",
-    "vi": "Ngôn ngữ gốc",
-    "th": "ภาษาหลัก",
-    "id": "Bahasa dasar",
-    "ar": "اللغة الأساسية"
   },
   "处理中": {
     "zh-Hant": "處理中",
@@ -911,7 +847,7 @@
     "id": "Dokumen",
     "ar": "المستندات"
   },
-  "新口令": {
+  "新密码": {
     "zh-Hant": "新密碼",
     "en": "New password",
     "ja": "新しいパスワード",
@@ -927,7 +863,7 @@
     "id": "Kata sandi baru",
     "ar": "كلمة المرور الجديدة"
   },
-  "新口令不能与旧口令相同。": {
+  "新密码不能与旧密码相同。": {
     "zh-Hant": "新密碼不能與舊密碼相同。",
     "en": "The new password must be different from the current one.",
     "ja": "新しいパスワードは現在のものと同じにできません。",
@@ -943,7 +879,7 @@
     "id": "Kata sandi baru harus berbeda dari yang sekarang.",
     "ar": "يجب أن تختلف كلمة المرور الجديدة عن الحالية."
   },
-  "旧口令": {
+  "旧密码": {
     "zh-Hant": "目前密碼",
     "en": "Current password",
     "ja": "現在のパスワード",
@@ -1327,7 +1263,7 @@
     "id": "Indeks pengetahuan",
     "ar": "فهرس المعرفة"
   },
-  "确认口令": {
+  "确认密码": {
     "zh-Hant": "確認密碼",
     "en": "Confirm password",
     "ja": "パスワード（確認）",
@@ -1343,7 +1279,7 @@
     "id": "Konfirmasi kata sandi",
     "ar": "تأكيد كلمة المرور"
   },
-  "确认新口令": {
+  "确认新密码": {
     "zh-Hant": "確認新密碼",
     "en": "Confirm new password",
     "ja": "新しいパスワード（確認）",
@@ -1551,7 +1487,7 @@
     "id": "Tanyakan progres pemeliharaan atau berikan tugas di wiki ini.",
     "ar": "اسأل عن تقدم الصيانة أو كلّف بمهمة في هذا الويكي."
   },
-  "请先修改初始口令": {
+  "请先修改初始密码": {
     "zh-Hant": "請先修改初始密碼",
     "en": "Change your initial password first",
     "ja": "まず初期パスワードを変更してください",
@@ -1567,7 +1503,7 @@
     "id": "Ubah kata sandi awal terlebih dahulu",
     "ar": "غيّر كلمة المرور الأولية أولًا"
   },
-  "请先在个人设置里修改初始口令。": {
+  "请先在个人设置里修改初始密码。": {
     "zh-Hant": "請先在個人設定中修改初始密碼。",
     "en": "Please change your initial password in Profile first.",
     "ja": "まず個人設定で初期パスワードを変更してください。",
@@ -1775,22 +1711,6 @@
     "id": "Memori",
     "ar": "الذاكرة"
   },
-  "问答记录": {
-    "zh-Hant": "問答記錄",
-    "en": "Q&A history",
-    "ja": "Q&A の履歴",
-    "ko": "Q&A 기록",
-    "fr": "Historique des Q&R",
-    "de": "Q&A-Verlauf",
-    "es": "Historial de preguntas",
-    "pt": "Histórico de perguntas",
-    "ru": "История вопросов",
-    "it": "Cronologia domande",
-    "vi": "Lịch sử hỏi đáp",
-    "th": "ประวัติถามตอบ",
-    "id": "Riwayat Tanya Jawab",
-    "ar": "سجل الأسئلة"
-  },
   "防滥用": {
     "zh-Hant": "防濫用",
     "en": "Abuse protection",
@@ -1854,22 +1774,6 @@
     "th": "ไม่มีชื่อ",
     "id": "Tanpa judul",
     "ar": "بلا عنوان"
-  },
-  "查看所有文档": {
-    "zh-Hant": "查看所有文件",
-    "en": "View all documents",
-    "ja": "すべての文書を表示",
-    "ko": "모든 문서 보기",
-    "fr": "Voir tous les documents",
-    "de": "Alle Dokumente anzeigen",
-    "es": "Ver todos los documentos",
-    "pt": "Ver todos os documentos",
-    "ru": "Все документы",
-    "it": "Vedi tutti i documenti",
-    "vi": "Xem mọi tài liệu",
-    "th": "ดูเอกสารทั้งหมด",
-    "id": "Lihat semua dokumen",
-    "ar": "عرض كل المستندات"
   },
   "继续编辑": {
     "zh-Hant": "繼續編輯",
@@ -2318,5 +2222,453 @@
     "th": "เสร็จสิ้น",
     "id": "Selesai",
     "ar": "مكتمل"
+  },
+  "AI 问答": {
+    "zh-Hant": "AI 問答",
+    "en": "AI Q&A",
+    "ja": "AI Q&A",
+    "ko": "AI 질의응답",
+    "fr": "Questions-réponses IA",
+    "de": "KI-Fragen & Antworten",
+    "es": "Preguntas a la IA",
+    "pt": "Perguntas à IA",
+    "ru": "Вопросы к ИИ",
+    "it": "Domande all’IA",
+    "vi": "Hỏi đáp AI",
+    "th": "ถามตอบ AI",
+    "id": "Tanya jawab AI",
+    "ar": "أسئلة الذكاء الاصطناعي"
+  },
+  "Hermes 未启用": {
+    "zh-Hant": "Hermes 未啟用",
+    "en": "Hermes is not enabled",
+    "ja": "Hermes は有効になっていません",
+    "ko": "Hermes가 활성화되지 않았습니다",
+    "fr": "Hermes n’est pas activé",
+    "de": "Hermes ist nicht aktiviert",
+    "es": "Hermes no está activado",
+    "pt": "Hermes não está ativado",
+    "ru": "Hermes не включён",
+    "it": "Hermes non è attivo",
+    "vi": "Hermes chưa được bật",
+    "th": "ยังไม่ได้เปิดใช้ Hermes",
+    "id": "Hermes belum diaktifkan",
+    "ar": "Hermes غير مفعّل"
+  },
+  "全部文档（{0} 篇已发布 · {1} 篇草稿）": {
+    "zh-Hant": "全部文件（{0} 篇已發佈 · {1} 篇草稿）",
+    "en": "All documents ({0} published · {1} drafts)",
+    "ja": "すべてのドキュメント（公開 {0} 件 · 下書き {1} 件）",
+    "ko": "전체 문서(게시 {0}개 · 초안 {1}개)",
+    "fr": "Tous les documents ({0} publiés · {1} brouillons)",
+    "de": "Alle Dokumente ({0} veröffentlicht · {1} Entwürfe)",
+    "es": "Todos los documentos ({0} publicados · {1} borradores)",
+    "pt": "Todos os documentos ({0} publicados · {1} rascunhos)",
+    "ru": "Все документы (опубликовано: {0} · черновиков: {1})",
+    "it": "Tutti i documenti ({0} pubblicati · {1} bozze)",
+    "vi": "Tất cả tài liệu ({0} đã xuất bản · {1} bản nháp)",
+    "th": "เอกสารทั้งหมด (เผยแพร่ {0} · ฉบับร่าง {1})",
+    "id": "Semua dokumen ({0} terbit · {1} draf)",
+    "ar": "كل المستندات ({0} منشورة · {1} مسودات)"
+  },
+  "关闭": {
+    "zh-Hant": "關閉",
+    "en": "Close",
+    "ja": "閉じる",
+    "ko": "닫기",
+    "fr": "Fermer",
+    "de": "Schließen",
+    "es": "Cerrar",
+    "pt": "Fechar",
+    "ru": "Закрыть",
+    "it": "Chiudi",
+    "vi": "Đóng",
+    "th": "ปิด",
+    "id": "Tutup",
+    "ar": "إغلاق"
+  },
+  "写作语言": {
+    "zh-Hant": "寫作語言",
+    "en": "Writing language",
+    "ja": "執筆言語",
+    "ko": "작성 언어",
+    "fr": "Langue de rédaction",
+    "de": "Schreibsprache",
+    "es": "Idioma de redacción",
+    "pt": "Idioma de redação",
+    "ru": "Язык написания",
+    "it": "Lingua di scrittura",
+    "vi": "Ngôn ngữ viết",
+    "th": "ภาษาที่ใช้เขียน",
+    "id": "Bahasa penulisan",
+    "ar": "لغة الكتابة"
+  },
+  "写好后点“发布”，访客就能在站点上看到。": {
+    "zh-Hant": "寫好後點「發佈」，訪客就能在網站上看到。",
+    "en": "When it’s ready, click “Publish” and visitors can see it on the site.",
+    "ja": "書き終えたら「公開」をクリックすると、訪問者がサイトで見られるようになります。",
+    "ko": "다 쓴 뒤 ‘게시’를 누르면 방문자가 사이트에서 볼 수 있습니다.",
+    "fr": "Une fois prêt, cliquez sur « Publier » et les visiteurs le verront sur le site.",
+    "de": "Wenn es fertig ist, klicken Sie auf „Veröffentlichen“, dann sehen Besucher es auf der Website.",
+    "es": "Cuando esté listo, haz clic en «Publicar» y los visitantes podrán verlo en el sitio.",
+    "pt": "Quando estiver pronto, clique em “Publicar” e os visitantes poderão vê-lo no site.",
+    "ru": "Когда всё готово, нажмите «Опубликовать» — и посетители увидят документ на сайте.",
+    "it": "Quando è pronto, fai clic su «Pubblica» e i visitatori potranno vederlo sul sito.",
+    "vi": "Viết xong, nhấn “Xuất bản” là khách truy cập có thể xem trên trang.",
+    "th": "เขียนเสร็จแล้วกด “เผยแพร่” ผู้เยี่ยมชมก็จะเห็นบนเว็บไซต์",
+    "id": "Setelah selesai, klik “Terbitkan” dan pengunjung bisa melihatnya di situs.",
+    "ar": "عندما يجهز، انقر «نشر» ليتمكن الزوار من رؤيته على الموقع."
+  },
+  "去接入": {
+    "zh-Hant": "去接入",
+    "en": "Connect",
+    "ja": "接続する",
+    "ko": "연결하기",
+    "fr": "Connecter",
+    "de": "Verbinden",
+    "es": "Conectar",
+    "pt": "Conectar",
+    "ru": "Подключить",
+    "it": "Collega",
+    "vi": "Kết nối",
+    "th": "เชื่อมต่อ",
+    "id": "Hubungkan",
+    "ar": "ربط"
+  },
+  "去设置": {
+    "zh-Hant": "去設定",
+    "en": "Set up",
+    "ja": "設定する",
+    "ko": "설정하기",
+    "fr": "Configurer",
+    "de": "Einrichten",
+    "es": "Configurar",
+    "pt": "Configurar",
+    "ru": "Настроить",
+    "it": "Configura",
+    "vi": "Thiết lập",
+    "th": "ตั้งค่า",
+    "id": "Atur",
+    "ar": "إعداد"
+  },
+  "发布第一篇文档": {
+    "zh-Hant": "發佈第一篇文件",
+    "en": "Publish your first document",
+    "ja": "最初のドキュメントを公開",
+    "ko": "첫 문서 게시",
+    "fr": "Publier votre premier document",
+    "de": "Erstes Dokument veröffentlichen",
+    "es": "Publica tu primer documento",
+    "pt": "Publique seu primeiro documento",
+    "ru": "Опубликуйте первый документ",
+    "it": "Pubblica il primo documento",
+    "vi": "Xuất bản tài liệu đầu tiên",
+    "th": "เผยแพร่เอกสารแรก",
+    "id": "Terbitkan dokumen pertama",
+    "ar": "انشر أول مستند"
+  },
+  "启动 nice-wiki 时加上 --hermes-config 参数指定维护账号和模型，即可在这里与 Hermes 对话。": {
+    "zh-Hant": "啟動 nice-wiki 時加上 --hermes-config 參數指定維護帳號和模型，即可在這裡與 Hermes 對話。",
+    "en": "Start nice-wiki with --hermes-config to set the maintenance account and model, then you can talk to Hermes here.",
+    "ja": "nice-wiki の起動時に --hermes-config でメンテナンス用アカウントとモデルを指定すると、ここで Hermes と対話できます。",
+    "ko": "nice-wiki를 시작할 때 --hermes-config로 유지보수 계정과 모델을 지정하면 여기서 Hermes와 대화할 수 있습니다.",
+    "fr": "Lancez nice-wiki avec --hermes-config pour définir le compte de maintenance et le modèle, puis discutez avec Hermes ici.",
+    "de": "Starten Sie nice-wiki mit --hermes-config, um Wartungskonto und Modell festzulegen; dann können Sie hier mit Hermes sprechen.",
+    "es": "Inicia nice-wiki con --hermes-config para indicar la cuenta de mantenimiento y el modelo, y podrás hablar con Hermes aquí.",
+    "pt": "Inicie o nice-wiki com --hermes-config para definir a conta de manutenção e o modelo; depois você pode conversar com o Hermes aqui.",
+    "ru": "Запустите nice-wiki с параметром --hermes-config, указав служебную учётную запись и модель, — и здесь можно будет общаться с Hermes.",
+    "it": "Avvia nice-wiki con --hermes-config per indicare l’account di manutenzione e il modello, poi potrai parlare con Hermes qui.",
+    "vi": "Khởi động nice-wiki với --hermes-config để chỉ định tài khoản bảo trì và mô hình, sau đó bạn có thể trò chuyện với Hermes tại đây.",
+    "th": "เริ่ม nice-wiki พร้อม --hermes-config เพื่อกำหนดบัญชีดูแลระบบและโมเดล แล้วจะคุยกับ Hermes ได้ที่นี่",
+    "id": "Jalankan nice-wiki dengan --hermes-config untuk menentukan akun pemeliharaan dan model, lalu Anda bisa berbicara dengan Hermes di sini.",
+    "ar": "شغّل nice-wiki مع ‎--hermes-config لتحديد حساب الصيانة والنموذج، ثم يمكنك التحدث مع Hermes هنا."
+  },
+  "开启 AI 问答": {
+    "zh-Hant": "開啟 AI 問答",
+    "en": "Turn on AI Q&A",
+    "ja": "AI Q&A をオンにする",
+    "ko": "AI 질의응답 켜기",
+    "fr": "Activer les questions-réponses IA",
+    "de": "KI-Fragen & Antworten einschalten",
+    "es": "Activar las preguntas a la IA",
+    "pt": "Ativar as perguntas à IA",
+    "ru": "Включить вопросы к ИИ",
+    "it": "Attiva le domande all’IA",
+    "vi": "Bật hỏi đáp AI",
+    "th": "เปิดใช้ถามตอบ AI",
+    "id": "Aktifkan tanya jawab AI",
+    "ar": "تفعيل أسئلة الذكاء الاصطناعي"
+  },
+  "开启后，访客可以在文档页向 AI 提问，回答附带出处。": {
+    "zh-Hant": "開啟後，訪客可以在文件頁向 AI 提問，回答附帶出處。",
+    "en": "Visitors can then ask AI questions on document pages, with sources in each answer.",
+    "ja": "オンにすると、訪問者がドキュメントページで AI に質問でき、回答には出典が付きます。",
+    "ko": "켜면 방문자가 문서 페이지에서 AI에게 질문할 수 있고 답변에 출처가 붙습니다.",
+    "fr": "Les visiteurs peuvent alors poser des questions à l’IA depuis les pages, avec les sources dans chaque réponse.",
+    "de": "Besucher können dann auf Dokumentseiten der KI Fragen stellen; jede Antwort nennt ihre Quellen.",
+    "es": "Así los visitantes pueden preguntar a la IA en las páginas de documentos, con las fuentes en cada respuesta.",
+    "pt": "Assim os visitantes podem perguntar à IA nas páginas de documentos, com as fontes em cada resposta.",
+    "ru": "Посетители смогут задавать ИИ вопросы на страницах документов, а в ответах будут указаны источники.",
+    "it": "I visitatori potranno fare domande all’IA nelle pagine dei documenti, con le fonti in ogni risposta.",
+    "vi": "Khi bật, khách có thể hỏi AI ngay trên trang tài liệu, câu trả lời kèm nguồn.",
+    "th": "เมื่อเปิดแล้ว ผู้เยี่ยมชมถาม AI ได้ในหน้าเอกสาร และคำตอบจะมีแหล่งอ้างอิง",
+    "id": "Setelah aktif, pengunjung bisa bertanya ke AI di halaman dokumen, dan jawabannya menyertakan sumber.",
+    "ar": "بعد التفعيل يمكن للزوار سؤال الذكاء الاصطناعي في صفحات المستندات، مع ذكر المصادر في كل إجابة."
+  },
+  "当前位置": {
+    "zh-Hant": "目前位置",
+    "en": "Current location",
+    "ja": "現在の位置",
+    "ko": "현재 위치",
+    "fr": "Emplacement actuel",
+    "de": "Aktuelle Position",
+    "es": "Ubicación actual",
+    "pt": "Localização atual",
+    "ru": "Текущее расположение",
+    "it": "Posizione attuale",
+    "vi": "Vị trí hiện tại",
+    "th": "ตำแหน่งปัจจุบัน",
+    "id": "Lokasi saat ini",
+    "ar": "الموقع الحالي"
+  },
+  "接入模型": {
+    "zh-Hant": "接入模型",
+    "en": "Connect a model",
+    "ja": "モデルを接続",
+    "ko": "모델 연결",
+    "fr": "Connecter un modèle",
+    "de": "Modell verbinden",
+    "es": "Conectar un modelo",
+    "pt": "Conectar um modelo",
+    "ru": "Подключить модель",
+    "it": "Collega un modello",
+    "vi": "Kết nối mô hình",
+    "th": "เชื่อมต่อโมเดล",
+    "id": "Hubungkan model",
+    "ar": "ربط نموذج"
+  },
+  "文档原文使用的语言，也是站点的基准语言；其他语言版本从它翻译。": {
+    "zh-Hant": "文件原文使用的語言，也是網站的基準語言；其他語言版本從它翻譯。",
+    "en": "The language your documents are written in, and the site’s base language. Other language versions are translated from it.",
+    "ja": "ドキュメントの原文の言語で、サイトの基準言語にもなります。他の言語版はここから翻訳されます。",
+    "ko": "문서 원문에 쓰는 언어이자 사이트의 기준 언어입니다. 다른 언어 버전은 이 언어에서 번역됩니다.",
+    "fr": "La langue de rédaction de vos documents et la langue de base du site ; les autres versions en sont traduites.",
+    "de": "Die Sprache, in der Ihre Dokumente geschrieben sind, und die Basissprache der Website; andere Sprachversionen werden daraus übersetzt.",
+    "es": "El idioma en que escribes los documentos y el idioma base del sitio; las demás versiones se traducen desde él.",
+    "pt": "O idioma em que os documentos são escritos e o idioma base do site; as outras versões são traduzidas a partir dele.",
+    "ru": "Язык, на котором написаны документы, и базовый язык сайта; версии на других языках переводятся с него.",
+    "it": "La lingua in cui scrivi i documenti e la lingua di base del sito; le altre versioni vengono tradotte da essa.",
+    "vi": "Ngôn ngữ viết tài liệu gốc và là ngôn ngữ cơ sở của trang; các phiên bản ngôn ngữ khác được dịch từ đây.",
+    "th": "ภาษาที่ใช้เขียนเอกสารต้นฉบับ และเป็นภาษาหลักของเว็บไซต์ ภาษาอื่นจะแปลจากภาษานี้",
+    "id": "Bahasa yang dipakai untuk menulis dokumen sekaligus bahasa dasar situs; versi bahasa lain diterjemahkan darinya.",
+    "ar": "اللغة التي تُكتب بها المستندات، وهي اللغة الأساسية للموقع؛ وتُترجم منها النسخ بلغات أخرى."
+  },
+  "新建一篇文档，写完点“发布”即可上线。": {
+    "zh-Hant": "新建一篇文件，寫完點「發佈」即可上線。",
+    "en": "Create a document and click “Publish” when it’s ready to go live.",
+    "ja": "ドキュメントを作成し、書き終えたら「公開」をクリックすると公開されます。",
+    "ko": "문서를 만들고 다 쓴 뒤 ‘게시’를 누르면 공개됩니다.",
+    "fr": "Créez un document et cliquez sur « Publier » pour le mettre en ligne.",
+    "de": "Erstellen Sie ein Dokument und klicken Sie auf „Veröffentlichen“, um es online zu stellen.",
+    "es": "Crea un documento y haz clic en «Publicar» para ponerlo en línea.",
+    "pt": "Crie um documento e clique em “Publicar” para colocá-lo no ar.",
+    "ru": "Создайте документ и нажмите «Опубликовать», чтобы он появился на сайте.",
+    "it": "Crea un documento e fai clic su «Pubblica» per metterlo online.",
+    "vi": "Tạo một tài liệu, viết xong nhấn “Xuất bản” để đưa lên trang.",
+    "th": "สร้างเอกสาร เขียนเสร็จแล้วกด “เผยแพร่” ก็ขึ้นเว็บได้",
+    "id": "Buat dokumen, lalu klik “Terbitkan” setelah selesai agar tayang.",
+    "ar": "أنشئ مستندًا وانقر «نشر» عندما يجهز ليظهر على الموقع."
+  },
+  "有未发布的修改": {
+    "zh-Hant": "有未發佈的修改",
+    "en": "Unpublished changes",
+    "ja": "未公開の変更があります",
+    "ko": "게시하지 않은 변경 사항",
+    "fr": "Modifications non publiées",
+    "de": "Unveröffentlichte Änderungen",
+    "es": "Cambios sin publicar",
+    "pt": "Alterações não publicadas",
+    "ru": "Есть неопубликованные изменения",
+    "it": "Modifiche non pubblicate",
+    "vi": "Có thay đổi chưa xuất bản",
+    "th": "มีการแก้ไขที่ยังไม่เผยแพร่",
+    "id": "Ada perubahan belum terbit",
+    "ar": "تغييرات غير منشورة"
+  },
+  "没有未发布的修改。": {
+    "zh-Hant": "沒有未發佈的修改。",
+    "en": "No unpublished changes.",
+    "ja": "未公開の変更はありません。",
+    "ko": "게시하지 않은 변경 사항이 없습니다.",
+    "fr": "Aucune modification non publiée.",
+    "de": "Keine unveröffentlichten Änderungen.",
+    "es": "No hay cambios sin publicar.",
+    "pt": "Não há alterações não publicadas.",
+    "ru": "Неопубликованных изменений нет.",
+    "it": "Nessuna modifica non pubblicata.",
+    "vi": "Không có thay đổi chưa xuất bản.",
+    "th": "ไม่มีการแก้ไขที่ยังไม่เผยแพร่",
+    "id": "Tidak ada perubahan yang belum terbit.",
+    "ar": "لا توجد تغييرات غير منشورة."
+  },
+  "站点准备": {
+    "zh-Hant": "網站準備",
+    "en": "Site setup",
+    "ja": "サイトの準備",
+    "ko": "사이트 준비",
+    "fr": "Préparer le site",
+    "de": "Website einrichten",
+    "es": "Preparar el sitio",
+    "pt": "Preparar o site",
+    "ru": "Подготовка сайта",
+    "it": "Preparazione del sito",
+    "vi": "Chuẩn bị trang",
+    "th": "เตรียมเว็บไซต์",
+    "id": "Persiapan situs",
+    "ar": "تجهيز الموقع"
+  },
+  "第 {0} 步，共 {1} 步": {
+    "zh-Hant": "第 {0} 步，共 {1} 步",
+    "en": "Step {0} of {1}",
+    "ja": "ステップ {0} / {1}",
+    "ko": "{1}단계 중 {0}단계",
+    "fr": "Étape {0} sur {1}",
+    "de": "Schritt {0} von {1}",
+    "es": "Paso {0} de {1}",
+    "pt": "Etapa {0} de {1}",
+    "ru": "Шаг {0} из {1}",
+    "it": "Passo {0} di {1}",
+    "vi": "Bước {0}/{1}",
+    "th": "ขั้นตอนที่ {0} จาก {1}",
+    "id": "Langkah {0} dari {1}",
+    "ar": "الخطوة {0} من {1}"
+  },
+  "翻译、AI 问答、发布时生成页面路径和搜索摘要都要用到模型。": {
+    "zh-Hant": "翻譯、AI 問答、發佈時生成頁面路徑和搜尋摘要都要用到模型。",
+    "en": "Translation, AI Q&A, and the page paths and search summaries made at publish time all need a model.",
+    "ja": "翻訳、AI Q&A、公開時のページパスと検索用概要の生成にはモデルが必要です。",
+    "ko": "번역, AI 질의응답, 게시할 때 페이지 경로와 검색 요약 생성에 모델이 필요합니다.",
+    "fr": "La traduction, les questions-réponses IA et les chemins et résumés générés à la publication nécessitent un modèle.",
+    "de": "Übersetzung, KI-Fragen & Antworten sowie Seitenpfade und Suchzusammenfassungen beim Veröffentlichen brauchen ein Modell.",
+    "es": "La traducción, las preguntas a la IA y las rutas y resúmenes de búsqueda al publicar necesitan un modelo.",
+    "pt": "Tradução, perguntas à IA e os caminhos e resumos de pesquisa gerados ao publicar precisam de um modelo.",
+    "ru": "Для перевода, вопросов к ИИ, а также путей страниц и описаний для поиска при публикации нужна модель.",
+    "it": "Traduzione, domande all’IA e i percorsi e riepiloghi per la ricerca generati alla pubblicazione richiedono un modello.",
+    "vi": "Dịch, hỏi đáp AI, tạo đường dẫn trang và tóm tắt tìm kiếm khi xuất bản đều cần mô hình.",
+    "th": "การแปล ถามตอบ AI และการสร้างพาธกับคำอธิบายการค้นหาตอนเผยแพร่ล้วนต้องใช้โมเดล",
+    "id": "Terjemahan, tanya jawab AI, serta jalur halaman dan ringkasan pencarian saat terbit memerlukan model.",
+    "ar": "تحتاج الترجمة وأسئلة الذكاء الاصطناعي وإنشاء مسارات الصفحات وملخصات البحث عند النشر إلى نموذج."
+  },
+  "草稿": {
+    "zh-Hant": "草稿",
+    "en": "Draft",
+    "ja": "下書き",
+    "ko": "초안",
+    "fr": "Brouillon",
+    "de": "Entwurf",
+    "es": "Borrador",
+    "pt": "Rascunho",
+    "ru": "Черновик",
+    "it": "Bozza",
+    "vi": "Bản nháp",
+    "th": "ฉบับร่าง",
+    "id": "Draf",
+    "ar": "مسودة"
+  },
+  "跳到正文": {
+    "zh-Hant": "跳到正文",
+    "en": "Skip to content",
+    "ja": "本文へスキップ",
+    "ko": "본문으로 건너뛰기",
+    "fr": "Aller au contenu",
+    "de": "Zum Inhalt springen",
+    "es": "Saltar al contenido",
+    "pt": "Pular para o conteúdo",
+    "ru": "Перейти к содержимому",
+    "it": "Vai al contenuto",
+    "vi": "Chuyển đến nội dung",
+    "th": "ข้ามไปยังเนื้อหา",
+    "id": "Langsung ke konten",
+    "ar": "تخطَّ إلى المحتوى"
+  },
+  "还差 {0} 步": {
+    "zh-Hant": "還差 {0} 步",
+    "en": "{0} steps left",
+    "ja": "あと {0} ステップ",
+    "ko": "{0}단계 남음",
+    "fr": "Encore {0} étapes",
+    "de": "Noch {0} Schritte",
+    "es": "Faltan {0} pasos",
+    "pt": "Faltam {0} etapas",
+    "ru": "Осталось шагов: {0}",
+    "it": "Mancano {0} passi",
+    "vi": "Còn {0} bước",
+    "th": "เหลืออีก {0} ขั้นตอน",
+    "id": "Tinggal {0} langkah",
+    "ar": "تبقّى {0} خطوات"
+  },
+  "还没有发布过文档。": {
+    "zh-Hant": "還沒有發佈過文件。",
+    "en": "No documents published yet.",
+    "ja": "まだ公開したドキュメントはありません。",
+    "ko": "아직 게시한 문서가 없습니다.",
+    "fr": "Aucun document publié pour l’instant.",
+    "de": "Noch keine Dokumente veröffentlicht.",
+    "es": "Todavía no se ha publicado ningún documento.",
+    "pt": "Nenhum documento publicado ainda.",
+    "ru": "Опубликованных документов пока нет.",
+    "it": "Ancora nessun documento pubblicato.",
+    "vi": "Chưa xuất bản tài liệu nào.",
+    "th": "ยังไม่เคยเผยแพร่เอกสาร",
+    "id": "Belum ada dokumen yang diterbitkan.",
+    "ar": "لم يُنشر أي مستند بعد."
+  },
+  "这是站点唯一的超级管理员，之后可以再建子账号。": {
+    "zh-Hant": "這是網站唯一的超級管理員，之後可以再建子帳號。",
+    "en": "This is the site’s only super admin. You can add sub-accounts later.",
+    "ja": "サイト唯一のスーパー管理者です。サブアカウントは後から作成できます。",
+    "ko": "사이트의 유일한 최고 관리자입니다. 하위 계정은 나중에 만들 수 있습니다.",
+    "fr": "C’est l’unique super administrateur du site. Vous pourrez créer des sous-comptes plus tard.",
+    "de": "Das ist der einzige Superadministrator der Website. Unterkonten können Sie später anlegen.",
+    "es": "Es el único superadministrador del sitio. Más adelante puedes crear subcuentas.",
+    "pt": "É o único superadministrador do site. Você pode criar subcontas depois.",
+    "ru": "Это единственный суперадминистратор сайта. Дополнительные учётные записи можно создать позже.",
+    "it": "È l’unico super amministratore del sito. Potrai creare sottoaccount in seguito.",
+    "vi": "Đây là quản trị viên cấp cao duy nhất của trang. Bạn có thể tạo tài khoản phụ sau.",
+    "th": "นี่คือผู้ดูแลระบบสูงสุดเพียงคนเดียวของเว็บไซต์ สร้างบัญชีย่อยเพิ่มได้ภายหลัง",
+    "id": "Ini satu-satunya super admin situs. Anda bisa membuat subakun nanti.",
+    "ar": "هذا هو المشرف العام الوحيد للموقع، ويمكنك إنشاء حسابات فرعية لاحقًا."
+  },
+  "（已完成）": {
+    "zh-Hant": "（已完成）",
+    "en": " (done)",
+    "ja": "（完了）",
+    "ko": " (완료)",
+    "fr": " (terminé)",
+    "de": " (erledigt)",
+    "es": " (hecho)",
+    "pt": " (concluído)",
+    "ru": " (выполнено)",
+    "it": " (completato)",
+    "vi": " (đã xong)",
+    "th": " (เสร็จแล้ว)",
+    "id": " (selesai)",
+    "ar": " (مكتمل)"
+  },
+  "（未完成）": {
+    "zh-Hant": "（未完成）",
+    "en": " (to do)",
+    "ja": "（未完了）",
+    "ko": " (미완료)",
+    "fr": " (à faire)",
+    "de": " (offen)",
+    "es": " (pendiente)",
+    "pt": " (pendente)",
+    "ru": " (не выполнено)",
+    "it": " (da fare)",
+    "vi": " (chưa xong)",
+    "th": " (ยังไม่เสร็จ)",
+    "id": " (belum)",
+    "ar": " (غير مكتمل)"
   }
 }

@@ -1,4 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
+import { Button } from '@ui/kit';
 import { cn } from '@ui/dom';
 import { lazy, Suspense, useState } from 'react';
 import { Matrix } from './loader';

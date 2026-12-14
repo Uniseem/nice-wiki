@@ -1,26 +1,8 @@
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Center } from '@astryxdesign/core/Center';
-import { ChatComposerInput, ChatLayout, ChatMessage, ChatMessageBubble, ChatMessageList, ChatMessageMetadata, ChatSystemMessage, ChatToolCalls, type ChatToolCallItem } from '@astryxdesign/core/Chat';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { FieldStatus } from '@astryxdesign/core/FieldStatus';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Markdown } from '@astryxdesign/core/Markdown';
-import { MoreMenu } from '@astryxdesign/core/MoreMenu';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { Timestamp } from '@astryxdesign/core/Timestamp';
-import { useClipboard, useMediaQuery } from '@astryxdesign/core/hooks';
+import { AlertDialog, Banner, Button, Card, Center, ChatComposerInput, ChatMessage, ChatMessageBubble, ChatMessageMetadata, ChatSystemMessage, type ChatToolCallItem, ChatToolCalls, Dialog, DialogHeader, EmptyState, FieldStatus, Heading, HStack, Icon, IconButton, List, ListItem, MoreMenu, SegmentedControl, SegmentedControlItem, Spinner, StatusDot, Text, Timestamp, useClipboard, useMediaQuery, VStack } from '@ui/kit';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { ArrowRotateLeft, FaceRobot, ListCheck } from '@gravity-ui/icons';
-import { api, errorText, fmtDate, InHeader, newKey, t, useStoredState } from '@ui';
+import { api, cn, errorText, fmtDate, InHeader, newKey, t, useStoredState } from '@ui';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 type Entry = {
@@ -39,7 +21,7 @@ type ConsoleView = { enabled: boolean; status: string; entries: Entry[]; queued:
 type ActivityEntry = Entry & { startSequence?: number; startedAt?: string };
 const path = '/v1/hermes/console';
 const maxMessageLength = 4000;
-const markdownComponents = { image: () => null };
+const markdownComponents = { img: () => null, h1: 'h3', h2: 'h4', h3: 'h5' } as const;
 
 function stateLabel(state?: string) {
   switch (state) {
@@ -88,6 +70,8 @@ export default function HermesPage() {
   const draftKey = useRef<{ text: string; id: string } | null>(null);
   const isSending = useRef(false);
   const transcript = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
   const anchor = useRef<{ scroll: HTMLElement; entry: HTMLElement; top: number } | null>(null);
   const { history, messageIds, replyIds, runs, guides, steps, activity } = useMemo(() => consoleThread(entries), [entries]);
   const messages = [...history, ...pending.filter(entry => !messageIds.has(entry.runId))];
@@ -98,12 +82,18 @@ export default function HermesPage() {
       ? current.filter(entry => !messageIds.has(entry.runId)) : current);
   }, [messageIds]);
 
+  // 停在底部时，新消息和处理步骤到来后继续贴住底部；往上翻阅时不打扰。
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (box && atBottom.current) box.scrollTop = box.scrollHeight;
+  }, [entries, pending]);
+
   useLayoutEffect(() => {
     if (lastSent) document.getElementById(`hermes-message-${lastSent}`)?.scrollIntoView({ block: 'nearest' });
   }, [lastSent]);
 
   const readHistory = () => loadOlder(() => {
-    const scroll = transcript.current?.closest<HTMLElement>('.astryx-chat-layout');
+    const scroll = transcript.current?.closest<HTMLElement>('[data-chat-scroll]');
     if (!scroll) return;
     const top = scroll.getBoundingClientRect().top;
     const entry = Array.from(scroll.querySelectorAll<HTMLElement>('[data-hermes-entry]'))
@@ -119,7 +109,7 @@ export default function HermesPage() {
   }, [entries]);
 
   useEffect(() => {
-    const scroll = transcript.current?.closest<HTMLElement>('.astryx-chat-layout');
+    const scroll = transcript.current?.closest<HTMLElement>('[data-chat-scroll]');
     if (!scroll || !hasOlder) return;
     let last = scroll.scrollTop;
     const onScroll = () => {
@@ -178,7 +168,7 @@ export default function HermesPage() {
 
   return (
     <VStack as="section" className="min-h-0 flex-1" aria-labelledby="hermes-heading">
-      <InHeader className="shrink-0 border-b border-separator bg-[var(--color-background-surface)] px-4 py-1">
+      <InHeader className="flex h-12 shrink-0 items-center border-b border-separator bg-background px-4">
         <HStack align="center" hAlign="between" gap={3} className="w-full min-w-0">
           <HStack gap={2} align="center" className="min-w-0">
             <Heading id="hermes-heading" level={4} accessibilityLevel={1}>Hermes</Heading>
@@ -207,55 +197,57 @@ export default function HermesPage() {
       {error && <Banner container="section" status="error" title={t('加载失败')} description={error} />}
       {restartError && <Banner container="section" status="error" title={restartError} isDismissable onDismiss={() => setRestartError('')} />}
       <HStack className="min-h-0 flex-1" align="stretch">
-        <ChatLayout
-          density={narrow ? 'compact' : 'balanced'}
-          className="min-h-0 min-w-0 flex-1 bg-[var(--color-background-surface)] [overflow-anchor:none]"
-          emptyState={!view && !error ? <Spinner label={t('加载中…')} /> : view?.enabled === false
-            ? <EmptyState icon={<RobotMark large />} title={t('未启用')} description={t('使用 --hermes-config 启用 Hermes。')} />
-            : <EmptyState icon={<RobotMark large />} title={t('与 Hermes 对话')} description={t('询问维护进度，或交办站内任务。')} />}
-          composer={
-            <VStack className="mx-auto" width="100%" maxWidth="46rem" gap={1}>
-              <Card padding={2} className="border border-border focus-within:border-accent">
-                <HStack align="end" gap={1}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+          <div ref={scroller} data-chat-scroll="" className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+            onScroll={(event) => { const box = event.currentTarget; atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48; }}>
+            {!messages.length ? (
+              <div className="flex h-full items-center justify-center px-6">
+                {!view && !error ? <Spinner label={t('加载中…')} /> : view?.enabled === false
+                  ? <EmptyState icon={<RobotMark large />} title={t('Hermes 未启用')} description={t('启动 nice-wiki 时加上 --hermes-config 参数指定维护账号和模型，即可在这里与 Hermes 对话。')} />
+                  : <EmptyState icon={<RobotMark large />} title={t('与 Hermes 对话')} description={t('询问维护进度，或交办站内任务。')} />}
+              </div>
+            ) : (
+              <div ref={transcript} className={cn('mx-auto flex w-full max-w-3xl flex-col px-3 py-5 sm:px-5', density === 'compact' ? 'gap-3' : 'gap-5')}
+                aria-busy={messages.some(entry => entry.kind === 'message' && isActive(runs.get(entry.runId)?.state ?? entry.state)) || undefined}>
+                {hasOlder && <Center><Button label={t('读取更早记录')} size="sm" variant="ghost" isLoading={loadingOlder} onClick={() => void readHistory()} /></Center>}
+                {messages.map((entry, index) => {
+                  const user = entry.kind === 'message';
+                  const guide = guides.get(entry.runId);
+                  const calls = steps.get(guide?.target ?? entry.runId) ?? [];
+                  const visibleCalls = guide ? calls.filter(call => (call.startSequence ?? call.sequence) > guide.sequence) : calls;
+                  const state = runs.get(entry.runId)?.state ?? entry.state;
+                  return (
+                    <Fragment key={user ? `message-${entry.runId ?? entry.sequence}` : entry.sequence}>
+                      {(index === 0 || fmtDate(entry.at) !== fmtDate(messages[index - 1].at)) &&
+                        <ChatSystemMessage variant="divider"><Timestamp format="date" value={entry.at} /></ChatSystemMessage>}
+                      <Message entry={entry} showAvatar={!narrow} steps={user ? [] : visibleCalls} />
+                      {user && !replyIds.has(entry.runId) && <RunProgress state={state} steps={visibleCalls} showAvatar={!narrow} />}
+                    </Fragment>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          {view?.enabled !== false && (
+            <div className="shrink-0 px-3 pb-4 pt-2 sm:px-5">
+              <VStack className="mx-auto" width="100%" maxWidth="46rem" gap={1}>
+                <div className="nw-input flex items-end gap-1 p-1.5">
                   <ChatComposerInput className="min-w-0 flex-1 self-center" label={t('输入维护消息')}
                     placeholder={t('输入维护消息')} isDisabled={!view?.enabled} value={text}
                     onChange={(value) => { setText(value); setSendError(''); }} onSubmit={(value) => void send(value)}
                     maxRows={6} pasteAsToken={false} hasHistory={false} />
-                  <IconButton label={t('发送')} tooltip={t('发送')} icon={<Icon icon="arrowUp" />}
+                  <IconButton label={t('发送')} icon={<Icon icon="arrowUp" />}
                     variant="primary" isLoading={sending} isDisabled={!view?.enabled || !text.trim() || limitReached} onClick={() => void send(text)} />
-                </HStack>
-              </Card>
-              {(limitReached || sendError) && <FieldStatus variant="detached" type={limitReached ? 'warning' : 'error'}
-                message={limitReached ? t('最多输入 {0} 个字符', maxMessageLength) : sendError} />}
-            </VStack>
-          }
-        >
-          {messages.length > 0 && <VStack ref={transcript} className="mx-auto px-3 sm:px-5" width="100%" maxWidth="48rem">
-            <ChatMessageList density={density} align="top" isStreaming={messages.some(entry => entry.kind === 'message' && isActive(runs.get(entry.runId)?.state ?? entry.state))}>
-            {hasOlder && <Center><Button label={t('读取更早记录')} size="sm" variant="ghost" isLoading={loadingOlder} onClick={() => void readHistory()} /></Center>}
-            {messages.map((entry, index) => {
-              const user = entry.kind === 'message';
-              const guide = guides.get(entry.runId);
-              const calls = steps.get(guide?.target ?? entry.runId) ?? [];
-              const visibleCalls = guide ? calls.filter(call => (call.startSequence ?? call.sequence) > guide.sequence) : calls;
-              const state = runs.get(entry.runId)?.state ?? entry.state;
-              return (
-                <Fragment key={user ? `message-${entry.runId ?? entry.sequence}` : entry.sequence}>
-                  {(index === 0 || fmtDate(entry.at) !== fmtDate(messages[index - 1].at)) &&
-                    <ChatSystemMessage variant="divider"><Timestamp format="date" value={entry.at} /></ChatSystemMessage>}
-                  <Message entry={entry} showAvatar={!narrow} steps={user ? [] : visibleCalls} />
-                  {user && !replyIds.has(entry.runId) && <RunProgress state={state} steps={visibleCalls} showAvatar={!narrow} />}
-                </Fragment>
-              );
-            })}
-            </ChatMessageList>
-          </VStack>}
-        </ChatLayout>
+                </div>
+                {(limitReached || sendError) && <FieldStatus variant="detached" type={limitReached ? 'warning' : 'error'}
+                  message={limitReached ? t('最多输入 {0} 个字符', maxMessageLength) : sendError} />}
+              </VStack>
+            </div>
+          )}
+        </div>
         {wide && dock && <VStack as="aside" aria-label={activityLabel}
-          className="min-h-0 w-80 shrink-0 border-s border-[var(--color-border)] bg-[var(--color-background-body)] 2xl:w-96">
-          <LayoutHeader padding={0} hasDivider>
-            <HStack paddingInline={4} paddingBlock={2}><Heading level={4}>{activityLabel}</Heading></HStack>
-          </LayoutHeader>
+          className="min-h-0 w-80 shrink-0 border-s border-separator bg-surface 2xl:w-96">
+          <header className="flex h-11 shrink-0 items-center border-b border-separator px-4"><Heading level={4}>{activityLabel}</Heading></header>
           {activityPanel}
         </VStack>}
       </HStack>
@@ -366,7 +358,7 @@ function appendEntries(first: Entry[], second: Entry[]): Entry[] {
 }
 
 function RobotMark({ large = false }: { large?: boolean }) {
-  return <Center className={`${large ? 'size-12 rounded-2xl' : 'size-8 rounded-xl'} shrink-0 bg-[var(--color-accent-muted)]`}>
+  return <Center className={`${large ? 'size-12 rounded-2xl' : 'size-8 rounded-xl'} shrink-0 bg-default`}>
     <Icon icon={FaceRobot} color="accent" size={large ? 'lg' : 'sm'} />
   </Center>;
 }
@@ -387,7 +379,7 @@ function Message({ entry, showAvatar, steps }: { entry: Entry; showAvatar: boole
       {user ? <Text className="whitespace-pre-wrap break-words">{message}</Text>
         : <VStack gap={3}>
           <ToolSteps steps={steps} />
-          <Markdown headingLevelStart={3} components={markdownComponents}>{message}</Markdown>
+          <div className="nw-prose nw-prose-compact"><Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{message}</Markdown></div>
         </VStack>}
     </ChatMessageBubble>
   </ChatMessage>;

@@ -1,10 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { ChatComposerInput, ChatMessage, ChatMessageBubble, type ChatComposerInputHandle } from '@astryxdesign/core/Chat';
-import { useStreamingText } from '@astryxdesign/core/hooks';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Button, Card, ChatComposerInput, type ChatComposerInputHandle, ChatMessage, ChatMessageBubble, HStack, Icon, Text, useStreamingText, VStack } from '@ui/kit';
 import { ArrowUp, FileText, Plus, Square as Stop, ThumbsDown, ThumbsUp } from '@gravity-ui/icons';
 import { cn } from '@ui/dom';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -280,10 +274,10 @@ function Answer({ message, last, end, t, onRate }: { message: Message; last: boo
       {/* 过程标题行从提问那一刻起就在原位：先是“思考中…”，再换成当前动作，不在占位和过程之间来回切换。 */}
       {(message.status === 'streaming' || !!message.steps?.length) && <Activity answerText={message.text} reconnecting={message.reconnecting} status={message.status} steps={message.steps ?? []} t={t} />}
       {/* 回答直接呈现为正文，出错时才使用提示底色。 */}
-      <div className={cn('text-base', message.status === 'error' && !message.error ? 'rounded-xl bg-danger-soft px-3.5 py-2.5 text-danger-soft-foreground' : 'text-foreground', message.status === 'streaming' && !message.text && 'hidden')}>
+      <div className={cn('text-base', message.status === 'error' && !message.error ? 'rounded-xl bg-danger-soft px-3.5 py-2.5 text-danger' : 'text-foreground', message.status === 'streaming' && !message.text && 'hidden')}>
         {message.status === 'error' && !message.error ? message.text : <Typed message={message} t={t} />}
       </div>
-      {message.error && <p role="alert" className="rounded-2xl bg-danger-soft px-3.5 py-2.5 text-sm text-danger-soft-foreground">{message.error}</p>}
+      {message.error && <p role="alert" className="rounded-2xl bg-danger-soft px-3.5 py-2.5 text-sm text-danger">{message.error}</p>}
       {message.status === 'cancelled' && <p className="px-1 text-xs text-muted">{t('已停止')}</p>}
       {message.status === 'done' && message.turn && (
         <div className="flex items-center gap-1 ps-1 text-xs text-muted">

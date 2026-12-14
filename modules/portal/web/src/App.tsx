@@ -1,8 +1,11 @@
-import { ToastViewport } from '@astryxdesign/core/Toast';
-import { api, ApiError, CenteredSpinner, confirmLeave, currentGrants, currentSessionId, DialogHost, errorText, findSiteLanguage, navigate, newKey, notify, onUnauthorized, refresh, replacePath, storeSession, t } from '@ui';
+import { api, ApiError, CenteredSpinner, confirmLeave, currentGrants, currentSessionId, DialogHost, errorText, findSiteLanguage, fmtDate, fmtDateTime, fmtRelative, fmtTime, navigate, newKey, notify, onUnauthorized, refresh, replacePath, storeSession, t } from '@ui';
+import { configureKit, ToastViewport } from '@ui/kit';
 import { useCallback, useEffect, useState } from 'react';
 import { AdminLayout } from './AdminLayout';
 import { AuthScreen } from './AuthScreen';
+
+// 本模块在界面语言载入后才加载：组件自带的文字和时间格式跟随后台界面语言。
+configureKit({ translate: t, formats: { relative: fmtRelative, date: fmtDate, time: fmtTime, dateTime: fmtDateTime } });
 
 export type Account = {
   accountId: string;

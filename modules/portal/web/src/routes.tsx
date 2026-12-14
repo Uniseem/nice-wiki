@@ -1,4 +1,4 @@
-import { ChartColumn, Comments, FaceRobot, FileText, Gear, Globe, House, ListCheck, Palette, Person, PlugConnection, Shield } from '@gravity-ui/icons';
+import { ChartColumn, Comments, FaceRobot, FileText, Gear, Globe, House, ListCheck, Palette, NodesRight, Person, PlugConnection, Shield } from '@gravity-ui/icons';
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import groups from '../../../../contracts/permission-groups.json';
 import { t } from '@ui';
@@ -30,7 +30,7 @@ const ui: Record<string, Omit<Page, 'key' | 'path' | 'label' | 'permissions' | '
   localization: { section: t('站点'), icon: Globe, component: lazy(() => import('@modules/localization/web/src')) },
   models: { section: 'AI', icon: PlugConnection, component: lazy(() => import('@modules/model-gateway/web/src')), bleed: true },
   hermes: { section: 'AI', icon: FaceRobot, component: lazy(() => import('./HermesConsole')), bleed: true },
-  mcp: { section: 'AI', icon: PlugConnection, component: lazy(() => import('./MCPSettings')) },
+  mcp: { section: 'AI', icon: NodesRight, component: lazy(() => import('./MCPSettings')) },
   qa: { section: 'AI', icon: Comments, component: lazy(() => import('@modules/qa/web/src')) },
   analytics: { section: t('系统'), icon: ChartColumn, component: lazy(() => import('@modules/analytics/web/src')) },
   jobs: { section: t('系统'), icon: ListCheck, component: lazy(() => import('@modules/jobs/web/src')) },

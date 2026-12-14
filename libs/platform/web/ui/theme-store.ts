@@ -6,7 +6,7 @@ const STORAGE_KEY = 'nw-theme';
 const LEGACY_KEY = 'heroui-theme';
 const themeListeners = new Set<() => void>();
 
-function readStoredTheme(fallback: ThemeChoice = 'dark'): ThemeChoice {
+function readStoredTheme(fallback: ThemeChoice = 'system'): ThemeChoice {
   try {
     const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_KEY);
     if (raw === 'light' || raw === 'dark' || raw === 'system') return raw;
@@ -49,7 +49,7 @@ export function setAppTheme(next: string) {
 }
 
 export function useTheme(defaultScheme?: string) {
-  const fallback: ThemeChoice = defaultScheme === 'light' || defaultScheme === 'dark' || defaultScheme === 'system' ? defaultScheme : 'dark';
+  const fallback: ThemeChoice = defaultScheme === 'light' || defaultScheme === 'dark' || defaultScheme === 'system' ? defaultScheme : 'system';
   const stored = useSyncExternalStore(subscribeTheme, () => currentTheme);
   const hasExplicit = (() => { try { return Boolean(localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_KEY)); } catch { return false; } })();
   const theme = hasExplicit ? stored : fallback;

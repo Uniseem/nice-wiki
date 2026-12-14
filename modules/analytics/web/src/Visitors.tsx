@@ -1,8 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { DialogHeader } from '@astryxdesign/core/Dialog';
-import { Drawer } from '@astryxdesign/core/Drawer';
-import { VStack } from '@astryxdesign/core/Layout';
-import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
+import { Button, DialogHeader, Drawer, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, VStack } from '@ui/kit';
 import { api, EmptyBlock, ErrorBlock, fmtDateTime, fmtNumber, LoadingBlock, MiniStat, Panel, SelectInput, useLoad, t } from '@ui';
 import { useMemo, useState } from 'react';
 

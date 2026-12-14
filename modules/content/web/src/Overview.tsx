@@ -1,11 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Center } from '@astryxdesign/core/Center';
-import { Grid } from '@astryxdesign/core/Grid';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { Timestamp } from '@astryxdesign/core/Timestamp';
+import { Button, Center, Grid, Heading, HStack, Icon, List, ListItem, Text, Timestamp, VStack } from '@ui/kit';
 import { FileText, Plus } from '@gravity-ui/icons';
 import { CenteredSpinner, EmptyBlock, InHeader, PageHeader, useHasGrant, t } from '@ui';
 import type { ReactNode } from 'react';

@@ -1,19 +1,9 @@
-import { Button } from '@astryxdesign/core/Button';
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
-import { Field } from '@astryxdesign/core/Field';
-import { VStack } from '@astryxdesign/core/Layout';
-import { NumberInput as AstryxNumberInput } from '@astryxdesign/core/NumberInput';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
-import { Selector } from '@astryxdesign/core/Selector';
-import { Switch } from '@astryxdesign/core/Switch';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { TextInput as AstryxTextInput } from '@astryxdesign/core/TextInput';
+import { Button, CheckboxInput, CheckboxList, CheckboxListItem, Field, NumberInput as KitNumberInput, RadioList, RadioListItem, Selector, Switch, TextArea, TextInput as KitTextInput, VStack } from './kit';
 import { useId, useRef, type ReactNode } from 'react';
 import { cn } from './hooks';
 import { t } from './i18n';
 
-// 表单控件共用标签、说明和字段校验状态，全部基于 Astryx 组件。
+// 表单控件共用标签、说明和字段校验状态，基于平台自建组件（kit）。
 
 type Variant = 'primary' | 'secondary';
 type Common = {
@@ -26,6 +16,9 @@ type Common = {
   variant?: Variant;
   'aria-label'?: string;
 };
+
+// 调用方给了宽度类时不再叠加 w-full（两者同时出现时谁生效取决于样式表顺序）。
+const fill = (className?: string) => cn(/(^|\s)w-/.test(className ?? '') ? '' : 'w-full', className);
 
 function labelText(label: ReactNode | undefined, fallback?: string): string {
   if (typeof label === 'string') return label;
@@ -46,13 +39,13 @@ export function TextInput({ label, description, error, isRequired, isDisabled, c
       <Field inputID={fieldId} label={labelText(label, rest['aria-label'])} isLabelHidden={!label} description={descText}
         isRequired={isRequired} isDisabled={isDisabled}
         status={validationError ? { type: 'error', message: validationError } : undefined}
-        className={cn('w-full', className)}>
+        className={fill(className)}>
         <input
           id={fieldId}
           aria-label={rest['aria-label'] ?? labelText(label)}
           autoComplete={autoComplete}
           autoFocus={autoFocus}
-          className="h-9 w-full rounded-lg border border-border bg-field-background px-3 text-sm text-foreground outline-none focus:border-focus"
+          className="nw-input h-8 px-2.5"
           disabled={isDisabled}
           maxLength={maxLength}
           minLength={minLength}
@@ -70,9 +63,9 @@ export function TextInput({ label, description, error, isRequired, isDisabled, c
     );
   }
   return (
-    <AstryxTextInput
+    <KitTextInput
       autoComplete={autoComplete}
-      containerClassName={cn('w-full', className)}
+      containerClassName={fill(className)}
       description={descText}
       hasAutoFocus={autoFocus}
       htmlName={name}
@@ -99,7 +92,7 @@ export function TextAreaInput({ label, description, error, isRequired, isDisable
 }) {
   return (
     <TextArea label={label ?? rest['aria-label'] ?? ''} isLabelHidden={!label} description={description}
-      containerClassName={cn('w-full', className)} status={error ? { type: 'error', message: error } : undefined}
+      containerClassName={fill(className)} status={error ? { type: 'error', message: error } : undefined}
       isDisabled={isDisabled} isRequired={isRequired} isReadOnly={isReadOnly}
       value={value} onChange={onChange} placeholder={placeholder} rows={rows} htmlMaxLength={maxLength} />
   );
@@ -108,13 +101,11 @@ export function TextAreaInput({ label, description, error, isRequired, isDisable
 export function NumberInput({ label, description, error, isRequired, isDisabled, className, value, onChange, minValue, maxValue, step, formatOptions, ...rest }: Common & {
   value: number; onChange: (value: number) => void; minValue?: number; maxValue?: number; step?: number; formatOptions?: Intl.NumberFormatOptions;
 }) {
-  const formatter = formatOptions ? new Intl.NumberFormat(undefined, formatOptions) : undefined;
   return (
-    <AstryxNumberInput
-      containerClassName={cn('w-full', className)}
-      description={typeof description === 'string' ? description : undefined}
-      formatValue={formatter ? (next) => formatter.format(next) : undefined}
-      hasNumberSteppers
+    <KitNumberInput
+      containerClassName={fill(className)}
+      description={description}
+      formatOptions={formatOptions}
       isDisabled={isDisabled}
       isLabelHidden={!label}
       isRequired={isRequired}
@@ -137,7 +128,7 @@ export function SelectInput<V extends string>({ label, description, error, isReq
 }) {
   return (
     <Selector label={label ?? rest['aria-label'] ?? placeholder} isLabelHidden={!label} description={description}
-      containerClassName={cn('w-full', className)} status={error ? { type: 'error', message: error } : undefined}
+      containerClassName={fill(className)} status={error ? { type: 'error', message: error } : undefined}
       variant={variant === 'primary' ? 'input' : 'secondary'} isDisabled={isDisabled} isRequired={isRequired}
       options={options} hasSearch={searchable} placeholder={placeholder} value={value ?? undefined} onChange={(next) => onChange(next as V)} />
   );
@@ -253,7 +244,7 @@ export function ColorInput({ label, description, value, onChange, placeholder = 
   const valid = /^#[0-9A-Fa-f]{6}$/.test(value);
   return (
     <Field
-      className={cn('w-full', className)}
+      className={fill(className)}
       description={typeof description === 'string' ? description : undefined}
       inputID={fieldId}
       isDisabled={isDisabled}
@@ -262,7 +253,7 @@ export function ColorInput({ label, description, value, onChange, placeholder = 
       status={value && !valid ? { type: 'error', message: t('请输入 #RRGGBB 格式，例如 #2563EB') } : undefined}
     >
       <div className="flex items-start gap-2">
-        <label className="relative size-9 shrink-0 cursor-pointer overflow-hidden rounded-xl border border-border shadow-field" style={{ background: valid ? value : 'transparent' }} title={t('选择颜色')}>
+        <label className="nw-control relative size-8 shrink-0 cursor-pointer overflow-hidden border border-border" style={{ background: valid ? value : 'transparent' }} title={t('选择颜色')}>
           <input aria-label={t('{0}：选择颜色', label)} className="absolute inset-0 cursor-pointer opacity-0" disabled={isDisabled} type="color" value={valid ? value : '#000000'} onChange={(event) => onChange(event.target.value.toUpperCase())} />
         </label>
         <TextInput

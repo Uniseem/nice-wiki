@@ -95,7 +95,7 @@
     "id": "Ubah spanduk pengumuman",
     "ar": "تعديل شريط الإعلانات"
   },
-  "修改口令": {
+  "修改密码": {
     "zh-Hant": "修改密碼",
     "en": "Change password",
     "ja": "パスワードを変更",
@@ -1503,8 +1503,8 @@
     "id": "Lolos",
     "ar": "ناجح"
   },
-  "重置账号口令": {
-    "zh-Hant": "重設帳號口令",
+  "重置账号密码": {
+    "zh-Hant": "重設帳號密碼",
     "en": "Reset account password",
     "ja": "アカウントのパスワードをリセット",
     "ko": "계정 비밀번호 재설정",

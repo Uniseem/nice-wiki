@@ -1,9 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { Icon } from '@astryxdesign/core/Icon';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Token } from '@astryxdesign/core/Token';
+import { Button, DropdownMenu, DropdownMenuItem, Icon, Spinner, TextInput, Token } from '@ui/kit';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core';
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRightFromSquare, ChevronDown, ChevronRight, Ellipsis, FileText, FolderArrowRight, Grip, Plus, Star, StarFill, TrashBin } from '@gravity-ui/icons';
 import { api, ApiError, askText, cn, confirmAction, EmptyBlock, errorText, fmtRelative, notify, useHasGrant, useLoad, useStoredState, t } from '@ui';
@@ -150,7 +145,7 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
         <h2 className="text-sm font-semibold text-foreground">{t('文档')}<span className="ms-1.5 text-xs font-normal text-muted">{live.length}</span></h2>
         {canEdit && <Button icon={<Icon icon={Plus} />} isIconOnly label={t('新建顶层文档')} size="sm" variant="ghost" onClick={() => create(null)} />}
       </div>
-      <div className="px-3 pb-2">
+      {live.length > 0 && <div className="px-3 pb-2">
         <TextInput
           hasClear
           isLabelHidden
@@ -162,7 +157,7 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
           value={query}
           onChange={setQuery}
         />
-      </div>
+      </div>}
       <nav
         ref={nav}
         aria-label={t('文档树')}
@@ -186,13 +181,7 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
           </section>
         )}
         {!rows.length ? (
-          <EmptyBlock
-            className="mx-1 mt-2"
-            icon={<FileText />}
-            title={query ? t('没有匹配的文档') : t('还没有文档')}
-            description={query ? t('换个关键词试试。') : t('新建第一篇文档，写完点“发布”，访客就能看到。')}
-            action={!query && canEdit ? <Button icon={<Icon icon={Plus} />} label={t('新建文档')} size="sm" variant="primary" onClick={() => create(null)} /> : undefined}
-          />
+          <p className="px-2 py-3 text-sm text-muted">{query ? t('没有匹配的文档，换个关键词试试。') : t('还没有文档。')}</p>
         ) : (
           <ul className="flex flex-col gap-px">
             {rows.map(({ doc, depth, hasChildren, trail }) => {
@@ -248,7 +237,7 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
           </ul>
         )}
         {draggable && <RootDrop dragging={!!dragging} active={drop?.id === null} />}
-        {draggable && rows.length > 0 && <p className="px-2 pt-3 text-xs text-muted/80 pointer-coarse:hidden">{t('拖动文档可以调整顺序和层级。')}</p>}
+        {draggable && rows.length > 0 && <p className="px-2 pt-3 text-xs text-muted pointer-coarse:hidden">{t('拖动文档可以调整顺序和层级。')}</p>}
       </nav>
       {canTrash && (
         <div className="border-t border-separator p-2">

@@ -1,7 +1,5 @@
-import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Button, HStack, Text, VStack } from '@ui/kit';
 import { PageDialog } from '@ui';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
 // OpenRouter 一键配置：只填一个密钥，供应方、模型、档位、任务分配和公开问答一次配好。
 import { api, ApiError, newKey, TextInput, useAction, t } from '@ui';
 import { guardDefaults } from '@modules/traffic-guard/web/src';
@@ -128,7 +126,7 @@ export function OpenRouterSetupDialog({ onClose, onDone }: { onClose: () => void
           <TextInput isRequired autoComplete="off" label={t('OpenRouter API 密钥')} type="password" value={secret} onChange={setSecret} isDisabled={busy} />
           {current && <Text color="secondary">{t('正在{0}…', current)}</Text>}
           <HStack hAlign="end" gap={2}>
-            <Button label={t('取消')} variant="ghost" isDisabled={busy} onClick={onClose} />
+            <Button label={t('取消')} isDisabled={busy} onClick={onClose} />
             <Button label={t('接入')} variant="primary" type="submit" isLoading={busy} />
           </HStack>
         </VStack>

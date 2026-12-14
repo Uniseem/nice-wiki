@@ -2335,22 +2335,6 @@
   "id": "{0} lagi ada di katalog tetapi tidak di daftar akun",
   "ar": "{0} أخرى في الفهرس وليست في قائمة الحساب"
  },
- "还没有供应方。先添加一个，再设置密钥。": {
-  "zh-Hant": "還沒有供應商。請先新增一個，再設定金鑰。",
-  "en": "No providers yet. Add one, then set its key.",
-  "ja": "プロバイダーはまだありません。追加してからキーを設定してください。",
-  "ko": "아직 공급자가 없습니다. 하나 추가한 뒤 키를 설정하세요.",
-  "fr": "Aucun fournisseur. Ajoutez-en un, puis définissez sa clé.",
-  "de": "Noch keine Anbieter. Fügen Sie einen hinzu und hinterlegen Sie dann den Schlüssel.",
-  "es": "Aún no hay proveedores. Añade uno y luego define su clave.",
-  "pt": "Nenhum provedor ainda. Adicione um e depois defina a chave.",
-  "ru": "Провайдеров пока нет. Добавьте одного, затем задайте ключ.",
-  "it": "Ancora nessun fornitore. Aggiungine uno, poi imposta la chiave.",
-  "vi": "Chưa có nhà cung cấp. Hãy thêm một nhà cung cấp rồi đặt khóa.",
-  "th": "ยังไม่มีผู้ให้บริการ เพิ่มก่อนแล้วจึงตั้งคีย์",
-  "id": "Belum ada penyedia. Tambahkan satu, lalu atur kuncinya.",
-  "ar": "لا يوجد مزوّدون بعد. أضف مزوّدًا ثم اضبط مفتاحه."
- },
  "还没有档位。可以点右上角一键生成。": {
   "zh-Hant": "還沒有檔位。可以點右上角一鍵產生。",
   "en": "No profiles yet. Generate them with the button at the top right.",
@@ -3102,5 +3086,53 @@
   "th": "ยังไม่มีคีย์",
   "vi": "Chưa có khóa",
   "zh-Hant": "尚無金鑰"
+ },
+ "手动接入供应方": {
+  "zh-Hant": "手動接入供應方",
+  "en": "Add a provider manually",
+  "ja": "プロバイダーを手動で追加",
+  "ko": "공급자 직접 추가",
+  "fr": "Ajouter un fournisseur manuellement",
+  "de": "Anbieter manuell hinzufügen",
+  "es": "Añadir un proveedor manualmente",
+  "pt": "Adicionar provedor manualmente",
+  "ru": "Добавить поставщика вручную",
+  "it": "Aggiungi un fornitore manualmente",
+  "vi": "Thêm nhà cung cấp thủ công",
+  "th": "เพิ่มผู้ให้บริการเอง",
+  "id": "Tambahkan penyedia secara manual",
+  "ar": "إضافة مزوّد يدويًا"
+ },
+ "翻译、问答和发布时的路径与摘要都需要模型。最快的方式是 OpenRouter 一键配置：填一个密钥，供应方、模型和任务分配一次配好；也可以手动接入其他供应方。": {
+  "zh-Hant": "翻譯、問答和發佈時的路徑與摘要都需要模型。最快的方式是 OpenRouter 一鍵設定：填一把金鑰，供應方、模型和任務分配一次設好；也可以手動接入其他供應方。",
+  "en": "Translation, Q&A, and the page paths and summaries made at publish time all need a model. The fastest way is OpenRouter one-click setup: enter one key and the provider, models, and task assignments are set up at once. You can also add another provider manually.",
+  "ja": "翻訳、Q&A、公開時のパスと概要の生成にはモデルが必要です。最も手早いのは OpenRouter ワンクリック設定です。キーを 1 つ入力するだけで、プロバイダー・モデル・タスク割り当てがまとめて設定されます。他のプロバイダーを手動で追加することもできます。",
+  "ko": "번역, 질의응답, 게시할 때의 경로와 요약 생성에는 모델이 필요합니다. 가장 빠른 방법은 OpenRouter 원클릭 설정입니다. 키 하나만 입력하면 공급자, 모델, 작업 배정이 한 번에 설정됩니다. 다른 공급자를 직접 추가할 수도 있습니다.",
+  "fr": "La traduction, les questions-réponses et les chemins et résumés générés à la publication nécessitent un modèle. Le plus rapide : la configuration OpenRouter en un clic — une clé suffit pour configurer le fournisseur, les modèles et l’attribution des tâches. Vous pouvez aussi ajouter un autre fournisseur manuellement.",
+  "de": "Übersetzung, Fragen und Antworten sowie Pfade und Zusammenfassungen beim Veröffentlichen brauchen ein Modell. Am schnellsten geht es mit der OpenRouter-Einrichtung mit einem Klick: Ein Schlüssel genügt, und Anbieter, Modelle und Aufgabenzuordnung werden auf einmal eingerichtet. Sie können auch einen anderen Anbieter manuell hinzufügen.",
+  "es": "La traducción, las preguntas y respuestas, y las rutas y resúmenes al publicar necesitan un modelo. Lo más rápido es la configuración de OpenRouter en un clic: con una clave se configuran a la vez el proveedor, los modelos y la asignación de tareas. También puedes añadir otro proveedor manualmente.",
+  "pt": "Tradução, perguntas e respostas e os caminhos e resumos gerados ao publicar precisam de um modelo. O mais rápido é a configuração do OpenRouter em um clique: com uma chave, provedor, modelos e atribuição de tarefas são configurados de uma vez. Você também pode adicionar outro provedor manualmente.",
+  "ru": "Для перевода, вопросов и ответов, а также путей и описаний при публикации нужна модель. Быстрее всего — настройка OpenRouter в один клик: достаточно одного ключа, и поставщик, модели и распределение задач настроятся сразу. Можно также добавить другого поставщика вручную.",
+  "it": "Traduzione, domande e risposte e i percorsi e riepiloghi generati alla pubblicazione richiedono un modello. Il modo più rapido è la configurazione OpenRouter con un clic: basta una chiave per configurare insieme fornitore, modelli e assegnazione delle attività. Puoi anche aggiungere un altro fornitore manualmente.",
+  "vi": "Dịch, hỏi đáp, cũng như đường dẫn và tóm tắt khi xuất bản đều cần mô hình. Nhanh nhất là thiết lập OpenRouter một chạm: chỉ cần một khóa là nhà cung cấp, mô hình và phân công tác vụ được cấu hình cùng lúc. Bạn cũng có thể thêm nhà cung cấp khác thủ công.",
+  "th": "การแปล ถามตอบ และพาธกับคำอธิบายตอนเผยแพร่ล้วนต้องใช้โมเดล วิธีที่เร็วที่สุดคือตั้งค่า OpenRouter ในคลิกเดียว ใส่คีย์เดียวแล้วผู้ให้บริการ โมเดล และการมอบหมายงานจะถูกตั้งค่าพร้อมกัน หรือจะเพิ่มผู้ให้บริการอื่นเองก็ได้",
+  "id": "Terjemahan, tanya jawab, serta jalur dan ringkasan saat terbit memerlukan model. Cara tercepat adalah penyiapan OpenRouter sekali klik: cukup satu kunci, penyedia, model, dan penugasan tugas langsung diatur. Anda juga bisa menambahkan penyedia lain secara manual.",
+  "ar": "تحتاج الترجمة والأسئلة والأجوبة والمسارات والملخصات عند النشر إلى نموذج. أسرع طريقة هي إعداد OpenRouter بنقرة واحدة: مفتاح واحد يكفي لإعداد المزوّد والنماذج وتوزيع المهام دفعة واحدة. ويمكنك أيضًا إضافة مزوّد آخر يدويًا."
+ },
+ "还没有接入模型": {
+  "zh-Hant": "還沒有接入模型",
+  "en": "No model connected yet",
+  "ja": "まだモデルが接続されていません",
+  "ko": "아직 연결된 모델이 없습니다",
+  "fr": "Aucun modèle connecté pour l’instant",
+  "de": "Noch kein Modell verbunden",
+  "es": "Todavía no hay ningún modelo conectado",
+  "pt": "Ainda não há modelo conectado",
+  "ru": "Модели ещё не подключены",
+  "it": "Nessun modello ancora collegato",
+  "vi": "Chưa kết nối mô hình nào",
+  "th": "ยังไม่ได้เชื่อมต่อโมเดล",
+  "id": "Belum ada model yang terhubung",
+  "ar": "لم يتم ربط أي نموذج بعد"
  }
 }

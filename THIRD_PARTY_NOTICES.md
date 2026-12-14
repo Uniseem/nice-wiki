@@ -9,12 +9,9 @@
 - golang.org/x/crypto v0.55.0（BSD-3-Clause）：identity口令规则使用Argon2id；仅通过模块依赖引用，不复制源码。
 - golang.org/x/text v0.41.0（BSD-3-Clause，ADR0005已批准）：identity账号名NFC规范化、knowledge与qa文本NFKC规范化、qa语言标签BCP 47解析；仅通过模块依赖引用，不复制源码。
 
-- 前端工程（2026-10-21 用户要求改为 React + 标准 HeroUI）：仓库根一个 pnpm 工程，版本以根目录 `pnpm-lock.yaml` 为准，只作依赖打包，不复制源码。
-  - [Astryx](https://github.com/meta/astryx/tree/v0.7.17) 的 core、CLI 和 Neutral 主题 0.7.17（MIT，Copyright (c) 2026 Meta Platforms, Inc.）用于后台界面和公开问答交互。包附带的 Figtree 字体按 SIL OFL 1.1 分发，Copyright 2022 The Figtree Project Authors。见 [Astryx MIT](docs/licenses/Astryx-MIT.txt) 和 [Figtree OFL](docs/licenses/Astryx-Figtree-OFL.txt)。
-  - [StyleX](https://github.com/facebook/stylex) 0.19.0（MIT，Copyright Meta Platforms, Inc. and affiliates）为 Astryx 的样式依赖。见 [StyleX MIT](docs/licenses/StyleX-MIT.txt)。
+- 前端工程（React，界面组件由本仓库在 react-aria-components 上自建）：仓库根一个 pnpm 工程，版本以根目录 `pnpm-lock.yaml` 为准，只作依赖打包，不复制源码。
   - react / react-dom 19.3.1（MIT，Copyright (c) Meta Platforms, Inc. and affiliates），来源 https://github.com/facebook/react 。
-  - @heroui/react、@heroui/styles 3.2.6（package.json 声明 MIT，包内 LICENSE 文件为 Apache-2.0 文本，作者 HeroUI），来源 https://github.com/heroui-inc/heroui/tree/v3 ；后台与公开页的组件和样式。
-  - react-aria、react-aria-components、@react-aria/ssr、@react-aria/utils、@internationalized/date（Apache-2.0，Copyright Adobe），HeroUI 的对等依赖，来源 https://github.com/adobe/react-spectrum 。
+  - react-aria、react-aria-components、@react-aria/ssr、@react-aria/utils、@internationalized/date（Apache-2.0，Copyright Adobe）：后台与公开页自建组件（libs/platform/web/ui/kit）的交互与无障碍行为，只作依赖打包，来源 https://github.com/adobe/react-spectrum 。
   - tailwindcss、@tailwindcss/vite 4.3.3（MIT，Copyright Tailwind Labs, Inc.）与 tw-animate-css 1.4.0（MIT）：样式构建。
   - @gravity-ui/icons 2.22.0（MIT，Copyright (c) 2022 YANDEX LLC）：界面图标；公开菜单的内联 GitHub 图标取自此版本的 LogoGithub。见 [Gravity UI Icons](https://github.com/gravity-ui/icons) 和 [MIT 许可](docs/licenses/Gravity-Icons-MIT.txt)。
   - Tiptap 3.32.0（MIT，Copyright Tiptap GmbH）：@tiptap/core、react、starter-kit、extensions、extension-link、extension-table、extension-task-list、extension-task-item、extension-highlight、pm；文档编辑器。
@@ -57,7 +54,7 @@ ADR0005已批准的版本镜像依赖，固定github.com/go-git/go-git/v5 v5.16.
 
 ## ZCode 工具活动界面与 Lucide 图标
 
-用户要求沿用 [ZCode 官方开源仓库](https://github.com/zai-org/ZCode) 的工具加载链与图标。参考版本为仓库 `package.json` 标示的 3.16.2（main 源码，无同名 tag）。旧版问答工具摘要改编自 `packages/ui/src/ToolCallBlocks/ToolSummaryRow.tsx`、`ToolLayout.tsx` 及 read/search/explore 渲染器：保留静态搜索图标、运行文字扫光、悬停展开箭头及行内摘要；接入本站 SSE 与 HeroUI 主题，参数、分页和耗时在详情中展开。Copyright 2026 Z.AI Co., Ltd，Apache-2.0；原许可见 [ZCode Apache-2.0](docs/licenses/ZCode-Apache-2.0.txt)，适用声明见 [ZCode NOTICE 摘录](docs/licenses/ZCode-NOTICE.txt)。新版使用 Astryx 的 ChatToolCalls 展示问答进度。
+用户要求沿用 [ZCode 官方开源仓库](https://github.com/zai-org/ZCode) 的工具加载链与图标。参考版本为仓库 `package.json` 标示的 3.16.2（main 源码，无同名 tag）。旧版问答工具摘要改编自 `packages/ui/src/ToolCallBlocks/ToolSummaryRow.tsx`、`ToolLayout.tsx` 及 read/search/explore 渲染器：保留静态搜索图标、运行文字扫光、悬停展开箭头及行内摘要；接入本站 SSE 与 HeroUI 主题，参数、分页和耗时在详情中展开。Copyright 2026 Z.AI Co., Ltd，Apache-2.0；原许可见 [ZCode Apache-2.0](docs/licenses/ZCode-Apache-2.0.txt)，适用声明见 [ZCode NOTICE 摘录](docs/licenses/ZCode-NOTICE.txt)。新版使用本站自建的工具调用列表展示问答进度。
 
 图标通过 `lucide-react` 1.17.0 依赖使用，与上述 ZCode 源码声明的版本一致；使用其 Search、Wrench、ChevronRight 及对话操作图标。Copyright (c) 2026 Lucide Icons and Contributors，ISC；源自 Feather 的图标另受 MIT 许可约束，Copyright (c) 2013-present Cole Bemis。来源 [Lucide 官方仓库](https://github.com/lucide-icons/lucide)，完整许可见 [Lucide / Feather 许可](docs/licenses/lucide-react-1.17.0-LICENSE.txt)。上述许可与声明随公开站静态资源分发。
 
@@ -103,7 +100,7 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 
 ## Cherry Studio 模型配置流程
 
-模型接入参考 Cherry Studio 社区版 v2.2.8 的供应方管理、模型同步、多密钥轮询和指定密钥连接测试流程。界面使用 Astryx，使用本站模型网关保存配置和执行测试。上游以 AGPL-3.0 发布，资料见 [模型配置文档](https://cherryai.com/docs/en/pre-basic/settings/providers/) 和 [Cherry Studio v2.2.8](https://github.com/CherryHQ/cherry-studio/releases/tag/v2.2.8)。
+模型接入参考 Cherry Studio 社区版 v2.2.8 的供应方管理、模型同步、多密钥轮询和指定密钥连接测试流程。界面使用本站自建组件，使用本站模型网关保存配置和执行测试。上游以 AGPL-3.0 发布，资料见 [模型配置文档](https://cherryai.com/docs/en/pre-basic/settings/providers/) 和 [Cherry Studio v2.2.8](https://github.com/CherryHQ/cherry-studio/releases/tag/v2.2.8)。
 
 ## Model Context Protocol Go SDK
 

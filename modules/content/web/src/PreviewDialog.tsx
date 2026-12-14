@@ -1,7 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Dialog } from '@astryxdesign/core/Dialog';
-import { Icon } from '@astryxdesign/core/Icon';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Button, Dialog, Icon, SegmentedControl, SegmentedControlItem } from '@ui/kit';
 import { ArrowUpRightFromSquare, Display, Eye, Smartphone } from '@gravity-ui/icons';
 import { cn, t } from '@ui';
 import { useState } from 'react';

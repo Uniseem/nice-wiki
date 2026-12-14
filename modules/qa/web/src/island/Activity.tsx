@@ -1,7 +1,4 @@
-import { ChatToolCalls, type ChatToolCallItem } from '@astryxdesign/core/Chat';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { Text } from '@astryxdesign/core/Text';
+import { type ChatToolCallItem, ChatToolCalls, HStack, Spinner, Text, VStack } from '@ui/kit';
 import { memo } from 'react';
 import type { Step } from './client';
 import type { Translate } from './QaChat';

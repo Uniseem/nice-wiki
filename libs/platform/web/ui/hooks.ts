@@ -1,4 +1,4 @@
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from './kit';
 import { useCallback, useEffect, useState, useSyncExternalStore, type DependencyList } from 'react';
 import { currentGrants, errorText, subscribeGrants } from './api';
 
