@@ -2782,5 +2782,53 @@
     "th": "เปิดแล้ว ผู้เยี่ยมชมจะเห็นเมื่อเชื่อมต่อโมเดล",
     "id": "Sudah aktif; pengunjung akan melihatnya setelah model terhubung.",
     "ar": "مفعّل، وسيظهر للزوار بعد ربط نموذج."
+  },
+  "站点的公开地址还是 {0}": {
+    "zh-Hant": "網站的公開位址還是 {0}",
+    "en": "The site’s public address is still {0}",
+    "ja": "サイトの公開アドレスがまだ {0} のままです",
+    "ko": "사이트 공개 주소가 아직 {0} 입니다",
+    "fr": "L’adresse publique du site est toujours {0}",
+    "de": "Die öffentliche Adresse der Site ist noch {0}",
+    "es": "La dirección pública del sitio sigue siendo {0}",
+    "pt": "O endereço público do site ainda é {0}",
+    "ru": "Публичный адрес сайта всё ещё {0}",
+    "it": "L’indirizzo pubblico del sito è ancora {0}",
+    "vi": "Địa chỉ công khai của trang vẫn là {0}",
+    "th": "ที่อยู่สาธารณะของเว็บไซต์ยังเป็น {0}",
+    "id": "Alamat publik situs masih {0}",
+    "ar": "العنوان العام للموقع ما زال {0}"
+  },
+  "和现在访问后台的 {0} 不一致，站点地图、分享卡片和 MCP 里的链接会指错。": {
+    "zh-Hant": "和現在存取後台的 {0} 不一致，網站地圖、分享卡片和 MCP 裡的連結會指錯。",
+    "en": "It doesn’t match {0}, where you’re using the admin, so links in the sitemap, share cards and MCP will point to the wrong place.",
+    "ja": "いま管理画面を開いている {0} と一致しないため、サイトマップ、共有カード、MCP のリンクが誤った場所を指します。",
+    "ko": "지금 관리자 화면에 접속한 {0} 와 달라서 사이트맵, 공유 카드, MCP의 링크가 잘못된 곳을 가리킵니다.",
+    "fr": "Elle ne correspond pas à {0}, l’adresse de l’administration : les liens du plan du site, des cartes de partage et de MCP pointeront au mauvais endroit.",
+    "de": "Sie passt nicht zu {0}, über die du die Verwaltung nutzt – Links in Sitemap, Vorschaukarten und MCP zeigen dadurch falsch.",
+    "es": "No coincide con {0}, donde usas el panel, así que los enlaces del mapa del sitio, las tarjetas y MCP apuntarán mal.",
+    "pt": "Não corresponde a {0}, onde usa a administração, por isso as ligações do mapa do site, dos cartões e do MCP apontam para o sítio errado.",
+    "ru": "Он не совпадает с {0}, где открыта админка, поэтому ссылки в карте сайта, карточках и MCP ведут не туда.",
+    "it": "Non corrisponde a {0}, da cui usi l’amministrazione, quindi i link di sitemap, schede di condivisione e MCP puntano nel posto sbagliato.",
+    "vi": "Không khớp với {0} bạn đang dùng cho trang quản trị, nên liên kết trong sitemap, thẻ chia sẻ và MCP sẽ trỏ sai.",
+    "th": "ไม่ตรงกับ {0} ที่ใช้เปิดหน้าผู้ดูแลอยู่ ลิงก์ใน sitemap การ์ดแชร์ และ MCP จะชี้ผิดที่",
+    "id": "Tidak cocok dengan {0} tempat Anda membuka admin, sehingga tautan di sitemap, kartu berbagi, dan MCP akan salah arah.",
+    "ar": "لا يطابق {0} الذي تستخدم به لوحة الإدارة، لذا ستشير الروابط في خريطة الموقع وبطاقات المشاركة وMCP إلى مكان خاطئ."
+  },
+  "去站点设置修改": {
+    "zh-Hant": "到網站設定修改",
+    "en": "Fix in site settings",
+    "ja": "サイト設定で変更",
+    "ko": "사이트 설정에서 수정",
+    "fr": "Corriger dans les réglages du site",
+    "de": "In den Site-Einstellungen ändern",
+    "es": "Corregir en ajustes del sitio",
+    "pt": "Corrigir nas definições do site",
+    "ru": "Исправить в настройках сайта",
+    "it": "Correggi nelle impostazioni del sito",
+    "vi": "Sửa trong cài đặt trang",
+    "th": "แก้ในการตั้งค่าเว็บไซต์",
+    "id": "Perbaiki di pengaturan situs",
+    "ar": "إصلاح في إعدادات الموقع"
   }
 }

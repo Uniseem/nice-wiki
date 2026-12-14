@@ -1,7 +1,7 @@
 import { Button, HStack, Text, Token, VStack } from '@ui/kit';
 import { ArrowDown, ArrowUp, LogoGithub, Picture, Plus, TrashBin } from '@gravity-ui/icons';
 import {
-  api, assetURL, ColorInput, Details, ErrorBlock, FileButton, findSiteLanguage, FormGrid, FormSaveBar, LoadingBlock, NumberInput, PageHeader, PageTabs, Panel, RadioInput, SelectInput, SwitchInput,
+  api, assetURL, ColorInput, Details, ErrorBlock, FileButton, findSiteLanguage, FormGrid, FormSaveBar, LoadingBlock, Notice, NumberInput, PageHeader, PageTabs, Panel, RadioInput, SelectInput, SwitchInput,
   TextInput, uploadImage, useAction, useLoad, usePageTab, useUnsavedChanges, type AssetRef, t,
 } from '@ui';
 import { useState, type ReactNode } from 'react';
@@ -60,6 +60,11 @@ const homeModeHint: Record<string, string> = {
   document: t('访客打开站点直接看到第一篇文档。'),
 };
 
+// 后台只能从 --public-url 的地址打开（服务端核对来源），所以当前地址就是部署时填的公开地址。
+function sameOrigin(url: string): boolean {
+  try { return new URL(url).origin === location.origin; } catch { return false; }
+}
+
 function BasicTab({ config, onSaved }: TabProps) {
   const [form, setForm] = useState(() => basicFields(config));
   const { busy, run } = useAction();
@@ -96,7 +101,16 @@ function BasicTab({ config, onSaved }: TabProps) {
               <ColorInput description={t('公开站的按钮、链接等强调色。')} label={t('主题色')} value={form.themeColor} onChange={set('themeColor')} />
             </FormGrid>
             <TextInput description={t('示例：{0}', example)} label={t('标题模板')} placeholder="{title} | {site}" value={form.titleTemplate} onChange={set('titleTemplate')} />
-            <TextInput isRequired label={t('公开地址')} type="url" value={form.publicBaseURL} onChange={set('publicBaseURL')} />
+            <TextInput isRequired label={t('公开地址')} type="url" value={form.publicBaseURL} onChange={set('publicBaseURL')}
+              description={t('站点地图、llms.txt、分享卡片和 MCP 里的链接都用这个地址。')} />
+            {!sameOrigin(form.publicBaseURL) && (
+              <Notice status="warning" title={t('和你现在访问后台的地址不一致')}>
+                <VStack gap={2} hAlign="start">
+                  <Text color="secondary">{t('现在是用 {0} 打开后台的；换了域名或接上反向代理后，这里也要改成访客实际使用的地址。', location.origin)}</Text>
+                  <Button label={t('改成 {0}', location.origin)} size="sm" variant="secondary" onClick={() => set('publicBaseURL')(location.origin)} />
+                </VStack>
+              </Notice>
+            )}
             <TextInput description={t('没有单独摘要的页面用它做搜索摘要。')} label={t('站点描述')} maxLength={300} value={form.description} onChange={set('description')} />
             <SwitchInput description={t('关闭后 robots.txt、sitemap 与各页面都会声明不要索引，也不再提供 llms.txt；访客搜索只能匹配标题。')} isSelected={form.indexingEnabled} label={t('允许搜索引擎收录')} onChange={set('indexingEnabled')} />
             <FormSaveBar busy={busy} dirty={dirty} />

@@ -1,6 +1,6 @@
 import { CircleCheckFill, FileText, Plus } from '@gravity-ui/icons';
-import { api, EmptyBlock, ErrorBlock, LoadingBlock, navigate, PageHeader, useHasGrant, useLoad, useModelReadiness, t } from '@ui';
-import { Button, Heading, Icon, List, ListItem, Timestamp } from '@ui/kit';
+import { api, EmptyBlock, ErrorBlock, LoadingBlock, navigate, Notice, PageHeader, useHasGrant, useLoad, useModelReadiness, t } from '@ui';
+import { Button, Heading, Icon, List, ListItem, Text, Timestamp, VStack } from '@ui/kit';
 import type { MouseEvent, ReactNode } from 'react';
 
 type Doc = { documentId: string; title: string; state: string; lastPublishedAt?: string | null };
@@ -21,6 +21,10 @@ export default function Dashboard() {
   const models = useModelReadiness();
   const tree = useLoad((signal) => canRead ? api<Tree>('/v1/tree', { signal }) : Promise.resolve(null), [canRead]);
   const qa = useLoad((signal) => canQa ? api<{ policy: { enabled: boolean } }>('/v1/admin/policy', { signal }).then((result) => result.policy.enabled) : Promise.resolve(null), [canQa]);
+  // 换了域名或接上反向代理后，站点设置里的公开地址常常还是本机测试时的地址：站点地图、分享卡片和 MCP 链接都会指错。
+  const canSite = useHasGrant('site.manage');
+  const site = useLoad((signal) => canSite ? api<{ config: { publicBaseURL: string } }>('/v1/config', { signal }).then((result) => result.config.publicBaseURL) : Promise.resolve(null), [canSite]);
+  const staleAddress = (() => { try { return site.data ? new URL(site.data).origin !== location.origin : false; } catch { return true; } })();
 
   const documents = tree.data?.documents ?? [];
   const pending = new Set(tree.data?.pendingUpdateDocumentIds ?? []);
@@ -54,6 +58,14 @@ export default function Dashboard() {
       <PageHeader title={t('仪表盘')} actions={canEdit && (
         <Button label={t('新建文档')} variant="primary" icon={<Icon icon={Plus} />} onClick={() => navigate('/admin/content?new=1')} />
       )} />
+      {staleAddress && (
+        <Notice status="warning" title={t('站点的公开地址还是 {0}', site.data ?? '')}>
+          <VStack gap={2} hAlign="start">
+            <Text color="secondary">{t('和现在访问后台的 {0} 不一致，站点地图、分享卡片和 MCP 里的链接会指错。', location.origin)}</Text>
+            <Button label={t('去站点设置修改')} size="sm" onClick={() => navigate('/admin/site')} />
+          </VStack>
+        </Notice>
+      )}
       {remaining > 0 && (
         <section aria-labelledby="nw-setup" className="nw-card border border-border bg-surface">
           <header className="flex items-baseline justify-between gap-3 border-b border-separator px-5 py-3.5">
