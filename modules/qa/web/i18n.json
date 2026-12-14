@@ -974,5 +974,21 @@
   "th": "ยังไม่ได้เชื่อมต่อโมเดล จึงตอบคำถามทดสอบไม่ได้",
   "id": "Belum ada model yang terhubung, jadi pertanyaan uji tidak bisa dijawab",
   "ar": "لا يوجد نموذج متصل بعد، لذلك لا يمكن الإجابة عن أسئلة الاختبار"
+ },
+ "开启公开问答并保存时，会按默认提问限制一并保存；想先调整限制可以去防滥用页。": {
+  "zh-Hant": "開啟公開問答並儲存時，會依預設提問限制一併儲存；想先調整限制可以到防濫用頁。",
+  "en": "When you turn on public Q&A and save, the default question limits are saved too; to adjust them first, go to the Abuse protection page.",
+  "ja": "公開質問応答をオンにして保存すると、既定の質問制限も一緒に保存されます。先に調整したい場合は不正利用対策ページへ。",
+  "ko": "공개 질의응답을 켜고 저장하면 기본 질문 제한도 함께 저장됩니다. 먼저 조정하려면 남용 방지 페이지로 가세요.",
+  "fr": "En activant les questions publiques puis en enregistrant, les limites par défaut sont enregistrées aussi ; pour les ajuster d’abord, ouvrez la page Anti-abus.",
+  "de": "Wenn du öffentliche Fragen einschaltest und speicherst, werden die Standard-Fragelimits mitgespeichert; um sie vorher anzupassen, öffne die Missbrauchsschutz-Seite.",
+  "es": "Al activar las preguntas públicas y guardar, también se guardan los límites predeterminados; si quieres ajustarlos antes, ve a la página Antiabuso.",
+  "pt": "Ao ativar as perguntas públicas e guardar, os limites predefinidos também são guardados; para os ajustar antes, abra a página Antiabuso.",
+  "ru": "Если включить публичные вопросы и сохранить, лимиты по умолчанию сохранятся вместе с ними; чтобы сначала их настроить, откройте страницу защиты от злоупотреблений.",
+  "it": "Attivando le domande pubbliche e salvando, vengono salvati anche i limiti predefiniti; per regolarli prima, apri la pagina Anti-abuso.",
+  "vi": "Khi bật hỏi đáp công khai và lưu, giới hạn câu hỏi mặc định cũng được lưu; muốn chỉnh trước, hãy vào trang Chống lạm dụng.",
+  "th": "เมื่อเปิดถามตอบสาธารณะแล้วบันทึก ระบบจะบันทึกขีดจำกัดคำถามเริ่มต้นไปพร้อมกัน หากต้องการปรับก่อน ไปที่หน้ากันการใช้งานในทางที่ผิด",
+  "id": "Saat mengaktifkan tanya jawab publik lalu menyimpan, batas pertanyaan bawaan ikut disimpan; untuk menyesuaikannya dulu, buka halaman Anti-penyalahgunaan.",
+  "ar": "عند تفعيل الأسئلة العامة والحفظ تُحفظ حدود الأسئلة الافتراضية معها؛ ولتعديلها أولًا افتح صفحة مكافحة الإساءة."
  }
 }

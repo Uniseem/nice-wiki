@@ -6,6 +6,7 @@ import {
 } from '@ui';
 import { useEffect, useState } from 'react';
 import { Markdown } from './island/markdown';
+import { guardDefaults } from '@modules/traffic-guard/web/src';
 
 type Policy = Record<string, unknown>;
 type Turn = { turnId: string; createdAt: string; questionPreview: string; answerKind?: string; feedback?: string };
@@ -62,6 +63,12 @@ function PolicyTab() {
   const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
   const keys = Object.keys(policy).filter((key) => !hidden.has(key)).sort((a, b) => rank(a) - rank(b));
   const save = () => run(async () => {
+    // 公开问答要有防滥用策略才能放行访客：还没保存过时按默认限制一并保存，不让站长再跑一趟防滥用页。
+    if (guardMissing.data && policy.enabled) {
+      const self = await api<{ account: { siteId: string } }>('/v1/self');
+      await api('/v1/policies', { method: 'PUT', body: { siteId: self.account.siteId, expectedRevision: 0, policyJSON: guardDefaults } });
+      guardMissing.setData(false);
+    }
     const idempotencyKey = newKey();
     const { policy: saved } = await api<{ policy: Policy & { version: number } }>('/v1/admin/policy', {
       method: 'PUT', idempotencyKey, body: { policy, expectedVersion: current.data!.version, idempotencyKey },
@@ -74,7 +81,10 @@ function PolicyTab() {
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-6">
         {guardMissing.data && (
           <Notice status="warning" title={t('防滥用策略还没有保存')}>
-            <Button label={t('配置提问限制')} size="sm" variant="secondary" onClick={() => navigate('/admin/guard')} />
+            <VStack gap={2}>
+              <Text color="secondary">{t('开启公开问答并保存时，会按默认提问限制一并保存；想先调整限制可以去防滥用页。')}</Text>
+              <Button label={t('配置提问限制')} size="sm" variant="secondary" onClick={() => navigate('/admin/guard')} />
+            </VStack>
           </Notice>
         )}
         <Panel title={t('访客入口')}>
