@@ -566,6 +566,9 @@ body[data-page="ask"] .nw-site-header { background: transparent; -webkit-backdro
 
 .nw-prose .code-block[data-compact] pre { max-block-size: 18rem; }
 .nw-prose .nw-code-toggle { margin-block-start: .5rem; }
+.nw-to-top { position: fixed; z-index: 30; inset-inline-start: 1rem; inset-block-end: max(1rem, env(safe-area-inset-bottom)); box-shadow: 0 10px 30px -16px rgb(5 5 5 / .3); }
+.nw-to-top[hidden] { display: none; }
+@media print { .nw-to-top { display: none !important; } }
 .nw-prose .nw-zoomable { position: relative; display: inline-block; vertical-align: top; }
 .nw-prose .nw-zoomable > img { display: block; cursor: zoom-in; }
 .nw-prose .nw-image-zoom { position: absolute; inset-block-start: .5rem; inset-inline-end: .5rem; transition: opacity .15s ease; }

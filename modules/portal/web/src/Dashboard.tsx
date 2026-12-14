@@ -36,10 +36,11 @@ export default function Dashboard() {
     description: t('翻译、AI 问答、发布时生成页面路径和搜索摘要都要用到模型。'),
     action: <Button label={t('去接入')} size="sm" onClick={() => navigate('/admin/models')} />,
   });
+  // 开了问答但还没有模型时，访客其实看不到问答入口：这一步不算完成，提示先接模型。
   if (canQa && qa.data !== undefined && qa.data !== null) steps.push({
-    done: qa.data, title: t('开启 AI 问答'),
-    description: t('开启后，访客可以在文档页向 AI 提问，回答附带出处。'),
-    action: <Button label={t('去设置')} size="sm" onClick={() => navigate('/admin/qa?tab=policy')} />,
+    done: qa.data && models !== 'missing', title: t('开启 AI 问答'),
+    description: qa.data ? t('已开启，接入模型后访客才看得到。') : t('开启后，访客可以在文档页向 AI 提问，回答附带出处。'),
+    action: !qa.data && <Button label={t('去设置')} size="sm" onClick={() => navigate('/admin/qa?tab=policy')} />,
   });
   if (canRead && tree.data) steps.push({
     done: published.length > 0, title: t('发布第一篇文档'),

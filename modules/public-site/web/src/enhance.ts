@@ -386,7 +386,31 @@ export function enhancePage(t: Translate, from?: { referrer: string; elapsedMs: 
   beacon(from);
 }
 
+// 长文读到下面时，左下角给一个“回到顶部”（右下角留给 AI 问答）；只在正文页、滚过两屏后出现。
+function toTop(t: Translate) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'nw-to-top button button--secondary button--sm button--icon-only';
+  button.setAttribute('aria-label', t('回到顶部'));
+  button.title = t('回到顶部');
+  button.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>';
+  button.hidden = true;
+  button.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    document.querySelector<HTMLElement>('#nw-main h1')?.focus({ preventScroll: true });
+  });
+  document.body.append(button);
+  let frame = 0;
+  const update = () => {
+    frame = 0;
+    button.hidden = !document.getElementById('nw-content') || window.scrollY < window.innerHeight * 2;
+  };
+  addEventListener('scroll', () => { frame ||= requestAnimationFrame(update); }, { passive: true });
+  addEventListener('nw:navigate', () => requestAnimationFrame(update));
+}
+
 export function enhance(t: Translate) {
   announcement();
+  toTop(t);
   enhancePage(t);
 }

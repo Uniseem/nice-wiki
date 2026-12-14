@@ -2766,5 +2766,21 @@
     "th": "รหัสผ่านปัจจุบัน",
     "id": "Kata sandi saat ini",
     "ar": "كلمة المرور الحالية"
+  },
+  "已开启，接入模型后访客才看得到。": {
+    "zh-Hant": "已開啟，接入模型後訪客才看得到。",
+    "en": "Turned on — visitors will see it once a model is connected.",
+    "ja": "オンになっています。モデルを接続すると訪問者に表示されます。",
+    "ko": "켜져 있습니다. 모델을 연결하면 방문자에게 보입니다.",
+    "fr": "Activé : les visiteurs le verront une fois un modèle connecté.",
+    "de": "Eingeschaltet – Besucher sehen es, sobald ein Modell verbunden ist.",
+    "es": "Activado: los visitantes lo verán cuando conectes un modelo.",
+    "pt": "Ligado: os visitantes vão vê-lo quando um modelo for conectado.",
+    "ru": "Включено — посетители увидят это после подключения модели.",
+    "it": "Attivo: i visitatori lo vedranno quando colleghi un modello.",
+    "vi": "Đã bật, khách sẽ thấy sau khi kết nối mô hình.",
+    "th": "เปิดแล้ว ผู้เยี่ยมชมจะเห็นเมื่อเชื่อมต่อโมเดล",
+    "id": "Sudah aktif; pengunjung akan melihatnya setelah model terhubung.",
+    "ar": "مفعّل، وسيظهر للزوار بعد ربط نموذج."
   }
 }
