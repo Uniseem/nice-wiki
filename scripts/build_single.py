@@ -98,7 +98,22 @@ def build(output, target, cache):
             shutil.rmtree(payload)
 
 
+# 缺工具时直接说缺什么、去哪装，不让 subprocess 抛一串 Python 回溯。
+TOOLS = {
+    "go": "Go 1.25 或更新：https://go.dev/dl/",
+    "node": "Node.js 20 或更新：https://nodejs.org/",
+    "pnpm": "pnpm 9：装好 Node.js 后运行 corepack enable",
+}
+
+
+def require_tools():
+    missing = [f"  {name}：{hint}" for name, hint in TOOLS.items() if shutil.which(name) is None]
+    if missing:
+        raise SystemExit("构建单文件版缺少工具，装好后重试：\n" + "\n".join(missing))
+
+
 def main():
+    require_tools()
     goos, goarch = subprocess.check_output(["go", "env", "GOOS", "GOARCH"], cwd=ROOT, text=True).split()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--goos", default=goos, help="目标操作系统")

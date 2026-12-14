@@ -4,6 +4,8 @@ nice-wiki 是可自托管的单站文档系统，支持多语言发布、主题�
 
 ## 从源码启动
 
+需要 Go 1.25+、Node.js 20+ 和 pnpm 9（装好 Node.js 后运行 `corepack enable`）。首次构建要联网下载内嵌的 Node.js 和 Hermes 运行时。
+
 ```sh
 make single
 ./bin/nice-wiki --listen 127.0.0.1:8080 --data-dir ./nice-wiki-data
