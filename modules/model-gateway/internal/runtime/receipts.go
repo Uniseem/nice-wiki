@@ -74,6 +74,9 @@ func SaveOperationReceipt(ctx context.Context, tx *sql.Tx, op platform.Operation
 		op.Actor.SiteID, op.Actor.SubjectID, function, key); err != nil {
 		return storageFail(err)
 	}
-	return storageFail(platform.Exec(ctx, tx, `INSERT INTO operation_receipts(site_id,actor_id,function_id,idempotency_key,input_hash,result_json,created_at,result_hash) VALUES(?,?,?,?,?,?,?,?)`,
-		op.Actor.SiteID, op.Actor.SubjectID, function, key, inputHash, raw, platform.Now(), platform.HashBytes(raw)))
+	if err := platform.Exec(ctx, tx, `INSERT INTO operation_receipts(site_id,actor_id,function_id,idempotency_key,input_hash,result_json,created_at,result_hash) VALUES(?,?,?,?,?,?,?,?)`,
+		op.Actor.SiteID, op.Actor.SubjectID, function, key, inputHash, raw, platform.Now(), platform.HashBytes(raw)); err != nil {
+		return storageFail(err)
+	}
+	return nil
 }
