@@ -1,13 +1,14 @@
 import { Button, DropdownMenu, type DropdownMenuItemData, HStack, IconButton } from '@ui/kit';
 import { Eraser } from '@gravity-ui/icons';
 import { NodeSelection } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { isValidElement } from 'react';
 import { t } from '@ui';
 import { AnnotationPicker } from './AnnotationPicker';
 import type { EditorActions } from './commands';
-import { alignMenu, clearFormatting, mediaMenu, textTools, turnMenu, useSelectionState } from './Toolbar';
+import { alignMenu, clearFormatting, mediaMenu, tableMenu, textTools, turnMenu, useSelectionState } from './Toolbar';
 
 function GroupPicker({ item }: { item: DropdownMenuItemData }) {
   return <DropdownMenu hasChevron={false} button={{ label: String(item.label), icon: isValidElement(item.icon) ? item.icon : undefined, isIconOnly: true, variant: 'ghost', size: 'sm' }}
@@ -55,6 +56,32 @@ export function MediaMenu({ editor, contextOpen }: { editor: Editor; contextOpen
             ? <DropdownMenu key={String(item.label)} button={{ label: String(item.label), size: 'sm', variant: 'ghost' }} items={item.items} />
             : <Button key={String(item.label)} label={String(item.label).replace(/…$/, '')} size="sm" variant="ghost" className={item.variant === 'destructive' ? 'text-danger' : undefined} onClick={item.onClick} />;
         })}
+      </HStack>
+    </BubbleMenu>
+  );
+}
+
+// 光标在表格里（没有选中一段文字）时浮在表格上方：最常用的加行、加列、删行、删列直接点，其余在“更多”里。
+export function TableMenu({ editor, contextOpen }: { editor: Editor; contextOpen: boolean }) {
+  useSelectionState(editor);
+  const table = tableMenu(editor);
+  const chain = () => editor.chain().focus();
+  const tableElement = () => {
+    const { node } = editor.view.domAtPos(editor.state.selection.from);
+    return (node instanceof Element ? node : node.parentElement)?.closest('table') ?? null;
+  };
+  return (
+    <BubbleMenu editor={editor} updateDelay={100} options={{ placement: 'top-end', offset: 6, flip: true, shift: { padding: 8 } }}
+      className="z-30"
+      getReferencedVirtualElement={() => { const element = tableElement(); return element ? { getBoundingClientRect: () => element.getBoundingClientRect() } : null; }}
+      shouldShow={({ editor: e, state: s }) => !contextOpen && e.isEditable && e.isActive('table') && (s.selection.empty || s.selection instanceof CellSelection)}>
+      <HStack as="section" className="max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-overlay/95 p-1 shadow-overlay backdrop-blur-md"
+        role="toolbar" aria-label={t('表格工具栏')} wrap="wrap" align="center" gap={0.5}>
+        <Button label={t('下方插入行')} size="sm" variant="ghost" onClick={() => chain().addRowAfter().run()} />
+        <Button label={t('右侧插入列')} size="sm" variant="ghost" onClick={() => chain().addColumnAfter().run()} />
+        <Button label={t('删除当前行')} size="sm" variant="ghost" onClick={() => chain().deleteRow().run()} />
+        <Button label={t('删除当前列')} size="sm" variant="ghost" onClick={() => chain().deleteColumn().run()} />
+        {table?.items && <DropdownMenu button={{ label: t('更多'), size: 'sm', variant: 'ghost' }} items={table.items} />}
       </HStack>
     </BubbleMenu>
   );

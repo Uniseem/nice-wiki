@@ -93,6 +93,28 @@ export function useSelectionState(editor: Editor) {
   });
 }
 
+// 光标在表格里时的操作：插入/删除行列、表头、合并拆分、底色。格式菜单和浮动工具栏共用。
+export function tableMenu(editor: Editor): DropdownMenuItemData | null {
+  if (!editor.isActive('table')) return null;
+  const chain = () => editor.chain().focus();
+  return {
+    label: t('表格'), icon: <LayoutHeaderCells />, items: [
+      { label: t('上方插入行'), onClick: () => chain().addRowBefore().run() },
+      { label: t('下方插入行'), onClick: () => chain().addRowAfter().run() },
+      { label: t('左侧插入列'), onClick: () => chain().addColumnBefore().run() },
+      { label: t('右侧插入列'), onClick: () => chain().addColumnAfter().run() },
+      { label: t('切换表头行'), onClick: () => chain().toggleHeaderRow().run() },
+      { label: t('合并单元格'), isDisabled: !editor.can().mergeCells(), onClick: () => chain().mergeCells().run() },
+      { label: t('拆分单元格'), isDisabled: !editor.can().splitCell(), onClick: () => chain().splitCell().run() },
+      { label: t('单元格底色'), items: pickColors((color) => chain().setCellAttribute('backgroundColor', color).run()) },
+      divider,
+      { label: t('删除当前行'), onClick: () => chain().deleteRow().run() },
+      { label: t('删除当前列'), onClick: () => chain().deleteColumn().run() },
+      { label: t('删除整个表格'), variant: 'destructive' as const, onClick: () => chain().deleteTable().run() },
+    ],
+  };
+}
+
 // 选中图片、视频或画板时的操作：宽度、替代文字、图注/标题、删除。格式菜单和浮动工具栏共用。
 export function mediaMenu(editor: Editor, onZoom?: (image: { src: string; alt: string }) => void): DropdownMenuItemData | null {
   const { selection } = editor.state;
@@ -143,22 +165,8 @@ function useFormatMenus(editor: Editor, actions: EditorActions) {
   };
 
   const contextual: DropdownMenuItemData[] = [];
-  if (editor.isActive('table')) contextual.push({
-    label: t('表格'), icon: <LayoutHeaderCells />, items: [
-      { label: t('上方插入行'), onClick: () => chain().addRowBefore().run() },
-      { label: t('下方插入行'), onClick: () => chain().addRowAfter().run() },
-      { label: t('左侧插入列'), onClick: () => chain().addColumnBefore().run() },
-      { label: t('右侧插入列'), onClick: () => chain().addColumnAfter().run() },
-      { label: t('切换表头行'), onClick: () => chain().toggleHeaderRow().run() },
-      { label: t('合并单元格'), isDisabled: !editor.can().mergeCells(), onClick: () => chain().mergeCells().run() },
-      { label: t('拆分单元格'), isDisabled: !editor.can().splitCell(), onClick: () => chain().splitCell().run() },
-      { label: t('单元格底色'), items: pickColors((color) => chain().setCellAttribute('backgroundColor', color).run()) },
-      divider,
-      { label: t('删除当前行'), onClick: () => chain().deleteRow().run() },
-      { label: t('删除当前列'), onClick: () => chain().deleteColumn().run() },
-      { label: t('删除整个表格'), variant: 'destructive', onClick: () => chain().deleteTable().run() },
-    ],
-  });
+  const table = tableMenu(editor);
+  if (table) contextual.push(table);
   if (callout) contextual.push({
     label: t('提示框'), items: [
       ...calloutKinds.map(({ kind, label, icon: Symbol }) => ({ label, icon: <Symbol />, isDisabled: kind === callout, onClick: () => toggleCallout(editor, kind) })),

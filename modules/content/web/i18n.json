@@ -5950,5 +5950,21 @@
     "th": "ไม่มีการแก้ไขที่ยังไม่เผยแพร่",
     "id": "Tidak ada perubahan yang belum terbit.",
     "ar": "لا توجد تغييرات غير منشورة."
+  },
+  "表格工具栏": {
+    "zh-Hant": "表格工具列",
+    "en": "Table toolbar",
+    "ja": "表ツールバー",
+    "ko": "표 도구 모음",
+    "fr": "Barre d’outils du tableau",
+    "de": "Tabellen-Werkzeugleiste",
+    "es": "Barra de herramientas de tabla",
+    "pt": "Barra de ferramentas da tabela",
+    "ru": "Панель таблицы",
+    "it": "Barra degli strumenti della tabella",
+    "vi": "Thanh công cụ bảng",
+    "th": "แถบเครื่องมือตาราง",
+    "id": "Bilah alat tabel",
+    "ar": "شريط أدوات الجدول"
   }
 }
