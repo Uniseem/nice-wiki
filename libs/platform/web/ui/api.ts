@@ -196,6 +196,11 @@ export function problemCode(error: unknown): string {
 
 // 给用户看的错误说明：先给出可操作的中文含义，服务端的细节放在括号里。
 export function errorText(error: unknown): string {
+  // 部署时最常见的一种：用 IP 或别的域名打开了后台，和启动参数 --public-url 对不上。
+  // i18n-ignore：服务端固定的错误说明，只用来识别。
+  if (error instanceof ApiError && error.status === 403 && error.detail === '请求来源不受信任') {
+    return t('当前打开的地址和启动参数 --public-url 不一致。请用 --public-url 填的地址打开后台，或修改它后重启 nice-wiki。');
+  }
   if (error instanceof ApiError) {
     const base = codeText[error.code] ?? t('请求失败（{0}）', error.status);
     return error.detail && error.detail !== base ? t('{0}（{1}）', base, error.detail) : base;

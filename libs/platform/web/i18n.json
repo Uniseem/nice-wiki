@@ -846,5 +846,21 @@
   "th": " (จำเป็น)",
   "id": " (wajib)",
   "ar": " (مطلوب)"
+ },
+ "当前打开的地址和启动参数 --public-url 不一致。请用 --public-url 填的地址打开后台，或修改它后重启 nice-wiki。": {
+  "zh-Hant": "目前開啟的位址和啟動參數 --public-url 不一致。請用 --public-url 填的位址開啟後台，或修改它後重新啟動 nice-wiki。",
+  "en": "The address you opened doesn’t match the --public-url startup option. Open the admin at the --public-url address, or change it and restart nice-wiki.",
+  "ja": "開いているアドレスが起動オプション --public-url と一致しません。--public-url のアドレスで管理画面を開くか、値を変更して nice-wiki を再起動してください。",
+  "ko": "지금 연 주소가 시작 옵션 --public-url 과 다릅니다. --public-url 에 적은 주소로 관리자 화면을 열거나, 값을 바꾼 뒤 nice-wiki를 다시 시작하세요.",
+  "fr": "L’adresse ouverte ne correspond pas à l’option de démarrage --public-url. Ouvrez l’administration à l’adresse de --public-url, ou modifiez-la puis redémarrez nice-wiki.",
+  "de": "Die geöffnete Adresse passt nicht zur Startoption --public-url. Öffne die Verwaltung unter der --public-url-Adresse oder ändere sie und starte nice-wiki neu.",
+  "es": "La dirección abierta no coincide con la opción de inicio --public-url. Abre el panel en la dirección de --public-url, o cámbiala y reinicia nice-wiki.",
+  "pt": "O endereço aberto não corresponde à opção de arranque --public-url. Abra a administração no endereço de --public-url, ou altere-a e reinicie o nice-wiki.",
+  "ru": "Открытый адрес не совпадает с параметром запуска --public-url. Откройте админку по адресу из --public-url или измените его и перезапустите nice-wiki.",
+  "it": "L’indirizzo aperto non corrisponde all’opzione di avvio --public-url. Apri l’amministrazione all’indirizzo di --public-url, oppure modificala e riavvia nice-wiki.",
+  "vi": "Địa chỉ đang mở không khớp với tham số khởi động --public-url. Hãy mở trang quản trị bằng địa chỉ trong --public-url, hoặc sửa nó rồi khởi động lại nice-wiki.",
+  "th": "ที่อยู่ที่เปิดอยู่ไม่ตรงกับตัวเลือกเริ่มต้น --public-url ให้เปิดหน้าผู้ดูแลด้วยที่อยู่ใน --public-url หรือแก้ค่าแล้วเริ่ม nice-wiki ใหม่",
+  "id": "Alamat yang dibuka tidak cocok dengan opsi --public-url. Buka admin di alamat --public-url, atau ubah nilainya lalu jalankan ulang nice-wiki.",
+  "ar": "العنوان المفتوح لا يطابق خيار التشغيل ‎--public-url. افتح لوحة الإدارة بعنوان ‎--public-url، أو عدّله ثم أعد تشغيل nice-wiki."
  }
 }
