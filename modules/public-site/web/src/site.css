@@ -189,11 +189,11 @@
     align-items: start;
     justify-content: space-between;
     gap: 2rem;
-    padding-block: 4rem;
+    padding-block: 2.5rem;
   }
   .nw-footer-brand {
     font-family: var(--font-sans);
-    font-size: clamp(1.5rem, 2.6vw, 2.25rem);
+    font-size: clamp(1.25rem, 2vw, 1.75rem);
     font-weight: 600;
     line-height: 1;
     letter-spacing: -0.05em;
@@ -566,9 +566,12 @@ body[data-page="ask"] .nw-site-header { background: transparent; -webkit-backdro
 
 .nw-prose .code-block[data-compact] pre { max-block-size: 18rem; }
 .nw-prose .nw-code-toggle { margin-block-start: .5rem; }
-.nw-prose .nw-zoomable { position: relative; }
-.nw-prose .nw-zoomable > img { cursor: zoom-in; }
-.nw-prose .nw-image-zoom { position: absolute; inset-block-start: .5rem; inset-inline-end: .5rem; }
+.nw-prose .nw-zoomable { position: relative; display: inline-block; vertical-align: top; }
+.nw-prose .nw-zoomable > img { display: block; cursor: zoom-in; }
+.nw-prose .nw-image-zoom { position: absolute; inset-block-start: .5rem; inset-inline-end: .5rem; transition: opacity .15s ease; }
+@media (hover: hover) {
+  .nw-prose .nw-zoomable:not(:hover, :focus-within) .nw-image-zoom { opacity: 0; }
+}
 .nw-reading-lightbox { margin: auto; width: min(72rem, 94vw); padding: 1rem; max-height: 90dvh; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); color: var(--foreground); }
 .nw-reading-lightbox::backdrop { background: color-mix(in srgb, var(--foreground) 42%, transparent); }
 .nw-reading-lightbox button { display: flex; margin-inline-start: auto; margin-block-end: .75rem; }

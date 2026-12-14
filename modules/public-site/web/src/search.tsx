@@ -9,8 +9,10 @@ import { visit } from './navigate';
 
 type NavNode = { documentId: string; parentId: string | null; title: string; canonicalPath: string; seoDescription?: string | null };
 type Hit = { node: NavNode; trail: string; score: number };
-// 列表里的一行：检索全文的入口、全文命中的段落、标题匹配的文档。
-type Row = { kind: 'deep' } | { kind: 'passage'; hit: SearchHit } | { kind: 'title'; hit: Hit };
+type Page = { node: NavNode; text: string; lower: string };
+type TextHit = { node: NavNode; trail: string; before: string; match: string; after: string; count: number };
+// 列表里的一行：检索全文的入口、全文命中的段落、标题匹配的文档、正文里出现搜索词的文档。
+type Row = { kind: 'deep' } | { kind: 'passage'; hit: SearchHit } | { kind: 'title'; hit: Hit } | { kind: 'text'; hit: TextHit };
 type Deep = { query: string; status: 'loading' | 'done' | 'error'; hits: SearchHit[]; message?: string };
 
 let cache: Promise<NavNode[]> | null = null;
@@ -20,6 +22,55 @@ function loadNav(locale: string): Promise<NavNode[]> {
   return cache;
 }
 
+// 正文搜索不用模型：取一次本语言的 llms-full.txt（全部公开文档的 Markdown，按导航顺序、以“---”分隔），去掉标记后在本页内匹配。
+// 站点关闭索引时它是 404，只剩标题匹配。
+let fullText: Promise<Page[]> | null = null;
+function loadFullText(locale: string, nodes: NavNode[]): Promise<Page[]> {
+  fullText ??= fetch(`/${encodeURIComponent(locale)}/llms-full.txt`).then(async (response) => {
+    if (!response.ok) return [];
+    const chunks = (await response.text()).trim().split(/\n\n---\n\n(?=# )/);
+    return chunks.flatMap((chunk, position): Page[] => {
+      const [first, ...rest] = chunk.split('\n');
+      const title = first.replace(/^# /, '').trim();
+      const node = nodes[position]?.title === title ? nodes[position] : nodes.find((item) => item.title === title);
+      const text = plainText(rest.join('\n'));
+      return node ? [{ node, text, lower: text.toLowerCase() }] : [];
+    });
+  }).catch(() => []);
+  return fullText;
+}
+
+function plainText(markdown: string): string {
+  return markdown.split('\n')
+    .filter((line) => !/^\s*(```|~~~)/.test(line) && !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line))
+    .map((line) => line
+      .replace(/!\[([^\]]*)\]\((<[^>]*>|[^)]*)\)/g, '$1')
+      .replace(/\[([^\]]*)\]\((<[^>]*>|[^)]*)\)/g, '$1')
+      .replace(/^\s{0,3}(#{1,6}|>|[-*+]( \[[ xX]\])?|\d+[.)])\s+/, '')
+      .replace(/\*\*|__|`/g, '')
+      .replace(/\s*\|\s*/g, ' '))
+    .join(' ').replace(/\s+/g, ' ').trim();
+}
+
+// 中文一个字就有意义，拉丁字母至少两个字符才搜正文。
+const searchable = (q: string) => q.length >= 2 || /[^\x00-\x7f]/.test(q);
+
+function textHits(pages: Page[], q: string, skip: Set<string>, trailOf: (node: NavNode) => string): TextHit[] {
+  const hits: TextHit[] = [];
+  for (const page of pages) {
+    if (skip.has(page.node.documentId)) continue;
+    const at = page.lower.indexOf(q);
+    if (at < 0) continue;
+    let count = 0;
+    for (let from = at; from >= 0 && count < 20; from = page.lower.indexOf(q, from + q.length)) count++;
+    const start = Math.max(0, at - 36);
+    const end = Math.min(page.text.length, at + q.length + 90);
+    hits.push({ node: page.node, trail: trailOf(page.node), count,
+      before: (start > 0 ? '…' : '') + page.text.slice(start, at), match: page.text.slice(at, at + q.length), after: page.text.slice(at + q.length, end) + (end < page.text.length ? '…' : '') });
+  }
+  return hits.sort((a, b) => b.count - a.count).slice(0, 20);
+}
+
 // 快速搜索（⌘K）：输入时按标题和搜索摘要即时匹配；按回车（或选中“检索全文”）在知识索引上做关键词 + 向量混合检索，
 // 列出命中的段落，回车打开对应段落。全文检索要用 AI 问答的额度，问答没开启时只有标题匹配。
 export default function Search({ open, locale, t, deep: deepEnabled, onOpenChange }: { open: boolean; locale: string; t: Translate; deep: boolean; onOpenChange: (open: boolean) => void }) {
@@ -27,25 +78,32 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const [deep, setDeep] = useState<Deep | null>(null);
+  const [pages, setPages] = useState<Page[] | null>(null);
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => { if (open) void loadNav(locale).then(setNodes); else { setQuery(''); setIndex(0); setDeep(null); } }, [open, locale]);
+  const q = query.trim().toLowerCase();
+  const wantsText = Boolean(nodes?.length) && searchable(q);
+  useEffect(() => { if (wantsText && nodes && !pages) void loadFullText(locale, nodes).then(setPages); }, [wantsText, nodes, pages, locale]);
 
-  const hits = useMemo((): Hit[] => {
-    const all = nodes ?? [];
-    const byId = new Map(all.map((node) => [node.documentId, node]));
-    const trailOf = (node: NavNode) => {
+  const trailOf = useMemo(() => {
+    const byId = new Map((nodes ?? []).map((node) => [node.documentId, node]));
+    return (node: NavNode) => {
       const names: string[] = [];
       for (let parent = node.parentId ? byId.get(node.parentId) : undefined; parent; parent = parent.parentId ? byId.get(parent.parentId) : undefined) names.unshift(parent.title);
       return names.join(' / ');
     };
-    const q = query.trim().toLowerCase();
+  }, [nodes]);
+
+  const hits = useMemo((): Hit[] => {
+    const all = nodes ?? [];
     if (!q) return all.slice(0, 8).map((node) => ({ node, trail: trailOf(node), score: 0 }));
     return all.flatMap((node) => {
       const title = node.title.toLowerCase();
       const score = title.startsWith(q) ? 3 : title.includes(q) ? 2 : (node.seoDescription ?? '').toLowerCase().includes(q) ? 1 : 0;
       return score ? [{ node, trail: trailOf(node), score }] : [];
     }).sort((a, b) => b.score - a.score).slice(0, 20);
-  }, [nodes, query]);
+  }, [nodes, q, trailOf]);
+  const bodyHits = useMemo(() => wantsText && pages ? textHits(pages, q, new Set(hits.map((hit) => hit.node.documentId)), trailOf) : [], [wantsText, pages, q, hits, trailOf]);
 
   const trimmed = query.trim();
   const current = deep && deep.query === trimmed ? deep : null;
@@ -53,7 +111,8 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
     ...(deepEnabled && trimmed && current?.status !== 'done' ? [{ kind: 'deep' } as Row] : []),
     ...(current?.status === 'done' ? current.hits.map((hit): Row => ({ kind: 'passage', hit })) : []),
     ...hits.map((hit): Row => ({ kind: 'title', hit })),
-  ], [deepEnabled, trimmed, current, hits]);
+    ...bodyHits.map((hit): Row => ({ kind: 'text', hit })),
+  ], [deepEnabled, trimmed, current, hits, bodyHits]);
 
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [index]);
 
@@ -79,7 +138,9 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
 
   const firstPassage = rows.findIndex((row) => row.kind === 'passage');
   const firstTitle = rows.findIndex((row) => row.kind === 'title');
-  const empty = nodes && !rows.length;
+  const firstText = rows.findIndex((row) => row.kind === 'text');
+  const searchingText = wantsText && !pages;
+  const empty = nodes && !rows.length && !searchingText;
 
   return (
     <Dialog isOpen={open} padding={0} placement="top" width="min(36rem, 94vw)" aria-label={t('搜索文档')} onOpenChange={onOpenChange}>
@@ -90,7 +151,7 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
               autoFocus
               aria-label={t('搜索文档')}
               className="h-14 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted"
-              placeholder={t('搜索文档标题…')}
+              placeholder={t('搜索文档…')}
               value={query}
               onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
               onKeyDown={(event) => {
@@ -106,6 +167,7 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
           ) : (
             <ul ref={list} aria-label={t('搜索文档')} className="max-h-[60vh] overflow-y-auto p-2" role="listbox">
               {current?.status === 'done' && !current.hits.length && <li aria-hidden="true" className="px-3 py-2 text-xs text-muted">{t('全文中没有找到相关内容')}</li>}
+              {searchingText && !rows.length && <li aria-hidden="true" className="px-3 py-6 text-center text-sm text-muted">{t('正在搜索正文…')}</li>}
               {rows.map((row, position) => {
                 const selected = position === index;
                 const rowClass = `flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-start transition-colors ${selected ? 'bg-default' : 'hover:bg-default/60'}`;
@@ -138,9 +200,25 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
                     </li>,
                   ];
                 }
+                if (row.kind === 'text') {
+                  const { node, trail, before, match, after } = row.hit;
+                  return [
+                    position === firstText && heading('text', t('正文匹配')),
+                    <li key={`t${node.documentId}`} aria-selected={selected} role="option">
+                      <a className={rowClass} href={node.canonicalPath} onClick={(event) => { event.preventDefault(); choose(row); }} onMouseEnter={() => setIndex(position)}>
+                        <FileText className="mt-0.5 size-4 shrink-0 text-muted" />
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-medium text-foreground">{node.title}</span>
+                          {trail && <span className="block truncate text-xs text-muted">{trail}</span>}
+                          <span className="mt-0.5 line-clamp-2 text-xs leading-5 text-muted">{before}<mark className="rounded-sm bg-warning/25 px-0.5 text-foreground">{match}</mark>{after}</span>
+                        </span>
+                      </a>
+                    </li>,
+                  ];
+                }
                 const hit = row.hit;
                 return [
-                  position === firstTitle && firstPassage >= 0 && heading('titles', t('标题匹配')),
+                  position === firstTitle && (firstPassage >= 0 || firstText >= 0) && heading('titles', t('标题匹配')),
                   <li key={hit.node.documentId} aria-selected={selected} role="option">
                     <a className={rowClass} href={hit.node.canonicalPath} onClick={(event) => { event.preventDefault(); choose(row); }} onMouseEnter={() => setIndex(position)}>
                       <FileText className="mt-0.5 size-4 shrink-0 text-muted" />

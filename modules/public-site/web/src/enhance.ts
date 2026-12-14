@@ -69,8 +69,13 @@ function readingEffects(t: Translate) {
     };
     open.addEventListener('click', zoom);
     image.addEventListener('click', zoom);
-    image.parentElement?.classList.add('nw-zoomable');
-    image.parentElement?.append(open);
+    // 按钮贴着图片右上角，而不是整栏的右边：图片包一层和图片一样宽的框，显示宽度挪到框上。
+    const frame = document.createElement('span');
+    frame.className = 'nw-zoomable';
+    frame.style.maxWidth = image.style.maxWidth || '100%';
+    image.style.maxWidth = '100%';
+    image.replaceWith(frame);
+    frame.append(image, open);
   }
 }
 
