@@ -137,7 +137,7 @@ func lockDirectory(dir string) (*os.File, error) {
 	}
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		_ = lock.Close()
-		return nil, fmt.Errorf("获取站点数据目录锁：%w", err)
+		return nil, fmt.Errorf("数据目录 %s 正被另一个 nice-wiki 使用；同一目录只能运行一个实例", dir)
 	}
 	return lock, nil
 }

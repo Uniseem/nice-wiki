@@ -15,9 +15,55 @@ chmod +x "./$artifact"
 
 macOS 将 `sha256sum -c -` 换成 `shasum -a 256 -c -`。打开 `http://127.0.0.1:8080/admin`，注册管理员后按向导初始化。反向代理到公网时，用 `--public-url https://wiki.example.com` 填访客访问的地址。参数说明见 `--help`，运行时许可见 `--licenses`。
 
+## 放到服务器上
+
+以 Linux、systemd 和 Caddy 为例，把 `wiki.example.com` 换成自己的域名。nice-wiki 只监听本机，HTTPS 交给 Caddy。
+
+1. 建专用用户，把可执行文件放到 `/opt/nice-wiki/nice-wiki`：`useradd --system --home /var/lib/nice-wiki nice-wiki`。
+2. 写 `/etc/systemd/system/nice-wiki.service`，`StateDirectory` 会建好归该用户所有的 `/var/lib/nice-wiki`：
+
+   ```ini
+   [Unit]
+   Description=nice-wiki
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   User=nice-wiki
+   StateDirectory=nice-wiki
+   ExecStart=/opt/nice-wiki/nice-wiki --listen 127.0.0.1:8080 --data-dir /var/lib/nice-wiki --public-url https://wiki.example.com --trusted-proxy-cidr 127.0.0.1/32
+   Restart=on-failure
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   `--trusted-proxy-cidr` 让 nice-wiki 采用 Caddy 转发的访客地址。不填时所有访客都算成代理所在的本机地址，提问限流会互相牵连。
+3. Caddyfile 只需一段，证书由 Caddy 自动申请：
+
+   ```text
+   wiki.example.com {
+   	reverse_proxy 127.0.0.1:8080
+   }
+   ```
+
+4. `systemctl daemon-reload && systemctl enable --now nice-wiki`，再打开 `https://wiki.example.com/admin` 初始化。`journalctl -u nice-wiki` 查看启动输出。
+
+## 备份与恢复
+
+数据目录里是数据库、正文文件和密钥，备份就是复制整个目录。停机复制最稳妥：
+
+```sh
+systemctl stop nice-wiki
+tar czf nice-wiki-data-$(date +%F).tar.gz -C /var/lib nice-wiki
+systemctl start nice-wiki
+```
+
+恢复时停机，把备份解压回原路径并保持属主，再启动。备份里含密钥，按密钥的级别保管。
+
 ## 升级
 
-已有单文件实例可先在后台创建备份，停机后替换可执行文件，沿用原来的 `--data-dir` 和启动参数。启动后检查健康端点 `/readyz`、后台和已发布文档。
+先按上一节备份数据目录，停机后替换可执行文件，沿用原来的 `--data-dir` 和启动参数。启动后检查健康端点 `/readyz`、后台和已发布文档。
 
 旧 Docker 包、多人版与当前单文件版采用各自的部署和数据目录。跨形态迁移先用独立目录验证导入、身份和内容，再切换流量。分服务部署入口见 [部署编排](README.md)。
 

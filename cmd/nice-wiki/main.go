@@ -75,6 +75,18 @@ func start(args []string) int {
 	catalog := flags.String("build-theme-market", "", "将市场 entries 目录构建成静态市场")
 	themeOutput := flags.String("theme-output", "", "主题 zip 或静态市场的输出路径")
 	licenses := flags.Bool("licenses", false, "输出内嵌运行时许可")
+	flags.Usage = func() {
+		fmt.Fprint(flags.Output(), `用法：nice-wiki [参数]
+
+  本机试用：nice-wiki --data-dir ./nice-wiki-data
+  反向代理到公网：nice-wiki --data-dir /var/lib/nice-wiki --public-url https://wiki.example.com --trusted-proxy-cidr 127.0.0.1/32
+
+启动后在浏览器打开 <公开地址>/admin 注册管理员并初始化站点。
+
+参数：
+`)
+		flags.PrintDefaults()
+	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return lifecycle.ExitOK
@@ -119,6 +131,13 @@ func start(args []string) int {
 		return lifecycle.ExitFailure
 	}
 	defer lock.Close()
+	// 端口被占时各模块要等关闭期限才退出，先探一次，直接说清原因。
+	probe, err := net.Listen("tcp", settings.listen)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "无法监听 %s，端口可能已被占用；换一个 --listen 端口，或先停掉占用它的程序\n", settings.listen)
+		return lifecycle.ExitBadConfig
+	}
+	_ = probe.Close()
 
 	modules := make([]string, 0, len(bootstrapServices)+len(siteServices))
 	for _, spec := range append(append([]platform.ServiceSpec(nil), bootstrapServices...), siteServices...) {
@@ -168,7 +187,7 @@ func start(args []string) int {
 		}()
 		defer func() { cancel(); <-done }()
 	}
-	fmt.Fprintf(os.Stderr, "nice-wiki 启动，公开地址 %s\n", settings.publicURL)
+	fmt.Fprintf(os.Stderr, "nice-wiki 启动，公开地址 %s\n后台 %s/admin\n", settings.publicURL, strings.TrimSuffix(settings.publicURL, "/"))
 	return runModules(ctx, network, configs)
 }
 
@@ -185,11 +204,11 @@ func (s *settings) normalize() error {
 	}
 	host, _, err := net.SplitHostPort(s.listen)
 	if err != nil {
-		return errors.New("监听地址应包含主机和端口")
+		return errors.New("--listen 应写成 主机:端口，例如 127.0.0.1:8080")
 	}
 	if s.publicURL == "" {
 		if host == "" || host == "0.0.0.0" || host == "::" {
-			return errors.New("请为对外监听指定公开站点 URL")
+			return errors.New("监听所有网卡时，请用 --public-url 填访客访问的地址，例如 https://wiki.example.com")
 		}
 		s.publicURL = "http://" + s.listen
 	}
