@@ -15,7 +15,7 @@ import { internalHref, type JSONNode } from '../convert';
 import type { Meta } from '../types';
 import { Annotation, ParagraphAlignment, useAnnotationLayer } from './Annotation';
 import { AutoPair } from './AutoPair';
-import { Attachment, Callout, Column, Columns, jsonAttr, MathBlock } from './blocks';
+import { Attachment, Callout, CodeLanguageLabel, Column, Columns, jsonAttr, MathBlock } from './blocks';
 import { BlockHandle } from './BlockHandle';
 import { MediaMenu, SelectionMenu } from './SelectionMenu';
 import { filterCommands, insertBlock, type BlockCommand, type EditorActions } from './commands';
@@ -78,7 +78,7 @@ export function documentExtensions(): Extensions {
     WikiLink.configure({ openOnClick: false, autolink: false, protocols: ['mailto'], HTMLAttributes: { rel: 'noopener noreferrer nofollow' } }),
     Table.configure({ resizable: true, cellMinWidth: 40 }), TableRow, WikiTableHeader, WikiTableCell,
     TaskList, TaskItem.configure({ nested: true, a11y: { checkboxLabel: (node) => node.firstChild?.textContent ? t('任务：{0}', node.firstChild.textContent) : t('空白任务') } }), WikiHighlight.configure({ multicolor: true }),
-    ImageBlock, VideoBlock, Callout, MathBlockWithPreview, Attachment, Columns, Column, Drawing, Annotation, ParagraphAlignment,
+    ImageBlock, VideoBlock, Callout, MathBlockWithPreview, Attachment, Columns, Column, Drawing, Annotation, ParagraphAlignment, CodeLanguageLabel,
   ];
 }
 

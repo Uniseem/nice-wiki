@@ -1,7 +1,7 @@
 import { Button, Dialog, DialogHeader, HStack, Icon, List, ListItem, Selector, Switch, Table, type TableColumn, Text, Token, VStack } from '@ui/kit';
 import { Globe, Plus } from '@gravity-ui/icons';
 import {
-  adminLanguage, api, EmptyBlock, ErrorBlock, LoadingBlock, newKey, navigate, Notice, PageHeader, PageTabs, Panel, MiniStat, SelectInput, siteLanguages,
+  adminLanguage, api, EmptyBlock, ErrorBlock, LoadingBlock, newKey, navigate, Notice, PageHeader, PageTabs, Panel, MiniStat, SelectInput, siteLanguages, useModelReadiness,
   useAction, useHasGrant, useLoad, usePageTab, t,
 } from '@ui';
 import { useEffect, useMemo, useState } from 'react';
@@ -126,6 +126,7 @@ function AddLanguage({ existing, onClose, onAdded }: { existing: string[]; onClo
   const [tag, setTag] = useState('');
   const selected = available.find((language) => language.tag === tag);
   const { busy, run } = useAction();
+  const noModel = useModelReadiness() === 'missing';
   const add = async () => {
     if (!selected) return;
     const done = await run(async () => {
@@ -155,7 +156,7 @@ function AddLanguage({ existing, onClose, onAdded }: { existing: string[]; onClo
                   label: nameOf(language.tag) === language.native ? language.native : `${nameOf(language.tag)} · ${language.native}`,
                   description: language.tag,
                 }))}
-                description={t('添加后立即启用，并安排已发布文档的翻译。')}
+                description={noModel ? t('添加后立即启用；还没有接入模型，文档暂时不会翻译，访客在这种语言下先看到原文。') : t('添加后立即启用，并安排已发布文档的翻译。')}
                 onChange={setTag} />
             ) : <Text color="secondary">{t('预设的语言都已添加。')}</Text>}
             <HStack hAlign="end" gap={2}>

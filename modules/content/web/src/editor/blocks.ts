@@ -1,4 +1,7 @@
-import { mergeAttributes, Node } from '@tiptap/core';
+import { Extension, mergeAttributes, Node } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { t } from '@ui';
 
 // 资源引用、图注、栏宽这类结构化属性：写进 data-nw-* 的 JSON，随 HTML 剪贴板往返，粘贴后仍能保存。
@@ -77,4 +80,26 @@ export const Column = Node.create({
   },
   parseHTML() { return [{ tag: 'div[data-column]' }]; },
   renderHTML() { return ['div', { 'data-column': '', class: 'column' }, 0]; },
+});
+
+// 代码块右上角标出语言（没选就是“纯文本”），写作时就知道公开页会怎么高亮；改语言在格式菜单的“代码块”里。
+function codeLanguageLabels(doc: PMNode): DecorationSet {
+  const labels: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'codeBlock') labels.push(Decoration.node(pos, pos + node.nodeSize, { 'data-language': String(node.attrs.language || t('纯文本')) }));
+    return node.isBlock && node.type.name !== 'codeBlock';
+  });
+  return DecorationSet.create(doc, labels);
+}
+
+export const CodeLanguageLabel = Extension.create({
+  name: 'codeLanguageLabel',
+  addProseMirrorPlugins() {
+    const key = new PluginKey<DecorationSet>('codeLanguageLabel');
+    return [new Plugin<DecorationSet>({
+      key,
+      state: { init: (_, state) => codeLanguageLabels(state.doc), apply: (tr, previous) => tr.docChanged ? codeLanguageLabels(tr.doc) : previous },
+      props: { decorations: (state) => key.getState(state) },
+    })];
+  },
 });

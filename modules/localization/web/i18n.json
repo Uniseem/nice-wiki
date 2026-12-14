@@ -446,5 +446,21 @@
   "th": "ความคืบหน้าการแปล",
   "id": "Progres terjemahan",
   "ar": "تقدم الترجمة"
+ },
+ "添加后立即启用；还没有接入模型，文档暂时不会翻译，访客在这种语言下先看到原文。": {
+  "zh-Hant": "新增後立即啟用；還沒有接入模型，文件暫時不會翻譯，訪客在這種語言下先看到原文。",
+  "en": "It’s enabled right away. No model is connected yet, so documents won’t be translated for now and visitors see the original text in this language.",
+  "ja": "追加するとすぐ有効になります。モデルが未接続のため当面ドキュメントは翻訳されず、この言語では原文が表示されます。",
+  "ko": "추가하면 바로 켜집니다. 아직 모델이 연결되지 않아 당분간 문서가 번역되지 않으며, 방문자는 이 언어에서 원문을 봅니다.",
+  "fr": "Elle est activée tout de suite. Aucun modèle n’est encore connecté : les documents ne seront pas traduits pour l’instant et les visiteurs verront le texte original dans cette langue.",
+  "de": "Sie ist sofort aktiv. Noch ist kein Modell verbunden, daher werden Dokumente vorerst nicht übersetzt und Besucher sehen in dieser Sprache den Originaltext.",
+  "es": "Se activa al instante. Aún no hay modelo conectado, así que por ahora los documentos no se traducen y los visitantes verán el texto original en este idioma.",
+  "pt": "Fica ativa de imediato. Ainda não há modelo conectado, por isso os documentos não serão traduzidos por enquanto e os visitantes verão o texto original neste idioma.",
+  "ru": "Язык включится сразу. Модель ещё не подключена, поэтому документы пока не переводятся и посетители увидят на этом языке исходный текст.",
+  "it": "Si attiva subito. Non c’è ancora un modello collegato, quindi per ora i documenti non vengono tradotti e i visitatori vedranno il testo originale in questa lingua.",
+  "vi": "Ngôn ngữ được bật ngay. Chưa kết nối mô hình nên tạm thời tài liệu chưa được dịch, khách sẽ thấy văn bản gốc ở ngôn ngữ này.",
+  "th": "เปิดใช้ทันทีหลังเพิ่ม ยังไม่ได้เชื่อมต่อโมเดล เอกสารจึงยังไม่ถูกแปล ผู้เยี่ยมชมจะเห็นต้นฉบับในภาษานี้ก่อน",
+  "id": "Langsung diaktifkan. Belum ada model yang terhubung, jadi dokumen belum diterjemahkan dan pengunjung melihat teks asli dalam bahasa ini.",
+  "ar": "تُفعَّل فورًا. لا يوجد نموذج متصل بعد، لذا لن تُترجم المستندات حاليًا وسيرى الزوار النص الأصلي بهذه اللغة."
  }
 }

@@ -51,6 +51,14 @@ const sourceLabel = (source?: Entry['source']) => source === 'chat' ? t('对话'
 const isChatMessage = (entry: Entry) => entry.source === 'chat' && (entry.kind === 'message' || entry.kind === 'reply');
 const isActive = (state?: string) => state === 'sending' || state === 'queued' || state === 'steering' || state === 'running';
 
+const hermesExample = `{
+  "accountName": "admin",
+  "password": "……",
+  "model": "deepseek/deepseek-chat",
+  "baseUrl": "https://openrouter.ai/api/v1",
+  "apiKey": "……"
+}`;
+
 export default function HermesPage() {
   const { view, entries, hasOlder, error, loadOlder, loadingOlder, refresh } = useConsole();
   const [text, setText] = useState('');
@@ -203,7 +211,12 @@ export default function HermesPage() {
             {!messages.length ? (
               <div className="flex h-full items-center justify-center px-6">
                 {!view && !error ? <Spinner label={t('加载中…')} /> : view?.enabled === false
-                  ? <EmptyState icon={<RobotMark large />} title={t('Hermes 未启用')} description={t('启动 nice-wiki 时加上 --hermes-config 参数指定维护账号和模型，即可在这里与 Hermes 对话。')} />
+                  ? <EmptyState icon={<RobotMark large />} title={t('Hermes 未启用')}
+                      description={t('Hermes 是站内维护助手：处理翻译失败等故障信件，也可以按你的吩咐调整站点。启动 nice-wiki 时加上 --hermes-config ./hermes.json 即可启用：')}
+                      actions={<VStack gap={2} className="w-full max-w-sm text-start">
+                        <pre className="w-full overflow-x-auto rounded-[var(--nw-radius-control)] border border-border bg-surface-secondary p-3 font-mono text-xs leading-5 text-foreground">{hermesExample}</pre>
+                        <Text type="supporting" color="secondary">{t('账号用本站的超级管理员，模型要支持 OpenAI 兼容的工具调用；文件权限设为 0600。')}</Text>
+                      </VStack>} />
                   : <EmptyState icon={<RobotMark large />} title={t('与 Hermes 对话')} description={t('询问维护进度，或交办站内任务。')} />}
               </div>
             ) : (
