@@ -61,6 +61,16 @@ systemctl start nice-wiki
 
 恢复时停机，把备份解压回原路径并保持属主，再启动。备份里含密钥，按密钥的级别保管。
 
+## 忘记超级管理员密码
+
+服务运行时，以服务进程的用户把新密码写进数据目录下的 `data/identity/control/reset-superadmin.txt`，文件权限必须是 `0600`：
+
+```sh
+sudo -u nice-wiki sh -c "umask 077 && echo '新密码' > /var/lib/nice-wiki/data/identity/control/reset-superadmin.txt"
+```
+
+几秒后文件会被删除，就可以用新密码登录，登录后需要再改一次密码。
+
 ## 升级
 
 先按上一节备份数据目录，停机后替换可执行文件，沿用原来的 `--data-dir` 和启动参数。启动后检查健康端点 `/readyz`、后台和已发布文档。

@@ -149,7 +149,7 @@ func (a *Application) InstallBackgroundTasks(siteConfig platform.SiteConfigClien
 	defer try.Return(&caught)
 	try.RejectIf(siteConfig == nil || publisher == nil || !platform.ValidIdentifier(a.openedEpoch), platform.CodeDependencyUnavailable, false, "身份后台真实运行依赖未装配")
 	try.RejectIf(len(a.BackgroundTasks()) != 0, platform.CodeConflict, false, "身份后台入口重复装配")
-	a.SetBackgroundTasks(try.Value(identity.NewBackgroundTasks(a.store, siteConfig, a.admission, publisher, a.openedEpoch)))
+	a.SetBackgroundTasks(try.Value(identity.NewBackgroundTasks(a.store, siteConfig, a.admission, publisher, a.openedEpoch, a.sessionRuntime)))
 	a.OnClose(a.store.Close)
 	return nil
 }

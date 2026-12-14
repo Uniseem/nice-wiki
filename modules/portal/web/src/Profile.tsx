@@ -90,7 +90,7 @@ export default function Profile() {
       {done ? <Notice status="success" title={t('密码已修改')}>{t('正在重新进入后台…')}</Notice> : (
         <form onSubmit={(event) => { event.preventDefault(); if (canSave && !busy) void run(changePassword); }}>
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
-            <TextInput isRequired autoComplete="current-password" label={t('旧密码')} type="password" value={oldPassword} onChange={setOldPassword} />
+            <TextInput isRequired autoComplete="current-password" label={t('当前密码')} type="password" value={oldPassword} onChange={setOldPassword} />
             <TextInput isRequired autoComplete="new-password" label={t('新密码')} minLength={8} type="password" value={newPassword} onChange={setNewPassword}
               error={oldPassword && oldPassword === newPassword ? t('新密码不能与旧密码相同。') : null} />
             <TextInput isRequired autoComplete="new-password" error={confirmation && confirmation !== newPassword ? t('两次输入的新密码不一致') : null}

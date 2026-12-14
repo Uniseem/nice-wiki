@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -351,12 +352,14 @@ func readSuperadminResetFile(dataRoot string) (_ *ServerResetCandidate, _ bool, 
 	raw, err := io.ReadAll(io.LimitReader(file, maxSuperadminResetBytes+1))
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "重置文件读取失败")
 	defer clear(raw)
-	try.RejectIf(len(raw) > maxSuperadminResetBytes || !utf8.Valid(raw) || !validPassword(string(raw)), platform.CodeValidation, false, "重置文件不是合法口令")
+	// echo 写文件总会带一个换行，口令本身不会以换行结尾，去掉这一个再校验。
+	password := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
+	try.RejectIf(len(raw) > maxSuperadminResetBytes || !utf8.Valid(raw) || !validPassword(password), platform.CodeValidation, false, "重置文件不是合法口令")
 	fileHash := platform.HashBytes(raw)
 	observedAt := info.ModTime().UTC().Format(time.RFC3339Nano)
 	return &ServerResetCandidate{
 		CandidateID: fileHash,
-		Password:    string(raw),
+		Password:    password,
 		FileHash:    fileHash,
 		ObservedAt:  observedAt,
 	}, false, nil
@@ -486,7 +489,7 @@ func consumeSuperadminResetFile(dataRoot string, fileHash platform.Hash) (caught
 
 // NewBackgroundTasks 只返回具有真实运行权威和Admission scope的入口。
 // 完整启动装配在保护接口冻结后调用；缺任一依赖时不登记后台任务。
-func NewBackgroundTasks(store *Store, siteConfig platform.SiteConfigClient, admission *lifecycle.Admission, publisher platform.EventPublisher, dataEpoch platform.Identifier) ([]platform.BackgroundTask, error) {
+func NewBackgroundTasks(store *Store, siteConfig platform.SiteConfigClient, admission *lifecycle.Admission, publisher platform.EventPublisher, dataEpoch platform.Identifier, session SessionRuntime) ([]platform.BackgroundTask, error) {
 	if store == nil || store.db == nil || siteConfig == nil || admission == nil || publisher == nil || !platform.ValidIdentifier(dataEpoch) {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "身份后台任务真实运行依赖尚未装配")
 	}
@@ -494,7 +497,7 @@ func NewBackgroundTasks(store *Store, siteConfig platform.SiteConfigClient, admi
 		{
 			Name: "identity.superadmin-reset",
 			Run: func(ctx context.Context) error {
-				return runSuperadminResetObserver(ctx, store, admission, dataEpoch)
+				return runSuperadminResetObserver(ctx, store, admission, dataEpoch, session)
 			},
 		},
 		{
@@ -508,7 +511,7 @@ func NewBackgroundTasks(store *Store, siteConfig platform.SiteConfigClient, admi
 
 // runSuperadminResetObserver 先用只读发现取得唯一超管所属站点，再把真实
 // identity 操作放入公共恢复循环；业务文件读取和凭据写入仅在本批准入期间执行。
-func runSuperadminResetObserver(ctx context.Context, store *Store, admission *lifecycle.Admission, dataEpoch platform.Identifier) (caught error) {
+func runSuperadminResetObserver(ctx context.Context, store *Store, admission *lifecycle.Admission, dataEpoch platform.Identifier, session SessionRuntime) (caught error) {
 	defer try.Return(&caught)
 	siteID := try.Value(waitForIdentitySite(ctx, store, superadminResetInterval))
 	if ctx.Err() != nil {
@@ -524,7 +527,8 @@ func runSuperadminResetObserver(ctx context.Context, store *Store, admission *li
 			if !ok {
 				return platform.NewError(platform.CodeDependencyUnavailable, true, "超管重置后台缺少受信操作上下文")
 			}
-			work = WithIdentityStore(work, store)
+			// 重置要按本域签名密钥算回执摘要，和 HTTP 入口一样带上会话运行配置。
+			work = WithSessionRuntime(WithIdentityStore(work, store), session)
 			_, err := ObserveSuperadminResetFile(work, op, ObserveSuperadminResetFileInput{})
 			return err
 		},

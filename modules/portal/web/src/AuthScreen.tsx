@@ -106,7 +106,7 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
               <VStack gap={1}>
                 {(step === 'register' || step === 'site') && <Text type="supporting" color="secondary">{t('第 {0} 步，共 {1} 步', step === 'register' ? 2 : 3, 3)}</Text>}
                 <Heading level={2} accessibilityLevel={1}>{heading[step]}</Heading>
-                {step === 'register' && <Text color="secondary">{t('这是站点唯一的超级管理员，之后可以再建子账号。')}</Text>}
+                {step === 'register' && <Text color="secondary">{t('这是站点唯一的超级管理员，请记好密码。')}</Text>}
               </VStack>
               <form onSubmit={(event) => { event.preventDefault(); if (canSubmit && !busy) void submit(); }}>
                 <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
@@ -135,6 +135,13 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
                   <Button label={submitLabel} variant="primary" type="submit" width="100%" isLoading={busy} isDisabled={!canSubmit} />
                 </fieldset>
               </form>
+              {/* 没有邮件找回：超管忘记密码时在服务器上放一个重置文件，身份服务几秒内读到并改密码。 */}
+              {step === 'login' && (
+                <details className="text-xs text-muted">
+                  <summary className="cursor-pointer select-none hover:text-foreground">{t('忘记密码？')}</summary>
+                  <p className="mt-2 leading-5">{t('在服务器上把新密码写进数据目录下的 data/identity/control/reset-superadmin.txt（文件权限 0600），几秒后文件会被删除，就可以用新密码登录；登录后需要再改一次密码。')}</p>
+                </details>
+              )}
             </VStack>
           )}
         </Card>
