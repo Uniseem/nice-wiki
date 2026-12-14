@@ -35,7 +35,7 @@ const tierCapability: Record<string, string> = { fast: 'chat', accurate: 'chat',
 const idPattern = '[A-Za-z0-9._:-]+';
 
 const sharedTextProfiles = [
-  ['qa', 'accurate'], ['admin-probe', 'accurate'], ['background', 'accurate'], ['background', 'fast'],
+  ['qa', 'accurate'], ['qa', 'fast'], ['admin-probe', 'accurate'], ['background', 'accurate'], ['background', 'fast'],
 ] as const;
 const modelGroups = [
   { label: t('翻译模型'), detail: t('提问、文档和界面翻译'), ids: ['qa.translate-question', 'localization.document', 'localization.ui', 'localization.review'] },
@@ -89,8 +89,9 @@ function TextModelSettings({ catalog, loading, onChanged, setup }: { catalog: Ca
         } });
       }
     }
+    // 默认文本模型兜住所有文字类任务（检索核查、路径名、摘要等），否则只配了默认模型时这些步骤一直未分配。
     for (const task of tasks) {
-      if (modelGroups.some(({ ids }) => ids.includes(task[0])) && !catalog.taskAssignments.some((item) => item.taskId === task[0])) {
+      if (tierCapability[task[1]] === 'chat' && !catalog.taskAssignments.some((item) => item.taskId === task[0])) {
         await assignTask(catalog, task);
       }
     }
@@ -98,7 +99,7 @@ function TextModelSettings({ catalog, loading, onChanged, setup }: { catalog: Ca
 
   return <Panel title={t('站点默认模型')}>
     <FormGrid>
-      <SelectInput searchable className="sm:col-span-2" label={t('默认文本模型')} description={t('翻译、问答和索引默认共用这个模型。')} isDisabled={busy || loading} options={options} value={defaultModel} onChange={(value) => void setDefault(value)} />
+      <SelectInput searchable className="sm:col-span-2" label={t('默认文本模型')} description={t('翻译、问答、索引和发布时生成路径与摘要，默认都用这个模型。')} isDisabled={busy || loading} options={options} value={defaultModel} onChange={(value) => void setDefault(value)} />
       {modelGroups.map(({ label, detail, ids }) => {
         const overrides = new Set(ids.map((id) => catalog.taskAssignments.find((item) => item.taskId === id)?.overrideModelId ?? inherit));
         const value = overrides.size === 1 ? [...overrides][0] : '';

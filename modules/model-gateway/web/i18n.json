@@ -2831,21 +2831,21 @@
   "id": "Model pengindeksan",
   "ar": "نموذج الفهرسة"
  },
- "翻译、问答和索引默认共用这个模型。": {
-  "zh-Hant": "翻譯、問答和索引預設共用此模型。",
-  "en": "Translation, Q&A, and indexing share this model by default.",
-  "ja": "翻訳、質問応答、インデックスで共通の既定モデルを使います。",
-  "ko": "번역, 질의응답, 색인은 기본적으로 이 모델을 사용합니다.",
-  "fr": "La traduction, les réponses et l’indexation utilisent ce modèle par défaut.",
-  "de": "Übersetzung, Fragen und Antworten sowie Indizierung nutzen dieses Modell standardmäßig.",
-  "es": "La traducción, las preguntas y respuestas y la indexación usan este modelo por defecto.",
-  "pt": "A tradução, as perguntas e respostas e a indexação usam este modelo por padrão.",
-  "ru": "Перевод, ответы и индексация по умолчанию используют эту модель.",
-  "it": "Traduzione, domande e risposte e indicizzazione usano questo modello per impostazione predefinita.",
-  "vi": "Dịch, hỏi đáp và lập chỉ mục mặc định dùng mô hình này.",
-  "th": "การแปล ถามตอบ และทำดัชนีใช้โมเดลนี้เป็นค่าเริ่มต้น",
-  "id": "Penerjemahan, tanya jawab, dan pengindeksan menggunakan model ini secara bawaan.",
-  "ar": "تستخدم الترجمة والأسئلة والأجوبة والفهرسة هذا النموذج افتراضيًا."
+ "翻译、问答、索引和发布时生成路径与摘要，默认都用这个模型。": {
+  "zh-Hant": "翻譯、問答、索引和發布時產生路徑與摘要，預設都使用此模型。",
+  "en": "Translation, Q&A, indexing, and the path and summary generated on publish all use this model by default.",
+  "ja": "翻訳、質問応答、インデックス、公開時のパスと要約の生成は、既定でこのモデルを使います。",
+  "ko": "번역, 질의응답, 색인, 게시 시 경로와 요약 생성은 기본적으로 이 모델을 사용합니다.",
+  "fr": "La traduction, les réponses, l’indexation ainsi que le chemin et le résumé générés à la publication utilisent ce modèle par défaut.",
+  "de": "Übersetzung, Fragen und Antworten, Indizierung sowie Pfad und Zusammenfassung beim Veröffentlichen nutzen dieses Modell standardmäßig.",
+  "es": "La traducción, las preguntas y respuestas, la indexación y la ruta y el resumen generados al publicar usan este modelo por defecto.",
+  "pt": "A tradução, as perguntas e respostas, a indexação e o caminho e o resumo gerados ao publicar usam este modelo por padrão.",
+  "ru": "Перевод, ответы, индексация, а также путь и описание при публикации по умолчанию используют эту модель.",
+  "it": "Traduzione, domande e risposte, indicizzazione e percorso e riepilogo generati alla pubblicazione usano questo modello per impostazione predefinita.",
+  "vi": "Dịch, hỏi đáp, lập chỉ mục và tạo đường dẫn cùng tóm tắt khi xuất bản mặc định đều dùng mô hình này.",
+  "th": "การแปล ถามตอบ ทำดัชนี และการสร้างพาธกับสรุปตอนเผยแพร่ ใช้โมเดลนี้เป็นค่าเริ่มต้น",
+  "id": "Penerjemahan, tanya jawab, pengindeksan, serta jalur dan ringkasan yang dibuat saat terbit menggunakan model ini secara bawaan.",
+  "ar": "تستخدم الترجمة والأسئلة والأجوبة والفهرسة وإنشاء المسار والملخص عند النشر هذا النموذج افتراضيًا."
  },
  "这个供应方已添加该模型。": {
   "zh-Hant": "此供應商已新增該模型。",
