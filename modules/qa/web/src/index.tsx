@@ -53,6 +53,7 @@ function PolicyTab() {
     : Promise.resolve(false), [canManageGuard]);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const { busy, run } = useAction();
+  const noModel = useModelReadiness() === 'missing';
   useEffect(() => { if (current.data) setPolicy(current.data.policy); }, [current.data]);
   const dirty = !!policy && !!current.data && Object.keys(policy).some((key) => policy[key] !== current.data?.policy[key]);
   useUnsavedChanges(dirty, busy);
@@ -79,9 +80,17 @@ function PolicyTab() {
   return (
     <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-6">
+        {noModel && (
+          <Notice status="warning" title={t('还没有接入模型')}>
+            <VStack gap={2} hAlign="start">
+              <Text color="secondary">{t('开启后访客暂时也看不到 AI 问答，接入模型后才会出现在公开站。')}</Text>
+              <Button label={t('去接入模型')} size="sm" variant="secondary" onClick={() => navigate('/admin/models')} />
+            </VStack>
+          </Notice>
+        )}
         {guardMissing.data && (
           <Notice status="warning" title={t('防滥用策略还没有保存')}>
-            <VStack gap={2}>
+            <VStack gap={2} hAlign="start">
               <Text color="secondary">{t('开启公开问答并保存时，会按默认提问限制一并保存；想先调整限制可以去防滥用页。')}</Text>
               <Button label={t('配置提问限制')} size="sm" variant="secondary" onClick={() => navigate('/admin/guard')} />
             </VStack>

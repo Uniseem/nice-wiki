@@ -990,5 +990,37 @@
   "th": "เมื่อเปิดถามตอบสาธารณะแล้วบันทึก ระบบจะบันทึกขีดจำกัดคำถามเริ่มต้นไปพร้อมกัน หากต้องการปรับก่อน ไปที่หน้ากันการใช้งานในทางที่ผิด",
   "id": "Saat mengaktifkan tanya jawab publik lalu menyimpan, batas pertanyaan bawaan ikut disimpan; untuk menyesuaikannya dulu, buka halaman Anti-penyalahgunaan.",
   "ar": "عند تفعيل الأسئلة العامة والحفظ تُحفظ حدود الأسئلة الافتراضية معها؛ ولتعديلها أولًا افتح صفحة مكافحة الإساءة."
+ },
+ "还没有接入模型": {
+  "zh-Hant": "還沒有接入模型",
+  "en": "No model connected yet",
+  "ja": "モデルがまだ接続されていません",
+  "ko": "아직 모델이 연결되지 않았습니다",
+  "fr": "Aucun modèle connecté",
+  "de": "Noch kein Modell verbunden",
+  "es": "Aún no hay modelo conectado",
+  "pt": "Ainda não há modelo conectado",
+  "ru": "Модель ещё не подключена",
+  "it": "Nessun modello ancora collegato",
+  "vi": "Chưa kết nối mô hình",
+  "th": "ยังไม่ได้เชื่อมต่อโมเดล",
+  "id": "Belum ada model yang terhubung",
+  "ar": "لا يوجد نموذج متصل بعد"
+ },
+ "开启后访客暂时也看不到 AI 问答，接入模型后才会出现在公开站。": {
+  "zh-Hant": "開啟後訪客暫時也看不到 AI 問答，接入模型後才會出現在公開站。",
+  "en": "Even when turned on, visitors won’t see AI Q&A until a model is connected.",
+  "ja": "オンにしても、モデルを接続するまで訪問者には AI 質問応答が表示されません。",
+  "ko": "켜더라도 모델을 연결하기 전까지 방문자에게 AI 질의응답이 보이지 않습니다.",
+  "fr": "Même activées, les réponses IA n’apparaîtront aux visiteurs qu’une fois un modèle connecté.",
+  "de": "Auch eingeschaltet sehen Besucher KI-Fragen erst, wenn ein Modell verbunden ist.",
+  "es": "Aunque lo actives, los visitantes no verán las preguntas con IA hasta que conectes un modelo.",
+  "pt": "Mesmo ligado, os visitantes só verão as perguntas com IA depois de conectar um modelo.",
+  "ru": "Даже если включить, посетители не увидят ответы ИИ, пока не подключена модель.",
+  "it": "Anche se attivate, i visitatori non vedranno le risposte IA finché non colleghi un modello.",
+  "vi": "Dù đã bật, khách vẫn chưa thấy hỏi đáp AI cho đến khi kết nối mô hình.",
+  "th": "แม้จะเปิดไว้ ผู้เยี่ยมชมก็ยังไม่เห็นถามตอบ AI จนกว่าจะเชื่อมต่อโมเดล",
+  "id": "Meski diaktifkan, pengunjung belum melihat tanya jawab AI sampai model terhubung.",
+  "ar": "حتى عند التفعيل لن يرى الزوار أسئلة الذكاء الاصطناعي حتى يتم ربط نموذج."
  }
 }

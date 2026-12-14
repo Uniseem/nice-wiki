@@ -152,7 +152,7 @@ export default function ContentPage() {
             onTreeChanged={loadTree}
           />
         ) : (
-          <Overview docs={tree?.documents ?? null} leading={toggle} onCreate={() => create(null)} onSelect={select} />
+          <Overview docs={tree?.documents ?? null} pending={tree?.pendingUpdateDocumentIds ?? []} leading={toggle} onCreate={() => create(null)} onSelect={select} />
         )}
       </section>
     </div>

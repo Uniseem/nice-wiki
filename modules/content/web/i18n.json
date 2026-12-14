@@ -1535,22 +1535,6 @@
     "id": "Judul subbagian",
     "ar": "عنوان فرعي"
   },
-  "尚未发布的草稿": {
-    "zh-Hant": "尚未發布的草稿",
-    "en": "Unpublished drafts",
-    "ja": "未公開の下書き",
-    "ko": "게시하지 않은 초안",
-    "fr": "Brouillons non publiés",
-    "de": "Unveröffentlichte Entwürfe",
-    "es": "Borradores sin publicar",
-    "pt": "Rascunhos não publicados",
-    "ru": "Неопубликованные черновики",
-    "it": "Bozze non pubblicate",
-    "vi": "Bản nháp chưa xuất bản",
-    "th": "ฉบับร่างที่ยังไม่เผยแพร่",
-    "id": "Draf yang belum terbit",
-    "ar": "مسودات غير منشورة"
-  },
   "展开": {
     "zh-Hant": "展開",
     "en": "Expand",
@@ -3422,22 +3406,6 @@
     "th": "ไม่พบเอกสารที่มีชื่อนี้ ที่อยู่ภายนอกต้องขึ้นต้นด้วย http://, https:// หรือ mailto:",
     "id": "Tidak ada dokumen dengan judul ini. Alamat eksternal harus diawali http://, https://, atau mailto:.",
     "ar": "لا يوجد مستند بهذا العنوان. يجب أن تبدأ العناوين الخارجية بـ http:// أو https:// أو mailto:."
-  },
-  "没有未发布的草稿。": {
-    "zh-Hant": "沒有未發布的草稿。",
-    "en": "No unpublished drafts.",
-    "ja": "未公開の下書きはありません。",
-    "ko": "게시하지 않은 초안이 없습니다.",
-    "fr": "Aucun brouillon non publié.",
-    "de": "Keine unveröffentlichten Entwürfe.",
-    "es": "No hay borradores sin publicar.",
-    "pt": "Nenhum rascunho não publicado.",
-    "ru": "Неопубликованных черновиков нет.",
-    "it": "Nessuna bozza non pubblicata.",
-    "vi": "Không có bản nháp chưa xuất bản.",
-    "th": "ไม่มีฉบับร่างที่ยังไม่เผยแพร่",
-    "id": "Tidak ada draf yang belum terbit.",
-    "ar": "لا توجد مسودات غير منشورة."
   },
   "没能取到与上一次发布的对比。": {
     "zh-Hant": "沒能取得與上一次發布的對比。",
@@ -5966,5 +5934,21 @@
     "th": "แสดงในผลการค้นหาและการ์ดแชร์ หากยังไม่ได้เชื่อมต่อโมเดลจะไม่สร้างให้อัตโนมัติ แนะนำให้เขียนเอง",
     "id": "Ditampilkan di hasil pencarian dan kartu berbagi. Tanpa model tidak dibuat otomatis, jadi sebaiknya tulis sendiri.",
     "ar": "يظهر في نتائج البحث وبطاقات المشاركة. بدون نموذج متصل لا يُنشأ تلقائيًا، لذا يُفضّل كتابته بنفسك."
+  },
+  "没有未发布的修改。": {
+    "zh-Hant": "沒有未發布的修改。",
+    "en": "No unpublished changes.",
+    "ja": "未公開の変更はありません。",
+    "ko": "게시하지 않은 변경 사항이 없습니다.",
+    "fr": "Aucune modification non publiée.",
+    "de": "Keine unveröffentlichten Änderungen.",
+    "es": "No hay cambios sin publicar.",
+    "pt": "Nenhuma alteração por publicar.",
+    "ru": "Неопубликованных изменений нет.",
+    "it": "Nessuna modifica non pubblicata.",
+    "vi": "Không có thay đổi chưa xuất bản.",
+    "th": "ไม่มีการแก้ไขที่ยังไม่เผยแพร่",
+    "id": "Tidak ada perubahan yang belum terbit.",
+    "ar": "لا توجد تغييرات غير منشورة."
   }
 }

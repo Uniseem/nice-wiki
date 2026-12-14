@@ -1,15 +1,17 @@
-import { Button, Center, Grid, Heading, HStack, Icon, List, ListItem, Text, Timestamp, VStack } from '@ui/kit';
+import { Button, Center, Grid, Heading, HStack, Icon, List, ListItem, Text, Timestamp, Token, VStack } from '@ui/kit';
 import { FileText, Plus } from '@gravity-ui/icons';
 import { CenteredSpinner, EmptyBlock, InHeader, PageHeader, useHasGrant, t } from '@ui';
 import type { ReactNode } from 'react';
 import { ancestors, flatten, liveDocs, type Meta } from './types';
 
-export function Overview({ docs, leading, onCreate, onSelect }: { docs: Meta[] | null; leading: ReactNode; onCreate: () => void; onSelect: (id: string) => void }) {
+export function Overview({ docs, pending, leading, onCreate, onSelect }: { docs: Meta[] | null; pending: string[]; leading: ReactNode; onCreate: () => void; onSelect: (id: string) => void }) {
   const canEdit = useHasGrant('content.edit');
   const live = docs ? liveDocs(docs) : [];
   const published = live.filter((doc) => doc.state === 'published');
   const recent = [...published].sort((a, b) => (b.lastPublishedAt ?? '').localeCompare(a.lastPublishedAt ?? '')).slice(0, 8);
-  const drafts = docs ? flatten(docs).map((row) => row.doc).filter((doc) => doc.state === 'draft').slice(0, 8) : [];
+  // 和仪表盘一致：没发布过的草稿和已发布但有改动没发布的文档都算“待发布”。
+  const waiting = new Set(pending);
+  const drafts = docs ? flatten(docs).map((row) => row.doc).filter((doc) => doc.state === 'draft' || (doc.state === 'published' && waiting.has(doc.documentId))).slice(0, 8) : [];
   const create = canEdit && <Button label={t('新建文档')} icon={<Icon icon={Plus} />} variant="primary" onClick={onCreate} />;
 
   return (
@@ -27,7 +29,7 @@ export function Overview({ docs, leading, onCreate, onSelect }: { docs: Meta[] |
           <VStack className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8" gap={6}>
             <PageHeader title={t('文档')} actions={create} />
             <Grid columns={{ minWidth: 300, max: 2 }} gap={6}>
-              <DocList docs={docs} empty={t('没有未发布的草稿。')} items={drafts} title={t('尚未发布的草稿')} onSelect={onSelect} />
+              <DocList docs={docs} empty={t('没有未发布的修改。')} items={drafts} title={t('有未发布的修改')} onSelect={onSelect} />
               <DocList docs={docs} empty={t('还没有发布过文档。')} items={recent} title={t('最近发布')} onSelect={onSelect} />
             </Grid>
           </VStack>
@@ -50,7 +52,7 @@ function DocList({ title, items, docs, empty, onSelect }: {
               description={ancestors(docs, doc.documentId).map((ancestor) => ancestor.title).join(' / ') || undefined}
               startContent={<Icon icon={FileText} color="secondary" />}
               endContent={<HStack gap={2} align="center">
-                {doc.lastPublishedAt && <Timestamp value={doc.lastPublishedAt} format="relative" />}
+                {doc.state === 'draft' ? <Token label={t('草稿')} size="sm" /> : doc.lastPublishedAt && <Timestamp value={doc.lastPublishedAt} format="relative" />}
                 <Icon icon="chevronRight" size="sm" color="secondary" className="rtl:-scale-x-100" />
               </HStack>}
               onClick={() => onSelect(doc.documentId)}
