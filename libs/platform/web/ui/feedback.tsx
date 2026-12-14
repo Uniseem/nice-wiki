@@ -1,4 +1,4 @@
-import { AlertDialog, Button, Dialog, DialogHeader, HStack, showToast, TextArea, TextInput, VStack } from './kit';
+import { AlertDialog, Button, Dialog, DialogHeader, dismissToast, HStack, showToast, TextArea, TextInput, VStack } from './kit';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { t } from './i18n';
 
@@ -6,10 +6,13 @@ import { t } from './i18n';
 // 轻提示的标题说结果，说明另起一行说原因或下一步。
 
 export const notify = {
-  success: (title: string, description?: string) => { showToast({ title, body: description, type: 'success', autoHideDuration: 4000 }); },
-  error: (title: string, description?: string) => { showToast({ title, body: description, type: 'error', autoHideDuration: 8000 }); },
-  info: (title: string, description?: string) => { showToast({ title, body: description, type: 'info', autoHideDuration: 4500 }); },
-  warning: (title: string, description?: string) => { showToast({ title, body: description, type: 'warning', autoHideDuration: 8000 }); },
+  success: (title: string, description?: string) => showToast({ title, body: description, type: 'success', autoHideDuration: 4000 }),
+  error: (title: string, description?: string) => showToast({ title, body: description, type: 'error', autoHideDuration: 8000 }),
+  info: (title: string, description?: string) => showToast({ title, body: description, type: 'info', autoHideDuration: 4500 }),
+  warning: (title: string, description?: string) => showToast({ title, body: description, type: 'warning', autoHideDuration: 8000 }),
+  // 进行中的提示不自动消失，完成后由调用方用 dismiss 收起。
+  progress: (title: string, description?: string) => showToast({ title, body: description, type: 'info', isAutoHide: false }),
+  dismiss: dismissToast,
 };
 
 type Tone = 'danger' | 'warning' | 'accent';

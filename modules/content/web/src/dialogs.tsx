@@ -1,6 +1,6 @@
 import { Button, HStack, Token, VStack } from '@ui/kit';
 import { ClockArrowRotateLeft } from '@gravity-ui/icons';
-import { api, confirmAction, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, PageDialog, notify, errorText, SelectInput, TextAreaInput, TextInput, useLoad, t } from '@ui';
+import { api, confirmAction, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, PageDialog, notify, errorText, SelectInput, TextAreaInput, TextInput, useLoad, useModelReadiness, t } from '@ui';
 import { useMemo, useRef, useState } from 'react';
 import { VersionDialog } from './VersionDialog';
 import { flatten, operationLabel, pathPattern, subtree, type HistoryEntry, type Meta } from './types';
@@ -12,6 +12,8 @@ export function SettingsDialog({ meta, onSaved, onClose }: { meta: Meta; onSaved
   const [path, setPath] = useState(meta.pathSegment ?? '');
   const [seo, setSeo] = useState(meta.seoDescription ?? '');
   const [busy, setBusy] = useState(false);
+  // 没接入模型时不承诺 AI 生成：路径会是随机短名，摘要会空着。
+  const noModel = useModelReadiness() === 'missing';
   const invalid = path !== '' && !pathPattern.test(path);
   const save = async () => {
     setBusy(true);
@@ -30,14 +32,14 @@ export function SettingsDialog({ meta, onSaved, onClose }: { meta: Meta; onSaved
       <form onSubmit={(event) => { event.preventDefault(); if (!invalid && !busy) void save(); }}>
         <VStack gap={4}>
           <TextInput
-            description={meta.pathSegment ? pathHint : t('留空时首次发布由 AI 按标题生成英文路径，也可以现在自己填。')}
+            description={meta.pathSegment ? pathHint : noModel ? t('未接入模型：留空时首次发布用随机短名，建议现在自己填。') : t('留空时首次发布由 AI 按标题生成英文路径，也可以现在自己填。')}
             error={invalid ? t('格式不对：只能用小写字母、数字和连字符') : null}
             label={t('页面路径')}
             placeholder="getting-started"
             value={path}
             onChange={(value) => setPath(value.trim().toLowerCase())}
           />
-          <TextAreaInput description={t('显示在搜索结果和分享卡片里。留空时发布由 AI 按正文生成。')} label={t('搜索摘要')} maxLength={300} rows={3} value={seo} onChange={setSeo} />
+          <TextAreaInput description={noModel ? t('显示在搜索结果和分享卡片里。未接入模型时不会自动生成，建议自己填。') : t('显示在搜索结果和分享卡片里。留空时发布由 AI 按正文生成。')} label={t('搜索摘要')} maxLength={300} rows={3} value={seo} onChange={setSeo} />
           <HStack hAlign="end" gap={2}>
             <Button label={t('取消')} isDisabled={busy} onClick={onClose} />
             <Button label={t('保存')} isDisabled={invalid} type="submit" variant="primary" isLoading={busy} />

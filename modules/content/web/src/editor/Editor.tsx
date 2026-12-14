@@ -17,7 +17,7 @@ import { Annotation, ParagraphAlignment, useAnnotationLayer } from './Annotation
 import { AutoPair } from './AutoPair';
 import { Attachment, Callout, Column, Columns, jsonAttr, MathBlock } from './blocks';
 import { BlockHandle } from './BlockHandle';
-import { SelectionMenu } from './SelectionMenu';
+import { MediaMenu, SelectionMenu } from './SelectionMenu';
 import { filterCommands, insertBlock, type BlockCommand, type EditorActions } from './commands';
 import { Drawing } from './drawing';
 import { DrawingDialog, type DrawingAttrs } from './DrawingDialog';
@@ -25,6 +25,7 @@ import { StableIds } from './ids';
 import { ImageBlock } from './image';
 import { MathDialog, renderMath } from './MathDialog';
 import { Outline } from './Outline';
+import { looksLikeMarkdown, normalizeHeadings } from './paste';
 import { LinkDialog, type LinkChoice } from './LinkDialog';
 import { EditorControls } from './Toolbar';
 import { VideoBlock } from './video';
@@ -131,7 +132,8 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
     if (!current) return;
     const label = kindLabel[kind];
     if (kind === 'video' && file.size > videoLimit) { notify.error(t('视频超过 500MB'), t('请压缩后再上传。')); return; }
-    notify.info(t('正在上传{0}', label), file.name);
+    // 块插入后就在正文里看得到，不再另报“已插入”；上传中的提示完成后收起。
+    const pending = notify.progress(t('正在上传{0}', label), file.name);
     try {
       const asset = kind === 'image' ? await uploadImage(file) : await uploadAsset(file, kind);
       const poster = kind === 'video' ? await captureVideoPoster(file) : null;
@@ -139,9 +141,10 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
         : kind === 'video' ? { type: 'video', attrs: { source: { kind: 'uploaded', asset }, title: file.name.replace(/\.[^.]+$/, '').slice(0, 500), description: '', poster, widthPercent: null } }
         : { type: 'attachment', attrs: { asset, displayName: file.name.slice(0, 255) } };
       insertBlock(current, content);
-      notify.success(t('{0}已插入', label), file.name);
     } catch (problem) {
       notify.error(t('{0}上传失败', label), errorText(problem));
+    } finally {
+      notify.dismiss(pending);
     }
   }, []);
 
@@ -232,8 +235,19 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
           return false;
         },
       },
-      // 粘贴或拖入图片文件：直接上传并插入。
-      handlePaste: (_view, event) => handleFiles(event.clipboardData?.files),
+      // 粘贴或拖入图片文件：直接上传并插入。从纯文本来源（编辑器、终端、GitHub 文本框）粘贴的 Markdown 转成对应的块；
+      // 带 HTML 的富文本照常解析（VS Code 的 HTML 只是代码高亮，仍按 Markdown），⇧⌘V 和代码块里保持纯文本。
+      handlePaste: (view, event) => {
+        if (handleFiles(event.clipboardData?.files)) return true;
+        const data = event.clipboardData;
+        const text = data?.getData('text/plain') ?? '';
+        const plain = (view as unknown as { input?: { shiftKey?: boolean } }).input?.shiftKey;
+        const rich = data?.types.includes('text/html') && !data.types.includes('vscode-editor-data');
+        if (!editableRef.current || plain || rich || view.state.selection.$from.parent.type.spec.code || !looksLikeMarkdown(text)) return false;
+        void import('./markdown').then(({ markdownToHTML }) => view.pasteHTML(markdownToHTML(text)));
+        return true;
+      },
+      transformPastedHTML: normalizeHeadings,
       handleDrop: (_view, event) => handleFiles((event as DragEvent).dataTransfer?.files),
       handleKeyDown: (_view, event) => {
         const { slash: open, items, index } = slashState.current;
@@ -305,6 +319,7 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
           }}><EditorContent editor={editor} /></EditorControls>
           {editable && <BlockHandle editor={editor} host={wrapper} />}
           {editable && <SelectionMenu actions={actions} editor={editor} contextOpen={contextOpen} />}
+          {editable && <MediaMenu editor={editor} contextOpen={contextOpen} />}
           {slash && items.length > 0 && (
             <div className="absolute z-30 w-72 overflow-hidden rounded-2xl border border-border bg-overlay p-1.5 shadow-overlay" role="listbox" aria-label={t('插入块')} style={{ left: Math.max(0, Math.min(slash.left, (wrapper.current?.clientWidth ?? 600) - 296)), top: slash.top }}>
               <div className="max-h-80 overflow-y-auto">

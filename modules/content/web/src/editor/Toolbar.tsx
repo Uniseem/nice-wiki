@@ -93,12 +93,47 @@ export function useSelectionState(editor: Editor) {
   });
 }
 
+// 选中图片、视频或画板时的操作：宽度、替代文字、图注/标题、删除。格式菜单和浮动工具栏共用。
+export function mediaMenu(editor: Editor, onZoom?: (image: { src: string; alt: string }) => void): DropdownMenuItemData | null {
+  const { selection } = editor.state;
+  const media = selection instanceof NodeSelection && ['image', 'video', 'drawing'].includes(selection.node.type.name) ? selection.node : null;
+  if (!media) return null;
+  const chain = () => editor.chain().focus();
+  const type = media.type.name;
+  const { attrs } = media;
+  const updateText = async (field: 'alt' | 'title' | 'caption', label: string) => {
+    const current = field === 'caption' ? (attrs.caption as { text?: string }[] | undefined)?.map((item) => item.text ?? '').join('') : attrs[field];
+    const description = field === 'alt' ? t('给看不到图片的读者和搜索引擎看；留空则发布时由 AI 自动生成。')
+      : field === 'caption' ? t('显示在图片下方，留空则不显示。') : t('显示在视频下方，也用于无障碍朗读。');
+    const value = await askText({ title: label, label, defaultValue: String(current ?? ''), description, required: false,
+      validate: (text) => text.length <= 500 ? null : t('最多 500 个字符') });
+    if (value === null) return;
+    const text = value.trim();
+    const patch = field === 'alt' ? { alt: text || null, altSource: text ? 'manual' : 'auto' }
+      : field === 'caption' ? { caption: text ? [{ type: 'text', text, marks: [] }] : [] } : { title: text };
+    chain().updateAttributes(type, patch).run();
+  };
+  return { label: type === 'image' ? t('图片') : type === 'video' ? t('视频') : t('画板'), items: [
+    { label: t('显示宽度'), items: [25, 50, 75, null].map((widthPercent) => ({
+      label: widthPercent ? `${widthPercent}%` : t('原始宽度'),
+      isDisabled: attrs.widthPercent === widthPercent,
+      onClick: () => chain().updateAttributes(type, { widthPercent }).run(),
+    })) },
+    ...(type === 'image' ? [
+      ...(onZoom ? [{ label: t('放大图片'), onClick: () => onZoom({ src: assetURL(attrs.asset as AssetRef), alt: String(attrs.alt ?? '') }) }] : []),
+      { label: t('替代文字…'), onClick: () => void updateText('alt', t('替代文字')) },
+    ] : []),
+    type === 'video' ? { label: t('视频标题…'), onClick: () => void updateText('title', t('视频标题')) }
+      : { label: t('图注…'), onClick: () => void updateText('caption', t('图注')) },
+    { label: t('删除'), variant: 'destructive' as const, onClick: () => chain().deleteSelection().run() },
+  ] };
+}
+
 function useFormatMenus(editor: Editor, actions: EditorActions) {
   useSelectionState(editor);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
   const chain = () => editor.chain().focus();
   const { selection } = editor.state;
-  const media = selection instanceof NodeSelection && ['image', 'video', 'drawing'].includes(selection.node.type.name) ? selection.node : null;
   const callout = editor.getAttributes('callout').kind as string | undefined;
   const changeCodeLanguage = async (choice: string) => {
     const language = choice === 'other'
@@ -130,36 +165,8 @@ function useFormatMenus(editor: Editor, actions: EditorActions) {
       { label: t('取消提示框'), onClick: () => chain().lift('callout').run() },
     ],
   });
-  if (media) {
-    const type = media.type.name;
-    const { attrs } = media;
-    const updateText = async (field: 'alt' | 'title' | 'caption', label: string) => {
-      const current = field === 'caption' ? (attrs.caption as { text?: string }[] | undefined)?.map((item) => item.text ?? '').join('') : attrs[field];
-      const description = field === 'alt' ? t('给看不到图片的读者和搜索引擎看；留空则发布时由 AI 自动生成。')
-        : field === 'caption' ? t('显示在图片下方，留空则不显示。') : t('显示在视频下方，也用于无障碍朗读。');
-      const value = await askText({ title: label, label, defaultValue: String(current ?? ''), description, required: false,
-        validate: (text) => text.length <= 500 ? null : t('最多 500 个字符') });
-      if (value === null) return;
-      const text = value.trim();
-      const patch = field === 'alt' ? { alt: text || null, altSource: text ? 'manual' : 'auto' }
-        : field === 'caption' ? { caption: text ? [{ type: 'text', text, marks: [] }] : [] } : { title: text };
-      chain().updateAttributes(type, patch).run();
-    };
-    contextual.push({ label: type === 'image' ? t('图片') : type === 'video' ? t('视频') : t('画板'), items: [
-      { label: t('显示宽度'), items: [25, 50, 75, null].map((widthPercent) => ({
-        label: widthPercent ? `${widthPercent}%` : t('原始宽度'),
-        isDisabled: attrs.widthPercent === widthPercent,
-        onClick: () => chain().updateAttributes(type, { widthPercent }).run(),
-      })) },
-      ...(type === 'image' ? [
-        { label: t('放大图片'), onClick: () => setZoomed({ src: assetURL(attrs.asset as AssetRef), alt: String(attrs.alt ?? '') }) },
-        { label: t('替代文字…'), onClick: () => void updateText('alt', t('替代文字')) },
-      ] : []),
-      type === 'video' ? { label: t('视频标题…'), onClick: () => void updateText('title', t('视频标题')) }
-        : { label: t('图注…'), onClick: () => void updateText('caption', t('图注')) },
-      { label: t('删除'), variant: 'destructive', onClick: () => chain().deleteSelection().run() },
-    ] });
-  }
+  const mediaItem = mediaMenu(editor, setZoomed);
+  if (mediaItem) contextual.push(mediaItem);
   if (editor.isActive('codeBlock')) contextual.push({ label: t('代码块'), icon: <Code />, items: [
     { label: t('复制代码'), icon: <Copy />, onClick: () => void navigator.clipboard.writeText(selection.$from.parent.textContent).catch(clipboardError) },
     { label: t('代码语言'), items: [...codeLanguages, 'other'].map((language) => ({

@@ -127,22 +127,6 @@
     "id": "{0} pada {1}",
     "ar": "{0} في {1}"
   },
-  "{0}已插入": {
-    "zh-Hant": "{0}已插入",
-    "en": "{0} inserted",
-    "ja": "{0}を挿入しました",
-    "ko": "{0} 삽입됨",
-    "fr": "{0} inséré",
-    "de": "{0} eingefügt",
-    "es": "{0} insertado",
-    "pt": "{0} inserido",
-    "ru": "{0}: вставлено",
-    "it": "{0} inserito",
-    "vi": "Đã chèn {0}",
-    "th": "แทรก{0}แล้ว",
-    "id": "{0} disisipkan",
-    "ar": "تم إدراج {0}"
-  },
   "{0}提示框": {
     "zh-Hant": "{0}提示框",
     "en": "{0} callout",
@@ -5934,5 +5918,53 @@
     "th": "พาธของหน้าจะสร้างให้อัตโนมัติเมื่อเผยแพร่ครั้งแรก แก้ได้ใน “ตั้งค่าหน้า”",
     "id": "Jalur halaman dibuat otomatis saat pertama diterbitkan. Bisa diubah di “Pengaturan halaman”.",
     "ar": "يُنشأ مسار الصفحة تلقائيًا عند النشر الأول، ويمكنك تغييره في «إعدادات الصفحة»."
+  },
+  "媒体工具栏": {
+    "zh-Hant": "媒體工具列",
+    "en": "Media toolbar",
+    "ja": "メディアツールバー",
+    "ko": "미디어 도구 모음",
+    "fr": "Barre d’outils du média",
+    "de": "Medien-Werkzeugleiste",
+    "es": "Barra de herramientas multimedia",
+    "pt": "Barra de ferramentas de mídia",
+    "ru": "Панель медиа",
+    "it": "Barra degli strumenti multimediali",
+    "vi": "Thanh công cụ phương tiện",
+    "th": "แถบเครื่องมือสื่อ",
+    "id": "Bilah alat media",
+    "ar": "شريط أدوات الوسائط"
+  },
+  "未接入模型：留空时首次发布用随机短名，建议现在自己填。": {
+    "zh-Hant": "未接入模型：留空時首次發布會用隨機短名，建議現在自己填。",
+    "en": "No model connected: if left blank, the first publish uses a random short name. Consider filling it in now.",
+    "ja": "モデル未接続：空欄のままだと初回公開時にランダムな短い名前になります。今のうちに入力することをおすすめします。",
+    "ko": "모델 미연결: 비워 두면 처음 게시할 때 임의의 짧은 이름이 사용됩니다. 지금 직접 입력하는 것을 권장합니다.",
+    "fr": "Aucun modèle connecté : laissé vide, la première publication utilisera un nom court aléatoire. Mieux vaut le renseigner maintenant.",
+    "de": "Kein Modell verbunden: Leer gelassen erhält die erste Veröffentlichung einen zufälligen Kurznamen. Am besten jetzt selbst eintragen.",
+    "es": "Sin modelo conectado: si se deja vacío, la primera publicación usará un nombre corto aleatorio. Conviene rellenarlo ahora.",
+    "pt": "Nenhum modelo conectado: se ficar vazio, a primeira publicação usará um nome curto aleatório. É melhor preencher agora.",
+    "ru": "Модель не подключена: если оставить пустым, при первой публикации будет случайное короткое имя. Лучше заполнить сейчас.",
+    "it": "Nessun modello collegato: se lasciato vuoto, la prima pubblicazione userà un nome breve casuale. Meglio compilarlo ora.",
+    "vi": "Chưa kết nối mô hình: nếu để trống, lần xuất bản đầu sẽ dùng tên ngắn ngẫu nhiên. Nên tự điền ngay bây giờ.",
+    "th": "ยังไม่ได้เชื่อมต่อโมเดล: หากเว้นว่าง การเผยแพร่ครั้งแรกจะใช้ชื่อสั้นแบบสุ่ม แนะนำให้กรอกเองตอนนี้",
+    "id": "Belum ada model: jika dikosongkan, terbitan pertama memakai nama pendek acak. Sebaiknya isi sekarang.",
+    "ar": "لا يوجد نموذج متصل: إذا تُرك فارغًا فسيُستخدم اسم قصير عشوائي عند النشر الأول. يُفضّل ملؤه الآن."
+  },
+  "显示在搜索结果和分享卡片里。未接入模型时不会自动生成，建议自己填。": {
+    "zh-Hant": "顯示在搜尋結果和分享卡片裡。未接入模型時不會自動產生，建議自己填。",
+    "en": "Shown in search results and share cards. Without a connected model it isn’t generated automatically, so consider writing one.",
+    "ja": "検索結果と共有カードに表示されます。モデル未接続では自動生成されないため、入力をおすすめします。",
+    "ko": "검색 결과와 공유 카드에 표시됩니다. 모델이 연결되지 않으면 자동으로 생성되지 않으니 직접 입력하세요.",
+    "fr": "Affiché dans les résultats de recherche et les cartes de partage. Sans modèle connecté, il n’est pas généré automatiquement : mieux vaut le rédiger.",
+    "de": "Erscheint in Suchergebnissen und Vorschaukarten. Ohne verbundenes Modell wird sie nicht automatisch erzeugt, also am besten selbst schreiben.",
+    "es": "Se muestra en los resultados de búsqueda y en las tarjetas al compartir. Sin modelo conectado no se genera automáticamente, así que conviene escribirlo.",
+    "pt": "Aparece nos resultados de pesquisa e nos cartões de partilha. Sem modelo conectado não é gerado automaticamente, por isso é melhor escrevê-lo.",
+    "ru": "Показывается в результатах поиска и карточках при публикации ссылки. Без подключённой модели не создаётся автоматически, лучше заполнить самому.",
+    "it": "Mostrato nei risultati di ricerca e nelle schede di condivisione. Senza un modello collegato non viene generato automaticamente, quindi conviene scriverlo.",
+    "vi": "Hiển thị trong kết quả tìm kiếm và thẻ chia sẻ. Khi chưa kết nối mô hình sẽ không tự tạo, nên tự viết.",
+    "th": "แสดงในผลการค้นหาและการ์ดแชร์ หากยังไม่ได้เชื่อมต่อโมเดลจะไม่สร้างให้อัตโนมัติ แนะนำให้เขียนเอง",
+    "id": "Ditampilkan di hasil pencarian dan kartu berbagi. Tanpa model tidak dibuat otomatis, jadi sebaiknya tulis sendiri.",
+    "ar": "يظهر في نتائج البحث وبطاقات المشاركة. بدون نموذج متصل لا يُنشأ تلقائيًا، لذا يُفضّل كتابته بنفسك."
   }
 }
