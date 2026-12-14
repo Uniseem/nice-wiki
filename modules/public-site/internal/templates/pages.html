@@ -25,7 +25,7 @@
       {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" class="h-8 w-auto max-w-32 object-contain">{{else}}<img src="{{.Mark}}" alt="" class="size-8 shrink-0">{{end}}
       <span class="{{if eq .Kind "home"}}sr-only{{else}}truncate{{end}}">{{.SiteName}}</span>
     </a>
-    {{if or (eq .Kind "doc") (eq .Kind "ask")}}<a class="nw-back" href="{{.HomeURL}}" data-back-home aria-label="{{.T "首页"}}">{{template "icon-chevron-left"}}<span class="hidden sm:inline">{{.T "首页"}}</span></a>{{end}}
+    {{if or (and (eq .Kind "doc") (not .HomeIsDocument)) (eq .Kind "ask")}}<a class="nw-back" href="{{.HomeURL}}" data-back-home aria-label="{{.T "首页"}}">{{template "icon-chevron-left"}}<span class="hidden sm:inline">{{.T "首页"}}</span></a>{{end}}
     {{if .HasNav}}<button type="button" class="button button--ghost button--sm button--icon-only lg:hidden" data-open-nav aria-label="{{.T "打开文档树"}}">{{template "icon-menu"}}</button>{{end}}
     {{if .HeaderLinks}}
     <nav class="nw-home-links ms-auto hidden md:flex" aria-label="{{.T "链接"}}">{{range .HeaderLinks}}{{template "menu-link" .}}{{end}}</nav>
@@ -47,7 +47,7 @@
   <div class="nw-footer-inner mx-auto w-full">
     <a class="nw-footer-brand" href="{{.HomeURL}}">{{.SiteName}}</a>
     <nav class="flex flex-wrap gap-x-8 gap-y-3 text-sm text-muted" aria-label="{{.T "文档"}}">
-      <a href="{{.HomeURL}}">{{.T "首页"}}</a>
+      {{if not .HomeIsDocument}}<a href="{{.HomeURL}}">{{.T "首页"}}</a>{{end}}
       {{if .AIEnabled}}<a href="{{.AskURL}}">{{.T "AI 问答"}}</a>{{end}}
     </nav>
   </div>

@@ -103,6 +103,13 @@ type homePage struct {
 	WelcomeStyle          template.CSS
 }
 
+// homeIsDocument 首页是否直接跳到第一篇文档：站长选了文档入口，或者既没有首页版式也没开问答。
+// 这时文档页不再显示指回首页的链接，免得点了又回到同一篇。
+func homeIsDocument(meta siteMeta, aiEnabled bool) bool {
+	landing := meta.Home.PageMode == "landing" || meta.Home.PageLayout != "" || meta.Theme.Home != nil
+	return meta.Home.PageMode == "document" || (!landing && !aiEnabled)
+}
+
 // HandleHome 按站点入口偏好与主题版式呈现首页或首篇文档。
 func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHomeInput) (_ HandleHomeResult, caught error) {
 	defer try.Return(&caught)
@@ -114,7 +121,7 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	meta := loadSiteMeta(ctx)
 	aiEnabled := qaAvailable(ctx, op)
 	landing := meta.Home.PageMode == "landing" || meta.Home.PageLayout != "" || meta.Theme.Home != nil
-	if len(nodes) > 0 && (meta.Home.PageMode == "document" || (!landing && !aiEnabled)) {
+	if len(nodes) > 0 && homeIsDocument(meta, aiEnabled) {
 		return HandleHomeResult{Status: http.StatusFound, Location: nodes[0].CanonicalPath}, nil
 	}
 	homeBase, _ := siteForSEO(ctx)
@@ -244,9 +251,14 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 			metadata += "<link rel=\"alternate\" hreflang=\"" + html.EscapeString(link.Tag) + "\" href=\"" + html.EscapeString(site+link.Href) + "\">"
 		}
 	}
+	aiEnabled := qaAvailable(ctx, op)
+	homeDocument := homeIsDocument(meta, aiEnabled)
 	crumbs := []Breadcrumb{}
 	if built, crumbErr := BuildBreadcrumbs(ctx, op, BuildBreadcrumbsInput{DocumentID: node.DocumentID, Tree: navigation.Tree, HomeURL: "/" + locale + "/"}); crumbErr == nil {
 		crumbs = built.Items
+		if homeDocument && len(crumbs) > 0 {
+			crumbs = crumbs[1:]
+		}
 	}
 	// 上一篇/下一篇按导航树顺序取相邻文档。
 	previous, next := []Breadcrumb{}, []Breadcrumb{}
@@ -263,31 +275,32 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 	}
 	footerHTML, sourceURL := loadFooter(ctx, op)
 	composed := try.Value(ComposeHTML(ctx, op, ComposeHTMLInput{
-		SafeHTML:      body.SafeHTML,
-		Title:         bundle.Title,
-		TOC:           toc.Items,
-		Navigation:    navigation.Tree,
-		Metadata:      metadata,
-		Locale:        locale,
-		DocumentID:    node.DocumentID,
-		MarkdownURL:   node.CanonicalPath + ".md",
-		UpdatedAt:     node.LastPublishedAt,
-		Announcement:  loadAnnouncement(ctx, op),
-		Breadcrumbs:   crumbs,
-		Previous:      previous,
-		Next:          next,
-		Languages:     languages,
-		Untranslated:  len(bundle.UntranslatedBlockIDs) > 0,
-		AIEnabled:     qaAvailable(ctx, op),
-		AskURL:        "/" + locale + "/ask",
-		UIStrings:     loadUIStrings(ctx, locale),
-		Footer:        footerHTML,
-		SiteName:      meta.Name,
-		HeaderLinks:   meta.Home.HeaderLinks,
-		LogoURL:       meta.Logo.url(),
-		ThemeColor:    meta.ThemeColor,
-		Theme:         meta.Theme,
-		SourceCodeURL: sourceURL,
+		SafeHTML:       body.SafeHTML,
+		Title:          bundle.Title,
+		TOC:            toc.Items,
+		Navigation:     navigation.Tree,
+		Metadata:       metadata,
+		Locale:         locale,
+		DocumentID:     node.DocumentID,
+		MarkdownURL:    node.CanonicalPath + ".md",
+		UpdatedAt:      node.LastPublishedAt,
+		Announcement:   loadAnnouncement(ctx, op),
+		Breadcrumbs:    crumbs,
+		Previous:       previous,
+		Next:           next,
+		Languages:      languages,
+		Untranslated:   len(bundle.UntranslatedBlockIDs) > 0,
+		AIEnabled:      aiEnabled,
+		HomeIsDocument: homeDocument,
+		AskURL:         "/" + locale + "/ask",
+		UIStrings:      loadUIStrings(ctx, locale),
+		Footer:         footerHTML,
+		SiteName:       meta.Name,
+		HeaderLinks:    meta.Home.HeaderLinks,
+		LogoURL:        meta.Logo.url(),
+		ThemeColor:     meta.ThemeColor,
+		Theme:          meta.Theme,
+		SourceCodeURL:  sourceURL,
 	}))
 	return renderedNode{text: composed.HTML}, nil
 }

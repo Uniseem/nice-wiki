@@ -54,6 +54,7 @@ type ComposeHTMLInput struct {
 	Announcement     string
 	Languages        []LanguageLink
 	SiteName         string // 站名，非空时页头品牌显示站名（和站标）
+	HomeIsDocument   bool   // 首页直接跳到第一篇文档时为 true：不再显示指回首页的链接
 	HeaderLinks      []headerLink
 	LogoURL          string
 	ThemeColor       string // #RRGGBB，站标颜色
@@ -90,7 +91,7 @@ type shell struct {
 	Theme                                         siteTheme
 	Mark                                          template.URL
 	SiteName, LogoURL, HomeURL, AskURL, SourceURL string
-	AIEnabled, HasNav, HasFooter                  bool
+	AIEnabled, HasNav, HasFooter, HomeIsDocument  bool
 	HeaderLinks                                   []headerLink
 	Languages                                     []languageItem
 	Config                                        string
@@ -158,7 +159,7 @@ func newShell(in ComposeHTMLInput, kind string) shell {
 		Locale: in.Locale, Dir: textDirection(in.Locale), Kind: kind, DocumentID: in.DocumentID,
 		Head: template.HTML(in.Metadata), Announcement: template.HTML(in.Announcement), Footer: template.HTML(in.Footer),
 		SiteName: in.SiteName, LogoURL: in.LogoURL, HomeURL: "/" + in.Locale + "/", AskURL: in.AskURL, SourceURL: in.SourceCodeURL,
-		AIEnabled: in.AIEnabled, catalog: in.UIStrings, Theme: in.Theme, HeaderLinks: in.HeaderLinks,
+		AIEnabled: in.AIEnabled, HomeIsDocument: in.HomeIsDocument, catalog: in.UIStrings, Theme: in.Theme, HeaderLinks: in.HeaderLinks,
 	}
 	if s.SiteName == "" {
 		s.SiteName = s.T("文档")
