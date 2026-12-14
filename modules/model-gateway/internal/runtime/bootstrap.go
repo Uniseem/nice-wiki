@@ -231,13 +231,14 @@ func (s *Store) Close() error {
 func (s *Store) runMigrations() (caught error) {
 	defer try.Return(&caught)
 	ctx := context.Background()
+	// 015 给平台的 nw_outbox 加水位触发器：新库里要先建好事件表再跑迁移。
+	try.Check(outbox.EnsureSchema(ctx, s.db))
 	all, err := gatewaymigrations.All()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "模型网关迁移集不合法")
 	try.Check(migration.Migrate(ctx, s.db, "模型网关", all))
 	if _, err := s.db.Exec(`INSERT OR IGNORE INTO runtime_meta (singleton, data_epoch, updated_at) VALUES (1, '', ?)`, string(platform.Now())); err != nil {
 		return platform.NewError(platform.CodeInternal, false, "初始化模型网关运行水位失败")
 	}
-	try.Check(outbox.EnsureSchema(context.Background(), s.db))
 	s.catalogVersion = int64(len(all))
 	return nil
 }
