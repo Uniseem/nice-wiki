@@ -49,6 +49,8 @@ macOS 将 `sha256sum -c -` 换成 `shasum -a 256 -c -`。打开 `http://127.0.0.
 
 4. `systemctl daemon-reload && systemctl enable --now nice-wiki`，再打开 `https://wiki.example.com/admin` 初始化。第一位注册的人就是超级管理员，对外开放后请马上完成这一步。`journalctl -u nice-wiki` 查看启动输出。
 
+先在本机试用、后来才换到域名的站点，改完 `--public-url` 还要到后台“站点设置”把公开地址改成同一个地址；两者不一致时仪表盘会提醒。
+
 ## 备份与恢复
 
 数据目录里是数据库、正文文件和密钥，备份就是复制整个目录。停机复制最稳妥：
