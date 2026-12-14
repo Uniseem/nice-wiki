@@ -47,7 +47,7 @@ macOS 将 `sha256sum -c -` 换成 `shasum -a 256 -c -`。打开 `http://127.0.0.
    }
    ```
 
-4. `systemctl daemon-reload && systemctl enable --now nice-wiki`，再打开 `https://wiki.example.com/admin` 初始化。`journalctl -u nice-wiki` 查看启动输出。
+4. `systemctl daemon-reload && systemctl enable --now nice-wiki`，再打开 `https://wiki.example.com/admin` 初始化。第一位注册的人就是超级管理员，对外开放后请马上完成这一步。`journalctl -u nice-wiki` 查看启动输出。
 
 ## 备份与恢复
 

@@ -9,7 +9,7 @@ export default function MobileNav({ open, onOpenChange, t }: { open: boolean; on
   return (
     <Drawer isOpen={open} label={t('文档树')} padding={0} side="start" width={320} onOpenChange={onOpenChange}>
       <VStack className="h-full">
-        <DialogHeader title={t('文档树')} onOpenChange={onOpenChange} />
+        <DialogHeader className="px-4 pt-4" title={t('文档树')} onOpenChange={onOpenChange} />
         <nav aria-label={t('文档树')} className="nw-tree flex-1 overflow-y-auto px-3 pb-6 pt-2 text-sm" dangerouslySetInnerHTML={{ __html: html }} />
       </VStack>
     </Drawer>

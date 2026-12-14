@@ -53,6 +53,13 @@ const basicFields = (config: Config) => ({
   description: config.description, indexingEnabled: config.indexingEnabled,
 });
 
+// “自动”的实际效果要说清：没开 AI 问答、主题也没有首页版式时，访客直接看到第一篇文档，主视觉设置不会出现。
+const homeModeHint: Record<string, string> = {
+  auto: t('开启 AI 问答、或选了首页版式时显示首页，否则直接打开第一篇文档。'),
+  landing: t('总是先显示下面的首页主视觉。'),
+  document: t('访客打开站点直接看到第一篇文档。'),
+};
+
 function BasicTab({ config, onSaved }: TabProps) {
   const [form, setForm] = useState(() => basicFields(config));
   const { busy, run } = useAction();
@@ -91,7 +98,7 @@ function BasicTab({ config, onSaved }: TabProps) {
             <TextInput description={t('示例：{0}', example)} label={t('标题模板')} placeholder="{title} | {site}" value={form.titleTemplate} onChange={set('titleTemplate')} />
             <TextInput isRequired label={t('公开地址')} type="url" value={form.publicBaseURL} onChange={set('publicBaseURL')} />
             <TextInput description={t('没有单独摘要的页面用它做搜索摘要。')} label={t('站点描述')} maxLength={300} value={form.description} onChange={set('description')} />
-            <SwitchInput description={t('关闭后 robots.txt、sitemap 与各页面都会声明不要索引。')} isSelected={form.indexingEnabled} label={t('允许搜索引擎收录')} onChange={set('indexingEnabled')} />
+            <SwitchInput description={t('关闭后 robots.txt、sitemap 与各页面都会声明不要索引，也不再提供 llms.txt；访客搜索只能匹配标题。')} isSelected={form.indexingEnabled} label={t('允许搜索引擎收录')} onChange={set('indexingEnabled')} />
             <FormSaveBar busy={busy} dirty={dirty} />
           </fieldset>
         </form>
@@ -233,7 +240,7 @@ function HomeTab({ config, onSaved }: TabProps) {
         <VStack gap={6} className="xl:col-span-3">
           <Panel title={t('首页')}>
             <FormGrid>
-              <SelectInput<HomeMode> label={t('默认入口')} value={form.pageMode} options={[
+              <SelectInput<HomeMode> label={t('默认入口')} value={form.pageMode} description={homeModeHint[form.pageMode]} options={[
                 { value: 'auto', label: t('自动') },
                 { value: 'landing', label: t('显示首页') },
                 { value: 'document', label: t('直接阅读文档') },
@@ -387,7 +394,7 @@ function FooterTab({ config, onSaved }: TabProps) {
             <TextInput label={t('ICP 备案号')} value={form.icpNumber} onChange={(icpNumber) => setForm({ ...form, icpNumber })} />
             <TextInput description={t('以 https:// 开头。')} label={t('ICP 备案链接')} type="url" value={form.icpLink} onChange={(icpLink) => setForm({ ...form, icpLink })} />
           </FormGrid>
-          <TextInput isRequired description={t('页脚“源代码”链接指向的地址。')} label={t('源码链接')} type="url" value={form.sourceCodeURL} onChange={(sourceCodeURL) => setForm({ ...form, sourceCodeURL })} />
+          <TextInput isRequired description={t('页脚“源代码”链接指向的地址。nice-wiki 采用 AGPL-3.0，对外提供服务要让访客取得源代码；改过代码就填你自己的仓库。')} label={t('源码链接')} type="url" value={form.sourceCodeURL} onChange={(sourceCodeURL) => setForm({ ...form, sourceCodeURL })} />
           <Group title={t('自定义链接')} action={form.links.length + kept < 10 ? <Button label={t('添加链接')} size="sm" variant="secondary" onClick={() => setForm({ ...form, links: [...form.links, { linkId: newId(), text: '', url: '' }] })} icon={<Plus />} /> : null}>
             {!form.links.length && <p className="text-sm text-muted">{t('例如“联系我们”“隐私政策”，只支持 https 外链。')}</p>}
             {kept > 0 && <p className="text-sm text-muted">{t('另有 {0} 个站内链接不能在这里编辑，保存时原样保留。', kept)}</p>}

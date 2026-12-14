@@ -46,10 +46,11 @@ export const pages: Page[] = order.map((key) => {
 
 export const sections = ['', t('内容'), t('站点'), 'AI', t('系统')];
 
-// 旧版后台按服务名的地址，打开时换成登记的新地址。
+// 旧版后台按服务名的地址、以及顺手会敲的别名，打开时换成登记的新地址。
 const legacy: Record<string, string> = {
   '/admin/site-config': '/admin/site', '/admin/model-gateway': '/admin/models',
   '/admin/traffic-guard': '/admin/guard',
+  '/admin/documents': '/admin/content', '/admin/docs': '/admin/content', '/admin/settings': '/admin/site', '/admin/profile': '/admin/me',
 };
 
 export function legacyPath(path: string): string | null {
