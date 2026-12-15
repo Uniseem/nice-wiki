@@ -1,6 +1,7 @@
+import { Check, Copy } from '@gravity-ui/icons';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { memo, useEffect, useId, useMemo, useRef } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Citation } from './client';
 
 // 回答用 react-markdown + remark-gfm 渲染（列表嵌套、列表里的代码块、表格、删除线等都按 CommonMark/GFM 处理）。
@@ -165,7 +166,34 @@ function revealReference(target: HTMLElement, signal: AbortSignal) {
   frame = requestAnimationFrame(tick);
 }
 
-export const Markdown = memo(function Markdown({ text, citations = [], referenceLabel = '参考文献' }: { text: string; citations?: Citation[]; referenceLabel?: string }) {
+function PreBlock({ children, copyLabel, copiedLabel }: { children?: ReactNode; copyLabel: string; copiedLabel: string }) {
+  const pre = useRef<HTMLPreElement>(null);
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="code-block group relative">
+      <pre ref={pre}>{children}</pre>
+      <button
+        type="button"
+        aria-label={copied ? copiedLabel : copyLabel}
+        title={copied ? copiedLabel : copyLabel}
+        data-copied={copied ? '' : undefined}
+        className="nw-copy absolute end-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-lg border border-border bg-surface/90 text-muted opacity-0 transition hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-[copied]:opacity-100"
+        onClick={() => {
+          void navigator.clipboard?.writeText(pre.current?.innerText ?? '').then(() => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1800);
+          }).catch(() => {});
+        }}
+      >
+        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+      </button>
+    </div>
+  );
+}
+
+export const Markdown = memo(function Markdown({ text, citations = [], referenceLabel = '参考文献', copyCodeLabel = '复制代码', copiedLabel = '已复制' }: {
+  text: string; citations?: Citation[]; referenceLabel?: string; copyCodeLabel?: string; copiedLabel?: string;
+}) {
   const scope = `nw-reference-${useId()}`;
   const navigation = useRef<AbortController | null>(null);
   useEffect(() => () => navigation.current?.abort(), []);
@@ -185,6 +213,7 @@ export const Markdown = memo(function Markdown({ text, citations = [], reference
       if (node?.properties['data-reference-link']) return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
       return href ? <a href={href} rel="noopener">{children}</a> : <>{children}</>;
     },
+    pre: ({ children }) => <PreBlock copyLabel={copyCodeLabel} copiedLabel={copiedLabel}>{children}</PreBlock>,
     // 对话气泡里标题不放大，只加粗。
     h1: ({ children }) => <p className="font-sans font-semibold">{children}</p>,
     h2: ({ children }) => <p className="font-sans font-semibold">{children}</p>,
@@ -192,7 +221,7 @@ export const Markdown = memo(function Markdown({ text, citations = [], reference
     h4: ({ children }) => <p className="font-sans font-semibold">{children}</p>,
     table: ({ children }) => <div className="overflow-x-auto"><table>{children}</table></div>,
     img: () => null,
-  }), [referenceLabel]);
+  }), [referenceLabel, copyCodeLabel, copiedLabel]);
   return (
     <div className="nw-prose nw-answer">
       <ReactMarkdown components={components} remarkPlugins={[remarkGfm, referencePlugin(citations, scope, referenceLabel)]} skipHtml urlTransform={urlTransform}>

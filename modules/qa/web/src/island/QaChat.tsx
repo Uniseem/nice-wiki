@@ -1,5 +1,5 @@
 import { Button, Card, ChatComposerInput, type ChatComposerInputHandle, ChatMessage, ChatMessageBubble, HStack, Icon, Text, useStreamingText, VStack } from '@ui/kit';
-import { ArrowUp, FileText, Plus, Square as Stop, ThumbsDown, ThumbsUp } from '@gravity-ui/icons';
+import { ArrowUp, Check, Copy, FileText, Plus, Square as Stop, ThumbsDown, ThumbsUp } from '@gravity-ui/icons';
 import { cn } from '@ui/dom';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { cancelTurn, followTurn, QaError, resetConversation, sendFeedback, startTurn, transient, verifyHuman, type Citation, type StreamEvent, type TurnInfo } from './client';
@@ -269,6 +269,13 @@ function group(messages: Message[]): { id: string; question?: Message; answer?: 
 
 // 一条回答：思考过程、正文（流式时逐字写出）、引用和反馈；最后一条回答末尾放一个标记，用来判断最新内容是否可见。
 function Answer({ message, last, end, t, onRate }: { message: Message; last: boolean; end: RefObject<HTMLDivElement | null>; t: Translate; onRate: (message: Message, value: 'helpful' | 'unhelpful') => void }) {
+  const [copied, setCopied] = useState(false);
+  const copyAnswer = () => {
+    void navigator.clipboard?.writeText(message.text).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    }).catch(() => {});
+  };
   return (
     <div className="nw-qa-answer flex min-w-0 flex-col gap-3">
       {/* 过程标题行从提问那一刻起就在原位：先是“思考中…”，再换成当前动作，不在占位和过程之间来回切换。 */}
@@ -279,14 +286,17 @@ function Answer({ message, last, end, t, onRate }: { message: Message; last: boo
       </div>
       {message.error && <p role="alert" className="rounded-2xl bg-danger-soft px-3.5 py-2.5 text-sm text-danger">{message.error}</p>}
       {message.status === 'cancelled' && <p className="px-1 text-xs text-muted">{t('已停止')}</p>}
-      {message.status === 'done' && message.turn && (
+      {message.status === 'done' && (message.turn || message.text) && (
         <div className="flex items-center gap-1 ps-1 text-xs text-muted">
-          {message.feedback ? <span>{t('感谢反馈')}</span> : (
+          {message.text && (
+            <Button isIconOnly label={copied ? t('已复制') : t('复制回答')} size="sm" variant="ghost" icon={<Icon icon={copied ? Check : Copy} />} onClick={copyAnswer} />
+          )}
+          {message.turn && (message.feedback ? <span className="ms-1">{t('感谢反馈')}</span> : (
             <>
               <Button isIconOnly label={t('有帮助')} size="sm" variant="ghost" icon={<Icon icon={ThumbsUp} />} onClick={() => onRate(message, 'helpful')} />
               <Button isIconOnly label={t('没帮助')} size="sm" variant="ghost" icon={<Icon icon={ThumbsDown} />} onClick={() => onRate(message, 'unhelpful')} />
             </>
-          )}
+          ))}
         </div>
       )}
       {last && <div ref={end} />}
@@ -301,7 +311,7 @@ function Typed({ message, t }: { message: Message; t: Translate }) {
   const displayedText = useStreamingText(message.text, typing, { speed: 'fast' });
   return (
     <div className={cn(typing && 'nw-typing')}>
-      <Markdown citations={message.citations} referenceLabel={t('参考文献')} text={displayedText} />
+      <Markdown citations={message.citations} copyCodeLabel={t('复制代码')} copiedLabel={t('已复制')} referenceLabel={t('参考文献')} text={displayedText} />
     </div>
   );
 }

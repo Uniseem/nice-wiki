@@ -142,7 +142,7 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	if aiEnabled {
 		input.AskURL = "/" + in.Locale + "/ask"
 	}
-	if !landing && !aiEnabled && meta.Home.PageMode != "document" {
+	if meta.Home.PageMode == "document" || (!landing && !aiEnabled) {
 		input.Title = uiText(in.Locale, input.UIStrings, "文档")
 		input.SafeHTML = "<p>" + html.EscapeString(uiText(in.Locale, input.UIStrings, "还没有已发布文档。")) + "</p>"
 		page, err := ComposeHTML(ctx, op, input)
@@ -169,7 +169,7 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	if len(nodes) > 0 {
 		page.WikiURL = nodes[0].CanonicalPath
 	}
-	if landing || meta.Home.PageMode == "document" {
+	if landing {
 		rendered, err := render("landing", buildLanding(ctx, page, meta, nodes))
 		return HandleHomeResult{Status: http.StatusOK, HTML: rendered}, err
 	}

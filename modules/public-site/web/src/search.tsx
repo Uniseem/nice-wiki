@@ -52,21 +52,29 @@ function plainText(markdown: string): string {
     .join(' ').replace(/\s+/g, ' ').trim();
 }
 
-// 中文一个字就有意义，拉丁字母至少两个字符才搜正文。
-const searchable = (q: string) => q.length >= 2 || /[^\x00-\x7f]/.test(q);
+// 中文一个字就有意义，拉丁字母至少两个字符才搜正文；空格分词时任一词满足即可搜正文。
+const searchable = (terms: string[]) => terms.some((term) => term.length >= 2 || /[^\x00-\x7f]/.test(term));
 
-function textHits(pages: Page[], q: string, skip: Set<string>, trailOf: (node: NavNode) => string): TextHit[] {
+function textHits(pages: Page[], terms: string[], skip: Set<string>, trailOf: (node: NavNode) => string): TextHit[] {
+  if (!terms.length) return [];
   const hits: TextHit[] = [];
   for (const page of pages) {
     if (skip.has(page.node.documentId)) continue;
-    const at = page.lower.indexOf(q);
-    if (at < 0) continue;
+    let earliest = -1;
+    let matchedTerm = terms[0];
     let count = 0;
-    for (let from = at; from >= 0 && count < 20; from = page.lower.indexOf(q, from + q.length)) count++;
-    const start = Math.max(0, at - 36);
-    const end = Math.min(page.text.length, at + q.length + 90);
+    let allFound = true;
+    for (const term of terms) {
+      const at = page.lower.indexOf(term);
+      if (at < 0) { allFound = false; break; }
+      if (earliest < 0 || at < earliest) { earliest = at; matchedTerm = term; }
+      for (let from = at; from >= 0 && count < 20; from = page.lower.indexOf(term, from + term.length)) count++;
+    }
+    if (!allFound || earliest < 0) continue;
+    const start = Math.max(0, earliest - 36);
+    const end = Math.min(page.text.length, earliest + matchedTerm.length + 90);
     hits.push({ node: page.node, trail: trailOf(page.node), count,
-      before: (start > 0 ? '…' : '') + page.text.slice(start, at), match: page.text.slice(at, at + q.length), after: page.text.slice(at + q.length, end) + (end < page.text.length ? '…' : '') });
+      before: (start > 0 ? '…' : '') + page.text.slice(start, earliest), match: page.text.slice(earliest, earliest + matchedTerm.length), after: page.text.slice(earliest + matchedTerm.length, end) + (end < page.text.length ? '…' : '') });
   }
   return hits.sort((a, b) => b.count - a.count).slice(0, 20);
 }
@@ -82,7 +90,8 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => { if (open) void loadNav(locale).then(setNodes); else { setQuery(''); setIndex(0); setDeep(null); } }, [open, locale]);
   const q = query.trim().toLowerCase();
-  const wantsText = Boolean(nodes?.length) && searchable(q);
+  const terms = useMemo(() => q.split(/\s+/).filter(Boolean), [q]);
+  const wantsText = Boolean(nodes?.length) && searchable(terms);
   useEffect(() => { if (wantsText && nodes && !pages) void loadFullText(locale, nodes).then(setPages); }, [wantsText, nodes, pages, locale]);
 
   const trailOf = useMemo(() => {
@@ -96,22 +105,25 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
 
   const hits = useMemo((): Hit[] => {
     const all = nodes ?? [];
-    if (!q) return all.slice(0, 8).map((node) => ({ node, trail: trailOf(node), score: 0 }));
+    if (!terms.length) return all.slice(0, 8).map((node) => ({ node, trail: trailOf(node), score: 0 }));
     return all.flatMap((node) => {
       const title = node.title.toLowerCase();
-      const score = title.startsWith(q) ? 3 : title.includes(q) ? 2 : (node.seoDescription ?? '').toLowerCase().includes(q) ? 1 : 0;
-      return score ? [{ node, trail: trailOf(node), score }] : [];
+      const seo = (node.seoDescription ?? '').toLowerCase();
+      if (!terms.every((term) => title.includes(term) || seo.includes(term))) return [];
+      const score = title.startsWith(q) ? 4 : title.includes(q) ? 3 : terms.every((term) => title.includes(term)) ? 2 : 1;
+      return [{ node, trail: trailOf(node), score }];
     }).sort((a, b) => b.score - a.score).slice(0, 20);
-  }, [nodes, q, trailOf]);
-  const bodyHits = useMemo(() => wantsText && pages ? textHits(pages, q, new Set(hits.map((hit) => hit.node.documentId)), trailOf) : [], [wantsText, pages, q, hits, trailOf]);
+  }, [nodes, q, terms, trailOf]);
+  const bodyHits = useMemo(() => wantsText && pages ? textHits(pages, terms, new Set(hits.map((hit) => hit.node.documentId)), trailOf) : [], [wantsText, pages, terms, hits, trailOf]);
 
   const trimmed = query.trim();
   const current = deep && deep.query === trimmed ? deep : null;
+  // 即时命中的文档排在前面，敲回车直接打开首条；本地没命中时“检索全文”自动排第一，也可移到它回车或按 ⌘↵ / Ctrl+↵ 检索全文。
   const rows = useMemo((): Row[] => [
-    ...(deepEnabled && trimmed && current?.status !== 'done' ? [{ kind: 'deep' } as Row] : []),
     ...(current?.status === 'done' ? current.hits.map((hit): Row => ({ kind: 'passage', hit })) : []),
     ...hits.map((hit): Row => ({ kind: 'title', hit })),
     ...bodyHits.map((hit): Row => ({ kind: 'text', hit })),
+    ...(deepEnabled && trimmed && current?.status !== 'done' ? [{ kind: 'deep' } as Row] : []),
   ], [deepEnabled, trimmed, current, hits, bodyHits]);
 
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [index]);
@@ -157,7 +169,11 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
               onKeyDown={(event) => {
                 if (event.key === 'ArrowDown' && rows.length) { event.preventDefault(); setIndex((value) => (value + 1) % rows.length); }
                 if (event.key === 'ArrowUp' && rows.length) { event.preventDefault(); setIndex((value) => (value + rows.length - 1) % rows.length); }
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); choose(rows[index]); }
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  if (deepEnabled && (event.metaKey || event.ctrlKey)) void searchAll();
+                  else choose(rows[index]);
+                }
               }}
             />
             <kbd className="hidden rounded-md border border-border px-1.5 font-sans text-xs leading-5 text-muted sm:block">Esc</kbd>
@@ -173,7 +189,9 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
                 const rowClass = `flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-start transition-colors ${selected ? 'bg-default' : 'hover:bg-default/60'}`;
                 const heading = (key: string, label: string) => <li key={key} aria-hidden="true" className="px-3 pb-1 pt-2 text-xs font-medium text-muted">{label}</li>;
                 if (row.kind === 'deep') {
-                  return (
+                  const shortcut = position === 0 ? '↵' : /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘↵' : 'Ctrl ↵';
+                  return [
+                    position > 0 && <li key="deep-sep" aria-hidden="true" className="my-1 border-t border-separator" />,
                     <li key="deep" aria-selected={selected} role="option">
                       <button className={rowClass} type="button" onClick={() => choose(row)} onMouseEnter={() => setIndex(position)}>
                         {current?.status === 'loading' ? <Matrix className="mt-0.5 text-base" /> : <Magnifier className="mt-0.5 size-4 shrink-0" />}
@@ -181,10 +199,10 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
                           <span className="block truncate text-sm font-medium text-foreground">{current?.status === 'loading' ? t('正在检索全文…') : `${t('检索全文')}：${trimmed}`}</span>
                           {current?.status === 'error' && <span className="block text-xs text-danger">{current.message}</span>}
                         </span>
-                        {current?.status !== 'loading' && <kbd className="ms-auto hidden shrink-0 rounded-md border border-border px-1.5 font-sans text-xs leading-5 text-muted sm:block">↵</kbd>}
+                        {current?.status !== 'loading' && <kbd className="ms-auto hidden shrink-0 rounded-md border border-border px-1.5 font-sans text-xs leading-5 text-muted sm:block">{shortcut}</kbd>}
                       </button>
-                    </li>
-                  );
+                    </li>,
+                  ];
                 }
                 if (row.kind === 'passage') {
                   return [

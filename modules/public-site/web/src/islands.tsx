@@ -17,35 +17,35 @@ export function HeaderActions({ config, t, onAsk, onAskIntent, onSearch, onSearc
   const languages = config.languages ?? [];
   const current = languages.find((language) => language.current);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const isHome = config.kind === 'home';
   return (
     <>
-      {config.kind !== 'home' && (
-        <div className="nw-header-context">
+      <div className="nw-header-context">
+        <Button
+          className={isHome ? undefined : 'md:min-w-44 md:justify-start'}
+          endContent={isHome ? undefined : <kbd className="ms-auto hidden rounded border border-border bg-surface px-1 font-sans text-[11px] leading-4 text-muted md:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>}
+          icon={<Icon icon={Magnifier} />}
+          isIconOnly={isHome}
+          label={t('搜索')}
+          size="sm"
+          variant={isHome ? 'ghost' : 'secondary'}
+          onClick={onSearch}
+          onFocus={onSearchIntent}
+          onMouseEnter={onSearchIntent}
+        />
+        {config.aiEnabled && !isHome && config.kind !== 'ask' && (
           <Button
-            className="md:min-w-44 md:justify-start"
-            endContent={<kbd className="ms-auto hidden rounded border border-border bg-surface px-1 font-sans text-[11px] leading-4 text-muted md:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>}
-            icon={<Icon icon={Magnifier} />}
-            label={t('搜索')}
+            className="nw-ai-entry"
+            icon={<Matrix className="nw-ai-mark" />}
+            label={t('AI 问答')}
             size="sm"
             variant="secondary"
-            onClick={onSearch}
-            onFocus={onSearchIntent}
-            onMouseEnter={onSearchIntent}
+            onClick={onAsk}
+            onFocus={onAskIntent}
+            onMouseEnter={onAskIntent}
           />
-          {config.aiEnabled && config.kind !== 'ask' && (
-            <Button
-              className="nw-ai-entry"
-              icon={<Matrix className="nw-ai-mark" />}
-              label={t('AI 问答')}
-              size="sm"
-              variant="secondary"
-              onClick={onAsk}
-              onFocus={onAskIntent}
-              onMouseEnter={onAskIntent}
-            />
-          )}
-        </div>
-      )}
+        )}
+      </div>
       <div className="nw-header-settings">
         {languages.length > 1 && (
           <DropdownMenu

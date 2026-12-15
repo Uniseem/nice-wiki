@@ -79,16 +79,36 @@ function readingEffects(t: Translate) {
   }
 }
 
-// 标题旁的锚点，方便复制某一节的链接。
-function headingAnchors() {
+// 标题旁的锚点：点击定位到该节并顺手把完整链接复制进剪贴板。
+function headingAnchors(t: Translate) {
   document.querySelectorAll<HTMLElement>('#nw-content :is(h2, h3, h4)[id]').forEach((heading) => {
     const anchor = document.createElement('a');
     anchor.className = 'nw-anchor';
     anchor.href = `#${heading.id}`;
     anchor.textContent = '#';
-    anchor.setAttribute('aria-hidden', 'true');
-    anchor.tabIndex = -1;
+    anchor.title = t('复制链接');
+    anchor.setAttribute('aria-label', t('复制链接'));
+    let timer = 0;
+    anchor.addEventListener('click', () => {
+      const url = new URL(`#${heading.id}`, location.href).toString();
+      void navigator.clipboard?.writeText(url).then(() => {
+        window.clearTimeout(timer);
+        anchor.textContent = '✓';
+        anchor.title = t('已复制');
+        anchor.setAttribute('aria-label', t('已复制'));
+        timer = window.setTimeout(() => {
+          anchor.textContent = '#';
+          anchor.title = t('复制链接');
+          anchor.setAttribute('aria-label', t('复制链接'));
+        }, 1600);
+      }).catch(() => {});
+    });
     heading.append(anchor);
+  });
+  document.querySelectorAll<HTMLDetailsElement>('details.nw-toc-mobile').forEach((details) => {
+    details.querySelectorAll('a[href^="#"]').forEach((link) => {
+      link.addEventListener('click', () => { details.open = false; });
+    });
   });
 }
 
@@ -376,7 +396,7 @@ export function enhancePage(t: Translate, from?: { referrer: string; elapsedMs: 
   if (content?.querySelector('[data-mark]')) stopAnnotations = mountAnnotations(content);
   codeCopy(t);
   readingEffects(t);
-  headingAnchors();
+  headingAnchors(t);
   stopTocSpy = tocSpy();
   copyMarkdown(t);
   editLink(t);
