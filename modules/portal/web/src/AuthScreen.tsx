@@ -93,7 +93,7 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
   return (
     <Center role="main" axis="both" minHeight="100dvh" padding={6}>
       <header className="absolute end-4 top-4">
-        <HStack gap={1}>{step === 'login' && <LanguageMenu />}<ThemeMenu /></HStack>
+        <HStack gap={1}>{step !== 'loading' && step !== 'language' && <LanguageMenu />}<ThemeMenu /></HStack>
       </header>
       <VStack gap={4} hAlign="center" width={step === 'language' ? "min(100%, 36rem)" : "min(100%, 25rem)"}>
         <HStack gap={2} align="center">

@@ -62,6 +62,8 @@ export default function LanguagesPage() {
 
 function Translations({ base, languages, onLanguages }: { base: string; languages: Language[]; onLanguages: () => void }) {
   const canModels = useHasGrant('model.manage');
+  const canJobs = useHasGrant('job.manage');
+  const canContent = useHasGrant('content.read');
   const [target, setTarget] = useState(languages[0]?.tag ?? '');
   useEffect(() => { if (!languages.some((language) => language.tag === target)) setTarget(languages[0]?.tag ?? ''); }, [languages, target]);
   const nodes = useLoad(async (signal) => {
@@ -87,8 +89,18 @@ function Translations({ base, languages, onLanguages }: { base: string; language
   const labels: Record<DocState, [string, 'green' | 'blue' | 'orange' | 'default']> = {
     translated: [t('已翻译'), 'green'], translating: [t('翻译中'), 'blue'], retrying: [t('待处理'), 'orange'], waiting: [t('等待翻译'), 'default'],
   };
+  const retryingCount = count('retrying');
   const columns: TableColumn<(typeof rows)[number]>[] = [
-    { key: 'documentId', header: t('已发布文档'), renderCell: (row) => titles.get(row.documentId) ?? row.documentId },
+    { key: 'documentId', header: t('已发布文档'), renderCell: (row) => {
+      const title = titles.get(row.documentId) ?? row.documentId;
+      if (!canContent) return title;
+      const href = `/admin/content?doc=${encodeURIComponent(row.documentId)}`;
+      return <a href={href} className="text-foreground hover:text-accent hover:underline" onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+        event.preventDefault();
+        navigate(href);
+      }}>{title}</a>;
+    } },
     { key: 'state', header: t('状态'), align: 'end', renderCell: (row) => (
       <HStack hAlign="end" wrap="wrap" gap={1}>
         <Token label={labels[row.state][0]} color={labels[row.state][1]} />
@@ -106,6 +118,11 @@ function Translations({ base, languages, onLanguages }: { base: string; language
           {!progress.data.modelReady && <Notice status="warning" title={t('还没有可用的翻译模型')}>
             {canModels && <Button label={t('模型接入')} variant="secondary" size="sm" onClick={() => navigate('/admin/models')} />}
           </Notice>}
+          {progress.data.modelReady && retryingCount > 0 && canJobs && (
+            <Notice status="warning" title={t('{0} 篇文档的翻译等待重试或进入死信', retryingCount)}>
+              <Button label={t('查看任务队列')} variant="secondary" size="sm" onClick={() => navigate('/admin/jobs')} />
+            </Notice>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
             <MiniStat label={t('已翻译')} value={count('translated')} tone="success" />
             <MiniStat label={t('翻译中')} value={count('translating')} tone="accent" />

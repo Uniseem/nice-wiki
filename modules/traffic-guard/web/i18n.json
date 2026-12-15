@@ -862,5 +862,37 @@
     "th": "นับโทเคนขาเข้าและขาออกจากการเรียกโมเดลของผู้เข้าชม เว้นว่างเพื่อไม่จำกัด",
     "id": "Menghitung token masukan dan keluaran panggilan model pengunjung. Kosongkan untuk tanpa batas.",
     "ar": "يُحتسب مجموع رموز الإدخال والإخراج لطلبات الزوار. اترك الحقل فارغًا لإزالة الحد."
+  },
+  "提问次数较多，请稍后再试。": {
+    "zh-Hant": "提問次數較多，請稍後再試。",
+    "en": "Too many questions recently. Please try again later.",
+    "ja": "質問が多いため、しばらくしてからもう一度お試しください。",
+    "ko": "질문이 많아 잠시 후 다시 시도해 주세요.",
+    "fr": "Trop de questions récemment. Veuillez réessayer plus tard.",
+    "de": "Zu viele Fragen in kurzer Zeit. Bitte versuchen Sie es später erneut.",
+    "es": "Demasiadas preguntas recientemente. Inténtalo de nuevo más tarde.",
+    "pt": "Muitas perguntas recentemente. Tente novamente mais tarde.",
+    "ru": "Слишком много вопросов за последнее время. Попробуйте позже.",
+    "it": "Troppe domande di recente. Riprova più tardi.",
+    "vi": "Bạn đã đặt khá nhiều câu hỏi, vui lòng thử lại sau.",
+    "th": "มีการถามบ่อยเกินไป โปรดลองอีกครั้งในภายหลัง",
+    "id": "Terlalu banyak pertanyaan belakangan ini. Silakan coba lagi nanti.",
+    "ar": "عدد الأسئلة كبير مؤخرًا. يُرجى المحاولة لاحقًا."
+  },
+  "请至少填写一项 Token 上限。": {
+    "zh-Hant": "請至少填寫一項 Token 上限。",
+    "en": "Enter at least one token cap.",
+    "ja": "トークン上限を少なくとも 1 つ入力してください。",
+    "ko": "토큰 한도를 하나 이상 입력하세요.",
+    "fr": "Renseignez au moins une limite de jetons.",
+    "de": "Geben Sie mindestens ein Token-Limit an.",
+    "es": "Indica al menos un límite de tokens.",
+    "pt": "Informe pelo menos um limite de tokens.",
+    "ru": "Укажите хотя бы один лимит токенов.",
+    "it": "Inserisci almeno un limite di token.",
+    "vi": "Vui lòng nhập ít nhất một giới hạn Token.",
+    "th": "กรุณากรอกเพดานโทเคนอย่างน้อยหนึ่งช่อง",
+    "id": "Isi setidaknya satu batas token.",
+    "ar": "أدخل حدًا واحدًا على الأقل للرموز."
   }
 }

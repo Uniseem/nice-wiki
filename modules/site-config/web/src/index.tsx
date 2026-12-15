@@ -285,13 +285,13 @@ function HomeTab({ config, onSaved }: TabProps) {
         <VStack className="xl:col-span-2">
           <Panel title={t('预览')}>
             {form.pageMode === 'document' ? <Text color="secondary">{t('直接阅读文档')}</Text> : (
-              <VStack gap={3} align={form.pageLayout === 'split' || form.pageLayout === 'editorial' ? 'start' : 'center'} padding={6}
-                className="min-h-56 justify-center rounded-2xl border border-border bg-background">
-                {form.backgroundText && <Text type="supporting" color="secondary">{form.backgroundText}</Text>}
-                <Text type="supporting">{form.mainTitle}</Text>
-                {form.subtitle && <Text color="secondary">{form.subtitle}</Text>}
+              <div className={`flex min-h-56 flex-col justify-center gap-3 rounded-2xl border border-border p-6 ${form.pageLayout === 'split' || form.pageLayout === 'editorial' ? 'items-start' : 'items-center'} ${themed ? 'bg-background text-foreground' : ''}`}
+                style={!themed ? { background: `color-mix(in srgb, ${form.color}, black ${form.overlayPercent}%)`, color: form.textColor === 'light' ? '#fcfcfc' : '#171717' } : undefined}>
+                {form.backgroundText && <span className={`text-xs ${themed ? 'text-muted' : 'opacity-75'}`}>{form.backgroundText}</span>}
+                <span className="text-base font-semibold">{form.mainTitle}</span>
+                {form.subtitle && <span className={`text-sm ${themed ? 'text-muted' : 'opacity-80'}`}>{form.subtitle}</span>}
                 <Button label={t('进入 wiki')} variant="secondary" size="sm" isDisabled />
-              </VStack>
+              </div>
             )}
           </Panel>
         </VStack>
@@ -349,6 +349,14 @@ function BannerForm({ config, onSaved, body }: TabProps & { body: BannerBody }) 
     });
     onSaved(result.config);
   }, t('公告横幅已保存'));
+  const bannerStatus = (() => {
+    if (!config.banner) return null;
+    if (!config.banner.enabled) return { label: t('已关闭'), color: 'default' as const };
+    const now = Date.now();
+    if (config.banner.startsAt && Date.parse(config.banner.startsAt) > now) return { label: t('未到开始时间'), color: 'blue' as const };
+    if (config.banner.endsAt && Date.parse(config.banner.endsAt) <= now) return { label: t('已结束'), color: 'default' as const };
+    return { label: t('展示中'), color: 'green' as const };
+  })();
   return (
     <div className="grid gap-6 xl:grid-cols-3">
       <Panel className="xl:col-span-2" title={t('公告横幅')} description={t('显示在公开站每个页面顶部的一条通知，访客可以关闭。')}>
@@ -367,7 +375,7 @@ function BannerForm({ config, onSaved, body }: TabProps & { body: BannerBody }) 
         </form>
       </Panel>
       <Panel title={t('当前状态')}>
-        {config.banner ? <Token label={config.banner.enabled ? t('展示中') : t('已关闭')} color={config.banner.enabled ? "green" : "default"} /> : <Text color="secondary">{t('还没有设置横幅。')}</Text>}
+        {bannerStatus ? <Token label={bannerStatus.label} color={bannerStatus.color} /> : <Text color="secondary">{t('还没有设置横幅。')}</Text>}
         {text && <div className="rounded-xl bg-accent px-4 py-2 text-center text-sm text-accent-foreground">{text}</div>}
       </Panel>
     </div>
@@ -382,6 +390,7 @@ function FooterTab({ config, onSaved }: TabProps) {
   const [form, setForm] = useState(() => fromConfig(config));
   const { busy, run } = useAction();
   const dirty = JSON.stringify(form) !== JSON.stringify(fromConfig(config));
+  const incompleteLinks = form.links.some((link) => !link.text.trim() || !link.url.trim());
   useUnsavedChanges(dirty, busy);
   const save = () => run(async () => {
     const result = await api<{ config: Config }>('/v1/footer', {
@@ -389,7 +398,7 @@ function FooterTab({ config, onSaved }: TabProps) {
         footer: {
           ...config.footer, copyright: form.copyright, icpNumber: form.icpNumber || null, icpLink: form.icpLink || null, sourceCodeURL: form.sourceCodeURL,
           // 这里只编辑外链；经接口设置的站内文档/问答链接原样保留。
-          links: [...config.footer.links.filter((link) => link.target.kind !== 'external'), ...form.links.filter((link) => link.text && link.url).map((link) => ({ linkId: link.linkId, text: link.text, target: { kind: 'external' as const, url: link.url } }))],
+          links: [...config.footer.links.filter((link) => link.target.kind !== 'external'), ...form.links.map((link) => ({ linkId: link.linkId, text: link.text.trim(), target: { kind: 'external' as const, url: link.url.trim() } }))],
         },
         expectedRevision: config.revision,
       },
@@ -401,7 +410,7 @@ function FooterTab({ config, onSaved }: TabProps) {
   const setLink = (index: number, patch: Partial<{ text: string; url: string }>) => setForm((current) => ({ ...current, links: current.links.map((link, i) => i === index ? { ...link, ...patch } : link) }));
   return (
     <Panel title={t('页脚')} description={t('显示在公开站每个页面底部。')}>
-      <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (dirty && !incompleteLinks && !busy) void save(); }}>
         <fieldset disabled={busy} className="flex min-w-0 max-w-3xl flex-col gap-5">
           <TextInput label={t('版权信息')} placeholder={t('© 2026 示例团队')} value={form.copyright} onChange={(copyright) => setForm({ ...form, copyright })} />
           <FormGrid>
@@ -414,13 +423,15 @@ function FooterTab({ config, onSaved }: TabProps) {
             {kept > 0 && <p className="text-sm text-muted">{t('另有 {0} 个站内链接不能在这里编辑，保存时原样保留。', kept)}</p>}
             {form.links.map((link, index) => (
               <div key={link.linkId} className="flex flex-wrap items-start gap-2">
-                <TextInput aria-label={t('链接文字')} className="sm:w-48" placeholder={t('链接文字')} value={link.text} onChange={(text) => setLink(index, { text })} />
-                <TextInput aria-label={t('链接地址')} className="min-w-56 flex-1" placeholder="https://…" type="url" value={link.url} onChange={(url) => setLink(index, { url })} />
+                <TextInput isRequired aria-label={t('链接文字')} className="sm:w-48" placeholder={t('链接文字')} value={link.text} onChange={(text) => setLink(index, { text })}
+                  error={!link.text.trim() && link.url.trim() ? t('请填写链接文字') : null} />
+                <TextInput isRequired aria-label={t('链接地址')} className="min-w-56 flex-1" placeholder="https://…" type="url" value={link.url} onChange={(url) => setLink(index, { url })}
+                  error={link.text.trim() && !link.url.trim() ? t('请填写链接地址') : null} />
                 <Button label={t('移除')} variant="ghost" onClick={() => setForm({ ...form, links: form.links.filter((_, i) => i !== index) })} icon={<TrashBin />} isIconOnly />
               </div>
             ))}
           </Group>
-          <FormSaveBar busy={busy} dirty={dirty} />
+          <FormSaveBar busy={busy} dirty={dirty} canSave={dirty && !incompleteLinks} />
         </fieldset>
       </form>
     </Panel>

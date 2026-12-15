@@ -85,18 +85,24 @@ function TokenLimitTab() {
       <VStack gap={6}>
         <Panel title={t('Token 限流')} description={t('合计所有访客模型调用的输入和输出 Token。留空的上限不限。')}>
           <VStack gap={4}>
-            <SwitchInput label={t('启用 Token 限流')} isSelected={policy.enabled} isDisabled={busy} onChange={(enabled) => setPolicy({ ...policy, enabled })} />
+            <SwitchInput label={t('启用 Token 限流')} isSelected={policy.enabled} isDisabled={busy} onChange={(enabled) => setPolicy({
+              ...policy, enabled,
+              ...(enabled ? { windowSeconds: policy.windowSeconds || 3600, limitMessage: policy.limitMessage || t('提问次数较多，请稍后再试。') } : {}),
+            })} />
             {policy.enabled && (
               <>
                 <FormGrid>
-                  <NumberInput label={t('统计窗口（秒）')} value={policy.windowSeconds ?? NaN} minValue={0} maxValue={86400} isDisabled={busy}
+                  <NumberInput isRequired label={t('统计窗口（秒）')} value={policy.windowSeconds ?? NaN} minValue={1} maxValue={86400} isDisabled={busy}
                     onChange={(value) => setPolicy({ ...policy, windowSeconds: value || undefined })} />
                   {(Object.keys(tokenLimits) as Array<keyof typeof tokenLimits>).map((scope) => (
                     <NumberInput key={scope} label={tokenLimits[scope]} value={policy[scope] ?? NaN} minValue={0} maxValue={1_000_000_000_000} isDisabled={busy}
                       onChange={(value) => setPolicy({ ...policy, [scope]: value || undefined })} />
                   ))}
                 </FormGrid>
-                <TextInput label={t('限流提示语')} value={policy.limitMessage ?? ''} isDisabled={busy}
+                {!(policy.visitorTokens || policy.networkTokens || policy.siteTokens) && (
+                  <p className="text-xs text-warning">{t('请至少填写一项 Token 上限。')}</p>
+                )}
+                <TextInput isRequired label={t('限流提示语')} value={policy.limitMessage ?? ''} isDisabled={busy}
                   onChange={(value) => setPolicy({ ...policy, limitMessage: value ? Array.from(value).slice(0, 240).join('') : undefined })} />
               </>
             )}

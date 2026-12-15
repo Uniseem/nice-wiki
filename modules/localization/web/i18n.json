@@ -462,5 +462,37 @@
   "th": "เปิดใช้ทันทีหลังเพิ่ม ยังไม่ได้เชื่อมต่อโมเดล เอกสารจึงยังไม่ถูกแปล ผู้เยี่ยมชมจะเห็นต้นฉบับในภาษานี้ก่อน",
   "id": "Langsung diaktifkan. Belum ada model yang terhubung, jadi dokumen belum diterjemahkan dan pengunjung melihat teks asli dalam bahasa ini.",
   "ar": "تُفعَّل فورًا. لا يوجد نموذج متصل بعد، لذا لن تُترجم المستندات حاليًا وسيرى الزوار النص الأصلي بهذه اللغة."
+ },
+ "{0} 篇文档的翻译等待重试或进入死信": {
+  "zh-Hant": "{0} 篇文件的翻譯等待重試或進入死信",
+  "en": "{0} document translations are waiting to retry or in dead-letter",
+  "ja": "{0} 件のドキュメント翻訳が再試行待ちまたはデッドレターに入っています",
+  "ko": "{0}개 문서 번역이 재시도 대기 중이거나 데드레터 상태입니다",
+  "fr": "{0} traductions de documents sont en attente de nouvel essai ou en échec",
+  "de": "{0} Dokumentübersetzungen warten auf Wiederholung oder sind fehlgeschlagen",
+  "es": "{0} traducciones de documentos esperan reintento o pasaron a cola fallida",
+  "pt": "{0} traduções de documentos aguardam nova tentativa ou falharam",
+  "ru": "Перевод {0} документов ожидает повтора или попал в очередь ошибок",
+  "it": "{0} traduzioni di documenti sono in attesa di nuovo tentativo o non riuscite",
+  "vi": "{0} bản dịch tài liệu đang chờ thử lại hoặc vào hàng đợi lỗi",
+  "th": "การแปลเอกสาร {0} ฉบับกำลังรอลองใหม่หรืออยู่ในคิวตกค้าง",
+  "id": "{0} terjemahan dokumen menunggu percobaan ulang atau gagal",
+  "ar": "{0} من ترجمات المستندات بانتظار إعادة المحاولة أو في قائمة الفشل"
+ },
+ "查看任务队列": {
+  "zh-Hant": "檢視任務佇列",
+  "en": "View job queue",
+  "ja": "ジョブキューを見る",
+  "ko": "작업 대기열 보기",
+  "fr": "Voir la file de tâches",
+  "de": "Aufgabenwarteschlange ansehen",
+  "es": "Ver cola de tareas",
+  "pt": "Ver fila de tarefas",
+  "ru": "Открыть очередь задач",
+  "it": "Vedi coda attività",
+  "vi": "Xem hàng đợi tác vụ",
+  "th": "ดูคิวงาน",
+  "id": "Lihat antrean tugas",
+  "ar": "عرض قائمة المهام"
  }
 }

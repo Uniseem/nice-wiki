@@ -230,7 +230,7 @@
       ],
       "labelZH": "任务队列",
       "labelEN": "Jobs",
-      "navigation": false
+      "navigation": true
     },
     {
       "key": "analytics",
@@ -240,7 +240,7 @@
       ],
       "labelZH": "访问统计",
       "labelEN": "Analytics",
-      "navigation": false
+      "navigation": true
     },
     {
       "key": "settings",
