@@ -368,6 +368,38 @@ type VisitorSummary struct {
 	LastSeen int64  `json:"lastSeen"`
 }
 
+type VisitorStatus struct {
+	Counts []VisitorSummary `json:"counts"`
+	Review string           `json:"review,omitempty"`
+}
+
+// VisitorStatus 返回当前站点的访客故障累计与最近一次巡检意见（先刷入内存缓冲计数）。
+func (s *Store) VisitorStatus(ctx context.Context, scope Scope, reviewPath string) (_ VisitorStatus, caught error) {
+	defer try.Return(&caught)
+	_ = s.flushVisitors(ctx)
+	status := VisitorStatus{Counts: []VisitorSummary{}}
+	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT category,SUM(total-reviewed),SUM(total),MAX(last_seen)
+		FROM visitor_faults WHERE site_id IN(?, 'system') AND data_epoch=? GROUP BY category ORDER BY category`,
+		scope.SiteID, scope.DataEpoch)) {
+		try.Check(queryErr)
+		var item VisitorSummary
+		try.Check(rows.Scan(&item.Category, &item.New, &item.Total, &item.LastSeen))
+		item.Title = visitorTitles[item.Category]
+		status.Counts = append(status.Counts, item)
+	}
+	if reviewPath != "" {
+		if raw, err := os.ReadFile(reviewPath); err == nil && len(raw) <= 64<<10 {
+			var saved struct {
+				Review string `json:"review"`
+			}
+			if json.Unmarshal(raw, &saved) == nil {
+				status.Review = strings.TrimSpace(saved.Review)
+			}
+		}
+	}
+	return status, nil
+}
+
 func visitorCategory(module, code string) string {
 	if module == "qa" {
 		switch code {

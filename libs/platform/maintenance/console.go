@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -182,11 +183,20 @@ func (c *Console) InterruptOrphanedChat(ctx context.Context, scope Scope) (caugh
 // Finish 结算一次模型轮次，归还未跨过工具边界的管理员引导。
 func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state, answer string, steered, delivered []string) (caught error) {
 	defer try.Return(&caught)
+	answer = strings.TrimSpace(answer)
 	tx := try.Value(c.store.db.BeginTx(ctx, nil))
 	defer tx.Rollback()
 	if source == "chat" {
 		try.Check(platform.Exec(ctx, tx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
 			state, scope.SiteID, scope.DataEpoch, runID))
+	}
+	replyOwner := ""
+	if state == "completed" {
+		if len(delivered) > 0 {
+			replyOwner = delivered[len(delivered)-1]
+		} else if source == "chat" {
+			replyOwner = runID
+		}
 	}
 	for _, id := range steered {
 		messageState := state
@@ -195,16 +205,22 @@ func (c *Console) Finish(ctx context.Context, scope Scope, runID, source, state,
 		}
 		try.Check(platform.Exec(ctx, tx, `UPDATE hermes_console_messages SET state=? WHERE site_id=? AND data_epoch=? AND message_id=? AND state='running'`,
 			messageState, scope.SiteID, scope.DataEpoch, id))
-		try.Value(insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: id, Kind: "run", Source: "chat", State: messageState}))
-	}
-	if answer != "" {
-		replyID, replySource := runID, source
-		if len(delivered) > 0 {
-			replyID, replySource = delivered[len(delivered)-1], "chat"
+		entry := ConsoleEntry{RunID: id, Kind: "run", Source: "chat", State: messageState}
+		if messageState == "completed" && replyOwner != "" && replyOwner != id {
+			entry.Target = replyOwner
+		} else if messageState != "completed" && messageState != "queued" {
+			entry.Text = answer
 		}
-		try.Value(insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: replyID, Kind: "reply", Source: replySource, Text: answer}))
+		try.Value(insertConsoleEntry(ctx, tx, scope, "", entry))
 	}
-	try.Value(insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: runID, Kind: "run", Source: source, State: state}))
+	if answer != "" && replyOwner != "" {
+		try.Value(insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: replyOwner, Kind: "reply", Source: "chat", State: state, Text: answer}))
+	}
+	runText := ""
+	if state != "completed" || replyOwner == "" {
+		runText = answer
+	}
+	try.Value(insertConsoleEntry(ctx, tx, scope, "", ConsoleEntry{RunID: runID, Kind: "run", Source: source, State: state, Text: runText}))
 	// 定期收缩工具流水，保留管理员对话及轮次结果。
 	try.Value(tx.ExecContext(ctx, `DELETE FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'
 		AND sequence<(SELECT sequence FROM hermes_console_events WHERE site_id=? AND data_epoch=? AND kind='tool'
@@ -278,9 +294,17 @@ func PromptNames() []string {
 	return names
 }
 
+var promptTokenPattern = regexp.MustCompile(`\{\{[A-Za-z0-9_.-]+\}\}`)
+
 func (s *Store) DraftPrompt(ctx context.Context, name, body string) (PromptVersion, error) {
-	if _, ok := defaults[name]; !ok || len(body) > 32000 || strings.TrimSpace(body) == "" {
+	defaultBody, ok := defaults[name]
+	if !ok || len(body) > 32000 || strings.TrimSpace(body) == "" {
 		return PromptVersion{}, platform.NewError(platform.CodeValidation, false, "提示词名称或正文不合法")
+	}
+	for _, token := range promptTokenPattern.FindAllString(defaultBody, -1) {
+		if !strings.Contains(body, token) {
+			return PromptVersion{}, platform.NewError(platform.CodeValidation, false, "提示词缺少必需占位符 %s", token)
+		}
 	}
 	result := PromptVersion{Name: name, Body: body, CreatedAt: platform.Now()}
 	err := s.db.QueryRowContext(ctx, `INSERT INTO prompt_versions(name,version,body,created_at)
