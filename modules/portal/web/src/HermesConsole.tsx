@@ -217,7 +217,16 @@ export default function HermesPage() {
                         <pre className="w-full overflow-x-auto rounded-[var(--nw-radius-control)] border border-border bg-surface-secondary p-3 font-mono text-xs leading-5 text-foreground">{hermesExample}</pre>
                         <Text type="supporting" color="secondary">{t('账号用本站的超级管理员，模型要支持 OpenAI 兼容的工具调用；文件权限设为 0600。')}</Text>
                       </VStack>} />
-                  : <EmptyState icon={<RobotMark large />} title={t('与 Hermes 对话')} description={t('询问维护进度，或交办站内任务。')} />}
+                  : <EmptyState icon={<RobotMark large />} title={t('与 Hermes 对话')} description={t('询问维护进度，或交办站内任务。')}
+                      actions={<HStack gap={2} wrap="wrap" className="justify-center">
+                        {[
+                          t('查看当前故障信箱与访客巡检'),
+                          t('检查翻译进度与知识库索引状态'),
+                          t('查看当前生效的提示词版本'),
+                        ].map(prompt => (
+                          <Button key={prompt} label={prompt} size="sm" variant="secondary" isDisabled={sending} onClick={() => void send(prompt)} />
+                        ))}
+                      </HStack>} />}
               </div>
             ) : (
               <div ref={transcript} className={cn('mx-auto flex w-full max-w-3xl flex-col px-3 py-5 sm:px-5', density === 'compact' ? 'gap-3' : 'gap-5')}
@@ -228,13 +237,20 @@ export default function HermesPage() {
                   const guide = guides.get(entry.runId);
                   const calls = steps.get(guide?.target ?? entry.runId) ?? [];
                   const visibleCalls = guide ? calls.filter(call => (call.startSequence ?? call.sequence) > guide.sequence) : calls;
-                  const state = runs.get(entry.runId)?.state ?? entry.state;
+                  const runEntry = runs.get(entry.runId);
+                  const state = runEntry?.state ?? entry.state;
+                  const merged = Boolean(user && state === 'completed' && runEntry?.target && replyIds.has(runEntry.target));
                   return (
                     <Fragment key={user ? `message-${entry.runId ?? entry.sequence}` : entry.sequence}>
                       {(index === 0 || fmtDate(entry.at) !== fmtDate(messages[index - 1].at)) &&
                         <ChatSystemMessage variant="divider"><Timestamp format="date" value={entry.at} /></ChatSystemMessage>}
                       <Message entry={entry} showAvatar={!narrow} steps={user ? [] : visibleCalls} />
-                      {user && !replyIds.has(entry.runId) && <RunProgress state={state} steps={visibleCalls} showAvatar={!narrow} />}
+                      {user && !replyIds.has(entry.runId) && (
+                        merged
+                          ? <ChatSystemMessage>{t('已并入下方回复')}</ChatSystemMessage>
+                          : <RunProgress state={state} detail={runEntry?.text} steps={visibleCalls} showAvatar={!narrow}
+                              retrying={sending} onRetry={(state === 'failed' || state === 'interrupted') && entry.text ? () => void send(entry.text!) : undefined} />
+                      )}
                     </Fragment>
                   );
                 })}
@@ -270,7 +286,7 @@ export default function HermesPage() {
         {activityOpen && !wide && activityPanel}
       </Dialog>
       <AlertDialog isOpen={restartOpen} onOpenChange={setRestartOpen}
-        title={t('强制重启 Hermes')} description={t('会中断正在执行的轮次，待办和已保存的对话会保留。')}
+        title={t('强制重启 Hermes')} description={t('会重新加载 hermes.json 配置并中断正在执行的轮次，待办和已保存的对话会保留。')}
         actionLabel={t('强制重启 Hermes')} cancelLabel={t('取消')} onAction={() => void restart()} />
     </VStack>
   );
@@ -306,8 +322,10 @@ function useConsole() {
         let incoming = result.entries;
         if (!initialized) {
           let more = result.hasMore;
-          // 工具流水密集时继续向前读取，直到找到对话或到达开头。
-          while (more && incoming.length && !incoming.some(isChatMessage)) {
+          let lookback = 0;
+          // 工具流水密集时最多向前读取 3 页查找最近对话，避免无对话站点打开时连续翻完整库。
+          while (more && incoming.length && !incoming.some(isChatMessage) && lookback < 3) {
+            lookback++;
             const page = await api<ConsoleView>(`${path}?before=${incoming[0].sequence}`, { signal: abort.signal });
             if (abort.signal.aborted) return;
             if (!page.entries.length) break;
@@ -329,14 +347,20 @@ function useConsole() {
         if (!abort.signal.aborted) setError(errorText(cause));
       } finally {
         fetching = false;
-        if (!abort.signal.aborted) timer = window.setTimeout(() => void poll(), refreshRequested ? 0 : delay);
+        if (!abort.signal.aborted && !document.hidden) timer = window.setTimeout(() => void poll(), refreshRequested ? 0 : delay);
         refreshRequested = false;
       }
     };
+    const onVisibility = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden && !abort.signal.aborted) void poll();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     refresh.current = () => { window.clearTimeout(timer); void poll(); };
     void poll();
     return () => {
       abort.abort();
+      document.removeEventListener('visibilitychange', onVisibility);
       refresh.current = () => {};
       older.current?.abort();
       window.clearTimeout(timer);
@@ -398,7 +422,9 @@ function Message({ entry, showAvatar, steps }: { entry: Entry; showAvatar: boole
   </ChatMessage>;
 }
 
-function RunProgress({ state, steps, showAvatar }: { state?: string; steps: ActivityEntry[]; showAvatar: boolean }) {
+function RunProgress({ state, detail, steps, showAvatar, retrying, onRetry }: {
+  state?: string; detail?: string; steps: ActivityEntry[]; showAvatar: boolean; retrying?: boolean; onRetry?: () => void;
+}) {
   if (!state) return null;
   const active = isActive(state);
   const label = state === 'sending' ? t('正在发送…')
@@ -407,10 +433,14 @@ function RunProgress({ state, steps, showAvatar }: { state?: string; steps: Acti
   return <ChatMessage sender="assistant" avatar={showAvatar ? <RobotMark /> : undefined}>
     <ChatMessageBubble name="Hermes" className="border border-border" width="100%">
       <VStack gap={2}>
-        <HStack align="center" gap={2} role="status">
-          {active ? <Spinner size="sm" aria-hidden /> : <StatusDot variant={stateColor(state)} label={label} aria-hidden />}
-          <Text color="secondary" type="supporting">{label}</Text>
+        <HStack align="center" hAlign="between" gap={2} wrap="wrap">
+          <HStack align="center" gap={2} role="status">
+            {active ? <Spinner size="sm" aria-hidden /> : <StatusDot variant={stateColor(state)} label={label} aria-hidden />}
+            <Text color="secondary" type="supporting">{label}</Text>
+          </HStack>
+          {onRetry && <Button label={t('重新发送')} size="sm" variant="secondary" icon={<Icon icon={ArrowRotateLeft} />} isDisabled={retrying} onClick={onRetry} />}
         </HStack>
+        {detail && <Text color="secondary" type="supporting" className="whitespace-pre-wrap break-words">{detail}</Text>}
         <ToolSteps steps={steps} />
       </VStack>
     </ChatMessageBubble>
@@ -456,8 +486,16 @@ function consoleThread(entries: Entry[]) {
 function activityRows(entries: Entry[]) {
   const rows: ActivityEntry[] = [];
   const open = new Map<string, number[]>();
+  const legacyReplies = new Map<string, Entry>();
+  for (const entry of entries) {
+    if (entry.kind === 'reply' && entry.source !== 'chat' && entry.runId && entry.text) {
+      legacyReplies.set(entry.runId, entry);
+    }
+  }
+  const attachedReplies = new Set<string>();
   for (const entry of entries) {
     if (isChatMessage(entry) || entry.kind === 'message') continue;
+    if (entry.kind === 'reply' && entry.source !== 'chat' && entry.runId) continue;
     if (entry.kind === 'tool' || entry.kind === 'run') {
       const key = JSON.stringify([entry.kind, entry.runId, entry.tool, entry.target]);
       const pending = open.get(key) ?? [];
@@ -466,11 +504,21 @@ function activityRows(entries: Entry[]) {
         open.set(key, pending);
       } else if (pending.length) {
         const index = pending.shift()!;
-        rows[index] = { ...entry, startSequence: rows[index].sequence, startedAt: rows[index].at };
+        const fallbackText = entry.kind === 'run' && entry.runId ? legacyReplies.get(entry.runId)?.text : undefined;
+        if (entry.kind === 'run' && entry.runId && fallbackText) attachedReplies.add(entry.runId);
+        rows[index] = { ...entry, text: entry.text || fallbackText, startSequence: rows[index].sequence, startedAt: rows[index].at };
         continue;
       }
     }
+    if (entry.kind === 'run' && entry.runId && !entry.text && legacyReplies.has(entry.runId)) {
+      attachedReplies.add(entry.runId);
+      rows.push({ ...entry, text: legacyReplies.get(entry.runId)?.text });
+      continue;
+    }
     rows.push(entry);
+  }
+  for (const [runId, reply] of legacyReplies) {
+    if (!attachedReplies.has(runId)) rows.push({ ...reply, state: reply.state || 'completed' });
   }
   return rows.sort((a, b) => b.sequence - a.sequence);
 }
@@ -487,26 +535,38 @@ function toolLabel(tool?: string) {
 }
 
 function Activity({ entries, filter, onFilter, hasOlder, loadOlder, loadingOlder }: {
-  entries: Entry[]; filter: string; onFilter: (filter: string) => void; hasOlder: boolean; loadOlder: () => Promise<void>; loadingOlder: boolean;
+  entries: ActivityEntry[]; filter: string; onFilter: (filter: string) => void; hasOlder: boolean; loadOlder: () => Promise<void>; loadingOlder: boolean;
 }) {
-  const records = filter === 'failed' ? entries.filter(entry => entry.state === 'failed' || entry.state === 'interrupted') : entries;
+  const records = filter === 'failed'
+    ? entries.filter(entry => entry.state === 'failed' || entry.state === 'interrupted')
+    : filter === 'runs'
+      ? entries.filter(entry => entry.kind !== 'tool')
+      : entries;
   return <VStack gap={3} className="min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-4">
     <SegmentedControl label={t('操作记录')} value={filter} onChange={onFilter} layout="fill" size="sm">
       <SegmentedControlItem value="all" label={t('全部')} />
+      <SegmentedControlItem value="runs" label={t('巡检与维护')} />
       <SegmentedControlItem value="failed" label={t('异常')} />
     </SegmentedControl>
     {records.length ? <List hasDividers aria-label={t('操作记录')}>
-      {records.map(entry => (
-        <ListItem key={entry.sequence} align="first-line"
-          startContent={<StatusDot variant={stateColor(entry.state)} label={stateLabel(entry.state)} aria-hidden />}
-          label={<Text weight="semibold">{entry.kind === 'tool' ? toolLabel(entry.tool) : entry.kind === 'process' ? 'Hermes' : sourceLabel(entry.source)}</Text>}
-          description={<VStack gap={0.5}>
-            <Text type="supporting" color="secondary">{entry.kind === 'tool' && `${sourceLabel(entry.source)} · `}{entry.kind === 'reply' ? t('已完成') : stateLabel(entry.state)}{entry.statusCode ? ` · ${entry.statusCode}` : ''}</Text>
-            {entry.kind === 'tool' && entry.target && <Text type="supporting" color="secondary" maxLines={2} wordBreak="break-all">{entry.target}</Text>}
-          </VStack>}
-          endContent={<Timestamp value={entry.at} format="time" />}
-        />
-      ))}
+      {records.map(entry => {
+        const effectiveState = entry.kind === 'reply' ? (entry.state || 'completed') : entry.state;
+        const duration = entry.startedAt && effectiveState !== 'running'
+          ? `${Math.max(0.1, (Date.parse(entry.at) - Date.parse(entry.startedAt)) / 1000).toFixed(1)}s`
+          : '';
+        return (
+          <ListItem key={entry.sequence} align="first-line"
+            startContent={<StatusDot variant={stateColor(effectiveState)} label={stateLabel(effectiveState)} aria-hidden />}
+            label={<Text weight="semibold">{entry.kind === 'tool' ? toolLabel(entry.tool) : entry.kind === 'process' ? 'Hermes' : sourceLabel(entry.source)}</Text>}
+            description={<VStack gap={0.5}>
+              <Text type="supporting" color="secondary">{entry.kind === 'tool' && `${sourceLabel(entry.source)} · `}{stateLabel(effectiveState)}{entry.statusCode ? ` · ${entry.statusCode}` : ''}{duration ? ` · ${duration}` : ''}</Text>
+              {entry.kind === 'tool' && entry.target && <Text type="supporting" color="secondary" maxLines={2} wordBreak="break-all">{entry.target}</Text>}
+              {entry.kind !== 'tool' && entry.text && <Text type="supporting" color="secondary" className="whitespace-pre-wrap break-words">{entry.text}</Text>}
+            </VStack>}
+            endContent={<Timestamp value={entry.at} format="time" />}
+          />
+        );
+      })}
     </List> : <EmptyState title={t('暂无活动')} isCompact />}
     {hasOlder && <Center><Button label={t('读取更早记录')} variant="ghost" size="sm" isLoading={loadingOlder} onClick={() => void loadOlder()} /></Center>}
   </VStack>;
