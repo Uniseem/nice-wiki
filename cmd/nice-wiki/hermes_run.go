@@ -102,19 +102,12 @@ var errHermesRestart = errors.New("管理员重启 Hermes")
 
 // superviseHermes 持有唯一子进程。信箱在 Wiki 进程持久化，进程退出后仍可重新领取。
 func superviseHermes(ctx context.Context, settings settings, config hermesSettings, store *maintenance.Store, console *maintenance.Console, runtimeDirectory string) {
-	bridge := newHermesBridge(settings, config, store, console)
-	address, closeBridge, err := serveHermesBridge(ctx, bridge)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "Hermes 维护接口启动失败")
-		return
-	}
-	defer closeBridge()
 	home := filepath.Join(settings.directory, "data", "maintenance", "hermes")
 	if err := os.MkdirAll(home, 0700); err != nil {
 		fmt.Fprintln(os.Stderr, "Hermes 私有工作目录不可用")
 		return
 	}
-	home, err = filepath.EvalSymlinks(home)
+	home, err := filepath.EvalSymlinks(home)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Hermes 私有工作目录不可用")
 		return
@@ -124,9 +117,41 @@ func superviseHermes(ctx context.Context, settings settings, config hermesSettin
 		fmt.Fprintln(os.Stderr, "Hermes 运行时目录不可用")
 		return
 	}
+	bridge := newHermesBridge(settings, config, home, store, console)
+	address, closeBridge, err := serveHermesBridge(ctx, bridge)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Hermes 维护接口启动失败")
+		return
+	}
+	defer closeBridge()
+	var lastScope maintenance.Scope
+	lastConfigErr := ""
+	first := true
 	for ctx.Err() == nil {
+		if !first && settings.hermesConfig != "" {
+			reloaded, reloadErr := validateMaintenance(settings)
+			if reloadErr != nil {
+				console.SetStatus("unavailable")
+				if reloadErr.Error() != lastConfigErr {
+					lastConfigErr = reloadErr.Error()
+					fmt.Fprintln(os.Stderr, lastConfigErr)
+					if lastScope.SiteID != "" {
+						console.Record(lastScope, maintenance.ConsoleEntry{Kind: "process", State: "failed", Text: lastConfigErr})
+					}
+				}
+				select {
+				case <-ctx.Done():
+				case <-console.RestartRequested():
+				case <-time.After(5 * time.Second):
+				}
+				continue
+			}
+			lastConfigErr = ""
+			bridge.setConfig(reloaded)
+		}
+		first = false
 		console.SetStatus("starting")
-		err := runHermes(ctx, bridge, address, runtimeDirectory, home)
+		err := runHermes(ctx, bridge, address, runtimeDirectory, home, &lastScope)
 		if errors.Is(err, errHermesRestart) {
 			continue
 		}
@@ -142,7 +167,7 @@ func superviseHermes(ctx context.Context, settings settings, config hermesSettin
 	}
 }
 
-func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDirectory, home string) error {
+func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDirectory, home string, lastScope *maintenance.Scope) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	defer bridge.setRun(maintenance.Scope{}, "", "", "")
@@ -150,11 +175,12 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 	if err != nil {
 		return err
 	}
+	currentCfg := bridge.currentConfig()
 	command.Dir = home
 	command.Env = []string{
 		"HOME=" + home, "HERMES_HOME=" + home, "TMPDIR=" + home, "PYTHONNOUSERSITE=1", "PYTHONDONTWRITEBYTECODE=1",
 		"PATH=" + filepath.Join(runtimeDirectory, "python", "bin"), "PYTHONPATH=" + filepath.Join(runtimeDirectory, "upstream"),
-		"NW_MAINTENANCE_BRIDGE=" + address, "NW_MAINTENANCE_TOKEN=" + bridge.token, "NW_MAINTENANCE_MODEL=" + bridge.config.Model,
+		"NW_MAINTENANCE_BRIDGE=" + address, "NW_MAINTENANCE_TOKEN=" + bridge.token, "NW_MAINTENANCE_MODEL=" + currentCfg.Model,
 	}
 	input, err := command.StdinPipe()
 	if err != nil {
@@ -205,17 +231,19 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 	defer ticker.Stop()
 	var scope maintenance.Scope
 	var scopeChecked, visitorChecked time.Time
+	var lastScopeErr string
 	var runID, source string
 	var steeredChats []string
 	var through, steered int64
 	var runStarted, lastSteer time.Time
+	interruptReason := "维护进程重启或退出，本轮已中断"
 	defer func() {
 		cancel()
 		if runID != "" {
 			bridge.setRun(maintenance.Scope{}, "", "", "")
 			record, stop := context.WithTimeout(context.Background(), 3*time.Second)
 			defer stop()
-			_ = bridge.console.Finish(record, scope, runID, source, "interrupted", "", steeredChats, steeredChats)
+			_ = bridge.console.Finish(record, scope, runID, source, "interrupted", interruptReason, steeredChats, steeredChats)
 		}
 	}()
 	start := func(id, origin, text string, visitor []maintenance.VisitorSummary) error {
@@ -237,6 +265,7 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 		case <-ctx.Done():
 			return nil
 		case <-bridge.console.RestartRequested():
+			interruptReason = "管理员强制重启 Hermes，本轮已中断"
 			return errHermesRestart
 		case event, ok := <-events:
 			if !ok {
@@ -244,10 +273,16 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 			}
 			if event.Kind == "done" && runID != "" && event.ID == runID {
 				state := "completed"
+				summary := strings.TrimSpace(event.Text)
 				if !event.OK {
 					state = "failed"
+					if modelErr := bridge.lastModelError(); modelErr != "" {
+						summary = modelErr
+					} else if summary == "" {
+						summary = "维护模型未能完成本轮请求"
+					}
 				}
-				if err := bridge.console.Finish(ctx, scope, runID, source, state, event.Text, steeredChats, event.Delivered); err != nil {
+				if err := bridge.console.Finish(ctx, scope, runID, source, state, summary, steeredChats, event.Delivered); err != nil {
 					return errors.New("记录 Hermes 轮次结果失败")
 				}
 				origin := source
@@ -259,7 +294,7 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 					if !event.OK {
 						delay = time.Minute
 					}
-					if err := bridge.store.Yield(ctx, scope, through, delay); err != nil {
+					if err := bridge.store.Yield(ctx, scope, max(through, steered), delay); err != nil {
 						return errors.New("归还本批待办失败")
 					}
 				}
@@ -270,13 +305,15 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 		}
 		if runID != "" && source == "visitor" {
 			if time.Since(runStarted) > 35*time.Second {
+				interruptReason = "访客故障巡检超时，本轮已中断"
 				return errors.New("访客故障巡检超时")
 			}
 			continue
 		}
 		if runID != "" && time.Since(runStarted) > 5*time.Minute {
+			interruptReason = "本轮维护处理超过 5 分钟，已自动中断"
 			if source == "mail" {
-				_ = bridge.store.Yield(ctx, scope, through, time.Minute)
+				_ = bridge.store.Yield(ctx, scope, max(through, steered), time.Minute)
 			}
 			return errors.New("本轮维护处理超时")
 		}
@@ -285,7 +322,17 @@ func runHermes(parent context.Context, bridge *hermesBridge, address, runtimeDir
 			if value, err := bridge.wiki.scope(ctx); err != nil {
 				scope = maintenance.Scope{}
 				bridge.console.SetStatus("unavailable")
+				if err.Error() != lastScopeErr {
+					lastScopeErr = err.Error()
+					if lastScope != nil && lastScope.SiteID != "" {
+						bridge.console.Record(*lastScope, maintenance.ConsoleEntry{Kind: "process", State: "failed", Text: lastScopeErr})
+					}
+				}
 			} else {
+				lastScopeErr = ""
+				if lastScope != nil {
+					*lastScope = value
+				}
 				if value != scope {
 					if err = bridge.console.InterruptOrphanedChat(ctx, value); err != nil {
 						return errors.New("恢复维护消息队列失败")
