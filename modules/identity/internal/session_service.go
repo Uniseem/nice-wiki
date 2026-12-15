@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/audit"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceauth"
 	"nice-wiki/libs/platform/serviceclient"
@@ -455,6 +456,7 @@ func CreateSession(ctx context.Context, op platform.OperationContext, input Crea
 	receipt = sensitiveOperationReceipt{AccountID: accountID, SessionID: session.SessionID, CredentialRevision: credentialRevision}
 	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt))
 	try.Replace(tx.Commit(), identityDBError)
+	audit.RecordAdminAction("identity", op, account.SiteID, account.AccountID, "createSession", account.AccountID)
 	next := "/admin"
 	if account.MustChangePassword {
 		next = "/admin/me"

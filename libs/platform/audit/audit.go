@@ -27,7 +27,7 @@ import (
 var readLike = map[string]bool{
 	"identity.checkAuthorization": true, "identity.verifySessionCSRF": true,
 	"content.validatePreviewGrant": true, "content.validatePublications": true, "content.diffRevisions": true,
-	"content.renewEditLock": true,
+	"content.renewEditLock": true, "content.createDraftCheckpoint": true, "content.suggestPublicationMetadata": true,
 }
 
 // 待交付事实的重试间隔：失败后从 2 秒起翻倍，最长 5 分钟。
@@ -79,6 +79,26 @@ func Record(module string, op platform.OperationContext, method, operationID str
 	if status < 200 || status >= 300 || method == http.MethodGet || method == http.MethodHead || op.Actor.Kind != "admin" {
 		return
 	}
+	resource := "site"
+	for _, name := range []string{
+		"documentId", "accountId", "assetId", "groupId", "planId", "banId", "entryId",
+		"termId", "batchId", "translationId", "tag", "language", "tokenId", "providerId",
+		"modelId", "profileId", "taskId", "digest", "themeId", "jobId", "scheduleId",
+		"deliveryId", "exportId", "debugId", "backupId", "restoreId", "revisionId",
+	} {
+		if v := params[name]; v != "" {
+			resource = v
+			break
+		}
+	}
+	RecordAdminAction(module, op, op.Actor.SiteID, op.Actor.SubjectID, operationID, resource)
+}
+
+// RecordAdminAction 供认证成功后确认了管理员主体的入口（如登录、首次超管注册）或入口本地控制操作显式记审计。
+func RecordAdminAction(module string, op platform.OperationContext, siteID, actorID, operationID, resourceID string) {
+	if !platform.ValidIdentifier(siteID) || siteID == "system" || !platform.ValidIdentifier(actorID) {
+		return
+	}
 	value, ok := emitters.Load(module)
 	if !ok {
 		return
@@ -88,19 +108,19 @@ func Record(module string, op platform.OperationContext, method, operationID str
 	if producers[action] == "" || readLike[action] {
 		return
 	}
-	resource := "site"
-	for _, name := range []string{"documentId", "accountId", "assetId", "jobId", "backupId", "restoreId", "revisionId"} {
-		if v := params[name]; v != "" {
-			resource = v
-			break
-		}
+	if !platform.ValidIdentifier(resourceID) {
+		resourceID = "site"
 	}
 	id := platform.NewIdentifier()
+	root := op.RootOperationID
+	if !platform.ValidIdentifier(root) {
+		root = id
+	}
 	body, _ := json.Marshal(map[string]any{
-		"auditId": id, "action": action, "resourceId": resource, "resultCode": "OK", "metadata": "{}",
-		"actorKind": "admin", "actorId": op.Actor.SubjectID, "occurredAt": time.Now().UTC().Format(time.RFC3339Nano), "sourceOperationId": op.RootOperationID,
+		"auditId": id, "action": action, "resourceId": resourceID, "resultCode": "OK", "metadata": "{}",
+		"actorKind": "admin", "actorId": actorID, "occurredAt": time.Now().UTC().Format(time.RFC3339Nano), "sourceOperationId": root,
 	})
-	if err := e.store(fact{AuditID: id, SiteID: op.Actor.SiteID, DataEpoch: op.DataEpoch, Body: body}); err != nil {
+	if err := e.store(fact{AuditID: id, SiteID: siteID, DataEpoch: op.DataEpoch, Body: body}); err != nil {
 		debug("审计事实落盘失败 %s: %v", action, err)
 		return
 	}

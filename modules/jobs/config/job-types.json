@@ -28,20 +28,6 @@
       "executor": "knowledge.ExecuteExtraction",
       "schedule": null,
       "managementPermission": "knowledge.manage"
-    },
-    {
-      "type": "qa.compact",
-      "owner": "qa",
-      "executor": "qa.RunCompaction",
-      "schedule": null,
-      "managementPermission": "qa.manage"
-    },
-    {
-      "type": "qa.turn",
-      "owner": "qa",
-      "executor": "qa.ExecuteTurn",
-      "schedule": null,
-      "managementPermission": "qa.manage"
     }
   ]
 }

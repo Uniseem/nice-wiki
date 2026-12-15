@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/audit"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/serviceclient"
@@ -164,6 +165,7 @@ func RegisterFirstSuperadmin(ctx context.Context, op platform.OperationContext, 
 	try.Check(finishIdentityLogin(ctx, op, attempt, "authenticated"))
 	try.Check(commitAccountWrite(ctx, op, store, tx))
 	try.Check(markBootstrapCommitted(ctx, store, claim))
+	audit.RecordAdminAction("identity", op, account.SiteID, account.AccountID, "registerFirstSuperadmin", account.AccountID)
 	return RegisterFirstSuperadminResult{Account: account, Tokens: issued.Tokens, NextRoute: "/admin/setup"}, nil
 }
 

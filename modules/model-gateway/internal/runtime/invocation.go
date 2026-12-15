@@ -37,6 +37,7 @@ type ExecutionOptions struct {
 	WriteWindow       platform.WriteWindowConfig
 	Anchors           platform.TrustAnchors
 	Tasks             InvocationTaskGroup
+	Jobs              *serviceclient.JobsClient
 	Media             *serviceclient.MediaClient
 	MediaBytes        MediaBytesClient
 	Validators        map[string]func(json.RawMessage) error

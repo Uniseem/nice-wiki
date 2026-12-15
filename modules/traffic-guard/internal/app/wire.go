@@ -96,6 +96,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		}
 	}
 	application := transport.NewApplication(config, anchors, runtimeAuthority, view.DataEpoch)
+	if config.Dependencies["jobs"] != "" && config.Dependencies["site-config"] != "" {
+		siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
+		jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
+		application.SetBackgroundTasks(trafficguard.NewBackgroundTasks(guardRuntime, siteClient, jobsClient, view.DataEpoch))
+	}
 	retain = true
 	application.Mount(handler, paths, func() { _ = store.Close() })
 	return application, nil

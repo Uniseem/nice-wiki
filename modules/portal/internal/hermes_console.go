@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"nice-wiki/libs/platform"
+	"nice-wiki/libs/platform/audit"
 	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/try"
 )
@@ -79,6 +80,9 @@ func serveHermesConsole(ctx context.Context, op platform.OperationContext, runti
 		return ProxyRequestResult{}, platform.NewError(platform.CodeNotFound, false, "维护面板操作未登记")
 	}
 	try.Check(err)
+	if action == "sendHermesMessage" || action == "restartHermes" {
+		audit.RecordAdminAction("portal", op, op.Actor.SiteID, op.Actor.SubjectID, action, id)
+	}
 	runtime.Writer.Header().Set("Cache-Control", "no-store")
 	runtime.Writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	runtime.Writer.WriteHeader(status)

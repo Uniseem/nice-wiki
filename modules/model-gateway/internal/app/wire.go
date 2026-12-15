@@ -56,7 +56,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	siteClient := serviceclient.NewSiteConfigClient(config.Dependencies["site-config"], ModuleSlug, key)
 	siteID := try.Value(ReadGatewaySiteID(ctx, siteClient, runtimeView.DataEpoch, validators["GatewaySiteConfigResult"]))
 	mediaClient := serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key)
-	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Media: mediaClient, MediaBytes: mediaClient, Validators: validators, WriteWindow: func(work context.Context) (platform.RuntimeView, error) {
+	jobsClient := serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key)
+	options := gatewayruntime.ExecutionOptions{SiteID: siteID, Anchors: anchors, Tasks: taskGroup, Jobs: jobsClient, Media: mediaClient, MediaBytes: mediaClient, Validators: validators, WriteWindow: func(work context.Context) (platform.RuntimeView, error) {
 		view, err := runtimeAuthority.ReadRuntimeState(work)
 		if err == nil && view.DataEpoch != runtimeView.DataEpoch {
 			return platform.RuntimeView{}, platform.NewError(platform.CodeStaleResult, false, "模型写窗口代际已变化")
@@ -150,7 +151,21 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	initialized := func(work context.Context) (bool, error) {
 		return ReadInitializationState(work, siteClient, validators["SiteInitializationStatusResult"])
 	}
-	application.ConfigureBusiness(handler, nil, func(context.Context) error { return store.Close() }, func(context.Context) (bool, error) { return true, nil }, initialized)
+	backgroundTasks := []platform.BackgroundTask{{
+		Name: "model-gateway.outbox",
+		Run: func(work context.Context) error {
+			return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{
+				PollMillis: 1000,
+				Runtime:    options.WriteWindow,
+				Recover: func(tick context.Context) error {
+					op := platform.BackgroundOperation(ModuleSlug, siteID, runtimeView.DataEpoch, time.Now().UTC().Add(30*time.Second))
+					_, err := gatewayruntime.RelayOutbox(tick, op, 100)
+					return err
+				},
+			})
+		},
+	}}
+	application.ConfigureBusiness(handler, backgroundTasks, func(context.Context) error { return store.Close() }, func(context.Context) (bool, error) { return true, nil }, initialized)
 	return application, nil
 }
 
