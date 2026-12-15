@@ -279,10 +279,11 @@ func StreamResponse(ctx context.Context, op platform.OperationContext, input Str
 		var body []byte
 		var cookies []*http.Cookie
 		var err error
+		secure := secureCookie(runtime.ConfiguredOrigins)
 		if currentRevocation {
-			body, cookies, err = adaptSessionRevocation(response)
+			body, cookies, err = adaptSessionRevocation(response, secure)
 		} else {
-			body, cookies, err = adaptAuthenticationResponse(response, operation)
+			body, cookies, err = adaptAuthenticationResponse(response, operation, secure)
 		}
 		try.Check(err)
 		// 敏感结果完成解码和cookie构造后才写头；不沿用内部body的长度或缓存水位。
@@ -378,11 +379,25 @@ func headerMapFromHTTP(headers http.Header) HeaderMap {
 
 func responseHeaderAllowed(name string) bool {
 	switch strings.ToLower(name) {
-	case "content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified", "cache-control", "location", "retry-after", "www-authenticate", "x-request-id":
+	case "content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified",
+		"cache-control", "location", "retry-after", "www-authenticate", "x-request-id",
+		"content-disposition", "content-security-policy", "x-content-type-options", "x-robots-tag", "referrer-policy", "vary":
 		return true
 	default:
 		return false
 	}
+}
+
+func secureCookie(origins []string) bool {
+	if len(origins) == 0 {
+		return true
+	}
+	for _, origin := range origins {
+		if strings.HasPrefix(origin, "https://") {
+			return true
+		}
+	}
+	return false
 }
 
 func cookieValue(request *http.Request, name string) string {
@@ -453,7 +468,7 @@ func prepareAuthenticationRequest(runtime *ProxyRuntime) (caught error) {
 const maxAuthenticationResponseBytes = 64 << 10
 
 // adaptAuthenticationResponse 隔离内部秘密DTO，只构造明确白名单中的浏览器字段。
-func adaptAuthenticationResponse(response *http.Response, operation string) (_ []byte, _ []*http.Cookie, caught error) {
+func adaptAuthenticationResponse(response *http.Response, operation string, secure bool) (_ []byte, _ []*http.Cookie, caught error) {
 	defer try.Return(&caught)
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxAuthenticationResponseBytes+1))
 	try.RejectIf(err != nil || len(raw) > maxAuthenticationResponseBytes, platform.CodeIntegrityError, false, "身份响应不完整或超出上限")
@@ -478,7 +493,7 @@ func adaptAuthenticationResponse(response *http.Response, operation string) (_ [
 		tokens = result.CurrentSessionTokens
 	}
 	try.RejectIf(result.NextRoute != nil && *result.NextRoute != "/admin/me" && *result.NextRoute != "/admin/setup" && *result.NextRoute != "/admin", platform.CodeIntegrityError, false, "身份返回路由不在白名单")
-	cookies := try.Value(authenticationCookies(*tokens))
+	cookies := try.Value(authenticationCookies(*tokens, secure))
 	browser := browserAuthenticationResult{
 		Session: BrowserSession{SessionID: tokens.SessionID, Auth: *tokens.Auth,
 			MustChangePassword: *tokens.MustChangePassword, ExpiresAt: tokens.ExpiresAt, CSRFToken: tokens.CSRFToken},
@@ -502,7 +517,7 @@ func decodeAuthenticationJSON(raw []byte, target any) error {
 }
 
 // authenticationCookies 不把refresh期限猜成访问期限或固定七天，服务端仍核绝对期限。
-func authenticationCookies(tokens identitySessionTokens) (_ []*http.Cookie, caught error) {
+func authenticationCookies(tokens identitySessionTokens, secure bool) (_ []*http.Cookie, caught error) {
 	defer try.Return(&caught)
 	expires, err := platform.ParseTimestamp(tokens.ExpiresAt)
 	try.RejectIf(err != nil || !expires.After(time.Now()) || tokens.SessionID == "" || tokens.AccessToken == "" ||
@@ -510,8 +525,8 @@ func authenticationCookies(tokens identitySessionTokens) (_ []*http.Cookie, caug
 		tokens.Auth == nil || tokens.MustChangePassword == nil || tokens.Auth.SessionID != tokens.SessionID ||
 		tokens.Auth.ExpiresAt != tokens.ExpiresAt, platform.CodeIntegrityError, false, "身份会话cookie材料不完整")
 	cookies := []*http.Cookie{
-		{Name: "nw_sid", Value: tokens.AccessToken, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: expires},
-		{Name: "nw_refresh", Value: tokens.RefreshToken, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode},
+		{Name: "nw_sid", Value: tokens.AccessToken, Path: "/", Secure: secure, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: expires},
+		{Name: "nw_refresh", Value: tokens.RefreshToken, Path: "/", Secure: secure, HttpOnly: true, SameSite: http.SameSiteStrictMode},
 	}
 	for _, cookie := range cookies {
 		try.RejectIf(cookie.Valid() != nil || len(cookie.String()) > 4096, platform.CodeIntegrityError, false, "身份会话cookie不符合浏览器协议")
@@ -551,7 +566,7 @@ func isCurrentSessionRevocation(route ResolvedRoute, currentSessionID Identifier
 }
 
 // adaptSessionRevocation 只有当前设备撤销的权威成功回执才删除两枚同属性cookie。
-func adaptSessionRevocation(response *http.Response) (_ []byte, _ []*http.Cookie, caught error) {
+func adaptSessionRevocation(response *http.Response, secure bool) (_ []byte, _ []*http.Cookie, caught error) {
 	defer try.Return(&caught)
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxAuthenticationResponseBytes+1))
 	try.RejectIf(err != nil || len(raw) > maxAuthenticationResponseBytes, platform.CodeIntegrityError, false, "会话撤销响应不完整或超出上限")
@@ -565,8 +580,8 @@ func adaptSessionRevocation(response *http.Response) (_ []byte, _ []*http.Cookie
 	}
 	try.RejectIf(err != nil || mediaType != "application/json" || decodeAuthenticationJSON(raw, &result) != nil || result.Revoked == nil || !*result.Revoked, platform.CodeIntegrityError, false, "会话撤销成功回执不符")
 	cookies := []*http.Cookie{
-		{Name: "nw_sid", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0).UTC()},
-		{Name: "nw_refresh", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0).UTC()},
+		{Name: "nw_sid", Path: "/", Secure: secure, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0).UTC()},
+		{Name: "nw_refresh", Path: "/", Secure: secure, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0).UTC()},
 	}
 	return []byte(`{"revoked":true}`), cookies, nil
 }

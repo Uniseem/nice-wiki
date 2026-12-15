@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -96,9 +98,12 @@ func (a *Application) MountMCP(mux *http.ServeMux) (caught error) {
 		if len(origins) > 0 {
 			requestOrigin = origins[0]
 		}
-		_, originErr := portal.AssertSameOrigin(portal.AssertSameOriginInput{
-			Origin: requestOrigin, Host: portal.PublicRequestHost(r, a.config.TrustedProxyCIDRs), ConfiguredOrigins: []string{origin},
-		})
+		var originErr error
+		if len(origins) > 0 || !isDirectLoopbackMCP(r) {
+			_, originErr = portal.AssertSameOrigin(portal.AssertSameOriginInput{
+				Origin: requestOrigin, Host: portal.PublicRequestHost(r, a.config.TrustedProxyCIDRs), ConfiguredOrigins: []string{origin},
+			})
+		}
 		if r.URL.RawQuery != "" || len(origins) > 1 || originErr != nil {
 			http.Error(w, "MCP 请求来源不受信任", http.StatusForbidden)
 			return
@@ -185,6 +190,40 @@ func mcpUnauthorized(w http.ResponseWriter) {
 	http.Error(w, "请提供有效的 MCP 令牌", http.StatusUnauthorized)
 }
 
+func isDirectLoopbackMCP(r *http.Request) bool {
+	if r.Header.Get("X-Forwarded-Host") != "" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" {
+		return false
+	}
+	peerHost, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		peerHost = r.RemoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(peerHost, "[]"))
+	if ip == nil || !ip.IsLoopback() {
+		return false
+	}
+	reqHost := r.Host
+	if h, _, splitErr := net.SplitHostPort(r.Host); splitErr == nil {
+		reqHost = h
+	}
+	reqHost = strings.ToLower(strings.Trim(reqHost, "[]"))
+	if reqHost == "localhost" {
+		return true
+	}
+	hostIP := net.ParseIP(reqHost)
+	return hostIP != nil && hostIP.IsLoopback()
+}
+
+func validMCPPathSegment(value string) bool {
+	if value == "" || len(value) > 256 || value == "." || value == ".." || !utf8.ValidString(value) {
+		return false
+	}
+	if strings.ContainsAny(value, "/\\%?#") {
+		return false
+	}
+	return strings.IndexFunc(value, unicode.IsControl) < 0
+}
+
 func (a *Application) mcpWikiTool(route portal.RouteDefinition, origin, host string) mcp.ToolHandler {
 	return func(ctx context.Context, rpc *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		principal, ok := ctx.Value(mcpPrincipalContextKey{}).(portal.MCPPrincipal)
@@ -225,7 +264,7 @@ func wikiToolRequest(ctx context.Context, route portal.RouteDefinition, origin, 
 	}
 	for _, param := range params {
 		value := args.Path[param[1]]
-		if !platform.ValidIdentifier(value) || value == "." || value == ".." {
+		if !validMCPPathSegment(value) {
 			return nil, errors.New("路径参数不合法")
 		}
 		path = strings.Replace(path, param[0], url.PathEscape(value), 1)

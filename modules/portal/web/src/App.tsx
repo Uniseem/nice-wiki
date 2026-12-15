@@ -40,7 +40,7 @@ export function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
 
   const enter = useCallback(async (account: Account) => {
-    await ensureBaseLanguage();
+    if (!account.mustChangePassword) await ensureBaseLanguage();
     setPhase({ kind: 'app', account });
     if (['/admin', '/admin/', '/admin/login', '/admin/setup'].includes(location.pathname)) navigate('/admin/dashboard', true);
   }, []);
