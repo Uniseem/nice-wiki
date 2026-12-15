@@ -2,12 +2,13 @@ import { ContextMenu, ContextMenuItem, DropdownMenuSection, Dialog, DialogHeader
 import { ArrowUturnCcwLeft, ArrowUturnCwRight, Bold, Code, Copy, FileText, Eraser, Font, Italic, LayoutHeaderCells, Link, Paintbrush, Pencil, Plus, Scissors, Strikethrough, Text, TextAlignCenter, TextAlignLeft, TextAlignRight, Underline } from '@gravity-ui/icons';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { useEditorState, type Editor } from '@tiptap/react';
-import { askText, assetURL, errorText, notify, type AssetRef, t } from '@ui';
+import { askText, assetURL, errorText, notify, useModelReadiness, type AssetRef, t } from '@ui';
 import { brushNames } from '@ui/annotation-strokes';
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { annotationNames } from './AnnotationPicker';
 import { blockCommands, calloutKinds, codeLanguages, leaveBlockSelection, toggleCallout, type EditorActions } from './commands';
+import { looksLikeMarkdown } from './paste';
 
 const divider = { type: 'divider' } as const;
 const colorSwatches = [
@@ -115,26 +116,37 @@ export function tableMenu(editor: Editor): DropdownMenuItemData | null {
   };
 }
 
-// 选中图片、视频或画板时的操作：宽度、替代文字、图注/标题、删除。格式菜单和浮动工具栏共用。
-export function mediaMenu(editor: Editor, onZoom?: (image: { src: string; alt: string }) => void): DropdownMenuItemData | null {
+// 选中图片、视频、画板或附件时的操作：宽度、替代文字、图注/标题/显示名、删除。格式菜单和浮动工具栏共用。
+export function mediaMenu(editor: Editor, noModel = false, onZoom?: (image: { src: string; alt: string }) => void): DropdownMenuItemData | null {
   const { selection } = editor.state;
-  const media = selection instanceof NodeSelection && ['image', 'video', 'drawing'].includes(selection.node.type.name) ? selection.node : null;
+  const media = selection instanceof NodeSelection && ['image', 'video', 'drawing', 'attachment'].includes(selection.node.type.name) ? selection.node : null;
   if (!media) return null;
   const chain = () => editor.chain().focus();
   const type = media.type.name;
   const { attrs } = media;
-  const updateText = async (field: 'alt' | 'title' | 'caption', label: string) => {
+  const updateText = async (field: 'alt' | 'title' | 'caption' | 'displayName', label: string) => {
     const current = field === 'caption' ? (attrs.caption as { text?: string }[] | undefined)?.map((item) => item.text ?? '').join('') : attrs[field];
-    const description = field === 'alt' ? t('给看不到图片的读者和搜索引擎看；留空则发布时由 AI 自动生成。')
-      : field === 'caption' ? t('显示在图片下方，留空则不显示。') : t('显示在视频下方，也用于无障碍朗读。');
-    const value = await askText({ title: label, label, defaultValue: String(current ?? ''), description, required: false,
-      validate: (text) => text.length <= 500 ? null : t('最多 500 个字符') });
+    const description = field === 'alt' ? (noModel ? t('给看不到图片的读者和搜索引擎看。') : t('给看不到图片的读者和搜索引擎看；留空则发布时由 AI 自动生成。'))
+      : field === 'caption' ? t('显示在图片下方，留空则不显示。')
+        : field === 'displayName' ? t('显示在附件下载卡片上的名称。')
+          : t('显示在视频下方，也用于无障碍朗读。');
+    const max = field === 'displayName' ? 255 : 500;
+    const value = await askText({ title: label, label, defaultValue: String(current ?? ''), description, required: field === 'displayName',
+      validate: (text) => text.length <= max ? null : t('最多 {0} 个字符', max) });
     if (value === null) return;
     const text = value.trim();
     const patch = field === 'alt' ? { alt: text || null, altSource: text ? 'manual' : 'auto' }
-      : field === 'caption' ? { caption: text ? [{ type: 'text', text, marks: [] }] : [] } : { title: text };
+      : field === 'caption' ? { caption: text ? [{ type: 'text', text, marks: [] }] : [] }
+        : field === 'displayName' ? { displayName: text || t('附件') }
+          : { title: text };
     chain().updateAttributes(type, patch).run();
   };
+  if (type === 'attachment') {
+    return { label: t('附件'), items: [
+      { label: t('显示名称…'), onClick: () => void updateText('displayName', t('显示名称')) },
+      { label: t('删除'), variant: 'destructive' as const, onClick: () => chain().deleteSelection().run() },
+    ] };
+  }
   return { label: type === 'image' ? t('图片') : type === 'video' ? t('视频') : t('画板'), items: [
     { label: t('显示宽度'), items: [25, 50, 75, null].map((widthPercent) => ({
       label: widthPercent ? `${widthPercent}%` : t('原始宽度'),
@@ -151,18 +163,23 @@ export function mediaMenu(editor: Editor, onZoom?: (image: { src: string; alt: s
   ] };
 }
 
+export async function changeCodeLanguage(editor: Editor, choice: string) {
+  const language = choice === 'other'
+    ? await askText({ title: t('代码语言'), label: t('语言名称'), placeholder: t('如 kotlin、lua'), description: t('用于公开页语法高亮。'), required: true })
+    : choice;
+  if (language !== null) editor.chain().focus().updateAttributes('codeBlock', { language: language === 'plaintext' ? null : language.trim().toLowerCase() || null }).run();
+}
+
+export function copyCodeBlock(editor: Editor) {
+  void navigator.clipboard.writeText(editor.state.selection.$from.parent.textContent).catch(clipboardError);
+}
+
 function useFormatMenus(editor: Editor, actions: EditorActions) {
   useSelectionState(editor);
+  const noModel = useModelReadiness() === 'missing';
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
   const chain = () => editor.chain().focus();
-  const { selection } = editor.state;
   const callout = editor.getAttributes('callout').kind as string | undefined;
-  const changeCodeLanguage = async (choice: string) => {
-    const language = choice === 'other'
-      ? await askText({ title: t('代码语言'), label: t('语言名称'), placeholder: t('如 kotlin、lua'), description: t('用于公开页语法高亮。'), required: true })
-      : choice;
-    if (language !== null) chain().updateAttributes('codeBlock', { language: language === 'plaintext' ? null : language.trim().toLowerCase() || null }).run();
-  };
 
   const contextual: DropdownMenuItemData[] = [];
   const table = tableMenu(editor);
@@ -173,13 +190,13 @@ function useFormatMenus(editor: Editor, actions: EditorActions) {
       { label: t('取消提示框'), onClick: () => chain().lift('callout').run() },
     ],
   });
-  const mediaItem = mediaMenu(editor, setZoomed);
+  const mediaItem = mediaMenu(editor, noModel, setZoomed);
   if (mediaItem) contextual.push(mediaItem);
   if (editor.isActive('codeBlock')) contextual.push({ label: t('代码块'), icon: <Code />, items: [
-    { label: t('复制代码'), icon: <Copy />, onClick: () => void navigator.clipboard.writeText(selection.$from.parent.textContent).catch(clipboardError) },
+    { label: t('复制代码'), icon: <Copy />, onClick: () => copyCodeBlock(editor) },
     { label: t('代码语言'), items: [...codeLanguages, 'other'].map((language) => ({
       label: language === 'plaintext' ? t('纯文本') : language === 'other' ? t('其他…') : language,
-      onClick: () => void changeCodeLanguage(language),
+      onClick: () => void changeCodeLanguage(editor, language),
     })) },
   ] });
 
@@ -216,11 +233,16 @@ async function pasteSelection(editor: Editor, plain: boolean) {
     const view = editor.view;
     if (!plain) {
       const items = await navigator.clipboard.read();
-      const rich = items.find((item) => item.types.includes('text/html'));
+      const rich = items.find((item) => item.types.includes('text/html') && !item.types.includes('vscode-editor-data'));
       if (rich) { editor.commands.focus(); view.pasteHTML(await (await rich.getType('text/html')).text()); return; }
     }
     const text = await navigator.clipboard.readText();
     editor.commands.focus();
+    if (!plain && !view.state.selection.$from.parent.type.spec.code && looksLikeMarkdown(text)) {
+      const { markdownToHTML } = await import('./markdown');
+      view.pasteHTML(markdownToHTML(text));
+      return;
+    }
     view.pasteText(text);
   } catch (error) { clipboardError(error); }
 }

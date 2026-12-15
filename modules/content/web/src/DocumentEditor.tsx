@@ -64,6 +64,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const editingTitle = useRef(false);
   const cancelTitle = useRef(false);
+  const titleSaving = useRef<Promise<boolean> | null>(null);
 
   // 编辑锁在服务端失效（服务重启、电脑休眠超过租约时长）时重新取锁：拿回就接着编辑，被别人拿走就转为只读。
   const regainLock = useCallback(async (): Promise<boolean> => {
@@ -231,9 +232,9 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
       if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key === '/') { event.preventDefault(); setDialog('shortcuts'); }
     };
     addEventListener('keydown', saveKey);
-    // 切换文档或离开页面前先把草稿存好；存不上就留在原文档，除非用户明确放弃这些修改。
+    // 切换文档或离开页面前先把标题和草稿存好；存不上就留在原文档，除非用户明确放弃这些修改。
     const unguard = setNavigationGuard(async () => {
-      if (await flush(true)) return true;
+      if ((await flushTitleRef.current()) && (await flush(true))) return true;
       const discard = await confirmAction({
         title: t('最近的修改没能保存'), body: t('离开会丢掉这些修改。可以留在这里复制内容，或稍后再试一次。'),
         confirmLabel: t('放弃修改并离开'), cancelLabel: t('留在这里'), tone: 'danger',
@@ -282,21 +283,35 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
     try { await action(); } catch (problem) { notify.error(errorText(problem)); } finally { setBusy(false); }
   };
 
-  // 失焦时直接读输入框的值，不依赖上一次渲染的 title（改完立刻失焦时状态可能还没更新）。
-  const saveTitle = (value: string) => {
+  // 失焦或立刻点发布/预览时直接读输入框的值，并复用同一个在途请求，避免和发布并发争抢元数据版本。
+  const flushTitle = async (raw = titleRef.current?.value ?? title): Promise<boolean> => {
     editingTitle.current = false;
-    if (cancelTitle.current) { cancelTitle.current = false; return; }
+    if (cancelTitle.current) { cancelTitle.current = false; return true; }
+    if (titleSaving.current) return titleSaving.current;
     const current = live.current.meta;
-    const next = value.replace(/\s+/g, ' ').trim();
-    if (!current || !next || next === current.title) { if (current) setTitle(current.title); return; }
-    void act(async () => {
-      await api(`/v1/documents/${documentId}/metadata`, { method: 'PUT', body: { title: next, pathSegment: current.pathSegment, seoDescription: current.seoDescription, shareImage: current.shareImage ?? null, expectedRevision: current.revision } });
-      await refreshMeta();
-    });
+    const next = raw.replace(/\s+/g, ' ').trim();
+    if (!current || !next || next === current.title) { if (current) setTitle(current.title); return true; }
+    const task = (async () => {
+      setBusy(true);
+      try {
+        await api(`/v1/documents/${documentId}/metadata`, { method: 'PUT', body: { title: next, pathSegment: current.pathSegment, seoDescription: current.seoDescription, shareImage: current.shareImage ?? null, expectedRevision: current.revision } });
+        await refreshMeta();
+        return true;
+      } catch (problem) {
+        notify.error(errorText(problem));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    })();
+    titleSaving.current = task;
+    try { return await task; } finally { titleSaving.current = null; }
   };
+  const flushTitleRef = useRef(flushTitle);
+  flushTitleRef.current = flushTitle;
 
   const publish = async () => {
-    if (!(await flush(true))) return false;
+    if (!(await flushTitle()) || !(await flush(true))) return false;
     let ok = false;
     await act(async () => {
       const read = await refreshMeta();
@@ -320,7 +335,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
 
   // 发布不再先问路径和摘要：没填的由服务端请 AI 生成。上级还没有路径时先请 AI 起好（没配 AI 时按标题生成），公开地址才拼得完整。
   const startPublish = async () => {
-    if (!meta) return;
+    if (!(await flushTitle()) || !live.current.meta) return;
     const missing = ancestors(docs, documentId).filter((doc) => !doc.pathSegment);
     if (missing.length) {
       let ok = false;
@@ -343,13 +358,16 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
     await publish();
   };
 
-  // 预览：存好草稿、拿到预览凭证后在后台里的全屏对话框中显示（不弹新窗口）。
-  const preview = () => act(async () => {
-    if (!(await flush())) return;
-    const draft = live.current.draft!;
-    const grant = await api<{ previewId: string; token: string }>('/v1/preview/tokens', { method: 'POST', body: { documentId, draftRevisionId: draft.revisionId } });
-    setPreviewURL(`/v1/preview/${encodeURIComponent(grant.token)}?previewId=${encodeURIComponent(grant.previewId)}`);
-  });
+  // 预览：存好标题与草稿、拿到预览凭证后在后台里的全屏对话框中显示（不弹新窗口）。
+  const preview = async () => {
+    if (!(await flushTitle())) return;
+    await act(async () => {
+      if (!(await flush())) return;
+      const draft = live.current.draft!;
+      const grant = await api<{ previewId: string; token: string }>('/v1/preview/tokens', { method: 'POST', body: { documentId, draftRevisionId: draft.revisionId } });
+      setPreviewURL(`/v1/preview/${encodeURIComponent(grant.token)}?previewId=${encodeURIComponent(grant.previewId)}`);
+    });
+  };
 
   const withdraw = async () => {
     const ok = await confirmAction({ title: t('撤回发布？'), body: t('撤回后公开页将不可访问，草稿保留，可以随时重新发布。'), confirmLabel: t('撤回'), tone: 'warning' });
@@ -423,7 +441,8 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
   if (loadError) return <div className="p-6"><Notice status="danger" title={t('文档打开失败')}>{errorText(loadError)}</Notice></div>;
   if (!meta || !initial) return <div className="flex flex-1 items-center justify-center"><Spinner /></div>;
 
-  const link = meta.state === 'published' ? publicPath(meta) : null;
+  const resolvedPath = publicPath(meta);
+  const link = meta.state === 'published' ? resolvedPath : null;
   // 草稿正文与线上版本一致（且没有待保存的输入）时，无需再发布。
   const upToDate = meta.state === 'published' && (save.kind === 'idle' || save.kind === 'saved') && draftHash === meta.publishedReference?.contentHash;
   const trail = ancestors(docs, documentId);
@@ -453,12 +472,14 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
         placeholder={t('无标题')}
         rows={1}
         value={title}
-        onBlur={(event) => { setTitleFocus(false); saveTitle(event.currentTarget.value); }}
+        onBlur={(event) => { setTitleFocus(false); void flushTitle(event.currentTarget.value); }}
         onChange={(event) => setTitle(event.target.value.replace(/\n/g, ''))}
         onFocus={() => { editingTitle.current = true; setTitleFocus(true); }}
         onKeyDown={(event) => {
-          // 回车确认标题并跳到正文开头；Esc 放弃这次修改。
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur(); editorRef.current?.commands.focus('start'); }
+          // 回车或末尾按 ↓ 确认标题并跳到正文开头；Esc 放弃这次修改。
+          if ((event.key === 'Enter' || (event.key === 'ArrowDown' && event.currentTarget.selectionEnd === event.currentTarget.value.length)) && !event.nativeEvent.isComposing) {
+            event.preventDefault(); event.currentTarget.blur(); editorRef.current?.commands.focus('start');
+          }
           if (event.key === 'Escape') { cancelTitle.current = true; setTitle(meta.title); event.currentTarget.blur(); }
         }}
       />
@@ -467,7 +488,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
           <a className="inline-flex min-w-0 items-center gap-1 hover:text-accent" href={link} rel="noopener" target="_blank" title={t('查看公开页')}>
             <span className="truncate font-mono">{link}</span><ArrowUpRightFromSquare className="size-3 shrink-0" />
           </a>
-        ) : <span>{meta.pathSegment ? t('页面路径 /{0}，发布后生效', meta.pathSegment) : models === 'missing' ? t('未接入模型：首次发布时页面路径用随机短名，可在“页面设置”里修改') : t('首次发布时自动生成页面路径，可在“页面设置”里修改')}</span>}
+        ) : <span>{meta.pathSegment ? t('页面路径 /{0}，发布后生效', (resolvedPath ?? meta.pathSegment).replace(/^\//, '')) : models === 'missing' ? t('未接入模型：首次发布时页面路径用随机短名，可在“页面设置”里修改') : t('首次发布时自动生成页面路径，可在“页面设置”里修改')}</span>}
         {meta.lastPublishedAt && <span title={fmtDateTime(meta.lastPublishedAt)}>{t('最后发布于 {0}', fmtRelative(meta.lastPublishedAt))}</span>}
         <WordCount editor={editor} />
         {/* 标题属于元数据，不走草稿：已发布文档改标题后公开页立即更新。 */}

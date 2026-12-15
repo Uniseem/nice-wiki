@@ -17,7 +17,7 @@ import { Annotation, ParagraphAlignment, useAnnotationLayer } from './Annotation
 import { AutoPair } from './AutoPair';
 import { Attachment, Callout, CodeLanguageLabel, Column, Columns, jsonAttr, MathBlock } from './blocks';
 import { BlockHandle } from './BlockHandle';
-import { MediaMenu, SelectionMenu, TableMenu } from './SelectionMenu';
+import { CodeBlockMenu, MediaMenu, SelectionMenu, TableMenu } from './SelectionMenu';
 import { filterCommands, insertBlock, type BlockCommand, type EditorActions } from './commands';
 import { Drawing } from './drawing';
 import { DrawingDialog, type DrawingAttrs } from './DrawingDialog';
@@ -148,10 +148,14 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
     }
   }, []);
 
-  const handleFiles = useCallback((files: FileList | null | undefined): boolean => {
-    const images = Array.from(files ?? []).filter((file) => file.type.startsWith('image/'));
-    if (!images.length || !editableRef.current) return false;
-    void (async () => { for (const file of images) await insertFile(file, 'image'); })();
+  const handleFiles = useCallback((files: FileList | null | undefined, allowAttachment = false): boolean => {
+    const classify = (file: File): 'image' | 'video' | 'attachment' =>
+      file.type.startsWith('image/') ? 'image'
+        : file.type === 'video/mp4' || file.type === 'video/webm' ? 'video'
+          : 'attachment';
+    const accepted = Array.from(files ?? []).filter((file) => allowAttachment || classify(file) !== 'attachment');
+    if (!accepted.length || !editableRef.current) return false;
+    void (async () => { for (const file of accepted) await insertFile(file, classify(file)); })();
     return true;
   }, [insertFile]);
 
@@ -238,8 +242,8 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
       // 粘贴或拖入图片文件：直接上传并插入。从纯文本来源（编辑器、终端、GitHub 文本框）粘贴的 Markdown 转成对应的块；
       // 带 HTML 的富文本照常解析（VS Code 的 HTML 只是代码高亮，仍按 Markdown），⇧⌘V 和代码块里保持纯文本。
       handlePaste: (view, event) => {
-        if (handleFiles(event.clipboardData?.files)) return true;
         const data = event.clipboardData;
+        if (handleFiles(data?.files, !data?.types.includes('text/plain') && !data?.types.includes('text/html'))) return true;
         const text = data?.getData('text/plain') ?? '';
         const plain = (view as unknown as { input?: { shiftKey?: boolean } }).input?.shiftKey;
         const rich = data?.types.includes('text/html') && !data.types.includes('vscode-editor-data');
@@ -248,7 +252,11 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
         return true;
       },
       transformPastedHTML: normalizeHeadings,
-      handleDrop: (_view, event) => handleFiles((event as DragEvent).dataTransfer?.files),
+      handleDrop: (_view, event) => {
+        const handled = handleFiles((event as DragEvent).dataTransfer?.files, true);
+        if (handled) event.preventDefault();
+        return handled;
+      },
       handleKeyDown: (_view, event) => {
         const { slash: open, items, index } = slashState.current;
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && editorRef.current) { actions.editLink(); return true; }
@@ -321,6 +329,7 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
           {editable && <SelectionMenu actions={actions} editor={editor} contextOpen={contextOpen} />}
           {editable && <MediaMenu editor={editor} contextOpen={contextOpen} />}
           {editable && <TableMenu editor={editor} contextOpen={contextOpen} />}
+          {editable && <CodeBlockMenu editor={editor} contextOpen={contextOpen} />}
           {slash && items.length > 0 && (
             <div className="absolute z-30 w-72 overflow-hidden rounded-2xl border border-border bg-overlay p-1.5 shadow-overlay" role="listbox" aria-label={t('插入块')} style={{ left: Math.max(0, Math.min(slash.left, (wrapper.current?.clientWidth ?? 600) - 296)), top: slash.top }}>
               <div className="max-h-80 overflow-y-auto">
