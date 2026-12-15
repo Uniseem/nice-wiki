@@ -517,18 +517,14 @@ func runSuperadminResetObserver(ctx context.Context, store *Store, admission *li
 	if ctx.Err() != nil {
 		return nil
 	}
-	op := platform.BackgroundOperation("identity", siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
-	return lifecycle.RunRecoveryLoop(platform.WithOperationContext(ctx, op), platform.RecoveryLoopConfig{
+	return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{
 		AdmitBatch: admission.AdmitBusiness,
 		PollMillis: int(superadminResetInterval / time.Millisecond),
 		Runtime:    admission.WriteRuntime,
 		Recover: func(work context.Context) error {
-			op, ok := platform.OperationContextFrom(work)
-			if !ok {
-				return platform.NewError(platform.CodeDependencyUnavailable, true, "超管重置后台缺少受信操作上下文")
-			}
+			op := platform.BackgroundOperation("identity", siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
 			// 重置要按本域签名密钥算回执摘要，和 HTTP 入口一样带上会话运行配置。
-			work = WithSessionRuntime(WithIdentityStore(work, store), session)
+			work = WithSessionRuntime(WithIdentityStore(platform.WithOperationContext(work, op), store), session)
 			_, err := ObserveSuperadminResetFile(work, op, ObserveSuperadminResetFileInput{})
 			return err
 		},
@@ -543,17 +539,13 @@ func runOutboxRelay(ctx context.Context, store *Store, siteConfig platform.SiteC
 	if ctx.Err() != nil {
 		return nil
 	}
-	op := platform.BackgroundOperation("identity", siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
-	return lifecycle.RunRecoveryLoop(platform.WithOperationContext(ctx, op), platform.RecoveryLoopConfig{
+	return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{
 		AdmitBatch: admission.AdmitBusiness,
 		PollMillis: int(outboxRelayInterval / time.Millisecond),
 		Runtime:    admission.WriteRuntime,
 		Recover: func(work context.Context) error {
-			op, ok := platform.OperationContextFrom(work)
-			if !ok {
-				return platform.NewError(platform.CodeDependencyUnavailable, true, "outbox后台缺少受信操作上下文")
-			}
-			relayCtx := WithRelayRuntime(work, store, publisher, admission, siteConfig)
+			op := platform.BackgroundOperation("identity", siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
+			relayCtx := WithRelayRuntime(platform.WithOperationContext(work, op), store, publisher, admission, siteConfig)
 			_, err := RelayOutbox(relayCtx, op, RelayOutboxInput{BatchLimit: outboxRelayBatchLimit})
 			return err
 		},

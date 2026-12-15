@@ -1525,7 +1525,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 65536,
+              "description": "固定字典key"
             },
             "description": "必须与请求体内同名对象标识一致，否则VALIDATION；不由客户端指定其他对象。"
           },

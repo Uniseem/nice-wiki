@@ -51,11 +51,13 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	admission := lifecycle.NewAdmission(ModuleSlug, runtimeReader, view.DataEpoch)
 	budgetKey := try.Value(lifecycle.LoadBudgetKey(config))
 	guardRuntime := trafficguard.GuardRuntime{
-		BudgetKey:   budgetKey,
-		Store:       store,
-		Identity:    identityClient,
-		Runtime:     runtimeReader,
-		WriteWindow: admission.WriteRuntime,
+		BudgetKey:            budgetKey,
+		Store:                store,
+		Identity:             identityClient,
+		Runtime:              runtimeReader,
+		WriteWindow:          admission.WriteRuntime,
+		AdmitBusiness:        admission.AdmitBusiness,
+		BindOutboxEventScope: admission.BindOutboxEventScope,
 
 		SigningKey: key,
 		Anchors:    anchors,

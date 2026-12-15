@@ -14,6 +14,7 @@
     "localization:listGlossary",
     "localization:listTranslationProgress",
     "localization:readTranslationUnits",
+    "localization:readInterfaceCatalog",
     "knowledge:readIndexConfig",
     "knowledge:readIndexOptions",
     "knowledge:listBuilds",
@@ -43,8 +44,10 @@
     "site-config:updateBanner",
     "localization:putLanguage",
     "localization:setLanguageEnabled",
+    "localization:createTranslation",
     "localization:putGlossaryTerm",
     "localization:deleteGlossaryTerm",
+    "localization:putInterfaceString",
     "localization:editTranslationUnit",
     "localization:setUnitProtection",
     "qa:putQaPolicy"

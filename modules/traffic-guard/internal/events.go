@@ -98,7 +98,7 @@ func ConsumeEvents(ctx context.Context, op platform.OperationContext, jobs *serv
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "traffic-guard" || op.Actor.Kind != "service" || input.ConsumerID != "traffic-guard", platform.CodeForbidden, false, "仅本域后台可订阅风控事件")
 	runtime, ok := ctx.Value(guardRuntimeKey{}).(GuardRuntime)
-	try.RejectIf(!ok || jobs == nil || runtime.WriteWindow == nil, platform.CodeDependencyUnavailable, true, "风控事件订阅依赖未装配")
+	try.RejectIf(!ok || jobs == nil || runtime.WriteWindow == nil || runtime.Runtime == nil, platform.CodeDependencyUnavailable, true, "风控事件订阅依赖未装配")
 	validateAck := func(raw json.RawMessage) error {
 		var ack struct {
 			Acknowledged *bool `json:"acknowledged"`
@@ -138,7 +138,9 @@ func ConsumeEvents(ctx context.Context, op platform.OperationContext, jobs *serv
 		Events:          []string{identityAuthorizationChangedEvent + "@1"},
 		MaxInFlight:     maxInFlight,
 		ValidatePayload: validatePayload,
-		Runtime:         runtime.WriteWindow,
+		Runtime:         runtime.Runtime,
+		AdmitBatch:      runtime.AdmitBusiness,
+		AdmitDelivery:   runtime.AdmitBusiness,
 	}
 	return inbox.RunConsumerWithResult(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op), client, config, handlers)
 }
@@ -154,9 +156,11 @@ func PublishGuardEvents(ctx context.Context, op platform.OperationContext, jobs 
 		limit = 100
 	}
 	result := try.Value(outbox.RunRelayBatch(platform.WithOperationContext(platform.WithPortalProof(ctx, ""), op), outbox.NewStore(runtime.Store.db), outbox.NewEventPublisher(jobs), platform.RelayConfig{
-		BatchLimit: limit,
-		PollMillis: 1000,
-		Runtime:    runtime.WriteWindow,
+		BatchLimit:     limit,
+		PollMillis:     1000,
+		AdmitBatch:     runtime.AdmitBusiness,
+		BindEventScope: runtime.BindOutboxEventScope,
+		Runtime:        runtime.WriteWindow,
 	}))
 	return PublishGuardEventsResult{Published: result.Relayed, Pending: result.Pending}, nil
 }
@@ -214,6 +218,7 @@ func NewBackgroundTasks(runtime GuardRuntime, siteClient *serviceclient.SiteConf
 					return nil
 				}
 				return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{
+					AdmitBatch: runtime.AdmitBusiness,
 					PollMillis: 1000,
 					Runtime:    runtime.WriteWindow,
 					Recover: func(tick context.Context) error {

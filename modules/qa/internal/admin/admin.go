@@ -106,7 +106,9 @@ func ReadTurnRecord(ctx context.Context, op platform.OperationContext, input Rea
 		currentDoc, checked := currentDocs[docID]
 		if !checked {
 			if loaded, loadErr := qaruntime.ReadCurrentDocument(ctx, op, docID); loadErr == nil {
-				currentDoc = &loaded
+				if published, pubErr := qaruntime.ReadPublishedDocument(ctx, op, loaded.Reference); pubErr == nil {
+					currentDoc = &published
+				}
 			}
 			currentDocs[docID] = currentDoc
 		}

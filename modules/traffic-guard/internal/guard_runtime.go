@@ -20,6 +20,8 @@ type GuardRuntime struct {
 	Store                 *PolicyStore
 	Identity              platform.AuthorizationClient
 	WriteWindow           platform.WriteWindowConfig
+	AdmitBusiness         platform.WorkAdmission
+	BindOutboxEventScope  func(context.Context, platform.OutboxRow) (context.Context, func(), error)
 	Runtime               func(context.Context) (platform.RuntimeView, error)
 	SigningKey, BudgetKey platform.SigningKey
 	PreviousBudgetKeys    []platform.SigningKey
