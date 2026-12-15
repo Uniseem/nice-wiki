@@ -111,7 +111,7 @@ function Islands({ header, ask }: { header: HTMLElement | null; ask: HTMLElement
         </div>,
         header,
       )}
-      {searchUsed && <Suspense fallback={null}><Search deep={config.aiEnabled} locale={config.locale || document.documentElement.lang} open={searchOpen} t={t} onOpenChange={setSearchOpen} /></Suspense>}
+      {searchUsed && <Suspense fallback={null}><Search deep={config.aiEnabled && config.indexingEnabled !== false} locale={config.locale || document.documentElement.lang} open={searchOpen} t={t} onOpenChange={setSearchOpen} /></Suspense>}
       {navUsed && <Suspense fallback={null}><MobileNav open={navOpen} t={t} onOpenChange={setNavOpen} /></Suspense>}
       {config.aiEnabled && !ask && config.kind !== 'home' && <QaFloating documentId={config.documentId || undefined} locale={config.locale} open={askOpen} pageTitle={pageTitle(config)} t={t} onOpenChange={setAskOpen} />}
       {config.aiEnabled && ask && createPortal(<QaInline locale={config.locale} t={t} welcome={config.welcome} />, ask)}

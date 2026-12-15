@@ -94,6 +94,9 @@ func Retrieve(ctx context.Context, op platform.OperationContext, input RetrieveI
 	try.Check(bindErr)
 	runtime, err := searchRuntime(ctx)
 	try.Check(err)
+	if input.Space.Provider == "unconfigured" || input.Space.SpaceId == "" {
+		input.Space = runtime.Space
+	}
 	try.RejectIf(input.Space != runtime.Space || input.Language != runtime.Language, platform.CodeIntegrityError, false, "查询不是当前基准语言和空间")
 	query := try.Value(NormalizeQuery(ctx, op, NormalizeQueryInput{Query: input.Query, Language: input.Language}))
 	snapshot := try.Value(activeSnapshot(ctx, op))

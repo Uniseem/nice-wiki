@@ -126,7 +126,9 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	}
 	homeBase, _ := siteForSEO(ctx)
 	head := "<title>" + html.EscapeString(meta.Name) + "</title>"
+	indexingDisabled := false
 	if indexing, policyErr := readIndexingPolicy(ctx); policyErr == nil && !indexing {
+		indexingDisabled = true
 		head += "<meta name=\"robots\" content=\"noindex,nofollow\">"
 	}
 	if meta.Description != "" {
@@ -138,7 +140,7 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	input := ComposeHTMLInput{
 		Metadata: head, Locale: in.Locale, Announcement: loadAnnouncement(ctx, op, in.Locale, uiStrings), Languages: languageLinks(ctx, "/"+in.Locale+"/", in.Locale),
 		SiteName: meta.Name, HeaderLinks: meta.Home.HeaderLinks, LogoURL: meta.Logo.url(), ThemeColor: meta.ThemeColor, Theme: meta.Theme, Footer: footerHTML, SourceCodeURL: sourceURL,
-		UIStrings: uiStrings, AIEnabled: aiEnabled,
+		UIStrings: uiStrings, AIEnabled: aiEnabled, IndexingDisabled: indexingDisabled,
 	}
 	if aiEnabled {
 		input.AskURL = "/" + in.Locale + "/ask"
@@ -237,7 +239,9 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 		description = meta.Description // 文档没有摘要时用站点描述
 	}
 	metadata := "<title>" + html.EscapeString(fullTitle) + "</title>"
+	indexingDisabled := false
 	if indexing, policyErr := readIndexingPolicy(ctx); policyErr == nil && !indexing {
+		indexingDisabled = true
 		metadata += "<meta name=\"robots\" content=\"noindex,nofollow\">" // 站点关闭收录：页面本身也声明不要索引
 	}
 	if description != "" {
@@ -278,32 +282,33 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 	footerHTML, sourceURL := loadFooter(ctx, op)
 	uiStrings := loadUIStrings(ctx, locale)
 	composed := try.Value(ComposeHTML(ctx, op, ComposeHTMLInput{
-		SafeHTML:       body.SafeHTML,
-		Title:          bundle.Title,
-		TOC:            toc.Items,
-		Navigation:     navigation.Tree,
-		Metadata:       metadata,
-		Locale:         locale,
-		DocumentID:     node.DocumentID,
-		MarkdownURL:    node.CanonicalPath + ".md",
-		UpdatedAt:      node.LastPublishedAt,
-		Announcement:   loadAnnouncement(ctx, op, locale, uiStrings),
-		Breadcrumbs:    crumbs,
-		Previous:       previous,
-		Next:           next,
-		Languages:      languages,
-		Untranslated:   len(bundle.UntranslatedBlockIDs) > 0,
-		AIEnabled:      aiEnabled,
-		HomeIsDocument: homeDocument,
-		AskURL:         "/" + locale + "/ask",
-		UIStrings:      uiStrings,
-		Footer:         footerHTML,
-		SiteName:       meta.Name,
-		HeaderLinks:    meta.Home.HeaderLinks,
-		LogoURL:        meta.Logo.url(),
-		ThemeColor:     meta.ThemeColor,
-		Theme:          meta.Theme,
-		SourceCodeURL:  sourceURL,
+		SafeHTML:         body.SafeHTML,
+		Title:            bundle.Title,
+		TOC:              toc.Items,
+		Navigation:       navigation.Tree,
+		Metadata:         metadata,
+		Locale:           locale,
+		DocumentID:       node.DocumentID,
+		MarkdownURL:      node.CanonicalPath + ".md",
+		UpdatedAt:        node.LastPublishedAt,
+		Announcement:     loadAnnouncement(ctx, op, locale, uiStrings),
+		Breadcrumbs:      crumbs,
+		Previous:         previous,
+		Next:             next,
+		Languages:        languages,
+		Untranslated:     len(bundle.UntranslatedBlockIDs) > 0,
+		AIEnabled:        aiEnabled,
+		IndexingDisabled: indexingDisabled,
+		HomeIsDocument:   homeDocument,
+		AskURL:           "/" + locale + "/ask",
+		UIStrings:        uiStrings,
+		Footer:           footerHTML,
+		SiteName:         meta.Name,
+		HeaderLinks:      meta.Home.HeaderLinks,
+		LogoURL:          meta.Logo.url(),
+		ThemeColor:       meta.ThemeColor,
+		Theme:            meta.Theme,
+		SourceCodeURL:    sourceURL,
 	}))
 	return renderedNode{text: composed.HTML}, nil
 }

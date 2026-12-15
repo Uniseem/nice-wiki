@@ -80,6 +80,9 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		"ContentDocumentBody", "ContentReadPublishedRevisionResult", "ContentValidatePublicationsResult", "ContentReadPublicTreeResult",
 	))
 	try.Check(localizationruntime.ConfigureSourceClient(serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), sourceValidators, key))
+	if base := config.Dependencies["memory"]; base != "" {
+		localizationruntime.ConfigureMemoryClient(serviceclient.NewMemoryClient(base, ModuleSlug, key))
+	}
 	spec, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域内嵌接口规格不可读")
 	identity := serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)

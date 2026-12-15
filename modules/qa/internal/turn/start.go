@@ -145,10 +145,10 @@ func ResolveTurnContext(ctx context.Context, op platform.OperationContext, input
 	try.Check(err)
 	try.RejectIf(record.Turn.RootOperationId != op.RootOperationID || input.Language != conversation.Language, platform.CodeForbidden, false, "轮次根任务或回答语言不匹配")
 	try.Check(qaruntime.CheckTurnLease(record, input.LeaseID))
-	// 旧轮次沿用已登记的版本标识，多轮历史由问答自身维护。
-	memory := qaruntime.MemoryContext{TaskID: "qa.answer", Language: input.Language, VersionHash: record.MemoryHash}
-	if memory.VersionHash == "" {
-		memory.VersionHash = platform.HashBytes([]byte("published-documents"))
+	// 拉取当前站点长期记忆；若本轮此前已固定上下文版本则沿用原版本哈希，保证租约重入幂等。
+	memory := qaruntime.ResolveMemory(ctx, op, "qa.answer", input.Language)
+	if record.MemoryHash != "" {
+		memory.VersionHash = record.MemoryHash
 	}
 	raw, _ := platform.CanonicalJSON(struct {
 		Epoch      string

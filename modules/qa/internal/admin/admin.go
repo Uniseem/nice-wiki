@@ -99,8 +99,19 @@ func ReadTurnRecord(ctx context.Context, op platform.OperationContext, input Rea
 	try.Check(err)
 	result := ReadTurnRecordResult{TurnID: input.TurnID, Question: record.Question, Answer: record.Answer, Citations: make([]gen.BlockRef, 0, len(record.Citations)), AnswerKind: record.AnswerKind, CitationStatuses: make([]CitationStatus, 0, len(record.Citations))}
 	result.Sources = record.Citations
+	currentDocs := make(map[string]*qaruntime.PublishedDocument)
 	for _, citation := range record.Citations {
 		result.Citations = append(result.Citations, citation.Block)
+		docID := citation.Document.DocumentId
+		currentDoc, checked := currentDocs[docID]
+		if !checked {
+			if loaded, loadErr := qaruntime.ReadCurrentDocument(ctx, op, docID); loadErr == nil {
+				currentDoc = &loaded
+			}
+			currentDocs[docID] = currentDoc
+		}
+		valid := currentDoc != nil && currentDoc.Reference == citation.Document && currentDoc.Blocks[citation.Block.BlockId] == citation.Block.BlockHash
+		result.CitationStatuses = append(result.CitationStatuses, CitationStatus{Block: citation.Block, Valid: valid})
 	}
 	// 不返回访客标识、IP、准入token或模型请求体。
 	return result, nil

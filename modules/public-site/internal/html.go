@@ -64,6 +64,7 @@ type ComposeHTMLInput struct {
 	Untranslated     bool
 	UIStrings        map[string]string // 界面字典译文（key 为中文原文），可为空
 	AIEnabled        bool
+	IndexingDisabled bool
 	AskURL           string
 	MarkdownURL      string
 	UpdatedAt        time.Time // 最后发布时间，页尾显示“最后更新”
@@ -184,7 +185,7 @@ func newShell(in ComposeHTMLInput, kind string) shell {
 		ui[key] = s.T(key)
 	}
 	config, _ := json.Marshal(map[string]any{
-		"kind": kind, "locale": in.Locale, "documentId": in.DocumentID, "aiEnabled": in.AIEnabled, "askUrl": in.AskURL,
+		"kind": kind, "locale": in.Locale, "documentId": in.DocumentID, "aiEnabled": in.AIEnabled, "indexingEnabled": !in.IndexingDisabled, "askUrl": in.AskURL,
 		"languages": s.Languages, "ui": ui, "colorScheme": in.Theme.ColorScheme, "forcedScheme": in.Theme.Forced,
 	})
 	s.Config = string(config)

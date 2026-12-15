@@ -120,7 +120,7 @@ function TurnsTab() {
   const { cursor, hasPrevious, previous, next, reset } = useCursorPagination();
   const [filter, setFilter] = useState('all');
   const turns = useLoad((signal) => api<{ items: Turn[]; pageInfo: { hasMore: boolean; nextCursor?: string } }>(`/v1/admin/turns?limit=30&filter=${filter}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { signal }), [cursor, filter]);
-  const [selected, setSelected] = useState<{ question: string; answer: string; sources?: Citation[] } | null>(null);
+  const [selected, setSelected] = useState<{ question: string; answer: string; sources?: Citation[]; citationStatuses?: { valid: boolean }[] } | null>(null);
   const { busy, run } = useAction();
   const open = (turn: Turn) => run(async () => setSelected(await api(`/v1/admin/turns/${turn.turnId}`)));
   if (turns.error && !turns.data) return <ErrorBlock error={turns.error} onRetry={turns.reload} />;
@@ -161,6 +161,9 @@ function TurnsTab() {
         </VStack>
         <VStack gap={2} className="min-w-0">
           <Heading level={4}>{t('回答')}</Heading>
+          {selected.citationStatuses?.some((item) => !item.valid) && (
+            <Notice status="warning">{t('部分引用对应的原文已更新或撤回。')}</Notice>
+          )}
           {selected.answer ? <Markdown text={selected.answer} citations={selected.sources ?? []} referenceLabel={t('参考文献')} />
             : <Text color="secondary">{t('未完成')}</Text>}
         </VStack>

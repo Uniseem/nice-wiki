@@ -52,8 +52,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Ap
 	}()
 	window := lifecycle.CachedRuntime(runtimeAuthority)
 	dep := func(name string) string { return config.Dependencies[name] }
+	siteConfig := serviceclient.NewSiteConfigClient(dep("site-config"), ModuleSlug, key)
 	runtime := try.Value(qaruntime.NewRuntime(qaruntime.Runtime{
 		DB: db, WriteWindow: window, SigningKey: key,
+		SiteConfig:          siteConfig,
 		Guard:               serviceclient.NewTrafficGuardClient(dep("traffic-guard"), ModuleSlug, key),
 		Content:             serviceclient.NewContentClient(dep("content"), ModuleSlug, key),
 		PublicSite:          serviceclient.NewPublicSiteClient(dep("public-site"), ModuleSlug, key),
@@ -66,7 +68,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Ap
 		AnswerContextTokens: 4096, PreflightContextTokens: 2048,
 	}))
 	// 站点基准语言以 site-config 为准：站点初始化前读不到就留空，用到它的问答接口报依赖暂不可用；读到后不再变化。
-	siteConfig := serviceclient.NewSiteConfigClient(dep("site-config"), ModuleSlug, key)
 	var baseLanguage atomic.Value
 	withBaseLanguage := func(c context.Context, op platform.OperationContext) qaruntime.Runtime {
 		current := runtime

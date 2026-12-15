@@ -118,9 +118,10 @@ func bindSearchRuntime(ctx context.Context, db *sql.DB, indexes indexer.Runtime)
 	if err != nil || !config.Enabled {
 		return ctx
 	}
-	runtime := search.Runtime{Store: search.SQLSnapshotReader{DB: db}, Content: indexes.Content, Space: config.Space, Language: config.Language, EmbeddingProfileID: config.EmbeddingProfileId, RerankEnabled: true}
-	if config.RerankProfileId != nil {
+	runtime := search.Runtime{Store: search.SQLSnapshotReader{DB: db}, Content: indexes.Content, Space: config.Space, Language: config.Language, EmbeddingProfileID: config.EmbeddingProfileId}
+	if config.RerankProfileId != nil && *config.RerankProfileId != "" {
 		runtime.RerankProfileID = *config.RerankProfileId
+		runtime.RerankEnabled = true
 	}
 	initialized, err := search.NewSearchRuntime(runtime)
 	if err != nil {

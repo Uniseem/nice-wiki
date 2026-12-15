@@ -106,7 +106,7 @@ func runTranslation(ctx context.Context, op platform.OperationContext, translati
 	split := try.Value(SplitTranslationUnits(ctx, op, SplitTranslationUnitsInput{Document: document, Source: string(source.Body), TargetLanguage: target}))
 	route := try.Value(localizationruntime.ResolvePlanTaskRoute(ctx, op, "localization.document"))
 	prompt := try.Value(maintenance.UsePrompt(ctx, documentPromptName))
-	memory := platform.MemoryContext{TaskID: "localization.document", Language: target, VersionHash: platform.HashBytes(nil)}
+	memory := localizationruntime.ResolveTaskMemory(ctx, op, "localization.document", target)
 	// 这篇文档上一份完成的译文里，原文没变的单元直接沿用，只把新增或改过的单元交给模型。
 	// 人工改过或受保护的单元（及受保护整块下新出现的单元）不交给模型，规则同 PlanIncrementalTranslation。
 	previous := map[string]gen.TranslationUnit{}

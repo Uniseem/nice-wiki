@@ -55,6 +55,7 @@ type LoadRuntimeResult struct {
 type Store struct {
 	gateway              platform.GatewayClient
 	content              *serviceclient.ContentClient
+	memory               *serviceclient.MemoryClient
 	sourceValidators     map[string]func(json.RawMessage) error
 	planGateway          *serviceclient.ModelGatewayClient
 	planValidators       map[string]func(json.RawMessage) error

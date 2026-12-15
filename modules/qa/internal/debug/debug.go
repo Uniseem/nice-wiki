@@ -102,14 +102,15 @@ func executeDebug(ctx context.Context, op platform.OperationContext, record gen.
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	guide := try.Value(answer.ReadAgentGuide(ctx, op, "", 0, 16000))
-	memory := qaruntime.MemoryContext{TaskID: "qa.answer", Language: input.Language}
+	memory := qaruntime.ResolveMemory(ctx, op, "qa.answer", input.Language)
+	overview := qaruntime.ReadSiteOverview(ctx, op)
 	// 档位以模型接入里的任务分配为准（网关只接受与任务路线一致的档位），解析不到时才用请求里给的。
 	profile := input.ProfileId
 	if routed, err := qaruntime.ResolveTaskProfile(ctx, op, "qa.answer"); err == nil {
 		profile = platform.Identifier(routed)
 	}
 	question := try.Value(answer.TranslateQuestion(ctx, op, input.Question))
-	prompt := try.Value(answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: memory, Materials: answer.Materials{Evidence: "[]", Agent: true, Guide: guide.Content}, History: []gen.Message{}}))
+	prompt := try.Value(answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: memory, Materials: answer.Materials{Overview: overview, Evidence: "[]", Agent: true, Guide: guide.Content}, History: []gen.Message{}}))
 	runtime.OnModelEvent = func(event platform.StreamEvent) error {
 		if event.Event == platform.StreamDelta && event.Delta != "" {
 			text := event.Delta

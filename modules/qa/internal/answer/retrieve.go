@@ -3,7 +3,9 @@ package answer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -60,7 +62,8 @@ func RetrieveEvidence(ctx context.Context, op platform.OperationContext, input R
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "知识证据权威未装配")
 	embedding := input.Embedding
-	if embedding == nil && !input.LexicalOnly {
+	unconfiguredSpace := input.Policy.RetrievalSpace.Provider == "unconfigured" || input.Policy.RetrievalSpace.SpaceId == ""
+	if embedding == nil && !input.LexicalOnly && !unconfiguredSpace {
 		created := try.Value(AcquireQueryEmbedding(ctx, op, AcquireQueryEmbeddingInput{CanonicalQuestion: input.Normalized, Space: input.Policy.RetrievalSpace}))
 		embedding = &created.Embedding
 	}
@@ -88,7 +91,7 @@ func RetrieveEvidence(ctx context.Context, op platform.OperationContext, input R
 			} `json:"result"`
 		}
 		try.Check(qaruntime.DecodeResponse(runtime, "KnowledgeSearchResult", raw, &response))
-		try.RejectIf(response.Result.Space != input.Policy.RetrievalSpace || len(response.Result.Candidates) > 8, platform.CodeIntegrityError, false, "证据结果空间或数量不一致")
+		try.RejectIf((!unconfiguredSpace && response.Result.Space != input.Policy.RetrievalSpace) || len(response.Result.Candidates) > 8, platform.CodeIntegrityError, false, "证据结果空间或数量不一致")
 		chunks := make([]evidenceChunk, 0, len(response.Result.Candidates))
 		for _, candidate := range response.Result.Candidates {
 			chunks = append(chunks, candidate.Chunk)
@@ -197,6 +200,14 @@ func SearchDocuments(ctx context.Context, op platform.OperationContext, input Se
 	read := try.Value(qaruntime.BeginRead(ctx, op))
 	policy, err := qaruntime.ReadPolicy(read)
 	read.Close()
+	if err == nil {
+		indexingEnabled, indexErr := qaruntime.ReadIndexingEnabled(ctx, op)
+		if indexErr != nil {
+			err = indexErr
+		} else if !indexingEnabled {
+			err = platform.NewError(platform.CodeForbidden, false, "站点已关闭全文索引")
+		}
+	}
 	query := strings.TrimSpace(input.Query)
 	switch {
 	case err != nil:
@@ -217,7 +228,19 @@ func SearchDocuments(ctx context.Context, op platform.OperationContext, input Se
 	runtime.SetPermit(validated.Permit)
 	ctx = qaruntime.WithRuntime(ctx, runtime)
 	canonical := try.Value(normalize.NormalizeQuestion(ctx, op, normalize.NormalizeQuestionInput{Question: query, Language: runtime.BaseLanguage}))
-	found := try.Value(RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: "search." + op.RootOperationID, Normalized: canonical.Normalized, Policy: policy, Language: input.Language, SkipRerank: true}))
+	found, retrieveErr := RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: "search." + op.RootOperationID, Normalized: canonical.Normalized, Policy: policy, Language: input.Language, SkipRerank: true})
+	if retrieveErr != nil {
+		var problem *platform.Error
+		if !errors.As(retrieveErr, &problem) || problem.Code != platform.CodeDependencyUnavailable {
+			return result, retrieveErr
+		}
+		return searchPublishedBlocks(ctx, op, runtime, canonical.Normalized, input.Language)
+	}
+	if len(found.Citations) == 0 {
+		if fallback, fallbackErr := searchPublishedBlocks(ctx, op, runtime, canonical.Normalized, input.Language); fallbackErr == nil && len(fallback.Results) > 0 {
+			return fallback, nil
+		}
+	}
 	var materials []struct {
 		CitationID string `json:"citationId"`
 		Text       string `json:"text"`
@@ -233,6 +256,122 @@ func SearchDocuments(ctx context.Context, op platform.OperationContext, input Se
 			excerpt = clipExcerpt(texts[citation.CitationId], 240)
 		}
 		result.Results = append(result.Results, searchHit{excerpt, citation.Href, citation.Title})
+	}
+	return result, nil
+}
+
+// searchPublishedBlocks 在未配置向量索引或索引尚未构建完成时，直接按权威公开正文块做关键词检索并校验访客语言锚点。
+func searchPublishedBlocks(ctx context.Context, op platform.OperationContext, runtime qaruntime.Runtime, query, language string) (_ SearchDocumentsResult, caught error) {
+	defer try.Return(&caught)
+	result := SearchDocumentsResult{Results: []searchHit{}}
+	try.RejectIf(runtime.Content == nil, platform.CodeDependencyUnavailable, false, "正文检索权威未装配")
+	raw := try.Value(runtime.Content.ReadPublicTree(qaruntime.ServiceReadContext(ctx, op)))
+	var tree struct {
+		Nodes []struct {
+			DocumentID string                   `json:"documentId"`
+			Reference  gen.PublishedRevisionRef `json:"reference"`
+		} `json:"nodes"`
+	}
+	try.Check(qaruntime.DecodeResponse(runtime, "ContentReadPublicTreeResult", raw, &tree))
+	type candidateBlock struct {
+		citation gen.Citation
+		text     string
+		score    int
+	}
+	docs := make([]qaruntime.PublishedDocument, 0, len(tree.Nodes))
+	for _, node := range tree.Nodes {
+		if doc, err := qaruntime.ReadPublishedDocument(ctx, op, node.Reference); err == nil {
+			docs = append(docs, doc)
+		}
+	}
+	matchQuery := func(q string) []candidateBlock {
+		terms := strings.Fields(strings.ToLower(strings.TrimSpace(q)))
+		if len(terms) == 0 {
+			return nil
+		}
+		var matches []candidateBlock
+		for _, doc := range docs {
+			var root pageNode
+			if json.Unmarshal(doc.Body, &root) != nil {
+				continue
+			}
+			perDoc := 0
+			titleLower := strings.ToLower(doc.Metadata.Title)
+			var visit func(pageNode)
+			visit = func(node pageNode) {
+				if perDoc >= 3 {
+					return
+				}
+				if id, _ := node.Attrs["blockId"].(string); id != "" {
+					if blockHash, ok := doc.Blocks[id]; ok {
+						var buf strings.Builder
+						writePageText(&buf, node, "")
+						text := strings.TrimSpace(buf.String())
+						if text != "" {
+							lower := strings.ToLower(text)
+							score := 0
+							allMatched := true
+							for _, term := range terms {
+								count := strings.Count(lower, term)
+								titleMatch := strings.Contains(titleLower, term)
+								if count == 0 && !titleMatch {
+									allMatched = false
+									break
+								}
+								score += min(count, 5)
+								if titleMatch {
+									score += 2
+								}
+							}
+							if allMatched && score > 0 {
+								cid := "citation." + platform.HashBytes([]byte("search."+op.RootOperationID+":"+doc.Reference.PublishedRevisionId+":"+id))
+								matches = append(matches, candidateBlock{
+									citation: gen.Citation{
+										CitationId:         cid,
+										Document:           doc.Reference,
+										Block:              gen.BlockRef{Document: doc.Reference, BlockId: id, BlockHash: blockHash},
+										ChunkId:            "block." + id,
+										ExcerptHash:        platform.HashBytes([]byte(text)),
+										Title:              doc.Metadata.Title,
+										VisibilityRevision: doc.VisibilityRevision,
+									},
+									text:  text,
+									score: score,
+								})
+								perDoc++
+							}
+						}
+					}
+					return
+				}
+				for _, child := range node.Content {
+					visit(child)
+				}
+			}
+			visit(root)
+		}
+		sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
+		return matches
+	}
+	matches := matchQuery(query)
+	if len(matches) == 0 && language != runtime.BaseLanguage {
+		if translated, err := TranslateQuestion(ctx, op, query); err == nil && strings.TrimSpace(translated) != "" {
+			matches = matchQuery(translated)
+		}
+	}
+	if len(matches) > 8 {
+		matches = matches[:8]
+	}
+	for _, item := range matches {
+		checked, err := qaruntime.ValidateCitations(ctx, op, []gen.Citation{item.citation}, language)
+		if err != nil || len(checked) == 0 {
+			continue
+		}
+		excerpt := ""
+		if language == runtime.BaseLanguage {
+			excerpt = clipExcerpt(item.text, 240)
+		}
+		result.Results = append(result.Results, searchHit{excerpt, checked[0].Href, checked[0].Title})
 	}
 	return result, nil
 }

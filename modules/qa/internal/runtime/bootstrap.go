@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -28,6 +29,7 @@ type Runtime struct {
 	DB                     *sql.DB
 	WriteWindow            platform.WriteWindowConfig
 	SigningKey             platform.SigningKey
+	SiteConfig             *serviceclient.SiteConfigClient
 	Guard                  *serviceclient.TrafficGuardClient
 	Content                *serviceclient.ContentClient
 	PublicSite             *serviceclient.PublicSiteClient
@@ -588,4 +590,68 @@ func ModelText(outcome InvokeModelResult) (string, error) {
 		return "", platform.NewError(platform.CodeDependencyUnavailable, false, "模型完整文本尚未持久化，保留原调用待查询")
 	}
 	return *outcome.CurrentSnapshot.Output.Text, nil
+}
+
+// ReadIndexingEnabled 读取站点是否允许全文检索与收录；未装配配置客户端时默认放行。
+func ReadIndexingEnabled(ctx context.Context, op platform.OperationContext) (bool, error) {
+	runtime, err := FromContext(ctx)
+	if err != nil {
+		return false, err
+	}
+	if runtime.SiteConfig == nil {
+		return true, nil
+	}
+	raw, err := runtime.SiteConfig.ReadSiteConfig(ServiceReadContext(ctx, op))
+	if err != nil {
+		return false, err
+	}
+	var site struct {
+		Config struct {
+			IndexingEnabled bool `json:"indexingEnabled"`
+		} `json:"config"`
+	}
+	if err := DecodeResponse(runtime, "SiteConfigReadSiteConfigResult", raw, &site); err != nil {
+		return false, err
+	}
+	return site.Config.IndexingEnabled, nil
+}
+
+// ResolveMemory 读取站点长期记忆；记忆服务不可达或为空时回退为稳定空版本，不阻断主回答链路。
+func ResolveMemory(ctx context.Context, op platform.OperationContext, taskID, language string) MemoryContext {
+	fallback := MemoryContext{TaskID: taskID, Language: language, VersionHash: platform.HashBytes([]byte("published-documents"))}
+	runtime, err := FromContext(ctx)
+	if err != nil || runtime.Memory == nil || op.Actor.SiteID == "" || op.Actor.SiteID == "system" {
+		return fallback
+	}
+	raw, err := runtime.Memory.ResolveContext(ServiceReadContext(ctx, op), struct {
+		TaskID   string `json:"taskId"`
+		Language string `json:"language"`
+	}{TaskID: taskID, Language: language})
+	if err != nil {
+		return fallback
+	}
+	var resolved MemoryContext
+	if DecodeResponse(runtime, "MemoryResolveContextResult", raw, &resolved) != nil || resolved.TaskID != taskID || resolved.VersionHash == "" {
+		return fallback
+	}
+	return resolved
+}
+
+// ReadSiteOverview 读取知识库维护的全站概括；尚未生成或不可用时返回空字符串。
+func ReadSiteOverview(ctx context.Context, op platform.OperationContext) string {
+	runtime, err := FromContext(ctx)
+	if err != nil || runtime.Knowledge == nil || op.Actor.SiteID == "" || op.Actor.SiteID == "system" {
+		return ""
+	}
+	raw, err := runtime.Knowledge.ReadSiteOverview(ServiceReadContext(ctx, op), struct{}{})
+	if err != nil {
+		return ""
+	}
+	var result struct {
+		Overview string `json:"overview"`
+	}
+	if DecodeResponse(runtime, "KnowledgeReadSiteOverviewResult", raw, &result) != nil {
+		return ""
+	}
+	return strings.TrimSpace(result.Overview)
 }

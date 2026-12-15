@@ -247,3 +247,32 @@ func CursorKey() (platform.SigningKey, error) {
 	}
 	return store.cursorKey, nil
 }
+
+// ConfigureMemoryClient 装配长期记忆读取客户端；未配置时翻译自动回退为空记忆上下文。
+func ConfigureMemoryClient(client *serviceclient.MemoryClient) {
+	store, _ := LanguageGateway()
+	if store != nil {
+		store.memory = client
+	}
+}
+
+// ResolveTaskMemory 向 memory 服务解析当前任务与目标语言的长期记忆。
+func ResolveTaskMemory(ctx context.Context, op platform.OperationContext, taskID, language string) platform.MemoryContext {
+	fallback := platform.MemoryContext{TaskID: taskID, Language: language, VersionHash: platform.HashBytes(nil)}
+	store, _ := LanguageGateway()
+	if store == nil || store.memory == nil || op.Actor.SiteID == "" || op.Actor.SiteID == "system" {
+		return fallback
+	}
+	raw, err := store.memory.ResolveContext(SourceOperation(ctx, op), struct {
+		TaskID   string `json:"taskId"`
+		Language string `json:"language"`
+	}{TaskID: taskID, Language: language})
+	if err != nil {
+		return fallback
+	}
+	var resolved platform.MemoryContext
+	if json.Unmarshal(raw, &resolved) != nil || resolved.TaskID != taskID || resolved.VersionHash == "" {
+		return fallback
+	}
+	return resolved
+}
