@@ -10,7 +10,25 @@ export default function MobileNav({ open, onOpenChange, t }: { open: boolean; on
     <Drawer isOpen={open} label={t('文档树')} padding={0} side="start" width={320} onOpenChange={onOpenChange}>
       <VStack className="h-full">
         <DialogHeader className="px-4 pt-4" title={t('文档树')} onOpenChange={onOpenChange} />
-        <nav aria-label={t('文档树')} className="nw-tree flex-1 overflow-y-auto px-3 pb-6 pt-2 text-sm" dangerouslySetInnerHTML={{ __html: html }} />
+        <nav
+          aria-label={t('文档树')}
+          className="nw-tree flex-1 overflow-y-auto px-3 pb-6 pt-2 text-sm"
+          dangerouslySetInnerHTML={{ __html: html }}
+          onClick={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            const link = (event.target as Element | null)?.closest('a[href]') as HTMLAnchorElement | null;
+            if (!link) return;
+            try {
+              const url = new URL(link.href, location.href);
+              if (url.origin === location.origin && url.pathname + url.search === location.pathname + location.search) {
+                event.preventDefault();
+                onOpenChange(false);
+                return;
+              }
+            } catch { /* 交给浏览器 */ }
+            window.setTimeout(() => onOpenChange(false), 0);
+          }}
+        />
       </VStack>
     </Drawer>
   );

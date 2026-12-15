@@ -304,9 +304,13 @@
     transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), height 0.35s cubic-bezier(0.16, 1, 0.3, 1), inset-inline-start 0.35s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s;
   }
 
-  /* 深色模式下正文图片压一层 30% 的黑色蒙版（等同亮度 0.7），浅色截图不再刺眼；画板有自己的深色版本，不压暗。 */
+  /* 深色模式下正文图片轻微降一点亮度（0.9），悬停恢复原亮度；既避免大面积白底刺眼，也不把深色终端截图压黑。画板有自己的深色版本，不压暗。 */
   :is(.dark, [data-theme="dark"]) .nw-prose img:not(.drawing) {
-    filter: brightness(0.7);
+    filter: brightness(0.9);
+    transition: filter 0.2s ease;
+  }
+  :is(.dark, [data-theme="dark"]) .nw-prose img:not(.drawing):hover {
+    filter: none;
   }
 
   /* 文档页的 AI 入口（页头按钮、右下角胶囊）：和问答页同一种磨砂玻璃，细边浅影，不用实心黑块；点阵标记平时静止，悬停时转起来。 */
@@ -427,10 +431,26 @@ body[data-page="home"] .nw-site-header { border-color: transparent; }
 @media print {
   header,
   footer,
+  [data-announcement],
+  .nw-lang-hint,
   .nw-sidebar,
+  #nw-toc,
+  .nw-toc-mobile,
   [data-toc],
+  [data-page-tools] :is([data-markdown], [data-copy-markdown], [data-edit-page]),
+  .nw-adjacent,
+  .nw-copy,
+  .nw-anchor,
+  .nw-field,
+  .nw-glass,
   #nw-qa-root {
     display: none !important;
+  }
+  .nw-document {
+    padding-block: 0 !important;
+  }
+  .nw-prose img {
+    filter: none !important;
   }
 }
 
@@ -564,7 +584,12 @@ body[data-page="ask"] .nw-site-header { background: transparent; -webkit-backdro
 .nw-welcome[data-leaving] { pointer-events: none; }
 .nw-welcome[data-leaving="agent"] [data-home-choice="docs"], .nw-welcome[data-leaving="docs"] [data-home-choice="agent"] { opacity: .3; }
 
-.nw-prose .code-block[data-compact] pre { max-block-size: 18rem; }
+.nw-prose .code-block[data-compact] pre {
+  max-block-size: 18rem;
+  overflow-y: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
+  mask-image: linear-gradient(to bottom, #000 72%, transparent);
+}
 .nw-prose .nw-code-toggle { margin-block-start: .5rem; }
 .nw-to-top { position: fixed; z-index: 30; inset-inline-start: 1rem; inset-block-end: max(1rem, env(safe-area-inset-bottom)); box-shadow: 0 10px 30px -16px rgb(5 5 5 / .3); }
 .nw-to-top[hidden] { display: none; }
@@ -580,7 +605,12 @@ body[data-page="ask"] .nw-site-header { background: transparent; -webkit-backdro
 .nw-reading-lightbox button { display: flex; margin-inline-start: auto; margin-block-end: .75rem; }
 .nw-reading-lightbox img { display: block; width: 100%; max-height: 74dvh; object-fit: contain; }
 @media print {
-  .nw-prose .code-block[data-compact] pre { max-block-size: none; }
+  .nw-prose .code-block[data-compact] pre {
+    max-block-size: none;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
   .nw-code-toggle, .nw-image-zoom { display: none !important; }
 }
 @keyframes nw-welcome-name-in { from { opacity: 0; translate: 0 12px; } to { opacity: 1; translate: 0 0; } }

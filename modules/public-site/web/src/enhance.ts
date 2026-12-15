@@ -36,7 +36,7 @@ function readingEffects(t: Translate) {
     toggle.className = 'nw-code-toggle button button--ghost button--sm';
     const setExpanded = (expanded: boolean) => {
       block.toggleAttribute('data-compact', !expanded);
-      toggle.textContent = t(expanded ? '还原' : '放大');
+      toggle.textContent = t(expanded ? '收起代码' : '展开代码');
       toggle.setAttribute('aria-expanded', String(expanded));
     };
     setExpanded(false);
@@ -261,6 +261,23 @@ function editLink(t: Translate) {
   tools.querySelector('[data-copy-markdown]')?.after(link);
 }
 
+// 窄屏页头“链接”折叠菜单：点空白处、点菜单内链接或按 Escape 时自动收起。
+function headerMenus() {
+  document.addEventListener('click', (event) => {
+    const target = event.target as Element | null;
+    document.querySelectorAll<HTMLDetailsElement>('details.nw-home-links-menu[open]').forEach((menu) => {
+      if (!target || !menu.contains(target) || target.closest('nav a')) menu.open = false;
+    });
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    document.querySelectorAll<HTMLDetailsElement>('details.nw-home-links-menu[open]').forEach((menu) => {
+      menu.open = false;
+      menu.querySelector('summary')?.focus();
+    });
+  });
+}
+
 // 公告横幅的关闭按钮：关闭状态只记在本机。
 function announcement() {
   document.querySelectorAll<HTMLElement>('[data-dismiss-announcement]').forEach((button) => {
@@ -362,12 +379,12 @@ export async function suggestLanguage(config: Config): Promise<Suggestion | null
 }
 
 // 规则给出的建议：页首一条可关闭的提示，绝不自动跳转。
-export function languageHint(target: Language) {
+export function languageHint(target: Language, t: Translate) {
   let name = target.label;
   try { name = new Intl.DisplayNames([target.tag], { type: 'language' }).of(target.tag) ?? name; } catch { /* 用服务端名字 */ }
   const bar = document.createElement('div');
   bar.setAttribute('role', 'note');
-  bar.className = 'flex items-center justify-center gap-3 border-b border-separator bg-surface-secondary px-4 py-2 text-sm';
+  bar.className = 'nw-lang-hint flex items-center justify-center gap-3 border-b border-separator bg-surface-secondary px-4 py-2 text-sm';
   // 用目标语言自己的写法显示语言名，偏好该语言的访客一眼能认出来。
   const link = document.createElement('a');
   link.href = target.href;
@@ -379,7 +396,9 @@ export function languageHint(target: Language) {
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'button button--ghost button--sm button--icon-only';
-  close.setAttribute('aria-label', 'Close');
+  const closeLabel = t('关闭');
+  close.setAttribute('aria-label', closeLabel);
+  close.title = closeLabel;
   close.textContent = '×';
   close.addEventListener('click', () => { try { sessionStorage.setItem('nw-lang-hint', '1'); } catch { /* 隐私模式 */ } bar.remove(); });
   bar.append(link, close);
@@ -430,6 +449,7 @@ function toTop(t: Translate) {
 }
 
 export function enhance(t: Translate) {
+  headerMenus();
   announcement();
   toTop(t);
   enhancePage(t);

@@ -65,7 +65,7 @@ function Islands({ header, ask }: { header: HTMLElement | null; ask: HTMLElement
   useEffect(() => {
     void suggestLanguage(initialConfig).then((result) => {
       if (result?.reason === 'model') setSuggested(result.language);
-      else if (result) languageHint(result.language);
+      else if (result) languageHint(result.language, t);
     });
   }, []);
 
