@@ -117,7 +117,7 @@ func AutoTranslate(ctx context.Context, op platform.OperationContext) (caught er
 	var languages, unfinished []string
 	err := language.ReadData(ctx, op, func(tx *sql.Tx) error {
 		var err error
-		if languages, err = queryStrings(ctx, tx, `SELECT language_tag FROM languages WHERE enabled=1 AND default_language=0 AND data_epoch=? ORDER BY language_tag`, op.DataEpoch); err != nil {
+		if languages, err = queryStrings(ctx, tx, `SELECT language_tag FROM languages WHERE enabled=1 AND default_language=0 AND automatic_translation=1 AND data_epoch=? ORDER BY language_tag`, op.DataEpoch); err != nil {
 			return err
 		}
 		unfinished, err = queryStrings(ctx, tx, `SELECT translation_id FROM translation_manifests WHERE state IN('queued','running') AND data_epoch=? ORDER BY updated_at`, op.DataEpoch)
