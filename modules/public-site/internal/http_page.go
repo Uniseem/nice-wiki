@@ -82,7 +82,7 @@ func resolveMoved(ctx context.Context, in HandlePageInput) (_ HandlePageResult, 
 			return HandlePageResult{Status: 301, Location: href}, nil
 		}
 	case "gone":
-		return HandlePageResult{Status: 410, HTML: RenderStatusPage(in.Locale, 410, "页面已删除", "这篇文档已经被删除。")}, nil
+		return HandlePageResult{Status: 410, HTML: RenderStatusPage(ctx, in.Locale, 410, "页面已删除", "这篇文档已经被删除。")}, nil
 	}
 	return HandlePageResult{}, nil
 }
@@ -134,10 +134,11 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	}
 	head += strings.Replace(meta.headTags(meta.Name, meta.Description, "", homeBase), "og:type\" content=\"article\"", "og:type\" content=\"website\"", 1)
 	footerHTML, sourceURL := loadFooter(ctx, op)
+	uiStrings := loadUIStrings(ctx, in.Locale)
 	input := ComposeHTMLInput{
-		Metadata: head, Locale: in.Locale, Announcement: loadAnnouncement(ctx, op), Languages: languageLinks(ctx, "/"+in.Locale+"/", in.Locale),
+		Metadata: head, Locale: in.Locale, Announcement: loadAnnouncement(ctx, op, in.Locale, uiStrings), Languages: languageLinks(ctx, "/"+in.Locale+"/", in.Locale),
 		SiteName: meta.Name, HeaderLinks: meta.Home.HeaderLinks, LogoURL: meta.Logo.url(), ThemeColor: meta.ThemeColor, Theme: meta.Theme, Footer: footerHTML, SourceCodeURL: sourceURL,
-		UIStrings: loadUIStrings(ctx, in.Locale), AIEnabled: aiEnabled,
+		UIStrings: uiStrings, AIEnabled: aiEnabled,
 	}
 	if aiEnabled {
 		input.AskURL = "/" + in.Locale + "/ask"
@@ -244,8 +245,9 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 	}
 	languages := languageLinks(ctx, node.CanonicalPath, locale)
 	if site, siteErr := siteForSEO(ctx); siteErr == nil {
-		// 规范地址与各语言互链，帮搜索引擎把译文当作同一页的不同语言版本。
+		// 规范地址、Markdown 原文与各语言互链，帮搜索引擎和外部阅读器发现结构化版本。
 		metadata += "<link rel=\"canonical\" href=\"" + html.EscapeString(site+node.CanonicalPath) + "\">"
+		metadata += "<link rel=\"alternate\" type=\"text/markdown\" href=\"" + html.EscapeString(site+node.CanonicalPath+".md") + "\">"
 		metadata += meta.headTags(fullTitle, description, site+node.CanonicalPath, site, bundle.ShareImage)
 		for _, link := range languages {
 			metadata += "<link rel=\"alternate\" hreflang=\"" + html.EscapeString(link.Tag) + "\" href=\"" + html.EscapeString(site+link.Href) + "\">"
@@ -274,6 +276,7 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 		}
 	}
 	footerHTML, sourceURL := loadFooter(ctx, op)
+	uiStrings := loadUIStrings(ctx, locale)
 	composed := try.Value(ComposeHTML(ctx, op, ComposeHTMLInput{
 		SafeHTML:       body.SafeHTML,
 		Title:          bundle.Title,
@@ -284,7 +287,7 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 		DocumentID:     node.DocumentID,
 		MarkdownURL:    node.CanonicalPath + ".md",
 		UpdatedAt:      node.LastPublishedAt,
-		Announcement:   loadAnnouncement(ctx, op),
+		Announcement:   loadAnnouncement(ctx, op, locale, uiStrings),
 		Breadcrumbs:    crumbs,
 		Previous:       previous,
 		Next:           next,
@@ -293,7 +296,7 @@ func renderNodeDetail(ctx context.Context, op platform.OperationContext, locale 
 		AIEnabled:      aiEnabled,
 		HomeIsDocument: homeDocument,
 		AskURL:         "/" + locale + "/ask",
-		UIStrings:      loadUIStrings(ctx, locale),
+		UIStrings:      uiStrings,
 		Footer:         footerHTML,
 		SiteName:       meta.Name,
 		HeaderLinks:    meta.Home.HeaderLinks,

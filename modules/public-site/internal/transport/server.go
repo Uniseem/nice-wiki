@@ -126,7 +126,7 @@ func writeProblem(w http.ResponseWriter, err error) {
 }
 
 // writePageProblem 浏览器请求页面失败时给一页说人话的 HTML（状态码不变）；程序请求仍返回 problem+json。
-func writePageProblem(w http.ResponseWriter, r *http.Request, err error) {
+func writePageProblem(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	if !strings.Contains(r.Header.Get("Accept"), "text/html") {
 		writeProblem(w, err)
 		return
@@ -146,7 +146,7 @@ func writePageProblem(w http.ResponseWriter, r *http.Request, err error) {
 	if locale == "v1" {
 		locale = "zh-Hans" // 草稿预览等从后台打开的页面，用后台的界面语言
 	}
-	_, _ = w.Write([]byte(publicsite.RenderStatusPage(locale, status, title, hint)))
+	_, _ = w.Write([]byte(publicsite.RenderStatusPage(ctx, locale, status, title, hint)))
 }
 
 // BindRoutes 把已实现的公开页面、导航、robots、sitemap 与 llms 入口挂到 mux；
@@ -190,7 +190,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 			op, _ := platform.OperationContextFrom(r.Context())
 			result, err := publicsite.HandleHome(publicsite.WithLinkDirectory(r.Context(), directory), op, publicsite.HandleHomeInput{Locale: r.PathValue("locale"), DataEpoch: string(op.DataEpoch)})
 			if err != nil {
-				writePageProblem(w, r, err)
+				writePageProblem(publicsite.WithLinkDirectory(r.Context(), directory), w, r, err)
 				return
 			}
 			if result.Location != "" {
@@ -212,7 +212,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 			op, _ := platform.OperationContextFrom(r.Context())
 			result, err := publicsite.HandleAskShell(publicsite.WithLinkDirectory(r.Context(), directory), op, publicsite.HandleAskShellInput{Locale: r.PathValue("locale"), DataEpoch: string(op.DataEpoch)})
 			if err != nil {
-				writePageProblem(w, r, err)
+				writePageProblem(publicsite.WithLinkDirectory(r.Context(), directory), w, r, err)
 				return
 			}
 			w.Header().Set("Cache-Control", "no-cache")
@@ -245,7 +245,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 			}
 			result, err := publicsite.HandlePage(publicsite.WithLinkDirectory(r.Context(), requestDirectory), op, publicsite.HandlePageInput{Locale: r.PathValue("locale"), Slug: r.PathValue("slug"), DataEpoch: string(op.DataEpoch)})
 			if err != nil {
-				writePageProblem(w, r, err)
+				writePageProblem(publicsite.WithLinkDirectory(r.Context(), directory), w, r, err)
 				return
 			}
 			w.Header().Set("Content-Type", htmlType)
@@ -288,7 +288,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 			op, _ := platform.OperationContextFrom(r.Context())
 			result, err := publicsite.HandlePreview(publicsite.WithLinkDirectory(r.Context(), directory), op, publicsite.HandlePreviewInput{PreviewID: r.URL.Query().Get("previewId"), Token: r.PathValue("token")})
 			if err != nil {
-				writePageProblem(w, r, err)
+				writePageProblem(publicsite.WithLinkDirectory(r.Context(), directory), w, r, err)
 				return
 			}
 			for _, header := range result.Headers {

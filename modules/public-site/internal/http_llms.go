@@ -205,12 +205,20 @@ type BuildLLMsIndexResult struct {
 func BuildLLMsIndex(ctx context.Context, op platform.OperationContext, in BuildLLMsIndexInput) (_ BuildLLMsIndexResult, caught error) {
 	defer try.Return(&caught)
 	navigation := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))
-	// 摘要取公开树同一快照里的搜索摘要，不逐篇读正文。
+	prefix := ""
+	if site, err := siteForSEO(ctx); err == nil {
+		prefix = site
+	}
+	// 摘要取公开树同一快照里的搜索摘要，不逐篇读正文；没有摘要时不留悬空的冒号。
 	var output strings.Builder
 	output.WriteString("# 文档索引\n\n")
 	for _, node := range navigation.Tree {
-		summary := node.SEODescription
-		output.WriteString("- [" + markdownLabel(node.Title) + "](" + node.CanonicalPath + ".md): " + strings.Join(strings.Fields(summary), " ") + "\n")
+		summary := strings.Join(strings.Fields(node.SEODescription), " ")
+		line := "- [" + markdownLabel(node.Title) + "](" + prefix + node.CanonicalPath + ".md)"
+		if summary != "" {
+			line += ": " + summary
+		}
+		output.WriteString(line + "\n")
 		try.RejectIf(int64(output.Len()) > in.MaxBytes, platform.CodeValidation, false, "INDEX_TOO_LARGE")
 	}
 	again := try.Value(BuildNavigation(ctx, op, BuildNavigationInput{in.Locale, in.DataEpoch, 10000}))

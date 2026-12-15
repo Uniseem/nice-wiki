@@ -108,6 +108,7 @@
 
 {{define "ask"}}{{template "head" .}}
 <main class="nw-agent-main" id="nw-main" aria-label="{{.T "AI 问答"}}">
+  {{if .Tree}}<div id="nw-tree" hidden>{{template "tree" .Tree}}</div>{{end}}
   <div id="nw-ask" class="flex min-h-0 flex-1 flex-col"><noscript><p>{{.T "需要启用 JavaScript 才能使用 AI 问答。"}}</p></noscript></div>
 </main>
 {{template "foot" .}}{{end}}
@@ -141,6 +142,7 @@
 <link rel="stylesheet" href="{{asset "site.css"}}"></head>
 <body class="flex min-h-dvh items-center justify-center bg-background px-4 text-foreground antialiased">
 <main class="card card--default w-full max-w-md items-center gap-3 p-8 text-center">
+  {{with .SiteName}}<p class="text-xs font-medium text-muted">{{.}}</p>{{end}}
   <p class="text-5xl font-semibold tabular-nums text-muted">{{.Code}}</p>
   <h1 class="text-xl font-semibold">{{.Title}}</h1>
   <p class="text-sm text-muted">{{.Hint}}</p>

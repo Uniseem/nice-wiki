@@ -186,7 +186,7 @@ func RenderAnnouncement(ctx context.Context, op platform.OperationContext, in Re
 }
 
 // loadAnnouncement 读取站点配置里的公告横幅；没有、未启用、不在时间窗内或读取失败都返回空串，不影响页面。
-func loadAnnouncement(ctx context.Context, op platform.OperationContext) string {
+func loadAnnouncement(ctx context.Context, op platform.OperationContext, locale string, catalog map[string]string) string {
 	directory, err := directoryFrom(ctx)
 	if err != nil || directory.SiteConfig == nil {
 		return ""
@@ -244,7 +244,7 @@ func loadAnnouncement(ctx context.Context, op platform.OperationContext) string 
 	if err != nil || !rendered.Visible {
 		return ""
 	}
-	return rendered.HTML
+	return strings.Replace(rendered.HTML, `aria-label="关闭公告"`, `aria-label="`+html.EscapeString(uiText(locale, catalog, "关闭"))+`"`, 1)
 }
 
 // qaAvailable 公开问答是否对访客开放（qa 已启用且模型任务可用）。
@@ -391,8 +391,26 @@ func buildLanding(ctx context.Context, page homePage, meta siteMeta, nodes []Nav
 			if limit == 0 {
 				limit = 6
 			}
-			for _, node := range nodes[:min(limit, len(nodes))] {
-				section.Links = append(section.Links, landingLink{Title: node.Title, Href: node.CanonicalPath})
+			// 优先展示顶层章节，让首次进站的访客看清全站目录骨架；顶层不足时再按顺序补子文档，并附上已有的文档摘要。
+			picked := make([]NavigationNode, 0, min(limit, len(nodes)))
+			for _, node := range nodes {
+				if len(picked) >= limit {
+					break
+				}
+				if node.ParentID == nil {
+					picked = append(picked, node)
+				}
+			}
+			for _, node := range nodes {
+				if len(picked) >= limit {
+					break
+				}
+				if node.ParentID != nil {
+					picked = append(picked, node)
+				}
+			}
+			for _, node := range picked {
+				section.Links = append(section.Links, landingLink{Title: node.Title, Text: node.SEODescription, Href: node.CanonicalPath})
 			}
 			if len(section.Links) == 0 {
 				continue

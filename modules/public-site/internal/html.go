@@ -149,6 +149,7 @@ var islandStrings = []string{"文档",
 	"亮 / 暗", "浅色", "深色", "跟随系统", "语言", "文档树", "本页目录", "复制代码", "已复制", "复制失败，请打开 Markdown 版本", "复制为 Markdown", "视频播放器",
 	"要切换到这种语言阅读吗？", "切换", "保持当前语言", "搜索", "搜索文档", "搜索文档…", "没有找到相关文档",
 	"检索全文", "正在检索全文…", "全文检索", "标题匹配", "全文中没有找到相关内容", "全文检索暂时不可用，请稍后再试。", "正文匹配", "正在搜索正文…", "编辑此页", "回到顶部", "复制回答", "复制链接",
+	"展开代码", "收起代码", "提问太频繁，请稍后再试。", "提问人数较多，请稍后再试。", "当前有正在回答的问题，请等它结束或先点停止。", "回答超时了，请缩短问题或稍后再试。", "问题内容不符合要求，请调整后再试。",
 }
 
 // languagePromptKeys 是语言建议弹窗的文字：弹窗同时用当前语言和建议语言各写一遍。
@@ -314,8 +315,8 @@ func ComposeHTML(ctx context.Context, op platform.OperationContext, in ComposeHT
 }
 
 type statusPage struct {
-	Locale, Dir, Title, Hint, Home, Back string
-	Code                                 int
+	Locale, Dir, SiteName, Title, Hint, Home, Back string
+	Code                                           int
 }
 
 // textDirection 是语言的书写方向：阿拉伯文等从右到左的语言返回 rtl，其余 ltr。
@@ -327,12 +328,32 @@ func textDirection(locale string) string {
 	return "ltr"
 }
 
-// RenderStatusPage 404/410/暂时不可用等说明页，沿用公开站样式。
-func RenderStatusPage(locale string, code int, title, hint string) string {
-	if locale == "" {
+// RenderStatusPage 404/410/暂时不可用等说明页，沿用公开站样式；路径语言已启用时回到该语言首页，否则回到根入口自动选语言。
+func RenderStatusPage(ctx context.Context, locale string, code int, title, hint string) string {
+	home := "/"
+	siteName := ""
+	if ctx != nil {
+		siteName = loadSiteMeta(ctx).Name
+		if directory, err := directoryFrom(ctx); err == nil && directory.Localization != nil {
+			if snapshot, snapErr := readLanguageSnapshot(ctx, directory.Localization); snapErr == nil {
+				for tag := range snapshot.versions {
+					if strings.EqualFold(tag, locale) {
+						locale = tag
+						home = "/" + url.PathEscape(tag) + "/"
+						break
+					}
+				}
+			}
+		}
+	}
+	if locale == "" || languageNames[locale] == "" {
 		locale = "zh-Hans"
 	}
-	page := statusPage{Locale: locale, Dir: textDirection(locale), Code: code, Title: uiText(locale, nil, title), Hint: uiText(locale, nil, hint), Home: "/", Back: uiText(locale, nil, "回到首页")}
+	var catalog map[string]string
+	if ctx != nil && home != "/" {
+		catalog = loadUIStrings(ctx, locale)
+	}
+	page := statusPage{Locale: locale, Dir: textDirection(locale), SiteName: siteName, Code: code, Title: uiText(locale, catalog, title), Hint: uiText(locale, catalog, hint), Home: home, Back: uiText(locale, catalog, "回到首页")}
 	html, err := render("status", page)
 	if err != nil {
 		return "<!doctype html><title>" + template.HTMLEscapeString(page.Title) + "</title><h1>" + template.HTMLEscapeString(page.Title) + "</h1>"
