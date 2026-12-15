@@ -1,7 +1,7 @@
 import { Button, HStack, Text, VStack } from '@ui/kit';
 import { PageDialog } from '@ui';
 // OpenRouter 一键配置：只填一个密钥，供应方、模型、档位、任务分配和公开问答一次配好。
-import { api, ApiError, newKey, TextInput, useAction, t } from '@ui';
+import { api, ApiError, modelReadiness, newKey, TextInput, useAction, t } from '@ui';
 import { guardDefaults } from '@modules/traffic-guard/web/src';
 import { useState } from 'react';
 
@@ -17,11 +17,59 @@ export const tasks: [string, string, string][] = [
   ['content.slug', 'fast', t('首次发布路径名')], ['content.seo', 'fast', t('首次发布 SEO 描述')],
 ];
 
+export const sharedTextProfiles = [
+  ['qa', 'accurate'], ['qa', 'fast'], ['admin-probe', 'accurate'], ['background', 'accurate'], ['background', 'fast'],
+] as const;
+export const tierCapability: Record<string, string> = { fast: 'chat', accurate: 'chat', vision: 'vision', embedding: 'embedding', rerank: 'rerank' };
+
 type Money = { currency: string; micros: number };
 type Provider = { providerId: string; version: number; enabled: boolean; credentialConfigured: boolean; credentialVersion: number } & Record<string, unknown>;
-type Model = { modelId: string; version: number; providerId: string; providerModelVersion: string; dimension: number; preprocessorVersion: string; enabled: boolean; maxInputTokens: number; maxOutputTokens: number };
+type Model = { modelId: string; version: number; providerId: string; providerModelVersion: string; capabilities: string[]; dimension: number; preprocessorVersion: string; enabled: boolean; maxInputTokens: number; maxOutputTokens: number };
 type Profile = { profileId: string; version: number; costClass: string; tier: string; orderedModelIds: string[]; maximumCost: Money; dailyLimitCost: Money; concurrency: number };
-type Catalog = { providers: Provider[]; models: Model[]; profiles: Profile[]; taskAssignments: { taskId: string; version: number }[] };
+type Assignment = { taskId: string; tier: string; version: number; overrideModelId?: string };
+type Catalog = { providers: Provider[]; models: Model[]; profiles: Profile[]; taskAssignments: Assignment[] };
+
+export async function assignTask(catalog: { taskAssignments: Assignment[] }, [taskId, tier]: [string, string, string], modelId?: string) {
+  const current = catalog.taskAssignments.find((item) => item.taskId === taskId);
+  if (current && current.overrideModelId === modelId) return;
+  const idempotencyKey = newKey();
+  await api(`/v1/task-assignments/${taskId}`, { method: 'PUT', idempotencyKey, body: {
+    expectedVersion: current?.version ?? 0, idempotencyKey,
+    assignment: { taskId, tier: current?.tier ?? tier, version: (current?.version ?? 0) + 1, ...(modelId && { overrideModelId: modelId }) },
+  } });
+}
+
+// 把选中的对话模型写进站点共用的五个文本档位，并为尚未分配的文字类任务建立默认路由。
+export async function applyDefaultTextModel(catalog: Catalog, modelId: string): Promise<void> {
+  for (const [costClass, tier] of sharedTextProfiles) {
+    const matching = catalog.profiles.filter((profile) => profile.costClass === costClass && profile.tier === tier);
+    for (const previous of matching.length ? matching : [undefined]) {
+      if (previous?.orderedModelIds[0] === modelId) continue;
+      const profileId = previous?.profileId ?? `${costClass}-${tier}`;
+      const expectedVersion = previous?.version ?? 0;
+      const idempotencyKey = newKey();
+      await api(`/v1/admin/profiles/${encodeURIComponent(profileId)}`, { method: 'PUT', idempotencyKey, body: {
+        expectedVersion, idempotencyKey, profile: {
+          profileId, costClass, tier, version: expectedVersion + 1, concurrency: previous?.concurrency ?? (costClass === 'qa' ? guardDefaults.qaSiteConcurrency : 16),
+          orderedModelIds: [modelId, ...(previous?.orderedModelIds.slice(1) ?? []).filter((id) => id !== modelId)],
+          maximumCost: previous?.maximumCost ?? { currency: 'USD', micros: 0 },
+          dailyLimitCost: previous?.dailyLimitCost ?? { currency: 'USD', micros: 0 },
+        },
+      } });
+    }
+  }
+  for (const task of tasks) {
+    if (tierCapability[task[1]] === 'chat' && !catalog.taskAssignments.some((item) => item.taskId === task[0])) {
+      await assignTask(catalog, task);
+    }
+  }
+}
+
+// 手动接入供应方并添加首个对话模型后，若站点还没有可用的文本档位，直接设为默认文本模型，免得还需再进“默认模型”点一次。
+export async function ensureDefaultTextModel(modelId: string): Promise<void> {
+  const latest = await api<Catalog>('/v1/admin/catalog');
+  if (modelReadiness(latest) === 'missing') await applyDefaultTextModel(latest, modelId);
+}
 
 const providerId = 'openrouter';
 const baseUrl = 'https://openrouter.ai/api/v1';

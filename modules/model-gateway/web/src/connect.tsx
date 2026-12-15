@@ -5,6 +5,7 @@ import { PageDialog } from '@ui';
 import { ArrowLeft } from '@gravity-ui/icons';
 import { api, ErrorBlock, FormGrid, LoadingBlock, newKey, Notice, NumberInput, SelectInput, TextInput, useAction, useLoad, t } from '@ui';
 import { useMemo, useState, type ReactNode } from 'react';
+import { ensureDefaultTextModel } from './quick';
 
 export type CatalogProvider = { catalogId: string; name: string; baseUrl: string; adapter: string; keyNames: string[]; modelCount: number; popular: number };
 type AvailableModel = { providerModelId: string; name: string; capabilities: string[]; contextWindow?: number; maxOutputTokens?: number; inCatalog: boolean; listedByProvider: boolean };
@@ -198,6 +199,7 @@ export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged,
     if (!picked.length) return;
     const done = await run(async () => {
       const taken = new Set(models.map((model) => model.modelId));
+      let firstChatModelId = '';
       // 上次中途失败时已加上的模型跳过，不再重复提交。
       for (const id of picked) {
         const model = all.find((item) => item.providerModelId === id)!;
@@ -205,6 +207,7 @@ export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged,
         const embedding = choice.capabilities.includes('embedding');
         const modelId = makeModelId(providerId, id, taken);
         taken.add(modelId);
+        if (!firstChatModelId && choice.capabilities.includes('chat')) firstChatModelId = modelId;
         const key = newKey();
         await api(`/v1/admin/models/${encodeURIComponent(modelId)}`, {
           method: 'PUT', idempotencyKey: key, body: {
@@ -216,6 +219,7 @@ export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged,
           },
         });
       }
+      if (firstChatModelId) await ensureDefaultTextModel(firstChatModelId);
       return true;
     }, t('已添加 {0} 个模型', picked.length));
     if (done) onSaved();

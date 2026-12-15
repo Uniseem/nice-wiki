@@ -3134,5 +3134,37 @@
   "th": "ยังไม่ได้เชื่อมต่อโมเดล",
   "id": "Belum ada model yang terhubung",
   "ar": "لم يتم ربط أي نموذج بعد"
+ },
+ "还没有选定默认文本模型": {
+  "zh-Hant": "還沒有選定預設文字模型",
+  "en": "No default text model selected yet",
+  "ja": "既定のテキストモデルが未選択です",
+  "ko": "기본 텍스트 모델이 아직 선택되지 않았습니다",
+  "fr": "Aucun modèle de texte par défaut sélectionné",
+  "de": "Noch kein Standard-Textmodell ausgewählt",
+  "es": "Aún no se ha elegido un modelo de texto predeterminado",
+  "pt": "Nenhum modelo de texto padrão selecionado",
+  "ru": "Модель текста по умолчанию ещё не выбрана",
+  "it": "Nessun modello di testo predefinito selezionato",
+  "vi": "Chưa chọn mô hình văn bản mặc định",
+  "th": "ยังไม่ได้เลือกโมเดลข้อความเริ่มต้น",
+  "id": "Model teks bawaan belum dipilih",
+  "ar": "لم يتم اختيار نموذج نص افتراضي بعد"
+ },
+ "已有可用的对话模型，选择默认文本模型后翻译与 AI 问答才会生效。": {
+  "zh-Hant": "已有可用的對話模型，選擇預設文字模型後翻譯與 AI 問答才會生效。",
+  "en": "A chat model is available; choose a default text model to enable translation and Ask AI.",
+  "ja": "利用可能なチャットモデルがあります。既定のテキストモデルを選ぶと翻訳と AI Q&A が有効になります。",
+  "ko": "사용 가능한 대화 모델이 있습니다. 기본 텍스트 모델을 선택해야 번역과 AI 질의응답이 작동합니다.",
+  "fr": "Un modèle de discussion est disponible ; choisissez un modèle de texte par défaut pour activer la traduction et les questions-réponses IA.",
+  "de": "Ein Chat-Modell ist verfügbar; wählen Sie ein Standard-Textmodell, damit Übersetzung und KI-Fragen aktiv werden.",
+  "es": "Ya hay un modelo de chat disponible; elige un modelo de texto predeterminado para activar la traducción y las preguntas a la IA.",
+  "pt": "Já há um modelo de chat disponível; escolha um modelo de texto padrão para ativar a tradução e as perguntas à IA.",
+  "ru": "Доступна чат-модель; выберите модель текста по умолчанию, чтобы заработали перевод и вопросы к ИИ.",
+  "it": "È disponibile un modello di chat; scegli un modello di testo predefinito per attivare la traduzione e le domande all’IA.",
+  "vi": "Đã có mô hình hội thoại khả dụng; hãy chọn mô hình văn bản mặc định để bật dịch thuật và hỏi đáp AI.",
+  "th": "มีโมเดลแชตที่ใช้งานได้แล้ว เลือกโมเดลข้อความเริ่มต้นเพื่อให้การแปลและถามตอบ AI เริ่มทำงาน",
+  "id": "Model obrolan sudah tersedia; pilih model teks bawaan agar terjemahan dan Tanya AI aktif.",
+  "ar": "يتوفر نموذج محادثة؛ اختر نموذج النص الافتراضي لتفعيل الترجمة والأسئلة للذكاء الاصطناعي."
  }
 }

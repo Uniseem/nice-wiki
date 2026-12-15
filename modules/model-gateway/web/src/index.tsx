@@ -1,13 +1,13 @@
 import { Badge, Button, HStack, List, ListItem, Table, type TableColumn, Text, Token, useMediaQuery, VStack } from '@ui/kit';
 import { ArrowDown, ArrowUp, CirclePlay, Gear, Minus, PlugConnection, Plus, Xmark } from '@gravity-ui/icons';
 import {
-  api, CheckGroupInput, EmptyBlock, ErrorBlock, FormGrid, LoadingBlock, Mono, navigate, newKey, notify, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, TextInput, useAction, useHasGrant, useLoad, usePageTab, useSearch, t,
+  api, CheckGroupInput, EmptyBlock, ErrorBlock, FormGrid, LoadingBlock, modelReadiness, Mono, navigate, newKey, Notice, notify, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, TextInput, useAction, useHasGrant, useLoad, usePageTab, useSearch, t,
 } from '@ui';
 import { useState, type ReactNode } from 'react';
 import { AddModelsDialog, ConnectProviderDialog, makeModelId, protocolLabels } from './connect';
 import { canProbe, ConnectionProbeDialog, ProviderDetail, ProviderSidebar, saveProvider, type Provider } from './connections';
 import { ProviderKeysDialog, type ProviderKey } from './credentials';
-import { OpenRouterSetupDialog, tasks } from './quick';
+import { applyDefaultTextModel, assignTask, ensureDefaultTextModel, OpenRouterSetupDialog, sharedTextProfiles, tasks, tierCapability } from './quick';
 
 type Money = { currency: string; micros: number };
 type Model = { modelId: string; version: number; providerId: string; providerModelVersion: string; capabilities: string[]; dimension: number; preprocessorVersion: string; maxInputTokens: number; maxOutputTokens: number; catalogOrigin: string; manualOverride: boolean; enabled: boolean };
@@ -31,28 +31,13 @@ const tokenizers = [
   { value: 'none;tiktoken-go@v0.7.0;cl100k_base', label: 'cl100k_base', description: t('多数向量模型可用的近似计数') },
   { value: 'none;tiktoken-go@v0.7.0;o200k_base', label: 'o200k_base', description: t('OpenAI 新一代模型的分词') },
 ];
-const tierCapability: Record<string, string> = { fast: 'chat', accurate: 'chat', vision: 'vision', embedding: 'embedding', rerank: 'rerank' };
 const idPattern = '[A-Za-z0-9._:-]+';
-
-const sharedTextProfiles = [
-  ['qa', 'accurate'], ['qa', 'fast'], ['admin-probe', 'accurate'], ['background', 'accurate'], ['background', 'fast'],
-] as const;
 const modelGroups = [
   { label: t('翻译模型'), detail: t('提问、文档和界面翻译'), ids: ['qa.translate-question', 'localization.document', 'localization.ui', 'localization.review'] },
   { label: t('问答模型'), ids: ['qa.answer'] },
   { label: t('索引模型'), ids: ['knowledge.summary'] },
 ];
 const inherit = '@default';
-
-async function assignTask(catalog: Catalog, [taskId, tier]: [string, string, string], modelId?: string) {
-  const current = catalog.taskAssignments.find((item) => item.taskId === taskId);
-  if (current && current.overrideModelId === modelId) return;
-  const idempotencyKey = newKey();
-  await api(`/v1/task-assignments/${taskId}`, { method: 'PUT', idempotencyKey, body: {
-    expectedVersion: current?.version ?? 0, idempotencyKey,
-    assignment: { taskId, tier: current?.tier ?? tier, version: (current?.version ?? 0) + 1, ...(modelId && { overrideModelId: modelId }) },
-  } });
-}
 
 function TextModelSettings({ catalog, loading, onChanged, setup }: { catalog: Catalog; loading: boolean; onChanged: () => void; setup: ReactNode }) {
   const { busy, run } = useAction();
@@ -71,31 +56,7 @@ function TextModelSettings({ catalog, loading, onChanged, setup }: { catalog: Ca
     finally { onChanged(); }
   }, t('模型设置已保存'));
 
-  const setDefault = (modelId: string) => save(async () => {
-    for (const [index, [costClass, tier]] of sharedTextProfiles.entries()) {
-      const matching = profileSets[index];
-      for (const previous of matching.length ? matching : [undefined]) {
-        if (previous?.orderedModelIds[0] === modelId) continue;
-        const profileId = previous?.profileId ?? `${costClass}-${tier}`;
-        const expectedVersion = previous?.version ?? 0;
-        const idempotencyKey = newKey();
-        await api(`/v1/admin/profiles/${encodeURIComponent(profileId)}`, { method: 'PUT', idempotencyKey, body: {
-          expectedVersion, idempotencyKey, profile: {
-            profileId, costClass, tier, version: expectedVersion + 1, concurrency: previous?.concurrency ?? (costClass === 'qa' ? 30 : 16),
-            orderedModelIds: [modelId, ...(previous?.orderedModelIds.slice(1) ?? []).filter((id) => id !== modelId)],
-            maximumCost: previous?.maximumCost ?? { currency: 'USD', micros: 0 },
-            dailyLimitCost: previous?.dailyLimitCost ?? { currency: 'USD', micros: 0 },
-          },
-        } });
-      }
-    }
-    // 默认文本模型兜住所有文字类任务（检索核查、路径名、摘要等），否则只配了默认模型时这些步骤一直未分配。
-    for (const task of tasks) {
-      if (tierCapability[task[1]] === 'chat' && !catalog.taskAssignments.some((item) => item.taskId === task[0])) {
-        await assignTask(catalog, task);
-      }
-    }
-  });
+  const setDefault = (modelId: string) => save(() => applyDefaultTextModel(catalog, modelId));
 
   return <Panel title={t('站点默认模型')}>
     <FormGrid>
@@ -191,11 +152,25 @@ export default function ModelsPage() {
     action={<Button label={t('供应方')} variant="primary" onClick={() => setLocationTab('providers')} />} />;
   const sidebar = <ProviderSidebar providers={c?.providers ?? []} selected={selected?.providerId} section={tab}
     onSelect={selectProvider} onSection={setLocationTab} onAdd={() => setDialog('provider')} onQuick={() => setDialog('quick')} />;
+  const hasChatCandidate = !!c && c.models.some((model) => model.enabled && model.capabilities.includes('chat') && c.providers.some((provider) => provider.providerId === model.providerId && provider.enabled && provider.credentialConfigured));
+  const missingDefaultRoute = !!c && hasChatCandidate && modelReadiness(c) === 'missing';
   const detail = !c ? <VStack padding={6}><LoadingBlock lines={6} /></VStack> : tab === 'providers' ? (
-    selected ? <ProviderDetail key={selected.providerId} provider={selected} models={selectedModels} busy={busy || catalog.loading}
-      onSync={() => setDialog('models')} onManual={() => setDialog('manual-model')} onKey={isSuperadmin ? () => setKeysProviderId(selected.providerId) : undefined} onToggle={() => void toggleProvider(selected)}
-      onEdit={() => setProviderSettings(selected)} onAddress={(base) => changeAddress(selected, base)}
-      onTest={isSuperadmin ? () => setProbe({ providerId: selected.providerId }) : undefined} renderModels={modelList} />
+    selected ? <>
+      {missingDefaultRoute && (
+        <div className="px-6 pt-4">
+          <Notice status="warning" title={t('还没有选定默认文本模型')}>
+            <HStack align="center" gap={2} wrap="wrap">
+              <Text color="secondary">{t('已有可用的对话模型，选择默认文本模型后翻译与 AI 问答才会生效。')}</Text>
+              <Button label={t('默认模型')} size="sm" variant="secondary" onClick={() => setLocationTab('text')} />
+            </HStack>
+          </Notice>
+        </div>
+      )}
+      <ProviderDetail key={selected.providerId} provider={selected} models={selectedModels} busy={busy || catalog.loading}
+        onSync={() => setDialog('models')} onManual={() => setDialog('manual-model')} onKey={isSuperadmin ? () => setKeysProviderId(selected.providerId) : undefined} onToggle={() => void toggleProvider(selected)}
+        onEdit={() => setProviderSettings(selected)} onAddress={(base) => changeAddress(selected, base)}
+        onTest={isSuperadmin ? () => setProbe({ providerId: selected.providerId }) : undefined} renderModels={modelList} />
+    </>
       : <VStack padding={6}><EmptyBlock icon={<PlugConnection />} title={t('还没有接入模型')}
           description={t('翻译、问答和发布时的路径与摘要都需要模型。最快的方式是 OpenRouter 一键配置：填一个密钥，供应方、模型和任务分配一次配好；也可以手动接入其他供应方。')}
           action={<>
@@ -341,6 +316,7 @@ function ModelDialog({ provider, models, onClose, onSaved }: { provider: Provide
           },
         },
       });
+      if (chat) await ensureDefaultTextModel(modelId);
       return true;
     }, t('模型已添加'));
     if (done) onSaved();
