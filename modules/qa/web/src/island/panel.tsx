@@ -67,7 +67,7 @@ function MobileSheet({ open, onOpenChange, locale, t, documentId, pageTitle }: P
     <BottomSheet height="tall" isOpen={open} label={t('AI 问答')} padding={0} onOpenChange={onOpenChange}>
       <VStack className="h-[80dvh] overflow-hidden">
         <DialogHeader title={t('AI 问答')} closeLabel={t('关闭')} onOpenChange={onOpenChange} className="px-4 pt-2" />
-        <QaChat key={locale} documentId={documentId} locale={locale} pageTitle={pageTitle} t={t} />
+        <QaChat key={locale} documentId={documentId} locale={locale} pageTitle={pageTitle} t={t} onReferenceNavigate={() => onOpenChange(false)} />
       </VStack>
     </BottomSheet>
   );

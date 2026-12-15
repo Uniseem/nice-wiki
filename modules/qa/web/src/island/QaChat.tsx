@@ -32,23 +32,41 @@ const touch = matchMedia('(pointer: coarse)').matches;
 // 服务暂时不可用（发版重启等）时客户端已经自动重试过一阵，仍不行就给一句友好提示，不显示错误码。
 const busy = (t: Translate) => t('服务正在更新，请稍后再试。');
 
+const maxQuestionChars = 500;
+
+function clampQuestion(value: string): string {
+  const chars = Array.from(value);
+  return chars.length > maxQuestionChars ? chars.slice(0, maxQuestionChars).join('') : value;
+}
+
+function friendlyError(t: Translate, code: string, status = 0): string | null {
+  if (code === 'DEPENDENCY_UNAVAILABLE') return busy(t);
+  if (code === 'CHALLENGE_REQUIRED' || code === 'challenge-failed') return t('人机验证没有完成');
+  if (code === 'challenge-unsupported') return t('人机验证无法在此浏览器运行');
+  if (code === 'RATE_LIMITED' || status === 429) return t('提问太频繁，请稍后再试。');
+  if (code === 'BUDGET_EXCEEDED') return t('提问人数较多，请稍后再试。');
+  if (code === 'CONFLICT' || code === 'LOCKED') return t('当前有正在回答的问题，请等它结束或先点停止。');
+  if (code === 'DEADLINE_EXCEEDED') return t('回答超时了，请缩短问题或稍后再试。');
+  if (code === 'VALIDATION') return t('问题内容不符合要求，请调整后再试。');
+  return null;
+}
+
 function failure(t: Translate, problem: unknown): string {
   if (transient(problem)) return busy(t);
   if (problem instanceof QaError) {
-    if (problem.code === 'challenge-failed') return t('人机验证没有完成');
-    if (problem.code === 'challenge-unsupported') return t('人机验证无法在此浏览器运行');
+    const known = friendlyError(t, problem.code, problem.status);
+    if (known) return known;
     if (problem.code === 'STREAM') return `${t('回答连接失败（')}${problem.status}${t('），请稍后再试。')}`;
     return `${t('请求失败（')}${problem.code || problem.status}${t('），请稍后再试。')}`;
   }
-  return (problem as Error)?.message || t('请求失败（');
+  return (problem as Error)?.message || busy(t);
 }
 
-// 对话不保留：刷新、重新进入问答页或在文档之间换页，都从空白开始，服务端也另起一个会话。
+// 刷新或切换语言时从空白开始，服务端也另起一个会话；同语言文档页内切换时保持当前浮窗对话。
 // documentId 是访客所在页面：每次提问都带上，AI 会先读这一页全文再回答。
 // 滚动只发生在对话区里，从不滚动页面：提问后把这一轮滚到对话区顶部，回答逐字写出时不自动往下滚，
 // 访客可以从头读；最新内容在可视范围外时显示“回到最新”。
-// 独立页直接使用整页空间；文档中的浮窗按当前文档各自从头开始。
-export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle, fullPage, welcome }: { locale: string; t: Translate; autoFocus?: boolean; className?: string; documentId?: string; pageTitle?: string; fullPage?: boolean; welcome?: QaWelcome }) {
+export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle, fullPage, welcome, onReferenceNavigate }: { locale: string; t: Translate; autoFocus?: boolean; className?: string; documentId?: string; pageTitle?: string; fullPage?: boolean; welcome?: QaWelcome; onReferenceNavigate?: () => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [question, setQuestion] = useState('');
   const [running, setRunning] = useState<{ turnId?: string; controller: AbortController } | null>(null);
@@ -111,7 +129,7 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
     else if (event.kind === 'cancelled') patch(id, (message) => ({ ...message, status: 'cancelled', steps: finishSteps(message.steps, 'cancelled'), reconnecting: false }));
     else if (event.kind === 'failed') {
       if (event.code === 'CHALLENGE_REQUIRED' && allowChallenge) return true;
-      const error = event.rateLimitMessage || (event.code === 'DEPENDENCY_UNAVAILABLE' ? busy(t) : event.code === 'CHALLENGE_REQUIRED' ? t('人机验证没有完成') : `${t('这次没有回答成功（')}${event.code || 'error'}${t('），请稍后再试。')}`);
+      const error = event.rateLimitMessage || friendlyError(t, event.code) || `${t('这次没有回答成功（')}${event.code || 'error'}${t('），请稍后再试。')}`;
       patch(id, (message) => ({ ...message, status: 'error', steps: finishSteps(message.steps, 'error'), reconnecting: false, error }));
     }
     return false;
@@ -197,6 +215,7 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
   }
 
   const rounds = group(messages);
+  const questionChars = Array.from(question).length;
   return (
     <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', fullPage && 'nw-qa-page', className)} data-empty={!messages.length}>
       <div className="nw-qa-thread relative flex min-h-0 flex-1 flex-col">
@@ -220,7 +239,7 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
                   <ChatMessageBubble><Text className="whitespace-pre-wrap break-words">{round.question.text}</Text></ChatMessageBubble>
                 </ChatMessage>}
                 {round.answer && <ChatMessage sender="assistant">
-                  <Answer last={index === rounds.length - 1} message={round.answer} t={t} end={end} onRate={rate} />
+                  <Answer last={index === rounds.length - 1} message={round.answer} t={t} end={end} sameTabReferences={!fullPage} onReferenceNavigate={onReferenceNavigate} onRate={rate} />
                 </ChatMessage>}
               </li>
             ))}
@@ -233,23 +252,33 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
       </div>
       <section className={cn('nw-qa-form p-3', fullPage ? 'sm:px-6 sm:pb-6' : 'border-t border-separator')}>
         <VStack className="mx-auto" width="100%" maxWidth="44rem" gap={1}>
-          {documentId && pageTitle && (
-            <HStack gap={1} align="center" className="min-w-0" paddingInline={2}>
-              <Icon icon={FileText} size="sm" />
-              <Text type="supporting" color="secondary" maxLines={1}>{pageTitle}</Text>
+          {((documentId && pageTitle) || questionChars >= 400) && (
+            <HStack gap={2} align="center" className="min-w-0 justify-between" paddingInline={2}>
+              {documentId && pageTitle ? (
+                <HStack gap={1} align="center" className="min-w-0 flex-1">
+                  <Icon icon={FileText} size="sm" />
+                  <Text type="supporting" color="secondary" maxLines={1}>{pageTitle}</Text>
+                </HStack>
+              ) : <span />}
+              {questionChars >= 400 && (
+                <span className={cn('shrink-0 text-xs tabular-nums', questionChars >= maxQuestionChars ? 'font-medium text-danger' : 'text-muted')}>
+                  {questionChars} / {maxQuestionChars}
+                </span>
+              )}
             </HStack>
           )}
           <Card padding={2} className="border border-border focus-within:border-accent">
             <HStack align="end" gap={1}>
               {messages.length > 0 && <Button isIconOnly label={t('新对话')} size="sm" variant="ghost" icon={<Icon icon={Plus} />} onClick={restart} />}
               <ChatComposerInput className="min-w-0 flex-1 self-center" handleRef={input} label={t('问问这个站点的文档…')}
-                placeholder={t('问问这个站点的文档…')} value={question} onChange={(value) => setQuestion(value.slice(0, 500))}
-                onSubmit={(value) => void ask(value)} maxRows={6} pasteAsToken={false} hasHistory={false} />
+                placeholder={t('问问这个站点的文档…')} value={question} onChange={(value) => setQuestion(clampQuestion(value))}
+                onSubmit={(value) => void ask(clampQuestion(value))} maxRows={6} pasteAsToken={false} hasHistory={false} />
               {running ? <Button isIconOnly label={t('停止')} size="sm" icon={<Icon icon={Stop} />} onClick={() => void stop()} />
                 : <Button isIconOnly label={t('发送')} size="sm" variant="primary" icon={<Icon icon="arrowUp" />}
                     isDisabled={!question.trim()} onClick={() => void ask()} />}
             </HStack>
           </Card>
+          <p className="px-2 pt-0.5 text-center text-xs text-muted">{t('回答由 AI 生成，可能有误，请以文档原文为准。')}</p>
         </VStack>
       </section>
     </div>
@@ -268,7 +297,7 @@ function group(messages: Message[]): { id: string; question?: Message; answer?: 
 }
 
 // 一条回答：思考过程、正文（流式时逐字写出）、引用和反馈；最后一条回答末尾放一个标记，用来判断最新内容是否可见。
-function Answer({ message, last, end, t, onRate }: { message: Message; last: boolean; end: RefObject<HTMLDivElement | null>; t: Translate; onRate: (message: Message, value: 'helpful' | 'unhelpful') => void }) {
+function Answer({ message, last, end, t, sameTabReferences, onReferenceNavigate, onRate }: { message: Message; last: boolean; end: RefObject<HTMLDivElement | null>; t: Translate; sameTabReferences?: boolean; onReferenceNavigate?: () => void; onRate: (message: Message, value: 'helpful' | 'unhelpful') => void }) {
   const [copied, setCopied] = useState(false);
   const copyAnswer = () => {
     void navigator.clipboard?.writeText(message.text).then(() => {
@@ -282,7 +311,7 @@ function Answer({ message, last, end, t, onRate }: { message: Message; last: boo
       {(message.status === 'streaming' || !!message.steps?.length) && <Activity answerText={message.text} reconnecting={message.reconnecting} status={message.status} steps={message.steps ?? []} t={t} />}
       {/* 回答直接呈现为正文，出错时才使用提示底色。 */}
       <div className={cn('text-base', message.status === 'error' && !message.error ? 'rounded-xl bg-danger-soft px-3.5 py-2.5 text-danger' : 'text-foreground', message.status === 'streaming' && !message.text && 'hidden')}>
-        {message.status === 'error' && !message.error ? message.text : <Typed message={message} t={t} />}
+        {message.status === 'error' && !message.error ? message.text : <Typed message={message} t={t} sameTabReferences={sameTabReferences} onReferenceNavigate={onReferenceNavigate} />}
       </div>
       {message.error && <p role="alert" className="rounded-2xl bg-danger-soft px-3.5 py-2.5 text-sm text-danger">{message.error}</p>}
       {message.status === 'cancelled' && <p className="px-1 text-xs text-muted">{t('已停止')}</p>}
@@ -306,12 +335,12 @@ function Answer({ message, last, end, t, onRate }: { message: Message; last: boo
 
 // 打字效果：流式收到的文字先进缓冲，每 32 毫秒放出一段，积压越多放得越快（大约落后 0.3 秒，最快每秒约 500 字），
 // 命中缓存时整段答案一次到达，也照样逐字写出；之前的对话记录直接整段显示。
-function Typed({ message, t }: { message: Message; t: Translate }) {
+function Typed({ message, t, sameTabReferences, onReferenceNavigate }: { message: Message; t: Translate; sameTabReferences?: boolean; onReferenceNavigate?: () => void }) {
   const typing = message.status === 'streaming';
   const displayedText = useStreamingText(message.text, typing, { speed: 'fast' });
   return (
     <div className={cn(typing && 'nw-typing')}>
-      <Markdown citations={message.citations} copyCodeLabel={t('复制代码')} copiedLabel={t('已复制')} referenceLabel={t('参考文献')} text={displayedText} />
+      <Markdown citations={message.citations} copyCodeLabel={t('复制代码')} copiedLabel={t('已复制')} referenceLabel={t('参考文献')} sameTabReferences={sameTabReferences} onReferenceNavigate={onReferenceNavigate} text={displayedText} />
     </div>
   );
 }

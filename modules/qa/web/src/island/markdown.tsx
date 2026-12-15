@@ -191,8 +191,8 @@ function PreBlock({ children, copyLabel, copiedLabel }: { children?: ReactNode; 
   );
 }
 
-export const Markdown = memo(function Markdown({ text, citations = [], referenceLabel = '参考文献', copyCodeLabel = '复制代码', copiedLabel = '已复制' }: {
-  text: string; citations?: Citation[]; referenceLabel?: string; copyCodeLabel?: string; copiedLabel?: string;
+export const Markdown = memo(function Markdown({ text, citations = [], referenceLabel = '参考文献', copyCodeLabel = '复制代码', copiedLabel = '已复制', sameTabReferences = false, onReferenceNavigate }: {
+  text: string; citations?: Citation[]; referenceLabel?: string; copyCodeLabel?: string; copiedLabel?: string; sameTabReferences?: boolean; onReferenceNavigate?: () => void;
 }) {
   const scope = `nw-reference-${useId()}`;
   const navigation = useRef<AbortController | null>(null);
@@ -210,7 +210,34 @@ export const Markdown = memo(function Markdown({ text, citations = [], reference
           revealReference(target, navigation.current.signal);
         }}>{children}</a></sup>;
       }
-      if (node?.properties['data-reference-link']) return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+      if (node?.properties['data-reference-link']) {
+        const sameOrigin = !!href && sameTabReferences && (() => {
+          try { return new URL(href, location.href).origin === location.origin; } catch { return false; }
+        })();
+        if (!sameOrigin) return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+        return (
+          <a
+            href={href}
+            onClick={(event) => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !href) return;
+              const url = new URL(href, location.href);
+              if (url.pathname + url.search === location.pathname + location.search) {
+                event.preventDefault();
+                const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+                if (url.hash) {
+                  history.replaceState(history.state, '', url.hash);
+                  document.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView({ behavior, block: 'start' });
+                } else {
+                  window.scrollTo({ top: 0, behavior });
+                }
+              }
+              if (onReferenceNavigate) window.setTimeout(onReferenceNavigate, 0);
+            }}
+          >
+            {children}
+          </a>
+        );
+      }
       return href ? <a href={href} rel="noopener">{children}</a> : <>{children}</>;
     },
     pre: ({ children }) => <PreBlock copyLabel={copyCodeLabel} copiedLabel={copiedLabel}>{children}</PreBlock>,
@@ -221,7 +248,7 @@ export const Markdown = memo(function Markdown({ text, citations = [], reference
     h4: ({ children }) => <p className="font-sans font-semibold">{children}</p>,
     table: ({ children }) => <div className="overflow-x-auto"><table>{children}</table></div>,
     img: () => null,
-  }), [referenceLabel, copyCodeLabel, copiedLabel]);
+  }), [referenceLabel, copyCodeLabel, copiedLabel, sameTabReferences, onReferenceNavigate]);
   return (
     <div className="nw-prose nw-answer">
       <ReactMarkdown components={components} remarkPlugins={[remarkGfm, referencePlugin(citations, scope, referenceLabel)]} skipHtml urlTransform={urlTransform}>
