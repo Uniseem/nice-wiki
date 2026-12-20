@@ -1,5 +1,5 @@
 import { Button, DropdownMenu, type DropdownMenuItemData, HStack, IconButton } from '@ui/kit';
-import { Eraser } from '@gravity-ui/icons';
+import { EraserRegular as Eraser } from '@fluentui/react-icons';
 import { NodeSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';

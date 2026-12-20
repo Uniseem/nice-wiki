@@ -1,5 +1,5 @@
 import { Button, DropdownMenu, DropdownMenuItem, HStack, Icon, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Token, VStack } from '@ui/kit';
-import { Ellipsis, Persons, Plus } from '@gravity-ui/icons';
+import { MoreHorizontalRegular as Ellipsis, PeopleRegular as Persons, AddRegular as Plus } from '@fluentui/react-icons';
 import { api, askText, CheckGroupInput, confirmAction, EmptyBlock, ErrorBlock, fmtDateTime, LoadingBlock, PageDialog, PageHeader, StatusChip, TextInput, useAction, useLoad, t } from '@ui';
 import { useState } from 'react';
 

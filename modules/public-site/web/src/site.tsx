@@ -1,4 +1,5 @@
 import { configureKit } from '@ui/kit';
+import { KitProvider } from '@ui/kit/provider';
 import { installExternalLinks } from '@ui/links';
 import { preloadQa, QaFloating, QaInline } from '@modules/qa/web/src/island';
 import { lazy, Suspense, useEffect, useState } from 'react';
@@ -106,15 +107,15 @@ function Islands({ header, ask }: { header: HTMLElement | null; ask: HTMLElement
   return (
     <I18nProvider locale={config.locale || document.documentElement.lang}>
       {header && createPortal(
-        <div className="flex items-center gap-2">
+        <KitProvider className="flex items-center gap-2">
           <HeaderActions config={config} t={t} onAsk={onAsk} onAskIntent={ask ? undefined : preloadQa} onSearch={() => setSearchOpen(true)} onSearchIntent={() => { void loadSearch(); }} />
-        </div>,
+        </KitProvider>,
         header,
       )}
       {searchUsed && <Suspense fallback={null}><Search deep={config.aiEnabled && config.indexingEnabled !== false} locale={config.locale || document.documentElement.lang} open={searchOpen} t={t} onOpenChange={setSearchOpen} /></Suspense>}
       {navUsed && <Suspense fallback={null}><MobileNav open={navOpen} t={t} onOpenChange={setNavOpen} /></Suspense>}
       {config.aiEnabled && !ask && config.kind !== 'home' && <QaFloating documentId={config.documentId || undefined} locale={config.locale} open={askOpen} pageTitle={pageTitle(config)} t={t} onOpenChange={setAskOpen} />}
-      {config.aiEnabled && ask && createPortal(<QaInline locale={config.locale} t={t} welcome={config.welcome} />, ask)}
+      {config.aiEnabled && ask && createPortal(<KitProvider><QaInline locale={config.locale} t={t} welcome={config.welcome} /></KitProvider>, ask)}
       {suggested && <LanguageSuggestion config={config} t={t} target={suggested} onClose={() => setSuggested(null)} />}
     </I18nProvider>
   );
@@ -130,7 +131,7 @@ const mount = () => {
   const ask = document.getElementById('nw-ask');
   header?.replaceChildren();
   ask?.replaceChildren();
-  root.render(<Islands ask={ask} header={header} />);
+  root.render(<KitProvider><Islands ask={ask} header={header} /></KitProvider>);
 };
 mount();
 // 首页进 AI 问答是页内切换（welcome.ts）：换上问答页的页头和问答区后，交互岛重新接管。

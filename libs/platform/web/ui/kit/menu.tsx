@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Ellipsis } from '@gravity-ui/icons';
+import { CheckmarkRegular as Check, ChevronRightRegular as ChevronRight, MoreHorizontalRegular as Ellipsis } from '@fluentui/react-icons';
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button as AriaButton, Header, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator, SubmenuTrigger, Tooltip as AriaTooltip, TooltipTrigger, type Key, type Selection } from 'react-aria-components';
 import { cn } from '../dom';
@@ -16,10 +16,11 @@ export type DropdownMenuItemData = {
 };
 export type DropdownMenuOption = DropdownMenuItemData | { type: 'divider' } | { type: 'section'; title?: ReactNode; items: DropdownMenuOption[] };
 
-const popoverClass = 'nw-pop z-[65] min-w-44 max-w-[calc(100vw-1rem)] overflow-auto rounded-[var(--nw-radius-control)] border border-border bg-overlay p-1 text-foreground shadow-overlay outline-none';
+// 弹出菜单按 Fluent 2 Menu 的外观：4px 内边距、8px 圆角、细边框和 16 级阴影，悬停时用中性浅底。
+const popoverClass = 'nw-pop z-[65] min-w-44 max-w-[calc(100vw-1rem)] overflow-auto rounded-[var(--nw-radius-card)] border border-transparent bg-overlay p-1 text-foreground shadow-overlay outline-none dark:border-border';
 const itemClass = ({ isFocused, isDisabled }: { isFocused: boolean; isDisabled: boolean }) => cn(
-  'group/item flex min-h-8 cursor-default items-center gap-2 rounded-[calc(var(--nw-radius-control)-2px)] px-2 py-1.5 text-sm outline-none select-none',
-  isFocused && 'bg-foreground/[0.07]', isDisabled && 'opacity-45',
+  'group/item flex min-h-8 cursor-default items-center gap-2 rounded-[var(--nw-radius-control)] px-2 py-1.5 text-sm outline-none select-none',
+  isFocused && 'bg-surface-secondary text-foreground', isDisabled && 'opacity-45',
 );
 const menuClass = 'outline-none [&:not(:has([data-menu-icon]))_[data-menu-icon-placeholder]]:hidden';
 const labelText = (label: ReactNode) => (typeof label === 'string' || typeof label === 'number' ? String(label) : undefined);

@@ -1,5 +1,5 @@
 import { Button, Dialog, Spinner } from '@ui/kit';
-import { Brush } from '@gravity-ui/icons';
+import { PaintBrushRegular as Brush } from '@fluentui/react-icons';
 import { assetURL, confirmAction, errorText, uploadAsset, type AssetRef, t } from '@ui';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardHandle } from './DrawingBoard';

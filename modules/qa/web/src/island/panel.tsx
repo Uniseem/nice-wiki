@@ -1,6 +1,6 @@
 import { BottomSheet, Button, DialogHeader, Icon, VStack } from '@ui/kit';
 import { cn, useMediaQuery } from '@ui/dom';
-import { ChevronsCollapseUpRight, ChevronsExpandUpRight, Xmark } from '@gravity-ui/icons';
+import { ArrowMinimizeRegular as ChevronsCollapseUpRight, ArrowMaximizeRegular as ChevronsExpandUpRight, DismissRegular as Xmark } from '@fluentui/react-icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Matrix } from './loader';
 import { type QaWelcome, QaChat, type Translate } from './QaChat';

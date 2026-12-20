@@ -1,4 +1,4 @@
-import { Xmark } from '@gravity-ui/icons';
+import { DismissRegular as Xmark } from '@fluentui/react-icons';
 import { type CSSProperties, type ReactNode } from 'react';
 import { Button as AriaButton, Dialog as AriaDialog, DialogTrigger, Heading as AriaHeading, Modal, ModalOverlay, Popover as AriaPopover, Tooltip as AriaTooltip, TooltipTrigger } from 'react-aria-components';
 import { cn } from '../dom';
@@ -7,7 +7,8 @@ import { Button, buttonProps, type ButtonSize, type ButtonVariant } from './butt
 import { IconSlot, type IconSource } from './icon';
 
 const paddings: Record<number, string> = { 0: 'p-0', 2: 'p-2', 3: 'p-3', 4: 'p-4', 5: 'p-5', 6: 'p-6' };
-const overlayClass = 'nw-fade fixed inset-0 z-[60] bg-black/35 dark:bg-black/60';
+// 遮罩与 Fluent 2 Dialog 一致：40% 黑。
+const overlayClass = 'nw-fade fixed inset-0 z-[60] bg-black/40';
 
 type DialogPurpose = 'info' | 'form' | 'required';
 
@@ -21,7 +22,7 @@ export function Dialog({ isOpen, onOpenChange, width = 'min(32rem, 94vw)', maxHe
       className={cn(overlayClass, 'flex justify-center p-4', placement === 'top' ? 'items-start pt-[12dvh]' : 'items-center')}>
       <Modal className="nw-pop flex max-w-full" style={{ width, maxHeight } as CSSProperties}>
         <AriaDialog role={role} aria-label={label}
-          className={cn('nw-card flex max-h-[inherit] w-full flex-col overflow-auto border border-border bg-overlay text-foreground shadow-overlay outline-none', paddings[padding], className)}>
+          className={cn('flex max-h-[inherit] w-full flex-col overflow-auto rounded-[var(--nw-radius-card)] border border-transparent bg-overlay text-foreground shadow-[0_0_8px_rgb(0_0_0/0.12),0_32px_64px_rgb(0_0_0/0.14)] outline-none dark:border-border', paddings[padding] , className)}>
           {children}
         </AriaDialog>
       </Modal>
@@ -35,7 +36,7 @@ export function DialogHeader({ title, onOpenChange, hasDivider = false, closeLab
 }) {
   return (
     <header className={cn('flex shrink-0 items-start justify-between gap-3', hasDivider && 'border-b border-separator pb-3', className)}>
-      <AriaHeading slot="title" className="min-w-0 pt-0.5 text-base font-semibold leading-6 text-foreground break-words">{title}</AriaHeading>
+      <AriaHeading slot="title" className="min-w-0 pt-0.5 text-xl font-semibold leading-7 text-foreground break-words">{title}</AriaHeading>
       {onOpenChange && <Button label={closeLabel} icon={<Xmark />} isIconOnly variant="ghost" size="sm" tooltip={false} className="-me-1.5 -mt-0.5" onClick={() => onOpenChange(false)} />}
     </header>
   );
@@ -48,9 +49,9 @@ export function AlertDialog({ isOpen, onOpenChange, title, description, actionLa
 }) {
   return (
     <Dialog isOpen={isOpen} onOpenChange={onOpenChange} purpose="form" role="alertdialog" width="min(26rem, 94vw)">
-      <AriaHeading slot="title" className="text-base font-semibold text-foreground">{title}</AriaHeading>
+      <AriaHeading slot="title" className="text-xl font-semibold leading-7 text-foreground">{title}</AriaHeading>
       {description && <p className="mt-2 text-sm text-muted text-pretty whitespace-pre-line">{description}</p>}
-      <footer className="mt-5 flex justify-end gap-2">
+      <footer className="mt-6 flex justify-end gap-2">
         <Button label={cancelLabel} onClick={() => onOpenChange(false)} />
         <Button label={actionLabel} variant={actionVariant} onClick={onAction} />
       </footer>

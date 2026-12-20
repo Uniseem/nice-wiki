@@ -1,5 +1,5 @@
-import { type AriaAttributes, type FocusEventHandler, type MouseEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
-import { Focusable, OverlayArrow, Tooltip as AriaTooltip, TooltipTrigger } from 'react-aria-components';
+import { Button as FluentButton, Tooltip as FluentTooltip, makeStyles, tokens } from '@fluentui/react-components';
+import { cloneElement, isValidElement, type AriaAttributes, type FocusEventHandler, type MouseEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
 import { cn } from '../dom';
 import { IconSlot, type IconSource } from './icon';
 import { Spinner } from './display';
@@ -7,7 +7,20 @@ import { Spinner } from './display';
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'outline' | 'destructive';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
-// 给 react-aria 的触发按钮（菜单、弹层）套同一套外观。
+// 我们的按钮档位对应 Fluent 2 的外观：主按钮 primary、次按钮 secondary（默认）、幽灵 subtle、描边 outline、危险操作用红底主按钮。
+const appearance = { primary: 'primary', secondary: 'secondary', ghost: 'subtle', outline: 'outline', destructive: 'primary' } as const;
+const fluentSize = { sm: 'small', md: 'medium', lg: 'large' } as const;
+
+const useStyles = makeStyles({
+  danger: {
+    backgroundColor: tokens.colorStatusDangerBackground3,
+    ':hover': { backgroundColor: tokens.colorStatusDangerBackground3Hover },
+    ':hover:active': { backgroundColor: tokens.colorStatusDangerBackground3Pressed },
+  },
+  noWrap: { whiteSpace: 'nowrap', minWidth: 'auto' },
+});
+
+// 给 react-aria 触发器（菜单、弹层）套同一套外观的旧接口：只剩少量自绘触发器在用，外观取 kit.css 的同名类。
 export function buttonProps(variant: ButtonVariant = 'secondary', size: ButtonSize = 'md', iconOnly = false) {
   return { className: 'nw-button', 'data-variant': variant, 'data-size': size, 'data-icon-only': iconOnly || undefined } as const;
 }
@@ -39,26 +52,27 @@ type ButtonProps = AriaAttributes & {
   ref?: Ref<HTMLButtonElement | HTMLAnchorElement>;
 };
 
-// 按钮：图标只放 16px 的位，忙碌时换成转圈并禁止重复点击。只有图标时文字用作读屏名称和悬停提示。
+// 按钮（Fluent 2 Button）：忙碌时图标换成转圈并禁止重复点击；只有图标时文字用作读屏名称和悬停提示。
 export function Button({ label, icon, endContent, children, variant = 'secondary', size = 'md', isDisabled, isLoading, isIconOnly, type = 'button', onClick, href, target, rel, download, width, className, tooltip, ref, ...rest }: ButtonProps) {
+  const styles = useStyles();
   const disabled = isDisabled || isLoading;
-  const content = <>
-    {isLoading ? <Spinner size="sm" /> : <IconSlot icon={icon} />}
-    {isIconOnly ? null : <span data-slot="label">{label}</span>}
-    {children}
-    {endContent}
-  </>;
+  const iconNode = isLoading ? <Spinner size="sm" aria-hidden /> : icon ? <IconSlot icon={icon} /> : undefined;
   const common = {
-    ...buttonProps(variant, size, isIconOnly),
     ...rest,
+    appearance: appearance[variant],
+    size: fluentSize[size],
+    icon: iconNode,
+    disabled,
     'aria-label': rest['aria-label'] ?? (isIconOnly && typeof label === 'string' ? label : undefined),
     'aria-busy': isLoading || undefined,
-    className: cn('nw-button', width === '100%' && 'w-full', className),
+    className: cn(styles.noWrap, variant === 'destructive' && styles.danger, width === '100%' && 'w-full', className),
     style: width && width !== '100%' ? { width } : undefined,
+    onClick,
   };
+  const content = isIconOnly ? (children || endContent ? <>{children}{endContent}</> : undefined) : <>{label}{children}{endContent}</>;
   const element = href && !disabled
-    ? <a {...common} ref={ref as Ref<HTMLAnchorElement>} href={href} target={target} rel={rel} download={download} onClick={onClick}>{content}</a>
-    : <button {...common} ref={ref as Ref<HTMLButtonElement>} type={type} disabled={disabled} onClick={onClick}>{content}</button>;
+    ? <FluentButton {...common} as="a" ref={ref as Ref<HTMLAnchorElement>} href={href} target={target} rel={rel} download={download}>{content}</FluentButton>
+    : <FluentButton {...common} ref={ref as Ref<HTMLButtonElement>} type={type}>{content}</FluentButton>;
   const hint = tooltip === false ? null : tooltip ?? (isIconOnly ? label : null);
   return hint ? <Tooltip content={hint}>{element}</Tooltip> : element;
 }
@@ -67,15 +81,14 @@ export function IconButton({ label, icon, ...rest }: Omit<ButtonProps, 'isIconOn
   return <Button {...rest} label={label} icon={icon} isIconOnly />;
 }
 
-// 悬停或键盘聚焦时出现的短提示。
+const position = { top: 'above', bottom: 'below', start: 'before', end: 'after' } as const;
+
+// 悬停或键盘聚焦时出现的短提示（Fluent 2 Tooltip）。
 export function Tooltip({ content, delay = 500, placement = 'top', children }: { content: ReactNode; delay?: number; placement?: 'top' | 'bottom' | 'start' | 'end'; children: ReactElement }) {
+  const child = isValidElement(children) ? cloneElement(children) : children;
   return (
-    <TooltipTrigger delay={delay} closeDelay={0}>
-      <Focusable>{children as ReactElement<Record<string, unknown>, string>}</Focusable>
-      <AriaTooltip placement={placement} offset={6} className="nw-pop z-[70] max-w-64 rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background shadow-overlay">
-        <OverlayArrow><svg width={8} height={8} viewBox="0 0 8 8" className="fill-foreground [[data-placement=bottom]_&]:rotate-180"><path d="M0 0 L4 4 L8 0" /></svg></OverlayArrow>
-        {content}
-      </AriaTooltip>
-    </TooltipTrigger>
+    <FluentTooltip content={<>{content}</>} relationship="description" showDelay={delay} hideDelay={0} positioning={position[placement]} withArrow>
+      {child}
+    </FluentTooltip>
   );
 }

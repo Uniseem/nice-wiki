@@ -1,5 +1,5 @@
 import { Button, Divider, Heading, HStack, List, ListItem, Switch, Text, Token, VStack } from '@ui/kit';
-import { ArrowRotateRight, Key as KeyIcon, PlugConnection, Plus } from '@gravity-ui/icons';
+import { ArrowClockwiseRegular as ArrowRotateRight, KeyRegular as KeyIcon, PlugConnectedRegular as PlugConnection, AddRegular as Plus } from '@fluentui/react-icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, fmtDateTime, newKey, Notice, PageDialog, SelectInput, TextInput, useAction, t } from '@ui';
 import { protocolLabels } from './connect';

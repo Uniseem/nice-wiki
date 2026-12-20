@@ -1,4 +1,4 @@
-import { BookOpen, ChartColumn, Comments, Database, FaceRobot, FileText, Gear, Globe, House, ListCheck, Palette, NodesRight, Person, Persons, Picture, PlugConnection, Shield } from '@gravity-ui/icons';
+import { BookOpenRegular as BookOpen, DataBarVerticalRegular as ChartColumn, CommentMultipleRegular as Comments, DatabaseRegular as Database, BotRegular as FaceRobot, DocumentTextRegular as FileText, SettingsRegular as Gear, GlobeRegular as Globe, HomeRegular as House, TaskListLtrRegular as ListCheck, ColorRegular as Palette, BranchForkRegular as NodesRight, PersonRegular as Person, PeopleRegular as Persons, ImageRegular as Picture, PlugConnectedRegular as PlugConnection, ShieldRegular as Shield } from '@fluentui/react-icons';
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import groups from '../../../../contracts/permission-groups.json';
 import { t } from '@ui';

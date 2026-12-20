@@ -85,7 +85,7 @@ export function Card({ padding = 5, width, height, className, children, ...rest 
   padding?: number; width?: string; height?: string; children?: ReactNode;
 }) {
   return <section {...rest} style={width || height ? { width, height } : undefined}
-    className={cn('nw-card flex flex-col border border-border bg-surface', paddings[padding], className)}>{children}</section>;
+    className={cn('nw-card flex flex-col border border-transparent bg-surface shadow-[0_0_2px_rgb(0_0_0/0.12),0_2px_4px_rgb(0_0_0/0.14)] dark:border-border dark:shadow-none', paddings[padding], className)}>{children}</section>;
 }
 
 export function ClickableCard({ label, onClick, padding = 0, className, children }: {
@@ -93,7 +93,7 @@ export function ClickableCard({ label, onClick, padding = 0, className, children
 }) {
   return (
     <button type="button" aria-label={label} onClick={onClick}
-      className={cn('nw-card flex flex-col overflow-hidden border border-border bg-surface text-start transition-colors hover:border-foreground/25 hover:bg-surface-secondary/40', paddings[padding], className)}>
+      className={cn('nw-card flex flex-col overflow-hidden border border-transparent bg-surface text-start shadow-[0_0_2px_rgb(0_0_0/0.12),0_2px_4px_rgb(0_0_0/0.14)] transition-[background-color,box-shadow] hover:bg-surface-secondary hover:shadow-[0_0_2px_rgb(0_0_0/0.12),0_4px_8px_rgb(0_0_0/0.14)] dark:border-border dark:shadow-none', paddings[padding], className)}>
       {children}
     </button>
   );

@@ -9,11 +9,13 @@
 - golang.org/x/crypto v0.55.0（BSD-3-Clause）：identity口令规则使用Argon2id；仅通过模块依赖引用，不复制源码。
 - golang.org/x/text v0.41.0（BSD-3-Clause，ADR0005已批准）：identity账号名NFC规范化、knowledge与qa文本NFKC规范化、qa语言标签BCP 47解析；仅通过模块依赖引用，不复制源码。
 
-- 前端工程（React，界面组件由本仓库在 react-aria-components 上自建）：仓库根一个 pnpm 工程，版本以根目录 `pnpm-lock.yaml` 为准，只作依赖打包，不复制源码。
+- 前端工程（React，界面组件由 libs/platform/web/ui/kit 封装 Fluent UI React v9 与 react-aria-components）：仓库根一个 pnpm 工程，版本以根目录 `pnpm-lock.yaml` 为准，只作依赖打包，不复制源码。
   - react / react-dom 19.3.1（MIT，Copyright (c) Meta Platforms, Inc. and affiliates），来源 https://github.com/facebook/react 。
   - react-aria、react-aria-components、@react-aria/ssr、@react-aria/utils、@internationalized/date（Apache-2.0，Copyright Adobe）：后台与公开页自建组件（libs/platform/web/ui/kit）的交互与无障碍行为，只作依赖打包，来源 https://github.com/adobe/react-spectrum 。
   - tailwindcss、@tailwindcss/vite 4.3.3（MIT，Copyright Tailwind Labs, Inc.）与 tw-animate-css 1.4.0（MIT）：样式构建。
-  - @gravity-ui/icons 2.22.0（MIT，Copyright (c) 2022 YANDEX LLC）：界面图标；公开菜单的内联 GitHub 图标取自此版本的 LogoGithub。见 [Gravity UI Icons](https://github.com/gravity-ui/icons) 和 [MIT 许可](docs/licenses/Gravity-Icons-MIT.txt)。
+  - @fluentui/react-components 9.75.3（MIT，Copyright (c) Microsoft Corporation）：Fluent 2 设计体系的界面组件与主题，只作依赖打包，来源 https://github.com/microsoft/fluentui ，见 [MIT 许可](docs/licenses/Fluent-UI-React-MIT.txt)。
+  - @fluentui/react-icons 2.0.348（MIT，Copyright (c) Microsoft Corporation）：Fluent System Icons 界面图标，只作依赖打包，来源 https://github.com/microsoft/fluentui-system-icons 。
+  - GitHub 标志：Fluent 图标不含品牌标志，公开菜单与后台菜单编辑沿用 Gravity UI Icons 2.22.0 的 LogoGithub 路径（MIT，Copyright (c) 2022 YANDEX LLC，见 [MIT 许可](docs/licenses/Gravity-Icons-MIT.txt)），不再依赖该图标包。
   - Tiptap 3.32.0（MIT，Copyright Tiptap GmbH）：@tiptap/core、react、starter-kit、extensions、extension-link、extension-table、extension-task-list、extension-task-item、extension-highlight、pm；文档编辑器。
   - react-markdown 10.1.0（MIT，Copyright (c) Espen Hovlandsdal）与 remark-gfm 4.0.1（MIT，Copyright (c) Titus Wormer）：公开页 AI 问答回答的 Markdown 渲染（含表格），不渲染 HTML，来源 https://github.com/remarkjs/react-markdown 、https://github.com/remarkjs/remark-gfm 。
   - vite 7.3.7、@vitejs/plugin-react 5.2.0（MIT）与 typescript 6.0.3（Apache-2.0，Microsoft）：构建与类型检查，只在构建时使用。

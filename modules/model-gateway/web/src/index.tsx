@@ -1,5 +1,5 @@
 import { Badge, Button, HStack, List, ListItem, Table, type TableColumn, Text, Token, useMediaQuery, VStack } from '@ui/kit';
-import { ArrowDown, ArrowUp, CirclePlay, Gear, Minus, PlugConnection, Plus, Xmark } from '@gravity-ui/icons';
+import { ArrowDownRegular as ArrowDown, ArrowUpRegular as ArrowUp, PlayCircleRegular as CirclePlay, SettingsRegular as Gear, SubtractRegular as Minus, PlugConnectedRegular as PlugConnection, AddRegular as Plus, DismissRegular as Xmark } from '@fluentui/react-icons';
 import {
   api, CheckGroupInput, EmptyBlock, ErrorBlock, FormGrid, LoadingBlock, modelReadiness, Mono, navigate, newKey, Notice, notify, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, TextInput, useAction, useHasGrant, useLoad, usePageTab, useSearch, t,
 } from '@ui';

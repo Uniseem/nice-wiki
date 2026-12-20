@@ -1,5 +1,5 @@
 import { Button as ActionButton, Drawer, Icon, VStack } from '@ui/kit';
-import { FolderTree } from '@gravity-ui/icons';
+import { TextBulletListTreeRegular as FolderTree } from '@fluentui/react-icons';
 import { api, confirmLeave, ErrorBlock, errorText, navigate, notify, replacePath, ResizeHandle, useHasGrant, useResizablePane, useSearch, useStoredState, t } from '@ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DocumentEditor } from './DocumentEditor';

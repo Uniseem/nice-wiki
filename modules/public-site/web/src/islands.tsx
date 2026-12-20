@@ -1,5 +1,5 @@
 import { Button, Dialog, DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem, Heading, HStack, Icon, Text, VStack } from '@ui/kit';
-import { Display, Globe, Magnifier, Moon, Sun } from '@gravity-ui/icons';
+import { DesktopRegular as Display, GlobeRegular as Globe, SearchRegular as Magnifier, WeatherMoonRegular as Moon, WeatherSunnyRegular as Sun } from '@fluentui/react-icons';
 import { useTheme } from '@ui/theme-store';
 import { Matrix } from '@modules/qa/web/src/island/loader';
 import { rememberLanguage } from './enhance';

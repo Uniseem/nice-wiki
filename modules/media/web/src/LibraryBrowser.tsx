@@ -1,5 +1,5 @@
 import { Button, Center, ClickableCard, Dialog, DialogHeader, Grid, HStack, Icon, Link, MetadataList, MetadataListItem, MoreMenu, SegmentedControl, SegmentedControlItem, Table, type TableColumn, Text, Thumbnail, useToast, VStack } from '@ui/kit';
-import { File as FileIcon, ListUl, Picture, Square, TrashBin } from '@gravity-ui/icons';
+import { DocumentRegular as FileIcon, TextBulletListLtrRegular as ListUl, ImageRegular as Picture, SquareRegular as Square, DeleteRegular as TrashBin } from '@fluentui/react-icons';
 import { api, askText, assetURL, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, fmtDateTime, LoadingBlock, SelectInput, uploadAsset, useAction, useCursorPagination, useHasGrant, useLoad, type AssetRef, t } from '@ui';
 import { useState } from 'react';
 

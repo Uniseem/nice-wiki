@@ -1,5 +1,5 @@
 import { Button, HStack, TextInput, VStack } from '@ui/kit';
-import { ArrowUpRightFromSquare, FileText } from '@gravity-ui/icons';
+import { OpenRegular as ArrowUpRightFromSquare, DocumentTextRegular as FileText } from '@fluentui/react-icons';
 import { cn, PageDialog, t } from '@ui';
 import { useMemo, useState } from 'react';
 import { ancestors, flatten, type Meta } from '../types';

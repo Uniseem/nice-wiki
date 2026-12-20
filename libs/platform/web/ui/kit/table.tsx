@@ -69,7 +69,7 @@ export function Table<T>({ 'aria-label': label, data, columns, idKey, emptyState
 }
 
 function headerCellClass(align: 'start' | 'end' | 'center' = 'start') {
-  return cn('whitespace-nowrap px-3 py-2 text-xs font-medium text-muted first:ps-2 last:pe-2', alignClass[align]);
+  return cn('h-11 whitespace-nowrap px-3 text-sm font-semibold text-foreground first:ps-3 last:pe-3', alignClass[align]);
 }
 
 export function TableHeader({ children }: { children?: ReactNode }) {
@@ -82,7 +82,7 @@ export function TableBody({ children }: { children?: ReactNode }) {
 
 export function TableRow({ className, ...rest }: HTMLAttributes<HTMLTableRowElement>) {
   const hover = useContext(HoverContext);
-  return <tr {...rest} className={cn('border-b border-separator last:border-b-0 [thead_&]:last:border-b', hover && '[tbody_&]:hover:bg-foreground/[0.03]', 'aria-selected:bg-foreground/[0.05]', className)} />;
+  return <tr {...rest} className={cn('border-b border-separator last:border-b-0 [thead_&]:last:border-b', hover && '[tbody_&]:hover:bg-surface-secondary', 'aria-selected:bg-surface-tertiary', className)} />;
 }
 
 export function TableHeaderCell({ className, ...rest }: ThHTMLAttributes<HTMLTableCellElement>) {
@@ -90,5 +90,5 @@ export function TableHeaderCell({ className, ...rest }: ThHTMLAttributes<HTMLTab
 }
 
 export function TableCell({ className, ...rest }: TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td {...rest} className={cn('px-3 py-2.5 align-middle text-foreground first:ps-2 last:pe-2', className)} />;
+  return <td {...rest} className={cn('h-11 px-3 py-2 align-middle text-foreground first:ps-3 last:pe-3', className)} />;
 }

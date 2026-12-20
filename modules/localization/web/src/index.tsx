@@ -1,5 +1,5 @@
 import { Button, Dialog, DialogHeader, HStack, Icon, List, ListItem, Selector, Switch, Table, type TableColumn, Text, Token, VStack } from '@ui/kit';
-import { ArrowsRotateRight, Globe, Pencil, Plus, TrashBin } from '@gravity-ui/icons';
+import { ArrowSyncRegular as ArrowsRotateRight, GlobeRegular as Globe, EditRegular as Pencil, AddRegular as Plus, DeleteRegular as TrashBin } from '@fluentui/react-icons';
 import {
   adminLanguage, api, confirmAction, EmptyBlock, ErrorBlock, LoadingBlock, newKey, navigate, Notice, PageDialog, PageHeader, PageTabs, Panel, MiniStat, SelectInput, siteLanguages, TextInput, useModelReadiness,
   useAction, useHasGrant, useLoad, usePageTab, t,

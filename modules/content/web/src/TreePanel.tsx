@@ -1,6 +1,6 @@
 import { Button, DropdownMenu, DropdownMenuItem, Icon, Spinner, TextInput, Token } from '@ui/kit';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core';
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRightFromSquare, ChevronDown, ChevronRight, Ellipsis, FileText, FolderArrowRight, Grip, Plus, Star, StarFill, TrashBin } from '@gravity-ui/icons';
+import { ArrowDownRegular as ArrowDown, ArrowLeftRegular as ArrowLeft, ArrowUpRegular as ArrowUp, OpenRegular as ArrowUpRightFromSquare, ChevronDownRegular as ChevronDown, ChevronRightRegular as ChevronRight, MoreHorizontalRegular as Ellipsis, DocumentTextRegular as FileText, FolderArrowRightRegular as FolderArrowRight, ReOrderDotsVerticalRegular as Grip, AddRegular as Plus, StarRegular as Star, StarFilled as StarFill, DeleteRegular as TrashBin } from '@fluentui/react-icons';
 import { api, ApiError, askText, cn, confirmAction, EmptyBlock, errorText, fmtRelative, notify, useHasGrant, useLoad, useStoredState, t } from '@ui';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MoveDialog } from './dialogs';

@@ -2,7 +2,7 @@ import { Button, CheckboxInput, Heading, HStack, List, ListItem, Text, Token, VS
 import { PageDialog } from '@ui';
 // 供应方接入与模型获取，参照 opencode（MIT，https://github.com/anomalyco/opencode）的做法：
 // 先从 models.dev 目录里选供应方、只填密钥；再从供应方拉取账号可用的模型勾选添加。未复制其源码。
-import { ArrowLeft } from '@gravity-ui/icons';
+import { ArrowLeftRegular as ArrowLeft } from '@fluentui/react-icons';
 import { api, ErrorBlock, FormGrid, LoadingBlock, newKey, Notice, NumberInput, SelectInput, TextInput, useAction, useLoad, t } from '@ui';
 import { useMemo, useState, type ReactNode } from 'react';
 import { ensureDefaultTextModel } from './quick';

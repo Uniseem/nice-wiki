@@ -12,3 +12,4 @@ export * from './table';
 export * from './text';
 export * from './toast';
 export * from './strings';
+export * from './logos';

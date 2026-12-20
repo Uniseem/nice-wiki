@@ -1,7 +1,7 @@
 import { AlertDialog, Banner, Button, Card, Center, ChatComposerInput, ChatMessage, ChatMessageBubble, ChatMessageMetadata, ChatSystemMessage, type ChatToolCallItem, ChatToolCalls, Dialog, DialogHeader, EmptyState, FieldStatus, Heading, HStack, Icon, IconButton, List, ListItem, MoreMenu, SegmentedControl, SegmentedControlItem, Spinner, StatusDot, Text, Timestamp, useClipboard, useMediaQuery, VStack } from '@ui/kit';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ArrowRotateLeft, FaceRobot, ListCheck } from '@gravity-ui/icons';
+import { ArrowCounterclockwiseRegular as ArrowRotateLeft, BotRegular as FaceRobot, TaskListLtrRegular as ListCheck } from '@fluentui/react-icons';
 import { api, cn, errorText, fmtDate, InHeader, newKey, t, useStoredState } from '@ui';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 

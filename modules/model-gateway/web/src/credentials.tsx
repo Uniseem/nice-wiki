@@ -1,5 +1,5 @@
 import { Button, Divider, HStack, List, ListItem, Switch, Text, VStack } from '@ui/kit';
-import { Key, Plus } from '@gravity-ui/icons';
+import { KeyRegular as Key, AddRegular as Plus } from '@fluentui/react-icons';
 import { useState } from 'react';
 import { api, ErrorBlock, LoadingBlock, newKey, PageDialog, TextInput, useAction, useLoad, t } from '@ui';
 import type { Provider } from './connections';

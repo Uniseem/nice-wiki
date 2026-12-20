@@ -1,5 +1,6 @@
 import './styles.css';
 import { adminLanguage, loadAdminLanguage } from '@ui/i18n';
+import { KitProvider } from '@ui/kit/provider';
 import { installExternalLinks } from '@ui/links';
 import { StrictMode } from 'react';
 import { I18nProvider } from 'react-aria-components';
@@ -13,7 +14,7 @@ void loadAdminLanguage().then(async () => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <I18nProvider locale={adminLanguage()}>
-        <App />
+        <KitProvider><App /></KitProvider>
       </I18nProvider>
     </StrictMode>,
   );

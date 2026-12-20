@@ -1,5 +1,5 @@
 import { Button, Card, DialogHeader, Drawer, Heading, HStack, Icon, VStack } from '@ui/kit';
-import { BookOpen, Pencil, Plus } from '@gravity-ui/icons';
+import { BookOpenRegular as BookOpen, EditRegular as Pencil, AddRegular as Plus } from '@fluentui/react-icons';
 import { api, EmptyBlock, ErrorBlock, fmtRelative, LoadingBlock, newKey, PageHeader, PageTabs, StatusChip, TextAreaInput, TextInput, useAction, useLoad, t } from '@ui';
 import { useState } from 'react';
 

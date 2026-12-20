@@ -1,5 +1,6 @@
 import { Button, HStack, Text, Token, VStack } from '@ui/kit';
-import { ArrowDown, ArrowUp, LogoGithub, Picture, Plus, TrashBin } from '@gravity-ui/icons';
+import { ArrowDownRegular as ArrowDown, ArrowUpRegular as ArrowUp, ImageRegular as Picture, AddRegular as Plus, DeleteRegular as TrashBin } from '@fluentui/react-icons';
+import { LogoGithub } from '@ui/kit/logos';
 import {
   api, assetURL, ColorInput, Details, ErrorBlock, FileButton, findSiteLanguage, FormGrid, FormSaveBar, LoadingBlock, Notice, NumberInput, PageHeader, PageTabs, Panel, RadioInput, SelectInput, SwitchInput,
   TextInput, uploadImage, useAction, useLoad, usePageTab, useUnsavedChanges, type AssetRef, t,

@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Xmark } from '@gravity-ui/icons';
+import { CheckmarkRegular as Check, ChevronRightRegular as ChevronRight, DismissRegular as Xmark } from '@fluentui/react-icons';
 import { useImperativeHandle, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import { cn } from '../dom';
 import { Spinner } from './display';

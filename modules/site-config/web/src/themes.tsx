@@ -19,8 +19,8 @@ export function localized(values: Record<string, string> | undefined): string {
 
 // 默认外观（classic）的配色，外观没写的颜色用它补齐，和 palette.css 一致。
 const defaults: Record<'light' | 'dark', Required<Palette>> = {
-  light: { background: '#e6e6e6', foreground: '#171717', surface: '#f8f8f8', muted: '#626262', default: '#dcdcdc', border: '#d2d2d2', accent: '#171717', accentForeground: '#fcfcfc' },
-  dark: { background: '#17191b', foreground: '#ededed', surface: '#222426', muted: '#a5a9ac', default: '#303436', border: 'rgb(252 252 252 / 0.09)', accent: '#fcfcfc', accentForeground: '#050505' },
+  light: { background: '#fafafa', foreground: '#242424', surface: '#ffffff', muted: '#616161', default: '#f0f0f0', border: '#d1d1d1', accent: '#0f6cbd', accentForeground: '#ffffff' },
+  dark: { background: '#1f1f1f', foreground: '#ffffff', surface: '#292929', muted: '#adadad', default: '#3d3d3d', border: '#666666', accent: '#115ea3', accentForeground: '#ffffff' },
 };
 const radii: Record<string, string> = { none: '0', small: '3px', medium: '6px', large: '10px' };
 

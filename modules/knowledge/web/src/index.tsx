@@ -1,5 +1,5 @@
 import { Button, ProgressBar, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@ui/kit';
-import { Database } from '@gravity-ui/icons';
+import { DatabaseRegular as Database } from '@fluentui/react-icons';
 import { api, codeMeaning, confirmAction, EmptyBlock, ErrorBlock, fmtRelative, FormGrid, LoadingBlock, newKey, Notice, NumberInput, PageHeader, Panel, SelectInput, StatusChip, SwitchInput, useAction, useLoad, t } from '@ui';
 import { useEffect, useMemo, useState } from 'react';
 

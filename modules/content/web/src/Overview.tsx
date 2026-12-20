@@ -1,5 +1,5 @@
 import { Button, Center, Grid, Heading, HStack, Icon, List, ListItem, Text, Timestamp, Token, VStack } from '@ui/kit';
-import { FileText, Plus } from '@gravity-ui/icons';
+import { DocumentTextRegular as FileText, AddRegular as Plus } from '@fluentui/react-icons';
 import { CenteredSpinner, EmptyBlock, InHeader, PageHeader, useHasGrant, t } from '@ui';
 import type { ReactNode } from 'react';
 import { ancestors, flatten, liveDocs, type Meta } from './types';

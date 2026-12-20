@@ -1,4 +1,4 @@
-import { Check, Copy } from '@gravity-ui/icons';
+import { CheckmarkRegular as Check, CopyRegular as Copy } from '@fluentui/react-icons';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';

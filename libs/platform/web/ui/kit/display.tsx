@@ -1,44 +1,46 @@
-import { CircleCheck, CircleExclamation, CircleInfo, FileText, TriangleExclamation, Xmark } from '@gravity-ui/icons';
+import { DocumentTextRegular as FileText, DismissRegular as Xmark } from '@fluentui/react-icons';
+import {
+  Avatar as FluentAvatar, Badge as FluentBadge, Button as FluentButton, CounterBadge, MessageBar, MessageBarActions, MessageBarBody, MessageBarTitle,
+  ProgressBar as FluentProgressBar, Skeleton as FluentSkeleton, SkeletonItem, Spinner as FluentSpinner,
+} from '@fluentui/react-components';
 import { type MouseEvent, type ReactNode } from 'react';
 import { cn } from '../dom';
 import { kt as t } from './strings';
-import { Icon, IconSlot, type IconSource } from './icon';
+import { IconSlot, type IconSource } from './icon';
 
+// 转圈（Fluent 2 Spinner）：sm 用在按钮里，md 是默认，lg 用在整块加载。
 export function Spinner({ size = 'md', label, className, 'aria-hidden': hidden }: { size?: 'sm' | 'md' | 'lg'; label?: string; className?: string; 'aria-hidden'?: boolean }) {
-  const dimension = size === 'sm' ? 'size-3.5' : size === 'lg' ? 'size-6' : 'size-4';
   return (
-    <span role={hidden ? undefined : 'status'} aria-hidden={hidden} className={cn('inline-flex items-center gap-2 text-muted', className)}>
-      <svg viewBox="0 0 16 16" fill="none" className={cn(dimension, 'animate-spin')} aria-hidden>
-        <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeOpacity=".22" strokeWidth="2" />
-        <path d="M14.5 8A6.5 6.5 0 0 0 8 1.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      </svg>
+    <span role={hidden ? undefined : 'status'} aria-hidden={hidden} className={cn('inline-flex items-center gap-2', className)}>
+      <FluentSpinner size={size === 'sm' ? 'extra-tiny' : size === 'lg' ? 'small' : 'tiny'} aria-hidden />
       {label && <span className="sr-only">{label}</span>}
     </span>
   );
 }
 
 export function Skeleton({ width = '100%', height = '1rem', className }: { width?: string; height?: string; className?: string }) {
-  return <span aria-hidden className={cn('block animate-pulse rounded bg-default', className)} style={{ width, height }} />;
+  return <FluentSkeleton aria-hidden className={className} style={{ width }}><SkeletonItem style={{ height, width: '100%' }} /></FluentSkeleton>;
 }
 
 export type TokenColor = 'default' | 'green' | 'orange' | 'yellow' | 'red' | 'blue';
 
-// 小标记：状态、类别。数量用 Badge。
+const tokenBadge = { default: 'informative', green: 'success', orange: 'warning', yellow: 'warning', red: 'danger', blue: 'brand' } as const;
+
+// 小标记（Fluent 2 Badge，浅色描边）：状态、类别。数量用 Badge。
 export function Token({ label, color = 'default', icon, endContent, size = 'sm', className }: {
   label: ReactNode; color?: TokenColor; icon?: IconSource; endContent?: ReactNode; size?: 'sm' | 'md'; className?: string;
 }) {
   return (
-    <span data-color={color} className={cn('nw-token inline-flex w-fit max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] font-medium',
-      size === 'sm' ? 'h-5 px-1.5 text-xs' : 'h-6 px-2 text-[13px]', className)}>
-      <IconSlot icon={icon} className="size-3" />
+    <FluentBadge appearance="tint" shape="rounded" color={tokenBadge[color]} size={size === 'sm' ? 'medium' : 'large'}
+      icon={icon ? <IconSlot icon={icon} /> : undefined} className={cn('max-w-full shrink-0 whitespace-nowrap', className)}>
       {label !== '' && <span className="truncate">{label}</span>}
       {endContent}
-    </span>
+    </FluentBadge>
   );
 }
 
 export function Badge({ label, className }: { label: ReactNode; className?: string }) {
-  return <span className={cn('inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-default px-1.5 text-[11px] font-semibold tabular-nums text-default-foreground', className)}>{label}</span>;
+  return <CounterBadge count={typeof label === 'number' ? label : undefined} appearance="ghost" color="informative" size="small" className={className}>{typeof label === 'number' ? undefined : label}</CounterBadge>;
 }
 
 const dotColors = { success: 'bg-success', warning: 'bg-warning', error: 'bg-danger', danger: 'bg-danger', neutral: 'bg-muted/60', accent: 'bg-foreground', info: 'bg-foreground' } as const;
@@ -53,8 +55,7 @@ export function StatusDot({ variant = 'neutral', label, isPulsing, 'aria-hidden'
 }
 
 export function Avatar({ name, size = 'sm', className }: { name: string; size?: 'sm' | 'md'; className?: string; tooltip?: boolean; 'aria-hidden'?: boolean }) {
-  const initial = [...name.trim()][0]?.toUpperCase() ?? '?';
-  return <span aria-hidden className={cn('inline-flex shrink-0 items-center justify-center rounded-full bg-foreground font-semibold text-background', size === 'sm' ? 'size-6 text-[11px]' : 'size-8 text-xs', className)}>{initial}</span>;
+  return <FluentAvatar aria-hidden name={name} size={size === 'sm' ? 24 : 32} color="colorful" className={className} />;
 }
 
 export function Thumbnail({ src, alt = '', className }: { src?: string; alt?: string; className?: string; 'aria-hidden'?: boolean }) {
@@ -67,34 +68,29 @@ export function ProgressBar({ value, label, isLabelHidden, variant = 'default', 
   return (
     <span className={cn('flex flex-col gap-1', className)}>
       {!isLabelHidden && <span className="flex justify-between text-xs text-muted"><span>{label}</span><span className="tabular-nums">{Math.round(clamped)}%</span></span>}
-      <span role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(clamped)} className="block h-1.5 overflow-hidden rounded-full bg-default">
-        <span className={cn('block h-full rounded-full transition-[width] duration-300', variant === 'success' ? 'bg-success' : variant === 'warning' ? 'bg-warning' : variant === 'error' ? 'bg-danger' : 'bg-foreground')} style={{ width: `${clamped}%` }} />
-      </span>
+      <FluentProgressBar aria-label={label} value={clamped / 100} thickness="large" color={variant === 'success' ? 'success' : variant === 'warning' ? 'warning' : variant === 'error' ? 'error' : 'brand'} />
     </span>
   );
 }
 
-const bannerIcons = { info: CircleInfo, success: CircleCheck, warning: TriangleExclamation, error: CircleExclamation } as const;
+const intents = { info: 'info', success: 'success', warning: 'warning', error: 'error' } as const;
 
-// 页内提示条：图标表明性质，标题一句话说清，说明和操作可选。
+// 页内提示条（Fluent 2 MessageBar）：图标表明性质，标题一句话说清，说明和操作可选。
 export function Banner({ status = 'info', title, description, endContent, isDismissable, onDismiss, dismissLabel = t('关闭'), className }: {
   status?: 'info' | 'success' | 'warning' | 'error'; title: ReactNode; description?: ReactNode; endContent?: ReactNode;
   isDismissable?: boolean; onDismiss?: () => void; dismissLabel?: string; className?: string; container?: 'section' | 'div';
 }) {
   return (
-    <section role={status === 'error' ? 'alert' : 'status'} data-status={status} className={cn('nw-banner flex items-start gap-2.5 rounded-[var(--nw-radius-control)] border px-3 py-2.5 text-sm', className)}>
-      <Icon icon={bannerIcons[status]} className="mt-0.5 text-[var(--nw-banner-ink)]" />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="font-medium text-foreground">{title}</span>
-        {description && <span className="text-muted">{description}</span>}
-      </span>
-      {endContent && <span className="flex shrink-0 items-center gap-2 self-center">{endContent}</span>}
-      {isDismissable && (
-        <button type="button" aria-label={dismissLabel} onClick={onDismiss} className="nw-button -my-1 -me-1" data-variant="ghost" data-size="sm" data-icon-only>
-          <Xmark />
-        </button>
+    <MessageBar intent={intents[status]} layout={description ? 'multiline' : 'auto'} politeness={status === 'error' ? 'assertive' : 'polite'} className={cn('min-w-0', className)}>
+      <MessageBarBody>
+        {description ? <><MessageBarTitle>{title}</MessageBarTitle><span className="block">{description}</span></> : title}
+      </MessageBarBody>
+      {(endContent || isDismissable) && (
+        <MessageBarActions containerAction={isDismissable ? <FluentButton aria-label={dismissLabel} appearance="transparent" size="small" icon={<Xmark />} onClick={onDismiss} /> : undefined}>
+          {endContent}
+        </MessageBarActions>
       )}
-    </section>
+    </MessageBar>
   );
 }
 

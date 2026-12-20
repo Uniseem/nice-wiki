@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ArrowUpRightFromSquare, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Magnifier, Xmark } from '@gravity-ui/icons';
+import { ArrowDownRegular as ArrowDown, ArrowUpRegular as ArrowUp, OpenRegular as ArrowUpRightFromSquare, CheckmarkRegular as Check, ChevronDownRegular as ChevronDown, ChevronLeftRegular as ChevronLeft, ChevronRightRegular as ChevronRight, ChevronUpRegular as ChevronUp, CopyRegular as Copy, SearchRegular as Magnifier, DismissRegular as Xmark } from '@fluentui/react-icons';
 import { isValidElement, type ComponentType, type ReactNode, type SVGProps } from 'react';
 import { cn } from '../dom';
 
@@ -10,12 +10,12 @@ const named: Record<IconName, IconComponent> = {
   externalLink: ArrowUpRightFromSquare, arrowUp: ArrowUp, arrowDown: ArrowDown, search: Magnifier, check: Check, close: Xmark, copy: Copy,
 };
 
-const sizes = { xs: 'size-3', sm: 'size-3.5', md: 'size-4', lg: 'size-5' } as const;
-const colors = { inherit: '', secondary: 'text-muted', accent: 'text-foreground', danger: 'text-danger', success: 'text-success', warning: 'text-warning' } as const;
+const sizes = { xs: 'size-3', sm: 'size-4', md: 'size-5', lg: 'size-6' } as const;
+const colors = { inherit: '', secondary: 'text-muted', accent: 'text-accent', danger: 'text-danger', success: 'text-success', warning: 'text-warning' } as const;
 
 export type IconSource = IconComponent | IconName | ReactNode;
 
-// 图标统一来自 Gravity UI，同一套线宽；可以传组件、内置名字或现成的元素。
+// 图标统一来自 Fluent System Icons（@fluentui/react-icons）；可以传组件、内置名字或现成的元素。
 export function Icon({ icon, size = 'md', color = 'inherit', className }: {
   icon: IconSource; size?: keyof typeof sizes; color?: keyof typeof colors; className?: string;
 }) {

@@ -767,38 +767,6 @@
   "id": "Tutup",
   "ar": "إغلاق"
  },
- "减少": {
-  "zh-Hant": "減少",
-  "en": "Decrease",
-  "ja": "減らす",
-  "ko": "줄이기",
-  "fr": "Diminuer",
-  "de": "Verringern",
-  "es": "Disminuir",
-  "pt": "Diminuir",
-  "ru": "Уменьшить",
-  "it": "Diminuisci",
-  "vi": "Giảm",
-  "th": "ลด",
-  "id": "Kurangi",
-  "ar": "إنقاص"
- },
- "增加": {
-  "zh-Hant": "增加",
-  "en": "Increase",
-  "ja": "増やす",
-  "ko": "늘리기",
-  "fr": "Augmenter",
-  "de": "Erhöhen",
-  "es": "Aumentar",
-  "pt": "Aumentar",
-  "ru": "Увеличить",
-  "it": "Aumenta",
-  "vi": "Tăng",
-  "th": "เพิ่ม",
-  "id": "Tambah",
-  "ar": "زيادة"
- },
  "清除": {
   "zh-Hant": "清除",
   "en": "Clear",

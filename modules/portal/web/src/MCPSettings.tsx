@@ -1,5 +1,5 @@
 import { Button, HStack, List, ListItem, Text, VStack } from '@ui/kit';
-import { Copy, Key, Plus } from '@gravity-ui/icons';
+import { CopyRegular as Copy, KeyRegular as Key, AddRegular as Plus } from '@fluentui/react-icons';
 import { useState } from 'react';
 import { api, confirmAction, ErrorBlock, fmtDateTime, LoadingBlock, Mono, NumberInput, PageDialog, PageHeader, Panel, SelectInput, TextAreaInput, TextInput, useAction, useLoad, t } from '@ui';
 

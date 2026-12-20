@@ -1,4 +1,4 @@
-import { CircleCheckFill, FileText, Plus } from '@gravity-ui/icons';
+import { CheckmarkCircleFilled as CircleCheckFill, DocumentTextRegular as FileText, AddRegular as Plus } from '@fluentui/react-icons';
 import { api, EmptyBlock, ErrorBlock, LoadingBlock, navigate, Notice, PageHeader, useHasGrant, useLoad, useModelReadiness, t } from '@ui';
 import { Button, Heading, Icon, List, ListItem, Text, Timestamp, VStack } from '@ui/kit';
 import type { MouseEvent, ReactNode } from 'react';

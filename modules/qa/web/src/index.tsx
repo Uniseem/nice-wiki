@@ -1,5 +1,5 @@
 import { Button, Heading, HStack, Spinner, Table, type TableColumn, Text, Token, VStack } from '@ui/kit';
-import { Comments, PaperPlane } from '@gravity-ui/icons';
+import { CommentMultipleRegular as Comments, SendRegular as PaperPlane } from '@fluentui/react-icons';
 import {
   adminLanguage, api, ApiError, EmptyBlock, ErrorBlock, errorText, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, newKey, Notice, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, SwitchInput, TextAreaInput, TextInput,
   navigate, useAction, useCursorPagination, useHasGrant, useLoad, useModelReadiness, usePageTab, useUnsavedChanges, t,

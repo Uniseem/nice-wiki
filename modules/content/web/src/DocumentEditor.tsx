@@ -1,5 +1,5 @@
 import { BreadcrumbItem, Breadcrumbs, Button as ActionButton, HStack, Icon, MoreMenu, Spinner, Text, Token } from '@ui/kit';
-import { ArrowRotateLeft, ArrowsExpandHorizontal, Keyboard, ArrowUpRightFromSquare, CircleCheck, CircleExclamation, ClockArrowRotateLeft, Eye, FolderArrowRight, Gear, Lock, PaperPlane, TrashBin, ArrowUturnCcwLeft as Withdraw } from '@gravity-ui/icons';
+import { ArrowCounterclockwiseRegular as ArrowRotateLeft, ArrowAutofitWidthRegular as ArrowsExpandHorizontal, KeyboardRegular as Keyboard, OpenRegular as ArrowUpRightFromSquare, CheckmarkCircleRegular as CircleCheck, ErrorCircleRegular as CircleExclamation, HistoryRegular as ClockArrowRotateLeft, EyeRegular as Eye, FolderArrowRightRegular as FolderArrowRight, SettingsRegular as Gear, LockClosedRegular as Lock, SendRegular as PaperPlane, DeleteRegular as TrashBin, ArrowUndoRegular as Withdraw } from '@fluentui/react-icons';
 import type { Editor as TiptapEditor } from '@tiptap/react';
 import { api, ApiError, confirmAction, errorText, useModelReadiness, fmtDateTime, fmtRelative, fmtTime, newKey, Notice, notify, setNavigationGuard, useHasGrant, useStoredState, InHeader, t } from '@ui';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';

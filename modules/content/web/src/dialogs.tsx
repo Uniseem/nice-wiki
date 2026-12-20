@@ -1,5 +1,5 @@
 import { Button, HStack, Token, VStack } from '@ui/kit';
-import { ClockArrowRotateLeft } from '@gravity-ui/icons';
+import { HistoryRegular as ClockArrowRotateLeft } from '@fluentui/react-icons';
 import { api, confirmAction, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, PageDialog, notify, errorText, SelectInput, TextAreaInput, TextInput, useLoad, useModelReadiness, t } from '@ui';
 import { useMemo, useRef, useState } from 'react';
 import { VersionDialog } from './VersionDialog';

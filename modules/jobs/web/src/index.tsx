@@ -1,5 +1,5 @@
 import { Button, DialogHeader, Drawer, HStack, ProgressBar, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, VStack } from '@ui/kit';
-import { ArrowsRotateRight, ClockArrowRotateLeft, ListCheck } from '@gravity-ui/icons';
+import { ArrowSyncRegular as ArrowsRotateRight, HistoryRegular as ClockArrowRotateLeft, TaskListLtrRegular as ListCheck } from '@fluentui/react-icons';
 import { api, apiClient, confirmAction, Details, EmptyBlock, ErrorBlock, findSiteLanguage, fmtDateTime, fmtRelative, LoadingBlock, Mono, newKey, notify, Notice, PageDialog, PageHeader, PageTabs, SelectInput, StatusChip, SwitchInput, TextInput, useAction, useCursorPagination, useLoad, usePageTab, t } from '@ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { components } from './gen/api.gen';

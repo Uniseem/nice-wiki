@@ -1,4 +1,4 @@
-import { Grip } from '@gravity-ui/icons';
+import { ReOrderDotsVerticalRegular as Grip } from '@fluentui/react-icons';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
 import { t } from '@ui';

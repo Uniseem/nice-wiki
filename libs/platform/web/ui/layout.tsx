@@ -1,5 +1,6 @@
 import { Banner, Button, Card, Center, Dialog, DialogHeader, Divider, EmptyState, Heading, HStack, Skeleton, Spinner, Text, Token, VStack } from './kit';
-import { useId, useRef, type ReactNode } from 'react';
+import { Tab, TabList } from '@fluentui/react-components';
+import { useId, type ReactNode } from 'react';
 import { errorText } from './api';
 import { cn } from './hooks';
 import { t } from './i18n';
@@ -19,34 +20,21 @@ export function PageHeader({ title, description, actions, children }: { title: R
   );
 }
 
-// 页内分组页签：方向键在页签间移动焦点，回车或空格切换（切换会经过未保存提醒）。
+// 页内分组页签（Fluent 2 TabList）：方向键在页签间移动焦点，回车或空格切换（切换会经过未保存提醒）。
 export function PageTabs({ label, value, onChange, tabs }: {
   label: string; value: string; onChange: (value: string) => void;
   tabs: { id: string; label: string; content: ReactNode; endContent?: ReactNode; keepMounted?: boolean }[];
 }) {
   const prefix = useId();
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  const focus = (index: number) => buttons.current[(index + tabs.length) % tabs.length]?.focus();
   return (
     <VStack gap={5} className="min-w-0">
-      <div role="tablist" aria-label={label} className="-mx-1 flex min-w-0 gap-1 overflow-x-auto border-b border-separator px-1 [scrollbar-width:none]">
-        {tabs.map((tab, index) => {
-          const selected = tab.id === value;
-          return (
-            <button key={tab.id} ref={(node) => { buttons.current[index] = node; }} type="button" role="tab" id={`${prefix}-${tab.id}`} aria-controls={`${prefix}-panel-${tab.id}`}
-              aria-selected={selected} tabIndex={selected ? 0 : -1} onClick={() => onChange(tab.id)}
-              onKeyDown={(event) => {
-                const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-                if (step) { event.preventDefault(); focus(index + (document.dir === 'rtl' ? -step : step)); }
-                if (event.key === 'Home') { event.preventDefault(); focus(0); }
-                if (event.key === 'End') { event.preventDefault(); focus(tabs.length - 1); }
-              }}
-              className="relative flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md px-2.5 text-sm text-muted outline-offset-[-2px] transition-colors hover:text-foreground aria-selected:font-medium aria-selected:text-foreground after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-transparent aria-selected:after:bg-foreground">
-              {tab.label}{tab.endContent}
-            </button>
-          );
-        })}
-      </div>
+      <TabList aria-label={label} selectedValue={value} onTabSelect={(_, data) => onChange(String(data.value))} className="-mx-3 min-w-0 overflow-x-auto [scrollbar-width:none]">
+        {tabs.map((tab) => (
+          <Tab key={tab.id} value={tab.id} id={`${prefix}-${tab.id}`} aria-controls={`${prefix}-panel-${tab.id}`}>
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">{tab.label}{tab.endContent}</span>
+          </Tab>
+        ))}
+      </TabList>
       {tabs.map((tab) => (
         <section key={tab.id} id={`${prefix}-panel-${tab.id}`} aria-labelledby={`${prefix}-${tab.id}`} role="tabpanel" hidden={tab.id !== value}>
           {(tab.id === value || tab.keepMounted) && tab.content}
@@ -72,7 +60,7 @@ export function Panel({ title, description, actions, footer, children, className
 }) {
   return (
     <Card padding={0} className={className}>
-      <VStack gap={5} padding={5}>
+      <VStack gap={4} padding={5}>
         {(title || description || actions) && (
           <HStack align="start" wrap="wrap" hAlign="between" gap={3}>
             {(title || description) && <VStack gap={1} className="min-w-0 flex-1">

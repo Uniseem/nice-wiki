@@ -1,5 +1,5 @@
 import { Button, HStack, Icon, IconButton, Popover, Text, VStack } from '@ui/kit';
-import { Minus, Pencil } from '@gravity-ui/icons';
+import { SubtractRegular as Minus, EditRegular as Pencil } from '@fluentui/react-icons';
 import type { Editor } from '@tiptap/react';
 import { mountAnnotations } from '@ui/annotation-layer';
 import { annotationInk, brushNames, inkNames, isBrush, type BrushName, type Ink } from '@ui/annotation-strokes';

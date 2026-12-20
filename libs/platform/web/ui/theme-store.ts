@@ -27,7 +27,7 @@ function applyTheme(choice: ThemeChoice) {
   root.classList.add(resolved);
   root.setAttribute('data-theme', resolved);
   root.style.colorScheme = resolved;
-  root.style.backgroundColor = resolved === 'dark' ? '#17191b' : '#e6e6e6';
+  root.style.backgroundColor = resolved === 'dark' ? '#1f1f1f' : '#fafafa';
 }
 
 let currentTheme: ThemeChoice = readStoredTheme();

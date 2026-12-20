@@ -1,6 +1,6 @@
 import { Dialog } from '@ui/kit';
 import { recordVisitorActivity } from '@ui/visitor';
-import { FileText, Magnifier } from '@gravity-ui/icons';
+import { DocumentTextRegular as FileText, SearchRegular as Magnifier } from '@fluentui/react-icons';
 import { searchDocuments, transient, type SearchHit } from '@modules/qa/web/src/island/client';
 import { Matrix } from '@modules/qa/web/src/island/loader';
 import { useEffect, useMemo, useRef, useState } from 'react';

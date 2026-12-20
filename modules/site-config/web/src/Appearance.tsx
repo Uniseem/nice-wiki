@@ -1,5 +1,5 @@
 import { Button, Card, Grid, Heading, HStack, Icon, MoreMenu, Text, Token, VStack } from '@ui/kit';
-import { ArrowDownToLine, ArrowUpFromLine, ShoppingBag, TrashBin } from '@gravity-ui/icons';
+import { ArrowDownloadRegular as ArrowDownToLine, ArrowUploadRegular as ArrowUpFromLine, ShoppingBagRegular as ShoppingBag, DeleteRegular as TrashBin } from '@fluentui/react-icons';
 import {
   api, confirmAction, EmptyBlock, ErrorBlock, FileButton, fmtBytes, LoadingBlock, Notice, notify, PageHeader, PageTabs, Panel, SelectInput, t, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges,
 } from '@ui';

@@ -1,4 +1,4 @@
-import { ArrowRightFromSquare, Bars, LayoutSideContentLeft, Person, Xmark } from '@gravity-ui/icons';
+import { SignOutRegular as ArrowRightFromSquare, NavigationRegular as Bars, PanelLeftRegular as LayoutSideContentLeft, PersonRegular as Person, DismissRegular as Xmark } from '@fluentui/react-icons';
 import { CenteredSpinner, cn, ErrorBlock, HeaderSlotContext, LanguageMenu, navigate, Notice, ResizeHandle, ThemeMenu, useGrants, usePath, useResizablePane, useStoredState, t } from '@ui';
 import { Avatar, BreadcrumbItem, Breadcrumbs, Button, Drawer, DropdownMenu, DropdownMenuItem, Icon, Tooltip } from '@ui/kit';
 import { Component, createContext, Suspense, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
@@ -56,7 +56,7 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
           </div>
         </Drawer>
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-separator bg-background px-2 sm:px-4">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-separator bg-surface px-2 sm:px-4">
             <Button label={t('打开导航')} icon={<Bars />} isIconOnly variant="ghost" size="sm" className="md:hidden" onClick={() => setMobileOpen(true)} />
             {!claims && page && (
               <Breadcrumbs label={t('当前位置')} className="min-w-0 flex-1">
@@ -95,7 +95,7 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
 function Brand({ name, brand, iconOnly = false }: { name: string; brand: ReturnType<typeof useSiteBrand>; iconOnly?: boolean }) {
   const link = (
     <a href="/admin/dashboard" onClick={(event) => follow(event, '/admin/dashboard')} aria-label={iconOnly ? name : undefined}
-      className={cn('flex min-w-0 items-center gap-2.5 rounded-md p-1 transition-colors hover:bg-foreground/[0.05]', iconOnly && 'justify-center')}>
+      className={cn('flex min-w-0 items-center gap-2.5 rounded-[var(--nw-radius-control)] p-1 transition-colors hover:bg-surface-tertiary/50', iconOnly && 'justify-center')}>
       <SiteMark brand={brand} className="size-7 shrink-0 rounded-md" />
       {!iconOnly && <span className="truncate text-sm font-semibold">{name}</span>}
     </a>
@@ -109,7 +109,7 @@ function Sidebar({ header, footer, rail, setRail, children }: { header: ReactNod
   const toggleLabel = rail ? t('展开侧栏') : t('收起侧栏');
   const toggle = <Button label={toggleLabel} icon={<LayoutSideContentLeft />} isIconOnly variant="ghost" size="sm" aria-controls="nw-admin-navigation" aria-expanded={!rail} onClick={() => setRail(!rail)} />;
   return (
-    <aside id="nw-admin-navigation" className={cn('relative hidden h-full shrink-0 flex-col border-e border-separator bg-surface md:flex', !pane.dragging && 'transition-[width] duration-200 motion-reduce:transition-none')}
+    <aside id="nw-admin-navigation" className={cn('relative hidden h-full shrink-0 flex-col border-e border-separator bg-surface-secondary md:flex', !pane.dragging && 'transition-[width] duration-200 motion-reduce:transition-none')}
       style={{ width: pane.width }}>
       <div className={cn('flex h-12 shrink-0 items-center gap-1 px-2', rail ? 'justify-center' : 'justify-between')}>
         {rail ? toggle : <>{header}{toggle}</>}
@@ -135,16 +135,18 @@ function Navigation({ items, current, iconOnly = false }: { items: Page[]; curre
     if (!links.length) return null;
     return (
       <section key={section || 'home'} aria-label={section || undefined} className={cn('flex flex-col gap-px', section && 'mt-4 first:mt-0')}>
-        {section && (iconOnly ? <span aria-hidden className="mx-3 mb-1 border-t border-separator" /> : <span aria-hidden className="px-2 pb-1 text-xs font-medium text-muted">{section}</span>)}
+        {section && (iconOnly ? <span aria-hidden className="mx-3 mb-1 border-t border-separator" /> : <span aria-hidden className="px-2.5 pb-1 pt-1 text-xs font-semibold text-muted">{section}</span>)}
         {links.map((page) => {
           const selected = current?.key === page.key;
           const link = (
             <a key={page.key} href={page.path} aria-current={selected ? 'page' : undefined} aria-label={iconOnly ? page.label : undefined}
               onClick={(event) => follow(event, page.path)}
-              className={cn('flex h-8 items-center gap-2.5 rounded-md px-2 text-sm transition-colors',
+              className={cn('relative flex h-9 items-center gap-2.5 rounded-[var(--nw-radius-control)] px-2.5 text-sm transition-colors',
                 iconOnly && 'justify-center px-0',
-                selected ? 'bg-foreground/[0.08] font-medium text-foreground' : 'text-muted hover:bg-foreground/[0.05] hover:text-foreground')}>
-              <page.icon aria-hidden className="size-4 shrink-0" />
+                selected
+                  ? 'bg-surface-tertiary/70 font-semibold text-foreground before:absolute before:start-0 before:top-1/2 before:h-4 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-accent'
+                  : 'text-foreground hover:bg-surface-tertiary/50')}>
+              <page.icon aria-hidden className={cn('size-5 shrink-0', selected ? 'text-accent' : 'text-muted')} />
               {!iconOnly && <span className="truncate">{page.label}</span>}
             </a>
           );

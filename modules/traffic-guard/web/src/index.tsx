@@ -1,5 +1,5 @@
 import { Button, HStack, Icon, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, VStack } from '@ui/kit';
-import { Ban as BanIcon, Shield } from '@gravity-ui/icons';
+import { ProhibitedRegular as BanIcon, ShieldRegular as Shield } from '@fluentui/react-icons';
 import {
   api, ApiError, EmptyBlock, ErrorBlock, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, Mono, newKey, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, shortId, StatusChip, SwitchInput, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t,
 } from '@ui';

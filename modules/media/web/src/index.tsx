@@ -1,5 +1,5 @@
 import { Button, Dialog, DialogHeader, Heading, HStack, Icon, Link, SegmentedControl, SegmentedControlItem, StatusDot, Table, type TableColumn, type TableSelection, Text, VStack } from '@ui/kit';
-import { Picture } from '@gravity-ui/icons';
+import { ImageRegular as Picture } from '@fluentui/react-icons';
 import { api, confirmAction, EmptyBlock, ErrorBlock, fmtBytes, fmtDateTime, LoadingBlock, Mono, navigate, Notice, PageHeader, PageTabs, Panel, SelectInput, useAction, useHasGrant, useLoad, usePageTab, type AssetRef, t } from '@ui';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { assetId, AssetThumbnail, LibraryBrowser, type Asset } from './LibraryBrowser';

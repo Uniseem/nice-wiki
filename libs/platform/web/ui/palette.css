@@ -1,66 +1,66 @@
-/* 公开站与后台共用的中性灰配色与正文字体（标题与界面用各自样式里的无衬线字）。文字、细边和浅色纸面区分层次，品牌色只用于站标。 */
+/* 公开站与后台共用的配色，取自 Fluent 2 Web 主题（webLightTheme / webDarkTheme）的中性色、品牌色和状态色。 */
 @layer base {
   :root,
   [data-theme="light"] {
-    --nw-font-body: Georgia, var(--font-sans);
-    --background: #e6e6e6;
-    --foreground: #171717;
-    --surface: #f8f8f8;
-    --surface-secondary: #eeeeee;
-    --surface-tertiary: #dedede;
+    --nw-font-body: var(--font-sans);
+    --background: #fafafa;
+    --foreground: #242424;
+    --surface: #ffffff;
+    --surface-secondary: #f5f5f5;
+    --surface-tertiary: #ebebeb;
     --overlay: #ffffff;
-    --muted: #626262;
-    --default: #dcdcdc;
-    --default-foreground: #171717;
-    --field-background: #f8f8f8;
-    --border: #d2d2d2;
-    --separator: rgb(0 0 0 / 0.08);
-    --accent: #171717;
-    --accent-foreground: #fcfcfc;
-    --accent-soft: rgb(23 23 23 / 0.1);
-    --accent-soft-foreground: #171717;
-    --focus: #171717;
-    --danger: #dc2626;
+    --muted: #616161;
+    --default: #f0f0f0;
+    --default-foreground: #242424;
+    --field-background: #ffffff;
+    --border: #d1d1d1;
+    --separator: #e0e0e0;
+    --accent: #0f6cbd;
+    --accent-foreground: #ffffff;
+    --accent-soft: #ebf3fc;
+    --accent-soft-foreground: #0f6cbd;
+    --focus: #000000;
+    --danger: #c50f1f;
     --danger-foreground: #ffffff;
-    --danger-soft: rgb(220 38 38 / 0.12);
-    --warning: #d97706;
+    --danger-soft: #fdf3f4;
+    --warning: #bc4b09;
     --warning-foreground: #ffffff;
-    --warning-soft: rgb(217 119 6 / 0.12);
-    --success: #16a34a;
+    --warning-soft: #fff9f5;
+    --success: #107c10;
     --success-foreground: #ffffff;
-    --success-soft: rgb(22 163 74 / 0.12);
+    --success-soft: #f1faf1;
     --surface-shadow: none;
     --field-shadow: none;
-    --overlay-shadow: 0 1px 2px rgb(5 5 5 / 0.04), 0 16px 40px -16px rgb(5 5 5 / 0.18);
+    --overlay-shadow: 0 0 2px rgb(0 0 0 / 0.12), 0 8px 16px rgb(0 0 0 / 0.14);
   }
   :is(.dark, [data-theme="dark"]) {
-    --background: #17191b;
-    --foreground: #ededed;
-    --surface: #222426;
-    --surface-secondary: #292c2e;
-    --surface-tertiary: #34383a;
-    --overlay: #222426;
-    --muted: #a5a9ac;
-    --default: #303436;
-    --default-foreground: #fcfcfc;
-    --field-background: #25282a;
-    --border: rgb(252 252 252 / 0.09);
-    --separator: rgb(252 252 252 / 0.06);
-    --accent: #fcfcfc;
-    --accent-foreground: #050505;
-    --accent-soft: rgb(252 252 252 / 0.12);
-    --accent-soft-foreground: #fcfcfc;
-    --focus: #fcfcfc;
-    --danger: #ef4444;
+    --background: #1f1f1f;
+    --foreground: #ffffff;
+    --surface: #292929;
+    --surface-secondary: #2e2e2e;
+    --surface-tertiary: #3d3d3d;
+    --overlay: #292929;
+    --muted: #adadad;
+    --default: #3d3d3d;
+    --default-foreground: #ffffff;
+    --field-background: #292929;
+    --border: #666666;
+    --separator: #3d3d3d;
+    --accent: #115ea3;
+    --accent-foreground: #ffffff;
+    --accent-soft: #082338;
+    --accent-soft-foreground: #479ef5;
+    --focus: #ffffff;
+    --danger: #d13438;
     --danger-foreground: #ffffff;
-    --danger-soft: rgb(239 68 68 / 0.18);
-    --warning: #f59e0b;
-    --warning-foreground: #050505;
-    --warning-soft: rgb(245 158 11 / 0.18);
-    --success: #22c55e;
-    --success-foreground: #050505;
-    --success-soft: rgb(34 197 94 / 0.18);
-    --overlay-shadow: 0 0 0 1px rgb(252 252 252 / 0.06), 0 16px 40px -16px rgb(0 0 0 / 0.6);
+    --danger-soft: #3f1011;
+    --warning: #faa06b;
+    --warning-foreground: #000000;
+    --warning-soft: #4a1e04;
+    --success: #54b054;
+    --success-foreground: #000000;
+    --success-soft: #052505;
+    --overlay-shadow: 0 0 2px rgb(0 0 0 / 0.24), 0 8px 16px rgb(0 0 0 / 0.28);
   }
 }
 

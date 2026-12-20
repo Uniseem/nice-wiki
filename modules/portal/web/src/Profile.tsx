@@ -1,5 +1,5 @@
 import { Button, HStack, Icon, Table, type TableColumn, Text, Token, VStack } from '@ui/kit';
-import { Display, Key as KeyIcon } from '@gravity-ui/icons';
+import { DesktopRegular as Display, KeyRegular as KeyIcon } from '@fluentui/react-icons';
 import { api, ApiError, confirmAction, currentSessionId, ErrorBlock, fmtDateTime, fmtRelative, LoadingBlock, Notice, PageHeader, PageTabs, Panel, storeSession, TextInput, useAction, useLoad, usePageTab, useUnsavedChanges, t } from '@ui';
 import { useEffect, useState } from 'react';
 import { useAccount } from './AdminLayout';

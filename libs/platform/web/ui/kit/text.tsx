@@ -26,9 +26,9 @@ export function Text({ as: Tag = 'span', type = 'body', color, weight, maxLines,
 }
 
 const headingSizes: Record<number, string> = {
-  1: 'text-xl font-semibold tracking-tight',
-  2: 'text-lg font-semibold tracking-tight',
-  3: 'text-[15px] font-semibold',
+  1: 'text-[28px] leading-9 font-semibold',
+  2: 'text-xl leading-7 font-semibold',
+  3: 'text-base leading-[22px] font-semibold',
   4: 'text-sm font-semibold',
   5: 'text-[13px] font-semibold',
   6: 'text-xs font-semibold text-muted',
@@ -46,7 +46,7 @@ export function Link({ href, onClick, download, className, children, target, rel
   href: string; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void; download?: string | boolean; className?: string; children?: ReactNode; target?: string; rel?: string;
 }) {
   return <a href={href} onClick={onClick} download={download === true ? '' : download || undefined} target={target} rel={rel}
-    className={cn('font-medium text-foreground underline decoration-foreground/30 underline-offset-4 transition-colors hover:decoration-foreground', className)}>{children}</a>;
+    className={cn('text-accent-soft-foreground underline-offset-2 hover:underline', className)}>{children}</a>;
 }
 
 export function Timestamp({ value, format = 'datetime', className }: { value: string | number | Date; format?: 'relative' | 'date' | 'time' | 'datetime'; className?: string }) {

@@ -1,5 +1,5 @@
 import { Button, DialogHeader, Drawer, Icon, SegmentedControl, SegmentedControlItem, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Token, VStack } from '@ui/kit';
-import { ArrowDownToLine, ChartColumn, CircleCheck, CircleExclamation, ShieldCheck } from '@gravity-ui/icons';
+import { ArrowDownloadRegular as ArrowDownToLine, DataBarVerticalRegular as ChartColumn, CheckmarkCircleRegular as CircleCheck, ErrorCircleRegular as CircleExclamation, ShieldCheckmarkRegular as ShieldCheck } from '@fluentui/react-icons';
 import { api, apiClient, Details, EmptyBlock, ErrorBlock, fmtDateTime, fmtNumber, LoadingBlock, MiniStat, Mono, notify, PageHeader, PageTabs, Panel, SelectInput, TextInput, useHasGrant, usePageTab, t } from '@ui';
 import { useEffect, useMemo, useState } from 'react';
 import Visitors from './Visitors';

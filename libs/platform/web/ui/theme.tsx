@@ -1,5 +1,5 @@
 import { DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem, Icon } from './kit';
-import { Display, Globe, Moon, Sun } from '@gravity-ui/icons';
+import { DesktopRegular as Display, GlobeRegular as Globe, WeatherMoonRegular as Moon, WeatherSunnyRegular as Sun } from '@fluentui/react-icons';
 import { adminLanguage, setAdminLanguage, t } from './i18n';
 import { siteLanguages } from './languages';
 import { useTheme } from './theme-store';

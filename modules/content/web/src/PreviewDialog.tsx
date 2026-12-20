@@ -1,5 +1,5 @@
 import { Button, Dialog, Icon, SegmentedControl, SegmentedControlItem } from '@ui/kit';
-import { ArrowUpRightFromSquare, Display, Eye, Smartphone } from '@gravity-ui/icons';
+import { OpenRegular as ArrowUpRightFromSquare, DesktopRegular as Display, EyeRegular as Eye, PhoneRegular as Smartphone } from '@fluentui/react-icons';
 import { cn, t } from '@ui';
 import { useState } from 'react';
 
