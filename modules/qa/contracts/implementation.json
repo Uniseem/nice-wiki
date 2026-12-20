@@ -6878,7 +6878,8 @@
             "platform.NewRequestValidator",
             "qa.NewRuntime",
             "qa.WithRuntime",
-            "qa.NewOperationHandlers"
+            "qa.NewOperationHandlers",
+            "qa.RefreshSuggestions"
           ],
           "resources": [
             "本域implementation全部x-handler",
@@ -9173,6 +9174,699 @@
           "contractLevel": "reference"
         }
       ]
+    },
+    {
+      "path": "modules/qa/internal/suggest/suggest.go",
+      "kind": "handwritten",
+      "purpose": "每日推荐问题：定点出题、预先缓存回答、后台调整与访客读取",
+      "functions": [
+        {
+          "id": "qa.ListSuggestions",
+          "name": "ListSuggestions",
+          "signature": "func ListSuggestions(ctx context.Context, op OperationContext, input ListSuggestionsInput) (ListSuggestionsResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播；不得携带正文到日志",
+              "constraints": [
+                "用户取消、进程退出或截止到达即停止新副作用"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "可信操作上下文",
+              "constraints": [
+                "服务边界构建，禁止浏览器自造",
+                "dataEpoch等于site-config当前active epoch"
+              ]
+            },
+            {
+              "name": "input",
+              "type": "ListSuggestionsInput",
+              "description": "输入",
+              "constraints": [
+                "必须通过对应schema"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "ListSuggestionsResult",
+              "description": "结果",
+              "constraints": [
+                "无error时有效"
+              ]
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "失败时result无效，返回标准Problem",
+              "constraints": [
+                "只使用登记错误码",
+                "detail不含正文、密钥或IP"
+              ]
+            }
+          ],
+          "purpose": "后台读取推荐问题",
+          "steps": [
+            "qa.manage",
+            "读取今天的推荐问题、回答状态、点击数与更新计划"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "when": "权限不足",
+              "retryable": false
+            },
+            {
+              "code": "VALIDATION",
+              "httpStatus": 400,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "INTEGRITY_ERROR",
+              "httpStatus": 422,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "INTERNAL",
+              "httpStatus": 500,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "CANCELLED",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "DEADLINE_EXCEEDED",
+              "httpStatus": 504,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "STALE_RESULT",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "httpStatus": 404,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "CONFLICT",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "LOCKED",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [],
+          "authorization": {
+            "permission": "qa.manage",
+            "rule": "后台管理员"
+          },
+          "concurrency": "只读快照",
+          "idempotency": "只读",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        },
+        {
+          "id": "qa.UpdateSuggestions",
+          "name": "UpdateSuggestions",
+          "signature": "func UpdateSuggestions(ctx context.Context, op OperationContext, input UpdateSuggestionsInput) (ListSuggestionsResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播；不得携带正文到日志",
+              "constraints": [
+                "用户取消、进程退出或截止到达即停止新副作用"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "可信操作上下文",
+              "constraints": [
+                "服务边界构建，禁止浏览器自造",
+                "dataEpoch等于site-config当前active epoch"
+              ]
+            },
+            {
+              "name": "input",
+              "type": "UpdateSuggestionsInput",
+              "description": "输入",
+              "constraints": [
+                "必须通过对应schema"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "ListSuggestionsResult",
+              "description": "结果",
+              "constraints": [
+                "无error时有效"
+              ]
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "失败时result无效，返回标准Problem",
+              "constraints": [
+                "只使用登记错误码",
+                "detail不含正文、密钥或IP"
+              ]
+            }
+          ],
+          "purpose": "后台调整推荐问题",
+          "steps": [
+            "qa.manage",
+            "幂等回执",
+            "修改计划、顺序、置顶、删除（30天内不再选）、手动添加",
+            "需要新回答或重新出题时推进请求水位，由后台循环处理"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "when": "权限不足",
+              "retryable": false
+            },
+            {
+              "code": "VALIDATION",
+              "httpStatus": 400,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "INTEGRITY_ERROR",
+              "httpStatus": 422,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "INTERNAL",
+              "httpStatus": 500,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "CANCELLED",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "DEADLINE_EXCEEDED",
+              "httpStatus": 504,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "STALE_RESULT",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "httpStatus": 404,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "CONFLICT",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "LOCKED",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [],
+          "authorization": {
+            "permission": "qa.manage",
+            "rule": "后台管理员"
+          },
+          "concurrency": "只读快照",
+          "idempotency": "只读",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        },
+        {
+          "id": "qa.ListPublicSuggestions",
+          "name": "ListPublicSuggestions",
+          "signature": "func ListPublicSuggestions(ctx context.Context, op OperationContext, input ListPublicSuggestionsInput) (ListPublicSuggestionsResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播；不得携带正文到日志",
+              "constraints": [
+                "用户取消、进程退出或截止到达即停止新副作用"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "可信操作上下文",
+              "constraints": [
+                "服务边界构建，禁止浏览器自造",
+                "dataEpoch等于site-config当前active epoch"
+              ]
+            },
+            {
+              "name": "input",
+              "type": "ListPublicSuggestionsInput",
+              "description": "输入",
+              "constraints": [
+                "必须通过对应schema"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "ListPublicSuggestionsResult",
+              "description": "结果",
+              "constraints": [
+                "无error时有效"
+              ]
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "失败时result无效，返回标准Problem",
+              "constraints": [
+                "只使用登记错误码",
+                "detail不含正文、密钥或IP"
+              ]
+            }
+          ],
+          "purpose": "公开读取推荐问题",
+          "steps": [
+            "只返回回答已缓存的问题",
+            "不调用模型"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "when": "权限不足",
+              "retryable": false
+            },
+            {
+              "code": "VALIDATION",
+              "httpStatus": 400,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "INTEGRITY_ERROR",
+              "httpStatus": 422,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "INTERNAL",
+              "httpStatus": 500,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "CANCELLED",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "DEADLINE_EXCEEDED",
+              "httpStatus": 504,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "STALE_RESULT",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "httpStatus": 404,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "CONFLICT",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "LOCKED",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [],
+          "authorization": {
+            "permission": "qa.manage",
+            "rule": "后台管理员"
+          },
+          "concurrency": "只读快照",
+          "idempotency": "只读",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        },
+        {
+          "id": "qa.RecordSuggestionClick",
+          "name": "RecordSuggestionClick",
+          "signature": "func RecordSuggestionClick(ctx context.Context, op OperationContext, input RecordSuggestionClickInput) (RecordSuggestionClickResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播；不得携带正文到日志",
+              "constraints": [
+                "用户取消、进程退出或截止到达即停止新副作用"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "可信操作上下文",
+              "constraints": [
+                "服务边界构建，禁止浏览器自造",
+                "dataEpoch等于site-config当前active epoch"
+              ]
+            },
+            {
+              "name": "input",
+              "type": "RecordSuggestionClickInput",
+              "description": "输入",
+              "constraints": [
+                "必须通过对应schema"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "RecordSuggestionClickResult",
+              "description": "结果",
+              "constraints": [
+                "无error时有效"
+              ]
+            },
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "失败时result无效，返回标准Problem",
+              "constraints": [
+                "只使用登记错误码",
+                "detail不含正文、密钥或IP"
+              ]
+            }
+          ],
+          "purpose": "记录推荐问题点击",
+          "steps": [
+            "点击数加一",
+            "不调用模型"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "when": "权限不足",
+              "retryable": false
+            },
+            {
+              "code": "VALIDATION",
+              "httpStatus": 400,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "INTEGRITY_ERROR",
+              "httpStatus": 422,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "INTERNAL",
+              "httpStatus": 500,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "CANCELLED",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "DEADLINE_EXCEEDED",
+              "httpStatus": 504,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "STALE_RESULT",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "httpStatus": 404,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "CONFLICT",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "LOCKED",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [],
+          "authorization": {
+            "permission": "qa.manage",
+            "rule": "后台管理员"
+          },
+          "concurrency": "只读快照",
+          "idempotency": "只读",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        },
+        {
+          "id": "qa.RefreshSuggestions",
+          "name": "RefreshSuggestions",
+          "signature": "func (r *Runner) Tick(ctx context.Context, op OperationContext) error",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播；不得携带正文到日志",
+              "constraints": [
+                "用户取消、进程退出或截止到达即停止新副作用"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "可信操作上下文",
+              "constraints": [
+                "服务边界构建，禁止浏览器自造",
+                "dataEpoch等于site-config当前active epoch"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "error",
+              "type": "Error",
+              "description": "失败时result无效，返回标准Problem",
+              "constraints": [
+                "只使用登记错误码",
+                "detail不含正文、密钥或IP"
+              ]
+            }
+          ],
+          "purpose": "每分钟检查：到每日更新时间或管理员要求时出题，再逐个预先生成回答并缓存",
+          "steps": [
+            "按服务器本地时区判断是否到更新时间",
+            "模型按全站概括和已发布文档标题出题，替换未置顶的问题",
+            "跳过 30 天内删除过的问题",
+            "逐个用只读 Agent 生成回答、校验引用后缓存",
+            "费用按后台任务类别计"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "when": "权限不足",
+              "retryable": false
+            },
+            {
+              "code": "VALIDATION",
+              "httpStatus": 400,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "INTEGRITY_ERROR",
+              "httpStatus": 422,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "httpStatus": 503,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "INTERNAL",
+              "httpStatus": 500,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "CANCELLED",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "DEADLINE_EXCEEDED",
+              "httpStatus": 504,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "STALE_RESULT",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "httpStatus": 404,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "CONFLICT",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            },
+            {
+              "code": "LOCKED",
+              "httpStatus": 409,
+              "meaning": "输入、权限、版本或必要依赖与IO条件不满足，不提交部分业务结果",
+              "retryable": false
+            }
+          ],
+          "sideEffects": [],
+          "authorization": {
+            "permission": "qa.manage",
+            "rule": "后台管理员"
+          },
+          "concurrency": "只读快照",
+          "idempotency": "只读",
+          "dependencies": [
+            "content:readPublicTree"
+          ],
+          "resources": [],
+          "contract": "binding"
+        }
+      ]
     }
   ],
   "jobHandlers": {
@@ -9204,6 +9898,10 @@
     {
       "function": "qa.RunWorker",
       "schedule": "启动后持续"
+    },
+    {
+      "function": "qa.RefreshSuggestions",
+      "schedule": "每分钟检查；到每日更新时间（默认03:00）或管理员要求时出题，并逐个预先生成回答"
     }
   ]
 }

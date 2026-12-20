@@ -1,12 +1,15 @@
 import { Button, Card, ChatComposerInput, type ChatComposerInputHandle, ChatMessage, ChatMessageBubble, HStack, Icon, Text, useStreamingText, VStack } from '@ui/kit';
-import { ArrowUpRegular as ArrowUp, CheckmarkRegular as Check, CopyRegular as Copy, DocumentTextRegular as FileText, AddRegular as Plus, SquareRegular as Stop, ThumbDislikeRegular as ThumbsDown, ThumbLikeRegular as ThumbsUp } from '@fluentui/react-icons';
+import { CompoundButton } from '@fluentui/react-components';
+import { ArrowSyncRegular as ArrowSync, ChatRegular as Chat, ArrowUpRegular as ArrowUp, CheckmarkRegular as Check, CopyRegular as Copy, DocumentTextRegular as FileText, AddRegular as Plus, SquareRegular as Stop, ThumbDislikeRegular as ThumbsDown, ThumbLikeRegular as ThumbsUp } from '@fluentui/react-icons';
 import { cn } from '@ui/dom';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { cancelTurn, followTurn, QaError, resetConversation, sendFeedback, startTurn, transient, verifyHuman, type Citation, type StreamEvent, type TurnInfo } from './client';
+import { cancelTurn, followTurn, QaError, recordSuggestionClick, resetConversation, sendFeedback, startTurn, transient, verifyHuman, type Citation, type StreamEvent, type TurnInfo } from './client';
 import { Activity, finishSteps, mergeStep, type StepView } from './Activity';
 import { Markdown } from './markdown';
 
-export type QaWelcome = { name: string; description: string; topics: {title: string; href: string}[] };
+// suggestions 是问答服务每天 03:00 按文档生成的推荐问题，回答已缓存：点开时只演示思考过程，不调用模型。
+export type QaSuggestion = { suggestionId: string; question: string; sourceTitle: string; sourceHref: string; answer: string; citations: Citation[] };
+export type QaWelcome = { name: string; description: string; topics: {title: string; href: string}[]; suggestions?: QaSuggestion[] };
 
 export type Translate = (key: string) => string;
 
@@ -191,6 +194,55 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
     }
   }
 
+  // 推荐问题：按真实回答的节奏依次点亮“理解问题 → 查阅文档 → 组织回答”，再逐字写出缓存的回答。
+  async function replay(item: QaSuggestion) {
+    if (activeRun.current) return;
+    const id = crypto.randomUUID();
+    const controller = new AbortController();
+    trackRun({ controller });
+    setPinned(id);
+    void recordSuggestionClick(item.suggestionId);
+    setMessages((current) => [...current, { id: `${id}-q`, role: 'user', text: item.question, status: 'done', citations: [] }, { id, role: 'assistant', text: '', status: 'streaming', citations: [], live: true, steps: [] }]);
+    const sources = [...new Set(item.citations.map((citation) => citation.title).filter(Boolean))] as string[];
+    const steps: { key: StepView['key']; title: string; items?: string[]; ms: number }[] = [
+      { key: 'understand', title: t('理解问题'), ms: 500 },
+      { key: 'search', title: t('查阅文档'), items: sources.length ? sources : [item.sourceTitle].filter(Boolean), ms: 900 },
+      { key: 'answer', title: t('组织回答'), ms: 600 },
+    ];
+    const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms));
+    try {
+      for (const [index, step] of steps.entries()) {
+        const stepId = `${id}-${index}`;
+        patch(id, (message) => ({ ...message, steps: mergeStep(message.steps ?? [], { id: stepId, key: step.key, status: 'running', title: step.title }) }));
+        await pause(step.ms);
+        if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        patch(id, (message) => ({ ...message, steps: mergeStep(message.steps ?? [], { id: stepId, key: step.key, status: 'done', title: step.title, items: step.items, durationMs: step.ms }) }));
+      }
+      patch(id, (message) => ({ ...message, text: item.answer, citations: item.citations }));
+      await pause(Math.min(2400, item.answer.length * 6));
+      patch(id, (message) => ({ ...message, status: 'done' }));
+    } catch {
+      patch(id, (message) => ({ ...message, status: 'cancelled', steps: finishSteps(message.steps, 'cancelled') }));
+    } finally {
+      endRun(controller);
+      focus();
+    }
+  }
+
+  // 从首页带过来的提问：?q= 直接提问，?s= 打开对应的推荐问题；处理后从地址里去掉，刷新不会重复提问。
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (!fullPage || arrived.current) return;
+    arrived.current = true;
+    const params = new URLSearchParams(location.search);
+    const picked = params.get('s') && welcome?.suggestions?.find((item) => item.suggestionId === params.get('s'));
+    const typed = params.get('q')?.trim();
+    if (!picked && !typed) return;
+    history.replaceState(history.state, '', location.pathname);
+    if (picked) void replay(picked);
+    else if (typed) void ask(clampQuestion(typed));
+  }, []);
+
   async function stop() {
     if (!running) return;
     running.controller.abort();
@@ -222,12 +274,21 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
         <div ref={scroller} className="nw-qa-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4" onScroll={check}>
           {!messages.length && (
             fullPage ? <div className="nw-qa-empty">
-              <h1>{t('从一个问题开始')}</h1>
-              {welcome?.description && <p className="nw-qa-intro">{welcome.description}</p>}
-              <div className="nw-qa-starters">
+              <span className="nw-qa-empty-avatar" aria-hidden><Chat width={28} height={28} /></span>
+              <h1>{t('有什么想问的？')}</h1>
+              {welcome?.description ? <p className="nw-qa-intro">{welcome.description}</p> : <p className="nw-qa-intro">{t('回答只依据本站已发布的文档，并附上引用。')}</p>}
+              {welcome?.suggestions?.length ? <section className="nw-qa-suggest" aria-labelledby="nw-qa-suggest-title">
+                <header><h2 id="nw-qa-suggest-title">{t('大家常问')}</h2><span><ArrowSync width={16} height={16} aria-hidden />{t('每天 03:00 由 AI 根据文档更新')}</span></header>
+                <div className="nw-qa-suggest-grid">
+                  {welcome.suggestions.slice(0, 6).map((item) => (
+                    <CompoundButton key={item.suggestionId} appearance="outline" size="large" secondaryContent={item.sourceTitle ? `${t('来自')} · ${item.sourceTitle}` : undefined}
+                      className="nw-qa-suggest-item" onClick={() => { void replay(item); }}>{item.question}</CompoundButton>
+                  ))}
+                </div>
+              </section> : <div className="nw-qa-starters">
                 {['这个站点有哪些内容？', '我应该从哪里开始？'].map(text => <button key={text} type="button" onClick={() => { void ask(t(text)); }}>{t(text)}<ArrowUp width={16} height={16} aria-hidden /></button>)}
-              </div>
-              {!!welcome?.topics.length && <nav className="nw-qa-topics" aria-label={t('文档')}>
+              </div>}
+              {!welcome?.suggestions?.length && !!welcome?.topics.length && <nav className="nw-qa-topics" aria-label={t('文档')}>
                 {welcome.topics.map(topic => <a key={topic.href} href={topic.href}><FileText width={18} height={18} aria-hidden /><span>{topic.title}</span></a>)}
               </nav>}
             </div> : <div className="flex h-full items-center justify-center py-10 text-center"><p className="max-w-64 text-[15px] text-muted">{t('问问这个站点的文档…')}</p></div>

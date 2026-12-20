@@ -24,6 +24,10 @@
 | GET `/v1/admin/turns/{turnId}` | `readTurnRecord` | `qa.ReadTurnRecord` | `qa.manage` | `—` → 200 `ReadTurnRecordResult` | 查看问答记录 | `FORBIDDEN`、`NOT_FOUND`、`GONE` |
 | GET `/v1/public-capabilities` | `readPublicCapability` | `qa.ReadPublicCapability` | `service` | `—` → 200 `ReadPublicCapabilityResult` | 免费读取公开问答入口配置能力 | `HTTP 400`、`HTTP 401`、`HTTP 403`、`HTTP 409`、`HTTP 422`、`HTTP 503`、`HTTP default` |
 | POST `/v1/search` | `searchDocuments` | `qa.SearchDocuments` | `anonymous` | `SearchDocumentsInput` → 200 `SearchDocumentsResult` | 访客全文搜索（关键词与向量混合检索） | `HTTP 429`、`HTTP 403`、`HTTP 409`、`HTTP 400`、`HTTP 401`、`HTTP 504`、`HTTP 500`、`HTTP default` |
+| GET `/v1/admin/suggestions` | `listSuggestions` | `qa.ListSuggestions` | `qa.manage` | `—` → 200 `ListSuggestionsResult` | 读取推荐问题与更新计划 | `HTTP 403`、`HTTP 503`、`HTTP default` |
+| PUT `/v1/admin/suggestions` | `updateSuggestions` | `qa.UpdateSuggestions` | `qa.manage` | `UpdateSuggestionsInput` → 200 `ListSuggestionsResult` | 调整推荐问题 | `HTTP 400`、`HTTP 403`、`HTTP 409`、`HTTP 503`、`HTTP default` |
+| GET `/v1/suggestions` | `listPublicSuggestions` | `qa.ListPublicSuggestions` | `service` | `—` → 200 `ListPublicSuggestionsResult` | 读取今天的推荐问题 | `HTTP 401`、`HTTP 403`、`HTTP 503`、`HTTP default` |
+| POST `/v1/suggestions/{suggestionId}/click` | `recordSuggestionClick` | `qa.RecordSuggestionClick` | `anonymous` | `RecordSuggestionClickInput` → 200 `RecordSuggestionClickResult` | 记录推荐问题被点击 | `HTTP 400`、`HTTP 404`、`HTTP 503`、`HTTP default` |
 <!-- openapi:end -->
 
 完整字段、requestBody/query/path/header、错误HTTP状态和security见openapi.json。请求JSON上限1MiB，UTF8，Content-Type=application/json，拒绝额外字段/null。私网所有请求服务认证；管理写请求Origin/CSRF检查。HTTP202只确认持久接受，后续状态/账单以事件和读取操作为准。

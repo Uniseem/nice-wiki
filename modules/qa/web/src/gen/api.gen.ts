@@ -306,6 +306,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取推荐问题与更新计划
+         * @description 后台查看今天的推荐问题、缓存回答状态、点击数和每日更新计划。
+         */
+        get: operations["listSuggestions"];
+        /**
+         * 调整推荐问题
+         * @description 修改更新计划、顺序、置顶、删除、手动添加，或立即重新生成未置顶的问题；新问题的回答在后台生成并缓存。
+         */
+        put: operations["updateSuggestions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取今天的推荐问题
+         * @description 访客与公开站读取已缓存回答的推荐问题；只读，不调用模型。
+         */
+        get: operations["listPublicSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/suggestions/{suggestionId}/click": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 记录推荐问题被点击
+         * @description 访客点开推荐问题时计一次点击，供后台排序参考；不调用模型。
+         */
+        post: operations["recordSuggestionClick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -909,6 +973,83 @@ export interface components {
             language: string;
             /** @description 准入 */
             admission: components["schemas"]["AdmissionPermit"];
+        };
+        /** @description 每日推荐问题：问答服务按文档内容生成，回答预先算好缓存，访客点开直接显示 */
+        Suggestion: {
+            suggestionId: components["schemas"]["Identifier"];
+            /** @description 问题（站点基准语言） */
+            question: string;
+            /** @description 出题依据的文档标题 */
+            sourceTitle: string;
+            /** @description 出题依据的文档公开路径 */
+            sourceHref: string;
+            /** @description 缓存的回答；生成中为空 */
+            answer: string;
+            citations: components["schemas"]["Citation"][];
+            /**
+             * @description 回答是否已缓存
+             * @enum {string}
+             */
+            state: "ready" | "pending" | "failed";
+            /** @description 置顶后每日更新不替换 */
+            pinned: boolean;
+            position: number;
+            clicks: number;
+            generatedAt: components["schemas"]["Timestamp"];
+        };
+        /** @description 推荐问题的更新计划与最近一次运行 */
+        SuggestionSchedule: {
+            /** @description 每天自动更新 */
+            enabled: boolean;
+            /** @description 每天几点更新（站点时区，默认 3） */
+            hour: number;
+            /** @description 问题数量，默认 6 */
+            count: number;
+            /** @description 上次运行时间 */
+            lastRunAt: string | null;
+            /** @enum {string} */
+            lastRunState: "never" | "running" | "succeeded" | "failed";
+            lastRunNote: string;
+            /** @description 下次运行时间 */
+            nextRunAt: string | null;
+        };
+        ListSuggestionsResult: {
+            items: components["schemas"]["Suggestion"][];
+            schedule: components["schemas"]["SuggestionSchedule"];
+        };
+        /** @description 后台调整推荐问题：计划、顺序、置顶、删除、手动添加或立即重新生成 */
+        UpdateSuggestionsInput: {
+            schedule?: {
+                enabled: boolean;
+                hour: number;
+                count: number;
+            };
+            order?: components["schemas"]["Identifier"][];
+            pin?: components["schemas"]["Identifier"][];
+            unpin?: components["schemas"]["Identifier"][];
+            remove?: components["schemas"]["Identifier"][];
+            add?: string[];
+            /** @description 立即重新生成未置顶的问题 */
+            regenerate?: boolean;
+            idempotencyKey: components["schemas"]["Identifier"];
+        };
+        /** @description 访客看到的推荐问题 */
+        PublicSuggestion: {
+            suggestionId: components["schemas"]["Identifier"];
+            question: string;
+            sourceTitle: string;
+            sourceHref: string;
+            answer: string;
+            citations: components["schemas"]["Citation"][];
+        };
+        ListPublicSuggestionsResult: {
+            items: components["schemas"]["PublicSuggestion"][];
+        };
+        RecordSuggestionClickInput: {
+            suggestionId: components["schemas"]["Identifier"];
+        };
+        RecordSuggestionClickResult: {
+            recorded: boolean;
         };
         /** @description 消费前验证租约成功结果；失败不返回半成功结果 */
         ValidatePermitResult: {
@@ -3877,6 +4018,240 @@ export interface operations {
                 };
             };
             /** @description 公共Problem；错误code必须来自处理函数集合。 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 读取推荐问题成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSuggestionsResult"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 登记的公共Problem错误；失败不返回部分成功结果 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSuggestionsInput"];
+            };
+        };
+        responses: {
+            /** @description 调整推荐问题成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSuggestionsResult"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 登记的公共Problem错误；失败不返回部分成功结果 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPublicSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 读取推荐问题成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListPublicSuggestionsResult"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 登记的公共Problem错误；失败不返回部分成功结果 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordSuggestionClick: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestionId: components["schemas"]["Identifier"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordSuggestionClickInput"];
+            };
+        };
+        responses: {
+            /** @description 已记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordSuggestionClickResult"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共失败关闭错误 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 登记的公共Problem错误；失败不返回部分成功结果 */
             default: {
                 headers: {
                     [name: string]: unknown;

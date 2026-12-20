@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 91 个函数：约束 28 个，参考 63 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 96 个函数：约束 33 个，参考 63 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -3102,7 +3102,7 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：装配单flight；ready前不接受业务；不共享DB或执行外域算法
 - 幂等：启动重入按journal和epoch恢复，不新建paid operation
-- 依赖：`site-config:readSiteConfig`、`qa.LoadRuntime`、`qa.RecoverTurns`、`qa.PruneExpiredRecords`、`qa.PublishOutbox`、`qa.ConsumeEvents`、`qa.RunWorker`、`platform.ReadRuntime`、`platform.NewRequestValidator`、`qa.NewRuntime`、`qa.WithRuntime`、`qa.NewOperationHandlers`
+- 依赖：`site-config:readSiteConfig`、`qa.LoadRuntime`、`qa.RecoverTurns`、`qa.PruneExpiredRecords`、`qa.PublishOutbox`、`qa.ConsumeEvents`、`qa.RunWorker`、`platform.ReadRuntime`、`platform.NewRequestValidator`、`qa.NewRuntime`、`qa.WithRuntime`、`qa.NewOperationHandlers`、`qa.RefreshSuggestions`
 - 其他依赖说明：本域implementation全部x-handler；本域journal恢复函数；site-config.readRuntimeState（本域site-config读取自身权威）
 
 ## qa.Serve
@@ -4128,3 +4128,261 @@ func reportAgentAbuse(ctx context.Context, op OperationContext, turnID, verdict 
 - 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
 - 依赖：`traffic-guard:reportModelRisk`
+
+## qa.ListSuggestions
+
+- 级别：约束
+- 文件：`modules/qa/internal/suggest/suggest.go`
+- 作用：后台读取推荐问题
+
+```go
+func ListSuggestions(ctx context.Context, op OperationContext, input ListSuggestionsInput) (ListSuggestionsResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
+| `op` | `OperationContext` | 可信操作上下文 | 服务边界构建，禁止浏览器自造；dataEpoch等于site-config当前active epoch |
+| `input` | `ListSuggestionsInput` | 输入 | 必须通过对应schema |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `ListSuggestionsResult` | 结果 | 无error时有效 |
+| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含正文、密钥或IP |
+
+**步骤**
+
+1. qa.manage
+2. 读取今天的推荐问题、回答状态、点击数与更新计划
+
+**错误**
+
+- `FORBIDDEN`：权限不足（不可重试）
+- `VALIDATION` / HTTP 400：（不可重试）
+- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+- `INTERNAL` / HTTP 500：（不可重试）
+- `CANCELLED` / HTTP 409：（不可重试）
+- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
+- `STALE_RESULT` / HTTP 409：（不可重试）
+- `NOT_FOUND` / HTTP 404：（不可重试）
+- `VERSION_MISMATCH` / HTTP 409：（不可重试）
+- `CONFLICT` / HTTP 409：（不可重试）
+- `LOCKED` / HTTP 409：（不可重试）
+
+- 副作用：无
+- 授权：permission：qa.manage；rule：后台管理员
+- 并发：只读快照
+- 幂等：只读
+- 依赖：无
+
+## qa.UpdateSuggestions
+
+- 级别：约束
+- 文件：`modules/qa/internal/suggest/suggest.go`
+- 作用：后台调整推荐问题
+
+```go
+func UpdateSuggestions(ctx context.Context, op OperationContext, input UpdateSuggestionsInput) (ListSuggestionsResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
+| `op` | `OperationContext` | 可信操作上下文 | 服务边界构建，禁止浏览器自造；dataEpoch等于site-config当前active epoch |
+| `input` | `UpdateSuggestionsInput` | 输入 | 必须通过对应schema |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `ListSuggestionsResult` | 结果 | 无error时有效 |
+| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含正文、密钥或IP |
+
+**步骤**
+
+1. qa.manage
+2. 幂等回执
+3. 修改计划、顺序、置顶、删除（30天内不再选）、手动添加
+4. 需要新回答或重新出题时推进请求水位，由后台循环处理
+
+**错误**
+
+- `FORBIDDEN`：权限不足（不可重试）
+- `VALIDATION` / HTTP 400：（不可重试）
+- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+- `INTERNAL` / HTTP 500：（不可重试）
+- `CANCELLED` / HTTP 409：（不可重试）
+- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
+- `STALE_RESULT` / HTTP 409：（不可重试）
+- `NOT_FOUND` / HTTP 404：（不可重试）
+- `VERSION_MISMATCH` / HTTP 409：（不可重试）
+- `CONFLICT` / HTTP 409：（不可重试）
+- `LOCKED` / HTTP 409：（不可重试）
+
+- 副作用：无
+- 授权：permission：qa.manage；rule：后台管理员
+- 并发：只读快照
+- 幂等：只读
+- 依赖：无
+
+## qa.ListPublicSuggestions
+
+- 级别：约束
+- 文件：`modules/qa/internal/suggest/suggest.go`
+- 作用：公开读取推荐问题
+
+```go
+func ListPublicSuggestions(ctx context.Context, op OperationContext, input ListPublicSuggestionsInput) (ListPublicSuggestionsResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
+| `op` | `OperationContext` | 可信操作上下文 | 服务边界构建，禁止浏览器自造；dataEpoch等于site-config当前active epoch |
+| `input` | `ListPublicSuggestionsInput` | 输入 | 必须通过对应schema |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `ListPublicSuggestionsResult` | 结果 | 无error时有效 |
+| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含正文、密钥或IP |
+
+**步骤**
+
+1. 只返回回答已缓存的问题
+2. 不调用模型
+
+**错误**
+
+- `FORBIDDEN`：权限不足（不可重试）
+- `VALIDATION` / HTTP 400：（不可重试）
+- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+- `INTERNAL` / HTTP 500：（不可重试）
+- `CANCELLED` / HTTP 409：（不可重试）
+- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
+- `STALE_RESULT` / HTTP 409：（不可重试）
+- `NOT_FOUND` / HTTP 404：（不可重试）
+- `VERSION_MISMATCH` / HTTP 409：（不可重试）
+- `CONFLICT` / HTTP 409：（不可重试）
+- `LOCKED` / HTTP 409：（不可重试）
+
+- 副作用：无
+- 授权：permission：qa.manage；rule：后台管理员
+- 并发：只读快照
+- 幂等：只读
+- 依赖：无
+
+## qa.RecordSuggestionClick
+
+- 级别：约束
+- 文件：`modules/qa/internal/suggest/suggest.go`
+- 作用：记录推荐问题点击
+
+```go
+func RecordSuggestionClick(ctx context.Context, op OperationContext, input RecordSuggestionClickInput) (RecordSuggestionClickResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
+| `op` | `OperationContext` | 可信操作上下文 | 服务边界构建，禁止浏览器自造；dataEpoch等于site-config当前active epoch |
+| `input` | `RecordSuggestionClickInput` | 输入 | 必须通过对应schema |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `RecordSuggestionClickResult` | 结果 | 无error时有效 |
+| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含正文、密钥或IP |
+
+**步骤**
+
+1. 点击数加一
+2. 不调用模型
+
+**错误**
+
+- `FORBIDDEN`：权限不足（不可重试）
+- `VALIDATION` / HTTP 400：（不可重试）
+- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+- `INTERNAL` / HTTP 500：（不可重试）
+- `CANCELLED` / HTTP 409：（不可重试）
+- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
+- `STALE_RESULT` / HTTP 409：（不可重试）
+- `NOT_FOUND` / HTTP 404：（不可重试）
+- `VERSION_MISMATCH` / HTTP 409：（不可重试）
+- `CONFLICT` / HTTP 409：（不可重试）
+- `LOCKED` / HTTP 409：（不可重试）
+
+- 副作用：无
+- 授权：permission：qa.manage；rule：后台管理员
+- 并发：只读快照
+- 幂等：只读
+- 依赖：无
+
+## qa.RefreshSuggestions
+
+- 级别：约束
+- 文件：`modules/qa/internal/suggest/suggest.go`
+- 作用：每分钟检查：到每日更新时间或管理员要求时出题，再逐个预先生成回答并缓存
+
+```go
+func (r *Runner) Tick(ctx context.Context, op OperationContext) error
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播；不得携带正文到日志 | 用户取消、进程退出或截止到达即停止新副作用 |
+| `op` | `OperationContext` | 可信操作上下文 | 服务边界构建，禁止浏览器自造；dataEpoch等于site-config当前active epoch |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `error` | `Error` | 失败时result无效，返回标准Problem | 只使用登记错误码；detail不含正文、密钥或IP |
+
+**步骤**
+
+1. 按服务器本地时区判断是否到更新时间
+2. 模型按全站概括和已发布文档标题出题，替换未置顶的问题
+3. 跳过 30 天内删除过的问题
+4. 逐个用只读 Agent 生成回答、校验引用后缓存
+5. 费用按后台任务类别计
+
+**错误**
+
+- `FORBIDDEN`：权限不足（不可重试）
+- `VALIDATION` / HTTP 400：（不可重试）
+- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
+- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
+- `INTERNAL` / HTTP 500：（不可重试）
+- `CANCELLED` / HTTP 409：（不可重试）
+- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
+- `STALE_RESULT` / HTTP 409：（不可重试）
+- `NOT_FOUND` / HTTP 404：（不可重试）
+- `VERSION_MISMATCH` / HTTP 409：（不可重试）
+- `CONFLICT` / HTTP 409：（不可重试）
+- `LOCKED` / HTTP 409：（不可重试）
+
+- 副作用：无
+- 授权：permission：qa.manage；rule：后台管理员
+- 并发：只读快照
+- 幂等：只读
+- 依赖：`content:readPublicTree`

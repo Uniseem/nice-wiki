@@ -31,6 +31,11 @@ const (
 const (
 	Debug DebugTurnNamespace = "debug"
 )
+const (
+	SuggestionStateFailed  SuggestionState = "failed"
+	SuggestionStatePending SuggestionState = "pending"
+	SuggestionStateReady   SuggestionState = "ready"
+)
 
 type AdmissionPermit struct {
 	Action             string                  `json:"action"`
@@ -145,6 +150,13 @@ type GetConversationResult struct {
 }
 type Hash = string
 type Identifier = string
+type ListPublicSuggestionsResult struct {
+	Items []PublicSuggestion `json:"items"`
+}
+type ListSuggestionsResult struct {
+	Items    []Suggestion       `json:"items"`
+	Schedule SuggestionSchedule `json:"schedule"`
+}
 type Message struct {
 	MessageId Identifier  `json:"messageId"`
 	Ordinal   int         `json:"ordinal"`
@@ -154,6 +166,14 @@ type Message struct {
 	TurnId    Identifier  `json:"turnId"`
 }
 type MessageRole string
+type PublicSuggestion struct {
+	Answer       string     `json:"answer"`
+	Citations    []Citation `json:"citations"`
+	Question     string     `json:"question"`
+	SourceHref   string     `json:"sourceHref"`
+	SourceTitle  string     `json:"sourceTitle"`
+	SuggestionId Identifier `json:"suggestionId"`
+}
 type PutQaPolicyInput struct {
 	ExpectedVersion int           `json:"expectedVersion"`
 	IdempotencyKey  string        `json:"idempotencyKey"`
@@ -187,6 +207,12 @@ type RecordFeedbackResult struct {
 	Version int                       `json:"version"`
 }
 type RecordFeedbackResultValue string
+type RecordSuggestionClickInput struct {
+	SuggestionId Identifier `json:"suggestionId"`
+}
+type RecordSuggestionClickResult struct {
+	Recorded bool `json:"recorded"`
+}
 type Revision = int
 type SearchDocumentsInput struct {
 	Admission AdmissionPermit `json:"admission"`
@@ -212,6 +238,30 @@ type StartTurnResult struct {
 	StreamPath string `json:"streamPath"`
 	Turn       Turn   `json:"turn"`
 }
+type Suggestion struct {
+	Answer       string          `json:"answer"`
+	Citations    []Citation      `json:"citations"`
+	Clicks       int             `json:"clicks"`
+	GeneratedAt  Timestamp       `json:"generatedAt"`
+	Pinned       bool            `json:"pinned"`
+	Position     int             `json:"position"`
+	Question     string          `json:"question"`
+	SourceHref   string          `json:"sourceHref"`
+	SourceTitle  string          `json:"sourceTitle"`
+	State        SuggestionState `json:"state"`
+	SuggestionId Identifier      `json:"suggestionId"`
+}
+type SuggestionState string
+type SuggestionSchedule struct {
+	Count        int                            `json:"count"`
+	Enabled      bool                           `json:"enabled"`
+	Hour         int                            `json:"hour"`
+	LastRunAt    *string                        `json:"lastRunAt"`
+	LastRunNote  string                         `json:"lastRunNote"`
+	LastRunState SuggestionScheduleLastRunState `json:"lastRunState"`
+	NextRunAt    *string                        `json:"nextRunAt"`
+}
+type SuggestionScheduleLastRunState string
 type Timestamp = time.Time
 type Turn struct {
 	AnswerRevision  int          `json:"answerRevision"`
@@ -226,6 +276,20 @@ type Turn struct {
 }
 type TurnCacheHit string
 type TurnState string
+type UpdateSuggestionsInput struct {
+	Add            *[]string     `json:"add,omitempty"`
+	IdempotencyKey Identifier    `json:"idempotencyKey"`
+	Order          *[]Identifier `json:"order,omitempty"`
+	Pin            *[]Identifier `json:"pin,omitempty"`
+	Regenerate     *bool         `json:"regenerate,omitempty"`
+	Remove         *[]Identifier `json:"remove,omitempty"`
+	Schedule       *struct {
+		Count   int  `json:"count"`
+		Enabled bool `json:"enabled"`
+		Hour    int  `json:"hour"`
+	} `json:"schedule,omitempty"`
+	Unpin *[]Identifier `json:"unpin,omitempty"`
+}
 type TypesQaPolicy struct {
 	CompactionEnabled         bool           `json:"compactionEnabled"`
 	ContextReservePercent     int            `json:"contextReservePercent"`

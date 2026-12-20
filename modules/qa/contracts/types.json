@@ -4545,6 +4545,329 @@
         "key"
       ],
       "description": "快速文本模型选择完全同义的缓存问题；空字符串表示不复用"
+    },
+    "Suggestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "每日推荐问题：问答服务按文档内容生成，回答预先算好缓存，访客点开直接显示",
+      "properties": {
+        "suggestionId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "问题（站点基准语言）"
+        },
+        "sourceTitle": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "出题依据的文档标题"
+        },
+        "sourceHref": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "出题依据的文档公开路径"
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "缓存的回答；生成中为空"
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "maxItems": 32
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "pending",
+            "failed"
+          ],
+          "description": "回答是否已缓存"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "置顶后每日更新不替换"
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "clicks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "generatedAt": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "suggestionId",
+        "question",
+        "sourceTitle",
+        "sourceHref",
+        "answer",
+        "citations",
+        "state",
+        "pinned",
+        "position",
+        "clicks",
+        "generatedAt"
+      ]
+    },
+    "SuggestionSchedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "推荐问题的更新计划与最近一次运行",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "每天自动更新"
+        },
+        "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23,
+          "description": "每天几点更新（站点时区，默认 3）"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 12,
+          "description": "问题数量，默认 6"
+        },
+        "lastRunAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "上次运行时间"
+        },
+        "lastRunState": {
+          "type": "string",
+          "enum": [
+            "never",
+            "running",
+            "succeeded",
+            "failed"
+          ]
+        },
+        "lastRunNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "nextRunAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "下次运行时间"
+        }
+      },
+      "required": [
+        "enabled",
+        "hour",
+        "count",
+        "lastRunAt",
+        "lastRunState",
+        "lastRunNote",
+        "nextRunAt"
+      ]
+    },
+    "ListSuggestionsResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Suggestion"
+          },
+          "maxItems": 12
+        },
+        "schedule": {
+          "$ref": "#/$defs/SuggestionSchedule"
+        }
+      },
+      "required": [
+        "items",
+        "schedule"
+      ]
+    },
+    "PublicSuggestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "访客看到的推荐问题",
+      "properties": {
+        "suggestionId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "question": {
+          "type": "string"
+        },
+        "sourceTitle": {
+          "type": "string"
+        },
+        "sourceHref": {
+          "type": "string"
+        },
+        "answer": {
+          "type": "string"
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Citation"
+          }
+        }
+      },
+      "required": [
+        "suggestionId",
+        "question",
+        "sourceTitle",
+        "sourceHref",
+        "answer",
+        "citations"
+      ]
+    },
+    "ListPublicSuggestionsResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PublicSuggestion"
+          },
+          "maxItems": 12
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "UpdateSuggestionsInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "后台调整推荐问题：计划、顺序、置顶、删除、手动添加或立即重新生成",
+      "properties": {
+        "schedule": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "hour": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 12
+            }
+          },
+          "required": [
+            "enabled",
+            "hour",
+            "count"
+          ]
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+          },
+          "maxItems": 12
+        },
+        "pin": {
+          "type": "array",
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+          },
+          "maxItems": 12
+        },
+        "unpin": {
+          "type": "array",
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+          },
+          "maxItems": 12
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+          },
+          "maxItems": 12
+        },
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "maxItems": 12
+        },
+        "regenerate": {
+          "type": "boolean",
+          "description": "立即重新生成未置顶的问题"
+        },
+        "idempotencyKey": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "idempotencyKey"
+      ]
+    },
+    "RecordSuggestionClickInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "suggestionId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "suggestionId"
+      ]
+    },
+    "RecordSuggestionClickResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recorded": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "recorded"
+      ]
+    },
+    "ListSuggestionsInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "读取推荐问题的输入",
+      "properties": {},
+      "required": []
+    },
+    "ListPublicSuggestionsInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "公开读取推荐问题的输入",
+      "properties": {},
+      "required": []
     }
   }
 }

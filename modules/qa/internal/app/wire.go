@@ -26,6 +26,7 @@ import (
 	"nice-wiki/modules/qa/internal/events"
 	"nice-wiki/modules/qa/internal/gen"
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
+	"nice-wiki/modules/qa/internal/suggest"
 	"nice-wiki/modules/qa/internal/transport"
 	"nice-wiki/modules/qa/internal/turn"
 	"nice-wiki/modules/qa/migrations"
@@ -100,7 +101,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Ap
 		Authorize:      apivalidate.NewIdentityAuthorizer(identity),
 		AllowedCallers: callers(spec),
 		ServiceActorCallers: map[string][]string{
-			"readPublicCapability": {"portal", "public-site", "site-config"}, "readCacheTranslationSource": {"localization"},
+			"readPublicCapability": {"portal", "public-site", "site-config"}, "readCacheTranslationSource": {"localization"}, "listPublicSuggestions": {"portal", "public-site"},
 		},
 		MaintenanceOperations: map[string]bool{"getConversation": true, "readPublicCapability": true},
 	}, transport.NewOperationHandlers(func(c context.Context) context.Context {
@@ -162,6 +163,21 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Ap
 			_, err := qaruntime.PruneExpiredRecords(ctx, op, qaruntime.PruneExpiredRecordsInput{Now: time.Now(), Limit: 200})
 			return err
 		}})
+	}}, {Name: "qa.suggestions", Run: func(work context.Context) error {
+		// 每日推荐问题：到点出题，再逐个用只读 Agent 预先算好回答（后台任务费用类别）。
+		var runner suggest.Runner
+		return lifecycle.RunRecoveryLoop(work, platform.RecoveryLoopConfig{PollMillis: 60000, Runtime: window, Recover: func(tick context.Context) error {
+			ctx, op, ok := serviceOp(tick)
+			if !ok {
+				return nil
+			}
+			op.CostClass = platform.CostClassBackground
+			op.Deadline = time.Now().UTC().Add(5 * time.Minute).Format(time.RFC3339Nano)
+			op.Actor.ExpiresAt = op.Deadline
+			work, cancel := context.WithTimeout(platform.WithOperationContext(ctx, op), 5*time.Minute)
+			defer cancel()
+			return runner.Tick(work, op)
+		}})
 	}}})
 	retain = true
 	application.Mount(handler, paths, func() { _ = db.Close() })
@@ -171,7 +187,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Ap
 // callers 为规格里每个业务接口指定调用方：访客与后台操作都经 portal，其余服务接口固定到对应服务。
 func callers(spec *openapi3.T) map[string][]string {
 	special := map[string][]string{
-		"readPublicCapability": {"portal", "public-site", "site-config"}, "readCacheTranslationSource": {"localization"},
+		"readPublicCapability": {"portal", "public-site", "site-config"}, "readCacheTranslationSource": {"localization"}, "listPublicSuggestions": {"portal", "public-site"},
 	}
 	result := map[string][]string{}
 	for _, item := range spec.Paths.Map() {

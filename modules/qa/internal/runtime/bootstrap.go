@@ -454,6 +454,15 @@ func resolveDocumentLink(ctx context.Context, op platform.OperationContext, docu
 	return resolvedLink{*resolved.Href, resolved.Title}, nil
 }
 
+// PublicDocumentHref 返回已发布文档在指定语言下的公开地址；解析不到时为空（推荐问题只把它当出处链接）。
+func PublicDocumentHref(ctx context.Context, op platform.OperationContext, document gen.PublishedRevisionRef, language string) string {
+	link, err := resolveDocumentLink(ctx, op, document, language)
+	if err != nil {
+		return ""
+	}
+	return link.href
+}
+
 // MemoryContext 是单一task/语言已渲染注入文本；字节数不包含JSON元数据。
 type MemoryContext struct {
 	TaskID          string `json:"taskId"`

@@ -1,5 +1,5 @@
 import { Button, Heading, HStack, Spinner, Table, type TableColumn, Text, Token, VStack } from '@ui/kit';
-import { CommentMultipleRegular as Comments, SendRegular as PaperPlane } from '@fluentui/react-icons';
+import { AddRegular as Plus, ArrowDownRegular as ArrowDown, ArrowSyncRegular as ArrowSync, ArrowUpRegular as ArrowUp, CommentMultipleRegular as Comments, DeleteRegular as Delete, SendRegular as PaperPlane, StarFilled as StarFill, StarRegular as Star } from '@fluentui/react-icons';
 import {
   adminLanguage, api, ApiError, EmptyBlock, ErrorBlock, errorText, fmtDateTime, fmtRelative, FormGrid, FormSaveBar, LoadingBlock, newKey, Notice, NumberInput, PageDialog, PageHeader, PageTabs, Panel, SelectInput, SwitchInput, TextAreaInput, TextInput,
   navigate, useAction, useCursorPagination, useHasGrant, useLoad, useModelReadiness, usePageTab, useUnsavedChanges, t,
@@ -31,7 +31,7 @@ const answerKinds: Record<string, string> = { answered: t('已回答'), refused:
 export default function QaPage() {
   const canManage = useHasGrant('qa.manage');
   const canDebug = useHasGrant('qa.debug');
-  const available = [...(canManage ? ['turns', 'policy'] : []), ...(canDebug ? ['debug'] : [])];
+  const available = [...(canManage ? ['turns', 'suggestions', 'policy'] : []), ...(canDebug ? ['debug'] : [])];
   const [tab, setTab] = usePageTab(available[0], available);
   return (
     <VStack gap={6}>
@@ -39,9 +39,100 @@ export default function QaPage() {
       <PageTabs label={t('问答管理')} value={tab} onChange={setTab} tabs={[
         ...(canManage ? [{ id: 'turns', label: t('问答记录'), content: <TurnsTab /> }] : []),
         ...(canDebug ? [{ id: 'debug', label: t('试问'), content: <DebugTab />, keepMounted: true }] : []),
+        ...(canManage ? [{ id: 'suggestions', label: t('推荐问题'), content: <SuggestionsTab /> }] : []),
         ...(canManage ? [{ id: 'policy', label: t('公开设置'), content: <PolicyTab /> }] : []),
       ]} />
     </VStack>
+  );
+}
+
+type Suggestion = { suggestionId: string; question: string; sourceTitle: string; sourceHref: string; answer: string; citations: Citation[]; state: 'ready' | 'pending' | 'failed'; pinned: boolean; position: number; clicks: number; generatedAt: string };
+type Schedule = { enabled: boolean; hour: number; count: number; lastRunAt: string | null; lastRunState: 'never' | 'running' | 'succeeded' | 'failed'; lastRunNote: string; nextRunAt: string | null };
+
+// 推荐问题：问答服务每天定点按文档出题并预先缓存回答；访客点开时页面只演示思考过程，直接显示缓存的回答。
+function SuggestionsTab() {
+  const data = useLoad((signal) => api<{ items: Suggestion[]; schedule: Schedule }>('/v1/admin/suggestions', { signal }), []);
+  const { busy, run } = useAction();
+  const [plan, setPlan] = useState<Pick<Schedule, 'enabled' | 'hour' | 'count'> | null>(null);
+  const [adding, setAdding] = useState('');
+  const [viewing, setViewing] = useState<Suggestion | null>(null);
+  const loaded = data.data;
+  const schedule = loaded?.schedule;
+  const draft = plan ?? (schedule ? { enabled: schedule.enabled, hour: schedule.hour, count: schedule.count } : null);
+  const dirty = !!plan && !!schedule && JSON.stringify(plan) !== JSON.stringify({ enabled: schedule.enabled, hour: schedule.hour, count: schedule.count });
+  useUnsavedChanges(dirty, busy);
+  const update = (body: Record<string, unknown>, done: string) => run(async () => {
+    const idempotencyKey = newKey();
+    const result = await api<{ items: Suggestion[]; schedule: Schedule }>('/v1/admin/suggestions', { method: 'PUT', idempotencyKey, body: { ...body, idempotencyKey } });
+    data.setData(result);
+    setPlan(null);
+  }, done);
+  useEffect(() => {
+    if (!loaded?.items.some((item) => item.state === 'pending')) return;
+    const timer = window.setTimeout(data.reload, 5000);
+    return () => window.clearTimeout(timer);
+  }, [loaded]);
+  if (data.error && !loaded) return <ErrorBlock error={data.error} onRetry={data.reload} />;
+  if (!loaded || !draft || !schedule) return <LoadingBlock lines={6} />;
+  const runText = { never: t('还没运行过'), running: t('运行中'), succeeded: t('成功'), failed: t('失败') }[schedule.lastRunState];
+  const move = (index: number, step: number) => {
+    const order = loaded.items.map((item) => item.suggestionId);
+    const [moved] = order.splice(index, 1);
+    order.splice(index + step, 0, moved);
+    void update({ order }, t('顺序已更新'));
+  };
+  const columns: TableColumn<Suggestion>[] = [
+    { key: 'question', header: t('问题'), renderCell: (item) => <HStack gap={2} align="center" className="min-w-0"><Text maxLines={1}>{item.question}</Text>{item.pinned && <Token label={t('置顶')} color="blue" />}</HStack> },
+    { key: 'source', header: t('来源文档'), width: '10rem', renderCell: (item) => item.sourceHref ? <a className="truncate text-sm text-accent hover:underline" href={item.sourceHref} target="_blank" rel="noopener">{item.sourceTitle}</a> : <Text color="secondary">{item.sourceTitle || '—'}</Text> },
+    { key: 'state', header: t('回答'), width: '8rem', renderCell: (item) => <Token label={item.state === 'ready' ? t('已缓存') : item.state === 'pending' ? t('生成中') : t('生成失败')} color={item.state === 'ready' ? 'green' : item.state === 'pending' ? 'blue' : 'red'} /> },
+    { key: 'clicks', header: t('点击'), width: '4rem', align: 'end', renderCell: (item) => <Text hasTabularNumbers>{item.clicks}</Text> },
+    { key: 'actions', header: '', width: '12rem', align: 'end', renderCell: (item) => {
+      const index = loaded.items.indexOf(item);
+      return <HStack gap={0.5} hAlign="end">
+        <Button label={t('查看回答')} size="sm" variant="ghost" isIconOnly icon={<Comments />} isDisabled={item.state !== 'ready'} onClick={() => setViewing(item)} />
+        <Button label={t('上移')} size="sm" variant="ghost" isIconOnly icon={<ArrowUp />} isDisabled={busy || index === 0} onClick={() => move(index, -1)} />
+        <Button label={t('下移')} size="sm" variant="ghost" isIconOnly icon={<ArrowDown />} isDisabled={busy || index === loaded.items.length - 1} onClick={() => move(index, 1)} />
+        <Button label={item.pinned ? t('取消置顶') : t('置顶')} size="sm" variant="ghost" isIconOnly icon={item.pinned ? <StarFill /> : <Star />} isDisabled={busy}
+          onClick={() => void update(item.pinned ? { unpin: [item.suggestionId] } : { pin: [item.suggestionId] }, item.pinned ? t('已取消置顶') : t('已置顶'))} />
+        <Button label={t('删除')} size="sm" variant="ghost" isIconOnly icon={<Delete />} isDisabled={busy} onClick={() => void update({ remove: [item.suggestionId] }, t('已删除'))} />
+      </HStack>;
+    } },
+  ];
+  return (
+    <div className="grid gap-6 xl:grid-cols-[22rem_1fr]">
+      <Panel title={t('生成计划')}>
+        <SwitchInput label={t('每天自动更新推荐问题')} isSelected={draft.enabled} onChange={(enabled) => setPlan({ ...draft, enabled })} />
+        <SelectInput<string> label={t('更新时间')} value={String(draft.hour)} isDisabled={!draft.enabled}
+          options={Array.from({ length: 24 }, (_, hour) => ({ value: String(hour), label: `${String(hour).padStart(2, '0')}:00` }))}
+          onChange={(hour) => setPlan({ ...draft, hour: Number(hour) })} />
+        <SelectInput<string> label={t('问题数量')} value={String(draft.count)}
+          options={[3, 4, 6, 8, 10, 12].map((count) => ({ value: String(count), label: String(count) }))}
+          onChange={(count) => setPlan({ ...draft, count: Number(count) })} />
+        <Text type="supporting" color="secondary">{t('AI 按全站概括和已发布文档的标题出题，挑访客最可能问的问题。')}</Text>
+        {dirty && <HStack hAlign="end"><Button label={t('保存计划')} variant="primary" isLoading={busy} onClick={() => void update({ schedule: draft }, t('计划已保存'))} /></HStack>}
+        <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-2 border-t border-separator pt-4 text-sm">
+          <dt className="text-muted">{t('上次更新')}</dt><dd>{schedule.lastRunAt ? `${fmtDateTime(schedule.lastRunAt)} · ${runText}` : runText}</dd>
+          {schedule.lastRunNote && <><dt className="text-muted">{t('结果')}</dt><dd>{schedule.lastRunNote}</dd></>}
+          <dt className="text-muted">{t('下次更新')}</dt><dd>{schedule.nextRunAt ? fmtDateTime(schedule.nextRunAt) : t('已关闭自动更新')}</dd>
+        </dl>
+        <HStack gap={2}>
+          <Button label={t('立即重新生成')} variant="primary" icon={<ArrowSync />} isLoading={busy} onClick={() => void update({ regenerate: true }, t('已开始重新生成，几分钟后刷新查看'))} />
+        </HStack>
+        <Text type="supporting" color="secondary">{t('只有出题和新问题的第一次回答会调用模型，费用按后台任务计；访客点开推荐问题不再调用模型。')}</Text>
+      </Panel>
+      <Panel title={t('今天的推荐问题')} description={t('访客点开这些问题时，页面先演示“思考中”，再直接显示下面缓存好的回答。')}>
+        <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); if (adding.trim()) void update({ add: [adding.trim()] }, t('已添加，回答生成后出现在公开站')).then(() => setAdding('')); }}>
+          <div className="min-w-0 flex-1"><TextInput maxLength={200} placeholder={t('手动添加一个问题（会自动置顶）')} value={adding} onChange={setAdding} /></div>
+          <Button label={t('添加')} type="submit" icon={<Plus />} isDisabled={!adding.trim() || busy} />
+        </form>
+        <Table aria-label={t('推荐问题')} data={loaded.items} columns={columns} idKey="suggestionId"
+          emptyState={<EmptyBlock title={t('还没有推荐问题')} description={t('开启 AI 问答并发布文档后，会在下次更新时间自动生成；也可以点“立即重新生成”。')} />} />
+        <Text type="supporting" color="secondary">{t('置顶的问题不会被每日更新替换；删除的问题 30 天内不会再被选中。')}</Text>
+      </Panel>
+      {viewing && <PageDialog title={viewing.question} width="min(44rem, 94vw)" onClose={() => setViewing(null)}>
+        <div className="rounded-[var(--nw-radius-card)] bg-surface-secondary p-4"><Markdown citations={viewing.citations} text={viewing.answer} referenceLabel={t('参考文献')} /></div>
+      </PageDialog>}
+    </div>
   );
 }
 

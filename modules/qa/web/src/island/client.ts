@@ -212,3 +212,8 @@ export async function sendFeedback(turn: TurnInfo, value: 'helpful' | 'unhelpful
   const idempotencyKey = key();
   await call('PUT', `/v1/turns/${encodeURIComponent(turn.turnId)}/feedback`, { turnId: turn.turnId, answerRevision: turn.answerRevision ?? 0, value, idempotencyKey });
 }
+
+// 访客点开推荐问题时计一次点击（只用于后台排序参考），失败不影响展示。
+export async function recordSuggestionClick(suggestionId: string): Promise<void> {
+  await raw('POST', `/v1/suggestions/${encodeURIComponent(suggestionId)}/click`, { suggestionId }).catch(() => {});
+}
