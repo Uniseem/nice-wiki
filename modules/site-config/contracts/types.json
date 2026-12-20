@@ -3723,6 +3723,144 @@
         "version",
         "digest"
       ]
+    },
+    "CustomHome": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "站长上传的自定义首页 HTML；入口按钮由站长自己写，链接到 /docs 和 /ask",
+      "properties": {
+        "uploaded": {
+          "type": "boolean"
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "byteSize": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "uploadedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "linksDocs": {
+          "type": "boolean",
+          "description": "页面里有指向 /docs 的链接"
+        },
+        "linksAsk": {
+          "type": "boolean",
+          "description": "页面里有指向 /ask 的链接"
+        },
+        "fallback": {
+          "type": "boolean",
+          "description": "文件丢失或打不开时回退到默认首页"
+        }
+      },
+      "required": [
+        "uploaded",
+        "fileName",
+        "byteSize",
+        "sha256",
+        "uploadedAt",
+        "linksDocs",
+        "linksAsk",
+        "fallback"
+      ]
+    },
+    "ReadCustomHomeInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "读取自定义首页的输入",
+      "properties": {},
+      "required": []
+    },
+    "CustomHomeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "customHome": {
+          "$ref": "#/$defs/CustomHome"
+        }
+      },
+      "required": [
+        "customHome"
+      ]
+    },
+    "UpdateCustomHomeInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "上传、替换或删除自定义首页",
+      "properties": {
+        "fileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "html": {
+          "type": "string",
+          "maxLength": 2097152,
+          "description": "整页 HTML；空字符串表示删除，省略表示只改回退开关"
+        },
+        "fallback": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fileName",
+        "fallback"
+      ]
+    },
+    "PublicCustomHome": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "html": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "fallback": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "html",
+        "sha256",
+        "fallback"
+      ]
+    },
+    "ReadPublicCustomHomeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "customHome": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/PublicCustomHome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "customHome"
+      ]
+    },
+    "ReadPublicCustomHomeInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "公开站读取自定义首页的输入",
+      "properties": {},
+      "required": []
     }
   }
 }

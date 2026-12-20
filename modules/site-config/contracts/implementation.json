@@ -6049,6 +6049,268 @@
       "kind": "migration",
       "purpose": "外观包与外观选择表",
       "functions": []
+    },
+    {
+      "path": "modules/site-config/internal/custom_home.go",
+      "kind": "handwritten",
+      "purpose": "站长上传的自定义首页 HTML",
+      "functions": [
+        {
+          "id": "site-config.ReadCustomHome",
+          "name": "ReadCustomHome",
+          "signature": "func ReadCustomHome(ctx context.Context, op OperationContext, input ReadCustomHomeInput) (CustomHomeResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播",
+              "constraints": [
+                "截止到达即停止"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "调用方与 dataEpoch，由服务边界建立",
+              "constraints": [
+                "site.manage 由函数内再次检查"
+              ]
+            },
+            {
+              "name": "input",
+              "type": "ReadCustomHomeInput",
+              "description": "外观摘要与访客默认明暗",
+              "constraints": [
+                "摘要必须是内置或已装外观"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "CustomHomeResult",
+              "description": "保存后的选择",
+              "constraints": [
+                "满足 types.json schema"
+              ]
+            },
+            {
+              "name": "error",
+              "type": "error",
+              "description": "失败时结果无效，返回标准 Problem",
+              "constraints": [
+                "无"
+              ]
+            }
+          ],
+          "purpose": "读取自定义首页",
+          "steps": [
+            "site.manage",
+            "返回文件信息与 /docs、/ask 链接检查"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "when": "主体没有所需操作权限",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "when": "外观或外观包不存在",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "when": "dataEpoch 已改变",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "when": "存储或外观市场不可用",
+              "retryable": true
+            }
+          ],
+          "sideEffects": [
+            "site_appearance 一行"
+          ],
+          "authorization": "site.manage；CheckWriteEpoch",
+          "concurrency": "单站点 SQLite 事务；外观包按摘要去重",
+          "idempotency": "同一外观包或同一选择重复提交结果相同",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        },
+        {
+          "id": "site-config.UpdateCustomHome",
+          "name": "UpdateCustomHome",
+          "signature": "func UpdateCustomHome(ctx context.Context, op OperationContext, input UpdateCustomHomeInput) (CustomHomeResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播",
+              "constraints": [
+                "截止到达即停止"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "调用方与 dataEpoch，由服务边界建立",
+              "constraints": [
+                "site.manage 由函数内再次检查"
+              ]
+            },
+            {
+              "name": "input",
+              "type": "UpdateCustomHomeInput",
+              "description": "外观摘要与访客默认明暗",
+              "constraints": [
+                "摘要必须是内置或已装外观"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "CustomHomeResult",
+              "description": "保存后的选择",
+              "constraints": [
+                "满足 types.json schema"
+              ]
+            },
+            {
+              "name": "error",
+              "type": "error",
+              "description": "失败时结果无效，返回标准 Problem",
+              "constraints": [
+                "无"
+              ]
+            }
+          ],
+          "purpose": "上传、替换或删除自定义首页",
+          "steps": [
+            "site.manage",
+            "核对写代次",
+            "html 为空即删除；否则校验大小（≤2 MB）后保存"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "when": "主体没有所需操作权限",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "when": "外观或外观包不存在",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "when": "dataEpoch 已改变",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "when": "存储或外观市场不可用",
+              "retryable": true
+            }
+          ],
+          "sideEffects": [
+            "site_appearance 一行"
+          ],
+          "authorization": "site.manage；CheckWriteEpoch",
+          "concurrency": "单站点 SQLite 事务；外观包按摘要去重",
+          "idempotency": "同一外观包或同一选择重复提交结果相同",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        },
+        {
+          "id": "site-config.ReadPublicCustomHome",
+          "name": "ReadPublicCustomHome",
+          "signature": "func ReadPublicCustomHome(ctx context.Context, op OperationContext, input ReadPublicCustomHomeInput) (ReadPublicCustomHomeResult, error)",
+          "inputs": [
+            {
+              "name": "ctx",
+              "type": "context.Context",
+              "description": "取消与截止传播",
+              "constraints": [
+                "截止到达即停止"
+              ]
+            },
+            {
+              "name": "op",
+              "type": "OperationContext",
+              "description": "调用方与 dataEpoch，由服务边界建立",
+              "constraints": [
+                "site.manage 由函数内再次检查"
+              ]
+            },
+            {
+              "name": "input",
+              "type": "ReadPublicCustomHomeInput",
+              "description": "外观摘要与访客默认明暗",
+              "constraints": [
+                "摘要必须是内置或已装外观"
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "ReadPublicCustomHomeResult",
+              "description": "保存后的选择",
+              "constraints": [
+                "满足 types.json schema"
+              ]
+            },
+            {
+              "name": "error",
+              "type": "error",
+              "description": "失败时结果无效，返回标准 Problem",
+              "constraints": [
+                "无"
+              ]
+            }
+          ],
+          "purpose": "公开站读取自定义首页",
+          "steps": [
+            "只读，给公开站"
+          ],
+          "errors": [
+            {
+              "code": "FORBIDDEN",
+              "when": "主体没有所需操作权限",
+              "retryable": false
+            },
+            {
+              "code": "NOT_FOUND",
+              "when": "外观或外观包不存在",
+              "retryable": false
+            },
+            {
+              "code": "VERSION_MISMATCH",
+              "when": "dataEpoch 已改变",
+              "retryable": false
+            },
+            {
+              "code": "DEPENDENCY_UNAVAILABLE",
+              "when": "存储或外观市场不可用",
+              "retryable": true
+            }
+          ],
+          "sideEffects": [
+            "site_appearance 一行"
+          ],
+          "authorization": "site.manage；CheckWriteEpoch",
+          "concurrency": "单站点 SQLite 事务；外观包按摘要去重",
+          "idempotency": "同一外观包或同一选择重复提交结果相同",
+          "dependencies": [],
+          "resources": [],
+          "contract": "binding"
+        }
+      ]
     }
   ],
   "jobTypes": [],

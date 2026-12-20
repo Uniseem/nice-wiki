@@ -211,7 +211,7 @@ func HandleAskShell(ctx context.Context, op OperationContext, in HandleAskShellI
 - 授权：permission：anonymous；rule：anonymous
 - 并发：qa拥有会话，不创建第二份会话
 - 幂等：GET幂等
-- 依赖：`public-site.BuildNavigation`、`site-config:readSiteConfig`、`site-config:readConfigObject`、`localization:readInterfaceCatalog`
+- 依赖：`public-site.BuildNavigation`、`site-config:readSiteConfig`、`site-config:readConfigObject`、`localization:readInterfaceCatalog`、`qa:listPublicSuggestions`
 - 其他依赖说明：浏览器问答岛经portal调用qa公开接口
 
 ## public-site.ResolvePublicMedia
@@ -597,7 +597,7 @@ func HandleHome(ctx context.Context, op OperationContext, in HandleHomeInput) (H
 - 授权：permission：anonymous；rule：anonymous
 - 并发：主题配置 revision 绑定 cacheKey
 - 幂等：GET 幂等
-- 依赖：`public-site.BuildNavigation`、`public-site.ComposeHTML`、`site-config:readSiteConfig`、`site-config:readPublicHome`、`public-site.RenderAnnouncement`、`site-config:readConfigObject`
+- 依赖：`public-site.BuildNavigation`、`public-site.ComposeHTML`、`site-config:readSiteConfig`、`site-config:readPublicHome`、`public-site.RenderAnnouncement`、`site-config:readConfigObject`、`qa:listPublicSuggestions`、`site-config:readPublicCustomHome`
 
 ## public-site.CheckPublication
 

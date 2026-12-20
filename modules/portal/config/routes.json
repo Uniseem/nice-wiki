@@ -593,6 +593,26 @@
     },
     {
       "method": "GET",
+      "path": "/v1/admin/suggestions",
+      "owner": "qa",
+      "operationId": "listSuggestions",
+      "permission": "qa.manage",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/admin/suggestions",
+      "owner": "qa",
+      "operationId": "updateSuggestions",
+      "permission": "qa.manage",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/admin/turns",
       "owner": "qa",
       "operationId": "listTurnRecords",
@@ -1533,6 +1553,26 @@
     },
     {
       "method": "GET",
+      "path": "/v1/home/custom",
+      "owner": "site-config",
+      "operationId": "readCustomHome",
+      "permission": "site.manage",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/home/custom",
+      "owner": "site-config",
+      "operationId": "updateCustomHome",
+      "permission": "site.manage",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/home/public",
       "owner": "site-config",
       "operationId": "readPublicHome",
@@ -2087,6 +2127,16 @@
       "owner": "analytics",
       "operationId": "createExport",
       "permission": "stats.read",
+      "admission": null,
+      "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/suggestions/{suggestionId}/click",
+      "owner": "qa",
+      "operationId": "recordSuggestionClick",
+      "permission": "anonymous",
       "admission": null,
       "timeoutMs": null,
       "streaming": false

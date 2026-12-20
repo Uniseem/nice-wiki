@@ -10,7 +10,6 @@ import { enhanceBackdrop } from './backdrop';
 import { enhance, languageHint, suggestLanguage } from './enhance';
 import { HeaderActions, LanguageSuggestion, type Config, type Language } from './islands';
 import { startNavigation } from './navigate';
-import { enhanceWelcome } from './welcome';
 import './site.css';
 
 // 公开页的交互岛：页面由 Go 完整输出，这里用一个 React 根，通过 portal 接管页头操作区与问答区，
@@ -134,10 +133,9 @@ const mount = () => {
   root.render(<KitProvider><Islands ask={ask} header={header} /></KitProvider>);
 };
 mount();
-// 首页进 AI 问答是页内切换（welcome.ts）：换上问答页的页头和问答区后，交互岛重新接管。
+// 页内换成问答页时（nw:page），交互岛重新接管新的页头和问答区。
 window.addEventListener('nw:page', mount);
 enhance(t);
-enhanceWelcome(t);
 enhanceBackdrop();
 installExternalLinks();
 startNavigation(t);

@@ -38,5 +38,8 @@
 | PUT `/v1/appearance/market` | `updateThemeMarket` | `site-config.UpdateThemeMarket` | `site.manage` | `UpdateThemeMarketInput` → 200 `UpdateThemeMarketResult` | 保存外观市场地址 | `VALIDATION`、`UNAUTHENTICATED`、`FORBIDDEN`、`NOT_FOUND`、`CONFLICT`、`RATE_LIMITED`、`DEPENDENCY_UNAVAILABLE` |
 | POST `/v1/appearance/market/install` | `installMarketTheme` | `site-config.InstallMarketTheme` | `site.manage` | `InstallMarketThemeInput` → 200 `InstallThemeResult` | 从外观市场下载外观包并装到本站 | `VALIDATION`、`UNAUTHENTICATED`、`FORBIDDEN`、`NOT_FOUND`、`CONFLICT`、`RATE_LIMITED`、`DEPENDENCY_UNAVAILABLE` |
 | GET `/v1/appearance/market/{themeId}/{version}/preview` | `readMarketThemePreview` | `site-config.ReadMarketThemePreview` | `site.manage` | `—` → 200 `application/octet-stream` | 代取外观市场里某个版本的预览图 | `VALIDATION`、`UNAUTHENTICATED`、`FORBIDDEN`、`NOT_FOUND`、`CONFLICT`、`RATE_LIMITED`、`DEPENDENCY_UNAVAILABLE` |
+| GET `/v1/home/custom` | `readCustomHome` | `site-config.ReadCustomHome` | `site.manage` | `—` → 200 `CustomHomeResult` | 读取自定义首页 | `HTTP 403`、`HTTP 503`、`HTTP default` |
+| PUT `/v1/home/custom` | `updateCustomHome` | `site-config.UpdateCustomHome` | `site.manage` | `UpdateCustomHomeInput` → 200 `CustomHomeResult` | 上传、替换或删除自定义首页 | `HTTP 400`、`HTTP 403`、`HTTP 409`、`HTTP 503`、`HTTP default` |
+| GET `/v1/home/custom/public` | `readPublicCustomHome` | `site-config.ReadPublicCustomHome` | `service` | `—` → 200 `ReadPublicCustomHomeResult` | 公开站读取自定义首页 | `HTTP 401`、`HTTP 403`、`HTTP 503`、`HTTP default` |
 <!-- openapi:end -->
 

@@ -2597,6 +2597,220 @@
         },
         "x-timeout-ms": 30000
       }
+    },
+    "/v1/home/custom": {
+      "get": {
+        "operationId": "readCustomHome",
+        "summary": "读取自定义首页",
+        "description": "后台查看是否上传了自定义首页 HTML、文件信息和入口链接检查结果。",
+        "x-handler": "site-config.ReadCustomHome",
+        "x-permission": "site.manage",
+        "security": [
+          {
+            "serviceAssertion": [],
+            "userDelegation": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "读取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "types.json#/$defs/CustomHomeResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "公共失败关闭错误",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "公共失败关闭错误",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "登记的公共Problem错误；失败不返回部分成功结果",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateCustomHome",
+        "summary": "上传、替换或删除自定义首页",
+        "description": "保存站长上传的整页 HTML（最大 2 MB）；html 为空即删除并回到默认首页。公开站在隔离框里显示，不执行在本站源下。",
+        "x-handler": "site-config.UpdateCustomHome",
+        "x-permission": "site.manage",
+        "security": [
+          {
+            "serviceAssertion": [],
+            "userDelegation": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "types.json#/$defs/UpdateCustomHomeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "保存成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "types.json#/$defs/CustomHomeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "公共失败关闭错误",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "公共失败关闭错误",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "公共失败关闭错误",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "公共失败关闭错误",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "登记的公共Problem错误；失败不返回部分成功结果",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/home/custom/public": {
+      "get": {
+        "operationId": "readPublicCustomHome",
+        "summary": "公开站读取自定义首页",
+        "description": "返回当前自定义首页 HTML；没有上传时为 null。",
+        "x-handler": "site-config.ReadPublicCustomHome",
+        "x-permission": "service",
+        "x-allowed-callers": [
+          "public-site"
+        ],
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "读取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "types.json#/$defs/ReadPublicCustomHomeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "公共失败关闭错误",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "公共失败关闭错误",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "公共失败关闭错误",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "登记的公共Problem错误；失败不返回部分成功结果",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

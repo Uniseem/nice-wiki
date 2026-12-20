@@ -486,7 +486,8 @@
             "public-site.BuildNavigation",
             "site-config:readSiteConfig",
             "site-config:readConfigObject",
-            "localization:readInterfaceCatalog"
+            "localization:readInterfaceCatalog",
+            "qa:listPublicSuggestions"
           ],
           "resources": [
             "浏览器问答岛经portal调用qa公开接口"
@@ -1211,7 +1212,9 @@
             "site-config:readSiteConfig",
             "site-config:readPublicHome",
             "public-site.RenderAnnouncement",
-            "site-config:readConfigObject"
+            "site-config:readConfigObject",
+            "qa:listPublicSuggestions",
+            "site-config:readPublicCustomHome"
           ],
           "resources": [],
           "contract": "binding"

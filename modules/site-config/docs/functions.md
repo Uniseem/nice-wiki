@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 97 个函数：约束 36 个，参考 61 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 100 个函数：约束 39 个，参考 61 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -3749,6 +3749,135 @@ func InstallMarketTheme(ctx context.Context, op OperationContext, input InstallM
 - `DEPENDENCY_UNAVAILABLE`：存储或外观市场不可用（可重试）
 
 - 副作用：向外观市场发只读请求；theme_packages 一行
+- 授权：site.manage；CheckWriteEpoch
+- 并发：单站点 SQLite 事务；外观包按摘要去重
+- 幂等：同一外观包或同一选择重复提交结果相同
+- 依赖：无
+
+## site-config.ReadCustomHome
+
+- 级别：约束
+- 文件：`modules/site-config/internal/custom_home.go`
+- 作用：读取自定义首页
+
+```go
+func ReadCustomHome(ctx context.Context, op OperationContext, input ReadCustomHomeInput) (CustomHomeResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播 | 截止到达即停止 |
+| `op` | `OperationContext` | 调用方与 dataEpoch，由服务边界建立 | site.manage 由函数内再次检查 |
+| `input` | `ReadCustomHomeInput` | 外观摘要与访客默认明暗 | 摘要必须是内置或已装外观 |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `CustomHomeResult` | 保存后的选择 | 满足 types.json schema |
+| `error` | `error` | 失败时结果无效，返回标准 Problem | 无 |
+
+**步骤**
+
+1. site.manage
+2. 返回文件信息与 /docs、/ask 链接检查
+
+**错误**
+
+- `FORBIDDEN`：主体没有所需操作权限（不可重试）
+- `NOT_FOUND`：外观或外观包不存在（不可重试）
+- `VERSION_MISMATCH`：dataEpoch 已改变（不可重试）
+- `DEPENDENCY_UNAVAILABLE`：存储或外观市场不可用（可重试）
+
+- 副作用：site_appearance 一行
+- 授权：site.manage；CheckWriteEpoch
+- 并发：单站点 SQLite 事务；外观包按摘要去重
+- 幂等：同一外观包或同一选择重复提交结果相同
+- 依赖：无
+
+## site-config.UpdateCustomHome
+
+- 级别：约束
+- 文件：`modules/site-config/internal/custom_home.go`
+- 作用：上传、替换或删除自定义首页
+
+```go
+func UpdateCustomHome(ctx context.Context, op OperationContext, input UpdateCustomHomeInput) (CustomHomeResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播 | 截止到达即停止 |
+| `op` | `OperationContext` | 调用方与 dataEpoch，由服务边界建立 | site.manage 由函数内再次检查 |
+| `input` | `UpdateCustomHomeInput` | 外观摘要与访客默认明暗 | 摘要必须是内置或已装外观 |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `CustomHomeResult` | 保存后的选择 | 满足 types.json schema |
+| `error` | `error` | 失败时结果无效，返回标准 Problem | 无 |
+
+**步骤**
+
+1. site.manage
+2. 核对写代次
+3. html 为空即删除；否则校验大小（≤2 MB）后保存
+
+**错误**
+
+- `FORBIDDEN`：主体没有所需操作权限（不可重试）
+- `NOT_FOUND`：外观或外观包不存在（不可重试）
+- `VERSION_MISMATCH`：dataEpoch 已改变（不可重试）
+- `DEPENDENCY_UNAVAILABLE`：存储或外观市场不可用（可重试）
+
+- 副作用：site_appearance 一行
+- 授权：site.manage；CheckWriteEpoch
+- 并发：单站点 SQLite 事务；外观包按摘要去重
+- 幂等：同一外观包或同一选择重复提交结果相同
+- 依赖：无
+
+## site-config.ReadPublicCustomHome
+
+- 级别：约束
+- 文件：`modules/site-config/internal/custom_home.go`
+- 作用：公开站读取自定义首页
+
+```go
+func ReadPublicCustomHome(ctx context.Context, op OperationContext, input ReadPublicCustomHomeInput) (ReadPublicCustomHomeResult, error)
+```
+
+**输入**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `ctx` | `context.Context` | 取消与截止传播 | 截止到达即停止 |
+| `op` | `OperationContext` | 调用方与 dataEpoch，由服务边界建立 | site.manage 由函数内再次检查 |
+| `input` | `ReadPublicCustomHomeInput` | 外观摘要与访客默认明暗 | 摘要必须是内置或已装外观 |
+
+**输出**
+
+| 名称 | 类型 | 说明 | 约束 |
+|---|---|---|---|
+| `result` | `ReadPublicCustomHomeResult` | 保存后的选择 | 满足 types.json schema |
+| `error` | `error` | 失败时结果无效，返回标准 Problem | 无 |
+
+**步骤**
+
+1. 只读，给公开站
+
+**错误**
+
+- `FORBIDDEN`：主体没有所需操作权限（不可重试）
+- `NOT_FOUND`：外观或外观包不存在（不可重试）
+- `VERSION_MISMATCH`：dataEpoch 已改变（不可重试）
+- `DEPENDENCY_UNAVAILABLE`：存储或外观市场不可用（可重试）
+
+- 副作用：site_appearance 一行
 - 授权：site.manage；CheckWriteEpoch
 - 并发：单站点 SQLite 事务；外观包按摘要去重
 - 幂等：同一外观包或同一选择重复提交结果相同

@@ -253,6 +253,22 @@ func qaAvailable(ctx context.Context, op platform.OperationContext) bool {
 	return err == nil && directory.QA.Available(ctx, op)
 }
 
+// loadSuggestions 读取今天的推荐问题，给默认首页的「拥抱 AI」卡片用（最多三条）。
+func loadSuggestions(ctx context.Context, op platform.OperationContext, _ string) []homeSuggestion {
+	directory, err := directoryFrom(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []homeSuggestion
+	for _, item := range directory.QA.Suggestions(ctx, op) {
+		if len(out) >= 3 {
+			break
+		}
+		out = append(out, homeSuggestion{ID: item.SuggestionID, Question: item.Question, Source: item.SourceTitle})
+	}
+	return out
+}
+
 // languageLinks 列出已启用语言各自对应的本页地址（把路径开头的语言段换掉）；少于两种语言时返回空。
 func languageLinks(ctx context.Context, canonicalPath, current string) []LanguageLink {
 	directory, err := directoryFrom(ctx)

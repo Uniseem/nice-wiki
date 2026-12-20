@@ -55,6 +55,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 			"readPublicHome":            {"portal", "public-site"},
 			"readPublicAppearance":      {"portal", "public-site"},
 			"readThemePackage":          {"portal", "public-site"},
+			"readPublicCustomHome":      {"public-site"},
 			"listResourceReferences":    {"media"},
 		},
 		MaintenanceOperations: map[string]bool{"readRuntimeState": true, "readInitializationStatus": true,
@@ -108,6 +109,9 @@ func (a *Application) serviceHandlers() map[string]http.Handler {
 		"readAppearance":           serveJSON(siteconfig.ReadAppearance),
 		"updateAppearance":         serveJSON(siteconfig.UpdateAppearance),
 		"readPublicAppearance":     serveJSON(siteconfig.ReadPublicAppearance),
+		"readCustomHome":           serveJSON(siteconfig.ReadCustomHome),
+		"updateCustomHome":         serveJSON(siteconfig.UpdateCustomHome),
+		"readPublicCustomHome":     serveJSON(siteconfig.ReadPublicCustomHome),
 		"installTheme":             http.HandlerFunc(serveInstallTheme),
 		"deleteTheme": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
@@ -232,10 +236,10 @@ func serviceCallers() map[string][]string {
 		"readConfigObject":         {"portal", "public-site"},
 		"readInitializationStatus": {"portal", "identity", "site-config", "knowledge", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs", "content", "media", "localization", "public-site"}, "resumeInitialization": {"portal", "site-config"},
 		"readPublicHome": {"portal", "public-site"}, "listResourceReferences": {"portal", "media"}, "readHomeReferenceDecision": {"media"},
-		"readPublicAppearance": {"portal", "public-site"}, "readThemePackage": {"portal", "public-site"},
+		"readPublicAppearance": {"portal", "public-site"}, "readThemePackage": {"portal", "public-site"}, "readPublicCustomHome": {"public-site"},
 	}
 	for _, id := range []string{"initializeSite", "abortInitialization", "updateSiteConfig", "updateHome", "updateBranding", "updateFooter", "updateBanner", "readConfigHistory", "restoreConfigRevision",
-		"readAppearance", "updateAppearance", "installTheme", "deleteTheme", "readThemeMarket", "updateThemeMarket", "readMarketThemePreview", "installMarketTheme"} {
+		"readAppearance", "updateAppearance", "readCustomHome", "updateCustomHome", "installTheme", "deleteTheme", "readThemeMarket", "updateThemeMarket", "readMarketThemePreview", "installMarketTheme"} {
 		callers[id] = []string{"portal"}
 	}
 	return callers

@@ -453,6 +453,11 @@ func NewQaClient(baseURL, issuer string, key platform.SigningKey) *QaClient {
 	return &QaClient{New("qa", baseURL, issuer, key)}
 }
 
+// ListPublicSuggestions GET /v1/suggestions（qa:listPublicSuggestions）。
+func (c *QaClient) ListPublicSuggestions(ctx context.Context) (json.RawMessage, error) {
+	return c.client.JSON(ctx, http.MethodGet, "/v1/suggestions", nil, "")
+}
+
 // ReadPublicCapability GET /v1/public-capabilities（qa:readPublicCapability）。
 func (c *QaClient) ReadPublicCapability(ctx context.Context) (json.RawMessage, error) {
 	return c.client.JSON(ctx, http.MethodGet, "/v1/public-capabilities", nil, "")
@@ -493,6 +498,11 @@ func (c *SiteConfigClient) ReadInitializationStatus(ctx context.Context) (json.R
 // ReadPublicAppearance GET /v1/appearance/public（site-config:readPublicAppearance）。
 func (c *SiteConfigClient) ReadPublicAppearance(ctx context.Context) (json.RawMessage, error) {
 	return c.client.JSON(ctx, http.MethodGet, "/v1/appearance/public", nil, "")
+}
+
+// ReadPublicCustomHome GET /v1/home/custom/public（site-config:readPublicCustomHome）。
+func (c *SiteConfigClient) ReadPublicCustomHome(ctx context.Context) (json.RawMessage, error) {
+	return c.client.JSON(ctx, http.MethodGet, "/v1/home/custom/public", nil, "")
 }
 
 // ReadPublicHome GET /v1/home/public（site-config:readPublicHome）。

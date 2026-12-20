@@ -68,7 +68,11 @@ func HandleAskShell(ctx context.Context, op platform.OperationContext, in Handle
 	collect(tree)
 	var config map[string]any
 	_ = json.Unmarshal([]byte(page.Config), &config)
-	config["welcome"] = map[string]any{"name": page.SiteName, "description": meta.Description, "topics": topics}
+	suggestions := []PublicSuggestion{}
+	if directory, err := directoryFrom(ctx); err == nil {
+		suggestions = append(suggestions, directory.QA.Suggestions(ctx, op)...)
+	}
+	config["welcome"] = map[string]any{"name": page.SiteName, "description": meta.Description, "topics": topics, "suggestions": suggestions}
 	raw, _ := json.Marshal(config)
 	page.Config = string(raw)
 	page.HasNav = len(tree) > 0
@@ -83,6 +87,19 @@ type QAProbe struct {
 	mu     sync.Mutex
 	at     time.Time
 	ok     bool
+	// 今天的推荐问题（qa 每天定点更新），缓存一分钟。
+	suggestedAt time.Time
+	suggested   []PublicSuggestion
+}
+
+// PublicSuggestion 是问答服务缓存好回答的推荐问题。
+type PublicSuggestion struct {
+	SuggestionID string          `json:"suggestionId"`
+	Question     string          `json:"question"`
+	SourceTitle  string          `json:"sourceTitle"`
+	SourceHref   string          `json:"sourceHref"`
+	Answer       string          `json:"answer"`
+	Citations    json.RawMessage `json:"citations"`
 }
 
 func NewQAProbe(base, issuer string, key platform.SigningKey) *QAProbe {
@@ -90,6 +107,49 @@ func NewQAProbe(base, issuer string, key platform.SigningKey) *QAProbe {
 		return nil
 	}
 	return &QAProbe{base: strings.TrimRight(base, "/"), client: &http.Client{Transport: serviceauth.SigningTransport(issuer, "qa", key, nil), Timeout: 3 * time.Second}}
+}
+
+// Suggestions 读取今天已缓存回答的推荐问题；qa 不可达时返回空，不影响页面。
+func (p *QAProbe) Suggestions(ctx context.Context, op platform.OperationContext) []PublicSuggestion {
+	if p == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if time.Since(p.suggestedAt) < time.Minute {
+		return p.suggested
+	}
+	p.suggestedAt = time.Now()
+	raw, ok := p.get(ctx, op, "/v1/suggestions")
+	var result struct {
+		Items []PublicSuggestion `json:"items"`
+	}
+	if ok && json.Unmarshal(raw, &result) == nil {
+		p.suggested = result.Items
+	}
+	return p.suggested
+}
+
+// get 以本服务身份向 qa 发一个只读请求。
+func (p *QAProbe) get(ctx context.Context, op platform.OperationContext, path string) ([]byte, bool) {
+	deadline := time.Now().UTC().Add(3 * time.Second)
+	id := platform.NewIdentifier()
+	probeOp := platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: "public-site", Deadline: deadline.Format(time.RFC3339Nano), DataEpoch: op.DataEpoch,
+		Actor: platform.AuthContext{Kind: "service", SubjectID: "public-site", SiteID: op.Actor.SiteID, ExpiresAt: deadline.Format(time.RFC3339Nano), Grants: []string{}}}
+	work, cancel := context.WithDeadline(platform.WithPortalProof(ctx, ""), deadline)
+	defer cancel()
+	request, err := http.NewRequestWithContext(platform.WithOperationContext(work, probeOp), http.MethodGet, p.base+path, nil)
+	if err != nil {
+		return nil, false
+	}
+	request.Header.Set("Accept", "application/json")
+	response, err := p.client.Do(request)
+	if err != nil {
+		return nil, false
+	}
+	defer response.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(response.Body, 512<<10))
+	return raw, response.StatusCode == http.StatusOK
 }
 
 func (p *QAProbe) Available(ctx context.Context, op platform.OperationContext) bool {

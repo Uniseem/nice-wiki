@@ -96,6 +96,19 @@ type AssetReference struct {
 type AssetReferenceKind string
 type AssetReferenceSourceService string
 type AssetVersionRef = CommonSchemaAssetVersionRef
+type CustomHome struct {
+	ByteSize   int     `json:"byteSize"`
+	Fallback   bool    `json:"fallback"`
+	FileName   string  `json:"fileName"`
+	LinksAsk   bool    `json:"linksAsk"`
+	LinksDocs  bool    `json:"linksDocs"`
+	Sha256     string  `json:"sha256"`
+	Uploaded   bool    `json:"uploaded"`
+	UploadedAt *string `json:"uploadedAt"`
+}
+type CustomHomeResult struct {
+	CustomHome CustomHome `json:"customHome"`
+}
 type DeleteThemeResult struct {
 	Deleted Hash `json:"deleted"`
 }
@@ -217,6 +230,11 @@ type PublicAppearance struct {
 	ThemeDigest Hash                        `json:"themeDigest"`
 }
 type PublicAppearanceColorScheme string
+type PublicCustomHome struct {
+	Fallback bool   `json:"fallback"`
+	Html     string `json:"html"`
+	Sha256   string `json:"sha256"`
+}
 type PublicInitializationState struct {
 	Phase     PublicInitializationStatePhase `json:"phase"`
 	SafeError *Problem                       `json:"safeError"`
@@ -240,6 +258,9 @@ type ReadInitializationStatusResult struct {
 	Coordination *InitializationState      `json:"coordination,omitempty"`
 	Initialized  bool                      `json:"initialized"`
 	State        PublicInitializationState `json:"state"`
+}
+type ReadPublicCustomHomeResult struct {
+	CustomHome *PublicCustomHome `json:"customHome"`
 }
 type ReadRuntimeStateResult struct {
 	State RuntimeState `json:"state"`
@@ -341,6 +362,11 @@ type UpdateBrandingInput struct {
 }
 type UpdateBrandingResult struct {
 	Config SiteConfig `json:"config"`
+}
+type UpdateCustomHomeInput struct {
+	Fallback bool    `json:"fallback"`
+	FileName string  `json:"fileName"`
+	Html     *string `json:"html,omitempty"`
 }
 type UpdateFooterInput struct {
 	ExpectedRevision Revision     `json:"expectedRevision"`

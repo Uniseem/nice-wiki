@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 45 个：手写 28、UI 1、生成 3、配置 6、迁移 7。函数 97 个：约束 36，参考 61。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 46 个：手写 29、UI 1、生成 3、配置 6、迁移 7。函数 100 个：约束 39，参考 61。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -51,3 +51,4 @@
 | `modules/site-config/internal/appearance_service.go` | 手写 | 站点外观：内置与已装外观、当前选择、上传、导出、删除（docs/theme-standard.md） | `site-config.ReadAppearance`、`site-config.UpdateAppearance`、`site-config.InstallTheme`、`site-config.DeleteTheme`、`site-config.ReadPublicAppearance`、`site-config.ReadThemePackage` |
 | `modules/site-config/internal/appearance_market.go` | 手写 | 外观市场地址与代取：列表、预览图、从市场安装 | `site-config.ReadThemeMarket`、`site-config.UpdateThemeMarket`、`site-config.ReadMarketThemePreview`、`site-config.InstallMarketTheme` |
 | `modules/site-config/internal/migrations/active/0006_appearance.sql` | 迁移 | 外观包与外观选择表 | 无 |
+| `modules/site-config/internal/custom_home.go` | 手写 | 站长上传的自定义首页 HTML | `site-config.ReadCustomHome`、`site-config.UpdateCustomHome`、`site-config.ReadPublicCustomHome` |
