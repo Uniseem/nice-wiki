@@ -14,6 +14,7 @@ import tempfile
 import urllib.request
 
 from build_hermes import embed_hermes
+from build_pageindex import embed_pageindex
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -76,6 +77,7 @@ def build(output, target, cache):
         subprocess.run(["pnpm", "build"], cwd=ROOT, env=env, check=True)
         embed_node(archive, runtime)
         embed_hermes(runtime, target)
+        embed_pageindex(runtime, target)
         for name in ("dnd-kit-MIT.txt", "Gravity-Icons-MIT.txt", "ArcMD-MIT.txt", "Opensource-UI-MIT.txt", "MCP-Go-SDK.txt"):
             shutil.copyfile(ROOT / "docs" / "licenses" / name, runtime / "licenses" / name)
         version = hashlib.sha256((expected + checksum(runtime / "worker.mjs")).encode()).hexdigest()

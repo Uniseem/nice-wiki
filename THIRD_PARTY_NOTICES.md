@@ -68,9 +68,11 @@ M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic
 
 上游另包含两处派生源码：`core/src/tool/handlers/generated/bash-command-registry.ts` 来自 Fig autocomplete 2.692.3 的生成数据（原始仓库 MIT、npm 元数据 ISC，Copyright (c) 2021 Hercules Labs Inc. (Fig)），保留 [Fig 原始 MIT](docs/licenses/Fig-autocomplete-MIT.txt)；`shared/src/zcode-protocol-v4/wire-codec.ts` 源于 Visual Studio Code IPC/common 工具（MIT，Copyright (c) Microsoft Corporation），保留 [VS Code 原始 MIT](docs/licenses/VSCode-MIT.txt)。原许可文本取自 ZCode 对应源码快照的第三方声明，亦随原生服务分发。
 
-## PageIndex 0.8.9
+## PageIndex 0.8.13
 
-问答服务的文章章节树移植了 [PageIndex 0.8.9 的 Markdown 章节建树函数](https://github.com/VectifyAI/PageIndex/blob/v0.8.9/pageindex/page_index_md.py)，以 Wiki 发布正文的字符偏移替代 Markdown 行号，供 Agent 逐层浏览并定位正文。Copyright (c) 2025 Vectify AI，MIT。见 [PageIndex 原始许可](docs/licenses/PageIndex-MIT.txt)。
+- 知识库服务内嵌 [PageIndex 0.8.13](https://pypi.org/project/pageindex/0.8.13/)（[源码](https://github.com/VectifyAI/PageIndex)）原版发行包：文档发布后把正文转成 Markdown，用其 `md_to_tree` 建章节树和章节摘要；摘要的模型请求经本机临时接口转给 Wiki 模型网关。未修改上游源码。Copyright (c) 2025 Vectify AI，MIT。见 [PageIndex 原始许可](docs/licenses/PageIndex-MIT.txt)。
+- 问答服务的文章章节树移植了 [PageIndex 0.8.9 的 Markdown 章节建树函数](https://github.com/VectifyAI/PageIndex/blob/v0.8.9/pageindex/page_index_md.py)，以 Wiki 发布正文的字符偏移替代 Markdown 行号，供 Agent 逐层浏览并定位正文。
+- PageIndex 的 Python 依赖（LiteLLM、OpenAI SDK、tiktoken、PyYAML 等）由 `libs/platform/pageindex/requirements.lock` 带哈希锁定，与 Hermes 共用下文的 CPython 运行时。发布文件在 `licenses/pageindex-*` 下保留各发行包附带的原版许可，可用 `nice-wiki --licenses` 查看。
 
 ## Node.js 24.22.3
 

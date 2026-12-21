@@ -42,6 +42,13 @@ func (s settings) configure(modules []string) (map[string]platform.ServiceConfig
 	if err != nil {
 		return nil, err
 	}
+	// 开发构建没有内嵌运行时，知识库照常启动，建索引时如实报告依赖不可用。
+	pageIndex := ""
+	if bundle() != nil {
+		if pageIndex, err = preparePageIndex(s.directory); err != nil {
+			return nil, err
+		}
+	}
 	var deployment mcpDeploymentManifest
 	if s.mcpManifest != "" {
 		deployment, err = readMCPDeployment(s.mcpManifest, s.directory)
@@ -72,6 +79,9 @@ func (s settings) configure(modules []string) (map[string]platform.ServiceConfig
 		}
 		if module == "agent" {
 			config.AgentExecutable, config.AgentWorker = node, worker
+		}
+		if module == "knowledge" {
+			config.PageIndexRuntime = pageIndex
 		}
 		if module == "portal" || module == "traffic-guard" {
 			config.BudgetKeyRef = budgetRef

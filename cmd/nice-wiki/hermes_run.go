@@ -21,28 +21,41 @@ import (
 
 // prepareHermes 将内嵌的 Python、Hermes 和 Wiki 适配器解到只读运行时目录。
 func prepareHermes(root string) (string, error) {
+	return prepareRuntime(root, "hermes", "wiki_worker.py")
+}
+
+// preparePageIndex 将内嵌的 Python、PageIndex 和调用脚本解到只读运行时目录。
+func preparePageIndex(root string) (string, error) {
+	return prepareRuntime(root, "pageindex", "pageindex_worker.py")
+}
+
+// prepareRuntime 按版本把 runtime/<name>.tar.gz 解到 <root>/runtime/<name>-<版本>，已解好时直接复用。
+func prepareRuntime(root, name, marker string) (string, error) {
 	files := bundle()
 	if files == nil {
-		return "", errors.New("用 make single 构建含 Hermes 的发布文件")
+		return "", errors.New("用 make single 构建含内嵌运行时的发布文件")
 	}
-	stamp, err := fs.ReadFile(files, "runtime/hermes-version")
+	stamp, err := fs.ReadFile(files, "runtime/"+name+"-version")
 	if err != nil {
-		return "", errors.New("发布文件缺少 Hermes 运行时")
+		return "", fmt.Errorf("发布文件缺少 %s 运行时", name)
 	}
 	version := strings.TrimSpace(string(stamp))
 	if !platform.ValidHash(version) {
-		return "", errors.New("Hermes 运行时版本不合法")
+		return "", fmt.Errorf("%s 运行时版本不合法", name)
 	}
-	target := filepath.Join(root, "runtime", "hermes-"+version)
-	if info, err := os.Stat(filepath.Join(target, "wiki_worker.py")); err == nil && info.Mode().IsRegular() {
+	target := filepath.Join(root, "runtime", name+"-"+version)
+	if info, err := os.Stat(filepath.Join(target, marker)); err == nil && info.Mode().IsRegular() {
 		return target, nil
 	}
-	staging, err := os.MkdirTemp(filepath.Dir(target), ".hermes-")
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		return "", err
+	}
+	staging, err := os.MkdirTemp(filepath.Dir(target), "."+name+"-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(staging)
-	archive, err := files.Open("runtime/hermes.tar.gz")
+	archive, err := files.Open("runtime/" + name + ".tar.gz")
 	if err != nil {
 		return "", err
 	}
@@ -66,7 +79,7 @@ func prepareHermes(root string) (string, error) {
 			name = strings.TrimSuffix(name, "/")
 		}
 		if !fs.ValidPath(name) || name == "." {
-			return "", errors.New("Hermes 运行时归档路径不合法")
+			return "", fmt.Errorf("%s 运行时归档路径不合法", name)
 		}
 		path := filepath.Join(staging, filepath.FromSlash(name))
 		switch entry.Typeflag {
@@ -82,7 +95,7 @@ func prepareHermes(root string) (string, error) {
 				return "", err
 			}
 		default:
-			return "", errors.New("Hermes 运行时归档含非普通文件")
+			return "", fmt.Errorf("%s 运行时归档含非普通文件", name)
 		}
 	}
 	return target, os.Rename(staging, target)
