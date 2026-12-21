@@ -1,6 +1,5 @@
-import { Button as FluentButton, Tooltip as FluentTooltip, makeStyles, tokens } from '@fluentui/react-components';
+import { Button as FluentButton, Tooltip as FluentTooltip, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import { cloneElement, isValidElement, type AriaAttributes, type FocusEventHandler, type MouseEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
-import { cn } from '../dom';
 import { IconSlot, type IconSource } from './icon';
 import { Spinner } from './display';
 
@@ -65,7 +64,8 @@ export function Button({ label, icon, endContent, children, variant = 'secondary
     disabled,
     'aria-label': rest['aria-label'] ?? (isIconOnly && typeof label === 'string' ? label : undefined),
     'aria-busy': isLoading || undefined,
-    className: cn(styles.noWrap, variant === 'destructive' && styles.danger, width === '100%' && 'w-full', className),
+    // Griffel 生成的原子类要经 mergeClasses 合并，直接拼字符串会把调用方的类名丢掉。
+    className: mergeClasses(styles.noWrap, variant === 'destructive' && styles.danger, width === '100%' && 'w-full', className),
     style: width && width !== '100%' ? { width } : undefined,
     onClick,
   };
