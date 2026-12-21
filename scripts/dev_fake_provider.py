@@ -42,6 +42,12 @@ def reply_text(messages, last):
                 "And what about its limits?": "那它有哪些限制？",
             }.get(question, question)
         return json.dumps({"question": question}, ensure_ascii=False)
+    if "任务：为文档站挑出访客最可能问的问题" in system:
+        try:
+            payload = json.loads(last)
+            return json.dumps({"items": [{"question": title + "怎么用？", "source": title} for title in payload["documents"][:payload["count"]]]}, ensure_ascii=False)
+        except Exception:
+            return "{}"
     if "从下一条消息的文档资料提炼导航卡片" in system:
         try:
             title = json.loads(last)["title"]
@@ -74,7 +80,7 @@ def reply_text(messages, last):
     return "（假回答）" + last[:200]
 
 def reply_agent(body):
-    """确定性的只读工具联调：浏览指南和章节树，读取正文后带引用回答。"""
+    """确定性的只读工具联调：先查找知识库，再查看命中的文档，读到正文后带引用回答。"""
     messages = body.get("messages", [])
     results = []
     for message in messages:
@@ -89,31 +95,22 @@ def reply_agent(body):
             first = sections[0]
             return "（假回答）" + first["text"][:160] + " [[" + first["citationId"] + "]]", []
         return "（假回答）本次没有取得可引用的正文。", []
-    name, arguments = "read_guide", {}
-    if results:
-        last = results[-1]
-        if last.get("nextOffset") is not None:
-            name = "read_document"
-            arguments = {"documentId": last["documentId"], "offset": last["nextOffset"], "publishedRevisionId": last["publishedRevisionId"]}
-        elif "markdown" in last:
-            ids = re.findall(r"文档ID：`([^`]+)`", last["markdown"])
-            if ids:
-                name, arguments = "read_document", {"documentId": ids[0], "outlineOnly": True}
-            elif last.get("nextGuideOffset") is not None:
-                arguments = {"guideOffset": last["nextGuideOffset"]}
-            else:
-                return "（假回答）公开目录中没有正文。", []
-        elif "outline" in last:
-            name, arguments = "read_document", {"documentId": last["documentId"], "publishedRevisionId": last["publishedRevisionId"]}
-            if last["outline"]:
-                chapter = last["outline"][0]
-                if chapter.get("hasChildren"):
-                    arguments.update(outlineOnly=True, branchOffset=chapter["offset"])
-                else:
-                    arguments["offset"] = chapter["offset"]
-        else:
-            return "（假回答）工具未取得资料。", []
-    return "", [{"id": "call-fake-" + uuid.uuid4().hex, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments, ensure_ascii=False)}}]
+    if not results:
+        question = next((m["content"] for m in reversed(messages) if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
+        found = re.search(r'"visitorQuestion":"((?:[^"\\]|\\.)*)"', question)
+        query = json.loads('"' + found.group(1) + '"') if found else question
+        return "", [{"id": "call-fake-" + uuid.uuid4().hex, "type": "function", "function": {"name": "search_documents", "arguments": json.dumps({"query": query[:200] or "文档"}, ensure_ascii=False)}}]
+    last = results[-1]
+    if last.get("nextOffset") is not None:
+        arguments = {"documentId": last["documentId"], "offset": last["nextOffset"], "publishedRevisionId": last["publishedRevisionId"]}
+    elif "query" in last:
+        ids = [c["document"]["documentId"] for c in last.get("citations", [])] + [m["documentId"] for m in last.get("matches", [])]
+        if not ids:
+            return "（假回答）知识库里没有找到相关内容。", []
+        arguments = {"documentId": ids[0]}
+    else:
+        return "（假回答）工具未取得资料。", []
+    return "", [{"id": "call-fake-" + uuid.uuid4().hex, "type": "function", "function": {"name": "read_document", "arguments": json.dumps(arguments, ensure_ascii=False)}}]
 
 def decide(body):
     """假决策：单选题选在状态里出现次数最多的选项（都没出现就选保守选项或第一个）；是非题默认 0.9，状态里带 fake-no 时 0.1；打分题取第一级。"""
