@@ -1,6 +1,6 @@
 import { CheckmarkCircleFilled as CircleCheckFill, DocumentTextRegular as FileText, AddRegular as Plus } from '@fluentui/react-icons';
 import { api, EmptyBlock, ErrorBlock, LoadingBlock, navigate, Notice, PageHeader, useHasGrant, useLoad, useModelReadiness, t } from '@ui';
-import { Button, Heading, Icon, List, ListItem, Text, Timestamp, VStack } from '@ui/kit';
+import { Button, Card, Heading, Icon, List, ListItem, Text, Timestamp, VStack } from '@ui/kit';
 import type { MouseEvent, ReactNode } from 'react';
 
 type Doc = { documentId: string; title: string; state: string; lastPublishedAt?: string | null };
@@ -67,7 +67,7 @@ export default function Dashboard() {
         </Notice>
       )}
       {remaining > 0 && (
-        <section aria-labelledby="nw-setup" className="nw-card border border-border bg-surface">
+        <Card aria-labelledby="nw-setup" padding={0}>
           <header className="flex items-baseline justify-between gap-3 border-b border-separator px-5 py-3.5">
             <Heading id="nw-setup" level={3} accessibilityLevel={2}>{t('站点准备')}</Heading>
             <span className="text-xs text-muted tabular-nums">{t('还差 {0} 步', remaining)}</span>
@@ -85,7 +85,7 @@ export default function Dashboard() {
               </li>
             ))}
           </ol>
-        </section>
+        </Card>
       )}
       {canRead && (
         tree.error ? <ErrorBlock error={tree.error} onRetry={tree.reload} /> : !tree.data ? <LoadingBlock /> : !documents.length ? remaining > 0 ? null : (

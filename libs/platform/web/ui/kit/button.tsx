@@ -19,11 +19,6 @@ const useStyles = makeStyles({
   noWrap: { whiteSpace: 'nowrap', minWidth: 'auto' },
 });
 
-// 给 react-aria 触发器（菜单、弹层）套同一套外观的旧接口：只剩少量自绘触发器在用，外观取 kit.css 的同名类。
-export function buttonProps(variant: ButtonVariant = 'secondary', size: ButtonSize = 'md', iconOnly = false) {
-  return { className: 'nw-button', 'data-variant': variant, 'data-size': size, 'data-icon-only': iconOnly || undefined } as const;
-}
-
 type ButtonProps = AriaAttributes & {
   label: ReactNode;
   icon?: IconSource;
@@ -92,3 +87,4 @@ export function Tooltip({ content, delay = 500, placement = 'top', children }: {
     </FluentTooltip>
   );
 }
+

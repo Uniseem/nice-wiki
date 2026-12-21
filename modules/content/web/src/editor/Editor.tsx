@@ -1,3 +1,4 @@
+import { Button as FluentButton, Card, mergeClasses } from '@fluentui/react-components';
 import type { Extensions, NodeViewProps } from '@tiptap/core';
 import Highlight from '@tiptap/extension-highlight';
 import Link from '@tiptap/extension-link';
@@ -9,6 +10,7 @@ import type { ResolvedPos } from '@tiptap/pm/model';
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type Editor as TiptapEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { cn, notify } from '@ui';
+import { useRowButtonClass } from '@ui/kit';
 import { captureVideoPoster, errorText, uploadAsset, uploadImage, t } from '@ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type MutableRefObject, type ReactNode } from 'react';
 import { internalHref, type JSONNode } from '../convert';
@@ -106,6 +108,7 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
   onChange: (doc: JSONNode) => void;
   onLeaveBlock?: () => void;
 }) {
+  const row = useRowButtonClass();
   const wrapper = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const onChangeRef = useRef(onChange);
@@ -331,28 +334,28 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
           {editable && <TableMenu editor={editor} contextOpen={contextOpen} />}
           {editable && <CodeBlockMenu editor={editor} contextOpen={contextOpen} />}
           {slash && items.length > 0 && (
-            <div className="absolute z-30 w-72 overflow-hidden rounded-2xl border border-border bg-overlay p-1.5 shadow-overlay" role="listbox" aria-label={t('插入块')} style={{ left: Math.max(0, Math.min(slash.left, (wrapper.current?.clientWidth ?? 600) - 296)), top: slash.top }}>
+            <Card className="absolute z-30 w-72 overflow-hidden p-1.5" role="listbox" aria-label={t('插入块')} style={{ left: Math.max(0, Math.min(slash.left, (wrapper.current?.clientWidth ?? 600) - 296)), top: slash.top }}>
               <div className="max-h-80 overflow-y-auto">
                 {items.map((command, index) => (
-                  <button
+                  <FluentButton
                     key={command.id}
                     ref={(node) => { if (node && index === slashIndex) node.scrollIntoView({ block: 'nearest' }); }}
                     aria-selected={index === slashIndex}
-                    className={cn('flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors', index === slashIndex ? 'bg-default' : 'hover:bg-default/60')}
+                    appearance={index === slashIndex ? 'secondary' : 'subtle'}
+                    className={mergeClasses(row, 'w-full gap-3 py-2')}
                     role="option"
-                    type="button"
+                    icon={<command.icon />}
                     onMouseDown={(event) => { event.preventDefault(); runSlash(command); }}
                     onMouseEnter={() => { slashState.current.index = index; setSlashIndex(index); }}
                   >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-muted"><command.icon className="size-4" /></span>
                     <span className="min-w-0">
                       <span className="block text-sm font-medium text-foreground">{command.label}</span>
                       <span className="block truncate text-xs text-muted">{command.hint}</span>
                     </span>
-                  </button>
+                  </FluentButton>
                 ))}
               </div>
-            </div>
+            </Card>
           )}
         </div>
         <Outline editor={editor} scroller={scroller} wide={wide} />

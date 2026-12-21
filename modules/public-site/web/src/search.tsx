@@ -1,4 +1,5 @@
 import { Dialog } from '@ui/kit';
+import { Caption1, Input } from '@fluentui/react-components';
 import { recordVisitorActivity } from '@ui/visitor';
 import { DocumentTextRegular as FileText, SearchRegular as Magnifier } from '@fluentui/react-icons';
 import { searchDocuments, transient, type SearchHit } from '@modules/qa/web/src/island/client';
@@ -157,27 +158,27 @@ export default function Search({ open, locale, t, deep: deepEnabled, onOpenChang
   return (
     <Dialog isOpen={open} padding={0} placement="top" width="min(36rem, 94vw)" aria-label={t('搜索文档')} onOpenChange={onOpenChange}>
       <div className="flex flex-col overflow-hidden">
-          <div className="flex items-center gap-3 border-b border-separator px-4">
-            <Magnifier className="size-4 shrink-0 text-muted" />
-            <input
-              autoFocus
-              aria-label={t('搜索文档')}
-              className="h-14 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted"
-              placeholder={t('搜索文档…')}
-              value={query}
-              onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
-              onKeyDown={(event) => {
-                if (event.key === 'ArrowDown' && rows.length) { event.preventDefault(); setIndex((value) => (value + 1) % rows.length); }
-                if (event.key === 'ArrowUp' && rows.length) { event.preventDefault(); setIndex((value) => (value + rows.length - 1) % rows.length); }
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  if (deepEnabled && (event.metaKey || event.ctrlKey)) void searchAll();
-                  else choose(rows[index]);
-                }
-              }}
-            />
-            <kbd className="hidden rounded-md border border-border px-1.5 font-sans text-xs leading-5 text-muted sm:block">Esc</kbd>
-          </div>
+          <Input
+            autoFocus
+            appearance="underline"
+            size="large"
+            aria-label={t('搜索文档')}
+            className="m-2"
+            contentBefore={<Magnifier />}
+            contentAfter={<Caption1 className="hidden sm:block">Esc</Caption1>}
+            placeholder={t('搜索文档…')}
+            value={query}
+            onChange={(_, data) => { setQuery(data.value); setIndex(0); }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown' && rows.length) { event.preventDefault(); setIndex((value) => (value + 1) % rows.length); }
+              if (event.key === 'ArrowUp' && rows.length) { event.preventDefault(); setIndex((value) => (value + rows.length - 1) % rows.length); }
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                if (deepEnabled && (event.metaKey || event.ctrlKey)) void searchAll();
+                else choose(rows[index]);
+              }
+            }}
+          />
           {empty ? (
             <p className="px-4 py-10 text-center text-sm text-muted">{t('没有找到相关文档')}</p>
           ) : (

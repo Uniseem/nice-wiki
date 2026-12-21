@@ -1,5 +1,6 @@
-{{/* 公开站页面模板：Go 输出完整 HTML（正文、导航、目录都在首屏），样式用 HeroUI v3 的组件类与 Tailwind 工具类，
-     交互（页头操作、移动端目录、AI 问答）由 /_site/site.js 里的 React 岛接管。界面文字一律经 .T 本地化。 */}}
+{{/* 公开站页面模板：Go 输出完整 HTML（正文、导航、目录都在首屏），无脚本的访客和搜索引擎读这一份；
+     页头、公告、文档树、面包屑、目录、上下篇、首页卡片和 AI 问答由 /_site/site.js 用 Fluent 2 React 组件接管（挂载点见各 id）。
+     界面文字一律经 .T 本地化。 */}}
 
 {{define "head"}}<!doctype html>
 <html lang="{{.Locale}}" dir="{{.Dir}}" data-nw-theme="{{.Theme.Look.ID}}" data-nw-sidebar="{{.Theme.Look.Sidebar}}" data-nw-toc="{{.Theme.Look.TOC}}" data-nw-header="{{.Theme.Look.Header}}" data-nw-schemes="{{.Theme.Look.Schemes}}" data-nw-article-title="{{.Theme.Look.ArticleTitle}}" data-nw-ask-width="{{.Theme.Look.AskWidth}}" data-nw-footer="{{.Theme.Look.Footer}}"{{with .Theme.Forced}} class="{{.}}" data-theme="{{.}}"{{end}}>
@@ -22,23 +23,16 @@
   <div class="nw-header-inner mx-auto flex h-16 w-full items-center gap-2">
     <a href="{{.HomeURL}}" class="nw-brand flex min-w-0 items-center gap-2.5 rounded-xl font-semibold text-foreground">
       {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" class="h-8 w-auto max-w-32 object-contain">{{else}}<span class="nw-brand-mark" aria-hidden="true">{{.MarkLetter}}</span>{{end}}
-      <span class="{{if eq .Kind "home"}}sr-only{{else}}truncate{{end}}">{{.SiteName}}</span>
+      <span class="truncate">{{.SiteName}}</span>
     </a>
-    {{if .HasNav}}<button type="button" class="button button--ghost button--sm button--icon-only lg:hidden" data-open-nav aria-label="{{.T "打开文档树"}}">{{template "icon-menu"}}</button>{{end}}
-    {{if .HeaderLinks}}
-    <nav class="nw-home-links ms-auto hidden md:flex" aria-label="{{.T "链接"}}">{{range .HeaderLinks}}{{template "menu-link" .}}{{end}}</nav>
-    <details class="nw-home-links-menu relative ms-auto md:hidden">
-      <summary class="button button--ghost button--sm">{{.T "链接"}}</summary>
-      <nav aria-label="{{.T "链接"}}">{{range .HeaderLinks}}{{template "menu-link" .}}{{end}}</nav>
-    </details>
-    {{end}}
-    <div class="{{if not .HeaderLinks}}ms-auto {{end}}flex shrink-0 items-center gap-1" id="nw-header">
-      {{if and .AIEnabled (ne .Kind "home") (ne .Kind "ask")}}<a class="button button--outline button--sm nw-ai-entry" href="{{.AskURL}}"><span class="size-4 sm:hidden [&>svg]:size-full">{{template "icon-comment"}}</span><span class="hidden sm:inline">{{.T "AI 问答"}}</span></a>{{end}}
-      {{if gt (len .Languages) 1}}<span class="hidden sm:inline-flex items-center gap-1">{{range .Languages}}<a class="button button--ghost button--sm {{if .Current}}text-accent{{end}}" href="{{.Href}}" hreflang="{{.Tag}}">{{.Label}}</a>{{end}}</span>{{end}}
+    <div class="ms-auto flex min-w-0 shrink-0 items-center gap-1" id="nw-header">
+      {{if and .AIEnabled (ne .Kind "home") (ne .Kind "ask")}}<a href="{{.AskURL}}">{{.T "AI 问答"}}</a>{{end}}
+      {{range .HeaderLinks}}<a href="{{.URL}}">{{.Text}}</a>{{end}}
+      {{if gt (len .Languages) 1}}{{range .Languages}}<a href="{{.Href}}" hreflang="{{.Tag}}">{{.Label}}</a>{{end}}{{end}}
     </div>
   </div>
 </header>
-{{.Announcement}}
+<div id="nw-announcement">{{.Announcement}}</div>
 {{end}}
 
 {{define "foot"}}
@@ -60,16 +54,11 @@
 </html>
 {{end}}
 
-{{define "tree"}}<ul class="flex flex-col gap-0.5">{{range .}}
-  <li>{{if .Children}}<details class="nw-tree-group group/tree"{{if .Open}} open{{end}}>
-    <summary class="nw-tree-item{{if .Current}} nw-current{{end}}"><span class="nw-tree-caret" aria-hidden="true">{{template "icon-fl-chevron"}}</span><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a></summary>
-    {{template "tree" .Children}}
-  </details>{{else}}<a class="nw-tree-item{{if .Current}} nw-current{{end}}" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}</li>{{end}}
-</ul>{{end}}
+{{define "tree"}}<ul>{{range .}}<li><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a>{{if .Children}}{{template "tree" .Children}}{{end}}</li>{{end}}</ul>{{end}}
 
 {{define "sidebar"}}{{if .Tree}}
 <aside class="nw-sidebar sticky hidden shrink-0 overflow-y-auto lg:block">
-  <nav aria-label="{{.T "文档树"}}" class="nw-tree text-sm" id="nw-tree">{{template "tree" .Tree}}</nav>
+  <nav aria-label="{{.T "文档树"}}" class="nw-tree" id="nw-tree">{{template "tree" .Tree}}</nav>
 </aside>{{end}}{{end}}
 
 {{define "doc"}}{{template "head" .}}
@@ -77,84 +66,48 @@
   {{template "sidebar" .}}
   <main class="nw-document min-w-0 flex-1" id="nw-main">
     <article class="nw-article mx-auto w-full">
-      {{if .Breadcrumbs}}<nav aria-label="{{.T "面包屑"}}" class="nw-crumbs"><ol>{{range $i, $c := .Breadcrumbs}}{{if $i}}<li><span aria-hidden="true">/</span><a href="{{$c.URL}}"{{if $c.Current}} aria-current="page"{{end}}>{{$c.Label}}</a></li>{{end}}{{end}}</ol></nav>{{end}}
+      <div class="nw-crumbs" id="nw-crumbs">{{if .Breadcrumbs}}<nav aria-label="{{.T "面包屑"}}"><ol>{{range $i, $c := .Breadcrumbs}}{{if $i}}<li><a href="{{$c.URL}}"{{if $c.Current}} aria-current="page"{{end}}>{{$c.Label}}</a></li>{{end}}{{end}}</ol></nav>{{end}}</div>
       <h1 class="nw-document-title">{{.Title}}</h1>
-      {{if .Untranslated}}<div class="alert alert--warning mt-6" role="status"><div class="alert__content"><p class="alert__title">{{.T "当前语言的译文尚未完成，部分内容显示旧译文或原文。"}}</p></div></div>{{end}}
-      {{if .TOC}}<details class="nw-toc-mobile mt-6 rounded-3xl border border-border bg-surface xl:hidden">
-        <summary class="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-sm font-medium">{{.T "本页目录"}}<span class="nw-tree-caret" aria-hidden="true">{{template "icon-chevron"}}</span></summary>
-        <nav class="flex flex-col gap-0.5 px-2 pb-3 text-sm" aria-label="{{.T "本页目录"}}">{{range .TOC}}<a class="nw-toc-link {{.Indent}}" href="#{{.Anchor}}">{{.Label}}</a>{{end}}</nav>
-      </details>{{end}}
+      <div id="nw-notice">{{if .Untranslated}}<p role="status">{{.T "当前语言的译文尚未完成，部分内容显示旧译文或原文。"}}</p>{{end}}</div>
+      <div class="nw-toc-mobile xl:hidden" id="nw-toc-mobile">{{if .TOC}}<nav aria-label="{{.T "本页目录"}}"><ul>{{range .TOC}}<li><a href="#{{.Anchor}}">{{.Label}}</a></li>{{end}}</ul></nav>{{end}}</div>
       <div class="nw-prose" id="nw-content">{{.Body}}</div>
-      {{if or .Previous .Next}}<nav class="nw-adjacent" aria-label="{{.T "相邻文档"}}">
-        {{with .Previous}}<a class="nw-adjacent-card" data-prefetch href="{{.URL}}"><span>{{$.T "上一篇"}}</span><strong>{{.Label}}</strong></a>{{else}}<span></span>{{end}}
-        {{with .Next}}<a class="nw-adjacent-card nw-adjacent-card--next" data-prefetch href="{{.URL}}"><span>{{$.T "下一篇"}}</span><strong>{{.Label}}</strong></a>{{end}}
-      </nav>{{end}}
-      {{if .MarkdownURL}}<div class="nw-page-tools" data-page-tools="{{.DocumentID}}">
-        <a class="button button--tertiary button--sm" data-markdown href="{{.MarkdownURL}}">{{template "icon-file"}}{{.T "Markdown 版本"}}</a>
-        <button class="button button--ghost button--sm" type="button" data-copy-markdown>{{template "icon-copy"}}<span>{{.T "复制为 Markdown"}}</span></button>
-        {{if .Updated}}<span class="ms-auto text-xs text-muted">{{.T "最后更新"}} <time datetime="{{.UpdatedISO}}">{{.Updated}}</time></span>{{end}}
-      </div>{{end}}
+      <div id="nw-doc-footer">
+        {{if or .Previous .Next}}<nav aria-label="{{.T "相邻文档"}}"><ul>
+          {{with .Previous}}<li>{{$.T "上一篇"}}：<a data-prefetch href="{{.URL}}">{{.Label}}</a></li>{{end}}
+          {{with .Next}}<li>{{$.T "下一篇"}}：<a data-prefetch href="{{.URL}}">{{.Label}}</a></li>{{end}}
+        </ul></nav>{{end}}
+        {{if .MarkdownURL}}<p><a data-markdown href="{{.MarkdownURL}}">{{.T "Markdown 版本"}}</a>{{if .Updated}} · {{.T "最后更新"}} <time datetime="{{.UpdatedISO}}">{{.Updated}}</time>{{end}}</p>{{end}}
+      </div>
     </article>
   </main>
-  {{if .TOC}}<aside class="nw-toc-aside sticky hidden shrink-0 flex-col xl:flex" id="nw-toc">
-    <div class="flex min-h-0 flex-col">
-      <p class="nw-toc-title">{{.T "本页目录"}}</p>
-      <nav class="nw-toc relative flex min-h-0 flex-col overflow-y-auto overscroll-contain text-sm" data-toc aria-label="{{.T "本页目录"}}"><span class="nw-toc-pill" aria-hidden="true"></span>{{range .TOC}}<a class="nw-toc-link {{.Indent}}" data-level="{{.Level}}" href="#{{.Anchor}}"{{if .Collapsed}} hidden{{end}}>{{.Label}}</a>{{end}}</nav>
-    </div>
-  </aside>{{else}}<div class="nw-toc-aside hidden shrink-0 xl:block" id="nw-toc"></div>{{end}}
+  <aside class="nw-toc-aside sticky hidden shrink-0 overflow-y-auto xl:block" id="nw-toc">{{if .TOC}}<nav aria-label="{{.T "本页目录"}}"><p>{{.T "本页目录"}}</p><ul>{{range .TOC}}<li><a href="#{{.Anchor}}">{{.Label}}</a></li>{{end}}</ul></nav>{{end}}</aside>
 </div>
 {{template "foot" .}}{{end}}
 
 {{define "ask"}}{{template "head" .}}
 <main class="nw-agent-main" id="nw-main" aria-label="{{.T "AI 问答"}}">
-  {{if .Tree}}<div id="nw-tree" hidden>{{template "tree" .Tree}}</div>{{end}}
   <div id="nw-ask" class="flex min-h-0 flex-1 flex-col"><noscript><p>{{.T "需要启用 JavaScript 才能使用 AI 问答。"}}</p></noscript></div>
 </main>
 {{template "foot" .}}{{end}}
 
-{{/* 首页只呈现欢迎与两种阅读入口；打开页面不调用模型。 */}}
+{{/* 首页只呈现欢迎与两种阅读入口；打开页面不调用模型。脚本加载后整块换成两张 Fluent Card（home.tsx），这里是无脚本时的内容。 */}}
 {{define "home"}}{{template "head" .}}
-<main class="nw-paths" id="nw-main">
-  <header class="nw-paths-intro">
-    <h1>{{.WelcomeTitle}}</h1>
-    {{with .WelcomeSubtitle}}<p>{{.}}</p>{{else}}<p>{{.T "选一种你习惯的方式开始。"}}</p>{{end}}
-  </header>
-  <div class="nw-paths-grid">
-    <section class="nw-path" aria-labelledby="nw-path-docs">
-      <header class="nw-path-head">
-        <span class="nw-path-avatar">{{template "icon-fl-book"}}</span>
-        <span><h2 id="nw-path-docs">{{.T "坚守传统"}}</h2><span class="nw-path-hint">{{.T "按目录读文档，自己找答案"}}</span></span>
-      </header>
-      <button type="button" class="nw-path-field" data-open-search>{{template "icon-fl-search"}}<span>{{.T "搜索文档标题和正文"}}</span><kbd data-shortcut>⌘ K</kbd></button>
-      {{if .Sections}}<ul class="nw-path-list">
-        {{range .Sections}}<li><a href="{{.Href}}">{{template "icon-fl-doc"}}<span><strong>{{.Title}}</strong>{{with .Text}}<small>{{.}}</small>{{end}}</span>{{template "icon-fl-chevron"}}</a></li>{{end}}
-      </ul>{{else}}<p class="nw-path-empty">{{.T "还没有已发布文档。"}}</p>{{end}}
-      <footer class="nw-path-foot">
-        <a class="nw-fl-button nw-fl-button--primary"{{if .WikiURL}} href="{{.WikiURL}}" data-home-choice="docs"{{else}} role="link" aria-disabled="true"{{end}}>{{template "icon-fl-book"}}{{.T "浏览全部文档"}}</a>
-        {{if .DocCount}}<span class="nw-path-note">{{.DocCountText}}</span>{{end}}
-      </footer>
-    </section>
-    <section class="nw-path nw-path--ai" aria-labelledby="nw-path-ai">
-      <header class="nw-path-head">
-        <span class="nw-path-avatar nw-path-avatar--brand">{{template "icon-fl-chat"}}</span>
-        <span><h2 id="nw-path-ai">{{.T "拥抱 AI"}}</h2><span class="nw-path-hint">{{.T "直接提问，回答附上文档出处"}}</span></span>
-      </header>
-      {{if .AskURL}}<form class="nw-path-ask" action="{{.AskURL}}" method="get">
-        <label class="nw-path-field nw-path-field--input">{{template "icon-fl-chat"}}<input name="q" autocomplete="off" placeholder="{{.T "问点什么，比如：怎么部署？"}}" aria-label="{{.T "提问"}}"></label>
-        <button type="submit" class="nw-fl-button nw-fl-button--primary nw-fl-button--icon" aria-label="{{.T "提问"}}">{{template "icon-fl-send"}}</button>
-      </form>
-      {{if .Suggestions}}<div class="nw-path-suggest-head"><span>{{.T "大家常问"}}</span><span>{{.T "每天 03:00 更新"}}</span></div>
-      <ul class="nw-path-suggest">
-        {{range .Suggestions}}<li><a href="{{$.AskURL}}?s={{.ID}}"><strong>{{.Question}}</strong>{{with .Source}}<small>{{$.T "来自"}} · {{.}}</small>{{end}}</a></li>{{end}}
-      </ul>{{end}}
-      <footer class="nw-path-foot">
-        <a class="nw-fl-button nw-fl-button--primary" href="{{.AskURL}}" data-home-choice="agent">{{template "icon-fl-chat"}}{{.T "进入 AI 问答"}}</a>
-        <span class="nw-path-note">{{.T "回答由 AI 生成，请以原文为准"}}</span>
-      </footer>
-      {{else}}<p class="nw-path-empty">{{.T "站长还没有开启 AI 问答。"}}</p>{{end}}
-    </section>
-  </div>
-</main>
+<main class="nw-paths" id="nw-main"><div id="nw-home" class="w-full">
+  <h1>{{.WelcomeTitle}}</h1>
+  {{with .WelcomeSubtitle}}<p>{{.}}</p>{{else}}<p>{{.T "选一种你习惯的方式开始。"}}</p>{{end}}
+  <section aria-labelledby="nw-path-docs">
+    <h2 id="nw-path-docs">{{.T "坚守传统"}}</h2>
+    {{if .Sections}}<ul>{{range .Sections}}<li><a href="{{.Href}}">{{.Title}}</a>{{with .Text}} — {{.}}{{end}}</li>{{end}}</ul>{{else}}<p>{{.T "还没有已发布文档。"}}</p>{{end}}
+    {{if .WikiURL}}<p><a href="{{.WikiURL}}">{{.T "浏览全部文档"}}</a>{{if .DocCount}} · {{.DocCountText}}{{end}}</p>{{end}}
+  </section>
+  <section aria-labelledby="nw-path-ai">
+    <h2 id="nw-path-ai">{{.T "拥抱 AI"}}</h2>
+    {{if .AskURL}}<form action="{{.AskURL}}" method="get"><input name="q" autocomplete="off" placeholder="{{.T "问点什么，比如：怎么部署？"}}" aria-label="{{.T "提问"}}"> <button type="submit">{{.T "提问"}}</button></form>
+    {{if .Suggestions}}<ul>{{range .Suggestions}}<li><a href="{{$.AskURL}}?s={{.ID}}">{{.Question}}</a></li>{{end}}</ul>{{end}}
+    <p><a href="{{.AskURL}}">{{.T "进入 AI 问答"}}</a></p>
+    {{else}}<p>{{.T "站长还没有开启 AI 问答。"}}</p>{{end}}
+  </section>
+</div></main>
 {{template "foot" .}}{{end}}
 
 {{define "status"}}<!doctype html>
@@ -164,40 +117,14 @@
 <script>(function(){try{var t=localStorage.getItem('nw-theme')||localStorage.getItem('heroui-theme')||'system';if(t==='system')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(t);e.setAttribute('data-theme',t);e.style.colorScheme=t;e.style.backgroundColor=t==='dark'?'#1f1f1f':'#fafafa'}catch(e){}})()</script>
 <link rel="stylesheet" href="{{asset "site.css"}}"></head>
 <body class="flex min-h-dvh items-center justify-center bg-background px-4 text-foreground antialiased">
-<main class="card card--default w-full max-w-md items-center gap-3 p-8 text-center">
+<main class="flex w-full max-w-md flex-col items-center gap-3 p-8 text-center">
   {{with .SiteName}}<p class="text-xs font-medium text-muted">{{.}}</p>{{end}}
   <p class="text-5xl font-semibold tabular-nums text-muted">{{.Code}}</p>
   <h1 class="text-xl font-semibold">{{.Title}}</h1>
   <p class="text-sm text-muted">{{.Hint}}</p>
-  <a class="button button--primary mt-2" href="{{.Home}}">{{.Back}}</a>
+  <a class="mt-2 font-semibold text-accent hover:underline" href="{{.Home}}">{{.Back}}</a>
 </main>
 </body>
 </html>{{end}}
 
-{{define "icon-menu"}}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>{{end}}
-{{define "icon-chevron-left"}}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5 5.5 8 10 12.5"/></svg>{{end}}
-{{define "icon-chevron"}}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>{{end}}
-{{define "icon-comment"}}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3 3.25h10a.75.75 0 0 1 .75.75v6.5a.75.75 0 0 1-.75.75H8l-3 2.5v-2.5H3a.75.75 0 0 1-.75-.75V4A.75.75 0 0 1 3 3.25Z"/></svg>{{end}}
-{{define "icon-arrow-up"}}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>{{end}}
-{{define "icon-search"}}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.25 3.25"/></svg>{{end}}
 {{define "icon-code"}}<svg class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/></svg>{{end}}
-{{define "icon-file"}}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M9 1.75H4.5A1.75 1.75 0 0 0 2.75 3.5v9c0 .97.78 1.75 1.75 1.75h7c.97 0 1.75-.78 1.75-1.75V6L9 1.75Z"/><path d="M9 1.75V6h4.25"/></svg>{{end}}
-{{define "icon-copy"}}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.75 1.75 0 0 0-1.75-1.75H3.5A1.75 1.75 0 0 0 1.75 3.5V9c0 .97.78 1.75 1.75 1.75h1.75"/></svg>{{end}}
-
-
-{{define "menu-link"}}
-<a class="nw-menu-link" href="{{.URL}}"{{if .OpensNewTab}} target="_blank" rel="noopener noreferrer"{{end}}{{if eq .Icon "github"}} title="{{.Text}}"{{end}}>
-  {{if eq .Icon "github"}}{{template "icon-github" .}}<span class="sr-only">{{.Text}}</span>
-  {{else}}{{.Text}}{{if eq .Icon "external"}}{{template "icon-menu-external" .}}{{end}}{{end}}
-</a>
-{{end}}
-{{/* LogoGithub 来自 Gravity UI Icons 2.22.0，MIT，见第三方声明。 */}}
-{{define "icon-github"}}<svg class="size-5 shrink-0" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" d="M10.418 2.489c.9-1.196 2.382-1.724 3.154-1.391.852.367 1.539 2.08 1.054 3.702a4 4 0 0 1-2.616 5.559c.309.471.49 1.035.49 1.641v2.25a.75.75 0 0 1-1.5 0V12a1.5 1.5 0 0 0-3 0v2.25a.75.75 0 0 1-1.5 0v-.75h-.876a2.626 2.626 0 0 1-2.625-2.625c0-.621-.504-1.125-1.125-1.125h-.125a.75.75 0 0 1 0-1.5h.125a2.625 2.625 0 0 1 2.625 2.625c0 .621.504 1.125 1.125 1.125H6.5c0-.606.18-1.17.488-1.641A4 4 0 0 1 4.373 4.8c-.484-1.623.202-3.335 1.054-3.702.772-.333 2.254.195 3.155 1.39zm2.549.02a1.4 1.4 0 0 0-.35.098 2.5 2.5 0 0 0-1 .784l-.451.598H7.834l-.45-.598a2.5 2.5 0 0 0-1.001-.784 1.4 1.4 0 0 0-.352-.099c-.063.088-.14.231-.204.429a2.5 2.5 0 0 0-.016 1.434l.163.546-.242.517c-.13.279-.21.586-.228.913l-.004.142a2.5 2.5 0 0 0 2.5 2.5h3a2.5 2.5 0 0 0 2.267-3.555l-.242-.517.163-.547a2.5 2.5 0 0 0-.016-1.433 1.6 1.6 0 0 0-.205-.429"/></svg>{{end}}
-{{define "icon-menu-external"}}<svg class="size-3.5 shrink-0" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h4v4m0-4L7 9 M12 9v4H3V4h4"/></svg>{{end}}
-{{/* 以下首页图标来自 Fluent System Icons（@fluentui/svg-icons 1.1.348，MIT，Microsoft），见第三方声明。 */}}
-{{define "icon-fl-book"}}<svg class="nw-fl-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 19.14c-.5.53-1.21.86-2 .86H3.75C2.78 20 2 19.22 2 18.25V5.75C2 4.78 2.78 4 3.75 4H10c.79 0 1.5.33 2 .86.5-.53 1.21-.86 2-.86h6.25c.97 0 1.75.78 1.75 1.75v12.5c0 .97-.78 1.75-1.75 1.75H14c-.79 0-1.5-.33-2-.86M3.5 5.75v12.5c0 .14.11.25.25.25H10c.69 0 1.25-.56 1.25-1.25V6.75c0-.69-.56-1.25-1.25-1.25H3.75a.25.25 0 0 0-.25.25m9.25 11.5c0 .69.56 1.25 1.25 1.25h6.25q.23-.02.25-.25V5.75a.25.25 0 0 0-.25-.25H14c-.69 0-1.25.56-1.25 1.25z"/></svg>{{end}}
-{{define "icon-fl-chat"}}<svg class="nw-fl-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 1-4.59 18.89L3.6 21.96a1.25 1.25 0 0 1-1.54-1.54l1.06-3.83A10 10 0 0 1 12 2m0 1.5a8.5 8.5 0 0 0-7.43 12.64l.15.27-1.1 3.98 3.98-1.11.27.15A8.5 8.5 0 1 0 12 3.5M8.75 13h4.5a.75.75 0 0 1 .1 1.5h-4.6a.75.75 0 0 1-.1-1.5zh4.5zm0-3.5h6.5a.75.75 0 0 1 .1 1.5h-6.6a.75.75 0 0 1-.1-1.5zh6.5z"/></svg>{{end}}
-{{define "icon-fl-search"}}<svg class="nw-fl-icon-sm" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M13.73 14.44a6.5 6.5 0 1 1 .7-.7l3.42 3.4a.5.5 0 0 1-.63.77l-.07-.06zm-.71-.71A5.5 5.5 0 0 0 15 9.5a5.5 5.5 0 1 0-1.98 4.23"/></svg>{{end}}
-{{define "icon-fl-doc"}}<svg class="nw-fl-icon-sm" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.5 10a.5.5 0 0 0 0 1h7a.5.5 0 0 0 0-1zm0 2a.5.5 0 0 0 0 1h7a.5.5 0 0 0 0-1zm0 2a.5.5 0 0 0 0 1h7a.5.5 0 0 0 0-1zM4 4c0-1.1.9-2 2-2h4.59q.62.01 1.06.44l3.91 3.91c.28.28.44.67.44 1.06V16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm2-1a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8h-3.5A1.5 1.5 0 0 1 10 6.5V3zm5.5 4h3.3L11 3.2v3.3c0 .28.22.5.5.5"/></svg>{{end}}
-{{define "icon-fl-chevron"}}<svg class="nw-fl-icon-xs" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5.65 3.15a.5.5 0 0 0 0 .7L9.79 8l-4.14 4.15a.5.5 0 0 0 .7.7l4.5-4.5a.5.5 0 0 0 0-.7l-4.5-4.5a.5.5 0 0 0-.7 0"/></svg>{{end}}
-{{define "icon-fl-send"}}<svg class="nw-fl-icon-sm" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M2.72 2.05a.5.5 0 0 0-.7.58l1.5 5.62q.09.3.4.36l6.85 1.14c.28.05.28.45 0 .5l-6.85 1.14a.5.5 0 0 0-.4.36l-1.5 5.62a.5.5 0 0 0 .7.58l15-7.5a.5.5 0 0 0 0-.9z"/></svg>{{end}}

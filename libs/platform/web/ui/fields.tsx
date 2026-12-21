@@ -1,4 +1,5 @@
 import { Button, CheckboxInput, CheckboxList, CheckboxListItem, Field, NumberInput as KitNumberInput, RadioList, RadioListItem, Selector, Switch, TextArea, TextInput as KitTextInput, VStack } from './kit';
+import { ColorSwatch as FluentColorSwatch } from '@fluentui/react-components';
 import { useId, useRef, type ReactNode } from 'react';
 import { cn } from './hooks';
 import { t } from './i18n';
@@ -34,34 +35,6 @@ export function TextInput({ label, description, error, isRequired, isDisabled, c
   const fieldId = useId();
   const validationError = error || (value && validate ? validate(value) : null) || undefined;
   const descText = typeof description === 'string' ? description : undefined;
-  if (type === 'datetime-local') {
-    return (
-      <Field inputID={fieldId} label={labelText(label, rest['aria-label'])} isLabelHidden={!label} description={descText}
-        isRequired={isRequired} isDisabled={isDisabled}
-        status={validationError ? { type: 'error', message: validationError } : undefined}
-        className={fill(className)}>
-        <input
-          id={fieldId}
-          aria-label={rest['aria-label'] ?? labelText(label)}
-          autoComplete={autoComplete}
-          autoFocus={autoFocus}
-          className="nw-input h-8 px-2.5"
-          disabled={isDisabled}
-          maxLength={maxLength}
-          minLength={minLength}
-          name={name}
-          pattern={pattern}
-          placeholder={placeholder}
-          readOnly={isReadOnly}
-          required={isRequired}
-          type="datetime-local"
-          value={value}
-          onBlur={onBlur}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </Field>
-    );
-  }
   return (
     <KitTextInput
       autoComplete={autoComplete}
@@ -253,9 +226,7 @@ export function ColorInput({ label, description, value, onChange, placeholder = 
       status={value && !valid ? { type: 'error', message: t('请输入 #RRGGBB 格式，例如 #2563EB') } : undefined}
     >
       <div className="flex items-start gap-2">
-        <label className="nw-control relative size-8 shrink-0 cursor-pointer overflow-hidden border border-border" style={{ background: valid ? value : 'transparent' }} title={t('选择颜色')}>
-          <input aria-label={t('{0}：选择颜色', label)} className="absolute inset-0 cursor-pointer opacity-0" disabled={isDisabled} type="color" value={valid ? value : '#000000'} onChange={(event) => onChange(event.target.value.toUpperCase())} />
-        </label>
+        <ColorSwatch aria-label={t('{0}：选择颜色', label)} disabled={isDisabled} value={valid ? value : '#000000'} empty={!valid} onChange={(next) => onChange(next.toUpperCase())} />
         <TextInput
           aria-label={label}
           className="min-w-0 flex-1"
@@ -272,4 +243,15 @@ export function ColorInput({ label, description, value, onChange, placeholder = 
 
 export function FormGrid({ children, className, columns = 2 }: { children: ReactNode; className?: string; columns?: 1 | 2 | 3 }) {
   return <VStack className={cn('!grid gap-4', columns === 2 && 'sm:grid-cols-2', columns === 3 && 'sm:grid-cols-2 lg:grid-cols-3', className)}>{children}</VStack>;
+}
+
+// 拾色色块：Fluent 2 原生 ColorSwatch 显示当前颜色，点开浏览器自带的取色器。
+function ColorSwatch({ value, empty, disabled, onChange, 'aria-label': label }: { value: string; empty: boolean; disabled?: boolean; onChange: (value: string) => void; 'aria-label': string }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <span className="relative shrink-0">
+      <FluentColorSwatch color={empty ? 'transparent' : value} value={value} size="small" shape="rounded" aria-label={label} disabled={disabled} onClick={() => input.current?.click()} />
+      <input ref={input} tabIndex={-1} aria-hidden className="pointer-events-none absolute inset-0 opacity-0" disabled={disabled} type="color" value={value} onChange={(event) => onChange(event.target.value)} />
+    </span>
+  );
 }

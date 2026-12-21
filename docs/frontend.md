@@ -1,6 +1,6 @@
 # 界面装配契约
 
-前端统一用 React 19 + Tailwind CSS v4，界面采用 Fluent 2：`libs/platform/web/ui/kit` 封装 Fluent UI React v9（按钮、表单、页签、提示条等）与 react-aria-components（菜单、弹层），图标用 Fluent System Icons，配色取自 Fluent 2 Web 主题，仓库根是唯一的 pnpm 工程（`package.json`、`pnpm-lock.yaml`、`tsconfig.json`），由 GitLab CI 类型检查并构建，产物在 `web-dist/`。
+前端统一用 React 19 + Tailwind CSS v4，界面采用 Fluent 2：`libs/platform/web/ui/kit` 封装 Fluent UI React v9 原生组件（按钮、表单、页签、菜单、对话框、抽屉、提示条、树、卡片等），不手写仿 Fluent 的控件；公开站由 Go 输出完整 HTML，再由 React 岛用 Fluent 组件接管页头、文档树、目录等部件，图标用 Fluent System Icons，配色取自 Fluent 2 Web 主题，仓库根是唯一的 pnpm 工程（`package.json`、`pnpm-lock.yaml`、`tsconfig.json`），由 GitLab CI 类型检查并构建，产物在 `web-dist/`。
 
 - 后台是一个单页应用：外壳在 `modules/portal/web`（登录与初始化向导、分组导航、主题、个人设置、仪表盘），各域页面源码在 `modules/<域>/web/src/index.tsx`（默认导出页面组件），由外壳按路由懒加载。portal 在 `/_admin/` 提供静态文件，`/admin/*` 回退到其 index.html。
 - 后台页面键、路径、所需权限与中文标签由公共 permission-groups.json 的 adminRoutes 唯一登记，外壳直接读取它；权限列表为任一满足，只决定显示什么，接口仍由各服务端校验当前权威。

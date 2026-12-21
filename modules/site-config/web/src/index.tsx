@@ -1,3 +1,4 @@
+import { Card as FluentCard, CardHeader } from '@fluentui/react-components';
 import { Button, HStack, Text, Token, VStack } from '@ui/kit';
 import { ArrowDownRegular as ArrowDown, ArrowUpRegular as ArrowUp, ImageRegular as Picture, AddRegular as Plus, DeleteRegular as TrashBin } from '@fluentui/react-icons';
 import { LogoGithub } from '@ui/kit/logos';
@@ -67,14 +68,13 @@ function CustomHomePanel() {
   if (current.error && !home) return <ErrorBlock error={current.error} onRetry={current.reload} />;
   if (!home) return <LoadingBlock lines={3} />;
   const option = (value: 'default' | 'custom', title: string, description: string) => (
-    <button type="button" aria-pressed={mode === value} onClick={() => {
-      setSource(value);
-      if (value === 'default' && home.uploaded) void save({ fileName: '', html: '', fallback: home.fallback }, t('已改回默认首页'));
-    }}
-      className={`flex min-w-0 flex-1 flex-col gap-1 rounded-[var(--nw-radius-card)] border p-4 text-start transition-colors ${mode === value ? 'border-2 border-accent bg-accent-soft/40' : 'border-border hover:bg-surface-secondary'}`}>
-      <span className="text-sm font-semibold text-foreground">{title}</span>
-      <span className="text-xs text-muted">{description}</span>
-    </button>
+    <FluentCard role="radio" aria-checked={mode === value} selected={mode === value} appearance="outline" className="min-w-0 flex-1"
+      onSelectionChange={() => {
+        setSource(value);
+        if (value === 'default' && home.uploaded) void save({ fileName: '', html: '', fallback: home.fallback }, t('已改回默认首页'));
+      }}>
+      <CardHeader header={<Text weight="semibold">{title}</Text>} description={<Text type="supporting" color="secondary">{description}</Text>} />
+    </FluentCard>
   );
   return (
     <Panel title={t('首页来源')}>

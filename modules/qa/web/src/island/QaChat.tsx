@@ -1,5 +1,5 @@
-import { Button, Card, ChatComposerInput, type ChatComposerInputHandle, ChatMessage, ChatMessageBubble, HStack, Icon, Text, useStreamingText, VStack } from '@ui/kit';
-import { CompoundButton } from '@fluentui/react-components';
+import { Button, ChatComposerInput, type ChatComposerInputHandle, ChatMessage, ChatMessageBubble, HStack, Icon, Text, useStreamingText, VStack } from '@ui/kit';
+import { Avatar, Button as FluentButton, CompoundButton } from '@fluentui/react-components';
 import { ArrowSyncRegular as ArrowSync, ChatRegular as Chat, ArrowUpRegular as ArrowUp, CheckmarkRegular as Check, CopyRegular as Copy, DocumentTextRegular as FileText, AddRegular as Plus, SquareRegular as Stop, ThumbDislikeRegular as ThumbsDown, ThumbLikeRegular as ThumbsUp } from '@fluentui/react-icons';
 import { cn } from '@ui/dom';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -274,7 +274,7 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
         <div ref={scroller} className="nw-qa-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4" onScroll={check}>
           {!messages.length && (
             fullPage ? <div className="nw-qa-empty">
-              <span className="nw-qa-empty-avatar" aria-hidden><Chat width={28} height={28} /></span>
+              <Avatar className="nw-qa-empty-avatar" size={56} color="brand" icon={<Chat />} aria-hidden />
               <h1>{t('有什么想问的？')}</h1>
               {welcome?.description ? <p className="nw-qa-intro">{welcome.description}</p> : <p className="nw-qa-intro">{t('回答只依据本站已发布的文档，并附上引用。')}</p>}
               {welcome?.suggestions?.length ? <section className="nw-qa-suggest" aria-labelledby="nw-qa-suggest-title">
@@ -286,10 +286,10 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
                   ))}
                 </div>
               </section> : <div className="nw-qa-starters">
-                {['这个站点有哪些内容？', '我应该从哪里开始？'].map(text => <button key={text} type="button" onClick={() => { void ask(t(text)); }}>{t(text)}<ArrowUp width={16} height={16} aria-hidden /></button>)}
+                {['这个站点有哪些内容？', '我应该从哪里开始？'].map(text => <FluentButton key={text} appearance="outline" icon={<ArrowUp />} iconPosition="after" onClick={() => { void ask(t(text)); }}>{t(text)}</FluentButton>)}
               </div>}
               {!welcome?.suggestions?.length && !!welcome?.topics.length && <nav className="nw-qa-topics" aria-label={t('文档')}>
-                {welcome.topics.map(topic => <a key={topic.href} href={topic.href}><FileText width={18} height={18} aria-hidden /><span>{topic.title}</span></a>)}
+                {welcome.topics.map(topic => <FluentButton key={topic.href} as="a" href={topic.href} appearance="subtle" icon={<FileText />} className="nw-qa-topic">{topic.title}</FluentButton>)}
               </nav>}
             </div> : <div className="flex h-full items-center justify-center py-10 text-center"><p className="max-w-64 text-[15px] text-muted">{t('问问这个站点的文档…')}</p></div>
           )}
@@ -328,17 +328,15 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
               )}
             </HStack>
           )}
-          <Card padding={2} className="border border-border focus-within:border-accent">
-            <HStack align="end" gap={1}>
+          <HStack align="end" gap={1}>
               {messages.length > 0 && <Button isIconOnly label={t('新对话')} size="sm" variant="ghost" icon={<Icon icon={Plus} />} onClick={restart} />}
-              <ChatComposerInput className="min-w-0 flex-1 self-center" handleRef={input} label={t('问问这个站点的文档…')}
+              <ChatComposerInput className="min-w-0 flex-1" handleRef={input} label={t('问问这个站点的文档…')}
                 placeholder={t('问问这个站点的文档…')} value={question} onChange={(value) => setQuestion(clampQuestion(value))}
                 onSubmit={(value) => void ask(clampQuestion(value))} maxRows={6} pasteAsToken={false} hasHistory={false} />
               {running ? <Button isIconOnly label={t('停止')} size="sm" icon={<Icon icon={Stop} />} onClick={() => void stop()} />
                 : <Button isIconOnly label={t('发送')} size="sm" variant="primary" icon={<Icon icon="arrowUp" />}
                     isDisabled={!question.trim()} onClick={() => void ask()} />}
-            </HStack>
-          </Card>
+          </HStack>
           <p className="px-2 pt-0.5 text-center text-xs text-muted">{t('回答由 AI 生成，可能有误，请以文档原文为准。')}</p>
         </VStack>
       </section>

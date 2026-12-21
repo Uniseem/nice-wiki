@@ -1,3 +1,4 @@
+import { Button, Tooltip } from '@fluentui/react-components';
 import { CheckmarkRegular as Check, CopyRegular as Copy } from '@fluentui/react-icons';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -172,21 +173,20 @@ function PreBlock({ children, copyLabel, copiedLabel }: { children?: ReactNode; 
   return (
     <div className="code-block group relative">
       <pre ref={pre}>{children}</pre>
-      <button
-        type="button"
-        aria-label={copied ? copiedLabel : copyLabel}
-        title={copied ? copiedLabel : copyLabel}
-        data-copied={copied ? '' : undefined}
-        className="nw-copy absolute end-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-lg border border-border bg-surface/90 text-muted opacity-0 transition hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-[copied]:opacity-100"
-        onClick={() => {
-          void navigator.clipboard?.writeText(pre.current?.innerText ?? '').then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1800);
-          }).catch(() => {});
-        }}
-      >
-        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-      </button>
+      <Tooltip content={copied ? copiedLabel : copyLabel} relationship="label">
+        <Button
+          appearance="subtle"
+          size="small"
+          className="nw-copy"
+          icon={copied ? <Check /> : <Copy />}
+          onClick={() => {
+            void navigator.clipboard?.writeText(pre.current?.innerText ?? '').then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1800);
+            }).catch(() => {});
+          }}
+        />
+      </Tooltip>
     </div>
   );
 }

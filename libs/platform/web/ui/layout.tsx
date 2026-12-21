@@ -140,10 +140,10 @@ export function Stat({ label, value, hint, icon }: { label: ReactNode; value: Re
 export function MiniStat({ label, value, tone = 'default' }: { label: ReactNode; value: ReactNode; tone?: Tone }) {
   const color = { default: 'text-foreground', accent: 'text-accent', success: 'text-success', warning: 'text-warning', danger: 'text-danger' }[tone];
   return (
-    <div className="nw-control border border-border bg-surface px-4 py-3">
+    <Card padding={4}>
       <div className="text-xs text-muted">{label}</div>
       <div className={cn('mt-1 text-2xl font-semibold tabular-nums', color)}>{value}</div>
-    </div>
+    </Card>
   );
 }
 

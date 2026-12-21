@@ -1,0 +1,275 @@
+import {
+  Accordion, AccordionHeader, AccordionItem, AccordionPanel, Breadcrumb, BreadcrumbButton, BreadcrumbDivider, BreadcrumbItem, Button,
+  Caption1, Card, CardHeader, Link, MessageBar, MessageBarActions, MessageBarBody, Tree, TreeItem, TreeItemLayout,
+  makeStyles, mergeClasses, tokens, type TreeOpenChangeData,
+} from '@fluentui/react-components';
+import { ArrowLeftRegular, ArrowRightRegular, CopyRegular, DismissRegular, DocumentRegular, EditRegular, GlobeRegular } from '@fluentui/react-icons';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { rememberLanguage } from './enhance';
+import type { Language, Translate } from './islands';
+
+// 文档页的框架部件全部用 Fluent 2 原生组件：文档树（Tree）、面包屑（Breadcrumb）、上一篇 / 下一篇（Card）、
+// 页面工具（Button）、本页目录（Link 列表 / 窄屏 Accordion）、公告与提示（MessageBar）。
+// 服务端在同样的位置输出同一份链接，只在脚本加载前和不运行脚本时显示。
+
+export type TreeNode = { title: string; url: string; current?: boolean; open?: boolean; children?: TreeNode[] };
+export type Crumb = { label: string; url: string; current?: boolean };
+export type TocItem = { label: string; anchor: string; level: number };
+export type DocConfig = {
+  tree?: TreeNode[] | null; breadcrumbs?: Crumb[] | null; toc?: TocItem[] | null; previous?: Crumb | null; next?: Crumb | null;
+  markdownUrl?: string; updated?: string; updatedIso?: string; title?: string; untranslated?: boolean;
+};
+
+const useStyles = makeStyles({
+  treeLink: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase200 },
+  treeCurrent: { color: tokens.colorNeutralForeground1, fontWeight: tokens.fontWeightSemibold },
+  crumbs: { marginBottom: tokens.spacingVerticalM },
+  adjacent: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: tokens.spacingHorizontalL, marginTop: tokens.spacingVerticalXXXL },
+  adjacentLink: { display: 'block', color: 'inherit', textDecorationLine: 'none', borderRadius: tokens.borderRadiusMedium },
+  adjacentCard: { height: '100%' },
+  next: { textAlign: 'end' },
+  nextHeader: { justifyItems: 'end' },
+  tools: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: tokens.spacingHorizontalXS, marginTop: tokens.spacingVerticalL, marginInlineStart: `calc(-1 * ${tokens.spacingHorizontalS})` },
+  updated: { marginInlineStart: 'auto', color: tokens.colorNeutralForeground3 },
+  tocTitle: { display: 'block', marginBottom: tokens.spacingVerticalS, color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightMedium },
+  tocList: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS, listStyleType: 'none', margin: 0, padding: 0 },
+  tocLink: {
+    display: 'block', paddingBlock: '2px', paddingInline: '10px', fontSize: tokens.fontSizeBase300, lineHeight: tokens.lineHeightBase300,
+    borderInlineStartWidth: tokens.strokeWidthThick, borderInlineStartStyle: 'solid', borderInlineStartColor: tokens.colorNeutralStroke2,
+  },
+  tocActive: { borderInlineStartColor: tokens.colorBrandStroke1 },
+  tocLevel3: { paddingInlineStart: '22px' },
+  tocLevel4: { paddingInlineStart: '34px' },
+  mobileToc: { marginTop: tokens.spacingVerticalL, borderRadius: tokens.borderRadiusMedium, border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}` },
+  notice: { marginTop: tokens.spacingVerticalL },
+});
+
+// 文档树：分组的展开状态由访客控制，换页时当前页所在的分组自动展开。点文字打开文档，点箭头只展开收起。
+export function DocTree({ nodes, t, onNavigate }: { nodes: TreeNode[]; t: Translate; onNavigate?: () => void }) {
+  const styles = useStyles();
+  const wanted = useMemo(() => {
+    const open: string[] = [];
+    const walk = (list: TreeNode[]) => list.forEach((node) => { if (node.open && node.children?.length) open.push(node.url); if (node.children) walk(node.children); });
+    walk(nodes);
+    return open;
+  }, [nodes]);
+  const [open, setOpen] = useState(() => new Set(wanted));
+  useEffect(() => setOpen((current) => new Set([...current, ...wanted])), [wanted]);
+  const render = (list: TreeNode[]) => list.map((node) => (
+    <TreeItem key={node.url} value={node.url} itemType={node.children?.length ? 'branch' : 'leaf'}>
+      <TreeItemLayout>
+        <Link appearance="subtle" href={node.url} aria-current={node.current ? 'page' : undefined} tabIndex={-1}
+          className={mergeClasses(styles.treeLink, node.current && styles.treeCurrent)} onClick={onNavigate}>{node.title}</Link>
+      </TreeItemLayout>
+      {node.children?.length ? <Tree>{render(node.children)}</Tree> : null}
+    </TreeItem>
+  ));
+  return (
+    <Tree aria-label={t('文档树')} size="small" openItems={open}
+      onOpenChange={(event, data: TreeOpenChangeData) => {
+        // 点在文字（链接）上是打开文档、按回车也是打开文档，都不改展开状态；点箭头、按左右键才展开收起。
+        if (data.type === 'Enter' || (data.type === 'Click' && (event.target as Element | null)?.closest('a'))) return;
+        setOpen(new Set(data.openItems as Iterable<string>));
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return;
+        (event.target as Element).closest('[role="treeitem"]')?.querySelector<HTMLAnchorElement>('a')?.click();
+      }}>
+      {render(nodes)}
+    </Tree>
+  );
+}
+
+export function DocBreadcrumb({ crumbs, t }: { crumbs: Crumb[]; t: Translate }) {
+  const styles = useStyles();
+  // 第一项是“首页”，设计稿只显示文档自己的层级。
+  const items = crumbs.slice(1);
+  if (!items.length) return null;
+  return (
+    <Breadcrumb aria-label={t('面包屑')} size="small" className={styles.crumbs}>
+      {items.map((crumb, index) => (
+        <Fragment key={crumb.url}>
+          {index > 0 && <BreadcrumbDivider />}
+          <BreadcrumbItem>
+            <BreadcrumbButton as="a" href={crumb.url} current={crumb.current}>{crumb.label}</BreadcrumbButton>
+          </BreadcrumbItem>
+        </Fragment>
+      ))}
+    </Breadcrumb>
+  );
+}
+
+export function DocNotice({ t }: { t: Translate }) {
+  const styles = useStyles();
+  return (
+    <MessageBar intent="warning" className={styles.notice}>
+      <MessageBarBody>{t('当前语言的译文尚未完成，部分内容显示旧译文或原文。')}</MessageBarBody>
+    </MessageBar>
+  );
+}
+
+export function DocFooter({ doc, t }: { doc: DocConfig; t: Translate }) {
+  const styles = useStyles();
+  const [copy, setCopy] = useState<'idle' | 'done' | 'failed'>('idle');
+  useEffect(() => setCopy('idle'), [doc]);
+  const canEdit = useMemo(() => {
+    try { return (JSON.parse(localStorage.getItem('nw_grants') || '[]') as string[]).includes('content.edit'); } catch { return false; }
+  }, []);
+  const documentId = document.body.dataset.doc;
+  const copyMarkdown = async () => {
+    try {
+      const response = await fetch(doc.markdownUrl!, { cache: 'no-store' });
+      if (!response.ok) throw new Error();
+      await navigator.clipboard.writeText(await response.text());
+      setCopy('done');
+      window.setTimeout(() => setCopy('idle'), 2000);
+    } catch { setCopy('failed'); }
+  };
+  return (
+    <>
+      {(doc.previous || doc.next) && (
+        <nav aria-label={t('相邻文档')} className={styles.adjacent}>
+          {doc.previous ? (
+            <a href={doc.previous.url} className={styles.adjacentLink} data-prefetch="">
+              <Card appearance="outline" className={styles.adjacentCard}>
+                <CardHeader header={<Caption1>{t('上一篇')}</Caption1>} description={<Link as="span"><ArrowLeftRegular aria-hidden /> {doc.previous.label}</Link>} />
+              </Card>
+            </a>
+          ) : <span />}
+          {doc.next && (
+            <a href={doc.next.url} className={styles.adjacentLink} data-prefetch="">
+              <Card appearance="outline" className={mergeClasses(styles.adjacentCard, styles.next)}>
+                <CardHeader className={styles.nextHeader} header={<Caption1>{t('下一篇')}</Caption1>} description={<Link as="span">{doc.next.label} <ArrowRightRegular aria-hidden /></Link>} />
+              </Card>
+            </a>
+          )}
+        </nav>
+      )}
+      <div className={styles.tools}>
+        {canEdit && documentId && <Button as="a" href={`/admin/content?doc=${encodeURIComponent(documentId)}`} appearance="transparent" size="small" icon={<EditRegular />}>{t('编辑此页')}</Button>}
+        {doc.markdownUrl && <Button as="a" href={doc.markdownUrl} appearance="transparent" size="small" icon={<DocumentRegular />} data-markdown="">{t('Markdown 版本')}</Button>}
+        {doc.markdownUrl && (
+          <Button appearance="transparent" size="small" icon={<CopyRegular />} onClick={() => { void copyMarkdown(); }}>
+            {copy === 'done' ? t('已复制') : copy === 'failed' ? t('复制失败，请打开 Markdown 版本') : t('复制为 Markdown')}
+          </Button>
+        )}
+        {doc.updated && <Caption1 className={styles.updated}>{t('最后更新')} <time dateTime={doc.updatedIso}>{doc.updated}</time></Caption1>}
+      </div>
+    </>
+  );
+}
+
+// 当前小节：跳转后标题停在页头下方那条线上（页面的 scroll-padding-top），线以下第一个标题进入视口上部三分之一就算读到它；
+// 滚到页面底部时取最后一节。
+function useActiveAnchor(items: TocItem[]) {
+  const [active, setActive] = useState(items[0]?.anchor);
+  useEffect(() => {
+    const targets = items.map((item) => document.getElementById(item.anchor)).filter((node): node is HTMLElement => !!node);
+    if (!targets.length) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const line = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      const reach = line + (window.innerHeight - line) / 3;
+      let current = targets[0];
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = targets[targets.length - 1];
+      else for (const target of targets) {
+        const y = target.getBoundingClientRect().top;
+        if (y < line - 8) { current = target; continue; }
+        if (y <= reach) current = target;
+        break;
+      }
+      setActive(current.id);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+    update();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => { window.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule); cancelAnimationFrame(frame); };
+  }, [items]);
+  return [active, setActive] as const;
+}
+
+function TocLinks({ items, active, onPick }: { items: TocItem[]; active?: string; onPick: (anchor: string) => void }) {
+  const styles = useStyles();
+  return (
+    <ul className={styles.tocList}>
+      {items.map((item) => (
+        <li key={item.anchor}>
+          <Link appearance={active === item.anchor ? undefined : 'subtle'} href={`#${item.anchor}`}
+            className={mergeClasses(styles.tocLink, item.level === 3 && styles.tocLevel3, item.level >= 4 && styles.tocLevel4, active === item.anchor && styles.tocActive)}
+            aria-current={active === item.anchor ? 'location' : undefined} onClick={() => onPick(item.anchor)}>{item.label}</Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// 右侧本页目录：左侧竖线，当前小节用品牌色竖线和文字标出。
+export function DocToc({ items, t }: { items: TocItem[]; t: Translate }) {
+  const styles = useStyles();
+  const [active, setActive] = useActiveAnchor(items);
+  return (
+    <nav aria-label={t('本页目录')}>
+      <Caption1 className={styles.tocTitle}>{t('本页目录')}</Caption1>
+      <TocLinks items={items} active={active} onPick={setActive} />
+    </nav>
+  );
+}
+
+// 窄屏的本页目录：正文上方一个可折叠的面板，点目录项后收起。
+export function MobileToc({ items, t }: { items: TocItem[]; t: Translate }) {
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+  return (
+    <Accordion collapsible className={styles.mobileToc} openItems={open ? ['toc'] : []} onToggle={(_, data) => setOpen(data.openItems.includes('toc'))}>
+      <AccordionItem value="toc">
+        <AccordionHeader size="small" expandIconPosition="end">{t('本页目录')}</AccordionHeader>
+        <AccordionPanel>
+          <nav aria-label={t('本页目录')}><TocLinks items={items} onPick={() => setOpen(false)} /></nav>
+        </AccordionPanel>
+      </AccordionItem>
+    </Accordion>
+  );
+}
+
+export type AnnouncementData = { id: string; text: string; link?: { href: string; label: string; external: boolean } };
+
+// 站点公告：Fluent MessageBar；关闭状态只记在本机。
+export function Announcement({ data, t }: { data: AnnouncementData; t: Translate }) {
+  const [closed, setClosed] = useState(false);
+  if (closed) return null;
+  return (
+    <MessageBar intent="info" shape="square" layout="singleline">
+      <MessageBarBody>
+        {data.text}{' '}
+        {data.link && <Link href={data.link.href} {...(data.link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{data.link.label}</Link>}
+      </MessageBarBody>
+      <MessageBarActions containerAction={
+        <Button appearance="transparent" size="small" icon={<DismissRegular />} aria-label={t('关闭')} onClick={() => {
+          setClosed(true);
+          try { localStorage.setItem(`announcement:${data.id}`, 'closed'); } catch { /* 隐私模式 */ }
+        }} />
+      } />
+    </MessageBar>
+  );
+}
+
+// 规则给出的语言建议：页首一条可关闭的提示，绝不自动跳转。语言名用目标语言自己的写法。
+export function LanguageHint({ target, t, onClose }: { target: Language; t: Translate; onClose: () => void }) {
+  let name = target.label;
+  try { name = new Intl.DisplayNames([target.tag], { type: 'language' }).of(target.tag) ?? name; } catch { /* 用服务端名字 */ }
+  return (
+    <MessageBar intent="info" shape="square" layout="singleline" icon={<GlobeRegular />}>
+      <MessageBarBody>
+        <Link href={target.href} lang={target.tag} onClick={() => rememberLanguage(target.tag)}>{name} →</Link>
+      </MessageBarBody>
+      <MessageBarActions containerAction={
+        <Button appearance="transparent" size="small" icon={<DismissRegular />} aria-label={t('关闭')} onClick={() => {
+          try { sessionStorage.setItem('nw-lang-hint', '1'); } catch { /* 隐私模式 */ }
+          onClose();
+        }} />
+      } />
+    </MessageBar>
+  );
+}

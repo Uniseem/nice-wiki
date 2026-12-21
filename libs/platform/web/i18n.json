@@ -591,22 +591,6 @@
   "id": "Fitur ini belum dikonfigurasi atau belum didukung.",
   "ar": "هذه الميزة غير مُعدّة أو غير مدعومة بعد."
  },
- "选择颜色": {
-  "zh-Hant": "選擇顏色",
-  "en": "Choose a color",
-  "ja": "色を選択",
-  "ko": "색상 선택",
-  "fr": "Choisir une couleur",
-  "de": "Farbe wählen",
-  "es": "Elegir un color",
-  "pt": "Escolher uma cor",
-  "ru": "Выбрать цвет",
-  "it": "Scegli un colore",
-  "vi": "Chọn màu",
-  "th": "เลือกสี",
-  "id": "Pilih warna",
-  "ar": "اختر لونًا"
- },
  "重试": {
   "zh-Hant": "重試",
   "en": "Retry",
@@ -782,38 +766,6 @@
   "th": "ล้าง",
   "id": "Hapus",
   "ar": "مسح"
- },
- "通知": {
-  "zh-Hant": "通知",
-  "en": "Notifications",
-  "ja": "通知",
-  "ko": "알림",
-  "fr": "Notifications",
-  "de": "Benachrichtigungen",
-  "es": "Notificaciones",
-  "pt": "Notificações",
-  "ru": "Уведомления",
-  "it": "Notifiche",
-  "vi": "Thông báo",
-  "th": "การแจ้งเตือน",
-  "id": "Notifikasi",
-  "ar": "الإشعارات"
- },
- "（必填）": {
-  "zh-Hant": "（必填）",
-  "en": " (required)",
-  "ja": "（必須）",
-  "ko": " (필수)",
-  "fr": " (obligatoire)",
-  "de": " (erforderlich)",
-  "es": " (obligatorio)",
-  "pt": " (obrigatório)",
-  "ru": " (обязательно)",
-  "it": " (obbligatorio)",
-  "vi": " (bắt buộc)",
-  "th": " (จำเป็น)",
-  "id": " (wajib)",
-  "ar": " (مطلوب)"
  },
  "当前打开的地址和启动参数 --public-url 不一致。请用 --public-url 填的地址打开后台，或修改它后重启 nice-wiki。": {
   "zh-Hant": "目前開啟的位址和啟動參數 --public-url 不一致。請用 --public-url 填的位址開啟後台，或修改它後重新啟動 nice-wiki。",

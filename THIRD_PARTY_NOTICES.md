@@ -9,9 +9,8 @@
 - golang.org/x/crypto v0.55.0（BSD-3-Clause）：identity口令规则使用Argon2id；仅通过模块依赖引用，不复制源码。
 - golang.org/x/text v0.41.0（BSD-3-Clause，ADR0005已批准）：identity账号名NFC规范化、knowledge与qa文本NFKC规范化、qa语言标签BCP 47解析；仅通过模块依赖引用，不复制源码。
 
-- 前端工程（React，界面组件由 libs/platform/web/ui/kit 封装 Fluent UI React v9 与 react-aria-components）：仓库根一个 pnpm 工程，版本以根目录 `pnpm-lock.yaml` 为准，只作依赖打包，不复制源码。
+- 前端工程（React，界面组件由 libs/platform/web/ui/kit 封装 Fluent UI React v9）：仓库根一个 pnpm 工程，版本以根目录 `pnpm-lock.yaml` 为准，只作依赖打包，不复制源码。
   - react / react-dom 19.3.1（MIT，Copyright (c) Meta Platforms, Inc. and affiliates），来源 https://github.com/facebook/react 。
-  - react-aria、react-aria-components、@react-aria/ssr、@react-aria/utils、@internationalized/date（Apache-2.0，Copyright Adobe）：后台与公开页自建组件（libs/platform/web/ui/kit）的交互与无障碍行为，只作依赖打包，来源 https://github.com/adobe/react-spectrum 。
   - tailwindcss、@tailwindcss/vite 4.3.3（MIT，Copyright Tailwind Labs, Inc.）与 tw-animate-css 1.4.0（MIT）：样式构建。
   - @fluentui/react-components 9.75.3（MIT，Copyright (c) Microsoft Corporation）：Fluent 2 设计体系的界面组件与主题，只作依赖打包，来源 https://github.com/microsoft/fluentui ，见 [MIT 许可](docs/licenses/Fluent-UI-React-MIT.txt)。
   - @fluentui/react-icons 2.0.348（MIT，Copyright (c) Microsoft Corporation）：Fluent System Icons 界面图标，只作依赖打包，来源 https://github.com/microsoft/fluentui-system-icons 。

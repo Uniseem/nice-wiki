@@ -72,6 +72,7 @@ func HandleAskShell(ctx context.Context, op platform.OperationContext, in Handle
 	if directory, err := directoryFrom(ctx); err == nil {
 		suggestions = append(suggestions, directory.QA.Suggestions(ctx, op)...)
 	}
+	config["doc"] = map[string]any{"tree": tree}
 	config["welcome"] = map[string]any{"name": page.SiteName, "description": meta.Description, "topics": topics, "suggestions": suggestions}
 	raw, _ := json.Marshal(config)
 	page.Config = string(raw)

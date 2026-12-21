@@ -20,7 +20,7 @@ import (
 	"nice-wiki/libs/platform/try"
 )
 
-// 页面模板（templates/pages.html）：HeroUI v3 组件类 + Tailwind 工具类，样式表由前端构建产出到 /_site/site.css。
+// 页面模板（templates/pages.html）：输出完整内容和链接，界面控件由前端 Fluent 组件接管；版式用 Tailwind 工具类，样式表由前端构建产出到 /_site/site.css。
 //
 //go:embed templates/*.html
 var templateFS embed.FS
@@ -103,21 +103,26 @@ type shell struct {
 func (s shell) T(key string) string { return uiText(s.Locale, s.catalog, key) }
 
 type treeNode struct {
-	Title, URL    string
-	Current, Open bool
-	Children      []treeNode
+	Title    string     `json:"title"`
+	URL      string     `json:"url"`
+	Current  bool       `json:"current,omitempty"`
+	Open     bool       `json:"open,omitempty"`
+	Children []treeNode `json:"children,omitempty"`
 }
 
 // tocLink 是本页目录的一项。Collapsed 的项在右侧目录里先收起：只常显最高一级标题，
 // 下级标题只展开第一个一级小节的（页面刚打开时正在读它），之后由脚本按阅读位置展开当前小节。
 type tocLink struct {
-	Label, Anchor, Indent string
-	Level                 int
-	Collapsed             bool
+	Label     string `json:"label"`
+	Anchor    string `json:"anchor"`
+	Indent    string `json:"-"`
+	Level     int    `json:"level"`
+	Collapsed bool   `json:"-"`
 }
 type crumb struct {
-	Label, URL string
-	Current    bool
+	Label   string `json:"label"`
+	URL     string `json:"url"`
+	Current bool   `json:"current,omitempty"`
 }
 
 type docPage struct {
@@ -142,7 +147,7 @@ var languageNames = map[string]string{
 }
 
 // 岛（React）用到的界面文字：在服务端按页面语言取好，随页面下发。
-var islandStrings = []string{"文档",
+var islandStrings = []string{"文档", "上一篇", "下一篇", "Markdown 版本", "最后更新", "面包屑", "相邻文档", "打开文档树", "首页", "查看详情",
 	"上报滥用信号", "进入文档", "篇文档", "从一个问题开始", "介绍一下《{0}》", "直接告诉我你想了解什么，我会查阅文档、整理答案并附上来源。",
 	"准备回答", "阅读全站指南", "阅读分区指南", "阅读文档", "继续阅读", "分析资料", "整理引用", "未命中缓存", "思考与工具", "工具调用", "进行中", "已完成", "已跳过", "失败", "已停止", "阅读进度", "字", "正在重新连接…",
 	"进入 wiki", "链接", "你可以这样问", "这个站点有哪些内容？", "我应该从哪里开始？", "帮我梳理主要概念",
@@ -194,6 +199,7 @@ func newShell(in ComposeHTMLInput, kind string) shell {
 	config, _ := json.Marshal(map[string]any{
 		"kind": kind, "locale": in.Locale, "documentId": in.DocumentID, "aiEnabled": in.AIEnabled, "indexingEnabled": !in.IndexingDisabled, "askUrl": in.AskURL,
 		"languages": s.Languages, "ui": ui, "colorScheme": in.Theme.ColorScheme, "forcedScheme": in.Theme.Forced,
+		"site": map[string]any{"name": s.SiteName, "homeUrl": s.HomeURL, "logoUrl": s.LogoURL, "markLetter": s.MarkLetter, "links": in.HeaderLinks, "homeIsDocument": in.HomeIsDocument},
 	})
 	s.Config = string(config)
 	return s
@@ -318,8 +324,27 @@ func ComposeHTML(ctx context.Context, op platform.OperationContext, in ComposeHT
 	if !in.UpdatedAt.IsZero() {
 		page.Updated, page.UpdatedISO = in.UpdatedAt.UTC().Format("2006-01-02"), in.UpdatedAt.UTC().Format(time.RFC3339)
 	}
+	page.Config = withConfig(page.Config, "doc", map[string]any{
+		"tree": page.Tree, "breadcrumbs": page.Breadcrumbs, "toc": page.TOC, "previous": page.Previous, "next": page.Next,
+		"markdownUrl": page.MarkdownURL, "updated": page.Updated, "updatedIso": page.UpdatedISO, "title": page.Title, "untranslated": page.Untranslated,
+	})
 	html, err := render("doc", page)
 	return ComposeHTMLResult{html}, err
+}
+
+// withConfig 把页面的结构化数据并进岛配置：文档树、面包屑、目录、上下篇和首页卡片由岛用 Fluent 组件渲染，
+// 服务端输出的同一份链接留作无脚本时的内容和搜索引擎可读的导航。
+func withConfig(raw, key string, value any) string {
+	config := map[string]any{}
+	if json.Unmarshal([]byte(raw), &config) != nil {
+		return raw
+	}
+	config[key] = value
+	out, err := json.Marshal(config)
+	if err != nil {
+		return raw
+	}
+	return string(out)
 }
 
 type statusPage struct {

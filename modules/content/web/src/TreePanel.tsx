@@ -1,4 +1,5 @@
-import { Button, DropdownMenu, DropdownMenuItem, Icon, Spinner, TextInput, Token } from '@ui/kit';
+import { Badge, Button as FluentButton, mergeClasses } from '@fluentui/react-components';
+import { Button, DropdownMenu, DropdownMenuItem, Icon, Spinner, TextInput, Token, useRowButtonClass } from '@ui/kit';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core';
 import { ArrowDownRegular as ArrowDown, ArrowLeftRegular as ArrowLeft, ArrowUpRegular as ArrowUp, OpenRegular as ArrowUpRightFromSquare, ChevronDownRegular as ChevronDown, ChevronRightRegular as ChevronRight, MoreHorizontalRegular as Ellipsis, DocumentTextRegular as FileText, FolderArrowRightRegular as FolderArrowRight, ReOrderDotsVerticalRegular as Grip, AddRegular as Plus, StarRegular as Star, StarFilled as StarFill, DeleteRegular as TrashBin } from '@fluentui/react-icons';
 import { api, ApiError, askText, cn, confirmAction, EmptyBlock, errorText, fmtRelative, notify, useHasGrant, useLoad, useStoredState, t } from '@ui';
@@ -20,6 +21,7 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
   onChanged: () => Promise<void>;
   onRemove: (doc: Meta) => Promise<void>;
 }) {
+  const rowBare = useRowButtonClass(true);
   const [query, setQuery] = useState('');
   const [expandedList, setExpandedList] = useStoredState<string[]>('nw-content-tree-expanded', []);
   const expanded = useMemo(() => new Set(expandedList), [expandedList]);
@@ -169,10 +171,9 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
             <ul className="flex flex-col gap-px">
               {starred.map((doc) => (
                 <li key={doc.documentId} className={cn('group flex min-h-8 items-center gap-2 rounded-lg pe-1 ps-2 text-sm transition-colors', doc.documentId === selected ? 'bg-accent-soft text-accent-soft-foreground' : 'text-foreground hover:bg-default')}>
-                  <button className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-start" title={doc.title} type="button" onClick={() => onSelect(doc.documentId)}>
-                    <StarFill className="size-3.5 shrink-0 text-warning" />
+                  <FluentButton appearance="transparent" className={mergeClasses(rowBare, 'min-h-8 flex-1')} title={doc.title} icon={<StarFill className="text-warning" />} onClick={() => onSelect(doc.documentId)}>
                     <span className={cn('truncate', doc.documentId === selected && 'font-medium')}>{doc.title || t('无标题')}</span>
-                  </button>
+                  </FluentButton>
                   {pendingUpdates.has(doc.documentId) && <Token label={t('待发布更新')} size="sm" color="orange" className="shrink-0" />}
                   <Button className="size-6 min-w-6 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100" icon={<Star className="size-3.5" />} isIconOnly label={t('取消收藏')} size="sm" variant="ghost" onClick={() => toggleStar(doc.documentId)} />
                 </li>
@@ -193,13 +194,13 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
                 <li key={doc.documentId}>
                   <DocumentDragRow doc={doc} enabled={draggable} dropEnabled={draggable && !banned.has(doc.documentId)} depth={depth} target={target} active={active}
                     expanded={open} onToggle={hasChildren ? () => toggle(doc.documentId) : undefined}>
-                    <button className="flex min-h-8 min-w-0 flex-1 items-center gap-2 py-1 text-start" title={doc.title} type="button" onClick={() => onSelect(doc.documentId)}>
+                    <FluentButton appearance="transparent" className={mergeClasses(rowBare, 'min-h-8 flex-1 gap-2 py-1')} title={doc.title} onClick={() => onSelect(doc.documentId)}>
                       <span className="min-w-0">
                         <span className={cn('block truncate', active && 'font-medium')}>{doc.title || t('无标题')}</span>
                         {trail && <span className="block truncate text-xs text-muted">{trail}</span>}
                       </span>
-                      {doc.state === 'draft' && <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-muted">{t('草稿')}</span>}
-                    </button>
+                      {doc.state === 'draft' && <Badge appearance="outline" color="informative" size="small" className="shrink-0">{t('草稿')}</Badge>}
+                    </FluentButton>
                     {pendingUpdates.has(doc.documentId) && <Token label={t('待发布更新')} size="sm" color="orange" className="shrink-0" />}
                     {!query && (
                       <span className={cn('flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100', active && 'opacity-100')}>
@@ -300,16 +301,12 @@ function DocumentDragRow({ doc, depth, enabled, dropEnabled, active, target, exp
           'pointer-events-none absolute end-1 h-0.5 rounded-full bg-accent', target === 'before' ? 'top-0' : 'bottom-0'
         )} style={{ insetInlineStart: `${depth * 16 + 4}px` }} />}
       </>}
-      <button type="button" aria-label={expanded ? t('收起') : t('展开')} aria-expanded={onToggle ? expanded : undefined}
-        className={cn('flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-default-hover hover:text-foreground', !onToggle && 'invisible')}
-        tabIndex={-1} onClick={onToggle}>
-        {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5 rtl:-scale-x-100" />}
-      </button>
+      <FluentButton appearance="subtle" size="small" aria-label={expanded ? t('收起') : t('展开')} aria-expanded={onToggle ? expanded : undefined}
+        className={cn('size-6 min-w-6 shrink-0', !onToggle && 'invisible')} tabIndex={-1} onClick={onToggle}
+        icon={expanded ? <ChevronDown /> : <ChevronRight className="rtl:-scale-x-100" />} />
       {enabled && (
-        <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} tabIndex={-1} aria-label={t('拖动“{0}”', doc.title)}
-          className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted hover:bg-default-hover hover:text-foreground active:cursor-grabbing">
-          <Grip aria-hidden className="size-3.5" />
-        </button>
+        <FluentButton appearance="subtle" size="small" ref={setActivatorNodeRef} {...attributes} {...listeners} tabIndex={-1} aria-label={t('拖动“{0}”', doc.title)}
+          className="size-6 min-w-6 shrink-0 cursor-grab touch-none active:cursor-grabbing" icon={<Grip aria-hidden />} />
       )}
       {children}
     </div>

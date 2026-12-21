@@ -1,8 +1,8 @@
 import { enhancePage } from './enhance';
-import type { Config, Translate } from './islands';
+import type { Config } from './islands';
 
 // 站内无刷新跳转：文档页之间点链接时只取新页面的 HTML，替换正文、本页目录、页面标题和交互岛配置；
-// 页头、文档树（保留展开状态和滚动位置）、问答面板（对话不中断）都留在原地；支持视图过渡的浏览器里旧正文淡出、新正文上浮淡入，
+// 页头、文档树（Fluent Tree 按新配置更新当前项，保留展开状态和滚动位置）、问答面板（对话不中断）都留在原地；支持视图过渡的浏览器里旧正文淡出、新正文上浮淡入，
 // 其余浏览器新正文直接淡入。
 // 指针移到链接上、手指按下时就开始预取，空闲时预取上一篇/下一篇；取过的页面在内存里缓存 5 分钟。
 // 目标不是同语言的文档页（首页、问答页、换语言）、站点刚发了新版本或取不到时，照常整页打开。
@@ -74,20 +74,6 @@ function swap(doc: Document, enter: boolean) {
   }
   document.body.dataset.doc = doc.body.dataset.doc ?? '';
 
-  // 文档树只改当前项：保留访客展开的分组和左栏滚动位置，当前项所在的分组展开。
-  const tree = document.getElementById('nw-tree');
-  const href = doc.querySelector('#nw-tree [aria-current="page"]')?.getAttribute('href');
-  if (tree) {
-    tree.querySelectorAll('.nw-current').forEach((node) => node.classList.remove('nw-current'));
-    tree.querySelectorAll('[aria-current]').forEach((node) => node.removeAttribute('aria-current'));
-    const link = href ? Array.from(tree.querySelectorAll('a')).find((node) => node.getAttribute('href') === href) : undefined;
-    if (link) {
-      link.setAttribute('aria-current', 'page');
-      link.closest('.nw-tree-item')?.classList.add('nw-current');
-      for (let group = link.closest('details'); group; group = group.parentElement?.closest('details') ?? null) group.open = true;
-    }
-  }
-
   // 交互岛（页头语言菜单、问答面板的当前页面等）换成新页面的配置。
   try {
     const config = JSON.parse(doc.getElementById('nw-islands')?.dataset.config ?? '{}') as Config;
@@ -106,7 +92,6 @@ function settle() {
   void bar.animate([{ transform: getComputedStyle(bar).transform, opacity: 1 }, { transform: 'scaleX(1)', opacity: 0 }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' })
     .finished.then(() => bar.remove());
 }
-let translate: Translate = (key) => key;
 // 当前显示的是哪一页（路径加查询串）：返回、前进只改了锚点时不用换页。
 let current = location.pathname + location.search;
 
@@ -148,7 +133,7 @@ async function go(url: URL, push: boolean, scroll?: number) {
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
     }
-    enhancePage(translate, { referrer, elapsedMs: performance.now() - started });
+    enhancePage({ referrer, elapsedMs: performance.now() - started });
   };
   if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(() => update(false));
   else update(true);
@@ -165,10 +150,9 @@ export function visit(href: string) {
 
 let enabled = false;
 
-export function startNavigation(t: Translate) {
+export function startNavigation() {
   if (document.body.dataset.page !== 'doc' || !('DOMParser' in window)) return;
   enabled = true;
-  translate = t;
 
   document.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

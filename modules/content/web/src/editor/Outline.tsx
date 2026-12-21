@@ -1,3 +1,4 @@
+import { Link } from '@fluentui/react-components';
 import { cn, t } from '@ui';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
@@ -61,15 +62,16 @@ export function Outline({ editor, scroller, wide = false }: { editor: Editor; sc
         <ul className="flex flex-col border-s border-separator">
           {headings.map((heading, index) => (
             <li key={index}>
-              <button
-                className={cn('-ms-px block w-full truncate border-s py-1 pe-1 text-start text-[13px] leading-5 transition-colors', index === active ? 'border-accent font-medium text-accent' : 'border-transparent text-muted hover:text-foreground')}
+              <Link
+                as="button"
+                appearance={index === active ? undefined : 'subtle'}
+                className={cn('-ms-px block w-full truncate border-s py-1 pe-1 text-start text-[13px] leading-5', index === active ? 'border-accent font-medium' : 'border-transparent')}
                 style={{ paddingInlineStart: `${(heading.level - 2) * 12 + 12}px` }}
                 title={heading.text}
-                type="button"
                 onClick={() => jump(index)}
               >
                 {heading.text || t('（空标题）')}
-              </button>
+              </Link>
             </li>
           ))}
         </ul>

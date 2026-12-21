@@ -1,6 +1,7 @@
-import { Button, HStack, TextInput, VStack } from '@ui/kit';
+import { Badge, Button as FluentButton, mergeClasses } from '@fluentui/react-components';
+import { Button, HStack, TextInput, useRowButtonClass, VStack } from '@ui/kit';
 import { OpenRegular as ArrowUpRightFromSquare, DocumentTextRegular as FileText } from '@fluentui/react-icons';
-import { cn, PageDialog, t } from '@ui';
+import { PageDialog, t } from '@ui';
 import { useMemo, useState } from 'react';
 import { ancestors, flatten, type Meta } from '../types';
 
@@ -18,6 +19,7 @@ export function LinkDialog({ docs, currentId, initial, editing, onSubmit, onRemo
   onRemove: () => void;
   onClose: () => void;
 }) {
+  const row = useRowButtonClass();
   const [query, setQuery] = useState(initial.href);
   const [picked, setPicked] = useState<string | null>(initial.documentId);
   const [index, setIndex] = useState(0);
@@ -59,24 +61,24 @@ export function LinkDialog({ docs, currentId, initial, editing, onSubmit, onRemo
         {isURL ? (
           <p className="flex items-center gap-2 text-sm text-muted"><ArrowUpRightFromSquare className="size-4" />{t('将链接到外部地址')}</p>
         ) : matches.length ? (
-          <ul aria-label={t('站内文档')} className="flex max-h-72 flex-col overflow-y-auto rounded-xl border border-border bg-surface p-1" role="listbox">
+          <ul aria-label={t('站内文档')} className="flex max-h-72 flex-col overflow-y-auto p-1" role="listbox">
             {matches.map((doc, position) => {
               const trail = ancestors(docs, doc.documentId).map((item) => item.title).join(' / ');
               return (
                 <li key={doc.documentId} aria-selected={position === index && (typed || !!target)} role="option">
-                  <button
-                    className={cn('flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start transition-colors', position === index && (typed || target) ? 'bg-default' : 'hover:bg-default/60')}
-                    type="button"
+                  <FluentButton
+                    appearance={position === index && (typed || target) ? 'secondary' : 'subtle'}
+                    className={mergeClasses(row, 'w-full gap-2.5 py-2')}
+                    icon={<FileText />}
                     onClick={() => submit(doc)}
                     onMouseEnter={() => setIndex(position)}
                   >
-                    <FileText className="size-4 shrink-0 text-muted" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm text-foreground">{doc.title || t('无标题')}</span>
                       {trail && <span className="block truncate text-xs text-muted">{trail}</span>}
                     </span>
-                    {doc.state === 'draft' && <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-muted">{t('草稿')}</span>}
-                  </button>
+                    {doc.state === 'draft' && <Badge appearance="outline" color="informative" size="small" className="shrink-0">{t('草稿')}</Badge>}
+                  </FluentButton>
                 </li>
               );
             })}

@@ -1,3 +1,4 @@
+import { ToggleButton } from '@fluentui/react-components';
 import { Button, HStack, Icon, IconButton, Popover, Text, VStack } from '@ui/kit';
 import { SubtractRegular as Minus, EditRegular as Pencil } from '@fluentui/react-icons';
 import type { Editor } from '@tiptap/react';
@@ -55,12 +56,11 @@ function BrushPanel({ variant, color, onPick, onColor, onClear }: {
   return <VStack gap={3}>
     <Text weight="semibold">{t('手绘标注')}</Text>
     <VStack as="section" ref={samples} aria-label={t('手绘标注')} className="grid grid-cols-3 gap-1.5">
-      {brushNames.map((item) => <button key={item} type="button" aria-pressed={variant === item}
-        className="rounded-md border border-transparent bg-surface-secondary px-1 py-1.5 text-center text-sm hover:border-border aria-pressed:border-accent focus-visible:outline-2 focus-visible:outline-focus"
-        onClick={() => onPick(item)}>
-        <span aria-hidden className="block pb-1 text-base font-semibold"><span data-mark={item} data-mark-color={color || undefined}>Aa</span></span>
+      {brushNames.map((item) => <ToggleButton key={item} checked={variant === item} appearance={variant === item ? 'outline' : 'subtle'}
+        className="flex-col gap-1 px-1 py-1.5 font-normal" onClick={() => onPick(item)}>
+        <span aria-hidden className="block text-base font-semibold"><span data-mark={item} data-mark-color={color || undefined}>Aa</span></span>
         <span className="block leading-tight">{annotationNames[item]}</span>
-      </button>)}
+      </ToggleButton>)}
     </VStack>
     <VStack gap={1}>
       <Text color="secondary">{t('颜色')}</Text>

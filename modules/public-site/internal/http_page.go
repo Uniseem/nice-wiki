@@ -207,6 +207,18 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 		rendered, err := render("landing", buildLanding(ctx, page, meta, nodes))
 		return HandleHomeResult{Status: http.StatusOK, HTML: rendered}, err
 	}
+	sections := []map[string]string{}
+	for _, section := range page.Sections {
+		sections = append(sections, map[string]string{"title": section.Title, "text": section.Text, "href": section.Href})
+	}
+	suggestions := []map[string]string{}
+	for _, item := range page.Suggestions {
+		suggestions = append(suggestions, map[string]string{"id": item.ID, "question": item.Question, "source": item.Source})
+	}
+	page.Config = withConfig(page.Config, "home", map[string]any{
+		"title": page.WelcomeTitle, "subtitle": page.WelcomeSubtitle, "wikiUrl": page.WikiURL, "askUrl": page.AskURL,
+		"docCountText": page.DocCountText, "sections": sections, "suggestions": suggestions,
+	})
 	rendered := try.Value(render("home", page))
 	return HandleHomeResult{Status: 200, HTML: rendered}, nil
 }

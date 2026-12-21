@@ -1,12 +1,13 @@
 import { DocumentTextRegular as FileText, DismissRegular as Xmark } from '@fluentui/react-icons';
 import {
   Avatar as FluentAvatar, Badge as FluentBadge, Button as FluentButton, CounterBadge, MessageBar, MessageBarActions, MessageBarBody, MessageBarTitle,
-  ProgressBar as FluentProgressBar, Skeleton as FluentSkeleton, SkeletonItem, Spinner as FluentSpinner,
+  ProgressBar as FluentProgressBar, Skeleton as FluentSkeleton, SkeletonItem, Spinner as FluentSpinner, mergeClasses,
 } from '@fluentui/react-components';
 import { type MouseEvent, type ReactNode } from 'react';
 import { cn } from '../dom';
 import { kt as t } from './strings';
 import { IconSlot, type IconSource } from './icon';
+import { useRowButtonClass } from './row';
 
 // 转圈（Fluent 2 Spinner）：sm 用在按钮里，md 是默认，lg 用在整块加载。
 export function Spinner({ size = 'md', label, className, 'aria-hidden': hidden }: { size?: 'sm' | 'md' | 'lg'; label?: string; className?: string; 'aria-hidden'?: boolean }) {
@@ -129,6 +130,7 @@ export function ListItem({ label, description, startContent, endContent, onClick
   label: ReactNode; description?: ReactNode; startContent?: ReactNode; endContent?: ReactNode; onClick?: (event: MouseEvent<HTMLElement>) => void;
   href?: string; isSelected?: boolean; align?: 'center' | 'first-line'; className?: string;
 }) {
+  const row = useRowButtonClass();
   const body = <>
     {startContent && <span className={cn('flex shrink-0 text-muted', align === 'first-line' && 'mt-0.5')}>{startContent}</span>}
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -142,7 +144,7 @@ export function ListItem({ label, description, startContent, endContent, onClick
   return (
     <li className="min-w-0">
       {href ? <a href={href} onClick={onClick} aria-current={isSelected ? 'page' : undefined} className={rowClass}>{body}</a>
-        : onClick ? <button type="button" onClick={onClick} aria-pressed={isSelected} className={rowClass}>{body}</button>
+        : onClick ? <FluentButton appearance="transparent" onClick={onClick} aria-pressed={isSelected} className={mergeClasses(row, rowClass)}>{body}</FluentButton>
           : <span className={rowClass}>{body}</span>}
     </li>
   );

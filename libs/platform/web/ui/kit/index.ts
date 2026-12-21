@@ -1,5 +1,6 @@
-// 平台自建的界面组件：基于 react-aria-components 的交互与无障碍行为，外观全部取 palette.css / 主题包变量。
+// 平台界面组件：一律包装 Fluent 2 React v9 原生组件，颜色取 palette.css / 主题包变量。
 export * from './button';
+export * from './row';
 export * from './chat';
 export * from './display';
 export * from './form';

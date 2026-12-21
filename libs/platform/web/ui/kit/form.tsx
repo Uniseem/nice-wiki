@@ -1,7 +1,6 @@
-import { Button as FluentButton, Checkbox, Dropdown, Input, Option, Radio, RadioGroup, SpinButton, Switch as FluentSwitch, Textarea } from '@fluentui/react-components';
+import { Button as FluentButton, Checkbox, Dropdown, Field as FluentField, Input, Option, Radio, RadioGroup, SpinButton, Switch as FluentSwitch, Tab, TabList, Textarea } from '@fluentui/react-components';
 import { DismissRegular as Xmark } from '@fluentui/react-icons';
 import { createContext, useContext, useId, type KeyboardEventHandler, type ReactNode, type Ref } from 'react';
-import { ToggleButton, ToggleButtonGroup, type Selection } from 'react-aria-components';
 import { cn } from '../dom';
 import { kt as t } from './strings';
 import { Icon, IconSlot, type IconName, type IconSource } from './icon';
@@ -18,24 +17,23 @@ type FieldBase = {
   containerClassName?: string;
 };
 
-const labelClass = 'text-[13px] font-medium leading-5 text-foreground';
 const descriptionClass = 'text-xs leading-5 text-muted';
 
 export function FieldStatus({ type, message }: { type: FieldStatusValue['type']; message: string; variant?: 'detached' | 'attached' }) {
   return <span role={type === 'error' ? 'alert' : undefined} className={cn('text-xs leading-5', type === 'error' ? 'text-danger' : type === 'warning' ? 'text-warning' : 'text-success')}>{message}</span>;
 }
 
-// 字段外框：标签在上，控件居中，说明和校验信息在控件下方（同一行的控件因此上沿对齐）。
+// 字段外框：Fluent 2 原生 Field，标签在上，说明和校验信息在控件下方。
 export function Field({ inputID, label, isLabelHidden, description, status, isRequired, className, children }: FieldBase & {
   inputID: string; className?: string; isDisabled?: boolean; children: ReactNode;
 }) {
+  const hasLabel = label !== undefined && label !== '' && !isLabelHidden;
   return (
-    <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
-      {label !== undefined && label !== '' && <label htmlFor={inputID} className={cn(labelClass, isLabelHidden && 'sr-only')}>{label}{isRequired && <span className="sr-only">{t('（必填）')}</span>}</label>}
+    <FluentField className={cn('min-w-0', className)} label={hasLabel ? { children: label, htmlFor: inputID } : undefined} required={isRequired}
+      hint={description ? { children: description, id: `${inputID}-description` } : undefined}
+      validationState={status ? status.type : undefined} validationMessage={status?.message}>
       {children}
-      {description && <span id={`${inputID}-description`} className={descriptionClass}>{description}</span>}
-      {status && <FieldStatus type={status.type} message={status.message} />}
-    </div>
+    </FluentField>
   );
 }
 
@@ -134,13 +132,12 @@ const CheckboxListContext = createContext<{ value: string[]; onChange: (value: s
 export function CheckboxList({ label, description, value, onChange, isDisabled, isLabelHidden, containerClassName, children }: {
   label: ReactNode; description?: ReactNode; value: string[]; onChange: (value: string[]) => void; isDisabled?: boolean; isLabelHidden?: boolean; containerClassName?: string; children: ReactNode;
 }) {
-  const id = useId();
   return (
-    <div role="group" aria-labelledby={isLabelHidden ? undefined : id} aria-label={isLabelHidden && typeof label === 'string' ? label : undefined} className={cn('flex flex-col gap-1', containerClassName)}>
-      {!isLabelHidden && <span id={id} className={labelClass}>{label}</span>}
-      <CheckboxListContext.Provider value={{ value, onChange, isDisabled }}><span className="flex flex-col">{children}</span></CheckboxListContext.Provider>
-      {description && <span className={descriptionClass}>{description}</span>}
-    </div>
+    <FluentField className={cn('min-w-0', containerClassName)} label={isLabelHidden ? undefined : { children: label }} hint={description ? { children: description } : undefined}>
+      <div role="group" aria-label={typeof label === 'string' ? label : undefined} className="flex flex-col">
+        <CheckboxListContext.Provider value={{ value, onChange, isDisabled }}>{children}</CheckboxListContext.Provider>
+      </div>
+    </FluentField>
   );
 }
 
@@ -156,16 +153,13 @@ export function RadioList({ label, description, value, onChange, isDisabled, isL
   label: ReactNode; description?: ReactNode; value: string; onChange: (value: string) => void; isDisabled?: boolean; isLabelHidden?: boolean;
   orientation?: 'horizontal' | 'vertical'; containerClassName?: string; children: ReactNode;
 }) {
-  const id = useId();
   return (
-    <div className={cn('flex flex-col gap-1', containerClassName)}>
-      {!isLabelHidden && <span id={id} className={labelClass}>{label}</span>}
-      <RadioGroup value={value} onChange={(_, data) => onChange(data.value)} disabled={isDisabled} layout={orientation} className="-ms-2"
-        aria-labelledby={isLabelHidden ? undefined : id} aria-label={isLabelHidden && typeof label === 'string' ? label : undefined}>
+    <FluentField className={cn('min-w-0', containerClassName)} label={isLabelHidden ? undefined : { children: label }} hint={description ? { children: description } : undefined}>
+      <RadioGroup value={value} onChange={(_, data) => onChange(data.value)} disabled={isDisabled} layout={orientation}
+        aria-label={isLabelHidden && typeof label === 'string' ? label : undefined}>
         {children}
       </RadioGroup>
-      {description && <span className={descriptionClass}>{description}</span>}
-    </div>
+    </FluentField>
   );
 }
 
@@ -201,24 +195,26 @@ export function Selector({ label, isLabelHidden, description, status, isRequired
   );
 }
 
-// 分段切换：两三个互斥视图之间切换。
+// 分段切换：Fluent 2 原生 TabList（subtle 外观），在两三个互斥视图之间切换。
+const SegmentSizeContext = createContext<'sm' | 'md'>('md');
 export function SegmentedControl({ label, value, onChange, size = 'md', layout, className, children }: {
   label: string; value: string; onChange: (value: string) => void; size?: 'sm' | 'md'; layout?: 'fill' | 'hug'; className?: string; children: ReactNode;
 }) {
   return (
-    <ToggleButtonGroup aria-label={label} selectionMode="single" disallowEmptySelection selectedKeys={[value]} data-size={size}
-      onSelectionChange={(keys: Selection) => { if (keys !== 'all') { const [next] = [...keys]; if (next !== undefined) onChange(String(next)); } }}
-      className={cn('group/segments inline-flex shrink-0 rounded-[var(--nw-radius-control)] bg-default p-0.5', layout === 'fill' && 'flex w-full [&>*]:flex-1', className)}>
-      {children}
-    </ToggleButtonGroup>
+    <SegmentSizeContext.Provider value={size}>
+      <TabList aria-label={label} appearance="subtle" size={size === 'sm' ? 'small' : 'medium'} selectedValue={value}
+        onTabSelect={(_, data) => onChange(String(data.value))} className={cn('shrink-0', layout === 'fill' && 'flex w-full [&>*]:flex-1', className)}>
+        {children}
+      </TabList>
+    </SegmentSizeContext.Provider>
   );
 }
 
 export function SegmentedControlItem({ value, label, icon, isLabelHidden }: { value: string; label: string; icon?: IconSource; isLabelHidden?: boolean }) {
+  useContext(SegmentSizeContext);
   return (
-    <ToggleButton id={value} aria-label={isLabelHidden ? label : undefined}
-      className="flex h-7 items-center justify-center gap-1.5 rounded-[calc(var(--nw-radius-control)-2px)] px-2.5 text-[13px] font-medium text-muted outline-none transition-colors hover:text-foreground group-data-[size=sm]/segments:h-6 group-data-[size=sm]/segments:px-2 data-[selected]:bg-surface data-[selected]:text-foreground data-[selected]:shadow-sm data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus">
-      <IconSlot icon={icon} className="size-3.5" />{!isLabelHidden && label}
-    </ToggleButton>
+    <Tab value={value} aria-label={isLabelHidden ? label : undefined} icon={icon ? <IconSlot icon={icon} /> : undefined}>
+      {!isLabelHidden && label}
+    </Tab>
   );
 }

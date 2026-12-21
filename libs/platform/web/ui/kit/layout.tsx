@@ -1,3 +1,4 @@
+import { Card as FluentCard } from '@fluentui/react-components';
 import { type CSSProperties, type ElementType, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import { cn } from '../dom';
 
@@ -81,20 +82,22 @@ export function Divider({ className, orientation = 'horizontal' }: { className?:
     : <hr className={cn('border-0 border-t border-separator', className)} />;
 }
 
+// 卡片：Fluent 2 原生 Card。
+const cardPadding: Record<number, string> = { 0: '0', 1: '4px', 2: '8px', 3: '12px', 4: '16px', 5: '20px', 6: '24px', 8: '32px' };
+
 export function Card({ padding = 5, width, height, className, children, ...rest }: HTMLAttributes<HTMLElement> & {
   padding?: number; width?: string; height?: string; children?: ReactNode;
 }) {
-  return <section {...rest} style={width || height ? { width, height } : undefined}
-    className={cn('nw-card flex flex-col border border-transparent bg-surface shadow-[0_0_2px_rgb(0_0_0/0.12),0_2px_4px_rgb(0_0_0/0.14)] dark:border-border dark:shadow-none', paddings[padding], className)}>{children}</section>;
+  return <FluentCard {...(rest as object)} appearance="filled" style={{ width, height, padding: cardPadding[padding] }} className={cn('min-w-0', className)}>{children}</FluentCard>;
 }
 
+// 可点卡片：Fluent Card 的可交互形态，整张卡片是一个按钮。
 export function ClickableCard({ label, onClick, padding = 0, className, children }: {
   label: string; onClick: () => void; padding?: number; className?: string; children?: ReactNode;
 }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick}
-      className={cn('nw-card flex flex-col overflow-hidden border border-transparent bg-surface text-start shadow-[0_0_2px_rgb(0_0_0/0.12),0_2px_4px_rgb(0_0_0/0.14)] transition-[background-color,box-shadow] hover:bg-surface-secondary hover:shadow-[0_0_2px_rgb(0_0_0/0.12),0_4px_8px_rgb(0_0_0/0.14)] dark:border-border dark:shadow-none', paddings[padding], className)}>
+    <FluentCard appearance="filled" aria-label={label} onClick={onClick} style={{ padding: cardPadding[padding] }} className={cn('min-w-0 overflow-hidden text-start', className)}>
       {children}
-    </button>
+    </FluentCard>
   );
 }

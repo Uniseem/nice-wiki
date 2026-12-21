@@ -18,7 +18,7 @@
       {{with .Title}}<h2>{{.}}</h2>{{end}}
       {{with .Text}}<p class="nw-home-section-text">{{.}}</p>{{end}}
       {{if .Links}}<ul class="nw-home-links-grid">
-        {{range .Links}}<li><a class="nw-home-card" href="{{.Href}}">
+        {{range .Links}}<li><a class="nw-home-card" data-fl-card href="{{.Href}}">
           <strong>{{.Title}}</strong>
           {{with .Text}}<span>{{.}}</span>{{end}}
         </a></li>{{end}}
@@ -31,5 +31,5 @@
 
 
 {{define "landing-actions"}}{{if .Actions}}<nav class="nw-home-actions" aria-label="{{.T "阅读方式"}}">
-  {{range .Actions}}<a class="button {{if .Secondary}}button--outline{{else}}button--primary{{end}}" href="{{.Href}}">{{.Title}}</a>{{end}}
+  {{range .Actions}}<a data-fl-button="{{if .Secondary}}outline{{else}}primary{{end}}" href="{{.Href}}">{{.Title}}</a>{{end}}
 </nav>{{end}}{{end}}

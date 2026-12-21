@@ -10,8 +10,7 @@ function subscribe(listener: () => void) {
 }
 const isDark = () => document.documentElement.classList.contains('dark');
 
-// FluentProvider 只在自己的节点上声明主题变量；react-aria 的对话框、抽屉和弹层挂在 body 下，
-// 拿不到这些变量，里面的输入框、下拉框和按钮就没有边框和底色。所以同一份变量也写到 :root 上。
+// FluentProvider 只在自己的节点上声明主题变量；Tailwind 写的部分和挂在 body 下的内容也要用到这些变量，所以同一份变量也写到 :root 上。
 function useRootTheme(theme: Theme) {
   useInsertionEffect(() => {
     let style = document.getElementById('nw-fluent-theme') as HTMLStyleElement | null;

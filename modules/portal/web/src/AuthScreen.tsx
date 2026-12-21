@@ -1,3 +1,4 @@
+import { Accordion, AccordionHeader, AccordionItem, AccordionPanel, Caption1 } from '@fluentui/react-components';
 import { Banner, Button, Card, Center, Grid, Heading, HStack, Text, TextInput, VStack } from '@ui/kit';
 import { adminLanguage, api, ApiError, CenteredSpinner, chosenAdminLanguage, errorText, findSiteLanguage, LanguageMenu, newKey, setAdminLanguage, siteLanguages, storeSession, ThemeMenu, t } from '@ui';
 import { solveChallenge } from '@ui/pow';
@@ -137,10 +138,12 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
               </form>
               {/* 没有邮件找回：超管忘记密码时在服务器上放一个重置文件，身份服务几秒内读到并改密码。 */}
               {step === 'login' && (
-                <details className="text-xs text-muted">
-                  <summary className="cursor-pointer select-none hover:text-foreground">{t('忘记密码？')}</summary>
-                  <p className="mt-2 leading-5">{t('在服务器上把新密码写进数据目录下的 data/identity/control/reset-superadmin.txt（文件权限 0600），几秒后文件会被删除，就可以用新密码登录；登录后需要再改一次密码。')}</p>
-                </details>
+                <Accordion collapsible>
+                  <AccordionItem value="reset">
+                    <AccordionHeader size="small">{t('忘记密码？')}</AccordionHeader>
+                    <AccordionPanel><Caption1>{t('在服务器上把新密码写进数据目录下的 data/identity/control/reset-superadmin.txt（文件权限 0600），几秒后文件会被删除，就可以用新密码登录；登录后需要再改一次密码。')}</Caption1></AccordionPanel>
+                  </AccordionItem>
+                </Accordion>
               )}
             </VStack>
           )}

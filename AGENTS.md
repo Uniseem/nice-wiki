@@ -50,7 +50,7 @@ nice-wiki 是从零重建的微服务文档站。旧实现在 old 分支，只�
 
 ## 界面
 
-- 后台和公开站交互岛的组件在 `libs/platform/web/ui/kit`（react-aria-components 负责交互和无障碍，外观用 Tailwind），颜色只取 `palette.css` / 主题包变量，明暗两套都要看。不引入第三方组件库。
+- 后台和公开站的界面一律用 Fluent 2 React v9 原生组件，封装在 `libs/platform/web/ui/kit`；不手写仿 Fluent 的控件，也不引入其他组件库。颜色只取 `palette.css` / 主题包变量，明暗两套都要看。
 - 组件自带的文字走 `kit/strings.ts` 注入的翻译；后台新增或修改的中文文案要在对应 `web/i18n.json` 补齐 14 种语言（`make check` 会查）。
 
 ## Git、隐私和外部代码

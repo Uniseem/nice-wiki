@@ -1,3 +1,4 @@
+import { Button as FluentButton } from '@fluentui/react-components';
 import { ReOrderDotsVerticalRegular as Grip } from '@fluentui/react-icons';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
@@ -67,20 +68,20 @@ export function BlockHandle({ editor, host }: { editor: Editor; host: RefObject<
   };
 
   return (
-    <button
+    <FluentButton
+      appearance="subtle"
+      size="small"
+      icon={<Grip />}
       aria-label={t('拖动以移动，点击选中整块')}
-      className="absolute -start-8 z-10 hidden h-6 w-5 sm:flex cursor-grab items-center justify-center rounded text-muted opacity-60 transition hover:bg-default hover:opacity-100 active:cursor-grabbing"
+      className="absolute -start-8 z-10 hidden h-6 w-5 min-w-5 sm:flex cursor-grab opacity-60 hover:opacity-100 active:cursor-grabbing"
       data-block-handle=""
       draggable
       style={{ top: block.top + 2 }}
       title={t('拖动以移动，点击选中整块')}
-      type="button"
       onClick={select}
       onDragEnd={() => { editor.view.dragging = null; setBlock(null); }}
       onDragStart={start}
       onMouseDown={(event) => event.stopPropagation()}
-    >
-      <Grip className="size-3.5" />
-    </button>
+    />
   );
 }
