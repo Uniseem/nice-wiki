@@ -232,7 +232,7 @@ func readCurrentShareImageReferences(ctx context.Context, tx *sql.Tx, op platfor
 
 func readPublicationReferences(ctx context.Context, tx *sql.Tx, op platform.OperationContext, runtime ReferenceRuntime) (_ []gen.ResourceReference, caught error) {
 	defer try.Return(&caught)
-	rows, err := tx.QueryContext(ctx, `SELECT p.document_id,p.revision_id,p.source_version,p.kind,CASE WHEN length(CAST(p.references_json AS BLOB))<=16777216 THEN p.references_json ELSE NULL END,CASE WHEN length(CAST(s.metadata_json AS BLOB))<=16777216 THEN s.metadata_json ELSE NULL END,p.published_revision_id FROM publication_resource_references p JOIN publication_snapshots s ON s.site_id=p.site_id AND s.published_revision_id=p.published_revision_id AND s.document_id=p.document_id AND s.revision_id=p.revision_id WHERE p.site_id=? ORDER BY p.document_id,p.published_revision_id LIMIT ?`, op.Actor.SiteID, referenceScanBudget+1)
+	rows, err := tx.QueryContext(ctx, `SELECT p.document_id,p.revision_id,p.source_version,p.kind,CASE WHEN length(CAST(p.references_json AS BLOB))<=16777216 THEN p.references_json ELSE NULL END,CASE WHEN length(CAST(s.metadata_json AS BLOB))<=16777216 THEN s.metadata_json ELSE NULL END,p.published_revision_id FROM publication_resource_references p JOIN publication_snapshots s ON s.site_id=p.site_id AND s.published_revision_id=p.published_revision_id AND s.document_id=p.document_id AND s.draft_revision_id=p.revision_id WHERE p.site_id=? ORDER BY p.document_id,p.published_revision_id LIMIT ?`, op.Actor.SiteID, referenceScanBudget+1)
 	try.Replace(err, contentStorageError)
 	defer rows.Close()
 	result := make([]gen.ResourceReference, 0)
