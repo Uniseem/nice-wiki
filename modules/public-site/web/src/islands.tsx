@@ -1,7 +1,6 @@
 import { Button, Dialog, DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem, Heading, HStack, Icon, Text, VStack } from '@ui/kit';
-import { DesktopRegular as Display, GlobeRegular as Globe, SearchRegular as Magnifier, WeatherMoonRegular as Moon, WeatherSunnyRegular as Sun } from '@fluentui/react-icons';
+import { ChatRegular as Chat, DesktopRegular as Display, LocalLanguageRegular as Globe, SearchRegular as Magnifier, WeatherMoonRegular as Moon, WeatherSunnyRegular as Sun } from '@fluentui/react-icons';
 import { useTheme } from '@ui/theme-store';
-import { Matrix } from '@modules/qa/web/src/island/loader';
 import { rememberLanguage } from './enhance';
 
 export type Language = { tag: string; href: string; label: string; current: boolean; prompt?: Record<string, string> };
@@ -22,8 +21,8 @@ export function HeaderActions({ config, t, onAsk, onAskIntent, onSearch, onSearc
     <>
       <div className="nw-header-context">
         <Button
-          className={isHome ? undefined : 'md:min-w-44 md:justify-start'}
-          endContent={isHome ? undefined : <kbd className="ms-auto hidden rounded border border-border bg-surface px-1 font-sans text-[11px] leading-4 text-muted md:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>}
+          className={isHome ? undefined : 'nw-header-search'}
+          endContent={isHome ? undefined : <kbd className="nw-header-search-key">{mac ? '⌘K' : 'Ctrl K'}</kbd>}
           icon={<Icon icon={Magnifier} />}
           isIconOnly={isHome}
           label={t('搜索')}
@@ -36,10 +35,10 @@ export function HeaderActions({ config, t, onAsk, onAskIntent, onSearch, onSearc
         {config.aiEnabled && !isHome && config.kind !== 'ask' && (
           <Button
             className="nw-ai-entry"
-            icon={<Matrix className="nw-ai-mark" />}
+            icon={<Icon icon={Chat} />}
             label={t('AI 问答')}
             size="sm"
-            variant="secondary"
+            variant="ghost"
             onClick={onAsk}
             onFocus={onAskIntent}
             onMouseEnter={onAskIntent}

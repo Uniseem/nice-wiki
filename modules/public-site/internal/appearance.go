@@ -171,15 +171,15 @@ func RenderAnnouncement(ctx context.Context, op platform.OperationContext, in Re
 	if in.Now.Before(start) || !in.Now.Before(end) {
 		return RenderAnnouncementResult{}, nil
 	}
-	text := html.EscapeString(in.Text)
+	text := `<span>` + html.EscapeString(in.Text) + `</span>`
 	if in.Link != "" {
 		try.RejectIf(!safeLink(in.Link), platform.CodeValidation, false, "INVALID_LINK")
-		text = `<a class="font-medium underline decoration-accent-foreground/50 underline-offset-4 hover:decoration-accent-foreground" href="` + html.EscapeString(in.Link) + `"` + externalLinkAttributes(in.Link) + `>` + text + ` →</a>`
+		text += `<a class="nw-announcement-link" href="` + html.EscapeString(in.Link) + `"` + externalLinkAttributes(in.Link) + `>查看详情</a>`
 	}
 	// 关闭状态只存浏览器本机；紧跟一段内联脚本，在页面脚本加载前就把已关闭的横幅藏起来，避免闪一下。
-	// 用原样字符串写标记，类名两侧是普通引号，样式构建扫描 Go 源码时能识别出这些工具类。
-	markup := `<aside data-announcement="` + html.EscapeString(in.AnnouncementID) + `" class="relative bg-accent px-12 py-2.5 text-center text-sm text-accent-foreground">` + text +
-		`<button type="button" data-dismiss-announcement class="absolute end-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-accent-foreground/80 hover:bg-black/10 hover:text-accent-foreground" aria-label="关闭公告">` +
+	megaphone := `<svg class="nw-announcement-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.5 2.06a.5.5 0 0 1 .5.5v10.88a.5.5 0 0 1-.66.47L9.6 12.65a2.5 2.5 0 0 1-4.85-.93v-.62l-2.38-.82A.5.5 0 0 1 2 9.8V6.2a.5.5 0 0 1 .37-.48l10.97-3.64a.5.5 0 0 1 .16-.02M5.75 11.45v.27a1.5 1.5 0 0 0 2.9.6zM13 3.25 3 6.57v2.86l10 3.32z"/></svg>`
+	markup := `<aside data-announcement="` + html.EscapeString(in.AnnouncementID) + `" class="nw-announcement">` + megaphone + text +
+		`<button type="button" data-dismiss-announcement class="nw-announcement-close" aria-label="关闭公告">` +
 		`<svg class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></aside>` +
 		`<script>(function(s){var a=s.previousElementSibling;try{if(localStorage.getItem('announcement:'+a.dataset.announcement)==='closed')a.hidden=true}catch(e){}})(document.currentScript)</script>`
 	return RenderAnnouncementResult{markup, true}, nil
@@ -244,7 +244,8 @@ func loadAnnouncement(ctx context.Context, op platform.OperationContext, locale 
 	if err != nil || !rendered.Visible {
 		return ""
 	}
-	return strings.Replace(rendered.HTML, `aria-label="关闭公告"`, `aria-label="`+html.EscapeString(uiText(locale, catalog, "关闭"))+`"`, 1)
+	markup := strings.Replace(rendered.HTML, `aria-label="关闭公告"`, `aria-label="`+html.EscapeString(uiText(locale, catalog, "关闭"))+`"`, 1)
+	return strings.Replace(markup, `>查看详情</a>`, `>`+html.EscapeString(uiText(locale, catalog, "查看详情"))+`</a>`, 1)
 }
 
 // qaAvailable 公开问答是否对访客开放（qa 已启用且模型任务可用）。

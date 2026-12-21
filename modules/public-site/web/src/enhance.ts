@@ -79,13 +79,15 @@ function readingEffects(t: Translate) {
   }
 }
 
+const linkIcon = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.5 4h1a4 4 0 0 1 .2 8h-1.2a.5.5 0 0 1-.09-1h1.09a3 3 0 0 0 .18-6H9.5a.5.5 0 0 1-.09-1zm-4 0h1a.5.5 0 0 1 .09 1H5.5a3 3 0 0 0-.18 6H6.5a.5.5 0 0 1 .09 1H5.5a4 4 0 0 1-.2-8zm0 3.5h5a.5.5 0 0 1 .09 1H5.5a.5.5 0 0 1-.09-1z"/></svg>';
+
 // 标题旁的锚点：点击定位到该节并顺手把完整链接复制进剪贴板。
 function headingAnchors(t: Translate) {
   document.querySelectorAll<HTMLElement>('#nw-content :is(h2, h3, h4)[id]').forEach((heading) => {
     const anchor = document.createElement('a');
     anchor.className = 'nw-anchor';
     anchor.href = `#${heading.id}`;
-    anchor.textContent = '#';
+    anchor.innerHTML = linkIcon;
     anchor.title = t('复制链接');
     anchor.setAttribute('aria-label', t('复制链接'));
     let timer = 0;
@@ -93,11 +95,11 @@ function headingAnchors(t: Translate) {
       const url = new URL(`#${heading.id}`, location.href).toString();
       void navigator.clipboard?.writeText(url).then(() => {
         window.clearTimeout(timer);
-        anchor.textContent = '✓';
+        anchor.innerHTML = checkIcon;
         anchor.title = t('已复制');
         anchor.setAttribute('aria-label', t('已复制'));
         timer = window.setTimeout(() => {
-          anchor.textContent = '#';
+          anchor.innerHTML = linkIcon;
           anchor.title = t('复制链接');
           anchor.setAttribute('aria-label', t('复制链接'));
         }, 1600);

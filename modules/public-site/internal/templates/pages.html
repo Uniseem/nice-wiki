@@ -12,20 +12,18 @@
 <link rel="stylesheet" href="{{asset "site.css"}}">
 {{with .Theme.CSS}}<style>{{.}}</style>{{end}}
 {{with .Theme.Stylesheet}}<link rel="stylesheet" href="{{.}}">{{end}}
-{{if .Accent}}<style>:root{--nw-brand:{{.Accent}};--nw-brand-foreground:#fff}</style>{{end}}
+{{if .Accent}}<style>:root{--nw-brand:{{.Accent}};--nw-brand-foreground:#fff;--nw-brand-mark:{{.Accent}}}</style>{{end}}
 {{.ExtraHead}}
 <script type="module" src="{{asset "site.js"}}"></script>
 </head>
 <body class="flex min-h-dvh flex-col bg-background text-foreground antialiased" data-doc="{{.DocumentID}}" data-locale="{{.Locale}}" data-page="{{.Kind}}" data-ai-enabled="{{.AIEnabled}}">
 <a class="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-surface focus:px-4 focus:py-2 focus:shadow-overlay" href="#nw-main">{{.T "跳到正文"}}</a>
-{{.Announcement}}
 <header class="nw-site-header sticky top-0 z-40">
   <div class="nw-header-inner mx-auto flex h-16 w-full items-center gap-2">
     <a href="{{.HomeURL}}" class="nw-brand flex min-w-0 items-center gap-2.5 rounded-xl font-semibold text-foreground">
-      {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" class="h-8 w-auto max-w-32 object-contain">{{else}}<img src="{{.Mark}}" alt="" class="size-8 shrink-0">{{end}}
+      {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" class="h-8 w-auto max-w-32 object-contain">{{else}}<span class="nw-brand-mark" aria-hidden="true">{{.MarkLetter}}</span>{{end}}
       <span class="{{if eq .Kind "home"}}sr-only{{else}}truncate{{end}}">{{.SiteName}}</span>
     </a>
-    {{if or (and (eq .Kind "doc") (not .HomeIsDocument)) (eq .Kind "ask")}}<a class="nw-back" href="{{.HomeURL}}" data-back-home aria-label="{{.T "首页"}}">{{template "icon-chevron-left"}}<span class="hidden sm:inline">{{.T "首页"}}</span></a>{{end}}
     {{if .HasNav}}<button type="button" class="button button--ghost button--sm button--icon-only lg:hidden" data-open-nav aria-label="{{.T "打开文档树"}}">{{template "icon-menu"}}</button>{{end}}
     {{if .HeaderLinks}}
     <nav class="nw-home-links ms-auto hidden md:flex" aria-label="{{.T "链接"}}">{{range .HeaderLinks}}{{template "menu-link" .}}{{end}}</nav>
@@ -40,6 +38,7 @@
     </div>
   </div>
 </header>
+{{.Announcement}}
 {{end}}
 
 {{define "foot"}}
@@ -63,46 +62,46 @@
 
 {{define "tree"}}<ul class="flex flex-col gap-0.5">{{range .}}
   <li>{{if .Children}}<details class="nw-tree-group group/tree"{{if .Open}} open{{end}}>
-    <summary class="nw-tree-item{{if .Current}} nw-current{{end}}"><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a><span class="nw-tree-caret" aria-hidden="true">{{template "icon-chevron"}}</span></summary>
+    <summary class="nw-tree-item{{if .Current}} nw-current{{end}}"><span class="nw-tree-caret" aria-hidden="true">{{template "icon-fl-chevron"}}</span><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a></summary>
     {{template "tree" .Children}}
   </details>{{else}}<a class="nw-tree-item{{if .Current}} nw-current{{end}}" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}</li>{{end}}
 </ul>{{end}}
 
 {{define "sidebar"}}{{if .Tree}}
-<aside class="nw-sidebar sticky top-16 hidden max-h-[calc(100dvh-4rem)] w-64 shrink-0 overflow-y-auto py-8 pe-3 lg:block">
+<aside class="nw-sidebar sticky hidden shrink-0 overflow-y-auto lg:block">
   <nav aria-label="{{.T "文档树"}}" class="nw-tree text-sm" id="nw-tree">{{template "tree" .Tree}}</nav>
 </aside>{{end}}{{end}}
 
 {{define "doc"}}{{template "head" .}}
-<div class="nw-reading-layout mx-auto flex w-full flex-1 items-start gap-10 px-4 sm:px-6">
+<div class="nw-reading-layout flex w-full flex-1 items-start">
   {{template "sidebar" .}}
   <main class="nw-document min-w-0 flex-1" id="nw-main">
     <article class="nw-article mx-auto w-full">
-      {{if .Breadcrumbs}}<nav aria-label="{{.T "面包屑"}}" class="mb-5 overflow-x-auto"><ol class="breadcrumbs">{{range $i, $c := .Breadcrumbs}}<li class="breadcrumbs__item">{{if $i}}<span class="breadcrumbs__separator" aria-hidden="true">{{template "icon-chevron"}}</span>{{end}}<a class="breadcrumbs__link" href="{{$c.URL}}"{{if $c.Current}} data-current="true" aria-current="page"{{end}}>{{$c.Label}}</a></li>{{end}}</ol></nav>{{end}}
+      {{if .Breadcrumbs}}<nav aria-label="{{.T "面包屑"}}" class="nw-crumbs"><ol>{{range $i, $c := .Breadcrumbs}}{{if $i}}<li><span aria-hidden="true">/</span><a href="{{$c.URL}}"{{if $c.Current}} aria-current="page"{{end}}>{{$c.Label}}</a></li>{{end}}{{end}}</ol></nav>{{end}}
       <h1 class="nw-document-title">{{.Title}}</h1>
       {{if .Untranslated}}<div class="alert alert--warning mt-6" role="status"><div class="alert__content"><p class="alert__title">{{.T "当前语言的译文尚未完成，部分内容显示旧译文或原文。"}}</p></div></div>{{end}}
       {{if .TOC}}<details class="nw-toc-mobile mt-6 rounded-3xl border border-border bg-surface xl:hidden">
         <summary class="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-sm font-medium">{{.T "本页目录"}}<span class="nw-tree-caret" aria-hidden="true">{{template "icon-chevron"}}</span></summary>
         <nav class="flex flex-col gap-0.5 px-2 pb-3 text-sm" aria-label="{{.T "本页目录"}}">{{range .TOC}}<a class="nw-toc-link {{.Indent}}" href="#{{.Anchor}}">{{.Label}}</a>{{end}}</nav>
       </details>{{end}}
-      <div class="nw-prose mt-8" id="nw-content">{{.Body}}</div>
-      {{if .MarkdownURL}}<div class="mt-14 flex flex-wrap items-center gap-2 border-t border-separator pt-6" data-page-tools="{{.DocumentID}}">
+      <div class="nw-prose" id="nw-content">{{.Body}}</div>
+      {{if or .Previous .Next}}<nav class="nw-adjacent" aria-label="{{.T "相邻文档"}}">
+        {{with .Previous}}<a class="nw-adjacent-card" data-prefetch href="{{.URL}}"><span>{{$.T "上一篇"}}</span><strong>{{.Label}}</strong></a>{{else}}<span></span>{{end}}
+        {{with .Next}}<a class="nw-adjacent-card nw-adjacent-card--next" data-prefetch href="{{.URL}}"><span>{{$.T "下一篇"}}</span><strong>{{.Label}}</strong></a>{{end}}
+      </nav>{{end}}
+      {{if .MarkdownURL}}<div class="nw-page-tools" data-page-tools="{{.DocumentID}}">
         <a class="button button--tertiary button--sm" data-markdown href="{{.MarkdownURL}}">{{template "icon-file"}}{{.T "Markdown 版本"}}</a>
         <button class="button button--ghost button--sm" type="button" data-copy-markdown>{{template "icon-copy"}}<span>{{.T "复制为 Markdown"}}</span></button>
         {{if .Updated}}<span class="ms-auto text-xs text-muted">{{.T "最后更新"}} <time datetime="{{.UpdatedISO}}">{{.Updated}}</time></span>{{end}}
       </div>{{end}}
-      {{if or .Previous .Next}}<nav class="nw-adjacent mt-12 grid gap-6 sm:grid-cols-2" aria-label="{{.T "相邻文档"}}">
-        {{with .Previous}}<a class="card card--default group/nb gap-1 p-4 transition-colors hover:bg-surface-secondary" data-prefetch href="{{.URL}}"><span class="text-xs text-muted"><span class="inline-block rtl:-scale-x-100" aria-hidden="true">←</span> {{$.T "上一篇"}}</span><span class="font-medium text-foreground group-hover/nb:text-accent">{{.Label}}</span></a>{{else}}<span class="hidden sm:block"></span>{{end}}
-        {{with .Next}}<a class="card card--default group/nb items-end gap-1 p-4 text-end transition-colors hover:bg-surface-secondary" data-prefetch href="{{.URL}}"><span class="text-xs text-muted">{{$.T "下一篇"}} <span class="inline-block rtl:-scale-x-100" aria-hidden="true">→</span></span><span class="font-medium text-foreground group-hover/nb:text-accent">{{.Label}}</span></a>{{end}}
-      </nav>{{end}}
     </article>
   </main>
-  {{if .TOC}}<aside class="sticky top-16 hidden max-h-[calc(100dvh-4rem)] w-60 shrink-0 flex-col py-8 xl:flex" id="nw-toc">
+  {{if .TOC}}<aside class="nw-toc-aside sticky hidden shrink-0 flex-col xl:flex" id="nw-toc">
     <div class="flex min-h-0 flex-col">
-      <p class="px-3 pb-1.5 pt-2 text-xs font-semibold tracking-wide text-muted">{{.T "本页目录"}}</p>
+      <p class="nw-toc-title">{{.T "本页目录"}}</p>
       <nav class="nw-toc relative flex min-h-0 flex-col overflow-y-auto overscroll-contain text-sm" data-toc aria-label="{{.T "本页目录"}}"><span class="nw-toc-pill" aria-hidden="true"></span>{{range .TOC}}<a class="nw-toc-link {{.Indent}}" data-level="{{.Level}}" href="#{{.Anchor}}"{{if .Collapsed}} hidden{{end}}>{{.Label}}</a>{{end}}</nav>
     </div>
-  </aside>{{else}}<div class="hidden w-60 shrink-0 xl:block" id="nw-toc"></div>{{end}}
+  </aside>{{else}}<div class="nw-toc-aside hidden shrink-0 xl:block" id="nw-toc"></div>{{end}}
 </div>
 {{template "foot" .}}{{end}}
 

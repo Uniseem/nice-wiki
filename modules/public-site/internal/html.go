@@ -91,6 +91,7 @@ type shell struct {
 	Accent                                        template.CSS
 	Theme                                         siteTheme
 	Mark                                          template.URL
+	MarkLetter                                    string
 	SiteName, LogoURL, HomeURL, AskURL, SourceURL string
 	AIEnabled, HasNav, HasFooter, HomeIsDocument  bool
 	HeaderLinks                                   []headerLink
@@ -168,6 +169,11 @@ func newShell(in ComposeHTMLInput, kind string) shell {
 		s.SiteName = s.T("文档")
 	}
 	s.Mark = template.URL(siteMark(in.ThemeColor))
+	// 没上传标志时，站标是品牌色方块里写站名的第一个字。
+	for _, r := range strings.TrimSpace(s.SiteName) {
+		s.MarkLetter = strings.ToUpper(string(r))
+		break
+	}
 	if s.SourceURL == "" {
 		s.SourceURL = defaultSourceCodeURL
 	}
