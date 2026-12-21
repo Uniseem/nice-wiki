@@ -85,6 +85,19 @@ func BeginModelStep(ctx context.Context, op platform.OperationContext, runtime M
 	var hash, operation, resultHash, state string
 	var result []byte
 	try.IO(tx.QueryRowContext(work, `SELECT input_hash,operation_id,result_json,result_hash,state FROM model_steps WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=?`, op.Actor.SiteID, op.DataEpoch, owner, resolved).Scan(&hash, &operation, &result, &resultHash, &state), platform.CodeInternal, false, "模型步骤原记录读取失败")
+	var original InvokeModelResult
+	try.RejectIf(len(result) > 0 && (resultHash != platform.HashBytes(result) || json.Unmarshal(result, &original) != nil || original.InvocationID == ""), platform.CodeIntegrityError, false, "模型付费原结果损坏")
+	reused := semantic != "" && state == "completed" && HasCompleteResult(original)
+	// 同一提示（语义键）别的操作已付费成功时直接复用；没有成功结果（供应方出错、被取消、进程中断）时交给本次操作重新执行。
+	if semantic != "" && !reused && (operation != op.OperationID || hash != platform.HashBytes(raw)) {
+		resolved = key
+		try.IO(platform.Exec(work, tx, `UPDATE model_steps SET step_key=?,input_hash=?,operation_id=?,invocation_id=NULL,state='prepared',result_json=NULL,result_hash='',created_at=?,dispatch_started=0,request_json=NULL,request_hash='' WHERE site_id=? AND data_epoch=? AND owner_id=? AND semantic_key=? AND state<>'completed'`, resolved, platform.HashBytes(raw), op.OperationID, platform.Now(), op.Actor.SiteID, op.DataEpoch, owner, semantic), platform.CodeInternal, false, "模型步骤重新执行登记失败")
+		hash, operation, state, result, original = platform.HashBytes(raw), op.OperationID, "prepared", nil, InvokeModelResult{}
+	}
+	if reused {
+		try.IO(tx.Commit(), platform.CodeInternal, false, "模型步骤意图提交失败")
+		return resolved, original, true, nil
+	}
 	try.RejectIf(hash != platform.HashBytes(raw) || operation != op.OperationID, platform.CodeConflict, false, "同语义模型步骤原输入或配置已变化")
 	if op.CostClass == platform.CostClassBackground && runtime.OwnerID != "" {
 		// 背景原文/记忆已在原任务冻结；实际key写入完整DTO，QA问题及permit始终不持久。
@@ -95,8 +108,6 @@ func BeginModelStep(ctx context.Context, op platform.OperationContext, runtime M
 		try.RejectIf(len(requestRaw) > 16<<20, platform.CodeBudgetExceeded, false, "原背景模型完整请求超过16MiB读取预算")
 		try.IO(platform.Exec(work, tx, `UPDATE model_steps SET request_json=?,request_hash=? WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=? AND dispatch_started=0 AND request_json IS NULL`, requestRaw, platform.HashBytes(requestRaw), op.Actor.SiteID, op.DataEpoch, owner, resolved, op.OperationID), platform.CodeInternal, false, "原背景模型请求冻结失败")
 	}
-	var original InvokeModelResult
-	try.RejectIf(len(result) > 0 && (resultHash != platform.HashBytes(result) || json.Unmarshal(result, &original) != nil || original.InvocationID == ""), platform.CodeIntegrityError, false, "模型付费原结果损坏")
 	try.IO(tx.Commit(), platform.CodeInternal, false, "模型步骤意图提交失败")
 	return resolved, original, len(result) > 0 && (state == "failed" || state == "cancelled" || (state == "completed" && HasCompleteResult(original))), nil
 }
