@@ -563,8 +563,8 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991,
-          "description": "默认1500",
-          "default": 1500
+          "description": "默认4000",
+          "default": 4000
         },
         "maximumHistoryTokens": {
           "type": "integer",

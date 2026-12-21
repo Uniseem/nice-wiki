@@ -143,7 +143,7 @@
 | enabled | 是 | `{"type":"boolean"}` | 公开问答启用 |
 | profileId | 是 | `{"$ref":"../../../contracts/common.schema.json#/$defs/Identifier"}` | 答案档位 |
 | retrievalSpace | 是 | `{"$ref":"../../../contracts/common.schema.json#/$defs/EmbeddingSpace"}` | 检索空间 |
-| maximumOutputTokens | 是 | `{"type":"integer","minimum":0,"maximum":9007199254740991,"default":1500}` | 默认1500 |
+| maximumOutputTokens | 是 | `{"type":"integer","minimum":0,"maximum":9007199254740991,"default":4000}` | 默认4000 |
 | maximumHistoryTokens | 是 | `{"type":"integer","minimum":0,"maximum":9007199254740991}` | 模型较小窗口历史预算 |
 | maximumContextTokens | 是 | `{"type":"integer","minimum":0,"maximum":9007199254740991,"default":4096}` | 默认4096 |
 | semanticThreshold | 是 | `{"type":"number","minimum":0,"maximum":1}` | 阈值模式可调默认0.94 |
@@ -202,7 +202,7 @@
 | enabled | 是 | `{"type":"boolean"}` | 公开问答启用 |
 | profileId | 是 | `{"$ref":"../../../contracts/common.schema.json#/$defs/Identifier"}` | 答案档位 |
 | retrievalSpace | 是 | `{"$ref":"../../../contracts/common.schema.json#/$defs/EmbeddingSpace"}` | 检索空间 |
-| maximumOutputTokens | 是 | `{"type":"integer","minimum":0,"maximum":9007199254740991,"default":1500}` | 默认1500 |
+| maximumOutputTokens | 是 | `{"type":"integer","minimum":0,"maximum":9007199254740991,"default":4000}` | 默认4000 |
 | maximumHistoryTokens | 是 | `{"type":"integer","minimum":0,"maximum":9007199254740991}` | 模型较小窗口历史预算 |
 | maximumContextTokens | 是 | `{"type":"integer","minimum":0,"maximum":9007199254740991,"default":4096}` | 默认4096 |
 | semanticThreshold | 是 | `{"type":"number","minimum":0,"maximum":1}` | 阈值模式可调默认0.94 |

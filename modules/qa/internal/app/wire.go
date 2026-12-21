@@ -255,7 +255,7 @@ func ensureIdentity(ctx context.Context, db *sql.DB, siteID, epoch platform.Iden
 	policy, _ := json.Marshal(map[string]any{
 		"version": 0, "enabled": false, "profileId": "unconfigured",
 		"retrievalSpace":      map[string]any{"spaceId": platform.HashBytes([]byte("unconfigured")), "provider": "unconfigured", "modelVersion": "unconfigured", "dimensions": 1, "preprocessingVersion": "1"},
-		"maximumOutputTokens": 1500, "maximumHistoryTokens": 2048, "maximumContextTokens": 16000, "maximumQuestionCharacters": 500, "maximumRetrievalRounds": 12, "maximumToolCalls": 48, "recordRetentionDays": 15,
+		"maximumOutputTokens": 4000, "maximumHistoryTokens": 2048, "maximumContextTokens": 16000, "maximumQuestionCharacters": 500, "maximumRetrievalRounds": 12, "maximumToolCalls": 48, "recordRetentionDays": 15,
 		"compactionEnabled": true, "retainedRecentTokens": 15000, "contextReservePercent": 10})
 	tx, err := db.BeginTx(ctx, nil)
 	try.RejectIf(err != nil, platform.CodeInternal, false, "问答存储不可写")

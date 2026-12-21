@@ -37,6 +37,17 @@ const toGateway = message => ({
   ...(message.toolCallId ? {toolCallId:message.toolCallId} : {}),
 });
 
+// 截断处常停在半个引用或半行上，续写又会从那一行重新开始：去掉未闭合的引用，重复的半行只留续写那份。
+function joinAnswer(before, next) {
+  if (!before) return next;
+  const open = before.lastIndexOf('[[');
+  if (open > before.lastIndexOf(']]')) before = before.slice(0, open);
+  const cut = before.lastIndexOf('\n') + 1;
+  const tail = before.slice(cut).trim();
+  if (tail && next.trimStart().startsWith(tail)) return before.slice(0, cut) + next.trimStart();
+  return before + next;
+}
+
 async function run(runId, input) {
   const controller = new AbortController();
   active.set(runId, controller);
@@ -44,6 +55,7 @@ async function run(runId, input) {
   try {
     const state = input.state ? JSON.parse(input.state) : undefined;
     const signatures = new Map(Object.entries(state?.signatures || {}));
+    let answered = '';
     for (const message of input.messages) for (const call of message.toolCalls || []) if (call.signature) signatures.set(call.id, call.signature);
     const project = message => {
       const value = toGateway(message);
@@ -84,6 +96,11 @@ async function run(runId, input) {
           toolChoice:request.tools?.length ? 'auto' : 'none',
         }, request.abortSignal);
         for (const call of result.output.toolCalls || []) if (call.signature) signatures.set(call.id, call.signature);
+        // 上游续写只保留最后一段，被输出上限截断的公开回答在这里接起来；工具轮之前的文字不算回答。
+        if (getCurrentModelInvocationContext()?.modelCall?.operation === 'agent_step') {
+          if (result.output.toolCalls?.length) answered = '';
+          else if (result.output.finishReason === 'length') answered = joinAnswer(answered, result.output.text || '');
+        }
         if (result.model) {
           input.model = result.model;
           properties.contextWindow = result.model.contextWindow;
@@ -147,7 +164,7 @@ async function run(runId, input) {
     const entries = runtime.messageHistory.toRuntimeEntries();
     const kept = new Set(entries.flatMap(entry => entry.message?.toolCalls?.map(call => call.id) || []));
     const checkpoint = JSON.stringify({schemaVersion:1,entries,signatures:Object.fromEntries([...signatures].filter(([id]) => kept.has(id)))});
-    emit({runId,kind:'done',payload:JSON.stringify({text:result.response,state:checkpoint})});
+    emit({runId,kind:'done',payload:JSON.stringify({text:joinAnswer(answered, result.response),state:checkpoint})});
   } catch (error) {
     if (process.env.NW_DEBUG) console.error(error?.code || error?.name, error?.stack?.split('\n').slice(1, 4).join('\n'));
     emit({runId,kind:'failed',payload:JSON.stringify({code:controller.signal.aborted ? 'CANCELLED' : 'DEPENDENCY_UNAVAILABLE'})});

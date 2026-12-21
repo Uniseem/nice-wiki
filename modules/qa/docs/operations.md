@@ -1,6 +1,6 @@
 # 问答、引用与回答缓存运行与恢复
 
-默认问题500字，前置500token、核查800、回答1500；最多4子问题、3检索轮、5工具调用，每会话1活跃轮次其余排队。总deadline180秒；recordRetentionDays默认30可调；debug7天；SSE24小时。压缩取preflight/answer较小窗口、预留10%、最近15000token原样保留且增量summary；输入过长拒绝允许压缩后新attempt一次，费用由MG独立预留。cache普通默认7天，精选免TTL/记忆版本变化，引用有效性永不豁免。
+默认问题500字，前置500token、核查800、回答4000；最多4子问题、3检索轮、5工具调用，每会话1活跃轮次其余排队。总deadline180秒；recordRetentionDays默认30可调；debug7天；SSE24小时。压缩取preflight/answer较小窗口、预留10%、最近15000token原样保留且增量summary；输入过长拒绝允许压缩后新attempt一次，费用由MG独立预留。cache普通默认7天，精选免TTL/记忆版本变化，引用有效性永不豁免。
 
 本域deadline、取消、错误和幂等写在逐函数合同；所有耗时步骤前后检查cancel。无副作用读取最多3次transport重试，等待500/1000/2000ms但不得超总deadline；模型按old有限备用/格式重试/翻译降级创建新attempt并重新预留费用；旧未知收费保留held，不把旧请求重放或误记0费。
 

@@ -674,8 +674,8 @@ export interface components {
             /** @description 检索空间 */
             retrievalSpace: components["schemas"]["EmbeddingSpace"];
             /**
-             * @description 默认1500
-             * @default 1500
+             * @description 默认4000
+             * @default 4000
              */
             maximumOutputTokens: number;
             /** @description 兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。 */
