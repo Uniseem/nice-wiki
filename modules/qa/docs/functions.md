@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 94 个函数：约束 33 个，参考 61 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 93 个函数：约束 33 个，参考 60 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -1672,7 +1672,7 @@ func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEv
 1. 调用knowledge:searchDocuments做关键词章节检索（最多8条）
 2. 逐条读取当前发布正文，锚到章节第一个仍存在的块并校验访客语言链接
 3. 按上下文预算截断，返回引用与 [{citationId,text}] 材料
-4. 同文件的阅读工具：read_guide读knowledge:readDocumentIndex的AGENTS.md导航，read_document大纲合并knowledge:readDocumentTree的章节摘要；问答前读knowledge:readSiteOverview全站概括
+4. 同文件的阅读工具：search_documents即本函数的工具入口，read_document大纲合并knowledge:readDocumentTree的章节摘要；问答前读knowledge:readSiteOverview全站概括
 
 **错误**
 
@@ -3655,8 +3655,8 @@ func ExecuteTurn(ctx context.Context, op OperationContext, turnID, currentDocume
 **步骤**
 
 1. 校验原准入和轮次归属，续租并贯穿取消。
-2. 加载历史时复核公开来源版本，读取有效原生检查点及其后的消息；预读当前页和站点导航。
-3. 缓存开启时查找相同访客及上下文的首轮答案，校验原引用后直接完成；未命中则由 ZCode AgentRuntime 自主沿站点目录和 PageIndex 章节查阅正文，必要时作关键词检索；接近窗口上限时由原生机制压缩。
+2. 加载历史时复核公开来源版本，按顺序重放复核通过的历史消息；预读当前页和站点导航。
+3. 缓存开启时查找相同访客及上下文的首轮答案，校验原引用后直接完成；未命中则由内嵌的 pi Agent 循环用查找和查看两个工具查阅 PageIndex 章节与正文；超出模型窗口时从最早的历史轮次丢起。
 4. 模型调用仍由问答服务经模型网关执行，工具继续在本域核对公开权限与发布版本；不应用旧固定上下文、轮数或工具次数限制。
 5. 保存本轮原始工具消息及最新原生检查点，校验最终引用并完成问答、释放准入；失败不重新派发原模型调用。
 6. 收到访客 Token 限流结果时，在原轮次的终态事件中写入管理员配置的公开提示，并释放该轮准入。
@@ -3672,7 +3672,7 @@ func ExecuteTurn(ctx context.Context, op OperationContext, turnID, currentDocume
 - 授权：permission：service；rule：本域后台worker以服务身份调用jobs；不接受外部请求触发
 - 并发：同会话同时只执行一轮；所有写入核lease、取消与epoch
 - 幂等：按turnId唯一；已派发调用不重放
-- 依赖：`qa.NormalizeQuestion`、`qa.ResolveTurnContext`、`qa.ResolveCurrentPageHint`、`qa.RetrieveEvidence`、`qa.BuildAnswerPrompt`、`qa.GenerateAnswer`、`qa.ValidateCitation`、`qa.CompleteTurn`、`qa.CreateCompaction`、`traffic-guard:renewAdmission`、`traffic-guard:queueSessionAdmission`、`jobs:createJob`、`qa.reportAgentAbuse`、`agent:startAgentRun`、`agent:readAgentEvents`、`agent:replyAgentRequest`、`agent:cancelAgentRun`
+- 依赖：`qa.NormalizeQuestion`、`qa.ResolveTurnContext`、`qa.ResolveCurrentPageHint`、`qa.RetrieveEvidence`、`qa.BuildAnswerPrompt`、`qa.GenerateAnswer`、`qa.ValidateCitation`、`qa.CompleteTurn`、`qa.CreateCompaction`、`traffic-guard:renewAdmission`、`traffic-guard:queueSessionAdmission`、`jobs:createJob`
 
 ## qa.ListTurnRecords
 
@@ -3958,65 +3958,6 @@ export function QaFloating(props: { open: boolean; onOpenChange: (open: boolean)
 - 并发：单页面实例；切换页面时取消未完成的读取
 - 幂等：写操作带 Idempotency-Key 与版本前提
 - 依赖：无
-
-## qa.reportAgentAbuse
-
-- 级别：参考
-- 文件：`modules/qa/internal/answer/abuse.go`
-- 作用：主Agent上报本轮滥用信号；对象固定于许可，封禁由风控决定
-
-```go
-func reportAgentAbuse(ctx context.Context, op OperationContext, turnID, verdict string) (AgentToolResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `PlanQuestionInput` | 封闭业务输入；逐字段见types $defs/PlanQuestionInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `PlanQuestionResult` | 成功结果；逐字段见types $defs/PlanQuestionResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 单独解析qa.preflight任务记忆，不复用qa.answer；内存/历史/摘要/verifiedPage都来自本轮已固定可信输入
-2. fast档最多500输出token，严格解析PlannerDecision，canonicalQuestion经共享基准语言规范化；仅格式失败追加一次独立attempt
-3. resolvedReferences缺失false；任何缺指代或needs_clarification强制禁cache；私人/动态页依赖也禁cache，不做关键词扫描
-4. 仅将原permit scopes、问题hash和normal/suspicious/abuse映射报告guard，不发正文和伪造测量；deny停止付费，challenge返回CHALLENGE_REQUIRED沿既有issueChallenge流程，未知决定失败关闭
-
-**错误**
-
-- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `UNSUPPORTED_SCHEMA` / HTTP 422：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-- `VALIDATION` / HTTP 400：（不可重试）
-- `NOT_FOUND` / HTTP 404：（不可重试）
-- `GONE` / HTTP 410：（不可重试）
-- `CONFLICT` / HTTP 409：（不可重试）
-- `STALE_RESULT` / HTTP 409：（不可重试）
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `BUDGET_EXCEEDED` / HTTP 429：（不可重试）
-- `RATE_LIMITED` / HTTP 429：（不可重试）
-- `CHALLENGE_REQUIRED` / HTTP 429：（不可重试）
-
-- 副作用：MG费用；保存原问题与canonical问题
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`traffic-guard:reportModelRisk`
 
 ## qa.ListSuggestions
 

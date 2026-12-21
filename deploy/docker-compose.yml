@@ -247,22 +247,6 @@ services:
       - ./config/trust-anchors.json:/run/secrets/trust-anchors.json:ro
       - analytics-data:/data/analytics
 
-  agent:
-    build:
-      context: ..
-      dockerfile: modules/agent/Dockerfile
-    image: nice-wiki/agent:${NW_VERSION:-dev}
-    restart: unless-stopped
-    networks: [internal]
-    environment:
-      GOMEMLIMIT: ${GOMEMLIMIT:-256MiB}
-    volumes:
-      - ./config/agent.json:/config/agent.json:ro
-      - ./secrets/agent/signing-key.json:/run/secrets/signing-key.json:ro
-      - ./secrets/agent/signing.pem:/run/secrets/signing.pem:ro
-      - ./config/trust-anchors.json:/run/secrets/trust-anchors.json:ro
-      - agent-data:/data/agent
-
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -293,6 +277,5 @@ volumes:
   traffic-guard-data:
   jobs-data:
   analytics-data:
-  agent-data:
   caddy-data:
   caddy-config:

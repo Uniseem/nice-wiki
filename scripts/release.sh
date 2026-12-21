@@ -64,15 +64,6 @@ images)
 				set -- usr web config
 				env="--env=NW_WEB_DIR=/web"
 			fi
-			if [ "$slug" = agent ]; then
-				mkdir -p "$files/opt/agent/licenses"
-				cp -R agent-dist/. "$files/opt/agent/"
-				cp -R docs/licenses/. "$files/opt/agent/licenses/"
-				cp THIRD_PARTY_NOTICES.md "$files/opt/agent/"
-				set -- usr opt
-				env="--env=NW_ZCODE_WORKER=/opt/agent/worker.mjs"
-				base=node:24-alpine
-			fi
 			mktar 0 "$files" "$work/$slug-$arch-files.tar" "$@"
 			mktar "$uid" "$data" "$work/$slug-$arch-data.tar" data
 			crane append --platform "linux/$arch" -b "$base" -f "$work/$slug-$arch-files.tar" -f "$work/$slug-$arch-data.tar" -t "$images-$slug:$tag-$arch"
@@ -105,7 +96,6 @@ package)
 		mkdir -p "$root/config" "$root/deploy"
 		cp -R "release/linux-$arch" "$root/bin"
 		cp -R web-dist "$root/web"
-		cp -R agent-dist "$root/agent"
 		cp modules/portal/config/routes.json "$root/config/routes.json"
 		cp -R deploy/config deploy/caddy "$root/deploy/"
 		# 本机生成的公钥表和 Caddy 本地定制不属于发布包（CI 的干净检出里本来就没有）。

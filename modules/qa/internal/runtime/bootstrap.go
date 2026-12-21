@@ -21,7 +21,6 @@ import (
 	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
-	"nice-wiki/libs/platform/zcode"
 	"nice-wiki/modules/qa/internal/gen"
 )
 
@@ -36,7 +35,6 @@ type Runtime struct {
 	Knowledge              *serviceclient.KnowledgeClient
 	Memory                 *serviceclient.MemoryClient
 	Localization           *serviceclient.LocalizationClient
-	Agents                 *serviceclient.AgentClient
 	Models                 *serviceclient.ModelGatewayClient
 	Jobs                   *serviceclient.JobsClient
 	Gateway                platform.GatewayClient
@@ -77,7 +75,7 @@ func NewRuntime(runtime Runtime) (_ Runtime, caught error) {
 		"LocalizationReadTranslationResult", "QaEquivalenceDecision", "QaCacheReuseDecision",
 		"ContentPublicationChanged", "ContentPublicationWithdrawn", "MemoryContextChanged",
 		"JobsRequestCancelResult", "GuardQueueSessionAdmissionResult", "QaDebugTurn", "QaCompaction",
-		"QaQuestionPlan", "QaPlannerDecision", "GuardReportQuestionSignalsResult", "PublicResolvePublishedLinkResult",
+		"QaQuestionPlan", "QaPlannerDecision", "PublicResolvePublishedLinkResult",
 		"QaPolicy", "QaCacheEntry", "QaTurn", "QaCitations",
 		"GuardValidatePermitResult", "GuardConsumeAdmissionResult", "GuardReleasePermitResult", "GuardRenewPermitResult",
 		"SiteConfigReadSiteConfigResult", "ContentValidatePublicationsResult", "ContentReadPublishedRevisionResult", "ContentReadPublicTreeResult",
@@ -531,25 +529,20 @@ func ResolveTaskProfile(ctx context.Context, op platform.OperationContext, taskI
 	return route.Resolved.Profile.ProfileID, nil
 }
 
+// TaskModel 是任务首选模型的窗口。
+type TaskModel struct {
+	ModelID                        string
+	ContextWindow, MaxOutputTokens int
+}
+
 // ResolveTaskModel 采用路由首选模型的默认窗口，备用模型不缩小主模型上下文。
-func ResolveTaskModel(ctx context.Context, op platform.OperationContext, taskID string, selected ...string) (_ zcode.Model, caught error) {
+func ResolveTaskModel(ctx context.Context, op platform.OperationContext, taskID string) (_ TaskModel, caught error) {
 	defer try.Return(&caught)
 	route := try.Value(resolveTaskRoute(ctx, op, taskID))
 	try.RejectIf(len(route.Candidates) == 0, platform.CodeDependencyUnavailable, false, "回答模型未配置")
 	model := route.Candidates[0].Model
-	if len(selected) > 0 && selected[0] != "" {
-		found := false
-		for _, candidate := range route.Candidates {
-			if candidate.Model.ModelID == selected[0] {
-				model = candidate.Model
-				found = true
-				break
-			}
-		}
-		try.RejectIf(!found, platform.CodeDependencyUnavailable, false, "实际模型窗口元数据不可读")
-	}
 	try.RejectIf(model.MaxInputTokens < 1 || model.MaxOutputTokens < 1, platform.CodeDependencyUnavailable, false, "模型默认窗口元数据不完整")
-	return zcode.Model{ProviderID: model.ProviderID, ModelID: model.ModelID, ContextWindow: model.MaxInputTokens, MaxOutputTokens: model.MaxOutputTokens}, nil
+	return TaskModel{ModelID: model.ModelID, ContextWindow: model.MaxInputTokens, MaxOutputTokens: model.MaxOutputTokens}, nil
 }
 
 func ResolveTaskWindow(ctx context.Context, op platform.OperationContext, taskID string) (int, error) {

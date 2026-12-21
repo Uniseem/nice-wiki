@@ -2319,9 +2319,6 @@
       "QaPlannerDecision": {
         "$ref": "./types.json#/$defs/PlannerDecision"
       },
-      "GuardReportQuestionSignalsResult": {
-        "$ref": "../../traffic-guard/contracts/types.json#/$defs/ReportQuestionSignalsResult"
-      },
       "QaDebugTurn": {
         "$ref": "./types.json#/$defs/DebugTurn"
       },
@@ -2396,7 +2393,6 @@
     "QaCitations",
     "PublicResolvePublishedLinkResult",
     "QaPlannerDecision",
-    "GuardReportQuestionSignalsResult",
     "QaDebugTurn",
     "QaCompaction",
     "QaQuestionPlan",

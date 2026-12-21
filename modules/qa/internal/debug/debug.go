@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/modelagent"
+	"nice-wiki/libs/platform/piagent"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/answer"
 	"nice-wiki/modules/qa/internal/gen"
@@ -125,7 +125,7 @@ func executeDebug(ctx context.Context, op platform.OperationContext, record gen.
 			emit(gen.AnswerEvent{Event: "invalidate"})
 			return nil
 		},
-		OnToolDone: func(_ context.Context, _ platform.GatewayToolCall, tool modelagent.ToolResult) error {
+		OnToolDone: func(_ context.Context, _ platform.GatewayToolCall, tool piagent.ToolOutcome) error {
 			items := []string{tool.Title}
 			emit(gen.AnswerEvent{Event: "step", Step: &gen.AnswerStep{Key: gen.Search, Status: gen.AnswerStepStatusDone, Title: "查阅文档", Items: &items}})
 			return nil

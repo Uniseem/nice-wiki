@@ -2254,37 +2254,5 @@
     "th": "สลับสถานะคีย์โมเดล",
     "id": "Ubah status kunci model",
     "ar": "تبديل حالة مفتاح النموذج"
-  },
-  "发送 Hermes 指令": {
-    "zh-Hant": "傳送 Hermes 指令",
-    "en": "Send Hermes instruction",
-    "ja": "Hermes に指示を送信",
-    "ko": "Hermes 명령 전송",
-    "fr": "Envoyer une instruction à Hermes",
-    "de": "Anweisung an Hermes senden",
-    "es": "Enviar instrucción a Hermes",
-    "pt": "Enviar instrução ao Hermes",
-    "ru": "Отправка команды Hermes",
-    "it": "Invia istruzione a Hermes",
-    "vi": "Gửi lệnh Hermes",
-    "th": "ส่งคำสั่งไปยัง Hermes",
-    "id": "Kirim instruksi Hermes",
-    "ar": "إرسال تعليمة إلى Hermes"
-  },
-  "重启 Hermes": {
-    "zh-Hant": "重新啟動 Hermes",
-    "en": "Restart Hermes",
-    "ja": "Hermes を再起動",
-    "ko": "Hermes 재시작",
-    "fr": "Redémarrer Hermes",
-    "de": "Hermes neu starten",
-    "es": "Reiniciar Hermes",
-    "pt": "Reiniciar Hermes",
-    "ru": "Перезапуск Hermes",
-    "it": "Riavvia Hermes",
-    "vi": "Khởi động lại Hermes",
-    "th": "รีสตาร์ท Hermes",
-    "id": "Mulai ulang Hermes",
-    "ar": "إعادة تشغيل Hermes"
   }
 }

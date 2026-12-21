@@ -1,10 +1,11 @@
 module nice-wiki/libs/platform
 
-go 1.25.0
+go 1.26
 
 require (
 	github.com/getkin/kin-openapi v0.133.0
 	github.com/oschwald/maxminddb-golang v1.13.1
+	github.com/sky-valley/pi v1.10.38
 	golang.org/x/net v0.58.0
 	golang.org/x/sys v0.47.0
 )

@@ -17,8 +17,7 @@
     "localization": "http://localization:8108",
     "memory": "http://memory:8109",
     "traffic-guard": "http://traffic-guard:8110",
-    "jobs": "http://jobs:8111",
-    "agent": "http://agent:8114"
+    "jobs": "http://jobs:8111"
   },
   "reportingTimeZone": "Asia/Shanghai"
 }

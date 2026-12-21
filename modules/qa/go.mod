@@ -1,18 +1,20 @@
 module nice-wiki/modules/qa
 
-go 1.25.0
+go 1.26
 
 require (
 	github.com/getkin/kin-openapi v0.133.0
-	github.com/oapi-codegen/runtime v1.1.2
 	golang.org/x/text v0.41.0
 	nice-wiki/libs/platform v0.0.0
 )
 
-require go.yaml.in/yaml/v3 v3.0.5 // indirect
+require (
+	github.com/sky-valley/pi v1.10.38 // indirect
+	github.com/ugorji/go/codec v1.2.11 // indirect
+	go.yaml.in/yaml/v3 v3.0.5 // indirect
+)
 
 require (
-	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/go-openapi/jsonpointer v0.21.0 // indirect
 	github.com/go-openapi/swag v0.23.0 // indirect

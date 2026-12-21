@@ -38,7 +38,7 @@ func (s settings) configure(modules []string) (map[string]platform.ServiceConfig
 	if err != nil {
 		return nil, err
 	}
-	web, node, worker, err := prepareAssets(s.directory)
+	web, err := prepareAssets()
 	if err != nil {
 		return nil, err
 	}
@@ -76,9 +76,6 @@ func (s settings) configure(modules []string) (map[string]platform.ServiceConfig
 			if err != nil {
 				return nil, err
 			}
-		}
-		if module == "agent" {
-			config.AgentExecutable, config.AgentWorker = node, worker
 		}
 		if module == "knowledge" {
 			config.PageIndexRuntime = pageIndex

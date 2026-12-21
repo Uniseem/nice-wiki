@@ -7,9 +7,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVICES = {  # slug: 端口
     "portal": 8080, "public-site": 8081, "identity": 8101, "site-config": 8102, "content": 8103, "media": 8104,
     "model-gateway": 8105, "knowledge": 8106, "qa": 8107, "localization": 8108, "memory": 8109,
-    "traffic-guard": 8110, "jobs": 8111, "analytics": 8112, "agent": 8114,
+    "traffic-guard": 8110, "jobs": 8111, "analytics": 8112,
 }
-STATELESS = {"portal", "public-site", "agent"}
+STATELESS = {"portal", "public-site"}
 WEB_MODULES = ["portal", "content", "site-config", "identity", "media", "localization", "model-gateway", "knowledge", "memory", "qa", "traffic-guard", "jobs", "analytics", "public-site"]
 SUBNET = "10.231.97.0/24"  # 内部桥接网络：用私有网段（服务器防火墙通常只给私有网段放行转发，文档保留段的容器出不了网），避开 Docker 默认地址池
 IMAGES = "ghcr.io/uniseem/nice-wiki"  # 发版流程（scripts/release.sh）推送的镜像：{IMAGES}-{slug}:{版本}
@@ -31,8 +31,7 @@ def dockerfile(slug, port):
         web = f"""FROM node:24-slim AS web
 RUN npm install -g pnpm@9.15.9
 WORKDIR /src
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
-COPY libs/platform/zcode/upstream/ libs/platform/zcode/upstream/
+COPY package.json pnpm-lock.yaml tsconfig.json ./
 RUN pnpm install --frozen-lockfile
 COPY contracts/permission-groups.json contracts/permission-groups.json
 COPY libs/platform/web/ libs/platform/web/
@@ -42,22 +41,8 @@ RUN NW_WEB_OUT=/out/web pnpm build:web
 
 """
         copy_web = "COPY --from=web /out/web /web\nCOPY modules/portal/config/routes.json /config/routes.json\nENV NW_WEB_DIR=/web\n"
-    if slug == "agent":
-        web = """FROM node:24-slim AS native
-RUN npm install -g pnpm@9.15.9
-WORKDIR /src
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY libs/platform/zcode/ libs/platform/zcode/
-RUN pnpm install --frozen-lockfile
-COPY scripts/build_zcode.mjs scripts/build_zcode.mjs
-COPY THIRD_PARTY_NOTICES.md ./
-COPY docs/licenses/ docs/licenses/
-RUN pnpm build:agent
-
-"""
-        copy_web = "COPY --from=native /src/agent-dist/ /opt/agent/\nCOPY --from=native /src/docs/licenses/ /opt/agent/licenses/\nCOPY THIRD_PARTY_NOTICES.md /opt/agent/THIRD_PARTY_NOTICES.md\nENV NW_ZCODE_WORKER=/opt/agent/worker.mjs\n"
     return f"""# {slug} 域独立镜像；构建上下文为仓库根。由 scripts/gen_deploy.py 生成。
-{web}FROM golang:1.25-alpine AS build
+{web}FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY libs/platform/ libs/platform/
 COPY modules/{slug}/ modules/{slug}/
@@ -69,7 +54,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/{slug} ./cmd/{slug}
 
 def runtime_stage(slug, port, copy_binary, copy_web):
     uid = 10000 + list(SERVICES).index(slug)
-    return f"""FROM {"node:24-alpine" if slug == "agent" else "alpine:3.20"}
+    return f"""FROM alpine:3.20
 RUN adduser -D -u {uid} {slug} && mkdir -p /data/{slug} && chown {uid}:{uid} /data/{slug}
 {copy_binary}
 {copy_web}USER {uid}:{uid}
@@ -138,7 +123,7 @@ def compose(release=False):
 
 RELEASE_README = """# nice-wiki 部署包
 
-单机部署：16 个服务以 Docker 镜像运行（从 ghcr.io 拉取发布镜像，服务器上不用编译，也不需要 Go），前面由 Caddy 终止 HTTPS。原生 Agent 镜像自带 Node.js 与 ZCode 运行文件。
+单机部署：15 个服务以 Docker 镜像运行（从 ghcr.io 拉取发布镜像，服务器上不用编译，也不需要 Go），前面由 Caddy 终止 HTTPS。
 
 需要：Linux 服务器（amd64 或 arm64）、Docker 及 compose 插件、已解析到服务器的域名、可用的 80/443 端口。
 
@@ -161,12 +146,12 @@ docker compose -f deploy/docker-compose.yml up -d
 数据在 Docker 卷里，不随目录变化。下载新版本的部署包并解压，把旧目录里的 `deploy/secrets`、`deploy/.env`、`deploy/caddy/conf.d` 拷到新目录，
 把 `deploy/.env` 里的 `NW_VERSION` 改成新版本，再在新目录执行 `docker compose -f deploy/docker-compose.yml up -d`。
 
-有新增服务时，还需生成该服务的签名身份，并把新公钥追加到已有 `deploy/config/trust-anchors.json`；旧私钥、公钥、模型配置及数据卷都要保留。v0.1.41 新增 `agent` 服务，其镜像自带 Node.js 24 和 ZCode 运行文件。
+有新增服务时，还需生成该服务的签名身份，并把新公钥追加到已有 `deploy/config/trust-anchors.json`；旧私钥、公钥、模型配置及数据卷都要保留。
 
 ## 其他
 
 - 备份与恢复：`deploy/backup.sh`、`deploy/restore.sh`、`deploy/restore-archive.sh`，说明见源码仓库的 `deploy/README.md`；放在 Cloudflare 后面等定制也在那里。
-- `bin/`、`web/` 与 `agent/` 是同版本运行产物；不用 Docker 部署时，Agent 另需 Node.js 24，并把 `NW_ZCODE_WORKER` 指向 `agent/worker.mjs` 的绝对路径。
+- `bin/` 与 `web/` 是同版本运行产物。
 """
 
 
@@ -202,8 +187,6 @@ def main():
 **/node_modules
 **/dist
 web-dist
-agent-dist
-libs/platform/zcode/upstream/dynamic-workflow/src/compiler/libs.generated.ts
 .git
 .local
 deploy/secrets

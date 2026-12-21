@@ -570,13 +570,13 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991,
-          "description": "兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。"
+          "description": "兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。"
         },
         "maximumContextTokens": {
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991,
-          "description": "兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。",
+          "description": "兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。",
           "default": 16000
         },
         "maximumQuestionCharacters": {
@@ -590,14 +590,14 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 32,
-          "description": "兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。",
+          "description": "每轮问答最多几次模型请求（含工具轮和续写）",
           "default": 12
         },
         "maximumToolCalls": {
           "type": "integer",
           "minimum": 1,
           "maximum": 128,
-          "description": "兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。",
+          "description": "每轮问答最多几次工具调用，用完后让模型根据已读资料回答",
           "default": 48
         },
         "recordRetentionDays": {
@@ -609,20 +609,20 @@
         },
         "compactionEnabled": {
           "type": "boolean",
-          "description": "兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。"
+          "description": "兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。"
         },
         "retainedRecentTokens": {
           "type": "integer",
           "minimum": 1,
           "maximum": 128000,
-          "description": "兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。",
+          "description": "兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。",
           "default": 15000
         },
         "contextReservePercent": {
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。",
+          "description": "兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。",
           "default": 10
         }
       },
@@ -4294,10 +4294,8 @@
         "tool": {
           "type": "string",
           "enum": [
-            "read_guide",
             "search_documents",
-            "read_document",
-            "report_abuse"
+            "read_document"
           ],
           "description": "实际只读工具名称"
         },

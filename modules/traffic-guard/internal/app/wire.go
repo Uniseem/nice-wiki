@@ -77,7 +77,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			"revokeBan":             {"portal"},
 			"listBans":              {"portal"},
 			"listRiskEvents":        {"portal"},
-			"reportModelRisk":       {"qa"},
 			"queueSessionAdmission": {"qa"},
 			"createAdmission":       {"portal"},
 			"renewAdmission":        {"qa", "localization"},

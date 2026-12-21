@@ -18,7 +18,6 @@ import (
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/privatehttp"
-	"nice-wiki/modules/agent"
 	"nice-wiki/modules/analytics"
 	"nice-wiki/modules/content"
 	"nice-wiki/modules/identity"
@@ -38,17 +37,10 @@ import (
 var bootstrapServices = []platform.ServiceSpec{siteconfig.Service(), identity.Service(), jobs.Service(), trafficguard.Service()}
 var siteServices = []platform.ServiceSpec{
 	media.Service(), localization.Service(), content.Service(), publicsite.Service(), modelgateway.Service(), knowledge.Service(),
-	memory.Service(), analytics.Service(), agent.Service(), qa.Service(), portal.Service(),
+	memory.Service(), analytics.Service(), qa.Service(), portal.Service(),
 }
 
 func main() {
-	if handled, err := hermesSandboxChild(os.Args[1:]); handled {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "Hermes 隔离进程启动失败")
-			os.Exit(lifecycle.ExitFailure)
-		}
-		return
-	}
 	os.Exit(start(os.Args[1:]))
 }
 
@@ -64,7 +56,6 @@ func start(args []string) int {
 	})
 	flags.BoolVar(&settings.localHTTP, "allow-local-http", false, "允许回环 HTTP 供应方和开发 URL")
 	flags.StringVar(&settings.mcpManifest, "mcp-deployment-manifest", "", "外部 MCP 可编辑部署文件的私有清单")
-	flags.StringVar(&settings.hermesConfig, "hermes-config", "", "Hermes 维护账号与模型的私有配置文件")
 	pack := flags.String("pack-theme", "", "将主题作者目录校验并打成 zip")
 	catalog := flags.String("build-theme-market", "", "将市场 entries 目录构建成静态市场")
 	themeOutput := flags.String("theme-output", "", "主题 zip 或静态市场的输出路径")
@@ -153,8 +144,6 @@ func start(args []string) int {
 	}
 	defer mailbox.Close()
 	defer maintenance.Install(store)()
-	console, removeConsole := maintenance.InstallConsole(store, settings.hermesConfig != "")
-	defer removeConsole()
 	counting, stopCounting := context.WithCancel(context.WithoutCancel(ctx))
 	countsDone := make(chan struct{})
 	go func() {
@@ -162,32 +151,13 @@ func start(args []string) int {
 		store.FlushVisitorLoop(counting)
 	}()
 	defer func() { stopCounting(); <-countsDone }()
-	if settings.hermesConfig != "" {
-		config, err := validateMaintenance(settings)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return lifecycle.ExitBadConfig
-		}
-		directory, err := prepareHermes(settings.directory)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return lifecycle.ExitFailure
-		}
-		work, cancel := context.WithCancel(ctx)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			superviseHermes(work, settings, config, store, console, directory)
-		}()
-		defer func() { cancel(); <-done }()
-	}
 	fmt.Fprintf(os.Stderr, "nice-wiki 启动，公开地址 %s\n后台 %s/admin\n", settings.publicURL, strings.TrimSuffix(settings.publicURL, "/"))
 	return runModules(ctx, network, configs)
 }
 
 type settings struct {
 	listen, directory, publicURL string
-	hermesConfig, mcpManifest    string
+	mcpManifest                  string
 	trustedProxyCIDRs            []string
 	localHTTP                    bool
 }

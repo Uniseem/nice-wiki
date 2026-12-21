@@ -6,9 +6,8 @@
   "packageManager": "pnpm@9.15.9",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "build": "pnpm build:web && pnpm build:agent",
+    "build": "pnpm build:web",
     "build:web": "vite build -c modules/portal/web/vite.config.ts && vite build -c modules/public-site/web/vite.config.ts",
-    "build:agent": "node scripts/build_zcode.mjs",
     "dev": "vite -c modules/portal/web/vite.config.ts"
   },
   "dependencies": {

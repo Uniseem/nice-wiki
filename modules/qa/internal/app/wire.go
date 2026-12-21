@@ -63,7 +63,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Ap
 		Knowledge:           serviceclient.NewKnowledgeClient(dep("knowledge"), ModuleSlug, key),
 		Memory:              serviceclient.NewMemoryClient(dep("memory"), ModuleSlug, key),
 		Localization:        serviceclient.NewLocalizationClient(dep("localization"), ModuleSlug, key),
-		Agents:              serviceclient.NewAgentClient(dep("agent"), ModuleSlug, key),
 		Models:              serviceclient.NewModelGatewayClient(dep("model-gateway"), ModuleSlug, key),
 		Jobs:                serviceclient.NewJobsClient(dep("jobs"), ModuleSlug, key),
 		AnswerContextTokens: 4096, PreflightContextTokens: 2048,

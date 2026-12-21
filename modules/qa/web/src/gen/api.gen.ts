@@ -394,7 +394,6 @@ export interface components {
         QaCitations: components["schemas"]["Citation"][];
         PublicResolvePublishedLinkResult: components["schemas"]["ResolvePublishedLinkResult"];
         QaPlannerDecision: components["schemas"]["PlannerDecision"];
-        GuardReportQuestionSignalsResult: components["schemas"]["ReportQuestionSignalsResult"];
         QaDebugTurn: components["schemas"]["DebugTurn"];
         QaCompaction: components["schemas"]["Compaction"];
         QaQuestionPlan: components["schemas"]["QuestionPlan"];
@@ -678,10 +677,10 @@ export interface components {
              * @default 4000
              */
             maximumOutputTokens: number;
-            /** @description 兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。 */
+            /** @description 兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。 */
             maximumHistoryTokens: number;
             /**
-             * @description 兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。
+             * @description 兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。
              * @default 16000
              */
             maximumContextTokens: number;
@@ -691,12 +690,12 @@ export interface components {
              */
             maximumQuestionCharacters: number;
             /**
-             * @description 兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。
+             * @description 每轮问答最多几次模型请求（含工具轮和续写）
              * @default 12
              */
             maximumRetrievalRounds: number;
             /**
-             * @description 兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。
+             * @description 每轮问答最多几次工具调用，用完后让模型根据已读资料回答
              * @default 48
              */
             maximumToolCalls: number;
@@ -705,15 +704,15 @@ export interface components {
              * @default 15
              */
             recordRetentionDays: number;
-            /** @description 兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。 */
+            /** @description 兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。 */
             compactionEnabled: boolean;
             /**
-             * @description 兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。
+             * @description 兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。
              * @default 15000
              */
             retainedRecentTokens: number;
             /**
-             * @description 兼容旧策略记录；原生 ZCode 主链路使用模型默认窗口及原生压缩，此字段不约束执行。
+             * @description 兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。
              * @default 10
              */
             contextReservePercent: number;
@@ -823,7 +822,7 @@ export interface components {
              * @description 实际只读工具名称
              * @enum {string}
              */
-            tool?: "read_guide" | "search_documents" | "read_document" | "report_abuse";
+            tool?: "search_documents" | "read_document";
             /** @description 回答模型调用轮次 */
             round?: number;
             /** @description 本次工具使用的公开检索词 */
@@ -2266,16 +2265,6 @@ export interface components {
             risk: "normal" | "suspicious" | "abusive";
             currentPageDependent: boolean;
             privateContextDependent: boolean;
-        };
-        /** @description 接收qa已有检测信号成功结果；失败不返回半成功结果 */
-        ReportQuestionSignalsResult: {
-            /**
-             * @description 封闭决策：allow才可继续，deny停止，challenge回既有人机验证；未知值失败关闭。
-             * @enum {string}
-             */
-            decision: "allow" | "deny" | "challenge";
-            /** @description 仅实际AI禁令存在时返回真实恢复时刻；无禁令省略，不用空字符串或null。 */
-            banExpiresAt?: components["schemas"]["Timestamp"];
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         Compaction: {

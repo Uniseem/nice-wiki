@@ -78,8 +78,6 @@ const actionLabels: Record<string, string> = {
   'model-gateway.putCredential': t('配置模型密钥'),
   'model-gateway.rotateCredential': t('轮换模型密钥'),
   'model-gateway.setProviderCredentialEnabled': t('切换模型密钥状态'),
-  'portal.sendHermesMessage': t('发送 Hermes 指令'),
-  'portal.restartHermes': t('重启 Hermes'),
 };
 
 function ActionName({ action }: { action: string }) {

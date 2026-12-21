@@ -17,7 +17,6 @@
     "localization": "http://localization:8108",
     "traffic-guard": "http://traffic-guard:8110",
     "jobs": "http://jobs:8111",
-    "analytics": "http://analytics:8112",
-    "agent": "http://agent:8114"
+    "analytics": "http://analytics:8112"
   }
 }

@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 54 个：手写 41、UI 2、生成 4、配置 6、迁移 1。函数 94 个：约束 33，参考 61。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 53 个：手写 40、UI 2、生成 4、配置 6、迁移 1。函数 93 个：约束 33，参考 60。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -58,5 +58,4 @@
 | `modules/qa/internal/admin/policy.go` | 手写 | 读取问答策略 | `qa.ReadQaPolicy`、`qa.ReadPublicCapability` |
 | `modules/qa/web/src/index.tsx` | UI | 问答管理：策略、问答记录与精选、答案缓存、调试台 | `qa.QaPage` |
 | `modules/qa/web/src/island/index.tsx` | UI | 公开页问答岛：文档页右下角的问答面板，独立问答页用同一会话的内嵌形态（QaInline） | `qa.QaFloating` |
-| `modules/qa/internal/answer/abuse.go` | 手写 | Agent结构化滥用报告 | `qa.reportAgentAbuse`（参考） |
 | `modules/qa/internal/suggest/suggest.go` | 手写 | 每日推荐问题：定点出题、预先缓存回答、后台调整与访客读取 | `qa.ListSuggestions`、`qa.UpdateSuggestions`、`qa.ListPublicSuggestions`、`qa.RecordSuggestionClick`、`qa.RefreshSuggestions` |

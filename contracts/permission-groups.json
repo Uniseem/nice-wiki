@@ -160,16 +160,6 @@
       "navigation": true
     },
     {
-      "key": "hermes",
-      "path": "/admin/hermes",
-      "permissions": [
-        "superadmin"
-      ],
-      "labelZH": "Hermes",
-      "labelEN": "Hermes",
-      "navigation": true
-    },
-    {
       "key": "mcp",
       "path": "/admin/mcp",
       "permissions": [

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/tar"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -12,68 +14,25 @@ import (
 	"nice-wiki/libs/platform"
 )
 
-func prepareAssets(root string) (web fs.FS, node, worker string, err error) {
+// prepareAssets 返回内嵌的前端静态文件；开发构建没有内嵌资源时返回空。
+func prepareAssets() (fs.FS, error) {
 	files := bundle()
 	if files == nil {
-		return nil, "", "", nil
+		return nil, nil
 	}
-	web, err = fs.Sub(files, "web")
+	web, err := fs.Sub(files, "web")
 	if err != nil {
-		return nil, "", "", err
+		return nil, err
 	}
 	if _, err := fs.Stat(web, "index.html"); err != nil {
-		return nil, "", "", err
+		return nil, err
 	}
-	stamp, err := fs.ReadFile(files, "runtime/version")
-	if err != nil {
-		return nil, "", "", err
-	}
-	version := strings.TrimSpace(string(stamp))
-	if !platform.ValidHash(version) {
-		return nil, "", "", fmt.Errorf("内嵌运行时版本无效")
-	}
-	directory := filepath.Join(root, "runtime", version)
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		return nil, "", "", err
-	}
-	node = filepath.Join(directory, "node")
-	worker = filepath.Join(directory, "worker.mjs")
-	if err := installAsset(files, "runtime/node.gz", node, 0700, true); err != nil {
-		return nil, "", "", err
-	}
-	if err := installAsset(files, "runtime/worker.mjs", worker, 0600, false); err != nil {
-		return nil, "", "", err
-	}
-	return web, node, worker, nil
-}
-
-func installAsset(files fs.FS, name, destination string, mode fs.FileMode, compressed bool) error {
-	if info, err := os.Lstat(destination); err == nil && info.Mode().IsRegular() && info.Mode().Perm() == mode && info.Size() > 0 {
-		return nil
-	}
-	input, err := files.Open(name)
-	if err != nil {
-		return err
-	}
-	defer input.Close()
-	var source io.Reader = input
-	if compressed {
-		unpacked, err := gzip.NewReader(input)
-		if err != nil {
-			return err
-		}
-		defer unpacked.Close()
-		source = unpacked
-	}
-	return writeFile(destination, mode, func(output *os.File) error {
-		_, err := io.Copy(output, source)
-		return err
-	})
+	return web, nil
 }
 
 func writeLicenses(output io.Writer, files fs.FS) error {
 	if files == nil {
-		_, err := fmt.Fprintln(output, "开发构建使用环境中的前端与 Node.js。")
+		_, err := fmt.Fprintln(output, "开发构建使用环境中的前端。")
 		return err
 	}
 	printFile := func(name string) error {
@@ -84,10 +43,8 @@ func writeLicenses(output io.Writer, files fs.FS) error {
 		_, err = fmt.Fprintf(output, "\n--- %s ---\n%s\n", filepath.Base(name), data)
 		return err
 	}
-	for _, name := range []string{"THIRD_PARTY_NOTICES.md", "runtime/THIRD_PARTY_NOTICES.txt"} {
-		if err := printFile(name); err != nil {
-			return err
-		}
+	if err := printFile("THIRD_PARTY_NOTICES.md"); err != nil {
+		return err
 	}
 	return fs.WalkDir(files, "runtime/licenses", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -95,4 +52,81 @@ func writeLicenses(output io.Writer, files fs.FS) error {
 		}
 		return printFile(path)
 	})
+}
+
+// preparePageIndex 将内嵌的 Python、PageIndex 和调用脚本解到只读运行时目录。
+func preparePageIndex(root string) (string, error) {
+	return prepareRuntime(root, "pageindex", "pageindex_worker.py")
+}
+
+// prepareRuntime 按版本把 runtime/<name>.tar.gz 解到 <root>/runtime/<name>-<版本>，已解好时直接复用。
+func prepareRuntime(root, name, marker string) (string, error) {
+	files := bundle()
+	if files == nil {
+		return "", errors.New("用 make single 构建含内嵌运行时的发布文件")
+	}
+	stamp, err := fs.ReadFile(files, "runtime/"+name+"-version")
+	if err != nil {
+		return "", fmt.Errorf("发布文件缺少 %s 运行时", name)
+	}
+	version := strings.TrimSpace(string(stamp))
+	if !platform.ValidHash(version) {
+		return "", fmt.Errorf("%s 运行时版本不合法", name)
+	}
+	target := filepath.Join(root, "runtime", name+"-"+version)
+	if info, err := os.Stat(filepath.Join(target, marker)); err == nil && info.Mode().IsRegular() {
+		return target, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		return "", err
+	}
+	staging, err := os.MkdirTemp(filepath.Dir(target), "."+name+"-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(staging)
+	archive, err := files.Open("runtime/" + name + ".tar.gz")
+	if err != nil {
+		return "", err
+	}
+	defer archive.Close()
+	reader, err := gzip.NewReader(archive)
+	if err != nil {
+		return "", err
+	}
+	defer reader.Close()
+	tarReader := tar.NewReader(reader)
+	for {
+		entry, err := tarReader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		name := entry.Name
+		if entry.Typeflag == tar.TypeDir {
+			name = strings.TrimSuffix(name, "/")
+		}
+		if !fs.ValidPath(name) || name == "." {
+			return "", fmt.Errorf("%s 运行时归档路径不合法", name)
+		}
+		path := filepath.Join(staging, filepath.FromSlash(name))
+		switch entry.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(path, 0700); err != nil {
+				return "", err
+			}
+		case tar.TypeReg:
+			if err := writeFile(path, fs.FileMode(entry.Mode&0700)|0400, func(file *os.File) error {
+				_, err := io.Copy(file, tarReader)
+				return err
+			}); err != nil {
+				return "", err
+			}
+		default:
+			return "", fmt.Errorf("%s 运行时归档含非普通文件", name)
+		}
+	}
+	return target, os.Rename(staging, target)
 }

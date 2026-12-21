@@ -1,5 +1,0 @@
-package: gen
-output: internal/gen/openapi.gen.go
-generate:
-  models: true
-  embedded-spec: true

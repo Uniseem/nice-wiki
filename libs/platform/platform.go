@@ -675,8 +675,6 @@ type ServiceConfig struct {
 	MCPDeploymentRoot  string   `json:"-"`
 	MCPDeploymentFiles []string `json:"-"`
 	WebAssets          fs.FS    `json:"-"`
-	AgentExecutable    string   `json:"-"`
-	AgentWorker        string   `json:"-"`
 	// PageIndexRuntime 是解好的 PageIndex 运行时目录（含 python/ 与 pageindex_worker.py），只给知识库服务。
 	PageIndexRuntime  string            `json:"-"`
 	ReportingTimeZone string            `json:"reportingTimeZone,omitempty"`

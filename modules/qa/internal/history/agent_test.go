@@ -80,7 +80,6 @@ func TestWithdrawnAgentSourcesAreNotReplayed(t *testing.T) {
 		ModelTexts: map[string]string{"q": "含旧正文的旧式材料"},
 		AgentTurns: map[string]AgentTurn{"q": {
 			GuideVersion: "guide-initial",
-			State:        json.RawMessage(`{"schemaVersion":1}`),
 			Messages: []platform.GatewayMessage{
 				{Role: "user", Content: "问题原话"},
 				{Role: "assistant", ToolCalls: []platform.GatewayToolCall{{ID: "c1", Name: "read_document", Arguments: `{}`}}},
@@ -93,7 +92,7 @@ func TestWithdrawnAgentSourcesAreNotReplayed(t *testing.T) {
 	if err := conversation.validateAgentSources(ctx, op); err != nil {
 		t.Fatal(err)
 	}
-	if len(conversation.AgentCitations()) != 1 || conversation.AgentState() == "" {
+	if len(conversation.AgentCitations()) != 1 || len(conversation.AgentTurns) != 1 {
 		t.Fatal("当前发布材料未保留")
 	}
 	visible.Store(false)
@@ -108,13 +107,13 @@ func TestWithdrawnAgentSourcesAreNotReplayed(t *testing.T) {
 	if len(conversation.AgentCitations()) != 0 {
 		t.Fatal("撤回的引用仍然可用")
 	}
-	conversation.AgentTurns["q"] = AgentTurn{GuideVersion: "guide-initial", State: json.RawMessage(`{"schemaVersion":1}`)}
+	conversation.AgentTurns["q"] = AgentTurn{GuideVersion: "guide-initial"}
 	conversation.matchGuide("guide-initial")
-	if conversation.AgentState() == "" {
-		t.Fatal("相同目录的检查点丢失")
+	if len(conversation.AgentTurns) != 1 {
+		t.Fatal("相同目录的工具记录丢失")
 	}
 	conversation.matchGuide("guide-changed")
-	if conversation.AgentState() != "" || len(conversation.ForGateway()) != 1 {
+	if len(conversation.AgentTurns) != 0 || len(conversation.ForGateway()) != 1 {
 		t.Fatal("目录变化后仍保留旧背景或回答")
 	}
 }

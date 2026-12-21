@@ -212,26 +212,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/question-risk": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 接收qa已有检测信号
-         * @description 复评已有前置模型风险/匿名重复信号，abuse600秒AI禁令
-         */
-        post: operations["reportModelRisk"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/session-queue": {
         parameters: {
             query?: never;
@@ -638,34 +618,6 @@ export interface components {
             requestId: string;
             /** @description 兼容可选；提供时额外验原签名与逐持久字段核对，永不落盘。 */
             token?: string;
-        };
-        /** @description 接收qa已有检测信号成功结果；失败不返回半成功结果 */
-        ReportQuestionSignalsResult: {
-            /**
-             * @description 封闭决策：allow才可继续，deny停止，challenge回既有人机验证；未知值失败关闭。
-             * @enum {string}
-             */
-            decision: "allow" | "deny" | "challenge";
-            /** @description 仅实际AI禁令存在时返回真实恢复时刻；无禁令省略，不用空字符串或null。 */
-            banExpiresAt?: components["schemas"]["Timestamp"];
-        };
-        /** @description 复评已有前置模型风险/匿名重复信号，abuse600秒AI禁令；可信actor/epoch/peer由鉴权及runtime上下文提供，不接受客户端自声明 */
-        ReportQuestionSignalsRequestBody: {
-            /** @description 仅已验证不可逆HMAC/问题hash，不接原文或原IP。 */
-            sessionKey: components["schemas"]["Hash"];
-            /** @description 仅已验证不可逆HMAC/问题hash，不接原文或原IP。 */
-            networkKey: components["schemas"]["Hash"];
-            /** @description 仅已验证不可逆HMAC/问题hash，不接原文或原IP。 */
-            questionHash: components["schemas"]["Hash"];
-            /** @description 可选实测值；缺失为未知，显式null拒绝，不按0观测或给予信任加分。 */
-            similarityScore?: number;
-            /** @description 可选实测值；缺失为未知，显式null拒绝，不按0观测或给予信任加分。 */
-            intervalMs?: number;
-            /**
-             * @description modelVerdict；UTF-8；不得为 null
-             * @enum {string}
-             */
-            modelVerdict: "normal" | "suspicious" | "abuse";
         };
         /** @description 每会话1并发其余排队成功结果；失败不返回半成功结果 */
         QueueSessionAdmissionResult: {
@@ -1565,89 +1517,6 @@ export interface operations {
             };
             /** @description 公共错误；STALE_RESULT */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    reportModelRisk: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 缺省由入口生成；幂等写另使用Idempotency-Key绑定inputHash */
-                "X-Request-Id"?: components["schemas"]["Identifier"];
-                /** @description 本操作幂等键，同键不同规范body hash返回409 */
-                "Idempotency-Key": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReportQuestionSignalsRequestBody"];
-            };
-        };
-        responses: {
-            /** @description 复评已有前置模型风险/匿名重复信号，abuse600秒AI禁令 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportQuestionSignalsResult"];
-                };
-            };
-            /** @description 公共错误；VALIDATION */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共错误；FORBIDDEN */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 按已登记权限、作用域、CAS或依赖失败关闭 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 按已登记权限、作用域、CAS或依赖失败关闭 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 按已登记权限、作用域、CAS或依赖失败关闭 */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 按已登记权限、作用域、CAS或依赖失败关闭 */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };

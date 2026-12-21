@@ -15,8 +15,8 @@ import (
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/maintenance"
-	"nice-wiki/libs/platform/modelagent"
 	"nice-wiki/libs/platform/outbox"
+	"nice-wiki/libs/platform/piagent"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/answer"
 	"nice-wiki/modules/qa/internal/gen"
@@ -201,7 +201,6 @@ func runTurn(parent context.Context, op platform.OperationContext, turnID, curre
 	}
 	generated, err := answer.GenerateAgentAnswer(ctx, op, answer.AgentAnswerInput{
 		TurnID: turnID, TaskID: task, ProfileID: profile, Language: record.Language, Policy: resolved.Policy, Prompt: prompt,
-		State:     conversation.AgentState(),
 		Citations: append(page.Citations, conversation.AgentCitations()...),
 		OnModelStart: func(ctx context.Context, round int) error {
 			progress.model(ctx, round, nil)
@@ -222,7 +221,7 @@ func runTurn(parent context.Context, op platform.OperationContext, turnID, curre
 			progress.tool(ctx, call, nil)
 			return nil
 		},
-		OnToolDone: func(ctx context.Context, call platform.GatewayToolCall, result modelagent.ToolResult) error {
+		OnToolDone: func(ctx context.Context, call platform.GatewayToolCall, result piagent.ToolOutcome) error {
 			progress.tool(ctx, call, &result)
 			return nil
 		},
@@ -232,7 +231,7 @@ func runTurn(parent context.Context, op platform.OperationContext, turnID, curre
 	}
 	step(gen.Answer, gen.AnswerStepStatusRunning, "整理引用", "", nil)
 	text, citations := answer.FinalizeCitations(generated.Text, generated.Citations)
-	if err := history.SaveAgentTurn(ctx, op, turnID, history.AgentTurn{Messages: generated.Messages, Citations: generated.Citations, State: json.RawMessage(generated.State), GuideVersion: guide.Version}); err != nil {
+	if err := history.SaveAgentTurn(ctx, op, turnID, history.AgentTurn{Messages: generated.Messages, Citations: generated.Citations, GuideVersion: guide.Version}); err != nil {
 		return err
 	}
 	if err := saveAgentCounters(ctx, op, turnID, lease, generated.Rounds, generated.ToolCalls); err != nil {
@@ -348,9 +347,9 @@ func takeState(ctx context.Context, op platform.OperationContext, turnID, lease,
 	return record, tx.Commit()
 }
 
-// answerPrompt 保留原始历史；接近模型默认窗口时由 ZCode 原生运行时压缩。
+// answerPrompt 保留原始历史；超出模型窗口时 pi 循环从最早的轮次丢起。
 func answerPrompt(ctx context.Context, op platform.OperationContext, question string, resolved ResolveTurnContextResult, materials answer.Materials, conversation history.Conversation) (answer.BuildAnswerPromptResult, error) {
-	return answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: resolved.Memory, Materials: materials, GatewayHistory: conversation.ForAgentGateway()})
+	return answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: resolved.Memory, Materials: materials, GatewayHistory: conversation.ForGateway()})
 }
 
 // saveModelText 保留本轮问题快照；原生历史重放使用独立的agent_messages_json。

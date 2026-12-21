@@ -1,5 +1,5 @@
 # public-site 域独立镜像；构建上下文为仓库根。由 scripts/gen_deploy.py 生成。
-FROM golang:1.25-alpine AS build
+FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY libs/platform/ libs/platform/
 COPY modules/public-site/ modules/public-site/

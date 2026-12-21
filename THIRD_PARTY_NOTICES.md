@@ -54,38 +54,23 @@ ADR0005已批准的版本镜像依赖，固定github.com/go-git/go-git/v5 v5.16.
 
 后台内容编辑器的画板块使用 @excalidraw/excalidraw 0.18.1（MIT，Copyright (c) 2020 Excalidraw），与后台共用 react / react-dom 19.3.1。来源 https://github.com/excalidraw/excalidraw/tree/v0.18.1 ；仅作为 npm 依赖打包进后台应用，由根目录 pnpm-lock.yaml 固定，不复制其源码；画板代码只在用户打开画板时懒加载。画板用到的字体（Excalifont、Virgil、Cascadia Code、Comic Shanns、Liberation Sans、Lilita One、Nunito、小赖字体等，均随 @excalidraw/excalidraw 包分发，各自按 SIL OFL 或同类宽松许可发布）在构建时原样复制到后台静态目录（/_admin/excalidraw/），不改动、不单独再分发。
 
-## ZCode 工具活动界面与 Lucide 图标
+## pi Agent 循环（Go 移植）
 
-用户要求沿用 [ZCode 官方开源仓库](https://github.com/zai-org/ZCode) 的工具加载链与图标。参考版本为仓库 `package.json` 标示的 3.16.2（main 源码，无同名 tag）。旧版问答工具摘要改编自 `packages/ui/src/ToolCallBlocks/ToolSummaryRow.tsx`、`ToolLayout.tsx` 及 read/search/explore 渲染器：保留静态搜索图标、运行文字扫光、悬停展开箭头及行内摘要；接入本站 SSE 与 HeroUI 主题，参数、分页和耗时在详情中展开。Copyright 2026 Z.AI Co., Ltd，Apache-2.0；原许可见 [ZCode Apache-2.0](docs/licenses/ZCode-Apache-2.0.txt)，适用声明见 [ZCode NOTICE 摘录](docs/licenses/ZCode-NOTICE.txt)。新版使用本站自建的工具调用列表展示问答进度。
-
-图标通过 `lucide-react` 1.17.0 依赖使用，与上述 ZCode 源码声明的版本一致；使用其 Search、Wrench、ChevronRight 及对话操作图标。Copyright (c) 2026 Lucide Icons and Contributors，ISC；源自 Feather 的图标另受 MIT 许可约束，Copyright (c) 2013-present Cole Bemis。来源 [Lucide 官方仓库](https://github.com/lucide-icons/lucide)，完整许可见 [Lucide / Feather 许可](docs/licenses/lucide-react-1.17.0-LICENSE.txt)。上述许可与声明随公开站静态资源分发。
-
-## ZCode 原生运行时
-
-M16 采用同一 3.16.2 main 源码中的 `@zcode/core`、`contracts`、`dynamic-workflow`、`shared-types`、`shared`、`model-option-map` 与公开 `zcode-cua` 占位包，存于 `libs/platform/zcode/upstream`。保留原始源码、版权和 Apache-2.0 许可，省略测试及不参与运行的模块说明；原生 AgentRuntime、工具注册/执行、上下文和压缩机制直接调用上游实现。宿主适配在 `worker.mjs` 与平台 Go 包中：把模型及只读文档工具交回问答服务，移除产品无关的终端、桌面及账号接入，不修改上游源码。Copyright 2026 Z.AI Co., Ltd；适用许可仍见上述 ZCode 原许可，原始完整声明见 [运行时 NOTICE](docs/licenses/ZCode-runtime-NOTICE.txt)。
-
-实际打包的运行依赖由 pnpm 锁定：diff 9.0.0（BSD-3-Clause）、ipaddr.js 1.9.1（MIT）、marked 16.4.2（MIT）、meriyah 7.4.0（ISC）、TypeScript 5.9.3（Apache-2.0）、unbash 4.0.1（ISC）、yaml 2.9.1（ISC）、zod-to-json-schema 3.25.2（ISC）、zod 3.25.76 与 4.6.5（MIT）。这些包通过 npm 工作区依赖打包，不复制修改源码。构建器使用 esbuild 0.25.12（MIT）。`pnpm build:agent` 按真实打包清单收集各包的完整 LICENSE、NOTICE 和 TypeScript 第三方声明，随 `agent-dist/licenses`、运行文件及镜像一起分发；不以此处的许可名称替代原文。
-
-上游另包含两处派生源码：`core/src/tool/handlers/generated/bash-command-registry.ts` 来自 Fig autocomplete 2.692.3 的生成数据（原始仓库 MIT、npm 元数据 ISC，Copyright (c) 2021 Hercules Labs Inc. (Fig)），保留 [Fig 原始 MIT](docs/licenses/Fig-autocomplete-MIT.txt)；`shared/src/zcode-protocol-v4/wire-codec.ts` 源于 Visual Studio Code IPC/common 工具（MIT，Copyright (c) Microsoft Corporation），保留 [VS Code 原始 MIT](docs/licenses/VSCode-MIT.txt)。原许可文本取自 ZCode 对应源码快照的第三方声明，亦随原生服务分发。
+问答服务的 Agent 循环使用 [sky-valley/pi](https://github.com/sky-valley/pi) v1.10.38 的 `agent` 与 `ai` 包，作为 Go 模块依赖编译进服务，不复制修改源码，版本由各模块的 go.sum 锁定。它是 [earendil-works/pi](https://github.com/earendil-works/pi)（Mario Zechner 的 pi，MIT）的 Go 移植，MIT，Copyright (c) 2026 Sky Valley、Copyright (c) 2025 Mario Zechner。只用其中的工具调用循环；模型请求经本站模型网关执行，不使用其内置的模型供应方和编程工具。完整许可见 [pi Go 移植 MIT](docs/licenses/pi-go-MIT.txt)。间接依赖 golang.org/x/text（BSD-3-Clause）。
 
 ## PageIndex 0.8.13
 
 - 知识库服务内嵌 [PageIndex 0.8.13](https://pypi.org/project/pageindex/0.8.13/)（[源码](https://github.com/VectifyAI/PageIndex)）原版发行包：文档发布后把正文转成 Markdown，用其 `md_to_tree` 建章节树和章节摘要；摘要的模型请求经本机临时接口转给 Wiki 模型网关。未修改上游源码。Copyright (c) 2025 Vectify AI，MIT。见 [PageIndex 原始许可](docs/licenses/PageIndex-MIT.txt)。
 - 问答服务的文章章节树移植了 [PageIndex 0.8.9 的 Markdown 章节建树函数](https://github.com/VectifyAI/PageIndex/blob/v0.8.9/pageindex/page_index_md.py)，以 Wiki 发布正文的字符偏移替代 Markdown 行号，供 Agent 逐层浏览并定位正文。
-- PageIndex 的 Python 依赖（LiteLLM、OpenAI SDK、tiktoken、PyYAML 等）由 `libs/platform/pageindex/requirements.lock` 带哈希锁定，与 Hermes 共用下文的 CPython 运行时。发布文件在 `licenses/pageindex-*` 下保留各发行包附带的原版许可，可用 `nice-wiki --licenses` 查看。
-
-## Node.js 24.22.3
-
-单文件发布内嵌对应平台的 [Node.js 24.22.3 官方二进制](https://nodejs.org/dist/v24.22.3/)，用于运行 ZCode Worker。Copyright Node.js contributors，MIT。发行包中的 Node.js 许可及随附依赖的完整声明可通过 `nice-wiki --licenses` 读取。见 [Node.js 原始许可](https://github.com/nodejs/node/blob/v24.22.3/LICENSE)。
+- PageIndex 的 Python 依赖（LiteLLM、OpenAI SDK、tiktoken、PyYAML 等）由 `libs/platform/pageindex/requirements.lock` 带哈希锁定，使用下文的 CPython 运行时。发布文件在 `licenses/pageindex-*` 下保留各发行包附带的原版许可，可用 `nice-wiki --licenses` 查看。
 
 ## Goldmark 1.8.7
 
 本地化服务使用 [Goldmark 1.8.7](https://github.com/yuin/goldmark/tree/v1.8.7) 的 CommonMark 与 GFM 语法树校验译文，检查嵌套结构和固定内容。Copyright (c) 2019 Yusuke Inuzuka，MIT。见 [Goldmark 原始许可](docs/licenses/Goldmark-MIT.txt)。
 
-## Hermes Agent 和 Python 运行时
+## Python 运行时
 
-- [Hermes Agent v2026.9.24](https://github.com/NousResearch/hermes-agent/releases/tag/v2026.9.24)，MIT，Copyright (c) 2025 Nous Research。单文件内置原生 Agent，Wiki 通过其 Python 接口注册站内维护工具。Python 依赖由上游锁文件确定，发布文件保留原版许可和发行包附带的许可。
-- [CPython 3.12.16](https://www.python.org/downloads/release/python-31216/)，Python Software Foundation License，使用 [Astral Python Build Standalone 20261208](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208) 的平台发行包。发布文件保留解释器和底层依赖的原版许可。
+- [CPython 3.12.16](https://www.python.org/downloads/release/python-31216/)，Python Software Foundation License，供 PageIndex 使用，取自 [Astral Python Build Standalone 20261208](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208) 的平台发行包。发布文件保留解释器和底层依赖的原版许可。
 
 ## 文档树拖放和远端备份
 

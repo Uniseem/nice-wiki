@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"sync"
@@ -34,7 +33,6 @@ type Fault struct {
 
 type Store struct {
 	db        *sql.DB
-	wake      chan struct{}
 	visitorMu sync.Mutex
 	visitor   map[visitorKey]visitorCount
 }
@@ -71,27 +69,14 @@ func NewStore(db *sql.DB) (*Store, error) {
 		CREATE TABLE IF NOT EXISTS visitor_review_window (
 			site_id TEXT PRIMARY KEY, next_at INTEGER NOT NULL
 		);
-		CREATE TABLE IF NOT EXISTS hermes_console_events (
-			sequence INTEGER PRIMARY KEY AUTOINCREMENT, site_id TEXT NOT NULL, data_epoch TEXT NOT NULL,
-			event_key TEXT NOT NULL, run_id TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL,
-			text TEXT NOT NULL, tool TEXT NOT NULL, target TEXT NOT NULL, state TEXT NOT NULL,
-			status_code INTEGER NOT NULL, created_at TEXT NOT NULL
-		);
-		CREATE INDEX IF NOT EXISTS hermes_console_timeline ON hermes_console_events(site_id,data_epoch,sequence);
-		CREATE INDEX IF NOT EXISTS hermes_console_tool_history ON hermes_console_events(site_id,data_epoch,kind,sequence);
-		CREATE UNIQUE INDEX IF NOT EXISTS hermes_console_event_key ON hermes_console_events(site_id,data_epoch,event_key) WHERE event_key<>'';
-		CREATE TABLE IF NOT EXISTS hermes_console_messages (
-			site_id TEXT NOT NULL, data_epoch TEXT NOT NULL, message_id TEXT NOT NULL,
-			text TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL,
-			PRIMARY KEY(site_id,data_epoch,message_id)
-		);
-		CREATE INDEX IF NOT EXISTS hermes_console_pending ON hermes_console_messages(site_id,data_epoch,state);
+		DROP TABLE IF EXISTS hermes_console_events;
+		DROP TABLE IF EXISTS hermes_console_messages;
 
 	`)
 	if err != nil {
 		return nil, err
 	}
-	store := &Store{db: db, wake: make(chan struct{}, 1), visitor: make(map[visitorKey]visitorCount)}
+	store := &Store{db: db, visitor: make(map[visitorKey]visitorCount)}
 	return store, store.upgradeIncidents()
 }
 
@@ -162,15 +147,6 @@ func FromError(module, operation, subject string, err error) Fault {
 	return fault
 }
 
-func (s *Store) Wake() <-chan struct{} { return s.wake }
-
-func (s *Store) notify() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
-}
-
 func (s *Store) Record(ctx context.Context, op platform.OperationContext, fault Fault) (caught error) {
 	defer try.Return(&caught)
 	fault.RequestID = op.RequestID
@@ -198,158 +174,15 @@ func (s *Store) Record(ctx context.Context, op platform.OperationContext, fault 
 	}
 	eventKey := platform.HashBytes([]byte(strings.Join([]string{op.Actor.SiteID, op.DataEpoch, category, fault.Subject, identity}, "\x00")))
 	raw := try.Value(json.Marshal(fault))
-	result := try.Value(s.db.ExecContext(ctx, `INSERT INTO incidents(incident_key,site_id,data_epoch,category,fault)
+	try.Value(s.db.ExecContext(ctx, `INSERT INTO incidents(incident_key,site_id,data_epoch,category,fault)
 		VALUES(?,?,?,?,?) ON CONFLICT(incident_key) DO NOTHING`, eventKey, op.Actor.SiteID, op.DataEpoch, category, raw))
-	if rows, _ := result.RowsAffected(); rows == 1 {
-		s.notify()
-	}
 	return nil
 }
 
+// Scope 是一个站点的一个数据代次。
 type Scope struct {
 	SiteID, DataEpoch string
 }
-
-type Group struct {
-	Category            string `json:"category"`
-	Title               string `json:"title"`
-	Summary             string `json:"summary"`
-	Count               int    `json:"count"`
-	First               int64  `json:"first"`
-	Through             int64  `json:"through"`
-	LastSeen            string `json:"lastSeen"`
-	DocumentID          string `json:"documentId,omitempty"`
-	PublishedRevisionID string `json:"publishedRevisionId,omitempty"`
-	TargetLanguages     int    `json:"targetLanguages,omitempty"`
-}
-
-func (s *Store) Pending(ctx context.Context, scope Scope) (int64, error) {
-	var value int64
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(sequence),0) FROM incidents
-		WHERE site_id IN(?, 'system') AND data_epoch=? AND resolution='' AND due_at<=?`, scope.SiteID, scope.DataEpoch, time.Now().Unix()).Scan(&value)
-	return value, err
-}
-
-func (s *Store) HasNewGroup(ctx context.Context, scope Scope, after int64) (bool, error) {
-	var found bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM incidents
-		WHERE site_id IN(?, 'system') AND data_epoch=? AND resolution='' AND due_at<=?
-		GROUP BY category HAVING MIN(sequence)>?)`, scope.SiteID, scope.DataEpoch, time.Now().Unix(), after).Scan(&found)
-	return found, err
-}
-
-// Groups 每类给一条标题与摘要，游标按分类名字稳定分页。
-func (s *Store) Groups(ctx context.Context, scope Scope, after string, limit int) (_ []Group, caught error) {
-	defer try.Return(&caught)
-	result := []Group{}
-	rows := try.Value(s.db.QueryContext(ctx, `SELECT category, MIN(json_extract(fault,'$.summary')), COUNT(*), MIN(sequence), MAX(sequence),
-		COALESCE(MAX(json_extract(fault,'$.occurredAt')),''), COALESCE(MIN(json_extract(fault,'$.details.document.documentId')),''),
-		COALESCE(MIN(json_extract(fault,'$.details.document.publishedRevisionId')),''), COUNT(DISTINCT json_extract(fault,'$.details.targetLanguage'))
-		FROM incidents WHERE site_id IN(?, 'system') AND data_epoch=? AND resolution='' AND due_at<=? AND category>?
-		GROUP BY category ORDER BY category LIMIT ?`, scope.SiteID, scope.DataEpoch, time.Now().Unix(), after, pageSize(limit)))
-	defer rows.Close()
-	for rows.Next() {
-		var group Group
-		try.Check(rows.Scan(&group.Category, &group.Summary, &group.Count, &group.First, &group.Through,
-			&group.LastSeen, &group.DocumentID, &group.PublishedRevisionID, &group.TargetLanguages))
-		group.Title = group.Category
-		if group.DocumentID != "" {
-			group.Title = "文档翻译故障 · " + group.DocumentID
-		}
-		result = append(result, group)
-	}
-	return result, rows.Err()
-}
-
-type FaultHeader struct {
-	Sequence       int64  `json:"sequence"`
-	Summary        string `json:"summary"`
-	OccurredAt     string `json:"occurredAt"`
-	TargetLanguage string `json:"targetLanguage,omitempty"`
-}
-
-// Headers 分页读取一个故障组的邮件摘要。
-func (s *Store) Headers(ctx context.Context, scope Scope, category string, after, through int64, limit int) (_ []FaultHeader, caught error) {
-	defer try.Return(&caught)
-	result := []FaultHeader{}
-	rows := try.Value(s.db.QueryContext(ctx, `SELECT sequence,json_extract(fault,'$.summary'),
-		COALESCE(json_extract(fault,'$.occurredAt'),''),COALESCE(json_extract(fault,'$.details.targetLanguage'),'')
-		FROM incidents WHERE site_id IN(?, 'system') AND data_epoch=? AND category=? AND sequence>? AND sequence<=?
-		AND resolution='' AND due_at<=? ORDER BY sequence LIMIT ?`, scope.SiteID, scope.DataEpoch, category, after, through, time.Now().Unix(), pageSize(limit)))
-	defer rows.Close()
-	for rows.Next() {
-		var header FaultHeader
-		try.Check(rows.Scan(&header.Sequence, &header.Summary, &header.OccurredAt, &header.TargetLanguage))
-		result = append(result, header)
-	}
-	return result, rows.Err()
-}
-
-func (s *Store) Read(ctx context.Context, scope Scope, category string, after, through, sequence int64, limit int) (_ []Fault, caught error) {
-	defer try.Return(&caught)
-	result := []Fault{}
-	if sequence > 0 {
-		if sequence > through {
-			return result, nil
-		}
-		after, through = sequence-1, sequence
-	}
-	if limit <= 0 {
-		limit = 3
-	}
-	rows := try.Value(s.db.QueryContext(ctx, `SELECT sequence,fault FROM incidents WHERE site_id IN(?, 'system') AND data_epoch=? AND category=?
-		AND sequence>? AND sequence<=? AND resolution='' AND due_at<=? ORDER BY sequence LIMIT ?`,
-		scope.SiteID, scope.DataEpoch, category, after, through, time.Now().Unix(), min(limit, 8)))
-	defer rows.Close()
-	for rows.Next() {
-		var seq int64
-		var raw []byte
-		try.Check(rows.Scan(&seq, &raw))
-		var fault Fault
-		try.Check(json.Unmarshal(raw, &fault))
-		fault.Sequence = seq
-		result = append(result, fault)
-	}
-	return result, rows.Err()
-}
-
-func pageSize(limit int) int {
-	if limit <= 0 {
-		return 20
-	}
-	return min(limit, 100)
-}
-
-// Resolve 以列表的水位为界处理邮件，后来到达的邮件独立保留。
-func (s *Store) Resolve(ctx context.Context, scope Scope, category string, through int64, resolution string, deferUntil int64) (_ int64, caught error) {
-	defer try.Return(&caught)
-	try.RejectIf(category == "" || through < 1 || len(resolution) > 4000 || (strings.TrimSpace(resolution) == "" && deferUntil <= time.Now().Unix()), platform.CodeValidation, false, "邮件处理范围和结果不完整")
-	result := try.Value(s.db.ExecContext(ctx, `UPDATE incidents SET resolution=?,due_at=? WHERE site_id IN(?, 'system') AND data_epoch=?
-		AND category=? AND sequence<=? AND resolution='' AND due_at<=?`, resolution, deferUntil, scope.SiteID, scope.DataEpoch, category, through, time.Now().Unix()))
-	return result.RowsAffected()
-}
-
-// Yield 归还本轮尚未处理的邮件，给其他分类和新邮件留出调度机会。
-func (s *Store) Yield(ctx context.Context, scope Scope, through int64, duration time.Duration) error {
-	err := platform.Exec(ctx, s.db, `UPDATE incidents SET due_at=? WHERE site_id IN(?, 'system') AND data_epoch=? AND resolution=''
-		AND sequence<=? AND due_at<=?`,
-		time.Now().Add(duration).Unix(), scope.SiteID, scope.DataEpoch, through, time.Now().Unix())
-	return err
-}
-
-func Decode(r io.Reader, out any) error {
-	d := json.NewDecoder(r)
-	d.DisallowUnknownFields()
-	if err := d.Decode(out); err != nil {
-		return err
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return errors.New("JSON 请求只包含一个对象")
-	}
-	return nil
-}
-
-const VisitorReviewInterval = 15 * time.Minute
 
 type visitorKey struct {
 	Scope
@@ -358,46 +191,6 @@ type visitorKey struct {
 
 type visitorCount struct {
 	count, first, last int64
-}
-
-type VisitorSummary struct {
-	Category string `json:"category"`
-	Title    string `json:"title"`
-	New      int64  `json:"new"`
-	Total    int64  `json:"total"`
-	LastSeen int64  `json:"lastSeen"`
-}
-
-type VisitorStatus struct {
-	Counts []VisitorSummary `json:"counts"`
-	Review string           `json:"review,omitempty"`
-}
-
-// VisitorStatus 返回当前站点的访客故障累计与最近一次巡检意见（先刷入内存缓冲计数）。
-func (s *Store) VisitorStatus(ctx context.Context, scope Scope, reviewPath string) (_ VisitorStatus, caught error) {
-	defer try.Return(&caught)
-	_ = s.flushVisitors(ctx)
-	status := VisitorStatus{Counts: []VisitorSummary{}}
-	for rows, queryErr := range platform.Rows(s.db.QueryContext(ctx, `SELECT category,SUM(total-reviewed),SUM(total),MAX(last_seen)
-		FROM visitor_faults WHERE site_id IN(?, 'system') AND data_epoch=? GROUP BY category ORDER BY category`,
-		scope.SiteID, scope.DataEpoch)) {
-		try.Check(queryErr)
-		var item VisitorSummary
-		try.Check(rows.Scan(&item.Category, &item.New, &item.Total, &item.LastSeen))
-		item.Title = visitorTitles[item.Category]
-		status.Counts = append(status.Counts, item)
-	}
-	if reviewPath != "" {
-		if raw, err := os.ReadFile(reviewPath); err == nil && len(raw) <= 64<<10 {
-			var saved struct {
-				Review string `json:"review"`
-			}
-			if json.Unmarshal(raw, &saved) == nil {
-				status.Review = strings.TrimSpace(saved.Review)
-			}
-		}
-	}
-	return status, nil
 }
 
 func visitorCategory(module, code string) string {
@@ -510,35 +303,3 @@ func (s *Store) saveVisitorCounts(ctx context.Context, counts map[visitorKey]vis
 }
 
 // ClaimVisitorReview 领取当前汇总。额度随信箱落库，在进程重启后继续生效。
-func (s *Store) ClaimVisitorReview(ctx context.Context, scope Scope) (_ []VisitorSummary, caught error) {
-	defer try.Return(&caught)
-	tx := try.Value(s.db.BeginTx(ctx, nil))
-	defer tx.Rollback()
-	now := time.Now()
-	var next int64
-	err := tx.QueryRowContext(ctx, `SELECT next_at FROM visitor_review_window WHERE site_id=?`, scope.SiteID).Scan(&next)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	if next > now.Unix() {
-		return nil, nil
-	}
-	var results []VisitorSummary
-	for rows, queryErr := range platform.Rows(tx.QueryContext(ctx, `SELECT category,SUM(total-reviewed),SUM(total),MAX(last_seen)
-		FROM visitor_faults WHERE site_id IN(?, 'system') AND data_epoch=? AND total>reviewed GROUP BY category ORDER BY category`,
-		scope.SiteID, scope.DataEpoch)) {
-		try.Check(queryErr)
-		var item VisitorSummary
-		try.Check(rows.Scan(&item.Category, &item.New, &item.Total, &item.LastSeen))
-		item.Title = visitorTitles[item.Category]
-		results = append(results, item)
-	}
-	if len(results) == 0 {
-		return nil, nil
-	}
-	try.Value(tx.ExecContext(ctx, `INSERT INTO visitor_review_window(site_id,next_at) VALUES(?,?)
-		ON CONFLICT(site_id) DO UPDATE SET next_at=excluded.next_at`, scope.SiteID, now.Add(VisitorReviewInterval).Unix()))
-	try.Value(tx.ExecContext(ctx, `UPDATE visitor_faults SET reviewed=total WHERE site_id IN(?, 'system') AND data_epoch=? AND total>reviewed`,
-		scope.SiteID, scope.DataEpoch))
-	return results, tx.Commit()
-}

@@ -10,37 +10,6 @@ import (
 	"nice-wiki/libs/platform"
 )
 
-// AgentClient 调用agent服务（自动附服务断言）。
-type AgentClient struct{ client *Client }
-
-func NewAgentClient(baseURL, issuer string, key platform.SigningKey) *AgentClient {
-	return &AgentClient{New("agent", baseURL, issuer, key)}
-}
-
-// CancelAgentRun POST /v1/runs/{runId}/cancel（agent:cancelAgentRun）。
-func (c *AgentClient) CancelAgentRun(ctx context.Context, runId string, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runId)+"/cancel", body, "")
-}
-
-// ReadAgentEvents GET /v1/runs/{runId}/events（agent:readAgentEvents）。
-func (c *AgentClient) ReadAgentEvents(ctx context.Context, runId string, queries ...url.Values) (json.RawMessage, error) {
-	query := Query(queries)
-	if query.Get("afterSequence") == "" {
-		query.Set("afterSequence", "0")
-	}
-	return c.client.JSON(ctx, http.MethodGet, WithQuery("/v1/runs/"+url.PathEscape(runId)+"/events", query), nil, "")
-}
-
-// ReplyAgentRequest POST /v1/runs/{runId}/replies/{requestId}（agent:replyAgentRequest）。
-func (c *AgentClient) ReplyAgentRequest(ctx context.Context, runId string, requestId string, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runId)+"/replies/"+url.PathEscape(requestId), body, "")
-}
-
-// StartAgentRun POST /v1/runs（agent:startAgentRun）。
-func (c *AgentClient) StartAgentRun(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/runs", body, "")
-}
-
 // AnalyticsClient 调用analytics服务（自动附服务断言）。
 type AnalyticsClient struct{ client *Client }
 
@@ -529,11 +498,6 @@ func (c *TrafficGuardClient) ReleaseAdmission(ctx context.Context, admissionId s
 // RenewAdmission POST /v1/admissions/{admissionId}:renew（traffic-guard:renewAdmission）。
 func (c *TrafficGuardClient) RenewAdmission(ctx context.Context, admissionId string, body any, idempotencyKey string) (json.RawMessage, error) {
 	return c.client.idempotentJSON(ctx, http.MethodPost, "/v1/admissions/"+url.PathEscape(admissionId)+":renew", body, idempotencyKey)
-}
-
-// ReportModelRisk POST /v1/question-risk（traffic-guard:reportModelRisk）。
-func (c *TrafficGuardClient) ReportModelRisk(ctx context.Context, body any, idempotencyKey string) (json.RawMessage, error) {
-	return c.client.idempotentJSON(ctx, http.MethodPost, "/v1/question-risk", body, idempotencyKey)
 }
 
 // VerifyAdmission POST /v1/admissions/{admissionId}:verify（traffic-guard:verifyAdmission）。

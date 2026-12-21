@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/modelagent"
+	"nice-wiki/libs/platform/piagent"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/admission"
 	"nice-wiki/modules/qa/internal/gen"
@@ -305,24 +305,16 @@ func (p *turnProgress) model(ctx context.Context, round int, output *platform.Mo
 	p.emit(ctx, "model."+strconv.Itoa(round), value)
 }
 
-func (p *turnProgress) tool(ctx context.Context, call platform.GatewayToolCall, result *modelagent.ToolResult) {
+func (p *turnProgress) tool(ctx context.Context, call platform.GatewayToolCall, result *piagent.ToolOutcome) {
 	name := gen.AnswerStepTool(call.Name)
 	value := gen.AnswerStep{Key: gen.Search, Status: gen.AnswerStepStatusRunning, Tool: &name, Round: &p.round}
 	var arguments struct {
-		Query          string `json:"query"`
-		RootDocumentID string `json:"rootDocumentId"`
-		Offset         int    `json:"offset"`
-		OutlineOnly    bool   `json:"outlineOnly"`
+		Query       string `json:"query"`
+		Offset      int    `json:"offset"`
+		OutlineOnly bool   `json:"outlineOnly"`
 	}
 	_ = json.Unmarshal([]byte(call.Arguments), &arguments)
 	switch call.Name {
-	case "report_abuse":
-		value.Title = "上报滥用信号"
-	case "read_guide":
-		value.Title = "阅读全站指南"
-		if arguments.RootDocumentID != "" {
-			value.Title = "阅读分区指南"
-		}
 	case "search_documents":
 		value.Title = "搜索文档"
 		if arguments.Query != "" {
@@ -354,7 +346,7 @@ func (p *turnProgress) tool(ctx context.Context, call platform.GatewayToolCall, 
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal([]byte(result.Content), &returned)
-		if result.IsError || returned.Error != "" {
+		if result.Failed || returned.Error != "" {
 			value.Status = gen.AnswerStepStatus("failed")
 			if returned.Error == "TOOL_LIMIT" {
 				value.Status = gen.AnswerStepStatusSkipped

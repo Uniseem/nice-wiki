@@ -173,16 +173,6 @@
     },
     {
       "method": "GET",
-      "path": "/healthz",
-      "owner": "agent",
-      "operationId": "health",
-      "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
       "path": "/llms.txt",
       "owner": "public-site",
       "operationId": "handleLLMsRoot",
@@ -325,16 +315,6 @@
       "method": "GET",
       "path": "/readyz",
       "owner": "analytics",
-      "operationId": "ready",
-      "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/readyz",
-      "owner": "agent",
       "operationId": "ready",
       "permission": "anonymous",
       "admission": null,
@@ -1479,36 +1459,6 @@
       "permission": "localization.manage",
       "admission": null,
       "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/hermes/console",
-      "owner": "portal",
-      "operationId": "readHermesConsole",
-      "permission": "superadmin",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hermes/messages",
-      "owner": "portal",
-      "operationId": "sendHermesMessage",
-      "permission": "superadmin",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hermes/restart",
-      "owner": "portal",
-      "operationId": "restartHermes",
-      "permission": "superadmin",
-      "admission": null,
-      "timeoutMs": null,
       "streaming": false
     },
     {

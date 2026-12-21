@@ -2,8 +2,7 @@
 FROM node:24-slim AS web
 RUN npm install -g pnpm@9.15.9
 WORKDIR /src
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
-COPY libs/platform/zcode/upstream/ libs/platform/zcode/upstream/
+COPY package.json pnpm-lock.yaml tsconfig.json ./
 RUN pnpm install --frozen-lockfile
 COPY contracts/permission-groups.json contracts/permission-groups.json
 COPY libs/platform/web/ libs/platform/web/
@@ -24,7 +23,7 @@ COPY modules/public-site/web/ modules/public-site/web/
 COPY modules/public-site/internal/ modules/public-site/internal/
 RUN NW_WEB_OUT=/out/web pnpm build:web
 
-FROM golang:1.25-alpine AS build
+FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY libs/platform/ libs/platform/
 COPY modules/portal/ modules/portal/

@@ -14,11 +14,9 @@
 
 ServiceConfig的可选`masterKeyRef`（环境覆盖`NW_MASTER_KEY_REF`）只传递部署主密钥绝对路径；配置加载不打开密钥，使用域按具体加密操作读取。
 
-## 原生工具 agent
+## 工具 agent（pi）
 
-问答主链路现在使用 `zcode` 包连接独立 M16 服务中的 ZCode `AgentRuntime`。平台只承载 Node 进程、已签名 API 的请求帧及取消；模型决策、工具调度和接近默认模型窗口时的压缩直接使用原生框架。问答域仍负责模型网关身份、公开文档权限、引用复核及派生 checkpoint 保存。构建执行 `pnpm build:agent`，不运行本地模型。
-
-`modelagent.ToolResult` 用于既有工具回调。平台不访问业务数据，也不决定文档可见性。
+`piagent` 包在本进程内运行 pi 的 Agent 循环（[sky-valley/pi](https://github.com/sky-valley/pi) 的 `agent` 包，earendil-works/pi 的 Go 移植）。调用方提供系统提示、历史、工具声明和执行函数；每次模型请求交回调用方经模型网关执行。循环按请求次数和工具次数上限停止，历史超出模型窗口时从最早的轮次丢起，回答被输出上限截断时自动续写并拼回一段。平台不访问业务数据，也不决定文档可见性。
 
 `GatewayMessage` 支持 assistant `toolCalls` 和 tool `toolCallId`；完整 `ModelOutput` 可携带 `toolCalls` 与 `finishReason`。`ValidateToolConversation` 校验成对历史，`ValidateToolCalls` 拒绝残缺 JSON、非对象参数和重复身份。角色与工具过程须由服务端持久记录重放，不解释访客 JSON 为角色。
 

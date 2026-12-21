@@ -1,9 +1,8 @@
 module nice-wiki/modules/memory
 
-go 1.25.0
+go 1.26
 
 require (
-	github.com/getkin/kin-openapi v0.133.0
 	golang.org/x/text v0.41.0
 	modernc.org/sqlite v1.59.0
 	nice-wiki/libs/platform v0.0.0
@@ -11,6 +10,7 @@ require (
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
+	github.com/getkin/kin-openapi v0.133.0 // indirect
 	github.com/go-openapi/jsonpointer v0.21.0 // indirect
 	github.com/go-openapi/swag v0.23.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect

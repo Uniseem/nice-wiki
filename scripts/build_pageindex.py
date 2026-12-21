@@ -7,13 +7,48 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-
-from build_hermes import CPYTHON, PYTHON_BUILDS, RELEASE, sha256, verified
+import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
+# python-build-standalone 的独立 CPython，按平台校验发布包哈希。
+CPYTHON = "3.12.16"
+RELEASE = "20261208"
+PYTHON_BUILDS = {
+    ("darwin", "arm64"): ("aarch64-apple-darwin", "141b69743c3d14686cce46e5264152f8f906ae31d41b2d8e2987542606ce24c9"),
+    ("darwin", "amd64"): ("x86_64-apple-darwin", "238b575ca849fbe0e74be01a52a52ea3585b807712063bea10a3190b77d90bc2"),
+    ("linux", "arm64"): ("aarch64-unknown-linux-gnu", "ea457787dd6b1e2eb9eb942b7a81a61a2e55c69b61cc0e7f66a36402235ba720"),
+    ("linux", "amd64"): ("x86_64-unknown-linux-gnu", "540c6895268822c90e4e285ce22badfce6846c3b36cf8aef62be97cd081a6b0b"),
+}
 SOURCE = ROOT / "libs" / "platform" / "pageindex"
 # 只用 Markdown 建树和 LiteLLM 的 OpenAI 兼容调用；这些目录是代理服务和管理界面，运行时不会导入。
 PRUNE = ("bin", "litellm/proxy/_experimental", "litellm/proxy/scalar")
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for part in iter(lambda: file.read(1 << 20), b""):
+            digest.update(part)
+    return digest.hexdigest()
+
+
+def verified(cache, name, url, expected):
+    destination = cache / name
+    if destination.exists() and sha256(destination) == expected:
+        return destination
+    try:
+        with tempfile.NamedTemporaryFile(dir=cache, delete=False) as file:
+            pending = Path(file.name)
+            request = urllib.request.Request(url, headers={"User-Agent": "nice-wiki-build"})
+            with urllib.request.urlopen(request, timeout=90) as download:
+                shutil.copyfileobj(download, file)
+        if sha256(pending) != expected:
+            raise RuntimeError("运行时发布包校验失败")
+        pending.replace(destination)
+    finally:
+        if "pending" in locals():
+            pending.unlink(missing_ok=True)
+    return destination
 
 
 def dependencies(cache, target, python_platform):
@@ -47,7 +82,7 @@ def collect_licenses(python, wheels, output):
 
 
 def embed_pageindex(runtime, target):
-    cache = ROOT / ".local" / "hermes-build"
+    cache = ROOT / ".local" / "pageindex-build"
     cache.mkdir(parents=True, exist_ok=True)
     platform, expected = PYTHON_BUILDS[target]
     filename = f"cpython-{CPYTHON}+{RELEASE}-{platform}-install_only_stripped.tar.gz"

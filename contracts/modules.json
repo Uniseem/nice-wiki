@@ -99,13 +99,6 @@
       "name": "统计与审计",
       "scope": "匿名访问、操作审计与用量汇总",
       "root": "modules/analytics"
-    },
-    {
-      "id": "M16",
-      "slug": "agent",
-      "name": "原生 Agent",
-      "scope": "ZCode 原生运行时、会话压缩与工具调度",
-      "root": "modules/agent"
     }
   ],
   "shared": [

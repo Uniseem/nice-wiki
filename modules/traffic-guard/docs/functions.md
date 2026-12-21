@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 83 个函数：约束 27 个，参考 56 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 82 个函数：约束 26 个，参考 56 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -2387,49 +2387,6 @@ func PurgeAnonymousSignals(ctx context.Context, op OperationContext, in PurgeAno
 - 依赖：`traffic-guard.beginGuardTransaction`、`traffic-guard.guardTransaction.close`、`traffic-guard.guardTransaction.commit`
 - 其他依赖说明：私有 SQLite
 
-## traffic-guard.ReportQuestionSignals
-
-- 级别：约束
-- 文件：`modules/traffic-guard/internal/question_signals.go`
-- 作用：接收qa已有检测信号
-
-```go
-func ReportQuestionSignals(ctx context.Context, op OperationContext, in ReportQuestionSignalsInput) (ReportQuestionSignalsResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | 调用取消与deadline；不得携带正文到日志 | Go标准库context；用户取消/超时即停止新副作用 |
-| `op` | `OperationContext` | 经可信鉴权中间件构建的操作上下文；含epoch与可选恢复授权 | 公开入口actor=visitor；服务身份与delegation不接受客户端自声明；deadline不超过上游 |
-| `in` | `ReportQuestionSignalsInput` | 接收qa已有检测信号；字段见本域types.json对应$defs | 严格schema，拒未知字段；字段约束与默认参数见types/requirements |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ReportQuestionSignalsResult` | 接收qa已有检测信号成功结果；字段见types.json | 成功时满足全部required字段；失败返回零值且不泄漏半结果 |
-| `error` | `error` | Go error转公共Problem；TypeScript拒绝Promise携带Problem | 成功nil；失败仅登记公共code，detail不含IP/提问/密钥 |
-
-**步骤**
-
-1. 仅接受QA主Agent的结构化滥用报告，验证许可的会话与网络作用域
-2. 按原轮次幂等去重；一次报告只记一次，不持久化问题正文
-3. 单次探测要求挑战；10分钟内至少3轮明确攻击才自动封IP10分钟；真实IP来自portal可信入口
-4. 风控独立保留频率、并发、人机验证和人工IP封禁；普通离题不计为滥用
-
-**错误**
-
-- `VALIDATION` / HTTP 400：VALIDATION：在步骤中的对应校验或依赖失败（不可重试）；未完成写入回滚事务/删除临时文件；已有持久提交按本函数恢复日志继续，不倒退已提交恢复决策
-- `FORBIDDEN` / HTTP 403：FORBIDDEN：在步骤中的对应校验或依赖失败（不可重试）；未完成写入回滚事务/删除临时文件；已有持久提交按本函数恢复日志继续，不倒退已提交恢复决策
-
-- 副作用：写短期匿名signals或ban
-- 授权：permission：service；rule：service qa
-- 并发：same questionOperationId去重，不能凭客户端自报风险
-- 幂等：questionOperationId/hash幂等
-- 依赖：`traffic-guard.beginGuardTransaction`、`traffic-guard.readGuardReceipt`、`traffic-guard.saveGuardReceipt`、`traffic-guard.createNetworkBan`、`traffic-guard.LoadSignals`、`traffic-guard.ComputeRisk`、`traffic-guard.guardTransaction.close`、`traffic-guard.guardTransaction.commit`
-
 ## traffic-guard.QueueSessionAdmission
 
 - 级别：约束
@@ -3230,7 +3187,7 @@ func NewGuardHandlers(runtime GuardRuntime) map[string]http.Handler
 - 授权：permission：service；rule：仅可信本域装配或已认证绑定链路内部调用
 - 并发：本域短事务；不执行口令核验
 - 幂等：以原绑定函数幂等约束为准
-- 依赖：`traffic-guard.NewLoginHandlers`、`traffic-guard.GetPolicy`、`traffic-guard.UpdatePolicy`、`traffic-guard.CreateBan`、`traffic-guard.RevokeBan`、`traffic-guard.ListBans`、`traffic-guard.ListRiskEvents`、`traffic-guard.ReportQuestionSignals`、`traffic-guard.QueueSessionAdmission`、`traffic-guard.WithGuardRuntime`、`traffic-guard.HandleAdmission`、`traffic-guard.RenewPermit`、`traffic-guard.ReleasePermit`、`traffic-guard.ConsumeAdmission`、`traffic-guard.VerifyAdmissionHTTP`、`traffic-guard.admissionRateError.Error`、`traffic-guard.admissionRateError.Unwrap`、`traffic-guard.IssueChallenge`、`traffic-guard.VerifyChallenge`、`traffic-guard.DeriveSubject`
+- 依赖：`traffic-guard.NewLoginHandlers`、`traffic-guard.GetPolicy`、`traffic-guard.UpdatePolicy`、`traffic-guard.CreateBan`、`traffic-guard.RevokeBan`、`traffic-guard.ListBans`、`traffic-guard.ListRiskEvents`、`traffic-guard.QueueSessionAdmission`、`traffic-guard.WithGuardRuntime`、`traffic-guard.HandleAdmission`、`traffic-guard.RenewPermit`、`traffic-guard.ReleasePermit`、`traffic-guard.ConsumeAdmission`、`traffic-guard.VerifyAdmissionHTTP`、`traffic-guard.admissionRateError.Error`、`traffic-guard.admissionRateError.Unwrap`、`traffic-guard.IssueChallenge`、`traffic-guard.VerifyChallenge`、`traffic-guard.DeriveSubject`
 
 ## traffic-guard.GuardPage
 

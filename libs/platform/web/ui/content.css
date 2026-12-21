@@ -130,7 +130,7 @@
   }
 }
 
-/* 对话里的正文（Hermes 回复）：无衬线小字号、段距收紧，标题降两级。 */
+/* 对话里的正文：无衬线小字号、段距收紧，标题降两级。 */
 @layer components {
   .nw-prose.nw-prose-compact {
     font-family: var(--font-sans);

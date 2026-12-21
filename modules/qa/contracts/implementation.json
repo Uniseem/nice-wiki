@@ -99,12 +99,6 @@
       "mode": "sync",
       "purpose": "纯服务解析已核验引用的当前语言公开链接",
       "failurePolicy": "权威不可用失败关闭，不猜路径或扩大可见范围"
-    },
-    {
-      "module": "agent",
-      "mode": "sync",
-      "purpose": "原生 ZCode 框架",
-      "failurePolicy": "失败结束当前问答，不重新派发模型"
     }
   ],
   "files": [
@@ -3270,7 +3264,7 @@
             "调用knowledge:searchDocuments做关键词章节检索（最多8条）",
             "逐条读取当前发布正文，锚到章节第一个仍存在的块并校验访客语言链接",
             "按上下文预算截断，返回引用与 [{citationId,text}] 材料",
-            "同文件的阅读工具：read_guide读knowledge:readDocumentIndex的AGENTS.md导航，read_document大纲合并knowledge:readDocumentTree的章节摘要；问答前读knowledge:readSiteOverview全站概括"
+            "同文件的阅读工具：search_documents即本函数的工具入口，read_document大纲合并knowledge:readDocumentTree的章节摘要；问答前读knowledge:readSiteOverview全站概括"
           ],
           "errors": [
             {
@@ -7905,8 +7899,8 @@
           "purpose": "主Agent沿 PageIndex 章节树查阅与回答，投影逐次活动，按需上报滥用信号并支持可选精确缓存",
           "steps": [
             "校验原准入和轮次归属，续租并贯穿取消。",
-            "加载历史时复核公开来源版本，读取有效原生检查点及其后的消息；预读当前页和站点导航。",
-            "缓存开启时查找相同访客及上下文的首轮答案，校验原引用后直接完成；未命中则由 ZCode AgentRuntime 自主沿站点目录和 PageIndex 章节查阅正文，必要时作关键词检索；接近窗口上限时由原生机制压缩。",
+            "加载历史时复核公开来源版本，按顺序重放复核通过的历史消息；预读当前页和站点导航。",
+            "缓存开启时查找相同访客及上下文的首轮答案，校验原引用后直接完成；未命中则由内嵌的 pi Agent 循环用查找和查看两个工具查阅 PageIndex 章节与正文；超出模型窗口时从最早的历史轮次丢起。",
             "模型调用仍由问答服务经模型网关执行，工具继续在本域核对公开权限与发布版本；不应用旧固定上下文、轮数或工具次数限制。",
             "保存本轮原始工具消息及最新原生检查点，校验最终引用并完成问答、释放准入；失败不重新派发原模型调用。",
             "收到访客 Token 限流结果时，在原轮次的终态事件中写入管理员配置的公开提示，并释放该轮准入。"
@@ -7955,12 +7949,7 @@
             "qa.CreateCompaction",
             "traffic-guard:renewAdmission",
             "traffic-guard:queueSessionAdmission",
-            "jobs:createJob",
-            "qa.reportAgentAbuse",
-            "agent:startAgentRun",
-            "agent:readAgentEvents",
-            "agent:replyAgentRequest",
-            "agent:cancelAgentRun"
+            "jobs:createJob"
           ],
           "resources": [],
           "contract": "binding"
@@ -8703,181 +8692,6 @@
           "dependencies": [],
           "resources": [],
           "contract": "binding"
-        }
-      ]
-    },
-    {
-      "path": "modules/qa/internal/answer/abuse.go",
-      "kind": "handwritten",
-      "purpose": "Agent结构化滥用报告",
-      "functions": [
-        {
-          "id": "qa.reportAgentAbuse",
-          "name": "reportAgentAbuse",
-          "signature": "func reportAgentAbuse(ctx context.Context, op OperationContext, turnID, verdict string) (AgentToolResult, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "Go取消与截止控制",
-              "constraints": "不可nil；与op.deadline取最早截止。"
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "可信执行元数据",
-              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
-            },
-            {
-              "name": "input",
-              "type": "PlanQuestionInput",
-              "description": "封闭业务输入；逐字段见types $defs/PlanQuestionInput",
-              "constraints": "required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。"
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "PlanQuestionResult",
-              "description": "成功结果；逐字段见types $defs/PlanQuestionResult",
-              "constraints": "仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。"
-            },
-            {
-              "name": "err",
-              "type": "error",
-              "description": "nil表示成功；非nil映射公共Problem与本函数错误集合",
-              "constraints": "只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。"
-            }
-          ],
-          "purpose": "主Agent上报本轮滥用信号；对象固定于许可，封禁由风控决定",
-          "steps": [
-            "1 单独解析qa.preflight任务记忆，不复用qa.answer；内存/历史/摘要/verifiedPage都来自本轮已固定可信输入",
-            "2 fast档最多500输出token，严格解析PlannerDecision，canonicalQuestion经共享基准语言规范化；仅格式失败追加一次独立attempt",
-            "3 resolvedReferences缺失false；任何缺指代或needs_clarification强制禁cache；私人/动态页依赖也禁cache，不做关键词扫描",
-            "4 仅将原permit scopes、问题hash和normal/suspicious/abuse映射报告guard，不发正文和伪造测量；deny停止付费，challenge返回CHALLENGE_REQUIRED沿既有issueChallenge流程，未知决定失败关闭"
-          ],
-          "errors": [
-            {
-              "code": "DEPENDENCY_UNAVAILABLE",
-              "httpStatus": 503,
-              "meaning": "必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。",
-              "retryable": false
-            },
-            {
-              "code": "CANCELLED",
-              "httpStatus": 409,
-              "meaning": "贯穿取消已经生效，禁止后续业务写入与流输出。",
-              "retryable": false
-            },
-            {
-              "code": "UNSUPPORTED_SCHEMA",
-              "httpStatus": 422,
-              "meaning": "输入/快照/模型输出不符合已登记版本或固定字段结构。",
-              "retryable": false
-            },
-            {
-              "code": "UNAUTHENTICATED",
-              "httpStatus": 401,
-              "meaning": "服务凭证、访客凭证或管理会话缺失/过期。",
-              "retryable": false
-            },
-            {
-              "code": "FORBIDDEN",
-              "httpStatus": 403,
-              "meaning": "身份、租户、对象拥有者或登记权限不满足。",
-              "retryable": false
-            },
-            {
-              "code": "LOCKED",
-              "httpStatus": 409,
-              "meaning": "维护状态阻止业务写入或执行。",
-              "retryable": false
-            },
-            {
-              "code": "DEADLINE_EXCEEDED",
-              "httpStatus": 504,
-              "meaning": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
-              "retryable": false
-            },
-            {
-              "code": "INTERNAL",
-              "httpStatus": 500,
-              "meaning": "本服务内部错误，事务回滚且记录脱敏requestId。",
-              "retryable": false
-            },
-            {
-              "code": "VALIDATION",
-              "httpStatus": 400,
-              "meaning": "登记的输入、来源、权限、准入或依赖条件失败，不继续付费或写部分结果",
-              "retryable": false
-            },
-            {
-              "code": "NOT_FOUND",
-              "httpStatus": 404,
-              "meaning": "登记的输入、来源、权限、准入或依赖条件失败，不继续付费或写部分结果",
-              "retryable": false
-            },
-            {
-              "code": "GONE",
-              "httpStatus": 410,
-              "meaning": "登记的输入、来源、权限、准入或依赖条件失败，不继续付费或写部分结果",
-              "retryable": false
-            },
-            {
-              "code": "CONFLICT",
-              "httpStatus": 409,
-              "meaning": "登记的输入、来源、权限、准入或依赖条件失败，不继续付费或写部分结果",
-              "retryable": false
-            },
-            {
-              "code": "STALE_RESULT",
-              "httpStatus": 409,
-              "meaning": "登记的输入、来源、权限、准入或依赖条件失败，不继续付费或写部分结果",
-              "retryable": false
-            },
-            {
-              "code": "VERSION_MISMATCH",
-              "httpStatus": 409,
-              "meaning": "登记的输入、来源、权限、准入或依赖条件失败，不继续付费或写部分结果",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "httpStatus": 422,
-              "meaning": "登记的输入、来源、权限、准入或依赖条件失败，不继续付费或写部分结果",
-              "retryable": false
-            },
-            {
-              "code": "BUDGET_EXCEEDED",
-              "httpStatus": 429,
-              "meaning": "登记的输入、来源、权限、准入或依赖条件失败，不继续付费或写部分结果",
-              "retryable": false
-            },
-            {
-              "code": "RATE_LIMITED",
-              "httpStatus": 429,
-              "meaning": "登记的输入、来源、权限、准入或依赖条件失败，不继续付费或写部分结果",
-              "retryable": false
-            },
-            {
-              "code": "CHALLENGE_REQUIRED",
-              "httpStatus": 429,
-              "meaning": "登记的输入、来源、权限、准入或依赖条件失败，不继续付费或写部分结果",
-              "retryable": false
-            }
-          ],
-          "sideEffects": [
-            "MG费用；保存原问题与canonical问题"
-          ],
-          "authorization": "权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。",
-          "concurrency": "本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。",
-          "idempotency": "有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。",
-          "dependencies": [
-            "traffic-guard:reportModelRisk"
-          ],
-          "resources": [],
-          "contract": "reference",
-          "contractLevel": "reference"
         }
       ]
     },

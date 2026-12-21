@@ -98,13 +98,6 @@
       "port": 8112,
       "dataVolume": "/data/analytics",
       "secretsDir": "deploy/secrets/analytics"
-    },
-    {
-      "slug": "agent",
-      "url": "http://agent:8114",
-      "port": 8114,
-      "dataVolume": "/data/agent",
-      "secretsDir": "deploy/secrets/agent"
     }
   ]
 }

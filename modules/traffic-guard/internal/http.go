@@ -88,7 +88,7 @@ func HandleAdmission(ctx context.Context, op platform.OperationContext, in Handl
 // 管理动作的私有marker表示本次公共边界已即时查权，领域函数不再重复查询identity。
 func NewGuardHandlers(runtime GuardRuntime) map[string]http.Handler {
 	handlers := NewLoginHandlers(runtime)
-	for _, operation := range []string{"getPolicy", "updatePolicy", "createBan", "revokeBan", "listBans", "listRiskEvents", "reportModelRisk", "queueSessionAdmission", "createAdmission", "renewAdmission", "releaseAdmission", "consumeAdmission", "verifyAdmission", "issueChallenge", "verifyChallenge"} {
+	for _, operation := range []string{"getPolicy", "updatePolicy", "createBan", "revokeBan", "listBans", "listRiskEvents", "queueSessionAdmission", "createAdmission", "renewAdmission", "releaseAdmission", "consumeAdmission", "verifyAdmission", "issueChallenge", "verifyChallenge"} {
 		handlers[operation] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			op, _ := platform.OperationContextFrom(r.Context())
 			ctx := WithGuardRuntime(r.Context(), runtime)
@@ -132,12 +132,6 @@ func NewGuardHandlers(runtime GuardRuntime) map[string]http.Handler {
 			case "listRiskEvents":
 				limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 				result, err = ListRiskEvents(ctx, op, ListRiskEventsInput{Page: GuardPageRequest{Limit: limit, Cursor: r.URL.Query().Get("cursor")}, Since: r.URL.Query().Get("since")})
-			case "reportModelRisk":
-				var input ReportQuestionSignalsInput
-				if err = bind(&input); err == nil {
-					input.DataEpoch = op.DataEpoch
-					result, err = ReportQuestionSignals(ctx, op, input)
-				}
 			case "queueSessionAdmission":
 				var input QueueSessionAdmissionInput
 				if err = bind(&input); err == nil {

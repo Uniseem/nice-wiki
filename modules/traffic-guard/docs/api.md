@@ -21,7 +21,6 @@
 | DELETE `/v1/bans/{banId}` | `revokeBan` | `traffic-guard.RevokeBan` | `guard.manage` | `RevokeBanRequestBody` → 200 `RevokeBanResult` | 撤销禁令 | `FORBIDDEN`、`CONFLICT`、`HTTP 400`、`HTTP 404`、`HTTP 429`、`HTTP 503` |
 | POST `/v1/admissions/{admissionId}:consume` | `consumeAdmission` | `traffic-guard.ConsumeAdmission` | `service` | `ConsumeAdmissionRequestBody` → 200 `ConsumeAdmissionResult` | QA绑定准入使用权 | `FORBIDDEN`、`STALE_RESULT` |
 | POST `/v1/admissions/{admissionId}:verify` | `verifyAdmission` | `traffic-guard.VerifyAdmissionHTTP` | `service` | `VerifyAdmissionHTTPRequestBody` → 200 `VerifyAdmissionHTTPResult` | QA在线确认准入租约 | `FORBIDDEN`、`STALE_RESULT` |
-| POST `/v1/question-risk` | `reportModelRisk` | `traffic-guard.ReportQuestionSignals` | `service` | `ReportQuestionSignalsRequestBody` → 200 `ReportQuestionSignalsResult` | 接收qa已有检测信号 | `VALIDATION`、`FORBIDDEN`、`HTTP 404`、`HTTP 409`、`HTTP 429`、`HTTP 503` |
 | POST `/v1/session-queue` | `queueSessionAdmission` | `traffic-guard.QueueSessionAdmission` | `service` | `QueueSessionAdmissionRequestBody` → 200 `QueueSessionAdmissionResult` | 每会话1并发其余排队 | `RATE_LIMITED`、`VERSION_MISMATCH`、`HTTP 400`、`HTTP 403`、`HTTP 404`、`HTTP 503` |
 | GET `/healthz` | `health` | `traffic-guard.Health` | `anonymous` | `—` → 200 `HealthStatus` | 本域进程存活 | `HTTP 503` |
 | GET `/readyz` | `ready` | `traffic-guard.Ready` | `anonymous` | `—` → 200 `ServiceReadiness` | 本域启动/恢复就绪 | `HTTP 503` |
