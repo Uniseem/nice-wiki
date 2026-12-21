@@ -170,7 +170,10 @@ func readGuardPolicy(t *guardTransaction) (_ GuardPolicy, _ int64, caught error)
 	var revision int64
 	var epoch string
 	err := t.tx.QueryRowContext(t.ctx, `SELECT policy_json,revision,data_epoch FROM guard_policy WHERE site_id=?`, t.site).Scan(&raw, &revision, &epoch)
-	try.RejectIf(errors.Is(err, sql.ErrNoRows), platform.CodeNotFound, false, "当前站点尚未保存风控策略")
+	if errors.Is(err, sql.ErrNoRows) {
+		// 站长还没在后台保存过策略时按默认值执行（修订号 0），与后台防滥用页显示的默认值一致。
+		return defaultGuardPolicy(), 0, nil
+	}
 	try.Replace(err, loginDBError)
 	try.RejectIf(epoch != t.op.DataEpoch, platform.CodeVersionMismatch, false, "风控策略代次不一致")
 	var policy GuardPolicy
@@ -180,4 +183,10 @@ func readGuardPolicy(t *guardTransaction) (_ GuardPolicy, _ int64, caught error)
 		policy.QaPerNetworkPerMinute = &rate
 	}
 	return policy, revision, nil
+}
+
+// defaultGuardPolicy 是未保存策略时的默认值。
+func defaultGuardPolicy() GuardPolicy {
+	network := 60
+	return GuardPolicy{QaPerSubjectPerMinute: 30, QaBurst: 5, QaPerSitePerMinute: 600, QaSubjectConcurrency: 1, QaSiteConcurrency: 30, ChallengeEnabled: true, QaPerNetworkPerMinute: &network}
 }
